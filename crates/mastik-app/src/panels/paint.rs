@@ -517,10 +517,13 @@ impl CharSlot {
     }
 
     /// What the row's reset button puts the colour back to.
-    pub fn reset_tip(self) -> &'static str {
+    pub fn reset_tip(self) -> (&'static str, &'static str) {
         match self {
-            CharSlot::Decoration(_) => "Back to the text's own colour",
-            CharSlot::Color => "Back to the layer's fill",
+            CharSlot::Decoration(_) => (
+                "Reset to the text's own colour",
+                "Already the text's own colour",
+            ),
+            CharSlot::Color => ("Reset to the layer's fill", "Already the layer's fill"),
         }
     }
 }

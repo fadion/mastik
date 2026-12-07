@@ -5431,6 +5431,28 @@ pub fn disable_unless<R>(
     ui.add_enabled_ui(enabled || !ui.is_enabled(), add)
 }
 
+/// [`disable_unless`] whose dimmed group says `why` under the pointer. A disabled
+/// scope reports no hover, so the reason hangs from a `Sense::empty()` claimant
+/// over the group, allocated after it so it sits on top. Under a parent that is
+/// already disabled the parent's reason stands, and no claimant is added.
+pub fn disable_unless_why<R>(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    why: &str,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let out = disable_unless(ui, enabled, add);
+    if !enabled && ui.is_enabled() {
+        ui.interact(
+            out.response.rect,
+            out.response.id.with("why"),
+            egui::Sense::empty(),
+        )
+        .on_hover_text(why);
+    }
+    out
+}
+
 /// A card dropdown's closed face at [`CONTROL_H`], set in the `Ui` it is about to
 /// be laid out in: a combo paints exactly `interact_size.y`, and the theme's is 24.
 /// Call it in a scope of the combo's own, since it reaches every control after it.

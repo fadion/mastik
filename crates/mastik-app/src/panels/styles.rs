@@ -30,14 +30,11 @@ const MENU_W: f32 = 210.0;
 const PICKER_W: f32 = 256.0;
 /// The height of the picker's list, which its rows scroll past.
 const STYLE_LIST_H: f32 = 300.0;
-/// Greyed rows' opacity under a read-only capsule.
-const GREYED: f32 = 0.42;
-
-/// The read-only lock on `ui`: inert and greyed (D1038 (1)). An `Area`
-/// opened from a locked row inherits neither, so a popover takes it itself.
+/// The read-only lock on `ui`: inert and greyed as any disabled control is
+/// (D1038 (1)). An `Area` opened from a locked row inherits neither, so a
+/// popover takes it itself.
 pub(crate) fn lock(ui: &mut egui::Ui) {
     ui.disable();
-    ui.set_opacity(GREYED);
 }
 
 /// How a card's targets stand towards styles in one slot.

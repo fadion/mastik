@@ -26,6 +26,8 @@ const SEND_W: f32 = 26.0;
 const TOP_AIR: f32 = 50.0;
 /// Above an empty thread's empty state: its rail siblings' air.
 const EMPTY_AIR: f32 = 40.0;
+/// Why *Ask again* is dimmed: a reply is still being written.
+const WAIT_FOR_REPLY: &str = "Wait for the reply to finish";
 
 /// What the panel asked for this frame.
 enum Act {
@@ -646,8 +648,11 @@ impl MastikApp {
                 ui.horizontal(|ui| {
                     ui.add_space(20.0);
                     ui.spacing_mut().item_spacing.x = 12.0;
-                    if !self.assistant.running() && ui::word_link(ui, "Ask again", false).clicked()
-                    {
+                    let live = !self.assistant.running();
+                    let ask = ui::word_link_live(ui, "Ask again", live);
+                    if !live {
+                        ask.on_hover_text(WAIT_FOR_REPLY);
+                    } else if ask.clicked() {
                         acts.push(Act::AskAgain(question));
                     }
                     if !details.trim().is_empty() {
@@ -981,9 +986,11 @@ impl MastikApp {
                                         )
                                         .truncate(),
                                     );
-                                    if !self.assistant.running()
-                                        && ui::word_link(ui, "Ask again", false).clicked()
-                                    {
+                                    let live = !self.assistant.running();
+                                    let ask = ui::word_link_live(ui, "Ask again", live);
+                                    if !live {
+                                        ask.on_hover_text(WAIT_FOR_REPLY);
+                                    } else if ask.clicked() {
                                         acts.push(Act::Retry(id, name.clone()));
                                     }
                                 }

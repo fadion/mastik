@@ -3251,7 +3251,7 @@ impl MastikApp {
             && reset_slot(
                 ui,
                 current != axis.default || subject.ragged(CharAttrKind::Variations),
-                "Back to the font's default",
+                ("Reset to the font's default", "Already the font's default"),
             )
         {
             self.write_axis(subject, axis, coords, current, axis.default, resettable);
@@ -4566,21 +4566,19 @@ fn section_marked<R>(
 }
 
 /// The square button at the end of a row that puts a value back to the font's
-/// own. Returns whether it was pressed.
+/// own, tipped `live` or, dimmed, `dead`. Returns whether it was pressed.
 ///
 /// Always drawn, dimmed when there is nothing to put back: an empty slot would read
 /// as the row stopping short.
-fn reset_slot(ui: &mut egui::Ui, active: bool, tooltip: &str) -> bool {
+fn reset_slot(ui: &mut egui::Ui, active: bool, (live, dead): (&str, &str)) -> bool {
     let resp = field_button(
         ui,
         icon::ARROW_COUNTER_CLOCKWISE,
         CELL,
         ui::FieldButton::enabled_if(active),
-    );
-    if !active {
-        return false;
-    }
-    resp.on_hover_text(tooltip.to_string()).clicked()
+    )
+    .on_hover_text(if active { live } else { dead });
+    active && resp.clicked()
 }
 
 /// The transaction that sets character attributes over the *whole* node: a new
@@ -7522,7 +7520,7 @@ mod tests {
                         ui::bare_drag_value(ui, &mut pct, |d| d.suffix("%").max_decimals(0));
                     });
                 });
-                let _ = reset_slot(ui, true, "Back to the text's own colour");
+                let _ = reset_slot(ui, true, ("Reset to the text's own colour", ""));
             });
 
             let mut v = 480.0_f64;
@@ -7553,7 +7551,7 @@ mod tests {
                     Scrub::fine(0.5, 1).range(100.0..=900.0),
                     |d| d.custom_formatter(ui::number(1)),
                 );
-                let _ = reset_slot(ui, true, "Back to the font's default");
+                let _ = reset_slot(ui, true, ("Reset to the font's default", ""));
             });
         });
         let edge = MENU_INNER + 0.5;

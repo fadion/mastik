@@ -753,7 +753,7 @@ impl MastikApp {
             s.scaling.unwrap_or(page_scaling) == mastik_core::prototype::Scaling::Responsive;
         ui::labelled(ui, "On a phone", |ui| {
             let w = ui.available_width();
-            let r = ui.add_enabled_ui(responsive, |ui| on_phone_combo(ui, w, s));
+            let r = ui::disable_unless(ui, responsive, |ui| on_phone_combo(ui, w, s));
             if !responsive {
                 r.response
                     .on_disabled_hover_text("Only a Responsive page turns with the phone");

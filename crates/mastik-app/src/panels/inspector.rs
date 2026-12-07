@@ -3520,10 +3520,7 @@ impl MastikApp {
                 let (uniform, mean) = shown_gap(&gaps);
                 let mut shown = uniform.unwrap_or(mean);
                 let mixed = uniform.is_none();
-                let scoped = ui.scope(|ui| {
-                    if !enabled {
-                        ui.disable();
-                    }
+                let scoped = ui::disable_unless_why(ui, enabled, dimmed, |ui| {
                     value_field(ui, size, Prefix::Icon(glyph), &mut shown, Scrub::whole(0.5), move |d| {
                         d.custom_formatter(move |v, _| {
                             if mixed {
@@ -3534,14 +3531,7 @@ impl MastikApp {
                         })
                     })
                 });
-                // A disabled widget reports no hover, so the dimmed tooltip needs its own claimant.
                 if !enabled {
-                    ui.interact(
-                        scoped.inner.rect,
-                        ui.scope_id().with(("dimmed-spacing", matches!(axis, Axis::Y))),
-                        egui::Sense::empty(),
-                    )
-                    .on_hover_text(dimmed);
                     continue;
                 }
                 let resp = scoped.inner.on_hover_text(live);
@@ -7568,11 +7558,9 @@ impl MastikApp {
         const CELL: f32 = ui::CONTROL_H;
         let applies = self.stroke_rule(scope, mastik_core::marker::applies);
         let mut out = None;
-        let group = ui.scope(|ui| {
+        const WHY: &str = "Only a line, an arc, a spiral or an open path has ends";
+        ui::disable_unless_why(ui, applies, WHY, |ui| {
             ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
-            if !applies {
-                ui.disable();
-            }
             ui::block_eyebrow(ui, "Ends");
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
@@ -7662,15 +7650,6 @@ impl MastikApp {
                 });
             });
         });
-        // Through a claimant of its own, as the Join row's reason is.
-        if !applies {
-            ui.interact(
-                group.response.rect,
-                ui.scope_id().with("dimmed-ends-group"),
-                egui::Sense::empty(),
-            )
-            .on_hover_text("Only a line, an arc, a spiral or an open path has ends");
-        }
         out
     }
 
@@ -7689,11 +7668,9 @@ impl MastikApp {
         const CELL: f32 = ui::CONTROL_H;
         let per_side =
             !s.sides.is_all() && self.stroke_rule(scope, mastik_core::geometry::stroke_sides_apply);
-        let group = ui.scope(|ui| {
+        const WHY: &str = "A stroke laid side by side has no one outline to trim";
+        ui::disable_unless_why(ui, !per_side, WHY, |ui| {
             ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
-            if per_side {
-                ui.disable();
-            }
             ui::block_eyebrow(ui, "Trim");
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
@@ -7747,15 +7724,6 @@ impl MastikApp {
                 }
             });
         });
-        // Through a claimant of its own, as the Ends group's reason is.
-        if per_side {
-            ui.interact(
-                group.response.rect,
-                ui.scope_id().with("dimmed-trim-group"),
-                egui::Sense::empty(),
-            )
-            .on_hover_text("A stroke laid side by side has no one outline to trim");
-        }
     }
 
     /// The stroke popover's Width group: one row of five silhouettes, *Even* and
@@ -7778,11 +7746,9 @@ impl MastikApp {
             .chain(Preset::ALL.map(|p| Some(p.profile())))
             .collect();
         let mut out = None;
-        let group = ui.scope(|ui| {
+        const WHY: &str = "A stroke laid side by side has no one outline to taper";
+        ui::disable_unless_why(ui, !per_side, WHY, |ui| {
             ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
-            if per_side {
-                ui.disable();
-            }
             ui::block_eyebrow(ui, "Width");
             let custom = s.profile.as_ref().is_some_and(|p| p.preset().is_none());
             let lit = presets
@@ -7818,15 +7784,6 @@ impl MastikApp {
             let note = width_handles_note(&self.session.doc, ids, scope, custom);
             ui::note_line(ui, icon::CURSOR, theme::text::dim(), note, None);
         });
-        // Through a claimant of its own, as the Ends group's reason is.
-        if per_side {
-            ui.interact(
-                group.response.rect,
-                ui.scope_id().with("dimmed-width-group"),
-                egui::Sense::empty(),
-            )
-            .on_hover_text("A stroke with a width per side can't take a profile");
-        }
         out
     }
 
@@ -8036,14 +7993,12 @@ impl MastikApp {
                         });
                     }
 
-                    let join_row = ui.scope(|ui| {
+                    // A disabled scope also fades `segmented`, which paints straight
+                    // onto the painter.
+                    const WHY: &str = "Only a shape with corners takes a join";
+                    ui::disable_unless_why(ui, joins, WHY, |ui| {
                         // The label's gap; the miter field is topped up to `CARD_ROW_GAP` below.
                         ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
-                        // `Ui::disable` also fades `segmented`, which paints straight
-                        // onto the painter.
-                        if !joins {
-                            ui.disable();
-                        }
                         let current = JOINS.iter().position(|j| *j == s.join).unwrap_or(0);
                         ui::block_eyebrow(ui, "Join");
                         if let Some(i) = ui::segmented_tipped(
@@ -8104,17 +8059,6 @@ impl MastikApp {
                             });
                         }
                     });
-                    // Through a claimant of its own: a `Ui::scope`'s response never
-                    // reports a hover, and `on_hover_text` is gated on `enabled()`,
-                    // false inside a disabled scope.
-                    if !joins {
-                        ui.interact(
-                            join_row.response.rect,
-                            ui.scope_id().with("dimmed-join-row"),
-                            egui::Sense::empty(),
-                        )
-                        .on_hover_text("Only a shape with corners takes a join");
-                    }
                     if let Some(st) = self.stroke_popover_ends(ui, inner, scope, index, s) {
                         out = Some(st);
                     }
@@ -10670,53 +10614,47 @@ impl MastikApp {
                             fields.push((
                                 live,
                                 "dimmed-crop-scale",
-                                ui.scope(|ui| {
-                                    if !live {
-                                        ui.disable();
-                                    }
-                                    value_field(
-                                        ui,
-                                        half,
-                                        Prefix::Icon(icon::RESIZE),
-                                        &mut crop_pct,
-                                        // Hundredths: whole steps lurch a multiplicative scale.
-                                        Scrub::fine(0.5, 2).range(floor..=ceiling),
-                                        |d| d.suffix("%").custom_formatter(ui::number(2)),
-                                    )
-                                })
+                                ui::disable_unless_why(
+                                    ui,
+                                    live,
+                                    "Scale — only Crop zooms the picture",
+                                    |ui| {
+                                        value_field(
+                                            ui,
+                                            half,
+                                            Prefix::Icon(icon::RESIZE),
+                                            &mut crop_pct,
+                                            // Hundredths: whole steps lurch a multiplicative scale.
+                                            Scrub::fine(0.5, 2).range(floor..=ceiling),
+                                            |d| d.suffix("%").custom_formatter(ui::number(2)),
+                                        )
+                                    },
+                                )
                                 .inner,
                             ));
                             fields.push((
                                 tiling,
                                 "dimmed-tile-scale",
-                                ui.scope(|ui| {
-                                    if !tiling {
-                                        ui.disable();
-                                    }
-                                    value_field(
-                                        ui,
-                                        half,
-                                        Prefix::Icon(icon::IMAGE_TILE),
-                                        &mut tile_pct,
-                                        Scrub::whole(0.5).range(1.0..=10_000.0),
-                                        |d| d.suffix("%").custom_formatter(ui::number(2)),
-                                    )
-                                })
+                                ui::disable_unless_why(
+                                    ui,
+                                    tiling,
+                                    "Tile — only Tile repeats the picture",
+                                    |ui| {
+                                        value_field(
+                                            ui,
+                                            half,
+                                            Prefix::Icon(icon::IMAGE_TILE),
+                                            &mut tile_pct,
+                                            Scrub::whole(0.5).range(1.0..=10_000.0),
+                                            |d| d.suffix("%").custom_formatter(ui::number(2)),
+                                        )
+                                    },
+                                )
                                 .inner,
                             ));
                         });
-                        // A dimmed field's tooltip needs its own claimant.
                         for (live, salt, resp) in fields {
                             if !live {
-                                ui.interact(
-                                    resp.rect,
-                                    ui.scope_id().with(salt),
-                                    egui::Sense::empty(),
-                                )
-                                .on_hover_text(match salt {
-                                    "dimmed-crop-scale" => "Scale — only Crop zooms the picture",
-                                    _ => "Tile — only Tile repeats the picture",
-                                });
                                 continue;
                             }
                             // Live fields only: the valve's `note_edit` would arm the chrome hide.
@@ -14320,13 +14258,8 @@ fn row_edits_the_mode_s_picture(
         == Some(i)
 }
 
-/// One of image editing's card action rows: a [`ui::menu_item`] that can be
-/// unavailable and says why.
-///
-/// A widget inside a `disable()`d `Ui` reports no hover, and `Ui::scope`'s own
-/// response is never hovered, so a dimmed row allocates a `Sense::empty()`
-/// claimant over its rectangle, last so it sits above the top interactive widget,
-/// to carry the "why" tooltip. Live, the row itself is the claimant.
+/// One of image editing's card action rows: a [`ui::menu_row`] that can be
+/// unavailable, dimmed as a menu's rows are, and says why on hover either way.
 pub(super) fn menu_action(
     ui: &mut egui::Ui,
     enabled: bool,
@@ -14334,23 +14267,9 @@ pub(super) fn menu_action(
     label: &str,
     tip: &dyn Fn(bool) -> String,
 ) -> bool {
-    let scoped = ui.scope(|ui| {
-        if !enabled {
-            ui.disable();
-        }
-        ui::menu_item(ui, glyph, label, ui::MENU_ROW_H)
-    });
-    if enabled {
-        return scoped.inner.on_hover_text(tip(true)).clicked();
-    }
-    // Salted by the label so rows keep distinct ids as they enable and disable.
-    ui.interact(
-        scoped.inner.rect,
-        ui.scope_id().with(("dimmed-row", label)),
-        egui::Sense::empty(),
-    )
-    .on_hover_text(tip(false));
-    false
+    let row = ui::MenuRow::new(glyph, label).enabled(enabled);
+    let resp = ui::menu_row(ui, row, ui::MENU_ROW_H).on_hover_text(tip(enabled));
+    enabled && resp.clicked()
 }
 
 /// The stroke popover's note under a profile, `custom` or a preset's, for the

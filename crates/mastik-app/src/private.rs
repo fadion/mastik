@@ -37,6 +37,10 @@ pub(crate) const DECLINE_RENAME: &str = "Leave private mode to rename";
 /// What a folded list of names says when asked to open.
 pub(crate) const DECLINE_LIST: &str = "Leave private mode to see the names";
 
+/// What a field holding the document's own words (an annotation, a
+/// description) says while it is masked and dimmed.
+pub(crate) const DECLINE_EDIT: &str = "Leave private mode to edit";
+
 /// What a search over names says while it declines.
 pub(crate) const DECLINE_SEARCH: &str = "Leave private mode to search names";
 

@@ -9138,7 +9138,10 @@ impl MastikApp {
                         let can_redo = !comparing && self.session.history.can_redo();
                         // Redo first: the mirror again.
                         if icon_button(ui, icon::ARROW_U_UP_RIGHT, 26.0, 16.0, false, can_redo)
-                            .on_hover_text(crate::input::keys("Redo (Ctrl+Shift+Z)"))
+                            .on_hover_text(match comparing {
+                                true => "Redo — not while comparing".into(),
+                                false => crate::input::keys("Redo (Ctrl+Shift+Z)"),
+                            })
                             .clicked()
                             && can_redo
                         {
@@ -9146,7 +9149,10 @@ impl MastikApp {
                             self.redo();
                         }
                         if icon_button(ui, icon::ARROW_U_UP_LEFT, 26.0, 16.0, false, can_undo)
-                            .on_hover_text(crate::input::keys("Undo (Ctrl+Z)"))
+                            .on_hover_text(match comparing {
+                                true => "Undo — not while comparing".into(),
+                                false => crate::input::keys("Undo (Ctrl+Z)"),
+                            })
                             .clicked()
                             && can_undo
                         {

@@ -104,7 +104,7 @@ Part of §9.4.
     `pictures::reduce_sizes`; 2× by default, the original when 2× is not smaller), never
     upscaling; the drawn size is the largest scale along any axis, so a picture squeezed on one
     axis is not reduced below the size it is drawn on the other; **Format** JPEG or PNG (a picture
-    with transparency offers PNG only); **Quality** (`icon::GAUGE`, 85) dimmed with its reason for
+    with transparency holds PNG, the dropdown dimmed with that reason); **Quality** (`icon::GAUGE`, 85) dimmed with its reason for
     PNG. *Now* and *After, about* sizes; the after figure is **measured**, encoded on a worker as
     the settings move, one encode at a time, and *Reduce* waits for it. It acts on the picture, not
     the layer: every layer and style showing it moves onto the smaller one (`edit::repoint_image`),

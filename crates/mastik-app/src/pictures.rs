@@ -886,25 +886,20 @@ fn reduce_body(ui: &mut egui::Ui, card: &mut ReduceCard, before: u64) {
         )
     });
     let alpha = card.alpha();
-    let formats: Vec<String> = match alpha {
-        true => vec!["PNG".into()],
-        false => vec!["JPEG".into(), "PNG".into()],
-    };
-    let mut at = usize::from(!card.jpeg || alpha).min(formats.len() - 1);
+    let formats: Vec<String> = vec!["JPEG".into(), "PNG".into()];
+    let mut at = usize::from(!card.jpeg || alpha);
     ui::labelled(ui, "Format", |ui| {
         let shown = formats[at].clone();
-        combo(ui, "reduce-format", shown, &formats, &mut at).on_hover_text(match alpha {
-            true => "This picture has transparency, which only PNG keeps",
-            false => "JPEG is far smaller for a photograph; PNG keeps every pixel",
+        let why = "This picture has transparency, which only PNG keeps";
+        ui::disable_unless_why(ui, !alpha, why, |ui| {
+            combo(ui, "reduce-format", shown, &formats, &mut at)
+                .on_hover_text("JPEG is far smaller for a photograph; PNG keeps every pixel")
         })
     });
     card.jpeg = !alpha && at == 0;
     let jpeg = card.jpeg;
     ui::labelled(ui, "Quality", |ui| {
-        ui.scope(|ui| {
-            if !jpeg {
-                ui.disable();
-            }
+        ui::disable_unless_why(ui, jpeg, "Quality — only JPEG has one", |ui| {
             ui::value_field(
                 ui,
                 egui::vec2(inner, ui::CONTROL_H),
@@ -915,10 +910,7 @@ fn reduce_body(ui: &mut egui::Ui, card: &mut ReduceCard, before: u64) {
             )
         })
         .inner
-        .on_hover_text(match jpeg {
-            true => "Lower is a smaller file. 85 is hard to tell from the original",
-            false => "Quality — only JPEG has one",
-        })
+        .on_hover_text("Lower is a smaller file. 85 is hard to tell from the original")
     });
     let entry_dims = card.sizes.last().map_or((0, 0), |s| (s.width, s.height));
     let asked = card.asked();

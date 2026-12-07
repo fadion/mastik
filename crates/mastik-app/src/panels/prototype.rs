@@ -7674,7 +7674,8 @@ impl MastikApp {
             // while nothing settles, free and staying where it is let go.
             let still = f.range == FollowRange::Free && f.release == Release::Stays;
             labelled_part(ui, "Settle", part_lit(pic::DragPart::Settle), |ui| {
-                let fields = ui::disable_unless(ui, !still, |ui| {
+                let why = "Nothing settles: it goes anywhere and stays where it is let go";
+                let fields = ui::disable_unless_why(ui, !still, why, |ui| {
                     self.timing_fields(ui, ("settle", id), f.settle, w, false)
                 });
                 if fields.inner.is_some() || pressed_in(ui, fields.response.rect) {
@@ -7682,16 +7683,6 @@ impl MastikApp {
                 }
                 if let Some(t) = fields.inner {
                     *next = Some((with(&|f| f.settle = t), "Dragging"));
-                }
-                if still {
-                    ui.interact(
-                        fields.response.rect,
-                        ui.scope_id().with(("settle-still", id)),
-                        egui::Sense::hover(),
-                    )
-                    .on_hover_text(
-                        "Nothing settles: it goes anywhere and stays where it is let go",
-                    );
                 }
             });
         });

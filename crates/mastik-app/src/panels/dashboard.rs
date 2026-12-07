@@ -5573,7 +5573,10 @@ impl MastikApp {
                     settings::FIELD_H,
                     FieldButton::enabled_if(can_open),
                 )
-                .on_hover_text("Open the library folder")
+                .on_hover_text(match can_open {
+                    true => "Open the library folder",
+                    false => "No folder at this path",
+                })
                 .clicked()
                     && can_open
                 {

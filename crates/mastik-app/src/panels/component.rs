@@ -793,7 +793,8 @@ impl MastikApp {
         area.id = Some(edit_id);
         let resp = ui
             .add_enabled_ui(!private, |ui| ui::text_area(ui, &mut text, area))
-            .inner;
+            .inner
+            .on_disabled_hover_text(crate::private::DECLINE_EDIT);
         if let Some(typed) = ui::Draft::follow(&mut self.desc_edit, &resp, id, &text) {
             let text = typed.trim().to_string();
             if text != saved {

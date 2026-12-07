@@ -1213,7 +1213,7 @@ fn mode_row(ui: &mut egui::Ui, p: &mut Playing, i: usize, row: &mastik_play::Mod
             .iter()
             .find(|(m, _)| *m == row.current)
             .map_or(String::new(), |(_, n)| n.clone());
-        let r = ui.add_enabled_ui(!row.screen_sets, |ui| {
+        let r = ui::disable_unless(ui, !row.screen_sets, |ui| {
             ui::fitted_combo(ui, ("play-mode", i), field, &shown, &shown, |ui| {
                 ui::menu_rows(ui);
                 for (m, n) in &row.modes {

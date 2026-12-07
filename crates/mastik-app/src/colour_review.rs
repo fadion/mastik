@@ -1074,9 +1074,13 @@ fn foot(
                 }
                 let row = ui::MenuRow::new("", "Merge into a new variable…")
                     .selected(new_var)
-                    .enabled(!bound)
-                    .accel(bound.then_some("The group has a variable"));
-                if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() && !bound {
+                    .enabled(!bound);
+                let resp = ui::menu_row(ui, row, ui::MENU_ROW_H);
+                let resp = match bound {
+                    true => resp.on_hover_text("The group has a variable"),
+                    false => resp,
+                };
+                if resp.clicked() && !bound {
                     *act = Some(Act::Choose(true));
                 }
             });

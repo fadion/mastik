@@ -2888,12 +2888,8 @@ impl MastikApp {
                 .to_string(),
         };
         // A chart style holds the palette: shown disabled, saying where it is
-        // from, while the series' own swatches below stay live.
+        // from on hover, while the series' own swatches below stay live.
         let locked = self.chart_look_locked(id);
-        let shown = match locked {
-            true => "From the style · Detach to edit".to_string(),
-            false => shown,
-        };
         enum Pick {
             Palette(Palette),
             Group(usize),
@@ -2905,7 +2901,7 @@ impl MastikApp {
             // A bound face names its group, too long to share the face.
             .filter(|c| c.id == id && !locked && bound.is_none())
             .map(|c| c.colours);
-        ui::disable_unless(ui, !locked, |ui| {
+        ui::disable_unless_why(ui, !locked, "From the style · Detach to edit", |ui| {
             // The Series eyebrow above names the block; the face needs no label.
             ui.scope(|ui| {
                 ui::combo_height(ui);
@@ -7467,8 +7463,8 @@ mod tests {
         assert!(drawn(&out, "Clean"), "its summary, the nearest preset");
         assert!(drawn(&out, "Revenue"), "Data stays live");
         assert!(
-            drawn(&out, "From the style · Detach to edit"),
-            "the palette is the style's"
+            drawn(&out, "Mastik"),
+            "the held palette still names itself; the lock is its tooltip"
         );
         app.chart_tab = ChartTab::Marks;
         for _ in 0..3 {

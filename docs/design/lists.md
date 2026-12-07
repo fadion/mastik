@@ -349,7 +349,8 @@ step.
   *Remove this test*; a second `ui::CARD_ROW_GAP` parts one test from the next, as between two
   strokes. A test reading a gone column carries *This test reads a column the table no
   longer has, so it passes every row*. *Add test* (`ui::action_button`, `icon::PLUS`) adds *is*
-  on the first column, offered under `MAX_TESTS`; then *6 of 24 rows pass here*
+  on the first column; at `MAX_TESTS`, or on a table with no columns, it is shown dimmed with
+  that reason; then *6 of 24 rows pass here*
   (`ui::selection_note`). Undo step *List filter*.
 - **Sort** (its head noting the first sort column's name, `ui::fold_rule_noted`) — `ui::labelled`
   *Sort by* and *Then by* rows, each a column combo with *None*, which removes that key and any

@@ -1110,8 +1110,8 @@ impl MastikApp {
                     ui.spacing_mut().button_padding.y = 0.0;
                     let mut scale = spec.scale;
                     let live = spec.scale_applies();
-                    // `live` in the id: the vector note's one-line popup would
-                    // otherwise leave the list short, as egui popups never grow back.
+                    // `live` in the id, so the dimmed face never shares the live
+                    // list's popup state.
                     let combo = egui::ComboBox::from_id_salt(("export-scale", index, live))
                         .icon(ui::combo_chevron)
                         .width(SCALE_W)
@@ -1153,19 +1153,8 @@ impl MastikApp {
                     } else {
                         // Dimmed and still there, holding its value: hiding it would
                         // move its neighbours, resetting it would lose the setting.
-                        combo
-                            .show_ui(ui, |ui| {
-                                ui.label(
-                                    egui::RichText::new(format!(
-                                        "{} has no pixels to scale",
-                                        spec.format.label()
-                                    ))
-                                    .size(ui::SMALL_PT)
-                                    .color(theme::text::faint()),
-                                );
-                            })
-                            .response
-                            .on_hover_text("A vector file has no resolution");
+                        let why = "A vector file has no pixels to scale";
+                        ui::disable_unless_why(ui, false, why, |ui| combo.show_ui(ui, |_| {}));
                     }
                     if scale != spec.scale {
                         out.edited = Some(ExportSpec {
