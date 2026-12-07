@@ -498,7 +498,7 @@ fn value_text(v: &Value) -> Option<String> {
     match v {
         Value::Color(_) => None,
         Value::Number(n) => Some(crate::panels::variables::number_text(*n)),
-        Value::Boolean(b) => Some(if *b { "true" } else { "false" }.to_string()),
+        Value::Boolean(b) => Some(crate::panels::binding::bool_word(*b).into()),
         Value::String(s) => Some(crate::panels::variables::string_text(s)),
     }
 }
@@ -667,6 +667,21 @@ mod tests {
     const WHITE: Color = Color::from_rgba8(255, 255, 255, 255);
     const NAVY: Color = Color::from_rgba8(10, 20, 80, 255);
     const DUSK: Color = Color::from_rgba8(120, 60, 140, 255);
+
+    /// The kit review and the player's state card write a boolean as the browser
+    /// and the chips do, *True* and *False*.
+    /// flip: `value_text` writing `b.to_string()` → fails at "kit review";
+    /// `player::value_words` writing it → fails at "state card".
+    #[test]
+    fn a_boolean_reads_true_or_false_in_the_review_and_the_player() {
+        let words = |b| crate::panels::binding::bool_word(b).to_string();
+        for b in [true, false] {
+            assert_eq!(value_text(&Value::Boolean(b)), Some(words(b)), "kit review");
+            let card = crate::player::value_words(&Value::Boolean(b));
+            assert_eq!(card, words(b), "state card");
+        }
+        assert_eq!(words(true), "True");
+    }
 
     fn bound(var: VarId) -> Vec<mastik_core::Keyed<Fill>> {
         keyed_by_position([Fill {

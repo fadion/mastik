@@ -602,7 +602,8 @@ pub(crate) fn chip_tip(doc: &mastik_core::Document, at: NodeId, var: VarId) -> S
     }
 }
 
-/// A boolean variable's value as the browser and the chips write it (§15 D1059).
+/// A boolean variable's value as every surface writes it in words: the browser,
+/// the chips, the kit review and the player's state card.
 pub(crate) fn bool_word(b: bool) -> &'static str {
     if b { "True" } else { "False" }
 }

@@ -1309,7 +1309,7 @@ pub(crate) fn value_words(v: &Value) -> String {
         }
         Value::Number(n) => number_text(*n),
         Value::String(s) => s.clone(),
-        Value::Boolean(b) => b.to_string(),
+        Value::Boolean(b) => crate::panels::binding::bool_word(*b).into(),
     }
 }
 
