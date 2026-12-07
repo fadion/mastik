@@ -339,7 +339,8 @@ fn cubic(seg: PathSeg) -> CubicBez {
     }
 }
 
-/// `path`'s subpaths as runs, dropping segments with no length.
+/// `path`'s subpaths as runs, dropping segments with no length: those whose
+/// every point sits on the first.
 fn runs(path: &BezPath) -> Vec<Run> {
     crate::geometry::subpaths(path)
         .into_iter()
@@ -348,7 +349,7 @@ fn runs(path: &BezPath) -> Vec<Run> {
             let segs: Vec<CubicBez> = sub
                 .segments()
                 .map(cubic)
-                .filter(|c| c.p0.distance(c.p3) > 1e-9 || c.p0.distance(c.p1) > 1e-9)
+                .filter(|c| [c.p1, c.p2, c.p3].iter().any(|p| c.p0.distance(*p) > 1e-9))
                 .collect();
             (!segs.is_empty()).then_some(Run { segs, closed })
         })
@@ -837,4 +838,30 @@ pub fn blend(
         });
     }
     Ok((Transaction(ops), group))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cubic whose only point off its start is the second control point is
+    /// kept, as Apply brush's `runs` keeps it.
+    /// flip: `runs` testing only `p1` and `p3` → fails at the `kept.len()` assert.
+    #[test]
+    fn runs_keep_a_cubic_off_its_start_only_at_p2() {
+        let o = Point::new(10.0, 10.0);
+        let mut path = BezPath::new();
+        path.move_to(o);
+        path.curve_to(o, Point::new(40.0, 10.0), o);
+        let kept = runs(&path);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].segs.len(), 1);
+        let mut still = BezPath::new();
+        still.move_to(o);
+        still.curve_to(o, o, o);
+        assert!(
+            runs(&still).is_empty(),
+            "a cubic all on one point has no length"
+        );
+    }
 }
