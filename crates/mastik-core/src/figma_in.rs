@@ -1276,7 +1276,7 @@ impl Builder<'_> {
         }
         if missing > 0 {
             self.count(
-                "Instances of components not in the file",
+                "Instances whose main is not in the file",
                 missing,
                 "",
                 "Kept as plain layers",
@@ -1284,7 +1284,7 @@ impl Builder<'_> {
         }
         if unmatched > 0 {
             self.count(
-                "Instances whose layers are not their component's",
+                "Instances whose layers are not their main's",
                 unmatched,
                 "",
                 "Kept as plain layers",
@@ -1299,7 +1299,7 @@ impl Builder<'_> {
                 .collect();
             self.commit(mains)?;
             self.count(
-                "Instances that did not match their component",
+                "Instances that did not match their main",
                 linked,
                 "",
                 "Kept as plain layers",

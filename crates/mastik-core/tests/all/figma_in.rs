@@ -866,7 +866,7 @@ fn an_instance_is_linked_through_its_ids() {
     );
     assert_eq!(doc.get(one(doc, "6:1")).unwrap().link(), None);
     let rows: Vec<&str> = r.report.iter().map(|u| u.what).collect();
-    assert_eq!(rows, ["Instances of components not in the file"]);
+    assert_eq!(rows, ["Instances whose main is not in the file"]);
 }
 
 /// A component holding another's instance, and an instance of it: every copy
