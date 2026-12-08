@@ -1,0 +1,1608 @@
+//! The Transform card, for one layer and for several: position, size, a line's
+//! length, rotation, skew and scale, the quarter-turn row, and the override marks.
+
+use super::*;
+
+impl MastikApp {
+    /// One row of a Transform card, identified by name rather than position.
+    ///
+    /// A row that comes and goes would otherwise renumber every row beneath it, and a
+    /// `DragValue`'s half-typed text would pass to the wrong field. `UiBuilder::scope_id`,
+    /// not `id_salt`, as in `carried_unit`.
+    pub(super) fn transform_row<R>(
+        ui: &mut egui::Ui,
+        name: &'static str,
+        body: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> R {
+        let id = ui.scope_id().with(name);
+        // Wraps a `horizontal`: a bare `scope_builder` inherits the parent's whole `max_rect`.
+        ui.scope_builder(egui::UiBuilder::new().scope_id(id), |ui| {
+            ui.horizontal(body).inner
+        })
+        .inner
+    }
+
+    /// A third of a Transform row, measured at the row's start before its
+    /// two gaps are charged: the angle row's rotation, skew and scale.
+    fn third(ui: &egui::Ui) -> egui::Vec2 {
+        egui::vec2(
+            (ui.available_width() - 2.0 * ui::CARD_COL_GAP) / 3.0,
+            ui::CONTROL_H,
+        )
+    }
+
+    /// Whether a canvas handle drag is scaling the selection right now — the one
+    /// state in which the Scale field is a readout rather than a control.
+    fn canvas_scaling(&self) -> bool {
+        self.tool == crate::tools::Tool::Scale
+            && matches!(self.drag, crate::preview::Drag::Resize { .. })
+    }
+
+    /// The outermost members of the selection and the world box they share — the
+    /// reduction `align_target` makes, and the box `scale_field` and multi W/H resize.
+    pub(crate) fn selection_union(&self) -> Option<(Vec<NodeId>, mastik_core::kurbo::Rect)> {
+        let roots = build::outermost(&self.session.doc, self.session.selection.ids());
+        let union = roots
+            .iter()
+            .filter_map(|id| self.session.resolved.world_bounds(*id))
+            .reduce(|a, b| a.union(b))?;
+        Some((roots, union))
+    }
+
+    /// `pct` per cent of the selection's union box, photographically, holding the
+    /// box's top-left.
+    ///
+    /// A method rather than the row's body so a test can reach what the field
+    /// decides: which box, which anchor, which verb.
+    pub(crate) fn scale_tx(&self, pct: f64) -> Option<Transaction> {
+        let (roots, union) = self.selection_union()?;
+        let s = pct / 100.0;
+        Some(tools::resize_selection(
+            &self.session.doc,
+            &self.session.resolved,
+            &roots,
+            // The upright union, the box this panel reports.
+            tools::SelectionBox::upright(union),
+            // Holds the top-left, as the W and H fields do.
+            Handle::BottomRight,
+            Point::new(
+                union.min_x() + union.width() * s,
+                union.min_y() + union.height() * s,
+            ),
+            tools::Resize {
+                keep_ratio: false,
+                symmetric: false,
+                scaling: tools::Scaling::Photographic,
+            },
+        ))
+    }
+
+    /// The outermost selected layers several layers' Scale keys off the design
+    /// time: `Ok` all of them when each is on the scope's timeline and may key
+    /// its scale, `Ok` none when none is on it (the design scales, as for one
+    /// layer off the timeline), else `Err` why the field is disabled.
+    pub(crate) fn several_scale_keys(&self) -> Result<Vec<NodeId>, String> {
+        let doc = &self.session.doc;
+        let name = |id: NodeId| {
+            doc.get(id)
+                .map_or_else(String::new, |n| n.name().to_string())
+        };
+        let mut on = Vec::new();
+        let mut off = None;
+        for id in mastik_core::build::outermost(doc, self.session.selection.ids()) {
+            match self.key_mark(id, MotionProperty::ScaleX) {
+                Some(ui::KeyMark::Refused(why)) => {
+                    return Err(format!("Not keyable on {}: {why}", name(id)));
+                }
+                Some(_) => on.push(id),
+                None => off = off.or(Some(id)),
+            }
+        }
+        match off {
+            Some(id) if !on.is_empty() => Err(format!(
+                "Off the design time, scale keys each layer, and {} is not on this timeline",
+                name(id)
+            )),
+            _ => Ok(on),
+        }
+    }
+
+    /// Each of `ids` keyed at the playhead to its scale there times `pct` per
+    /// cent, each axis its own, about its own origin
+    /// ([`crate::motion::scale_keys`]), in one edit.
+    fn several_scale_tx(&mut self, ids: &[NodeId], pct: f64) -> Transaction {
+        let Some(cx) = crate::motion::Ctx::of(&self.session.doc, &self.session.motion) else {
+            return Transaction::default();
+        };
+        let mut ops = Vec::new();
+        for &id in ids {
+            let axis = |p| {
+                let now =
+                    crate::motion::value_at(&self.session.doc, cx.owner, id, p, f64::from(cx.at))
+                        .and_then(|v| v.number())
+                        .unwrap_or(1.0);
+                (now * pct / 100.0).max(0.01)
+            };
+            let factor = [axis(MotionProperty::ScaleX), axis(MotionProperty::ScaleY)];
+            match crate::motion::scale_keys(
+                &self.session.doc,
+                &self.session.resolved,
+                &mut self.session.ids,
+                cx,
+                id,
+                factor,
+            ) {
+                Ok(tx) => ops.extend(tx.0),
+                Err(why) => {
+                    self.session.info(why);
+                    return Transaction::default();
+                }
+            }
+        }
+        Transaction(ops)
+    }
+
+    /// The Transform card's Scale, the third of its angle row: in Motion mode,
+    /// off the design time, for a layer on the timeline, `node`'s scale track
+    /// at the playhead ([`Self::motion_scale_field`]); otherwise a percentage,
+    /// back at 100 once applied, of each layer's scale keyed at the playhead
+    /// over several layers there ([`Self::several_scale_keys`]), else of the
+    /// selection's union box, photographically (strokes, radii and type too).
+    pub(super) fn scale_field(
+        &mut self,
+        ui: &mut egui::Ui,
+        size: egui::Vec2,
+        node: Option<NodeId>,
+    ) -> egui::Response {
+        let off_design = crate::motion::Ctx::of(&self.session.doc, &self.session.motion)
+            .is_some_and(|cx| cx.at != cx.design_ms);
+        if let Some(id) = node
+            && off_design
+            && let Some(resp) = self.motion_scale_field(ui, size, id)
+        {
+            return resp;
+        }
+        // Off the design time several layers key their scale, each its own.
+        let several = match node.is_none() && off_design {
+            true => self.several_scale_keys(),
+            false => Ok(Vec::new()),
+        };
+        let keys = several.clone().unwrap_or_default();
+        let some = self.selection_union().is_some() && several.is_ok();
+        let mut pct = self.scale_pct;
+        let resp = ui::disable_unless(ui, some, |ui| {
+            value_field(
+                ui,
+                size,
+                Prefix::Icon(icon::RESIZE),
+                &mut pct,
+                // Whole units: this resets to 100 after every commit.
+                Scrub::whole(0.5).range(1.0..=10_000.0),
+                |d| d.suffix("%").custom_formatter(ui::number(2)),
+            )
+        })
+        .inner
+        .on_hover_text(match keys.is_empty() {
+            true => "Scale the selection — strokes, corner radii and type scale with it",
+            false => "Scale each layer at the playhead — type, strokes and radii grow with it",
+        });
+        let resp = match &several {
+            Err(why) => resp.on_disabled_hover_text(why.as_str()),
+            Ok(_) => resp,
+        };
+        self.scale_pct = pct;
+        // At 100 there is nothing to apply, and `scale_tx` walks every descendant:
+        // the valve still runs, on an empty edit, so its latch sees every frame.
+        let tx = match (pct - 100.0).abs() > 1e-9 {
+            true if !keys.is_empty() => Some(self.several_scale_tx(&keys, pct)),
+            true => self.scale_tx(pct),
+            false => some.then(Transaction::default),
+        };
+        if let Some(tx) = tx {
+            let (name, glyph) = match keys.is_empty() {
+                true => ("Scale", icon::RESIZE),
+                false => ("Key scale", icon::KEYFRAME),
+            };
+            self.named_valve(name, glyph, &resp, tx);
+        }
+        // Back to 100 once the valve has closed (`pct` applies to the committed
+        // box every frame), and not while a canvas handle drag writes the readout.
+        if !resp.dragged() && !resp.has_focus() && !self.canvas_scaling() {
+            self.scale_pct = 100.0;
+        }
+        resp
+    }
+
+    /// The Transform panel for several layers at once.
+    ///
+    /// Position and size describe the union box; rotation and skew are a property
+    /// editor over the layers, `Mixed` where they disagree. Dragging rotation
+    /// nudges each layer, typing flattens them; both turn each layer about its own
+    /// origin.
+    pub(super) fn inspector_multi_transform(&mut self, ui: &mut egui::Ui) {
+        let Some(union) = self.multi_union() else {
+            return;
+        };
+        // The pivot toggle arms the set's origin, which the session holds.
+        let action = ui::HeadAction::toggle(
+            icon::CROSSHAIR_SIMPLE,
+            self.show_pivot,
+            true,
+            "Move the selection's transform origin — the point rotation and mirroring turn it about",
+        );
+        // Inert while any member is laid out, or a typed position would move only the free ones.
+        let members =
+            mastik_core::build::outermost(&self.session.doc, self.session.selection.ids());
+        let laid_out = laid_out_xy(&self.session.doc, &members);
+        let toggled = self.panel(ui, "Transform", Some(action), |app, ui| {
+            let fw = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
+            let row = egui::vec2(fw, ui::CONTROL_H);
+            let xy = ui::disable_unless(ui, laid_out.is_none(), |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                    app.multi_number(
+                        ui,
+                        row,
+                        MultiField::X,
+                        Prefix::Text("X"),
+                        Some(union.min_x()),
+                    );
+                    app.multi_number(
+                        ui,
+                        row,
+                        MultiField::Y,
+                        Prefix::Text("Y"),
+                        Some(union.min_y()),
+                    );
+                })
+            });
+            if let Some(why) = laid_out {
+                // Beside the disabled scope, which reports no hover of its own.
+                ui.interact(
+                    xy.response.rect,
+                    ui.scope_id().with("multi-xy-laid-out"),
+                    egui::Sense::hover(),
+                )
+                .on_hover_text(why);
+            }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                // The single-layer panel's split: W as wide as X, H the rest.
+                let rest = egui::vec2(
+                    ui.available_width() - fw - ui::CONTROL_H - ui::CARD_COL_GAP * 2.0,
+                    ui::CONTROL_H,
+                );
+                app.multi_number(
+                    ui,
+                    row,
+                    MultiField::W,
+                    Prefix::Text("W"),
+                    Some(union.width()),
+                );
+                app.multi_number(
+                    ui,
+                    rest,
+                    MultiField::H,
+                    Prefix::Text("H"),
+                    Some(union.height()),
+                );
+                // A set is locked when every member is.
+                let all_locked =
+                    tools::proportions_locked(&app.session.doc, app.session.selection.ids());
+                let glyph = icon::ASPECT_RATIO;
+                if ui::field_button(ui, glyph, ui::CONTROL_H, ui::FieldButton::on_if(all_locked))
+                    .on_hover_text(if all_locked {
+                        "Unlock proportions on every selected layer"
+                    } else {
+                        "Lock proportions — W and H scale together when every layer is locked"
+                    })
+                    .clicked()
+                {
+                    let tx = lock_all_tx(app.session.selection.ids(), !all_locked);
+                    app.session.name_step(
+                        match all_locked {
+                            true => "Unlock proportions",
+                            false => "Lock proportions",
+                        },
+                        glyph,
+                    );
+                    app.commit_edit(tx);
+                }
+            });
+            let rotation = app.shared_angle(MultiField::Rotation);
+            let skew = app.shared_angle(MultiField::Skew);
+            Self::transform_row(ui, "rot", |ui| {
+                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                let third = Self::third(ui);
+                app.multi_number(
+                    ui,
+                    third,
+                    MultiField::Rotation,
+                    Prefix::Icon(icon::ROTATION),
+                    rotation.map(shown_degrees),
+                )
+                .on_hover_text("Rotate every layer about its origin");
+                app.multi_number(
+                    ui,
+                    third,
+                    MultiField::Skew,
+                    Prefix::Icon(icon::SKEW),
+                    skew.map(shown_degrees),
+                )
+                .on_hover_text("Lean every layer sideways");
+                app.scale_field(ui, third, None);
+            });
+            Self::quarters_row(app, ui, TurnScope::Selection);
+        });
+        if toggled {
+            self.show_pivot = !self.show_pivot;
+        }
+    }
+    /// Turn every outermost selected layer a whole quarter about **its own** origin,
+    /// or, with the set's origin placed, the set as one arrangement about it, as
+    /// the canvas ring turns it.
+    ///
+    /// One transaction, so one undo step.
+    pub(crate) fn rotate_selection_quarter(&mut self, angle: f64) {
+        let (doc, res) = (&self.session.doc, &self.session.resolved);
+        if let Some(p) = self.selection_pivot_world() {
+            let roots = build::outermost(doc, self.session.selection.ids());
+            let tx = tools::rotate_selection(doc, res, &roots, p, angle);
+            let before = self.selection_turn_state();
+            if self.commit_edit(tx) {
+                let was = self.session.selection.frame();
+                self.session
+                    .selection
+                    .set_frame(tools::turn_about(p, angle) * was);
+                self.keep_selection_pivot(p);
+                self.note_selection_turn(before);
+            }
+            return;
+        }
+        let mut ops = Vec::new();
+        for id in build::outermost(doc, self.session.selection.ids()) {
+            let Some(pivot) = mastik_core::pivot_world(doc, res, id) else {
+                continue;
+            };
+            ops.extend(tools::rotate_node(doc, res, id, pivot, angle).0);
+        }
+        self.commit_edit(Transaction(ops));
+    }
+    /// The Transform card's five buttons — two quarter turns, the two mirrors, then
+    /// *Repeat…*, lit while its card is up.
+    ///
+    /// One row for both cards, scoped by [`TurnScope`].
+    ///
+    /// Quarter turns compose through `rotate_node` about the committed pivot, not
+    /// the angle field, which would turn a mirrored layer the wrong way; so they
+    /// work over a mixed rotation too.
+    pub(super) fn quarters_row(app: &mut Self, ui: &mut egui::Ui, scope: TurnScope) {
+        Self::transform_row(ui, "quarters", |ui| {
+            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+            let quarter = (ui.available_width() - 4.0 * ui::CARD_COL_GAP) / 5.0;
+            let bw = egui::vec2(quarter, ui::CONTROL_H);
+            let (turn_tips, flip_tips) = match scope {
+                TurnScope::Node(_) => (
+                    ["Rotate 90° counter-clockwise", "Rotate 90° clockwise"],
+                    ["Flip horizontal", "Flip vertical"],
+                ),
+                TurnScope::Selection if app.session.selection.pivot().is_some() => (
+                    [
+                        "Rotate 90° counter-clockwise — the selection about its origin",
+                        "Rotate 90° clockwise — the selection about its origin",
+                    ],
+                    [
+                        "Flip horizontal — the selection swaps sides about its origin",
+                        "Flip vertical — the selection swaps sides about its origin",
+                    ],
+                ),
+                TurnScope::Selection => (
+                    [
+                        "Rotate 90° counter-clockwise — each layer about its own origin",
+                        "Rotate 90° clockwise — each layer about its own origin",
+                    ],
+                    [
+                        "Flip horizontal — the selection swaps sides as one arrangement",
+                        "Flip vertical — the selection swaps sides as one arrangement",
+                    ],
+                ),
+            };
+            for (i, (glyph, turn)) in [
+                (icon::ROTATE_LEFT, -std::f64::consts::FRAC_PI_2),
+                (icon::ROTATE_RIGHT, std::f64::consts::FRAC_PI_2),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if ui::field_button_sized(ui, glyph, bw, ui::FieldButton::Off)
+                    .on_hover_text(crate::input::tip(
+                        turn_tips[i],
+                        crate::input::Action::RotateQuarter(turn > 0.0),
+                    ))
+                    .clicked()
+                {
+                    app.name_action(crate::input::Action::RotateQuarter(turn > 0.0));
+                    match scope {
+                        TurnScope::Node(id) => app.rotate_quarter(id, turn),
+                        TurnScope::Selection => app.rotate_selection_quarter(turn),
+                    }
+                }
+            }
+            for (i, (glyph, axis)) in [
+                (icon::FLIP_HORIZONTAL, Axis::X),
+                (icon::FLIP_VERTICAL, Axis::Y),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if ui::field_button_sized(ui, glyph, bw, ui::FieldButton::Off)
+                    .on_hover_text(crate::input::tip(
+                        flip_tips[i],
+                        crate::input::Action::Flip(axis),
+                    ))
+                    .clicked()
+                {
+                    app.name_action(crate::input::Action::Flip(axis));
+                    app.flip(axis);
+                }
+            }
+            let state = match (app.repeat_refusal(), app.repeat.open) {
+                (Some(_), _) => ui::FieldButton::Disabled,
+                (None, true) => ui::FieldButton::On,
+                (None, false) => ui::FieldButton::Off,
+            };
+            let tip = app.repeat_refusal().unwrap_or("Repeat…");
+            let glyph = crate::repeat::way_glyph(app.repeat_door_way());
+            if ui::field_button_sized(ui, glyph, bw, state)
+                .on_hover_text(tip)
+                .clicked()
+                && state != ui::FieldButton::Disabled
+            {
+                match app.repeat.open {
+                    true => app.close_repeat(),
+                    false => app.open_repeat(),
+                }
+            }
+        });
+    }
+    /// The world box the selection occupies, from the **committed** tree.
+    ///
+    /// Committed, not previewed: it is the base a drag measures its total against
+    /// (`MastikApp::multi_transform_drag`), or the gesture would run away.
+    pub(super) fn multi_union(&self) -> Option<Rect> {
+        self.selection_union().map(|(_, union)| union)
+    }
+    /// The rotation (or skew) every selected layer shares, in radians, or `None`
+    /// when they differ — which is what shows as `Mixed`.
+    pub(super) fn shared_angle(&self, which: MultiField) -> Option<f64> {
+        /// Half a tenth of a degree: below what the field can show.
+        const EPS: f64 = 0.000_87;
+        let mut shared: Option<f64> = None;
+        for id in build::outermost(&self.session.doc, self.session.selection.ids()) {
+            let world = self.session.resolved.world_transform(id)?;
+            let o = build::Basis::of(world).orientation;
+            let v = match which {
+                MultiField::Skew => o.skew,
+                _ => o.angle,
+            };
+            match shared {
+                None => shared = Some(v),
+                Some(s) if (s - v).abs() <= EPS => {}
+                Some(_) => return None,
+            }
+        }
+        shared
+    }
+    /// One field of the multi-selection Transform panel, from reading the value
+    /// through to committing the edit.
+    ///
+    /// `base` is `None` only for disagreeing rotation or skew; it still drags,
+    /// saying `Mixed`. Returns the field's `Response` for tests.
+    pub(super) fn multi_number(
+        &mut self,
+        ui: &mut egui::Ui,
+        size: egui::Vec2,
+        field: MultiField,
+        prefix: Prefix,
+        base: Option<f64>,
+    ) -> egui::Response {
+        let angular = matches!(field, MultiField::Rotation | MultiField::Skew);
+        // The total dragged so far; zero unless the drag in flight is this field's.
+        let live = self
+            .multi_transform_drag
+            .filter(|(f, _)| *f == field)
+            .map_or(0.0, |(_, d)| d);
+        let mut shown = base.unwrap_or(0.0) + live;
+        let before = shown;
+        let mixed = base.is_none();
+        let (unit, digits) = if angular {
+            ("°", ANGLE_DIGITS)
+        } else {
+            ("", 2)
+        };
+        let resp = value_field(ui, size, prefix, &mut shown, Scrub::whole(0.5), move |d| {
+            d.custom_formatter(move |v, _| {
+                if mixed {
+                    "Mixed".to_string()
+                } else {
+                    format!("{}{unit}", crate::ui::number(digits)(v, 0..=0))
+                }
+            })
+            // `field_math::eval` drops the degree sign when the text is parsed back.
+        });
+        let step = shown - before;
+        let dragging = resp.dragged();
+        let delta = if dragging { live + step } else { live };
+        if dragging {
+            self.multi_transform_drag = Some((field, delta));
+        }
+        // Before the early return below, which would strand the total.
+        if self.gesture_cancelled {
+            self.multi_transform_drag = None;
+            return resp;
+        }
+        // A W or H edit recurses into every descendant, so skip building while idle.
+        if !ui::interacting(&resp) {
+            return resp;
+        }
+        // A typed value is absolute, and remembered under the widget's id: the
+        // valve's commit frame arrives one frame before the typed number does.
+        let typed_key = resp.id.with("multi-typed");
+        let pending = resp
+            .ctx
+            .data(|d| d.get_temp::<Option<f64>>(typed_key))
+            .flatten();
+        let edit = if dragging || resp.drag_stopped() {
+            MultiEdit::Nudge(delta)
+        } else if step != 0.0 {
+            resp.ctx.data_mut(|d| d.insert_temp(typed_key, Some(shown)));
+            MultiEdit::Absolute(shown)
+        } else if let Some(v) = pending {
+            MultiEdit::Absolute(v)
+        } else {
+            MultiEdit::Nudge(delta)
+        };
+        let tx = self.multi_transform_tx(field, edit);
+        let (verb, glyph) = match field {
+            MultiField::X | MultiField::Y => ("Move", icon::ARROWS_OUT_CARDINAL),
+            MultiField::W | MultiField::H => ("Resize", icon::ARROWS_OUT),
+            MultiField::Rotation => ("Rotate", icon::ROTATION),
+            MultiField::Skew => ("Skew", icon::SKEW),
+        };
+        self.session.name_step(verb, glyph);
+        self.multi_valve(&resp, tx);
+        // Taken by the valve's commit, or left by an idle frame for nothing else to take.
+        self.session.forget_step_name();
+        // Only the fields that move the selection keep it on screen.
+        if matches!(field, MultiField::X | MultiField::Y) {
+            self.reveal_selection();
+        }
+        resp
+    }
+    /// Preview→commit for a multi-selection Transform field, clearing the drag
+    /// total once the gesture is over.
+    ///
+    /// Not [`MastikApp::edit_valve`] because the drag total must outlive the
+    /// drag's frames but not the drag. Otherwise it is that valve in the same
+    /// order: engagement latch (commit on its falling edge), chrome-hide note,
+    /// then preview or commit.
+    fn multi_valve(&mut self, resp: &egui::Response, tx: Transaction) {
+        // Read before anything can bail: a cancelled frame must spend the
+        // transition, or the next frame commits what the cancel threw away.
+        let engaged = resp.dragged() || resp.has_focus();
+        let was_engaged = resp.ctx.data_mut(|d| {
+            let id = resp.id.with("multi-valve-engaged");
+            let was = d.get_temp::<bool>(id).unwrap_or(false);
+            d.insert_temp(id, engaged);
+            was
+        });
+        if self.gesture_cancelled {
+            self.multi_transform_drag = None;
+            return;
+        }
+        // Noted every frame, not only on commit, so the chrome hides during the scrub.
+        self.note_edit(Some(resp), &tx);
+        if engaged {
+            self.session.set_preview(&tx);
+        } else if was_engaged {
+            // Escape abandons the edit; `cancel_gesture` cannot cover this, its gate
+            // runs before the panels.
+            if !resp.ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.commit_edit(tx);
+            }
+            // Not `clear_preview`, which would also drop a live text session's content.
+            self.session.clear_gesture_preview();
+            self.multi_transform_drag = None;
+            resp.ctx
+                .data_mut(|d| d.insert_temp::<Option<f64>>(resp.id.with("multi-typed"), None));
+        }
+    }
+    /// The transaction one multi-selection Transform edit produces.
+    ///
+    /// Always built from the committed document, so every frame of a drag,
+    /// release included, produces the same transaction for the same total.
+    pub(super) fn multi_transform_tx(&self, field: MultiField, edit: MultiEdit) -> Transaction {
+        let (doc, res) = (&self.session.doc, &self.session.resolved);
+        let roots = build::outermost(doc, self.session.selection.ids());
+        let Some(union) = self.multi_union() else {
+            return Transaction(Vec::new());
+        };
+        let to = |now: f64| match edit {
+            MultiEdit::Absolute(v) => v,
+            MultiEdit::Nudge(d) => now + d,
+        };
+        // The builders emit one op per member unconditionally.
+        let unmoved = |d: f64| d == 0.0;
+        match field {
+            MultiField::X => {
+                let d = to(union.min_x()) - union.min_x();
+                if unmoved(d) {
+                    return Transaction(Vec::new());
+                }
+                build::move_by_world(doc, res, &roots, Vec2::new(d, 0.0)).unwrap_or_default()
+            }
+            MultiField::Y => {
+                let d = to(union.min_y()) - union.min_y();
+                if unmoved(d) {
+                    return Transaction(Vec::new());
+                }
+                build::move_by_world(doc, res, &roots, Vec2::new(0.0, d)).unwrap_or_default()
+            }
+            // Scaled from the box's top-left, keeping proportions when every
+            // member is locked (`tools::proportions_locked`), as the handles do.
+            MultiField::W | MultiField::H => {
+                let now = Size::new(union.width(), union.height());
+                let drove_x = matches!(field, MultiField::W);
+                let asked = if drove_x {
+                    Size::new(to(union.width()).max(1.0), union.height())
+                } else {
+                    Size::new(union.width(), to(union.height()).max(1.0))
+                };
+                let size = if tools::proportions_locked(doc, self.session.selection.ids()) {
+                    tools::paired_size(now, asked, drove_x)
+                } else {
+                    asked
+                };
+                // After the lock, which can turn a zero on one axis into a change.
+                if size == now {
+                    return Transaction(Vec::new());
+                }
+                tools::resize_selection(
+                    doc,
+                    res,
+                    &roots,
+                    // The upright union, the box W and H report for a set.
+                    tools::SelectionBox::upright(union),
+                    Handle::BottomRight,
+                    // Both coordinates off `min`, since the lock may pair the axes.
+                    Point::new(union.min_x() + size.width, union.min_y() + size.height),
+                    tools::Resize::geometry(false, false),
+                )
+            }
+            MultiField::Rotation | MultiField::Skew => self.multi_angle_tx(&roots, field, edit),
+        }
+    }
+    /// Rotation and skew across the selection, per layer and about each layer's
+    /// own origin.
+    ///
+    /// A nudge adds to each layer's own value, so differences survive; an absolute
+    /// lands every layer on the number. The scale is carried through, or a layer
+    /// under a sheared ancestor would resize on every nudge.
+    fn multi_angle_tx(&self, roots: &[NodeId], field: MultiField, edit: MultiEdit) -> Transaction {
+        let mut ops = Vec::new();
+        for id in roots {
+            let Some(world) = self.session.resolved.world_transform(*id) else {
+                continue;
+            };
+            let [_, _, _, _, e, f] = world.as_coeffs();
+            // `exact`, because this rebuilds the transform: a lossy basis would
+            // collapse a rank-1 layer. Such a member is skipped.
+            let Some(split) = build::Basis::exact(world) else {
+                continue;
+            };
+            let mut o = split.orientation;
+            let now = if field == MultiField::Skew {
+                o.skew
+            } else {
+                o.angle
+            };
+            let next = match edit {
+                MultiEdit::Absolute(v) => v.to_radians(),
+                MultiEdit::Nudge(d) => now + d.to_radians(),
+            };
+            if field == MultiField::Skew {
+                o.skew = next.clamp(-tools::MAX_SKEW, tools::MAX_SKEW);
+            } else {
+                o.angle = next;
+            }
+            let target = Affine::translate(Vec2::new(e, f))
+                * o.to_affine()
+                * Affine::scale_non_uniform(split.scale.x, split.scale.y);
+            // An unedited defocus arrives as a zero nudge.
+            for op in self.place_at(*id, target).0 {
+                let unchanged = matches!(
+                    (&op, self.session.doc.get(*id)),
+                    (Operation::SetTransform { transform, .. }, Some(node))
+                        if transform.as_coeffs()
+                            == self.session.resolved.used_local_of(node).as_coeffs()
+                );
+                if !unchanged {
+                    ops.push(op);
+                }
+            }
+        }
+        Transaction(ops)
+    }
+
+    /// The Transform card's override marks for `id`: which of X, Y, rotation, W
+    /// and H an instance's copy holds differently from its source, each with its
+    /// reset and a tooltip naming what the field will then read.
+    ///
+    /// Compared on stored local values, never the world readings; the tip
+    /// re-projects through the copy's parent. An instance root's placement is its
+    /// own (`reset::placement_is_own`), so it gets no X, Y or rotation mark.
+    pub(super) fn transform_marks(
+        &self,
+        id: NodeId,
+        world: [f64; 6],
+        box_min: Point,
+    ) -> TransformMarks {
+        let doc = &self.session.doc;
+        // Placement and size compare with the slot (`reset::slot_source_of`), so a
+        // swapped copy stays in its slot; text sizing and a line's end compare with `content`.
+        let (Some(copy), Some(src), Some(content)) = (
+            doc.get(id),
+            mastik_core::reset::slot_source_of(doc, id).and_then(|s| doc.get(s)),
+            mastik_core::reset::source_of(doc, id).and_then(|s| doc.get(s)),
+        ) else {
+            return TransformMarks::default();
+        };
+        let num = super::super::overrides::mark_num;
+        let mut marks = TransformMarks::default();
+        let cur = copy.transform().as_coeffs();
+        let theirs = src.transform().as_coeffs();
+        let parent = Affine::new(world) * copy.transform().inverse();
+        // A placement reset carries the main's insets on its axis: for a pinned
+        // layer they are the placement, or `keep_insets` would re-pin it where it was.
+        let own_place = mastik_core::reset::placement_is_own(doc, id);
+        let mine_in = *copy.insets();
+        let main_in = if own_place { mine_in } else { *src.insets() };
+        let insets = |horizontal: bool, vertical: bool| {
+            let mut i = mine_in;
+            if horizontal {
+                i.left = main_in.left;
+                i.right = main_in.right;
+                i.margin_auto.left = main_in.margin_auto.left;
+                i.margin_auto.right = main_in.margin_auto.right;
+            }
+            if vertical {
+                i.top = main_in.top;
+                i.bottom = main_in.bottom;
+                i.margin_auto.top = main_in.margin_auto.top;
+                i.margin_auto.bottom = main_in.margin_auto.bottom;
+            }
+            Operation::SetInsets { id, insets: i }
+        };
+        let set = |c: [f64; 6], horizontal: bool, vertical: bool| {
+            Transaction(vec![
+                Operation::SetTransform {
+                    id,
+                    transform: Affine::new(c),
+                },
+                insets(horizontal, vertical),
+            ])
+        };
+        // On a pinned layer differing insets *are* the axis's placement.
+        let pinned_differs = |horizontal: bool| {
+            if horizontal {
+                (
+                    mine_in.left,
+                    mine_in.right,
+                    mine_in.margin_auto.left,
+                    mine_in.margin_auto.right,
+                ) != (
+                    main_in.left,
+                    main_in.right,
+                    main_in.margin_auto.left,
+                    main_in.margin_auto.right,
+                )
+            } else {
+                (
+                    mine_in.top,
+                    mine_in.bottom,
+                    mine_in.margin_auto.top,
+                    mine_in.margin_auto.bottom,
+                ) != (
+                    main_in.top,
+                    main_in.bottom,
+                    main_in.margin_auto.top,
+                    main_in.margin_auto.bottom,
+                )
+            }
+        };
+        if !own_place {
+            for (axis, slot) in [(4usize, &mut marks.x), (5, &mut marks.y)] {
+                if cur[axis] != theirs[axis] || pinned_differs(axis == 4) {
+                    let mut c = cur;
+                    c[axis] = theirs[axis];
+                    let shown = parent * Affine::new(c) * box_min;
+                    let v = if axis == 4 { shown.x } else { shown.y };
+                    *slot = Some(Mark {
+                        tip: format!("Reset to main · {}", num(v)),
+                        tx: set(c, axis == 4, axis == 5),
+                    });
+                }
+            }
+            if cur[..4] != theirs[..4] {
+                // The main's basis, translation rebuilt so the pivot stays put.
+                let pv = self.session.preview_pivot(id).unwrap_or(Point::ZERO);
+                let held = Affine::new(cur) * pv;
+                let turned =
+                    Affine::new([theirs[0], theirs[1], theirs[2], theirs[3], 0.0, 0.0]) * pv;
+                let c = [
+                    theirs[0],
+                    theirs[1],
+                    theirs[2],
+                    theirs[3],
+                    held.x - turned.x,
+                    held.y - turned.y,
+                ];
+                let basis = parent * Affine::new(c);
+                let [a, b, cc, d, ..] = basis.as_coeffs();
+                let angle = build::Basis::of(Affine::new([a, b, cc, d, 0.0, 0.0]))
+                    .orientation
+                    .angle;
+                // The copy's own insets, stated so `keep_insets` stays off.
+                marks.r = Some(Mark {
+                    tip: format!("Reset to main · {}°", num(shown_degrees(angle))),
+                    tx: set(c, false, false),
+                });
+            }
+        }
+        let size_of = |k: &NodeKind| match k {
+            NodeKind::Rect { size, .. }
+            | NodeKind::Ellipse { size, .. }
+            | NodeKind::Polygon { size, .. }
+            | NodeKind::Star { size, .. }
+            | NodeKind::Spiral { size, .. }
+            | NodeKind::Artboard { size, .. } => Some(*size),
+            _ => None,
+        };
+        if let (Some(mine), Some(main)) = (size_of(copy.kind()), size_of(src.kind())) {
+            // A bound axis's literal is 0, so it can differ by its binding alone.
+            let (my_vars, main_vars) = (copy.size_vars(), src.size_vars());
+            let table = doc.variables();
+            let say = |axis: usize, v: f64| match main_vars[axis] {
+                Some(var) => table
+                    .get(var)
+                    .map_or_else(|| "a variable".to_owned(), |x| x.name.clone()),
+                None => num(v),
+            };
+            // A layer pinned both sides is sized by its insets, so a size carries them.
+            let resize = |s: Size, horizontal: bool| {
+                let mut vars = my_vars;
+                let axis = if horizontal { 0 } else { 1 };
+                vars[axis] = main_vars[axis];
+                Transaction(vec![
+                    Operation::SetGeometry {
+                        id,
+                        geometry: GeometryPatch::Size(s),
+                    },
+                    Operation::SetSizeVars { id, vars },
+                    insets(horizontal, !horizontal),
+                ])
+            };
+            if mine.width != main.width || my_vars[0] != main_vars[0] {
+                marks.w = Some(Mark {
+                    tip: format!("Reset to main · {}", say(0, main.width)),
+                    tx: resize(Size::new(main.width, mine.height), true),
+                });
+            }
+            if mine.height != main.height || my_vars[1] != main_vars[1] {
+                marks.h = Some(Mark {
+                    tip: format!("Reset to main · {}", say(1, main.height)),
+                    tx: resize(Size::new(mine.width, main.height), false),
+                });
+            }
+        }
+        // Marked here only where the modes agree; a differing mode is
+        // `typography::sizing_mark`'s.
+        if let (NodeKind::Text { sizing: mine_s, .. }, NodeKind::Text { sizing: main_s, .. }) =
+            (copy.kind(), content.kind())
+        {
+            let resize = |s: TextSizing, horizontal: bool| {
+                Transaction(vec![
+                    Operation::SetGeometry {
+                        id,
+                        geometry: GeometryPatch::TextSizing(s),
+                    },
+                    insets(horizontal, !horizontal),
+                ])
+            };
+            let tip = |v: f64| format!("Reset to main · {}", num(v));
+            match (*mine_s, *main_s) {
+                (TextSizing::AutoHeight(w), TextSizing::AutoHeight(mw)) if w != mw => {
+                    marks.w = Some(Mark {
+                        tip: tip(mw),
+                        tx: resize(TextSizing::AutoHeight(mw), true),
+                    });
+                }
+                (TextSizing::Fixed(s), TextSizing::Fixed(ms)) => {
+                    if s.width != ms.width {
+                        marks.w = Some(Mark {
+                            tip: tip(ms.width),
+                            tx: resize(TextSizing::Fixed(Size::new(ms.width, s.height)), true),
+                        });
+                    }
+                    if s.height != ms.height {
+                        marks.h = Some(Mark {
+                            tip: tip(ms.height),
+                            tx: resize(TextSizing::Fixed(Size::new(s.width, ms.height)), false),
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+        // A line's end is its length (`L`) and its angle (R); each reset writes one
+        // of them, so the two together write the main's end.
+        if let (
+            NodeKind::Line { end: mine_e } | NodeKind::Arc { end: mine_e, .. },
+            NodeKind::Line { end: main_e } | NodeKind::Arc { end: main_e, .. },
+        ) = (copy.kind(), content.kind())
+            && mine_e != main_e
+        {
+            let (len, main_len) = (mine_e.to_vec2().hypot(), main_e.to_vec2().hypot());
+            let reend = |p: Point| {
+                Transaction(vec![
+                    Operation::SetGeometry {
+                        id,
+                        geometry: GeometryPatch::LineEnd(p),
+                    },
+                    insets(false, false),
+                ])
+            };
+            if len != main_len && len > 1e-9 {
+                marks.l = Some(Mark {
+                    tip: format!("Reset to main · {}", num(main_len)),
+                    tx: reend((mine_e.to_vec2() * (main_len / len)).to_point()),
+                });
+            }
+            let (dir, main_dir) = (mine_e.y.atan2(mine_e.x), main_e.y.atan2(main_e.x));
+            // Where the basis differs too, R is the basis's mark: one ↺, one write.
+            if dir != main_dir && main_len > 1e-9 && marks.r.is_none() {
+                let shown = parent * copy.transform() * Point::ZERO;
+                let to =
+                    parent * copy.transform() * (main_e.to_vec2() * (len / main_len)).to_point();
+                marks.r = Some(Mark {
+                    tip: format!(
+                        "Reset to main · {}°",
+                        num(shown_degrees((to.y - shown.y).atan2(to.x - shown.x)))
+                    ),
+                    tx: reend((main_e.to_vec2() * (len / main_len)).to_point()),
+                });
+            }
+        }
+        // The item's `width` and `height`, which a laid-out W and H also stand for.
+        for (horizontal, slot) in [(true, &mut marks.w), (false, &mut marks.h)] {
+            let item = self.sub_mark(
+                &[id],
+                super::super::layout::item_of,
+                |n| Some(*n.item()),
+                move |i| if horizontal { i.width } else { i.height },
+                move |i, d| {
+                    if horizontal {
+                        i.width = d;
+                    } else {
+                        i.height = d;
+                    }
+                },
+                |id, item| Operation::SetLayoutItem { id, item },
+                super::super::layout::dimension_words,
+            );
+            *slot = Mark::and(slot.take(), item);
+        }
+        marks
+    }
+
+    /// `world` is the node's world transform coefficients. X/Y/rotation are
+    /// shown and edited in world space, projected back with
+    /// `build::local_for_world`.
+    pub(in crate::panels) fn inspector_transform(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: NodeId,
+        world: [f64; 6],
+        size0: Option<Size>,
+    ) {
+        // The pivot toggle arms a canvas handle; a set's card has its own.
+        let action = ui::HeadAction::toggle(
+            icon::CROSSHAIR_SIMPLE,
+            self.show_pivot,
+            true,
+            "Move the transform origin — the point rotation and mirroring turn about",
+        );
+        // The box's corner, not the translation: a derived box starts off its local origin.
+        let shown = Affine::new(world)
+            * self
+                .session
+                .preview_local_box(id)
+                .map(|b| Point::new(b.x0, b.y0))
+                .unwrap_or(Point::ZERO);
+        // An arc's chord is measured as a line's length is.
+        let line_ends = match self.session.display_node(id).map(|n| n.kind()) {
+            Some(NodeKind::Line { end } | NodeKind::Arc { end, .. }) => {
+                let (a, b) = (Affine::new(world) * Point::ZERO, Affine::new(world) * *end);
+                ((b - a).hypot() > 1e-9).then_some((a, b))
+            }
+            _ => None,
+        };
+        // A line's angle as the agents' `set rotation` measures it too.
+        let shown_line = line_ends.and_then(|_| {
+            let kind = self.session.display_node(id)?.kind();
+            Some(mastik_core::edit::shown_angle(kind, Affine::new(world)))
+        });
+        let laid_out = mastik_core::build::is_flex_item(&self.session.doc, id);
+        // A bound axis's literal is 0, which a ratio would read as a size; binding
+        // takes a ratio off (`build::keep_ratios`), so none is offered over one.
+        let size_bound = self
+            .session
+            .doc
+            .get(id)
+            .is_some_and(|n| n.size_vars().iter().any(Option::is_some));
+        let size_menu = self.session.display_node(id).and_then(|n| {
+            let mut modes =
+                super::super::layout::size_modes(n.kind(), n.display().is_some(), laid_out);
+            if size_bound {
+                modes.retain(|m| *m != SizeMode::Ratio);
+            }
+            let item = n.item();
+            (modes.len() > 1).then(|| {
+                let w = super::super::layout::side_mode(n.kind(), &item, true);
+                let h = super::super::layout::side_mode(n.kind(), &item, false);
+                // A `%` side shows its percentage, a ratio side its ratio.
+                let number = |mode: SizeMode, d: mastik_core::container::Dimension| match (mode, d)
+                {
+                    (SizeMode::Ratio, _) => item.aspect_ratio.map(|r| r.ratio),
+                    (_, mastik_core::container::Dimension::Percent(v)) => Some(v),
+                    _ => None,
+                };
+                SizeMenu {
+                    w_pct: number(w, item.width),
+                    h_pct: number(h, item.height),
+                    w,
+                    h,
+                    modes,
+                }
+            })
+        });
+        let box_min = self
+            .session
+            .preview_local_box(id)
+            .map(|b| Point::new(b.x0, b.y0))
+            .unwrap_or(Point::ZERO);
+        let marks = self.transform_marks(id, world, box_min);
+        let toggled = self.panel(ui, "Transform", Some(action), |app, ui| {
+            let fw = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
+            // The world basis with translation stripped.
+            let basis = [world[0], world[1], world[2], world[3], 0.0, 0.0];
+            let row = egui::vec2(fw, ui::CONTROL_H);
+            // Inert for an in-flow item, whose container places it.
+            let xy = ui::disable_unless(ui, !laid_out, |ui| ui.horizontal(|ui| {
+                let mut x = shown.x;
+                let key_x = app.key_mark(id, MotionProperty::X);
+                let (rx, act_x) = ui::value_field_keyed(
+                    ui,
+                    row,
+                    Prefix::Text("X"),
+                    None,
+                    key_x,
+                    marks.x.as_ref().map(Mark::field),
+                    &mut x,
+                    Scrub::whole(0.5),
+                    |d| d.custom_formatter(ui::number(2)),
+                );
+                if let (true, Some(m)) = (act_x.reset, &marks.x) {
+                    app.commit_reset(m.tx.clone());
+                }
+                app.motion_field_act(id, MotionProperty::X, act_x);
+                // A world-space nudge, so the corner lands on the typed number whatever the basis.
+                let tx = app.place_at(
+                    id,
+                    Affine::translate(Vec2::new(x - shown.x, 0.0)) * Affine::new(world),
+                );
+                app.named_valve("Move", icon::ARROWS_OUT_CARDINAL, &rx, tx);
+                if ui::interacting(&rx) {
+                    app.reveal_selection();
+                }
+                let mut y = shown.y;
+                let key_y = app.key_mark(id, MotionProperty::Y);
+                let (ry, act_y) = ui::value_field_keyed(
+                    ui,
+                    row,
+                    Prefix::Text("Y"),
+                    None,
+                    key_y,
+                    marks.y.as_ref().map(Mark::field),
+                    &mut y,
+                    Scrub::whole(0.5),
+                    |d| d.custom_formatter(ui::number(2)),
+                );
+                if let (true, Some(m)) = (act_y.reset, &marks.y) {
+                    app.commit_reset(m.tx.clone());
+                }
+                app.motion_field_act(id, MotionProperty::Y, act_y);
+                let ty = app.place_at(
+                    id,
+                    Affine::translate(Vec2::new(0.0, y - shown.y)) * Affine::new(world),
+                );
+                app.named_valve("Move", icon::ARROWS_OUT_CARDINAL, &ry, ty);
+                if ui::interacting(&ry) {
+                    app.reveal_selection();
+                }
+            }));
+            if laid_out {
+                ui.interact(
+                    xy.response.rect,
+                    ui.scope_id().with("xy-laid-out"),
+                    egui::Sense::hover(),
+                )
+                .on_hover_text("Placed by its container's layout — drag it on the canvas to reorder");
+            }
+            if let Some(size) = size0 {
+                // A text's sizing mode decides what a typed number means.
+                let sizing0 = match (
+                    app.session.display_node(id).map(|n| n.kind().clone()),
+                    app.session.doc.get(id),
+                ) {
+                    (Some(NodeKind::Text { sizing, .. }), Some(node)) => {
+                        Some(tools::gesture_text_sizing(node, sizing))
+                    }
+                    _ => None,
+                };
+                // An authored `size` is replaced; a derived box goes through `tools::resize_box_to`.
+                let authored = app
+                    .session
+                    .display_node(id)
+                    .is_some_and(|n| tools::resizable_size(n.kind()).is_some());
+                // `authors_height` is `Handle::anchored`'s `holds_y`, so field and
+                // handle agree on whether the height becomes the user's.
+                let size_tx = |app: &Self, w: f64, h: f64, authors_height: bool| {
+                    if !authored {
+                        return tools::resize_box_to(
+                            &app.session.doc,
+                            &app.session.resolved,
+                            id,
+                            Size::new(w, h),
+                        );
+                    }
+                    let geometry = match sizing0 {
+                        Some(sizing) => GeometryPatch::TextSizing(tools::resized_text_sizing(
+                            sizing,
+                            Size::new(w, h),
+                            authors_height,
+                        )),
+                        None => GeometryPatch::Size(Size::new(w, h)),
+                    };
+                    Transaction(vec![Operation::SetGeometry { id, geometry }])
+                };
+                let locked = app
+                    .session
+                    .display_node(id)
+                    .is_some_and(|n| n.proportions_locked());
+                let now = size;
+                // The lock stands aside while either side is a keyword or percentage.
+                let both_px = size_menu
+                    .as_ref()
+                    .is_none_or(|m| m.w == SizeMode::Px && m.h == SizeMode::Px);
+                // A ratio holds the proportions itself, so the lock is not drawn and
+                // H takes its place, room for a ratio such as `16 : 9`.
+                let held_by_ratio = size_menu
+                    .as_ref()
+                    .is_some_and(|m| m.w == SizeMode::Ratio || m.h == SizeMode::Ratio);
+                // W exactly as wide as X and H the rest, so the rows share an edge.
+                let wide = egui::vec2(fw, ui::CONTROL_H);
+                let lock_w = if held_by_ratio {
+                    0.0
+                } else {
+                    ui::CONTROL_H + ui::CARD_COL_GAP
+                };
+                let rest = egui::vec2(
+                    ui.available_width() - fw - ui::CARD_COL_GAP - lock_w,
+                    ui::CONTROL_H,
+                );
+                let pairs = locked && both_px;
+                let paired = |want: Size, drove_x: bool| {
+                    if pairs {
+                        tools::paired_size(now, want, drove_x)
+                    } else {
+                        want
+                    }
+                };
+                // A percentage typed into W or H is the item's `width`/`height`.
+                let percent_tx = |app: &Self, horizontal: bool, v: f64| {
+                    let Some(node) = app.session.doc.get(id) else {
+                        return Transaction(Vec::new());
+                    };
+                    let mut item = *node.item();
+                    let d = mastik_core::container::Dimension::Percent(v.max(0.0));
+                    if horizontal {
+                        item.width = d;
+                    } else {
+                        item.height = d;
+                    }
+                    Transaction(vec![Operation::SetLayoutItem { id, item }])
+                };
+                // A ratio typed into its side; `keep_ratios` resizes to it.
+                let ratio_tx = |app: &Self, v: f64| {
+                    let Some(node) = app.session.doc.get(id) else {
+                        return Transaction(Vec::new());
+                    };
+                    let mut item = *node.item();
+                    match item.aspect_ratio.as_mut() {
+                        Some(r) if v.is_finite() && v > 0.0 => r.ratio = v,
+                        _ => return Transaction(Vec::new()),
+                    }
+                    Transaction(vec![Operation::SetLayoutItem { id, item }])
+                };
+                let mut picks: Vec<(bool, SizeMode)> = Vec::new();
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                    for horizontal in [true, false] {
+                        let (letter, slot, drawn) = if horizontal {
+                            ("W", wide, size.width)
+                        } else {
+                            ("H", rest, size.height)
+                        };
+                        let mode = size_menu.as_ref().map(|m| {
+                            if horizontal {
+                                (m.w, m.w_pct)
+                            } else {
+                                (m.h, m.h_pct)
+                            }
+                        });
+                        // Bound, the field is a chip; only an axis the user sets takes a binding.
+                        let axis = usize::from(!horizontal);
+                        let key = super::super::binding::FieldKey::Size { id, axis };
+                        let bindable = mastik_core::bindable_size_axes(&app.session.doc, id)[axis];
+                        let held = if horizontal { &marks.w } else { &marks.h };
+                        if (bindable || app.field_var(key).is_some())
+                            && app.bound_field_ui(ui, key, slot.x, held)
+                        {
+                            continue;
+                        }
+                        let mut v = drawn;
+                        let property = match horizontal {
+                            true => MotionProperty::Width,
+                            false => MotionProperty::Height,
+                        };
+                        let (resp, typed) = match (&size_menu, mode) {
+                            (Some(m), Some((mode, pct))) => {
+                                let mark = if horizontal { &marks.w } else { &marks.h };
+                                let e = super::super::layout::size_field(
+                                    ui,
+                                    slot,
+                                    Prefix::Text(letter),
+                                    Some(mode),
+                                    // Always a number: W and H are real sizes.
+                                    Some(pct.unwrap_or(drawn)),
+                                    drawn,
+                                    &m.modes,
+                                    mark.as_ref().map(Mark::field),
+                                    app.key_mark(id, property),
+                                );
+                                app.reset_marked(e.reset, mark);
+                                app.motion_field_act(id, property, e.key);
+                                if let Some(p) = e.picked {
+                                    picks.push((horizontal, p));
+                                }
+                                if let Some(t) = e.typed {
+                                    v = t;
+                                }
+                                (e.resp, e.typed.is_some())
+                            }
+                            _ => {
+                                let mark = if horizontal { &marks.w } else { &marks.h };
+                                let (r, act) = ui::value_field_keyed(
+                                    ui,
+                                    slot,
+                                    Prefix::Text(letter),
+                                    None,
+                                    app.key_mark(id, property),
+                                    mark.as_ref().map(Mark::field),
+                                    &mut v,
+                                    Scrub::whole(0.5).range(1.0..=f64::MAX),
+                                    |d| d.custom_formatter(ui::number(2)),
+                                );
+                                if let (true, Some(m)) = (act.reset, mark) {
+                                    app.commit_reset(m.tx.clone());
+                                }
+                                app.motion_field_act(id, property, act);
+                                let moved = super::super::layout::edited(&r, v != drawn);
+                                (r, moved)
+                            }
+                        };
+                        if let Some((SizeMode::Ratio, Some(r))) = mode {
+                            resp.clone().on_hover_text(format!(
+                                "{} follows the {} at {} — {} px now. Type 4:3, 1.5 or 2/1",
+                                if horizontal { "Width" } else { "Height" },
+                                if horizontal { "height" } else { "width" },
+                                mastik_core::container::ratio_words(r),
+                                ui::number(2)(drawn, 0..=0),
+                            ));
+                        }
+                        let tx = match mode {
+                            Some((SizeMode::Percent, _)) if typed => percent_tx(app, horizontal, v),
+                            Some((SizeMode::Ratio, _)) if typed => ratio_tx(app, v),
+                            // A click in and out would fix a keyword in px or change a text's mode.
+                            _ if !typed => Transaction(Vec::new()),
+                            _ if horizontal => {
+                                let want = paired(Size::new(v.max(1.0), size.height), true);
+                                // W authors the height only when the lock drives H too.
+                                size_tx(app, want.width, want.height, pairs)
+                            }
+                            _ => {
+                                let want = paired(Size::new(size.width, v.max(1.0)), false);
+                                size_tx(app, want.width, want.height, true)
+                            }
+                        };
+                        app.named_valve("Resize", icon::ARROWS_OUT, &resp, tx);
+                        if bindable {
+                            app.field_doors(ui, key, &resp);
+                        }
+                    }
+                    let glyph = icon::ASPECT_RATIO;
+                    let state = if both_px {
+                        ui::FieldButton::on_if(locked)
+                    } else {
+                        ui::FieldButton::Disabled
+                    };
+                    if !held_by_ratio
+                        && ui::field_button(ui, glyph, ui::CONTROL_H, state)
+                        .on_hover_text(if !both_px {
+                            "Proportions do not lock while a side is sized by a keyword or %"
+                        } else if locked {
+                            "Unlock proportions — Shift while dragging a handle also releases it"
+                        } else {
+                            "Lock proportions — W and H scale together, and handles resize proportionally"
+                        })
+                        .clicked()
+                        && both_px
+                    {
+                        app.session.name_step(
+                            match locked {
+                                true => "Unlock proportions",
+                                false => "Lock proportions",
+                            },
+                            glyph,
+                        );
+                        app.commit_edit(Transaction(vec![Operation::SetProportionsLocked {
+                            id,
+                            locked: !locked,
+                        }]));
+                    }
+                });
+                for (horizontal, mode) in picks {
+                    let tx = app.size_mode_tx(id, horizontal, mode, size);
+                    app.session.name_step("Resize", icon::ARROWS_OUT);
+                    app.commit_edit(tx);
+                }
+            }
+            // A line gets a length across the row: its box is not a property of the line.
+            if let Some((a, b)) = line_ends {
+                let wide = egui::vec2(ui.available_width(), ui::CONTROL_H);
+                ui.horizontal(|ui| {
+                    let mut len = (b - a).hypot();
+                    let (rl, reset_l) = ui::value_field_marked(
+                        ui,
+                        wide,
+                        Prefix::Text("L"),
+                        marks.l.as_ref().map(Mark::field),
+                        &mut len,
+                        Scrub::whole(0.5).range(0.01..=f64::MAX),
+                        |d| d.custom_formatter(ui::number(2)),
+                    );
+                    if let (true, Some(m)) = (reset_l, &marks.l) {
+                        app.commit_reset(m.tx.clone());
+                    }
+                    // Through `move_line_end`, the endpoint handle's own verb.
+                    if let Some(target) = line_end_for_length(a, b, len) {
+                        let tx = tools::move_line_end(
+                            &app.session.doc,
+                            &app.session.resolved,
+                            id,
+                            crate::preview::LineEnd::End,
+                            target,
+                        );
+                        app.named_valve("Length", icon::LINE_SEGMENT, &rl, tx);
+                    }
+                });
+            }
+            // Angles are read through `Basis`, not `atan2(b, a)`, which would lose a
+            // mirror or misread a shear; the residual ancestor scale is multiplied
+            // back on, or a nudge would resize. The round trip is exact only for an
+            // invertible basis: `skew_exact` false stops the skew write.
+            let split = build::Basis::of(Affine::new(basis));
+            let skew_exact = build::Basis::exact(Affine::new(basis)).is_some();
+            let scale = Affine::scale_non_uniform(split.scale.x, split.scale.y);
+            let pv = app.session.preview_pivot(id).unwrap_or(Point::ZERO);
+            let held = Affine::new(world) * pv;
+            // Only skew rebuilds, replacing `skew` alone; rotation composes (`turned_about`).
+            let rebuilt = |o: build::Orientation| {
+                Affine::translate(held.to_vec2())
+                    * o.to_affine()
+                    * scale
+                    * Affine::translate(-pv.to_vec2())
+            };
+            Self::transform_row(ui, "rot", |ui| {
+                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+                let third = Self::third(ui);
+                // A line's rotation is the world start-to-end angle; its direction
+                // lives in the endpoint, not the basis.
+                let line_angle = shown_line;
+                // The document's angle, shown only at rest; a gesture shows its latch.
+                let at_rest = shown_degrees(line_angle.unwrap_or(split.orientation.angle));
+                let scrub_id = egui::Id::unique(("rotation-scrub", id));
+                let latch: Option<AngleScrub> = ui.data(|d| d.get_temp(scrub_id));
+                let mut angle_deg = latch.map_or(at_rest, |l| l.shown);
+                let key_r = app.key_mark(id, MotionProperty::Rotation);
+                let (ra, act_r) = ui::value_field_keyed(
+                    ui,
+                    third,
+                    Prefix::Icon(icon::ROTATION),
+                    None,
+                    key_r,
+                    marks.r.as_ref().map(Mark::field),
+                    &mut angle_deg,
+                    Scrub::whole(0.5),
+                    |d| d.suffix("°").custom_formatter(ui::number(ANGLE_DIGITS)),
+                );
+                let ra = match (&marks.r, key_r) {
+                    (None, None) => ra.on_hover_text("Rotate about the transform origin"),
+                    _ => ra,
+                };
+                if let (true, Some(m)) = (act_r.reset, &marks.r) {
+                    app.commit_reset(m.tx.clone());
+                }
+                app.motion_field_act(id, MotionProperty::Rotation, act_r);
+                let (base, from) = AngleScrub::reference(latch, at_rest, Affine::new(world));
+                let tr = app.place_at(
+                    id,
+                    turned_about(from, from * pv, (angle_deg - base).to_radians()),
+                );
+                // Held only while dragging; the release frame already read it above.
+                let keep = ra.dragged().then_some(AngleScrub {
+                    base,
+                    world: from,
+                    shown: angle_deg,
+                });
+                ui.data_mut(|d| match keep {
+                    Some(s) => {
+                        d.insert_temp(scrub_id, s);
+                    }
+                    None => d.remove::<AngleScrub>(scrub_id),
+                });
+                app.named_valve("Rotate", icon::ROTATION, &ra, tr);
+                let mut skew_deg = shown_degrees(split.orientation.skew);
+                let rs = value_field(
+                    ui,
+                    third,
+                    Prefix::Icon(icon::SKEW),
+                    &mut skew_deg,
+                    // Short of a quarter turn, where the matrix collapses.
+                    Scrub::whole(0.5)
+                        .range(-tools::MAX_SKEW.to_degrees()..=tools::MAX_SKEW.to_degrees()),
+                    |d| d.suffix("°").custom_formatter(ui::number(ANGLE_DIGITS)),
+                )
+                .on_hover_text(crate::input::keys(
+                    "Lean the layer sideways — Ctrl+drag a side does the same",
+                ));
+                // An unrepresentable basis writes nothing but still goes through the valve.
+                let ts = match skew_exact {
+                    true => app.place_at(
+                        id,
+                        rebuilt(build::Orientation {
+                            skew: skew_deg.to_radians().clamp(-tools::MAX_SKEW, tools::MAX_SKEW),
+                            ..split.orientation
+                        }),
+                    ),
+                    false => Transaction::default(),
+                };
+                app.named_valve("Skew", icon::SKEW, &rs, ts);
+                app.scale_field(ui, third, Some(id));
+            });
+            Self::quarters_row(app, ui, TurnScope::Node(id));
+        });
+        if toggled {
+            self.show_pivot = !self.show_pivot;
+        }
+    }
+
+    /// Motion mode's *Scale*: `id`'s scale at the playhead, x and y keyed
+    /// together. `None` outside Motion mode and for a layer off the timeline.
+    ///
+    /// The typed or scrubbed percentage is held while the field is engaged: the
+    /// track is read from the committed document, so on the frame the edit ends
+    /// the field would otherwise show, and commit, the scale it had before.
+    fn motion_scale_field(
+        &mut self,
+        ui: &mut egui::Ui,
+        size: egui::Vec2,
+        id: NodeId,
+    ) -> Option<egui::Response> {
+        let cx = crate::motion::Ctx::of(&self.session.doc, &self.session.motion)?;
+        let key = self.key_mark(id, MotionProperty::ScaleX)?;
+        let refused = matches!(key, ui::KeyMark::Refused(_));
+        let now = crate::motion::value_at(
+            &self.session.doc,
+            cx.owner,
+            id,
+            MotionProperty::ScaleX,
+            f64::from(cx.at),
+        )
+        .and_then(|v| v.number())
+        .unwrap_or(1.0);
+        let held = egui::Id::unique(("motion-scale-held", id));
+        let was_held = ui.data(|d| d.get_temp::<f64>(held));
+        let mut pct = was_held.unwrap_or(now * 100.0);
+        let field = ui::disable_unless(ui, !refused, |ui| {
+            ui::value_field_keyed(
+                ui,
+                size,
+                Prefix::Icon(icon::RESIZE),
+                None,
+                Some(key),
+                None,
+                &mut pct,
+                Scrub::whole(0.5).range(1.0..=10_000.0),
+                |d| d.suffix("%").custom_formatter(ui::number(2)),
+            )
+        });
+        let (resp, act) = field.inner;
+        let resp =
+            resp.on_hover_text("Scale at the playhead — type, strokes and radii grow with it");
+        let engaged = resp.dragged() || resp.has_focus();
+        ui.data_mut(|d| match engaged {
+            true => {
+                d.insert_temp(held, pct);
+            }
+            false => d.remove::<f64>(held),
+        });
+        if refused {
+            return Some(resp);
+        }
+        if act.key {
+            self.motion_field_act(id, MotionProperty::ScaleX, act);
+            return Some(resp);
+        }
+        // Built only mid-edit and on the frame it ends, as the valve reads it.
+        let tx = match engaged || was_held.is_some() {
+            true => crate::motion::scale_keys(
+                &self.session.doc,
+                &self.session.resolved,
+                &mut self.session.ids,
+                cx,
+                id,
+                [(pct / 100.0).max(0.01); 2],
+            )
+            .unwrap_or_else(|why| {
+                self.session.info(why);
+                Transaction::default()
+            }),
+            false => Transaction::default(),
+        };
+        self.named_valve("Key scale", icon::KEYFRAME, &resp, tx);
+        Some(resp)
+    }
+
+    /// Turn `id` a whole quarter about its transform origin, read from the
+    /// committed tree like `tools::rotate_node`'s world transform.
+    fn rotate_quarter(&mut self, id: NodeId, angle: f64) {
+        let (doc, res) = (&self.session.doc, &self.session.resolved);
+        let Some(pivot) = mastik_core::pivot_world(doc, res, id) else {
+            return;
+        };
+        let tx = tools::rotate_node(doc, res, id, pivot, angle);
+        self.commit_edit(tx);
+    }
+}
