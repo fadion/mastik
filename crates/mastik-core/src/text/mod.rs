@@ -127,7 +127,7 @@ pub struct GlyphRun {
 ///
 /// Geometry here, drawing at the render boundary: dashed and dotted styles reuse
 /// the stroke dash machinery (§6.3). [`Self::gaps`] is an interval, not a path, so
-/// it is computed once per relayout ([`skip_ink`]).
+/// it is computed once per relayout ([`skip_ink()`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DecorationInk {
     /// The band: `x0..x1` along the run, `y0..y1` its thickness.
@@ -138,7 +138,7 @@ pub struct DecorationInk {
     pub color: Option<Color>,
     /// Where the band is interrupted by the glyph ink it would otherwise cross:
     /// `x0..x1` pairs in the space of [`Self::band`], clamped to it, sorted and
-    /// non-overlapping (skip-ink, §5.4, [`skip_ink`]). Empty means continuous —
+    /// non-overlapping (skip-ink, §5.4, [`skip_ink()`]). Empty means continuous —
     /// always so for a strikethrough.
     pub gaps: Vec<(f64, f64)>,
 }

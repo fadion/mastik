@@ -1,6 +1,6 @@
 //! Shaping: the model's styles handed to parley, the lines broken against each
 //! paragraph's measure (optical margins included), and the box and [`YMap`] the
-//! shaped layout answers with ([`shape`]).
+//! shaped layout answers with ([`shape()`]).
 
 use super::*;
 
@@ -708,7 +708,7 @@ pub(super) fn paragraphs_touched(content: &str, range: Range<usize>) -> Range<us
 /// Where one line starts and how much measure it gets: `(line_x, line_max_advance)`.
 /// Per *line* because the first-line indent lands on one line of the paragraph and
 /// [`ParagraphStyle::hanging`] chooses which.
-fn line_geometry(
+pub(super) fn line_geometry(
     style: &ParagraphStyle,
     font_size: f64,
     max_advance: f32,
@@ -797,7 +797,7 @@ fn optical_offsets(layout: &Layout<RunIndex>) -> Vec<(f32, f32)> {
 /// line that went too far, and per-paragraph geometry must be set before each
 /// `break_next`. Hyphenation, widow/orphan control, tab stops and columns would live
 /// here (declined on cost, §15 D399, §15 D825).
-fn break_lines(
+pub(super) fn break_lines(
     layout: &mut Layout<RunIndex>,
     paras: &Paragraphs<'_>,
     font_size: f64,

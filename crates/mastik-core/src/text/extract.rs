@@ -1,5 +1,5 @@
 //! parley → renderable: a shaped layout flattened into the [`TextLayout`] the
-//! renderer draws ([`extract`]), and into the per-line runs the exporters write
+//! renderer draws ([`extract()`]), and into the per-line runs the exporters write
 //! ([`export_lines`]), with the list markers and the truncation ellipsis both add.
 
 use super::*;

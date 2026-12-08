@@ -13,7 +13,7 @@ pub fn outline(layout: &TextLayout) -> BezPath {
     outline_of(&layout.runs)
 }
 
-/// [`outline`] of `runs` alone, some of a layout's.
+/// [`outline()`] of `runs` alone, some of a layout's.
 pub fn outline_of<'a>(runs: impl IntoIterator<Item = &'a GlyphRun>) -> BezPath {
     let mut out = BezPath::new();
     for run in runs {
@@ -22,7 +22,7 @@ pub fn outline_of<'a>(runs: impl IntoIterator<Item = &'a GlyphRun>) -> BezPath {
     out
 }
 
-/// One run's glyphs as an outline — [`outline`] for a single run.
+/// One run's glyphs as an outline — [`outline()`] for a single run.
 ///
 /// For a bent run under a positional brush: a gradient or image is authored in
 /// node-local space, and a bent glyph drawn under its own transform would restart
@@ -116,7 +116,7 @@ impl skrifa::outline::OutlinePen for Pen<'_> {
 }
 
 /// The skrifa side of one [`GlyphRun`] — the face, instance and size, resolved once
-/// per run. Shared by [`append_run_outline`] and [`skip_ink`].
+/// per run. Shared by [`append_run_outline`] and [`skip_ink()`].
 pub(super) struct RunFace<'a> {
     pub(super) glyphs: skrifa::outline::OutlineGlyphCollection<'a>,
     pub(super) coords: Vec<skrifa::instance::NormalizedCoord>,

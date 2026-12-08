@@ -1,23 +1,23 @@
 //! Skip-ink: breaking an underline band around the glyph ink it would cross, like
-//! CSS `text-decoration-skip-ink: auto` ([`skip_ink`]).
+//! CSS `text-decoration-skip-ink: auto` ([`skip_ink()`]).
 
 use super::*;
 
 /// The clearance a broken band leaves either side of the ink it steps around, as a
-/// multiple of the band's thickness (see [`skip_ink`]).
+/// multiple of the band's thickness (see [`skip_ink()`]).
 const SKIP_CLEARANCE: f64 = 1.0;
 
 /// How short a fragment of rule has to be to count as dirt rather than underline,
 /// as a share of the band's thickness (see [`absorb_specks`]).
 const SKIP_SPECK: f64 = 0.5;
 
-/// Flattening tolerance for the glyph outlines [`skip_ink`] measures, in
+/// Flattening tolerance for the glyph outlines [`skip_ink()`] measures, in
 /// text-local units. Coarser than the render boundary's `TOLERANCE`: the result is
 /// an x-interval widened by a thickness each side.
 const SKIP_TOLERANCE: f64 = 0.125;
 
 /// Break each underline band around the glyph ink it would otherwise cross, like
-/// CSS `text-decoration-skip-ink: auto`. Underlines only: [`extract`] passes the
+/// CSS `text-decoration-skip-ink: auto`. Underlines only: [`extract()`] passes the
 /// indices of the bands that skip. The gaps are x-intervals cached in the layout, so
 /// no boolean subtract runs uncached on the frame path.
 pub(super) fn skip_ink(runs: &[GlyphRun], decorations: &mut [DecorationInk], underlines: &[usize]) {
@@ -85,7 +85,7 @@ pub(super) fn skip_ink(runs: &[GlyphRun], decorations: &mut [DecorationInk], und
 
 /// One glyph's flattened ink in glyph-local space — the outline with the pen at the
 /// origin, so placing it is an addition and one ink serves every occurrence.
-struct GlyphInk {
+pub(super) struct GlyphInk {
     /// Flattened edges as `[x0, y0, x1, y1]`, y already mirrored.
     edges: Vec<[f64; 4]>,
     /// The box those edges cover, so a band rejects a glyph on four comparisons.
@@ -162,7 +162,7 @@ pub(super) fn flatten_edges(path: &BezPath, out: &mut Vec<[f64; 4]>) {
 /// does [`give_air`] widen gaps, or the drawing pops at some size. A band with no
 /// qualifying fragment keeps its widest. Clearance is horizontal only: vertical
 /// padding would break the rule under every `o`.
-fn crossings(
+pub(super) fn crossings(
     inks: &[GlyphInk],
     placed: &[(usize, f64, f64)],
     ink: &DecorationInk,

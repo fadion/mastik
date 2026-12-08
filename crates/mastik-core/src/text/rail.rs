@@ -319,7 +319,7 @@ fn resample(a: Point, b: Point, emit: &mut impl FnMut(Point)) {
 
 /// The warp a node's parts and its shaping ask for, or `None` for flat type.
 ///
-/// Shared by [`extract`] and [`TextEdit`], which answers pointers against the same
+/// Shared by [`extract()`] and [`TextEdit`], which answers pointers against the same
 /// bend without building a `TextLayout`. The baseline is the first line's.
 pub(super) fn warp_for(parts: TextRef<'_>, shaped: &Shaped) -> Option<PathWarp> {
     let line = shaped.layout.lines().next()?;
