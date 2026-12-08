@@ -134,7 +134,7 @@ at a time: `mirror::Axes` is *Off*, *Vertical*, *Horizontal*, *Both* or *Centre*
   through the first slice, the image run backwards to wind with it, and that is turned too. An open
   run's end within `ON_AXIS_PT` of the centre, a slice line or (under `reflect`) a mirror line is
   pulled onto it (`snap_radial`). Then the copies are welded
-  (`mirror::weld`): a copy whose ends meet closes, and two copies whose ends meet where no other end
+  (core's `edit::mirror::Radial::turned`): a copy whose ends meet closes, and two copies whose ends meet where no other end
   does join into one run, again closing when its ends meet. So a petal drawn out from the centre and
   back closes as copies petals, and a run from one slice line to the next at one radius comes round
   as one ring.
@@ -243,7 +243,7 @@ exceptions as the mirror's leave an edit as it is.
   read from the anchors' neighbours, not their handles: a corner has none to tell by.
 - **Delete** takes each point's images too (`with_mirrored_points`). **Add point** inserts the
   images too (`mirrored_inserts`), under each map that carries the path onto itself
-  (`mirror::symmetry_maps`: an axis's reflection, or a centre's turns and reflections); on a segment that is its own image, one crossing an axis, a point
+  (`symmetry::self_maps`: an axis's reflection, or a centre's turns and reflections); on a segment that is its own image, one crossing an axis, a point
   within 0.02 of the middle goes in once, at the middle. The point asked for is selected.
 - **Other path writes are not adjusted**: cutting a segment, *Join*, *Reverse* and the rest go
   straight through `edit::rewrite_path`, and the model drops an axis they break.
