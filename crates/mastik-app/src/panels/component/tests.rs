@@ -2872,10 +2872,10 @@ fn the_layers_panel_counts_a_folded_set_and_marks_a_bound_layer() {
             .map(|(t, _)| t)
             .collect::<Vec<_>>()
     };
-    v.app.collapsed.insert(v.set);
+    v.app.layers.collapsed.insert(v.set);
     let painted = tree(&mut v.app);
     assert!(painted.contains(&"2 variants".to_string()), "{painted:?}");
-    v.app.collapsed.clear();
+    v.app.layers.collapsed.clear();
     let painted = tree(&mut v.app);
     assert!(
         painted
@@ -2978,9 +2978,9 @@ fn the_layers_panel_marks_overrides_and_local_layers() {
         name: "Mine".into(),
     }])));
     assert_eq!(marks(&mut v.app).0, 1, "the override's own row");
-    v.app.collapsed.insert(v.i);
+    v.app.layers.collapsed.insert(v.i);
     assert_eq!(marks(&mut v.app).0, 1, "bubbled to the collapsed instance");
-    v.app.collapsed.clear();
+    v.app.layers.collapsed.clear();
     let extra = v.app.session.ids.mint();
     assert!(
         v.app

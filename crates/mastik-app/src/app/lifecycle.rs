@@ -716,9 +716,9 @@ impl MastikApp {
         self.desc_edit = None;
         self.link_edit = None;
         self.href_edit = None;
-        self.collapsed.clear();
-        self.layer_filter = None;
-        self.layer_drag = None;
+        self.layers.collapsed.clear();
+        self.layers.filter = None;
+        self.layers.drag = None;
         self.pages = Default::default();
         self.picker = None;
         self.kits.picker = None;
@@ -986,7 +986,7 @@ impl MastikApp {
             || self.desc_edit.is_some()
             || self.link_edit.is_some()
             || self.href_edit.is_some()
-            || self.renaming_layer.is_some()
+            || self.layers.renaming_layer.is_some()
             || ((self.paint_hex.is_some() || self.style_naming.is_some()) && typing())
     }
 
@@ -996,7 +996,7 @@ impl MastikApp {
     pub(super) fn follow_disk(&mut self) -> Result<(), String> {
         self.remember_view();
         let selected = self.session.selection.ids().to_vec();
-        let collapsed = self.collapsed.clone();
+        let collapsed = self.layers.collapsed.clone();
         let kit_return = self.kit_return.clone();
         self.read_again()?;
         self.kit_return = kit_return;
@@ -1007,7 +1007,7 @@ impl MastikApp {
             .filter(|id| doc.page_of(*id) == Some(page))
             .collect();
         self.session.selection.set(kept);
-        self.collapsed = collapsed;
+        self.layers.collapsed = collapsed;
         Ok(())
     }
 

@@ -288,7 +288,8 @@ impl MastikApp {
             .then_some(self.scripts.code.help.lit_layer)
             .flatten();
         let panels = self
-            .layers_hover
+            .layers
+            .hover
             .iter()
             .chain(&self.history_pane.hover)
             .chain(&bind_list)

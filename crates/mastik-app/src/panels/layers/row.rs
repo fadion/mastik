@@ -416,7 +416,7 @@ impl MastikApp {
         row: egui::Rect,
         (left, right): (f32, f32),
     ) {
-        let Some((_, text)) = &self.renaming_layer else {
+        let Some((_, text)) = &self.layers.renaming_layer else {
             return;
         };
         let mut buf = text.clone();
@@ -432,7 +432,7 @@ impl MastikApp {
         // Sits where the painted name sat — see `rename_field_rect`.
         let field = rename_field_rect(row, left, right);
         let resp = crate::ui::label_edit(ui, field, &mut buf, fid);
-        if let Some((_, stored)) = &mut self.renaming_layer {
+        if let Some((_, stored)) = &mut self.layers.renaming_layer {
             *stored = buf.clone();
         }
 
@@ -456,7 +456,7 @@ impl MastikApp {
         if resp.lost_focus() {
             let cancelled = ui.input(|i| i.key_pressed(egui::Key::Escape));
             let name = buf.trim().to_string();
-            self.renaming_layer = None;
+            self.layers.renaming_layer = None;
             if !cancelled
                 && !name.is_empty()
                 && self.session.doc.get(id).is_some_and(|n| n.name() != name)
@@ -522,7 +522,7 @@ impl MastikApp {
         // element's tag, a brush's link or wearers, a pattern's source, a list's rows, then a
         // frame's size, a subtract's base or a mirrored path's mirror.
         let doc = &self.session.doc;
-        let set_count = (node.set().is_some() && self.collapsed.contains(&id))
+        let set_count = (node.set().is_some() && self.layers.collapsed.contains(&id))
             .then(|| mastik_core::variant::variants(doc, id).len());
         let bound = mastik_core::variant::owner_above(doc, id)
             .and_then(|o| doc.get(o))
@@ -674,7 +674,8 @@ impl MastikApp {
         };
         let hovered = resp.hovered();
         let being_dragged = self
-            .layer_drag
+            .layers
+            .drag
             .as_ref()
             .is_some_and(|d| d.ids.contains(&id));
 
@@ -776,8 +777,8 @@ impl MastikApp {
         row.selected = selected;
         row.hovered = hovered;
         // Not during a row drag: the drop line is the answer then.
-        if hovered && !selected && self.layer_drag.is_none() {
-            self.layers_hover = Some(id);
+        if hovered && !selected && self.layers.drag.is_none() {
+            self.layers.hover = Some(id);
         }
         // A locked or hidden layer is drawn at 40% throughout, glyph and name,
         // and so is a slice, which never shows.
@@ -785,7 +786,7 @@ impl MastikApp {
         // The container an in-flight drop would land in: the line says where
         // but not which group, so its text and icon go blue. A frame behind the
         // line ([`LayerDrag::lit`]).
-        let drop_host = self.layer_drag.as_ref().is_some_and(|d| d.lit == Some(id));
+        let drop_host = self.layers.drag.as_ref().is_some_and(|d| d.lit == Some(id));
         // A selected row wears the selection hue, not the chrome accent. The
         // drop host outranks selection and dimming (a drag is a question asked
         // now, §15 D331; a hidden group still takes children). The name takes
@@ -862,7 +863,7 @@ impl MastikApp {
             eye: show_eye.then_some((eye_x, bound_eye)),
             badge_left: badge.as_ref().map(|(g, right)| right - g.size().x),
         });
-        let renaming = matches!(&self.renaming_layer, Some((n, _)) if *n == id);
+        let renaming = matches!(&self.layers.renaming_layer, Some((n, _)) if *n == id);
         if !renaming {
             // Whole, never cut: the tree scrolls sideways to the rest.
             let x = icon_x + NAME_GAP;
@@ -893,7 +894,7 @@ impl MastikApp {
                     eye: Some((eye_x, bound_eye)),
                     badge_left: None,
                 });
-            self.layers_tree_w = self.layers_tree_w.max(name_end - rect.left() + controls);
+            self.layers.tree_w = self.layers.tree_w.max(name_end - rect.left() + controls);
             // From where the clip cuts, so no name ends in a hard cut.
             if name_end > name_right - COVER_PAD {
                 let ground = row_ground(being_dragged, selected, hovered);
@@ -982,7 +983,7 @@ impl MastikApp {
                 // Tell the panel (§15 D581), or `sync_tree_to_selection` reads
                 // this as news and recentres a partly visible row, scrolling the
                 // tree out from under a held pointer.
-                self.layers_synced_selection = self.session.selection.ids().to_vec();
+                self.layers.synced_selection = self.session.selection.ids().to_vec();
                 vec![id]
             };
             // The press origin, not the pointer now: egui reports a drag only
@@ -990,7 +991,7 @@ impl MastikApp {
             let grab_x = ui
                 .input(|i| i.pointer.press_origin())
                 .map_or(rect.left(), |p| p.x);
-            self.layer_drag = Some(LayerDrag {
+            self.layers.drag = Some(LayerDrag {
                 ids,
                 target: None,
                 grab: (grab_x, depth),
@@ -1006,7 +1007,7 @@ impl MastikApp {
         // it (§15 D986).
         // So do `F2` and `Ctrl+R` on the focused row, the keys rename has elsewhere.
         if crate::ui::double_clicked(ui, &resp) || (!renaming && crate::ui::rename_key(ui, &resp)) {
-            self.renaming_layer = Some((id, name.clone()));
+            self.layers.renaming_layer = Some((id, name.clone()));
             // Focus is the field's business: see `layer_rename_field`.
         }
         if renaming {
@@ -1018,8 +1019,8 @@ impl MastikApp {
         let clicked =
             resp.clicked() && !renaming && self.context_menu.is_none() && !self.tabs.menu_was_up;
         // Noted for the next frame's walk, which keeps this row drawn out of view.
-        if resp.has_focus() && self.layers_focused_row.is_none() {
-            self.layers_focused_row = Some((id, false));
+        if resp.has_focus() && self.layers.focused_row.is_none() {
+            self.layers.focused_row = Some((id, false));
         }
         // The focused row's keys for its own controls: `→`/`←` open and fold it,
         // and the hide and lock chords act on this row, as its eye and lock do.
@@ -1029,7 +1030,7 @@ impl MastikApp {
             row_keys(ui, &resp, has_children, expanded)
         };
         if step != 0 {
-            self.layers_focus_step = Some((id, step));
+            self.layers.focus_step = Some((id, step));
         }
         // `Delete` on the focused row deletes as the keymap's does: the selection when
         // the row is in it, else the row alone. The focus goes to the row that takes
@@ -1043,11 +1044,11 @@ impl MastikApp {
         if delete {
             if !self.session.selection.contains(id) {
                 self.session.selection.set_one(id);
-                self.layers_synced_selection = self.session.selection.ids().to_vec();
+                self.layers.synced_selection = self.session.selection.ids().to_vec();
             }
             self.delete_selection();
             if self.session.doc.get(id).is_none() {
-                self.layers_focus_step = Some((id, 1));
+                self.layers.focus_step = Some((id, 1));
             }
             return;
         }
@@ -1059,9 +1060,9 @@ impl MastikApp {
             match hit {
                 Some(RowHit::Caret) => {
                     if expanded {
-                        self.collapsed.insert(id);
+                        self.layers.collapsed.insert(id);
                     } else {
-                        self.collapsed.remove(&id);
+                        self.layers.collapsed.remove(&id);
                     }
                 }
                 Some(RowHit::Eye) => self.layer_eye(id, visible),
@@ -1079,7 +1080,7 @@ impl MastikApp {
             }
             // The panel made this selection itself, so it must not read as news
             // and scroll the row away.
-            self.layers_synced_selection = self.session.selection.ids().to_vec();
+            self.layers.synced_selection = self.session.selection.ids().to_vec();
         }
 
         // The panel's door (`docs/context-menus.md` §1): the only one that
@@ -1092,7 +1093,7 @@ impl MastikApp {
             // the selection acts on all of it.
             if !self.session.selection.contains(id) {
                 self.session.selection.set_one(id);
-                self.layers_synced_selection = self.session.selection.ids().to_vec();
+                self.layers.synced_selection = self.session.selection.ids().to_vec();
             }
             self.open_context_menu(
                 ui.ctx(),
@@ -1197,7 +1198,7 @@ mod rename_layout_tests {
     fn the_rename_field_asks_for_the_caret_on_the_frame_it_first_draws() {
         let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_layer(&ctx);
-        app.renaming_layer = Some((id, "Ellipse".to_owned()));
+        app.layers.renaming_layer = Some((id, "Ellipse".to_owned()));
 
         let _ = frame(&mut app, &ctx);
         assert_eq!(
@@ -1268,7 +1269,7 @@ mod rename_layout_tests {
         let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let (mut app, id) = app_with_a_layer(&ctx);
-        app.renaming_layer = Some((id, "Ellipse".to_owned()));
+        app.layers.renaming_layer = Some((id, "Ellipse".to_owned()));
         let _ = frame(&mut app, &ctx);
         let out = frame(&mut app, &ctx);
         assert_eq!(
@@ -1325,7 +1326,7 @@ mod rename_layout_tests {
         };
         let _ = hover(&mut app);
         let lock = lock_at(&hover(&mut app)).expect("the fixture: the hovered row's lock");
-        app.renaming_layer = Some((id, "A long name typed past the row's end".to_owned()));
+        app.layers.renaming_layer = Some((id, "A long name typed past the row's end".to_owned()));
         let _ = hover(&mut app);
         let _ = hover(&mut app);
         let field = crate::ui::widget_rect(&ctx, rename_field_id(id))
@@ -1376,7 +1377,7 @@ mod rename_layout_tests {
             })
         };
         assert!(
-            app.renaming_layer.is_some(),
+            app.layers.renaming_layer.is_some(),
             "the fixture: the rename did open"
         );
         in_the_tree(&opened, "the frame the rename opened in");
@@ -2232,7 +2233,7 @@ mod row_mark_tests {
             super::child_drift_tip(app.child_drift_of(i)).as_deref(),
             Some("1 removed")
         );
-        app.collapsed.insert(i);
+        app.layers.collapsed.insert(i);
         assert_eq!(marks(&mut app, &ctx).0, 1, "collapsed: the same dot");
 
         let (mut app, i, [ca, cb]) = instance(&ctx);
@@ -2254,7 +2255,7 @@ mod row_mark_tests {
             super::child_drift_tip(app.child_drift_of(i)).as_deref(),
             Some("order changed")
         );
-        app.collapsed.insert(i);
+        app.layers.collapsed.insert(i);
         assert_eq!(marks(&mut app, &ctx).0, 1, "collapsed: the same dot");
     }
 
@@ -2372,7 +2373,7 @@ mod row_mark_tests {
             transform: None,
             name: None,
         }])));
-        app.collapsed.insert(i);
+        app.layers.collapsed.insert(i);
         assert_eq!(
             marks(&mut app, &ctx),
             (1, 0),
@@ -2384,7 +2385,7 @@ mod row_mark_tests {
             app.session
                 .commit(Transaction(vec![Operation::DeleteNode { id: ca }]))
         );
-        app.collapsed.insert(i);
+        app.layers.collapsed.insert(i);
         assert_eq!(marks(&mut app, &ctx), (1, 0), "collapsed: a removed child");
     }
 }

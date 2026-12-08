@@ -31,6 +31,50 @@ pub(crate) use row::child_drift_tip;
 use tree::FlatRow;
 pub(crate) use tree::{FlatTree, Folds, name_hits};
 
+/// The layers tree's view state on [`MastikApp`]: folds, the flattened rows, the
+/// keyboard's row, the filter and the row being renamed or dragged.
+#[derive(Default)]
+pub(crate) struct LayersUi {
+    /// Layer-tree rows the user has collapsed (default: everything expanded).
+    pub(crate) collapsed: Folds,
+    /// The layer tree flattened into rows, cached between frames.
+    pub(crate) flat: FlatTree,
+    /// The unselected layer whose Layers row the pointer is on; the canvas outlines
+    /// it as its own hover would. Cleared at each frame's start.
+    pub(crate) hover: Option<NodeId>,
+    /// A layer row being renamed in place; buffered so one rename is one undo step.
+    pub(crate) renaming_layer: Option<(NodeId, String)>,
+    /// A focused layer row's `↑`/`↓` this frame: the row and the step. The tree
+    /// moves the focus after its rows, since the next row may lie out of view.
+    pub(crate) focus_step: Option<(NodeId, i8)>,
+    /// The layer row the keyboard was on last frame, so the walk keeps drawing it
+    /// out of view, and whether to scroll to it (after a delete moved the focus).
+    pub(crate) focused_row: Option<(NodeId, bool)>,
+    /// The selection the layers tree last reacted to, so it notices a change made
+    /// elsewhere and reveals it once.
+    pub(crate) synced_selection: Vec<NodeId>,
+    /// Whether the tree still owes the selection a scroll into view.
+    pub(crate) scroll_layers_to_selection: bool,
+    /// The row a Shift-click measures its range from: the last one clicked *without*
+    /// Shift, so a range can be stretched and shrunk from one end.
+    pub(crate) range_anchor: Option<NodeId>,
+    /// The width the widest layer row in view wants, its whole name and the pinned
+    /// controls' room: measured by the tree's walk, and the width its scroll area
+    /// lays the rows out at on the next frame.
+    pub(crate) tree_w: f32,
+    /// The x-range of the tree's scroll viewport, set before the scroll area each
+    /// frame: the rows pin their tint and controls to it. Not the content's clip
+    /// rect, which egui widens past the viewport by `clip_rect_margin`. `None` when
+    /// the tree is drawn bare, outside any scroll area, where each row is its own band.
+    pub(crate) view_x: Option<egui::Rangef>,
+    /// Layer-name filter. `Some` while the search field is open, even when empty;
+    /// closing it clears the filter, so a search can be emptied and retyped without the
+    /// tree jumping back to its collapsed state.
+    pub(crate) filter: Option<String>,
+    /// A layer row being dragged to reorder or reparent it.
+    pub(crate) drag: Option<LayerDrag>,
+}
+
 /// Row height. The rows do not touch: `item_spacing.y` is 1 in the tree, so the
 /// pitch is 27 and every guide and drop line has a gap to cross or centre in.
 const ROW_H: f32 = 26.0;
@@ -238,7 +282,7 @@ impl MastikApp {
         // Re-derive the drop target each frame so releasing off the tree drops
         // nothing. The container it named is kept one frame in `lit` for the walk's
         // ink (see [`LayerDrag::lit`]).
-        if let Some(drag) = self.layer_drag.as_mut() {
+        if let Some(drag) = self.layers.drag.as_mut() {
             drag.lit = drag.target.map(|t| t.parent);
             drag.target = None;
             drag.refused = None;
@@ -247,7 +291,8 @@ impl MastikApp {
         self.sync_tree_to_selection();
         // An empty search box is not a search.
         let needle = self
-            .layer_filter
+            .layers
+            .filter
             .as_ref()
             .map(|f| f.trim().to_lowercase())
             .filter(|f| !f.is_empty());
@@ -255,7 +300,7 @@ impl MastikApp {
         let flat = self.flat_rows(needle);
 
         // Measured afresh by the rows in view; the scroll area lays out next frame's.
-        let was_w = std::mem::take(&mut self.layers_tree_w);
+        let was_w = std::mem::take(&mut self.layers.tree_w);
         // Every row, for the guides and the drop hint ([`TreeRow`]).
         let drawn = if searching && flat.is_empty() {
             ui.add_space(6.0);
@@ -264,7 +309,7 @@ impl MastikApp {
         } else {
             self.tree_rows(ui, &flat)
         };
-        if self.layers_tree_w != was_w {
+        if self.layers.tree_w != was_w {
             ui.ctx().request_repaint();
         }
         if self.prefs.tree_guides {
@@ -298,13 +343,14 @@ impl MastikApp {
             ui.input(|i| (i.modifiers.shift, i.modifiers.ctrl || i.modifiers.command));
         if ctrl && !shift {
             self.session.selection.toggle(id);
-            self.layers_range_anchor = Some(id);
+            self.layers.range_anchor = Some(id);
             return;
         }
         if shift {
-            let flat = &self.layers_flat;
+            let flat = &self.layers.flat;
             let anchor = self
-                .layers_range_anchor
+                .layers
+                .range_anchor
                 .and_then(|a| flat.index.get(&a).copied());
             let here = flat.index.get(&id).copied();
             if let (Some(a), Some(b)) = (anchor, here) {
@@ -316,11 +362,11 @@ impl MastikApp {
             }
             // No anchor (first Shift-click, or it was collapsed away): toggle.
             self.session.selection.toggle(id);
-            self.layers_range_anchor = Some(id);
+            self.layers.range_anchor = Some(id);
             return;
         }
         self.session.selection.set_one(id);
-        self.layers_range_anchor = Some(id);
+        self.layers.range_anchor = Some(id);
     }
 
     /// The x-range of the tree in view, inset by its padding: where a row's tint,
@@ -328,7 +374,7 @@ impl MastikApp {
     /// before the view is known.
     fn tree_band_x(&self, row: egui::Rect) -> egui::Rangef {
         let pad = f32::from(TREE_PAD_X);
-        self.layers_view_x.map_or(row.x_range(), |v| {
+        self.layers.view_x.map_or(row.x_range(), |v| {
             egui::Rangef::new(v.min + pad, v.max - pad)
         })
     }

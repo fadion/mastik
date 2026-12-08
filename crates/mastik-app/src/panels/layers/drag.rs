@@ -306,7 +306,7 @@ impl MastikApp {
     /// thing reading the clock.
     fn spring_load(&mut self, ui: &egui::Ui, on: Option<NodeId>) {
         let now = ui.input(|i| i.time);
-        let Some(drag) = self.layer_drag.as_mut() else {
+        let Some(drag) = self.layers.drag.as_mut() else {
             return;
         };
         let Some(id) = on else {
@@ -318,7 +318,7 @@ impl MastikApp {
             Some((waiting, since)) if waiting == id => {
                 if now - since >= SPRING_SECS {
                     drag.spring = None;
-                    self.collapsed.remove(&id);
+                    self.layers.collapsed.remove(&id);
                 } else {
                     ui.ctx()
                         .request_repaint_after(std::time::Duration::from_secs_f64(
@@ -486,7 +486,7 @@ impl MastikApp {
     /// above a boundary and the row below it at once. The hint is drawn only where
     /// the drop is legal.
     pub(super) fn drop_hint(&mut self, ui: &egui::Ui, rows: &[TreeRow]) {
-        let Some(drag) = self.layer_drag.as_ref() else {
+        let Some(drag) = self.layers.drag.as_ref() else {
             return;
         };
         // A drag with no button behind it paints nothing and lands nothing (§15
@@ -497,7 +497,7 @@ impl MastikApp {
         let (down, released) =
             ui.input(|i| (i.pointer.primary_down(), i.pointer.primary_released()));
         if !down && !released {
-            self.layer_drag = None;
+            self.layers.drag = None;
             return;
         }
         let (grab, held) = (drag.grab, drag.level);
@@ -527,12 +527,12 @@ impl MastikApp {
             let why = self
                 .drop_slot(rows, spot)
                 .and_then(|t| self.set_refusal(t.parent, &dragged));
-            if let Some(d) = self.layer_drag.as_mut() {
+            if let Some(d) = self.layers.drag.as_mut() {
                 d.refused = why;
             }
             return;
         };
-        if let Some(d) = self.layer_drag.as_mut() {
+        if let Some(d) = self.layers.drag.as_mut() {
             d.target = Some(target);
             d.level = read.level;
         }
@@ -583,7 +583,7 @@ impl MastikApp {
     /// line names the verb (*Moved* when `plan.reparented`, else *Reordered*) and
     /// the count.
     pub(super) fn finish_layer_drag(&mut self) {
-        let Some(drag) = self.layer_drag.take() else {
+        let Some(drag) = self.layers.drag.take() else {
             return;
         };
         let Some(target) = drag.target else {
@@ -1334,7 +1334,7 @@ mod drop_indent_tests {
         assert_eq!(app.set_refusal(s, &[f]), None, "a frame main fits it");
 
         // The release of a drop the panel refused for one kind per set.
-        app.layer_drag = Some(LayerDrag {
+        app.layers.drag = Some(LayerDrag {
             ids: vec![g],
             target: None,
             grab: (0.0, 1),
@@ -1403,7 +1403,7 @@ mod drop_indent_tests {
         let learnt = crate::again::Again::Rotate(15f64.to_radians());
         app.session.last_transform = Some(learnt);
         let was = app.session.resolved.world_bounds(dot).unwrap();
-        app.layer_drag = Some(LayerDrag {
+        app.layers.drag = Some(LayerDrag {
             ids: vec![dot],
             target: Some(DropTarget {
                 parent: row,
@@ -1539,7 +1539,7 @@ mod drop_indent_tests {
             at: egui::Pos2,
             held: bool,
         ) -> (Option<DropTarget>, usize) {
-            f.app.layer_drag = Some(LayerDrag {
+            f.app.layers.drag = Some(LayerDrag {
                 ids: vec![f.c1],
                 target: None,
                 grab: (0.0, 3),
@@ -1574,8 +1574,8 @@ mod drop_indent_tests {
                         egui::Shape::LineSegment { stroke, .. } if stroke.color == color::SELECT)
                 })
                 .count();
-            let target = f.app.layer_drag.as_ref().and_then(|d| d.target);
-            f.app.layer_drag = None;
+            let target = f.app.layers.drag.as_ref().and_then(|d| d.target);
+            f.app.layers.drag = None;
             (target, lines)
         }
 
@@ -1603,7 +1603,7 @@ mod drop_indent_tests {
         grab: (f32, usize),
         to: egui::Pos2,
     ) -> (Option<DropTarget>, Vec<(egui::Pos2, egui::Pos2)>) {
-        f.app.layer_drag = Some(LayerDrag {
+        f.app.layers.drag = Some(LayerDrag {
             ids,
             target: None,
             grab,
@@ -1624,8 +1624,8 @@ mod drop_indent_tests {
                 _ => None,
             })
             .collect();
-        let target = f.app.layer_drag.as_ref().and_then(|d| d.target);
-        f.app.layer_drag = None;
+        let target = f.app.layers.drag.as_ref().and_then(|d| d.target);
+        f.app.layers.drag = None;
         (target, lines)
     }
 
@@ -1733,7 +1733,7 @@ mod drop_indent_tests {
         }
 
         // The outline is drawn on that row and no other.
-        f.app.layer_drag = Some(LayerDrag {
+        f.app.layers.drag = Some(LayerDrag {
             ids: vec![d],
             target: None,
             grab: (grab_x, 2),
@@ -1743,7 +1743,7 @@ mod drop_indent_tests {
             refused: None,
         });
         let full = pump(&mut f.app, &ctx, Some(egui::pos2(grab_x, centre)));
-        f.app.layer_drag = None;
+        f.app.layers.drag = None;
         let outlines: Vec<egui::Rect> = full
             .shapes
             .iter()
@@ -1912,19 +1912,19 @@ mod drop_indent_tests {
     fn resting_a_drag_on_a_collapsed_group_opens_it() {
         let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
-        f.app.collapsed.insert(f.group);
+        f.app.layers.collapsed.insert(f.group);
         // Only rows outside the group, or `sync_tree_to_selection` reopens it
         // (see `open_rows`).
         let outside = [f.frame, f.group, f.d, f.e];
         let rows = row_rects(&mut f, &ctx, &outside);
         assert!(
-            f.app.collapsed.contains(&f.group),
+            f.app.layers.collapsed.contains(&f.group),
             "the fixture: measuring the rows left the group collapsed"
         );
         let centre = rows[1].center();
         let e = f.e;
         let start = |f: &mut Fixture| {
-            f.app.layer_drag = Some(LayerDrag {
+            f.app.layers.drag = Some(LayerDrag {
                 ids: vec![e],
                 target: None,
                 grab: (centre.x, 1),
@@ -1938,24 +1938,24 @@ mod drop_indent_tests {
         start(&mut f);
         pump_at(&mut f.app, &ctx, centre, 10.0);
         assert!(
-            f.app.collapsed.contains(&f.group),
+            f.app.layers.collapsed.contains(&f.group),
             "arriving is not resting: the group does not open on the frame it is reached"
         );
         pump_at(&mut f.app, &ctx, centre, 10.0 + SPRING_SECS * 0.6);
         assert!(
-            f.app.collapsed.contains(&f.group),
+            f.app.layers.collapsed.contains(&f.group),
             "and it does not open early — dragging across a collapsed group must leave \
              the tree as it found it"
         );
         pump_at(&mut f.app, &ctx, centre, 10.0 + SPRING_SECS + 0.05);
         assert!(
-            !f.app.collapsed.contains(&f.group),
+            !f.app.layers.collapsed.contains(&f.group),
             "held for the full second, the branch opens"
         );
 
         // Two visits of 0.6s with a step off the group in between leave it shut.
-        f.app.collapsed.insert(f.group);
-        f.app.layer_drag = None;
+        f.app.layers.collapsed.insert(f.group);
+        f.app.layers.drag = None;
         start(&mut f);
         let away = egui::pos2(centre.x, rows[3].center().y);
         pump_at(&mut f.app, &ctx, centre, 20.0);
@@ -1964,7 +1964,7 @@ mod drop_indent_tests {
         pump_at(&mut f.app, &ctx, centre, 20.0 + SPRING_SECS * 0.8);
         pump_at(&mut f.app, &ctx, centre, 20.0 + SPRING_SECS * 1.3);
         assert!(
-            f.app.collapsed.contains(&f.group),
+            f.app.layers.collapsed.contains(&f.group),
             "the second visit is 0.5s old, not 1.1s: leaving the group restarts the wait"
         );
     }
@@ -2008,7 +2008,7 @@ mod drop_indent_tests {
         }
 
         let lit = |f: &mut Fixture, at: egui::Pos2| -> Vec<(String, f32)> {
-            f.app.layer_drag = Some(LayerDrag {
+            f.app.layers.drag = Some(LayerDrag {
                 ids: vec![c2],
                 target: None,
                 grab: (grab_x, 3),
@@ -2018,7 +2018,7 @@ mod drop_indent_tests {
                 refused: None,
             });
             let full = pump(&mut f.app, &ctx, Some(at));
-            f.app.layer_drag = None;
+            f.app.layers.drag = None;
             // Let the held button go off the tree, so the next probe's press is a
             // fresh one rather than a second press egui reads as a click.
             let off = egui::pos2(-10.0, -10.0);
@@ -2101,10 +2101,10 @@ mod drop_indent_tests {
                 f.app.layers_tree(ui)
             });
             for _ in 0..3 {
-                f.app.layers_hover = None;
+                f.app.layers.hover = None;
                 let _ = ctx.run_ui(input(vec![]), |ui| f.app.layers_tree(ui));
             }
-            f.app.layers_hover
+            f.app.layers.hover
         };
         assert_eq!(hover(&mut f, rows[1].center()), Some(f.group));
         assert_eq!(hover(&mut f, rows[3].center()), Some(f.c1));

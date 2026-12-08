@@ -464,7 +464,7 @@ impl MastikApp {
             recovery_at: self.recovery.at.take(),
             recovery_last: self.recovery.last.take(),
             last_autosave: self.last_autosave,
-            collapsed: std::mem::take(&mut self.collapsed),
+            collapsed: std::mem::take(&mut self.layers.collapsed),
             kit_return: self.kit_return.take(),
         };
         if let Some(tab) = self.tabs.get_mut(id) {
@@ -494,7 +494,7 @@ impl MastikApp {
         self.recovery.last = p.recovery_last;
         self.last_autosave = p.last_autosave;
         // After `leave_document`, which empties both.
-        self.collapsed = p.collapsed;
+        self.layers.collapsed = p.collapsed;
         self.kit_return = p.kit_return;
         self.pages = crate::pages::PagesState::showing(self.session.page);
         self.tabs.active = Some(id);
@@ -510,10 +510,10 @@ impl MastikApp {
         // Its ids and revision are this document's.
         self.trial_outline = None;
         self.clones = None;
-        self.renaming_layer = None;
+        self.layers.renaming_layer = None;
         self.inspector_hold = None;
-        self.layers_synced_selection.clear();
-        self.layers_range_anchor = None;
+        self.layers.synced_selection.clear();
+        self.layers.range_anchor = None;
         self.pending_picker = None;
         self.close_inspector_popovers();
         self.drop_offset_card();
@@ -702,10 +702,10 @@ impl MastikApp {
             // names the old one goes as on any leave; the tab's folds and kit
             // return are the same file's and stay.
             Some(id) if self.tabs.active == Some(id) => {
-                let collapsed = std::mem::take(&mut self.collapsed);
+                let collapsed = std::mem::take(&mut self.layers.collapsed);
                 let kit_return = self.kit_return.take();
                 self.leave_document();
-                self.collapsed = collapsed;
+                self.layers.collapsed = collapsed;
                 self.kit_return = kit_return;
                 id
             }
@@ -2017,14 +2017,14 @@ mod tests {
         let a = file(&root, "a");
         app.open_path(&a);
         let page = app.session.page;
-        app.renaming_layer = Some((page, "Draft".into()));
-        app.layers_range_anchor = Some(page);
+        app.layers.renaming_layer = Some((page, "Draft".into()));
+        app.layers.range_anchor = Some(page);
         let doc = mastik_core::io::load(&std::fs::read(&a).unwrap()).unwrap();
         let tabs = app.tabs.list.len();
         app.adopt_opened(&a, doc);
         assert_eq!(app.tabs.list.len(), tabs, "fixture: the same tab");
-        assert!(app.renaming_layer.is_none(), "the rename goes");
-        assert!(app.layers_range_anchor.is_none(), "the anchor goes");
+        assert!(app.layers.renaming_layer.is_none(), "the rename goes");
+        assert!(app.layers.range_anchor.is_none(), "the anchor goes");
         let _ = std::fs::remove_dir_all(&root);
     }
 

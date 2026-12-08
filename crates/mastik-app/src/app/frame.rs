@@ -90,7 +90,7 @@ impl MastikApp {
         self.session.next_status_pass();
         self.session.forget_step_name();
         self.history_pane.hover.clear();
-        self.layers_hover = None;
+        self.layers.hover = None;
         self.remember_view_switches();
         self.remember_tabs();
 

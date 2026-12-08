@@ -149,7 +149,7 @@ Three functions clear editor state by hand-written lists, and nothing checks the
 - `cancel_gesture`: a gate and a clear. The gate is `app::InFlight::any` (`*self != Self::default()`,
   exhaustive by construction) over `session_scrub`, `settings_scrub`, `paint_drag`,
   `export_scrub`, `grid_scrub`, `grid_paint`, `guide_position_drag`, plus `drag` and
-  `layer_drag` named beside it. The clear is still a list (incl. `guide_previews`, `alt_clone`,
+  `layers.drag` named beside it. The clear is still a list (incl. `guide_previews`, `alt_clone`,
   `autopan_total`, `chrome_hold`, `opacity_entry`). It restores or drops each `InFlight` holder it
   knows (`session_scrub`, the only record of the spans, put back; the grid and backdrop ones dropped
   because the canvas reads them before the panels); `export_scrub` and `guide_position_drag` are

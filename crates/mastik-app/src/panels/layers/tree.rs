@@ -137,18 +137,18 @@ impl MastikApp {
         let key = (
             self.session.revision(),
             self.session.page,
-            self.collapsed.stamp,
+            self.layers.collapsed.stamp,
             needle,
         );
-        if self.layers_flat.key.as_ref() != Some(&key) {
+        if self.layers.flat.key.as_ref() != Some(&key) {
             let shown = key.3.as_deref().map(|n| self.matching_rows(n));
             let mut rows = Vec::new();
             self.flatten(self.session.page, 0, shown.as_ref(), &mut rows);
-            self.layers_flat.index = rows.iter().enumerate().map(|(i, r)| (r.id, i)).collect();
-            self.layers_flat.rows = rows.into();
-            self.layers_flat.key = Some(key);
+            self.layers.flat.index = rows.iter().enumerate().map(|(i, r)| (r.id, i)).collect();
+            self.layers.flat.rows = rows.into();
+            self.layers.flat.key = Some(key);
         }
-        self.layers_flat.rows.clone()
+        self.layers.flat.rows.clone()
     }
 
     fn flatten(
@@ -188,7 +188,8 @@ impl MastikApp {
         if depth > 0 {
             let has_children = !children.is_empty();
             // A filter forces every branch open.
-            let expanded = has_children && (shown.is_some() || !self.collapsed.contains(&id));
+            let expanded =
+                has_children && (shown.is_some() || !self.layers.collapsed.contains(&id));
             out.push(FlatRow {
                 id,
                 depth,
@@ -254,7 +255,7 @@ impl MastikApp {
             .collect();
         let mut topmost = None::<usize>;
         for id in self.session.selection.ids() {
-            if let Some(&i) = self.layers_flat.index.get(id) {
+            if let Some(&i) = self.layers.flat.index.get(id) {
                 rows[i].selected = true;
                 topmost = Some(topmost.map_or(i, |t| t.min(i)));
             }
@@ -263,14 +264,14 @@ impl MastikApp {
             self.scroll_to_selected_row(ui, rows[i].rect);
         }
 
-        let index = &self.layers_flat.index;
+        let index = &self.layers.flat.index;
         let clip = ui.clip_rect();
         let first = rows.partition_point(|r| r.rect.bottom() < clip.top());
         let end = rows
             .partition_point(|r| r.rect.top() <= clip.bottom())
             .max(first);
         let mut paint: Vec<usize> = (first..end).collect();
-        if let Some((n, _)) = &self.renaming_layer
+        if let Some((n, _)) = &self.layers.renaming_layer
             && let Some(&i) = index.get(n)
             && !paint.contains(&i)
         {
@@ -279,7 +280,7 @@ impl MastikApp {
         // The row the keyboard is on, too, so scrolling it away keeps its focus;
         // after a delete, scrolled to now that the rows it took are gone.
         let focused = ui.ctx().memory(|m| m.focused());
-        let (on, scroll) = self.layers_focused_row.take().unzip();
+        let (on, scroll) = self.layers.focused_row.take().unzip();
         if let Some(n) = on.filter(|n| focused == Some(row_id(*n)))
             && let Some(&i) = index.get(&n)
         {
@@ -290,7 +291,7 @@ impl MastikApp {
                 ui.scroll_to_rect(rows[i].rect, None);
             }
         }
-        if let Some(drag) = &self.layer_drag {
+        if let Some(drag) = &self.layers.drag {
             for id in &drag.ids {
                 if let Some(&i) = index.get(id)
                     && !paint.contains(&i)
@@ -299,14 +300,14 @@ impl MastikApp {
                 }
             }
         }
-        let stamp = self.collapsed.stamp;
+        let stamp = self.layers.collapsed.stamp;
         for i in paint {
             self.layers_row(ui, flat[i], &mut rows[i]);
         }
         // A focused row's `↑`/`↓`: the next row may be out of view and undrawn, so
         // it is registered here, focused and scrolled to. Registered first: AccessKit
         // panics on a focus that names no widget of this frame.
-        if let Some((from, step)) = self.layers_focus_step.take()
+        if let Some((from, step)) = self.layers.focus_step.take()
             && let Some(i) = flat.iter().position(|r| r.id == from)
         {
             // The nearest row that way whose layer is still there, else the other way
@@ -338,11 +339,11 @@ impl MastikApp {
                 if !deleted {
                     ui.scroll_to_rect(rows[j].rect, None);
                 }
-                self.layers_focused_row = Some((flat[j].id, deleted));
+                self.layers.focused_row = Some((flat[j].id, deleted));
             }
         }
         // A caret clicked this frame folds rows the walk has already placed.
-        if self.collapsed.stamp != stamp {
+        if self.layers.collapsed.stamp != stamp {
             ui.ctx().request_repaint();
         }
         rows
@@ -354,17 +355,17 @@ impl MastikApp {
     /// selection inside stays closed.
     pub(super) fn sync_tree_to_selection(&mut self) {
         let current = self.session.selection.ids().to_vec();
-        if current == self.layers_synced_selection {
+        if current == self.layers.synced_selection {
             return;
         }
-        self.layers_synced_selection = current.clone();
+        self.layers.synced_selection = current.clone();
         for id in &current {
             // The whole chain, no early exit: an open frame can sit inside a closed one.
             for p in self.session.doc.ancestors(*id) {
-                self.collapsed.remove(&p);
+                self.layers.collapsed.remove(&p);
             }
         }
-        self.scroll_layers_to_selection = !current.is_empty();
+        self.layers.scroll_layers_to_selection = !current.is_empty();
     }
 
     // The drag-to-edge autoscroll lives in `app::layers_panel`, not here (§15 D576).
@@ -372,11 +373,13 @@ impl MastikApp {
     /// Fold every container, or unfold them all when nothing is folded.
     pub(crate) fn toggle_collapse_all(&mut self) {
         let containers = self.tree_containers();
-        let anything_open = containers.iter().any(|id| !self.collapsed.contains(id));
+        let anything_open = containers
+            .iter()
+            .any(|id| !self.layers.collapsed.contains(id));
         if anything_open {
-            self.collapsed.extend(containers);
+            self.layers.collapsed.extend(containers);
         } else {
-            self.collapsed.clear();
+            self.layers.collapsed.clear();
         }
     }
 
@@ -386,7 +389,7 @@ impl MastikApp {
     /// `reset_transient_state` empties `collapsed`.
     pub(crate) fn collapse_all(&mut self) {
         let containers = self.tree_containers();
-        self.collapsed.extend(containers);
+        self.layers.collapsed.extend(containers);
     }
 
     /// Every node in the tree that has children, root excluded — the things a
@@ -418,9 +421,9 @@ impl MastikApp {
         let key = (
             self.session.revision(),
             self.session.page,
-            self.collapsed.stamp,
+            self.layers.collapsed.stamp,
         );
-        if let Some((k, folded)) = self.layers_flat.all_folded
+        if let Some((k, folded)) = self.layers.flat.all_folded
             && k == key
         {
             return folded;
@@ -428,8 +431,8 @@ impl MastikApp {
         let folded = self
             .tree_containers()
             .iter()
-            .all(|id| self.collapsed.contains(id));
-        self.layers_flat.all_folded = Some((key, folded));
+            .all(|id| self.layers.collapsed.contains(id));
+        self.layers.flat.all_folded = Some((key, folded));
         folded
     }
 
@@ -456,10 +459,10 @@ impl MastikApp {
     /// (§15 D1026). Up and down only: the row is as wide as the widest name, so
     /// asked of its whole box the scroll would also jump sideways every time.
     fn scroll_to_selected_row(&mut self, ui: &egui::Ui, rect: egui::Rect) {
-        if !self.scroll_layers_to_selection {
+        if !self.layers.scroll_layers_to_selection {
             return;
         }
-        self.scroll_layers_to_selection = false;
+        self.layers.scroll_layers_to_selection = false;
         let clip = ui.clip_rect();
         if rect.top() < clip.top() || rect.bottom() > clip.bottom() {
             ui.scroll_to_rect_animation(
@@ -475,11 +478,12 @@ impl MastikApp {
     /// (§15 D1004 (2)) from either door, canvas menu included.
     pub(crate) fn row_folded(&self, id: NodeId) -> bool {
         let searching = self
-            .layer_filter
+            .layers
+            .filter
             .as_ref()
             .is_some_and(|f| !f.trim().is_empty());
         !searching
-            && self.collapsed.contains(&id)
+            && self.layers.collapsed.contains(&id)
             && self
                 .session
                 .doc
@@ -532,7 +536,7 @@ mod autoscroll_ownership_tests {
         doc.apply(&Transaction(ops)).expect("the rows");
         app.session.adopt_document(doc, None);
         // A live drag, the precondition for an autoscroller.
-        app.layer_drag = Some(LayerDrag {
+        app.layers.drag = Some(LayerDrag {
             ids: vec![made[0]],
             target: None,
             grab: (20.0, 0),
@@ -622,7 +626,7 @@ mod virtual_tree_tests {
         let n = 400;
         let mut app = app_with_rows(&ctx, n);
         // Read first: with no button held, the frame ends the drag (`drop_hint`).
-        let dragged = app.layer_drag.as_ref().expect("the fixture's drag").ids[0];
+        let dragged = app.layers.drag.as_ref().expect("the fixture's drag").ids[0];
         let mut content = 0.0;
         let _ = ctx.run_ui(
             egui::RawInput {
@@ -636,7 +640,7 @@ mod virtual_tree_tests {
                 content = out.content_size.y;
             },
         );
-        let rows = app.layers_flat.rows.clone();
+        let rows = app.layers.flat.rows.clone();
         assert_eq!(rows.len(), n, "the fixture: every layer is a row");
         assert!(
             content >= n as f32 * ROW_H,
@@ -653,7 +657,7 @@ mod virtual_tree_tests {
 #[cfg(test)]
 mod drag_start_sync_tests {
     //! All three doors that change the selection from inside the row walk tell the
-    //! panel (`layers_synced_selection`), or the recentre moves the tree under a
+    //! panel (`layers.synced_selection`), or the recentre moves the tree under a
     //! held pointer; and the drag ends on the primary button (§15 D581).
 
     use super::*;
@@ -733,12 +737,12 @@ mod drag_start_sync_tests {
     }
 
     /// The row boxes of a fixture whose every row is selected, top to bottom
-    /// (`row_rects`' technique); resets `layers_synced_selection` afterwards.
+    /// (`row_rects`' technique); resets `layers.synced_selection` afterwards.
     /// Measured through a viewport tall enough for every row, since a row out of
     /// view paints no ground; the offset is 0 either way, so the boxes are `VIEW`'s.
     fn lit_rows(ctx: &egui::Context, app: &mut MastikApp, ids: &[NodeId]) -> Vec<egui::Rect> {
         app.session.selection.set(ids.to_vec());
-        app.layers_synced_selection = ids.to_vec();
+        app.layers.synced_selection = ids.to_vec();
         let full = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -754,7 +758,7 @@ mod drag_start_sync_tests {
             },
         );
         app.session.selection.clear();
-        app.layers_synced_selection = Vec::new();
+        app.layers.synced_selection = Vec::new();
         let mut rects: Vec<egui::Rect> = full
             .shapes
             .iter()
@@ -785,7 +789,7 @@ mod drag_start_sync_tests {
         let ctx = crate::theme::test_context();
         let (mut app, ids) = app_with_rows(&ctx, 40);
         app.session.selection.set(ids.clone());
-        app.layers_synced_selection = ids.clone();
+        app.layers.synced_selection = ids.clone();
         let (_, shapes) = frame(&ctx, &mut app, Vec::new());
         let grounds: Vec<egui::Rect> = shapes
             .iter()
@@ -823,7 +827,7 @@ mod drag_start_sync_tests {
             id: ids[1],
             name: long,
         }])));
-        app.layers_view_x = Some(egui::Rangef::new(0.0, 300.0));
+        app.layers.view_x = Some(egui::Rangef::new(0.0, 300.0));
         let mut shapes = Vec::new();
         for _ in 0..3 {
             let out = ctx.run_ui(
@@ -861,12 +865,12 @@ mod drag_start_sync_tests {
         let ctx = crate::theme::test_context();
         let (mut app, ids) = app_with_rows(&ctx, 40);
         frame(&ctx, &mut app, Vec::new());
-        let stamp = app.collapsed.stamp;
+        let stamp = app.layers.collapsed.stamp;
         app.session.selection.set_one(ids[5]);
         frame(&ctx, &mut app, Vec::new());
-        assert_eq!(app.collapsed.stamp, stamp, "unmoved");
-        app.collapsed.insert(ids[0]);
-        assert_ne!(app.collapsed.stamp, stamp, "a real fold moves it");
+        assert_eq!(app.layers.collapsed.stamp, stamp, "unmoved");
+        app.layers.collapsed.insert(ids[0]);
+        assert_ne!(app.layers.collapsed.stamp, stamp, "a real fold moves it");
     }
 
     /// A row being renamed keeps its field while it is out of view.
@@ -877,7 +881,7 @@ mod drag_start_sync_tests {
         let ctx = crate::theme::test_context();
         let (mut app, ids) = app_with_rows(&ctx, 40);
         // `ids[0]` is the bottom row, far below the viewport.
-        app.renaming_layer = Some((ids[0], "Renamed".into()));
+        app.layers.renaming_layer = Some((ids[0], "Renamed".into()));
         let (offset, _) = frame(&ctx, &mut app, Vec::new());
         assert_eq!(offset, 0.0, "the fixture: the row stays out of view");
         assert!(
@@ -899,7 +903,7 @@ mod drag_start_sync_tests {
     /// Picking up a partly-clipped row does not move the tree, and a click on the
     /// identical row is the control. `clipped_row`'s `expect` is the fixture
     /// assertion: a row wholly inside the viewport is never recentred.
-    /// flip: remove the `layers_synced_selection` line in the `drag_started` arm →
+    /// flip: remove the `layers.synced_selection` line in the `drag_started` arm →
     /// fails on the fourth offset while the click control stays 0.0.
     #[test]
     fn picking_up_a_partly_clipped_row_does_not_scroll_the_tree() {
@@ -917,7 +921,7 @@ mod drag_start_sync_tests {
             vec![egui::Event::PointerMoved(at + egui::vec2(0.0, -20.0))],
         );
         assert!(
-            app.layer_drag.is_some(),
+            app.layers.drag.is_some(),
             "the fixture: the press and move must actually start a drag"
         );
         let picked_up = app.session.selection.ids().to_vec();
@@ -999,12 +1003,12 @@ mod drag_start_sync_tests {
         }
         // The fixture: a drag in flight with somewhere to go.
         assert!(
-            app.layer_drag.as_ref().is_some_and(|d| d.target.is_some()),
+            app.layers.drag.as_ref().is_some_and(|d| d.target.is_some()),
             "the fixture: the drag must be in flight with a target"
         );
 
         let _ = frame(&ctx, &mut app, vec![press(to, false)]);
-        assert!(app.layer_drag.is_none(), "the release ended the drag");
+        assert!(app.layers.drag.is_none(), "the release ended the drag");
         assert_eq!(
             app.session.history.undo_depth(),
             1,
@@ -1037,7 +1041,7 @@ mod drag_start_sync_tests {
             let _ = frame(&ctx, &mut app, vec![egui::Event::PointerMoved(to)]);
         }
         assert!(
-            app.layer_drag.as_ref().is_some_and(|d| d.target.is_some()),
+            app.layers.drag.as_ref().is_some_and(|d| d.target.is_some()),
             "the fixture: the drag must have resolved a target, or the release \
              predicate is not what decides anything"
         );
@@ -1053,7 +1057,7 @@ mod drag_start_sync_tests {
             }],
         );
         assert!(
-            app.layer_drag.is_some(),
+            app.layers.drag.is_some(),
             "the middle button landed the drag"
         );
         assert_eq!(
@@ -1065,7 +1069,7 @@ mod drag_start_sync_tests {
         // The control: the primary release ends it.
         let _ = frame(&ctx, &mut app, vec![press(to, false)]);
         assert!(
-            app.layer_drag.is_none(),
+            app.layers.drag.is_none(),
             "the control: the primary release must still land the drag"
         );
         assert_eq!(
@@ -1178,10 +1182,10 @@ mod collapse_all_tests {
         assert!(
             app.tree_is_all_collapsed(),
             "after folding, the button must offer to unfold: collapsed = {:?}",
-            app.collapsed
+            app.layers.collapsed
         );
         // The set the press wrote is exactly the containers with children.
-        let mut folded: Vec<NodeId> = app.collapsed.iter().copied().collect();
+        let mut folded: Vec<NodeId> = app.layers.collapsed.iter().copied().collect();
         folded.sort_by_key(|id| format!("{id:?}"));
         let mut want: Vec<NodeId> = containers[..2].to_vec();
         want.sort_by_key(|id| format!("{id:?}"));
@@ -1247,9 +1251,9 @@ mod keyboard_row_tests {
     /// A tree of `n` rows with the top one focused; the rows top to bottom.
     fn focused_tree(ctx: &egui::Context, n: usize) -> (MastikApp, Vec<NodeId>) {
         let mut app = app_with_rows(ctx, n);
-        app.layer_drag = None;
+        app.layers.drag = None;
         frame(ctx, &mut app, Vec::new());
-        let rows: Vec<NodeId> = app.layers_flat.rows.iter().map(|r| r.id).collect();
+        let rows: Vec<NodeId> = app.layers.flat.rows.iter().map(|r| r.id).collect();
         ctx.memory_mut(|m| m.request_focus(row_id(rows[0])));
         for _ in 0..2 {
             frame(ctx, &mut app, Vec::new());
@@ -1315,7 +1319,7 @@ mod keyboard_row_tests {
             vec![key(egui::Key::F2, egui::Modifiers::NONE)],
         );
         assert_eq!(
-            app.renaming_layer.as_ref().map(|r| r.0),
+            app.layers.renaming_layer.as_ref().map(|r| r.0),
             Some(rows[0]),
             "F2 renames it"
         );

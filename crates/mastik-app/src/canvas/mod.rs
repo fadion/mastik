@@ -6474,7 +6474,7 @@ mod headless_app_tests {
         );
         app.in_flight.guide_position_drag = None;
 
-        app.layer_drag = None;
+        app.layers.drag = None;
         app.session.selection.set_one(a);
         assert!(
             !app.cancel_gesture(&ctx),

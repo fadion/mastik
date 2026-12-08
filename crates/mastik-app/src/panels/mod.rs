@@ -54,7 +54,6 @@ pub(crate) use export::{exportable_layers_of, fidelity_clauses};
 pub(crate) use image::CropShape;
 pub(crate) use image::{CropAspect, IMAGE_FOLDED, ImageCard, image_fold_key};
 pub(crate) use inspector::{MultiField, effect_glyph, offset_in_reach, thrown};
-pub use layers::LayerDrag;
 pub(crate) use layout::{GRID_CSS_FOLD, ITEM_LIMITS_FOLD};
 pub(crate) use paint::{CharSlot, PaintDrag, PaintSlot, image_of, map_image};
 pub(crate) use picker::Picker;

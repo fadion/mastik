@@ -2867,7 +2867,7 @@ mod restore_children_tests {
         );
         assert!(labels_on(&mut app, &ctx, gi).contains(&restore), "G's copy");
 
-        app.collapsed.insert(i);
+        app.layers.collapsed.insert(i);
         for door in [Door::Panel, Door::Canvas] {
             let on_i = labels_through(&mut app, &ctx, i, door);
             assert!(

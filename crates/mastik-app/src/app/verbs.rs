@@ -1106,7 +1106,7 @@ impl MastikApp {
 
     /// Select a freshly made group, and leave it shut in the layers tree.
     pub(crate) fn finish_grouping(&mut self, group: NodeId) {
-        self.collapsed.insert(group);
+        self.layers.collapsed.insert(group);
         self.session.selection.set_one(group);
         self.session.info("Grouped");
     }

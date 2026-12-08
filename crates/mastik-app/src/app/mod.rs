@@ -12,7 +12,7 @@ pub(crate) use crate::import::picture::{
     ImageRefusal, LoadedImage, content_hash, image_format_of, read_picture, rgba_to_png,
 };
 use crate::input::{self, Action, Mode, Same, ViewSwitch};
-use crate::panels::{ImageCard, LayerDrag, PaintSlot, Picker};
+use crate::panels::{ImageCard, PaintSlot, Picker};
 use crate::session::{EditorSession, StatusKind};
 use crate::theme::{self, color, icon};
 use crate::tools::Tool;
@@ -944,52 +944,16 @@ pub struct MastikApp {
     /// back to the shape if editing ends with nothing changed
     /// (`MastikApp::settle_trial_outline`).
     pub(crate) trial_outline: Option<crate::canvas::TrialOutline>,
-    /// Layer-tree rows the user has collapsed (default: everything expanded).
-    pub(crate) collapsed: crate::panels::layers::Folds,
-    /// The layer tree flattened into rows, cached between frames.
-    pub(crate) layers_flat: crate::panels::layers::FlatTree,
-    /// The unselected layer whose Layers row the pointer is on; the canvas outlines
-    /// it as its own hover would. Cleared at each frame's start.
-    pub(crate) layers_hover: Option<NodeId>,
+    /// The layers tree's view state (`crate::panels::layers`).
+    pub(crate) layers: crate::panels::layers::LayersUi,
     /// The top bar's resource meter.
     pub(crate) meter: crate::meter::Meter,
     /// The first of a possible two opacity digits, and when it was typed; `None`
     /// outside the 600 ms window ([`MastikApp::opacity_digit`]).
     pub(crate) opacity_entry: Option<OpacityEntry>,
-    /// A layer row being renamed in place; buffered so one rename is one undo step.
-    pub(crate) renaming_layer: Option<(NodeId, String)>,
-    /// A focused layer row's `↑`/`↓` this frame: the row and the step. The tree
-    /// moves the focus after its rows, since the next row may lie out of view.
-    pub(crate) layers_focus_step: Option<(NodeId, i8)>,
-    /// The layer row the keyboard was on last frame, so the walk keeps drawing it
-    /// out of view, and whether to scroll to it (after a delete moved the focus).
-    pub(crate) layers_focused_row: Option<(NodeId, bool)>,
-    /// The selection the layers tree last reacted to, so it notices a change made
-    /// elsewhere and reveals it once.
-    pub(crate) layers_synced_selection: Vec<NodeId>,
-    /// Whether the tree still owes the selection a scroll into view.
-    pub(crate) scroll_layers_to_selection: bool,
     /// A library file being read and loaded off the frame, its card pulsing meanwhile
     /// ([`MastikApp::begin_open`]).
     pub(crate) opening: Option<Opening>,
-    /// The row a Shift-click measures its range from: the last one clicked *without*
-    /// Shift, so a range can be stretched and shrunk from one end.
-    pub(crate) layers_range_anchor: Option<NodeId>,
-    /// The width the widest layer row in view wants, its whole name and the pinned
-    /// controls' room: measured by the tree's walk, and the width its scroll area
-    /// lays the rows out at on the next frame.
-    pub(crate) layers_tree_w: f32,
-    /// The x-range of the tree's scroll viewport, set before the scroll area each
-    /// frame: the rows pin their tint and controls to it. Not the content's clip
-    /// rect, which egui widens past the viewport by `clip_rect_margin`. `None` when
-    /// the tree is drawn bare, outside any scroll area, where each row is its own band.
-    pub(crate) layers_view_x: Option<egui::Rangef>,
-    /// Layer-name filter. `Some` while the search field is open, even when empty;
-    /// closing it clears the filter, so a search can be emptied and retyped without the
-    /// tree jumping back to its collapsed state.
-    pub(crate) layer_filter: Option<String>,
-    /// A layer row being dragged to reorder or reparent it.
-    pub(crate) layer_drag: Option<LayerDrag>,
     /// The Pages section's own state (`crate::pages`): the row being renamed or
     /// dragged, and the page the frame last showed.
     pub(crate) pages: crate::pages::PagesState,
@@ -1937,24 +1901,12 @@ impl MastikApp {
             text: None,
             points: PointSet::default(),
             trial_outline: None,
-            collapsed: Default::default(),
-            layers_flat: Default::default(),
-            layers_hover: None,
+            layers: Default::default(),
             meter: Default::default(),
             opacity_entry: None,
-            renaming_layer: None,
-            layers_focus_step: None,
-            layers_focused_row: None,
             pages: Default::default(),
             history_pane: Default::default(),
-            layers_synced_selection: Vec::new(),
-            scroll_layers_to_selection: false,
             opening: None,
-            layers_range_anchor: None,
-            layers_tree_w: 0.0,
-            layers_view_x: None,
-            layer_filter: None,
-            layer_drag: None,
             layers_edge: EdgeDwell::default(),
             timeline_edge: EdgeDwell::default(),
             timeline_rect: None,
@@ -2755,7 +2707,7 @@ impl MastikApp {
             self.prefs.layers_folded = false;
             self.prefs.save();
         }
-        self.renaming_layer = Some((*id, name));
+        self.layers.renaming_layer = Some((*id, name));
         // Focus is requested by `layer_rename_field` on its first draw: focusing an id
         // with no AccessKit node yet panics `accesskit_consumer`.
     }
@@ -2973,7 +2925,7 @@ impl MastikApp {
             ctx.stop_dragging();
             return true;
         }
-        if self.drag.is_none() && self.layer_drag.is_none() && !self.pages.dragging() && !field {
+        if self.drag.is_none() && self.layers.drag.is_none() && !self.pages.dragging() && !field {
             return false;
         }
         // A live marquee has been selecting as it went; put back what it started from.
@@ -2995,7 +2947,7 @@ impl MastikApp {
         // Guide and variable-cell previews live outside `RenderOverrides`.
         self.guide_previews.clear();
         self.var_cell_preview = None;
-        self.layer_drag = None;
+        self.layers.drag = None;
         self.pages.cancel_drag();
         self.in_flight.paint_drag = None;
         self.in_flight.effect_drag = None;
@@ -4443,8 +4395,8 @@ impl MastikApp {
         if on {
             self.name_edit = None;
             self.batch_rename = None;
-            self.renaming_layer = None;
-            self.layer_filter = None;
+            self.layers.renaming_layer = None;
+            self.layers.filter = None;
             self.cancel_page_rename();
             self.rename_entry = None;
             self.dash.edit_project = None;
@@ -4659,7 +4611,7 @@ impl MastikApp {
                         })
                         .show(ui, |ui| {
                             let field = egui::Id::unique("layer-search");
-                            let searching = self.layer_filter.is_some();
+                            let searching = self.layers.filter.is_some();
                             let mut opened = false;
                             ui.horizontal(|ui| {
                                 if crate::ui::fold_head(ui, "Layers", !folded).0.clicked() {
@@ -4696,9 +4648,9 @@ impl MastikApp {
                                         .clicked()
                                         {
                                             if searching {
-                                                self.layer_filter = None;
+                                                self.layers.filter = None;
                                             } else {
-                                                self.layer_filter = Some(String::new());
+                                                self.layers.filter = Some(String::new());
                                                 opened = true;
                                             }
                                         }
@@ -4715,7 +4667,7 @@ impl MastikApp {
                                         ))
                                         .clicked()
                                         {
-                                            let search = self.layer_filter.clone();
+                                            let search = self.layers.filter.clone();
                                             let ctx = ui.ctx().clone();
                                             self.open_batch_rename(&ctx, search);
                                         }
@@ -4745,7 +4697,7 @@ impl MastikApp {
                                 );
                             });
 
-                            if !folded && let Some(filter) = &mut self.layer_filter {
+                            if !folded && let Some(filter) = &mut self.layers.filter {
                                 ui.add_space(4.0);
                                 let search = crate::ui::search_box(
                                     ui,
@@ -4760,7 +4712,7 @@ impl MastikApp {
                                     search.request_focus();
                                 }
                                 if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                                    self.layer_filter = None;
+                                    self.layers.filter = None;
                                 }
                             }
                         });
@@ -4771,7 +4723,7 @@ impl MastikApp {
                         return;
                     }
                     // The area fills the rest, and its bars never take room.
-                    self.layers_view_x = Some(ui.available_rect_before_wrap().x_range());
+                    self.layers.view_x = Some(ui.available_rect_before_wrap().x_range());
                     let tree = egui::ScrollArea::both()
                         .auto_shrink([false, false])
                         // History may leave the tree no room at all; egui's default floor
@@ -4784,7 +4736,7 @@ impl MastikApp {
                             // A row dragged to the tree's edge scrolls it, on the canvas autopan's
                             // curve. Inside the area, since `scroll_with_delta` targets the
                             // enclosing one; instant, so it stops with the hand.
-                            if self.layer_drag.is_some()
+                            if self.layers.drag.is_some()
                                 && let Some(p) = ui.ctx().pointer_interact_pos()
                             {
                                 let view = ui.clip_rect();
@@ -4815,7 +4767,7 @@ impl MastikApp {
                                     // As wide as the longest name in view and no wider:
                                     // a floor read off the scroll offset let a fling hold
                                     // the view past every name.
-                                    ui.set_min_width(self.layers_tree_w);
+                                    ui.set_min_width(self.layers.tree_w);
                                     self.layers_tree(ui);
                                     // The empty space below the last row is a context-menu
                                     // target; allocated, so it cannot steal a row's right-click.
@@ -6298,7 +6250,10 @@ mod layers_width_tests {
         for _ in 0..3 {
             frame(&mut app, vec![]);
         }
-        assert!(app.layer_filter.is_some(), "the fixture: the search opened");
+        assert!(
+            app.layers.filter.is_some(),
+            "the fixture: the search opened"
+        );
         assert!(
             ctx.memory(|m| m.has_focus(egui::Id::unique("layer-search"))),
             "focused"
@@ -7865,12 +7820,12 @@ mod library_wiring_tests {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let id = mastik_core::IdSource::new(0x9417).mint();
-        app.renaming_layer = Some((id, "Secret".into()));
+        app.layers.renaming_layer = Some((id, "Secret".into()));
         app.set_private(true);
         let masked = crate::private::on();
         crate::private::set(false);
         assert!(app.prefs.private && masked, "masked");
-        assert!(app.renaming_layer.is_none(), "the rename closes");
+        assert!(app.layers.renaming_layer.is_none(), "the rename closes");
     }
 
     /// A writer that dies mid-save is noticed by the frame: with the worker gone no

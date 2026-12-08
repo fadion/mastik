@@ -253,9 +253,9 @@ impl MastikApp {
         self.points.clear();
         // The inspector drafts stay: the held pass draws the old card once more,
         // which commits them to their own layer, and a draft not drawn is gone.
-        self.renaming_layer = None;
-        self.layer_drag = None;
-        self.layers_range_anchor = None;
+        self.layers.renaming_layer = None;
+        self.layers.drag = None;
+        self.layers.range_anchor = None;
         self.entered_group = None;
         self.picker = None;
         self.guide_previews.clear();
@@ -699,10 +699,10 @@ impl MastikApp {
             // A layer drag lights the page it would land on (`move_selection_to_page`);
             // the current page takes nothing.
             let dropping =
-                self.layer_drag.is_some() && !current && pointer.is_some_and(|p| rect.contains(p));
+                self.layers.drag.is_some() && !current && pointer.is_some_and(|p| rect.contains(p));
             let dragged = self.pages.drag.is_some_and(|(p, _)| p == *page);
             let p = ui.painter();
-            let hovered = resp.hovered() && self.layer_drag.is_none();
+            let hovered = resp.hovered() && self.layers.drag.is_none();
             ui::list_row_ground(p, rect, current, hovered);
             if dropping {
                 p.rect_stroke(
@@ -795,7 +795,7 @@ impl MastikApp {
             }
             if dropping && released {
                 self.move_selection_to_page(*page);
-                self.layer_drag = None;
+                self.layers.drag = None;
             }
         }
         self.page_drag_ui(ui, &pages, &rects);

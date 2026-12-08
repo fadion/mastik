@@ -1167,7 +1167,7 @@ impl MastikApp {
         } else {
             self.session.selection.set_one(id);
         }
-        self.layers_range_anchor = Some(id);
+        self.layers.range_anchor = Some(id);
         self.reveal_selection();
     }
 
