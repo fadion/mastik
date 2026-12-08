@@ -585,7 +585,7 @@ shows as local (nothing records provenance). A deleted child layer gets **no** g
 
 Inspector:
 
-- **Component card**, directly under the identity card (`panels/component.rs`). Faces: a main
+- **Component card**, directly under the identity card (`panels/component/`). Faces: a main
   (button *Duplicate*), an instance (the main's name as the link), several instances (*N instances
   of*), instances among other layers, a variant (*Variant in*). A child's line (*In Card instance* /
   *Local to this instance*), the mixed selection's line and the binding line are rows of the identity
@@ -891,7 +891,7 @@ override. Kit mains not yet vendored are offered to a swap only (`kit::swap_offe
   document does not hold keeps the kit's id and is passed over. The nested copy's own *Swap* row
   and the *Main* row offer none.
 
-### Variants chrome — `panels/variants.rs`, `panels/component.rs`
+### Variants chrome — `panels/variants.rs`, `panels/component/`
 
 - **A set** gets a *Variants* card in the Component card's place (`MastikApp::set_body`): glyph and name
   via `component::name_line` with its instances' count as the select link; variant count in the title
