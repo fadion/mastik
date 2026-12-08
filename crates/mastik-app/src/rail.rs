@@ -699,7 +699,7 @@ mod tests {
             app.begin_create(Point::new(100.0, 100.0));
             let Drag::Create {
                 id, start, sides, ..
-            } = app.drag
+            } = app.doc_now.drag
             else {
                 panic!("the drag began");
             };

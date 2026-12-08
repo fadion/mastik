@@ -35,7 +35,7 @@ impl MastikApp {
     /// state in which the Scale field is a readout rather than a control.
     fn canvas_scaling(&self) -> bool {
         self.tool == crate::tools::Tool::Scale
-            && matches!(self.drag, crate::gesture::Drag::Resize { .. })
+            && matches!(self.doc_now.drag, crate::gesture::Drag::Resize { .. })
     }
 
     /// The outermost members of the selection and the world box they share — the

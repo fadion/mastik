@@ -257,7 +257,7 @@ impl MastikApp {
 
     /// Whether the gesture preview is the card's ring rather than a gesture.
     pub(crate) fn repeat_preview_standing(&self) -> bool {
-        self.repeat.open && self.drag.is_none()
+        self.repeat.open && self.doc_now.drag.is_none()
     }
 
     /// Close the card and take its copies off the canvas.
@@ -349,7 +349,7 @@ impl MastikApp {
             format!("{pattern:?}"),
         );
         // A canvas drag owns the preview while it lasts.
-        if !self.drag.is_none() {
+        if !self.doc_now.drag.is_none() {
             return;
         }
         let stale = self.repeat.built.as_ref().is_none_or(|(k, _)| *k != key);

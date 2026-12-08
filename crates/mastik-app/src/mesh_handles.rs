@@ -161,7 +161,7 @@ impl MastikApp {
         if self.doc_now.mode != Mode::Normal || !self.selecting() {
             return None;
         }
-        let p = self.picker.as_ref()?;
+        let p = self.doc_now.picker.as_ref()?;
         if p.browse || !matches!(p.slot, PaintSlot::Fill(_) | PaintSlot::Stroke(_)) {
             return None;
         }
@@ -254,7 +254,7 @@ impl MastikApp {
         rect: egui::Rect,
         ppp: f32,
     ) -> Option<crate::cursor::Pointer> {
-        if matches!(self.drag, Drag::Mesh { .. }) {
+        if matches!(self.doc_now.drag, Drag::Mesh { .. }) {
             return Some(crate::cursor::handle_cursor(true));
         }
         let m = self.mesh_marks(rect, ppp)?;
@@ -271,7 +271,7 @@ impl MastikApp {
     /// Pick point `i`: alone, or with `add` added to the picked ones (or dropped
     /// from them when already there).
     fn pick_mesh_point(&mut self, i: usize, add: bool) {
-        let Some(p) = &mut self.picker else {
+        let Some(p) = &mut self.doc_now.picker else {
             return;
         };
         p.hex = None;
@@ -308,7 +308,7 @@ impl MastikApp {
                 {
                     self.pick_mesh_point(i, shift);
                 }
-                self.drag = Drag::Mesh {
+                self.doc_now.drag = Drag::Mesh {
                     id: m.id,
                     slot: m.slot,
                     grab: g,
@@ -318,7 +318,7 @@ impl MastikApp {
                 true
             }
             None if shift && m.inside(grab, |p| self.to_screen(p, rect, ppp)) => {
-                self.drag = Drag::MeshPick { origin: press };
+                self.doc_now.drag = Drag::MeshPick { origin: press };
                 true
             }
             None => false,
@@ -510,7 +510,7 @@ impl MastikApp {
             grab,
             from,
             press,
-        } = &self.drag
+        } = &self.doc_now.drag
         else {
             return;
         };
@@ -561,7 +561,7 @@ impl MastikApp {
             .filter(|(_, p)| area.contains(**p))
             .map(|(i, _)| i)
             .collect();
-        if let Some(p) = &mut self.picker {
+        if let Some(p) = &mut self.doc_now.picker {
             for i in inside {
                 if !p.mesh_points.contains(&i) {
                     p.mesh_points.push(i);
@@ -627,7 +627,7 @@ impl MastikApp {
             painter.circle_filled(*end, HANDLE_DOT_R, color::SELECT);
         }
         let pointer = painter.ctx().input(|i| i.pointer.latest_pos());
-        if self.drag.is_none()
+        if self.doc_now.drag.is_none()
             && let Some(at) = pointer
             && m.grab_at(at).is_none()
             && !self.selection_locked()
@@ -663,7 +663,7 @@ impl MastikApp {
             painter.circle_filled(*at, HANDLE_R, color_to_egui(m.mesh.points[i].colour));
             painter.circle_stroke(*at, HANDLE_R, egui::Stroke::new(2.0, egui::Color32::WHITE));
         }
-        if let (Drag::MeshPick { origin }, Some(end)) = (&self.drag, pointer_world) {
+        if let (Drag::MeshPick { origin }, Some(end)) = (&self.doc_now.drag, pointer_world) {
             let r = egui::Rect::from_two_pos(
                 self.to_screen(*origin, rect, ppp),
                 self.to_screen(end, rect, ppp),
@@ -736,7 +736,7 @@ mod canvas_tests {
         app.session.camera.center = Point::new(100.0, 50.0);
         app.session.camera.zoom = 1.0;
         app.session.selection.set_one(rect);
-        app.picker = Some(Picker::new(rect, PaintSlot::Fill(0), egui::pos2(0.0, 0.0)));
+        app.doc_now.picker = Some(Picker::new(rect, PaintSlot::Fill(0), egui::pos2(0.0, 0.0)));
         for _ in 0..2 {
             frame(ctx, &mut app, Vec::new(), Default::default());
         }
@@ -849,7 +849,8 @@ mod canvas_tests {
     }
 
     fn picked(app: &MastikApp) -> Vec<usize> {
-        app.picker
+        app.doc_now
+            .picker
             .as_ref()
             .map(|p| p.mesh_points.clone())
             .unwrap_or_default()
@@ -1050,7 +1051,7 @@ mod canvas_tests {
             Default::default(),
         );
         assert!(app.context_menu.is_some(), "a menu");
-        assert!(app.picker.is_some(), "the picker stays");
+        assert!(app.doc_now.picker.is_some(), "the picker stays");
         let target = app.context_menu.as_ref().unwrap().target;
         assert!(matches!(
             target,
@@ -1105,9 +1106,9 @@ mod canvas_tests {
         );
         app.escape(&ctx);
         assert!(picked(&app).is_empty(), "the points went");
-        assert!(app.picker.is_some(), "still open");
+        assert!(app.doc_now.picker.is_some(), "still open");
         app.escape(&ctx);
-        assert!(app.picker.is_none(), "then the picker");
+        assert!(app.doc_now.picker.is_none(), "then the picker");
     }
 
     /// The arrows nudge the picked points by a layer unit, in the unit box, as one
@@ -1142,7 +1143,7 @@ mod canvas_tests {
     fn a_colour_reaches_every_picked_point() {
         let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_mesh(&ctx, 2, 2);
-        if let Some(p) = &mut app.picker {
+        if let Some(p) = &mut app.doc_now.picker {
             p.mesh_points = vec![0, 3];
         }
         let brush = Brush::Mesh(mesh_of(&app, id));
@@ -1175,12 +1176,13 @@ mod canvas_tests {
             PaintSlot::Fill(0),
             crate::panels::paint::with_stops(&brush, stops),
         );
-        if let Some(p) = &mut app.picker {
+        if let Some(p) = &mut app.doc_now.picker {
             p.mesh_points = vec![1];
         }
         app.undo();
         assert!(
-            app.picker
+            app.doc_now
+                .picker
                 .as_ref()
                 .is_some_and(|p| p.mesh_points.is_empty()),
             "unpicked"

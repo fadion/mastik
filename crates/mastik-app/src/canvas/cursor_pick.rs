@@ -39,10 +39,10 @@ impl MastikApp {
 
         let space = space_down(ui);
         let middle = ui.input(|i| i.pointer.middle_down());
-        let panning = matches!(self.drag, Drag::Pan);
+        let panning = matches!(self.doc_now.drag, Drag::Pan);
         // Space repositions a shape being drawn instead (`reshape_create`).
         let armed = ((space && self.doc_now.mode == Mode::Normal) || self.tool == Tool::Hand)
-            && !matches!(self.drag, Drag::Create { .. });
+            && !matches!(self.doc_now.drag, Drag::Create { .. });
 
         // `icon` is the stock fallback when `bitmap` is absent or cannot rasterize.
         let pointer = resp.hover_pos().or(resp.interact_pointer_pos());
@@ -111,7 +111,7 @@ impl MastikApp {
                 ),
                 // Over the selected open path's end, a stroke carries it on.
                 Tool::Pencil => {
-                    let extends = self.drag.is_none()
+                    let extends = self.doc_now.drag.is_none()
                         && world.is_some_and(|w| self.pencil_extend_target(w).is_some());
                     (
                         egui::CursorIcon::Crosshair,
@@ -126,7 +126,7 @@ impl MastikApp {
                 // mid-drag. A drag on empty canvas makes a text box, so the plain
                 // crosshair, Alt or not.
                 Tool::Text => {
-                    let world = world.filter(|_| self.drag.is_none());
+                    let world = world.filter(|_| self.doc_now.drag.is_none());
                     // The press's order: existing text beats an outline.
                     match world {
                         Some(w) if self.text_layer_at(w).is_some() => {
@@ -150,7 +150,7 @@ impl MastikApp {
                 // keeps its own wherever the pointer goes.
                 // The brush's ring is the cursor while retouching.
                 Tool::ImageEdit if self.retouch.is_some() => (egui::CursorIcon::None, None),
-                Tool::ImageEdit => match self.drag {
+                Tool::ImageEdit => match self.doc_now.drag {
                     Drag::CropPan { .. } => (egui::CursorIcon::Grabbing, Some(Bitmap::Panning)),
                     Drag::CropResize { id, handle, .. } => match self.crop_frame(id) {
                         Some((world, _)) => crop_handle_cursor(world, handle),
@@ -164,7 +164,7 @@ impl MastikApp {
                 // Select and Scale differ only in the rest state.
                 Tool::Select | Tool::Scale => {
                     // The press order (`normal_mode_input`): pivot, link dots, handles, guide, rest.
-                    if matches!(self.drag, Drag::Pivot { .. })
+                    if matches!(self.doc_now.drag, Drag::Pivot { .. })
                         || pointer.is_some_and(|p| self.on_pivot(p, rect, ppp).is_some())
                     {
                         (
@@ -172,7 +172,7 @@ impl MastikApp {
                             Some(Bitmap::Arrow(Some(Badge::Pivot))),
                         )
                     } else if matches!(
-                        self.drag,
+                        self.doc_now.drag,
                         Drag::Link { .. } | Drag::OverlayAt { .. } | Drag::ProtoMark { .. }
                     ) || pointer.is_some_and(|p| {
                         self.link_knob_at(p, rect, ppp).is_some()
@@ -183,7 +183,7 @@ impl MastikApp {
                         // of the box's handles under it.
                         self.rest_cursor(None)
                     } else {
-                        match &self.drag {
+                        match &self.doc_now.drag {
                             // A move or marquee passes over handles and guides it
                             // will never grab; zoomed out, the dragged layer's own
                             // handles sit under the pointer the whole way. Alt makes
@@ -327,7 +327,7 @@ impl MastikApp {
             },
             false => mods,
         };
-        let resting = self.drag.is_none();
+        let resting = self.doc_now.drag.is_none();
         if resting
             && pen
             && let Some(verb) = world.and_then(|w| self.pen_verb(w))
@@ -339,7 +339,7 @@ impl MastikApp {
             };
             return (egui::CursorIcon::Crosshair, Some(Bitmap::Pen(Some(badge))));
         }
-        if let Drag::Marquee { mode, .. } = &self.drag {
+        if let Drag::Marquee { mode, .. } = &self.doc_now.drag {
             return node_arrow(match mode {
                 MarqueeMode::Toggle => Some(Badge::Plus),
                 MarqueeMode::Subtract => Some(Badge::Minus),
@@ -349,7 +349,7 @@ impl MastikApp {
         let ctrl = mods.ctrl || mods.command;
         // Mid-drag the badge is the drag's, with the keys it reads live: Ctrl
         // bends a segment, Alt breaks a handle's pair.
-        match &self.drag {
+        match &self.doc_now.drag {
             Drag::Segment { .. } => {
                 return node_arrow(Some(if ctrl { Badge::Bend } else { Badge::Segment }));
             }
@@ -400,7 +400,7 @@ impl MastikApp {
         // Mid-gesture the cursor reports the gesture, so a resize dragged past the
         // opposite corner does not flicker.
         let handles = self.selection_handles(rect, ppp);
-        match &self.drag {
+        match &self.doc_now.drag {
             // The arc faces from the pivot to the pointer, not the grabbed corner.
             Drag::Rotate { pivot, .. } => {
                 let facing = resp
@@ -480,11 +480,11 @@ impl MastikApp {
                 .unwrap_or_default();
             (egui::CursorIcon::Grabbing, Some(Bitmap::Rotate(facing)))
         };
-        if let Drag::PointRotate { pivot, .. } = self.drag {
+        if let Drag::PointRotate { pivot, .. } = self.doc_now.drag {
             let at = resp.hover_pos().or_else(|| resp.interact_pointer_pos());
             return Some(turning(pivot, at));
         }
-        let (handle, box_) = match self.drag {
+        let (handle, box_) = match self.doc_now.drag {
             Drag::PointBox { handle, box_, .. } => (handle, box_),
             Drag::None => {
                 let p = resp.hover_pos()?;

@@ -680,7 +680,7 @@ impl MastikApp {
         }
         let from = PaintSlot::SelectionAll(target);
         let to = PaintSlot::Selection(target, 0);
-        if let Some(p) = &mut self.picker
+        if let Some(p) = &mut self.doc_now.picker
             && p.slot == from
         {
             p.slot = to;
@@ -693,7 +693,7 @@ impl MastikApp {
     }
     /// Follow a Group Colors row from the colour it was to the colour it is.
     fn retarget_group_color(&mut self, from: [u8; 4], to: [u8; 4]) {
-        if let Some(p) = &mut self.picker
+        if let Some(p) = &mut self.doc_now.picker
             && p.slot == PaintSlot::GroupColor(from)
         {
             p.slot = PaintSlot::GroupColor(to);

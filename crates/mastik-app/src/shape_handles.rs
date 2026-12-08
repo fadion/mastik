@@ -254,7 +254,7 @@ impl MastikApp {
         rect: egui::Rect,
         ppp: f32,
     ) -> Option<Grab> {
-        if !self.drag.is_none() {
+        if !self.doc_now.drag.is_none() {
             return None;
         }
         let s = self.shown_shape_subject()?;
@@ -290,7 +290,7 @@ impl MastikApp {
             self.doc_now.per_corner_radius.insert(s.id);
             self.doc_now.corner_smoothing_open.remove(&s.id);
         }
-        self.drag = Drag::ShapeHandle {
+        self.doc_now.drag = Drag::ShapeHandle {
             id: s.id,
             grab: what,
             press,
@@ -313,7 +313,7 @@ impl MastikApp {
             press,
             alt,
             last,
-        } = self.drag
+        } = self.doc_now.drag
         else {
             return None;
         };
@@ -406,7 +406,7 @@ impl MastikApp {
     pub(crate) fn preview_shape_drag(&mut self, world: Point, shift: bool) {
         if let Some((tx, _, sweep)) = self.shape_drag_tx(world, shift) {
             self.session.set_preview(&tx);
-            if let Drag::ShapeHandle { last, .. } = &mut self.drag {
+            if let Drag::ShapeHandle { last, .. } = &mut self.doc_now.drag {
                 *last = sweep;
             }
         }
@@ -415,11 +415,11 @@ impl MastikApp {
     /// The release of a dot drag: one step, or nothing where nothing changed.
     pub(crate) fn finish_shape_drag(&mut self, world: Point, shift: bool) {
         let built = self.shape_drag_tx(world, shift);
-        let grab = match self.drag {
+        let grab = match self.doc_now.drag {
             Drag::ShapeHandle { grab, .. } => Some(grab),
             _ => None,
         };
-        self.drag = Drag::None;
+        self.doc_now.drag = Drag::None;
         match (built, grab) {
             (Some((tx, _, _)), Some(grab)) if !tx.changes_nothing(&self.session.doc) => {
                 let (label, glyph) = match grab {
@@ -437,7 +437,7 @@ impl MastikApp {
 
     /// The cursor over a dot, or while dragging one.
     pub(crate) fn shape_handle_cursor(&self, grab: Option<Grab>) -> Option<crate::cursor::Pointer> {
-        match (&self.drag, grab) {
+        match (&self.doc_now.drag, grab) {
             (Drag::ShapeHandle { .. }, _) => Some(crate::cursor::handle_cursor(true)),
             (_, Some(_)) => Some(crate::cursor::handle_cursor(false)),
             _ => None,
@@ -447,7 +447,7 @@ impl MastikApp {
     /// The dots: with the pointer over the subject at rest, or through a drag of
     /// one of them, the dragged dot filled and its value beside the pointer.
     pub(crate) fn draw_shape_handles(&self, painter: &egui::Painter, rect: egui::Rect, ppp: f32) {
-        let dragged = match self.drag {
+        let dragged = match self.doc_now.drag {
             Drag::ShapeHandle { grab, .. } => Some(grab),
             Drag::None => None,
             _ => return,

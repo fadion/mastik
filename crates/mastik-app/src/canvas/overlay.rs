@@ -21,7 +21,7 @@ impl MastikApp {
     pub(crate) fn visual_marks_shown(&self) -> bool {
         self.align_visual
             && self.doc_now.mode == Mode::Normal
-            && self.drag.is_none()
+            && self.doc_now.drag.is_none()
             && !self.session.has_gesture_preview()
     }
 
@@ -268,7 +268,7 @@ impl MastikApp {
     /// the hover outline, the key layer's trace, the measure overlay. Not during
     /// a gesture, a text session, or while [`Self::chrome_hidden`] holds.
     pub(crate) fn hover_chrome_live(&self) -> bool {
-        self.doc_now.mode == Mode::Normal && self.drag.is_none() && !self.chrome_hidden()
+        self.doc_now.mode == Mode::Normal && self.doc_now.drag.is_none() && !self.chrome_hidden()
     }
 
     /// Outline the layer under the pointer in the Layers panel, those the hovered
@@ -436,7 +436,7 @@ impl MastikApp {
 
         // Segments first, under the points; `node_grab` decides the trace and the
         // anchor's hover fill, so the chrome offers what the press takes.
-        let grab = (self.drag.is_none() && !self.gesture_cancelled)
+        let grab = (self.doc_now.drag.is_none() && !self.gesture_cancelled)
             .then(|| resp.hover_pos())
             .flatten()
             .and_then(|p| self.node_grab(self.to_world(p, rect, ppp)));
@@ -449,7 +449,7 @@ impl MastikApp {
             _ => None,
         };
         // A dragged segment stays marked after the pointer leaves it.
-        let dragging = match self.drag {
+        let dragging = match self.doc_now.drag {
             Drag::Segment { at, .. } => Some(at),
             _ => None,
         };
@@ -1002,7 +1002,7 @@ impl MastikApp {
         ppp: f32,
         resp: &egui::Response,
     ) {
-        let Drag::Move { anchor } = self.drag else {
+        let Drag::Move { anchor } = self.doc_now.drag else {
             return;
         };
         // The release's delta, snapping included.
@@ -1040,7 +1040,7 @@ impl MastikApp {
         ppp: f32,
         resp: &egui::Response,
     ) {
-        let Drag::Move { anchor } = self.drag else {
+        let Drag::Move { anchor } = self.doc_now.drag else {
             return;
         };
         // Only for the item the release will reorder: an item leaving its frame
@@ -1132,7 +1132,7 @@ impl MastikApp {
         let held = self.chrome_hold.holding();
         let (doc, res, ov) = self.session.render_inputs();
         let mut subjects: Vec<NodeId> = self.session.selection.ids().to_vec();
-        if matches!(self.drag, Drag::Move { .. }) {
+        if matches!(self.doc_now.drag, Drag::Move { .. }) {
             for id in self.session.selection.ids() {
                 if let Some(parent) = doc.get(*id).and_then(|n| n.parent())
                     && !subjects.contains(&parent)
@@ -1549,7 +1549,11 @@ impl MastikApp {
     /// A multi-selection's frame transform: the stored orientation with the gesture
     /// in flight composed on top — the one place those are combined.
     pub(super) fn selection_frame(&self) -> Affine {
-        self.drag.selection_frame().unwrap_or(Affine::IDENTITY) * self.session.selection.frame()
+        self.doc_now
+            .drag
+            .selection_frame()
+            .unwrap_or(Affine::IDENTITY)
+            * self.session.selection.frame()
     }
 
     /// The transform box for the selection: one layer's rotated box, or the
@@ -1980,7 +1984,7 @@ impl MastikApp {
         // badge.
         if self.doc_now.mode == Mode::Normal && chrome {
             let armed = self.show_pivot && !self.session.selection.is_empty();
-            if matches!(self.drag, Drag::Create { .. }) {
+            if matches!(self.doc_now.drag, Drag::Create { .. }) {
                 let _ = self.draw_create_badge(ui, painter, rect, ppp, resp);
             } else if armed {
                 let _ = self.origin_fields(ui, rect, ppp);
@@ -2012,7 +2016,7 @@ impl MastikApp {
             let (shift, ctrl) =
                 ui.input(|i| (i.modifiers.shift, i.modifiers.ctrl || i.modifiers.command));
             // `snap::Marks` for every arm (only a move makes gaps).
-            let marks: snap::Marks = match &self.drag {
+            let marks: snap::Marks = match &self.doc_now.drag {
                 Drag::Move { anchor } => self.snapped_move(world - *anchor, shift).1,
                 Drag::Resize { target, handle } => {
                     self.snapped_resize(*target, *handle, world).1.into()
@@ -2068,7 +2072,7 @@ impl MastikApp {
             if let Some(h) = marks.hint {
                 draw_snap_hint(painter, self.to_screen(h.at, rect, ppp));
             }
-            if shift && let Drag::Handle { id, at, .. } = self.drag {
+            if shift && let Drag::Handle { id, at, .. } = self.doc_now.drag {
                 self.draw_handle_step(painter, rect, ppp, id, at, world);
             }
         }
@@ -2103,11 +2107,11 @@ impl MastikApp {
 
         if let Drag::Marquee {
             lasso: Some(trail), ..
-        } = &self.drag
+        } = &self.doc_now.drag
             && let Some(p) = resp.interact_pointer_pos()
         {
             self.draw_lasso(painter, rect, ppp, trail, self.to_world(p, rect, ppp));
-        } else if let Drag::Marquee { origin, .. } = &self.drag
+        } else if let Drag::Marquee { origin, .. } = &self.doc_now.drag
             && let Some(p) = resp.interact_pointer_pos()
         {
             let end = self.to_world(p, rect, ppp);
@@ -2225,7 +2229,7 @@ impl MastikApp {
                 );
             }
             ui.ctx().request_repaint();
-        } else if self.drag.is_none()
+        } else if self.doc_now.drag.is_none()
             && !self.gesture_cancelled
             // Not while Ctrl makes the pen point editing.
             && !ui.input(|i| i.modifiers.ctrl || i.modifiers.command)
@@ -2399,7 +2403,7 @@ impl MastikApp {
         const LINE_GAP: f32 = 2.0;
         let inner = self.canvas_inner(rect);
         let painter = painter.with_clip_rect(inner);
-        let drawn = match self.drag {
+        let drawn = match self.doc_now.drag {
             Drag::Create {
                 shape: Tool::Image, ..
             } if self.pending_images.is_empty() => self
@@ -3019,7 +3023,7 @@ mod grid_track_tests {
         let item = app.session.doc.get(frame).unwrap().children()[0];
         app.session.selection.set(vec![item]);
         assert_eq!(drawn(&app, &ctx), (Vec::new(), 0), "an item at rest");
-        app.drag = Drag::Move {
+        app.doc_now.drag = Drag::Move {
             anchor: Point::ZERO,
         };
         let moving = drawn(&app, &ctx).0;
@@ -3323,7 +3327,7 @@ mod grid_track_tests {
         app.session.selection.set(vec![b]);
         let preview = app.move_preview_tx(delta).expect("a preview");
         app.session.set_preview(&preview);
-        app.drag = Drag::Move {
+        app.doc_now.drag = Drag::Move {
             anchor: Point::ZERO,
         };
         let xs = drawn(&app, &ctx).0;
@@ -3337,7 +3341,7 @@ mod grid_track_tests {
         );
 
         app.session.clear_gesture_preview();
-        app.drag = Drag::None;
+        app.doc_now.drag = Drag::None;
         let tx = app.move_tx(delta);
         app.session.commit(tx);
         let laid = mastik_core::build::laid_grid(&app.session.doc, frame).unwrap();

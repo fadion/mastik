@@ -80,7 +80,7 @@ impl MastikApp {
             && self.doc_now.text.is_none()
             && self.edited_path().is_none()
             && self.edited_image().is_none()
-            && matches!(self.drag, Drag::None)
+            && matches!(self.doc_now.drag, Drag::None)
             && ctx.dragged_id().is_none()
             && !self.session.has_gesture_preview()
     }

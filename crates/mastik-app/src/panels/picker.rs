@@ -442,7 +442,7 @@ impl MastikApp {
         row_y: f32,
     ) {
         let page = self.session.page;
-        if let Some(p) = self.picker.as_mut() {
+        if let Some(p) = self.doc_now.picker.as_mut() {
             return p.retarget(page, slot);
         }
         let screen = ctx.input(|i| i.content_rect());
@@ -454,7 +454,7 @@ impl MastikApp {
             (card.left() - WIDTH - crate::app::POPOVER_GAP).max(left),
             (row_y - 40.0).clamp(top, (screen.max.y - HEIGHT_HINT).max(top)),
         );
-        self.picker = Some(Picker::new(page, slot, spawn));
+        self.doc_now.picker = Some(Picker::new(page, slot, spawn));
     }
     /// Draw the picker if one is open. Closes itself when its target has gone
     /// (the layer was deleted, or the fill row it points at was removed).
@@ -467,7 +467,9 @@ impl MastikApp {
             self.key_colour = None;
             self.remember_colour(colour);
         }
-        let Some(p) = &self.picker else { return };
+        let Some(p) = &self.doc_now.picker else {
+            return;
+        };
         let (node, slot, spawn, placed) = (p.node, p.slot, p.spawn, p.placed);
         // The picker belongs to the layer it was opened from, so it goes away when
         // that layer is deselected or replaced; leaving it up would edit something
@@ -546,12 +548,13 @@ impl MastikApp {
             self.doc_now.var_cell_preview = None;
         }
         let Some(brush) = self.slot_brush(node, slot).filter(|_| !orphaned) else {
-            self.picker = None;
+            self.doc_now.picker = None;
             return;
         };
         // **The eyedropper's hovered colour stands in for the edited stop's**, for
         // the eye only: nothing is written until the click.
         let preview = self
+            .doc_now
             .picker
             .as_ref()
             .filter(|p| p.picking)
@@ -562,13 +565,13 @@ impl MastikApp {
             {
                 let stops = paint::stops_of(&brush);
                 let was = hex_of(stops[stop.min(stops.len() - 1)].1);
-                if let Some(p) = &mut self.picker {
+                if let Some(p) = &mut self.doc_now.picker {
                     p.was = Some(was);
                 }
                 with_stop_rgb(&brush, stop, rgb)
             }
             _ => {
-                if let Some(p) = &mut self.picker {
+                if let Some(p) = &mut self.doc_now.picker {
                     p.was = None;
                 }
                 brush
@@ -594,11 +597,11 @@ impl MastikApp {
         {
             ctx.move_to_top(shown.response.layer_id);
         }
-        if let Some(p) = &mut self.picker {
+        if let Some(p) = &mut self.doc_now.picker {
             p.placed = true;
         }
         if close {
-            self.picker = None;
+            self.doc_now.picker = None;
         }
     }
     /// Returns true when the user asked to close.
@@ -658,12 +661,12 @@ impl MastikApp {
             }
             None => None,
         };
-        let browse = self.picker.as_ref().is_some_and(|p| p.browse);
+        let browse = self.doc_now.picker.as_ref().is_some_and(|p| p.browse);
         let on_vars = key.is_some() && (bound.is_some() || browse);
         // The pick button lives in the hex row, which neither the Variables face
         // nor an image draws, so a face without it cannot stay armed.
         if (on_vars || matches!(kind, PaintKind::Image | PaintKind::Pattern))
-            && let Some(p) = &mut self.picker
+            && let Some(p) = &mut self.doc_now.picker
         {
             p.picking = false;
             p.preview = None;
@@ -727,14 +730,14 @@ impl MastikApp {
         });
         match to_vars {
             Some(true) => {
-                if let Some(p) = &mut self.picker {
+                if let Some(p) = &mut self.doc_now.picker {
                     p.browse = true;
                     p.scrolled = false;
                 }
             }
             // Back from a browse that bound nothing: the paint's own face.
             Some(false) if bound.is_none() => {
-                if let Some(p) = &mut self.picker {
+                if let Some(p) = &mut self.doc_now.picker {
                     p.browse = false;
                 }
             }
@@ -746,7 +749,7 @@ impl MastikApp {
                 // Any other kind ends a pattern's wait for its first source, or
                 // the face would stay on Pattern over the paint it now is.
                 self.cancel_pattern_pick();
-                if let Some(p) = &mut self.picker {
+                if let Some(p) = &mut self.doc_now.picker {
                     p.browse = false;
                     p.stop = 0;
                     p.pattern_wait = false;
@@ -830,7 +833,7 @@ impl MastikApp {
         let stops = paint::stops_of(brush);
         let index = match kind {
             PaintKind::Mesh => self.mesh_index(brush),
-            _ => self.picker.as_ref().map(|p| p.stop).unwrap_or(0),
+            _ => self.doc_now.picker.as_ref().map(|p| p.stop).unwrap_or(0),
         }
         .min(stops.len() - 1);
         let current = stops[index].1;
@@ -1093,7 +1096,7 @@ impl MastikApp {
         width: f32,
     ) {
         let stops = paint::stops_of(brush);
-        let selected = self.picker.as_ref().map(|p| p.stop).unwrap_or(0);
+        let selected = self.doc_now.picker.as_ref().map(|p| p.stop).unwrap_or(0);
         let (row, _) = ui.allocate_exact_size(egui::vec2(width, STOP_ROW_H), egui::Sense::empty());
         let bar = egui::Rect::from_min_size(
             egui::pos2(row.min.x, row.center().y - STOP_BAR_H * 0.5),
@@ -1155,7 +1158,7 @@ impl MastikApp {
             );
             pointer_takes_over(&resp);
             if (resp.clicked() || resp.drag_started())
-                && let Some(pk) = &mut self.picker
+                && let Some(pk) = &mut self.doc_now.picker
             {
                 pk.stop = i;
                 pk.hex = None;
@@ -1169,7 +1172,7 @@ impl MastikApp {
             if resp.has_focus() {
                 if resp.gained_focus()
                     && i != selected
-                    && let Some(pk) = &mut self.picker
+                    && let Some(pk) = &mut self.doc_now.picker
                 {
                     pk.stop = i;
                     pk.hex = None;
@@ -1216,7 +1219,7 @@ impl MastikApp {
             next.sort_by(|a, b| a.0.total_cmp(&b.0));
             let index = next.iter().position(|s| s.0 == t).unwrap_or(0);
             self.write_slot(node, slot, paint::with_stops(brush, next));
-            if let Some(pk) = &mut self.picker {
+            if let Some(pk) = &mut self.doc_now.picker {
                 pk.stop = index;
                 pk.hex = None;
             }
@@ -1225,7 +1228,7 @@ impl MastikApp {
             next.remove(i);
             let last = next.len().saturating_sub(1);
             self.write_slot(node, slot, paint::with_stops(brush, next));
-            if let Some(pk) = &mut self.picker {
+            if let Some(pk) = &mut self.doc_now.picker {
                 pk.stop = pk.stop.min(last);
                 pk.hex = None;
             }
@@ -1479,16 +1482,16 @@ impl MastikApp {
         ui::field_row_inset(ui, egui::vec2(width, ROW_H), left, ROW_PAD_R, |ui| {
             ui.spacing_mut().item_spacing.x = ROW_GAP;
             // The eyedropper's door into this one slot.
-            let picking = self.picker.as_ref().is_some_and(|p| p.picking);
+            let picking = self.doc_now.picker.as_ref().is_some_and(|p| p.picking);
             let pick = icon_button(ui, icon::EYEDROPPER, 20.0, 14.0, picking, true)
                 .on_hover_text("Pick a colour from anywhere in the window");
             if pick.clicked()
-                && let Some(p) = &mut self.picker
+                && let Some(p) = &mut self.doc_now.picker
             {
                 p.picking = !p.picking;
                 p.preview = None;
             }
-            let was = self.picker.as_ref().and_then(|p| p.was.clone());
+            let was = self.doc_now.picker.as_ref().and_then(|p| p.was.clone());
             // Beside three fields there is no room for Hex's *was* label, so the
             // edited colour rides the chooser as a chip.
             let was_chip = was
@@ -1565,6 +1568,7 @@ impl MastikApp {
             hex_of(current)
         };
         let mut text = self
+            .doc_now
             .picker
             .as_ref()
             .and_then(|p| p.hex.clone())
@@ -1585,7 +1589,7 @@ impl MastikApp {
         }
         ui::select_all_on_focus(ui, &resp, &text);
         if (resp.has_focus() || resp.changed())
-            && let Some(p) = &mut self.picker
+            && let Some(p) = &mut self.doc_now.picker
         {
             p.hex = Some(text.clone());
         }
@@ -1600,7 +1604,7 @@ impl MastikApp {
         if !resp.lost_focus() {
             return false;
         }
-        if let Some(p) = &mut self.picker {
+        if let Some(p) = &mut self.doc_now.picker {
             p.hex = None;
         }
         if !ui::defocus_commits(&resp) || text == shown {
@@ -1777,7 +1781,7 @@ impl MastikApp {
             }
             Format::Hsb | Format::Hsl => {
                 let next = format.with_channel(hsv, i, v as f32);
-                if let Some(p) = &mut self.picker {
+                if let Some(p) = &mut self.doc_now.picker {
                     p.intent = Some((next, next.to_color().to_rgba8().to_u8_array()));
                 }
                 next.to_color()
@@ -1863,7 +1867,7 @@ impl MastikApp {
         if let Some(f) = picked.filter(|f| *f != format) {
             self.prefs.colour_format = f.key().into();
             self.prefs.save();
-            if let Some(p) = &mut self.picker {
+            if let Some(p) = &mut self.doc_now.picker {
                 p.hex = None;
             }
         }
@@ -1900,6 +1904,7 @@ impl MastikApp {
         let index = match brush {
             Brush::Mesh(_) => self.mesh_index(&brush),
             _ => self
+                .doc_now
                 .picker
                 .as_ref()
                 .filter(|p| p.node == node && p.slot == slot)
@@ -2038,7 +2043,7 @@ impl MastikApp {
                 });
                 self.name_slot_step(node, slot);
                 self.commit_edit(tx);
-                if let Some(p) = &mut self.picker {
+                if let Some(p) = &mut self.doc_now.picker {
                     p.hex = None;
                 }
                 return;
@@ -2046,7 +2051,7 @@ impl MastikApp {
             let mut stops = paint::stops_of(brush);
             stops[index].1 = col.with_alpha(current.components[3]);
             self.write_slot(node, slot, paint::with_stops(brush, stops));
-            if let Some(p) = &mut self.picker {
+            if let Some(p) = &mut self.doc_now.picker {
                 p.hex = None;
             }
         }
@@ -2086,11 +2091,12 @@ impl MastikApp {
     /// [`Picker::intent`] for the three components and why one of them is not
     /// enough.
     fn hsv_of(&self, c: Color) -> Hsv {
-        hsv_for(self.picker.as_ref().and_then(|p| p.intent), c)
+        hsv_for(self.doc_now.picker.as_ref().and_then(|p| p.intent), c)
     }
     /// OKLCH for a colour, honouring what the picker last wrote ([`Picker::lch`]).
     fn lch_of(&self, c: Color) -> Oklch {
         let held = self
+            .doc_now
             .picker
             .as_ref()
             .map_or([None, None], |p| [p.lch, p.lch_was]);
@@ -2107,7 +2113,7 @@ impl MastikApp {
         if self.gesture_cancelled {
             return;
         }
-        if let Some(p) = &mut self.picker {
+        if let Some(p) = &mut self.doc_now.picker {
             let next = (lch, rgb8(c));
             p.lch_from.get_or_insert(p.lch);
             if p.lch.is_some_and(|(_, key)| key != next.1) {
@@ -2121,7 +2127,7 @@ impl MastikApp {
     /// puts back its colour; otherwise the colour would read re-derived, its
     /// chroma lowered into sRGB, or keep the cancelled ask where both map alike.
     pub(crate) fn cancel_picker_lch(&mut self) {
-        if let Some(p) = &mut self.picker
+        if let Some(p) = &mut self.doc_now.picker
             && let Some(from) = p.lch_from.take()
         {
             p.lch = from;
@@ -2130,7 +2136,7 @@ impl MastikApp {
     }
     /// The gesture is over: the next hold begins another.
     pub(crate) fn end_picker_lch(&mut self) {
-        if let Some(p) = &mut self.picker {
+        if let Some(p) = &mut self.doc_now.picker {
             p.lch_from = None;
         }
     }
@@ -2144,7 +2150,7 @@ impl MastikApp {
         index: usize,
         hsv: Hsv,
     ) {
-        if let Some(p) = &mut self.picker {
+        if let Some(p) = &mut self.doc_now.picker {
             // Keyed by the colour, so the intent is trusted only while the slot
             // still holds it.
             p.intent = Some((hsv, hsv.to_color().to_rgba8().to_u8_array()));
@@ -2203,7 +2209,7 @@ impl MastikApp {
         if self.gesture_cancelled {
             return;
         }
-        if let Some(p) = &mut self.picker {
+        if let Some(p) = &mut self.doc_now.picker {
             p.intent = Some((hsv, hsv.to_color().to_rgba8().to_u8_array()));
             p.hex = None;
         }
@@ -2476,7 +2482,7 @@ mod tests {
         let _ = ctx.run_ui(input(), |ui| {
             app.open_picker(ui, id, PaintSlot::Fill(0), anchor);
         });
-        let spawn = app.picker.as_ref().expect("opened").spawn;
+        let spawn = app.doc_now.picker.as_ref().expect("opened").spawn;
         let gap = column.left() - (spawn.x + WIDTH);
         let popover_gap = column.left()
             - (crate::app::MastikApp::popover_left(&ctx, crate::app::POPOVER_W)
@@ -2531,7 +2537,7 @@ mod tests {
         app.session.adopt_document(doc, None);
         let mut picker = Picker::new(a, PaintSlot::Fill(0), egui::pos2(400.0, 300.0));
         picker.stop = 1;
-        app.picker = Some(picker);
+        app.doc_now.picker = Some(picker);
         app.write_slot_rgb(
             a,
             PaintSlot::Fill(0),
@@ -3032,7 +3038,7 @@ mod mixed_hex_tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
         app.session.selection.set(vec![a, b]);
-        app.picker = Some(Picker::new(
+        app.doc_now.picker = Some(Picker::new(
             a,
             PaintSlot::SelectionAll(PaintTarget::Fill),
             egui::pos2(400.0, 300.0),
@@ -3061,7 +3067,7 @@ mod mixed_hex_tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
         app.session.selection.set(vec![b]);
-        app.picker = Some(Picker::new(b, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
+        app.doc_now.picker = Some(Picker::new(b, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
         type_a_green(&ctx, &mut app);
         assert_eq!(
             rgba8(&app, b),
@@ -3079,7 +3085,7 @@ mod mixed_hex_tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
         app.session.selection.set(vec![a, b]);
-        app.picker = Some(Picker::new(
+        app.doc_now.picker = Some(Picker::new(
             a,
             PaintSlot::SelectionAll(PaintTarget::Fill),
             egui::pos2(400.0, 300.0),
@@ -3091,7 +3097,7 @@ mod mixed_hex_tests {
         let ctx = crate::theme::test_context();
         let (mut app, _a, b) = two_rects(&ctx, (1.0, 0.4));
         app.session.selection.set(vec![b]);
-        app.picker = Some(Picker::new(b, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
+        app.doc_now.picker = Some(Picker::new(b, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
         type_hex(&ctx, &mut app, "#0000FFC0");
         assert_eq!(rgba8(&app, b), [0, 0, 255, 192], "one slot takes it too");
     }
@@ -3119,7 +3125,7 @@ mod mixed_hex_tests {
             }]),
         }]));
         app.session.selection.set(vec![a]);
-        app.picker = Some(Picker::new(a, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
+        app.doc_now.picker = Some(Picker::new(a, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
         let before = match app.session.doc.get(a).expect("node").paint().fills[0]
             .brush
             .literal()
@@ -3155,7 +3161,11 @@ mod mixed_hex_tests {
         // The click has to have landed in the field: `hex_row` arms `picker.hex`
         // on focus, the one observable that says the events reached this widget.
         assert!(
-            app.picker.as_ref().and_then(|p| p.hex.as_ref()).is_some(),
+            app.doc_now
+                .picker
+                .as_ref()
+                .and_then(|p| p.hex.as_ref())
+                .is_some(),
             "the click has to focus the hex field, or this test is about nothing"
         );
         // `Enter`, not a click away: a click elsewhere in the picker (on the SV
@@ -3184,7 +3194,11 @@ mod mixed_hex_tests {
             other => panic!("solid, got {other:?}"),
         };
         assert!(
-            app.picker.as_ref().and_then(|p| p.hex.as_ref()).is_none(),
+            app.doc_now
+                .picker
+                .as_ref()
+                .and_then(|p| p.hex.as_ref())
+                .is_none(),
             "PROBE: the field must actually have lost focus, or the commit path \
              is never reached and this test proves nothing"
         );
@@ -3203,7 +3217,7 @@ mod mixed_hex_tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, _b) = two_rects(&ctx, (1.0, 0.4));
         app.session.selection.set(vec![a]);
-        app.picker = Some(Picker::new(a, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
+        app.doc_now.picker = Some(Picker::new(a, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
         type_a_green(&ctx, &mut app);
         assert_eq!(
             rgba8(&app, a),
@@ -3217,7 +3231,7 @@ mod mixed_hex_tests {
         let (mut app, _a, b) = two_rects(ctx, (1.0, 0.4));
         app.prefs.colour_format = format.key().into();
         app.session.selection.set(vec![b]);
-        app.picker = Some(Picker::new(b, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
+        app.doc_now.picker = Some(Picker::new(b, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
         (app, b)
     }
 
@@ -3295,7 +3309,7 @@ mod mixed_hex_tests {
         app.session.selection.set(vec![b]);
         let mut picker = Picker::new(b, PaintSlot::Fill(0), egui::pos2(400.0, 300.0));
         picker.stop = 1;
-        app.picker = Some(picker);
+        app.doc_now.picker = Some(picker);
 
         // The number is its own galley, the `%` another; the lowest `0` drawn, as
         // the angle field above reads `0` too.
@@ -3464,7 +3478,7 @@ mod mixed_hex_tests {
                 }]),
             }]));
             app.session.selection.set(vec![a]);
-            app.picker = Some(Picker::new(a, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
+            app.doc_now.picker = Some(Picker::new(a, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
             for _ in 0..2 {
                 frame(&ctx, &mut app, Vec::new());
             }
@@ -3498,7 +3512,7 @@ mod mixed_hex_tests {
         let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
         app.prefs.colour_format = Format::Rgb.key().into();
         app.session.selection.set(vec![a, b]);
-        app.picker = Some(Picker::new(
+        app.doc_now.picker = Some(Picker::new(
             a,
             PaintSlot::SelectionAll(PaintTarget::Fill),
             egui::pos2(400.0, 300.0),
@@ -3683,7 +3697,7 @@ mod radial_centre_tests {
         .expect("build");
         app.session.adopt_document(doc, None);
         app.session.selection.set(vec![a]);
-        app.picker = Some(Picker::new(a, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
+        app.doc_now.picker = Some(Picker::new(a, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
         (app, a)
     }
 
@@ -4020,14 +4034,17 @@ mod radial_centre_tests {
             });
         };
         press(&mut app);
-        assert!(app.picker.is_some(), "the picker stays");
+        assert!(app.doc_now.picker.is_some(), "the picker stays");
         assert!(
             !egui::Popup::is_id_open(&ctx, ends_menu_id()),
             "the menu closed"
         );
 
         press(&mut app);
-        assert!(app.picker.is_none(), "the next press closes the picker");
+        assert!(
+            app.doc_now.picker.is_none(),
+            "the next press closes the picker"
+        );
     }
 
     /// A sweep's ends rows are shown and do nothing: it has no ends.
@@ -4207,12 +4224,12 @@ mod grid_orphan_tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, b, _r) = two_frames(&ctx);
         app.session.selection.set(vec![a]);
-        app.picker = Some(Picker::new(a, PaintSlot::Grid(0), egui::pos2(400.0, 300.0)));
+        app.doc_now.picker = Some(Picker::new(a, PaintSlot::Grid(0), egui::pos2(400.0, 300.0)));
         for _ in 0..2 {
             frame(&ctx, &mut app, Vec::new());
         }
         assert!(
-            app.picker.is_some(),
+            app.doc_now.picker.is_some(),
             "the fixture has to reach the state: over one frame the card draws its \
              row and the picker stays up"
         );
@@ -4238,7 +4255,7 @@ mod grid_orphan_tests {
              subject's own list, which is what makes this narrower than `Effect`'s"
         );
         assert!(
-            app.picker.is_none(),
+            app.doc_now.picker.is_none(),
             "the picker has to have gone, not merely failed to write"
         );
 
@@ -4246,7 +4263,7 @@ mod grid_orphan_tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, _b, _r) = two_frames(&ctx);
         app.session.selection.set(vec![a]);
-        app.picker = Some(Picker::new(a, PaintSlot::Grid(0), egui::pos2(400.0, 300.0)));
+        app.doc_now.picker = Some(Picker::new(a, PaintSlot::Grid(0), egui::pos2(400.0, 300.0)));
         type_a_green(&ctx, &mut app);
         assert_eq!(
             grid_rgba8(&app, a),
@@ -4259,12 +4276,12 @@ mod grid_orphan_tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, _b, r) = two_frames(&ctx);
         app.session.selection.set(vec![a, r]);
-        app.picker = Some(Picker::new(a, PaintSlot::Grid(0), egui::pos2(400.0, 300.0)));
+        app.doc_now.picker = Some(Picker::new(a, PaintSlot::Grid(0), egui::pos2(400.0, 300.0)));
         for _ in 0..2 {
             frame(&ctx, &mut app, Vec::new());
         }
         assert!(
-            app.picker.is_some(),
+            app.doc_now.picker.is_some(),
             "control: a Shift-clicked rectangle cannot make two frames' grids \
              disagree, so the card is still drawing the row and the picker must \
              still be up"
@@ -4501,7 +4518,7 @@ mod text_colour_route_tests {
         // Without this the picker orphans itself on its first frame: `TextColor`
         // is only shown while the Type panel's Character tab is up.
         app.type_menu = Some(crate::app::TypeTab::Character);
-        app.picker = Some(Picker::new(
+        app.doc_now.picker = Some(Picker::new(
             id,
             PaintSlot::TextColor,
             egui::pos2(400.0, 300.0),
@@ -4534,7 +4551,7 @@ mod text_colour_route_tests {
         frame(&ctx, &mut app, Vec::new());
 
         assert!(
-            app.picker.is_some(),
+            app.doc_now.picker.is_some(),
             "the fixture is not in the state this test is about — `TextColor` \
              orphans the picker unless the Character tab is up, and a closed \
              picker answers every click the same way"
@@ -4586,7 +4603,10 @@ mod text_colour_route_tests {
         let (mut app, id) = text_app(&ctx);
         frame(&ctx, &mut app, Vec::new());
         frame(&ctx, &mut app, Vec::new());
-        assert!(app.picker.is_some(), "the fixture: the picker is up");
+        assert!(
+            app.doc_now.picker.is_some(),
+            "the fixture: the picker is up"
+        );
         assert_eq!(text_rgba(&app, id), None, "and the layer has no colour yet");
         let depth = app.session.history.undo_depth();
 
@@ -4675,7 +4695,10 @@ mod text_colour_route_tests {
         let (mut app, id) = text_app(&ctx);
         frame(&ctx, &mut app, Vec::new());
         frame(&ctx, &mut app, Vec::new());
-        assert!(app.picker.is_some(), "the fixture: the picker is up");
+        assert!(
+            app.doc_now.picker.is_some(),
+            "the fixture: the picker is up"
+        );
         let plane = ctx
             .viewport(|v| {
                 // The frame just run; its widgets move to `prev_pass` only when the
@@ -4797,7 +4820,7 @@ mod oklch_tests {
         app.session.adopt_document(doc, None);
         app.session.selection.set_one(id);
         app.prefs.colour_format = Format::Oklch.key().into();
-        app.picker = Some(Picker::new(
+        app.doc_now.picker = Some(Picker::new(
             id,
             PaintSlot::Fill(0),
             egui::pos2(400.0, 200.0),

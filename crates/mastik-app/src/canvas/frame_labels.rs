@@ -1142,7 +1142,10 @@ mod frame_menu_door_tests {
             "the set keeps its box"
         );
         assert_eq!(variants_in(&app, set), variants, "and no variant was added");
-        assert!(matches!(app.drag, Drag::None), "nothing is in flight");
+        assert!(
+            matches!(app.doc_now.drag, Drag::None),
+            "nothing is in flight"
+        );
     }
 
     /// The components chrome, read off the frame's shapes: a main's hexagon chip, an

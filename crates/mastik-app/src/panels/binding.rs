@@ -2215,7 +2215,7 @@ impl MastikApp {
         w: f32,
         h: f32,
     ) {
-        let Some(p) = self.picker.as_mut() else {
+        let Some(p) = self.doc_now.picker.as_mut() else {
             return;
         };
         let mut search = std::mem::take(&mut p.search);
@@ -2312,7 +2312,7 @@ impl MastikApp {
                     );
                 }
             });
-        if let Some(p) = self.picker.as_mut() {
+        if let Some(p) = self.doc_now.picker.as_mut() {
             p.search = search;
             p.scrolled = scrolled;
         }
@@ -3301,7 +3301,7 @@ mod tests {
         let (ctx, mut app, rect, brand, _) = fixture();
         crate::theme::install(&ctx);
         app.session.selection.set(vec![rect]);
-        app.picker = Some(crate::panels::picker::Picker::new(
+        app.doc_now.picker = Some(crate::panels::picker::Picker::new(
             rect,
             PaintSlot::Fill(0),
             egui::pos2(400.0, 300.0),
@@ -3311,7 +3311,7 @@ mod tests {
         }
         click_text(&ctx, &mut app, crate::theme::icon::DATABASE);
         assert!(
-            app.picker.as_ref().is_some_and(|p| p.browse),
+            app.doc_now.picker.as_ref().is_some_and(|p| p.browse),
             "the face is up"
         );
         assert_eq!(
@@ -3339,7 +3339,7 @@ mod tests {
             BrushSource::from(Color::WHITE.multiply_alpha(0.5)),
             "Solid off a binding detaches to the colour drawn"
         );
-        assert!(app.picker.as_ref().is_some_and(|p| !p.browse));
+        assert!(app.doc_now.picker.as_ref().is_some_and(|p| !p.browse));
     }
 
     /// A chart's series colour binds through the picker's field key, reads
@@ -3413,7 +3413,7 @@ mod tests {
             brand,
         );
         app.session.selection.set(vec![rect]);
-        app.picker = Some(crate::panels::picker::Picker::new(
+        app.doc_now.picker = Some(crate::panels::picker::Picker::new(
             rect,
             PaintSlot::Fill(0),
             egui::pos2(400.0, 300.0),
@@ -4208,7 +4208,7 @@ mod tests {
         let (ctx, mut app, rect, _, _) = fixture();
         crate::theme::install(&ctx);
         app.session.selection.set(vec![rect]);
-        app.picker = Some(crate::panels::picker::Picker::new(
+        app.doc_now.picker = Some(crate::panels::picker::Picker::new(
             rect,
             PaintSlot::Fill(0),
             egui::pos2(400.0, 100.0),
@@ -4243,7 +4243,9 @@ mod tests {
             let brush = app.slot_brush(rect, PaintSlot::Fill(0)).expect("fill");
             match kind {
                 // With no source tiled yet, the face waits and the paint stays.
-                Some(K::Pattern) => assert!(app.picker.as_ref().is_some_and(|p| p.pattern_wait)),
+                Some(K::Pattern) => {
+                    assert!(app.doc_now.picker.as_ref().is_some_and(|p| p.pattern_wait))
+                }
                 Some(k) => assert_eq!(crate::panels::paint::kind_of(&brush), k, "{t}'s cell"),
                 None => {}
             }
@@ -4260,7 +4262,7 @@ mod tests {
         let (ctx, mut app, rect, _, _) = fixture();
         crate::theme::install(&ctx);
         app.session.selection.set(vec![rect]);
-        app.picker = Some(crate::panels::picker::Picker::new(
+        app.doc_now.picker = Some(crate::panels::picker::Picker::new(
             rect,
             PaintSlot::Fill(0),
             egui::pos2(400.0, 100.0),
@@ -4273,7 +4275,10 @@ mod tests {
         for _ in 0..3 {
             picker_frame(&ctx, &mut app, vec![]);
         }
-        assert!(app.picker.as_ref().is_some_and(|p| p.pattern_wait), "waits");
+        assert!(
+            app.doc_now.picker.as_ref().is_some_and(|p| p.pattern_wait),
+            "waits"
+        );
         assert!(!egui::Popup::is_any_open(&ctx), "no list opens by itself");
         for k in [K::Linear, K::Pattern, K::Solid] {
             click_text(&ctx, &mut app, k.glyph());

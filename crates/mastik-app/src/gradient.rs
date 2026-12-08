@@ -176,7 +176,7 @@ impl MastikApp {
         if self.doc_now.mode != Mode::Normal || !self.selecting() {
             return None;
         }
-        let p = self.picker.as_ref()?;
+        let p = self.doc_now.picker.as_ref()?;
         if p.browse || !matches!(p.slot, PaintSlot::Fill(_) | PaintSlot::Stroke(_)) {
             return None;
         }
@@ -190,11 +190,11 @@ impl MastikApp {
 
     /// The stop the picker's colour controls edit.
     fn gradient_stop(&self) -> usize {
-        self.picker.as_ref().map_or(0, |p| p.stop)
+        self.doc_now.picker.as_ref().map_or(0, |p| p.stop)
     }
 
     fn select_gradient_stop(&mut self, i: usize) {
-        if let Some(p) = &mut self.picker {
+        if let Some(p) = &mut self.doc_now.picker {
             p.stop = i;
             p.hex = None;
         }
@@ -445,7 +445,10 @@ impl MastikApp {
         rect: egui::Rect,
         ppp: f32,
     ) -> Option<crate::cursor::Pointer> {
-        if matches!(self.drag, Drag::Gradient { .. } | Drag::EffectHandle { .. }) {
+        if matches!(
+            self.doc_now.drag,
+            Drag::Gradient { .. } | Drag::EffectHandle { .. }
+        ) {
             return Some(crate::cursor::handle_cursor(true));
         }
         let m = self.gradient_marks(rect, ppp)?;
@@ -476,7 +479,7 @@ impl MastikApp {
         let Some(g) = m.grab_at(grab) else {
             return false;
         };
-        self.drag = match m.edit {
+        self.doc_now.drag = match m.edit {
             Edited::Paint { slot, brush } => {
                 if let Some(i) = self.stop_of_grab(&brush, g) {
                     self.select_gradient_stop(i);
@@ -731,7 +734,7 @@ impl MastikApp {
             slot,
             grab,
             from,
-        } = &self.drag
+        } = &self.doc_now.drag
         else {
             return;
         };
@@ -916,7 +919,7 @@ impl MastikApp {
             grab,
             from,
             press,
-        } = &self.drag
+        } = &self.doc_now.drag
         else {
             return;
         };
@@ -996,7 +999,7 @@ impl MastikApp {
         let pointer = painter.ctx().input(|i| i.pointer.latest_pos());
         // A hollow ghost where a click on the bare guide would add a stop; a ramp
         // has no stops to add.
-        if self.drag.is_none()
+        if self.doc_now.drag.is_none()
             && let Edited::Paint { brush, .. } = &m.edit
             && let Some(at) = pointer
             && m.grab_at(at).is_none()
@@ -1057,7 +1060,7 @@ impl MastikApp {
             }
         }
         // A gradient's readout, the dragged ramp end's radius, or the offset.
-        let readout = match (&self.drag, &m.edit) {
+        let readout = match (&self.doc_now.drag, &m.edit) {
             // A pattern's tile size and scale, either handle.
             (Drag::Gradient { .. }, Edited::Paint { brush, .. })
                 if let Brush::Pattern(p) = &**brush =>
@@ -1290,7 +1293,7 @@ mod canvas_tests {
         app.session.camera.center = Point::new(100.0, 50.0);
         app.session.camera.zoom = 1.0;
         app.session.selection.set_one(rect);
-        app.picker = Some(Picker::new(rect, PaintSlot::Fill(0), egui::pos2(0.0, 0.0)));
+        app.doc_now.picker = Some(Picker::new(rect, PaintSlot::Fill(0), egui::pos2(0.0, 0.0)));
         for _ in 0..2 {
             frame(ctx, &mut app, Vec::new(), Default::default());
         }
@@ -1491,7 +1494,7 @@ mod canvas_tests {
             paint::sample(&[stops[0], stops[2]], 0.5),
             "sampled"
         );
-        assert_eq!(app.picker.as_ref().unwrap().stop, 1, "and selected");
+        assert_eq!(app.doc_now.picker.as_ref().unwrap().stop, 1, "and selected");
 
         click(
             &ctx,
@@ -1679,7 +1682,7 @@ mod canvas_tests {
         app.session.camera.center = Point::new(200.0, 50.0);
         app.session.camera.zoom = 1.0;
         app.session.selection.set_one(id);
-        app.picker = Some(Picker::new(id, PaintSlot::Fill(0), egui::pos2(0.0, 0.0)));
+        app.doc_now.picker = Some(Picker::new(id, PaintSlot::Fill(0), egui::pos2(0.0, 0.0)));
         for _ in 0..2 {
             frame(&ctx, &mut app, Vec::new(), Default::default());
         }
@@ -1730,7 +1733,7 @@ mod canvas_tests {
     fn dragging_a_ramp_end_snaps_it_to_the_box() {
         let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ramp(&ctx);
-        app.picker = None;
+        app.doc_now.picker = None;
         app.session.commit(Transaction(vec![Operation::SetEffects {
             id,
             effects: mastik_core::keyed_by_position([Effect::new(
@@ -1771,7 +1774,7 @@ mod canvas_tests {
     fn dragging_a_ramps_start_moves_only_the_start() {
         let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_a_ramp(&ctx);
-        app.picker = None;
+        app.doc_now.picker = None;
         app.session.commit(Transaction(vec![Operation::SetEffects {
             id,
             effects: mastik_core::keyed_by_position([Effect::new(
@@ -1822,7 +1825,7 @@ mod canvas_tests {
     /// (10, 20) whose popover is open.
     fn app_with_a_shadow(ctx: &egui::Context) -> (MastikApp, NodeId) {
         let (mut app, id) = app_with_a_ramp(ctx);
-        app.picker = None;
+        app.doc_now.picker = None;
         app.session.commit(Transaction(vec![Operation::SetEffects {
             id,
             effects: mastik_core::keyed_by_position([Effect::new(
@@ -2065,7 +2068,7 @@ mod canvas_tests {
         app.session.camera.center = Point::new(100.0, 50.0);
         app.session.camera.zoom = 1.0;
         app.session.selection.set_one(rect);
-        app.picker = Some(Picker::new(rect, PaintSlot::Fill(0), egui::pos2(0.0, 0.0)));
+        app.doc_now.picker = Some(Picker::new(rect, PaintSlot::Fill(0), egui::pos2(0.0, 0.0)));
         for _ in 0..2 {
             frame(ctx, &mut app, Vec::new(), Default::default());
         }
@@ -2125,7 +2128,7 @@ mod canvas_tests {
         let ctx = crate::theme::test_context();
         let (mut app, id, source) = app_with_a_pattern(&ctx);
         app.write_slot(id, PaintSlot::Fill(0), Brush::Solid(Color::BLACK));
-        app.picker.as_mut().unwrap().pattern_pick = true;
+        app.doc_now.picker.as_mut().unwrap().pattern_pick = true;
         app.pattern_pick_at(Point::new(50.0, 50.0));
         assert_eq!(
             app.session.status().text,
@@ -2136,12 +2139,12 @@ mod canvas_tests {
         assert_eq!(pattern(&app, id).source, source);
         assert!(!app.pattern_picking(), "the wait ends");
 
-        app.picker.as_mut().unwrap().pattern_pick = true;
+        app.doc_now.picker.as_mut().unwrap().pattern_pick = true;
         app.escape(&ctx);
         assert!(!app.pattern_picking(), "the wait ends");
-        assert!(app.picker.is_some(), "the picker stays");
+        assert!(app.doc_now.picker.is_some(), "the picker stays");
         app.escape(&ctx);
-        assert!(app.picker.is_none(), "the next press closes it");
+        assert!(app.doc_now.picker.is_none(), "the next press closes it");
     }
 
     /// In a frame holding the filled rect, a circle beside it is tiled itself,
@@ -2208,7 +2211,7 @@ mod canvas_tests {
         app.session.camera.center = Point::new(200.0, 50.0);
         app.session.camera.zoom = 1.0;
         app.session.selection.set_one(rect);
-        app.picker = Some(Picker::new(rect, PaintSlot::Fill(0), egui::pos2(0.0, 0.0)));
+        app.doc_now.picker = Some(Picker::new(rect, PaintSlot::Fill(0), egui::pos2(0.0, 0.0)));
         for _ in 0..2 {
             frame(&ctx, &mut app, Vec::new(), Default::default());
         }

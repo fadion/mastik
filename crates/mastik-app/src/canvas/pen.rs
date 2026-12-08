@@ -37,13 +37,13 @@ impl MastikApp {
             let pointer = resp.hover_pos().or_else(|| resp.interact_pointer_pos());
             if let Some(p) = pointer.filter(|_| pressed && resp.contains_pointer()) {
                 if let Some(grab) = self.pen_run_grab(self.to_world(p, rect, ppp)) {
-                    self.drag = grab;
+                    self.doc_now.drag = grab;
                 }
             } else if let Some(p) = pointer {
                 self.pen_point_drag(self.to_world(p, rect, ppp), alt);
             }
-            if released && matches!(self.drag, Drag::PenPoint { .. }) {
-                self.drag = Drag::None;
+            if released && matches!(self.doc_now.drag, Drag::PenPoint { .. }) {
+                self.doc_now.drag = Drag::None;
             }
             return;
         }
@@ -104,8 +104,8 @@ impl MastikApp {
     /// The node tool's arrow while the pen holds its run's points: badged as a
     /// point or a handle over one, or through its drag.
     pub(super) fn pen_points_cursor(&self, world: Option<Point>) -> Pointer {
-        let grab = match self.drag {
-            Drag::PenPoint { .. } => Some(&self.drag),
+        let grab = match self.doc_now.drag {
+            Drag::PenPoint { .. } => Some(&self.doc_now.drag),
             _ => None,
         };
         let hovered = world.and_then(|w| self.pen_run_grab(w));
@@ -124,7 +124,7 @@ impl MastikApp {
     /// held, or one of them being dragged, which a let-go `Ctrl` does not end.
     /// Never while the anchor just placed is being shaped.
     pub(crate) fn pen_holds_points(&self, ctrl: bool) -> bool {
-        matches!(self.drag, Drag::PenPoint { .. })
+        matches!(self.doc_now.drag, Drag::PenPoint { .. })
             || ctrl && !self.doc_now.pen.as_ref().is_some_and(|p| p.shaping)
     }
 
@@ -170,7 +170,7 @@ impl MastikApp {
     pub(super) fn pen_point_drag(&mut self, world: Point, alt: bool) {
         let Drag::PenPoint {
             index, side, grab, ..
-        } = self.drag
+        } = self.doc_now.drag
         else {
             return;
         };

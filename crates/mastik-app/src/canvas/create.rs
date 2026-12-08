@@ -149,7 +149,7 @@ impl MastikApp {
             last,
             shape,
             ..
-        } = &mut self.drag
+        } = &mut self.doc_now.drag
         else {
             return;
         };
@@ -167,7 +167,7 @@ impl MastikApp {
         // Everything goes where it was drawn, frames included (§5.3).
         let (parent, parent_world) = self.draw_target(world);
         let id = self.session.ids.mint();
-        self.drag = Drag::Create {
+        self.doc_now.drag = Drag::Create {
             id,
             parent,
             parent_world,
@@ -179,7 +179,7 @@ impl MastikApp {
         // A chart cannot live inside a component, an instance or a mask: said at
         // the press, in the tool's words, rather than refused at the release.
         if shape == Tool::Chart && self.chart_barred_here(world) {
-            self.drag = Drag::None;
+            self.doc_now.drag = Drag::None;
             self.session
                 .fail("A chart cannot go inside a component, an instance or a mask");
         }
@@ -203,20 +203,20 @@ impl MastikApp {
 
     /// Turn the live `Drag::Create` into a committed layer spanning `from`–`to`:
     /// the one tail for the drag's release and [`Self::click_create`]. Clears
-    /// `self.drag` on every path, or the next frame's overlay reads it again.
+    /// `self.doc_now.drag` on every path, or the next frame's overlay reads it again.
     pub(crate) fn commit_create(&mut self, id: NodeId, shape: Tool, from: Point, to: Point) {
         // A video still preparing is drawn as a spot it lands in once ready.
         if shape == Tool::Image
             && self.pending_images.is_empty()
-            && let Drag::Create { start, .. } = self.drag
+            && let Drag::Create { start, .. } = self.doc_now.drag
         {
-            self.drag = Drag::None;
+            self.doc_now.drag = Drag::None;
             let world = KRect::from_points(from, to);
             self.spot_pending_video(crate::import::Spot { at: start, world });
             return;
         }
         let tx = self.create_tx(from, to);
-        self.drag = Drag::None;
+        self.doc_now.drag = Drag::None;
         let label = match shape {
             Tool::Frame => "Add frame",
             Tool::Slice => "Add slice",
@@ -261,7 +261,7 @@ impl MastikApp {
         self.begin_create(self.pixel_point(world));
         let Drag::Create {
             id, start, shape, ..
-        } = self.drag
+        } = self.doc_now.drag
         else {
             return;
         };
@@ -279,7 +279,7 @@ impl MastikApp {
             shape,
             sides,
             ..
-        } = &self.drag
+        } = &self.doc_now.drag
         else {
             return None;
         };
@@ -444,7 +444,7 @@ impl MastikApp {
         ppp: f32,
         resp: &egui::Response,
     ) -> Option<KRect> {
-        let Drag::Create { start, shape, .. } = &self.drag else {
+        let Drag::Create { start, shape, .. } = &self.doc_now.drag else {
             return None;
         };
         if matches!(shape, Tool::Line | Tool::Spiral | Tool::Arc) {
@@ -475,7 +475,7 @@ impl MastikApp {
     ) -> Option<()> {
         // Beside the pointer, as every pointer readout sits (`overlays::paint::paint_label`).
         // A polygon or star keeps its size pill too; a spiral or arc has no box.
-        if let Drag::Create { shape, sides, .. } = &self.drag
+        if let Drag::Create { shape, sides, .. } = &self.doc_now.drag
             && let Some(label) = tools::drawn_count_label(*shape, *sides)
             && let Some(at) = resp.interact_pointer_pos()
         {

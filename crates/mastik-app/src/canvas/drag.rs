@@ -52,7 +52,7 @@ impl MastikApp {
         let grab_world = self.to_world(grab, rect, ppp);
 
         if let Some(target) = self.on_pivot(grab, rect, ppp) {
-            self.drag = Drag::Pivot { target };
+            self.doc_now.drag = Drag::Pivot { target };
             return;
         }
 
@@ -62,7 +62,7 @@ impl MastikApp {
             if self.session.selection.single() != Some(from) {
                 self.session.selection.set(vec![from]);
             }
-            self.drag = Drag::Link { from, edge };
+            self.doc_now.drag = Drag::Link { from, edge };
             return;
         }
 
@@ -70,7 +70,7 @@ impl MastikApp {
         if self.ghost_at(grab)
             && let Some(p) = self.overlay_placing()
         {
-            self.drag = Drag::OverlayAt {
+            self.doc_now.drag = Drag::OverlayAt {
                 action: p.at,
                 grab: grab_world,
                 from: p.offset,
@@ -83,7 +83,7 @@ impl MastikApp {
         if let Some(mark) = self.proto_mark_at(grab)
             && let Some(from) = self.proto_mark_value(mark)
         {
-            self.drag = Drag::ProtoMark {
+            self.doc_now.drag = Drag::ProtoMark {
                 mark,
                 grab: grab_world,
                 from,
@@ -119,12 +119,12 @@ impl MastikApp {
         if let Some((id, _, _)) = self.line_ends(rect, ppp)
             && let Some(which) = self.grab_line_end(grab, rect, ppp)
         {
-            self.drag = Drag::LineEnd { id, which };
+            self.doc_now.drag = Drag::LineEnd { id, which };
             return;
         }
 
         if let Some(id) = self.grab_rail_handle(grab, rect, ppp) {
-            self.drag = Drag::RailOffset { id };
+            self.doc_now.drag = Drag::RailOffset { id };
             return;
         }
 
@@ -132,14 +132,14 @@ impl MastikApp {
             let skewing = ui.input(|i| i.modifiers.ctrl || i.modifiers.command);
             match h.armed(grab, skewing) {
                 Some(Armed::Resize(handle)) => {
-                    self.drag = Drag::Resize {
+                    self.doc_now.drag = Drag::Resize {
                         target: h.target,
                         handle,
                     };
                     return;
                 }
                 Some(Armed::Skew(handle)) => {
-                    self.drag = Drag::Skew {
+                    self.doc_now.drag = Drag::Skew {
                         target: h.target,
                         handle,
                         press: world,
@@ -149,7 +149,7 @@ impl MastikApp {
                 }
                 Some(Armed::Rotate(_)) => {
                     let v = world - h.pivot;
-                    self.drag = Drag::Rotate {
+                    self.doc_now.drag = Drag::Rotate {
                         target: h.target,
                         pivot: h.pivot,
                         start: v.y.atan2(v.x),
@@ -175,7 +175,7 @@ impl MastikApp {
         // otherwise pass through to.
         if self.selected_slice_at(grab_world).is_some() {
             if !self.selection_locked() {
-                self.drag = Drag::Move { anchor: world };
+                self.doc_now.drag = Drag::Move { anchor: world };
             }
             return;
         }
@@ -207,11 +207,11 @@ impl MastikApp {
                 if self.selection_locked() {
                     return;
                 }
-                self.drag = Drag::Move { anchor: world };
+                self.doc_now.drag = Drag::Move { anchor: world };
             }
             None => {
                 self.entered_group = None;
-                self.drag = Drag::Marquee {
+                self.doc_now.drag = Drag::Marquee {
                     // The press, not where the drag was recognised.
                     origin: grab_world,
                     mode: MarqueeMode::from_modifiers(shift, ui.input(|i| i.modifiers.alt)),
@@ -232,31 +232,31 @@ impl MastikApp {
         alt: bool,
     ) {
         // Ahead of the match, which borrows the drag it reads.
-        if matches!(self.drag, Drag::Gradient { .. }) {
+        if matches!(self.doc_now.drag, Drag::Gradient { .. }) {
             self.update_gradient_drag(world, shift);
             ui.ctx().request_repaint();
             return;
         }
-        if matches!(self.drag, Drag::Mesh { .. } | Drag::MeshPick { .. }) {
+        if matches!(self.doc_now.drag, Drag::Mesh { .. } | Drag::MeshPick { .. }) {
             self.update_mesh_drag(world, shift, alt);
             ui.ctx().request_repaint();
             return;
         }
-        if matches!(self.drag, Drag::EffectHandle { .. }) {
+        if matches!(self.doc_now.drag, Drag::EffectHandle { .. }) {
             self.update_handle_drag(world, shift);
             ui.ctx().request_repaint();
             return;
         }
-        if matches!(self.drag, Drag::WidthPoint { .. }) {
+        if matches!(self.doc_now.drag, Drag::WidthPoint { .. }) {
             self.update_width_drag(world, shift, alt);
             ui.ctx().request_repaint();
             return;
         }
         // The ghost follows the pointer in whole points, snapping as a moved
         // layer does; the chrome ghost is rebuilt from it next frame.
-        if let Drag::OverlayAt { grab, from, .. } = self.drag {
+        if let Drag::OverlayAt { grab, from, .. } = self.doc_now.drag {
             let (to, _) = self.snapped_overlay(from, grab, world, shift);
-            if let Drag::OverlayAt { now, .. } = &mut self.drag {
+            if let Drag::OverlayAt { now, .. } = &mut self.doc_now.drag {
                 *now = to;
             }
             ui.ctx().request_repaint();
@@ -264,17 +264,17 @@ impl MastikApp {
         }
         if let Drag::ProtoMark {
             mark, grab, from, ..
-        } = self.drag
+        } = self.doc_now.drag
         {
             let alt = ui.input(|i| i.modifiers.alt);
             let (to, _) = self.moved_proto_mark(mark, grab, from, world, shift, alt);
-            if let Drag::ProtoMark { now, .. } = &mut self.drag {
+            if let Drag::ProtoMark { now, .. } = &mut self.doc_now.drag {
                 *now = to;
             }
             ui.ctx().request_repaint();
             return;
         }
-        match &self.drag {
+        match &self.doc_now.drag {
             Drag::Pan => self.pan_by_drag(ui, resp),
             Drag::Move { anchor } => {
                 let raw = world - *anchor;
@@ -346,7 +346,7 @@ impl MastikApp {
                 let (tx, lean) = self.skew_tx(target, handle, press, world, shift);
                 self.session.set_preview(&tx);
                 // Stored from the transaction's own computation so the drawn frame agrees.
-                if let Drag::Skew { lean: slot, .. } = &mut self.drag {
+                if let Drag::Skew { lean: slot, .. } = &mut self.doc_now.drag {
                     *slot = lean;
                 }
             }
@@ -359,14 +359,14 @@ impl MastikApp {
                 let (target, pivot, start) = (*target, *pivot, *start);
                 let (tx, turn) = self.rotate_tx(target, pivot, start, world, shift);
                 self.session.set_preview(&tx);
-                if let Drag::Rotate { turn: slot, .. } = &mut self.drag {
+                if let Drag::Rotate { turn: slot, .. } = &mut self.doc_now.drag {
                     *slot = turn;
                 }
             }
             Drag::Create { .. } => {
                 // The mid-draw keys act before the box is rebuilt from the gesture.
                 self.reshape_create(ui, world);
-                let Drag::Create { start, shape, .. } = &self.drag else {
+                let Drag::Create { start, shape, .. } = &self.doc_now.drag else {
                     return;
                 };
                 let (from, to) = self.create_box(*shape, *start, world, shift, alt);
@@ -383,7 +383,7 @@ impl MastikApp {
                     base,
                     lasso,
                     ..
-                } = &self.drag
+                } = &self.doc_now.drag
                 else {
                     return;
                 };
@@ -412,7 +412,7 @@ impl MastikApp {
     }
 
     pub(super) fn finish_drag(&mut self, world: Option<Point>, shift: bool, alt: bool) {
-        let drag = std::mem::replace(&mut self.drag, Drag::None);
+        let drag = std::mem::replace(&mut self.doc_now.drag, Drag::None);
         // Only a cancel unwinds the auto-scroll.
         self.autopan_total = Vec2::ZERO;
         let Some(world) = world else {
@@ -428,12 +428,12 @@ impl MastikApp {
                     let (delta, _) = self.snapped_move(raw, shift);
                     // Built with the drag back in place: whether an in-flow item
                     // leaves its layout is read off the drag's pointer (`move_pointer`).
-                    self.drag = Drag::Move { anchor };
+                    self.doc_now.drag = Drag::Move { anchor };
                     let built = match &self.doc_now.alt_clone {
                         Some(_) => self.clone_tx(delta),
                         None => self.move_tx(delta),
                     };
-                    self.drag = Drag::None;
+                    self.doc_now.drag = Drag::None;
                     match &self.doc_now.alt_clone {
                         Some(clone) => {
                             let roots: Vec<NodeId> = clone.copies.iter().map(|c| c.root).collect();
@@ -509,9 +509,9 @@ impl MastikApp {
             // A release where every slot already draws the value commits nothing,
             // compared against the drawn value so a bound slot is right.
             drag @ Drag::Spacing { id, band, .. } => {
-                self.drag = drag;
+                self.doc_now.drag = drag;
                 let built = self.band_drag_tx(world, shift, alt);
-                self.drag = Drag::None;
+                self.doc_now.drag = Drag::None;
                 let drawn = self.session.doc.resolved_display(id).map(|d| d.spacing());
                 match built {
                     Some((tx, value, slots))
@@ -538,11 +538,11 @@ impl MastikApp {
                 }
             }
             drag @ (Drag::LooseGap { .. } | Drag::LooseReorder { .. }) => {
-                self.drag = drag;
+                self.doc_now.drag = drag;
                 self.finish_loose_drag(world, shift);
             }
             drag @ Drag::ShapeHandle { .. } => {
-                self.drag = drag;
+                self.doc_now.drag = drag;
                 self.finish_shape_drag(world, shift);
             }
             // `node_input` commits its own release; `pen_input` ends its own.
@@ -589,17 +589,17 @@ impl MastikApp {
                 let screen_len = (world - start).hypot() * self.points_per_world();
                 if screen_len > MIN_CREATE_PX {
                     // `create_tx` reads the still-live gesture, so restore it.
-                    self.drag = drag_create_again(&drag, id, start);
+                    self.doc_now.drag = drag_create_again(&drag, id, start);
                     let (from, to) = self.create_box(shape, start, world, shift, alt);
                     self.commit_create(id, shape, from, to);
                 } else if shape == Tool::Text {
                     // An out-and-back drag is a click, and for text that still plants
                     // a caret (a shape abandons it); egui's drag threshold exceeds
                     // `MIN_CREATE_PX`, so only a return to the origin gets here.
-                    self.drag = Drag::None;
+                    self.doc_now.drag = Drag::None;
                     self.begin_text(start);
                 } else if shape == Tool::Image {
-                    self.drag = Drag::None;
+                    self.doc_now.drag = Drag::None;
                     self.place_image_at(start);
                 }
             }
@@ -836,7 +836,7 @@ impl MastikApp {
     /// drag's anchor carried by the delta, else (no drag, as a test asks) the
     /// middle of `id`'s box carried the same way.
     fn move_pointer(&self, id: NodeId, delta: Vec2) -> Option<Point> {
-        match self.drag {
+        match self.doc_now.drag {
             Drag::Move { anchor } => Some(anchor + delta),
             _ => Some(self.session.resolved.world_bounds(id)?.center() + delta),
         }
@@ -1874,7 +1874,7 @@ mod select_drag_tests {
             .unwrap()
             .union(app.session.resolved.world_bounds(b).unwrap());
         let pivot = union.center();
-        app.drag = Drag::Rotate {
+        app.doc_now.drag = Drag::Rotate {
             target: Target::Selection,
             pivot,
             start: 0.0,
@@ -1893,7 +1893,7 @@ mod select_drag_tests {
         assert_eq!(app.session.selection.frame(), turned, "and redone");
 
         let press = Point::new(union.center().x, union.min_y());
-        app.drag = Drag::Skew {
+        app.doc_now.drag = Drag::Skew {
             target: Target::Selection,
             handle: Handle::Top,
             press,
@@ -1980,7 +1980,7 @@ mod select_drag_tests {
             frame_with(&ctx, &mut app, none, vec![egui::Event::PointerMoved(p)]);
         }
         assert!(
-            matches!(app.drag, Drag::Marquee { .. }),
+            matches!(app.doc_now.drag, Drag::Marquee { .. }),
             "the fixture's press has to start a marquee"
         );
         assert_eq!(ids(&app), vec![a], "mid-drag, the band has already taken a");
@@ -2081,7 +2081,7 @@ mod select_drag_tests {
         drag_through(&ctx, &mut app, egui::Modifiers::NONE, &round_a);
         let Drag::Marquee {
             lasso: Some(trail), ..
-        } = &app.drag
+        } = &app.doc_now.drag
         else {
             panic!("the press has to start a lasso");
         };
@@ -2129,7 +2129,7 @@ mod select_drag_tests {
             &[Point::new(-10.0, 290.0), Point::new(10.0, 310.0)],
         );
         assert!(
-            matches!(app.drag, Drag::Marquee { .. }),
+            matches!(app.doc_now.drag, Drag::Marquee { .. }),
             "the press has to start a marquee"
         );
         assert_eq!(picked(&app), vec![(0, 0)], "mid-drag");
@@ -2411,7 +2411,7 @@ mod zero_travel_release_tests {
             let kind_before = app.session.doc.get(id).map(|n| n.kind().clone());
             let tf_before = app.session.doc.get(id).map(|n| n.transform());
 
-            app.drag = gesture(id);
+            app.doc_now.drag = gesture(id);
             app.finish_drag(Some(release), false, false);
 
             assert_eq!(

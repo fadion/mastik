@@ -224,7 +224,7 @@ impl MastikApp {
 
     /// Whether the gesture preview is the card's row rather than a gesture.
     pub(crate) fn cleanup_preview_standing(&self) -> bool {
-        self.drag.is_none() && self.cleanup.as_ref().is_some_and(|c| c.shown.is_some())
+        self.doc_now.drag.is_none() && self.cleanup.as_ref().is_some_and(|c| c.shown.is_some())
     }
 
     /// What `row` would do to the card's path now, and the points it takes away in
@@ -556,7 +556,7 @@ impl MastikApp {
     /// changed, or take the card's off when `row` is `None`. Hands off while a
     /// canvas drag owns the preview.
     fn show_cleanup_row(&mut self, card: &mut CleanupCard, row: Option<Row>) {
-        if !self.drag.is_none() {
+        if !self.doc_now.drag.is_none() {
             card.shown = None;
             card.dropping.clear();
             return;

@@ -807,11 +807,12 @@ impl MastikApp {
         self.chart_tab = tab;
         self.open_reference = None;
         if self
+            .doc_now
             .picker
             .as_ref()
             .is_some_and(|p| matches!(p.slot, PaintSlot::Chart(_)))
         {
-            self.picker = None;
+            self.doc_now.picker = None;
         }
     }
 
@@ -2108,6 +2109,7 @@ impl MastikApp {
         trace: Option<(&[f64], egui::Color32)>,
     ) {
         let open = self
+            .doc_now
             .picker
             .as_ref()
             .is_some_and(|p| p.slot == PaintSlot::Chart(slot));
@@ -3677,18 +3679,18 @@ mod tests {
         app.open_reference = Some((id, 1));
         let at = egui::pos2(400.0, 100.0);
         let ink = PaintSlot::Chart(ChartColour::Ink);
-        app.picker = Some(crate::panels::picker::Picker::new(id, ink, at));
+        app.doc_now.picker = Some(crate::panels::picker::Picker::new(id, ink, at));
         app.open_chart_tab(ChartTab::Marks);
         assert_eq!(app.chart_tab, ChartTab::Marks);
         assert_eq!(app.open_reference, None, "the popover closes");
-        assert!(app.picker.is_none(), "the chart's picker closes");
-        app.picker = Some(crate::panels::picker::Picker::new(
+        assert!(app.doc_now.picker.is_none(), "the chart's picker closes");
+        app.doc_now.picker = Some(crate::panels::picker::Picker::new(
             id,
             PaintSlot::Fill(0),
             at,
         ));
         app.open_chart_tab(ChartTab::Labels);
-        assert!(app.picker.is_some(), "a fill's picker stays");
+        assert!(app.doc_now.picker.is_some(), "a fill's picker stays");
     }
 
     /// Over a selection of a bars chart and a lollipops chart, the stacking

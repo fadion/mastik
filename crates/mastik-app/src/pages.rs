@@ -246,7 +246,7 @@ impl MastikApp {
                 .insert(id, self.session.page.to_wire());
             self.library.local.save();
         }
-        self.drag = Drag::None;
+        self.doc_now.drag = Drag::None;
         self.doc_now.alt_clone = None;
         self.doc_now.pen = None;
         self.doc_now.pencil = None;
@@ -257,7 +257,7 @@ impl MastikApp {
         self.layers.drag = None;
         self.layers.range_anchor = None;
         self.entered_group = None;
-        self.picker = None;
+        self.doc_now.picker = None;
         self.doc_now.guide_previews.clear();
         if self.session.take_first_visit() {
             match self.document_bounds() {

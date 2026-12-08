@@ -2270,7 +2270,7 @@ mod tests {
         };
         assert!(!styled(&app), "detached");
         let open = |app: &mut MastikApp, c| {
-            app.picker = Some(crate::panels::Picker::new(
+            app.doc_now.picker = Some(crate::panels::Picker::new(
                 id,
                 PaintSlot::Chart(c),
                 egui::pos2(500.0, 300.0),
@@ -2287,10 +2287,10 @@ mod tests {
         open(&mut app, ChartColour::Series(series));
         app.undo();
         assert!(styled(&app), "the undo lands the style");
-        assert!(app.picker.is_some(), "a series picker stays");
+        assert!(app.doc_now.picker.is_some(), "a series picker stays");
         app.redo();
         open(&mut app, ChartColour::Axis(true));
         app.undo();
-        assert!(app.picker.is_none(), "the axis picker closes");
+        assert!(app.doc_now.picker.is_none(), "the axis picker closes");
     }
 }

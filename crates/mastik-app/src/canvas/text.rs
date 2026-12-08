@@ -249,7 +249,7 @@ impl MastikApp {
 
         // The middle button pans and only the primary selects; not Space, a character here.
         if resp.drag_started_by(egui::PointerButton::Middle) || self.right_pan(resp) {
-            self.drag = Drag::Pan;
+            self.doc_now.drag = Drag::Pan;
         } else if resp.drag_started_by(egui::PointerButton::Primary)
             && let Some(p) = resp.interact_pointer_pos()
         {
@@ -259,10 +259,10 @@ impl MastikApp {
             {
                 s.editor.click(local);
             }
-            self.drag = Drag::TextSelect;
+            self.doc_now.drag = Drag::TextSelect;
         }
         if resp.dragged() {
-            match self.drag {
+            match self.doc_now.drag {
                 Drag::Pan => self.pan_by_drag(ui, resp),
                 Drag::TextSelect => {
                     if let Some(p) = resp.interact_pointer_pos() {
@@ -278,7 +278,7 @@ impl MastikApp {
             }
         }
         if resp.drag_stopped() {
-            self.drag = Drag::None;
+            self.doc_now.drag = Drag::None;
         }
 
         // Nothing typed into a panel or under a modal reaches the text.

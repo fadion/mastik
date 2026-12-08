@@ -761,7 +761,7 @@ mod context_menu_rule_tests {
             );
         }
         assert!(
-            !matches!(app.drag, crate::gesture::Drag::None),
+            !matches!(app.doc_now.drag, crate::gesture::Drag::None),
             "the fixture reached the state: a marquee is in flight"
         );
 

@@ -648,6 +648,7 @@ impl MastikApp {
                         _,
                     )) => {
                         let stop = self
+                            .doc_now
                             .picker
                             .as_ref()
                             .filter(|p| p.node == id && p.slot == slot)

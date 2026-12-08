@@ -12,7 +12,7 @@ pub(crate) use crate::import::picture::{
     ImageRefusal, LoadedImage, content_hash, image_format_of, read_picture, rgba_to_png,
 };
 use crate::input::{self, Action, Mode, Same, ViewSwitch};
-use crate::panels::{ImageCard, PaintSlot, Picker};
+use crate::panels::{ImageCard, PaintSlot};
 use crate::session::{EditorSession, StatusKind};
 use crate::theme::{self, color, icon};
 use crate::tools::Tool;
@@ -811,7 +811,6 @@ pub struct MastikApp {
     /// The command bar's Pick focus and its leap labels (`crate::navigate`).
     pub(crate) navigate: crate::navigate::Navigate,
     pub(crate) tool: Tool,
-    pub(crate) drag: Drag,
     /// What names the document in front and goes when it leaves ([`DocTransient`]).
     pub(crate) doc_now: DocTransient,
     /// The in-app clipboards and their system-clipboard receipt (`app::clipboard`).
@@ -1010,8 +1009,6 @@ pub struct MastikApp {
     pub(crate) pen_touch: Option<crate::gesture::PenTouch>,
     /// Every value a gesture is holding while it runs ([`InFlight`]).
     pub(crate) in_flight: InFlight,
-    /// The detached colour picker, when one is open.
-    pub(crate) picker: Option<Picker>,
     /// The colour a run of picker key steps reached and the control stepped, joined
     /// to the recent colours once the keyboard leaves that control (`picker_ui`).
     pub(crate) key_colour: Option<(egui::Id, mastik_core::peniko::Color)>,
@@ -1692,7 +1689,6 @@ impl MastikApp {
             canvas,
             navigate: Default::default(),
             tool: Tool::Select,
-            drag: Drag::None,
             doc_now: DocTransient::default(),
             clipboard: Default::default(),
             annotation_edit: None,
@@ -1835,7 +1831,6 @@ impl MastikApp {
             pinch_held: false,
             pen_touch: None,
             in_flight: InFlight::default(),
-            picker: None,
             key_colour: None,
             pending_picker: None,
             scale_pct: 100.0,
@@ -2038,7 +2033,7 @@ impl MastikApp {
         // A picker on a slot a style has just landed on closes, or its next write would
         // cut the style again (unless the style itself is being edited).
         if self.session.style_edit.is_none()
-            && let Some(p) = &self.picker
+            && let Some(p) = &self.doc_now.picker
         {
             use crate::panels::paint::ChartColour;
             use mastik_core::style::StyleSlot;
@@ -2064,7 +2059,7 @@ impl MastikApp {
                     .is_some_and(|n| n.styles().get(s).is_some())
             });
             if styled {
-                self.picker = None;
+                self.doc_now.picker = None;
             }
         }
         // A commit while parked branched the history; the cut a redo would replay is gone.
@@ -2275,7 +2270,7 @@ impl MastikApp {
             Action::Ungroup => self.ungroup_selection(),
             // While a shape is drawn the arrows belong to it (`canvas::reshape_create`);
             // with points selected they move the points.
-            Action::Nudge(_) if matches!(self.drag, Drag::Create { .. }) => {}
+            Action::Nudge(_) if matches!(self.doc_now.drag, Drag::Create { .. }) => {}
             Action::Nudge(delta) if !self.points.is_empty() && self.edited_path().is_some() => {
                 self.nudge_points(delta)
             }
@@ -2283,7 +2278,7 @@ impl MastikApp {
             Action::Nudge(delta) if self.mesh_points_up() => self.nudge_mesh_points(delta),
             Action::Nudge(delta) => self.nudge(delta),
             // Dropped mid-create, where the pointer owns the size.
-            Action::SizeStep(_) if matches!(self.drag, Drag::Create { .. }) => {}
+            Action::SizeStep(_) if matches!(self.doc_now.drag, Drag::Create { .. }) => {}
             Action::SizeStep(d) => self.size_step(d),
             Action::StepPoint(forward) => self.step_point(forward),
             Action::Restack(mv) => self.restack(mv),
@@ -2683,7 +2678,7 @@ impl MastikApp {
             ctx.stop_dragging();
             return true;
         }
-        if self.drag.is_none()
+        if self.doc_now.drag.is_none()
             && self.layers.drag.is_none()
             && !self.doc_now.pages.dragging()
             && !field
@@ -2692,7 +2687,7 @@ impl MastikApp {
         }
         // A live marquee has been selecting as it went; put back what it started from.
         // A Ctrl-moved pen point has been moving the run; put back the run.
-        match std::mem::replace(&mut self.drag, Drag::None) {
+        match std::mem::replace(&mut self.doc_now.drag, Drag::None) {
             Drag::Marquee { base, points, .. } => {
                 self.session.selection = *base;
                 if let Some(points) = points {
@@ -2865,7 +2860,7 @@ impl MastikApp {
             // The wait for a pattern's source, above the picker it picks for.
         } else if self.clear_mesh_points() {
             // The mesh's picked points, above the picker that edits them.
-        } else if self.picker.take().is_some() {
+        } else if self.doc_now.picker.take().is_some() {
         } else if self.kits.picker.take().is_some()
             || self.doc_now.asset_panel.take().is_some()
             || std::mem::take(&mut self.assistant.open)
@@ -3048,7 +3043,7 @@ impl MastikApp {
             Tool::Eyedropper if self.tool == Tool::Eyedropper => self.dropper.returns_to,
             Tool::Eyedropper => {
                 self.dropper.returns_to = self.tool;
-                if let Some(p) = &mut self.picker {
+                if let Some(p) = &mut self.doc_now.picker {
                     p.picking = false;
                     p.preview = None;
                 }
@@ -3063,7 +3058,7 @@ impl MastikApp {
         self.finish_text_first();
         // Abandons the drag in flight, its Alt copy and its preview — not `clear_preview`,
         // which would take a live text session's content too.
-        self.drag = Drag::None;
+        self.doc_now.drag = Drag::None;
         self.doc_now.alt_clone = None;
         self.session.clear_gesture_preview();
         if tool == Tool::Pen && self.edited_path().is_some() {
@@ -7102,14 +7097,14 @@ mod library_wiring_tests {
         app.session.mark_clean();
         let page = app.session.page;
         let theirs = |app: &MastikApp| app.session.doc.meta().name.as_deref() == Some("Theirs");
-        app.picker = Some(crate::panels::Picker::new(
+        app.doc_now.picker = Some(crate::panels::Picker::new(
             page,
             crate::panels::PaintSlot::Fill(0),
             egui::pos2(500.0, 300.0),
         ));
         app.watch_disk_at(0.0, true);
         assert!(!theirs(&app), "an open picker holds it off");
-        app.picker = None;
+        app.doc_now.picker = None;
         app.doc_now.paint_hex = Some((page, crate::panels::PaintSlot::Fill(0), "6D8".into()));
         let field = egui::Id::unique("hex-field");
         ctx.memory_mut(|m| m.request_focus(field));

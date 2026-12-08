@@ -54,19 +54,16 @@ impl MarqueeMode {
 }
 
 /// The pointer gesture currently in progress.
+#[derive(Default)]
 pub enum Drag {
+    #[default]
     None,
     /// Panning the camera (drag on empty canvas, or with the hand tool).
     Pan,
     /// Moving the selection; `anchor` is where the pointer went down.
-    Move {
-        anchor: Point,
-    },
+    Move { anchor: Point },
     /// Dragging a resize handle. `handle` identifies which one.
-    Resize {
-        target: Target,
-        handle: Handle,
-    },
+    Resize { target: Target, handle: Handle },
     /// Leaning a side of the box sideways — Ctrl on the same band a resize
     /// grabs. Sides only: a corner has no side facing it to hold still, so it
     /// keeps resize and the rotate ring beyond it.
@@ -103,18 +100,13 @@ pub enum Drag {
     /// are not symmetric in the model — the start *is* the node's origin (§5.3
     /// stores only the far point), so moving it is a transform edit plus a
     /// re-expressed `end`, while moving the end is one geometry patch.
-    LineEnd {
-        id: NodeId,
-        which: LineEnd,
-    },
+    LineEnd { id: NodeId, which: LineEnd },
     /// Sliding type along the rail it is set on.
     ///
     /// Carries only the node: a drag previews through `set_preview` and leaves
     /// `Resolved` alone, so the committed offset stands still for the gesture and
     /// is read each frame. A carried copy of the press-time offset could drift.
-    RailOffset {
-        id: NodeId,
-    },
+    RailOffset { id: NodeId },
     /// Dragging a handle or a stop of the gradient the picker is editing
     /// (`crate::gradient`). Each frame re-derives from `from`, the brush as drawn at
     /// the press, so the preview cannot compound.
@@ -136,9 +128,7 @@ pub enum Drag {
     },
     /// Shift-dragging a box over that mesh from `origin` (world) to pick the
     /// points inside it.
-    MeshPick {
-        origin: Point,
-    },
+    MeshPick { origin: Point },
     /// Dragging a canvas handle of effect `index` of `id` whose popover is open
     /// (`crate::gradient`): a progressive blur's ramp end or a shadow's offset.
     /// Each frame re-derives from `from`, the effect as stored at the press, and
@@ -179,10 +169,7 @@ pub enum Drag {
     },
     /// Dragging member `id` of a loose selection's run through its slots by its
     /// centre dot, from world `press`.
-    LooseReorder {
-        id: NodeId,
-        press: Point,
-    },
+    LooseReorder { id: NodeId, press: Point },
     /// Dragging a shape-parameter dot of layer `id` (`crate::shape_handles`): a
     /// corner's radius or an ellipse's arc. `press` is the press in the layer's
     /// local space, `alt` whether one corner alone is dragged, and `last` the
@@ -201,16 +188,11 @@ pub enum Drag {
     /// Carries no preview: the pivot is not scene content, so the canvas draws the
     /// marker straight from the live pointer, like a marquee, and on release
     /// commits one `SetPivot`, or for a set places the selection's origin.
-    Pivot {
-        target: Target,
-    },
+    Pivot { target: Target },
     /// Pulling a link from prototype mode's link dot on `from`'s `edge` (an
     /// index into its screen quad): drawn from the live pointer, and on release
     /// over a screen one *Navigate to* it commits.
-    Link {
-        from: NodeId,
-        edge: usize,
-    },
+    Link { from: NodeId, edge: usize },
     /// Moving a manual overlay's ghost on the canvas: the action placing it, the
     /// world point the press took, and its offset from the opening layer then and
     /// now. The release writes `now` as the action's position.

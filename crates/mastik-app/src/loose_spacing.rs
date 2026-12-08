@@ -147,7 +147,7 @@ impl MastikApp {
     /// What a press at `screen` would grab on the run: a hovered member's centre
     /// dot first, then a gap band. Only at rest.
     pub(crate) fn loose_at(&self, screen: egui::Pos2, rect: egui::Rect, ppp: f32) -> Option<Grab> {
-        if !self.drag.is_none() {
+        if !self.doc_now.drag.is_none() {
             return None;
         }
         let run = self.loose_run()?;
@@ -194,7 +194,7 @@ impl MastikApp {
             return false;
         };
         let press = self.to_world(grab, rect, ppp);
-        self.drag = match what {
+        self.doc_now.drag = match what {
             Grab::Gap(axis) => Drag::LooseGap {
                 axis,
                 press,
@@ -215,7 +215,7 @@ impl MastikApp {
         let doc = &self.session.doc;
         let res = &self.session.resolved;
         let n = run.ids.len();
-        match self.drag {
+        match self.doc_now.drag {
             Drag::LooseGap { axis, press, base } => {
                 let value = crate::spacing::dragged_value(kind(axis), base, world - press, shift);
                 let anchor = run.anchor(self.session.selection.key());
@@ -254,7 +254,7 @@ impl MastikApp {
     /// The release of a run drag: one step, or nothing where nothing moved.
     pub(crate) fn finish_loose_drag(&mut self, world: Point, shift: bool) {
         let built = self.loose_drag_tx(world, shift);
-        self.drag = Drag::None;
+        self.doc_now.drag = Drag::None;
         match built {
             Some((tx, label)) if !tx.0.is_empty() => {
                 self.session
@@ -280,7 +280,7 @@ impl MastikApp {
             ),
         };
         let reorder = |icon| (icon, Some(Bitmap::Arrow(Some(Badge::Swap))));
-        match (&self.drag, grab) {
+        match (&self.doc_now.drag, grab) {
             (Drag::LooseGap { axis, .. }, _) => Some(gap(*axis)),
             (Drag::LooseReorder { .. }, _) => Some(reorder(egui::CursorIcon::Grabbing)),
             (_, Some(Grab::Gap(axis))) => Some(gap(axis)),
@@ -305,8 +305,11 @@ impl MastikApp {
         if self.doc_now.mode != crate::input::Mode::Normal || self.chrome_hidden() {
             return;
         }
-        let dragging = matches!(self.drag, Drag::LooseGap { .. } | Drag::LooseReorder { .. });
-        if !dragging && (!self.drag.is_none() || !over) {
+        let dragging = matches!(
+            self.doc_now.drag,
+            Drag::LooseGap { .. } | Drag::LooseReorder { .. }
+        );
+        if !dragging && (!self.doc_now.drag.is_none() || !over) {
             return;
         }
         let Some(pointer) = painter.ctx().input(|i| i.pointer.latest_pos()) else {
@@ -321,7 +324,7 @@ impl MastikApp {
         };
         // Ahead of the run: a grid of mixed sizes, previewed mid-reorder, may not
         // read as one, and the ghost must still follow the pointer.
-        if let Drag::LooseReorder { id, press } = self.drag
+        if let Drag::LooseReorder { id, press } = self.doc_now.drag
             && let Some(b) = self.session.resolved.world_bounds(id)
         {
             let ghost = screen(b + (world - press));
@@ -339,7 +342,7 @@ impl MastikApp {
             return;
         };
         let hue = crate::canvas::chrome_hue(&self.session.doc, run.ids[0]);
-        match self.drag {
+        match self.doc_now.drag {
             Drag::LooseGap { axis, press, base } => {
                 for (a, r) in run.bands() {
                     if a == axis {

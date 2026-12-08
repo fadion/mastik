@@ -359,7 +359,7 @@ impl MastikApp {
             let Some((start, limit)) = self.crop_state(id, fill) else {
                 return;
             };
-            self.drag = match self.crop_handle_at(frame, at) {
+            self.doc_now.drag = match self.crop_handle_at(frame, at) {
                 Some(handle) => Drag::CropResize {
                     id,
                     fill,
@@ -387,7 +387,7 @@ impl MastikApp {
         let world_at = self.to_world(p, rect, ppp);
         // The subject comes from the drag captured at the press; `travelled`
         // gates the commit only.
-        let (next, travelled) = match self.drag {
+        let (next, travelled) = match self.doc_now.drag {
             Drag::CropPan {
                 id,
                 fill,
@@ -418,7 +418,7 @@ impl MastikApp {
         if let Some(tx) = next {
             self.session.set_preview(&tx);
             if released {
-                self.drag = Drag::None;
+                self.doc_now.drag = Drag::None;
                 // Even a zero-delta pan forces `fit = Crop`, so a still click would
                 // flip a `Fill` picture's mode. The preview stays ungated for
                 // `image_ghost_live`.
@@ -430,7 +430,7 @@ impl MastikApp {
                 }
             }
         } else if released {
-            self.drag = Drag::None;
+            self.doc_now.drag = Drag::None;
         }
     }
 
@@ -459,7 +459,7 @@ impl MastikApp {
         let window = quad(frame);
         // The rule of thirds, only while a handle is held: placing the subject is
         // what a crop drag is for, and the lines would clutter a pan.
-        if matches!(self.drag, Drag::CropResize { .. }) {
+        if matches!(self.doc_now.drag, Drag::CropResize { .. }) {
             for shape in crop_thirds(&window) {
                 painter.add(shape);
             }
@@ -868,7 +868,7 @@ mod crop_click_tests {
         frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
         frame(&ctx, &mut app, vec![click(at, true)]);
         assert!(
-            matches!(app.drag, Drag::CropPan { .. }),
+            matches!(app.doc_now.drag, Drag::CropPan { .. }),
             "the press armed a pan, which is the state both tests are about"
         );
         for step in 1..=3 {
@@ -961,7 +961,7 @@ mod crop_click_tests {
             "fixture: at rest the picture shows the open hand"
         );
         let frame = KRect::new(0.0, 0.0, 100.0, 100.0);
-        app.drag = Drag::CropResize {
+        app.doc_now.drag = Drag::CropResize {
             id,
             fill: 0,
             handle: Handle::BottomRight,

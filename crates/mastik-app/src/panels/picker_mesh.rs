@@ -127,7 +127,7 @@ impl MastikApp {
 
     /// The picked points `brush` still has, in the order they were picked.
     pub(crate) fn mesh_picked_points(&self, brush: &Brush) -> Vec<usize> {
-        let (Brush::Mesh(m), Some(p)) = (brush, self.picker.as_ref()) else {
+        let (Brush::Mesh(m), Some(p)) = (brush, self.doc_now.picker.as_ref()) else {
             return Vec::new();
         };
         p.mesh_points
@@ -182,7 +182,7 @@ impl MastikApp {
 
     /// Unpick every mesh point; whether any was picked, for `Escape`'s ladder.
     pub(crate) fn clear_mesh_points(&mut self) -> bool {
-        match &mut self.picker {
+        match &mut self.doc_now.picker {
             Some(p) if !p.mesh_points.is_empty() => {
                 p.mesh_points.clear();
                 true
@@ -199,6 +199,7 @@ impl MastikApp {
             return brush;
         };
         let Some(p) = self
+            .doc_now
             .picker
             .as_ref()
             .filter(|p| p.node == id && p.slot == slot)

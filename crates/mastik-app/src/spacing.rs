@@ -539,7 +539,7 @@ impl MastikApp {
         let hovered = pointer
             .and_then(|p| self.spacing_hover(p))
             .filter(|h| ids.len() < 2 || !ids.contains(h));
-        let id = match &self.drag {
+        let id = match &self.doc_now.drag {
             Drag::Spacing { id, .. } => *id,
             _ => hovered.or(selected)?,
         };
@@ -622,7 +622,7 @@ impl MastikApp {
         if hovered_only {
             all.retain(|b| !matches!(b.kind, BandKind::Padding(_)));
         }
-        let bands = match &self.drag {
+        let bands = match &self.doc_now.drag {
             Drag::Spacing { id: d, band, .. } if *d == id => {
                 let wide = shown(all.clone(), scale);
                 let padding = |k: BandKind| matches!(k, BandKind::Padding(_));
@@ -670,7 +670,7 @@ impl MastikApp {
         rect: egui::Rect,
         ppp: f32,
     ) -> Option<(Subject, usize)> {
-        if !matches!(self.drag, Drag::None) {
+        if !matches!(self.doc_now.drag, Drag::None) {
             return None;
         }
         let world = self.to_world(screen, rect, ppp);
@@ -700,7 +700,7 @@ impl MastikApp {
             return false;
         };
         let band = &s.bands[i];
-        self.drag = Drag::Spacing {
+        self.doc_now.drag = Drag::Spacing {
             id: s.id,
             band: band.kind,
             anchor: s.world.inverse() * self.to_world(grab, rect, ppp),
@@ -724,7 +724,7 @@ impl MastikApp {
             band,
             anchor,
             base,
-        } = &self.drag
+        } = &self.doc_now.drag
         else {
             return None;
         };
@@ -817,8 +817,9 @@ impl MastikApp {
         if self.doc_now.mode != crate::input::Mode::Normal {
             return;
         }
-        let dragging = matches!(self.drag, Drag::Spacing { .. });
-        if !dragging && (!matches!(self.drag, Drag::None) || self.chrome_hidden() || !over) {
+        let dragging = matches!(self.doc_now.drag, Drag::Spacing { .. });
+        if !dragging && (!matches!(self.doc_now.drag, Drag::None) || self.chrome_hidden() || !over)
+        {
             return;
         }
         let Some(pointer) = painter.ctx().input(|i| i.pointer.latest_pos()) else {
@@ -849,7 +850,7 @@ impl MastikApp {
             let Some((_, value, slots)) = self.band_drag_tx(world_ptr, shift, alt) else {
                 return;
             };
-            let Drag::Spacing { band, .. } = &self.drag else {
+            let Drag::Spacing { band, .. } = &self.doc_now.drag else {
                 return;
             };
             let lit: Vec<&Band> = s
@@ -1244,7 +1245,7 @@ mod canvas_tests {
             true,
         );
         assert!(
-            matches!(app.drag, crate::gesture::Drag::Marquee { .. }),
+            matches!(app.doc_now.drag, crate::gesture::Drag::Marquee { .. }),
             "the press in an unselected row's padding starts a marquee"
         );
         let end = app.to_screen(Point::new(260.0, 60.0), RECT, 1.0);
@@ -1483,7 +1484,7 @@ mod canvas_tests {
             true,
         );
         assert!(
-            matches!(app.drag, crate::gesture::Drag::Spacing { .. }),
+            matches!(app.doc_now.drag, crate::gesture::Drag::Spacing { .. }),
             "the fixture: the padding band took the press"
         );
         let previewed = {
@@ -1654,7 +1655,7 @@ mod canvas_tests {
             true,
         );
         assert!(
-            matches!(app.drag, crate::gesture::Drag::Spacing { .. }),
+            matches!(app.doc_now.drag, crate::gesture::Drag::Spacing { .. }),
             "in flight"
         );
         assert!(app.cancel_gesture(&ctx), "the cancel took the drag");

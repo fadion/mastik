@@ -1147,7 +1147,7 @@ impl MastikApp {
         // spends bare `\` on its own toggle, and in text it types.
         self.peek_key = peek_key_held(ui, self.peek_key);
         self.peeking = self.doc_now.mode == Mode::Normal
-            && matches!(self.drag, Drag::None)
+            && matches!(self.doc_now.drag, Drag::None)
             && self.session.compare.is_none()
             && self.dropper_armed().is_none()
             && peek_held(ui, self.peek_key);
@@ -1315,7 +1315,7 @@ impl MastikApp {
     /// frame. It must `request_repaint`, or a still hand at the edge gets no more
     /// frames. Snap candidates re-cull as the view moves, on purpose.
     fn autopan(&mut self, ui: &egui::Ui, resp: &egui::Response, rect: egui::Rect, ppp: f32) {
-        if !self.drag.autopans() {
+        if !self.doc_now.drag.autopans() {
             return;
         }
         // The pointer keeps reporting past the widget's edge while a drag holds it.
@@ -1365,14 +1365,17 @@ impl MastikApp {
             || self.right_pan(resp);
 
         // An armed eyedropper owns every press an armed pan does not, chrome included.
-        if self.dropper_armed().is_some() && !panning_armed && !matches!(self.drag, Drag::Pan) {
+        if self.dropper_armed().is_some()
+            && !panning_armed
+            && !matches!(self.doc_now.drag, Drag::Pan)
+        {
             self.dropper_input(ui, resp, rect, ppp);
             return;
         }
 
         // *Blend shapes* waiting for a path owns every press an armed pan does
         // not: a click on a path it can follow takes it, any other does nothing.
-        if self.blend_picking() && !panning_armed && !matches!(self.drag, Drag::Pan) {
+        if self.blend_picking() && !panning_armed && !matches!(self.doc_now.drag, Drag::Pan) {
             if resp.clicked()
                 && let Some(p) = resp.interact_pointer_pos()
             {
@@ -1383,7 +1386,7 @@ impl MastikApp {
         }
 
         // A pattern waiting for its source owns presses the same way.
-        if self.pattern_picking() && !panning_armed && !matches!(self.drag, Drag::Pan) {
+        if self.pattern_picking() && !panning_armed && !matches!(self.doc_now.drag, Drag::Pan) {
             if resp.clicked()
                 && let Some(p) = resp.interact_pointer_pos()
             {
@@ -1394,7 +1397,7 @@ impl MastikApp {
         }
 
         // *Apply brush* waiting for a shape owns presses the same way.
-        if self.brush_picking() && !panning_armed && !matches!(self.drag, Drag::Pan) {
+        if self.brush_picking() && !panning_armed && !matches!(self.doc_now.drag, Drag::Pan) {
             if resp.clicked()
                 && let Some(p) = resp.interact_pointer_pos()
             {
@@ -1406,7 +1409,7 @@ impl MastikApp {
 
         // An open envelope owns every press an armed pan does not, so the selection
         // it wraps cannot change under it (`crate::warp`).
-        if self.warp.is_some() && !panning_armed && !matches!(self.drag, Drag::Pan) {
+        if self.warp.is_some() && !panning_armed && !matches!(self.doc_now.drag, Drag::Pan) {
             self.warp_input(ui, resp, rect, ppp);
             return;
         }
@@ -1414,7 +1417,7 @@ impl MastikApp {
         // A mirror axis's pill moves the axis: the pen, the pencil and the node
         // tool sit out its press and drag. Not mid-gesture, whose release they need.
         if !panning_armed
-            && matches!(self.drag, Drag::None)
+            && matches!(self.doc_now.drag, Drag::None)
             && self.doc_now.pen.as_ref().is_none_or(|p| !p.shaping)
             && self.doc_now.pencil.is_none()
             && self
@@ -1435,7 +1438,7 @@ impl MastikApp {
             .or(resp.interact_pointer_pos())
             .is_some_and(|p| self.chrome_claims(p, rect, ppp, &handles));
         if !panning_armed
-            && !matches!(self.drag, Drag::Pan)
+            && !matches!(self.doc_now.drag, Drag::Pan)
             && self.guide_input(resp, rect, ppp, on_handle)
         {
             return;
@@ -1445,7 +1448,7 @@ impl MastikApp {
         // sits ahead of the node tool's arm.
         if (self.tool == Tool::Pen || self.doc_now.pen.is_some())
             && !panning_armed
-            && !matches!(self.drag, Drag::Pan)
+            && !matches!(self.doc_now.drag, Drag::Pan)
         {
             self.pen_input(ui, resp, rect, ppp);
             return;
@@ -1454,33 +1457,36 @@ impl MastikApp {
         // A stroke in flight keeps the pencil's input under Space too, or its
         // release would go unseen and the trail follow the hover.
         if self.tool == Tool::Pencil
-            && (self.doc_now.pencil.is_some() || !panning_armed && !matches!(self.drag, Drag::Pan))
+            && (self.doc_now.pencil.is_some()
+                || !panning_armed && !matches!(self.doc_now.drag, Drag::Pan))
         {
             self.pencil_input(ui, resp, rect, ppp);
             return;
         }
         // The shape builder's drag, routed the same way.
         if self.tool == Tool::ShapeBuilder
-            && (self.doc_now.builder.is_some() || !panning_armed && !matches!(self.drag, Drag::Pan))
+            && (self.doc_now.builder.is_some()
+                || !panning_armed && !matches!(self.doc_now.drag, Drag::Pan))
         {
             self.builder_input(ui, resp, rect, ppp);
             return;
         }
         // And the knife's.
         if self.tool == Tool::Knife
-            && (self.knife.is_some() || !panning_armed && !matches!(self.drag, Drag::Pan))
+            && (self.knife.is_some() || !panning_armed && !matches!(self.doc_now.drag, Drag::Pan))
         {
             self.knife_input(ui, resp, rect, ppp);
             return;
         }
 
-        if self.tool == Tool::Node && !panning_armed && !matches!(self.drag, Drag::Pan) {
+        if self.tool == Tool::Node && !panning_armed && !matches!(self.doc_now.drag, Drag::Pan) {
             self.node_input(ui, resp, rect, ppp);
             return;
         }
 
         // Routed from here to keep this path's guards (pan, Space, focus).
-        if self.tool == Tool::ImageEdit && !panning_armed && !matches!(self.drag, Drag::Pan) {
+        if self.tool == Tool::ImageEdit && !panning_armed && !matches!(self.doc_now.drag, Drag::Pan)
+        {
             match self.retouch.is_some() {
                 true => self.retouch_input(ui, resp, rect, ppp),
                 false => self.image_edit_input(ui, resp, rect, ppp),
@@ -1638,7 +1644,7 @@ impl MastikApp {
                     .as_ref()
                     .is_some_and(|h| h.armed(origin, false).is_some());
             if panning_armed {
-                self.drag = Drag::Pan;
+                self.doc_now.drag = Drag::Pan;
             } else if on_handle {
                 self.begin_select_drag(ui, p, rect, ppp, &handles, shift);
             } else if self.tool.drags_a_box() {
@@ -2722,7 +2728,7 @@ fn non_empty(s: &str) -> Option<String> {
 }
 
 /// Rebuild the create gesture from the one we took by value, so `create_tx`
-/// (which reads `self.drag`) can see it during the commit step.
+/// (which reads `self.doc_now.drag`) can see it during the commit step.
 fn drag_create_again(drag: &Drag, id: NodeId, start: Point) -> Drag {
     match drag {
         Drag::Create {
@@ -5189,7 +5195,7 @@ mod headless_app_tests {
 
         // Arm a skew on the top side through `skew_tx`, as `update_drag` does.
         let press = Point::new(union.center().x, union.min_y());
-        app.drag = Drag::Skew {
+        app.doc_now.drag = Drag::Skew {
             target: Target::Selection,
             handle: Handle::Top,
             press,
@@ -5203,7 +5209,7 @@ mod headless_app_tests {
             false,
         );
         app.session.set_preview(&tx);
-        app.drag = Drag::Skew {
+        app.doc_now.drag = Drag::Skew {
             target: Target::Selection,
             handle: Handle::Top,
             press,
@@ -5281,7 +5287,7 @@ mod headless_app_tests {
         let at = pivot + Vec2::new(100.0 * 0.5, 100.0 * 3f64.sqrt() / 2.0);
         let (tx, turn) = app.rotate_tx(Target::Selection, pivot, 0.0, at, false);
         app.session.set_preview(&tx);
-        app.drag = Drag::Rotate {
+        app.doc_now.drag = Drag::Rotate {
             target: Target::Selection,
             pivot,
             start: 0.0,
@@ -5348,7 +5354,7 @@ mod headless_app_tests {
             .unwrap()
             .union(app.session.resolved.world_bounds(b).unwrap());
         let press = Point::new(union.center().x, union.min_y());
-        app.drag = Drag::Skew {
+        app.doc_now.drag = Drag::Skew {
             target: Target::Selection,
             handle: Handle::Top,
             press,
@@ -5408,7 +5414,7 @@ mod headless_app_tests {
             .unwrap()
             .union(app.session.resolved.world_bounds(b).unwrap());
         let press = Point::new(union.center().x, union.min_y());
-        app.drag = Drag::Skew {
+        app.doc_now.drag = Drag::Skew {
             target: Target::Selection,
             handle: Handle::Top,
             press,
@@ -5898,7 +5904,7 @@ mod headless_app_tests {
         }
 
         // Mid-drag, wherever the pointer has got to.
-        app.drag = Drag::Segment {
+        app.doc_now.drag = Drag::Segment {
             id,
             at: (0, 0),
             t: 0.5,
@@ -5919,7 +5925,7 @@ mod headless_app_tests {
             node(Badge::Segment),
             "Shift mid-move"
         );
-        app.drag = Drag::Handle {
+        app.doc_now.drag = Drag::Handle {
             id,
             at: (0, 0),
             side: Side::Out,
@@ -5934,7 +5940,7 @@ mod headless_app_tests {
             node(Badge::Convert),
             "Alt mid-pull"
         );
-        app.drag = Drag::Points {
+        app.doc_now.drag = Drag::Points {
             id,
             grab: anchor.unwrap(),
             anchor: (0, 0),
@@ -6064,7 +6070,7 @@ mod headless_app_tests {
         let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
-        app.drag = Drag::TextSelect;
+        app.doc_now.drag = Drag::TextSelect;
         let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
 
         let press = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton {
@@ -6187,7 +6193,7 @@ mod headless_app_tests {
             "and so does Space from any tool in normal mode"
         );
 
-        app.drag = Drag::Pan;
+        app.doc_now.drag = Drag::Pan;
         assert_eq!(
             icon(&mut app, vec![]),
             egui::CursorIcon::Grabbing,
@@ -6195,7 +6201,7 @@ mod headless_app_tests {
         );
 
         // `reshape_create` claims Space mid-draw, so nothing pans.
-        app.drag = Drag::Create {
+        app.doc_now.drag = Drag::Create {
             id: a,
             parent: app.session.doc.first_page(),
             parent_world: Affine::IDENTITY,
@@ -6224,7 +6230,7 @@ mod headless_app_tests {
         let start = app.to_world(egui::pos2(200.0, 200.0), area, 1.0);
         let at = egui::pos2(360.0, 320.0);
         for (shape, sides, want) in [(Tool::Polygon, 7, "7 sides"), (Tool::Star, 5, "5 points")] {
-            app.drag = Drag::Create {
+            app.doc_now.drag = Drag::Create {
                 id: a,
                 parent: app.session.doc.first_page(),
                 parent_world: Affine::IDENTITY,
@@ -6317,7 +6323,7 @@ mod headless_app_tests {
             egui::CursorIcon::ResizeNwSe,
             "the fixture's pointer has to sit on the corner handle"
         );
-        app.drag = Drag::Move {
+        app.doc_now.drag = Drag::Move {
             anchor: Point::new(50.0, 50.0),
         };
         assert_eq!(icon(&mut app), egui::CursorIcon::Default);
@@ -6445,9 +6451,9 @@ mod headless_app_tests {
              the right-click that removes a gradient stop"
         );
 
-        app.drag = Drag::TextSelect;
+        app.doc_now.drag = Drag::TextSelect;
         assert!(app.cancel_gesture(&ctx), "a canvas drag is a witness");
-        assert!(matches!(app.drag, Drag::None), "and it is dropped");
+        assert!(matches!(app.doc_now.drag, Drag::None), "and it is dropped");
 
         // The one that blinks is egui's; ours are tested with `dragged_id` empty.
         assert!(ctx.dragged_id().is_none(), "the fixture has no egui drag");
@@ -6818,7 +6824,7 @@ mod headless_app_tests {
         let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
-        app.drag = Drag::TextSelect;
+        app.doc_now.drag = Drag::TextSelect;
         let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
         let home = app.session.camera.center;
 
@@ -7462,10 +7468,10 @@ mod headless_app_tests {
             for k in 0..=40 {
                 let at = egui::pos2(start.x + k as f32 * 5.0, start.y);
                 let predicted = app.chrome_claims(at, area, 1.0, &None);
-                app.drag = Drag::None;
+                app.doc_now.drag = Drag::None;
                 app.begin_select_drag(ui, at, area, 1.0, &None, false);
                 let claimed = matches!(
-                    app.drag,
+                    app.doc_now.drag,
                     Drag::Pivot { .. }
                         | Drag::LineEnd { .. }
                         | Drag::RailOffset { .. }
@@ -7547,11 +7553,11 @@ mod headless_app_tests {
             for k in 0..=60 {
                 let at = at_world(&app, 100.0 + f64::from(k) * 5.0, 135.0);
                 // `spacing_at` answers only with no drag in flight.
-                app.drag = Drag::None;
+                app.doc_now.drag = Drag::None;
                 let predicted = app.chrome_claims(at, area, 1.0, &handles);
                 app.begin_select_drag(ui, at, area, 1.0, &handles, false);
                 let claimed = matches!(
-                    app.drag,
+                    app.doc_now.drag,
                     Drag::Resize { .. }
                         | Drag::Rotate { .. }
                         | Drag::Skew { .. }
@@ -8157,7 +8163,7 @@ mod tool_switch_drops_the_drag_tests {
     fn mid_crop_drag(ctx: &egui::Context) -> (MastikApp, NodeId) {
         let (mut app, a, _b) = app_with_two_rects(ctx);
         let frame = KRect::new(0.0, 0.0, 100.0, 100.0);
-        app.drag = Drag::CropResize {
+        app.doc_now.drag = Drag::CropResize {
             id: a,
             fill: 0,
             handle: Handle::BottomRight,
@@ -8183,14 +8189,14 @@ mod tool_switch_drops_the_drag_tests {
 
         let (mut app, _a) = mid_crop_drag(&ctx);
         assert!(
-            !app.drag.is_none() && app.session.has_gesture_preview(),
+            !app.doc_now.drag.is_none() && app.session.has_gesture_preview(),
             "the fixture is a drag in flight with a preview up, or this test is \
              about nothing"
         );
 
         app.choose_tool(Tool::Select);
         assert!(
-            app.drag.is_none(),
+            app.doc_now.drag.is_none(),
             "a tool switch must not leave a drag armed — the release then arrives \
              for a gesture the user has left"
         );
@@ -9150,7 +9156,10 @@ mod flex_canvas_tests {
             (at - Point::new(450.0, 120.0)).hypot() < 0.5,
             "moved: {at:?}"
         );
-        assert!(app.drag.is_none(), "the drag ended with the release");
+        assert!(
+            app.doc_now.drag.is_none(),
+            "the drag ended with the release"
+        );
     }
 
     /// A Ctrl-moved anchor follows a step smaller than the snap distance, rather
@@ -9164,7 +9173,7 @@ mod flex_canvas_tests {
         let mut app = pen_with_a_run(&ctx);
         let start = app.doc_now.pen.as_ref().unwrap().anchors.clone();
         assert_eq!(start[0].at, Point::new(450.0, 50.0), "the fixture");
-        app.drag = Drag::PenPoint {
+        app.doc_now.drag = Drag::PenPoint {
             index: 0,
             side: None,
             grab: Vec2::ZERO,
@@ -9471,7 +9480,7 @@ mod flex_canvas_tests {
         for step in 1..=10 {
             let p = app.to_screen(press + Vec2::new(2.0 * step as f64, 0.0), RECT, PPP);
             frame(&ctx, &mut app, vec![egui::Event::PointerMoved(p)]);
-            if let crate::gesture::Drag::Move { anchor: at } = app.drag {
+            if let crate::gesture::Drag::Move { anchor: at } = app.doc_now.drag {
                 anchor = Some(at);
                 break;
             }
@@ -10880,7 +10889,7 @@ mod pinch_tests {
                 canvas_frame(&ctx, &mut app, finger(0, Move, p));
             }
             assert!(
-                !app.drag.is_none() || app.session.has_gesture_preview(),
+                !app.doc_now.drag.is_none() || app.session.has_gesture_preview(),
                 "the fixture: one finger started a gesture (on the layer: {on_layer})"
             );
 
@@ -10888,7 +10897,7 @@ mod pinch_tests {
             let mut b = a + egui::vec2(0.0, 40.0);
             canvas_frame(&ctx, &mut app, finger(1, Start, b));
             assert!(
-                app.drag.is_none() && !app.session.has_gesture_preview(),
+                app.doc_now.drag.is_none() && !app.session.has_gesture_preview(),
                 "the first finger's gesture is abandoned (on the layer: {on_layer})"
             );
             for _ in 0..4 {
@@ -10921,7 +10930,7 @@ mod pinch_tests {
                 "and the selection stands"
             );
             assert!(
-                app.drag.is_none() && !app.pinch_held,
+                app.doc_now.drag.is_none() && !app.pinch_held,
                 "and the pinch is over"
             );
         }

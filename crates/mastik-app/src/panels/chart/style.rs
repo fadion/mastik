@@ -312,6 +312,7 @@ impl MastikApp {
         };
         let slot = fills.first().map(|(i, _)| PaintSlot::Fill(*i));
         let open = self
+            .doc_now
             .picker
             .as_ref()
             .is_some_and(|p| Some(p.slot) == slot && self.session.selection.ids() == [id]);

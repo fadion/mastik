@@ -495,7 +495,7 @@ impl MastikApp {
         // eyedropper first: its input gate runs on every screen, and the library
         // has no canvas and no Escape to disarm it from.
         self.disarm_dropper();
-        self.picker = None;
+        self.doc_now.picker = None;
         self.context_menu = None;
         self.open_menu = TopMenu::None;
         self.rename_entry = None;
@@ -694,19 +694,18 @@ impl MastikApp {
     pub(crate) fn reset_transient_state(&mut self) {
         // A document opens with the contrast check and the simulation off.
         self.doc_now = DocTransient::default();
-        self.drag = Drag::None;
-        // Fields holding the old document's ids are cleared by hand; one this list misses
-        // dangles rather than collides (`NodeId` carries a random per-session actor).
         // Skips name the old document's colours.
         self.colour_review.forget_skips();
         // Their previews are of the document leaving.
         self.close_repeat();
         self.close_blend();
         self.close_brush();
+        // The fields below live in their panes' own state and are cleared by hand; one
+        // this list misses dangles rather than collides (`NodeId` carries a random
+        // per-session actor).
         self.layers.collapsed.clear();
         self.layers.filter = None;
         self.layers.drag = None;
-        self.picker = None;
         self.kits.picker = None;
         // A photo asked for in the document left behind is not placed in this one.
         self.assets.drop_fetch();
@@ -955,10 +954,10 @@ impl MastikApp {
         self.session.is_saving()
             || self.modal_is_up()
             || self.doc_now.text.is_some()
-            || !matches!(self.drag, Drag::None)
+            || !matches!(self.doc_now.drag, Drag::None)
             || self.doc_now.pen.is_some()
             || self.doc_now.pencil.is_some()
-            || self.picker.is_some()
+            || self.doc_now.picker.is_some()
             || self.doc_now.name_edit.is_some()
             || self.doc_now.desc_edit.is_some()
             || self.doc_now.link_edit.is_some()

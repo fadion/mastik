@@ -308,7 +308,7 @@ impl MastikApp {
         rect: egui::Rect,
         ppp: f32,
     ) -> Option<crate::cursor::Pointer> {
-        if matches!(self.drag, Drag::WidthPoint { .. }) {
+        if matches!(self.doc_now.drag, Drag::WidthPoint { .. }) {
             return Some(crate::cursor::handle_cursor(true));
         }
         let m = self.width_marks(rect, ppp)?;
@@ -340,7 +340,7 @@ impl MastikApp {
         let Some(g) = m.grab_at(grab) else {
             return false;
         };
-        self.drag = Drag::WidthPoint {
+        self.doc_now.drag = Drag::WidthPoint {
             id: m.id,
             index: m.index,
             grab: g,
@@ -543,18 +543,18 @@ impl MastikApp {
             index,
             grab,
             from,
-        } = &self.drag
+        } = &self.doc_now.drag
         else {
             return;
         };
         let (id, index, mut grab) = (*id, *index, *grab);
         if let Some(settled) = self.settled_tip(grab, from, world) {
             grab = settled;
-            if let Drag::WidthPoint { grab, .. } = &mut self.drag {
+            if let Drag::WidthPoint { grab, .. } = &mut self.doc_now.drag {
                 *grab = settled;
             }
         }
-        let Drag::WidthPoint { from, .. } = &self.drag else {
+        let Drag::WidthPoint { from, .. } = &self.doc_now.drag else {
             return;
         };
         let next = self.width_drag_stroke(grab, from, world, shift, alt);
@@ -610,7 +610,7 @@ impl MastikApp {
         let line = egui::Stroke::new(1.0, egui::Color32::WHITE);
         let rim = egui::Stroke::new(1.5, color::SELECT);
         let pointer = painter.ctx().input(|i| i.pointer.latest_pos());
-        if self.drag.is_none()
+        if self.doc_now.drag.is_none()
             && !self.selection_locked()
             && let Some(at) = pointer
             && m.grab_at(at).is_none()
@@ -644,7 +644,7 @@ impl MastikApp {
             painter.circle_filled(k.dot, DOT_R, egui::Color32::WHITE);
             painter.circle_stroke(k.dot, DOT_R, rim);
         }
-        if let (Drag::WidthPoint { grab, .. }, Some(at)) = (&self.drag, pointer)
+        if let (Drag::WidthPoint { grab, .. }, Some(at)) = (&self.doc_now.drag, pointer)
             && let Some(wp) = m
                 .stroke
                 .profile

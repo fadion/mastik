@@ -2125,7 +2125,12 @@ mod effects_panel_tests {
             .find(|r| (r.width() - 14.0).abs() < 0.5 && (r.height() - 14.0).abs() < 0.5)
             .expect("the colour row draws a chip");
         card.click(chip.center());
-        let picker = card.app.picker.as_ref().expect("the chip opens the picker");
+        let picker = card
+            .app
+            .doc_now
+            .picker
+            .as_ref()
+            .expect("the chip opens the picker");
         assert_eq!(picker.node, card.id);
         assert_eq!(picker.slot, PaintSlot::Effect(0, 0));
 
@@ -2741,13 +2746,18 @@ mod effects_panel_tests {
         };
         let mut card = Card::new(stack());
         let fields = card.row_fields();
-        card.app.picker = Some(super::super::Picker::new(
+        card.app.doc_now.picker = Some(super::super::Picker::new(
             card.id,
             PaintSlot::Effect(1, 0),
             egui::pos2(400.0, 200.0),
         ));
         card.click(close_button(fields[0]));
-        let picker = card.app.picker.as_ref().expect("the picker is still open");
+        let picker = card
+            .app
+            .doc_now
+            .picker
+            .as_ref()
+            .expect("the picker is still open");
         assert_eq!(
             picker.slot,
             PaintSlot::Effect(0, 0),
@@ -2756,13 +2766,13 @@ mod effects_panel_tests {
 
         let mut card = Card::new(stack());
         let fields = card.row_fields();
-        card.app.picker = Some(super::super::Picker::new(
+        card.app.doc_now.picker = Some(super::super::Picker::new(
             card.id,
             PaintSlot::Effect(1, 0),
             egui::pos2(400.0, 200.0),
         ));
         card.click(close_button(fields[1]));
-        assert!(card.app.picker.is_none(), "its own row went");
+        assert!(card.app.doc_now.picker.is_none(), "its own row went");
     }
 
     /// The card opens on a layer with effects and shuts on one without, in both directions
@@ -3188,7 +3198,7 @@ mod effects_multi_tests {
         let before = card.app.session.doc.get(b).expect("b").effects().to_vec();
         assert_eq!(before.len(), 2, "fixture: B has two effects");
 
-        card.app.picker = Some(crate::panels::picker::Picker::new(
+        card.app.doc_now.picker = Some(crate::panels::picker::Picker::new(
             a,
             PaintSlot::Effect(0, 0),
             egui::pos2(400.0, 300.0),
@@ -3204,7 +3214,7 @@ mod effects_multi_tests {
             );
         }
         assert!(
-            card.app.picker.is_none(),
+            card.app.doc_now.picker.is_none(),
             "the picker must not outlive the row that opened it — the card is \
              drawing no rows at all over this disagreement"
         );
@@ -3323,7 +3333,7 @@ mod effect_reorder_tests {
             frame(&mut app, vec![]);
         }
         // As the first row's grip leaves it on the press, its shadow's picker open.
-        app.picker = Some(crate::panels::Picker::new(
+        app.doc_now.picker = Some(crate::panels::Picker::new(
             id,
             PaintSlot::Effect(0, 0),
             egui::pos2(900.0, 300.0),
@@ -3361,7 +3371,7 @@ mod effect_reorder_tests {
         );
         assert_eq!(app.session.history.undo_depth(), depth + 1, "one undo step");
         assert_eq!(
-            app.picker.as_ref().map(|p| p.slot),
+            app.doc_now.picker.as_ref().map(|p| p.slot),
             Some(PaintSlot::Effect(2, 0)),
             "the picker follows its effect"
         );

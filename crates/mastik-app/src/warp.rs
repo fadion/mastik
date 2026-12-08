@@ -145,7 +145,7 @@ impl MastikApp {
 
     /// Whether the gesture preview is the envelope's rather than a gesture.
     pub(crate) fn warp_preview_standing(&self) -> bool {
-        self.warp.is_some() && self.drag.is_none()
+        self.warp.is_some() && self.doc_now.drag.is_none()
     }
 
     /// Bake the envelope into the layers, one *Warp* step. An envelope that moves
@@ -190,7 +190,7 @@ impl MastikApp {
     /// something else cleared it. The commit's ids are not spent: the stand-ins
     /// are minted from a copy of the counter.
     fn refresh_warp_preview(&mut self) {
-        if !self.drag.is_none() {
+        if !self.doc_now.drag.is_none() {
             return;
         }
         let Some(s) = &self.warp else { return };

@@ -2954,7 +2954,7 @@ mod tests {
         let popup: fn(&mut MastikApp, &egui::Context) = |app, ctx| app.picker_ui(ctx);
         click_text(&ctx, &mut app, "8BA5E0", browser);
         assert_eq!(
-            app.picker.as_ref().map(|p| p.slot),
+            app.doc_now.picker.as_ref().map(|p| p.slot),
             Some(PaintSlot::VarCell(a, mode)),
             "the cell opened the popup on itself"
         );

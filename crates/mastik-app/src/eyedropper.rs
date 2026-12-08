@@ -149,7 +149,7 @@ impl MastikApp {
     /// What an armed eyedropper would pick into, or `None` when it is not armed.
     /// A picker's pick button outranks the rail tool: it is the narrower ask.
     pub(crate) fn dropper_armed(&self) -> Option<DropTarget> {
-        if self.picker.as_ref().is_some_and(|p| p.picking) {
+        if self.doc_now.picker.as_ref().is_some_and(|p| p.picking) {
             Some(DropTarget::Picker)
         } else if self.tool == Tool::Eyedropper {
             Some(DropTarget::Selection)
@@ -172,7 +172,7 @@ impl MastikApp {
         self.dropper.pick = None;
         self.dropper.press = None;
         self.dropper.frozen = Frozen::None;
-        if let Some(p) = self.picker.as_mut().filter(|p| p.picking) {
+        if let Some(p) = self.doc_now.picker.as_mut().filter(|p| p.picking) {
             p.picking = false;
             p.preview = None;
             return true;
@@ -352,7 +352,8 @@ impl MastikApp {
         let var = snapped.and_then(|s| s.var);
         match self.dropper_armed() {
             Some(DropTarget::Picker) => {
-                let Some((node, slot)) = self.picker.as_ref().map(|p| (p.node, p.slot)) else {
+                let Some((node, slot)) = self.doc_now.picker.as_ref().map(|p| (p.node, p.slot))
+                else {
                     return;
                 };
                 use mastik_core::PaintTarget as T;
@@ -368,7 +369,7 @@ impl MastikApp {
                     .name_step(label, crate::theme::icon::EYEDROPPER);
                 self.write_slot_rgb(node, slot, color, None);
                 if !pick.stay
-                    && let Some(p) = &mut self.picker
+                    && let Some(p) = &mut self.doc_now.picker
                 {
                     p.picking = false;
                     p.preview = None;
@@ -539,7 +540,7 @@ impl MastikApp {
                 .and_then(Sample::center),
         };
         if target == DropTarget::Picker
-            && let Some(p) = &mut self.picker
+            && let Some(p) = &mut self.doc_now.picker
         {
             p.preview = hovered;
         }
@@ -1023,12 +1024,12 @@ mod tests {
         let (mut app, a, _) = app(&ctx);
         let mut picker = Picker::new(a, PaintSlot::Fill(0), egui::pos2(500.0, 300.0));
         picker.picking = true;
-        app.picker = Some(picker);
+        app.doc_now.picker = Some(picker);
         assert_eq!(app.dropper_armed(), Some(DropTarget::Picker));
         click(&ctx, &mut app, ON_BLUE, egui::Modifiers::NONE);
         let [r, g, b] = BLUE;
         assert_eq!(top_fill(&app, a), Some([r, g, b, 102]));
-        let p = app.picker.as_ref().expect("still open");
+        let p = app.doc_now.picker.as_ref().expect("still open");
         assert!(!p.picking, "disarmed by the pick");
         assert_eq!(app.tool, Tool::Select, "the tool never moved");
     }
@@ -1042,11 +1043,14 @@ mod tests {
         let (mut app, a, _) = app(&ctx);
         let mut picker = Picker::new(a, PaintSlot::Fill(0), egui::pos2(500.0, 300.0));
         picker.picking = true;
-        app.picker = Some(picker);
+        app.doc_now.picker = Some(picker);
         let revision = app.session.revision();
         frame(&ctx, &mut app, vec![egui::Event::PointerMoved(ON_BLUE)]);
         frame(&ctx, &mut app, Vec::new());
-        assert_eq!(app.picker.as_ref().and_then(|p| p.preview), Some(BLUE));
+        assert_eq!(
+            app.doc_now.picker.as_ref().and_then(|p| p.preview),
+            Some(BLUE)
+        );
         assert_eq!(app.session.revision(), revision, "nothing written");
     }
 
@@ -1060,15 +1064,16 @@ mod tests {
         let (mut app, a, _) = app(&ctx);
         let mut picker = Picker::new(a, PaintSlot::Fill(0), egui::pos2(500.0, 300.0));
         picker.picking = true;
-        app.picker = Some(picker);
+        app.doc_now.picker = Some(picker);
         app.escape(&ctx);
         let p = app
+            .doc_now
             .picker
             .as_ref()
             .expect("the first press leaves the picker open");
         assert!(!p.picking);
         app.escape(&ctx);
-        assert!(app.picker.is_none(), "the second closes it");
+        assert!(app.doc_now.picker.is_none(), "the second closes it");
     }
 
     /// **A pick reads afresh, never the hover's sample**: pixels that moved
@@ -1122,7 +1127,7 @@ mod tests {
         assert!(app.selecting(), "fixture: Select, nothing armed");
         let mut picker = Picker::new(a, PaintSlot::Fill(0), egui::pos2(500.0, 300.0));
         picker.picking = true;
-        app.picker = Some(picker);
+        app.doc_now.picker = Some(picker);
         assert_eq!(app.tool, Tool::Select, "fixture: the tool never moved");
         assert!(!app.selecting());
     }
@@ -1168,7 +1173,7 @@ mod tests {
         let (mut app, a, _) = app(ctx);
         let mut picker = Picker::new(a, PaintSlot::Fill(0), egui::pos2(900.0, 300.0));
         picker.picking = true;
-        app.picker = Some(picker);
+        app.doc_now.picker = Some(picker);
         let mut f = eframe::Frame::_new_kittest();
         for _ in 0..3 {
             let raw = egui::RawInput {
@@ -1350,7 +1355,7 @@ mod tests {
     fn off_the_canvas_a_pick_reads_the_frozen_window() {
         let ctx = crate::theme::test_context();
         let mut app = laid_out(&ctx);
-        let a = app.picker.as_ref().expect("fixture").node;
+        let a = app.doc_now.picker.as_ref().expect("fixture").node;
         let pass = asked(&app);
         capture(&app, pass + 1);
         app_frame(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
@@ -1371,7 +1376,7 @@ mod tests {
         let [r, g, b] = GREEN;
         assert_eq!(top_fill(&app, a), Some([r, g, b, 102]), "green, at a's 40%");
         assert!(
-            !app.picker.as_ref().expect("still open").picking,
+            !app.doc_now.picker.as_ref().expect("still open").picking,
             "disarmed by the pick"
         );
         assert!(
@@ -1395,7 +1400,10 @@ mod tests {
             vec![egui::Event::PointerMoved(ON_LAYERS)],
             egui::Modifiers::NONE,
         );
-        assert_eq!(app.picker.as_ref().and_then(|p| p.preview), Some(GREEN));
+        assert_eq!(
+            app.doc_now.picker.as_ref().and_then(|p| p.preview),
+            Some(GREEN)
+        );
     }
 
     /// **A right-click off the canvas is the way out**: it disarms and writes
@@ -1417,7 +1425,7 @@ mod tests {
             egui::PointerButton::Secondary,
             egui::Modifiers::NONE,
         );
-        assert!(!app.picker.as_ref().expect("still open").picking);
+        assert!(!app.doc_now.picker.as_ref().expect("still open").picking);
         assert_eq!(app.session.revision(), revision, "nothing written");
     }
 
@@ -1428,7 +1436,7 @@ mod tests {
     fn leaving_the_editor_disarms_the_eyedropper() {
         let ctx = crate::theme::test_context();
         let mut app = laid_out(&ctx);
-        app.picker = None;
+        app.doc_now.picker = None;
         app.choose_tool(Tool::Hand);
         app.choose_tool(Tool::Eyedropper);
         app_frame(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
@@ -1455,7 +1463,7 @@ mod tests {
     fn arming_over_a_panel_hides_the_resting_pointer() {
         let ctx = crate::theme::test_context();
         let mut app = laid_out(&ctx);
-        app.picker = None;
+        app.doc_now.picker = None;
         let none = egui::Modifiers::NONE;
         app_frame(
             &ctx,
@@ -1490,7 +1498,10 @@ mod tests {
             egui::PointerButton::Primary,
             egui::Modifiers::SHIFT,
         );
-        assert!(app.picker.as_ref().expect("open").picking, "still armed");
+        assert!(
+            app.doc_now.picker.as_ref().expect("open").picking,
+            "still armed"
+        );
         assert!(asked(&app) > pass, "asked again after the pick");
     }
 

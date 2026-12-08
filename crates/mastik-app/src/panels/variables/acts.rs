@@ -98,9 +98,9 @@ impl MastikApp {
             Act::OpenPicker(var, mode, at) => {
                 let root = self.session.page;
                 let slot = PaintSlot::VarCell(var, mode);
-                match self.picker.as_mut() {
+                match self.doc_now.picker.as_mut() {
                     Some(p) => p.retarget(root, slot),
-                    None => self.picker = Some(Picker::new(root, slot, at)),
+                    None => self.doc_now.picker = Some(Picker::new(root, slot, at)),
                 }
             }
             Act::ToggleAll(path) => {

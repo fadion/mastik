@@ -116,7 +116,7 @@ impl MastikApp {
 
     /// Whether the gesture preview is the card's row rather than a gesture.
     pub(crate) fn distort_preview_standing(&self) -> bool {
-        self.drag.is_none() && self.distort.as_ref().is_some_and(|c| c.shown.is_some())
+        self.doc_now.drag.is_none() && self.distort.as_ref().is_some_and(|c| c.shown.is_some())
     }
 
     /// The points the card's shown row would add, for the canvas to mark.
@@ -379,7 +379,7 @@ impl MastikApp {
     /// changed, or take the card's off when `row` is `None`. Hands off while a
     /// canvas drag owns the preview.
     fn show_distort_row(&mut self, card: &mut DistortCard, row: Option<Row>) {
-        if !self.drag.is_none() {
+        if !self.doc_now.drag.is_none() {
             card.shown = None;
             card.adding.clear();
             return;

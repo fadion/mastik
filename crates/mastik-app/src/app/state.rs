@@ -12,6 +12,10 @@ use std::collections::HashSet;
 pub(crate) struct DocTransient {
     /// Explicit editing mode — every keystroke routes through it (§9.3).
     pub(crate) mode: crate::input::Mode,
+    /// The pointer gesture in progress on the canvas.
+    pub(crate) drag: crate::gesture::Drag,
+    /// The detached colour picker, when one is open.
+    pub(crate) picker: Option<crate::panels::Picker>,
     /// In-progress pen path (world-space anchor points), or `None`.
     pub(crate) pen: Option<crate::gesture::PenState>,
     /// The text node currently being edited in-canvas.
@@ -143,7 +147,7 @@ mod reset_tests {
         assert!(app.doc_now.vision.is_none(), "vision");
 
         app.toggle_contrast();
-        app.drag = crate::gesture::Drag::Pan;
+        app.doc_now.drag = crate::gesture::Drag::Pan;
         app.doc_now.pen = Some(crate::gesture::PenState {
             parent: page,
             parent_world: mastik_core::kurbo::Affine::IDENTITY,
@@ -171,7 +175,7 @@ mod reset_tests {
         app.layers.collapsed.insert(id);
         app.layers.filter = Some("f".into());
         app.doc_now.pages = crate::pages::PagesState::showing(page);
-        app.picker = Some(crate::panels::Picker::new(
+        app.doc_now.picker = Some(crate::panels::Picker::new(
             id,
             crate::panels::PaintSlot::Fill(0),
             egui::pos2(500.0, 300.0),
@@ -206,7 +210,10 @@ mod reset_tests {
 
         app.reset_transient_state();
 
-        assert!(matches!(app.drag, crate::gesture::Drag::None), "drag");
+        assert!(
+            matches!(app.doc_now.drag, crate::gesture::Drag::None),
+            "drag"
+        );
         assert!(app.doc_now.contrast.is_none(), "contrast");
         assert!(app.doc_now.pen.is_none(), "pen");
         assert!(app.doc_now.pencil_last.is_none(), "pencil_last");
@@ -223,7 +230,7 @@ mod reset_tests {
         assert!(app.layers.collapsed.iter().next().is_none(), "collapsed");
         assert!(app.layers.filter.is_none(), "filter");
         assert!(app.doc_now.pages.shown.is_none(), "pages");
-        assert!(app.picker.is_none(), "picker");
+        assert!(app.doc_now.picker.is_none(), "picker");
         assert!(app.doc_now.asset_panel.is_none(), "asset_panel");
         assert!(!app.doc_now.credits_open, "credits_open");
         assert!(app.doc_now.kit_return.is_none(), "kit_return");

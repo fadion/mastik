@@ -104,20 +104,20 @@ impl MastikApp {
         // A double-click on a segment inserts an anchor, cancelling the drag the
         // second press armed.
         if crate::ui::double_clicked(ui, resp)
-            && let Drag::Segment { id, at, t, .. } = self.drag
+            && let Drag::Segment { id, at, t, .. } = self.doc_now.drag
         {
-            self.drag = Drag::None;
+            self.doc_now.drag = Drag::None;
             self.insert_point(id, at, t);
             return;
         }
-        match self.drag {
+        match self.doc_now.drag {
             Drag::Points { id, grab, anchor } => {
                 let base = self.anchor_position(id, anchor);
                 let (delta, _) = self.snapped_point(id, base, Some(anchor), world - grab, shift);
                 let tx = self.points_tx(id, delta);
                 self.session.set_preview(&tx);
                 if released {
-                    self.drag = Drag::None;
+                    self.doc_now.drag = Drag::None;
                     // Empty when the pointer never moved: a click leaves no undo step.
                     self.session.name_step("Edit path", icon::BEZIER_CURVE);
                     self.session.commit(tx);
@@ -127,7 +127,7 @@ impl MastikApp {
                 let tx = self.handle_tx(id, at, side, world, alt, shift);
                 self.session.set_preview(&tx);
                 if released {
-                    self.drag = Drag::None;
+                    self.doc_now.drag = Drag::None;
                     self.session.name_step("Edit path", icon::BEZIER_CURVE);
                     self.session.commit(tx);
                 }
@@ -146,7 +146,7 @@ impl MastikApp {
                 let tx = self.segment_tx(id, at, t, delta, ctrl);
                 self.session.set_preview(&tx);
                 if released {
-                    self.drag = Drag::None;
+                    self.doc_now.drag = Drag::None;
                     self.session.name_step("Edit path", icon::BEZIER_CURVE);
                     self.session.commit(tx);
                 }
@@ -161,7 +161,7 @@ impl MastikApp {
                 let tx = self.point_box_tx(id, handle, box_, at, shift, alt);
                 self.session.set_preview(&tx);
                 if released {
-                    self.drag = Drag::None;
+                    self.doc_now.drag = Drag::None;
                     self.session.name_step("Edit path", icon::BEZIER_CURVE);
                     self.session.commit(tx);
                 }
@@ -170,7 +170,7 @@ impl MastikApp {
                 let tx = self.point_rotate_tx(id, pivot, start, world, shift);
                 self.session.set_preview(&tx);
                 if released {
-                    self.drag = Drag::None;
+                    self.doc_now.drag = Drag::None;
                     self.session.name_step("Edit path", icon::BEZIER_CURVE);
                     self.session.commit(tx);
                 }
@@ -179,7 +179,7 @@ impl MastikApp {
                 self.extend_lasso(world);
                 self.marquee_points(origin, world, mode);
                 if released {
-                    self.drag = Drag::None;
+                    self.doc_now.drag = Drag::None;
                 }
             }
             _ => {}
@@ -320,12 +320,12 @@ impl MastikApp {
         }
         match self.node_grab(world) {
             Some(NodeGrab::Handle(at, side)) => {
-                self.drag = Drag::Handle { id, at, side };
+                self.doc_now.drag = Drag::Handle { id, at, side };
             }
             // `Ctrl`+drag pulls handles out of the anchor, mirrored unless `Alt`.
             Some(NodeGrab::Anchor(at)) if ctrl => {
                 self.points.set_one(id, at);
-                self.drag = Drag::Handle {
+                self.doc_now.drag = Drag::Handle {
                     id,
                     at,
                     side: Side::Out,
@@ -339,7 +339,7 @@ impl MastikApp {
                 if !self.points.contains(id, at) {
                     self.points.set_one(id, at);
                 }
-                self.drag = Drag::Points {
+                self.doc_now.drag = Drag::Points {
                     id,
                     grab: world,
                     anchor: at,
@@ -348,7 +348,7 @@ impl MastikApp {
             // Captured at press: a per-frame read would be the box being moved.
             Some(NodeGrab::Box(handle)) => {
                 if let Some(box_) = self.point_box(id) {
-                    self.drag = Drag::PointBox {
+                    self.doc_now.drag = Drag::PointBox {
                         id,
                         handle,
                         box_,
@@ -360,7 +360,7 @@ impl MastikApp {
                 if let Some(box_) = self.point_box(id) {
                     let pivot = box_.center();
                     let v = world - pivot;
-                    self.drag = Drag::PointRotate {
+                    self.doc_now.drag = Drag::PointRotate {
                         id,
                         pivot,
                         start: v.y.atan2(v.x),
@@ -373,7 +373,7 @@ impl MastikApp {
                 if !self.points.contains_segment(id, at) {
                     self.points.set_segment(id, at);
                 }
-                self.drag = Drag::Segment {
+                self.doc_now.drag = Drag::Segment {
                     id,
                     at,
                     t,
@@ -392,7 +392,7 @@ impl MastikApp {
             }
             // Otherwise a marquee over points (`node_input` interprets it).
             None => {
-                self.drag = Drag::Marquee {
+                self.doc_now.drag = Drag::Marquee {
                     origin: world,
                     mode: MarqueeMode::from_modifiers(shift, alt),
                     base: Box::new(self.session.selection.clone()),
@@ -415,7 +415,7 @@ impl MastikApp {
             points: Some(base),
             lasso,
             ..
-        } = &self.drag
+        } = &self.doc_now.drag
         else {
             return;
         };

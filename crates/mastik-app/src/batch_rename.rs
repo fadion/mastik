@@ -923,7 +923,7 @@ impl MastikApp {
         self.palette = None;
         self.context_menu = None;
         self.open_menu = crate::app::TopMenu::None;
-        self.picker = None;
+        self.doc_now.picker = None;
         let search = search.filter(|s| !s.trim().is_empty());
         // Already up: what was typed stays, and only the tree's search is taken.
         if let Some(b) = self.batch_rename.as_mut() {

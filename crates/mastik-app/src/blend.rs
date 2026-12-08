@@ -170,7 +170,7 @@ impl MastikApp {
 
     /// Whether the gesture preview is the card's steps rather than a gesture.
     pub(crate) fn blend_preview_standing(&self) -> bool {
-        self.blend.open && self.drag.is_none()
+        self.blend.open && self.doc_now.drag.is_none()
     }
 
     /// Build the preview again when what it shows changed, and keep it up between
@@ -189,7 +189,7 @@ impl MastikApp {
         let b = self.blend.blend();
         let ids = self.session.selection.ids().to_vec();
         let key: Key = (self.session.revision(), ids.clone(), b);
-        if !self.drag.is_none() {
+        if !self.doc_now.drag.is_none() {
             return;
         }
         if self.blend.built.as_ref().is_none_or(|(k, _)| *k != key) {

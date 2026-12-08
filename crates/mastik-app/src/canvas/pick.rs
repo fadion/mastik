@@ -388,7 +388,7 @@ mod frame_edge_tests {
         });
 
         assert!(
-            matches!(app.drag, Drag::Move { .. }),
+            matches!(app.doc_now.drag, Drag::Move { .. }),
             "a press on the border grabs the frame rather than starting a marquee"
         );
         assert!(
@@ -413,7 +413,7 @@ mod frame_edge_tests {
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
         let screen = app.to_screen(Point::new(95.0, 95.0), rect, 1.0);
         let press = |app: &mut MastikApp, modifiers: egui::Modifiers| {
-            app.drag = Drag::None;
+            app.doc_now.drag = Drag::None;
             app.session.selection.clear();
             let input = crate::input::with_modifiers(egui::RawInput::default(), modifiers);
             let _ = ctx.run_ui(input, |ui| {
@@ -422,11 +422,14 @@ mod frame_edge_tests {
         };
         press(&mut app, egui::Modifiers::NONE);
         assert!(
-            matches!(app.drag, Drag::Move { .. }) && app.session.selection.contains(inside),
+            matches!(app.doc_now.drag, Drag::Move { .. }) && app.session.selection.contains(inside),
             "fixture: a plain press grabs the layer"
         );
         press(&mut app, egui::Modifiers::COMMAND);
-        assert!(matches!(app.drag, Drag::Marquee { .. }), "a marquee");
+        assert!(
+            matches!(app.doc_now.drag, Drag::Marquee { .. }),
+            "a marquee"
+        );
         assert!(app.session.selection.is_empty(), "the layer is not grabbed");
     }
 
@@ -449,7 +452,7 @@ mod frame_edge_tests {
         let _ = ctx.run_ui(Default::default(), |ui| {
             app.begin_select_drag(ui, screen, rect, 1.0, &None, false);
         });
-        assert!(matches!(app.drag, Drag::Move { .. }), "a move");
+        assert!(matches!(app.doc_now.drag, Drag::Move { .. }), "a move");
         assert_eq!(
             app.session.selection.ids(),
             [board],
@@ -576,14 +579,14 @@ mod frame_edge_tests {
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
         let screen = app.to_screen(Point::new(95.0, 95.0), rect, 1.0);
         let press = |app: &mut MastikApp| {
-            app.drag = Drag::None;
+            app.doc_now.drag = Drag::None;
             let _ = ctx.run_ui(Default::default(), |ui| {
                 app.begin_select_drag(ui, screen, rect, 1.0, &None, false);
             });
         };
 
         press(&mut app);
-        assert!(matches!(app.drag, Drag::Move { .. }));
+        assert!(matches!(app.doc_now.drag, Drag::Move { .. }));
         assert_eq!(
             app.session.selection.single(),
             Some(slice),

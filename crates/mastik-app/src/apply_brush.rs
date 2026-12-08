@@ -642,7 +642,7 @@ impl MastikApp {
 
     /// Whether the gesture preview is the card's result rather than a gesture.
     pub(crate) fn brush_preview_standing(&self) -> bool {
-        self.brush.open && self.drag.is_none()
+        self.brush.open && self.doc_now.drag.is_none()
     }
 
     /// Build the preview again when what it shows changed, and keep it up between
@@ -653,7 +653,7 @@ impl MastikApp {
         let Some(how) = self.brush.how() else {
             return;
         };
-        if !self.drag.is_none() {
+        if !self.doc_now.drag.is_none() {
             return;
         }
         let key: Key = (

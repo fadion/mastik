@@ -191,7 +191,7 @@ impl MastikApp {
         resp: &egui::Response,
     ) {
         // While dragged the marker follows the pointer, snapped as the release will be.
-        if let Drag::Pivot { target } = self.drag {
+        if let Drag::Pivot { target } = self.doc_now.drag {
             let Some(p) = resp.interact_pointer_pos() else {
                 return;
             };
@@ -230,7 +230,7 @@ impl MastikApp {
         }
 
         // Read-only: hover only, on a placed pivot of a layer neither selected nor moving.
-        if !self.drag.is_none() || !self.selecting() {
+        if !self.doc_now.drag.is_none() || !self.selecting() {
             return;
         }
         let Some(p) = resp.hover_pos() else { return };

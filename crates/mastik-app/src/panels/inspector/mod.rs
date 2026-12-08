@@ -993,7 +993,7 @@ impl MastikApp {
         mixed: bool,
         hover: &str,
     ) -> bool {
-        let targeted = self.picker.as_ref().is_some_and(|p| p.slot == slot);
+        let targeted = self.doc_now.picker.as_ref().is_some_and(|p| p.slot == slot);
         let mut open = false;
         field_row_active(ui, size, targeted, |ui| {
             // The recessed ground shrink-wraps; with no opacity field it would stop past the hex.
@@ -5878,11 +5878,16 @@ mod frame_fill_tests {
             app.slot_brush(root, slot).is_some(),
             "the fixture: the Group Colors row is showing red"
         );
-        app.picker = Some(Picker::new(root, slot, egui::pos2(0.0, 0.0)));
+        app.doc_now.picker = Some(Picker::new(root, slot, egui::pos2(0.0, 0.0)));
 
         app.write_slot(root, slot, Brush::Solid(blue));
 
-        let moved = app.picker.as_ref().expect("the picker is still open").slot;
+        let moved = app
+            .doc_now
+            .picker
+            .as_ref()
+            .expect("the picker is still open")
+            .slot;
         assert_eq!(
             moved,
             PaintSlot::GroupColor(next),
@@ -8600,16 +8605,16 @@ mod rhythm_tests {
         );
 
         // A picker on grid 1 follows it to 0 when grid 0 goes, and is dropped when its own row goes.
-        app.picker = Some(Picker::new(id, PaintSlot::Grid(1), egui::pos2(0.0, 0.0)));
+        app.doc_now.picker = Some(Picker::new(id, PaintSlot::Grid(1), egui::pos2(0.0, 0.0)));
         app.remap_grid_slots(id, 0);
         assert_eq!(
-            app.picker.as_ref().map(|p| p.slot),
+            app.doc_now.picker.as_ref().map(|p| p.slot),
             Some(PaintSlot::Grid(0)),
             "the picker stayed on index 1 and is now editing a different grid"
         );
         app.remap_grid_slots(id, 0);
         assert!(
-            app.picker.is_none(),
+            app.doc_now.picker.is_none(),
             "the picker outlived the row it was opened on"
         );
     }
@@ -9079,7 +9084,7 @@ mod mixed_opacity_tests {
 
         let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
-        app.picker = Some(super::Picker::new(
+        app.doc_now.picker = Some(super::Picker::new(
             app.session.doc.first_page(),
             super::PaintSlot::SelectionAll(mastik_core::PaintTarget::Fill),
             egui::Pos2::ZERO,
@@ -9097,7 +9102,7 @@ mod mixed_opacity_tests {
             "as one undo step, not one per layer"
         );
         assert!(
-            app.picker.is_none(),
+            app.doc_now.picker.is_none(),
             "and the picker goes with them, or it is editing a paint that is gone"
         );
     }
@@ -10623,7 +10628,7 @@ mod paint_write_tests {
         let ctx = crate::theme::test_context();
 
         let (mut app, id) = striped(&ctx, 3);
-        app.picker = Some(Picker::new(id, PaintSlot::Stroke(0), egui::Pos2::ZERO));
+        app.doc_now.picker = Some(Picker::new(id, PaintSlot::Stroke(0), egui::Pos2::ZERO));
         app.doc_now.paint_hex = Some((id, PaintSlot::Stroke(0), "ff0000".into()));
         app.stroke_menu = Some(0);
         app.stroke_sides_open = vec![0, 2];
@@ -10635,7 +10640,7 @@ mod paint_write_tests {
             _ => None,
         });
         assert_eq!(
-            app.picker.as_ref().map(|p| p.slot),
+            app.doc_now.picker.as_ref().map(|p| p.slot),
             Some(PaintSlot::Stroke(2)),
             "the picker follows its stroke rather than staying on the index"
         );
@@ -10657,7 +10662,7 @@ mod paint_write_tests {
         );
 
         let (mut app, id) = striped(&ctx, 3);
-        app.picker = Some(Picker::new(id, PaintSlot::Stroke(1), egui::Pos2::ZERO));
+        app.doc_now.picker = Some(Picker::new(id, PaintSlot::Stroke(1), egui::Pos2::ZERO));
         app.doc_now.paint_hex = Some((id, PaintSlot::Stroke(1), "ff0000".into()));
         app.stroke_menu = Some(1);
         app.stroke_sides_open = vec![0, 1, 2];
@@ -10669,7 +10674,7 @@ mod paint_write_tests {
             _ => None,
         });
         assert!(
-            app.picker.is_none(),
+            app.doc_now.picker.is_none(),
             "the picker on the paint that went is dropped, not left aiming at its neighbour"
         );
         assert!(
@@ -10685,11 +10690,11 @@ mod paint_write_tests {
         assert_eq!(app.stroke_dash_text, None, "and the dash text");
 
         let (mut app, id) = striped(&ctx, 3);
-        app.picker = Some(Picker::new(id, PaintSlot::Stroke(1), egui::Pos2::ZERO));
+        app.doc_now.picker = Some(Picker::new(id, PaintSlot::Stroke(1), egui::Pos2::ZERO));
         app.stroke_menu = Some(1);
         app.remap_paint_indices(id, PaintList::Fill, |_| Some(9));
         assert_eq!(
-            app.picker.as_ref().map(|p| p.slot),
+            app.doc_now.picker.as_ref().map(|p| p.slot),
             Some(PaintSlot::Stroke(1)),
             "a fill's renumbering leaves the stroke slots exactly as they are"
         );
@@ -10709,7 +10714,7 @@ mod paint_write_tests {
         let (mut app, id) = striped(&ctx, 3);
         let elsewhere = mastik_core::IdSource::new(0xBEEF).mint();
 
-        app.picker = Some(Picker::new(
+        app.doc_now.picker = Some(Picker::new(
             elsewhere,
             PaintSlot::Stroke(0),
             egui::Pos2::ZERO,
@@ -10720,7 +10725,7 @@ mod paint_write_tests {
             _ => Some(0),
         });
         assert_eq!(
-            app.picker.as_ref().map(|p| p.slot),
+            app.doc_now.picker.as_ref().map(|p| p.slot),
             Some(PaintSlot::Stroke(0)),
             "the other layer's picker is not this list's business"
         );
@@ -11036,7 +11041,7 @@ mod paint_write_tests {
             .expect("two rects");
             app.session.adopt_document(doc, None);
             app.session.selection.set(vec![a, b]);
-            app.picker = Some(super::Picker::new(
+            app.doc_now.picker = Some(super::Picker::new(
                 app.session.doc.first_page(),
                 PaintSlot::SelectionAll(mastik_core::PaintTarget::Fill),
                 egui::Pos2::ZERO,
@@ -11051,7 +11056,7 @@ mod paint_write_tests {
         );
         app.retarget_mixed_paint(mastik_core::PaintTarget::Fill);
         assert_eq!(
-            app.picker.as_ref().map(|p| p.slot),
+            app.doc_now.picker.as_ref().map(|p| p.slot),
             Some(PaintSlot::SelectionAll(mastik_core::PaintTarget::Fill)),
             "the stand-in is still what the panel draws, so the slot stays"
         );
@@ -11063,7 +11068,7 @@ mod paint_write_tests {
         );
         app.retarget_mixed_paint(mastik_core::PaintTarget::Fill);
         assert_eq!(
-            app.picker.as_ref().map(|p| p.slot),
+            app.doc_now.picker.as_ref().map(|p| p.slot),
             Some(PaintSlot::Selection(mastik_core::PaintTarget::Fill, 0)),
             "and the picker follows onto the row that replaced it"
         );
@@ -11071,7 +11076,7 @@ mod paint_write_tests {
         let mut app = staged(Vec::new(), Vec::new());
         app.retarget_mixed_paint(mastik_core::PaintTarget::Fill);
         assert_eq!(
-            app.picker.as_ref().map(|p| p.slot),
+            app.doc_now.picker.as_ref().map(|p| p.slot),
             Some(PaintSlot::SelectionAll(mastik_core::PaintTarget::Fill)),
             "with no rows to move to, the slot is left for slot_brush to close"
         );
@@ -11121,7 +11126,7 @@ mod paint_write_tests {
         app.session.adopt_document(doc, None);
         app.session.selection.set(vec![a, b]);
         let mixed = PaintSlot::SelectionAll(mastik_core::PaintTarget::Fill);
-        app.picker = Some(super::Picker::new(root, mixed, egui::Pos2::ZERO));
+        app.doc_now.picker = Some(super::Picker::new(root, mixed, egui::Pos2::ZERO));
         assert!(
             app.fills_shown(PaintScope::Selection).is_mixed(),
             "the fixture: the panel is drawing the stand-in row"
@@ -11134,7 +11139,7 @@ mod paint_write_tests {
             "the write brought them into agreement, so the stand-in has gone"
         );
         assert_eq!(
-            app.picker.as_ref().map(|p| p.slot),
+            app.doc_now.picker.as_ref().map(|p| p.slot),
             Some(PaintSlot::Selection(mastik_core::PaintTarget::Fill, 0)),
             "and the picker went with it rather than being left on a dead row"
         );

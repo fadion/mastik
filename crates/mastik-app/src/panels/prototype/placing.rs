@@ -47,7 +47,7 @@ impl MastikApp {
         if !is_frame(doc, frame) {
             return None;
         }
-        let offset = match self.drag {
+        let offset = match self.doc_now.drag {
             Drag::OverlayAt { action, now, .. } if action == at => now,
             _ => self
                 .proto
@@ -181,7 +181,7 @@ impl MastikApp {
         });
         self.proto.hits.ghost_rect.set(shown);
         let Some(r) = shown else { return };
-        let hot = matches!(self.drag, Drag::OverlayAt { .. })
+        let hot = matches!(self.doc_now.drag, Drag::OverlayAt { .. })
             || ui.ctx().pointer_hover_pos().is_some_and(|p| r.contains(p));
         let w = if hot { 2.0 } else { 1.0 };
         painter.rect_stroke(
@@ -222,7 +222,7 @@ impl MastikApp {
     /// point in `x`; a drag's under way, else one held in its field, else the
     /// saved one.
     pub(crate) fn proto_mark_value(&self, mark: ProtoMark) -> Option<mastik_core::kurbo::Vec2> {
-        if let Drag::ProtoMark { mark: m, now, .. } = self.drag
+        if let Drag::ProtoMark { mark: m, now, .. } = self.doc_now.drag
             && m == mark
         {
             return Some(now);
@@ -394,7 +394,7 @@ impl MastikApp {
         ppp: f32,
     ) {
         let hover = canvas_pointer(ui);
-        let dragged = match self.drag {
+        let dragged = match self.doc_now.drag {
             Drag::ProtoMark { mark, .. } => Some(mark),
             _ => None,
         };

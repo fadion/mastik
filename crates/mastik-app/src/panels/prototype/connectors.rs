@@ -587,7 +587,7 @@ impl MastikApp {
     pub(super) fn connector_live(&self, screen: egui::Pos2, rect: egui::Rect, ppp: f32) -> bool {
         self.tool.selects()
             && self.hover_chrome_live()
-            && matches!(self.drag, Drag::None)
+            && matches!(self.doc_now.drag, Drag::None)
             && self.link_knob_at(screen, rect, ppp).is_none()
             && !self.ghost_at(screen)
     }
@@ -798,7 +798,7 @@ impl MastikApp {
             .map(|(link, _, pts, _)| (link.at, pts))
             .collect();
         // The link being pulled, from the dot it left, and the screen it would land on.
-        let pulled = match self.drag {
+        let pulled = match self.doc_now.drag {
             Drag::Link { from, edge } => Some((from, edge)),
             _ => None,
         };

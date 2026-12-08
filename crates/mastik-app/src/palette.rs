@@ -464,7 +464,7 @@ impl MastikApp {
         // One floating thing at a time, as a context menu's open clears the rest (R4).
         self.context_menu = None;
         self.open_menu = TopMenu::None;
-        self.picker = None;
+        self.doc_now.picker = None;
         self.stroke_menu = None;
         self.effect_menu = None;
         self.open_reference = None;

@@ -404,7 +404,7 @@ impl MastikApp {
             .find(|g| g.id == guide.id)
             .copied()
             .unwrap_or(*guide);
-        if let Drag::Guide(d) = &self.drag
+        if let Drag::Guide(d) = &self.doc_now.drag
             && d.id == Some(guide.id)
             // Not during an Alt-copy: this guide is then the original, which stays
             // put while the copy travels.
@@ -514,7 +514,8 @@ impl MastikApp {
         for guide in self.page_guides() {
             // The one being dragged is drawn from the gesture below, unless the
             // drag is an Alt-copy, where the original stays put.
-            if matches!(&self.drag, Drag::Guide(d) if d.id == Some(guide.id) && !d.copying) {
+            if matches!(&self.doc_now.drag, Drag::Guide(d) if d.id == Some(guide.id) && !d.copying)
+            {
                 continue;
             }
             let shown = self.shown_guide(guide);
@@ -537,7 +538,7 @@ impl MastikApp {
         // The guide in flight. A discarding drag is drawn faded rather than
         // hidden, so the gesture says what releasing will do. The fade is applied
         // inside `guide_ink`, after the selection blue replaces the colour.
-        if let Drag::Guide(d) = &self.drag {
+        if let Drag::Guide(d) = &self.doc_now.drag {
             let colour = match d.id.and_then(|id| self.session.doc.guide(id)) {
                 Some(g) => self.shown_guide(g).color_or(self.prefs.canvas.guide_colour),
                 None => self.prefs.canvas.guide_colour,
@@ -885,7 +886,7 @@ impl MastikApp {
     /// Suppressed during a guide drag, whose chip already carries the number in
     /// that bar. Every other drag keeps it.
     fn pointer_mark(&self, hover: Option<egui::Pos2>) -> Option<egui::Pos2> {
-        match self.drag {
+        match self.doc_now.drag {
             Drag::Guide(_) => None,
             _ => hover,
         }
@@ -1062,7 +1063,7 @@ impl MastikApp {
         });
 
         // Mid-gesture the drag owns the pointer whatever it is over now.
-        if let Drag::Guide(_) = &self.drag {
+        if let Drag::Guide(_) = &self.doc_now.drag {
             if let Some(p) = resp.interact_pointer_pos().or(resp.hover_pos()) {
                 self.update_guide_drag(p, rect, ppp, alt);
             }
@@ -1076,7 +1077,7 @@ impl MastikApp {
 
         // Another gesture owns the pointer: a marquee dragged over the ruler stays
         // a marquee.
-        if !self.drag.is_none() || on_handle || !pressed || !resp.contains_pointer() {
+        if !self.doc_now.drag.is_none() || on_handle || !pressed || !resp.contains_pointer() {
             return false;
         }
         let Some(p) = origin.or_else(|| resp.interact_pointer_pos()) else {
@@ -1260,7 +1261,7 @@ impl MastikApp {
         let grab = held
             .and_then(|g| self.guide_grab(&g, p, rect, ppp))
             .unwrap_or(Vec2::ZERO);
-        self.drag = Drag::Guide(GuideDrag {
+        self.doc_now.drag = Drag::Guide(GuideDrag {
             id,
             axis,
             owner,
@@ -1299,7 +1300,9 @@ impl MastikApp {
     /// Alt places a copy and leaves the original, read live so it can be taken
     /// or released mid-drag.
     fn update_guide_drag(&mut self, p: egui::Pos2, rect: egui::Rect, ppp: f32, alt: bool) {
-        let Drag::Guide(d) = &self.drag else { return };
+        let Drag::Guide(d) = &self.doc_now.drag else {
+            return;
+        };
         let (axis, grab) = (d.axis, d.grab);
         // Only an existing guide can be copied.
         let copying = alt && d.id.is_some();
@@ -1315,7 +1318,7 @@ impl MastikApp {
         // Off both bars, the corner counting as on them: a pure geometry test
         // against the layout the press saw, true when the bars were never shown.
         let off_rulers = !d.rulers_shown || ruler_at(rect, p).is_none();
-        if let Drag::Guide(d) = &mut self.drag {
+        if let Drag::Guide(d) = &mut self.doc_now.drag {
             d.owner = owner;
             d.position = position;
             d.discarding = over_own_ruler;
@@ -1377,7 +1380,7 @@ impl MastikApp {
 
     /// End the gesture: one transaction, or none at all (invariant 5).
     fn finish_guide_drag(&mut self) {
-        let Drag::Guide(d) = std::mem::replace(&mut self.drag, Drag::None) else {
+        let Drag::Guide(d) = std::mem::replace(&mut self.doc_now.drag, Drag::None) else {
             return;
         };
         match (d.id, d.discarding) {
@@ -1569,7 +1572,7 @@ impl MastikApp {
             // drop is accepted, but destructive), hence the bin.
             return Some((egui::CursorIcon::NoDrop, Some(Bitmap::Discard)));
         }
-        let (axis, copying) = match &self.drag {
+        let (axis, copying) = match &self.doc_now.drag {
             Drag::Guide(d) => (d.axis, d.copying),
             _ if self.rulers_on() => (ruler_at(rect, p)?, false),
             _ => return None,
@@ -1582,7 +1585,7 @@ impl MastikApp {
     /// [`GuideDrag::announces_discard`], not the raw `discarding` flag, which is
     /// set at the press of a guide still over its ruler.
     pub(crate) fn discarding_guide(&self) -> bool {
-        matches!(&self.drag, Drag::Guide(d) if d.announces_discard())
+        matches!(&self.doc_now.drag, Drag::Guide(d) if d.announces_discard())
     }
 
     /// The cursor over a guide *line*, under the selecting tools
@@ -2336,7 +2339,7 @@ mod guide_grab_tests {
                     GuideAxis::Horizontal => egui::pos2(centre.x, centre.y + off),
                 };
                 app.begin_guide_drag(Some(id), axis, p, rect, ppp);
-                let Drag::Guide(d) = &app.drag else {
+                let Drag::Guide(d) = &app.doc_now.drag else {
                     panic!("the press has to arm a guide drag");
                 };
                 assert!(
@@ -2357,7 +2360,7 @@ mod guide_grab_tests {
         let (mut app, _, rect, ppp) = app_with_guide(&ctx, GuideAxis::Vertical, 200.0);
         let p = egui::pos2(345.0, 120.0);
         app.begin_guide_drag(None, GuideAxis::Vertical, p, rect, ppp);
-        let Drag::Guide(d) = &app.drag else {
+        let Drag::Guide(d) = &app.doc_now.drag else {
             panic!("the press has to arm a guide drag");
         };
         assert_eq!(
@@ -2701,7 +2704,7 @@ mod guide_grab_tests {
         app.begin_guide_drag(Some(id), GuideAxis::Vertical, on_line, rect, ppp);
         app.update_guide_drag(egui::pos2(400.0, 300.0), rect, ppp, false);
         app.update_guide_drag(bar(rect), rect, ppp, false);
-        let announced = match &app.drag {
+        let announced = match &app.doc_now.drag {
             Drag::Guide(d) => d.announces_discard(),
             _ => panic!("control: the drag has to still be live at this point"),
         };
@@ -2791,7 +2794,7 @@ mod guide_grab_tests {
         let (mut app, _id, rect, ppp) = app_with_guide(&ctx, GuideAxis::Vertical, 200.0);
         app.switches.rulers = true;
         app.begin_guide_drag(None, GuideAxis::Vertical, bar(rect), rect, ppp);
-        let announced = |app: &MastikApp| match &app.drag {
+        let announced = |app: &MastikApp| match &app.doc_now.drag {
             Drag::Guide(d) => d.announces_discard(),
             _ => panic!("the drag has to still be live"),
         };

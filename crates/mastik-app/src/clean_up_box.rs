@@ -161,7 +161,7 @@ impl MastikApp {
         self.palette = None;
         self.context_menu = None;
         self.open_menu = crate::app::TopMenu::None;
-        self.picker = None;
+        self.doc_now.picker = None;
         // Already up: its scope and switches stay as they were set.
         if self.clean_up.is_some() {
             return;

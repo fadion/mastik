@@ -92,7 +92,7 @@ impl MastikApp {
         self.open_menu = TopMenu::None;
         // A mesh point's menu belongs to the picker editing the mesh, which stays.
         if !matches!(target, Target::MeshPoint { .. }) {
-            self.picker = None;
+            self.doc_now.picker = None;
         }
         // Every inspector popover. Image editing's card is not cleared: it is the
         // mode's own chrome, and clearing it would half-leave the mode.

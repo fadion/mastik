@@ -2549,7 +2549,7 @@ fn sweep_on(theme: Theme) {
         let slot = crate::panels::paint::PaintSlot::Fill(0);
         let at = egui::pos2(400.0, 100.0);
         let found = opened(&ctx, &mut app, move |_, a| {
-            a.picker = Some(crate::panels::Picker::new(id, slot, at));
+            a.doc_now.picker = Some(crate::panels::Picker::new(id, slot, at));
         });
         // The picker's kind cells clear the floor on any face, so the face's
         // own control is looked for: the mesh's Columns, the pattern's layout.

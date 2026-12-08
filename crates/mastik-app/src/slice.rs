@@ -101,7 +101,9 @@ impl MastikApp {
     ) {
         let slicing = self.tool == Tool::Slice;
         let hovered = match resp.hover_pos() {
-            Some(p) if self.drag.is_none() && slicing => self.slice_at(self.to_world(p, rect, ppp)),
+            Some(p) if self.doc_now.drag.is_none() && slicing => {
+                self.slice_at(self.to_world(p, rect, ppp))
+            }
             Some(_) => self.hover_target(ui, rect, ppp, resp),
             None => None,
         };
@@ -190,7 +192,7 @@ mod tests {
     fn cut(app: &mut MastikApp, from: Point, to: Point) -> NodeId {
         app.choose_tool(Tool::Slice);
         app.begin_create(from);
-        let Drag::Create { id, start, .. } = app.drag else {
+        let Drag::Create { id, start, .. } = app.doc_now.drag else {
             panic!("the drag began");
         };
         app.commit_create(id, Tool::Slice, start, to);

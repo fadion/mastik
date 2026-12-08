@@ -339,12 +339,13 @@ impl MastikApp {
         // A picker open on one of the form's colours takes Escape first, so the press
         // closes it rather than discarding the whole form.
         if self
+            .doc_now
             .picker
             .as_ref()
             .is_some_and(|p| p.slot.pref_scoped().is_some())
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
-            self.picker = None;
+            self.doc_now.picker = None;
         }
 
         // `Ctrl+Tab` and `Ctrl+Shift+Tab` step the tabs; the keymap, which has them
@@ -2447,7 +2448,7 @@ mod tests {
         let before = app.pref_colour(PrefColour::Guide);
         click(&ctx, &mut app, picker.center());
         assert!(app.settings.is_some(), "the press is not a backdrop click");
-        assert!(app.picker.is_some(), "and the picker is still open");
+        assert!(app.doc_now.picker.is_some(), "and the picker is still open");
         assert_ne!(
             app.pref_colour(PrefColour::Guide),
             before,
@@ -2513,7 +2514,7 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         };
         frame(&ctx, &mut app, vec![escape()]);
-        assert!(app.picker.is_none(), "the picker closes");
+        assert!(app.doc_now.picker.is_none(), "the picker closes");
         assert!(app.settings.is_some(), "the form stays");
         frame(&ctx, &mut app, Vec::new());
         frame(&ctx, &mut app, vec![escape()]);

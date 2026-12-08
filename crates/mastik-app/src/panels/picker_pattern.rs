@@ -57,7 +57,7 @@ impl MastikApp {
     /// The kind the picker's head lights: Pattern while a pattern waits for its
     /// first source, else `kind`.
     pub(super) fn shown_kind(&self, kind: PaintKind) -> PaintKind {
-        match self.picker.as_ref().is_some_and(|p| p.pattern_wait) {
+        match self.doc_now.picker.as_ref().is_some_and(|p| p.pattern_wait) {
             true => PaintKind::Pattern,
             false => kind,
         }
@@ -72,7 +72,7 @@ impl MastikApp {
         match self.last_pattern_source(node) {
             Some(source) => self.write_pattern_source(node, slot, brush, source),
             None => {
-                if let Some(p) = &mut self.picker {
+                if let Some(p) = &mut self.doc_now.picker {
                     p.pattern_wait = true;
                 }
             }
@@ -89,7 +89,7 @@ impl MastikApp {
     ) -> Option<mastik_core::pattern::Refusal> {
         let doc = &self.session.doc;
         let selection = matches!(
-            self.picker.as_ref().map(|p| p.slot),
+            self.doc_now.picker.as_ref().map(|p| p.slot),
             Some(PaintSlot::Selection(..) | PaintSlot::SelectionAll(_))
         );
         let targets = match selection {
@@ -136,7 +136,7 @@ impl MastikApp {
                 p
             }
         };
-        if let Some(p) = &mut self.picker {
+        if let Some(p) = &mut self.doc_now.picker {
             p.pattern_wait = false;
             p.pattern_pick = false;
         }
@@ -147,7 +147,7 @@ impl MastikApp {
     /// Whether the canvas waits for a click on a layer for the open picker's
     /// pattern to tile.
     pub(crate) fn pattern_picking(&self) -> bool {
-        self.picker.as_ref().is_some_and(|p| p.pattern_pick)
+        self.doc_now.picker.as_ref().is_some_and(|p| p.pattern_pick)
     }
 
     /// Stop waiting for a source. Answers whether it was waiting.
@@ -155,7 +155,7 @@ impl MastikApp {
         if !self.pattern_picking() {
             return false;
         }
-        if let Some(p) = &mut self.picker {
+        if let Some(p) = &mut self.doc_now.picker {
             p.pattern_pick = false;
         }
         self.session.info("");
@@ -168,7 +168,7 @@ impl MastikApp {
         &self,
         world: mastik_core::kurbo::Point,
     ) -> Option<Result<NodeId, mastik_core::pattern::Refusal>> {
-        let node = self.picker.as_ref()?.node;
+        let node = self.doc_now.picker.as_ref()?.node;
         // What a click there selects: a shape in a frame is itself, a part of
         // a group or an instance is the whole, and the frame's empty part or
         // edge is the frame with everything in it.
@@ -182,7 +182,7 @@ impl MastikApp {
     /// A click while the canvas waits for a source: a layer that can be tiled is
     /// taken; a refused one says why.
     pub(crate) fn pattern_pick_at(&mut self, world: mastik_core::kurbo::Point) {
-        let Some((node, slot)) = self.picker.as_ref().map(|p| (p.node, p.slot)) else {
+        let Some((node, slot)) = self.doc_now.picker.as_ref().map(|p| (p.node, p.slot)) else {
             return;
         };
         match self.pattern_source_at(world) {
@@ -347,7 +347,7 @@ impl MastikApp {
         if let Some(source) = pick {
             self.write_pattern_source(node, slot, brush, source);
         }
-        if arm && let Some(p) = &mut self.picker {
+        if arm && let Some(p) = &mut self.doc_now.picker {
             p.pattern_pick = true;
             self.session.info(PICK_SOURCE_STATUS);
         }
@@ -730,7 +730,7 @@ mod tests {
         assert!(app.commit_edit(Transaction(ops)));
         app.session.selection.set_one(group);
         let slot = PaintSlot::Selection(mastik_core::PaintTarget::Fill, 0);
-        app.picker = Some(super::super::picker::Picker::new(
+        app.doc_now.picker = Some(super::super::picker::Picker::new(
             page,
             slot,
             egui::Pos2::ZERO,

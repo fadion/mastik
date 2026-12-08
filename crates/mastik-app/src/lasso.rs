@@ -20,7 +20,7 @@ impl MastikApp {
         let ppw = self.points_per_world();
         if let Drag::Marquee {
             lasso: Some(trail), ..
-        } = &mut self.drag
+        } = &mut self.doc_now.drag
             && trail
                 .last()
                 .is_none_or(|p| (world - *p).hypot() * ppw >= STEP_PT)

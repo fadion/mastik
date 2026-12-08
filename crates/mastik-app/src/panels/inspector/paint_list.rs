@@ -327,7 +327,7 @@ impl MastikApp {
                 ),
             };
             self.commit_edit(tx);
-            self.picker = None;
+            self.doc_now.picker = None;
         } else if out.toggle {
             let tx = match target {
                 mastik_core::PaintTarget::Fill => {
@@ -636,6 +636,7 @@ impl MastikApp {
             item,
         } = ctx;
         let targeted = self
+            .doc_now
             .picker
             .as_ref()
             .is_some_and(|p| p.node == id && p.slot == slot);
@@ -1126,14 +1127,15 @@ impl MastikApp {
         moved: impl Fn(PaintSlot) -> Option<PaintSlot>,
     ) {
         let next = self
+            .doc_now
             .picker
             .as_ref()
             .filter(|p| p.node == anchor)
             .map(|p| moved(p.slot));
         match next {
-            Some(None) => self.picker = None,
+            Some(None) => self.doc_now.picker = None,
             Some(Some(slot)) => {
-                if let Some(p) = &mut self.picker {
+                if let Some(p) = &mut self.doc_now.picker {
                     p.slot = slot;
                 }
             }
@@ -1165,6 +1167,7 @@ impl MastikApp {
         tip: &'static str,
     ) {
         let targeted = self
+            .doc_now
             .picker
             .as_ref()
             .is_some_and(|p| p.node == id && p.slot == slot);
@@ -1287,7 +1290,7 @@ impl MastikApp {
         slot: PaintSlot,
         anchor: egui::Pos2,
     ) {
-        match &mut self.picker {
+        match &mut self.doc_now.picker {
             Some(p) => p.retarget(id, slot),
             None => {
                 let screen = ui.ctx().input(|i| i.content_rect());
@@ -1303,7 +1306,7 @@ impl MastikApp {
                         (screen.max.y - super::super::picker::HEIGHT_HINT).max(top),
                     ),
                 );
-                self.picker = Some(Picker::new(id, slot, spawn));
+                self.doc_now.picker = Some(Picker::new(id, slot, spawn));
             }
         }
     }

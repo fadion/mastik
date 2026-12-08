@@ -269,6 +269,7 @@ impl MastikApp {
             CharSlot::Decoration(side) => decoration_of(subject, side.kind()).and_then(|d| d.color),
         };
         let targeted = self
+            .doc_now
             .picker
             .as_ref()
             .is_some_and(|p| p.node == subject.id && p.slot == slot.paint_slot());

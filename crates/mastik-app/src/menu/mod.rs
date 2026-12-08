@@ -80,7 +80,7 @@ mod tests {
 
         assert!(app.context_menu.is_some(), "the menu opened");
         assert_eq!(app.open_menu, crate::app::TopMenu::None);
-        assert!(app.picker.is_none());
+        assert!(app.doc_now.picker.is_none());
         assert!(app.stroke_menu.is_none());
         assert!(app.type_menu.is_none());
         assert!(app.effect_menu.is_none(), "the effects popover survived");

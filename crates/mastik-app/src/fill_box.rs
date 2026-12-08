@@ -333,7 +333,7 @@ impl MastikApp {
         self.palette = None;
         self.context_menu = None;
         self.open_menu = crate::app::TopMenu::None;
-        self.picker = None;
+        self.doc_now.picker = None;
         self.cleanup = None;
         // One card over the canvas's top at a time.
         self.close_find();
