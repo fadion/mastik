@@ -1,8 +1,10 @@
 //! Shared chrome widgets (§9.2).
 //!
 //! The small vocabulary every panel is built from — cards, eyebrows, icon
-//! buttons, fields, segmented controls, colour ramps. Nothing here knows about
-//! the document.
+//! buttons, fields, segmented controls, colour ramps — one kind per child
+//! module, each re-exported here so a caller writes `ui::value_field`. This file
+//! keeps the type scale and the sizes every child shares. Nothing here knows
+//! about the document but `picture` and `colour`, which draw model values.
 
 #![allow(
     clippy::disallowed_methods,
