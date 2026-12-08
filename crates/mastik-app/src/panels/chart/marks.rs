@@ -431,494 +431,526 @@ impl MastikApp {
         own: bool,
     ) {
         match chart.kind {
-            ChartKind::Radar => {
-                self.chart_segments_of(
-                    ui,
-                    id,
-                    chart,
-                    "Radar grid",
-                    &[
-                        (chart::RadarGrid::Polygon, "Polygon"),
-                        (chart::RadarGrid::Circle, "Circle"),
-                    ],
-                    chart.options.radar.grid,
-                    |c, v| c.options.radar.grid = v,
-                );
-                let spokes = chart.options.radar.spokes;
-                self.chart_switch(ui, id, chart, "Spokes", spokes, |c, on| {
-                    c.options.radar.spokes = on;
-                });
-                self.chart_pair(ui, |app, ui, w| {
-                    app.chart_number(
-                        ui,
-                        id,
-                        chart,
-                        w,
-                        "Start",
-                        "Radar start angle",
-                        Scrub::whole(1.0).range(-360.0..=360.0),
-                        0,
-                        |c| c.options.radar.start_angle,
-                        |c, v| c.options.radar.start_angle = v.clamp(-360.0, 360.0),
-                    );
-                    app.chart_number(
-                        ui,
-                        id,
-                        chart,
-                        w,
-                        "Width",
-                        "Line width",
-                        Scrub::fine(0.1, 1).range(0.0..=40.0),
-                        1,
-                        |c| c.options.lines.width,
-                        |c, v| c.options.lines.width = v.max(0.0),
-                    );
-                });
-                let w = ui.available_width();
-                self.chart_drawn_of(
-                    ui,
-                    id,
-                    chart,
-                    w,
-                    "Points",
-                    POINT_STYLES,
-                    chart.options.lines.points,
-                    |_| None,
-                    |c, v| c.options.lines.points = v,
-                );
-                let filled = chart.options.radar.filled;
-                self.chart_number_if(
-                    ui,
-                    if filled {
-                        Ok(())
-                    } else {
-                        Err("Only a filled radar paints its area")
-                    },
-                    id,
-                    chart,
-                    ui.available_width(),
-                    "Area",
-                    "Area opacity",
-                    Scrub::whole(0.5).range(0.0..=100.0),
-                    0,
-                    |c| c.options.lines.area_opacity * 100.0,
-                    |c, v| c.options.lines.area_opacity = (v / 100.0).clamp(0.0, 1.0),
-                );
-            }
+            ChartKind::Radar => self.chart_radar_marks(ui, id, chart),
             ChartKind::Column | ChartKind::Bar | ChartKind::Waterfall => {
-                let b = &chart.options.bars;
-                let waterfall = chart.kind == ChartKind::Waterfall;
-                let lollipops = !waterfall && b.shape == chart::BarShape::Lollipops;
-                // The shape and the fade share a line; a lollipop has no fade.
-                let shape = !waterfall && own;
-                let full = ui.available_width();
-                let half = (full - ui::CARD_COL_GAP) / 2.0;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                    let w = if shape && !lollipops { half } else { full };
-                    if shape {
-                        self.chart_bar_shape_row(ui, id, chart, w);
-                    }
-                    if !lollipops {
-                        self.chart_fade_choice(ui, id, chart, w);
-                    }
-                });
-                // The slots a bar or a lollipop takes, either way.
-                let bar_gap = if waterfall {
-                    Err("A waterfall draws one bar a step")
-                } else if lollipops && b.connect {
-                    Err("Connected heads share one place")
-                } else {
-                    Ok(())
-                };
-                self.chart_pair(ui, |app, ui, w| {
-                    app.chart_number(
-                        ui,
-                        id,
-                        chart,
-                        w,
-                        "Group gap",
-                        "Group gap",
-                        Scrub::whole(0.5).range(0.0..=100.0),
-                        0,
-                        |c| c.options.bars.group_gap,
-                        |c, v| c.options.bars.group_gap = v,
-                    );
-                    app.chart_number_if(
-                        ui,
-                        bar_gap,
-                        id,
-                        chart,
-                        w,
-                        "Bar gap",
-                        "Bar gap",
-                        Scrub::whole(0.5).range(0.0..=100.0),
-                        0,
-                        |c| c.options.bars.bar_gap,
-                        |c, v| c.options.bars.bar_gap = v,
-                    );
-                });
-                if lollipops {
-                    self.chart_lollipop_rows(ui, id, chart);
-                } else {
-                    // *Round every corner* is a drawn toggle beside the radius; a
-                    // floating step rounds every corner already.
-                    let toggle = !waterfall;
-                    let field = match toggle {
-                        true => full - ui::CONTROL_H - ui::CARD_COL_GAP,
-                        false => full,
-                    };
-                    let mut flip = false;
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                        self.chart_number(
-                            ui,
-                            id,
-                            chart,
-                            field,
-                            "Radius",
-                            "Bar radius",
-                            Scrub::whole(0.25).range(0.0..=100.0),
-                            0,
-                            |c| c.options.bars.radius,
-                            |c, v| c.options.bars.radius = v,
-                        );
-                        if toggle {
-                            let all = chart.options.bars.radius_all;
-                            let glyph = if all {
-                                Glyph::RoundAll
-                            } else {
-                                Glyph::RoundTop
-                            };
-                            let (resp, _) = ui::field_button_drawn(
-                                ui,
-                                egui::Vec2::splat(ui::CONTROL_H),
-                                ui::FieldButton::on_if(all),
-                                None,
-                                |p, r, ink| chart_glyph::paint(p, r, glyph, ink),
-                            );
-                            flip = resp.on_hover_text("Round every corner").clicked();
-                        }
-                    });
-                    if flip {
-                        let all = chart.options.bars.radius_all;
-                        self.chart_each(id, chart, "Round every corner", |c| {
-                            c.options.bars.radius_all = !all;
-                        });
-                    }
-                    self.chart_fade_to(ui, id, chart);
-                }
-                // A waterfall runs in table order: its walk is the order.
-                if !waterfall && own {
-                    self.chart_bar_order_rows(ui, id, chart);
-                }
+                self.chart_bar_marks(ui, id, chart, own)
             }
-            ChartKind::Line | ChartKind::Area => {
-                // A line picks its curve as its Type variant; an area here, every
-                // curve the generator draws for it, beside its fade.
-                if chart.kind == ChartKind::Area {
-                    let half = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                        self.chart_drawn_of(
-                            ui,
-                            id,
-                            chart,
-                            half,
-                            "Curve",
-                            &[
-                                (Curve::Straight, Glyph::Straight, "Straight"),
-                                (Curve::Smooth, Glyph::Smooth, "Smooth"),
-                                (Curve::Step, Glyph::Step, "Step"),
-                            ],
-                            chart.options.lines.curve,
-                            |_| None,
-                            |c, v| c.options.lines.curve = v,
-                        );
-                        self.chart_fade_choice(ui, id, chart, half);
-                    });
-                    self.chart_fade_to(ui, id, chart);
-                }
-                self.chart_pair(ui, |app, ui, w| {
-                    app.chart_number(
-                        ui,
-                        id,
-                        chart,
-                        w,
-                        "Width",
-                        "Line width",
-                        Scrub::fine(0.1, 1).range(0.0..=40.0),
-                        1,
-                        |c| c.options.lines.width,
-                        |c, v| c.options.lines.width = v,
-                    );
-                    app.chart_number(
-                        ui,
-                        id,
-                        chart,
-                        w,
-                        "Points",
-                        "Point size",
-                        Scrub::whole(0.25).range(0.0..=100.0),
-                        0,
-                        |c| c.options.lines.point_size,
-                        |c, v| c.options.lines.point_size = v,
-                    );
-                });
-                let w = ui.available_width();
-                self.chart_drawn_of(
-                    ui,
-                    id,
-                    chart,
-                    w,
-                    "Points",
-                    POINT_STYLES,
-                    chart.options.lines.points,
-                    |_| None,
-                    |c, v| c.options.lines.points = v,
-                );
-                if chart.kind == ChartKind::Area {
-                    self.chart_number(
-                        ui,
-                        id,
-                        chart,
-                        ui.available_width(),
-                        "Opacity",
-                        "Area opacity",
-                        Scrub::whole(0.5).range(0.0..=100.0),
-                        0,
-                        |c| c.options.lines.area_opacity * 100.0,
-                        |c, v| c.options.lines.area_opacity = v / 100.0,
-                    );
-                }
-                let gaps = chart.options.lines.connect_gaps;
-                self.chart_switch(ui, id, chart, "Connect gaps", gaps, |c, on| {
-                    c.options.lines.connect_gaps = on;
-                });
+            ChartKind::Line | ChartKind::Area => self.chart_line_marks(ui, id, chart),
+            ChartKind::Pie => self.chart_pie_marks(ui, id, chart, own),
+            ChartKind::Scatter => self.chart_scatter_marks(ui, id, chart),
+            ChartKind::Sankey => self.chart_sankey_marks(ui, id, chart),
+        }
+        self.chart_mark_stroke_rows(ui, id, chart);
+    }
+
+    /// A radar's Marks rows: its grid, spokes, start angle, line width, points
+    /// and a filled radar's area opacity.
+    fn chart_radar_marks(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
+        self.chart_segments_of(
+            ui,
+            id,
+            chart,
+            "Radar grid",
+            &[
+                (chart::RadarGrid::Polygon, "Polygon"),
+                (chart::RadarGrid::Circle, "Circle"),
+            ],
+            chart.options.radar.grid,
+            |c, v| c.options.radar.grid = v,
+        );
+        let spokes = chart.options.radar.spokes;
+        self.chart_switch(ui, id, chart, "Spokes", spokes, |c, on| {
+            c.options.radar.spokes = on;
+        });
+        self.chart_pair(ui, |app, ui, w| {
+            app.chart_number(
+                ui,
+                id,
+                chart,
+                w,
+                "Start",
+                "Radar start angle",
+                Scrub::whole(1.0).range(-360.0..=360.0),
+                0,
+                |c| c.options.radar.start_angle,
+                |c, v| c.options.radar.start_angle = v.clamp(-360.0, 360.0),
+            );
+            app.chart_number(
+                ui,
+                id,
+                chart,
+                w,
+                "Width",
+                "Line width",
+                Scrub::fine(0.1, 1).range(0.0..=40.0),
+                1,
+                |c| c.options.lines.width,
+                |c, v| c.options.lines.width = v.max(0.0),
+            );
+        });
+        let w = ui.available_width();
+        self.chart_drawn_of(
+            ui,
+            id,
+            chart,
+            w,
+            "Points",
+            POINT_STYLES,
+            chart.options.lines.points,
+            |_| None,
+            |c, v| c.options.lines.points = v,
+        );
+        let filled = chart.options.radar.filled;
+        self.chart_number_if(
+            ui,
+            if filled {
+                Ok(())
+            } else {
+                Err("Only a filled radar paints its area")
+            },
+            id,
+            chart,
+            ui.available_width(),
+            "Area",
+            "Area opacity",
+            Scrub::whole(0.5).range(0.0..=100.0),
+            0,
+            |c| c.options.lines.area_opacity * 100.0,
+            |c, v| c.options.lines.area_opacity = (v / 100.0).clamp(0.0, 1.0),
+        );
+    }
+
+    /// A column, bar or waterfall chart's Marks rows: the shape and fade, the
+    /// gaps, lollipops or the radius, and with `own` the bar order.
+    fn chart_bar_marks(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, own: bool) {
+        let b = &chart.options.bars;
+        let waterfall = chart.kind == ChartKind::Waterfall;
+        let lollipops = !waterfall && b.shape == chart::BarShape::Lollipops;
+        // The shape and the fade share a line; a lollipop has no fade.
+        let shape = !waterfall && own;
+        let full = ui.available_width();
+        let half = (full - ui::CARD_COL_GAP) / 2.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+            let w = if shape && !lollipops { half } else { full };
+            if shape {
+                self.chart_bar_shape_row(ui, id, chart, w);
             }
-            ChartKind::Pie => {
-                let donut = match chart.options.slices.donut {
-                    true => Ok(()),
-                    false => Err("Only a donut has a hole"),
-                };
-                self.chart_pair(ui, |app, ui, w| {
-                    app.chart_number_if(
-                        ui,
-                        donut,
-                        id,
-                        chart,
-                        w,
-                        "Hole",
-                        "Donut hole",
-                        Scrub::whole(0.5).range(0.0..=95.0),
-                        0,
-                        |c| c.options.slices.hole,
-                        |c, v| c.options.slices.hole = v,
-                    );
-                    app.chart_number(
-                        ui,
-                        id,
-                        chart,
-                        w,
-                        "Pad",
-                        "Slice gap",
-                        Scrub::fine(0.1, 1).range(0.0..=45.0),
-                        1,
-                        |c| c.options.slices.pad_angle,
-                        |c, v| c.options.slices.pad_angle = v,
-                    );
-                });
-                self.chart_pair(ui, |app, ui, w| {
-                    app.chart_number(
-                        ui,
-                        id,
-                        chart,
-                        w,
-                        "Radius",
-                        "Slice radius",
-                        Scrub::whole(0.25).range(0.0..=100.0),
-                        0,
-                        |c| c.options.slices.radius,
-                        |c, v| c.options.slices.radius = v,
-                    );
-                    app.chart_number(
-                        ui,
-                        id,
-                        chart,
-                        w,
-                        "Start",
-                        "Start angle",
-                        Scrub::whole(1.0).range(-360.0..=360.0),
-                        0,
-                        |c| c.options.slices.start_angle,
-                        |c, v| c.options.slices.start_angle = v,
-                    );
-                });
-                if own {
-                    self.chart_slice_own_rows(ui, id, chart);
-                }
-                if self
-                    .chart_card
-                    .as_ref()
-                    .is_some_and(|c| c.id == id && c.track)
-                {
-                    self.chart_slot_row(ui, id, chart, ChartColour::Track, "Track colour");
-                }
+            if !lollipops {
+                self.chart_fade_choice(ui, id, chart, w);
             }
-            ChartKind::Scatter => {
-                let bubbles = match chart.mapping.size {
-                    Some(_) => Ok(()),
-                    None => Err("Only bubbles use it: their points take a size column"),
-                };
-                self.chart_pair(ui, |app, ui, w| {
-                    app.chart_number(
-                        ui,
-                        id,
-                        chart,
-                        w,
-                        "Size",
-                        "Point size",
-                        Scrub::whole(0.25).range(0.0..=200.0),
-                        0,
-                        |c| c.options.points.size,
-                        |c, v| c.options.points.size = v,
-                    );
-                    app.chart_number_if(
-                        ui,
-                        bubbles,
-                        id,
-                        chart,
-                        w,
-                        "Largest",
-                        "Largest bubble",
-                        Scrub::whole(0.5).range(0.0..=400.0),
-                        0,
-                        |c| c.options.points.max_size,
-                        |c, v| c.options.points.max_size = v,
-                    );
-                });
+        });
+        // The slots a bar or a lollipop takes, either way.
+        let bar_gap = if waterfall {
+            Err("A waterfall draws one bar a step")
+        } else if lollipops && b.connect {
+            Err("Connected heads share one place")
+        } else {
+            Ok(())
+        };
+        self.chart_pair(ui, |app, ui, w| {
+            app.chart_number(
+                ui,
+                id,
+                chart,
+                w,
+                "Group gap",
+                "Group gap",
+                Scrub::whole(0.5).range(0.0..=100.0),
+                0,
+                |c| c.options.bars.group_gap,
+                |c, v| c.options.bars.group_gap = v,
+            );
+            app.chart_number_if(
+                ui,
+                bar_gap,
+                id,
+                chart,
+                w,
+                "Bar gap",
+                "Bar gap",
+                Scrub::whole(0.5).range(0.0..=100.0),
+                0,
+                |c| c.options.bars.bar_gap,
+                |c, v| c.options.bars.bar_gap = v,
+            );
+        });
+        if lollipops {
+            self.chart_lollipop_rows(ui, id, chart);
+        } else {
+            // *Round every corner* is a drawn toggle beside the radius; a
+            // floating step rounds every corner already.
+            let toggle = !waterfall;
+            let field = match toggle {
+                true => full - ui::CONTROL_H - ui::CARD_COL_GAP,
+                false => full,
+            };
+            let mut flip = false;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                 self.chart_number(
                     ui,
                     id,
                     chart,
-                    ui.available_width(),
-                    "Opacity",
-                    "Point opacity",
-                    Scrub::whole(0.5).range(0.0..=100.0),
+                    field,
+                    "Radius",
+                    "Bar radius",
+                    Scrub::whole(0.25).range(0.0..=100.0),
                     0,
-                    |c| c.options.points.opacity * 100.0,
-                    |c, v| c.options.points.opacity = v / 100.0,
+                    |c| c.options.bars.radius,
+                    |c, v| c.options.bars.radius = v,
                 );
-                let w = ui.available_width();
+                if toggle {
+                    let all = chart.options.bars.radius_all;
+                    let glyph = if all {
+                        Glyph::RoundAll
+                    } else {
+                        Glyph::RoundTop
+                    };
+                    let (resp, _) = ui::field_button_drawn(
+                        ui,
+                        egui::Vec2::splat(ui::CONTROL_H),
+                        ui::FieldButton::on_if(all),
+                        None,
+                        |p, r, ink| chart_glyph::paint(p, r, glyph, ink),
+                    );
+                    flip = resp.on_hover_text("Round every corner").clicked();
+                }
+            });
+            if flip {
+                let all = chart.options.bars.radius_all;
+                self.chart_each(id, chart, "Round every corner", |c| {
+                    c.options.bars.radius_all = !all;
+                });
+            }
+            self.chart_fade_to(ui, id, chart);
+        }
+        // A waterfall runs in table order: its walk is the order.
+        if !waterfall && own {
+            self.chart_bar_order_rows(ui, id, chart);
+        }
+    }
+
+    /// A line or area chart's Marks rows: an area's curve and fade, the line
+    /// width and points, an area's opacity, and *Connect gaps*.
+    fn chart_line_marks(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
+        // A line picks its curve as its Type variant; an area here, every
+        // curve the generator draws for it, beside its fade.
+        if chart.kind == ChartKind::Area {
+            let half = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                 self.chart_drawn_of(
                     ui,
                     id,
                     chart,
-                    w,
-                    "Point shape",
-                    POINT_SHAPES,
-                    chart.options.points.shape,
+                    half,
+                    "Curve",
+                    &[
+                        (Curve::Straight, Glyph::Straight, "Straight"),
+                        (Curve::Smooth, Glyph::Smooth, "Smooth"),
+                        (Curve::Step, Glyph::Step, "Step"),
+                    ],
+                    chart.options.lines.curve,
                     |_| None,
-                    |c, v| c.options.points.shape = v,
+                    |c, v| c.options.lines.curve = v,
                 );
-            }
-            ChartKind::Sankey => {
-                self.chart_pair(ui, |app, ui, w| {
-                    app.chart_number(
-                        ui,
-                        id,
-                        chart,
-                        w,
-                        "Width",
-                        "Node width",
-                        Scrub::whole(0.25).range(1.0..=200.0),
-                        0,
-                        |c| c.options.flows.node_width,
-                        |c, v| c.options.flows.node_width = v,
-                    );
-                    app.chart_number(
-                        ui,
-                        id,
-                        chart,
-                        w,
-                        "Gap",
-                        "Node gap",
-                        Scrub::whole(0.25).range(0.0..=200.0),
-                        0,
-                        |c| c.options.flows.node_gap,
-                        |c, v| c.options.flows.node_gap = v,
-                    );
-                });
-                self.chart_pair(ui, |app, ui, w| {
-                    app.chart_number(
-                        ui,
-                        id,
-                        chart,
-                        w,
-                        "Radius",
-                        "Node radius",
-                        Scrub::whole(0.25).range(0.0..=100.0),
-                        0,
-                        |c| c.options.flows.node_radius,
-                        |c, v| c.options.flows.node_radius = v,
-                    );
-                    app.chart_number(
-                        ui,
-                        id,
-                        chart,
-                        w,
-                        "Opacity",
-                        "Flow opacity",
-                        Scrub::whole(0.5).range(0.0..=100.0),
-                        0,
-                        |c| c.options.flows.opacity * 100.0,
-                        |c, v| c.options.flows.opacity = v / 100.0,
-                    );
-                });
-                self.chart_menu_of(
-                    ui,
-                    id,
-                    chart,
-                    "chart-flow-align",
-                    "Alignment",
-                    &[
-                        (FlowAlign::Justify, "Justify"),
-                        (FlowAlign::Left, "Left"),
-                        (FlowAlign::Right, "Right"),
-                        (FlowAlign::Centre, "Centre"),
-                    ],
-                    chart.options.flows.align,
-                    |c, v| c.options.flows.align = v,
-                );
-                self.chart_segments_of(
-                    ui,
-                    id,
-                    chart,
-                    "Node order",
-                    &[(true, "Automatic"), (false, "Table order")],
-                    chart.options.flows.relax,
-                    |c, v| c.options.flows.relax = v,
-                );
-                self.chart_menu_of(
-                    ui,
-                    id,
-                    chart,
-                    "chart-flow-colour",
-                    "Flow colour",
-                    &[
-                        (FlowColour::Source, "Source"),
-                        (FlowColour::Target, "Target"),
-                        (FlowColour::Gradient, "Gradient"),
-                        (FlowColour::Neutral, "Neutral"),
-                    ],
-                    chart.options.flows.colour,
-                    |c, v| c.options.flows.colour = v,
-                );
-                if chart.options.flows.colour == FlowColour::Neutral {
-                    self.chart_slot_row(ui, id, chart, ChartColour::Neutral, "Neutral colour");
-                }
-            }
+                self.chart_fade_choice(ui, id, chart, half);
+            });
+            self.chart_fade_to(ui, id, chart);
         }
+        self.chart_pair(ui, |app, ui, w| {
+            app.chart_number(
+                ui,
+                id,
+                chart,
+                w,
+                "Width",
+                "Line width",
+                Scrub::fine(0.1, 1).range(0.0..=40.0),
+                1,
+                |c| c.options.lines.width,
+                |c, v| c.options.lines.width = v,
+            );
+            app.chart_number(
+                ui,
+                id,
+                chart,
+                w,
+                "Points",
+                "Point size",
+                Scrub::whole(0.25).range(0.0..=100.0),
+                0,
+                |c| c.options.lines.point_size,
+                |c, v| c.options.lines.point_size = v,
+            );
+        });
+        let w = ui.available_width();
+        self.chart_drawn_of(
+            ui,
+            id,
+            chart,
+            w,
+            "Points",
+            POINT_STYLES,
+            chart.options.lines.points,
+            |_| None,
+            |c, v| c.options.lines.points = v,
+        );
+        if chart.kind == ChartKind::Area {
+            self.chart_number(
+                ui,
+                id,
+                chart,
+                ui.available_width(),
+                "Opacity",
+                "Area opacity",
+                Scrub::whole(0.5).range(0.0..=100.0),
+                0,
+                |c| c.options.lines.area_opacity * 100.0,
+                |c, v| c.options.lines.area_opacity = v / 100.0,
+            );
+        }
+        let gaps = chart.options.lines.connect_gaps;
+        self.chart_switch(ui, id, chart, "Connect gaps", gaps, |c, on| {
+            c.options.lines.connect_gaps = on;
+        });
+    }
+
+    /// A pie's Marks rows: the hole, gap, radius and start angle, with `own`
+    /// the slice order and grouping, and a progress ring's track colour.
+    fn chart_pie_marks(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart, own: bool) {
+        let donut = match chart.options.slices.donut {
+            true => Ok(()),
+            false => Err("Only a donut has a hole"),
+        };
+        self.chart_pair(ui, |app, ui, w| {
+            app.chart_number_if(
+                ui,
+                donut,
+                id,
+                chart,
+                w,
+                "Hole",
+                "Donut hole",
+                Scrub::whole(0.5).range(0.0..=95.0),
+                0,
+                |c| c.options.slices.hole,
+                |c, v| c.options.slices.hole = v,
+            );
+            app.chart_number(
+                ui,
+                id,
+                chart,
+                w,
+                "Pad",
+                "Slice gap",
+                Scrub::fine(0.1, 1).range(0.0..=45.0),
+                1,
+                |c| c.options.slices.pad_angle,
+                |c, v| c.options.slices.pad_angle = v,
+            );
+        });
+        self.chart_pair(ui, |app, ui, w| {
+            app.chart_number(
+                ui,
+                id,
+                chart,
+                w,
+                "Radius",
+                "Slice radius",
+                Scrub::whole(0.25).range(0.0..=100.0),
+                0,
+                |c| c.options.slices.radius,
+                |c, v| c.options.slices.radius = v,
+            );
+            app.chart_number(
+                ui,
+                id,
+                chart,
+                w,
+                "Start",
+                "Start angle",
+                Scrub::whole(1.0).range(-360.0..=360.0),
+                0,
+                |c| c.options.slices.start_angle,
+                |c, v| c.options.slices.start_angle = v,
+            );
+        });
+        if own {
+            self.chart_slice_own_rows(ui, id, chart);
+        }
+        if self
+            .chart_card
+            .as_ref()
+            .is_some_and(|c| c.id == id && c.track)
+        {
+            self.chart_slot_row(ui, id, chart, ChartColour::Track, "Track colour");
+        }
+    }
+
+    /// A scatter's Marks rows: the point size, a bubble's largest, the opacity
+    /// and the point shape.
+    fn chart_scatter_marks(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
+        let bubbles = match chart.mapping.size {
+            Some(_) => Ok(()),
+            None => Err("Only bubbles use it: their points take a size column"),
+        };
+        self.chart_pair(ui, |app, ui, w| {
+            app.chart_number(
+                ui,
+                id,
+                chart,
+                w,
+                "Size",
+                "Point size",
+                Scrub::whole(0.25).range(0.0..=200.0),
+                0,
+                |c| c.options.points.size,
+                |c, v| c.options.points.size = v,
+            );
+            app.chart_number_if(
+                ui,
+                bubbles,
+                id,
+                chart,
+                w,
+                "Largest",
+                "Largest bubble",
+                Scrub::whole(0.5).range(0.0..=400.0),
+                0,
+                |c| c.options.points.max_size,
+                |c, v| c.options.points.max_size = v,
+            );
+        });
+        self.chart_number(
+            ui,
+            id,
+            chart,
+            ui.available_width(),
+            "Opacity",
+            "Point opacity",
+            Scrub::whole(0.5).range(0.0..=100.0),
+            0,
+            |c| c.options.points.opacity * 100.0,
+            |c, v| c.options.points.opacity = v / 100.0,
+        );
+        let w = ui.available_width();
+        self.chart_drawn_of(
+            ui,
+            id,
+            chart,
+            w,
+            "Point shape",
+            POINT_SHAPES,
+            chart.options.points.shape,
+            |_| None,
+            |c, v| c.options.points.shape = v,
+        );
+    }
+
+    /// A Sankey's Marks rows: the nodes' width, gap and radius, the flows'
+    /// opacity, the alignment, the node order and the flow colour.
+    fn chart_sankey_marks(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
+        self.chart_pair(ui, |app, ui, w| {
+            app.chart_number(
+                ui,
+                id,
+                chart,
+                w,
+                "Width",
+                "Node width",
+                Scrub::whole(0.25).range(1.0..=200.0),
+                0,
+                |c| c.options.flows.node_width,
+                |c, v| c.options.flows.node_width = v,
+            );
+            app.chart_number(
+                ui,
+                id,
+                chart,
+                w,
+                "Gap",
+                "Node gap",
+                Scrub::whole(0.25).range(0.0..=200.0),
+                0,
+                |c| c.options.flows.node_gap,
+                |c, v| c.options.flows.node_gap = v,
+            );
+        });
+        self.chart_pair(ui, |app, ui, w| {
+            app.chart_number(
+                ui,
+                id,
+                chart,
+                w,
+                "Radius",
+                "Node radius",
+                Scrub::whole(0.25).range(0.0..=100.0),
+                0,
+                |c| c.options.flows.node_radius,
+                |c, v| c.options.flows.node_radius = v,
+            );
+            app.chart_number(
+                ui,
+                id,
+                chart,
+                w,
+                "Opacity",
+                "Flow opacity",
+                Scrub::whole(0.5).range(0.0..=100.0),
+                0,
+                |c| c.options.flows.opacity * 100.0,
+                |c, v| c.options.flows.opacity = v / 100.0,
+            );
+        });
+        self.chart_menu_of(
+            ui,
+            id,
+            chart,
+            "chart-flow-align",
+            "Alignment",
+            &[
+                (FlowAlign::Justify, "Justify"),
+                (FlowAlign::Left, "Left"),
+                (FlowAlign::Right, "Right"),
+                (FlowAlign::Centre, "Centre"),
+            ],
+            chart.options.flows.align,
+            |c, v| c.options.flows.align = v,
+        );
+        self.chart_segments_of(
+            ui,
+            id,
+            chart,
+            "Node order",
+            &[(true, "Automatic"), (false, "Table order")],
+            chart.options.flows.relax,
+            |c, v| c.options.flows.relax = v,
+        );
+        self.chart_menu_of(
+            ui,
+            id,
+            chart,
+            "chart-flow-colour",
+            "Flow colour",
+            &[
+                (FlowColour::Source, "Source"),
+                (FlowColour::Target, "Target"),
+                (FlowColour::Gradient, "Gradient"),
+                (FlowColour::Neutral, "Neutral"),
+            ],
+            chart.options.flows.colour,
+            |c, v| c.options.flows.colour = v,
+        );
+        if chart.options.flows.colour == FlowColour::Neutral {
+            self.chart_slot_row(ui, id, chart, ChartColour::Neutral, "Neutral colour");
+        }
+    }
+
+    /// The rows every kind's Marks end on: *Colour below zero* where values
+    /// can fall under the baseline, then the marks' stroke.
+    fn chart_mark_stroke_rows(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
         // One colour for values under the baseline; a 100% chart's are shares.
         if matches!(
             chart.kind,
