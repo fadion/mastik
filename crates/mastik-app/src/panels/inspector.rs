@@ -10,8 +10,8 @@
 //!
 //! Each section is its own collapsible floating card; collapse state is keyed
 //! by panel title and survives selection changes.
-use super::component::OverrideMark as Mark;
 use super::layout::SizeMode;
+use super::overrides::OverrideMark as Mark;
 use super::paint::{self, PaintDrag, PaintKind, PaintList, PaintSlot};
 use super::picker::Picker;
 use crate::app::MastikApp;
@@ -2927,7 +2927,7 @@ impl MastikApp {
                     .show_ui(ui, |ui| {
                         ui::menu_rows(ui);
                         if let Some(m) = &mark {
-                            reset = super::component::menu_reset_row(ui, m);
+                            reset = super::overrides::menu_reset_row(ui, m);
                         }
                         // "Mixed" is a report, not a value, so it is not an option.
                         for option in mastik_core::MaskMode::ALL {
@@ -2942,7 +2942,7 @@ impl MastikApp {
                     })
                     .response;
                 if mark.is_some() {
-                    super::component::combo_dot(ui.painter(), face.rect);
+                    super::overrides::combo_dot(ui.painter(), face.rect);
                 }
                 let (resp, reset) = ui::field_button_marked(
                     ui,
@@ -3587,7 +3587,7 @@ impl MastikApp {
                 |v| *v,
                 |c, v| *c = v,
                 |id, opacity| Operation::SetOpacity { id, opacity },
-                |v| format!("{}%", super::component::mark_num(f64::from(*v) * 100.0)),
+                |v| format!("{}%", super::overrides::mark_num(f64::from(*v) * 100.0)),
             ),
         );
         // Every shape the field writes, compared on all four radii.
@@ -3637,7 +3637,7 @@ impl MastikApp {
                     id,
                     geometry: GeometryPatch::CornerRadii(r),
                 },
-                |r| uniform(*r).map_or_else(|| "per corner".to_owned(), super::component::mark_num),
+                |r| uniform(*r).map_or_else(|| "per corner".to_owned(), super::overrides::mark_num),
             ),
         );
         (opacity_mark, radius_mark)
@@ -4639,7 +4639,7 @@ impl MastikApp {
         ) else {
             return TransformMarks::default();
         };
-        let num = super::component::mark_num;
+        let num = super::overrides::mark_num;
         let mut marks = TransformMarks::default();
         let cur = copy.transform().as_coeffs();
         let theirs = src.transform().as_coeffs();
@@ -5490,7 +5490,7 @@ impl MastikApp {
     /// radius — the single field over all four corners, and each corner's own —
     /// the vertex count and ratio, and *Clip content*.
     pub(super) fn appearance_marks(&self, id: NodeId) -> AppearanceMarks {
-        use super::component::mark_num;
+        use super::overrides::mark_num;
         let s = &[id];
         // A polygon's or star's reset writes its one radius.
         let radii_of = |op: &Operation| match op {
@@ -9153,8 +9153,8 @@ impl MastikApp {
             },
             |id, insets| Operation::SetInsets { id, insets },
             |v| match v {
-                Some(LengthPct::Px(x)) => super::component::mark_num(*x),
-                Some(LengthPct::Percent(x)) => format!("{}%", super::component::mark_num(*x)),
+                Some(LengthPct::Px(x)) => super::overrides::mark_num(*x),
+                Some(LengthPct::Percent(x)) => format!("{}%", super::overrides::mark_num(*x)),
                 None => "auto".to_owned(),
             },
         );

@@ -35,8 +35,8 @@
 //! target either way (no span type carries them); the Paragraph tab sections that
 //! edit them say so on hover.
 
-use super::component::{OverrideMark, mark_num};
 use super::inspector::tip_unless_marked;
+use super::overrides::{OverrideMark, mark_num};
 use super::paint::{CharSlot, CharWrite, DecorationSide};
 use super::{ClickAway, dismissed_by_click};
 use crate::app::{MastikApp, TypeTab};
@@ -1342,7 +1342,7 @@ impl MastikApp {
                     ui::menu_rows(ui);
                     ui.spacing_mut().item_spacing.y = 3.0;
                     if let Some(m) = mark
-                        && super::component::menu_reset_row(ui, m)
+                        && super::overrides::menu_reset_row(ui, m)
                     {
                         reset = true;
                         ui.close();
@@ -1351,7 +1351,7 @@ impl MastikApp {
                 })
                 .response;
             if mark.is_some() {
-                super::component::combo_dot(ui.painter(), combo.rect);
+                super::overrides::combo_dot(ui.painter(), combo.rect);
             }
             // The door to a binding is the field menu (a picker takes no `--`).
             if combo.secondary_clicked()
@@ -1601,7 +1601,7 @@ impl MastikApp {
                 .show_ui(ui, |ui| {
                     ui::menu_rows(ui);
                     if let Some(m) = mark {
-                        reset = super::component::menu_reset_row(ui, m);
+                        reset = super::overrides::menu_reset_row(ui, m);
                     }
                     for (i, v) in variants.iter().enumerate() {
                         if ui.selectable_label(current == Some(i), &v.name).clicked() {
@@ -1615,7 +1615,7 @@ impl MastikApp {
                 })
                 .response;
             if mark.is_some() {
-                super::component::combo_dot(ui.painter(), face.rect);
+                super::overrides::combo_dot(ui.painter(), face.rect);
             }
             // The door to a binding is the field menu (a picker takes no `--`).
             if let Some(key) = key
@@ -4590,7 +4590,7 @@ fn section<R>(
 }
 
 /// A [`section`] whose fields an instance overrides
-/// (`component::labelled_marked`). One mark per section; the two prefixed
+/// (`overrides::labelled_marked`). One mark per section; the two prefixed
 /// spacing fields and the *Margins* switch row carry their own.
 fn section_marked<R>(
     ui: &mut egui::Ui,
@@ -4600,7 +4600,7 @@ fn section_marked<R>(
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> (R, bool) {
     let lit = specimen::Memory::lit(ui.ctx(), spec);
-    let drawn = ui.scope(|ui| super::component::labelled_marked_lit(ui, label, mark, lit, add));
+    let drawn = ui.scope(|ui| super::overrides::labelled_marked_lit(ui, label, mark, lit, add));
     specimen::Memory::drew(ui.ctx(), spec, drawn.response.rect, ui.clip_rect());
     drawn.inner
 }

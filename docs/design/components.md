@@ -622,7 +622,7 @@ Inspector:
   where another variant shows a slot at its name path).
 - **Every reset of one thing offers its push beside it** on a right-click (`ui::reset_push_menu`): a
   card header with overrides (*Reset fill* / *Push fill to main*), a field's mark (*Reset to main* /
-  *Push to main*), a marked label (`component::label_mark`: *Push ‹label› to main*, on a property
+  *Push to main*), a marked label (`overrides::label_mark`: *Push ‹label› to main*, on a property
   row, in the Type popup and on a grid item's placement rows), an overridden dropdown's list (*Push
   to main* under its reset row), a ghost row (*Restore* / *Push removal to main*). The header's hover
   chip stays the reset alone: a push reaches every instance, so it is never one stray click away. A
@@ -633,7 +633,7 @@ Inspector:
   (`push::writes_twice`) — the last write would win silently. Each frame
   clears a request no door took before any widget runs, so it cannot turn a later reset into a push.
 - Every one of those menus' push rows (marks, marked labels, ghost rows, a dropdown's reset rows,
-  `component::menu_reset_row`) is shown disabled with its reason: *Select one instance to push* when
+  `overrides::menu_reset_row`) is shown disabled with its reason: *Select one instance to push* when
   the selection spans instances as above (several layers of one instance do not), else the kit or
   lock reason. The inspector sets the frame's refusal (`ui::set_push_refusal`, from
   `selection_push_refusal`) before drawing any card, and `ui::reset_push_menu` reads it. Only a
@@ -938,7 +938,7 @@ override. Kit mains not yet vendored are offered to a swap only (`kit::swap_offe
   state's label hovers *In code the browser sets <property>. Pick one here to draw it, and to force it
   in the export; <rest> leaves it to the browser*. Several
   instances get the rows when they share one owner. Label cut with `…` and a tooltip only when cut
-  (`component::fitted_label` asks `Galley::elided`; `component::label_mark_in`, `MARK_ROOM`); a boolean
+  (`overrides::fitted_label` asks `Galley::elided`; `overrides::label_mark_in`, `MARK_ROOM`); a boolean
   row is `variants::toggle_row`. Bound to boolean variables the switch sits in a variable's capsule; a
   text field over string-variable-bound contents is the chip (§5.3f). *Reset fields* leaves
   property-driven fields alone.

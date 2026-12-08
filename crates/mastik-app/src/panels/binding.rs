@@ -1661,7 +1661,7 @@ impl MastikApp {
         key: FieldKey,
         var: VarId,
         w: f32,
-        mark: Option<&super::component::OverrideMark>,
+        mark: Option<&super::overrides::OverrideMark>,
     ) -> bool {
         let mut chip_rect = egui::Rect::NOTHING;
         let mut reset = false;
@@ -1722,7 +1722,7 @@ impl MastikApp {
         ui: &mut egui::Ui,
         key: FieldKey,
         w: f32,
-        mark: &Option<super::component::OverrideMark>,
+        mark: &Option<super::overrides::OverrideMark>,
     ) -> bool {
         let retyping = self.var_retype.as_ref().filter(|r| r.key == key).cloned();
         if let Some(rt) = retyping {

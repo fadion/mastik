@@ -52,7 +52,7 @@ push the Character tab past 700pt.
 2. else the section last edited on this tab, found by which section's fingerprint moved;
 3. else the tab's first section that differs from what new text is given (`FontService::default_text_parts()`), else its first.
 
-Reopening the popup or moving to another layer forgets the last edit. A hovered or last-edited section the layer does not draw (its family changed under the popup: no `opsz`, or a feature the face lacks) is passed over for the next rule. The section drawn lights its eyebrow (`ui::labelled_lit`, `component::labelled_marked_lit`).
+Reopening the popup or moving to another layer forgets the last edit. A hovered or last-edited section the layer does not draw (its family changed under the popup: no `opsz`, or a feature the face lacks) is passed over for the next rule. The section drawn lights its eyebrow (`ui::labelled_lit`, `overrides::labelled_marked_lit`).
 
 **What it draws with.**
 

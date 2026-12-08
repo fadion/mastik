@@ -34,7 +34,7 @@
 pub(super) mod map;
 
 use super::*;
-use crate::panels::component::labelled_marked;
+use crate::panels::overrides::labelled_marked;
 use crate::panels::paint;
 pub(crate) use map::CSS_FOLD;
 use map::Cells;

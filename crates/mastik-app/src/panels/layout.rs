@@ -35,7 +35,7 @@
 //! position would be dropped at the commit door (`build::keep_flex_sizes`).
 
 use super::binding::FieldKey;
-use super::component::OverrideMark;
+use super::overrides::OverrideMark;
 use crate::app::MastikApp;
 use crate::theme::{self, color, icon};
 use crate::ui::readout_line;
@@ -690,8 +690,8 @@ pub(crate) fn item_of(op: &Operation) -> Option<LayoutItem> {
 /// in its unit, or the keyword — *Reset to main · 50%*, *· fit content*.
 pub(crate) fn dimension_words(d: &Dimension) -> String {
     match *d {
-        Dimension::Px(v) => super::component::mark_num(v),
-        Dimension::Percent(v) => format!("{}%", super::component::mark_num(v)),
+        Dimension::Px(v) => super::overrides::mark_num(v),
+        Dimension::Percent(v) => format!("{}%", super::overrides::mark_num(v)),
         Dimension::Auto => SizeMode::Auto.word().to_owned(),
         Dimension::FitContent => SizeMode::FitContent.word().to_owned(),
     }
@@ -817,7 +817,7 @@ pub(crate) fn size_field(
 /// and a grid can still hold it, from flex or a file.
 ///
 /// `mark` is an instance's override mark: the label at full brightness with the dot
-/// after it, the open list led by its reset (`component::menu_reset_row`), answered
+/// after it, the open list led by its reset (`overrides::menu_reset_row`), answered
 /// as the second return value.
 #[allow(clippy::too_many_arguments)]
 fn glyph_combo<T: Copy + PartialEq>(
@@ -891,7 +891,7 @@ fn glyph_combo<T: Copy + PartialEq>(
                 .show_ui(ui, |ui| {
                     ui::menu_rows(ui);
                     if let Some(m) = mark {
-                        reset = super::component::menu_reset_row(ui, m);
+                        reset = super::overrides::menu_reset_row(ui, m);
                     }
                     let row_pad = ui.spacing().button_padding.x;
                     let held = match shown {
@@ -1514,7 +1514,7 @@ impl MastikApp {
                             let (c, r) = d.gaps_mut();
                             *(if is_column_gap { c } else { r }) = v;
                         },
-                        |v| super::component::mark_num(*v),
+                        |v| super::overrides::mark_num(*v),
                     ),
                 );
                 // Live while it carries a mark, inert or not: the ↺ is the prefix
@@ -1641,11 +1641,11 @@ impl MastikApp {
                             }
                         },
                         |v| match v {
-                            [a, b] if a == b => super::component::mark_num(*a),
+                            [a, b] if a == b => super::overrides::mark_num(*a),
                             [a, b] => format!(
                                 "{} · {}",
-                                super::component::mark_num(*a),
-                                super::component::mark_num(*b)
+                                super::overrides::mark_num(*a),
+                                super::overrides::mark_num(*b)
                             ),
                         },
                     ),
@@ -1722,7 +1722,7 @@ impl MastikApp {
                             subjects,
                             |d| Some(d.padding()[s]),
                             |d, v| d.padding_mut()[s] = v,
-                            |v| super::component::mark_num(*v),
+                            |v| super::overrides::mark_num(*v),
                         ),
                     );
                     if self.bound_field_ui(ui, key, half.x, &mark) {
@@ -2252,7 +2252,7 @@ impl MastikApp {
                             i.shrink = v;
                         }
                     },
-                    |v| super::component::mark_num(*v),
+                    |v| super::overrides::mark_num(*v),
                 );
                 let (resp, hit) = ui::value_field_marked(
                     ui,
@@ -3071,7 +3071,7 @@ mod tests {
                 &[inst],
                 |d| Some(d.gaps().0),
                 |d, v| *d.gaps_mut().0 = v,
-                |v| super::super::component::mark_num(*v),
+                |v| super::super::overrides::mark_num(*v),
             )
             .expect("the gap is overridden");
         assert_eq!(gap.tip, "Reset to main · 10");
@@ -4939,7 +4939,7 @@ mod tests {
         }
 
         /// A glyph combo's mark reset: its face opened, then the list's first
-        /// row, `component::menu_reset_row`'s ↺ and *Reset to main · …*.
+        /// row, `overrides::menu_reset_row`'s ↺ and *Reset to main · …*.
         fn combo_reset(&mut self, face: &str) {
             let at = self.run_starting(face);
             self.click(at);

@@ -708,10 +708,10 @@ pub(crate) fn image_replace_target(
 }
 
 /// A row's label in the label column, **right-aligned against its control**
-/// (§15 D996, `component::label_mark_in`) — every label in the column ending the
+/// (§15 D996, `overrides::label_mark_in`) — every label in the column ending the
 /// same distance from the field it names, whatever its length.
-fn row_label(ui: &mut egui::Ui, text: &str, mark: Option<&super::component::OverrideMark>) -> bool {
-    super::component::label_mark_in(
+fn row_label(ui: &mut egui::Ui, text: &str, mark: Option<&super::overrides::OverrideMark>) -> bool {
+    super::overrides::label_mark_in(
         ui,
         Some(egui::vec2(LABEL_W, ui::CONTROL_H)),
         egui::Align::Max,
@@ -744,7 +744,7 @@ fn toggle_row(
     ui: &mut egui::Ui,
     name: &str,
     on: Option<bool>,
-    mark: Option<&super::component::OverrideMark>,
+    mark: Option<&super::overrides::OverrideMark>,
     bound: bool,
 ) -> (egui::Response, bool) {
     ui.horizontal(|ui| {
@@ -1787,7 +1787,7 @@ impl MastikApp {
                 .map(|r| mastik_core::Operation::SetSwap { id: *r, swap: None })
                 .collect();
             let slot = swap::slot_main(doc, first).map(name_of).unwrap_or_default();
-            let mark = (!resets.is_empty()).then(|| super::component::OverrideMark {
+            let mark = (!resets.is_empty()).then(|| super::overrides::OverrideMark {
                 tip: format!("Reset to main · {slot}"),
                 tx: Transaction(resets),
             });
@@ -1947,7 +1947,7 @@ impl MastikApp {
                         .find(|(_, d)| *d)
                         .map(|(s, _)| s.clone())
                         .unwrap_or_default();
-                    super::component::OverrideMark {
+                    super::overrides::OverrideMark {
                         tip: format!("Reset to main · {source}"),
                         tx: Transaction(
                             roots
@@ -2069,7 +2069,7 @@ impl MastikApp {
                         )
                     })
                     .clone();
-                super::component::OverrideMark {
+                super::overrides::OverrideMark {
                     tip,
                     tx: Transaction(reset),
                 }

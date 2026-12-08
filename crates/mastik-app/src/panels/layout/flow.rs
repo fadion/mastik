@@ -919,7 +919,7 @@ impl MastikApp {
             Some(var) => format!("Bound to {var} — detach to edit here"),
             None => format!(
                 "{name} · {} — drag to change",
-                super::super::component::mark_num(value)
+                super::super::overrides::mark_num(value)
             ),
         };
         WellBand {
@@ -1244,7 +1244,7 @@ fn item_readout(
     name: &dyn Fn(NodeId) -> String,
 ) -> String {
     let row = flex.direction.is_row();
-    let px = |v: f64| super::super::component::mark_num(v.round());
+    let px = |v: f64| super::super::overrides::mark_num(v.round());
     let factor = |v: f64| ui::number(2)(v, 0..=2);
     let (free, line, short) = match row {
         true => ("width", "row", "narrow"),
