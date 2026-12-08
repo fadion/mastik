@@ -688,546 +688,688 @@ pub fn propagate_structure(
     tx: &Transaction,
     ids: &mut crate::id::IdSource,
 ) -> Vec<Operation> {
-    let before = doc.node_map();
-    // A swapped copy's children are its swap's, never its slot's (§15 D983).
-    let copies = structural_copies(doc);
-    if copies.is_empty() {
+    let Some(mut s) = Structure::of(doc, tx) else {
         return Vec::new();
-    }
-    let structural = tx.0.iter().any(|op| {
-        matches!(
-            op,
-            Operation::CreateNode { .. }
-                | Operation::DeleteNode { .. }
-                | Operation::InsertSubtree { .. }
-                | Operation::Reparent { .. }
-                | Operation::Reorder { .. }
-        )
-    });
-    if !structural {
-        return Vec::new();
-    }
-    let mut after = doc.clone();
-    if after.apply_unchecked(tx).is_err() {
-        return Vec::new();
-    }
-    let after_nodes = after.node_map();
-    let mut out = Vec::new();
-
-    // Parents whose children changed, among nodes that have copies.
-    let mut parents: Vec<NodeId> = copies
-        .keys()
-        .copied()
-        .filter(|p| {
-            let b = before.get(p).map(|n| &n.children);
-            let a = after_nodes.get(p).map(|n| &n.children);
-            // A parent the edit deleted counts: its children are lost from it, and
-            // the ones lifted out first (an ungroup) are moves.
-            b.is_some() && b != a
-        })
-        .collect();
-    parents.sort();
-
-    // Lost children: delete the untouched counterparts, recursively.
-    //
-    // **A deleted parent loses its children only if it was itself lost from a
-    // parent that stays** (§15 D984) — an ungrouped group, a deleted child of a
-    // main, at any depth below one. A deleted *main* is lost from nothing: its
-    // instances detach and keep their look (§15 D979 (c)), so its children are
-    // not losses for them, and reading them so deleted every untouched layer of
-    // every instance of a main the user deleted.
-    let lost_from = |p: NodeId| -> Vec<NodeId> {
-        let a: FxHashSet<NodeId> = after_nodes
-            .get(&p)
-            .map(|n| n.children.iter().copied().collect())
-            .unwrap_or_default();
-        before[&p]
-            .children
-            .iter()
-            .copied()
-            .filter(|c| !a.contains(c))
-            .collect()
     };
-    let mut lost: Vec<NodeId> = Vec::new();
-    let mut counted: FxHashSet<NodeId> = FxHashSet::default();
-    let mut pending: Vec<NodeId> = parents.clone();
-    loop {
-        let (now, later): (Vec<NodeId>, Vec<NodeId>) = pending
-            .into_iter()
-            .partition(|p| after_nodes.contains_key(p) || lost.contains(p));
-        if now.is_empty() {
-            break;
-        }
-        for p in now {
-            if counted.insert(p) {
-                lost.extend(lost_from(p));
-            }
-        }
-        pending = later;
-    }
-    // A child moved to another parent inside the same main is a **move**, not a
-    // loss — judged on the tree the transaction leaves, so a parent made by the same
-    // edit counts: *Group selection* inside a main moves each instance's own
-    // counterpart into a copy of the new group rather than re-copying it.
-    let moved_within: FxHashMap<NodeId, NodeId> = lost
-        .iter()
-        .filter_map(|c| Some((*c, after_nodes.get(c)?.parent?)))
-        .filter(|(c, np)| {
-            main_of_node(doc, *c).is_some() && main_of_node(doc, *c) == main_of_node(&after, *np)
-        })
-        .collect();
-
     // **The ops go out as inserts, then moves, then deletes, then reorders.** A move
     // can target a copy the inserts make (the new group's), and a delete must come
     // after the moves out of what it deletes — *Ungroup* lifts the children before
     // the group goes, and deleting an untouched group copy first would take the
     // children's counterparts with it (`NoSuchNode`).
-    let mut deletes: Vec<NodeId> = Vec::new();
-    let mut deleted: FxHashSet<NodeId> = FxHashSet::default();
+    s.lost();
+    s.gains(ids);
+    s.moves();
+    s.deletes();
+    s.reorders();
+    s.out
+}
 
-    // Gained children: copy them in, recursively. Each parent's children are
-    // simulated as the inserts land, so a second child gained in the same edit, and a
-    // copy one level further down, are placed against what is really there. (The
-    // deletes come after, so they are still in the lists here.)
-    let mut sim: FxHashMap<NodeId, Vec<NodeId>> = FxHashMap::default();
-    let mut new_links: FxHashMap<NodeId, NodeId> = FxHashMap::default();
-    // (instance root, a new node of the main) → its copy in that instance, so a move
-    // into a parent this edit made finds the parent's copy.
-    let mut made: FxHashMap<(NodeId, NodeId), NodeId> = FxHashMap::default();
-    let children_of = |sim: &FxHashMap<NodeId, Vec<NodeId>>, p: NodeId| -> Vec<NodeId> {
-        sim.get(&p).cloned().unwrap_or_else(|| {
-            after_nodes
+/// [`propagate_structure`]'s work, one arm per method, each reading what the
+/// arms before it left: the transaction, the trees before and after it, and
+/// the ops so far with the copies' children as they will stand (`sim`).
+struct Structure<'a> {
+    doc: &'a Document,
+    tx: &'a Transaction,
+    before: &'a FxHashMap<NodeId, crate::node::Node>,
+    /// The tree the transaction leaves, applied to a scratch copy.
+    after: Document,
+    copies: FxHashMap<NodeId, Vec<NodeId>>,
+    /// Parents whose children changed, among nodes that have copies.
+    parents: Vec<NodeId>,
+    /// Children the mains lost ([`Self::lost`]), and those of them moved to
+    /// another parent inside the same main.
+    lost: Vec<NodeId>,
+    moved_within: FxHashMap<NodeId, NodeId>,
+    out: Vec<Operation>,
+    /// Each copy's children as the ops so far leave them.
+    sim: FxHashMap<NodeId, Vec<NodeId>>,
+    /// The links of the copies [`Self::gains`] made.
+    new_links: FxHashMap<NodeId, NodeId>,
+    /// (instance root, a new node of the main) → its copy in that instance, so a
+    /// move into a parent this edit made finds the parent's copy.
+    made: FxHashMap<(NodeId, NodeId), NodeId>,
+    deletes: Vec<NodeId>,
+    deleted: FxHashSet<NodeId>,
+    /// Counterparts a move cut loose, and those it carried out of a parent.
+    cut: Vec<NodeId>,
+    moved_out: FxHashSet<NodeId>,
+}
+
+/// A parent's children as the ops so far leave them: `sim`'s, else the tree's
+/// after the transaction, else before it.
+fn children_now(
+    sim: &FxHashMap<NodeId, Vec<NodeId>>,
+    after_nodes: &FxHashMap<NodeId, crate::node::Node>,
+    before: &FxHashMap<NodeId, crate::node::Node>,
+    p: NodeId,
+) -> Vec<NodeId> {
+    sim.get(&p).cloned().unwrap_or_else(|| {
+        after_nodes
+            .get(&p)
+            .map(|n| n.children.clone())
+            .or_else(|| before.get(&p).map(|n| n.children.clone()))
+            .unwrap_or_default()
+    })
+}
+
+impl<'a> Structure<'a> {
+    /// The tree `tx` leaves and the parents whose children it changed; `None`
+    /// when it owes no copy anything.
+    fn of(doc: &'a Document, tx: &'a Transaction) -> Option<Self> {
+        let before = doc.node_map();
+        // A swapped copy's children are its swap's, never its slot's (§15 D983).
+        let copies = structural_copies(doc);
+        if copies.is_empty() {
+            return None;
+        }
+        let structural = tx.0.iter().any(|op| {
+            matches!(
+                op,
+                Operation::CreateNode { .. }
+                    | Operation::DeleteNode { .. }
+                    | Operation::InsertSubtree { .. }
+                    | Operation::Reparent { .. }
+                    | Operation::Reorder { .. }
+            )
+        });
+        if !structural {
+            return None;
+        }
+        let mut after = doc.clone();
+        if after.apply_unchecked(tx).is_err() {
+            return None;
+        }
+        let after_nodes = after.node_map();
+
+        // Parents whose children changed, among nodes that have copies.
+        let mut parents: Vec<NodeId> = copies
+            .keys()
+            .copied()
+            .filter(|p| {
+                let b = before.get(p).map(|n| &n.children);
+                let a = after_nodes.get(p).map(|n| &n.children);
+                // A parent the edit deleted counts: its children are lost from it, and
+                // the ones lifted out first (an ungroup) are moves.
+                b.is_some() && b != a
+            })
+            .collect();
+        parents.sort();
+        Some(Structure {
+            doc,
+            tx,
+            before,
+            after,
+            copies,
+            parents,
+            lost: Vec::new(),
+            moved_within: FxHashMap::default(),
+            out: Vec::new(),
+            sim: FxHashMap::default(),
+            new_links: FxHashMap::default(),
+            made: FxHashMap::default(),
+            deletes: Vec::new(),
+            deleted: FxHashSet::default(),
+            cut: Vec::new(),
+            moved_out: FxHashSet::default(),
+        })
+    }
+
+    /// The children the mains lost, and which of them only moved within their
+    /// main.
+    fn lost(&mut self) {
+        let (doc, before) = (self.doc, self.before);
+        let after = &self.after;
+        let after_nodes = after.node_map();
+        let parents = &self.parents;
+        // Lost children: delete the untouched counterparts, recursively.
+        //
+        // **A deleted parent loses its children only if it was itself lost from a
+        // parent that stays** (§15 D984) — an ungrouped group, a deleted child of a
+        // main, at any depth below one. A deleted *main* is lost from nothing: its
+        // instances detach and keep their look (§15 D979 (c)), so its children are
+        // not losses for them, and reading them so deleted every untouched layer of
+        // every instance of a main the user deleted.
+        let lost_from = |p: NodeId| -> Vec<NodeId> {
+            let a: FxHashSet<NodeId> = after_nodes
                 .get(&p)
-                .map(|n| n.children.clone())
-                .or_else(|| before.get(&p).map(|n| n.children.clone()))
-                .unwrap_or_default()
-        })
-    };
-    for p in &parents {
-        let Some(after_p) = after_nodes.get(p) else {
-            continue; // deleted: it gained nothing
+                .map(|n| n.children.iter().copied().collect())
+                .unwrap_or_default();
+            before[&p]
+                .children
+                .iter()
+                .copied()
+                .filter(|c| !a.contains(c))
+                .collect()
         };
-        let b: FxHashSet<NodeId> = before[p].children.iter().copied().collect();
-        let main = main_of_node(&after, *p);
-        let gained: Vec<NodeId> = after_p
-            .children
-            .iter()
-            .copied()
-            .filter(|c| !b.contains(c) && !moved_within.contains_key(c))
-            .collect();
-        for x in gained {
-            let Some(template) = after.capture_subtree(x) else {
-                continue;
-            };
-            // Only what is **new to this main**: a layer that already sat in it and
-            // was moved (a group made around existing layers) is a move, handled
-            // below, and its counterpart moves rather than being copied again. A
-            // layer that came in from outside the main — dragged in from the canvas
-            // or from another main — is copied whole, as a `CreateNode` is (§5.3d
-            // build step 4). The first form pruned every node that existed before
-            // the edit, and a layer dragged into a main never reached its instances.
-            let template = only_new(template, |id| {
-                before.contains_key(&id) && main_of_node(doc, id) == main
-            });
-            if template.is_empty() {
-                continue;
+        let mut lost: Vec<NodeId> = Vec::new();
+        let mut counted: FxHashSet<NodeId> = FxHashSet::default();
+        let mut pending: Vec<NodeId> = parents.clone();
+        loop {
+            let (now, later): (Vec<NodeId>, Vec<NodeId>) = pending
+                .into_iter()
+                .partition(|p| after_nodes.contains_key(p) || lost.contains(p));
+            if now.is_empty() {
+                break;
             }
-            // (source parent, the subtree as it stands at that level)
-            let mut level = vec![(*p, template)];
-            while let Some((src_parent, nodes)) = level.pop() {
-                for &pc in copies.get(&src_parent).into_iter().flatten() {
-                    // A copy the edit itself deleted is owed nothing.
-                    if deleted.contains(&pc) || !after_nodes.contains_key(&pc) {
-                        continue;
-                    }
-                    // **A copy the edit already gave its counterpart is owed
-                    // nothing either** (§15 D1022): a kit update writes the
-                    // published structure into every vault main, so a main nested
-                    // in another — *Icon* in *Card* — gains its new layer and the
-                    // copy inside *Card* gains that layer's copy in the same
-                    // transaction. Copying it in again made a second, with no
-                    // origin, and the vault refused the commit; every update that
-                    // added a layer to a nested kit main failed. That copy's own
-                    // gain reaches its instances as a parent of its own above.
-                    // A push to main supplies an existing layer, relinked to the
-                    // layer it gave the main, so the test is a link this edit
-                    // wrote, not a node it made.
-                    let supplied = after_nodes[&pc].children.iter().any(|k| {
-                        after_nodes.get(k).and_then(|n| n.link) == Some(nodes[0].id)
-                            && before.get(k).and_then(|n| n.link) != Some(nodes[0].id)
-                    });
-                    if supplied {
-                        continue;
-                    }
-                    let Some((mut copy, _)) = crate::document::remap_subtree(&nodes, ids) else {
-                        continue;
-                    };
-                    for (c, t) in copy.iter_mut().zip(&nodes) {
-                        c.make_copy_of(t);
-                    }
-                    // A brush or a pattern source the template left behind lands
-                    // as the instance's own copy of it, as every other copy of a
-                    // layer naming it does. One the template carried is a fresh
-                    // id, which neither lookup knows.
-                    let root = crate::component::instance_root(doc, pc);
-                    let at = |id: NodeId| {
-                        root.and_then(|r| made.get(&(r, id)).copied())
-                            .unwrap_or_else(|| ref_at_copy(doc, pc, id))
-                    };
-                    for c in copy.iter_mut() {
-                        if let Some(link) = &mut c.brush {
-                            link.of = at(link.of);
-                        }
-                        crate::pattern::map_sources(&mut c.paint, at);
-                    }
-                    let siblings = children_of(&sim, src_parent);
-                    let kids = children_of(&sim, pc);
-                    let link_of = |k: NodeId| {
-                        new_links
-                            .get(&k)
-                            .copied()
-                            .or_else(|| before.get(&k).and_then(|n| n.link))
-                    };
-                    let index = anchor(&siblings, nodes[0].id, &kids, |s| {
-                        kids.iter().copied().find(|k| link_of(*k) == Some(s))
-                    });
-                    let new_root = copy[0].id;
-                    new_links.insert(new_root, nodes[0].id);
-                    if let Some(root) = crate::component::instance_root(doc, pc) {
-                        for (c, t) in copy.iter().zip(&nodes) {
-                            made.insert((root, t.id), c.id);
-                        }
-                    }
-                    let mut placed = kids.clone();
-                    placed.insert(index.min(placed.len()), new_root);
-                    sim.insert(pc, placed);
-                    out.push(Operation::InsertSubtree {
-                        nodes: copy.clone(),
-                        parent: pc,
-                        index,
-                    });
-                    // The copy's own copies take it in turn, one level down.
-                    level.push((pc, copy));
+            for p in now {
+                if counted.insert(p) {
+                    lost.extend(lost_from(p));
                 }
             }
+            pending = later;
         }
-    }
-    // A reference to a layer gained after the one naming it lands on its copy.
-    land_on_made(doc, &mut out);
-
-    // Moves within a main, carried down the copy chain: a counterpart still under
-    // its source's old parent's counterpart moves to the new parent's counterpart —
-    // a node that existed, or the copy the inserts above just made. Where an
-    // instance has no counterpart of the new parent, the move is a removal there:
-    // the counterpart goes if untouched and is cut loose otherwise (§5.3d).
-    let target_of = |root: NodeId, src: NodeId| {
-        made.get(&(root, src))
-            .copied()
-            .or_else(|| counterpart(doc, root, src))
-    };
-    let mut cut: Vec<NodeId> = Vec::new();
-    let mut moved_out: FxHashSet<NodeId> = FxHashSet::default();
-    // (the node moved, its old parent, its new parent, whether the old parent
-    // goes — an ungroup — and the main's own layer the move started from).
-    let mut moves: Vec<(NodeId, NodeId, NodeId, bool, NodeId)> = moved_within
-        .iter()
-        .map(|(x, np)| {
-            let old = before[x].parent.expect("a lost child had a parent");
-            (*x, old, *np, !after_nodes.contains_key(&old), *x)
-        })
-        .collect();
-    moves.sort();
-    // An ungroup (or a boolean's *Release*) deletes the parent it lifts out of. A
-    // copy of that parent the instance changed keeps its children: what they look
-    // like depends on it — a moved or faded group — and lifting them left an empty
-    // unlinked shell holding the change while they drew as the main did. §15
-    // D1003 (2): the changed copy stays as a local wrapper, its children inside it
-    // still linked; an untouched copy ungroups as the main did. Judged ignoring
-    // the children being lifted, whose own changes travel with them.
-    //
-    // **At every depth**: asked of the tree the transaction leaves, "the old
-    // parent goes" fails one level down — an outer main's instance, holding a
-    // copy of the nested instance's copy of the group — where the old parent is
-    // a copy this pass deletes and the transaction does not, so a changed copy
-    // there would be lifted out of and left empty. The flag travels with the
-    // move instead: a copy lifted out of goes (it was untouched), so its own
-    // copies' old parent goes too.
-    let lifted_source = |s: NodeId| {
-        let mut at = Some(s);
-        for _ in 0..=before.len() {
-            let Some(a) = at else { return false };
-            if moved_within.contains_key(&a) {
-                return true;
-            }
-            at = before.get(&a).and_then(|n| n.link);
-        }
-        false
-    };
-    let wrapper = |gc: NodeId, g: NodeId, goes: bool| -> bool {
-        if !goes {
-            return false; // not an ungroup: the old parent stays
-        }
-        let lifting: FxHashSet<NodeId> = before[&gc]
-            .children
+        // A child moved to another parent inside the same main is a **move**, not a
+        // loss — judged on the tree the transaction leaves, so a parent made by the same
+        // edit counts: *Group selection* inside a main moves each instance's own
+        // counterpart into a copy of the new group rather than re-copying it.
+        let moved_within: FxHashMap<NodeId, NodeId> = lost
             .iter()
-            .copied()
-            .filter(|k| {
-                before
-                    .get(k)
-                    .and_then(|n| n.link)
-                    .is_some_and(lifted_source)
+            .filter_map(|c| Some((*c, after_nodes.get(c)?.parent?)))
+            .filter(|(c, np)| {
+                main_of_node(doc, *c).is_some()
+                    && main_of_node(doc, *c) == main_of_node(&after, *np)
             })
             .collect();
-        !untouched(doc, gc, g, &lifting)
-    };
-    while let Some((x, old_parent, new_parent, goes, origin)) = moves.pop() {
-        for &c in copies.get(&x).into_iter().flatten() {
-            // A copy the edit itself deleted is owed nothing.
-            if !after_nodes.contains_key(&c) {
-                continue;
-            }
-            let Some(from) = before[&c].parent else {
-                continue;
+        self.lost = lost;
+        self.moved_within = moved_within;
+    }
+
+    /// The children the mains gained, copied into every copy of their parent.
+    fn gains(&mut self, ids: &mut crate::id::IdSource) {
+        let (doc, before) = (self.doc, self.before);
+        let mut out = std::mem::take(&mut self.out);
+        let mut sim = std::mem::take(&mut self.sim);
+        let mut new_links = std::mem::take(&mut self.new_links);
+        let mut made = std::mem::take(&mut self.made);
+        let (after, copies, parents) = (&self.after, &self.copies, &self.parents);
+        let (moved_within, deleted) = (&self.moved_within, &self.deleted);
+        let after_nodes = after.node_map();
+        // Gained children: copy them in, recursively. Each parent's children are
+        // simulated as the inserts land, so a second child gained in the same edit, and a
+        // copy one level further down, are placed against what is really there. (The
+        // deletes come after, so they are still in the lists here.)
+        let children_of = |sim: &FxHashMap<NodeId, Vec<NodeId>>, p: NodeId| -> Vec<NodeId> {
+            children_now(sim, after_nodes, before, p)
+        };
+        for p in parents {
+            let Some(after_p) = after_nodes.get(p) else {
+                continue; // deleted: it gained nothing
             };
-            // The instance that **holds** the copy — asked of its parent, since a
-            // nested instance's copy is an instance root itself, and asked of the
-            // copy that answered with the copy, under which neither its old nor
-            // its new parent's counterpart is: grouping a nested instance inside a
-            // main left every copy of it where it was.
-            let Some(root) = crate::component::instance_root(doc, from) else {
-                continue;
-            };
-            if Some(from) != counterpart(doc, root, old_parent) {
-                continue; // the instance moved it itself
-            }
-            if wrapper(from, old_parent, goes) {
-                // Where it is: pin what the edit wrote on the main's layer at the
-                // copy's own values, so the field pass carries none of it — an
-                // ungroup bakes the group's transform into each child, which is the
-                // main's group and not this copy's. (At depth too: the field pass
-                // reaches this copy through the lifted copies above it.)
-                out.extend(
-                    tx.0.iter()
-                        .filter(|op| op.overwrites() == Some(origin))
-                        .filter_map(|op| doc.peek(&op.retargeted(c)?)),
-                );
-                continue;
-            }
-            let Some(target) = target_of(root, new_parent) else {
-                if untouched(doc, c, x, &moved_out) {
-                    if deleted.insert(c) {
-                        deletes.push(c);
-                    }
-                } else {
-                    cut.push(c);
+            let b: FxHashSet<NodeId> = before[p].children.iter().copied().collect();
+            let main = main_of_node(&after, *p);
+            let gained: Vec<NodeId> = after_p
+                .children
+                .iter()
+                .copied()
+                .filter(|c| !b.contains(c) && !moved_within.contains_key(c))
+                .collect();
+            for x in gained {
+                let Some(template) = after.capture_subtree(x) else {
+                    continue;
+                };
+                // Only what is **new to this main**: a layer that already sat in it and
+                // was moved (a group made around existing layers) is a move, handled
+                // below, and its counterpart moves rather than being copied again. A
+                // layer that came in from outside the main — dragged in from the canvas
+                // or from another main — is copied whole, as a `CreateNode` is (§5.3d
+                // build step 4). The first form pruned every node that existed before
+                // the edit, and a layer dragged into a main never reached its instances.
+                let template = only_new(template, |id| {
+                    before.contains_key(&id) && main_of_node(doc, id) == main
+                });
+                if template.is_empty() {
+                    continue;
                 }
-                continue;
-            };
-            let siblings = children_of(&sim, new_parent);
-            let mut kids = children_of(&sim, target);
-            kids.retain(|k| *k != c);
-            let link_of = |k: NodeId| {
-                new_links
-                    .get(&k)
+                // (source parent, the subtree as it stands at that level)
+                let mut level = vec![(*p, template)];
+                while let Some((src_parent, nodes)) = level.pop() {
+                    for &pc in copies.get(&src_parent).into_iter().flatten() {
+                        // A copy the edit itself deleted is owed nothing.
+                        if deleted.contains(&pc) || !after_nodes.contains_key(&pc) {
+                            continue;
+                        }
+                        // **A copy the edit already gave its counterpart is owed
+                        // nothing either** (§15 D1022): a kit update writes the
+                        // published structure into every vault main, so a main nested
+                        // in another — *Icon* in *Card* — gains its new layer and the
+                        // copy inside *Card* gains that layer's copy in the same
+                        // transaction. Copying it in again made a second, with no
+                        // origin, and the vault refused the commit; every update that
+                        // added a layer to a nested kit main failed. That copy's own
+                        // gain reaches its instances as a parent of its own above.
+                        // A push to main supplies an existing layer, relinked to the
+                        // layer it gave the main, so the test is a link this edit
+                        // wrote, not a node it made.
+                        let supplied = after_nodes[&pc].children.iter().any(|k| {
+                            after_nodes.get(k).and_then(|n| n.link) == Some(nodes[0].id)
+                                && before.get(k).and_then(|n| n.link) != Some(nodes[0].id)
+                        });
+                        if supplied {
+                            continue;
+                        }
+                        let Some((mut copy, _)) = crate::document::remap_subtree(&nodes, ids)
+                        else {
+                            continue;
+                        };
+                        for (c, t) in copy.iter_mut().zip(&nodes) {
+                            c.make_copy_of(t);
+                        }
+                        // A brush or a pattern source the template left behind lands
+                        // as the instance's own copy of it, as every other copy of a
+                        // layer naming it does. One the template carried is a fresh
+                        // id, which neither lookup knows.
+                        let root = crate::component::instance_root(doc, pc);
+                        let at = |id: NodeId| {
+                            root.and_then(|r| made.get(&(r, id)).copied())
+                                .unwrap_or_else(|| ref_at_copy(doc, pc, id))
+                        };
+                        for c in copy.iter_mut() {
+                            if let Some(link) = &mut c.brush {
+                                link.of = at(link.of);
+                            }
+                            crate::pattern::map_sources(&mut c.paint, at);
+                        }
+                        let siblings = children_of(&sim, src_parent);
+                        let kids = children_of(&sim, pc);
+                        let link_of = |k: NodeId| {
+                            new_links
+                                .get(&k)
+                                .copied()
+                                .or_else(|| before.get(&k).and_then(|n| n.link))
+                        };
+                        let index = anchor(&siblings, nodes[0].id, &kids, |s| {
+                            kids.iter().copied().find(|k| link_of(*k) == Some(s))
+                        });
+                        let new_root = copy[0].id;
+                        new_links.insert(new_root, nodes[0].id);
+                        if let Some(root) = crate::component::instance_root(doc, pc) {
+                            for (c, t) in copy.iter().zip(&nodes) {
+                                made.insert((root, t.id), c.id);
+                            }
+                        }
+                        let mut placed = kids.clone();
+                        placed.insert(index.min(placed.len()), new_root);
+                        sim.insert(pc, placed);
+                        out.push(Operation::InsertSubtree {
+                            nodes: copy.clone(),
+                            parent: pc,
+                            index,
+                        });
+                        // The copy's own copies take it in turn, one level down.
+                        level.push((pc, copy));
+                    }
+                }
+            }
+        }
+        // A reference to a layer gained after the one naming it lands on its copy.
+        land_on_made(doc, &mut out);
+        self.out = out;
+        self.sim = sim;
+        self.new_links = new_links;
+        self.made = made;
+    }
+
+    /// The moves within a main, carried down the copy chain.
+    fn moves(&mut self) {
+        let (doc, tx, before) = (self.doc, self.tx, self.before);
+        let mut out = std::mem::take(&mut self.out);
+        let mut sim = std::mem::take(&mut self.sim);
+        let mut deletes = std::mem::take(&mut self.deletes);
+        let mut deleted = std::mem::take(&mut self.deleted);
+        let (after, copies, moved_within) = (&self.after, &self.copies, &self.moved_within);
+        let (made, new_links) = (&self.made, &self.new_links);
+        let after_nodes = after.node_map();
+        let children_of = |sim: &FxHashMap<NodeId, Vec<NodeId>>, p: NodeId| -> Vec<NodeId> {
+            children_now(sim, after_nodes, before, p)
+        };
+        // Moves within a main, carried down the copy chain: a counterpart still under
+        // its source's old parent's counterpart moves to the new parent's counterpart —
+        // a node that existed, or the copy the inserts above just made. Where an
+        // instance has no counterpart of the new parent, the move is a removal there:
+        // the counterpart goes if untouched and is cut loose otherwise (§5.3d).
+        let target_of = |root: NodeId, src: NodeId| {
+            made.get(&(root, src))
+                .copied()
+                .or_else(|| counterpart(doc, root, src))
+        };
+        let mut cut: Vec<NodeId> = Vec::new();
+        let mut moved_out: FxHashSet<NodeId> = FxHashSet::default();
+        // (the node moved, its old parent, its new parent, whether the old parent
+        // goes — an ungroup — and the main's own layer the move started from).
+        let mut moves: Vec<(NodeId, NodeId, NodeId, bool, NodeId)> = moved_within
+            .iter()
+            .map(|(x, np)| {
+                let old = before[x].parent.expect("a lost child had a parent");
+                (*x, old, *np, !after_nodes.contains_key(&old), *x)
+            })
+            .collect();
+        moves.sort();
+        // An ungroup (or a boolean's *Release*) deletes the parent it lifts out of. A
+        // copy of that parent the instance changed keeps its children: what they look
+        // like depends on it — a moved or faded group — and lifting them left an empty
+        // unlinked shell holding the change while they drew as the main did. §15
+        // D1003 (2): the changed copy stays as a local wrapper, its children inside it
+        // still linked; an untouched copy ungroups as the main did. Judged ignoring
+        // the children being lifted, whose own changes travel with them.
+        //
+        // **At every depth**: asked of the tree the transaction leaves, "the old
+        // parent goes" fails one level down — an outer main's instance, holding a
+        // copy of the nested instance's copy of the group — where the old parent is
+        // a copy this pass deletes and the transaction does not, so a changed copy
+        // there would be lifted out of and left empty. The flag travels with the
+        // move instead: a copy lifted out of goes (it was untouched), so its own
+        // copies' old parent goes too.
+        let lifted_source = |s: NodeId| {
+            let mut at = Some(s);
+            for _ in 0..=before.len() {
+                let Some(a) = at else { return false };
+                if moved_within.contains_key(&a) {
+                    return true;
+                }
+                at = before.get(&a).and_then(|n| n.link);
+            }
+            false
+        };
+        let wrapper = |gc: NodeId, g: NodeId, goes: bool| -> bool {
+            if !goes {
+                return false; // not an ungroup: the old parent stays
+            }
+            let lifting: FxHashSet<NodeId> = before[&gc]
+                .children
+                .iter()
+                .copied()
+                .filter(|k| {
+                    before
+                        .get(k)
+                        .and_then(|n| n.link)
+                        .is_some_and(lifted_source)
+                })
+                .collect();
+            !untouched(doc, gc, g, &lifting)
+        };
+        while let Some((x, old_parent, new_parent, goes, origin)) = moves.pop() {
+            for &c in copies.get(&x).into_iter().flatten() {
+                // A copy the edit itself deleted is owed nothing.
+                if !after_nodes.contains_key(&c) {
+                    continue;
+                }
+                let Some(from) = before[&c].parent else {
+                    continue;
+                };
+                // The instance that **holds** the copy — asked of its parent, since a
+                // nested instance's copy is an instance root itself, and asked of the
+                // copy that answered with the copy, under which neither its old nor
+                // its new parent's counterpart is: grouping a nested instance inside a
+                // main left every copy of it where it was.
+                let Some(root) = crate::component::instance_root(doc, from) else {
+                    continue;
+                };
+                if Some(from) != counterpart(doc, root, old_parent) {
+                    continue; // the instance moved it itself
+                }
+                if wrapper(from, old_parent, goes) {
+                    // Where it is: pin what the edit wrote on the main's layer at the
+                    // copy's own values, so the field pass carries none of it — an
+                    // ungroup bakes the group's transform into each child, which is the
+                    // main's group and not this copy's. (At depth too: the field pass
+                    // reaches this copy through the lifted copies above it.)
+                    out.extend(
+                        tx.0.iter()
+                            .filter(|op| op.overwrites() == Some(origin))
+                            .filter_map(|op| doc.peek(&op.retargeted(c)?)),
+                    );
+                    continue;
+                }
+                let Some(target) = target_of(root, new_parent) else {
+                    if untouched(doc, c, x, &moved_out) {
+                        if deleted.insert(c) {
+                            deletes.push(c);
+                        }
+                    } else {
+                        cut.push(c);
+                    }
+                    continue;
+                };
+                let siblings = children_of(&sim, new_parent);
+                let mut kids = children_of(&sim, target);
+                kids.retain(|k| *k != c);
+                let link_of = |k: NodeId| {
+                    new_links
+                        .get(&k)
+                        .copied()
+                        .or_else(|| before.get(&k).and_then(|n| n.link))
+                };
+                let index = anchor(&siblings, x, &kids, |s| {
+                    kids.iter().copied().find(|k| link_of(*k) == Some(s))
+                });
+                let mut placed = kids.clone();
+                placed.insert(index.min(placed.len()), c);
+                sim.insert(target, placed);
+                if let Some(from) = before[&c].parent {
+                    let mut left = children_of(&sim, from);
+                    left.retain(|k| *k != c);
+                    sim.insert(from, left);
+                }
+                out.push(Operation::Reparent {
+                    id: c,
+                    new_parent: target,
+                    index,
+                });
+                moved_out.insert(c);
+                moves.push((
+                    c,
+                    before[&c].parent.expect("a moved node had a parent"),
+                    target,
+                    goes,
+                    origin,
+                ));
+            }
+        }
+        self.out = out;
+        self.sim = sim;
+        self.deletes = deletes;
+        self.deleted = deleted;
+        self.cut = cut;
+        self.moved_out = moved_out;
+    }
+
+    /// The lost children's untouched counterparts deleted, and what the moves
+    /// cut loose unlinked.
+    fn deletes(&mut self) {
+        let doc = self.doc;
+        let mut out = std::mem::take(&mut self.out);
+        let mut deletes = std::mem::take(&mut self.deletes);
+        let mut deleted = std::mem::take(&mut self.deleted);
+        let cut = std::mem::take(&mut self.cut);
+        let (after, copies, lost) = (&self.after, &self.copies, &self.lost);
+        let (moved_within, moved_out) = (&self.moved_within, &self.moved_out);
+        let after_nodes = after.node_map();
+        // Lost children: an untouched counterpart goes with its source, recursively —
+        // judged **after** the moves, ignoring what they carry out: an ungrouped
+        // group's copy is untouched once its children have left it, whatever the
+        // instance did to those children.
+        let mut queue: Vec<NodeId> = lost
+            .iter()
+            .copied()
+            .filter(|c| !moved_within.contains_key(c))
+            .collect();
+        while let Some(gone) = queue.pop() {
+            for &c in copies.get(&gone).into_iter().flatten() {
+                // A counterpart the edit itself deleted — selected beside its source,
+                // or inside an instance deleted with it — is not deleted twice: that
+                // refused the whole transaction, `NoSuchNode`.
+                if deleted.contains(&c)
+                    || !after_nodes.contains_key(&c)
+                    || !untouched(doc, c, gone, &moved_out)
+                {
+                    continue;
+                }
+                deleted.insert(c);
+                deletes.push(c);
+                queue.push(c);
+            }
+        }
+        // A counterpart holding a brush that a layer which stays still draws with
+        // stays too, as its instance's own layer: deleting it would leave that layer
+        // (an instance's path with options of its own) linked to nothing.
+        let under = |id: NodeId, set: &FxHashSet<NodeId>| {
+            let mut at = Some(id);
+            while let Some(a) = at {
+                if set.contains(&a) {
+                    return true;
+                }
+                at = after_nodes.get(&a).and_then(|n| n.parent);
+            }
+            false
+        };
+        // A copy whose source this edit unlinks or relinks to another layer, its own
+        // link untouched, follows that, so it draws with nothing it could spare.
+        let follows_unlink = |n: &crate::Node| {
+            n.link.is_some_and(|src| {
+                let was = doc.get(src).and_then(|s| s.brush());
+                was.is_some()
+                    && after_nodes
+                        .get(&src)
+                        .is_some_and(|s| s.brush.map(|l| l.of) != was.map(|l| l.of))
+                    && n.brush
+                        .map(|l| crate::live_brush::link_at_source(doc, n.id, l))
+                        == was
+            })
+        };
+        loop {
+            let drawn: Vec<NodeId> = after_nodes
+                .values()
+                .filter(|n| !under(n.id, &deleted) && !follows_unlink(n))
+                .filter_map(|n| n.brush.map(|l| l.of))
+                .collect();
+            let spared: FxHashSet<NodeId> = deletes
+                .iter()
+                .copied()
+                .filter(|d| {
+                    let one = FxHashSet::from_iter([*d]);
+                    drawn.iter().any(|b| under(*b, &one))
+                })
+                .collect();
+            if spared.is_empty() {
+                break;
+            }
+            deletes.retain(|d| !spared.contains(d));
+            deleted.retain(|d| !spared.contains(d));
+        }
+        out.extend(deletes.iter().map(|id| Operation::DeleteNode { id: *id }));
+        out.extend(
+            cut.into_iter()
+                .map(|id| Operation::SetLink { id, link: None }),
+        );
+        self.out = out;
+        self.deletes = deletes;
+        self.deleted = deleted;
+    }
+
+    /// The reorders, carried down the copy chain.
+    fn reorders(&mut self) {
+        let before = self.before;
+        let mut out = std::mem::take(&mut self.out);
+        let mut sim = std::mem::take(&mut self.sim);
+        let (after, copies, parents) = (&self.after, &self.copies, &self.parents);
+        let (deleted, new_links) = (&self.deleted, &self.new_links);
+        let after_nodes = after.node_map();
+        let children_of = |sim: &FxHashMap<NodeId, Vec<NodeId>>, p: NodeId| -> Vec<NodeId> {
+            children_now(sim, after_nodes, before, p)
+        };
+        // Reorders: a parent whose kept children are in a new order — carried
+        // down the copy chain as the other three arms are, a copy this reorders being
+        // a parent reordered in turn for its own copies. A nested copy in an outer
+        // main's instance left at the old order would read every later reorder as
+        // one the instance had made itself, and refuse it.
+        //
+        // 🚨 **A parent that also gained or lost children is reordered too**: what is
+        // compared is the order of the children it kept, and each copy's children are
+        // read as the arms above left them (`sim`, less what they delete). The arm
+        // once took only a parent whose children were the same set, so a kit update
+        // that gave a nested copy a layer of its own *and* the main's new order — one
+        // transaction — carried the layer to the instances and not the order. A hand
+        // edit rarely does both at once; an update does it whenever a publish does.
+        let link_now = |k: NodeId| {
+            new_links
+                .get(&k)
+                .copied()
+                .or_else(|| before.get(&k).and_then(|n| n.link))
+        };
+        let mut reorders: Vec<(NodeId, Vec<NodeId>, Vec<NodeId>)> = parents
+            .iter()
+            .filter_map(|p| {
+                Some((
+                    *p,
+                    before[p].children.clone(),
+                    after_nodes.get(p)?.children.clone(),
+                ))
+            })
+            .collect();
+        while let Some((p, b, a)) = reorders.pop() {
+            let (bs, as_): (FxHashSet<_>, FxHashSet<_>) = (b.iter().collect(), a.iter().collect());
+            // The children the parent kept, in their old order and in their new.
+            let kept: Vec<NodeId> = b.iter().copied().filter(|c| as_.contains(c)).collect();
+            if kept
+                == a.iter()
                     .copied()
-                    .or_else(|| before.get(&k).and_then(|n| n.link))
-            };
-            let index = anchor(&siblings, x, &kids, |s| {
-                kids.iter().copied().find(|k| link_of(*k) == Some(s))
-            });
-            let mut placed = kids.clone();
-            placed.insert(index.min(placed.len()), c);
-            sim.insert(target, placed);
-            if let Some(from) = before[&c].parent {
-                let mut left = children_of(&sim, from);
-                left.retain(|k| *k != c);
-                sim.insert(from, left);
-            }
-            out.push(Operation::Reparent {
-                id: c,
-                new_parent: target,
-                index,
-            });
-            moved_out.insert(c);
-            moves.push((
-                c,
-                before[&c].parent.expect("a moved node had a parent"),
-                target,
-                goes,
-                origin,
-            ));
-        }
-    }
-
-    // Lost children: an untouched counterpart goes with its source, recursively —
-    // judged **after** the moves, ignoring what they carry out: an ungrouped
-    // group's copy is untouched once its children have left it, whatever the
-    // instance did to those children.
-    let mut queue: Vec<NodeId> = lost
-        .iter()
-        .copied()
-        .filter(|c| !moved_within.contains_key(c))
-        .collect();
-    while let Some(gone) = queue.pop() {
-        for &c in copies.get(&gone).into_iter().flatten() {
-            // A counterpart the edit itself deleted — selected beside its source,
-            // or inside an instance deleted with it — is not deleted twice: that
-            // refused the whole transaction, `NoSuchNode`.
-            if deleted.contains(&c)
-                || !after_nodes.contains_key(&c)
-                || !untouched(doc, c, gone, &moved_out)
+                    .filter(|c| bs.contains(c))
+                    .collect::<Vec<_>>()
             {
-                continue;
+                continue; // nothing kept changed its place: the inserts' anchors hold
             }
-            deleted.insert(c);
-            deletes.push(c);
-            queue.push(c);
-        }
-    }
-    // A counterpart holding a brush that a layer which stays still draws with
-    // stays too, as its instance's own layer: deleting it would leave that layer
-    // (an instance's path with options of its own) linked to nothing.
-    let under = |id: NodeId, set: &FxHashSet<NodeId>| {
-        let mut at = Some(id);
-        while let Some(a) = at {
-            if set.contains(&a) {
-                return true;
-            }
-            at = after_nodes.get(&a).and_then(|n| n.parent);
-        }
-        false
-    };
-    // A copy whose source this edit unlinks or relinks to another layer, its own
-    // link untouched, follows that, so it draws with nothing it could spare.
-    let follows_unlink = |n: &crate::Node| {
-        n.link.is_some_and(|src| {
-            let was = doc.get(src).and_then(|s| s.brush());
-            was.is_some()
-                && after_nodes
-                    .get(&src)
-                    .is_some_and(|s| s.brush.map(|l| l.of) != was.map(|l| l.of))
-                && n.brush
-                    .map(|l| crate::live_brush::link_at_source(doc, n.id, l))
-                    == was
-        })
-    };
-    loop {
-        let drawn: Vec<NodeId> = after_nodes
-            .values()
-            .filter(|n| !under(n.id, &deleted) && !follows_unlink(n))
-            .filter_map(|n| n.brush.map(|l| l.of))
-            .collect();
-        let spared: FxHashSet<NodeId> = deletes
-            .iter()
-            .copied()
-            .filter(|d| {
-                let one = FxHashSet::from_iter([*d]);
-                drawn.iter().any(|b| under(*b, &one))
-            })
-            .collect();
-        if spared.is_empty() {
-            break;
-        }
-        deletes.retain(|d| !spared.contains(d));
-        deleted.retain(|d| !spared.contains(d));
-    }
-    out.extend(deletes.iter().map(|id| Operation::DeleteNode { id: *id }));
-    out.extend(
-        cut.into_iter()
-            .map(|id| Operation::SetLink { id, link: None }),
-    );
-
-    // Reorders: a parent whose kept children are in a new order — carried
-    // down the copy chain as the other three arms are, a copy this reorders being
-    // a parent reordered in turn for its own copies. A nested copy in an outer
-    // main's instance left at the old order would read every later reorder as
-    // one the instance had made itself, and refuse it.
-    //
-    // 🚨 **A parent that also gained or lost children is reordered too**: what is
-    // compared is the order of the children it kept, and each copy's children are
-    // read as the arms above left them (`sim`, less what they delete). The arm
-    // once took only a parent whose children were the same set, so a kit update
-    // that gave a nested copy a layer of its own *and* the main's new order — one
-    // transaction — carried the layer to the instances and not the order. A hand
-    // edit rarely does both at once; an update does it whenever a publish does.
-    let link_now = |k: NodeId| {
-        new_links
-            .get(&k)
-            .copied()
-            .or_else(|| before.get(&k).and_then(|n| n.link))
-    };
-    let mut reorders: Vec<(NodeId, Vec<NodeId>, Vec<NodeId>)> = parents
-        .iter()
-        .filter_map(|p| {
-            Some((
-                *p,
-                before[p].children.clone(),
-                after_nodes.get(p)?.children.clone(),
-            ))
-        })
-        .collect();
-    while let Some((p, b, a)) = reorders.pop() {
-        let (bs, as_): (FxHashSet<_>, FxHashSet<_>) = (b.iter().collect(), a.iter().collect());
-        // The children the parent kept, in their old order and in their new.
-        let kept: Vec<NodeId> = b.iter().copied().filter(|c| as_.contains(c)).collect();
-        if kept
-            == a.iter()
-                .copied()
-                .filter(|c| bs.contains(c))
-                .collect::<Vec<_>>()
-        {
-            continue; // nothing kept changed its place: the inserts' anchors hold
-        }
-        for &pc in copies.get(&p).into_iter().flatten() {
-            if !after_nodes.contains_key(&pc) || deleted.contains(&pc) {
-                continue;
-            }
-            let mut kids = children_of(&sim, pc);
-            kids.retain(|k| !deleted.contains(k));
-            let kids = &kids;
-            let linked: Vec<NodeId> = kids
-                .iter()
-                .filter_map(|k| link_now(*k))
-                .filter(|s| bs.contains(s) && as_.contains(s))
-                .collect();
-            let old: Vec<NodeId> = kept
-                .iter()
-                .copied()
-                .filter(|s| linked.contains(s))
-                .collect();
-            if linked != old {
-                continue; // the instance reordered them itself
-            }
-            // The copy's linked children — the counterparts the inserts above just
-            // made among them, which were anchored against the old order — take
-            // the main's new order in the slots they occupy; its own layers stay
-            // where they are.
-            let followed: Vec<NodeId> = kids
-                .iter()
-                .filter_map(|k| link_now(*k))
-                .filter(|s| as_.contains(s))
-                .collect();
-            let new: Vec<NodeId> = a.iter().copied().filter(|s| followed.contains(s)).collect();
-            let mut target = kids.clone();
-            let slots: Vec<usize> = (0..kids.len())
-                .filter(|&i| link_now(kids[i]).is_some_and(|s| as_.contains(&s)))
-                .collect();
-            for (slot, src) in slots.into_iter().zip(&new) {
-                if let Some(k) = kids.iter().find(|k| link_now(**k) == Some(*src)) {
-                    target[slot] = *k;
+            for &pc in copies.get(&p).into_iter().flatten() {
+                if !after_nodes.contains_key(&pc) || deleted.contains(&pc) {
+                    continue;
                 }
+                let mut kids = children_of(&sim, pc);
+                kids.retain(|k| !deleted.contains(k));
+                let kids = &kids;
+                let linked: Vec<NodeId> = kids
+                    .iter()
+                    .filter_map(|k| link_now(*k))
+                    .filter(|s| bs.contains(s) && as_.contains(s))
+                    .collect();
+                let old: Vec<NodeId> = kept
+                    .iter()
+                    .copied()
+                    .filter(|s| linked.contains(s))
+                    .collect();
+                if linked != old {
+                    continue; // the instance reordered them itself
+                }
+                // The copy's linked children — the counterparts the inserts above just
+                // made among them, which were anchored against the old order — take
+                // the main's new order in the slots they occupy; its own layers stay
+                // where they are.
+                let followed: Vec<NodeId> = kids
+                    .iter()
+                    .filter_map(|k| link_now(*k))
+                    .filter(|s| as_.contains(s))
+                    .collect();
+                let new: Vec<NodeId> = a.iter().copied().filter(|s| followed.contains(s)).collect();
+                let mut target = kids.clone();
+                let slots: Vec<usize> = (0..kids.len())
+                    .filter(|&i| link_now(kids[i]).is_some_and(|s| as_.contains(&s)))
+                    .collect();
+                for (slot, src) in slots.into_iter().zip(&new) {
+                    if let Some(k) = kids.iter().find(|k| link_now(**k) == Some(*src)) {
+                        target[slot] = *k;
+                    }
+                }
+                if target == *kids {
+                    continue;
+                }
+                for (i, id) in target.iter().enumerate() {
+                    out.push(Operation::Reorder { id: *id, index: i });
+                }
+                sim.insert(pc, target.clone());
+                reorders.push((pc, kids.clone(), target));
             }
-            if target == *kids {
-                continue;
-            }
-            for (i, id) in target.iter().enumerate() {
-                out.push(Operation::Reorder { id: *id, index: i });
-            }
-            sim.insert(pc, target.clone());
-            reorders.push((pc, kids.clone(), target));
         }
+        self.out = out;
+        self.sim = sim;
     }
-    out
 }
 
 /// `template` (a captured subtree, root first) without the nodes `existed` admits
