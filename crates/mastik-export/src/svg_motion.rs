@@ -306,8 +306,8 @@ impl Layer {
                         true => "visible",
                         false => "hidden",
                     };
-                    self.values.push(("--m-vis", design.into()));
-                    Some("--m-vis")
+                    self.values.push((cm::VIS, design.into()));
+                    Some(cm::VIS)
                 }
                 Property::Fill(item) if !ctx.current_color => {
                     let at = paint.fills.iter().position(|f| f.id == item);
@@ -329,10 +329,9 @@ impl Layer {
                     let i = first_stroke.filter(|i| paint.strokes[*i].id == item);
                     match i.map(|i| (i, paint.strokes[i].brush.drawn())) {
                         Some((i, Brush::Solid(c))) => {
-                            self.paints
-                                .push((format!("stroke-{i}"), "--m-stroke-color"));
-                            self.values.push(("--m-stroke-color", css::color(*c, 1.0)));
-                            Some("--m-stroke-color")
+                            self.paints.push((format!("stroke-{i}"), cm::STROKE_COLOR));
+                            self.values.push((cm::STROKE_COLOR, css::color(*c, 1.0)));
+                            Some(cm::STROKE_COLOR)
                         }
                         _ => None,
                     }
@@ -341,10 +340,10 @@ impl Layer {
                     let first = first_stroke.filter(|i| paint.strokes[*i].id == item);
                     match first.filter(|i| !outlined(*i)) {
                         Some(i) => {
-                            self.width = Some((i, "--m-stroke-width"));
+                            self.width = Some((i, cm::STROKE_WIDTH));
                             self.values
-                                .push(("--m-stroke-width", css::px(paint.strokes[i].width)));
-                            Some("--m-stroke-width")
+                                .push((cm::STROKE_WIDTH, css::px(paint.strokes[i].width)));
+                            Some(cm::STROKE_WIDTH)
                         }
                         None => None,
                     }
@@ -363,17 +362,16 @@ impl Layer {
                             // Both ends' designs, whichever is keyed: a
                             // registered end never falls back to the dash's.
                             let s = &paint.strokes[i];
-                            for (v, design) in [
-                                ("--m-trim-start", s.trim.start),
-                                ("--m-trim-end", s.trim.end),
-                            ] {
+                            for (v, design) in
+                                [(cm::TRIM_START, s.trim.start), (cm::TRIM_END, s.trim.end)]
+                            {
                                 if !self.values.iter().any(|(n, _)| *n == v) {
                                     self.values.push((v, fmt(design)));
                                 }
                             }
                             Some(match property {
-                                Property::TrimStart(_) => "--m-trim-start",
-                                _ => "--m-trim-end",
+                                Property::TrimStart(_) => cm::TRIM_START,
+                                _ => cm::TRIM_END,
                             })
                         }
                         None => None,

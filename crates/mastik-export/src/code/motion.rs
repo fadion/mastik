@@ -652,10 +652,10 @@ pub(super) fn value_props(node: &Node, tracks: &[&Keyed<Track>]) -> Vec<(Propert
                     None => continue,
                 }
             }
-            Property::StrokeColor(i) if Some(i) == stroke => "--m-stroke-color",
-            Property::StrokeWidth(i) if Some(i) == stroke => "--m-stroke-width",
-            Property::TrimStart(i) if Some(i) == stroke => "--m-trim-start",
-            Property::TrimEnd(i) if Some(i) == stroke => "--m-trim-end",
+            Property::StrokeColor(i) if Some(i) == stroke => STROKE_COLOR,
+            Property::StrokeWidth(i) if Some(i) == stroke => STROKE_WIDTH,
+            Property::TrimStart(i) if Some(i) == stroke => TRIM_START,
+            Property::TrimEnd(i) if Some(i) == stroke => TRIM_END,
             Property::ShadowX(i) if Some(i) == shadow => "--m-shadow-x",
             Property::ShadowY(i) if Some(i) == shadow => "--m-shadow-y",
             Property::ShadowBlur(i) if Some(i) == shadow => "--m-shadow-blur",
@@ -667,7 +667,7 @@ pub(super) fn value_props(node: &Node, tracks: &[&Keyed<Track>]) -> Vec<(Propert
             Property::Radius => "--m-radius",
             Property::Width => "--m-w",
             Property::Height => "--m-h",
-            Property::Visible => "--m-vis",
+            Property::Visible => VIS,
             _ => continue,
         };
         out.push((t.property, name));
@@ -688,6 +688,14 @@ pub(crate) fn custom_property(property: Property) -> Option<&'static str> {
         _ => return None,
     })
 }
+
+/// The custom properties a layer's visibility, first stroke and its trim
+/// animate through, which the animated SVG names as code export does.
+pub(crate) const VIS: &str = "--m-vis";
+pub(crate) const STROKE_COLOR: &str = "--m-stroke-color";
+pub(crate) const STROKE_WIDTH: &str = "--m-stroke-width";
+pub(crate) const TRIM_START: &str = "--m-trim-start";
+pub(crate) const TRIM_END: &str = "--m-trim-end";
 
 /// The custom property the timeline around an instance root keyed by both
 /// owners animates `property` through, beside its main's `--m-*`; `None` for

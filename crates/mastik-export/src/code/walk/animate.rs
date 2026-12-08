@@ -846,8 +846,8 @@ impl Walk<'_> {
                 .iter()
                 .find(|s| s.id == item)
                 .map_or(mastik_core::Trim::FULL, |s| s.trim);
-            el.set("--m-trim-start", fmt(trim.start));
-            el.set("--m-trim-end", fmt(trim.end));
+            el.set(motion::TRIM_START, fmt(trim.start));
+            el.set(motion::TRIM_END, fmt(trim.end));
             return Ok(name);
         }
         if baked && property != P::Visible {
