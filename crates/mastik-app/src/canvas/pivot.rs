@@ -428,10 +428,9 @@ pub(super) fn origin_fields_layer(ids: &[NodeId]) -> egui::LayerId {
 const ORIGIN_FIELD_W: f32 = 69.0;
 const ORIGIN_FIELD_GAP: f32 = 5.0;
 
-/// Below this an axis has no extent for the origin fields to be a percentage *of*.
-///
-/// The threshold `geometry::pivot_for` divides by, so both agree on degeneracy.
-pub(crate) const ORIGIN_MIN_EXTENT: f64 = 1e-9;
+/// Below this an axis has no extent for the origin fields to be a percentage *of*:
+/// the threshold `geometry::pivot_for` divides by, so both agree on degeneracy.
+pub(crate) use mastik_core::geometry::MIN_EXTENT as ORIGIN_MIN_EXTENT;
 
 /// The transform origin as a percentage of the node's own box, per axis.
 ///
@@ -476,10 +475,7 @@ fn origin_fraction(x_pct: f64, y_pct: f64) -> Option<Vec2> {
     (x_pct != 50.0 || y_pct != 50.0).then(|| Vec2::new(x_pct / 100.0, y_pct / 100.0))
 }
 
-/// The point the fraction `f` of `box_` names.
-pub(crate) fn fraction_in(box_: KRect, f: Vec2) -> Point {
-    Point::new(box_.x0 + box_.width() * f.x, box_.y0 + box_.height() * f.y)
-}
+pub(crate) use mastik_core::geometry::fraction_in;
 
 #[cfg(test)]
 mod pivot_marker_tests {

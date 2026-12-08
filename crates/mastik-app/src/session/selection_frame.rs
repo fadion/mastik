@@ -2,8 +2,8 @@
 //! session's own trees, and the frame and origin a committed turn files for undo.
 
 use super::EditorSession;
-use crate::canvas::{ORIGIN_MIN_EXTENT, fraction_in};
 use crate::tools;
+use mastik_core::geometry::{MIN_EXTENT as ORIGIN_MIN_EXTENT, fraction_in};
 use mastik_core::kurbo::{Affine, Point, Rect as KRect, Vec2};
 use mastik_core::{Document, NodeId, Resolved};
 

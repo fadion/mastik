@@ -1642,12 +1642,14 @@ pub fn local_bounds(kind: &NodeKind, text: Option<&TextLayout>) -> Option<Rect> 
 pub fn pivot_point(pivot: Option<Pivot>, local: Rect) -> Point {
     match pivot {
         None => local.center(),
-        Some(Pivot::Normalized(f)) => Point::new(
-            local.x0 + local.width() * f.x,
-            local.y0 + local.height() * f.y,
-        ),
+        Some(Pivot::Normalized(f)) => fraction_in(local, f),
         Some(Pivot::Local(p)) => p,
     }
+}
+
+/// The point the fraction `f` of `rect` names, `(0, 0)` its top left.
+pub fn fraction_in(rect: Rect, f: Vec2) -> Point {
+    Point::new(rect.x0 + rect.width() * f.x, rect.y0 + rect.height() * f.y)
 }
 
 /// The [`Pivot`] that puts a node of this kind at the local point `at`, given its
@@ -1689,7 +1691,7 @@ pub fn pivot_for(kind: &NodeKind, local: Rect, at: Point) -> Pivot {
 
 /// Below this a box has no extent for a fraction to be measured against, so even
 /// an authored one falls back to an absolute pivot rather than dividing by it.
-const MIN_EXTENT: f64 = 1e-9;
+pub const MIN_EXTENT: f64 = 1e-9;
 
 /// The [`Pivot`] a placement at local point `at` should store, or `None` when
 /// `at` **is** the box's centre — which is the absence of a pivot rather than a

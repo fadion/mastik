@@ -62,8 +62,8 @@ mod snapping;
 mod text;
 
 use crop::{crop_exit_layer, crop_handle_cursor};
+use mastik_core::geometry::fraction_in;
 use pivot::origin_fields_layer;
-pub(crate) use pivot::{ORIGIN_MIN_EXTENT, fraction_in};
 pub use render::CanvasRenderer;
 pub(crate) use render::{LOUPE_SIDE, Sample, SampleKey};
 
