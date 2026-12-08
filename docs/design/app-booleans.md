@@ -505,7 +505,7 @@ path, the brush or the options change. *Bake into paths* instead computes it onc
   whole number round a closed one; each copy is the brush scaled about its box's centre by *Size*,
   varied ± *Size varies*, moved sideways off the path by up to ± *Scatter* × the brush's length,
   and turned with the path's tangent (*Along the path*) or not (*Fixed*). The two random draws
-  per copy come from a splitmix stream seeded by *Seed* (`content_fill::Rng`), both drawn for
+  per copy come from a splitmix stream seeded by *Seed* (`seed::Rng`), both drawn for
   every copy so one setting at zero keeps the other's run. More than `MAX_COPIES` (2,000) is
   refused, `TooMany`.
 - **The result** (`apply_brush::apply`): an `Operation::InsertSubtree` of a group named
