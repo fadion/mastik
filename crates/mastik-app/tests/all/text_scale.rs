@@ -270,7 +270,7 @@ fn the_scans_flag_literals_and_nothing_else() {
 }
 
 /// No chrome text sets a literal size, directly or through a local `const`.
-/// flip: `component.rs`'s `NAME_PT` back to `13.0` → fails here.
+/// flip: `component/face.rs`'s `NAME_PT` back to `13.0` → fails here.
 #[test]
 fn text_sizes_come_from_the_scale() {
     let found: Vec<_> = sources()
