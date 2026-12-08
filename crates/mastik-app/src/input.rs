@@ -147,18 +147,18 @@ pub enum Action {
     /// `Ctrl+Shift+E` is deliberately unbound; *Flatten*'s row holds Ctrl alone,
     /// so a stray Shift does not fall through to it.
     ExportAll,
-    /// Show the top-level frames one at a time, fullscreen (`present.rs`).
+    /// Show the top-level frames one at a time, fullscreen (`modes/present.rs`).
     /// `Ctrl+Alt+Enter`. With a flow anywhere in the document, the prototype
-    /// played fullscreen instead (`player.rs`).
+    /// played fullscreen instead (`modes/player.rs`).
     Present,
-    /// Play the prototype over the canvas (`player.rs`). No chord: the top bar's
+    /// Play the prototype over the canvas (`modes/player.rs`). No chord: the top bar's
     /// play button and the palette.
     Play,
-    /// *Tools ▸ Check contrast*: start or end the contrast check (`contrast.rs`). No
-    /// chord.
+    /// *Tools ▸ Check contrast*: start or end the contrast check
+    /// (`modes/contrast.rs`). No chord.
     CheckContrast,
     /// *Tools ▸ Simulate vision*: start or end the vision simulation
-    /// (`vision.rs`). No chord.
+    /// (`modes/vision.rs`). No chord.
     SimulateVision,
     /// *Export as HTML / React / Vue…*: the selection's code export, one zip
     /// through a save dialog (`MastikApp::export_code`). No chord and no menu row:

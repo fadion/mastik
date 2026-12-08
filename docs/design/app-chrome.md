@@ -261,11 +261,9 @@ mastik-app/src/
 ├─ palette.rs       the command palette (app-canvas-chrome.md)
 ├─ boxes/           the boxes over the canvas that work across the selection, the page or every page (app-canvas-chrome.md): batch_rename.rs picks, orders and numbers the layers, previews, commits; clean_up_box.rs the Clean up box, a switch per rule, the preview grouped by rule, one undo step; fill_box.rs the Fill with content box, locale, content or a table's rows, records, emails and avatars, the preview by record, one undo step; find.rs find and replace in text, the box, its list, the canvas's match marks; colour_review.rs the card listing near-identical colours and merging each group; system_health.rs the card reading how much is bound to the design system and what is left to tidy
 ├─ tokens_import.rs design tokens import: the review box, its commit, the linked file's watch and pill (styles-variables.md)
-├─ contrast.rs      contrast check mode: badges, the fix card, the bar; measured on a worker (app-canvas-chrome.md)
-├─ vision.rs        vision simulation mode: the target frame, its device region, the bar, severity slider and condition menu (app-canvas-chrome.md)
+├─ modes/           the modes that take the canvas over from editing: contrast.rs contrast check mode, badges, the fix card, the bar, measured on a worker; vision.rs vision simulation mode, the target frame, its device region, the bar, severity slider and condition menu; present.rs present mode, top-level frames one at a time, page by page, fullscreen (app-canvas-chrome.md for the three); player.rs the prototype player's shell; phone/ play on a phone, the LAN server (prototyping-player.md)
 ├─ spell/           spell check while editing text: the OS's checker on a worker, one arm per platform (text.md)
 ├─ cheatsheet.rs    the shortcut cheatsheet (app-canvas-chrome.md)
-├─ present.rs       present mode: top-level frames one at a time, page by page, fullscreen (app-canvas-chrome.md)
 ├─ gesture.rs       in-flight gesture state (Drag, PenState, PenEdit, TextSession) + PointSet
 ├─ prefs.rs         Prefs in config_dir()/mastik/prefs.json (the window's geometry is eframe's, in window.ron beside it)
 ├─ rulers.rs        ruler bars + ruler guides

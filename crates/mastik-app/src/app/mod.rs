@@ -861,10 +861,10 @@ pub struct MastikApp {
     /// Whether the window had the OS focus last frame; its regaining it is when the
     /// machine's fonts are scanned again (`FontService::rescan_system`).
     window_focused: bool,
-    /// A presentation in progress (`present.rs`). While it is, `ui` draws nothing
+    /// A presentation in progress (`modes/present.rs`). While it is, `ui` draws nothing
     /// but the frame and reads no key but its own.
     pub(crate) presenting: Option<crate::present::Presenting>,
-    /// A prototype being played (`player.rs`), wherever it shows.
+    /// A prototype being played (`modes/player.rs`), wherever it shows.
     pub(crate) playing: Option<Box<crate::player::Playing>>,
     /// In-progress annotation edit in the identity card; commits once, on defocus.
     pub(crate) annotation_edit: Option<crate::ui::Draft<NodeId>>,

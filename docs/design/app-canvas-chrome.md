@@ -164,7 +164,7 @@ preview* (`ViewSwitch::SizePreview`, *Show size preview* in the palette and the 
 - **Nothing selected:** the card keeps its place and says *Select layers to preview them at size*.
 - **None of it is an edit**: no history step, nothing in the file.
 
-## The contrast check mode (`contrast.rs`)
+## The contrast check mode (`modes/contrast.rs`)
 
 *Tools ▸ Check contrast* (`Action::CheckContrast`, `menu::Item::CheckContrast`, `Group::View`, no
 chord): the Tools menu's first check, and a palette row reading *Stop checking contrast* while on.
@@ -259,7 +259,7 @@ stack.
   strokes the measured ink came from are replaced or bound: a white box with a failing border is
   fixed on its border.
 
-## The vision simulation (`vision.rs`)
+## The vision simulation (`modes/vision.rs`)
 
 *Tools ▸ Simulate vision* (`Action::SimulateVision`, `menu::Item::SimulateVision`, `Group::View`,
 no chord): the Tools menu's row after *Check contrast*, and a palette row reading
@@ -1557,7 +1557,7 @@ the first segment of a component's. It hides names, not content.
   `FullOutput::shapes`, so the masked tooltips (the tab's cut name, the crumb's, the minimap's frame
   names, a kit card's back link) are held by review alone.
 
-## Present mode (`present.rs`)
+## Present mode (`modes/present.rs`)
 
 The document's top-level frames shown one at a time, page by page, fitted to a fullscreen window,
 with nothing of the editor around them and nothing to edit with. This is present mode for a

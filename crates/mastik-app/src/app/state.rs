@@ -73,10 +73,10 @@ pub(crate) struct DocTransient {
     /// again after the open that cleared it; a tab switch carries it with the tab, and
     /// a reload in place keeps it.
     pub(crate) kit_return: Option<(std::path::PathBuf, String)>,
-    /// *Tools ▸ Check contrast*, while it is on (`contrast.rs`). View state: a
+    /// *Tools ▸ Check contrast*, while it is on (`modes/contrast.rs`). View state: a
     /// document opens with it off.
     pub(crate) contrast: Option<crate::contrast::Contrast>,
-    /// *Tools ▸ Simulate vision*, while it is on (`vision.rs`). View
+    /// *Tools ▸ Simulate vision*, while it is on (`modes/vision.rs`). View
     /// state, as the contrast check is.
     pub(crate) vision: Option<crate::vision::Vision>,
 }

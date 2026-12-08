@@ -99,7 +99,6 @@ mod cheatsheet;
 mod cli;
 mod colour_text;
 mod command;
-mod contrast;
 #[cfg(test)]
 mod control_audit;
 mod cursor;
@@ -120,18 +119,16 @@ mod measure;
 mod menu;
 mod meter;
 mod minimap;
+mod modes;
 mod motion;
 mod navigate;
 mod overlays;
 mod pages;
 mod palette;
 mod panels;
-mod phone;
 mod pictures;
 mod platform;
-mod player;
 mod prefs;
-mod present;
 mod private;
 mod prototype_export;
 mod rail;
@@ -151,7 +148,9 @@ mod tools;
 mod ui;
 mod versions;
 mod view;
-mod vision;
+
+// Temporary: the old top-level paths of the modules moved into directories.
+pub(crate) use modes::{contrast, phone, player, present, vision};
 
 use cli::doc::{diff_files, parse_diff, parse_merge, run_merge};
 use cli::export::{EXPORT_USAGE, OneOff, parse_export, run_export, run_export_all};
