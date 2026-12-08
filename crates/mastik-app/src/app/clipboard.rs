@@ -1402,3 +1402,1007 @@ mod guide_copy_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod copy_as_png_tests {
+    use super::{CopySubject, MastikApp, copy_subject};
+    use mastik_core::kurbo::{Affine, Size};
+    use mastik_core::peniko::Color;
+    use mastik_core::{
+        Brush, Document, Fill, IdSource, NodeKind, Operation, Resolved, Transaction,
+    };
+
+    /// A 100×60 rect at world (30, 20), on its own under the root.
+    fn one_rect() -> (Document, Resolved, mastik_core::NodeId) {
+        let mut ids = IdSource::new(0x9E);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let rect = ids.mint();
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id: rect,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(100.0, 60.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((30.0, 20.0))),
+            name: None,
+        }]))
+        .expect("build");
+        doc.apply(&Transaction(vec![Operation::SetFills {
+            id: rect,
+            fills: mastik_core::keyed_by_position([Fill {
+                brush: Brush::Solid(Color::from_rgba8(200, 40, 60, 255)).into(),
+                visible: true,
+            }]),
+        }]))
+        .expect("paint");
+        let res = Resolved::rebuild(&doc);
+        (doc, res, rect)
+    }
+
+    /// With the clipboard out of reach (a headless app), *Copy as PNG* says so and
+    /// starts no render it could not deliver.
+    ///
+    /// flip: `copy_as_png` asking `clipboard_is_reachable` after spawning the render
+    /// → fails at "no render".
+    #[test]
+    fn copy_as_png_without_a_clipboard_renders_nothing() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let (doc, _, rect) = one_rect();
+        app.session.doc = doc;
+        app.session.resolved = Resolved::rebuild(&app.session.doc);
+        app.session.selection.set_one(rect);
+        app.copy_as_png(1);
+        assert_eq!(
+            app.session.status().text,
+            "Copying to the clipboard is off in this build"
+        );
+        assert!(app.png_copy.is_none(), "no render");
+    }
+
+    /// A copy made while *Copy as PNG* still renders wins: the picture is dropped
+    /// rather than written over the newer copy when it lands.
+    /// flip: `poll_png_copy` without its `CopyText` check → fails at "dropped".
+    #[test]
+    fn a_newer_copy_drops_a_png_still_rendering() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let (doc, _, rect) = one_rect();
+        app.session.doc = doc;
+        app.session.resolved = Resolved::rebuild(&app.session.doc);
+        app.session.selection.set_one(rect);
+        let (_keep, never) = std::sync::mpsc::channel::<()>();
+        let pending = crate::job::Job::spawn("test-png", &ctx, move || {
+            let _ = never.recv();
+            None
+        });
+        app.png_copy = Some((pending, 1));
+        let mut frame = eframe::Frame::_new_kittest();
+        let input = |events| egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1320.0, 820.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(input(Vec::new()), |ui| {
+            eframe::App::ui(&mut app, ui, &mut frame)
+        });
+        assert!(app.png_copy.is_some(), "fixture: still rendering");
+        let _ = ctx.run_ui(input(vec![egui::Event::Copy]), |ui| {
+            eframe::App::ui(&mut app, ui, &mut frame)
+        });
+        assert!(app.png_copy.is_none(), "dropped");
+    }
+
+    /// *Copy as PNG* hands the clipboard raw RGBA at one device pixel per world unit.
+    /// flip: encode with `png_of` → fails at the byte count; `scale: 2.0` → fails at
+    /// the size
+    #[test]
+    fn the_clipboard_picture_is_raw_pixels_at_one_to_one() {
+        let (doc, res, rect) = one_rect();
+        let bounds = mastik_export::extent(&res, &[rect]).expect("the rect has bounds");
+        assert_eq!(
+            (bounds.width(), bounds.height()),
+            (100.0, 60.0),
+            "the fixture is not the rect this test thinks it is"
+        );
+
+        let raster =
+            MastikApp::png_for_the_clipboard(&doc, &res, &CopySubject::Layers(vec![rect]), 1)
+                .expect("a rect with bounds rasterizes");
+
+        assert_eq!(
+            (raster.width, raster.height),
+            (100, 60),
+            "1:1 means one device pixel per world unit and no multiplier"
+        );
+        assert_eq!(
+            raster.rgba.len(),
+            100 * 60 * 4,
+            "the clipboard takes raw RGBA — an encoded PNG would be some other length"
+        );
+    }
+
+    /// *Copy as PNG 2×* doubles both sides.
+    ///
+    /// flip: `png_for_the_clipboard` ignoring `scale` → fails at the size.
+    #[test]
+    fn the_2x_row_copies_twice_the_pixels() {
+        let (doc, res, rect) = one_rect();
+        let raster =
+            MastikApp::png_for_the_clipboard(&doc, &res, &CopySubject::Layers(vec![rect]), 2)
+                .expect("a rect with bounds rasterizes");
+        assert_eq!((raster.width, raster.height), (200, 120));
+    }
+
+    /// A lone slice copies the region it exports, drawn through by the page's
+    /// layers, and a slice among layers is left out of their picture.
+    /// flip: `copy_subject` without its slice arm → fails at "a region".
+    #[test]
+    fn a_slice_copies_its_region() {
+        let (mut doc, _, rect) = one_rect();
+        let slice = mastik_core::IdSource::new(0x511C).mint();
+        let page = doc.page_of(rect).expect("a page");
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id: slice,
+            parent: page,
+            index: 1,
+            kind: NodeKind::Slice {
+                size: mastik_core::kurbo::Size::new(20.0, 20.0),
+            },
+            transform: None,
+            name: None,
+        }]))
+        .expect("a slice");
+        let res = Resolved::rebuild(&doc);
+        let at = res.world_bounds(rect).expect("the rect's box").origin();
+        doc.apply(&Transaction(vec![Operation::SetTransform {
+            id: slice,
+            transform: mastik_core::kurbo::Affine::translate(at.to_vec2()),
+        }]))
+        .expect("over the rect");
+        let res = Resolved::rebuild(&doc);
+
+        let subject = copy_subject(&doc, &res, &[slice]);
+        assert!(matches!(subject, CopySubject::Region(..)), "a region");
+        let raster = MastikApp::png_for_the_clipboard(&doc, &res, &subject, 1).expect("a picture");
+        assert_eq!((raster.width, raster.height), (20, 20));
+        assert!(raster.rgba.chunks(4).any(|p| p[3] > 0), "the rect under it");
+        assert!(
+            matches!(copy_subject(&doc, &res, &[slice, rect]), CopySubject::Layers(ids) if ids == [rect]),
+            "left out among layers"
+        );
+    }
+
+    /// An empty selection has no extent, and the row says so instead of putting a
+    /// 1×1 or a panic on the clipboard.
+    #[test]
+    fn nothing_selected_is_no_picture_rather_than_an_empty_one() {
+        let (doc, res, _) = one_rect();
+        assert!(
+            MastikApp::png_for_the_clipboard(&doc, &res, &CopySubject::Layers(Vec::new()), 1)
+                .is_none()
+        );
+    }
+}
+
+/// *Paste properties* says what its bindings landed as.
+#[cfg(test)]
+mod paste_properties_report_tests {
+    use super::MastikApp;
+    use mastik_core::kurbo::Size;
+    use mastik_core::peniko::Color;
+    use mastik_core::style::{Style, StyleValue};
+    use mastik_core::{
+        BrushSource, Cell, Document, Fill, IdSource, Mode, NodeId, NodeKind, Operation, Stroke,
+        Transaction, VarId, VarKind, Variable, keyed_by_position,
+    };
+
+    fn rect(id: NodeId, parent: NodeId) -> Operation {
+        Operation::CreateNode {
+            id,
+            parent,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(50.0, 50.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        }
+    }
+
+    fn colour(ids: &mut IdSource, mode: mastik_core::ModeId, name: &str) -> (VarId, Operation) {
+        let id = ids.mint_var();
+        let op = Operation::AddVariable {
+            var: Variable {
+                id,
+                name: name.into(),
+                kind: VarKind::Color,
+                cells: [(mode, Cell::Color(Color::from_rgba8(0, 0, 255, 255)))].into(),
+                scope: None,
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        };
+        (id, op)
+    }
+
+    fn bound(var: VarId) -> BrushSource {
+        BrushSource::Bound { var, alpha: 1.0 }
+    }
+
+    /// A paste over a bound stroke width or opacity names the binding it takes away.
+    /// flip: remove `paints_overwritten`'s `SetOpacityVar` arm, or read its strokes
+    /// without `width_var` → fails at "names w and x"
+    #[test]
+    fn a_paste_names_a_bound_width_and_opacity_it_takes_away() {
+        use mastik_core::variable::{Cell, Mode, VarKind, Variable};
+        let mut ids = mastik_core::IdSource::new(0x7A);
+        let root = ids.mint();
+        let mut doc = mastik_core::Document::new(root);
+        let (rect, mode) = (ids.mint(), ids.mint_mode());
+        let [w, x, y] = [(); 3].map(|_| ids.mint_var());
+        let number = |id, name: &str| Operation::AddVariable {
+            var: Variable {
+                id,
+                name: name.into(),
+                kind: VarKind::Number,
+                cells: [(mode, Cell::Number(2.0))].into(),
+                scope: None,
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        };
+        let stroke = |width_var| {
+            mastik_core::keyed_by_position([mastik_core::Stroke {
+                width: 2.0,
+                width_var,
+                ..Default::default()
+            }])
+        };
+        doc.apply(&Transaction(vec![
+            Operation::AddMode {
+                collection: mastik_core::variable::CollectionId::FIRST,
+                mode: Mode {
+                    id: mode,
+                    name: "Default".into(),
+                },
+                index: 0,
+                cells: vec![],
+            },
+            number(w, "w"),
+            number(x, "x"),
+            number(y, "y"),
+            Operation::CreateNode {
+                id: rect,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: mastik_core::kurbo::Size::new(10.0, 10.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetStrokes {
+                id: rect,
+                strokes: stroke(Some(w)),
+            },
+            Operation::SetOpacityVar {
+                id: rect,
+                var: Some(x),
+            },
+        ]))
+        .unwrap();
+        let tx = Transaction(vec![
+            Operation::SetStrokes {
+                id: rect,
+                strokes: stroke(None),
+            },
+            Operation::SetOpacityVar {
+                id: rect,
+                var: Some(y),
+            },
+        ]);
+        assert_eq!(
+            crate::app::paints_overwritten(&doc, &tx),
+            vec!["w".to_string(), "x".to_string()],
+            "names w and x"
+        );
+    }
+
+    /// A paste into another document says what it rebound (found again by name) and
+    /// what it detached. flip: `properties_landing` or `paints_overwritten`
+    /// answering empty → fails at the status assertion
+    #[test]
+    fn a_paste_into_another_document_says_what_it_rebound_and_detached() {
+        let mut ids = IdSource::new(0xA1A);
+        let mut there = Document::new(ids.mint());
+        let mode = ids.mint_mode();
+        let (brand, add_brand) = colour(&mut ids, mode, "brand/primary");
+        let (only, add_only) = colour(&mut ids, mode, "only/there");
+        let src = ids.mint();
+        there
+            .apply(&Transaction(vec![
+                Operation::AddMode {
+                    collection: mastik_core::variable::CollectionId::FIRST,
+                    mode: Mode {
+                        id: mode,
+                        name: "Mode 1".into(),
+                    },
+                    index: 0,
+                    cells: vec![],
+                },
+                add_brand,
+                add_only,
+                rect(src, there.first_page()),
+                Operation::SetFills {
+                    id: src,
+                    fills: keyed_by_position([Fill {
+                        brush: bound(brand),
+                        visible: true,
+                    }]),
+                },
+                Operation::SetStrokes {
+                    id: src,
+                    strokes: keyed_by_position([Stroke {
+                        brush: bound(only),
+                        width: 2.0,
+                        ..Default::default()
+                    }]),
+                },
+            ]))
+            .expect("the copying document");
+        let props = mastik_core::build::properties_of(&there, src).expect("a rect's properties");
+
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = IdSource::new(0xB2B);
+        app.session.adopt_document(Document::new(ids.mint()), None);
+        let root = app.session.doc.first_page();
+        let ids = &mut app.session.ids;
+        let mode = ids.mint_mode();
+        let (_, add_brand) = colour(ids, mode, "brand/primary");
+        let (local, add_local) = colour(ids, mode, "local/x");
+        let (a, b, style) = (ids.mint(), ids.mint(), ids.mint_style());
+        let red = keyed_by_position([Fill {
+            brush: Color::from_rgba8(255, 0, 0, 255).into(),
+            visible: true,
+        }]);
+        assert!(app.commit_edit(Transaction(vec![
+            Operation::AddMode {
+                collection: mastik_core::variable::CollectionId::FIRST,
+                mode: Mode {
+                    id: mode,
+                    name: "Mode 1".into(),
+                },
+                index: 0,
+                cells: vec![],
+            },
+            add_brand,
+            add_local,
+            rect(a, root),
+            rect(b, root),
+            Operation::SetFills {
+                id: a,
+                fills: red.clone(),
+            },
+            Operation::AddStyle {
+                style: Style {
+                    id: style,
+                    name: "Surface".into(),
+                    value: StyleValue::Fills(red),
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+            Operation::SetFillStyle {
+                id: a,
+                style: Some(style),
+            },
+            Operation::SetFills {
+                id: b,
+                fills: keyed_by_position([Fill {
+                    brush: bound(local),
+                    visible: true,
+                }]),
+            },
+        ])));
+        assert_eq!(app.session.doc.get(a).unwrap().styles().fills, Some(style));
+
+        app.property_clipboard = Some(props);
+        app.session.selection.set(vec![a, b]);
+        app.paste_properties();
+
+        let doc = &app.session.doc;
+        assert_eq!(doc.get(a).unwrap().styles().fills, None, "the style cut");
+        let fill = doc.get(b).unwrap().paint().fills[0].brush.var();
+        let here = doc.variables().by_name("brand/primary").map(|v| v.id);
+        assert_eq!(
+            fill, here,
+            "the fill rebound to this document's brand/primary"
+        );
+        assert_eq!(
+            app.session.status().text,
+            "Pasted properties onto 2 layers · Rebound brand/primary · \
+             Detached 3 styles and variables"
+        );
+    }
+}
+
+#[cfg(test)]
+mod clipboard_gate_tests {
+    //! Two threads opening the OS clipboard at once corrupt the heap, so
+    //! `with_clipboard` serialises them behind a gate.
+
+    /// The gate holds under eight threads doing nothing but opening it; the test only
+    /// reads, never overwriting the developer's clipboard.
+    ///
+    /// flip: opening `arboard::Clipboard::new()` without `with_clipboard`'s `GATE` → the binary aborts with `STATUS_HEAP_CORRUPTION`, naming no test
+    #[test]
+    fn eight_threads_can_read_the_clipboard_at_once() {
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                std::thread::spawn(|| {
+                    for _ in 0..16 {
+                        let _ = super::with_clipboard(|c| c.get_text().ok());
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().expect("a reader thread came back");
+        }
+    }
+
+    /// A headless app takes the OS clipboard off the table for the whole process.
+    ///
+    /// The check sits in the callers, so the test above can still reach a real
+    /// handle. The flag is one-way, so this builds its own app.
+    ///
+    /// flip: dropping the `CLIPBOARD_OFF.store` from `MastikApp::headless` → fails at the first assertion (the reader assertions pass on an empty clipboard)
+    #[test]
+    fn a_headless_app_cannot_reach_the_clipboard() {
+        let ctx = crate::theme::test_context();
+        let _app = super::MastikApp::headless(&ctx);
+
+        assert!(
+            !super::clipboard_is_reachable(),
+            "building a headless app is what closes it"
+        );
+        assert_eq!(
+            super::system_clipboard_text(),
+            None,
+            "so the text reader answers an empty clipboard"
+        );
+        assert!(
+            !super::system_clipboard_has_image(),
+            "and the picture reader answers no"
+        );
+    }
+}
+
+#[cfg(test)]
+mod clipboard_crossing_tests {
+    //! A layer copied in one window pastes as a layer in another. One process stands
+    //! in for two (`headless` sets `CLIPBOARD_OFF`); the text from `copy_selection`
+    //! alone must rebuild the layers.
+
+    use super::{Clipboard, MastikApp};
+    use mastik_core::kurbo::Size;
+    use mastik_core::{Fill, IdSource, NodeId, NodeKind, Operation, Transaction, image_brush};
+
+    /// Every node reachable from the root, which is what a paste adds to.
+    fn node_ids(app: &MastikApp) -> Vec<NodeId> {
+        fn walk(doc: &mastik_core::Document, id: NodeId, out: &mut Vec<NodeId>) {
+            out.push(id);
+            let Some(node) = doc.get(id) else { return };
+            for c in node.children() {
+                walk(doc, *c, out);
+            }
+        }
+        let mut out = Vec::new();
+        walk(&app.session.doc, app.session.doc.first_page(), &mut out);
+        out
+    }
+
+    /// Copy two groups in one app, hand the clipboard text to a second, and the six
+    /// nodes arrive as layers with ids minted by the second.
+    ///
+    /// flip: `stamp_clipboard(ctx, heading)` in place of the payload write → fails at the `Clipboard::Layers` assertion
+    #[test]
+    fn a_copy_from_another_window_pastes_as_layers_with_fresh_ids() {
+        let ctx = crate::theme::test_context();
+        let (mut source, g1, g2, _) = crate::app::verbs::ungroup_tests::app_with_two_groups(&ctx);
+        assert_eq!(
+            source.session.selection.ids(),
+            [g1, g2],
+            "the fixture is not in the state this test is about — an empty \
+             selection copies nothing and every assertion below would be vacuous"
+        );
+
+        let text = source
+            .copy_selection(&ctx)
+            .expect("a layer copy writes the clipboard");
+        let from_source = node_ids(&source);
+
+        let mut target = MastikApp::headless(&ctx);
+        let before = node_ids(&target);
+
+        assert!(
+            matches!(target.adopt_clip_text(text), Clipboard::Layers),
+            "the text a copy leaves behind is enough to recognise it as ours"
+        );
+        assert!(target.paste_clipboard(), "and enough to paste it");
+
+        let after = node_ids(&target);
+        assert_eq!(
+            after.len() - before.len(),
+            6,
+            "two groups of two rects each, and the groups themselves"
+        );
+        let arrived: Vec<NodeId> = after
+            .into_iter()
+            .filter(|id| !before.contains(id))
+            .collect();
+        assert!(
+            arrived.iter().all(|id| !from_source.contains(id)),
+            "and not one of them kept the id it had in the window it came from"
+        );
+    }
+
+    /// The picture crosses too: the target never holds the image entry, and pasting
+    /// twice must add it once (`missing_image_ops`).
+    ///
+    /// flip: `images: Vec::new()` in `adopt_clip_text`'s `Clip` → fails at the `image(&id)` assertion
+    #[test]
+    fn a_copy_from_another_window_brings_its_pictures() {
+        let ctx = crate::theme::test_context();
+        let mut source = MastikApp::headless(&ctx);
+        let mut ids = IdSource::new(0xB17E);
+        let root = ids.mint();
+        let mut doc = mastik_core::Document::new(root);
+        let rect = ids.mint();
+        let id = mastik_core::ImageId("a-photo".into());
+        let entry = mastik_core::ImageEntry {
+            source: mastik_core::ImageSource::Embedded(vec![9, 8, 7, 6].into()),
+            format: mastik_core::ImageFormat::Png,
+            width: 2,
+            height: 2,
+        };
+        doc.apply(&Transaction(vec![
+            Operation::AddImage {
+                id: id.clone(),
+                entry: entry.clone(),
+            },
+            Operation::CreateNode {
+                id: rect,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(10.0, 10.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetFills {
+                id: rect,
+                fills: mastik_core::keyed_by_position([Fill {
+                    brush: image_brush(id.clone()).into(),
+                    visible: true,
+                }]),
+            },
+        ]))
+        .expect("a rect painted with a picture");
+        source.session.adopt_document(doc, None);
+        source.session.selection.set_one(rect);
+
+        let text = source
+            .copy_selection(&ctx)
+            .expect("a layer copy writes the clipboard");
+
+        let mut target = MastikApp::headless(&ctx);
+        assert!(
+            target.session.doc.image(&id).is_none(),
+            "the fixture must reach the state: a target that already held the \
+             entry would pass this test without anything crossing"
+        );
+        assert!(matches!(target.adopt_clip_text(text), Clipboard::Layers));
+        assert!(target.paste_clipboard(), "the layer pastes");
+
+        assert_eq!(
+            target.session.doc.image(&id),
+            Some(&entry),
+            "the bytes crossed with the layer that keys into them — a node \
+             carries the key and the document carries the picture"
+        );
+
+        assert!(target.paste_clipboard(), "and it pastes a second time");
+        assert_eq!(
+            target.session.doc.image(&id),
+            Some(&entry),
+            "with the table entry added once, not twice — `missing_image_ops` \
+             filters on `!doc.has_image(id)` and this is what says so"
+        );
+    }
+
+    /// Ordinary text is not mistaken for a copy, which keeps `Ctrl+V` over a sentence working.
+    ///
+    /// flip: `io::clip::read` answering `Some(parse(text))` for unfenced text → fails at the `Foreign` assertion, at `Unreadable`
+    #[test]
+    fn ordinary_text_is_not_mistaken_for_a_copy() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        assert!(
+            matches!(
+                app.adopt_clip_text("a sentence copied in a browser".to_string()),
+                Clipboard::Foreign
+            ),
+            "no fence, so the caller's markup and text arms get it"
+        );
+        assert!(
+            app.clipboard.is_none(),
+            "and nothing was adopted on the way past"
+        );
+    }
+
+    /// A copy this build cannot read stops the paste rather than becoming a text layer.
+    ///
+    /// flip: folding `Unreadable` into `Foreign` at `adopt_clip_text`'s error arm → fails at the `Unreadable` assertion
+    #[test]
+    fn an_unreadable_copy_is_reported_rather_than_pasted_as_text() {
+        let ctx = crate::theme::test_context();
+        let (mut source, _, _, _) = crate::app::verbs::ungroup_tests::app_with_two_groups(&ctx);
+        let text = source.copy_selection(&ctx).unwrap();
+        let bumped = text.replace(
+            &format!(
+                "\"schema_version\":{}",
+                mastik_core::io::CURRENT_SCHEMA_VERSION
+            ),
+            "\"schema_version\":9999",
+        );
+        assert_ne!(bumped, text, "the fixture really was rewritten");
+
+        let mut target = MastikApp::headless(&ctx);
+        assert!(
+            matches!(target.adopt_clip_text(bumped), Clipboard::Unreadable),
+            "ours, and unreadable — which is not the same answer as not ours"
+        );
+        assert!(
+            matches!(
+                target.session.status().kind,
+                crate::session::StatusKind::Error
+            ),
+            "and the user is told, because nothing else in the paste path will"
+        );
+    }
+
+    /// A path drawn with a live brush, copied without its brush and pasted into a
+    /// document that lacks it, lands baked and the status line names the brush.
+    /// flip: `insert_all` without `baked_note` → fails at "names the brush".
+    #[test]
+    fn a_paste_that_bakes_a_brush_says_so() {
+        use mastik_core::apply_brush::{Art, Mode};
+        use mastik_core::kurbo::{BezPath, Size};
+        let ctx = crate::theme::test_context();
+        let mut source = MastikApp::headless(&ctx);
+        let page = source.session.doc.first_page();
+        let (path, leaf) = (source.session.ids.mint(), source.session.ids.mint());
+        let mut line = BezPath::new();
+        line.move_to((0.0, 300.0));
+        line.line_to((600.0, 300.0));
+        assert!(source.session.commit(Transaction(vec![
+            Operation::CreateNode {
+                id: path,
+                parent: page,
+                index: 0,
+                kind: NodeKind::Path {
+                    path: line,
+                    corner_radii: Vec::new(),
+                    corner_smoothing: 0.0,
+                    mirror: Default::default(),
+                },
+                transform: None,
+                name: Some("Line".into()),
+            },
+            Operation::CreateNode {
+                id: leaf,
+                parent: page,
+                index: 1,
+                kind: NodeKind::Ellipse {
+                    size: Size::new(60.0, 20.0),
+                    arc: Default::default(),
+                },
+                transform: None,
+                name: Some("Leaf".into()),
+            },
+            Operation::SetBrush {
+                id: path,
+                brush: Some(mastik_core::live_brush::BrushLink::new(
+                    leaf,
+                    Mode::Art(Art::DEFAULT),
+                )),
+            },
+        ])));
+        source.session.selection.set(vec![path]);
+        let text = source.copy_selection(&ctx).expect("a layer copy");
+        let mut target = MastikApp::headless(&ctx);
+        assert!(matches!(target.adopt_clip_text(text), Clipboard::Layers));
+        assert!(target.paste_clipboard_at(mastik_core::kurbo::Vec2::ZERO));
+        let pasted =
+            mastik_core::build::subtree_nodes(&target.session.doc, target.session.selection.ids());
+        assert!(
+            !pasted.is_empty()
+                && mastik_core::live_brush::brushed_in(&target.session.doc, &pasted).is_empty(),
+            "the paste is baked"
+        );
+        assert_eq!(
+            target.session.status().text,
+            "Pasted 1 layer · Leaf is not in this document, so its brush was baked",
+            "names the brush"
+        );
+    }
+
+    /// The receipt (a length and a hash) says yes to exactly the text a copy wrote
+    /// and no to anything else, and holds none of it.
+    ///
+    /// flip: `ClipStamp::of` hashing nothing → fails at "a text of the same length that is not ours"
+    #[test]
+    fn the_receipt_answers_exactly_the_text_written_and_holds_none_of_it() {
+        let ctx = crate::theme::test_context();
+        let (mut source, _, _, _) = crate::app::verbs::ungroup_tests::app_with_two_groups(&ctx);
+        let text = source.copy_selection(&ctx).expect("a layer copy");
+        assert!(
+            text.len() > 200,
+            "the fixture: a payload, not a name — {} bytes",
+            text.len()
+        );
+
+        assert!(
+            source.owns_the_clipboard(Some(&text)),
+            "the text written is ours"
+        );
+        let mut same_len = text.clone().into_bytes();
+        let last = same_len.len() - 1;
+        same_len[last] = if same_len[last] == b'}' { b']' } else { b'}' };
+        let same_len = String::from_utf8(same_len).unwrap();
+        assert!(
+            !source.owns_the_clipboard(Some(&same_len)),
+            "a text of the same length that is not ours"
+        );
+        assert!(
+            !source.owns_the_clipboard(Some(&format!("{text} "))),
+            "a longer one"
+        );
+        assert!(!source.owns_the_clipboard(None), "and an empty clipboard");
+        assert!(
+            std::mem::size_of_val(&source.clipboard_stamp) <= 24,
+            "and the receipt is a fixed size, whatever was copied"
+        );
+
+        let mut target = MastikApp::headless(&ctx);
+        assert!(matches!(
+            target.adopt_clip_text(text.clone()),
+            Clipboard::Layers
+        ));
+        assert!(
+            target.owns_the_clipboard(Some(&text)),
+            "an adopted copy is stamped, so a second paste takes the fast path"
+        );
+    }
+}
+
+#[cfg(test)]
+mod paste_target_tests {
+    use super::MastikApp;
+    use mastik_core::kurbo::{Affine, Point, Size, Vec2};
+
+    /// The default paste offset, which these tests place by.
+    const PASTE_OFFSET: Vec2 = Vec2::new(20.0, 20.0);
+    use mastik_core::{IdSource, NodeId, NodeKind, Operation, Transaction};
+
+    struct F {
+        app: MastikApp,
+        ctx: eframe::egui::Context,
+        /// Frames at (0, 0) and (500, 0), 200 square.
+        a: NodeId,
+        b: NodeId,
+        /// 20 square at (10, 10) in `a`.
+        r: NodeId,
+        /// 40 square at (1000, 1000) on the canvas.
+        q: NodeId,
+    }
+
+    fn fixture() -> F {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = IdSource::new(0x9A57);
+        let root = app.session.doc.first_page();
+        let [a, b, r, q] = [(); 4].map(|_| ids.mint());
+        let at = |id, parent, kind, x: f64, y: f64| Operation::CreateNode {
+            id,
+            parent,
+            index: 0,
+            kind,
+            transform: Some(Affine::translate((x, y))),
+            name: None,
+        };
+        let square = |s: f64| NodeKind::Rect {
+            size: Size::new(s, s),
+            corner_radii: Default::default(),
+            corner_smoothing: 0.0,
+        };
+        let frame = || NodeKind::Artboard {
+            size: Size::new(200.0, 200.0),
+            corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        };
+        assert!(app.session.commit(Transaction(vec![
+            at(a, root, frame(), 0.0, 0.0),
+            at(b, root, frame(), 500.0, 0.0),
+            at(r, a, square(20.0), 10.0, 10.0),
+            at(q, root, square(40.0), 1000.0, 1000.0),
+        ])));
+        F {
+            app,
+            ctx,
+            a,
+            b,
+            r,
+            q,
+        }
+    }
+
+    fn centre(app: &MastikApp, id: NodeId) -> Point {
+        app.session.resolved.world_bounds(id).unwrap().center()
+    }
+
+    /// A paste with one other frame selected lands inside it, centred on it when its own
+    /// place is outside the frame.
+    /// flip: `paste_into_selected_frame` keeping `offset` whatever the overlap → fails at
+    /// "centred on the frame".
+    #[test]
+    fn a_paste_onto_a_selected_frame_lands_inside_it() {
+        let F {
+            mut app, ctx, b, r, ..
+        } = fixture();
+        app.session.selection.set_one(r);
+        app.copy_selection(&ctx);
+        app.session.selection.set_one(b);
+        assert!(app.paste_into_selected_frame(PASTE_OFFSET, true));
+        let pasted = app
+            .session
+            .selection
+            .single()
+            .expect("the paste is selected");
+        assert_ne!(pasted, r);
+        assert_eq!(app.session.doc.get(pasted).unwrap().parent(), Some(b));
+        let c = centre(&app, pasted);
+        assert!(
+            (c - Point::new(600.0, 100.0)).hypot() < 1e-6,
+            "centred on the frame: {c:?}"
+        );
+    }
+
+    /// The ordinary paste lands the Settings paste offset from its original: 35 to the
+    /// right and down, and on top of it at 0.
+    /// flip: `paste_clipboard` passing a fixed 20 → fails at the 35 case.
+    #[test]
+    fn a_paste_lands_the_settings_offset_away() {
+        for d in [35.0, 0.0] {
+            let F {
+                mut app, ctx, q, ..
+            } = fixture();
+            app.prefs.canvas.paste_offset = d as u16;
+            app.session.selection.set_one(q);
+            app.copy_selection(&ctx);
+            assert!(app.paste_clipboard());
+            let pasted = app.session.selection.single().expect("the paste");
+            assert_ne!(pasted, q, "the fixture: a new layer");
+            let moved = centre(&app, pasted) - centre(&app, q);
+            assert!(
+                (moved - Vec2::new(d, d)).hypot() < 1e-6,
+                "offset {d}: moved {moved:?}"
+            );
+        }
+    }
+
+    /// The frame a layer was copied from, and a copied frame itself, take the ordinary
+    /// paste: above the original, and a duplicate beside, not a nesting.
+    #[test]
+    fn a_frame_holding_the_copy_takes_the_ordinary_paste() {
+        let F {
+            mut app,
+            ctx,
+            a,
+            b,
+            r,
+            ..
+        } = fixture();
+        app.session.selection.set_one(r);
+        app.copy_selection(&ctx);
+        app.session.selection.set_one(a);
+        assert!(
+            !app.paste_into_selected_frame(PASTE_OFFSET, true),
+            "its own frame"
+        );
+        app.session.selection.set_one(b);
+        app.copy_selection(&ctx);
+        assert!(
+            !app.paste_into_selected_frame(PASTE_OFFSET, true),
+            "the frame itself"
+        );
+    }
+
+    /// *Paste to replace* puts the copy where the target was — centred on it, in its
+    /// slot, even with the original moved since the copy — and takes the target away,
+    /// in one undo step.
+    /// flip: `clip_box` answering the copy-time box → fails at "centred on the target".
+    #[test]
+    fn paste_to_replace_takes_the_targets_place() {
+        let F {
+            mut app, ctx, r, q, ..
+        } = fixture();
+        let root = app.session.doc.first_page();
+        let slot = app
+            .session
+            .doc
+            .get(root)
+            .unwrap()
+            .children()
+            .iter()
+            .position(|c| *c == q);
+        app.session.selection.set_one(r);
+        app.copy_selection(&ctx);
+        // Moved after the copy: the aim must follow where the original is now.
+        assert!(
+            app.session
+                .commit(Transaction(vec![Operation::SetTransform {
+                    id: r,
+                    transform: Affine::translate((60.0, 80.0)),
+                }]))
+        );
+        app.session.selection.set_one(q);
+        app.replace_with_clipboard();
+        assert!(app.session.doc.get(q).is_none(), "the target is gone");
+        let copy = app
+            .session
+            .selection
+            .single()
+            .expect("the copy is selected");
+        assert_eq!(app.session.doc.get(copy).unwrap().parent(), Some(root));
+        assert_eq!(
+            app.session
+                .doc
+                .get(root)
+                .unwrap()
+                .children()
+                .iter()
+                .position(|c| *c == copy),
+            slot,
+            "in its slot"
+        );
+        let c = centre(&app, copy);
+        assert!(
+            (c - Point::new(1020.0, 1020.0)).hypot() < 1e-6,
+            "centred on the target: {c:?}"
+        );
+        app.undo();
+        assert!(app.session.doc.get(q).is_some() && app.session.doc.get(copy).is_none());
+    }
+}

@@ -2104,3 +2104,75 @@ mod select_same_tests {
         assert!(!selected(&app).contains(&frame));
     }
 }
+
+#[cfg(test)]
+mod clone_chain_tests {
+    use super::MastikApp;
+    use mastik_core::kurbo::{Affine, Point, Size};
+    use mastik_core::{Document, IdSource, NodeKind, Operation, Transaction};
+
+    /// `Ctrl+D` over two layers, the copies moved, then `Ctrl+D` again: the third pair
+    /// repeats the move, as a lone layer's run does.
+    /// flip: `clone_step` answering zero for more than one id → fails at the third pair.
+    #[test]
+    fn a_run_of_duplicates_repeats_its_step_for_several_layers() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = IdSource::new(0xD0D);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let [a, b] = [(); 2].map(|_| ids.mint());
+        for (i, id) in [a, b].into_iter().enumerate() {
+            doc.apply(&Transaction(vec![Operation::CreateNode {
+                id,
+                parent: root,
+                index: i,
+                kind: NodeKind::Rect {
+                    size: Size::new(10.0, 10.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((40.0 * i as f64, 0.0))),
+                name: None,
+            }]))
+            .expect("a rect");
+        }
+        app.session.adopt_document(doc, None);
+        let origins = |app: &MastikApp| {
+            let mut at: Vec<Point> = app
+                .session
+                .selection
+                .ids()
+                .iter()
+                .map(|&id| app.origin_of(id).expect("placed"))
+                .collect();
+            at.sort_by(|p, q| p.x.total_cmp(&q.x));
+            at
+        };
+        app.session.selection.set(vec![a, b]);
+        app.duplicate_selection();
+        assert_eq!(
+            origins(&app),
+            vec![Point::new(0.0, 0.0), Point::new(40.0, 0.0)],
+            "the first copies land in place"
+        );
+        let moved: Vec<Operation> = app
+            .session
+            .selection
+            .ids()
+            .iter()
+            .map(|&id| Operation::SetTransform {
+                id,
+                transform: Affine::translate((5.0, 15.0))
+                    * app.session.doc.get(id).unwrap().transform(),
+            })
+            .collect();
+        assert!(app.session.commit(Transaction(moved)));
+        app.duplicate_selection();
+        assert_eq!(
+            origins(&app),
+            vec![Point::new(10.0, 30.0), Point::new(50.0, 30.0)],
+            "the third pair repeats the move"
+        );
+    }
+}
