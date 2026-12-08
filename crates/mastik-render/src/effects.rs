@@ -915,6 +915,115 @@ pub fn shadow_shift(offset: kurbo::Vec2, scale: (f64, f64), to_local: kurbo::Aff
     (whole(x), whole(y))
 }
 
+/// One pass over a layer's own appearance, in device terms: what [`run`] does to
+/// the pixels and what `fx_gpu`'s planner dispatches. A new effect kind is read
+/// into a step in [`steps`] alone; each backend then says how it draws the step.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Step<'a> {
+    /// A texture, drawn through the layer's own space ([`texture`]).
+    Texture(&'a mastik_core::Texture),
+    /// A colour matrix: a `Filters` row folded by [`filter_matrix`].
+    Matrix([f32; 20]),
+    /// A layer blur whose radius changes along a ramp ([`progressive_blur`]).
+    Progressive(RampPlan),
+    /// A gaussian blur at these device deviations.
+    Blur(f32, f32),
+    /// An unsharp mask of `amount` over a blur at `sigma` ([`sharpen`]).
+    Sharpen { amount: f32, sigma: (f32, f32) },
+    /// Grain, drawn through the layer's own space ([`noise`]).
+    Noise(&'a mastik_core::Noise),
+}
+
+/// One shadow the layer casts, from its appearance once every [`Step`] has run.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cast<'a> {
+    pub shadow: &'a mastik_core::effect::Shadow,
+    /// An inner shadow, drawn over the layer; a drop shadow goes behind it.
+    pub inner: bool,
+    /// The offset in buffer pixels ([`shadow_shift`]).
+    pub shift: (i32, i32),
+}
+
+/// An effect stack read as passes, for a buffer drawn at `scale` whose pixel
+/// corners `to_local` maps into the layer's own space. [`Steps::look`] and then
+/// [`Steps::casts`] are §6.4's two stages in the order [`run`] runs them.
+#[derive(Clone, Copy)]
+pub struct Steps<'a> {
+    effects: &'a [Keyed<Effect>],
+    scale: (f64, f64),
+    to_local: kurbo::Affine,
+}
+
+/// Read `effects` as [`Steps`]. Hidden rows, and rows that would change no pixel,
+/// yield nothing; a background blur and a glass are drawn by the walk instead.
+pub fn steps(effects: &[Keyed<Effect>], scale: (f64, f64), to_local: kurbo::Affine) -> Steps<'_> {
+    Steps {
+        effects,
+        scale,
+        to_local,
+    }
+}
+
+impl<'a> Steps<'a> {
+    /// The appearance passes: every texture first, in list order, then the other
+    /// rows in list order.
+    pub fn look(&self) -> impl Iterator<Item = Step<'a>> + use<'a> {
+        let Self {
+            effects,
+            scale,
+            to_local,
+        } = *self;
+        let visible = effects.iter().filter(|e| e.visible);
+        let textures = visible.clone().filter_map(|e| match &e.kind {
+            EffectKind::Texture(t) if t.has_ink() => Some(Step::Texture(t)),
+            _ => None,
+        });
+        let rest = visible.filter_map(move |e| match &e.kind {
+            EffectKind::Filters(f) if !f.is_neutral() => Some(Step::Matrix(filter_matrix(f))),
+            EffectKind::LayerBlur {
+                radius,
+                ramp: Some(ramp),
+            } if ramp.end != *radius && radius.max(ramp.end) > 0.0 => {
+                Some(Step::Progressive(ramp_plan(*radius, ramp, scale, to_local)))
+            }
+            EffectKind::LayerBlur { radius, .. } if *radius > 0.0 => {
+                let (sx, sy) = device_sigma(*radius, scale.0, scale.1);
+                Some(Step::Blur(sx, sy))
+            }
+            EffectKind::Sharpen { amount, radius } if *amount > 0.0 && *radius > 0.0 => {
+                Some(Step::Sharpen {
+                    amount: *amount as f32,
+                    sigma: device_sigma(*radius, scale.0, scale.1),
+                })
+            }
+            EffectKind::Noise(n) if n.has_ink() => Some(Step::Noise(n)),
+            _ => None,
+        });
+        textures.chain(rest)
+    }
+
+    /// The shadows, in list order; one with no alpha casts nothing.
+    pub fn casts(&self) -> impl Iterator<Item = Cast<'a>> + use<'a> {
+        let Self {
+            effects,
+            scale,
+            to_local,
+        } = *self;
+        effects.iter().filter(|e| e.visible).filter_map(move |e| {
+            let (shadow, inner) = match &e.kind {
+                EffectKind::DropShadow(sh) => (sh, false),
+                EffectKind::InnerShadow(sh) => (sh, true),
+                _ => return None,
+            };
+            (shadow.color.components[3] > 0.0).then(|| Cast {
+                shadow,
+                inner,
+                shift: shadow_shift(shadow.offset, scale, to_local),
+            })
+        })
+    }
+}
+
 /// Apply a whole effect stack to a rasterized layer, in place.
 ///
 /// `scale` is device pixels per document unit along each axis, and `to_local`
@@ -956,32 +1065,18 @@ fn run_keeping(
     to_local: kurbo::Affine,
     layer: bool,
 ) {
-    for e in effects.iter().filter(|e| e.visible) {
-        if let EffectKind::Texture(t) = &e.kind
-            && t.has_ink()
-        {
-            texture(s, t, to_local);
-        }
-    }
-    for e in effects.iter().filter(|e| e.visible) {
-        match &e.kind {
-            EffectKind::Filters(f) if !f.is_neutral() => apply_matrix(s, &filter_matrix(f)),
-            EffectKind::LayerBlur {
-                radius,
-                ramp: Some(ramp),
-            } if ramp.end != *radius && radius.max(ramp.end) > 0.0 => {
-                progressive_blur(s, &ramp_plan(*radius, ramp, scale, to_local));
-            }
-            EffectKind::LayerBlur { radius, .. } if *radius > 0.0 => {
-                let (sx, sy) = device_sigma(*radius, scale.0, scale.1);
-                blur(s, sx, sy);
-            }
-            EffectKind::Sharpen { amount, radius } if *amount > 0.0 && *radius > 0.0 => {
-                let (sx, sy) = device_sigma(*radius, scale.0, scale.1);
-                sharpen(s, *amount as f32, sx, sy);
-            }
-            EffectKind::Noise(n) if n.has_ink() => noise(s, n, to_local),
-            _ => {}
+    let stack = steps(effects, scale, to_local);
+    for step in stack.look() {
+        match step {
+            Step::Texture(t) => texture(s, t, to_local),
+            Step::Matrix(m) => apply_matrix(s, &m),
+            Step::Progressive(plan) => progressive_blur(s, &plan),
+            Step::Blur(sx, sy) => blur(s, sx, sy),
+            Step::Sharpen {
+                amount,
+                sigma: (sx, sy),
+            } => sharpen(s, amount, sx, sy),
+            Step::Noise(n) => noise(s, n, to_local),
         }
     }
 
@@ -991,16 +1086,12 @@ fn run_keeping(
         true => graphic.clone(),
         false => vec![0; graphic.len()],
     };
-    for e in effects.iter().filter(|e| e.visible) {
-        let (sh, inner) = match &e.kind {
-            EffectKind::DropShadow(sh) => (sh, false),
-            EffectKind::InnerShadow(sh) => (sh, true),
-            _ => continue,
-        };
-        if sh.color.components[3] <= 0.0 {
-            continue;
-        }
-        let shift = shadow_shift(sh.offset, scale, to_local);
+    for Cast {
+        shadow: sh,
+        inner,
+        shift,
+    } in stack.casts()
+    {
         let layer = shadow_layer(&graphic, s.w, s.h, sh, scale, shift, inner);
         if inner {
             // On top of the accumulated result.
@@ -1209,20 +1300,9 @@ fn over(dst: &mut [u8], src: &[u8]) {
 /// layers of their own (`scene::paint_backdrop`, `scene::paint_rims`), not by a
 /// pass over the layer.
 pub fn any_ink(effects: &[Keyed<Effect>]) -> bool {
-    effects.iter().any(|e| {
-        e.visible
-            && match &e.kind {
-                EffectKind::DropShadow(s) | EffectKind::InnerShadow(s) => {
-                    s.color.components[3] > 0.0
-                }
-                EffectKind::LayerBlur { .. } => e.kind.larger_blur().is_some_and(|r| r > 0.0),
-                EffectKind::Sharpen { amount, radius } => *amount > 0.0 && *radius > 0.0,
-                EffectKind::Noise(n) => n.has_ink(),
-                EffectKind::Texture(t) => t.has_ink(),
-                EffectKind::BackgroundBlur { .. } | EffectKind::Glass(_) => false,
-                EffectKind::Filters(f) => !f.is_neutral(),
-            }
-    })
+    // Whether a row yields a step does not depend on the scale or the map.
+    let stack = steps(effects, (1.0, 1.0), kurbo::Affine::IDENTITY);
+    stack.look().next().is_some() || stack.casts().next().is_some()
 }
 
 /// Which of a glass's two layers a buffer is: what lies behind it, blurred,

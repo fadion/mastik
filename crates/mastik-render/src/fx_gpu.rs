@@ -952,41 +952,33 @@ impl Runner<'_> {
         );
         let mut cur = A;
         let mut alt = B;
-        // Every texture first, as `effects::run` runs them.
-        for e in effects.iter().filter(|e| e.visible) {
-            if let EffectKind::Texture(t) = &e.kind
-                && t.has_ink()
-            {
-                let t = t.clamped();
-                let mut p = run.lattice(
-                    t.seed,
-                    to_local,
-                    t.base_frequency(),
-                    [u32::from(t.detail), 1, 0, 0],
-                );
-                p.noise[8..12].copy_from_slice(&effects::texture_step(to_local, t.scale()));
-                run.slot(Pass::Texture, cur, cur, alt, p);
-                std::mem::swap(&mut cur, &mut alt);
-            }
-        }
-        for e in effects.iter().filter(|e| e.visible) {
-            match &e.kind {
-                EffectKind::Filters(f) if !f.is_neutral() => {
+        let stack = effects::steps(effects, scale, to_local);
+        for step in stack.look() {
+            match step {
+                effects::Step::Texture(t) => {
+                    let t = t.clamped();
+                    let mut p = run.lattice(
+                        t.seed,
+                        to_local,
+                        t.base_frequency(),
+                        [u32::from(t.detail), 1, 0, 0],
+                    );
+                    p.noise[8..12].copy_from_slice(&effects::texture_step(to_local, t.scale()));
+                    run.slot(Pass::Texture, cur, cur, alt, p);
+                    std::mem::swap(&mut cur, &mut alt);
+                }
+                effects::Step::Matrix(matrix) => {
                     let p = Params {
-                        matrix: effects::filter_matrix(f),
+                        matrix,
                         ..Default::default()
                     };
                     run.slot(Pass::Matrix, cur, cur, alt, p);
                     std::mem::swap(&mut cur, &mut alt);
                 }
-                EffectKind::LayerBlur {
-                    radius,
-                    ramp: Some(ramp),
-                } if ramp.end != *radius && radius.max(ramp.end) > 0.0 => {
+                effects::Step::Progressive(plan) => {
                     // `effects::progressive_blur`: the layer kept aside in
                     // `GRAPHIC`, free until the shadows' stage, each rung blurred
                     // from it in `O0`/`O1` and mixed into `cur`.
-                    let plan = effects::ramp_plan(*radius, ramp, scale, to_local);
                     run.slot(Pass::Copy, cur, cur, GRAPHIC, Params::default());
                     run.blur_rung(&mut cur, &mut alt, plan.sigmas[0]);
                     for (i, sigma) in plan.sigmas.iter().enumerate().skip(1) {
@@ -1011,15 +1003,14 @@ impl Runner<'_> {
                         std::mem::swap(&mut cur, &mut alt);
                     }
                 }
-                EffectKind::LayerBlur { radius, .. } if *radius > 0.0 => {
-                    let (sx, sy) = effects::device_sigma(*radius, scale.0, scale.1);
-                    run.blur(&mut cur, &mut alt, sx, sy);
-                }
-                EffectKind::Sharpen { amount, radius } if *amount > 0.0 && *radius > 0.0 => {
+                effects::Step::Blur(sx, sy) => run.blur(&mut cur, &mut alt, sx, sy),
+                effects::Step::Sharpen {
+                    amount,
+                    sigma: (sx, sy),
+                } => {
                     // The layer kept aside in `O0`, free until the shadows'
                     // stage, while its copy is blurred in place.
                     run.slot(Pass::Copy, cur, cur, O0, Params::default());
-                    let (sx, sy) = effects::device_sigma(*radius, scale.0, scale.1);
                     // `effects::sharpen`'s choice of grid.
                     let k = crate::budget::shadow_downscale(f64::from(sx.max(sy)));
                     if k > 1 {
@@ -1028,13 +1019,13 @@ impl Runner<'_> {
                         run.blur(&mut cur, &mut alt, sx, sy);
                     }
                     let p = Params {
-                        amount: *amount as f32,
+                        amount,
                         ..Default::default()
                     };
                     run.slot(Pass::Sharpen, O0, cur, alt, p);
                     std::mem::swap(&mut cur, &mut alt);
                 }
-                EffectKind::Noise(n) if n.has_ink() => {
+                effects::Step::Noise(n) => {
                     let n = n.clamped();
                     let mut p = run.lattice(
                         n.seed,
@@ -1055,7 +1046,6 @@ impl Runner<'_> {
                     run.slot(Pass::Noise, cur, cur, alt, p);
                     std::mem::swap(&mut cur, &mut alt);
                 }
-                _ => {}
             }
         }
 
@@ -1073,18 +1063,14 @@ impl Runner<'_> {
         }
 
         // --- the shadows, cast from that ------------------------------------
-        for e in effects.iter().filter(|e| e.visible) {
-            let (sh, inner) = match &e.kind {
-                EffectKind::DropShadow(sh) => (sh, false),
-                EffectKind::InnerShadow(sh) => (sh, true),
-                _ => continue,
-            };
-            if sh.color.components[3] <= 0.0 {
-                continue;
-            }
-            // Rounded on the host by the CPU's own function, so the two backends
-            // shift by the same whole number of pixels.
-            let off = effects::shadow_shift(sh.offset, scale, to_local);
+        // `off` is rounded on the host by the CPU's own `effects::shadow_shift`, so
+        // the two backends shift by the same whole number of pixels.
+        for effects::Cast {
+            shadow: sh,
+            inner,
+            shift: off,
+        } in stack.casts()
+        {
             // `inner` does not reach this pass: the silhouette is the graphic's
             // alpha for both kinds and the complement happens at `Pass::Tint`, so
             // every pass between reads outside the buffer as transparent.
