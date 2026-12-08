@@ -10,15 +10,16 @@ use super::writes::{READ_ONLY, commit};
 use super::{Answer, Documents, required};
 use crate::kits::index::{KitEntry, kits_in};
 use crate::kits::picker::{Source, build_placement};
-use crate::kits::updates::{stack_local, waiting};
+use crate::kits::publish::{left_out_named, left_out_said, tiles_outside_said};
+use crate::kits::updates::{
+    not_accepted_words, prepare_accept, read_published, real_name, stack_local, waiting,
+};
 use crate::library::state::Library;
 use crate::session::EditorSession;
-use mastik_core::kit::{KitError, Published};
 use mastik_core::{Document, NodeId};
 use mastik_mcp::queue::Call;
 use serde_json::{Value, json};
 use std::path::Path;
-use std::sync::Arc;
 
 /// The Phase 4 tools that need no current document.
 pub(super) const WITHOUT_DOCUMENT: [&str; 3] = ["list_documents", "list_kits", "create_document"];
@@ -38,70 +39,6 @@ pub(super) fn by(client: &str) -> String {
     match client.trim() {
         "" => " · by an agent".to_owned(),
         c => format!(" · by {c}"),
-    }
-}
-
-/// Each prototype action a publish leaves out of the kit's mains, named by its
-/// main and the action: *Card's Navigate to Checkout*.
-pub(crate) fn left_out_named(doc: &Document, left: &[mastik_core::kit::LeftOut]) -> Vec<String> {
-    use mastik_core::prototype::Action;
-    let name = |id: NodeId| match crate::private::layer(doc, id) {
-        n if n.is_empty() => "a missing layer".to_owned(),
-        n => n.into_owned(),
-    };
-    let table_name = |id| {
-        doc.data_set(id)
-            .map_or_else(|| "a missing table".to_owned(), |d| d.name.clone())
-    };
-    left.iter()
-        .map(|l| {
-            let action = match &l.action {
-                Action::Navigate { to, .. } => format!("Navigate to {}", name(*to)),
-                Action::OpenOverlay { overlay, .. } => format!("Open overlay {}", name(*overlay)),
-                Action::SwapOverlay { overlay, .. } => format!("Swap overlay {}", name(*overlay)),
-                Action::ScrollTo { layer, .. } => format!("Scroll to {}", name(*layer)),
-                Action::ChangeState { instance, .. } => {
-                    format!("Change state of {}", name(*instance))
-                }
-                Action::AddRow { table, .. } => format!("Add row to {}", table_name(*table)),
-                Action::EditRow { table, .. } => format!("Edit row of {}", table_name(*table)),
-                Action::DeleteRow { table, .. } => {
-                    format!("Delete row of {}", table_name(*table))
-                }
-                // The rest are left out for a table they read, or a trigger.
-                _ => "action".to_owned(),
-            };
-            format!("{}'s {action}", name(l.main))
-        })
-        .collect()
-}
-
-/// The publish line's tail for the layers `kit::tiles_outside` answers: empty when
-/// none. Their patterns tile a layer no consumer gets, so they draw nothing there.
-pub(crate) fn tiles_outside_said(doc: &Document, ids: &[NodeId]) -> String {
-    match ids {
-        [] => String::new(),
-        [one] => format!(
-            " · {}'s pattern tiles a layer outside its component, so it draws nothing in other documents",
-            crate::private::layer(doc, *one)
-        ),
-        many => format!(
-            " · {} pattern fills tile layers outside their components, so they draw nothing in other documents",
-            many.len()
-        ),
-    }
-}
-
-/// The publish line's tail for the actions [`left_out_named`] names: empty when
-/// none, since a kit's main carries only what happens inside it.
-pub(crate) fn left_out_said(named: &[String]) -> String {
-    match named {
-        [] => String::new(),
-        [one] => format!(" · left out {one}, whose target is outside the component"),
-        many => format!(
-            " · left out {}, whose targets are outside their components",
-            many.join(", ")
-        ),
     }
 }
 
@@ -169,12 +106,6 @@ fn documents(lib: &Library) -> Value {
     json!({ "documents": list })
 }
 
-/// A kit's name as its file has it, not as private mode draws it.
-pub(crate) fn real_name(lib: &Library, k: &KitEntry) -> String {
-    lib.entry_at(&k.path)
-        .map_or_else(|| k.name.clone(), |e| e.display_name())
-}
-
 fn kit_json(lib: &Library, k: &KitEntry) -> Value {
     json!({
         "id": k.id,
@@ -214,21 +145,6 @@ fn find_kit(lib: &Library, doc: &Document, wanted: &str) -> Result<KitEntry, Str
                 .join(", ")
         )),
     }
-}
-
-/// `k`'s published state and the version its file says it published (§15
-/// D1023: the scan's number may be older than the file read).
-fn read_published(lib: &Library, k: &KitEntry) -> Result<(u32, Arc<Published>), String> {
-    let name = real_name(lib, k);
-    let doc = std::fs::read(&k.path)
-        .ok()
-        .and_then(|b| mastik_core::io::load(&b).ok())
-        .ok_or_else(|| format!("{name} could not be read"))?;
-    let version = doc.meta().kit.as_ref().map_or(0, |m| m.version);
-    let published = doc
-        .published()
-        .ok_or_else(|| format!("{name} has published nothing yet"))?;
-    Ok((version, Arc::new(published.clone())))
 }
 
 /// A kit's published components, variables and styles: what `insert_from_kit`
@@ -306,91 +222,6 @@ fn insert(s: &mut EditorSession, lib: &Library, call: &Call) -> Result<Answer, S
     }
     commit(s, &call.client, &call.tool, tx)?;
     Ok(Answer::Json(json!({ "created": [instance.to_wire()] })))
-}
-
-/// The kit updates waiting in a document, built and not yet committed: what
-/// `accept_kit_updates` and `mastik kit update` both commit.
-pub(crate) struct Accepted {
-    /// Each kit taken and the version it was taken at, by name as its file has it.
-    pub kits: Vec<(String, String, u32)>,
-    /// The whole update, the mains made local stacked beside the page's content.
-    pub tx: mastik_core::Transaction,
-    pub changed: Vec<NodeId>,
-    pub removed: Vec<NodeId>,
-    pub made_local: Vec<NodeId>,
-}
-
-/// Why [`prepare_accept`] built nothing.
-pub(crate) enum NotAccepted {
-    /// A kit's file could not be read, or has published nothing.
-    Unreadable(String),
-    /// The core update refused, and whether a kit was picked out of several waiting.
-    Kit(KitError, bool),
-}
-
-/// The update of every waiting kit, or of the kit with id `only`, as one
-/// transaction against `s`'s document and page; `None` when nothing waits.
-pub(crate) fn prepare_accept(
-    s: &mut EditorSession,
-    lib: &Library,
-    only: Option<&str>,
-) -> Result<Option<Accepted>, NotAccepted> {
-    let all = waiting(&s.doc, lib, false);
-    let chosen: Vec<_> = all
-        .iter()
-        .filter(|w| only.is_none_or(|k| k == w.kit.id))
-        .collect();
-    if chosen.is_empty() {
-        return Ok(None);
-    }
-    let mut loaded = Vec::new();
-    for w in &chosen {
-        // Nothing is applied while one kit cannot be read: kits reach each
-        // other's mains, so a partial accept is the riskier answer.
-        let (version, p) = read_published(lib, &w.kit).map_err(NotAccepted::Unreadable)?;
-        loaded.push((w.kit.id.clone(), real_name(lib, &w.kit), version, p));
-    }
-    let kits: Vec<(&str, u32, &Published)> = loaded
-        .iter()
-        .map(|(k, _, v, p)| (k.as_str(), *v, p.as_ref()))
-        .collect();
-    let page = s.page;
-    let content = s.preview_world_bounds(page);
-    let update = mastik_core::kit::update_all(&s.doc, &mut s.ids, page, &kits)
-        .map_err(|e| NotAccepted::Kit(e, only.is_some() && all.len() > 1))?;
-    let mut tx = update.tx;
-    tx.0.extend(stack_local(&s.doc, &tx, &update.made_local, content));
-    Ok(Some(Accepted {
-        kits: loaded.into_iter().map(|(k, n, v, _)| (k, n, v)).collect(),
-        tx,
-        changed: update.changed,
-        removed: update.removed,
-        made_local: update.made_local,
-    }))
-}
-
-/// What a refused kit update says, in the window's words (`kits::updates`).
-/// `whole` is how to accept every kit's update instead, in the caller's terms.
-pub(crate) fn not_accepted_words(doc: &Document, why: NotAccepted, whole: &str) -> String {
-    match why {
-        NotAccepted::Unreadable(why) => format!("Nothing was updated: {why}"),
-        NotAccepted::Kit(KitError::NeedsUpdate(_) | KitError::Modes(_), true) => {
-            format!("This update needs another kit's too; accept every kit's by {whole}")
-        }
-        NotAccepted::Kit(KitError::NeedsUpdate(_) | KitError::Modes(_), false) => {
-            "This update needs a newer version of another kit it uses, which is not in your \
-             library"
-                .to_owned()
-        }
-        NotAccepted::Kit(KitError::Circular(own), _) => {
-            let own = doc.get(own).map_or("component", |n| n.name());
-            format!("This update uses this kit's own {own}, so it cannot be taken here")
-        }
-        NotAccepted::Kit(..) => {
-            "The kit update could not be applied — its published components are incomplete"
-                .to_owned()
-        }
-    }
 }
 
 /// Accept the waiting updates, every kit's or one's, in one undo step.
@@ -673,7 +504,7 @@ mod tests {
     /// components" → fails at "names the component".
     #[test]
     fn a_refused_update_says_what_the_window_says() {
-        use super::{NotAccepted, not_accepted_words};
+        use crate::kits::updates::{NotAccepted, not_accepted_words};
         use mastik_core::kit::KitError;
         let mut ids = mastik_core::IdSource::new(0x4C);
         let page = ids.mint();

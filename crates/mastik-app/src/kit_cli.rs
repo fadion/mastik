@@ -7,8 +7,8 @@
 //! atomically over itself. A *Later* told in the app is a person's, on one
 //! machine, and does not hold the command back.
 
+use crate::kits::updates::{Accepted, not_accepted_words, prepare_accept, real_name};
 use crate::library::state::Library;
-use crate::mcp::kits::{Accepted, not_accepted_words, prepare_accept, real_name};
 use crate::session::EditorSession;
 
 /// What `mastik kit` takes, for its refusals and `help kit`.

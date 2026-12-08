@@ -1139,6 +1139,120 @@ enum RowClick {
     Review(super::summary::ReviewAct),
 }
 
+/// A kit's name as its file has it, not as private mode draws it.
+pub(crate) fn real_name(lib: &crate::library::state::Library, k: &KitEntry) -> String {
+    lib.entry_at(&k.path)
+        .map_or_else(|| k.name.clone(), |e| e.display_name())
+}
+
+/// `k`'s published state and the version its file says it published (§15
+/// D1023: the scan's number may be older than the file read).
+pub(crate) fn read_published(
+    lib: &crate::library::state::Library,
+    k: &KitEntry,
+) -> Result<(u32, std::sync::Arc<mastik_core::kit::Published>), String> {
+    let name = real_name(lib, k);
+    let doc = std::fs::read(&k.path)
+        .ok()
+        .and_then(|b| mastik_core::io::load(&b).ok())
+        .ok_or_else(|| format!("{name} could not be read"))?;
+    let version = doc.meta().kit.as_ref().map_or(0, |m| m.version);
+    let published = doc
+        .published()
+        .ok_or_else(|| format!("{name} has published nothing yet"))?;
+    Ok((version, std::sync::Arc::new(published.clone())))
+}
+
+/// The kit updates waiting in a document, built and not yet committed: what
+/// an agent's `accept_kit_updates` and `mastik kit update` both commit.
+pub(crate) struct Accepted {
+    /// Each kit taken and the version it was taken at, by name as its file has it.
+    pub kits: Vec<(String, String, u32)>,
+    /// The whole update, the mains made local stacked beside the page's content.
+    pub tx: mastik_core::Transaction,
+    pub changed: Vec<NodeId>,
+    pub removed: Vec<NodeId>,
+    pub made_local: Vec<NodeId>,
+}
+
+/// Why [`prepare_accept`] built nothing.
+pub(crate) enum NotAccepted {
+    /// A kit's file could not be read, or has published nothing.
+    Unreadable(String),
+    /// The core update refused, and whether a kit was picked out of several waiting.
+    Kit(mastik_core::kit::KitError, bool),
+}
+
+/// The update of every waiting kit, or of the kit with id `only`, as one
+/// transaction against `s`'s document and page; `None` when nothing waits.
+pub(crate) fn prepare_accept(
+    s: &mut crate::session::EditorSession,
+    lib: &crate::library::state::Library,
+    only: Option<&str>,
+) -> Result<Option<Accepted>, NotAccepted> {
+    let all = waiting(&s.doc, lib, false);
+    let chosen: Vec<_> = all
+        .iter()
+        .filter(|w| only.is_none_or(|k| k == w.kit.id))
+        .collect();
+    if chosen.is_empty() {
+        return Ok(None);
+    }
+    let mut loaded = Vec::new();
+    for w in &chosen {
+        // Nothing is applied while one kit cannot be read: kits reach each
+        // other's mains, so a partial accept is the riskier answer.
+        let (version, p) = read_published(lib, &w.kit).map_err(NotAccepted::Unreadable)?;
+        loaded.push((w.kit.id.clone(), real_name(lib, &w.kit), version, p));
+    }
+    let kits: Vec<(&str, u32, &mastik_core::kit::Published)> = loaded
+        .iter()
+        .map(|(k, _, v, p)| (k.as_str(), *v, p.as_ref()))
+        .collect();
+    let page = s.page;
+    let content = s.preview_world_bounds(page);
+    let update = mastik_core::kit::update_all(&s.doc, &mut s.ids, page, &kits)
+        .map_err(|e| NotAccepted::Kit(e, only.is_some() && all.len() > 1))?;
+    let mut tx = update.tx;
+    tx.0.extend(stack_local(&s.doc, &tx, &update.made_local, content));
+    Ok(Some(Accepted {
+        kits: loaded.into_iter().map(|(k, n, v, _)| (k, n, v)).collect(),
+        tx,
+        changed: update.changed,
+        removed: update.removed,
+        made_local: update.made_local,
+    }))
+}
+
+/// What a refused kit update says, in the window's words. `whole` is how to
+/// accept every kit's update instead, in the caller's terms.
+pub(crate) fn not_accepted_words(
+    doc: &mastik_core::Document,
+    why: NotAccepted,
+    whole: &str,
+) -> String {
+    use mastik_core::kit::KitError;
+    match why {
+        NotAccepted::Unreadable(why) => format!("Nothing was updated: {why}"),
+        NotAccepted::Kit(KitError::NeedsUpdate(_) | KitError::Modes(_), true) => {
+            format!("This update needs another kit's too; accept every kit's by {whole}")
+        }
+        NotAccepted::Kit(KitError::NeedsUpdate(_) | KitError::Modes(_), false) => {
+            "This update needs a newer version of another kit it uses, which is not in your \
+             library"
+                .to_owned()
+        }
+        NotAccepted::Kit(KitError::Circular(own), _) => {
+            let own = doc.get(own).map_or("component", |n| n.name());
+            format!("This update uses this kit's own {own}, so it cannot be taken here")
+        }
+        NotAccepted::Kit(..) => {
+            "The kit update could not be applied — its published components are incomplete"
+                .to_owned()
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use crate::app::MastikApp;

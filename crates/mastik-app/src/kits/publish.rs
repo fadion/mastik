@@ -372,11 +372,11 @@ impl MastikApp {
         self.finish_text_first();
         let changes = self.kit_changes();
         // Read before the publish, as the MCP's `publish_kit` reads it.
-        let left = crate::mcp::kits::left_out_named(
+        let left = left_out_named(
             &self.session.doc,
             &mastik_core::kit::left_out(&self.session.doc),
         );
-        let untiled = crate::mcp::kits::tiles_outside_said(
+        let untiled = tiles_outside_said(
             &self.session.doc,
             &mastik_core::kit::tiles_outside(&self.session.doc),
         );
@@ -389,10 +389,8 @@ impl MastikApp {
         }
         let name = self.shown_title();
         let said = published_said(&name, done.version, changes.as_ref(), &done.carried);
-        self.session.info(format!(
-            "{said}{}{untiled}",
-            crate::mcp::kits::left_out_said(&left)
-        ));
+        self.session
+            .info(format!("{said}{}{untiled}", left_out_said(&left)));
     }
 }
 
@@ -598,6 +596,70 @@ fn item_row(ui: &mut egui::Ui, doc: &Document, id: NodeId, aside: Option<&str>) 
     );
     if cut {
         resp.on_hover_text(name.as_ref());
+    }
+}
+
+/// Each prototype action a publish leaves out of the kit's mains, named by its
+/// main and the action: *Card's Navigate to Checkout*.
+pub(crate) fn left_out_named(doc: &Document, left: &[mastik_core::kit::LeftOut]) -> Vec<String> {
+    use mastik_core::prototype::Action;
+    let name = |id: NodeId| match crate::private::layer(doc, id) {
+        n if n.is_empty() => "a missing layer".to_owned(),
+        n => n.into_owned(),
+    };
+    let table_name = |id| {
+        doc.data_set(id)
+            .map_or_else(|| "a missing table".to_owned(), |d| d.name.clone())
+    };
+    left.iter()
+        .map(|l| {
+            let action = match &l.action {
+                Action::Navigate { to, .. } => format!("Navigate to {}", name(*to)),
+                Action::OpenOverlay { overlay, .. } => format!("Open overlay {}", name(*overlay)),
+                Action::SwapOverlay { overlay, .. } => format!("Swap overlay {}", name(*overlay)),
+                Action::ScrollTo { layer, .. } => format!("Scroll to {}", name(*layer)),
+                Action::ChangeState { instance, .. } => {
+                    format!("Change state of {}", name(*instance))
+                }
+                Action::AddRow { table, .. } => format!("Add row to {}", table_name(*table)),
+                Action::EditRow { table, .. } => format!("Edit row of {}", table_name(*table)),
+                Action::DeleteRow { table, .. } => {
+                    format!("Delete row of {}", table_name(*table))
+                }
+                // The rest are left out for a table they read, or a trigger.
+                _ => "action".to_owned(),
+            };
+            format!("{}'s {action}", name(l.main))
+        })
+        .collect()
+}
+
+/// The publish line's tail for the layers `kit::tiles_outside` answers: empty when
+/// none. Their patterns tile a layer no consumer gets, so they draw nothing there.
+pub(crate) fn tiles_outside_said(doc: &Document, ids: &[NodeId]) -> String {
+    match ids {
+        [] => String::new(),
+        [one] => format!(
+            " · {}'s pattern tiles a layer outside its component, so it draws nothing in other documents",
+            crate::private::layer(doc, *one)
+        ),
+        many => format!(
+            " · {} pattern fills tile layers outside their components, so they draw nothing in other documents",
+            many.len()
+        ),
+    }
+}
+
+/// The publish line's tail for the actions [`left_out_named`] names: empty when
+/// none, since a kit's main carries only what happens inside it.
+pub(crate) fn left_out_said(named: &[String]) -> String {
+    match named {
+        [] => String::new(),
+        [one] => format!(" · left out {one}, whose target is outside the component"),
+        many => format!(
+            " · left out {}, whose targets are outside their components",
+            many.join(", ")
+        ),
     }
 }
 
