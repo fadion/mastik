@@ -260,8 +260,7 @@ mastik-app/src/
 ├─ minimap.rs       the minimap card at the canvas's bottom left (app-canvas-chrome.md)
 ├─ size_preview.rs  the size preview card in the minimap's corner; renders on a worker (app-canvas-chrome.md)
 ├─ path_bar.rs      the path bar beside the rail while points are edited or the pen or pencil is armed (app-pen-and-nodes.md); the warp bar and card in its place (tools.md)
-├─ cleanup.rs       the path bar's Clean up card: simplify, remove or add points, smooth (app-pen-and-nodes.md)
-├─ distort.rs       the path bar's Distort card: roughen, zig-zag, pucker or bloat (app-pen-and-nodes.md)
+├─ cards/           the tool cards and popovers that rework the selection: cleanup.rs the path bar's Clean up card, simplify, remove or add points, smooth (app-pen-and-nodes.md); distort.rs the path bar's Distort card, roughen, zig-zag, pucker or bloat (app-pen-and-nodes.md); trace.rs *Trace image…*, the card that turns a picture layer into filled paths (images.md); apply_brush.rs, blend.rs (app-booleans.md); repeat.rs, warp.rs (tools.md); pixel_fit.rs the canvas's Pixel-fit; retouch.rs spot heal and clone (app-image-editing.md)
 ├─ combs.rs         curvature combs on the edited path or the pen's run: teeth, join diagnostics, the Combs card (app-pen-and-nodes.md)
 ├─ mirror.rs        mirror while drawing: the axes, the joining rule, the canvas axes and the flyout; a mirrored path kept symmetric under point editing (app-pen-and-nodes.md)
 ├─ rail.rs          the tool rail's grouped slots and their members' row (tools.md)
@@ -278,7 +277,6 @@ mastik-app/src/
 ├─ vision.rs        vision simulation mode: the target frame, its device region, the bar, severity slider and condition menu (app-canvas-chrome.md)
 ├─ colour_review.rs colour review: the card listing near-identical colours and merging each group (app-canvas-chrome.md)
 ├─ system_health.rs system health: the card reading how much is bound to the design system and what is left to tidy (app-canvas-chrome.md)
-├─ trace.rs         *Trace image…*: the card that turns a picture layer into filled paths (images.md)
 ├─ spell/           spell check while editing text: the OS's checker on a worker, one arm per platform (text.md)
 ├─ spacing.rs       spacing handles: a flex or grid container's gaps and padding dragged on the canvas
 ├─ loose_spacing.rs spacing handles on a loose selection in a row, column or grid: gaps dragged, layers reordered (layout.md)

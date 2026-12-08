@@ -740,7 +740,7 @@ worded for the scope that plan was made for (`Plan::scope`).
 ## Clean up (`clean_up_box.rs`, `mastik_core::clean_up`)
 
 A box that takes away what a design no longer shows, in the selection, the page or every page, as
-one undo step. *Clean up* is also the path bar's card (`cleanup.rs`, `app-pen-and-nodes.md`): the
+one undo step. *Clean up* is also the path bar's card (`cards/cleanup.rs`, `app-pen-and-nodes.md`): the
 same act at the scale of one path's points, so the two share the name and `MAGIC_WAND`. Opening
 either closes the other, so the two never show together.
 

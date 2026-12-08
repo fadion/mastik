@@ -415,7 +415,7 @@ stays live.
   and the group's; one in another parent, or past a mask, stays where it is, since the move would
   give it or take away a clip, an opacity or a mode.
 
-### The card (`blend.rs`)
+### The card (`cards/blend.rs`)
 
 `menu::Item::BlendShapes`, *Blend shapes…*, glyph `blend-shapes` (a small circle growing into a
 square through a rounded step), group Structure, no chord; palette aliases morph, tween, steps,
@@ -563,7 +563,7 @@ path, the brush or the options change. *Bake into paths* instead computes it onc
 - **Writers that cannot draw it live** take `live_brush::baked_view`, a copy of the document with
   the brushes baked (`export.md`).
 
-### The card (`apply_brush.rs`)
+### The card (`cards/apply_brush.rs`)
 
 `menu::Item::ApplyBrush`, *Apply brush…*, glyph `brush` (a brushstroke pointed at both ends),
 group Structure, no chord; palette aliases art brush, scatter brush, along a path, bend. In the

@@ -161,7 +161,7 @@ A picture sits in its frame by a fit: `ImageFit` on `ImageRef`, resolved by `Ima
 - **SVG is refused, not rasterized**, sniffed by `svg_in::looks_like_svg` (the single predicate; `import::vector::looks_like_svg` is only the byte adapter with a 512-byte cap and lossy decode). It skips an XML declaration and leading comments, and refuses a BOM deliberately (open question, wants a real file).
 - **A refusal says which thing went wrong and carries the numbers** (`import::picture::ImageRefusal`): unreadable vs. a good picture refused by a bound (e.g. "panorama.png is 70000 x 100; the largest Mastik can draw is 65535 on a side"). `TooMuchPixelData` gets its own sentence. Multi-file failures get one sentence per file. A pasted picture that will not read says only *The pasted picture could not be read* (the bytes are the app's own encode).
 
-## Trace image (`mastik_core::trace`, the app's `trace.rs`)
+## Trace image (`mastik_core::trace`, the app's `cards/trace.rs`)
 
 *Trace image…* turns a picture layer into filled paths. The tracer is written in-house, with no dependency. Three steps, each its own function so the card can show the middle one; paths come out in raster pixels, `(0, 0)` the raster's top-left.
 

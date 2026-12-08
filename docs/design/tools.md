@@ -708,7 +708,7 @@ delta. Each application is one undo step, *Transform again*; the status says *Ro
   *Skew 10°*). With nothing learnt it is dim with *Move, rotate or scale something first*; with
   nothing selected, *Select a layer first*.
 
-### Repeat (`repeat.rs`, `mastik_core::repeat`)
+### Repeat (`cards/repeat.rs`, `mastik_core::repeat`)
 
 Copies of the selection turned step by step about one point, stepped along a line or tiled in a
 grid, committed grouped with the originals. The three ways are `repeat::Pattern`'s `Ring`, `Line` and
@@ -806,7 +806,7 @@ committing puts it back down only if the card raised it (`RepeatCard::raised_piv
   a main or an instance root, on, *Copies of a component are linked already*; otherwise off, with
   *Create component*'s reason (`repeat::why_not_linked` decides which).
 
-### Warp (`warp.rs`, `mastik_core::warp`)
+### Warp (`cards/warp.rs`, `mastik_core::warp`)
 
 An envelope round the selection's world box, bent on the canvas and baked into plain paths. Nothing
 stays live. The box (`warp::bounds`) is the union of the outlines that are warped, not of the

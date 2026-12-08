@@ -90,15 +90,13 @@
 
 mod again;
 mod app;
-mod apply_brush;
 mod assets;
 mod assistant;
 mod batch_rename;
-mod blend;
 mod canvas;
+mod cards;
 mod cheatsheet;
 mod clean_up_box;
-mod cleanup;
 mod cli;
 mod colour_review;
 mod colour_text;
@@ -109,7 +107,6 @@ mod contrast;
 mod control_audit;
 mod cursor;
 mod data;
-mod distort;
 mod export;
 mod eyedropper;
 mod fill_box;
@@ -147,7 +144,6 @@ mod path_bar;
 mod pencil;
 mod phone;
 mod pictures;
-mod pixel_fit;
 mod platform;
 mod player;
 mod prefs;
@@ -156,8 +152,6 @@ mod private;
 mod prototype_export;
 mod rail;
 mod reader;
-mod repeat;
-mod retouch;
 mod rulers;
 mod scripts;
 mod session;
@@ -173,13 +167,14 @@ mod theme;
 mod thumbs;
 mod tokens_import;
 mod tools;
-mod trace;
 mod ui;
 mod versions;
 mod view;
 mod vision;
-mod warp;
 mod width_handles;
+
+// Temporary: the old top-level paths of the modules moved into directories.
+pub(crate) use cards::{apply_brush, blend, cleanup, distort, repeat, retouch, trace, warp};
 
 use cli::doc::{diff_files, parse_diff, parse_merge, run_merge};
 use cli::export::{EXPORT_USAGE, OneOff, parse_export, run_export, run_export_all};
