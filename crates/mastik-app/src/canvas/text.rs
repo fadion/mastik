@@ -602,3 +602,859 @@ impl MastikApp {
         self.session.set_session_preview(&tx, shaped);
     }
 }
+
+#[cfg(test)]
+mod empty_text_session_tests {
+    //! Which text nodes an empty close removes: only a node the session created,
+    //! not any node whose original content was already empty.
+
+    use super::*;
+
+    fn text_kind() -> NodeKind {
+        let parts = mastik_core::TextParts::default();
+        NodeKind::Text {
+            content: "hello".into(),
+            style: Box::new(parts.style.clone()),
+            spans: parts.spans.clone(),
+            para_spans: parts.para_spans.clone(),
+            paragraph: parts.paragraph.clone(),
+            block: parts.block,
+            sizing: parts.sizing,
+            on_path: None,
+            on_path_flip: false,
+            on_path_offset: 0.0,
+        }
+    }
+
+    fn app_with_a_text(ctx: &egui::Context) -> (MastikApp, NodeId) {
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = mastik_core::IdSource::new(0x7E);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let id = ids.mint();
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id,
+            parent: root,
+            index: 0,
+            kind: text_kind(),
+            transform: None,
+            name: None,
+        }]))
+        .expect("build the fixture");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(id);
+        (app, id)
+    }
+
+    fn content_of(app: &MastikApp, id: NodeId) -> Option<String> {
+        let NodeKind::Text { content, .. } = app.session.doc.get(id)?.kind() else {
+            return None;
+        };
+        Some(content.clone())
+    }
+
+    /// A layer emptied in an earlier session survives an open-and-close with nothing
+    /// typed; a node created by the session and left empty is still removed (the control).
+    /// flip: `session.created` back to `session.original.0.is_empty()` → fails at "the layer survives a second session that typed nothing".
+    #[test]
+    fn a_layer_emptied_in_an_earlier_session_is_not_deleted_by_opening_it() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with_a_text(&ctx);
+
+        app.begin_edit_text(Some(id), None);
+        {
+            let s = app.text.as_mut().expect("a session");
+            s.editor.select_all();
+            s.editor.backspace();
+        }
+        app.finish_text_edit();
+        assert_eq!(
+            content_of(&app, id).as_deref(),
+            Some(""),
+            "session 1: emptying a layer leaves it in the document"
+        );
+        let depth = app.session.history.undo_depth();
+        assert!(depth >= 1, "session 1: and it is an edit, not a no-op");
+
+        app.begin_edit_text(Some(id), None);
+        app.finish_text_edit();
+        assert_eq!(
+            content_of(&app, id).as_deref(),
+            Some(""),
+            "the layer survives a second session that typed nothing"
+        );
+        assert_eq!(
+            app.session.history.undo_depth(),
+            depth,
+            "and no undo step is spent"
+        );
+
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = mastik_core::IdSource::new(0x7F);
+        let root = ids.mint();
+        app.session.adopt_document(Document::new(root), None);
+        app.session.ids = ids;
+        app.tool = Tool::Text;
+        app.begin_text(Point::new(10.0, 10.0));
+        let made = app.text.as_ref().expect("a session on a new node").id;
+        assert!(
+            app.text.as_ref().is_some_and(|s| s.created),
+            "control fixture: the Text tool's click creates the node it opens"
+        );
+        app.finish_text_edit();
+        assert!(
+            app.session.doc.get(made).is_none(),
+            "control: a node created and left empty is still removed"
+        );
+    }
+
+    /// The Text tool's click starts a layer in the Settings default font, and in
+    /// Inter once that font is known to be missing.
+    /// flip: `begin_text` back on `FontService::default_text_parts` → fails at "in
+    /// the default font".
+    #[test]
+    fn a_new_text_layer_starts_in_the_default_font() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = mastik_core::IdSource::new(0x7E);
+        let root = ids.mint();
+        app.session.adopt_document(Document::new(root), None);
+        app.session.ids = ids;
+        app.prefs.default_font = "Gone Sans".into();
+        app.tool = Tool::Text;
+        let family_of = |app: &MastikApp, id| match app.session.doc.get(id).map(|n| n.kind()) {
+            Some(NodeKind::Text { style, .. }) => style.font_family.clone(),
+            _ => panic!("not a text node"),
+        };
+
+        app.begin_text(Point::new(10.0, 10.0));
+        let made = app.text.as_ref().expect("a session on a new node").id;
+        // Pending: the inert service's sources have not landed.
+        assert_eq!(family_of(&app, made), "Gone Sans", "in the default font");
+        app.finish_text_edit();
+
+        app.fonts.settle_for_test();
+        app.begin_text(Point::new(40.0, 40.0));
+        let made = app.text.as_ref().expect("a session on a new node").id;
+        assert_eq!(
+            family_of(&app, made),
+            "Inter",
+            "a default font nothing lists falls back to Inter"
+        );
+    }
+}
+
+#[cfg(test)]
+mod rotated_click_away_tests {
+    //! A click ending a text session on a rotated node: `text_mode_input` tests the node's
+    //! own local rectangle, as the I-beam does, not its upright world bounds.
+
+    use super::*;
+    use crate::app::MastikApp;
+
+    /// A `"Hello world"` text node under the root, rotated by `deg` about its own
+    /// origin, with a live session open on it.
+    fn app_with_rotated_text(ctx: &egui::Context, deg: f64) -> (MastikApp, NodeId) {
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = mastik_core::IdSource::new(23);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let id = ids.mint();
+        let parts = crate::fonts::FontService::default_text_parts();
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Text {
+                content: "Hello world".into(),
+                style: Box::new(parts.style),
+                spans: parts.spans,
+                para_spans: parts.para_spans,
+                paragraph: parts.paragraph,
+                block: parts.block,
+                sizing: parts.sizing,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            },
+            transform: Some(Affine::rotate(deg.to_radians())),
+            name: None,
+        }]))
+        .expect("the fixture's text node");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(id);
+        app.begin_edit_text(Some(id), None);
+        assert!(app.text.is_some(), "the fixture: a session is live");
+        (app, id)
+    }
+
+    /// The screen rect and scale every sweep below reads through.
+    const RECT: egui::Rect = egui::Rect {
+        min: egui::Pos2::ZERO,
+        max: egui::Pos2::new(800.0, 600.0),
+    };
+    const PPP: f32 = 1.0;
+
+    /// The `preview_world_bounds` box and `over_edited_text` disagree under rotation and
+    /// agree upright (the control against a predicate that is never true).
+    #[test]
+    fn the_world_box_and_the_local_box_disagree_only_when_the_node_is_rotated() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+
+        let count = |deg: f64| {
+            let (app, id) = app_with_rotated_text(&ctx, deg);
+            let aabb = app
+                .session
+                .preview_world_bounds(id)
+                .expect("the node has a world box");
+            let (mut disagree, mut inside_only, mut ibeam_only) = (0, 0, 0);
+            for i in 0..120 {
+                for j in 0..120 {
+                    let w = Point::new(
+                        aabb.x0 + aabb.width() * f64::from(i) / 119.0,
+                        aabb.y0 + aabb.height() * f64::from(j) / 119.0,
+                    );
+                    let p = app.to_screen(w, RECT, PPP);
+                    let old = aabb.contains(app.to_world(p, RECT, PPP));
+                    let now = app.over_edited_text(p, RECT, PPP);
+                    if old != now {
+                        disagree += 1;
+                        if old {
+                            inside_only += 1;
+                        } else {
+                            ibeam_only += 1;
+                        }
+                    }
+                }
+            }
+            (disagree, inside_only, ibeam_only)
+        };
+
+        let (upright, _, _) = count(0.0);
+        assert_eq!(
+            upright, 0,
+            "upright, the two boxes are the same box and nothing may disagree"
+        );
+
+        let (rotated, click_only, ibeam_only) = count(45.0);
+        assert!(
+            rotated > 1000,
+            "at 45° the world box strictly contains the local one, so a large \
+             minority of the sweep must disagree: {rotated} of 14400"
+        );
+        assert_eq!(
+            ibeam_only, 0,
+            "and every disagreement is the same way round — the click said inside \
+             where the cursor said outside, never the reverse"
+        );
+        assert_eq!(click_only, rotated, "which is the same statement, counted");
+    }
+
+    /// A click in the corner between the two boxes ends the session, driven through
+    /// `canvas_ui`; a click in the middle of the letters is the control.
+    #[test]
+    fn a_click_between_the_two_boxes_ends_the_session() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+
+        let (mut app, id) = app_with_rotated_text(&ctx, 45.0);
+        frame(&ctx, &mut app, Vec::new());
+        let rect = app.canvas_rect;
+        assert!(rect.width() > 1.0, "the fixture: the canvas was laid out");
+
+        let aabb = app
+            .session
+            .preview_world_bounds(id)
+            .expect("the node has a world box");
+        app.session.camera.center = aabb.center();
+
+        let corner = Point::new(
+            aabb.x0 + aabb.width() * 0.02,
+            aabb.y0 + aabb.height() * 0.02,
+        );
+        assert!(aabb.contains(corner), "the fixture: inside the upright box");
+        let at = app.to_screen(corner, rect, PPP);
+        assert!(
+            rect.contains(at),
+            "the fixture: and the point is on the canvas, or no click is delivered \
+             at all and the control below cannot say so"
+        );
+        assert!(
+            !app.over_edited_text(at, rect, PPP),
+            "the fixture: and outside the letters, so the pointer is not an I-beam"
+        );
+
+        let middle = app.to_screen(aabb.center(), rect, PPP);
+        click(&ctx, &mut app, middle);
+        assert!(
+            app.text.is_some(),
+            "the control: a click inside the letters keeps the session"
+        );
+
+        click(&ctx, &mut app, at);
+        assert!(
+            app.text.is_none(),
+            "a click outside the letters ends the session"
+        );
+    }
+
+    /// One frame of the whole canvas, with `events` delivered to it.
+    fn frame(ctx: &egui::Context, app: &mut MastikApp, events: Vec<egui::Event>) {
+        let _ = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(RECT),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                app.canvas_ui(ui);
+            },
+        );
+    }
+
+    /// Press and release the primary button at `at`, across the separate frames egui needs.
+    fn click(ctx: &egui::Context, app: &mut MastikApp, at: egui::Pos2) {
+        let button = |pressed: bool| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(ctx, app, vec![egui::Event::PointerMoved(at)]);
+        frame(ctx, app, vec![button(true)]);
+        frame(ctx, app, vec![button(false)]);
+        frame(ctx, app, Vec::new());
+    }
+}
+
+#[cfg(test)]
+mod session_rebase_tests {
+    //! One editing session is one undo step, even when something outside it writes to the
+    //! node: `TextSession::original` is re-based with the editor.
+
+    use super::*;
+    use crate::app::MastikApp;
+
+    /// A headless app holding one text node reading `"hello"`, selected.
+    fn app_with_text(ctx: &egui::Context) -> (MastikApp, NodeId) {
+        crate::theme::install(ctx);
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = mastik_core::IdSource::new(0x7E5);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let id = ids.mint();
+        let parts = crate::fonts::FontService::default_text_parts();
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Text {
+                content: "hello".into(),
+                style: Box::new(parts.style),
+                spans: parts.spans,
+                para_spans: parts.para_spans,
+                paragraph: parts.paragraph,
+                block: parts.block,
+                sizing: parts.sizing,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            },
+            transform: None,
+            name: None,
+        }]))
+        .expect("the fixture's text node");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(id);
+        (app, id)
+    }
+
+    /// The Type panel's character write as `char_attrs_tx` builds it, committed and handed
+    /// to `text_session_restyled_after`.
+    fn panel_sets_a_character_size(app: &mut MastikApp, id: NodeId, range: std::ops::Range<usize>) {
+        let style = match app.session.doc.get(id).map(|n| n.kind()) {
+            Some(NodeKind::Text { style, .. }) => (**style).clone(),
+            _ => panic!("the fixture is a text node"),
+        };
+        let mut spans = CharSpans::default();
+        // 40, not the default 24: `Spans::set` stores nothing for a default value and the commit is absorbed.
+        spans.set(range, mastik_core::CharAttr::Size(40.0), &style);
+        let tx = Transaction(vec![
+            Operation::SetTextStyle {
+                id,
+                style,
+                spans: None,
+            },
+            Operation::SetTextSpans { id, spans },
+        ]);
+        assert!(
+            app.session.commit(tx.clone()),
+            "the fixture: the panel's own commit must land"
+        );
+        app.text_session_restyled_after(&tx);
+    }
+
+    /// A styling click under a live session is one undo step, not two; the undo-depth
+    /// assertion is a control (the `changes_nothing` guard refuses the duplicate commit).
+    /// flip: remove `s.original = stored;` → fails at "the session told the user it had updated something it had not".
+    #[test]
+    fn a_styling_click_under_a_live_session_is_one_undo_step() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with_text(&ctx);
+        app.begin_edit_text(Some(id), None);
+        let opened = app
+            .text
+            .as_ref()
+            .expect("the session is live")
+            .original
+            .clone();
+        assert!(
+            !app.text.as_ref().unwrap().changed(),
+            "the control: a session that has just opened has changed nothing"
+        );
+
+        let depth0 = app.session.history.undo_depth();
+        panel_sets_a_character_size(&mut app, id, 0..2);
+        let depth1 = app.session.history.undo_depth();
+        assert_eq!(
+            depth1,
+            depth0 + 1,
+            "the fixture: the panel's write must be an undo step of its own"
+        );
+        let stored_spans = match app.session.doc.get(id).map(|n| n.kind()) {
+            Some(NodeKind::Text { spans, .. }) => spans.clone(),
+            _ => panic!("the fixture is a text node"),
+        };
+        assert_ne!(
+            stored_spans, opened.1,
+            "the fixture: the panel must have written spans the session did not \
+             open with, or `changed()` answers no for the wrong reason"
+        );
+
+        let changed = app.text.as_ref().unwrap().changed();
+        app.finish_text_edit();
+
+        assert_ne!(
+            app.session.status().text,
+            "Text updated",
+            "the session told the user it had updated something it had not"
+        );
+        assert_eq!(
+            app.session.history.undo_depth(),
+            depth1,
+            "the session committed a second step over the panel's"
+        );
+        assert!(!changed, "the session reported a change it did not make");
+    }
+
+    /// Typed text still commits after an outside restyle: re-basing `original` onto the
+    /// editor would make `changed()` answer no and Escape would throw the text away.
+    /// flip: re-base `original` onto the editor's fields → fails at "the typed text was thrown away".
+    #[test]
+    fn typed_text_survives_an_outside_restyle() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with_text(&ctx);
+        app.begin_edit_text(Some(id), None);
+        app.text
+            .as_mut()
+            .expect("the session is live")
+            .editor
+            .insert("goodbye");
+        assert_eq!(
+            app.text.as_ref().unwrap().editor.content(),
+            "goodbye",
+            "the fixture: the session holds uncommitted content"
+        );
+
+        panel_sets_a_character_size(&mut app, id, 0..2);
+        let changed = app.text.as_ref().unwrap().changed();
+        app.finish_text_edit();
+
+        let content = match app.session.doc.get(id).map(|n| n.kind()) {
+            Some(NodeKind::Text { content, .. }) => content.clone(),
+            _ => panic!("the text node survived"),
+        };
+        assert_eq!(content, "goodbye", "the typed text was thrown away");
+        assert!(
+            changed,
+            "the session forgot it was holding uncommitted text"
+        );
+    }
+}
+
+#[cfg(test)]
+mod session_preview_shape_tests {
+    //! A keystroke shapes the edited node once; the preview reuses the editor's layout.
+    //! Counted with `mastik_core::text::shapes()`.
+
+    use super::*;
+    use crate::app::MastikApp;
+
+    /// A headless app with one text node open for editing, caret at the end.
+    fn app_editing_text(ctx: &egui::Context) -> (MastikApp, NodeId) {
+        crate::theme::install(ctx);
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = mastik_core::IdSource::new(0xA4E);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let id = ids.mint();
+        let parts = crate::fonts::FontService::default_text_parts();
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Text {
+                content: "hello world".into(),
+                style: Box::new(parts.style),
+                spans: parts.spans,
+                para_spans: parts.para_spans,
+                paragraph: parts.paragraph,
+                block: parts.block,
+                sizing: parts.sizing,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            },
+            transform: None,
+            name: None,
+        }]))
+        .expect("the fixture's text node");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(id);
+        app.begin_edit_text(Some(id), None);
+        let editor = &mut app.text.as_mut().expect("a live session").editor;
+        editor.move_line_end(false);
+        (app, id)
+    }
+
+    /// Typing one character shapes once and the preview shapes nothing; the editor's count
+    /// and the preview's existence guard against a vacuous zero.
+    /// flip: `preview_session` passes `None` for the layout → fails at "the preview re-shaped what the editor had just shaped".
+    #[test]
+    fn a_keystroke_shapes_the_node_once() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_editing_text(&ctx);
+
+        let at = mastik_core::text::shapes();
+        app.text
+            .as_mut()
+            .expect("a live session")
+            .editor
+            .insert("x");
+        let by_the_editor = mastik_core::text::shapes() - at;
+        assert_eq!(
+            by_the_editor, 1,
+            "the fixture: the keystroke itself must shape exactly once"
+        );
+
+        let at = mastik_core::text::shapes();
+        app.preview_session();
+        assert_eq!(
+            mastik_core::text::shapes() - at,
+            0,
+            "the preview re-shaped what the editor had just shaped"
+        );
+
+        assert!(
+            app.session.has_gesture_preview() || app.session.preview_text_layout(id).is_some(),
+            "the fixture: a preview must actually have been built, or `0` is the \
+             count of a build that did not happen"
+        );
+        let laid = app
+            .session
+            .preview_text_layout(id)
+            .expect("the preview carries the session's layout");
+        assert!(
+            laid.size.width > 0.0,
+            "and it is a real layout rather than an empty stand-in"
+        );
+    }
+
+    /// Control: a caller with no layout in hand still gets a shaped preview.
+    #[test]
+    fn a_preview_with_nothing_prepared_still_shapes() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_editing_text(&ctx);
+        let tx = Transaction(vec![Operation::SetText {
+            id,
+            content: "hello world and then some".into(),
+            spans: Default::default(),
+            para_spans: Default::default(),
+        }]);
+
+        let at = mastik_core::text::shapes();
+        app.session.set_session_preview(&tx, None);
+        assert_eq!(
+            mastik_core::text::shapes() - at,
+            1,
+            "the control: with nothing prepared the preview must shape it itself"
+        );
+    }
+}
+
+#[cfg(test)]
+mod string_binding_session_tests {
+    //! A text bound to a string variable, edited on the canvas: the session opens on the
+    //! string drawn, closing it unedited keeps the binding, typing detaches it.
+
+    use super::*;
+    use mastik_core::{Cell, Mode, VarKind, Variable};
+
+    /// A text holding *Hello*, its content bound to `copy/cta` (*Sign in*).
+    fn app_with_bound_text(ctx: &egui::Context) -> (MastikApp, NodeId) {
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = mastik_core::IdSource::new(1);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let (text, mode, var) = (ids.mint(), ids.mint_mode(), ids.mint_var());
+        let parts = crate::fonts::FontService::default_text_parts();
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: text,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Text {
+                    content: "Hello".into(),
+                    style: Box::new(parts.style),
+                    spans: parts.spans,
+                    para_spans: parts.para_spans,
+                    paragraph: parts.paragraph,
+                    block: parts.block,
+                    sizing: parts.sizing,
+                    on_path: None,
+                    on_path_flip: false,
+                    on_path_offset: 0.0,
+                },
+                transform: Some(Affine::translate((400.0, 400.0))),
+                name: None,
+            },
+            Operation::AddMode {
+                collection: mastik_core::variable::CollectionId::FIRST,
+                mode: Mode {
+                    id: mode,
+                    name: "Mode 1".into(),
+                },
+                index: 0,
+                cells: vec![],
+            },
+            Operation::AddVariable {
+                var: Variable {
+                    id: var,
+                    name: "copy/cta".into(),
+                    kind: VarKind::String,
+                    cells: [(mode, Cell::String("Sign in".into()))].into(),
+                    scope: None,
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+        ]))
+        .expect("build the fixture");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(text);
+        app.canvas_px = (800, 600);
+        let key = crate::panels::binding::FieldKey::Content { id: text };
+        app.bind_field(key, var);
+        assert_eq!(app.field_var(key), Some(var), "bound through the app");
+        (app, text)
+    }
+
+    /// The session opens on the string drawn and leaves the binding alone if nothing is
+    /// typed; typing detaches it to what was typed.
+    /// flip: `begin_edit_text` reads the stored kind (`doc.get(id)`) → fails at "the editor holds the bound string".
+    #[test]
+    fn a_session_on_a_bound_text_edits_what_it_draws() {
+        let ctx = crate::theme::test_context();
+        let (mut app, text) = app_with_bound_text(&ctx);
+        app.begin_edit_text(Some(text), None);
+        assert_eq!(
+            app.text.as_ref().map(|s| s.editor.content().to_string()),
+            Some("Sign in".to_string()),
+            "the editor holds the bound string"
+        );
+        app.finish_text_edit();
+        assert!(
+            app.session.doc.get(text).unwrap().text_vars()[0].is_some(),
+            "closed unedited, still bound"
+        );
+
+        app.begin_edit_text(Some(text), None);
+        if let Some(s) = app.text.as_mut() {
+            s.editor.select_all();
+            s.editor.insert("Log in");
+        }
+        app.finish_text_edit();
+        let n = app.session.doc.get(text).unwrap();
+        let NodeKind::Text { content, .. } = n.kind() else {
+            unreachable!()
+        };
+        assert_eq!(
+            (content.as_str(), n.text_vars()[0]),
+            ("Log in", None),
+            "typing detaches the content to what was typed"
+        );
+    }
+}
+
+#[cfg(test)]
+mod bound_default_span_tests {
+    //! A run equal to a bound default's drawn value is a value of its own: the editor
+    //! and the Type card keep span lists against the literal (`variable::span_defaults`).
+
+    use super::*;
+    use crate::app::MastikApp;
+    use crate::panels::TypeSubject;
+    use mastik_core::typography::{CharAttr, CharAttrKind};
+    use mastik_core::{Cell, Document, IdSource, Mode, Operation, Transaction, VarKind, Variable};
+
+    /// "foo bar" in a Dark frame, its size bound to a variable reading 16 in Light
+    /// and 24 in Dark, and "foo" pinned to 24 by a run of its own.
+    fn app_with_a_pinned_run(ctx: &egui::Context) -> (MastikApp, NodeId) {
+        crate::theme::install(ctx);
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = IdSource::new(1);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let (frame, text) = (ids.mint(), ids.mint());
+        let (light, dark, size) = (ids.mint_mode(), ids.mint_mode(), ids.mint_var());
+        let parts = crate::fonts::FontService::default_text_parts();
+        let mode = |id, name: &str| Mode {
+            id,
+            name: name.into(),
+        };
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: frame,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: mastik_core::kurbo::Size::new(400.0, 200.0),
+                    corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::CreateNode {
+                id: text,
+                parent: frame,
+                index: 0,
+                kind: NodeKind::Text {
+                    content: "foo bar".into(),
+                    style: Box::new(parts.style),
+                    spans: parts.spans,
+                    para_spans: parts.para_spans,
+                    paragraph: parts.paragraph,
+                    block: parts.block,
+                    sizing: parts.sizing,
+                    on_path: None,
+                    on_path_flip: false,
+                    on_path_offset: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::AddMode {
+                collection: mastik_core::variable::CollectionId::FIRST,
+                mode: mode(light, "Light"),
+                index: 0,
+                cells: vec![],
+            },
+            Operation::AddMode {
+                collection: mastik_core::variable::CollectionId::FIRST,
+                mode: mode(dark, "Dark"),
+                index: 1,
+                cells: vec![],
+            },
+            Operation::AddVariable {
+                var: Variable {
+                    id: size,
+                    name: "type/size".into(),
+                    kind: VarKind::Number,
+                    cells: [(light, Cell::Number(16.0)), (dark, Cell::Number(24.0))].into(),
+                    scope: None,
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+            Operation::SetModes {
+                id: frame,
+                modes: vec![dark],
+            },
+        ]))
+        .expect("the fixture");
+        let mut vars = [None; 7];
+        vars[mastik_core::variable::TEXT_SIZE] = Some(size);
+        doc.apply(&Transaction(mastik_core::bind_text_ops(&doc, text, vars)))
+            .expect("the bound size");
+        let NodeKind::Text { style, spans, .. } = doc.get(text).unwrap().kind() else {
+            unreachable!()
+        };
+        let mut spans = spans.clone();
+        spans.set(0..3, CharAttr::Size(24.0), style);
+        doc.apply(&Transaction(vec![Operation::SetTextSpans {
+            id: text,
+            spans,
+        }]))
+        .expect("the pinned run");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(text);
+        app.canvas_px = (800, 600);
+        (app, text)
+    }
+
+    /// The stored size of the character at `byte`: a run's, else the literal.
+    fn stored_size(app: &MastikApp, id: NodeId, byte: usize) -> CharAttr {
+        let NodeKind::Text { style, spans, .. } = app.session.doc.get(id).unwrap().kind() else {
+            unreachable!()
+        };
+        spans.resolve(style, byte).get(CharAttrKind::Size)
+    }
+
+    /// **A keystroke and a whole-node write keep a run equal to a bound default's
+    /// drawn value**: "foo" stays 24 when Dark draws the default at 24 too.
+    ///
+    /// flip: `begin_edit_text` not calling `keep_spans_against` → fails at *"a
+    /// keystroke"*; `one_char_attrs_tx` clearing against the drawn style → fails
+    /// at *"an italic toggle"*.
+    #[test]
+    fn a_run_equal_to_a_bound_default_survives_an_edit() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with_a_pinned_run(&ctx);
+        assert_eq!(
+            stored_size(&app, id, 1),
+            CharAttr::Size(24.0),
+            "fixture: pinned"
+        );
+
+        app.begin_edit_text(Some(id), None);
+        if let Some(s) = app.text.as_mut() {
+            s.editor.move_right(false, false);
+            s.editor.insert("!");
+        }
+        app.finish_text_edit();
+        assert_eq!(
+            stored_size(&app, id, 1),
+            CharAttr::Size(24.0),
+            "a keystroke"
+        );
+
+        let subject = TypeSubject::of(&app, id).expect("a subject");
+        app.toggle_face(&subject, false);
+        assert_eq!(
+            TypeSubject::of(&app, id).map(|s| s.style.italic),
+            Some(true),
+            "fixture: italic"
+        );
+        assert_eq!(
+            stored_size(&app, id, 1),
+            CharAttr::Size(24.0),
+            "an italic toggle"
+        );
+    }
+}
