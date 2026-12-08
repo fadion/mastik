@@ -150,15 +150,7 @@ impl VelloCpuRenderer {
 
         let mut resources = Resources::new();
         {
-            let mut painter = CpuPainter {
-                images,
-                image_memo: FxHashMap::default(),
-                root: &mut ctx,
-                page: None,
-                fx: Vec::new(),
-                base,
-                resources: &mut resources,
-            };
+            let mut painter = CpuPainter::new(images, &mut ctx, None, base, &mut resources);
             build(&mut painter);
         }
 
@@ -183,26 +175,9 @@ impl VelloCpuRenderer {
     ) -> (Vec<u8>, u32, u32) {
         let vp = crate::play::viewport(scene, scale);
         let patches = crate::play::overrides(doc, res, scene);
-        let (w, h) = vp.pixel_size;
-        let mut ctx = RenderContext::new_with(w as u16, h as u16, export_settings());
-        let mut resources = Resources::new();
-        {
-            let mut painter = CpuPainter {
-                images,
-                image_memo: FxHashMap::default(),
-                root: &mut ctx,
-                page: None,
-                fx: Vec::new(),
-                base: scene::device_base(&vp),
-                resources: &mut resources,
-            };
-            crate::play::build(doc, res, &vp, &patches, scene, &mut painter);
-        }
-        ctx.flush();
-        let mut pixmap = Pixmap::new(w as u16, h as u16);
-        ctx.render_with(&mut pixmap, &mut resources, raster_settings());
-        let straight = color::straight_rgba8_from_premul(pixmap.data_as_u8_slice());
-        (straight, w, h)
+        Self::render_with(&vp, images, |painter| {
+            crate::play::build(doc, res, &vp, &patches, scene, painter)
+        })
     }
 }
 
@@ -276,15 +251,13 @@ impl PlayRaster {
         }
         let patches = crate::play::overrides(doc, res, scene);
         {
-            let mut painter = CpuPainter {
+            let mut painter = CpuPainter::new(
                 images,
-                image_memo: FxHashMap::default(),
-                root: &mut self.ctx,
-                page: Some(page),
-                fx: Vec::new(),
-                base: scene::device_base(&vp),
-                resources: &mut self.resources,
-            };
+                &mut self.ctx,
+                Some(page),
+                scene::device_base(&vp),
+                &mut self.resources,
+            );
             crate::play::build(doc, res, &vp, &patches, scene, &mut painter);
         }
         self.ctx.flush();
@@ -458,7 +431,26 @@ fn luminance_to_alpha(rgba: &mut [u8]) {
     }
 }
 
-impl CpuPainter<'_> {
+impl<'a> CpuPainter<'a> {
+    /// A painter drawing into `root` through `base`, with no effect layer open.
+    fn new(
+        images: &'a ImageStore,
+        root: &'a mut RenderContext,
+        page: Option<Rect>,
+        base: Affine,
+        resources: &'a mut Resources,
+    ) -> Self {
+        CpuPainter {
+            images,
+            image_memo: FxHashMap::default(),
+            root,
+            page,
+            fx: Vec::new(),
+            base,
+            resources,
+        }
+    }
+
     /// The context drawing currently goes to: the innermost open effect layer, or
     /// the page.
     fn ctx(&mut self) -> &mut RenderContext {
@@ -1114,15 +1106,8 @@ mod memo_tests {
         let images = ImageStore::new();
         let mut ctx = RenderContext::new_with(64, 64, export_settings());
         let mut resources = Resources::new();
-        let mut painter = CpuPainter {
-            images: &images,
-            image_memo: FxHashMap::default(),
-            root: &mut ctx,
-            page: None,
-            fx: Vec::new(),
-            base: Affine::IDENTITY,
-            resources: &mut resources,
-        };
+        let mut painter =
+            CpuPainter::new(&images, &mut ctx, None, Affine::IDENTITY, &mut resources);
         let mesh = Brush::Mesh(MeshGradient::grid(2, 2, |u, _| {
             Color::from_rgb8((u * 255.0) as u8, 0, 128)
         }));
@@ -1144,15 +1129,8 @@ mod memo_tests {
         let images = ImageStore::new();
         let mut ctx = RenderContext::new_with(100, 100, export_settings());
         let mut resources = Resources::new();
-        let mut painter = CpuPainter {
-            images: &images,
-            image_memo: FxHashMap::default(),
-            root: &mut ctx,
-            page: None,
-            fx: Vec::new(),
-            base: Affine::IDENTITY,
-            resources: &mut resources,
-        };
+        let mut painter =
+            CpuPainter::new(&images, &mut ctx, None, Affine::IDENTITY, &mut resources);
         let glass = mastik_core::keyed_by_position([Effect::new(mastik_core::EffectKind::Glass(
             mastik_core::Glass::default(),
         ))]);
