@@ -202,7 +202,7 @@ impl MastikApp {
     /// selecting tool is up, that layer is the whole selection, and the stroke
     /// draws with its profile there.
     pub(crate) fn edited_profile(&self) -> Option<(NodeId, usize, Stroke)> {
-        if self.mode != Mode::Normal || !self.selecting() {
+        if self.doc_now.mode != Mode::Normal || !self.selecting() {
             return None;
         }
         let index = self.stroke_menu?;

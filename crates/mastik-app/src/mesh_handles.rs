@@ -158,7 +158,7 @@ impl MastikApp {
     /// the mesh as drawn. `None` unless a selecting tool is up, the picker shows
     /// the mesh face for a fill or a stroke, and that layer is the whole selection.
     pub(crate) fn edited_mesh(&self) -> Option<(NodeId, PaintSlot, MeshGradient)> {
-        if self.mode != Mode::Normal || !self.selecting() {
+        if self.doc_now.mode != Mode::Normal || !self.selecting() {
             return None;
         }
         let p = self.picker.as_ref()?;

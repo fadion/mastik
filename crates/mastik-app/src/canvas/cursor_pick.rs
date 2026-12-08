@@ -41,7 +41,7 @@ impl MastikApp {
         let middle = ui.input(|i| i.pointer.middle_down());
         let panning = matches!(self.drag, Drag::Pan);
         // Space repositions a shape being drawn instead (`reshape_create`).
-        let armed = ((space && self.mode == Mode::Normal) || self.tool == Tool::Hand)
+        let armed = ((space && self.doc_now.mode == Mode::Normal) || self.tool == Tool::Hand)
             && !matches!(self.drag, Drag::Create { .. });
 
         // `icon` is the stock fallback when `bitmap` is absent or cannot rasterize.
@@ -62,7 +62,7 @@ impl MastikApp {
             // *Blend shapes* waits for a path, *Apply brush* for a shape, a
             // pattern for its source: a click takes one.
             (egui::CursorIcon::Crosshair, None)
-        } else if self.text.is_some()
+        } else if self.doc_now.text.is_some()
             && (resp.dragged() || pointer.is_some_and(|p| self.over_edited_text(p, rect, ppp)))
         {
             // A live text session owns the cursor over its layer; `dragged()`
@@ -280,7 +280,7 @@ impl MastikApp {
     /// first anchor, join another open end, continue an open end when no path is
     /// in flight, and convert while Alt breaks the handle being pulled.
     pub(super) fn pen_badge(&self, world: Option<Point>, alt: bool) -> Option<Badge> {
-        let Some(pen) = &self.pen else {
+        let Some(pen) = &self.doc_now.pen else {
             return world
                 .and_then(|w| self.pen_resume_target(w))
                 .map(|_| Badge::Continue);
@@ -308,7 +308,7 @@ impl MastikApp {
     pub(super) fn node_cursor(&self, world: Option<Point>, mods: egui::Modifiers) -> Pointer {
         let ctrl = mods.ctrl || mods.command;
         // A path in flight is the pen, or with Ctrl the hand on its points.
-        if self.pen.is_some() {
+        if self.doc_now.pen.is_some() {
             if self.pen_holds_points(ctrl) {
                 return self.pen_points_cursor(world);
             }

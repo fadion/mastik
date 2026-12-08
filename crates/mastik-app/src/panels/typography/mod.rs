@@ -272,7 +272,7 @@ impl MastikApp {
         let id = subject.id;
         let key = super::binding::FieldKey::Content { id };
         let w = ui.available_width();
-        let live = self.text.as_ref().is_some_and(|s| s.id == id);
+        let live = self.doc_now.text.as_ref().is_some_and(|s| s.id == id);
         if !live && self.bound_field_ui(ui, key, w, mark) {
             return;
         }
@@ -6312,7 +6312,7 @@ mod axis_valve_tests {
 
         // Bytes 3..8 span the word boundary and hold both weights.
         {
-            let editor = &mut app.text.as_mut().expect("a live session").editor;
+            let editor = &mut app.doc_now.text.as_mut().expect("a live session").editor;
             editor.select_all();
             editor.move_line_start(false);
             for _ in 0..3 {
@@ -6344,7 +6344,7 @@ mod axis_valve_tests {
 
         // The control: a selection inside one run, where nothing disagrees.
         {
-            let editor = &mut app.text.as_mut().expect("a live session").editor;
+            let editor = &mut app.doc_now.text.as_mut().expect("a live session").editor;
             editor.select_all();
             editor.move_line_start(false);
             for _ in 0..4 {
@@ -6421,7 +6421,7 @@ mod bare_caret_readout_tests {
 
     /// The size the Size field would show with the caret at `at`.
     fn shown_size(app: &mut MastikApp, id: NodeId, at: usize) -> f64 {
-        let editor = &mut app.text.as_mut().expect("a live session").editor;
+        let editor = &mut app.doc_now.text.as_mut().expect("a live session").editor;
         editor.select_all();
         editor.move_line_start(false);
         for _ in 0..at {
@@ -6488,7 +6488,7 @@ mod bare_caret_readout_tests {
         ));
 
         app.begin_edit_text(Some(id), None);
-        let editor = &mut app.text.as_mut().expect("a live session").editor;
+        let editor = &mut app.doc_now.text.as_mut().expect("a live session").editor;
         editor.select_all();
         editor.move_line_start(false);
         for _ in 0..3 {
@@ -6762,7 +6762,8 @@ mod feature_mixed_tests {
     /// Open a session and select everything.
     fn select_all_in_a_session(app: &mut MastikApp, id: NodeId) {
         app.begin_edit_text(Some(id), None);
-        app.text
+        app.doc_now
+            .text
             .as_mut()
             .expect("a live session")
             .editor
@@ -6913,7 +6914,7 @@ mod valve_arm_tests {
         let (_ctx, mut app, id) = app_with_text();
         app.begin_edit_text(Some(id), None);
         assert!(
-            app.text.as_ref().is_some_and(|s| s.id == id),
+            app.doc_now.text.as_ref().is_some_and(|s| s.id == id),
             "a live session"
         );
         let face = |app: &MastikApp| {
@@ -6950,7 +6951,7 @@ mod valve_arm_tests {
             .commit(Transaction(vec![Operation::SetTextSpans { id, spans }]));
         app.begin_edit_text(Some(id), None);
         assert!(
-            app.text.as_ref().is_some_and(|s| s.id == id),
+            app.doc_now.text.as_ref().is_some_and(|s| s.id == id),
             "a live session"
         );
         let at = |app: &MastikApp, byte: usize| {
@@ -7015,7 +7016,7 @@ mod valve_arm_tests {
         let (_ctx, mut app, id) = app_with_text();
         app.begin_edit_text(Some(id), None);
         assert!(
-            app.text.as_ref().map(|s| s.id) == Some(id),
+            app.doc_now.text.as_ref().map(|s| s.id) == Some(id),
             "the fixture must reach the state: `text_chord` returns early with no \
              live session, so without this the test would be about nothing"
         );

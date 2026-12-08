@@ -1270,11 +1270,13 @@ impl MastikApp {
     /// goes — the pen's Backspace (`app::dispatch`). Undo cannot: nothing is
     /// committed until the path is finished.
     pub(crate) fn pen_backspace(&mut self) {
-        let Some(pen) = self.pen.as_mut() else { return };
+        let Some(pen) = self.doc_now.pen.as_mut() else {
+            return;
+        };
         pen.anchors.pop();
         pen.shaping = false;
         if pen.anchors.is_empty() {
-            self.pen = None;
+            self.doc_now.pen = None;
             self.session.info("Pen cancelled");
         }
     }
@@ -1283,12 +1285,15 @@ impl MastikApp {
         // Read while the run still names the parent its first press fixed, which
         // a Ctrl-moved first anchor does not change.
         let frame = self.mirror_frame(
-            self.pen
+            self.doc_now
+                .pen
                 .as_ref()
                 .and_then(|p| p.anchors.first())
                 .map(|a| a.at),
         );
-        let Some(pen) = self.pen.take() else { return };
+        let Some(pen) = self.doc_now.pen.take() else {
+            return;
+        };
         let resumed = pen.editing.is_some();
         let mut saved_plain = false;
         let (id, tx, done) = match pen.editing {

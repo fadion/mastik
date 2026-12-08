@@ -125,7 +125,7 @@ impl MastikApp {
             return;
         }
         let tx = self.items_stated(tx);
-        let editing = self.text.as_ref().map(|s| s.id);
+        let editing = self.doc_now.text.as_ref().map(|s| s.id);
         let restyles = editing.is_some_and(|e| {
             tx.0.iter().any(|op| {
                 op.overwrites() == Some(e)

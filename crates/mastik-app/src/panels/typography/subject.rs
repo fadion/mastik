@@ -140,7 +140,7 @@ impl TypeSubject {
         let parts = TextRef::of(&kind)?;
         let len = parts.content.len();
         // A live session's selection and spans win: the document's copy is a commit behind.
-        let live = app.text.as_ref().filter(|s| s.id == id);
+        let live = app.doc_now.text.as_ref().filter(|s| s.id == id);
         let (range, spans, partial, resolve_at) =
             match live.map(|s| (s.editor.selected_range(), s.editor.spans())) {
                 Some((sel, spans)) if !sel.is_empty() => {
@@ -198,7 +198,7 @@ impl TypeSubject {
     /// the rest as [`Self::others`]. `None` under two text layers or while a live
     /// session runs, whose selection is one layer's.
     pub(crate) fn several(app: &MastikApp, ids: &[NodeId]) -> Option<Self> {
-        if ids.len() < 2 || app.text.is_some() {
+        if ids.len() < 2 || app.doc_now.text.is_some() {
             return None;
         }
         let mut subjects = ids.iter().filter_map(|id| Self::of(app, *id));

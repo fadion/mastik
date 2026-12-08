@@ -494,7 +494,7 @@ impl MastikApp {
     /// selection, the selected layers through the key layer (else the topmost), a
     /// selected guide, or the page.
     fn palette_target(&self) -> Target {
-        if self.text.is_some() {
+        if self.doc_now.text.is_some() {
             return Target::TextSession;
         }
         if let Some(path) = self.edited_path()

@@ -204,7 +204,7 @@ fn the_pen_run_is_combed_while_drawing() {
     assert!(app.edited_comb().is_none(), "no run, nothing to comb");
     let root = app.session.doc.first_page();
     let arcs = two_arcs(40.0, 120.0, true, 0.0);
-    app.pen = Some(crate::gesture::PenState {
+    app.doc_now.pen = Some(crate::gesture::PenState {
         parent: root,
         parent_world: mastik_core::kurbo::Affine::IDENTITY,
         anchors: arcs[0].anchors.clone(),

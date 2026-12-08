@@ -1146,7 +1146,7 @@ impl MastikApp {
         // Only from rest, so a gesture never loses its release to a peek; a compare
         // spends bare `\` on its own toggle, and in text it types.
         self.peek_key = peek_key_held(ui, self.peek_key);
-        self.peeking = self.mode == Mode::Normal
+        self.peeking = self.doc_now.mode == Mode::Normal
             && matches!(self.drag, Drag::None)
             && self.session.compare.is_none()
             && self.dropper_armed().is_none()
@@ -1176,7 +1176,7 @@ impl MastikApp {
         // start of an `Alt` duplicate-drag.
         self.bar_alt_click(ui, &resp, rect, ppp);
         if self.context_menu.is_none() && !self.tabs.menu_was_up && !self.peeking && !pinching {
-            match self.mode {
+            match self.doc_now.mode {
                 // A picker opened over a text session can pick too.
                 Mode::TextInsert if self.dropper_armed().is_some() => {
                     if !self.gesture_cancelled {
@@ -1212,15 +1212,15 @@ impl MastikApp {
     /// shaping, whose release the pinch keeps from the pen.
     pub(crate) fn undo_pen_touch(&mut self) {
         match self.pen_touch.take().map(|t| t.anchors) {
-            Some(None) => self.pen = None,
+            Some(None) => self.doc_now.pen = None,
             Some(Some(n)) => {
-                if let Some(pen) = self.pen.as_mut() {
+                if let Some(pen) = self.doc_now.pen.as_mut() {
                     pen.anchors.truncate(n);
                 }
             }
             None => {}
         }
-        if let Some(pen) = self.pen.as_mut() {
+        if let Some(pen) = self.doc_now.pen.as_mut() {
             pen.shaping = false;
         }
     }
@@ -1252,7 +1252,7 @@ impl MastikApp {
         let world = self.to_world(screen, rect, ppp);
 
         // C8: a live text session or point edit claims its own menu.
-        if self.mode == Mode::TextInsert {
+        if self.doc_now.mode == Mode::TextInsert {
             self.open_context_menu(&ctx, crate::menu::Target::TextSession, Some(world));
             return;
         }
@@ -1415,7 +1415,7 @@ impl MastikApp {
         // tool sit out its press and drag. Not mid-gesture, whose release they need.
         if !panning_armed
             && matches!(self.drag, Drag::None)
-            && self.pen.as_ref().is_none_or(|p| !p.shaping)
+            && self.doc_now.pen.as_ref().is_none_or(|p| !p.shaping)
             && self.doc_now.pencil.is_none()
             && self
                 .mirror_grip(
@@ -1443,7 +1443,7 @@ impl MastikApp {
 
         // A path in flight owns the pointer whichever tool armed it, so this
         // sits ahead of the node tool's arm.
-        if (self.tool == Tool::Pen || self.pen.is_some())
+        if (self.tool == Tool::Pen || self.doc_now.pen.is_some())
             && !panning_armed
             && !matches!(self.drag, Drag::Pan)
         {
@@ -5985,7 +5985,8 @@ mod headless_app_tests {
         let at = |x: f64, y: f64| Point::new(1000.0 + x, 1000.0 + y);
         app.pen_verb_press(id, at(-400.0, 400.0), false, PenVerb::NewSubpath);
         assert!(
-            app.pen
+            app.doc_now
+                .pen
                 .as_ref()
                 .and_then(|p| p.editing.as_ref())
                 .is_some_and(|e| e.minted && e.id == id),
@@ -6013,7 +6014,7 @@ mod headless_app_tests {
         );
 
         // Resuming the stored run hands it to the pen, whose circles it wears.
-        app.pen = None;
+        app.doc_now.pen = None;
         let Some(PenVerb::Continue(edit)) = app.pen_verb(at(100.0, 100.0)) else {
             panic!("the open end continues")
         };
@@ -6409,7 +6410,7 @@ mod headless_app_tests {
             None,
             "bare canvas"
         );
-        app.pen = Some(PenState {
+        app.doc_now.pen = Some(PenState {
             parent: app.session.doc.first_page(),
             parent_world: Affine::IDENTITY,
             anchors: vec![
@@ -6425,7 +6426,7 @@ mod headless_app_tests {
             Some(Badge::Close)
         );
         assert_eq!(app.pen_badge(Some(Point::new(300.0, 300.0)), false), None);
-        if let Some(pen) = app.pen.as_mut() {
+        if let Some(pen) = app.doc_now.pen.as_mut() {
             pen.shaping = true;
         }
         assert_eq!(app.pen_badge(None, true), Some(Badge::Convert));
@@ -6913,7 +6914,8 @@ mod headless_app_tests {
         app.begin_edit_text(Some(text), None);
 
         let caret = |app: &MastikApp| {
-            app.text
+            app.doc_now
+                .text
                 .as_ref()
                 .expect("the session is live")
                 .editor
@@ -7008,7 +7010,8 @@ mod headless_app_tests {
         // Selects all, so there is something for a copy to take.
         app.begin_edit_text(Some(text), None);
         assert!(
-            !app.text
+            !app.doc_now
+                .text
                 .as_ref()
                 .expect("the session is live")
                 .editor
@@ -9108,7 +9111,7 @@ mod flex_canvas_tests {
         let (mut app, ..) = app_with_a_row(ctx);
         app.choose_tool(Tool::Pen);
         let page = app.session.page;
-        app.pen = Some(crate::gesture::PenState {
+        app.doc_now.pen = Some(crate::gesture::PenState {
             parent: page,
             parent_world: Affine::IDENTITY,
             anchors: vec![
@@ -9136,7 +9139,11 @@ mod flex_canvas_tests {
             Point::new(450.0, 120.0),
             CTRL,
         );
-        let pen = app.pen.as_ref().expect("the run is still in flight");
+        let pen = app
+            .doc_now
+            .pen
+            .as_ref()
+            .expect("the run is still in flight");
         assert_eq!(pen.anchors.len(), 2, "no anchor placed");
         let at = pen.anchors[0].at;
         assert!(
@@ -9155,7 +9162,7 @@ mod flex_canvas_tests {
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = pen_with_a_run(&ctx);
-        let start = app.pen.as_ref().unwrap().anchors.clone();
+        let start = app.doc_now.pen.as_ref().unwrap().anchors.clone();
         assert_eq!(start[0].at, Point::new(450.0, 50.0), "the fixture");
         app.drag = Drag::PenPoint {
             index: 0,
@@ -9164,10 +9171,10 @@ mod flex_canvas_tests {
             from: start.clone(),
         };
         app.pen_point_drag(Point::new(452.0, 60.0), false);
-        let at = app.pen.as_ref().unwrap().anchors[0].at;
+        let at = app.doc_now.pen.as_ref().unwrap().anchors[0].at;
         assert_eq!(at, Point::new(452.0, 60.0), "follows");
         assert!(app.cancel_gesture(&ctx));
-        let back = app.pen.as_ref().unwrap().anchors[0].at;
+        let back = app.doc_now.pen.as_ref().unwrap().anchors[0].at;
         assert_eq!(back, start[0].at, "put back");
     }
 
@@ -9184,7 +9191,7 @@ mod flex_canvas_tests {
             Point::new(550.0, 100.0),
             CTRL,
         );
-        let pen = app.pen.as_ref().expect("in flight");
+        let pen = app.doc_now.pen.as_ref().expect("in flight");
         let a = pen.anchors[1];
         assert_eq!(pen.anchors.len(), 2, "no anchor placed");
         assert!(
@@ -9203,7 +9210,7 @@ mod flex_canvas_tests {
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = pen_with_a_run(&ctx);
-        if let Some(pen) = app.pen.as_mut() {
+        if let Some(pen) = app.doc_now.pen.as_mut() {
             pen.anchors[1] = PenAnchor::corner(Point::new(520.0, 50.0));
             pen.anchors
                 .push(PenAnchor::corner(Point::new(520.0, 150.0)));
@@ -9221,7 +9228,7 @@ mod flex_canvas_tests {
             Point::new(570.0, 150.0),
             CTRL,
         );
-        assert!(app.pen.is_none(), "no run");
+        assert!(app.doc_now.pen.is_none(), "no run");
         // Bounds with the stroke's half width; the drag may land on a snap nearby.
         let b = app.session.resolved.world_bounds(id).expect("placed");
         assert!(b.x1 > 560.0, "the point moved: {b:?}");
@@ -10934,7 +10941,7 @@ mod pinch_tests {
         let (mut app, _id, centre) = app_with_rect(&ctx);
         app.begin_text(Point::new(0.0, 0.0));
         assert!(
-            app.text.is_some() && app.mode == crate::input::Mode::TextInsert,
+            app.doc_now.text.is_some() && app.doc_now.mode == crate::input::Mode::TextInsert,
             "the fixture: a text session"
         );
         let zoom = app.session.camera.zoom;
@@ -10957,7 +10964,7 @@ mod pinch_tests {
         for _ in 0..3 {
             canvas_frame(&ctx, &mut app, Vec::new());
         }
-        assert!(app.text.is_some(), "the session stays open");
+        assert!(app.doc_now.text.is_some(), "the session stays open");
     }
 
     /// A pinch whose first finger lands a frame before the second takes back
@@ -11001,7 +11008,11 @@ mod pinch_tests {
                 nodes,
                 "nothing committed (on the first anchor: {on_first})"
             );
-            let pen = app.pen.as_ref().expect("the run is still being drawn");
+            let pen = app
+                .doc_now
+                .pen
+                .as_ref()
+                .expect("the run is still being drawn");
             assert_eq!(
                 pen.anchors.len(),
                 2,
@@ -11035,7 +11046,7 @@ mod pinch_tests {
                 canvas_frame(ctx, &mut app, Vec::new());
             }
         }
-        let anchors = app.pen.as_ref().map(|p| p.anchors.len());
+        let anchors = app.doc_now.pen.as_ref().map(|p| p.anchors.len());
         assert_eq!(anchors, Some(2), "the fixture: a run of two anchors");
         (app, first, centre)
     }
@@ -11056,7 +11067,7 @@ mod pinch_tests {
         assert_eq!(app.session.doc.len(), nodes, "nothing yet, on the press");
         canvas_frame(&ctx, &mut app, finger(0, End, first));
         assert!(
-            app.pen.is_none() && app.session.doc.len() == nodes + 1,
+            app.doc_now.pen.is_none() && app.session.doc.len() == nodes + 1,
             "the tap closes the run"
         );
     }
@@ -11165,7 +11176,7 @@ mod point_snap_tests {
         let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_rect_and_path(&ctx);
         app.tool = Tool::Pen;
-        app.pen = Some(PenState {
+        app.doc_now.pen = Some(PenState {
             parent: app.session.doc.first_page(),
             parent_world: Affine::IDENTITY,
             anchors: vec![
@@ -11188,7 +11199,7 @@ mod point_snap_tests {
             "from the moved anchor's neighbour"
         );
 
-        app.pen.as_mut().unwrap().anchors.swap(0, 1);
+        app.doc_now.pen.as_mut().unwrap().anchors.swap(0, 1);
         let (at, marks) = app.pen_point(Point::new(32.4, 61.7), false);
         let kind = marks.point.map(|m| m.kind);
         assert_eq!(
@@ -11210,7 +11221,7 @@ mod point_snap_tests {
         app.tool = Tool::Pen;
         let first = Point::new(400.0, 400.0);
         let last = Point::new(600.0, 450.0);
-        app.pen = Some(PenState {
+        app.doc_now.pen = Some(PenState {
             parent: app.session.doc.first_page(),
             parent_world: Affine::IDENTITY,
             anchors: vec![
@@ -11313,7 +11324,10 @@ mod point_snap_tests {
         let (mut app, id) = app_with_rect_and_path(&ctx);
         app.pen_verb_press(id, Point::new(500.0, 500.0), false, PenVerb::NewSubpath);
         assert!(
-            app.pen.as_ref().is_some_and(|p| p.editing.is_some()),
+            app.doc_now
+                .pen
+                .as_ref()
+                .is_some_and(|p| p.editing.is_some()),
             "fixture: the pen is drawing into the path"
         );
         let (at, marks) = app.pen_point(Point::new(301.2, 98.9), false);

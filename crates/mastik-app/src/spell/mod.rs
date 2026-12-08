@@ -584,14 +584,14 @@ mod tests {
         assert_eq!(settle(&app.spell, content, &runs), vec![0..3]);
         let quad = editor.range_quads(0..3)[0];
         let local = Point::new((quad[0].x + quad[2].x) / 2.0, (quad[0].y + quad[2].y) / 2.0);
-        app.text = Some(crate::gesture::TextSession {
+        app.doc_now.text = Some(crate::gesture::TextSession {
             id,
             editor,
             original: (content.into(), Default::default(), Default::default()),
             created: false,
             blink: Default::default(),
         });
-        app.mode = crate::input::Mode::TextInsert;
+        app.doc_now.mode = crate::input::Mode::TextInsert;
         let world = app.session.preview_world_transform(id).expect("placed") * local;
 
         let m = app
@@ -615,7 +615,10 @@ mod tests {
         );
 
         app.spelling_row(Item::Suggestion(0), m);
-        assert_eq!(app.text.as_ref().unwrap().editor.content(), "cat sat");
+        assert_eq!(
+            app.doc_now.text.as_ref().unwrap().editor.content(),
+            "cat sat"
+        );
 
         app.prefs.spell_check = false;
         let menu = app.menu_snapshot(egui::Pos2::ZERO, Target::TextSession, Some(world));

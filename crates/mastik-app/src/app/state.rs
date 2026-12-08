@@ -10,6 +10,15 @@ use std::collections::HashSet;
 /// [`MastikApp::reset_transient_state`]: super::MastikApp::reset_transient_state
 #[derive(Default)]
 pub(crate) struct DocTransient {
+    /// Explicit editing mode — every keystroke routes through it (§9.3).
+    pub(crate) mode: crate::input::Mode,
+    /// In-progress pen path (world-space anchor points), or `None`.
+    pub(crate) pen: Option<crate::gesture::PenState>,
+    /// The text node currently being edited in-canvas.
+    pub(crate) text: Option<crate::gesture::TextSession>,
+    /// The Pages section's own state (`crate::pages`): the row being renamed or
+    /// dragged, and the page the frame last showed.
+    pub(crate) pages: crate::pages::PagesState,
     /// The copy an Alt-drag is carrying, prepared once when Alt went down.
     pub(crate) alt_clone: Option<crate::canvas::AltClone>,
     /// In-progress name edit on a card head; commits once, on defocus.
@@ -135,7 +144,7 @@ mod reset_tests {
 
         app.toggle_contrast();
         app.drag = crate::gesture::Drag::Pan;
-        app.pen = Some(crate::gesture::PenState {
+        app.doc_now.pen = Some(crate::gesture::PenState {
             parent: page,
             parent_world: mastik_core::kurbo::Affine::IDENTITY,
             anchors: vec![crate::gesture::PenAnchor::corner(
@@ -147,21 +156,21 @@ mod reset_tests {
         app.doc_now.pencil_last = Some((id, mastik_core::Stroke::default()));
         app.session.selection.set_one(id);
         let _ = app.builder_faces();
-        app.text = Some(crate::gesture::TextSession {
+        app.doc_now.text = Some(crate::gesture::TextSession {
             id,
             editor: mastik_core::TextEdit::new("Hello there", parts),
             original,
             created: false,
             blink: Default::default(),
         });
-        app.mode = crate::input::Mode::TextInsert;
+        app.doc_now.mode = crate::input::Mode::TextInsert;
         app.doc_now.name_edit = Some(crate::ui::Draft::new(&ctx, id, "n".into()));
         app.doc_now.desc_edit = Some(crate::ui::Draft::new(&ctx, id, "d".into()));
         app.doc_now.link_edit = Some(crate::ui::Draft::new(&ctx, id, "l".into()));
         app.doc_now.href_edit = Some(crate::ui::Draft::new(&ctx, id, "h".into()));
         app.layers.collapsed.insert(id);
         app.layers.filter = Some("f".into());
-        app.pages = crate::pages::PagesState::showing(page);
+        app.doc_now.pages = crate::pages::PagesState::showing(page);
         app.picker = Some(crate::panels::Picker::new(
             id,
             crate::panels::PaintSlot::Fill(0),
@@ -199,18 +208,21 @@ mod reset_tests {
 
         assert!(matches!(app.drag, crate::gesture::Drag::None), "drag");
         assert!(app.doc_now.contrast.is_none(), "contrast");
-        assert!(app.pen.is_none(), "pen");
+        assert!(app.doc_now.pen.is_none(), "pen");
         assert!(app.doc_now.pencil_last.is_none(), "pencil_last");
         assert!(app.doc_now.builder_cache.is_none(), "builder_cache");
-        assert!(app.text.is_none(), "text");
-        assert!(matches!(app.mode, crate::input::Mode::Normal), "mode");
+        assert!(app.doc_now.text.is_none(), "text");
+        assert!(
+            matches!(app.doc_now.mode, crate::input::Mode::Normal),
+            "mode"
+        );
         assert!(app.doc_now.name_edit.is_none(), "name_edit");
         assert!(app.doc_now.desc_edit.is_none(), "desc_edit");
         assert!(app.doc_now.link_edit.is_none(), "link_edit");
         assert!(app.doc_now.href_edit.is_none(), "href_edit");
         assert!(app.layers.collapsed.iter().next().is_none(), "collapsed");
         assert!(app.layers.filter.is_none(), "filter");
-        assert!(app.pages.shown.is_none(), "pages");
+        assert!(app.doc_now.pages.shown.is_none(), "pages");
         assert!(app.picker.is_none(), "picker");
         assert!(app.doc_now.asset_panel.is_none(), "asset_panel");
         assert!(!app.doc_now.credits_open, "credits_open");

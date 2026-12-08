@@ -448,7 +448,7 @@ impl MastikApp {
         self.context_menu = None;
         let first = match from {
             Opened::Library => Lead::Library,
-            Opened::Editor if self.text.is_some() => Lead::Text,
+            Opened::Editor if self.doc_now.text.is_some() => Lead::Text,
             Opened::Editor if self.picking() => Lead::Navigate,
             Opened::Editor => Lead::None,
         };
@@ -1340,7 +1340,12 @@ mod tests {
         };
         app_frame(&ctx, &mut app, size, vec![egui::Event::Text("Z".into())]);
         app_frame(&ctx, &mut app, size, vec![key(egui::Key::Backspace)]);
-        let content = |app: &MastikApp| app.text.as_ref().map(|s| s.editor.content().to_string());
+        let content = |app: &MastikApp| {
+            app.doc_now
+                .text
+                .as_ref()
+                .map(|s| s.editor.content().to_string())
+        };
         assert_eq!(content(&app).as_deref(), Some("hello"), "the text");
         app_frame(&ctx, &mut app, size, vec![key(egui::Key::Escape)]);
         assert!(app.cheatsheet.is_none(), "Escape closed the sheet");

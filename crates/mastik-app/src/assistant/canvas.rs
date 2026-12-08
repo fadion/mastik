@@ -77,7 +77,7 @@ impl MastikApp {
             && !self.prefs.private
             && self.presenting.is_none()
             && !self.focus
-            && self.text.is_none()
+            && self.doc_now.text.is_none()
             && self.edited_path().is_none()
             && self.edited_image().is_none()
             && matches!(self.drag, Drag::None)

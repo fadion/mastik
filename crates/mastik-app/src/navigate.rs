@@ -3,7 +3,7 @@
 //! The bar has two focuses. In Type its field has the keys; in Pick the canvas
 //! has them: every layer a click could reach wears a leap label, a label's
 //! letters select it, and the tree's steps take the keys no label uses. A
-//! keymap rather than a canvas state: `MastikApp::mode` stays `Normal`, so the
+//! keymap rather than a canvas state: `DocTransient::mode` stays `Normal`, so the
 //! canvas, the panels and the mouse behave as in the editor, and
 //! [`MastikApp::keymap_mode`] hands `input::resolve` [`Mode::Navigate`] instead.
 //!
@@ -308,7 +308,7 @@ impl MastikApp {
     /// The keymap `input::resolve` reads: Pick's while the bar picks and no text
     /// is being typed, else the mode's own.
     pub(crate) fn keymap_mode(&self) -> Mode {
-        match self.mode {
+        match self.doc_now.mode {
             Mode::Normal if self.picking() => Mode::Navigate,
             mode => mode,
         }
@@ -362,7 +362,7 @@ impl MastikApp {
         let Some(on) = self.navigate.on.take() else {
             return;
         };
-        if self.tool == Tool::Select && on.prior != Tool::Select && self.text.is_none() {
+        if self.tool == Tool::Select && on.prior != Tool::Select && self.doc_now.text.is_none() {
             // A drawing tool drops the selection as it arms; closing keeps it.
             let kept = self.session.selection.clone();
             self.choose_tool(on.prior);
@@ -770,7 +770,7 @@ impl MastikApp {
     /// name filter's `/` and everything typed into it. Answers whether a key
     /// press was left for the keymap, which ends a count it did not use.
     pub(crate) fn leap_keys(&mut self, ctx: &egui::Context) -> bool {
-        if !self.picking() || self.mode != Mode::Normal {
+        if !self.picking() || self.doc_now.mode != Mode::Normal {
             return false;
         }
         // A text field focused in a panel types its keys, as `input::resolve` leaves them.
@@ -1497,7 +1497,11 @@ mod tests {
         tap(&ctx, &mut f.app, egui::Key::Backtick);
         assert!(f.app.picking(), "the backtick opened the bar on Pick");
         assert_eq!(f.app.keymap_mode(), Mode::Navigate);
-        assert_eq!(f.app.mode, Mode::Normal, "a keymap, not a canvas mode");
+        assert_eq!(
+            f.app.doc_now.mode,
+            Mode::Normal,
+            "a keymap, not a canvas mode"
+        );
         assert_eq!(f.app.tool, Tool::Select, "the canvas selects under the bar");
 
         tap(&ctx, &mut f.app, egui::Key::Escape);

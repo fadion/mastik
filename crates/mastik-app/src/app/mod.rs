@@ -7,7 +7,7 @@
 use crate::canvas::CanvasRenderer;
 use crate::cursor::Cursors;
 use crate::fonts::FontService;
-use crate::gesture::{Drag, PenState, PointSet, TextSession};
+use crate::gesture::{Drag, PointSet, TextSession};
 pub(crate) use crate::import::picture::{
     ImageRefusal, LoadedImage, content_hash, image_format_of, read_picture, rgba_to_png,
 };
@@ -808,8 +808,6 @@ pub struct MastikApp {
     /// `BezPath`). Test-facing.
     pub(crate) segment_walks: std::cell::Cell<u64>,
     pub(crate) canvas: CanvasRenderer,
-    /// Explicit editing mode — every keystroke routes through it (§9.3).
-    pub(crate) mode: Mode,
     /// The command bar's Pick focus and its leap labels (`crate::navigate`).
     pub(crate) navigate: crate::navigate::Navigate,
     pub(crate) tool: Tool,
@@ -883,8 +881,6 @@ pub struct MastikApp {
     pub(crate) thumbs: crate::thumbs::ImageThumbs,
     /// Substring filter for the font picker.
     pub(crate) font_filter: String,
-    /// In-progress pen path (world-space anchor points), or `None`.
-    pub(crate) pen: Option<PenState>,
     /// Whether the pen's verbs are armed inside the node tool's edit (`P` while a
     /// path's points are the subject). A bias, not a tool switch: `tool` stays
     /// `Tool::Node` and only what a canvas press means changes (`canvas::pen_verb`).
@@ -901,8 +897,6 @@ pub struct MastikApp {
     pub(crate) pending_videos: usize,
     /// The eyedropper's state (`crate::eyedropper`).
     pub(crate) dropper: crate::eyedropper::Dropper,
-    /// The text node currently being edited in-canvas.
-    pub(crate) text: Option<TextSession>,
     /// Points selected inside a path, for the node tool — a third kind of subject,
     /// beside the layer selection and the guide selection.
     pub(crate) points: PointSet,
@@ -920,9 +914,6 @@ pub struct MastikApp {
     /// A library file being read and loaded off the frame, its card pulsing meanwhile
     /// ([`MastikApp::begin_open`]).
     pub(crate) opening: Option<Opening>,
-    /// The Pages section's own state (`crate::pages`): the row being renamed or
-    /// dragged, and the page the frame last showed.
-    pub(crate) pages: crate::pages::PagesState,
     /// The History section's own state (`crate::panels::history`).
     pub(crate) history_pane: crate::panels::history::HistoryState,
     /// Whether the panel's drag edge is lit, and since when.
@@ -1699,7 +1690,6 @@ impl MastikApp {
             frame_index: Default::default(),
             segment_walks: Default::default(),
             canvas,
-            mode: Mode::Normal,
             navigate: Default::default(),
             tool: Tool::Select,
             drag: Drag::None,
@@ -1712,19 +1702,16 @@ impl MastikApp {
             previews: crate::fonts::FontPreviews::default(),
             thumbs: crate::thumbs::ImageThumbs::default(),
             font_filter: String::new(),
-            pen: None,
             pen_bias: false,
             knife: None,
             pending_images: Vec::new(),
             pending_videos: 0,
             dropper: crate::eyedropper::Dropper::new(),
-            text: None,
             points: PointSet::default(),
             trial_outline: None,
             layers: Default::default(),
             meter: Default::default(),
             opacity_entry: None,
-            pages: Default::default(),
             history_pane: Default::default(),
             opening: None,
             layers_edge: EdgeDwell::default(),
@@ -2044,7 +2031,7 @@ impl MastikApp {
         self.clear_mesh_points();
         // The row the note names is back where it was, or moved again.
         self.list_row_moved = None;
-        self.pen = None;
+        self.doc_now.pen = None;
         self.doc_now.pencil = None;
         self.doc_now.builder = None;
         self.close_fix();
@@ -2253,7 +2240,7 @@ impl MastikApp {
             Action::Duplicate => self.duplicate_selection(),
             // While the pen is drawing, Backspace takes back the last anchor; intercepted
             // here because `input::resolve` knows nothing of a gesture in flight.
-            Action::Delete if self.pen.is_some() => self.pen_backspace(),
+            Action::Delete if self.doc_now.pen.is_some() => self.pen_backspace(),
             // With points selected, Delete removes the points, healing the path.
             Action::Delete if !self.points.is_empty() && self.edited_path().is_some() => {
                 self.delete_points()
@@ -2274,7 +2261,7 @@ impl MastikApp {
             Action::Enter if self.blend.open => self.commit_blend(),
             Action::Enter if self.brush.open => self.commit_brush(),
             Action::Enter if self.warp.is_some() => self.commit_warp(),
-            Action::Enter if self.pen.is_some() => {}
+            Action::Enter if self.doc_now.pen.is_some() => {}
             Action::Enter => self.enter_action(),
             Action::Escape => self.escape(ctx),
             Action::Group => self.group_selection(),
@@ -2696,7 +2683,11 @@ impl MastikApp {
             ctx.stop_dragging();
             return true;
         }
-        if self.drag.is_none() && self.layers.drag.is_none() && !self.pages.dragging() && !field {
+        if self.drag.is_none()
+            && self.layers.drag.is_none()
+            && !self.doc_now.pages.dragging()
+            && !field
+        {
             return false;
         }
         // A live marquee has been selecting as it went; put back what it started from.
@@ -2709,7 +2700,7 @@ impl MastikApp {
                 }
             }
             Drag::PenPoint { from, .. } => {
-                if let Some(pen) = self.pen.as_mut() {
+                if let Some(pen) = self.doc_now.pen.as_mut() {
                     pen.anchors = from;
                 }
             }
@@ -2719,7 +2710,7 @@ impl MastikApp {
         self.doc_now.guide_previews.clear();
         self.doc_now.var_cell_preview = None;
         self.layers.drag = None;
-        self.pages.cancel_drag();
+        self.doc_now.pages.cancel_drag();
         self.in_flight.paint_drag = None;
         self.in_flight.effect_drag = None;
         self.in_flight.track_drag = None;
@@ -2740,7 +2731,7 @@ impl MastikApp {
         self.session.clear_gesture_preview();
         // A scrub that wrote into the session is wound back by hand.
         if let Some((id, spans, para_spans)) = self.in_flight.session_scrub.take()
-            && self.text.as_ref().is_some_and(|s| s.id == id)
+            && self.doc_now.text.as_ref().is_some_and(|s| s.id == id)
         {
             self.restyle_session_with(spans, para_spans);
         }
@@ -2885,7 +2876,7 @@ impl MastikApp {
             if !b.escape() {
                 self.vars.browser = None;
             }
-        } else if self.text.is_some() {
+        } else if self.doc_now.text.is_some() {
             self.finish_text_edit();
         } else if self.find.open {
             // Below a text edit, which a row's double-click opens from the box.
@@ -2919,7 +2910,7 @@ impl MastikApp {
             self.mirror_open = false;
         } else if self.session.compare.is_some() {
             self.leave_compare();
-        } else if self.pen.is_some() {
+        } else if self.doc_now.pen.is_some() {
             self.finish_pen(false);
         } else if self.cancel_preparing() {
             // A video being prepared, above a gesture in flight: reached before
@@ -3099,7 +3090,7 @@ impl MastikApp {
             self.session.mirror.at = None;
         }
         if tool != Tool::Pen {
-            self.pen = None;
+            self.doc_now.pen = None;
         }
         self.doc_now.pencil = None;
         // The bias belongs to one edit, so it cannot outlive the tool that holds it.
@@ -3943,7 +3934,7 @@ impl MastikApp {
     /// the `Document`, so an edit, save or undo under it would lose the typing. Finishing
     /// rather than dimming, since a control that visibly does nothing reads as broken.
     pub(crate) fn finish_text_first(&mut self) {
-        if self.text.is_some() {
+        if self.doc_now.text.is_some() {
             self.finish_text_edit();
         }
     }
@@ -3968,7 +3959,7 @@ impl MastikApp {
             || self.session.clash == crate::session::Clash::Ask
             || !self.recovery.pending.is_empty()
             || self.deleting_value.is_some()
-            || self.pages.deleting.is_some()
+            || self.doc_now.pages.deleting.is_some()
             || self.kits.making_local.is_some()
             || self.kits.used_open
             || self.versions.open
@@ -5596,7 +5587,7 @@ mod image_edit_lock_tests {
         let (mut live_text, id) = app_with_a_child_in_a_group(&ctx, text(), false);
         live_text.enter_action();
         assert!(
-            live_text.text.is_some(),
+            live_text.doc_now.text.is_some(),
             "the control: `Enter` on an unlocked text layer opens a session"
         );
         let (mut live_path, _) = app_with_a_child_in_a_group(&ctx, path_kind(), false);
@@ -5612,7 +5603,7 @@ mod image_edit_lock_tests {
         let (mut shut_text, _) = app_with_a_child_in_a_group(&ctx, text(), true);
         shut_text.enter_action();
         assert!(
-            shut_text.text.is_none(),
+            shut_text.doc_now.text.is_none(),
             "a text layer inside a locked group cannot be retyped — the menu row \
              already said so and `Enter` did not"
         );
@@ -7059,7 +7050,7 @@ mod library_wiring_tests {
         theirs.set_meta(meta);
         crate::library::store::write_document(&path, &theirs).unwrap();
 
-        app.pen = Some(crate::gesture::PenState {
+        app.doc_now.pen = Some(crate::gesture::PenState {
             parent: page,
             parent_world: mastik_core::kurbo::Affine::IDENTITY,
             anchors: vec![crate::gesture::PenAnchor::corner(
@@ -7070,10 +7061,10 @@ mod library_wiring_tests {
         });
         app.watch_disk_at(0.0, true);
         assert!(
-            app.pen.is_some() && app.session.doc.meta().name.as_deref() != Some("Theirs"),
+            app.doc_now.pen.is_some() && app.session.doc.meta().name.as_deref() != Some("Theirs"),
             "a pen path holds it off"
         );
-        app.pen = None;
+        app.doc_now.pen = None;
         app.watch_disk_at(1.0, true);
         assert_eq!(
             app.session.doc.meta().name.as_deref(),
@@ -9620,7 +9611,7 @@ mod library_wiring_tests {
             std::time::Instant::now() - hold - std::time::Duration::from_millis(10);
         assert!(painted(&mut app).is_empty(), "gone after its hold");
 
-        app.mode = crate::input::Mode::TextInsert;
+        app.doc_now.mode = crate::input::Mode::TextInsert;
         assert_eq!(
             painted(&mut app),
             vec!["INSERT".to_string()],
@@ -9825,13 +9816,14 @@ mod library_wiring_tests {
 
         // No world point, so `begin_edit_text` selects all and the insert replaces the buffer.
         app.begin_edit_text(Some(id), None);
-        app.text
+        app.doc_now
+            .text
             .as_mut()
             .expect("the session is live")
             .editor
             .insert("TYPED");
         assert_eq!(
-            app.text.as_ref().unwrap().editor.content(),
+            app.doc_now.text.as_ref().unwrap().editor.content(),
             "TYPED",
             "the fixture is in the state this test is about"
         );
@@ -9850,7 +9842,10 @@ mod library_wiring_tests {
             })
             .expect("the text node survived the save");
         assert_eq!(text, "TYPED", "the typed text reached the file");
-        assert!(app.text.is_none(), "and the session ended on the way out");
+        assert!(
+            app.doc_now.text.is_none(),
+            "and the session ended on the way out"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -9896,7 +9891,7 @@ mod library_wiring_tests {
             !app.any_unsaved(),
             "an untouched session is nothing to lose"
         );
-        app.text.as_mut().unwrap().editor.insert("abc");
+        app.doc_now.text.as_mut().unwrap().editor.insert("abc");
         assert!(
             !app.session.is_dirty(),
             "the fixture: nothing committed yet"
@@ -9911,7 +9906,7 @@ mod library_wiring_tests {
             .events = vec![egui::ViewportEvent::Close];
         let _ = ctx.run_ui(input, |ui| app.handle_close_request(ui.ctx()));
         assert!(
-            app.text.is_none() && app.session.is_dirty(),
+            app.doc_now.text.is_none() && app.session.is_dirty(),
             "committed for the question"
         );
         assert!(app.confirming_close, "the question is put");
@@ -10069,13 +10064,14 @@ mod library_wiring_tests {
                 .expect("the fixture's text node");
             app.save_file(false);
             app.begin_edit_text(Some(id), None);
-            app.text
+            app.doc_now
+                .text
                 .as_mut()
                 .expect("the session is live")
                 .editor
                 .insert("TYPED");
             assert_eq!(
-                app.text.as_ref().unwrap().editor.content(),
+                app.doc_now.text.as_ref().unwrap().editor.content(),
                 "TYPED",
                 "fixture: the session holds text the document does not"
             );
@@ -10096,7 +10092,7 @@ mod library_wiring_tests {
             "the first undo undoes the typing, not the node that carried it — \
              which is only true if the session was committed first"
         );
-        assert!(app.text.is_none(), "and the session is over");
+        assert!(app.doc_now.text.is_none(), "and the session is over");
 
         let (mut app, id) = typed(&ctx, &root);
         app.finish_text_first();
@@ -10152,20 +10148,21 @@ mod library_wiring_tests {
             .expect("the fixture's text node");
         app.save_file(false);
         app.begin_edit_text(Some(id), None);
-        app.text
+        app.doc_now
+            .text
             .as_mut()
             .expect("the session is live")
             .editor
             .insert("TYPED");
         assert_eq!(
-            app.mode,
+            app.doc_now.mode,
             super::Mode::TextInsert,
             "the fixture must reach the state: a live session is what this is about"
         );
 
         app.dispatch(&ctx, crate::input::Action::Undo);
 
-        assert!(app.text.is_none(), "the chord ended the session");
+        assert!(app.doc_now.text.is_none(), "the chord ended the session");
         let content = match app.session.doc.get(id).map(|n| n.kind()) {
             Some(mastik_core::NodeKind::Text { content, .. }) => content.clone(),
             other => panic!("the fixture's node is a text node, got {other:?}"),
@@ -11213,7 +11210,7 @@ mod undo_rewind_tests {
     /// A pen resuming an existing path must not put back what an undo took:
     /// `PenEdit::subpaths` is a snapshot that `finish_pen` writes back whole.
     ///
-    /// flip: removing `document_rewound`'s `self.pen = None` → fails at "an undo drops a pen run whose snapshot it has just invalidated"
+    /// flip: removing `document_rewound`'s `self.doc_now.pen = None` → fails at "an undo drops a pen run whose snapshot it has just invalidated"
     #[test]
     fn an_undo_drops_a_live_pen_run() {
         let ctx = crate::theme::test_context();
@@ -11227,12 +11224,12 @@ mod undo_rewind_tests {
             "the fixture: there is one edit on the stack, and the pen's snapshot \
              below is taken after it"
         );
-        app.pen = Some(pen_resumed_on(id));
-        assert!(app.pen.is_some(), "the fixture: a pen run is live");
+        app.doc_now.pen = Some(pen_resumed_on(id));
+        assert!(app.doc_now.pen.is_some(), "the fixture: a pen run is live");
 
         app.undo();
         assert!(
-            app.pen.is_none(),
+            app.doc_now.pen.is_none(),
             "an undo drops a pen run whose snapshot it has just invalidated"
         );
     }

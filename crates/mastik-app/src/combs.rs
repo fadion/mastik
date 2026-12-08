@@ -361,7 +361,7 @@ impl MastikApp {
         if self.warp.is_some() {
             return None;
         }
-        let Some(pen) = &self.pen else {
+        let Some(pen) = &self.doc_now.pen else {
             let id = self.edited_path()?;
             return self.preview_subpaths(id).map(|(_, s)| s);
         };
@@ -486,7 +486,7 @@ impl MastikApp {
             }
         }
         // A pen run has no picked points, so its joins wear no pill.
-        let picked = match (&self.pen, self.edited_path()) {
+        let picked = match (&self.doc_now.pen, self.edited_path()) {
             (None, Some(id)) => self.subject_points(id),
             _ => Vec::new(),
         };
@@ -512,7 +512,7 @@ impl MastikApp {
     /// Pick the next flagged join after the last picked point, in path order,
     /// and bring it into view.
     pub(crate) fn next_rough_join(&mut self) {
-        if self.pen.is_some() {
+        if self.doc_now.pen.is_some() {
             return;
         }
         let Some(id) = self.edited_path() else { return };
@@ -543,7 +543,7 @@ impl MastikApp {
         let ppw = self.comb_ppw(ctx.pixels_per_point());
         let fitted = comb.as_ref().and_then(|c| c.fitted(ppw));
         let fixed = self.prefs.combs.fixed;
-        let drawing = self.pen.is_some();
+        let drawing = self.doc_now.pen.is_some();
         let mut pct = if fixed { self.combs.pct } else { 100.0 };
         let mut teeth = f64::from(self.prefs.combs.teeth.clamp(TEETH_MIN, TEETH_MAX));
         let (mut close, mut mode, mut next, mut teeth_held) = (false, None, false, false);

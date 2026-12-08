@@ -49,7 +49,7 @@ impl MastikApp {
         }
         // A double-click finishes, dropping the duplicate anchor its second press planted.
         if crate::ui::double_clicked(ui, resp) {
-            if let Some(pen) = self.pen.as_mut()
+            if let Some(pen) = self.doc_now.pen.as_mut()
                 && pen.anchors.len() > 1
             {
                 pen.anchors.pop();
@@ -68,7 +68,7 @@ impl MastikApp {
                 // it back (`undo_pen_touch`); a commit cannot be, so it waits.
                 let commits = self.pen_press_commits(world, shift);
                 self.pen_touch = Some(crate::gesture::PenTouch {
-                    anchors: self.pen.as_ref().map(|p| p.anchors.len()),
+                    anchors: self.doc_now.pen.as_ref().map(|p| p.anchors.len()),
                     deferred: commits.then_some((world, shift)),
                 });
                 if !commits {
@@ -81,7 +81,7 @@ impl MastikApp {
         if released && let Some((world, shift)) = self.pen_touch.take().and_then(|t| t.deferred) {
             self.pen_press(world, shift);
         }
-        if self.pen.as_ref().is_some_and(|p| p.shaping)
+        if self.doc_now.pen.as_ref().is_some_and(|p| p.shaping)
             && let Some(p) = resp.hover_pos().or_else(|| resp.interact_pointer_pos())
         {
             let retract = f64::from(PEN_PICK_PX) / self.points_per_world();
@@ -90,13 +90,13 @@ impl MastikApp {
             // anchor, or a click on a snapped anchor leaves a hair of a curve.
             let tangent = f64::from(TANGENT_SNAP_PX) / self.points_per_world();
             let world = self.to_world(p, rect, ppp);
-            if let Some(last) = self.pen.as_mut().and_then(|s| s.anchors.last_mut()) {
+            if let Some(last) = self.doc_now.pen.as_mut().and_then(|s| s.anchors.last_mut()) {
                 let aim = tools::tangent_snap(last, Side::Out, world, tangent);
                 last.pull_within(Side::Out, aim, alt, retract);
             }
             ui.ctx().request_repaint();
         }
-        if released && let Some(pen) = self.pen.as_mut() {
+        if released && let Some(pen) = self.doc_now.pen.as_mut() {
             pen.shaping = false;
         }
     }
@@ -125,13 +125,13 @@ impl MastikApp {
     /// Never while the anchor just placed is being shaped.
     pub(crate) fn pen_holds_points(&self, ctrl: bool) -> bool {
         matches!(self.drag, Drag::PenPoint { .. })
-            || ctrl && !self.pen.as_ref().is_some_and(|p| p.shaping)
+            || ctrl && !self.doc_now.pen.as_ref().is_some_and(|p| p.shaping)
     }
 
     /// The point of the pen's run in flight under `world`, as the drag that moves
     /// it: a drawn handle first, then an anchor, within `PEN_PICK_PX`.
     fn pen_run_grab(&self, world: Point) -> Option<Drag> {
-        let pen = self.pen.as_ref()?;
+        let pen = self.doc_now.pen.as_ref()?;
         let slop = f64::from(PEN_PICK_PX) / self.points_per_world();
         let near = |p: Point| (p - world).hypot();
         let handle = pen
@@ -179,7 +179,7 @@ impl MastikApp {
             None => Some(self.pen_point_except(world + grab, false, Some(index)).0),
             Some(_) => None,
         };
-        let Some(pen) = self.pen.as_mut() else {
+        let Some(pen) = self.doc_now.pen.as_mut() else {
             return;
         };
         match (side, to) {
@@ -228,10 +228,10 @@ impl MastikApp {
         shift: bool,
         except: Option<usize>,
     ) -> (Point, snap::Marks) {
-        if shift && let Some(from) = self.pen.as_ref().and_then(|p| p.anchors.last()) {
+        if shift && let Some(from) = self.doc_now.pen.as_ref().and_then(|p| p.anchors.last()) {
             return (self.axial_corner(from.at, world), snap::Marks::default());
         }
-        let editing = self.pen.as_ref().and_then(|p| p.editing.as_ref());
+        let editing = self.doc_now.pen.as_ref().and_then(|p| p.editing.as_ref());
         let moving: Vec<NodeId> = editing.map(|e| vec![e.id]).unwrap_or_default();
         // The run being drawn, by its committed index; the pen's own anchors stand
         // in for it below.
@@ -245,7 +245,7 @@ impl MastikApp {
         let mut s = self.point_snapping(&moving, own, world);
         // The run's own anchors so far: a new one lines up with them, or lands on one.
         if self.switches.snap_shapes
-            && let Some(pen) = &self.pen
+            && let Some(pen) = &self.doc_now.pen
         {
             // The anchor just placed is no target while the pointer still rests
             // on it: landing there would make a segment of no length, and its
@@ -289,14 +289,14 @@ impl MastikApp {
     /// [`Self::pen_press`], the anchor landing on `exact` unsnapped when it is
     /// given: a click on the mirror's centre grip puts the point on the centre.
     pub(crate) fn pen_press_exact(&mut self, world: Point, shift: bool, exact: Option<Point>) {
-        if self.pen.is_none() {
+        if self.doc_now.pen.is_none() {
             if self.pen_resume(world) {
                 return;
             }
             self.pin_mirror_axes(world);
             let at = exact.unwrap_or_else(|| self.pen_point(world, shift).0);
             let (parent, parent_world) = self.draw_target(at);
-            self.pen = Some(PenState {
+            self.doc_now.pen = Some(PenState {
                 parent,
                 parent_world,
                 anchors: vec![PenAnchor::corner(at)],
@@ -315,7 +315,7 @@ impl MastikApp {
         // Snapped before the close test, so a press closes only where the preview showed.
         let at = exact.unwrap_or_else(|| self.pen_point(world, shift).0);
         let points_per_world = self.points_per_world();
-        let Some(pen) = self.pen.as_mut() else {
+        let Some(pen) = self.doc_now.pen.as_mut() else {
             return;
         };
         let closes =
@@ -333,7 +333,9 @@ impl MastikApp {
             self.gesture_cancelled = true;
             return;
         }
-        let Some(pen) = self.pen.as_mut() else { return };
+        let Some(pen) = self.doc_now.pen.as_mut() else {
+            return;
+        };
         pen.anchors.push(PenAnchor::corner(at));
         pen.shaping = true;
     }
@@ -342,7 +344,7 @@ impl MastikApp {
     /// Asked by the press and the hover ring. The run's own far end is a close
     /// (`pen_close_snap`), never a join.
     pub(super) fn pen_join_target(&self, world: Point) -> Option<PenEdit> {
-        let pen = self.pen.as_ref()?;
+        let pen = self.doc_now.pen.as_ref()?;
         let target = self.pen_resume_target_in(world, self.pen_scope())?;
         let same_run = pen
             .editing
@@ -354,7 +356,7 @@ impl MastikApp {
     /// Whether a pen press at `world` would close or join the run, which commits
     /// it, by the tests [`Self::pen_press`] makes.
     fn pen_press_commits(&self, world: Point, shift: bool) -> bool {
-        let Some(pen) = self.pen.as_ref() else {
+        let Some(pen) = self.doc_now.pen.as_ref() else {
             return false;
         };
         let at = self.pen_point(world, shift).0;
@@ -369,7 +371,7 @@ impl MastikApp {
     /// no node held, the target survives. `false` leaves the pen untouched for the
     /// press to place an anchor.
     fn pen_join(&mut self, target: PenEdit) -> bool {
-        let Some(pen) = self.pen.as_ref() else {
+        let Some(pen) = self.doc_now.pen.as_ref() else {
             return false;
         };
         let mut sub = tools::join_runs(
@@ -417,7 +419,7 @@ impl MastikApp {
         if !self.session.commit(tx) {
             return false;
         }
-        self.pen = None;
+        self.doc_now.pen = None;
         self.end_pen_gesture(host);
         self.session.info(match host == target.id {
             true => "Joined two subpaths of this path",
@@ -550,7 +552,7 @@ impl MastikApp {
                 // Snapped only once `editing` is set, so `pen_point` reads the host
                 // as the path being extended for the first anchor too.
                 let at = self.pen_point(world, shift).0;
-                if let Some(pen) = self.pen.as_mut() {
+                if let Some(pen) = self.doc_now.pen.as_mut() {
                     pen.anchors = vec![PenAnchor::corner(at)];
                     pen.shaping = true;
                 }
@@ -570,7 +572,7 @@ impl MastikApp {
         let parent_world = parent
             .and_then(|p| self.session.resolved.world_transform(p))
             .unwrap_or(Affine::IDENTITY);
-        self.pen = Some(PenState {
+        self.doc_now.pen = Some(PenState {
             parent: parent.unwrap_or(self.session.page),
             parent_world,
             anchors: edit.working(),

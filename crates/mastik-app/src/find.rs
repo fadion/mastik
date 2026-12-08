@@ -380,7 +380,7 @@ impl MastikApp {
         if self.find.searched() == In::Selection && made != roots.as_slice() {
             self.find.pin = Some((roots, made.to_vec()));
         }
-        if let Some(t) = self.text.as_mut().filter(|t| t.id == hit.node) {
+        if let Some(t) = self.doc_now.text.as_mut().filter(|t| t.id == hit.node) {
             t.editor.select_range(hit.range);
         }
     }
@@ -1305,10 +1305,13 @@ mod tests {
         f.app.find.find = "every".into();
         run(&mut f.app, &ctx, Vec::new());
         f.app.edit_hit(0);
-        let t = f.app.text.as_ref().expect("editing");
+        let t = f.app.doc_now.text.as_ref().expect("editing");
         assert_eq!((t.id, t.editor.selected_range()), (f.headline, 11..16));
         f.app.escape(&ctx);
-        assert!(f.app.text.is_none() && f.app.find.open, "the edit first");
+        assert!(
+            f.app.doc_now.text.is_none() && f.app.find.open,
+            "the edit first"
+        );
         f.app.escape(&ctx);
         assert!(!f.app.find.open, "then the box");
     }

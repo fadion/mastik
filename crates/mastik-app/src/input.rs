@@ -23,7 +23,7 @@ pub enum Mode {
     TextInsert,
     /// The command bar's Pick focus (`crate::navigate`): leap labels take the
     /// letters and the tree's steps take the keys no label uses. A keymap, not a
-    /// canvas state: `MastikApp::mode` stays `Normal` and the canvas behaves as in
+    /// canvas state: `DocTransient::mode` stays `Normal` and the canvas behaves as in
     /// it; `MastikApp::keymap_mode` answers this while the bar picks.
     Navigate,
 }

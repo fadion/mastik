@@ -20,7 +20,7 @@ impl MastikApp {
     /// marks, weighed on the committed document, would lag behind.
     pub(crate) fn visual_marks_shown(&self) -> bool {
         self.align_visual
-            && self.mode == Mode::Normal
+            && self.doc_now.mode == Mode::Normal
             && self.drag.is_none()
             && !self.session.has_gesture_preview()
     }
@@ -65,7 +65,7 @@ impl MastikApp {
     /// gradient being edited on the canvas, the pen's included, or a warp's
     /// envelope open over the selection.
     pub(crate) fn editing_in_place(&self) -> bool {
-        self.pen.is_some()
+        self.doc_now.pen.is_some()
             || self.edited_path().is_some()
             || self.edited_image().is_some()
             || self.gradient_handles_up()
@@ -268,7 +268,7 @@ impl MastikApp {
     /// the hover outline, the key layer's trace, the measure overlay. Not during
     /// a gesture, a text session, or while [`Self::chrome_hidden`] holds.
     pub(crate) fn hover_chrome_live(&self) -> bool {
-        self.mode == Mode::Normal && self.drag.is_none() && !self.chrome_hidden()
+        self.doc_now.mode == Mode::Normal && self.drag.is_none() && !self.chrome_hidden()
     }
 
     /// Outline the layer under the pointer in the Layers panel, those the hovered
@@ -331,7 +331,7 @@ impl MastikApp {
     ) {
         if self.command_bar.is_none()
             || self.picking()
-            || self.mode != Mode::Normal
+            || self.doc_now.mode != Mode::Normal
             || self.gesture_cancelled
         {
             return;
@@ -418,7 +418,7 @@ impl MastikApp {
         // A pen gesture in flight owns the run it holds: overlaid, its circles and
         // these squares would contradict each other. The path's other runs keep
         // their plain markers, so a new run is drawn against the points around it.
-        if let Some(pen) = &self.pen {
+        if let Some(pen) = &self.doc_now.pen {
             let Some(held) = pen.editing.as_ref().filter(|e| e.id == id) else {
                 return;
             };
@@ -672,7 +672,7 @@ impl MastikApp {
         let stroke = egui::Stroke::new(1.0, color::SELECT_DIM);
         // Plus a live session's node when unselected; filtered, or the usual case
         // draws a translucent rail twice.
-        let live = self.text.as_ref().map(|s| s.id);
+        let live = self.doc_now.text.as_ref().map(|s| s.id);
         let live = live.filter(|id| !self.session.selection.contains(*id));
         for id in self.session.selection.ids().iter().copied().chain(live) {
             let Some(NodeKind::Text {
@@ -1923,14 +1923,14 @@ impl MastikApp {
 
         // The rail handle: a filled dot where the type starts.
         if chrome
-            && self.mode == Mode::Normal
+            && self.doc_now.mode == Mode::Normal
             && let Some((_, at)) = self.rail_handle(rect, ppp)
         {
             painter.circle_filled(at + offset, HANDLE_PX * 0.5, color::SELECT);
         }
 
         // Transform handles (not while editing text): hollow, so the corner shows.
-        if self.mode == Mode::Normal
+        if self.doc_now.mode == Mode::Normal
             && chrome
             && let Some(h) = self.selection_handles(rect, ppp)
         {
@@ -1962,7 +1962,7 @@ impl MastikApp {
         self.draw_key_outline(painter, rect, ppp);
 
         // The prototype's connectors and link dots, while prototype mode is on.
-        if chrome && self.mode == Mode::Normal {
+        if chrome && self.doc_now.mode == Mode::Normal {
             self.draw_prototype_links(ui, painter, rect, ppp);
             // Annotated layers' marks, their notes on hover.
             self.draw_annotation_marks(ui, painter, rect, ppp, resp);
@@ -1971,14 +1971,14 @@ impl MastikApp {
         // Not under `chrome`: its hit route (`set_plus_at`) works either way.
         self.draw_set_plus(painter, rect, ppp);
 
-        if self.mode == Mode::Normal && chrome {
+        if self.doc_now.mode == Mode::Normal && chrome {
             self.draw_pivot(ui, painter, rect, ppp, resp);
         }
 
         // One readout under the selection: a create drag's size, else the origin
         // fields while the crosshair is armed over a layer or a set, else the size
         // badge.
-        if self.mode == Mode::Normal && chrome {
+        if self.doc_now.mode == Mode::Normal && chrome {
             let armed = self.show_pivot && !self.session.selection.is_empty();
             if matches!(self.drag, Drag::Create { .. }) {
                 let _ = self.draw_create_badge(ui, painter, rect, ppp, resp);
@@ -2003,7 +2003,7 @@ impl MastikApp {
     ) {
         // Snap lines for the live gesture; the pen's come from the hover position,
         // from before its first anchor too.
-        let pen_hover = self.pen.is_some() || self.tool == Tool::Pen;
+        let pen_hover = self.doc_now.pen.is_some() || self.tool == Tool::Pen;
         if let Some(p) = resp
             .interact_pointer_pos()
             .or_else(|| resp.hover_pos().filter(|_| pen_hover))
@@ -2127,7 +2127,7 @@ impl MastikApp {
             );
         }
         // The in-progress pen path, drawn as the stroke it will become.
-        if let Some(pen) = &self.pen {
+        if let Some(pen) = &self.doc_now.pen {
             let ink = color_to_egui(PEN_STROKE_COLOR);
             let width = (PEN_STROKE_WIDTH * self.session.camera.zoom) as f32 / ppp;
             let seg = egui::Stroke::new(width.max(1.0), ink);
@@ -2264,8 +2264,12 @@ impl MastikApp {
         // Text caret and selection highlight. The phase is asked unconditionally:
         // `CaretBlink` notices a caret move by being asked.
         let (now, focused) = ui.input(|i| (i.time, i.focused));
-        let caret = self.text.as_mut().map(|s| s.caret_phase(now, focused));
-        if let Some(session) = &self.text
+        let caret = self
+            .doc_now
+            .text
+            .as_mut()
+            .map(|s| s.caret_phase(now, focused));
+        if let Some(session) = &self.doc_now.text
             && let Some(world) = self.session.preview_world_transform(session.id)
         {
             // Several convex quads per line on a curve: `convex_polygon` mis-draws

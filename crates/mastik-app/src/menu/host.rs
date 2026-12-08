@@ -516,8 +516,13 @@ impl MastikApp {
                     )
                 }),
             system_text: open.system_text,
-            text_selection: self.text.as_ref().is_some_and(|s| s.editor.has_selection()),
+            text_selection: self
+                .doc_now
+                .text
+                .as_ref()
+                .is_some_and(|s| s.editor.has_selection()),
             text_empty: self
+                .doc_now
                 .text
                 .as_ref()
                 .is_some_and(|s| s.editor.content().is_empty()),

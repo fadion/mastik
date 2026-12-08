@@ -302,7 +302,7 @@ impl MastikApp {
         ppp: f32,
         over: bool,
     ) {
-        if self.mode != crate::input::Mode::Normal || self.chrome_hidden() {
+        if self.doc_now.mode != crate::input::Mode::Normal || self.chrome_hidden() {
             return;
         }
         let dragging = matches!(self.drag, Drag::LooseGap { .. } | Drag::LooseReorder { .. });

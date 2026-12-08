@@ -138,7 +138,7 @@ impl MastikApp {
         if self.tool != crate::tools::Tool::Select
             || !self.selecting()
             || self.editing_in_place()
-            || self.mode != crate::input::Mode::Normal
+            || self.doc_now.mode != crate::input::Mode::Normal
             || self.chrome_hidden()
             || self.gradient_handles_up()
         {

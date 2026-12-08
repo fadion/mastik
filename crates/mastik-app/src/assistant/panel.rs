@@ -1712,20 +1712,20 @@ mod tests {
             parts.spans.clone(),
             parts.para_spans.clone(),
         );
-        app.text = Some(crate::gesture::TextSession {
+        app.doc_now.text = Some(crate::gesture::TextSession {
             id,
             editor: mastik_core::TextEdit::new("Hello there", parts),
             original,
             created: false,
             blink: Default::default(),
         });
-        app.mode = crate::input::Mode::TextInsert;
+        app.doc_now.mode = crate::input::Mode::TextInsert;
         assert!(
             crate::mcp::propose::stale(&app.session, &app.assistant.proposals[0]).is_none(),
             "the card offers Apply"
         );
         app.assistant_apply(pid);
-        assert!(app.text.is_none(), "the edit ended");
+        assert!(app.doc_now.text.is_none(), "the edit ended");
         assert!(
             !app.assistant.applied.contains_key(&pid),
             "refused as stale"

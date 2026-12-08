@@ -173,7 +173,7 @@ impl MastikApp {
     /// shows a gradient or pattern face (not *Variables*) for a fill or a stroke,
     /// and that layer is the whole selection.
     pub(crate) fn edited_gradient(&self) -> Option<(NodeId, PaintSlot, Brush)> {
-        if self.mode != Mode::Normal || !self.selecting() {
+        if self.doc_now.mode != Mode::Normal || !self.selecting() {
             return None;
         }
         let p = self.picker.as_ref()?;
@@ -204,7 +204,7 @@ impl MastikApp {
     /// canvas: its layer, its index and the effect as stored. `None` unless a
     /// selecting tool is up and that layer is the whole selection.
     pub(crate) fn edited_ramp(&self) -> Option<(NodeId, usize, Effect)> {
-        if self.mode != Mode::Normal || !self.selecting() {
+        if self.doc_now.mode != Mode::Normal || !self.selecting() {
             return None;
         }
         let (id, index) = self.effect_menu?;
@@ -220,7 +220,7 @@ impl MastikApp {
     /// The shadow, drop or inner, whose popover is open, when its offset handle is
     /// on the canvas: as [`Self::edited_ramp`] answers for a progressive blur.
     pub(crate) fn edited_shadow(&self) -> Option<(NodeId, usize, Effect)> {
-        if self.mode != Mode::Normal || !self.selecting() {
+        if self.doc_now.mode != Mode::Normal || !self.selecting() {
             return None;
         }
         let (id, index) = self.effect_menu?;

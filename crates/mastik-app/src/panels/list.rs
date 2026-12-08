@@ -2165,7 +2165,7 @@ mod tests {
         );
         let depth = app.session.history.undo_depth();
         app.begin_edit_text(Some(label), None);
-        assert!(app.text.is_none(), "no session");
+        assert!(app.doc_now.text.is_none(), "no session");
         assert!(
             app.session.status().text.contains("Filled from title"),
             "said: {}",

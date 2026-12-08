@@ -370,6 +370,7 @@ impl MastikApp {
         !self.dirty_tabs().is_empty()
             || (self.tabs.active.is_none() && self.session.is_dirty())
             || self
+                .doc_now
                 .text
                 .as_ref()
                 .is_some_and(crate::gesture::TextSession::changed)
@@ -496,7 +497,7 @@ impl MastikApp {
         // After `leave_document`, which empties both.
         self.layers.collapsed = p.collapsed;
         self.doc_now.kit_return = p.kit_return;
-        self.pages = crate::pages::PagesState::showing(self.session.page);
+        self.doc_now.pages = crate::pages::PagesState::showing(self.session.page);
         self.tabs.active = Some(id);
         true
     }

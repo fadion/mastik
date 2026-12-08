@@ -120,7 +120,7 @@ impl MastikApp {
         if !resp.drag_started() {
             return;
         }
-        if let Some(s) = self.text.as_ref().filter(|s| s.id == id) {
+        if let Some(s) = self.doc_now.text.as_ref().filter(|s| s.id == id) {
             self.in_flight.session_scrub =
                 Some((id, s.editor.spans().clone(), s.editor.para_spans().clone()));
         }
@@ -135,7 +135,7 @@ impl MastikApp {
     ///
     /// [`Action::TextStyle`]: crate::input::Action::TextStyle
     pub(crate) fn text_chord(&mut self, chord: TextChord) {
-        let Some(id) = self.text.as_ref().map(|s| s.id) else {
+        let Some(id) = self.doc_now.text.as_ref().map(|s| s.id) else {
             return;
         };
         let Some(subject) = TypeSubject::of(self, id) else {
@@ -245,7 +245,7 @@ impl MastikApp {
         run: Option<&'static str>,
     ) {
         if subject.partial {
-            if let Some(s) = self.text.as_mut().filter(|s| s.id == subject.id) {
+            if let Some(s) = self.doc_now.text.as_mut().filter(|s| s.id == subject.id) {
                 for attr in attrs {
                     s.editor.style_selection(attr);
                 }
@@ -405,7 +405,7 @@ impl MastikApp {
     /// [`apply_char_attrs`]: Self::apply_char_attrs
     pub(super) fn apply_para_attrs(&mut self, subject: &TypeSubject, attrs: Vec<ParaAttr>) {
         if subject.para_partial {
-            if let Some(s) = self.text.as_mut().filter(|s| s.id == subject.id) {
+            if let Some(s) = self.doc_now.text.as_mut().filter(|s| s.id == subject.id) {
                 for attr in attrs {
                     s.editor.style_paragraph(attr);
                 }

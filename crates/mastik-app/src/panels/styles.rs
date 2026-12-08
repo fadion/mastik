@@ -1174,6 +1174,7 @@ impl MastikApp {
             // see: re-open it on them, the editor's spans kept (§15 D1068).
             if pk.slot == StyleSlot::Text
                 && self
+                    .doc_now
                     .text
                     .as_ref()
                     .is_some_and(|t| pk.targets.contains(&t.id))
@@ -1752,7 +1753,8 @@ mod tests {
         assert!(drawn(&shapes, "From the style · Detach to edit"));
 
         app.begin_edit_text(Some(a), None);
-        app.text
+        app.doc_now
+            .text
             .as_mut()
             .expect("a live session")
             .editor
@@ -1794,7 +1796,8 @@ mod tests {
         assert!(drawn(&shapes, note), "the Character tab is the style's");
 
         app.begin_edit_text(Some(a), None);
-        app.text
+        app.doc_now
+            .text
             .as_mut()
             .expect("a live session")
             .editor
@@ -1818,7 +1821,16 @@ mod tests {
         app.vars.style_naming = None;
         app.session.selection.set(vec![b]);
         app.begin_edit_text(Some(b), None);
-        let height = |app: &MastikApp| app.text.as_ref().unwrap().editor.text_layout().size.height;
+        let height = |app: &MastikApp| {
+            app.doc_now
+                .text
+                .as_ref()
+                .unwrap()
+                .editor
+                .text_layout()
+                .size
+                .height
+        };
         let before = height(&app);
         app.vars.style_picker = Some(StylePicker {
             slot: StyleSlot::Text,

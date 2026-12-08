@@ -116,7 +116,7 @@ impl MastikApp {
         self.finish_text_first();
         // The page being left counts as shown, even before a frame noticed it, or
         // the switch would read as the document's first frame.
-        self.pages.shown.get_or_insert(self.session.page);
+        self.doc_now.pages.shown.get_or_insert(self.session.page);
         self.session.switch_page(page);
         self.page_changed();
     }
@@ -124,7 +124,7 @@ impl MastikApp {
     /// Run [`Self::page_changed`] when the session switched pages behind the
     /// app's back — an undo or redo following its step. Called once a frame.
     pub(crate) fn notice_page_change(&mut self) {
-        if self.pages.shown != Some(self.session.page) {
+        if self.doc_now.pages.shown != Some(self.session.page) {
             self.page_changed();
         }
     }
@@ -132,7 +132,7 @@ impl MastikApp {
     /// Put a just-opened document back on the page it was last left on here —
     /// the library's record, never the file's.
     pub(crate) fn reopen_last_page(&mut self) {
-        self.pages = PagesState::default();
+        self.doc_now.pages = PagesState::default();
         let Some(id) = self.session.doc.meta().id.clone() else {
             return;
         };
@@ -232,8 +232,8 @@ impl MastikApp {
     /// the other page's layers, frame a page shown for the first time, and let
     /// the library remember where the document was left.
     pub(crate) fn page_changed(&mut self) {
-        let first = self.pages.shown.is_none();
-        self.pages.shown = Some(self.session.page);
+        let first = self.doc_now.pages.shown.is_none();
+        self.doc_now.pages.shown = Some(self.session.page);
         if first {
             // The document's first frame: nothing of another page to drop.
             self.session.take_first_visit();
@@ -248,7 +248,7 @@ impl MastikApp {
         }
         self.drag = Drag::None;
         self.doc_now.alt_clone = None;
-        self.pen = None;
+        self.doc_now.pen = None;
         self.doc_now.pencil = None;
         self.points.clear();
         // The inspector drafts stay: the held pass draws the old card once more,
@@ -307,7 +307,7 @@ impl MastikApp {
             self.session.info(crate::private::DECLINE_RENAME);
             return;
         }
-        self.pages.renaming = Some(Renaming {
+        self.doc_now.pages.renaming = Some(Renaming {
             page,
             text: self.page_name(page),
             fold: None,
@@ -318,7 +318,7 @@ impl MastikApp {
 
     /// Drop a page rename in progress, its typing with it.
     pub(crate) fn cancel_page_rename(&mut self) {
-        self.pages.renaming = None;
+        self.doc_now.pages.renaming = None;
     }
 
     /// Open the row of `page`, made by the last commit, for renaming into that
@@ -337,7 +337,7 @@ impl MastikApp {
             self.prefs.save();
         }
         self.start_page_rename(page);
-        if let Some(r) = &mut self.pages.renaming {
+        if let Some(r) = &mut self.doc_now.pages.renaming {
             r.fold = Some((self.session.history.undo_depth(), self.session.commits()));
         }
     }
@@ -384,7 +384,7 @@ impl MastikApp {
         let doc = &self.session.doc;
         let has_layers = doc.get(page).is_some_and(|n| !n.children().is_empty());
         if has_layers && doc.pages().len() > 1 {
-            self.pages.deleting = Some(page);
+            self.doc_now.pages.deleting = Some(page);
         } else {
             self.delete_page_now(page);
         }
@@ -393,11 +393,11 @@ impl MastikApp {
     /// *Delete page?*: what goes, then *Cancel* and *Delete*. `Escape`, the
     /// backdrop and the ✕ cancel.
     pub(crate) fn page_delete_confirmation(&mut self, ctx: &egui::Context) {
-        let Some(page) = self.pages.deleting else {
+        let Some(page) = self.doc_now.pages.deleting else {
             return;
         };
         let Some(layers) = self.session.doc.get(page).map(|n| n.children().len()) else {
-            self.pages.deleting = None;
+            self.doc_now.pages.deleting = None;
             return;
         };
         let name = self.shown_page_name(page);
@@ -433,10 +433,10 @@ impl MastikApp {
             }
         });
         if delete {
-            self.pages.deleting = None;
+            self.doc_now.pages.deleting = None;
             self.delete_page_now(page);
         } else if cancel || modal.should_close() {
-            self.pages.deleting = None;
+            self.doc_now.pages.deleting = None;
         }
     }
 
@@ -602,7 +602,7 @@ impl MastikApp {
                         let plus = icon_button_as(ui, icon::PLUS, IconButton::Head, false, true);
                         #[cfg(test)]
                         {
-                            self.pages.plus = Some(plus.rect);
+                            self.doc_now.pages.plus = Some(plus.rect);
                         }
                         if plus.on_hover_text("New page").clicked() {
                             self.add_page();
@@ -692,6 +692,7 @@ impl MastikApp {
             rects.push(rect);
             let current = *page == shown;
             let renaming = self
+                .doc_now
                 .pages
                 .renaming
                 .as_ref()
@@ -700,7 +701,7 @@ impl MastikApp {
             // the current page takes nothing.
             let dropping =
                 self.layers.drag.is_some() && !current && pointer.is_some_and(|p| rect.contains(p));
-            let dragged = self.pages.drag.is_some_and(|(p, _)| p == *page);
+            let dragged = self.doc_now.pages.drag.is_some_and(|(p, _)| p == *page);
             let p = ui.painter();
             let hovered = resp.hovered() && self.layers.drag.is_none();
             ui::list_row_ground(p, rect, current, hovered);
@@ -791,7 +792,7 @@ impl MastikApp {
                 self.go_to_page(*page);
             }
             if resp.drag_started() {
-                self.pages.drag = Some((*page, None));
+                self.doc_now.pages.drag = Some((*page, None));
             }
             if dropping && released {
                 self.move_selection_to_page(*page);
@@ -863,7 +864,7 @@ impl MastikApp {
     /// A page row in flight: the slot it would drop into, drawn as the layer
     /// tree's insertion line, and the move on release.
     fn page_drag_ui(&mut self, ui: &mut egui::Ui, pages: &[(NodeId, bool)], rects: &[egui::Rect]) {
-        let Some((page, _)) = self.pages.drag else {
+        let Some((page, _)) = self.doc_now.pages.drag else {
             return;
         };
         let Some(y) = ui.ctx().pointer_interact_pos().map(|p| p.y) else {
@@ -874,7 +875,7 @@ impl MastikApp {
             .iter()
             .position(|r| y < r.center().y)
             .unwrap_or(rects.len());
-        self.pages.drag = Some((page, Some(slot)));
+        self.doc_now.pages.drag = Some((page, Some(slot)));
         if let (Some(first), Some(last)) = (rects.first(), rects.last()) {
             let line_y = rects.get(slot).map_or(last.bottom(), |r| r.top());
             let x = first.left() + 4.0..=first.right() - 4.0;
@@ -882,7 +883,7 @@ impl MastikApp {
                 .hline(x, line_y, egui::Stroke::new(2.0, color::accent()));
         }
         if ui.input(|i| i.pointer.any_released()) {
-            self.pages.drag = None;
+            self.doc_now.pages.drag = None;
             let Some(from) = pages.iter().position(|(p, _)| *p == page) else {
                 return;
             };
@@ -902,7 +903,7 @@ impl MastikApp {
     /// old one (for a page just added, its default); a press elsewhere keeps the
     /// typed one.
     fn page_rename_field(&mut self, ui: &mut egui::Ui, page: NodeId, row: egui::Rect) {
-        let Some(r) = self.pages.renaming.as_mut() else {
+        let Some(r) = self.doc_now.pages.renaming.as_mut() else {
             return;
         };
         let id = egui::Id::unique(("page-rename", page));
@@ -945,7 +946,7 @@ impl MastikApp {
         }
         if resp.lost_focus() {
             let cancelled = ui.input(|i| i.key_pressed(egui::Key::Escape));
-            let Some(r) = self.pages.renaming.take() else {
+            let Some(r) = self.doc_now.pages.renaming.take() else {
                 return;
             };
             if !cancelled {
@@ -1069,8 +1070,8 @@ mod tests {
         app.add_page();
         let added = app.session.page;
         assert_eq!(app.page_name(added), "Page 2", "the lowest free number");
-        let fold = app.pages.renaming.as_ref().and_then(|r| r.fold);
-        app.pages.renaming = None;
+        let fold = app.doc_now.pages.renaming.as_ref().and_then(|r| r.fold);
+        app.doc_now.pages.renaming = None;
         app.commit_page_name(added, "Archive", fold);
         assert_eq!(app.page_name(added), "Archive");
         assert!(app.session.undo());
@@ -1222,7 +1223,7 @@ mod tests {
         for _ in 0..3 {
             whole_frame(&ctx, &mut app, vec![]);
         }
-        let at = app.pages.plus.expect("the + was drawn").center();
+        let at = app.doc_now.pages.plus.expect("the + was drawn").center();
         let button = |pressed| egui::Event::PointerButton {
             pos: at,
             button: egui::PointerButton::Primary,
@@ -1243,7 +1244,10 @@ mod tests {
 
         whole_frame(&ctx, &mut app, vec![key(egui::Key::Escape)]);
         whole_frame(&ctx, &mut app, vec![]);
-        assert!(app.pages.renaming.is_none(), "Escape closes the field");
+        assert!(
+            app.doc_now.pages.renaming.is_none(),
+            "Escape closes the field"
+        );
     }
 
     /// The Pages section stands still while a row is renamed: the divider under
@@ -1277,7 +1281,10 @@ mod tests {
         // The scroll area is sized by the frame before's content.
         divider(&mut app);
         let during = divider(&mut app);
-        assert!(app.pages.renaming.is_some(), "fixture: the field is open");
+        assert!(
+            app.doc_now.pages.renaming.is_some(),
+            "fixture: the field is open"
+        );
         assert_eq!(during, before, "nothing below moves");
     }
 
@@ -1323,7 +1330,7 @@ mod tests {
         frame(&mut app, vec![]);
         frame(&mut app, vec![key(egui::Key::F2)]);
         assert_eq!(
-            app.pages.renaming.as_ref().map(|r| r.page),
+            app.doc_now.pages.renaming.as_ref().map(|r| r.page),
             Some(second),
             "F2 renames"
         );
@@ -1342,7 +1349,7 @@ mod tests {
         assert_eq!(app.prefs.pages_height, Some(3.0 * ROW_H), "grows by a row");
 
         app.prefs.pages_height = Some(ROW_H);
-        app.pages.renaming = None;
+        app.doc_now.pages.renaming = None;
         app.duplicate_page(app.session.page);
         assert_eq!(
             app.prefs.pages_height,
@@ -1359,19 +1366,19 @@ mod tests {
         let (mut app, [_, second, ..]) = two_pages(&ctx);
         app.delete_page(second);
         assert!(app.session.doc.is_page(second), "not yet");
-        assert_eq!(app.pages.deleting, Some(second));
+        assert_eq!(app.doc_now.pages.deleting, Some(second));
         assert!(app.modal_is_up());
-        app.pages.deleting = None;
+        app.doc_now.pages.deleting = None;
 
         app.add_page();
         let empty = app.session.page;
-        app.pages.renaming = None;
+        app.doc_now.pages.renaming = None;
         app.delete_page(empty);
         assert!(
             !app.session.doc.is_page(empty),
             "an empty page goes at once"
         );
-        assert!(app.pages.deleting.is_none());
+        assert!(app.doc_now.pages.deleting.is_none());
     }
 
     /// *Duplicate page* opens the copy's name for typing, and duplicating and
@@ -1382,7 +1389,12 @@ mod tests {
         let (mut app, [_, second, ..]) = two_pages(&ctx);
         app.duplicate_page(second);
         let copy = app.session.page;
-        let r = app.pages.renaming.take().expect("the copy's name is open");
+        let r = app
+            .doc_now
+            .pages
+            .renaming
+            .take()
+            .expect("the copy's name is open");
         assert_eq!(r.page, copy);
         app.commit_page_name(copy, "Pricing v2", r.fold);
         assert_eq!(app.page_name(copy), "Pricing v2");
@@ -1409,9 +1421,9 @@ mod tests {
     fn escape_drops_a_page_rows_drag() {
         let ctx = crate::theme::test_context();
         let (mut app, [_, second, ..]) = two_pages(&ctx);
-        app.pages.drag = Some((second, Some(0)));
+        app.doc_now.pages.drag = Some((second, Some(0)));
         assert!(app.cancel_gesture(&ctx), "a gesture was in flight");
-        assert!(app.pages.drag.is_none(), "dropped");
+        assert!(app.doc_now.pages.drag.is_none(), "dropped");
     }
 
     /// A document opened on its remembered page frames the first page when it is
@@ -1504,7 +1516,7 @@ mod tests {
         let rows = section(&ctx, &mut app, vec![]);
         assert_eq!(rows.len(), 3, "fixture: three page rows");
         let drop = |app: &mut MastikApp, page: NodeId, y: f32| {
-            app.pages.drag = Some((page, None));
+            app.doc_now.pages.drag = Some((page, None));
             let at = egui::pos2(rows[0].center().x, y);
             section(
                 &ctx,
@@ -1519,7 +1531,10 @@ mod tests {
                     },
                 ],
             );
-            assert!(app.pages.drag.is_none(), "the release ends the drag");
+            assert!(
+                app.doc_now.pages.drag.is_none(),
+                "the release ends the drag"
+            );
         };
         let order = |app: &MastikApp| -> Vec<NodeId> {
             app.session.doc.pages().iter().map(|p| p.id).collect()
@@ -1596,7 +1611,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let (mut app, [_, second, ..]) = two_pages(&ctx);
-        app.pages.deleting = Some(second);
+        app.doc_now.pages.deleting = Some(second);
         for _ in 0..3 {
             confirm_frame(&ctx, &mut app, vec![]);
         }
@@ -1623,7 +1638,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let (mut app, [first, second, ..]) = two_pages(&ctx);
-        app.pages.deleting = Some(second);
+        app.doc_now.pages.deleting = Some(second);
         click_confirm(&ctx, &mut app, "Delete");
         assert!(
             !app.session.doc.is_page(second),
@@ -1631,26 +1646,26 @@ mod tests {
         );
         assert!(app.session.doc.is_page(first), "the current page stays");
         assert_eq!(app.session.page, first);
-        assert!(app.pages.deleting.is_none());
+        assert!(app.doc_now.pages.deleting.is_none());
 
         let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let (mut app, [_, second, ..]) = two_pages(&ctx);
-        app.pages.deleting = Some(second);
+        app.doc_now.pages.deleting = Some(second);
         click_confirm(&ctx, &mut app, "Cancel");
         assert!(app.session.doc.is_page(second), "Cancel keeps the page");
-        assert!(app.pages.deleting.is_none(), "and closes the card");
+        assert!(app.doc_now.pages.deleting.is_none(), "and closes the card");
 
         let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let (mut app, [_, second, ..]) = two_pages(&ctx);
-        app.pages.deleting = Some(second);
+        app.doc_now.pages.deleting = Some(second);
         for _ in 0..3 {
             confirm_frame(&ctx, &mut app, vec![]);
         }
         confirm_frame(&ctx, &mut app, vec![key(egui::Key::Escape)]);
         assert!(app.session.doc.is_page(second), "Escape keeps the page");
-        assert!(app.pages.deleting.is_none(), "and closes the card");
+        assert!(app.doc_now.pages.deleting.is_none(), "and closes the card");
     }
 
     /// A document opened with nothing recorded comes up at 100%, its top frame —

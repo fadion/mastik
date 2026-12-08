@@ -61,7 +61,7 @@ impl MastikApp {
         // Drawn on a locked layer, but it does not move; hidden under the gradient's
         // handles, so not armed there either, or it would take a centre's press.
         if !self.show_pivot
-            || self.mode != Mode::Normal
+            || self.doc_now.mode != Mode::Normal
             || self.selection_locked()
             || self.gradient_handles_up()
         {

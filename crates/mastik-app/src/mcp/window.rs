@@ -461,21 +461,21 @@ mod tests {
             parts.spans.clone(),
             parts.para_spans.clone(),
         );
-        app.text = Some(crate::gesture::TextSession {
+        app.doc_now.text = Some(crate::gesture::TextSession {
             id,
             editor: mastik_core::TextEdit::new("Hello there", parts),
             original,
             created: false,
             blink: Default::default(),
         });
-        app.mode = crate::input::Mode::TextInsert;
+        app.doc_now.mode = crate::input::Mode::TextInsert;
         call(
             &mut engine,
             &mut app,
             "get_node",
             json!({ "id": id.to_wire() }),
         );
-        assert!(app.text.is_some(), "a read leaves the edit open");
+        assert!(app.doc_now.text.is_some(), "a read leaves the edit open");
         let rename = json!({ "verb": "set_name", "args": { "node": page, "name": "Q" } });
         call(
             &mut engine,
@@ -483,21 +483,27 @@ mod tests {
             "propose_edit",
             json!({ "title": "Rename", "calls": [rename] }),
         );
-        assert!(app.text.is_some(), "a proposal leaves the edit open");
+        assert!(
+            app.doc_now.text.is_some(),
+            "a proposal leaves the edit open"
+        );
         // Answered or refused, a read past Phase 1 leaves it open too.
         let (reply, _answer) = std::sync::mpsc::sync_channel(1);
         engine.handle(
             &mut app,
             Call::new(1, None, "list_versions", json!({}), reply),
         );
-        assert!(app.text.is_some(), "a later read leaves the edit open");
+        assert!(
+            app.doc_now.text.is_some(),
+            "a later read leaves the edit open"
+        );
         call(
             &mut engine,
             &mut app,
             "set_name",
             json!({ "node": page, "name": "P" }),
         );
-        assert!(app.text.is_none(), "the edit ended");
+        assert!(app.doc_now.text.is_none(), "the edit ended");
         let mastik_core::NodeKind::Text { content, .. } = app.session.doc.get(id).unwrap().kind()
         else {
             panic!("not a text");

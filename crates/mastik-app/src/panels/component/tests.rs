@@ -2933,7 +2933,7 @@ fn a_type_reset_restyles_a_live_text_session() {
     );
     v.app.session.selection.set_one(label);
     v.app.begin_edit_text(Some(label), None);
-    assert!(v.app.text.is_some(), "the fixture: a live session");
+    assert!(v.app.doc_now.text.is_some(), "the fixture: a live session");
     assert_eq!(size_of(&v.app), 30.0, "the fixture: the override on screen");
     let reset: Vec<Operation> = mastik_core::reset::overrides(&v.app.session.doc, label)
         .into_iter()
@@ -2941,7 +2941,16 @@ fn a_type_reset_restyles_a_live_text_session() {
         .filter(|op| matches!(op, Operation::SetTextStyle { .. }))
         .collect();
     assert_eq!(reset.len(), 1, "the size's reset");
-    let height = |app: &MastikApp| app.text.as_ref().unwrap().editor.text_layout().size.height;
+    let height = |app: &MastikApp| {
+        app.doc_now
+            .text
+            .as_ref()
+            .unwrap()
+            .editor
+            .text_layout()
+            .size
+            .height
+    };
     let before = height(&v.app);
     v.app.commit_reset(Transaction(reset));
     assert_eq!(size_of(&v.app), 12.0, "the document took the main's size");

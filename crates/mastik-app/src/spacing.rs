@@ -814,7 +814,7 @@ impl MastikApp {
         ppp: f32,
         over: bool,
     ) {
-        if self.mode != crate::input::Mode::Normal {
+        if self.doc_now.mode != crate::input::Mode::Normal {
             return;
         }
         let dragging = matches!(self.drag, Drag::Spacing { .. });

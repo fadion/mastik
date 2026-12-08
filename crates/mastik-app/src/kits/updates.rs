@@ -2532,7 +2532,8 @@ pub(crate) mod tests {
         }])));
         assert!(app.save_file(false));
         app.begin_edit_text(Some(id), None);
-        app.text
+        app.doc_now
+            .text
             .as_mut()
             .expect("the session is live")
             .editor
@@ -2611,7 +2612,10 @@ pub(crate) mod tests {
         app.library.refresh();
         settle_for_accept(&mut app);
         app.accept_kit_updates(None);
-        assert!(app.text.is_none(), "the session ended before the update");
+        assert!(
+            app.doc_now.text.is_none(),
+            "the session ended before the update"
+        );
         assert_eq!(text_of(&app.session.doc, label).as_deref(), Some("TYPED"));
         assert!(app.kits_waiting(false).is_empty(), "and the update landed");
         let _ = std::fs::remove_dir_all(&root);

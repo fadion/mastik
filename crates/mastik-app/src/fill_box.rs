@@ -2141,7 +2141,12 @@ mod tests {
         app.open_fill_content();
         pass(&ctx, &mut app);
         app.begin_edit_text(Some(name), None);
-        app.text.as_mut().expect("editing").editor.insert("X");
+        app.doc_now
+            .text
+            .as_mut()
+            .expect("editing")
+            .editor
+            .insert("X");
         let depth = app.session.history.undo_depth();
         let b = app.fill_content.take().expect("the box is open");
         app.run_fill_content(b);

@@ -699,17 +699,13 @@ impl MastikApp {
         // dangles rather than collides (`NodeId` carries a random per-session actor).
         // Skips name the old document's colours.
         self.colour_review.forget_skips();
-        self.pen = None;
         // Their previews are of the document leaving.
         self.close_repeat();
         self.close_blend();
         self.close_brush();
-        self.text = None;
-        self.mode = Mode::Normal;
         self.layers.collapsed.clear();
         self.layers.filter = None;
         self.layers.drag = None;
-        self.pages = Default::default();
         self.picker = None;
         self.kits.picker = None;
         // A photo asked for in the document left behind is not placed in this one.
@@ -790,7 +786,7 @@ impl MastikApp {
     /// buffer is not in the document, so *Save* would miss it and the tab would not
     /// be listed. An unchanged session stays open.
     pub(crate) fn commit_text_before_closing(&mut self) {
-        if self.text.as_ref().is_some_and(TextSession::changed) {
+        if self.doc_now.text.as_ref().is_some_and(TextSession::changed) {
             self.finish_text_edit();
         }
     }
@@ -958,9 +954,9 @@ impl MastikApp {
         let typing = || self.egui_ctx.memory(|m| m.focused().is_some());
         self.session.is_saving()
             || self.modal_is_up()
-            || self.text.is_some()
+            || self.doc_now.text.is_some()
             || !matches!(self.drag, Drag::None)
-            || self.pen.is_some()
+            || self.doc_now.pen.is_some()
             || self.doc_now.pencil.is_some()
             || self.picker.is_some()
             || self.doc_now.name_edit.is_some()

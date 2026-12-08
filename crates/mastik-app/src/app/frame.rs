@@ -21,8 +21,8 @@ impl MastikApp {
         let ctx = ui.ctx().clone();
         // Before any widget runs; dropped after the last, on every return below. A
         // text session's or a path's `Tab` stays the canvas's under an open popover.
-        let canvas_tab =
-            self.view != View::Dashboard && (self.text.is_some() || self.edited_path().is_some());
+        let canvas_tab = self.view != View::Dashboard
+            && (self.doc_now.text.is_some() || self.edited_path().is_some());
         let _focus = crate::ui::KeyboardFocus::begin(&ctx, canvas_tab);
         if !self.begin_frame(ui, &ctx, _frame) {
             return;
@@ -291,7 +291,7 @@ impl MastikApp {
 
         // Whether this frame's `Tab` was ours (point editing or a live text session),
         // read before the panels change focus and acted on at the end of the frame.
-        let took_tab = (self.edited_path().is_some() || self.text.is_some())
+        let took_tab = (self.edited_path().is_some() || self.doc_now.text.is_some())
             && !ctx.egui_wants_keyboard_input()
             && ctx.input(|i| i.key_pressed(egui::Key::Tab));
 

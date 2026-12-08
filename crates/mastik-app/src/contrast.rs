@@ -2208,7 +2208,7 @@ mod tests {
         };
         frame(&ctx, &mut f.app, vec![enter(true)]);
         frame(&ctx, &mut f.app, vec![enter(false)]);
-        assert!(f.app.text.is_none(), "no text editing");
+        assert!(f.app.doc_now.text.is_none(), "no text editing");
         assert_eq!(f.app.session.history.undo_depth(), depth + 1, "fixed");
         settle(&ctx, &mut f.app);
         assert_eq!(passes(&f.app, f.grey), Some(true));

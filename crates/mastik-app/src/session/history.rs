@@ -61,7 +61,7 @@ impl EditorSession {
     /// moved** — `false` for the end of the history and for a failure.
     ///
     /// The `bool` is for the caller: state that *indexes into* the document
-    /// (`MastikApp::points`, `MastikApp::pen`) lives on `MastikApp` and is dropped in
+    /// (`MastikApp::points`, `DocTransient::pen`) lives on `MastikApp` and is dropped in
     /// [`crate::app::MastikApp::undo`] when the ground shifts. **Not "an undo
     /// happened"**: `Ctrl+Z` at the bottom of the stack must not deselect anything.
     pub fn undo(&mut self) -> bool {

@@ -338,7 +338,7 @@ impl MastikApp {
     /// run's is the parent fixed at its first press, not the frame under its first
     /// anchor, which Ctrl can move into another frame.
     fn run_frame(&self, near: Option<Point>) -> Option<NodeId> {
-        match &self.pen {
+        match &self.doc_now.pen {
             Some(p) if p.editing.as_ref().is_none_or(|e| e.minted) => Some(p.parent),
             _ => Some(self.draw_target(self.drawing_from().or(near)?).0),
         }
@@ -346,7 +346,7 @@ impl MastikApp {
 
     /// Where the run being drawn began, pen or pencil.
     fn drawing_from(&self) -> Option<Point> {
-        match (&self.pen, &self.doc_now.pencil) {
+        match (&self.doc_now.pen, &self.doc_now.pencil) {
             (Some(p), _) if p.editing.as_ref().is_none_or(|e| e.minted) => {
                 p.anchors.first().map(|a| a.at)
             }
@@ -396,7 +396,7 @@ impl MastikApp {
     /// edits, that path's own axes; otherwise the drawing switch's. Extending an
     /// end follows none.
     pub(crate) fn mirror_frame(&self, near: Option<Point>) -> Option<Frame> {
-        let editing = match &self.pen {
+        let editing = match &self.doc_now.pen {
             Some(p) => match &p.editing {
                 Some(e) if !e.minted => return None,
                 Some(e) => Some(e.id),
@@ -424,7 +424,7 @@ impl MastikApp {
             });
         }
         // The node tool shows the switch's axes only once its pen is armed.
-        if self.pen.is_none() && self.tool == crate::tools::Tool::Node && !self.pen_bias {
+        if self.doc_now.pen.is_none() && self.tool == crate::tools::Tool::Node && !self.pen_bias {
             return None;
         }
         let m = self.mirror();
@@ -598,7 +598,8 @@ impl MastikApp {
     /// Whether the run in flight extends a path, which the mirror leaves alone; a
     /// new run inside the edited path does not.
     fn extending(&self) -> bool {
-        self.pen
+        self.doc_now
+            .pen
             .as_ref()
             .is_some_and(|p| p.editing.as_ref().is_some_and(|e| !e.minted))
             || self.doc_now.pencil.as_ref().is_some_and(|s| s.extends())
@@ -716,6 +717,7 @@ impl MastikApp {
         line: egui::Stroke,
     ) {
         let Some(id) = self
+            .doc_now
             .pen
             .as_ref()
             .and_then(|p| p.editing.as_ref().map(|e| e.id))
@@ -857,19 +859,25 @@ impl MastikApp {
             }
         } else if pen && resp.clicked_by(egui::PointerButton::Primary) {
             let centre = frame.to_world * frame.at;
-            match self.pen.is_none().then(|| self.pen_scope()).flatten() {
+            match self
+                .doc_now
+                .pen
+                .is_none()
+                .then(|| self.pen_scope())
+                .flatten()
+            {
                 // The node tool's armed pen starts a subpath of the edited path,
                 // as its press on bare canvas would.
                 Some(id) => {
                     self.pen_verb_press(id, centre, false, crate::canvas::PenVerb::NewSubpath);
-                    if let Some(run) = self.pen.as_mut() {
+                    if let Some(run) = self.doc_now.pen.as_mut() {
                         run.anchors = vec![crate::gesture::PenAnchor::corner(centre)];
                     }
                 }
                 None => self.pen_press_exact(centre, false, Some(centre)),
             }
             // The press is already released, so no handle is being pulled.
-            if let Some(run) = self.pen.as_mut() {
+            if let Some(run) = self.doc_now.pen.as_mut() {
                 run.shaping = false;
             }
         } else if resp.dragged_by(egui::PointerButton::Primary)
@@ -891,6 +899,7 @@ impl MastikApp {
     ) {
         // The other half of the pen's run, as it will land.
         if let Some(pen) = self
+            .doc_now
             .pen
             .as_ref()
             .filter(|p| p.editing.as_ref().is_none_or(|e| e.minted))
@@ -948,9 +957,9 @@ impl MastikApp {
         let (shift, ctrl) =
             ui.input(|i| (i.modifiers.shift, i.modifiers.ctrl || i.modifiers.command));
         let placing =
-            (self.tool != crate::tools::Tool::Node || self.pen.is_some() || self.pen_bias)
+            (self.tool != crate::tools::Tool::Node || self.doc_now.pen.is_some() || self.pen_bias)
                 && self.mirror_grip(ui.ctx().pointer_hover_pos()).is_none()
-                && !((self.tool == crate::tools::Tool::Pen || self.pen.is_some())
+                && !((self.tool == crate::tools::Tool::Pen || self.doc_now.pen.is_some())
                     && self.pen_holds_points(ctrl))
                 && !(self.pen_bias && ctrl);
         if placing && let Some(on) = hover.and_then(|w| self.lands_on_axis(w, shift)) {
@@ -994,7 +1003,7 @@ impl MastikApp {
     /// never while Ctrl holds the run's points.
     fn grip_places(&self, ctrl: bool) -> bool {
         let node_pen = self.tool == crate::tools::Tool::Node && self.pen_bias;
-        (self.tool == crate::tools::Tool::Pen || self.pen.is_some() || node_pen)
+        (self.tool == crate::tools::Tool::Pen || self.doc_now.pen.is_some() || node_pen)
             && !self.pen_holds_points(ctrl)
     }
 
@@ -1364,7 +1373,7 @@ mod tests {
             copies: 5,
         };
         let page = app.session.page;
-        app.pen = Some(crate::gesture::PenState {
+        app.doc_now.pen = Some(crate::gesture::PenState {
             parent: page,
             parent_world: Affine::IDENTITY,
             anchors: [(100.0, 100.0), (112.0, 70.0), (100.5, 99.6)]
@@ -1481,7 +1490,7 @@ mod tests {
             ..Mirror::default()
         };
         let page = app.session.page;
-        app.pen = Some(crate::gesture::PenState {
+        app.doc_now.pen = Some(crate::gesture::PenState {
             parent: page,
             parent_world: Affine::IDENTITY,
             anchors: [(100.0, 10.0), (60.0, 50.0), (100.0, 90.0)]
@@ -1527,7 +1536,7 @@ mod tests {
             ..Mirror::default()
         };
         let page = app.session.page;
-        app.pen = Some(crate::gesture::PenState {
+        app.doc_now.pen = Some(crate::gesture::PenState {
             parent: page,
             parent_world: Affine::IDENTITY,
             anchors: [(100.0, 10.0), (60.0, 50.0), (100.0, 90.0)]
@@ -1751,7 +1760,7 @@ mod tests {
             anchors: Vec::new(),
             closed: false,
         });
-        app.pen = Some(crate::gesture::PenState {
+        app.doc_now.pen = Some(crate::gesture::PenState {
             parent: app.session.page,
             parent_world: Affine::IDENTITY,
             anchors: [(70.0, 40.0), (80.0, 60.0)]
@@ -1783,7 +1792,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, id) = mirrored_diamond(&ctx);
         let world = app.session.resolved.world_transform(id).unwrap();
-        app.pen = Some(crate::gesture::PenState {
+        app.doc_now.pen = Some(crate::gesture::PenState {
             parent: app.session.page,
             parent_world: Affine::IDENTITY,
             anchors: vec![PenAnchor::corner(Point::new(80.0, 30.0))],
@@ -1913,7 +1922,7 @@ mod tests {
             at: None,
             ..Mirror::default()
         };
-        app.pen = Some(crate::gesture::PenState {
+        app.doc_now.pen = Some(crate::gesture::PenState {
             parent: a,
             parent_world: Affine::IDENTITY,
             anchors: [(350.0, 50.0), (60.0, 80.0)]
@@ -2053,7 +2062,7 @@ mod tests {
             canvas_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
         }
         canvas_frame(&ctx, &mut app, vec![primary(to, false)]);
-        assert!(app.pen.is_none(), "the pen plants nothing");
+        assert!(app.doc_now.pen.is_none(), "the pen plants nothing");
         let at = app.session.mirror.at.expect("dragged");
         assert!((at.x - 140.0).abs() < 0.5, "the axis moved: {at:?}");
     }
@@ -2095,7 +2104,7 @@ mod tests {
             Some(Point::new(100.0, 0.0)),
             "and stays"
         );
-        assert!(app.pen.is_none(), "the pen plants nothing");
+        assert!(app.doc_now.pen.is_none(), "the pen plants nothing");
     }
 
     /// A right-button drag on the centre's grip leaves the centre where it is; the
@@ -2158,12 +2167,16 @@ mod tests {
         canvas_frame(&ctx, &mut app, vec![primary(c, true)]);
         canvas_frame(&ctx, &mut app, vec![primary(c, false)]);
         let anchors: Vec<Point> = app
+            .doc_now
             .pen
             .as_ref()
             .map(|p| p.anchors.iter().map(|a| a.at).collect())
             .unwrap_or_default();
         assert_eq!(anchors, [Point::new(100.0, 0.0)], "a point on the centre");
-        assert!(!app.pen.as_ref().unwrap().shaping, "no handle pulled");
+        assert!(
+            !app.doc_now.pen.as_ref().unwrap().shaping,
+            "no handle pulled"
+        );
         assert_eq!(
             app.session.mirror.at,
             Some(Point::new(100.0, 0.0)),
@@ -2186,7 +2199,7 @@ mod tests {
         let moved = app.session.mirror.at.expect("dragged");
         assert!((moved.x - 130.0).abs() < 0.5, "a drag moves it: {moved:?}");
         assert_eq!(
-            app.pen.as_ref().map(|p| p.anchors.len()),
+            app.doc_now.pen.as_ref().map(|p| p.anchors.len()),
             Some(1),
             "and places nothing"
         );
@@ -2219,7 +2232,7 @@ mod tests {
         crate::theme::install(&ctx);
         let mut app = mirroring_pen(&ctx);
         app.session.mirror.axes = Axes::Centre;
-        app.pen = Some(crate::gesture::PenState {
+        app.doc_now.pen = Some(crate::gesture::PenState {
             parent: app.session.page,
             parent_world: Affine::IDENTITY,
             anchors: [(100.0, -80.0), (130.0, -60.0)]
@@ -2235,7 +2248,10 @@ mod tests {
             canvas_frame(&ctx, &mut app, vec![primary(c, true)]);
             canvas_frame(&ctx, &mut app, vec![primary(c, false)]);
         }
-        assert!(app.pen.is_none(), "fixture: the double-click ended the run");
+        assert!(
+            app.doc_now.pen.is_none(),
+            "fixture: the double-click ended the run"
+        );
         let id = app.session.selection.single().expect("the path");
         let centre = Point::new(100.0, 0.0);
         assert!(
@@ -2278,7 +2294,7 @@ mod tests {
             at: None,
             ..Mirror::default()
         };
-        app.pen = Some(crate::gesture::PenState {
+        app.doc_now.pen = Some(crate::gesture::PenState {
             parent: a,
             parent_world: Affine::IDENTITY,
             anchors: [(350.0, 50.0), (60.0, 80.0)]
@@ -2298,7 +2314,7 @@ mod tests {
         // A new run the node tool's pen draws inside that path lands about the
         // frame its edit drew in, A, though its first anchor sits in B.
         let world = app.session.resolved.world_transform(id).unwrap();
-        app.pen = Some(crate::gesture::PenState {
+        app.doc_now.pen = Some(crate::gesture::PenState {
             parent: a,
             parent_world: Affine::IDENTITY,
             anchors: [(350.0, 120.0), (60.0, 150.0)]
@@ -2385,7 +2401,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = mirroring_pen(&ctx);
-        app.pen = Some(crate::gesture::PenState {
+        app.doc_now.pen = Some(crate::gesture::PenState {
             parent: app.session.page,
             parent_world: Affine::IDENTITY,
             anchors: [(20.0, 10.0), (60.0, 50.0)]
@@ -2401,7 +2417,7 @@ mod tests {
         app.session.selection.set_one(id);
         app.choose_tool(crate::tools::Tool::Pen);
         assert!(
-            app.pen_bias && app.pen.is_none(),
+            app.pen_bias && app.doc_now.pen.is_none(),
             "fixture: the edit's pen armed"
         );
         app.mirror_mut().axes = Axes::Centre;
@@ -2414,7 +2430,7 @@ mod tests {
         hover(&ctx, &mut app, c);
         canvas_frame(&ctx, &mut app, vec![primary(c, true)]);
         canvas_frame(&ctx, &mut app, vec![primary(c, false)]);
-        let pen = app.pen.as_ref().expect("a subpath begun");
+        let pen = app.doc_now.pen.as_ref().expect("a subpath begun");
         assert!(
             pen.editing.as_ref().is_some_and(|e| e.minted && e.id == id),
             "in the edited path"
@@ -2490,7 +2506,7 @@ mod tests {
         canvas_frame(&ctx, &mut app, vec![press(false, at)]);
         assert_ne!(app.session.camera.center, camera, "the view pans");
         assert_eq!(app.session.mirror.at, start, "the centre stays");
-        assert!(app.pen.is_none(), "no point placed");
+        assert!(app.doc_now.pen.is_none(), "no point placed");
     }
 
     /// A path edit's pen mirrors through the edit's own switch: off when the edit
@@ -2505,7 +2521,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let mut app = mirroring_pen(&ctx);
         let page = app.session.page;
-        app.pen = Some(crate::gesture::PenState {
+        app.doc_now.pen = Some(crate::gesture::PenState {
             parent: page,
             parent_world: Affine::IDENTITY,
             anchors: [(20.0, 10.0), (60.0, 50.0)]

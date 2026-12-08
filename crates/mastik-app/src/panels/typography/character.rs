@@ -740,7 +740,7 @@ impl MastikApp {
             next
         };
         if subject.partial {
-            if let Some(s) = self.text.as_mut().filter(|s| s.id == subject.id) {
+            if let Some(s) = self.doc_now.text.as_mut().filter(|s| s.id == subject.id) {
                 s.editor
                     .style_selection_per_run(CharAttrKind::Features, |old| {
                         let CharAttr::Features(list) = old else {

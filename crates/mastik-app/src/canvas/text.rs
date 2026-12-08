@@ -19,14 +19,14 @@ impl MastikApp {
         else {
             return;
         };
-        self.text = Some(TextSession {
+        self.doc_now.text = Some(TextSession {
             id,
             editor: TextEdit::new("", parts),
             original: (String::new(), CharSpans::default(), ParaSpans::default()),
             created: true,
             blink: Default::default(),
         });
-        self.mode = Mode::TextInsert;
+        self.doc_now.mode = Mode::TextInsert;
         self.session.info("Type to edit · Esc to finish");
     }
 
@@ -138,14 +138,14 @@ impl MastikApp {
             None => editor.select_all(),
         }
         self.session.selection.set_one(id);
-        self.text = Some(TextSession {
+        self.doc_now.text = Some(TextSession {
             id,
             editor,
             original,
             created: false,
             blink: Default::default(),
         });
-        self.mode = Mode::TextInsert;
+        self.doc_now.mode = Mode::TextInsert;
         // The text takes the keys the bar held: a double-click under the open bar
         // hands the keyboard to the canvas, so the bar closes.
         if self.command_bar.take().is_some() {
@@ -203,7 +203,7 @@ impl MastikApp {
     /// I-beam's question and `text_mode_input`'s test for whether a click ends the
     /// session. Against the local box, so a rotated layer answers for its own rectangle.
     pub(super) fn over_edited_text(&self, screen: egui::Pos2, rect: egui::Rect, ppp: f32) -> bool {
-        let Some(id) = self.text.as_ref().map(|s| s.id) else {
+        let Some(id) = self.doc_now.text.as_ref().map(|s| s.id) else {
             return false;
         };
         let world = self.to_world(screen, rect, ppp);
@@ -222,8 +222,8 @@ impl MastikApp {
         rect: egui::Rect,
         ppp: f32,
     ) {
-        let Some(id) = self.text.as_ref().map(|s| s.id) else {
-            self.mode = Mode::Normal;
+        let Some(id) = self.doc_now.text.as_ref().map(|s| s.id) else {
+            self.doc_now.mode = Mode::Normal;
             return;
         };
 
@@ -237,7 +237,7 @@ impl MastikApp {
                 return;
             }
             if let Some(local) = self.text_local(id, world)
-                && let Some(s) = self.text.as_mut()
+                && let Some(s) = self.doc_now.text.as_mut()
             {
                 if crate::ui::double_clicked(ui, resp) {
                     s.editor.select_word_at(local);
@@ -255,7 +255,7 @@ impl MastikApp {
         {
             let world = self.to_world(p, rect, ppp);
             if let Some(local) = self.text_local(id, world)
-                && let Some(s) = self.text.as_mut()
+                && let Some(s) = self.doc_now.text.as_mut()
             {
                 s.editor.click(local);
             }
@@ -268,7 +268,7 @@ impl MastikApp {
                     if let Some(p) = resp.interact_pointer_pos() {
                         let world = self.to_world(p, rect, ppp);
                         if let Some(local) = self.text_local(id, world)
-                            && let Some(s) = self.text.as_mut()
+                            && let Some(s) = self.doc_now.text.as_mut()
                         {
                             s.editor.drag_to(local);
                         }
@@ -300,7 +300,9 @@ impl MastikApp {
         // loop, the removal is not.
         let mut copied: Option<(String, &'static str)> = None;
         for ev in events {
-            let Some(s) = self.text.as_mut() else { break };
+            let Some(s) = self.doc_now.text.as_mut() else {
+                break;
+            };
             match ev {
                 egui::Event::Text(t) => {
                     s.editor.insert(&t);
@@ -390,6 +392,7 @@ impl MastikApp {
     /// Copy the text session's selection — the menu's *Copy* row (§6.4).
     pub(crate) fn copy_text_selection(&mut self, ctx: &egui::Context) {
         let Some(text) = self
+            .doc_now
             .text
             .as_ref()
             .and_then(|s| non_empty(s.editor.selected_text()))
@@ -401,7 +404,7 @@ impl MastikApp {
 
     /// Cut the text session's selection — the menu's *Cut* row (§6.4).
     pub(crate) fn cut_text_selection(&mut self, ctx: &egui::Context) {
-        let Some(text) = self.text.as_mut().and_then(|s| s.editor.cut()) else {
+        let Some(text) = self.doc_now.text.as_mut().and_then(|s| s.editor.cut()) else {
             return;
         };
         self.put_text_on_clipboard(ctx, text, "Cut");
@@ -415,14 +418,16 @@ impl MastikApp {
         let Some(text) = crate::app::system_clipboard_text() else {
             return;
         };
-        let Some(s) = self.text.as_mut() else { return };
+        let Some(s) = self.doc_now.text.as_mut() else {
+            return;
+        };
         s.editor.insert(&text);
         self.preview_session();
     }
 
     /// Select the whole buffer — the menu's *Select all* row (§6.4).
     pub(crate) fn select_all_text(&mut self) {
-        if let Some(s) = self.text.as_mut() {
+        if let Some(s) = self.doc_now.text.as_mut() {
             s.editor.select_all();
         }
     }
@@ -433,7 +438,7 @@ impl MastikApp {
         if !self.prefs.spell_check {
             return None;
         }
-        let s = self.text.as_ref()?;
+        let s = self.doc_now.text.as_ref()?;
         let world = self.session.preview_world_transform(s.id)?;
         let at = s.editor.index_at(world.inverse() * p);
         self.spell
@@ -448,7 +453,9 @@ impl MastikApp {
                 let Some(with) = m.suggestions.get(usize::from(n)) else {
                     return;
                 };
-                let Some(s) = self.text.as_mut() else { return };
+                let Some(s) = self.doc_now.text.as_mut() else {
+                    return;
+                };
                 if s.editor.content().get(m.range.clone()) != Some(m.word.as_str()) {
                     return;
                 }
@@ -478,10 +485,10 @@ impl MastikApp {
     /// Close the editing session: one `SetText` for the whole session (§9.3),
     /// or remove the node if it was created and left empty.
     pub(crate) fn finish_text_edit(&mut self) {
-        let Some(session) = self.text.take() else {
+        let Some(session) = self.doc_now.text.take() else {
             return;
         };
-        self.mode = Mode::Normal;
+        self.doc_now.mode = Mode::Normal;
         self.session.clear_preview();
 
         if session.editor.content().is_empty() && session.created {
@@ -524,7 +531,7 @@ impl MastikApp {
     /// scope, a `SetTextSpans` in the transaction installs that op's list (keyed
     /// to the editor's bytes); a scope it does not mention keeps the editor's.
     pub(crate) fn text_session_restyled_after(&mut self, tx: &Transaction) {
-        let Some(id) = self.text.as_ref().map(|s| s.id) else {
+        let Some(id) = self.doc_now.text.as_ref().map(|s| s.id) else {
             return;
         };
         let (spans, para_spans) = stated_spans(tx, id);
@@ -546,7 +553,7 @@ impl MastikApp {
     /// entry points above. The canvas refresh is the caller's: `valve_paragraph`
     /// reaches this mid-drag, where re-previewing would overwrite the preview.
     fn restyle_session(&mut self, spans: Option<CharSpans>, para_spans: Option<ParaSpans>) {
-        let Some(id) = self.text.as_ref().map(|s| s.id) else {
+        let Some(id) = self.doc_now.text.as_ref().map(|s| s.id) else {
             return;
         };
         // As drawn, bound values resolved, as `begin_edit_text` opened it.
@@ -567,7 +574,7 @@ impl MastikApp {
             _ => return,
         };
         let defaults = self.span_defaults(id, &parts);
-        if let Some(s) = self.text.as_mut() {
+        if let Some(s) = self.doc_now.text.as_mut() {
             let spans = spans.unwrap_or_else(|| s.editor.spans().clone());
             let para_spans = para_spans.unwrap_or_else(|| s.editor.para_spans().clone());
             s.editor.restyle(TextParts {
@@ -588,7 +595,7 @@ impl MastikApp {
     /// Put the live session's own state on the canvas — the `SetText` every
     /// session-scoped write ends with.
     pub(crate) fn preview_session(&mut self) {
-        let Some(s) = self.text.as_ref() else {
+        let Some(s) = self.doc_now.text.as_ref() else {
             return;
         };
         let tx = Transaction(vec![Operation::SetText {
@@ -663,7 +670,7 @@ mod empty_text_session_tests {
 
         app.begin_edit_text(Some(id), None);
         {
-            let s = app.text.as_mut().expect("a session");
+            let s = app.doc_now.text.as_mut().expect("a session");
             s.editor.select_all();
             s.editor.backspace();
         }
@@ -696,9 +703,14 @@ mod empty_text_session_tests {
         app.session.ids = ids;
         app.tool = Tool::Text;
         app.begin_text(Point::new(10.0, 10.0));
-        let made = app.text.as_ref().expect("a session on a new node").id;
+        let made = app
+            .doc_now
+            .text
+            .as_ref()
+            .expect("a session on a new node")
+            .id;
         assert!(
-            app.text.as_ref().is_some_and(|s| s.created),
+            app.doc_now.text.as_ref().is_some_and(|s| s.created),
             "control fixture: the Text tool's click creates the node it opens"
         );
         app.finish_text_edit();
@@ -728,14 +740,24 @@ mod empty_text_session_tests {
         };
 
         app.begin_text(Point::new(10.0, 10.0));
-        let made = app.text.as_ref().expect("a session on a new node").id;
+        let made = app
+            .doc_now
+            .text
+            .as_ref()
+            .expect("a session on a new node")
+            .id;
         // Pending: the inert service's sources have not landed.
         assert_eq!(family_of(&app, made), "Gone Sans", "in the default font");
         app.finish_text_edit();
 
         app.fonts.settle_for_test();
         app.begin_text(Point::new(40.0, 40.0));
-        let made = app.text.as_ref().expect("a session on a new node").id;
+        let made = app
+            .doc_now
+            .text
+            .as_ref()
+            .expect("a session on a new node")
+            .id;
         assert_eq!(
             family_of(&app, made),
             "Inter",
@@ -784,7 +806,7 @@ mod rotated_click_away_tests {
         app.session.adopt_document(doc, None);
         app.session.selection.set_one(id);
         app.begin_edit_text(Some(id), None);
-        assert!(app.text.is_some(), "the fixture: a session is live");
+        assert!(app.doc_now.text.is_some(), "the fixture: a session is live");
         (app, id)
     }
 
@@ -890,13 +912,13 @@ mod rotated_click_away_tests {
         let middle = app.to_screen(aabb.center(), rect, PPP);
         click(&ctx, &mut app, middle);
         assert!(
-            app.text.is_some(),
+            app.doc_now.text.is_some(),
             "the control: a click inside the letters keeps the session"
         );
 
         click(&ctx, &mut app, at);
         assert!(
-            app.text.is_none(),
+            app.doc_now.text.is_none(),
             "a click outside the letters ends the session"
         );
     }
@@ -1006,13 +1028,14 @@ mod session_rebase_tests {
         let (mut app, id) = app_with_text(&ctx);
         app.begin_edit_text(Some(id), None);
         let opened = app
+            .doc_now
             .text
             .as_ref()
             .expect("the session is live")
             .original
             .clone();
         assert!(
-            !app.text.as_ref().unwrap().changed(),
+            !app.doc_now.text.as_ref().unwrap().changed(),
             "the control: a session that has just opened has changed nothing"
         );
 
@@ -1034,7 +1057,7 @@ mod session_rebase_tests {
              open with, or `changed()` answers no for the wrong reason"
         );
 
-        let changed = app.text.as_ref().unwrap().changed();
+        let changed = app.doc_now.text.as_ref().unwrap().changed();
         app.finish_text_edit();
 
         assert_ne!(
@@ -1058,19 +1081,20 @@ mod session_rebase_tests {
         let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_text(&ctx);
         app.begin_edit_text(Some(id), None);
-        app.text
+        app.doc_now
+            .text
             .as_mut()
             .expect("the session is live")
             .editor
             .insert("goodbye");
         assert_eq!(
-            app.text.as_ref().unwrap().editor.content(),
+            app.doc_now.text.as_ref().unwrap().editor.content(),
             "goodbye",
             "the fixture: the session holds uncommitted content"
         );
 
         panel_sets_a_character_size(&mut app, id, 0..2);
-        let changed = app.text.as_ref().unwrap().changed();
+        let changed = app.doc_now.text.as_ref().unwrap().changed();
         app.finish_text_edit();
 
         let content = match app.session.doc.get(id).map(|n| n.kind()) {
@@ -1125,7 +1149,7 @@ mod session_preview_shape_tests {
         app.session.adopt_document(doc, None);
         app.session.selection.set_one(id);
         app.begin_edit_text(Some(id), None);
-        let editor = &mut app.text.as_mut().expect("a live session").editor;
+        let editor = &mut app.doc_now.text.as_mut().expect("a live session").editor;
         editor.move_line_end(false);
         (app, id)
     }
@@ -1139,7 +1163,8 @@ mod session_preview_shape_tests {
         let (mut app, id) = app_editing_text(&ctx);
 
         let at = mastik_core::text::shapes();
-        app.text
+        app.doc_now
+            .text
             .as_mut()
             .expect("a live session")
             .editor
@@ -1272,7 +1297,10 @@ mod string_binding_session_tests {
         let (mut app, text) = app_with_bound_text(&ctx);
         app.begin_edit_text(Some(text), None);
         assert_eq!(
-            app.text.as_ref().map(|s| s.editor.content().to_string()),
+            app.doc_now
+                .text
+                .as_ref()
+                .map(|s| s.editor.content().to_string()),
             Some("Sign in".to_string()),
             "the editor holds the bound string"
         );
@@ -1283,7 +1311,7 @@ mod string_binding_session_tests {
         );
 
         app.begin_edit_text(Some(text), None);
-        if let Some(s) = app.text.as_mut() {
+        if let Some(s) = app.doc_now.text.as_mut() {
             s.editor.select_all();
             s.editor.insert("Log in");
         }
@@ -1433,7 +1461,7 @@ mod bound_default_span_tests {
         );
 
         app.begin_edit_text(Some(id), None);
-        if let Some(s) = app.text.as_mut() {
+        if let Some(s) = app.doc_now.text.as_mut() {
             s.editor.move_right(false, false);
             s.editor.insert("!");
         }
