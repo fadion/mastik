@@ -5,7 +5,8 @@
 //! A specimen rather than the layer, since joins, caps, markers and dash fitting
 //! need a corner and open ends, which the layer may lack.
 
-use super::{PaintScope, cap_label, dash_list_text};
+use super::PaintScope;
+use super::stroke::{cap_label, dash_list_text};
 use crate::app::MastikApp;
 use crate::theme::{self, color};
 use crate::ui;
