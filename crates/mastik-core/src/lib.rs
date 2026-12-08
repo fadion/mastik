@@ -57,7 +57,7 @@ pub mod image;
 pub mod io;
 pub mod item;
 mod json_tree;
-pub mod keying;
+pub use motion::keying;
 pub mod kit;
 /// Layout grids, kept in `container/grid.rs` beside the container layout.
 pub use container::grid as layout;

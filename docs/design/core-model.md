@@ -45,6 +45,8 @@ mastik-core/src/
 ├─ foreign/        # mod.rs: what the readers of other tools' files share; sketch_in, figma_in,
 │                  #   penpot_in, penpot_v1, each re-exported at the root; prototype_in.rs and
 │                  #   keyed_archive.rs, private to the readers
+├─ motion.rs       # Timeline, Track, the keyable data and compose; motion/: eval.rs, the one
+│                  #   evaluator; read.rs, get_motion's read; keying.rs, re-exported at the root
 ├─ json_tree.rs    # a serde struct read as a JSON tree: the walk the component passes and the
 │                  #   chart's carried edit share (absence a value; a changed variant whole)
 └─ io/
