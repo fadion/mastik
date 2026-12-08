@@ -1,9 +1,9 @@
 //! The image card's Balance fold: a tone strip over three signed rows, the
 //! colour balance `ImageAdjust::balance` holds.
 
-use super::inspector::{AmountRow, image_amount_row};
-use super::paint::{self, PaintSlot};
+use super::{AmountRow, image_amount_row};
 use crate::app::MastikApp;
+use crate::panels::paint::{self, PaintSlot};
 use crate::ui;
 use eframe::egui;
 use mastik_core::{BalanceAxis, BalanceTone, Brush, ImageRef, NodeId};

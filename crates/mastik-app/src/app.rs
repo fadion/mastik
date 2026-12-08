@@ -10932,7 +10932,7 @@ mod tests {
     /// widening the scan would self-match.
     #[test]
     fn only_the_layers_panel_commits_without_the_committer() {
-        let panels: [(&str, &str); 41] = [
+        let panels: [(&str, &str); 45] = [
             ("annotation.rs", include_str!("panels/annotation.rs")),
             ("binding.rs", include_str!("panels/binding.rs")),
             ("chart.rs", include_str!("panels/chart.rs")),
@@ -10949,9 +10949,19 @@ mod tests {
             ("dashboard.rs", include_str!("panels/dashboard.rs")),
             ("export.rs", include_str!("panels/export.rs")),
             ("history.rs", include_str!("panels/history.rs")),
-            ("image_balance.rs", include_str!("panels/image_balance.rs")),
-            ("image_curves.rs", include_str!("panels/image_curves.rs")),
-            ("image_retouch.rs", include_str!("panels/image_retouch.rs")),
+            (
+                "image/adjustments.rs",
+                include_str!("panels/image/adjustments.rs"),
+            ),
+            ("image/balance.rs", include_str!("panels/image/balance.rs")),
+            ("image/curves.rs", include_str!("panels/image/curves.rs")),
+            ("image/mod.rs", include_str!("panels/image/mod.rs")),
+            ("image/retouch.rs", include_str!("panels/image/retouch.rs")),
+            (
+                "image/settings.rs",
+                include_str!("panels/image/settings.rs"),
+            ),
+            ("image/verbs.rs", include_str!("panels/image/verbs.rs")),
             ("import_files.rs", include_str!("panels/import_files.rs")),
             ("inspector.rs", include_str!("panels/inspector.rs")),
             ("keys.rs", include_str!("panels/keys.rs")),

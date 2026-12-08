@@ -15,9 +15,7 @@ pub(crate) mod credit;
 pub(crate) mod dashboard;
 mod export;
 pub(crate) mod history;
-mod image_balance;
-mod image_curves;
-pub(crate) mod image_retouch;
+pub(crate) mod image;
 pub(crate) mod import_files;
 mod inspector;
 mod keys;
@@ -60,11 +58,9 @@ pub(crate) use export::{
     draws_rows, exportable_layers_of, fidelity_clauses, refused_count, with_row_pictures,
 };
 #[cfg(test)]
-pub(crate) use inspector::CropShape;
-pub(crate) use inspector::{
-    CropAspect, IMAGE_FOLDED, ImageCard, MultiField, effect_glyph, image_fold_key, offset_in_reach,
-    thrown,
-};
+pub(crate) use image::CropShape;
+pub(crate) use image::{CropAspect, IMAGE_FOLDED, ImageCard, image_fold_key};
+pub(crate) use inspector::{MultiField, effect_glyph, offset_in_reach, thrown};
 pub use layers::LayerDrag;
 pub(crate) use layout::{GRID_CSS_FOLD, ITEM_LIMITS_FOLD};
 pub(crate) use paint::{CharSlot, PaintDrag, PaintSlot, image_of, map_image};

@@ -10,8 +10,8 @@
 //! `ImageAdjust::curve` (the master's) or `ImageAdjust::curves` (a channel's),
 //! stored between that curve's ends.
 
-use super::paint::{self, PaintSlot};
 use crate::app::MastikApp;
+use crate::panels::paint::{self, PaintSlot};
 use crate::theme::{self, color, icon};
 use crate::ui::{self, Prefix, Scrub, menu_action};
 use eframe::egui;
@@ -1101,7 +1101,7 @@ mod card_tests {
             .data(|d| d.get_temp::<f32>(egui::Id::unique(("image-card-body-h", false))))
             .unwrap_or_default();
         assert!(
-            (body - super::super::inspector::IMAGE_BODY_FALLBACK_H).abs() < 0.5,
+            (body - crate::panels::image::IMAGE_BODY_FALLBACK_H).abs() < 0.5,
             "the fallback a card opened on another tab keeps is the Settings body, {body}: \
              a popup can shrink but never grow back"
         );
@@ -1204,7 +1204,7 @@ mod card_tests {
     fn the_balance_fold_draws_its_tones_and_rows() {
         let ctx = crate::theme::test_context();
         let (mut app, rect) = editing(&ctx);
-        app.collapsed_panels.remove(super::super::image_fold_key(
+        app.collapsed_panels.remove(crate::panels::image_fold_key(
             mastik_core::AdjustSection::Balance,
         ));
         for key in ["Image light", "Image colour"] {

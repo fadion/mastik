@@ -2589,7 +2589,7 @@ fn sweep_on(theme: Theme) {
     app.session.selection.set_one(rect);
     let found = settle(&ctx, &mut app);
     let card = ctx
-        .memory(|m| m.area_rect(crate::panels::image_retouch::retouch_area(rect)))
+        .memory(|m| m.area_rect(crate::panels::image::retouch::retouch_area(rect)))
         .expect("the retouch card is open");
     let found = grounds(&ctx, &found)
         .into_iter()

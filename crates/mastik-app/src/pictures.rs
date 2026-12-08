@@ -1786,7 +1786,7 @@ mod tests {
             out = pass(&ctx, &mut app, Vec::new());
         }
         let card = ctx
-            .memory(|m| m.area_rect(crate::panels::image_retouch::retouch_area(rect)))
+            .memory(|m| m.area_rect(crate::panels::image::retouch::retouch_area(rect)))
             .expect("the retouch card is up");
         let label = out
             .shapes
@@ -1853,7 +1853,7 @@ mod tests {
             pass(&ctx, &mut app, Vec::new());
         }
         let card = ctx
-            .memory(|m| m.area_rect(crate::panels::image_retouch::retouch_area(rect)))
+            .memory(|m| m.area_rect(crate::panels::image::retouch::retouch_area(rect)))
             .expect("the retouch card is up");
         let ring = |out: &egui::FullOutput| {
             out.shapes.iter().any(|c| {
