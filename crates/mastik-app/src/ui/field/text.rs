@@ -1508,7 +1508,7 @@ pub const COLOUR_CHAR_LIMIT: usize = 64;
 /// the key because `Escape` clears focus in `Memory::begin_pass`: only the frame
 /// `lost_focus()` fires still has the press. Numeric fields use
 /// `app::MastikApp::edit_valve` instead; this is a text field's share of that rule
-/// (`inspector::paint_hex_field_tests::escape_abandons_a_typed_hex_instead_of_committing_it`).
+/// (`inspector::paint_list::paint_hex_field_tests::escape_abandons_a_typed_hex_instead_of_committing_it`).
 pub fn defocus_commits(resp: &egui::Response) -> bool {
     resp.lost_focus() && !resp.ctx.input(|i| i.key_pressed(egui::Key::Escape))
 }
