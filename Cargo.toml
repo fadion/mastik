@@ -72,7 +72,7 @@ wgpu = "=30.0.2"
 # `cfg(target_os = "macos")` — TIFF being the exact format `ImageFormat`'s own doc
 # names as excluded on purpose. Measured: `cargo tree --workspace` reports
 # `bmp,gif,jpeg,png,webp` here, `cargo tree -p mastik-render` the declared four.
-# The four are decided in `mastik-render/src/images.rs · signature_is_accepted`,
+# The four are decided in `mastik-render/src/images/decode.rs · signature_is_accepted`,
 # which reads magic bytes and so is not a function of what cargo resolved.
 image = { version = "0.25.10", default-features = false, features = [
   "png",

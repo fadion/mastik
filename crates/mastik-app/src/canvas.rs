@@ -10184,7 +10184,7 @@ impl MastikApp {
 
     /// Stroke the exact outline of `id`, recursing into containers; `view` (from
     /// [`Self::outline_view`]) rejects off-screen subtrees. `bounds_cover_subtree`
-    /// is `scene.rs`'s predicate, but with `preview_world_bounds`, not `ink_bounds`,
+    /// is `scene`'s predicate, but with `preview_world_bounds`, not `ink_bounds`,
     /// since a ring traces the outline only. Hidden nodes (via `display_node`)
     /// skip with their subtree; a hidden ancestor of `id` is the caller's check.
     fn stroke_outlines(

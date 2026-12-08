@@ -465,7 +465,7 @@ pub(super) fn collect_defs(
     }
 }
 
-/// The box an image fill is framed in, as in `scene.rs`. For text it is the
+/// The box an image fill is framed in, as in `scene`. For text it is the
 /// layout's box; [`outline`] here would silently frame to the ink.
 pub(super) fn paint_frame(node: &Node, res: &Resolved, id: NodeId) -> Option<Rect> {
     match res.used_kind_of(node) {

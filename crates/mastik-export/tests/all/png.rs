@@ -1467,7 +1467,7 @@ fn ring_doc(op: mastik_core::BoolOp, n: usize) -> (Document, NodeId) {
 /// up on paints the placeholder, and one that is correctly empty still paints
 /// nothing.
 ///
-/// The `--png` path shares `scene.rs`'s walk with the GPU canvas, so this is the
+/// The `--png` path shares `scene`'s walk with the GPU canvas, so this is the
 /// closest a test gets to the thing the user looks at — and it is the assertion
 /// the SVG test cannot make, since that writer is a second implementation rather
 /// than the same one.

@@ -280,7 +280,7 @@ impl TypeSubject {
 
     /// The one colour the text's paint collapses to, for controls that hold only
     /// one: the first stop, and black where there is no fill. Both match
-    /// [`MastikApp::write_char_slot`]'s collapse and what `scene.rs` paints.
+    /// [`MastikApp::write_char_slot`]'s collapse and what `scene` paints.
     pub fn text_color(&self) -> Color {
         match &self.text_paint {
             Some(brush) => super::paint::stops_of(brush)

@@ -5012,7 +5012,7 @@ fn detaching_a_railed_node_gives_the_curve_back_above_the_text() {
 ///
 /// Three things happened at once and none was announced: the operand was
 /// **deleted**, so a two-operand subtract silently became its base; a `Text` node
-/// was installed **inside** the `Boolean`, where `scene.rs` returns before the
+/// was installed **inside** the `Boolean`, where `scene` returns before the
 /// children loop and so never paints it; and the status line said *"the shape
 /// became the rail"*. The caret was live over a blank page and `Ctrl+Z` was the
 /// only way back, with nothing saying so.
