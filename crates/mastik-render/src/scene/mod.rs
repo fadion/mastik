@@ -841,6 +841,90 @@ fn paint_frame_strokes<P: ScenePainter>(
     });
 }
 
+/// The layers a drawn layer composites through, outermost first: its blend
+/// layer, its effect layer (a shadow pass's shadow layer), an outer opacity layer
+/// when a frame's stroke takes the opacity outside its clip, then the clip and
+/// opacity its own ink and children draw in. [`paint_node_pass`] and
+/// [`paint_ghost`] push and unwind through it, every early return included.
+struct Layers<'e> {
+    blend: Option<BlendMode>,
+    /// The effect layer's box in the layer's own space; `Some` exactly when one
+    /// is pushed.
+    effect: Option<Rect>,
+    effects: &'e [mastik_core::Keyed<Effect>],
+    /// A shadow pass: the effect layer keeps only the shadows.
+    shadows: bool,
+    world: Affine,
+    /// The opacity drawn outside the clip, so a frame whose stroke draws over its
+    /// children still composites as one unit.
+    outer_opacity: bool,
+    opacity: f32,
+    clip: Option<BezPath>,
+    shape_world: Affine,
+}
+
+impl Layers<'_> {
+    fn inner_opacity(&self) -> f32 {
+        if self.outer_opacity {
+            1.0
+        } else {
+            self.opacity
+        }
+    }
+
+    /// Whether the clip layer is pushed.
+    fn needs_clip(&self) -> bool {
+        self.clip.is_some() || self.inner_opacity() < 1.0
+    }
+
+    /// Whether the children draw into a layer of the node's own that
+    /// composites as a whole, which is where a backdrop stops.
+    fn isolates(&self) -> bool {
+        self.blend.is_some()
+            || self.effect.is_some()
+            || self.outer_opacity
+            || self.inner_opacity() < 1.0
+    }
+
+    /// The blend, effect and outer opacity layers.
+    fn push_outer<P: ScenePainter>(&self, painter: &mut P) {
+        if let Some(mode) = self.blend {
+            painter.push_blend_layer(mode);
+        }
+        if let Some(ink) = self.effect {
+            match self.shadows {
+                true => painter.push_shadow_layer(self.world, ink, self.effects),
+                false => painter.push_effect_layer(self.world, ink, self.effects),
+            }
+        }
+        if self.outer_opacity {
+            painter.push_layer(self.world, None, ClipRule::NonZero, self.opacity);
+        }
+    }
+
+    fn push_clip<P: ScenePainter>(&self, painter: &mut P) {
+        painter.push_layer(
+            self.shape_world,
+            self.clip.as_ref(),
+            ClipRule::NonZero,
+            self.inner_opacity(),
+        );
+    }
+
+    /// Unwinds [`Self::push_outer`].
+    fn pop_outer<P: ScenePainter>(&self, painter: &mut P) {
+        if self.outer_opacity {
+            painter.pop_layer();
+        }
+        if self.effect.is_some() {
+            painter.pop_layer();
+        }
+        if self.blend.is_some() {
+            painter.pop_layer();
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn paint_node<P: ScenePainter>(
     doc: &Document,
@@ -1235,22 +1319,18 @@ fn paint_node_pass<P: ScenePainter>(
         });
         return;
     }
-    if let Some(mode) = blend_layer {
-        painter.push_blend_layer(mode);
-    }
-    if let Some(ink) = effect_layer {
-        match pass {
-            Some(p) if p.shadows => painter.push_shadow_layer(world, ink, effects),
-            _ => painter.push_effect_layer(world, ink, effects),
-        }
-    }
-
-    let outer_opacity = frame_stroke && opacity < 1.0;
-    if outer_opacity {
-        painter.push_layer(world, None, ClipRule::NonZero, opacity);
-    }
-    let inner_opacity = if outer_opacity { 1.0 } else { opacity };
-    let needs_layer = clip.is_some() || inner_opacity < 1.0;
+    let layers = Layers {
+        blend: blend_layer,
+        effect: effect_layer,
+        effects,
+        shadows: pass.is_some_and(|p| p.shadows),
+        world,
+        outer_opacity: frame_stroke && opacity < 1.0,
+        opacity,
+        clip,
+        shape_world,
+    };
+    layers.push_outer(painter);
     // The clip layer closes and reopens around a child leaving the frame
     // (`RenderOverrides::escape_clip`), which must draw unclipped yet in its own
     // z-place. A mask run closes and reopens with it, inside it (mask first out,
@@ -1258,8 +1338,8 @@ fn paint_node_pass<P: ScenePainter>(
     let mut open = false;
     let mut mask = MaskRun::default();
     let reopen = |painter: &mut P, open: &mut bool, mask: &mut MaskRun| {
-        if needs_layer && !*open {
-            painter.push_layer(shape_world, clip.as_ref(), ClipRule::NonZero, inner_opacity);
+        if layers.needs_clip() && !*open {
+            layers.push_clip(painter);
             *open = true;
         }
         mask.reopen(painter, world);
@@ -1328,15 +1408,13 @@ fn paint_node_pass<P: ScenePainter>(
             };
             paint_rims(painter, stack, at, opacity);
         }
-        debug_assert!(!outer_opacity, "only a frame opens the outer opacity layer");
+        debug_assert!(
+            !layers.outer_opacity,
+            "only a frame opens the outer opacity layer"
+        );
         // Popped here, not in `close`, which the children loop also calls while the
         // node's effect layer must stay open; leaking it hides every later layer.
-        if effect_layer.is_some() {
-            painter.pop_layer();
-        }
-        if blend_layer.is_some() {
-            painter.pop_layer();
-        }
+        layers.pop_outer(painter);
         return;
     }
 
@@ -1345,10 +1423,7 @@ fn paint_node_pass<P: ScenePainter>(
     walk.open.borrow_mut().push(Open {
         id,
         parent_world,
-        isolates: blend_layer.is_some()
-            || effect_layer.is_some()
-            || outer_opacity
-            || inner_opacity < 1.0,
+        isolates: layers.isolates(),
     });
     // Children and ghosts in one z-order, as the commit will stack them.
     for slot in ov.merged_children(doc, id) {
@@ -1452,22 +1527,9 @@ fn paint_node_pass<P: ScenePainter>(
             path: shape,
             rule: painted.rule,
         };
-        paint_rims(
-            painter,
-            stack,
-            at,
-            if outer_opacity { 1.0 } else { opacity },
-        );
+        paint_rims(painter, stack, at, layers.inner_opacity());
     }
-    if outer_opacity {
-        painter.pop_layer();
-    }
-    if effect_layer.is_some() {
-        painter.pop_layer();
-    }
-    if blend_layer.is_some() {
-        painter.pop_layer();
-    }
+    layers.pop_outer(painter);
 }
 
 #[cfg(test)]

@@ -210,24 +210,22 @@ pub(super) fn paint_ghost<P: ScenePainter>(
         });
         return;
     }
-    if let Some(mode) = blend_layer {
-        painter.push_blend_layer(mode);
-    }
-    if let Some(ink) = ghost_effects {
-        match pass {
-            Some(p) if p.shadows => painter.push_shadow_layer(world, ink, effects),
-            _ => painter.push_effect_layer(world, ink, effects),
-        }
-    }
-
-    let outer_opacity = frame_stroke && ghost.opacity < 1.0;
-    if outer_opacity {
-        painter.push_layer(world, None, ClipRule::NonZero, ghost.opacity);
-    }
-    let inner_opacity = if outer_opacity { 1.0 } else { ghost.opacity };
-    let needs_layer = clip.is_some() || inner_opacity < 1.0;
+    let layers = Layers {
+        blend: blend_layer,
+        effect: ghost_effects,
+        effects,
+        shadows: pass.is_some_and(|p| p.shadows),
+        world,
+        outer_opacity: frame_stroke && ghost.opacity < 1.0,
+        opacity: ghost.opacity,
+        clip,
+        shape_world,
+    };
+    layers.push_outer(painter);
+    // Opened once: nothing leaves a ghost.
+    let needs_layer = layers.needs_clip();
     if needs_layer {
-        painter.push_layer(shape_world, clip.as_ref(), ClipRule::NonZero, inner_opacity);
+        layers.push_clip(painter);
     }
     paint_shape_tiled(
         doc,
@@ -257,16 +255,8 @@ pub(super) fn paint_ghost<P: ScenePainter>(
             painter.pop_layer();
         }
         // `ghost_ink` reads `GhostNode::path` for a boolean, so `ghost_effects`
-        // can be `Some` here and both pops are load-bearing.
-        if outer_opacity {
-            painter.pop_layer();
-        }
-        if ghost_effects.is_some() {
-            painter.pop_layer();
-        }
-        if blend_layer.is_some() {
-            painter.pop_layer();
-        }
+        // can be `Some` here and the pops are load-bearing.
+        layers.pop_outer(painter);
         return;
     }
     // A ghost masks its own children; nothing leaves a ghost, so no `escape_clip`.
@@ -331,13 +321,5 @@ pub(super) fn paint_ghost<P: ScenePainter>(
             tiles,
         );
     }
-    if outer_opacity {
-        painter.pop_layer();
-    }
-    if ghost_effects.is_some() {
-        painter.pop_layer();
-    }
-    if blend_layer.is_some() {
-        painter.pop_layer();
-    }
+    layers.pop_outer(painter);
 }
