@@ -110,22 +110,7 @@ impl Nav {
     }
 }
 
-/// What *Select same* compares between the key layer and every other layer.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Same {
-    /// The whole fill list, by value.
-    Fill,
-    /// The whole stroke list, by value.
-    Stroke,
-    /// A text layer's family, its own or any run's.
-    Font,
-    /// The whole effect stack, by value.
-    Effect,
-}
-
-impl Same {
-    pub const ALL: [Same; 4] = [Same::Fill, Same::Stroke, Same::Font, Same::Effect];
-}
+pub use mastik_core::matching::Same;
 
 /// A resolved intent. Actions are produced by [`resolve`] and consumed by the
 /// app; no key handling happens anywhere else, so the whole keymap is readable

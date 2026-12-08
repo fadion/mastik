@@ -4178,64 +4178,6 @@ pub(crate) fn spoken_length(seconds: f64) -> String {
     }
 }
 
-/// The families text layer `id` is set in, lowercased: its own (through a bound
-/// family) and every run's. Empty for any other kind — what *Select same font* matches.
-fn text_families(doc: &mastik_core::Document, id: NodeId) -> Vec<String> {
-    let Some(kind) = doc.resolved_kind(id) else {
-        return Vec::new();
-    };
-    let NodeKind::Text { style, spans, .. } = kind.as_ref() else {
-        return Vec::new();
-    };
-    let mut out = vec![style.font_family.to_lowercase()];
-    for span in spans.as_slice() {
-        if let mastik_core::CharAttr::Family(name) = &span.attr {
-            let name = name.to_lowercase();
-            if !out.contains(&name) {
-                out.push(name);
-            }
-        }
-    }
-    out
-}
-
-/// Whether layer `id` has the property `same` names, which *Select same* and
-/// the agent's `find_like` match by.
-pub(crate) fn has_same(doc: &mastik_core::Document, id: NodeId, same: Same) -> bool {
-    let Some(node) = doc.get(id) else {
-        return false;
-    };
-    match same {
-        Same::Fill => !node.paint().fills.is_empty(),
-        Same::Stroke => !node.paint().strokes.is_empty(),
-        Same::Font => !text_families(doc, id).is_empty(),
-        Same::Effect => !node.effects().is_empty(),
-    }
-}
-
-/// Whether layer `id` shares `key`'s fills, strokes or effects, the whole list
-/// by value, or one of its fonts — *Select same*'s match.
-pub(crate) fn shares(doc: &mastik_core::Document, key: NodeId, id: NodeId, same: Same) -> bool {
-    let (Some(k), Some(n)) = (doc.get(key), doc.get(id)) else {
-        return false;
-    };
-    fn alike<T>(a: &[mastik_core::item::Keyed<T>], b: &[mastik_core::item::Keyed<T>]) -> bool
-    where
-        T: PartialEq,
-    {
-        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.value == y.value)
-    }
-    match same {
-        Same::Fill => alike(&n.paint().fills, &k.paint().fills),
-        Same::Stroke => alike(&n.paint().strokes, &k.paint().strokes),
-        Same::Font => {
-            let families = text_families(doc, key);
-            text_families(doc, id).iter().any(|f| families.contains(f))
-        }
-        Same::Effect => alike(n.effects(), k.effects()),
-    }
-}
-
 /// What *Paste properties*' bindings land as in `doc` (`variable::rebind`): the
 /// names rebound to another variable of the same name or kit origin, and the names
 /// detached where `doc` has none. A binding kept as itself is neither.

@@ -92,3 +92,76 @@ fn walk<'a>(
         path.pop();
     }
 }
+
+/// What *Select same* compares between the key layer and every other layer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Same {
+    /// The whole fill list, by value.
+    Fill,
+    /// The whole stroke list, by value.
+    Stroke,
+    /// A text layer's family, its own or any run's.
+    Font,
+    /// The whole effect stack, by value.
+    Effect,
+}
+
+impl Same {
+    pub const ALL: [Same; 4] = [Same::Fill, Same::Stroke, Same::Font, Same::Effect];
+
+    /// Whether layer `id` has the property this names, which *Select same* and
+    /// the agent's `find_like` match by.
+    pub fn has(self, doc: &Document, id: NodeId) -> bool {
+        let Some(node) = doc.get(id) else {
+            return false;
+        };
+        match self {
+            Same::Fill => !node.paint().fills.is_empty(),
+            Same::Stroke => !node.paint().strokes.is_empty(),
+            Same::Font => !text_families(doc, id).is_empty(),
+            Same::Effect => !node.effects().is_empty(),
+        }
+    }
+
+    /// Whether layer `id` shares `key`'s fills, strokes or effects, the whole
+    /// list by value, or one of its fonts — *Select same*'s match.
+    pub fn shared(self, doc: &Document, key: NodeId, id: NodeId) -> bool {
+        let (Some(k), Some(n)) = (doc.get(key), doc.get(id)) else {
+            return false;
+        };
+        fn alike<T: PartialEq>(a: &[crate::item::Keyed<T>], b: &[crate::item::Keyed<T>]) -> bool {
+            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.value == y.value)
+        }
+        match self {
+            Same::Fill => alike(&n.paint().fills, &k.paint().fills),
+            Same::Stroke => alike(&n.paint().strokes, &k.paint().strokes),
+            Same::Font => {
+                let families = text_families(doc, key);
+                text_families(doc, id).iter().any(|f| families.contains(f))
+            }
+            Same::Effect => alike(n.effects(), k.effects()),
+        }
+    }
+}
+
+/// The families text layer `id` is set in, lowercased: its own (through a bound
+/// family) and every run's. Empty for any other kind — what *Select same font*
+/// matches.
+fn text_families(doc: &Document, id: NodeId) -> Vec<String> {
+    let Some(kind) = doc.resolved_kind(id) else {
+        return Vec::new();
+    };
+    let NodeKind::Text { style, spans, .. } = kind.as_ref() else {
+        return Vec::new();
+    };
+    let mut out = vec![style.font_family.to_lowercase()];
+    for span in spans.as_slice() {
+        if let crate::CharAttr::Family(name) = &span.attr {
+            let name = name.to_lowercase();
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+    }
+    out
+}

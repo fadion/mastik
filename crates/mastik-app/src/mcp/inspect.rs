@@ -70,7 +70,7 @@ fn find_like(s: &EditorSession, args: &Value) -> Result<Answer, String> {
                     );
                 }
             };
-            if !crate::app::has_same(doc, id, same) {
+            if !same.has(doc, id) {
                 return Err(format!("The layer has no {by} to match."));
             }
             let mut found = Vec::new();
@@ -81,7 +81,7 @@ fn find_like(s: &EditorSession, args: &Value) -> Result<Answer, String> {
                     continue;
                 }
                 let Some(n) = doc.get(at) else { continue };
-                if !doc.is_page(at) && crate::app::shares(doc, id, at, same) {
+                if !doc.is_page(at) && same.shared(doc, id, at) {
                     found.push(at);
                 }
                 stack.extend(n.children().iter().rev().copied());

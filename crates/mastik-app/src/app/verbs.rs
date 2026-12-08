@@ -234,7 +234,7 @@ impl MastikApp {
         };
         let doc = &self.session.doc;
         doc.get(id).ok_or(crate::menu::NEEDS_SELECTION)?;
-        if has_same(doc, id, same) {
+        if same.has(doc, id) {
             return Ok(id);
         }
         Err(match same {
@@ -254,7 +254,7 @@ impl MastikApp {
             return;
         };
         let doc = &self.session.doc;
-        let matches = |id: NodeId| shares(doc, source, id, same);
+        let matches = |id: NodeId| same.shared(doc, source, id);
         let mut found = Vec::new();
         let mut stack: Vec<NodeId> = doc
             .get(self.session.page)
