@@ -221,7 +221,7 @@ release behind `gesture_cancelled`, which `right_pan` asks itself because a text
 does not, so it never pans.
 `a_right_drag_pans_only_under_the_setting` pins it.
 
-### Context menus (`menu.rs`)
+### Context menus (`menu/`)
 
 `context-menus.md` is the spec for every row. This section covers the machinery.
 
