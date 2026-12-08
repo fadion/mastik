@@ -6,7 +6,7 @@ headless, which both shells drive â€” the in-app player and the exported page â€
 the same. The saved model it plays is `prototyping-model.md`; the HTML export is
 `prototyping-export.md`; the in-app shell and where the player shows are
 `prototyping-player.md`. Code: `crates/mastik-play`, the play values in
-`mastik-core/src/variable.rs`, expressions in `mastik-core/src/prototype/expr.rs`.
+`mastik-core/src/variable/mod.rs`, expressions in `mastik-core/src/prototype/expr.rs`.
 
 ## The copy and its door
 
