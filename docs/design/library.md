@@ -189,5 +189,5 @@ The one door for bringing documents into the library: the sidebar's *Import file
 - `read_dir` order differs per platform; sort anything user-visible (search matches).
 - An import cancel has two halves that each look removable: the flag stops a worker that has not written yet, and `poll_import` removes what an `import_abandoned` job wrote before it saw the flag (`a_copy_cancelled_after_it_was_written_leaves_nothing_behind`).
 - `take`'s components pass is one transaction on purpose: the rules are checked after its last op, so a main unmade before its instances are cut would leave them dangling.
-- `foreign::Part::of` decides a report row's part from its words (*picture…* → Pictures; *symbol*, *component*, *instance* → Components; else Layers): rewording a row moves it to another part, and the card then keeps or drops it on the wrong option. No test pins it.
+- Each report row names its part where it is defined (`foreign::Row`, counted through `Tally::count`), never from its words, so rewording a row leaves it in its part; `a_row_keeps_the_part_it_was_given` pins it.
 - In a test build the reading child is the test binary re-run on `reader::tests::child`, a test that looks empty but serves when `MASTIK_READER_CHILD` is set; deleting it leaves every child answering nothing (`a_refusal_keeps_its_words`).

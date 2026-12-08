@@ -7,7 +7,7 @@
 //! own ids, then [`reaction_ops`] turns them into `SetReactions` ops through
 //! the reader's map of ids, a target it did not bring in counted and dropped.
 
-use crate::foreign::{Tally, arr, num, str_of};
+use crate::foreign::{Part, Row, Tally, arr, num, str_of};
 use crate::id::{IdSource, NodeId};
 use crate::item::Keyed;
 use crate::op::Operation;
@@ -35,14 +35,24 @@ pub(crate) enum Step {
 }
 
 /// The report row for a link or a part of one that has no counterpart.
-const LEFT_OUT: &str = "Prototype interactions";
+const LEFT_OUT: Row = Row {
+    what: "Prototype interactions",
+    unit: "",
+    how: "Left out",
+    part: Part::Layers,
+};
 /// The report row for a link to a layer the import did not bring in.
-const NO_TARGET: &str = "Prototype links to layers not brought in";
+const NO_TARGET: Row = Row {
+    what: "Prototype links to layers not brought in",
+    unit: "",
+    how: "Left out",
+    part: Part::Layers,
+};
 
 /// The links of a layer the importer leaves out, each counted as left out.
 pub(crate) fn left_out(links: Vec<Link>, tally: &mut Tally) {
     if !links.is_empty() {
-        tally.count(LEFT_OUT, links.len(), "", "Left out");
+        tally.count(LEFT_OUT, links.len());
     }
 }
 
@@ -87,7 +97,7 @@ pub(crate) fn reaction_ops(
                 };
                 match action {
                     Some(a) => actions.push(Keyed::new(ids.mint_item(), a)),
-                    None => tally.count(NO_TARGET, 1, "", "Left out"),
+                    None => tally.count(NO_TARGET, 1),
                 }
             }
             if !actions.is_empty() {
@@ -151,7 +161,7 @@ pub(crate) fn figma(n: &Value, tally: &mut Tally) -> Vec<Link> {
     let mut out = Vec::new();
     for i in arr(n, "interactions") {
         let Some(trigger) = i.get("trigger").and_then(figma_trigger) else {
-            tally.count(LEFT_OUT, 1, "", "Left out");
+            tally.count(LEFT_OUT, 1);
             continue;
         };
         // `actions` now; a single `action` in files from before it.
@@ -163,7 +173,7 @@ pub(crate) fn figma(n: &Value, tally: &mut Tally) -> Vec<Link> {
         for a in actions {
             match figma_step(a) {
                 Some(s) => steps.push(s),
-                None => tally.count(LEFT_OUT, 1, "", "Left out"),
+                None => tally.count(LEFT_OUT, 1),
             }
         }
         if !steps.is_empty() {
@@ -375,7 +385,7 @@ pub(crate) fn penpot(shape: &Value, tally: &mut Tally) -> Vec<Link> {
                 ms: num(i, "delay").clamp(0.0, 3.6e6).round() as u32,
             },
             _ => {
-                tally.count(LEFT_OUT, 1, "", "Left out");
+                tally.count(LEFT_OUT, 1);
                 continue;
             }
         };
@@ -398,7 +408,7 @@ pub(crate) fn penpot(shape: &Value, tally: &mut Tally) -> Vec<Link> {
                 trigger,
                 steps: vec![s],
             }),
-            None => tally.count(LEFT_OUT, 1, "", "Left out"),
+            None => tally.count(LEFT_OUT, 1),
         }
     }
     out

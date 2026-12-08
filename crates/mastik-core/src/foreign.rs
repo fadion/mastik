@@ -1,6 +1,7 @@
-//! What the readers of other tools' files share (`sketch_in`, `penpot_in`):
-//! where entries come from, how what did not map is counted, and the handful of
-//! JSON readings both formats need.
+//! What the readers of other tools' files share (`sketch_in`, `penpot_in`,
+//! `figma_in`, `prototype_in`): where entries come from, how what did not map
+//! is counted, each row naming its part, and the handful of JSON readings they
+//! need.
 
 use crate::image::ImageFormat;
 use crate::node::Fill;
@@ -42,59 +43,40 @@ pub enum Part {
     Variables,
 }
 
-impl Part {
-    /// The part each row is about, by its words.
-    fn of(what: &str) -> Self {
-        let lower = what.to_ascii_lowercase();
-        if what == STYLE_NAMES_TWICE {
-            Self::Styles
-        } else if what == COLOUR_NAMES_TWICE || what == "Gradient and picture colours" {
-            Self::Variables
-        } else if lower.starts_with("picture") {
-            Self::Pictures
-        } else if lower.contains("symbol")
-            || lower.contains("component")
-            || lower.contains("instance")
-            || lower.contains("variant")
-        {
-            Self::Components
-        } else {
-            Self::Layers
-        }
-    }
+/// One kind of report row: what it counts, in `unit` (a plural, or empty),
+/// `how` it came in, and the part it is about.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Row {
+    pub(crate) what: &'static str,
+    pub(crate) unit: &'static str,
+    pub(crate) how: &'static str,
+    pub(crate) part: Part,
 }
 
 /// What did not map, counted by kind as a reader meets it.
 #[derive(Default)]
-pub(crate) struct Tally(BTreeMap<&'static str, (usize, &'static str, &'static str)>);
+pub(crate) struct Tally(BTreeMap<&'static str, (usize, Row)>);
 
 impl Tally {
-    /// Count `n` more of `what`, in `unit` (a plural, or empty), with `how` it
-    /// came in.
-    pub(crate) fn count(
-        &mut self,
-        what: &'static str,
-        n: usize,
-        unit: &'static str,
-        how: &'static str,
-    ) {
-        self.0.entry(what).or_insert((0, unit, how)).0 += n;
+    /// Count `n` more of `row`.
+    pub(crate) fn count(&mut self, row: Row, n: usize) {
+        self.0.entry(row.what).or_insert((0, row)).0 += n;
     }
 
     /// One row per kind, in a stable order.
     pub(crate) fn into_report(self) -> Vec<Unmapped> {
         self.0
-            .into_iter()
-            .map(|(what, (n, unit, how))| Unmapped {
-                what,
-                count: match (unit, n) {
+            .into_values()
+            .map(|(n, row)| Unmapped {
+                what: row.what,
+                count: match (row.unit, n) {
                     ("", _) => n.to_string(),
                     // Every unit is a plural in `s`; one of it drops the `s`.
                     (unit, 1) => format!("1 {}", unit.strip_suffix('s').unwrap_or(unit)),
                     (unit, n) => format!("{n} {unit}"),
                 },
-                how,
-                part: Part::of(what),
+                how: row.how,
+                part: row.part,
             })
             .collect()
     }
@@ -102,8 +84,56 @@ impl Tally {
 
 /// The report rows for a repeated style name and a repeated colour-variable
 /// name, apart so an import that leaves styles or variables out drops its own.
-const STYLE_NAMES_TWICE: &str = "Style names used twice";
-const COLOUR_NAMES_TWICE: &str = "Colour names used twice";
+const STYLE_NAMES_TWICE: Row = Row {
+    what: "Style names used twice",
+    unit: "",
+    how: "Numbered apart",
+    part: Part::Styles,
+};
+const COLOUR_NAMES_TWICE: Row = Row {
+    what: "Colour names used twice",
+    unit: "",
+    how: "Numbered apart",
+    part: Part::Variables,
+};
+
+/// The rows more than one reader counts.
+pub(crate) const PICTURES_UNREAD: Row = Row {
+    what: "Pictures",
+    unit: "",
+    how: "Could not be read",
+    part: Part::Pictures,
+};
+pub(crate) const UNKNOWN_LAYERS: Row = Row {
+    what: "Layers of an unknown kind",
+    unit: "",
+    how: "Left out",
+    part: Part::Layers,
+};
+pub(crate) const EXPORT_FORMATS: Row = Row {
+    what: "Export formats Mastik lacks",
+    unit: "",
+    how: "Left out",
+    part: Part::Layers,
+};
+pub(crate) const EXPORT_NAMES: Row = Row {
+    what: "Export names without their scale",
+    unit: "",
+    how: "Given its marker",
+    part: Part::Layers,
+};
+pub(crate) const MAIN_MISSING: Row = Row {
+    what: "Instances whose main is not in the file",
+    unit: "",
+    how: "Kept as plain layers",
+    part: Part::Components,
+};
+pub(crate) const MAIN_UNMATCHED: Row = Row {
+    what: "Instances that did not match their main",
+    unit: "",
+    how: "Kept as plain layers",
+    part: Part::Components,
+};
 
 /// The names given out so far, per kind of name. Other tools let two styles or
 /// two colours share a name, which a document refuses, so a repeat is numbered
@@ -134,7 +164,7 @@ impl<K: Copy + Eq + std::hash::Hash> Names<K> {
             } else {
                 STYLE_NAMES_TWICE
             };
-            tally.count(row, 1, "", "Numbered apart");
+            tally.count(row, 1);
         }
         out
     }
@@ -218,4 +248,27 @@ pub(crate) fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
     v.get(k)
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A row reports the part it was counted with, whatever its words say.
+    #[test]
+    fn a_row_keeps_the_part_it_was_given() {
+        let mut tally = Tally::default();
+        let row = Row {
+            what: "Component pictures",
+            unit: "",
+            how: "Left out",
+            part: Part::Styles,
+        };
+        tally.count(row, 2);
+        let report = tally.into_report();
+        assert_eq!(report.len(), 1);
+        assert_eq!(report[0].what, "Component pictures");
+        assert_eq!(report[0].count, "2");
+        assert_eq!(report[0].part, Part::Styles);
+    }
 }

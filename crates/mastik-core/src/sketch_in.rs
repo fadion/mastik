@@ -39,7 +39,10 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 pub use crate::foreign::{Archive, Part, Unmapped};
-use crate::foreign::{Names, Tally, arr, b_of, num, sniff, solid, str_of, utf16_to_bytes};
+use crate::foreign::{
+    EXPORT_FORMATS, EXPORT_NAMES, Names, PICTURES_UNREAD, Row, Tally, UNKNOWN_LAYERS, arr, b_of,
+    num, sniff, solid, str_of, utf16_to_bytes,
+};
 
 /// A Sketch file read into a document.
 pub struct Read {
@@ -111,7 +114,15 @@ pub fn read(
         overlays: FxHashSet::default(),
     };
     if lost > 0 {
-        b.count("Pages missing from the file", lost, "", "Left out");
+        b.count(
+            Row {
+                what: "Pages missing from the file",
+                unit: "",
+                how: "Left out",
+                part: Part::Layers,
+            },
+            lost,
+        );
     }
     b.swatches(&document);
     b.shared_styles(&document);
@@ -142,10 +153,13 @@ pub fn read(
         let page = serde_json::json!({ "name": "Library symbols", "layers": foreign });
         b.page(&page, id, pages.len());
         b.count(
-            "Library symbols",
+            Row {
+                what: "Library symbols",
+                unit: "",
+                how: "Brought in as local components",
+                part: Part::Components,
+            },
             foreign.len(),
-            "",
-            "Brought in as local components",
         );
     }
     let ops = std::mem::take(&mut b.ops);
@@ -250,8 +264,8 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
-    fn count(&mut self, what: &'static str, n: usize, unit: &'static str, how: &'static str) {
-        self.tally.count(what, n, unit, how);
+    fn count(&mut self, row: Row, n: usize) {
+        self.tally.count(row, n);
     }
 
     fn push(&mut self, op: Operation) {
@@ -437,10 +451,13 @@ impl Builder<'_> {
         for layer in arr(parent_layer, "layers") {
             if masking && b(layer, "shouldBreakMaskChain") {
                 self.count(
-                    "Mask chains broken early",
+                    Row {
+                        what: "Mask chains broken early",
+                        unit: "layers",
+                        how: "Masked with the layers below them",
+                        part: Part::Layers,
+                    },
                     1,
-                    "layers",
-                    "Masked with the layers below them",
                 );
             }
             masking |= b(layer, "hasClippingMask");
@@ -484,10 +501,13 @@ impl Builder<'_> {
         };
         if !scales_with_its_box(layer) {
             self.count(
-                "Resizing inside groups",
+                Row {
+                    what: "Resizing inside groups",
+                    unit: "groups",
+                    how: "Kept at their drawn size",
+                    part: Part::Layers,
+                },
                 1,
-                "groups",
-                "Kept at their drawn size",
             );
             return;
         }
@@ -502,7 +522,15 @@ impl Builder<'_> {
     /// which no layer of its own carries.
     fn unlinked(&mut self, shape: &Value) {
         if shape.get("flow").is_some() {
-            self.count("Prototype links", 1, "", "Left out");
+            self.count(
+                Row {
+                    what: "Prototype links",
+                    unit: "",
+                    how: "Left out",
+                    part: Part::Layers,
+                },
+                1,
+            );
         }
     }
 
@@ -510,7 +538,15 @@ impl Builder<'_> {
     /// layer's prototype link is read with it (`Builder::layer`).
     fn notes(&mut self, layer: &Value) {
         if str_in(layer, &["groupLayout", "_class"]) == "MSImmutableInferredGroupLayout" {
-            self.count("Smart layout", 1, "groups", "Kept at their drawn positions");
+            self.count(
+                Row {
+                    what: "Smart layout",
+                    unit: "groups",
+                    how: "Kept at their drawn positions",
+                    part: Part::Layers,
+                },
+                1,
+            );
         }
     }
 
@@ -590,7 +626,7 @@ impl Builder<'_> {
                             visible: true,
                         }]),
                     }),
-                    None => self.count("Pictures", 1, "", "Could not be read"),
+                    None => self.count(PICTURES_UNREAD, 1),
                 }
                 self.style(id, layer, frame.size(), false);
                 true
@@ -628,7 +664,7 @@ impl Builder<'_> {
                 true
             }
             _ => {
-                self.count("Layers of an unknown kind", 1, "", "Left out");
+                self.count(UNKNOWN_LAYERS, 1);
                 false
             }
         };
@@ -684,10 +720,13 @@ impl Builder<'_> {
                 at += 1;
             }
             self.count(
-                "Shape groups holding other layers",
+                Row {
+                    what: "Shape groups holding other layers",
+                    unit: "groups",
+                    how: "Each shape drawn on its own",
+                    part: Part::Layers,
+                },
                 1,
-                "groups",
-                "Each shape drawn on its own",
             );
             return true;
         }
@@ -724,10 +763,13 @@ impl Builder<'_> {
         };
         if ops.windows(2).any(|w| w[0] != w[1]) {
             self.count(
-                "Mixed boolean operations",
+                Row {
+                    what: "Mixed boolean operations",
+                    unit: "shapes",
+                    how: "Combined with the first one's operation",
+                    part: Part::Layers,
+                },
                 1,
-                "shapes",
-                "Combined with the first one's operation",
             );
         }
         self.create(
@@ -806,7 +848,7 @@ impl Builder<'_> {
                 "svg" => ExportFormat::Svg,
                 "pdf" => ExportFormat::Pdf,
                 _ => {
-                    self.count("Export formats Mastik lacks", 1, "", "Left out");
+                    self.count(EXPORT_FORMATS, 1);
                     continue;
                 }
             };
@@ -830,12 +872,7 @@ impl Builder<'_> {
                 false => name,
             };
             if spec.take_foreign_suffix(suffix) {
-                self.count(
-                    "Export names without their scale",
-                    1,
-                    "",
-                    "Given its marker",
-                );
+                self.count(EXPORT_NAMES, 1);
             }
             exports.push(spec);
         }
@@ -992,10 +1029,13 @@ impl Builder<'_> {
         // Once a layer, and only where a border draws them.
         if codes.iter().any(|c| matches!(c, 4 | 6)) && !arr(style, "borders").is_empty() {
             self.count(
-                "Open circle and square line ends",
+                Row {
+                    what: "Open circle and square line ends",
+                    unit: "layers",
+                    how: "Drawn filled",
+                    part: Part::Layers,
+                },
                 1,
-                "layers",
-                "Drawn filled",
             );
         }
         arr(style, "borders")
@@ -1057,7 +1097,15 @@ impl Builder<'_> {
                 0 => out.push(Effect::new(EffectKind::layer_blur(radius))),
                 3 => out.push(Effect::new(EffectKind::background_blur(radius))),
                 _ => {
-                    self.count("Motion and zoom blur", 1, "layers", "Read as a layer blur");
+                    self.count(
+                        Row {
+                            what: "Motion and zoom blur",
+                            unit: "layers",
+                            how: "Read as a layer blur",
+                            part: Part::Layers,
+                        },
+                        1,
+                    );
                     out.push(Effect::new(EffectKind::layer_blur(radius)));
                 }
             }
@@ -1085,7 +1133,7 @@ impl Builder<'_> {
             4 | 5 => {
                 let reference = str_in(f, &["image", "_ref"]).to_owned();
                 let Some(id) = self.picture(&reference) else {
-                    self.count("Pictures", 1, "", "Could not be read");
+                    self.count(PICTURES_UNREAD, 1);
                     return None;
                 };
                 let mut brush = image_brush(id);
@@ -1146,10 +1194,13 @@ impl Builder<'_> {
             });
         if matches!(archived, Some(None)) {
             self.count(
-                "Texts in Sketch's older format",
+                Row {
+                    what: "Texts in Sketch's older format",
+                    unit: "",
+                    how: "Could not be read, left empty",
+                    part: Part::Layers,
+                },
                 1,
-                "",
-                "Could not be read, left empty",
             );
         }
         let archived = archived.flatten();
@@ -1302,10 +1353,13 @@ impl Builder<'_> {
         let left = self.pending.len();
         if left > 0 {
             self.count(
-                "Symbols that contain themselves",
+                Row {
+                    what: "Symbols that contain themselves",
+                    unit: "instances",
+                    how: "Left as empty groups",
+                    part: Part::Components,
+                },
                 left,
-                "instances",
-                "Left as empty groups",
             );
         }
         Ok(())
@@ -1340,10 +1394,13 @@ impl Builder<'_> {
         }
         if over > 0 {
             self.count(
-                "Symbols too large to place",
+                Row {
+                    what: "Symbols too large to place",
+                    unit: "instances",
+                    how: "Left as empty groups",
+                    part: Part::Components,
+                },
                 over,
-                "instances",
-                "Left as empty groups",
             );
         }
         kept
@@ -1395,15 +1452,26 @@ impl Builder<'_> {
         ops: &mut Vec<Operation>,
     ) -> Option<NodeId> {
         let Some(&main) = self.masters.get(&p.symbol) else {
-            self.count("Missing symbols", 1, "instances", "Left as empty groups");
+            self.count(
+                Row {
+                    what: "Missing symbols",
+                    unit: "instances",
+                    how: "Left as empty groups",
+                    part: Part::Components,
+                },
+                1,
+            );
             return None;
         };
         let unplaced = |b: &mut Self| {
             b.count(
-                "Symbols that could not be placed",
+                Row {
+                    what: "Symbols that could not be placed",
+                    unit: "instances",
+                    how: "Left as empty groups",
+                    part: Part::Components,
+                },
                 1,
-                "instances",
-                "Left as empty groups",
             );
         };
         let (Some(holder), Some(template)) = (
@@ -1461,10 +1529,13 @@ impl Builder<'_> {
                 geometry: crate::GeometryPatch::Size(frame.size()),
             });
             self.count(
-                "Resized symbols",
+                Row {
+                    what: "Resized symbols",
+                    unit: "instances",
+                    how: "Their layers follow their pins",
+                    part: Part::Components,
+                },
                 1,
-                "instances",
-                "Their layers follow their pins",
             );
         }
         // The placeholder's own flags, written again on the copy.
@@ -1482,7 +1553,15 @@ impl Builder<'_> {
                 });
             }
             if n.mask() {
-                self.count("Masking symbols", 1, "instances", "Left unmasked");
+                self.count(
+                    Row {
+                        what: "Masking symbols",
+                        unit: "instances",
+                        how: "Left unmasked",
+                        part: Part::Components,
+                    },
+                    1,
+                );
             }
         }
         Some(root)
@@ -1511,10 +1590,42 @@ impl Builder<'_> {
                         para_spans: ParaSpans::default(),
                     });
                 }
-                "symbolID" => self.count("Symbol swaps", 1, "", "Left out"),
-                "image" => self.count("Picture overrides", 1, "", "Left out"),
-                "layerStyle" | "textStyle" => self.count("Style overrides", 1, "", "Left out"),
-                _ => self.count("Other overrides", 1, "", "Left out"),
+                "symbolID" => self.count(
+                    Row {
+                        what: "Symbol swaps",
+                        unit: "",
+                        how: "Left out",
+                        part: Part::Components,
+                    },
+                    1,
+                ),
+                "image" => self.count(
+                    Row {
+                        what: "Picture overrides",
+                        unit: "",
+                        how: "Left out",
+                        part: Part::Pictures,
+                    },
+                    1,
+                ),
+                "layerStyle" | "textStyle" => self.count(
+                    Row {
+                        what: "Style overrides",
+                        unit: "",
+                        how: "Left out",
+                        part: Part::Layers,
+                    },
+                    1,
+                ),
+                _ => self.count(
+                    Row {
+                        what: "Other overrides",
+                        unit: "",
+                        how: "Left out",
+                        part: Part::Layers,
+                    },
+                    1,
+                ),
             }
         }
     }

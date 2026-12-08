@@ -17,7 +17,8 @@ use crate::document::Document;
 use crate::effect::{Effect, EffectKind, Shadow};
 use crate::export::{ExportFormat, ExportScale, ExportSpec};
 use crate::foreign::{
-    Archive, Names, Tally, Unmapped, arr, b_of, num, sniff, str_of, utf16_to_bytes,
+    Archive, EXPORT_FORMATS, EXPORT_NAMES, MAIN_MISSING, MAIN_UNMATCHED, Names, Part, Row, Tally,
+    Unmapped, arr, b_of, num, sniff, str_of, utf16_to_bytes,
 };
 use crate::id::{IdSource, NodeId};
 use crate::image::ImageSink;
@@ -247,8 +248,8 @@ impl Builder<'_> {
         self.ops.push(op);
     }
 
-    fn count(&mut self, what: &'static str, n: usize, unit: &'static str, how: &'static str) {
-        self.tally.count(what, n, unit, how);
+    fn count(&mut self, row: Row, n: usize) {
+        self.tally.count(row, n);
     }
 
     fn commit(&mut self, ops: Vec<Operation>) -> Result<(), OpError> {
@@ -321,11 +322,27 @@ impl Builder<'_> {
                         },
                         // Else its stroke outlined, drawn as a shape.
                         (None, Some(path)) => {
-                            self.count("Open paths", 1, "", "Drawn as their outlined strokes");
+                            self.count(
+                                Row {
+                                    what: "Open paths",
+                                    unit: "",
+                                    how: "Drawn as their outlined strokes",
+                                    part: Part::Layers,
+                                },
+                                1,
+                            );
                             return self.outlined(n, path, parent, index, world, parent_world);
                         }
                         (None, None) => {
-                            self.count("Shapes without geometry", 1, "", "Left out");
+                            self.count(
+                                Row {
+                                    what: "Shapes without geometry",
+                                    unit: "",
+                                    how: "Left out",
+                                    part: Part::Layers,
+                                },
+                                1,
+                            );
                             self.links_left_out(n);
                             return;
                         }
@@ -335,7 +352,15 @@ impl Builder<'_> {
             "TEXT" => self.text(n),
             "SLICE" => NodeKind::Slice { size },
             _ => {
-                self.count("Layers of a kind Mastik does not have", 1, "", "Left out");
+                self.count(
+                    Row {
+                        what: "Layers of a kind Mastik does not have",
+                        unit: "",
+                        how: "Left out",
+                        part: Part::Layers,
+                    },
+                    1,
+                );
                 self.links_left_out(n);
                 return;
             }
@@ -364,10 +389,13 @@ impl Builder<'_> {
                 self.mains.insert(fid.clone());
             }
             "COMPONENT_SET" => self.count(
-                "Variant sets",
+                Row {
+                    what: "Variant sets",
+                    unit: "",
+                    how: "Each variant came in as its own component",
+                    part: Part::Components,
+                },
                 1,
-                "",
-                "Each variant came in as its own component",
             ),
             "INSTANCE" => {
                 let component = str_of(n, "componentId").to_owned();
@@ -474,10 +502,13 @@ impl Builder<'_> {
         parent_world: Affine,
     ) {
         self.count(
-            "Filled open paths",
+            Row {
+                what: "Filled open paths",
+                unit: "",
+                how: "Split into a fill and its stroke",
+                part: Part::Layers,
+            },
             1,
-            "",
-            "Split into a fill and its stroke",
         );
         let size = size_of(n);
         let path = |path| NodeKind::Path {
@@ -549,7 +580,15 @@ impl Builder<'_> {
     /// Count what a node carries that has no counterpart.
     fn notes(&mut self, n: &Value) {
         if matches!(str_of(n, "layoutMode"), "HORIZONTAL" | "VERTICAL" | "GRID") {
-            self.count("Auto layout", 1, "frames", "Kept at their drawn positions");
+            self.count(
+                Row {
+                    what: "Auto layout",
+                    unit: "frames",
+                    how: "Kept at their drawn positions",
+                    part: Part::Layers,
+                },
+                1,
+            );
         }
         // Once per layer, whether the node or one of its paints is bound.
         let bound = |v: &Value| {
@@ -559,10 +598,13 @@ impl Builder<'_> {
         };
         if bound(n) || arr(n, "fills").iter().chain(arr(n, "strokes")).any(bound) {
             self.count(
-                "Variables",
+                Row {
+                    what: "Variables",
+                    unit: "layers",
+                    how: "Need Figma's Enterprise plan to be read: the values they show were kept",
+                    part: Part::Layers,
+                },
                 1,
-                "layers",
-                "Need Figma's Enterprise plan to be read: the values they show were kept",
             );
         }
     }
@@ -581,7 +623,15 @@ impl Builder<'_> {
         );
         if b_of(n, "isMask") {
             if frame {
-                self.count("Frames used as masks", 1, "", "Left unmasked");
+                self.count(
+                    Row {
+                        what: "Frames used as masks",
+                        unit: "",
+                        how: "Left unmasked",
+                        part: Part::Layers,
+                    },
+                    1,
+                );
             } else {
                 self.push(Operation::SetMask { id, mask: true });
                 // `VECTOR`, an outline mask, is the default mode.
@@ -626,7 +676,7 @@ impl Builder<'_> {
                 "SVG" => ExportFormat::Svg,
                 "PDF" => ExportFormat::Pdf,
                 _ => {
-                    self.count("Export formats Mastik lacks", 1, "", "Left out");
+                    self.count(EXPORT_FORMATS, 1);
                     continue;
                 }
             };
@@ -640,12 +690,7 @@ impl Builder<'_> {
             };
             let mut spec = ExportSpec::new(format, scale);
             if spec.take_foreign_suffix(str_of(e, "suffix")) {
-                self.count(
-                    "Export names without their scale",
-                    1,
-                    "",
-                    "Given its marker",
-                );
+                self.count(EXPORT_NAMES, 1);
             }
             exports.push(spec);
         }
@@ -793,13 +838,29 @@ impl Builder<'_> {
             ),
             "GRADIENT_LINEAR" | "GRADIENT_RADIAL" | "GRADIENT_ANGULAR" | "GRADIENT_DIAMOND" => {
                 if kind == "GRADIENT_DIAMOND" {
-                    self.count("Diamond gradients", 1, "", "Read as radial");
+                    self.count(
+                        Row {
+                            what: "Diamond gradients",
+                            unit: "",
+                            how: "Read as radial",
+                            part: Part::Layers,
+                        },
+                        1,
+                    );
                 }
                 Some(gradient(p, kind, size, opacity).into())
             }
             "IMAGE" => {
                 let Some(image) = self.picture(str_of(p, "imageRef")) else {
-                    self.count("Pictures", 1, "", "Could not be fetched");
+                    self.count(
+                        Row {
+                            what: "Pictures",
+                            unit: "",
+                            how: "Could not be fetched",
+                            part: Part::Pictures,
+                        },
+                        1,
+                    );
                     return None;
                 };
                 let mut brush = image_brush(image);
@@ -810,7 +871,15 @@ impl Builder<'_> {
                 Some(brush.into())
             }
             _ => {
-                self.count("Video and emoji fills", 1, "", "Left out");
+                self.count(
+                    Row {
+                        what: "Video and emoji fills",
+                        unit: "",
+                        how: "Left out",
+                        part: Part::Layers,
+                    },
+                    1,
+                );
                 None
             }
         }
@@ -823,7 +892,15 @@ impl Builder<'_> {
     fn framing(&mut self, p: &Value) -> (ImageFit, crate::kurbo::Rect, f64) {
         let whole = crate::image::whole_crop();
         if num(p, "rotation") % 360.0 != 0.0 {
-            self.count("Turned pictures", 1, "", "Drawn unturned");
+            self.count(
+                Row {
+                    what: "Turned pictures",
+                    unit: "",
+                    how: "Drawn unturned",
+                    part: Part::Layers,
+                },
+                1,
+            );
         }
         match str_of(p, "scaleMode") {
             "FIT" => (ImageFit::Fit, whole, 1.0),
@@ -843,10 +920,13 @@ impl Builder<'_> {
                 let crop = crate::kurbo::Rect::new(e, f, e + a, f + d);
                 if b != 0.0 || c != 0.0 || !(a > 0.0 && d > 0.0) || !crop.is_finite() {
                     self.count(
-                        "Turned or skewed picture crops",
+                        Row {
+                            what: "Turned or skewed picture crops",
+                            unit: "",
+                            how: "Shown filling their shape",
+                            part: Part::Layers,
+                        },
                         1,
-                        "",
-                        "Shown filling their shape",
                     );
                     return (ImageFit::Fill, whole, 1.0);
                 }
@@ -894,13 +974,29 @@ impl Builder<'_> {
             "TRIANGLE_ARROW" | "TRIANGLE_FILLED" => Marker::Arrow,
             "CIRCLE_FILLED" => Marker::Circle,
             "DIAMOND_FILLED" => {
-                self.count("Diamond line ends", 1, "layers", "Drawn as squares");
+                self.count(
+                    Row {
+                        what: "Diamond line ends",
+                        unit: "layers",
+                        how: "Drawn as squares",
+                        part: Part::Layers,
+                    },
+                    1,
+                );
                 Marker::Square
             }
             _ => return None,
         };
         // The file says one cap, not which end wears it.
-        self.count("Arrow caps", 1, "layers", "Put on both ends");
+        self.count(
+            Row {
+                what: "Arrow caps",
+                unit: "layers",
+                how: "Put on both ends",
+                part: Part::Layers,
+            },
+            1,
+        );
         Some(marker)
     }
 
@@ -910,10 +1006,13 @@ impl Builder<'_> {
             .is_some_and(Value::is_object)
         {
             self.count(
-                "Per-side stroke weights",
+                Row {
+                    what: "Per-side stroke weights",
+                    unit: "",
+                    how: "Drawn at the stroke's weight on every side",
+                    part: Part::Layers,
+                },
                 1,
-                "",
-                "Drawn at the stroke's weight on every side",
             );
         }
         let cap = match str_of(n, "strokeCap") {
@@ -923,7 +1022,15 @@ impl Builder<'_> {
             "" | "NONE" | "LINE_ARROW" | "TRIANGLE_ARROW" | "TRIANGLE_FILLED" | "CIRCLE_FILLED"
             | "DIAMOND_FILLED" => crate::kurbo::Cap::Butt,
             _ => {
-                self.count("Washi tape caps", 1, "strokes", "Drawn without them");
+                self.count(
+                    Row {
+                        what: "Washi tape caps",
+                        unit: "strokes",
+                        how: "Drawn without them",
+                        part: Part::Layers,
+                    },
+                    1,
+                );
                 crate::kurbo::Cap::Butt
             }
         };
@@ -1055,7 +1162,15 @@ impl Builder<'_> {
                     )
                 }
                 _ => {
-                    self.count("Effects Mastik does not have", 1, "", "Left out");
+                    self.count(
+                        Row {
+                            what: "Effects Mastik does not have",
+                            unit: "",
+                            how: "Left out",
+                            part: Part::Layers,
+                        },
+                        1,
+                    );
                     continue;
                 }
             };
@@ -1270,19 +1385,17 @@ impl Builder<'_> {
             }
         }
         if missing > 0 {
-            self.count(
-                "Instances whose main is not in the file",
-                missing,
-                "",
-                "Kept as plain layers",
-            );
+            self.count(MAIN_MISSING, missing);
         }
         if unmatched > 0 {
             self.count(
-                "Instances whose layers are not their main's",
+                Row {
+                    what: "Instances whose layers are not their main's",
+                    unit: "",
+                    how: "Kept as plain layers",
+                    part: Part::Components,
+                },
                 unmatched,
-                "",
-                "Kept as plain layers",
             );
         }
         // Linked as a whole or not at all: a rule the commit refuses is instances
@@ -1293,12 +1406,7 @@ impl Builder<'_> {
                 .filter(|op| matches!(op, Operation::SetComponent { .. }))
                 .collect();
             self.commit(mains)?;
-            self.count(
-                "Instances that did not match their main",
-                linked,
-                "",
-                "Kept as plain layers",
-            );
+            self.count(MAIN_UNMATCHED, linked);
         }
         Ok(())
     }

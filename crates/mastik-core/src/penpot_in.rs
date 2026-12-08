@@ -23,7 +23,10 @@
 use crate::document::Document;
 use crate::effect::{Effect, EffectKind, Shadow};
 use crate::export::{ExportFormat, ExportScale, ExportSpec};
-use crate::foreign::{Archive, Names, Tally, Unmapped, arr, b_of, num, sniff, solid, str_of};
+use crate::foreign::{
+    Archive, EXPORT_FORMATS, EXPORT_NAMES, MAIN_MISSING, MAIN_UNMATCHED, Names, PICTURES_UNREAD,
+    Part, Row, Tally, UNKNOWN_LAYERS, Unmapped, arr, b_of, num, sniff, solid, str_of,
+};
 use crate::id::{IdSource, NodeId};
 use crate::image::ImageSink;
 use crate::image::{GradientBrush, ImageFit, ImageId, image_brush};
@@ -148,10 +151,13 @@ pub fn read(
     let left = files.iter().filter(|(id, _)| !read.contains(id)).count();
     if left > 0 {
         b.tally.count(
-            "Other files in the export",
+            Row {
+                what: "Other files in the export",
+                unit: "",
+                how: "Left out: one file at a time",
+                part: Part::Layers,
+            },
             left,
-            "",
-            "Left out: one file at a time",
         );
     }
     b.assets(&read)?;
@@ -235,8 +241,8 @@ impl Builder<'_> {
         self.ops.push(op);
     }
 
-    fn count(&mut self, what: &'static str, n: usize, unit: &'static str, how: &'static str) {
-        self.tally.count(what, n, unit, how);
+    fn count(&mut self, row: Row, n: usize) {
+        self.tally.count(row, n);
     }
 
     /// The links of `shape`, which the import leaves out, counted.
@@ -281,10 +287,13 @@ impl Builder<'_> {
             .collect();
         if solid_colours.len() < colours.len() {
             self.count(
-                "Gradient and picture colours",
+                Row {
+                    what: "Gradient and picture colours",
+                    unit: "",
+                    how: "Left out",
+                    part: Part::Variables,
+                },
                 colours.len() - solid_colours.len(),
-                "",
-                "Left out",
             );
         }
         if !solid_colours.is_empty() {
@@ -357,10 +366,13 @@ impl Builder<'_> {
         pages.sort_by_key(|p| num(p, "index") as i64);
         if library.is_some() && !pages.is_empty() {
             self.count(
-                "Library pages",
+                Row {
+                    what: "Library pages",
+                    unit: "",
+                    how: "Brought in after the file's own, for their components",
+                    part: Part::Layers,
+                },
                 pages.len(),
-                "",
-                "Brought in after the file's own, for their components",
             );
         }
         for page in pages {
@@ -423,10 +435,13 @@ impl Builder<'_> {
     ) -> bool {
         if self.nodes.contains_key(sid) {
             self.count(
-                "Layers listed inside themselves or twice",
+                Row {
+                    what: "Layers listed inside themselves or twice",
+                    unit: "",
+                    how: "Placed once",
+                    part: Part::Layers,
+                },
                 1,
-                "",
-                "Placed once",
             );
             return false;
         }
@@ -434,17 +449,28 @@ impl Builder<'_> {
             return false;
         };
         if depth > MAX_NESTING {
-            self.count("Layers nested too deeply", 1, "", "Left out");
+            self.count(
+                Row {
+                    what: "Layers nested too deeply",
+                    unit: "",
+                    how: "Left out",
+                    part: Part::Layers,
+                },
+                1,
+            );
             self.links_left_out(&shape);
             return false;
         }
         let kind = str_of(&shape, "type");
         if matches!(str_of(&shape, "layout"), "flex" | "grid") {
             self.count(
-                "Flex and grid layout",
+                Row {
+                    what: "Flex and grid layout",
+                    unit: "boards",
+                    how: "Kept at their drawn positions",
+                    part: Part::Layers,
+                },
                 1,
-                "boards",
-                "Kept at their drawn positions",
             );
         }
         let id = self.ids.mint();
@@ -502,7 +528,15 @@ impl Builder<'_> {
             "path" => {
                 let world = corner_world(&shape);
                 let Some(path) = path_of(&shape, world) else {
-                    self.count("Paths that could not be read", 1, "", "Left out");
+                    self.count(
+                        Row {
+                            what: "Paths that could not be read",
+                            unit: "",
+                            how: "Left out",
+                            part: Part::Layers,
+                        },
+                        1,
+                    );
                     self.links_left_out(&shape);
                     return false;
                 };
@@ -517,12 +551,20 @@ impl Builder<'_> {
                 )
             }
             "svg-raw" => {
-                self.count("SVG layers", 1, "", "Left out");
+                self.count(
+                    Row {
+                        what: "SVG layers",
+                        unit: "",
+                        how: "Left out",
+                        part: Part::Layers,
+                    },
+                    1,
+                );
                 self.links_left_out(&shape);
                 return false;
             }
             _ => {
-                self.count("Layers of an unknown kind", 1, "", "Left out");
+                self.count(UNKNOWN_LAYERS, 1);
                 self.links_left_out(&shape);
                 return false;
             }
@@ -586,7 +628,7 @@ impl Builder<'_> {
                         visible: true,
                     }]),
                 }),
-                None => self.count("Pictures", 1, "", "Could not be read"),
+                None => self.count(PICTURES_UNREAD, 1),
             }
         }
         let children = child_ids(&shape);
@@ -621,7 +663,7 @@ impl Builder<'_> {
                 "svg" => ExportFormat::Svg,
                 "pdf" => ExportFormat::Pdf,
                 _ => {
-                    self.count("Export formats Mastik lacks", 1, "", "Left out");
+                    self.count(EXPORT_FORMATS, 1);
                     continue;
                 }
             };
@@ -631,12 +673,7 @@ impl Builder<'_> {
             };
             let mut spec = ExportSpec::new(format, scale);
             if spec.take_foreign_suffix(str_of(e, "suffix")) {
-                self.count(
-                    "Export names without their scale",
-                    1,
-                    "",
-                    "Given its marker",
-                );
+                self.count(EXPORT_NAMES, 1);
             }
             exports.push(spec);
         }
@@ -706,14 +743,30 @@ impl Builder<'_> {
                 if [str_of(s, "strokeCapStart"), str_of(s, "strokeCapEnd")]
                     .contains(&"diamond-marker")
                 {
-                    self.count("Diamond line ends", 1, "strokes", "Drawn as squares");
+                    self.count(
+                        Row {
+                            what: "Diamond line ends",
+                            unit: "strokes",
+                            how: "Drawn as squares",
+                            part: Part::Layers,
+                        },
+                        1,
+                    );
                 }
                 if dotted {
                     // Round dots, whatever the caps say.
                 } else if !(plain("strokeCapStart") || marked("strokeCapStart"))
                     || !(plain("strokeCapEnd") || marked("strokeCapEnd"))
                 {
-                    self.count("Unknown caps", 1, "strokes", "Drawn without them");
+                    self.count(
+                        Row {
+                            what: "Unknown caps",
+                            unit: "strokes",
+                            how: "Drawn without them",
+                            part: Part::Layers,
+                        },
+                        1,
+                    );
                 }
                 // A marked end takes the other end's cap, which is all it shows.
                 let (start_key, end_key) = match (marked("strokeCapStart"), marked("strokeCapEnd"))
@@ -831,7 +884,7 @@ impl Builder<'_> {
         }
         if let Some(img) = f.get(format!("{key}Image")).filter(|i| i.is_object()) {
             let Some(id) = self.picture(str_of(img, "id")) else {
-                self.count("Pictures", 1, "", "Could not be read");
+                self.count(PICTURES_UNREAD, 1);
                 return None;
             };
             let fit = if b_of(img, "keepAspectRatio") {
@@ -1014,10 +1067,13 @@ impl Builder<'_> {
         }
         if !nested.is_empty() {
             self.count(
-                "Main components inside other components",
+                Row {
+                    what: "Main components inside other components",
+                    unit: "",
+                    how: "Kept as plain layers",
+                    part: Part::Components,
+                },
                 nested.len(),
-                "",
-                "Kept as plain layers",
             );
         }
         for &m in &mains {
@@ -1069,12 +1125,7 @@ impl Builder<'_> {
             .filter(|r| !instances.contains_key(*r))
             .count();
         if unlinked > 0 {
-            self.count(
-                "Instances whose main is not in the file",
-                unlinked,
-                "",
-                "Kept as plain layers",
-            );
+            self.count(MAIN_MISSING, unlinked);
         }
         // Linked as a whole or not at all: a rule the commit refuses is a whole
         // instance kept plain, not a failed import.
@@ -1084,12 +1135,7 @@ impl Builder<'_> {
                 .filter(|op| matches!(op, Operation::SetComponent { .. }))
                 .collect();
             self.commit(unmade)?;
-            self.count(
-                "Instances that did not match their main",
-                linked,
-                "",
-                "Kept as plain layers",
-            );
+            self.count(MAIN_UNMATCHED, linked);
         }
         Ok(())
     }
