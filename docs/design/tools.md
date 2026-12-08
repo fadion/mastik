@@ -417,7 +417,8 @@ chrome hides, and the box handles, a lone line's ends and the rail handle do not
 
 **The same mode for a mesh**: `MastikApp::edited_mesh` answers on the gradient's terms when the
 picker shows the Mesh face for a `Fill(i)` or `Stroke(i)`, and `gradient_handles_up` counts it. Its
-hooks sit beside the gradient's in `canvas/mod.rs` (claim, press, click, right-click, cursor, draw), with
+hooks sit beside the gradient's: the claim and cursor in `canvas/owner.rs` (`chrome_at`, the one press
+order the cursor follows), the press, click, right-click and draw in `canvas/mod.rs`, with
 `Drag::Mesh` and `Drag::MeshPick` of its own. Which points are picked is picker state
 (`Picker::mesh_points`, `app-dataflow.md`, *The Mesh face*).
 
