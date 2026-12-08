@@ -3,20 +3,12 @@
 //! It proves the vello + wgpu wiring rasterizes the shared scene, **and reads the
 //! pixel back**, which is what §4's invariant 7 asks of it: *"a pin-time
 //! verification test asserts a known sRGB fill produces the expected output pixel
-//! through each backend"* (§15 D627).
+//! through each backend"*.
 //!
-//! ⚠️ **This paragraph used to say pixel correctness was "covered
-//! deterministically by the CPU tests, which share `scene.rs`", and stop there.**
-//! That is true of the **walk** — genuinely one function — and it is not true of
-//! the **colour handoff**, which is exactly what a solid fill pins and is exactly
-//! where the two backends differ: §15 D339 records, measured, that vello's GPU
-//! output is straight alpha where `vello_cpu`'s `Pixmap` is premultiplied. *An
-//! excuse that covers the shared half of a seam reads as covering the seam.*
-//!
-//! ⚠️ **Still `#[ignore]`d**, so this needs `--ignored` on hardware and the
-//! default suite is unchanged. That is the same trade as before and is why the
-//! invariant is verified *at pin time* rather than continuously; what changed is
-//! that running it now asserts something.
+//! The CPU tests cover the scene walk, which both backends share, but not the
+//! colour handoff, where they differ: vello's GPU output is straight alpha and
+//! `vello_cpu`'s `Pixmap` premultiplied. A solid fill read back pins that.
+//! Being `#[ignore]`d, it is verified at pin time rather than continuously.
 //!
 //! (Plain backticks in this file — a `tests/` target has no `deny`, and `cargo
 //! doc` never reads it.)
@@ -127,22 +119,9 @@ fn gpu_renders_fixture_on_device() {
         .expect("gpu render should succeed");
     let _ = device.poll(wgpu::PollType::wait_indefinitely());
 
-    // 🚨 **The pixel, which invariant 7 promises and this test did not read**
-    // (§15 D627). The invariant says *"a pin-time verification test
-    // asserts a known sRGB fill produces the expected output pixel **through each
-    // backend**"*, and only `mastik-export/tests/all/png.rs`'s
-    // `color_boundary_produces_expected_pixel` did — the CPU one. This test built
-    // the fixture, rendered it and asserted `.expect("gpu render should
-    // succeed")`: it never mapped the buffer.
-    //
-    // ⚠️ **The module doc's excuse covers the walk and not the handoff.** It says
-    // *"pixel-level correctness is covered deterministically by the CPU tests,
-    // which share `scene.rs`"* — true of the **walk**, which is genuinely one
-    // function, and not of the **colour handoff**, which is not: §15 D339 records,
-    // measured, that vello's GPU output is straight alpha where `vello_cpu`'s
-    // `Pixmap` is premultiplied. That is precisely the axis a solid fill pins.
-    //
-    // **±2 per channel, the same tolerance the CPU boundary test uses**, because
+    // The pixel read back, invariant 7's GPU half: the colour handoff the CPU
+    // tests cannot cover (`png.rs`'s `color_boundary_produces_expected_pixel` is
+    // the CPU half). **±2 per channel, the same tolerance the CPU boundary test uses**, because
     // the quantity under test is *which colour arrived*, not the last bit of a
     // rasterizer's rounding.
     let px = read_centre_pixel(&device, &queue, &texture);
