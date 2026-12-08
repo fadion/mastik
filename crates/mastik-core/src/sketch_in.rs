@@ -41,7 +41,7 @@ use std::collections::BTreeMap;
 pub use crate::foreign::{Archive, Part, Unmapped};
 use crate::foreign::{
     EXPORT_FORMATS, EXPORT_NAMES, Names, PICTURES_UNREAD, Row, Tally, UNKNOWN_LAYERS, arr, arr_at,
-    at, b_of, num, num_at, sniff, solid, str_at, str_of, utf16_to_bytes,
+    at, b_of, land_picture, num, num_at, solid, str_at, str_of, utf16_to_bytes,
 };
 
 /// A Sketch file read into a document.
@@ -1159,26 +1159,11 @@ impl Builder<'_> {
         if let Some(known) = self.pictures.get(reference) {
             return known.clone();
         }
-        let id = (|| {
-            let bytes = self
-                .archive
-                .entry(reference)
-                .or_else(|| self.archive.entry(&format!("{reference}.png")))?;
-            let format = sniff(&bytes)?;
-            let (id, entry) = self.images.place(bytes, format)?;
-            if !self.doc.has_image(&id)
-                && !self
-                    .ops
-                    .iter()
-                    .any(|op| matches!(op, Operation::AddImage { id: added, .. } if *added == id))
-            {
-                self.ops.push(Operation::AddImage {
-                    id: id.clone(),
-                    entry,
-                });
-            }
-            Some(id)
-        })();
+        let id = self
+            .archive
+            .entry(reference)
+            .or_else(|| self.archive.entry(&format!("{reference}.png")))
+            .and_then(|bytes| land_picture(&self.doc, self.images, &mut self.ops, bytes));
         self.pictures.insert(reference.to_owned(), id.clone());
         id
     }

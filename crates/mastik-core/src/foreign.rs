@@ -185,6 +185,27 @@ pub(crate) fn sniff(bytes: &[u8]) -> Option<ImageFormat> {
     }
 }
 
+/// A picture's `bytes`, read from the file, placed through the host's `images`
+/// and added to the document once: an `AddImage` joins `ops` unless `doc` or
+/// `ops` already holds that picture. `None` for bytes that are no picture.
+pub(crate) fn land_picture(
+    doc: &crate::Document,
+    images: &mut dyn crate::image::ImageSink,
+    ops: &mut Vec<crate::Operation>,
+    bytes: Vec<u8>,
+) -> Option<crate::image::ImageId> {
+    let format = sniff(&bytes)?;
+    let (id, entry) = images.place(bytes, format)?;
+    let added = |op: &crate::Operation| matches!(op, crate::Operation::AddImage { id: added, .. } if *added == id);
+    if !doc.has_image(&id) && !ops.iter().any(added) {
+        ops.push(crate::Operation::AddImage {
+            id: id.clone(),
+            entry,
+        });
+    }
+    Some(id)
+}
+
 /// Apply a reader's `ops` to the document it builds, with what the editor's
 /// commit owes them (`propagate::owed`); nothing for none.
 pub(crate) fn commit(

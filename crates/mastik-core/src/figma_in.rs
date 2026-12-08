@@ -18,7 +18,7 @@ use crate::effect::{Effect, EffectKind, Shadow};
 use crate::export::{ExportFormat, ExportScale, ExportSpec};
 use crate::foreign::{
     Archive, EXPORT_FORMATS, EXPORT_NAMES, MAIN_MISSING, MAIN_UNMATCHED, Names, Part, Row, Tally,
-    Unmapped, arr, b_of, num, sniff, str_of, utf16_to_bytes,
+    Unmapped, arr, b_of, land_picture, num, str_of, utf16_to_bytes,
 };
 use crate::id::{IdSource, NodeId};
 use crate::image::ImageSink;
@@ -946,21 +946,7 @@ impl Builder<'_> {
         let id = self
             .archive
             .entry(&format!("images/{reference}"))
-            .and_then(|bytes| {
-                let format = sniff(&bytes)?;
-                let (id, entry) = self.images.place(bytes, format)?;
-                if !self.doc.has_image(&id)
-                    && !self.ops.iter().any(
-                        |op| matches!(op, Operation::AddImage { id: added, .. } if *added == id),
-                    )
-                {
-                    self.ops.push(Operation::AddImage {
-                        id: id.clone(),
-                        entry,
-                    });
-                }
-                Some(id)
-            });
+            .and_then(|bytes| land_picture(&self.doc, self.images, &mut self.ops, bytes));
         self.pictures.insert(reference.to_owned(), id.clone());
         id
     }

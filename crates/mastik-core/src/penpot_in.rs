@@ -25,7 +25,8 @@ use crate::effect::{Effect, EffectKind, Shadow};
 use crate::export::{ExportFormat, ExportScale, ExportSpec};
 use crate::foreign::{
     Archive, EXPORT_FORMATS, EXPORT_NAMES, MAIN_MISSING, MAIN_UNMATCHED, Names, PICTURES_UNREAD,
-    Part, Row, Tally, UNKNOWN_LAYERS, Unmapped, arr, b_of, either_str, num, sniff, solid, str_of,
+    Part, Row, Tally, UNKNOWN_LAYERS, Unmapped, arr, b_of, either_str, land_picture, num, solid,
+    str_of,
 };
 use crate::id::{IdSource, NodeId};
 use crate::image::ImageSink;
@@ -936,21 +937,7 @@ impl Builder<'_> {
             .find(|n| n.starts_with(&format!("objects/{object}.")) && !n.ends_with(".json"))
             .cloned()
             .and_then(|n| self.archive.entry(&n))
-            .and_then(|bytes| {
-                let format = sniff(&bytes)?;
-                let (id, entry) = self.images.place(bytes, format)?;
-                if !self.doc.has_image(&id)
-                    && !self.ops.iter().any(
-                        |op| matches!(op, Operation::AddImage { id: added, .. } if *added == id),
-                    )
-                {
-                    self.ops.push(Operation::AddImage {
-                        id: id.clone(),
-                        entry,
-                    });
-                }
-                Some(id)
-            });
+            .and_then(|bytes| land_picture(&self.doc, self.images, &mut self.ops, bytes));
         self.pictures.insert(media.to_owned(), id.clone());
         id
     }
