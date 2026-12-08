@@ -3,3 +3,4 @@
 //! a script.
 
 pub mod library;
+pub(crate) mod sources;
