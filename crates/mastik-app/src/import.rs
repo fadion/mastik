@@ -699,7 +699,7 @@ impl MastikApp {
         work: impl FnOnce(&mut IdSource, NodeId, &Preparing) -> Vec<Read> + Send + 'static,
     ) {
         self.session.info(said);
-        let mut ids = IdSource::new(crate::session::random_actor());
+        let mut ids = IdSource::new(crate::infra::ids::random_actor());
         let parent = ids.mint();
         // A worker's engine holds only Inter: an SVG naming the document's
         // families reads them as available only once they are registered there.

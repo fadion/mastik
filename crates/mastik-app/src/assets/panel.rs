@@ -668,7 +668,7 @@ impl MastikApp {
     /// *Insert icon*.
     fn insert_icon(&mut self, spec: &SetSpec, icon: &sets::Icon, size: f64, at: Option<Point>) {
         let svg = icon.svg(size, ICON_INK);
-        let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
+        let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
         let parent = ids.mint();
         let mut images = crate::import::vector::Decoded::default();
         let Ok(mut out) =

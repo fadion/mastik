@@ -1453,11 +1453,11 @@ mod tests {
         use serde_json::{Value, json};
         let dir = std::env::temp_dir().join(format!(
             "mastik-assistant-held-undo-{}",
-            crate::session::random_actor()
+            crate::infra::ids::random_actor()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("card.mastik");
-        let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
+        let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
         let doc = mastik_core::Document::new(ids.mint());
         let page = doc.first_page().to_wire();
         std::fs::write(&file, mastik_core::io::save(&doc).unwrap()).unwrap();
@@ -1667,11 +1667,11 @@ mod tests {
         use serde_json::{Value, json};
         let dir = std::env::temp_dir().join(format!(
             "mastik-assistant-apply-{}",
-            crate::session::random_actor()
+            crate::infra::ids::random_actor()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("card.mastik");
-        let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
+        let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
         let doc = mastik_core::Document::new(ids.mint());
         let page = doc.first_page().to_wire();
         std::fs::write(&file, mastik_core::io::save(&doc).unwrap()).unwrap();

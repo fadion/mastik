@@ -878,7 +878,7 @@ fn a_carrying_paste_reuses_what_the_document_holds() {
     assert_eq!(d.get(pasted).unwrap().link(), d.get(inst).unwrap().link());
 
     // Its own actor: two documents minting from one seed would share ids, which
-    // no two sessions do (`session::random_actor`).
+    // no two sessions do (`infra::ids::random_actor`).
     let mut fids = IdSource::new(0xFA);
     let froot = fids.mint();
     let mut f = Document::new(froot);

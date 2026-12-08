@@ -404,7 +404,7 @@ fn create_document(docs: &mut impl Documents, call: &Call) -> Result<Value, Stri
         ),
     };
     let root = lib.root.clone();
-    let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
+    let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
     let mut doc = Document::new(ids.mint());
     let path = crate::library::store::file_document(&root, project.as_ref(), name, &mut doc)
         .map_err(|e| {

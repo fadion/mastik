@@ -389,7 +389,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mastik-mcp-window-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("dashboard.mastik");
-        let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
+        let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
         let doc = mastik_core::Document::new(ids.mint());
         let page = doc.first_page().to_wire();
         std::fs::write(&file, mastik_core::io::save(&doc).unwrap()).unwrap();
@@ -437,7 +437,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mastik-mcp-typing-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("dashboard.mastik");
-        let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
+        let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
         let doc = mastik_core::Document::new(ids.mint());
         let page = doc.first_page().to_wire();
         std::fs::write(&file, mastik_core::io::save(&doc).unwrap()).unwrap();
@@ -522,7 +522,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let mut app = crate::kits::picker::tests::app_on(&ctx, root.clone());
         let mut engine = Engine::default();
-        let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
+        let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
         let mut doc = mastik_core::Document::new(ids.mint());
         let page = doc.first_page().to_wire();
         let path = crate::library::store::file_document(&root, None, "Plan", &mut doc).unwrap();
@@ -547,7 +547,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mastik-mcp-compare-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("dashboard.mastik");
-        let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
+        let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
         let doc = mastik_core::Document::new(ids.mint());
         let page = doc.first_page().to_wire();
         std::fs::write(&file, mastik_core::io::save(&doc).unwrap()).unwrap();
@@ -599,7 +599,7 @@ mod tests {
             |app: &mut MastikApp, tool: &str, args: Value| call(&mut engine, app, tool, args);
 
         // Atlas holds one main, Badge; Consumer is empty.
-        let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
+        let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
         let mut atlas = mastik_core::Document::new(ids.mint());
         let badge = ids.mint();
         atlas

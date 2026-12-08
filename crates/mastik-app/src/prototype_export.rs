@@ -663,7 +663,7 @@ impl MastikApp {
             let size = mastik_export::video::screen_size(
                 &self.session.doc,
                 &t.take,
-                crate::session::random_actor(),
+                crate::infra::ids::random_actor(),
             );
             card.screen = Some((card.video.take, size));
         }
@@ -706,7 +706,7 @@ impl MastikApp {
             let (rgba, (w, h)) = mastik_export::video::still(
                 &doc,
                 &take,
-                crate::session::random_actor(),
+                crate::infra::ids::random_actor(),
                 &options,
                 at,
             )

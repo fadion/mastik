@@ -931,7 +931,7 @@ impl MastikApp {
         let fonts = self.session.resolved.text_fonts();
         let job = crate::infra::job::Job::spawn("mastik-kit-place", &self.egui_ctx, move || {
             mastik_core::text::register_font_data(&fonts);
-            let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
+            let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
             build_placement(&doc, &mut ids, &built, parent, Some(centre), size)
         });
         self.kits.placing = Some(Placing {

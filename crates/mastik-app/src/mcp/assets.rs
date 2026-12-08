@@ -1100,7 +1100,7 @@ mod tests {
             std::env::temp_dir().join(format!("mastik-mcp-assets-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("page.mastik");
-        let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
+        let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
         let mut doc = mastik_core::Document::new(ids.mint());
         let page = doc.first_page();
         let rect = ids.mint();

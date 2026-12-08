@@ -491,7 +491,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mastik-serve-clash-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("brand.mastik");
-        let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
+        let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
         let doc = mastik_core::Document::new(ids.mint());
         let page = doc.first_page().to_wire();
         std::fs::write(&file, mastik_core::io::save(&doc).unwrap()).unwrap();
@@ -527,7 +527,7 @@ mod tests {
     #[test]
     fn serve_keeps_a_library_documents_undo_history() {
         let root = crate::kits::picker::tests::temp_root("serve-history");
-        let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
+        let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
         let mut doc = mastik_core::Document::new(ids.mint());
         let page = doc.first_page().to_wire();
         let path = crate::library::store::file_document(&root, None, "Plan", &mut doc).unwrap();
@@ -574,7 +574,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mastik-serve-assets-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("page.mastik");
-        let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
+        let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
         let doc = mastik_core::Document::new(ids.mint());
         let page = doc.first_page().to_wire();
         std::fs::write(&file, mastik_core::io::save(&doc).unwrap()).unwrap();

@@ -1476,7 +1476,8 @@ impl crate::app::MastikApp {
         from_present: bool,
     ) {
         self.stop_playing(ctx);
-        let player = match Player::new(&self.session.doc, start, crate::session::random_actor()) {
+        let player = match Player::new(&self.session.doc, start, crate::infra::ids::random_actor())
+        {
             // *Reduce motion* starts from the system's own setting.
             Ok(mut p) => {
                 if os_reduces_motion() {
@@ -1601,7 +1602,11 @@ impl crate::app::MastikApp {
         if !self.session.history.keeps_journal() {
             // The session read another document in: play it again from the start.
             self.session.history.keep_journal(true);
-            match Player::new(&self.session.doc, p.start, crate::session::random_actor()) {
+            match Player::new(
+                &self.session.doc,
+                p.start,
+                crate::infra::ids::random_actor(),
+            ) {
                 Ok(mut fresh) => {
                     // A fresh player starts with motion on; the run's switch carries.
                     fresh.input(Input::ReduceMotion(p.player.reduce_motion()));
@@ -2130,7 +2135,7 @@ impl crate::app::MastikApp {
         let Some(session) = played_session(&self.session, &self.tabs, tab) else {
             return;
         };
-        let fresh = Player::new(&session.doc, start, crate::session::random_actor());
+        let fresh = Player::new(&session.doc, start, crate::infra::ids::random_actor());
         let Some(p) = self.playing.as_mut() else {
             return;
         };

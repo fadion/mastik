@@ -3513,7 +3513,7 @@ impl MastikApp {
             let made = mastik_export::video::video_to(
                 &doc,
                 &take,
-                crate::session::random_actor(),
+                crate::infra::ids::random_actor(),
                 &options,
                 std::io::BufWriter::new(file),
                 &mut |_, _| !cancel.cancelled(),

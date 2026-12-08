@@ -412,7 +412,7 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
   or picture never freezes the window. The worker reads the bytes, encodes a clipboard picture to PNG
   (`import::picture::rgba_to_png`), decodes pictures (`read_picture`) and builds SVG and PDF layers
   (`import::vector::read_svg`, `read_pdf`) under a stand-in parent the landing replaces, minting ids
-  from an `IdSource` of its own (`session::random_actor`); the session's `IdSource` stays the
+  from an `IdSource` of its own (`infra::ids::random_actor`); the session's `IdSource` stays the
   frame's. It registers the document's faces (`Resolved::text_fonts`) first, since a worker's text
   engine holds only Inter and an SVG's text naming a family the document uses would read as
   substituted. Meanwhile the status says *Importing logo.svg…*, *Importing 3 files…*, *Pasting image…*

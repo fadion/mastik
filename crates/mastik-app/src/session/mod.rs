@@ -41,7 +41,6 @@ pub use ink::{EditInk, InkLog};
 use preview::ChartGenerated;
 use save::SaveState;
 pub use selection::Selection;
-pub(crate) use starter::random_actor;
 use starter::starter_document;
 pub(crate) use status::said_detached;
 pub use status::{STATUS_JOIN, Status, StatusKind};
@@ -643,7 +642,7 @@ impl EditorSession {
             self.workspace = Workspace::Design;
         }
         self.doc = doc;
-        self.ids = IdSource::new(random_actor());
+        self.ids = IdSource::new(crate::infra::ids::random_actor());
         mastik_core::document::reserve_existing_ids(&self.doc, &mut self.ids);
         // Serials go on from the old history: the command log and the
         // assistant's cards still hold its serials.

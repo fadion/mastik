@@ -442,8 +442,8 @@ pub(super) fn status(body: &[u8]) -> Option<(String, String)> {
 /// so an old link or a photo of the code is dead.
 pub(super) fn token() -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let mut n = (u128::from(crate::session::random_actor()) << 64)
-        | u128::from(crate::session::random_actor());
+    let mut n = (u128::from(crate::infra::ids::random_actor()) << 64)
+        | u128::from(crate::infra::ids::random_actor());
     (0..22)
         .map(|_| {
             let c = ALPHABET[(n % 62) as usize] as char;

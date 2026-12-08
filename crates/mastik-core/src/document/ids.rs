@@ -28,7 +28,7 @@ pub fn reserve_existing_ids(doc: &Document, ids: &mut IdSource) {
 /// keyed items', variables' and modes', styles' and scripts'.
 pub fn minted_ids(doc: &Document) -> impl Iterator<Item = NodeId> + '_ {
     // Item ids are minted from the same stream (`IdSource::mint_item`); the
-    // positional ids a migration writes are actor 0, and `session::random_actor`
+    // positional ids a migration writes are actor 0, and `infra::ids::random_actor`
     // is an unguarded hash, so a session could draw 0.
     let items = doc.nodes.values().flat_map(|n| n.item_ids().map(|i| i.0));
     let flows = doc

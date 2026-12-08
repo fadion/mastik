@@ -35,7 +35,7 @@ impl ItemId {
     /// actor 0, seq = index. Deterministic, so a migrated document saves to the
     /// same bytes twice (invariant 9), and unique within the list it numbers.
     ///
-    /// A live session can in principle draw actor 0 (`session::random_actor` is an
+    /// A live session can in principle draw actor 0 (`infra::ids::random_actor` is an
     /// unguarded hash); [`crate::document::reserve_existing_ids`] sweeps item ids too, so
     /// such a session starts its seqs past every one in use.
     pub fn positional(index: usize) -> ItemId {

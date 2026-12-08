@@ -509,8 +509,10 @@ mod tests {
             .collect();
         assert_eq!(ids, [(1, true), (3, false)], "too large; no card shows it");
 
-        let dir =
-            std::env::temp_dir().join(format!("mastik-thread-{}", crate::session::random_actor()));
+        let dir = std::env::temp_dir().join(format!(
+            "mastik-thread-{}",
+            crate::infra::ids::random_actor()
+        ));
         let file = dir.join("t.json");
         save(&file, &saved).expect("saved");
         assert_eq!(load(&file), saved, "reads back as written");
@@ -533,7 +535,7 @@ mod tests {
     fn a_thread_saved_as_a_list_loads() {
         let dir = std::env::temp_dir().join(format!(
             "mastik-thread-old-{}",
-            crate::session::random_actor()
+            crate::infra::ids::random_actor()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("t.json");
