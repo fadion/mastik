@@ -35,7 +35,7 @@ mod loose;
 mod motion;
 mod tables;
 
-pub use motion::design_breaks;
+pub use crate::keying::design_breaks;
 pub use tables::{find_table, moved_onto, readers, readers_words};
 
 /// What a parameter takes, for checking an argument before a verb runs and for
@@ -8248,7 +8248,7 @@ fn chart_colour_value(doc: &Document, fill: &crate::variable::BrushSource) -> Va
     use crate::variable::BrushSource;
     match fill {
         BrushSource::Literal(crate::Brush::Solid(c)) => {
-            if let Some(hex) = loose::nearest_hex_of(*c) {
+            if let Some(hex) = crate::words::nearest_hex_of(*c) {
                 return Value::from(hex);
             }
         }
@@ -8273,7 +8273,7 @@ fn chart_short(v: &Value) -> Value {
     fn brush(v: &mut Value) {
         if let Ok(crate::variable::BrushSource::Literal(crate::Brush::Solid(c))) =
             serde_json::from_value(v.clone())
-            && let Some(hex) = loose::nearest_hex_of(c)
+            && let Some(hex) = crate::words::nearest_hex_of(c)
         {
             *v = Value::from(hex);
         }

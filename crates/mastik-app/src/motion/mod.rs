@@ -1682,7 +1682,7 @@ pub(crate) fn settled(
 /// Why `side`'s `tracks` of `id`, settled at `design_ms`, would leave the layer
 /// off its design, in the status line's words: a scale off 100% there, or an
 /// offset on a layer its parent's layout places. The rule `set_track` and
-/// `set_timeline` refuse by (`verbs::design_breaks`).
+/// `set_timeline` refuse by (`keying::design_breaks`).
 pub(crate) fn breaks_design(
     doc: &Document,
     id: NodeId,
@@ -1693,7 +1693,7 @@ pub(crate) fn breaks_design(
     let t = tracks
         .iter()
         .filter(|t| t.by_parent == side)
-        .find(|t| mastik_core::verbs::design_breaks(doc, id, t, design_ms).is_some())?;
+        .find(|t| mastik_core::keying::design_breaks(doc, id, t, design_ms).is_some())?;
     Some(broken_words(doc, id, t.property))
 }
 

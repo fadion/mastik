@@ -33,6 +33,7 @@
 //! an sRGB colour is written as hex rounded to the nearest byte, a change no eye
 //! sees, where its floats cost four times the text.
 
+use crate::words::{nearest_hex, nearest_hex_of};
 use serde_json::{Map, Value};
 
 /// The keys whose value is one colour in the model's own shape.
@@ -107,39 +108,6 @@ fn tighten_gradient(map: &mut Map<String, Value>) {
 pub(crate) fn hex_colour(s: &str) -> Option<peniko::Color> {
     let ([r, g, b], a) = crate::words::parse_hex(s.strip_prefix('#')?)?;
     Some(peniko::Color::from_rgba8(r, g, b, a.unwrap_or(255)))
-}
-
-/// A colour's components as `#rrggbb`, or `#rrggbbaa` when not opaque, each
-/// rounded to the nearest byte: at most half of a 1/255 step, which no eye sees,
-/// for a colour a quarter of the size of its components. `None` for one outside
-/// sRGB's 0–1, which a byte cannot hold.
-fn nearest_hex(components: &[Value]) -> Option<String> {
-    let [r, g, b, a] = components else {
-        return None;
-    };
-    let mut bytes = [0u8; 4];
-    for (byte, c) in bytes.iter_mut().zip([r, g, b, a]) {
-        let f = c.as_f64()?;
-        if !(0.0..=1.0).contains(&f) {
-            return None;
-        }
-        *byte = (f * 255.0).round() as u8;
-    }
-    let [r, g, b, a] = bytes;
-    Some(match a {
-        255 => format!("#{r:02x}{g:02x}{b:02x}"),
-        _ => format!("#{r:02x}{g:02x}{b:02x}{a:02x}"),
-    })
-}
-
-/// A colour as [`nearest_hex`] writes it, `None` outside sRGB's 0–1.
-pub(super) fn nearest_hex_of(c: peniko::Color) -> Option<String> {
-    let components: Vec<Value> = c
-        .components
-        .iter()
-        .map(|&f| Value::from(f64::from(f)))
-        .collect();
-    nearest_hex(&components)
 }
 
 /// `o`, an opacity or alpha written as `key`, when it is from 0 to 1; else why not,

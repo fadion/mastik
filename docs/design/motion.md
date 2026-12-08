@@ -926,7 +926,7 @@ already assumes.
 
 Each is one step, every layer it touches settled by `settle_node`. Every key edit below, the Key
 popover's *Value* and ease, and MCP `set_track` and `set_timeline` settle through `keying::settle_checked` (the app's `motion::settled`), which does two things
-beside it. It refuses, by `set_timeline`'s rule (`verbs::design_breaks`), a track the edit
+beside it. It refuses, by `set_timeline`'s rule (`keying::design_breaks`), a track the edit
 changes that no design could hold at the design time: a scale off 100%, or an x or y off 0 on a
 layer its layout places. The status line says why and names the layer. And on a main root it
 moves each instance by what the re-zeroing moved into the main root, counting only the offset

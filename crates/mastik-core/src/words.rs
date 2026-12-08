@@ -1,6 +1,8 @@
 //! Small spellings shared by every surface that writes a number for people:
 //! the editor, the agents' reads, the scripts and the exports.
 
+use serde_json::Value;
+
 /// `n` as a joined string, the bar and the command log show it: a whole number
 /// bare, else at most three decimals with the trailing zeros trimmed, and never
 /// `-0`. From 1e15 up there are no decimals to trim, and the rounding would
@@ -91,6 +93,39 @@ pub fn parse_hex(digits: &str) -> Option<([u8; 3], Option<u8>)> {
         8 => ([long(0)?, long(2)?, long(4)?], Some(long(6)?)),
         _ => return None,
     })
+}
+
+/// A colour's components as `#rrggbb`, or `#rrggbbaa` when not opaque, each
+/// rounded to the nearest byte: at most half of a 1/255 step, which no eye sees,
+/// for a colour a quarter of the size of its components. `None` for one outside
+/// sRGB's 0–1, which a byte cannot hold.
+pub(crate) fn nearest_hex(components: &[Value]) -> Option<String> {
+    let [r, g, b, a] = components else {
+        return None;
+    };
+    let mut bytes = [0u8; 4];
+    for (byte, c) in bytes.iter_mut().zip([r, g, b, a]) {
+        let f = c.as_f64()?;
+        if !(0.0..=1.0).contains(&f) {
+            return None;
+        }
+        *byte = (f * 255.0).round() as u8;
+    }
+    let [r, g, b, a] = bytes;
+    Some(match a {
+        255 => format!("#{r:02x}{g:02x}{b:02x}"),
+        _ => format!("#{r:02x}{g:02x}{b:02x}{a:02x}"),
+    })
+}
+
+/// A colour as [`nearest_hex`] writes it, `None` outside sRGB's 0–1.
+pub(crate) fn nearest_hex_of(c: peniko::Color) -> Option<String> {
+    let components: Vec<Value> = c
+        .components
+        .iter()
+        .map(|&f| Value::from(f64::from(f)))
+        .collect();
+    nearest_hex(&components)
 }
 
 #[cfg(test)]

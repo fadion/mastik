@@ -13,11 +13,10 @@ use crate::Resolved;
 use crate::document::Document;
 use crate::id::NodeId;
 use crate::item::Keyed;
-use crate::keying::{self, Refusal};
-use crate::motion::eval::{sample, sample_in_range};
+use crate::keying::{self, Refusal, design_breaks, moves_into_design, same, shown};
+use crate::motion::eval::sample_in_range;
 use crate::motion::{
     Direction, Drive, Ends, InstanceClock, Key, Property, Repeat, Snap, Start, Timeline, Track,
-    Value,
 };
 use crate::op::Operation;
 use serde::{Deserialize, Deserializer};
@@ -304,28 +303,6 @@ fn not_an_owner(doc: &Document, id: NodeId) -> String {
     }
 }
 
-/// A value as a refusal writes it.
-fn shown(v: Value) -> String {
-    match v {
-        Value::Number(n) => format!("{}", (n * 1000.0).round() / 1000.0),
-        Value::Color(c) => loose::nearest_hex_of(c).unwrap_or_else(|| format!("{c:?}")),
-    }
-}
-
-/// Whether two values are the same as a key stores them: numbers within a
-/// millionth, colours within half a byte per channel.
-fn same(a: Value, b: Value) -> bool {
-    match (a, b) {
-        (Value::Number(x), Value::Number(y)) => (x - y).abs() < 1e-6,
-        (Value::Color(x), Value::Color(y)) => x
-            .components
-            .iter()
-            .zip(y.components)
-            .all(|(p, q)| (p - q).abs() <= 0.5 / 255.0),
-        _ => false,
-    }
-}
-
 /// How settling `track` on layer `id` at `design_ms` moves the stored design,
 /// in words, or `None` when the track already shows the design there. The stored
 /// design is what the timeline shows at its design time, so a track that says
@@ -355,63 +332,6 @@ fn design_moves(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> Op
             shown(want)
         ),
     })
-}
-
-/// Whether settling moves what `property` says at the design time into the
-/// design. A scale cannot: a layer's design scale is always 1, so its track
-/// must show 1 there ([`scale_breaks`]).
-fn moves_into_design(property: Property) -> bool {
-    !matches!(property, Property::ScaleX | Property::ScaleY)
-}
-
-/// Why a scale `track` cannot be settled at `design_ms`: it shows other than
-/// 1 there, which no design can hold. `None` for any other track.
-fn scale_breaks(track: &Track, design_ms: u32) -> Option<String> {
-    if moves_into_design(track.property) {
-        return None;
-    }
-    let got = sample(track, f64::from(design_ms));
-    if same(got, Value::Number(1.0)) {
-        return None;
-    }
-    Some(format!(
-        "at the design time, {design_ms} ms, the {} track gives {}, where a layer's design \
-         scale is always 1: key 1 there, or move the design time with `set_timeline`'s \
-         `design_ms`",
-        track.property.word(),
-        shown(got)
-    ))
-}
-
-/// Why an x or y `track` of `id` cannot be settled at `design_ms`: it gives an
-/// offset there, which settling would move into the design, but its parent's
-/// flex or grid places it and keeps no design position of its own. `None` for
-/// any other track or layer.
-fn layout_breaks(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> Option<String> {
-    if !matches!(track.property, Property::X | Property::Y) {
-        return None;
-    }
-    if !crate::build::is_flex_item(doc, id) {
-        return None;
-    }
-    let got = sample(track, f64::from(design_ms));
-    if same(got, Value::Number(0.0)) {
-        return None;
-    }
-    Some(format!(
-        "at the design time, {design_ms} ms, the {} track gives {} px, but its parent's layout \
-         places this layer, so no design holds an offset: key 0 there, the offsets counted from \
-         where the layout puts it, or move the design time with `set_timeline`'s `design_ms`",
-        track.property.word(),
-        shown(got)
-    ))
-}
-
-/// Why `track` of `id` cannot be settled at `design_ms`: a scale off 1 or a
-/// laid-out layer's offset there, neither of which a design holds. The one rule
-/// every door that settles a track refuses by, worded for an agent.
-pub fn design_breaks(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> Option<String> {
-    scale_breaks(track, design_ms).or_else(|| layout_breaks(doc, id, track, design_ms))
 }
 
 /// Every layer whose tracks play on `owner`'s timeline, with those tracks: its
