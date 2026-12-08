@@ -30,7 +30,7 @@ Read the file for the exact wording before relying on one.
 | `testing.md` | 11 | Testing strategy, goldens |
 | **Core** | | |
 | `core-model.md` | 5–5.3, 5.5 | Module layout, identity, the node model, the document, pages and guides |
-| `core-ops.md` | 5.6–5.10 | Transform and resize semantics, operations, builders (`build.rs`), layer names, history, `Resolved`, queries |
+| `core-ops.md` | 5.6–5.10 | Transform and resize semantics, operations, builders (`build/`), layer names, history, `Resolved`, queries |
 | `effects.md` | 5.3a, 6.4 | Layer effects: model and render passes |
 | `layout.md` | 5.3b, 5.3c | Layout grids; container layout (flexbox, grid, insets) |
 | `components.md` | 5.3d | Components, instances, overrides, variants, swap, reset, push to main, interaction states, lineage keys, documentation links |

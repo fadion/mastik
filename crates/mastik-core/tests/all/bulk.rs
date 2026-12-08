@@ -1,4 +1,4 @@
-//! Bulk property edits over a selection (`build.rs`, "bulk property edits").
+//! Bulk property edits over a selection (`build/paint.rs`).
 //!
 //! These back the multi-selection inspector and the Group Colors panel. The
 //! property they all turn on is scope: *which* nodes an edit reaches, and how

@@ -240,7 +240,7 @@ fn a_tiny_grow_stays_outside_the_original() {
 /// Two thousand bumps three units wide offset by forty, where in one step every
 /// vertex's join overlaps thousands of others, take well under a second in a
 /// release build; the bound is generous for a loaded machine. The deterministic
-/// guard is `build`'s `an_offset_bounds_its_work`.
+/// guard is `build::outline`'s `an_offset_bounds_its_work`.
 #[test]
 #[cfg_attr(debug_assertions, ignore = "timed in a release build")]
 fn a_dense_wave_offsets_in_a_moment() {
