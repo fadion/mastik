@@ -65,6 +65,8 @@ pub(super) fn files_over_budget(
 /// "Least recently used" rests on the mtime: [`load_face`] touches the file on a
 /// cache hit, so the stamp means "last wanted". Subdirectories and unreadable
 /// entries are skipped; they are not this function's to delete.
+///
+/// [`load_face`]: super::faces::load_face
 pub(super) fn trim_font_cache(dir: &Path, budget: u64) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;

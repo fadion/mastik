@@ -591,6 +591,8 @@ impl MastikApp {
     /// mis-shapes text; [`REGISTRY`] carries the verdict per tag and *Show all
     /// features* restores the rest. The search field is unconditional so the card's
     /// layout does not depend on the family.
+    ///
+    /// [`REGISTRY`]: super::opentype::REGISTRY
     pub(super) fn features_section(
         &mut self,
         ui: &mut egui::Ui,

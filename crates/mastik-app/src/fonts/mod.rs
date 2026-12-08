@@ -270,6 +270,8 @@ struct CatalogEntry {
     /// The axis-set name of the family's variable file, when it ships one —
     /// `wght`, `standard` or `full`; see [`variable_cut`]. `None` means the
     /// static cuts are all there is.
+    ///
+    /// [`variable_cut`]: catalog::variable_cut
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cut: Option<String>,
     /// Whether the variable file has an italic companion (an `ital` axis). A
