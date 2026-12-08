@@ -12,7 +12,7 @@ pub(crate) enum ImageRefusal {
     /// A format this app reads, refused by the decoder or by a renderer bound.
     Decode(mastik_render::images::DecodeError),
     /// A video refused by its preparation, or one whose preparing was stopped.
-    Video(mastik_export::clip::ClipError),
+    Video(mastik_export::media::clip::ClipError),
 }
 
 impl ImageRefusal {
@@ -41,9 +41,9 @@ impl ImageRefusal {
 }
 
 /// What to say about a video `name` its preparation refused.
-fn video_refusal(e: &mastik_export::clip::ClipError, name: &str) -> String {
+fn video_refusal(e: &mastik_export::media::clip::ClipError, name: &str) -> String {
     use crate::app::spoken_length;
-    use mastik_export::clip::{ClipError, MAX_SECONDS, MAX_SOURCE_BYTES};
+    use mastik_export::media::clip::{ClipError, MAX_SECONDS, MAX_SOURCE_BYTES};
     match e {
         ClipError::NotH264Mp4 => {
             format!("“{name}” is not H.264 in MP4, the one kind of video Mastik reads for now")

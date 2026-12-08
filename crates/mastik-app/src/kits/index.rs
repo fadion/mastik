@@ -631,7 +631,7 @@ pub(crate) fn tiles_of(doc: &mastik_core::Document, tops: &[NodeId]) -> HashMap<
 /// document however many tiles it draws.
 pub(crate) fn prepared(doc: &mastik_core::Document) -> mastik_render::ImageStore {
     // Lent a codec so a video draws as its first frame, not as missing.
-    let mut images = mastik_export::clip_feed::store();
+    let mut images = mastik_export::media::feed::store();
     images.prepare(doc);
     images
 }

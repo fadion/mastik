@@ -259,7 +259,7 @@ pub const VIDEO_SECONDS: [[u8; 3]; 4] =
 pub fn video_board(poster: f64) -> Fixture {
     let mut f = line_ends();
     let board = named(&f.doc, "Board");
-    let clip = mastik_export::clip::solid((32, 24), 1, &VIDEO_SECONDS).expect("a clip");
+    let clip = mastik_export::media::clip::solid((32, 24), 1, &VIDEO_SECONDS).expect("a clip");
     let id = ImageId("v".into());
     let picture = mastik_core::ImageRef {
         poster,

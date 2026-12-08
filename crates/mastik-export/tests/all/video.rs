@@ -265,7 +265,7 @@ fn red_to_video() -> (Document, Take) {
     let mut colours = vec![[255, 0, 255]; 10];
     colours[0] = [0, 200, 0];
     colours[1] = [255, 255, 0];
-    let clip = mastik_export::clip::solid((40, 30), 10, &colours).expect("a clip");
+    let clip = mastik_export::media::clip::solid((40, 30), 10, &colours).expect("a clip");
     let video = mastik_core::ImageId("v".into());
     doc.apply(&Transaction(vec![
         Operation::AddImage {

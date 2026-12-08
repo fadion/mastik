@@ -4905,7 +4905,7 @@ fn a_video_fill_plays_in_a_video_element() {
     use mastik_core::{
         ImageBrush, ImageEntry, ImageFit, ImageFormat, ImageId, ImageRef, ImageSource,
     };
-    let clip = mastik_export::clip::solid((32, 24), 10, &[[200, 40, 40]; 10]).expect("a clip");
+    let clip = mastik_export::media::clip::solid((32, 24), 10, &[[200, 40, 40]; 10]).expect("a clip");
     let mut d = Doc::new();
     let id = ImageId("hero".into());
     d.apply(vec![Operation::AddImage {
@@ -5000,7 +5000,7 @@ fn a_video_fill_plays_in_a_video_element() {
 #[test]
 fn a_video_fills_stroke_draws_over_the_video() {
     use mastik_core::{ImageBrush, ImageEntry, ImageFormat, ImageId, ImageRef, ImageSource};
-    let clip = mastik_export::clip::solid((32, 24), 10, &[[200, 40, 40]; 10]).expect("a clip");
+    let clip = mastik_export::media::clip::solid((32, 24), 10, &[[200, 40, 40]; 10]).expect("a clip");
     let mut d = Doc::new();
     let id = ImageId("hero".into());
     d.apply(vec![Operation::AddImage {
@@ -5058,7 +5058,7 @@ fn a_video_on_a_path_links_its_poster_frame() {
         [220, 200, 40],
         [40, 40, 40],
     ];
-    let clip = mastik_export::clip::solid((32, 24), 1, &colours).expect("a clip");
+    let clip = mastik_export::media::clip::solid((32, 24), 1, &colours).expect("a clip");
     let mut d = Doc::new();
     let id = ImageId("hero".into());
     d.apply(vec![Operation::AddImage {
@@ -5141,7 +5141,7 @@ fn a_video_is_framed_where_its_poster_is() {
     use mastik_core::{
         ImageBrush, ImageEntry, ImageFit, ImageFormat, ImageId, ImageRef, ImageSource,
     };
-    let clip = mastik_export::clip::solid((32, 24), 10, &[[200, 40, 40]; 10]).expect("a clip");
+    let clip = mastik_export::media::clip::solid((32, 24), 10, &[[200, 40, 40]; 10]).expect("a clip");
     let mut d = Doc::new();
     let id = ImageId("hero".into());
     d.apply(vec![Operation::AddImage {

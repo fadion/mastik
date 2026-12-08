@@ -109,7 +109,7 @@ pub(super) fn posters_by_frame(
         .image(&mastik_core::ImageId(id.to_owned()))
         .ok_or_else(|| why("beside the `id` of a picture the document holds"))?;
     let bytes = entry.bytes().ok_or_else(|| why("the picture is linked"))?;
-    let (frames, length) = mastik_export::clip::timing(bytes, entry.format)
+    let (frames, length) = mastik_export::media::clip::timing(bytes, entry.format)
         .ok_or_else(|| why("the picture does not move"))?;
     if n >= frames {
         return Err(why(&format!(
@@ -121,7 +121,7 @@ pub(super) fn posters_by_frame(
     // delay: either frame's start shows it.
     let start =
         match entry.format.is_video() {
-            true => mastik_export::clip::frame_start(bytes, n)
+            true => mastik_export::media::clip::frame_start(bytes, n)
                 .unwrap_or(length * n as f64 / frames as f64),
             false => mastik_render::images::decode_frames(bytes, entry.format)
                 .map_or(0.0, |m| m.start(n)),

@@ -367,7 +367,7 @@ impl CanvasRenderer {
     /// `ctx` when a frame is ready, so a video plays without the frame waiting.
     pub(crate) fn lend_video(&mut self, ctx: &egui::Context) {
         let ctx = ctx.clone();
-        let codec = mastik_export::clip_feed::Codec::threaded(move || ctx.request_repaint());
+        let codec = mastik_export::media::feed::Codec::threaded(move || ctx.request_repaint());
         self.images.set_video(Some(codec.shared()));
     }
 

@@ -1,6 +1,6 @@
 //! H.264 coded by OpenH264 and muxed into an MP4 by the `mp4` crate: what a
 //! prototype's video ([`mod@crate::video`]) and a prepared clip
-//! ([`mod@crate::clip`]) both write.
+//! ([`mod@crate::media::clip`]) both write.
 
 use openh264::encoder::{Encoder, EncoderConfig};
 use openh264::formats::YUVSource;

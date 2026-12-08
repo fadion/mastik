@@ -40,7 +40,7 @@ pub mod tokens;
 pub use agent::{context, contrast, review, snapshot};
 pub use code::motion_blocker;
 pub use foreign::{pdf_in, penpot, sketch};
-pub use media::{clip, clip_feed, video};
+pub use media::video;
 pub use plan::{PlanOptions, PlannedFile, plan};
 pub use prototype::flow_map;
 pub use raster::{icon, jpeg, png, webp};

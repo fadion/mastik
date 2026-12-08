@@ -228,7 +228,7 @@ fn still_videos(doc: &mut Document) {
         .map(|(id, e)| (id.clone(), e.clone()))
         .collect();
     for (id, entry) in videos {
-        let Some(still) = entry.bytes().and_then(|b| crate::clip::poster(b, 0.0).ok()) else {
+        let Some(still) = entry.bytes().and_then(|b| crate::media::clip::poster(b, 0.0).ok()) else {
             continue;
         };
         let (w, h) = still.dimensions();
@@ -1600,7 +1600,7 @@ mod tests {
         let rect = ids.mint();
         let video = mastik_core::ImageId("v".into());
         let colours = [[200, 40, 40]; 30];
-        let clip = crate::clip::solid((64, 48), 30, &colours).expect("a clip");
+        let clip = crate::media::clip::solid((64, 48), 30, &colours).expect("a clip");
         doc.apply(&Transaction(vec![
             Operation::AddImage {
                 id: video.clone(),

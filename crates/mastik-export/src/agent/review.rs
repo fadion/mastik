@@ -287,7 +287,7 @@ pub fn busy_grounds(scope: &Scope<'_>) -> Vec<Finding> {
     if texts.is_empty() {
         return Vec::new();
     }
-    let mut images = crate::clip_feed::store();
+    let mut images = crate::media::feed::store();
     images.prepare(doc);
     let mut cpu = VelloCpuRenderer::new();
     let mut out = Vec::new();

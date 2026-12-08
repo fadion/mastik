@@ -1,9 +1,9 @@
 //! The decode cache's video codec ([`mastik_render::video::VideoCodec`]) over
-//! [`crate::clip::Clip`]. [`Codec::blocking`] decodes where it is asked, as an
+//! [`crate::media::clip::Clip`]. [`Codec::blocking`] decodes where it is asked, as an
 //! export wants; [`Codec::threaded`] gives each video a decoder thread of its
 //! own, so the canvas never waits on a frame and is woken when one is ready.
 
-use crate::clip::Clip;
+use crate::media::clip::Clip;
 use mastik_core::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use mastik_render::video::{VideoCodec, VideoFeed};
 use std::sync::{Arc, Condvar, Mutex};
@@ -275,7 +275,7 @@ mod tests {
     /// flip: `Threaded::start` never calling `wake` → fails at "woken".
     #[test]
     fn both_feeds_give_the_frame_asked_for() {
-        let bytes: Arc<[u8]> = crate::clip::tests::fixture((64, 48), 30, 30, 10).into();
+        let bytes: Arc<[u8]> = crate::media::clip::tests::fixture((64, 48), 30, 30, 10).into();
         let mut blocking = Codec::blocking().open(Arc::clone(&bytes)).expect("opens");
         let zero = blocking.still(0.0).expect("frame 0");
         assert_eq!(
@@ -327,14 +327,14 @@ mod tests {
     fn a_threaded_feed_hands_over_each_frame_of_a_burst() {
         let starts = [0, 300, 302, 304];
         let bytes: Arc<[u8]> =
-            crate::clip::tests::timed_fixture((64, 48), 600, &starts, 600).into();
+            crate::media::clip::tests::timed_fixture((64, 48), 600, &starts, 600).into();
         let (tx, rx) = std::sync::mpsc::channel();
         let tx = Mutex::new(tx);
         let codec = Codec::threaded(move || {
             let _ = tx.lock().unwrap().send(());
         });
         let mut feed = codec.open(bytes).expect("opens");
-        assert!((feed.fps() - crate::clip::MAX_PACE).abs() < 1e-9, "paced");
+        assert!((feed.fps() - crate::media::clip::MAX_PACE).abs() < 1e-9, "paced");
         assert!(
             (feed.rate() - 4.0).abs() < 1e-9,
             "its own rate, four frames in a second: {}",
@@ -345,7 +345,7 @@ mod tests {
             rx.recv_timeout(std::time::Duration::from_secs(5))
                 .unwrap_or_else(|_| panic!("frame {k} handed over"));
             let f = feed.take().expect("ready");
-            let shown = crate::clip::tests::which(f.data.data(), (f.width, f.height));
+            let shown = crate::media::clip::tests::which(f.data.data(), (f.width, f.height));
             assert_eq!(shown, k, "frame {k}");
         }
     }

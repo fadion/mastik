@@ -1482,7 +1482,7 @@ fn a_video_has_its_own_share_of_the_breakdown() {
     let mut f = fixture();
     choose(&mut f.doc, vec![f.main]);
     let home = f.doc.page(f.flows_page).expect("page").flows[0].value.start;
-    let clip = mastik_export::clip::solid((64, 48), 10, &[[200, 40, 40]; 10]).expect("a clip");
+    let clip = mastik_export::media::clip::solid((64, 48), 10, &[[200, 40, 40]; 10]).expect("a clip");
     let video = ImageId("v".into());
     f.doc
         .apply(&Transaction(vec![

@@ -1853,7 +1853,7 @@ fn paint_summary(doc: &Document, brush: &Brush) -> PaintSummary {
                     .collect()
             },
             moving: doc.image(&img.image.id).and_then(|e| {
-                let (frames, length) = crate::clip::timing(e.bytes()?, e.format)?;
+                let (frames, length) = crate::media::clip::timing(e.bytes()?, e.format)?;
                 Some(MovingSummary {
                     kind: match e.format.is_video() {
                         true => "video",

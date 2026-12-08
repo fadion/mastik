@@ -383,9 +383,9 @@ fn read_path(path: &std::path::Path, name: &str) -> Result<Vec<u8>, String> {
         .take(SNIFF_BYTES as u64)
         .read_to_end(&mut head)
         .map_err(|_| unread())?;
-    let max = mastik_export::clip::MAX_SOURCE_BYTES;
+    let max = mastik_export::media::clip::MAX_SOURCE_BYTES;
     if (named_video(path) || looks_like_video(&head)) && len > max {
-        let e = mastik_export::clip::ClipError::TooLarge { bytes: len };
+        let e = mastik_export::media::clip::ClipError::TooLarge { bytes: len };
         return Err(ImageRefusal::Video(e).message(name));
     }
     let mut bytes = head;
@@ -406,17 +406,17 @@ fn read_video(bytes: Vec<u8>, name: &str, preparing: &Preparing) -> Read {
     *preparing.size.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *preparing.first.lock().unwrap_or_else(|e| e.into_inner()) = None;
     let count = preparing.videos.fetch_add(1, Ordering::AcqRel) + 1;
-    let probe = mastik_export::clip::probe(&bytes).ok();
+    let probe = mastik_export::media::clip::probe(&bytes).ok();
     let audio = probe.as_ref().is_some_and(|p| p.audio);
     // The placeholder's size and picture, before the long part starts.
     if let Some(p) = &probe {
         let long = p.width.max(p.height).max(1);
-        let max = mastik_export::clip::Preset::DESIGN.max_side;
+        let max = mastik_export::media::clip::Preset::DESIGN.max_side;
         let scale = (f64::from(max) / f64::from(long)).min(1.0);
         let side = |v: u32| ((f64::from(v) * scale).round() as u32).max(1);
         *preparing.size.lock().unwrap_or_else(|e| e.into_inner()) =
             Some((side(p.width), side(p.height)));
-        if let Ok(f) = mastik_export::clip::poster(&bytes, 0.0) {
+        if let Ok(f) = mastik_export::media::clip::poster(&bytes, 0.0) {
             let (w, h) = f.dimensions();
             let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &f);
             *preparing.first.lock().unwrap_or_else(|e| e.into_inner()) = Some((image, count));
@@ -436,14 +436,14 @@ fn read_video(bytes: Vec<u8>, name: &str, preparing: &Preparing) -> Read {
             ctx.request_repaint();
         }
     };
-    let out = mastik_export::clip::prepare(&bytes, &progress, &preparing.cancel);
+    let out = mastik_export::media::clip::prepare(&bytes, &progress, &preparing.cancel);
     *preparing.name.lock().unwrap_or_else(|e| e.into_inner()) = None;
     preparing.finished.store(count, Ordering::Release);
     let prepared = match out {
         Ok(p) => p,
         Err(e) => return refused(e),
     };
-    let poster = match mastik_export::clip::poster(&prepared.bytes, 0.0) {
+    let poster = match mastik_export::media::clip::poster(&prepared.bytes, 0.0) {
         Ok(p) => p,
         Err(e) => return refused(e),
     };
@@ -1617,7 +1617,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let colours: Vec<[u8; 3]> = (0..30u8).map(|i| [i * 8, 100, 200]).collect();
-        let clip = mastik_export::clip::solid((64, 48), 30, &colours).expect("a clip");
+        let clip = mastik_export::media::clip::solid((64, 48), 30, &colours).expect("a clip");
         let drop = |name: &str, bytes: Vec<u8>| Incoming {
             name: name.into(),
             bytes: Some(Arc::from(bytes)),
@@ -1660,7 +1660,7 @@ mod tests {
             .expect("the video layer")
             .id();
         let colours: Vec<[u8; 3]> = (0..30u8).map(|i| [200, i * 8, 100]).collect();
-        let other = mastik_export::clip::solid((64, 48), 30, &colours).expect("a clip");
+        let other = mastik_export::media::clip::solid((64, 48), 30, &colours).expect("a clip");
         let path = std::env::temp_dir().join(format!("mastik-replace-{}.mp4", std::process::id()));
         std::fs::write(&path, other).unwrap();
         let slot = PaintSlot::Fill(0);
@@ -1825,7 +1825,7 @@ mod tests {
         std::fs::write(&path, &head).unwrap();
         // Sparse, so the test spends no disk on it.
         let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
-        file.set_len(mastik_export::clip::MAX_SOURCE_BYTES + 1)
+        file.set_len(mastik_export::media::clip::MAX_SOURCE_BYTES + 1)
             .unwrap();
         drop(file);
         let got = read_path(&path, "long.mp4");
@@ -1930,7 +1930,7 @@ mod tests {
         app.canvas_px = (800, 600);
         let clip = |c: u8| {
             let colours = [[c, 40, 40]; 30];
-            mastik_export::clip::solid((64, 48), 30, &colours).expect("a clip")
+            mastik_export::media::clip::solid((64, 48), 30, &colours).expect("a clip")
         };
         let (a, b) = (clip(200), clip(40));
         let preparing = Arc::new(Preparing::default());
@@ -2137,7 +2137,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let colours = [[200u8, 40, 40]; 30];
-        let clip = mastik_export::clip::solid((64, 48), 30, &colours).expect("a clip");
+        let clip = mastik_export::media::clip::solid((64, 48), 30, &colours).expect("a clip");
         let drop = || Incoming {
             name: "clip.mp4".into(),
             bytes: Some(Arc::from(clip.clone())),

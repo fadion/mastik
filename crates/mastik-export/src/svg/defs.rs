@@ -631,7 +631,7 @@ pub(super) fn video_payload_def(
     use base64::Engine as _;
     let still = entry
         .bytes()
-        .and_then(|b| crate::clip::poster(b, poster).ok());
+        .and_then(|b| crate::media::clip::poster(b, poster).ok());
     let href = still.map_or_else(String::new, |p| {
         let (w, h) = p.dimensions();
         let png = crate::png::encode_rgba8(p.as_raw(), w, h);

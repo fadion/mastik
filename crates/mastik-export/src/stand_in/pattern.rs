@@ -45,7 +45,7 @@ impl Pictures {
             pixel_size: (px(bw), px(bh)),
         };
         let images = self.images.get_or_insert_with(|| {
-            let mut store = crate::clip_feed::store();
+            let mut store = crate::media::feed::store();
             store.prepare(doc);
             store
         });

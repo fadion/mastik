@@ -220,7 +220,7 @@ impl Prepared {
             .into_iter()
             .map(|(c, d)| {
                 let res = Resolved::rebuild(&d);
-                let mut images = crate::clip_feed::store();
+                let mut images = crate::media::feed::store();
                 images.prepare(&d);
                 (c, d, res, images)
             })

@@ -182,7 +182,7 @@ pub(crate) fn file(doc: &Document, r: &ImageRef) -> Option<Vec<u8>> {
     // The canvas's decode, so a picture's colour profile is converted before the
     // PNG, which carries none, is written.
     let mut img = match mastik_render::images::decode_frames(bytes, entry.format) {
-        _ if entry.format.is_video() => crate::clip::poster(bytes, r.poster).ok()?,
+        _ if entry.format.is_video() => crate::media::clip::poster(bytes, r.poster).ok()?,
         Some(m) => {
             let f = m.frame(m.index_at(r.poster))?;
             image::RgbaImage::from_raw(f.width, f.height, f.data.data().to_vec())?
