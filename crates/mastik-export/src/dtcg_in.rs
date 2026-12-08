@@ -1044,694 +1044,853 @@ pub fn review(
     into: CollectionId,
     ids: &mut IdSource,
 ) -> Result<Review, Refusal> {
-    let t = doc.variables();
-    let into = t.collection(into).map_or(t.first_collection().id, |c| c.id);
-    let has_vars = |k: usize| {
-        file.tokens
-            .iter()
-            .any(|tk| tk.collection == k && matches!(tk.body, Body::Var { .. }))
-    };
-    // The collection each of the file's lands in, minted for a new one. The
-    // root's is `into` — unless it holds no variable while the file names its
-    // collections.
-    let mut added_collections: Vec<Collection> = Vec::new();
-    let landing: Vec<CollectionId> = file
-        .collections
-        .iter()
-        .map(|fc| match &fc.name {
-            None => into,
-            Some(name) => match t.collections().iter().find(|c| c.name == *name) {
-                Some(c) => c.id,
-                None => {
-                    let id = ids.mint_collection();
-                    added_collections.push(Collection {
-                        id,
-                        name: name.clone(),
-                        modes: Vec::new(),
-                        breakpoints: None,
-                    });
-                    id
-                }
-            },
-        })
-        .collect();
-    let touched: Vec<CollectionId> = {
-        let mut out = Vec::new();
-        for (k, c) in landing.iter().enumerate() {
-            if (has_vars(k) || !file.collections[k].modes.is_empty()) && !out.contains(c) {
-                out.push(*c);
-            }
-        }
-        out
-    };
-    let held_modes = |c: CollectionId| -> Vec<Mode> {
-        t.collection(c).map(|c| c.modes.clone()).unwrap_or_default()
-    };
-    let mut added_modes: Vec<(CollectionId, Mode)> = Vec::new();
-    let mut mode_of: HashMap<(usize, String), ModeId> = HashMap::new();
-    for (k, fc) in file.collections.iter().enumerate() {
-        let c = landing[k];
-        let add_mode =
-            |name: &str, added_modes: &mut Vec<(CollectionId, Mode)>, ids: &mut IdSource| {
-                let id = ids.mint_mode();
-                added_modes.push((
-                    c,
-                    Mode {
-                        id,
-                        name: name.to_string(),
-                    },
-                ));
-                id
-            };
-        for name in &fc.modes {
-            let known = held_modes(c)
-                .into_iter()
-                .chain(
-                    added_modes
-                        .iter()
-                        .filter(|(x, _)| *x == c)
-                        .map(|(_, m)| m.clone()),
-                )
-                .find(|m| m.name == *name);
-            let id = match known {
-                Some(m) => m.id,
-                None => add_mode(name, &mut added_modes, ids),
-            };
-            mode_of.insert((k, name.clone()), id);
-        }
-        if fc.modes.is_empty() {
-            let default = held_modes(c)
-                .first()
-                .map(|m| m.id)
-                .or_else(|| added_modes.iter().find(|(x, _)| *x == c).map(|(_, m)| m.id));
-            let id = match default {
-                Some(m) => m,
-                None if has_vars(k) => add_mode(variable::FIRST_MODE_NAME, &mut added_modes, ids),
-                None => ModeId(NodeId::NOWHERE),
-            };
-            mode_of.insert((k, String::new()), id);
-        }
-    }
-    // The columns: each collection landed in, its modes then the added ones.
-    let labelled = touched.len() > 1 || t.has_collections();
-    let mut columns: Vec<(String, ModeId)> = Vec::new();
-    for c in &touched {
-        let cname = t
-            .collection(*c)
-            .map(|x| x.name.clone())
-            .or_else(|| {
-                added_collections
-                    .iter()
-                    .find(|x| x.id == *c)
-                    .map(|x| x.name.clone())
-            })
-            .unwrap_or_default();
-        let modes = held_modes(*c).into_iter().chain(
-            added_modes
+    let mut plan = Plan::land(doc, file, into, ids);
+    plan.match_tokens(ids);
+    plan.want_variables()?;
+    plan.want_styles(ids)?;
+    Ok(plan.rows())
+}
+
+/// What [`review`] works out a stage at a time, each stage reading what the
+/// ones before it left.
+struct Plan<'a> {
+    doc: &'a Document,
+    file: &'a File,
+    /// The collection on show, where a file's collection that names none lands.
+    into: CollectionId,
+    added_collections: Vec<Collection>,
+    /// The collection each of the file's lands in, by the file's index.
+    landing: Vec<CollectionId>,
+    /// The collections the file lands variables or modes in.
+    touched: Vec<CollectionId>,
+    added_modes: Vec<(CollectionId, Mode)>,
+    /// Each of the file's modes, by its collection's index and name, as a mode here.
+    mode_of: HashMap<(usize, String), ModeId>,
+    /// Whether a column names its collection as well as its mode.
+    labelled: bool,
+    columns: Vec<(String, ModeId)>,
+    kept_modes: Vec<String>,
+    /// The document's own variables by collection and path, and the kits' by path.
+    by_path: HashMap<(CollectionId, Vec<String>), VarId>,
+    kit_by_path: HashMap<Vec<String>, VarId>,
+    /// The variables some token matched.
+    taken: BTreeSet<VarId>,
+    /// Each token's variable, by token index.
+    target: Vec<Option<Target>>,
+    fresh: BTreeMap<VarId, String>,
+    left_out: Vec<LeftOut>,
+    at_path: HashMap<&'a [String], Target>,
+    /// The document's variables a token refers to, which are kept.
+    referenced: BTreeSet<VarId>,
+    vars: Vec<Wanted>,
+    /// Each token's place in `vars`, by token index.
+    plan_of: Vec<Option<usize>>,
+    styles: Vec<WantedStyle>,
+    /// Each token's place in `styles`, by token index.
+    style_plan: Vec<Option<usize>>,
+    /// The tokens matching a kit's style, which only the kit's update changes.
+    kit_tokens: BTreeSet<usize>,
+}
+
+impl<'a> Plan<'a> {
+    /// Where each of the file's collections and modes lands, minting what is
+    /// new, and the review's columns.
+    fn land(doc: &'a Document, file: &'a File, into: CollectionId, ids: &mut IdSource) -> Self {
+        let t = doc.variables();
+        let into = t.collection(into).map_or(t.first_collection().id, |c| c.id);
+        let has_vars = |k: usize| {
+            file.tokens
                 .iter()
-                .filter(|(x, _)| x == c)
-                .map(|(_, m)| m.clone()),
-        );
-        for m in modes {
-            let label = match labelled {
-                true => format!("{cname} \u{b7} {}", m.name),
-                false => m.name.clone(),
-            };
-            columns.push((label, m.id));
-        }
-    }
-    let column_of = |m: ModeId| -> Option<CollectionId> {
-        t.collection_of_mode(m)
-            .map(|c| c.id)
-            .or_else(|| added_modes.iter().find(|(_, x)| x.id == m).map(|(c, _)| *c))
-    };
-    let mut kept_modes: Vec<String> = Vec::new();
-    for (k, fc) in file.collections.iter().enumerate() {
-        if fc.modes.is_empty() {
-            continue;
-        }
-        for m in held_modes(landing[k]) {
-            if !fc.modes.contains(&m.name) && !kept_modes.contains(&m.name) {
-                kept_modes.push(m.name);
+                .any(|tk| tk.collection == k && matches!(tk.body, Body::Var { .. }))
+        };
+        // The collection each of the file's lands in, minted for a new one. The
+        // root's is `into` — unless it holds no variable while the file names its
+        // collections.
+        let mut added_collections: Vec<Collection> = Vec::new();
+        let landing: Vec<CollectionId> = file
+            .collections
+            .iter()
+            .map(|fc| match &fc.name {
+                None => into,
+                Some(name) => match t.collections().iter().find(|c| c.name == *name) {
+                    Some(c) => c.id,
+                    None => {
+                        let id = ids.mint_collection();
+                        added_collections.push(Collection {
+                            id,
+                            name: name.clone(),
+                            modes: Vec::new(),
+                            breakpoints: None,
+                        });
+                        id
+                    }
+                },
+            })
+            .collect();
+        let touched: Vec<CollectionId> = {
+            let mut out = Vec::new();
+            for (k, c) in landing.iter().enumerate() {
+                if (has_vars(k) || !file.collections[k].modes.is_empty()) && !out.contains(c) {
+                    out.push(*c);
+                }
             }
+            out
+        };
+        let held_modes = |c: CollectionId| -> Vec<Mode> {
+            t.collection(c).map(|c| c.modes.clone()).unwrap_or_default()
+        };
+        let mut added_modes: Vec<(CollectionId, Mode)> = Vec::new();
+        let mut mode_of: HashMap<(usize, String), ModeId> = HashMap::new();
+        for (k, fc) in file.collections.iter().enumerate() {
+            let c = landing[k];
+            let add_mode =
+                |name: &str, added_modes: &mut Vec<(CollectionId, Mode)>, ids: &mut IdSource| {
+                    let id = ids.mint_mode();
+                    added_modes.push((
+                        c,
+                        Mode {
+                            id,
+                            name: name.to_string(),
+                        },
+                    ));
+                    id
+                };
+            for name in &fc.modes {
+                let known = held_modes(c)
+                    .into_iter()
+                    .chain(
+                        added_modes
+                            .iter()
+                            .filter(|(x, _)| *x == c)
+                            .map(|(_, m)| m.clone()),
+                    )
+                    .find(|m| m.name == *name);
+                let id = match known {
+                    Some(m) => m.id,
+                    None => add_mode(name, &mut added_modes, ids),
+                };
+                mode_of.insert((k, name.clone()), id);
+            }
+            if fc.modes.is_empty() {
+                let default = held_modes(c)
+                    .first()
+                    .map(|m| m.id)
+                    .or_else(|| added_modes.iter().find(|(x, _)| *x == c).map(|(_, m)| m.id));
+                let id = match default {
+                    Some(m) => m,
+                    None if has_vars(k) => {
+                        add_mode(variable::FIRST_MODE_NAME, &mut added_modes, ids)
+                    }
+                    None => ModeId(NodeId::NOWHERE),
+                };
+                mode_of.insert((k, String::new()), id);
+            }
+        }
+        // The columns: each collection landed in, its modes then the added ones.
+        let labelled = touched.len() > 1 || t.has_collections();
+        let mut columns: Vec<(String, ModeId)> = Vec::new();
+        for c in &touched {
+            let cname = t
+                .collection(*c)
+                .map(|x| x.name.clone())
+                .or_else(|| {
+                    added_collections
+                        .iter()
+                        .find(|x| x.id == *c)
+                        .map(|x| x.name.clone())
+                })
+                .unwrap_or_default();
+            let modes = held_modes(*c).into_iter().chain(
+                added_modes
+                    .iter()
+                    .filter(|(x, _)| x == c)
+                    .map(|(_, m)| m.clone()),
+            );
+            for m in modes {
+                let label = match labelled {
+                    true => format!("{cname} \u{b7} {}", m.name),
+                    false => m.name.clone(),
+                };
+                columns.push((label, m.id));
+            }
+        }
+        let mut kept_modes: Vec<String> = Vec::new();
+        for (k, fc) in file.collections.iter().enumerate() {
+            if fc.modes.is_empty() {
+                continue;
+            }
+            for m in held_modes(landing[k]) {
+                if !fc.modes.contains(&m.name) && !kept_modes.contains(&m.name) {
+                    kept_modes.push(m.name);
+                }
+            }
+        }
+        Plan {
+            doc,
+            file,
+            into,
+            added_collections,
+            landing,
+            touched,
+            added_modes,
+            mode_of,
+            labelled,
+            columns,
+            kept_modes,
+            by_path: HashMap::new(),
+            kit_by_path: HashMap::new(),
+            taken: BTreeSet::new(),
+            target: Vec::new(),
+            fresh: BTreeMap::new(),
+            left_out: Vec::new(),
+            at_path: HashMap::new(),
+            referenced: BTreeSet::new(),
+            vars: Vec::new(),
+            plan_of: Vec::new(),
+            styles: Vec::new(),
+            style_plan: Vec::new(),
+            kit_tokens: BTreeSet::new(),
         }
     }
 
-    // Each variable token's variable: by id, then by path in the collection it
-    // lands in, else a new one.
-    let mut by_path: HashMap<(CollectionId, Vec<String>), VarId> = HashMap::new();
-    let mut kit_by_path: HashMap<Vec<String>, VarId> = HashMap::new();
-    for v in t.iter() {
-        match (v.origin.as_ref(), t.collection_of(v.id)) {
-            (None, Some(c)) => {
-                by_path.entry((c.id, token_path(&v.name))).or_insert(v.id);
-            }
-            _ => {
-                kit_by_path.entry(token_path(&v.name)).or_insert(v.id);
+    /// Each variable token's variable: by id, then by path in the collection
+    /// it lands in, else a new one.
+    fn match_tokens(&mut self, ids: &mut IdSource) {
+        let (file, t, landing) = (self.file, self.doc.variables(), &self.landing);
+        let mut by_path: HashMap<(CollectionId, Vec<String>), VarId> = HashMap::new();
+        let mut kit_by_path: HashMap<Vec<String>, VarId> = HashMap::new();
+        for v in t.iter() {
+            match (v.origin.as_ref(), t.collection_of(v.id)) {
+                (None, Some(c)) => {
+                    by_path.entry((c.id, token_path(&v.name))).or_insert(v.id);
+                }
+                _ => {
+                    kit_by_path.entry(token_path(&v.name)).or_insert(v.id);
+                }
             }
         }
-    }
-    let mut taken: BTreeSet<VarId> = BTreeSet::new();
-    let mut target: Vec<Option<Target>> = vec![None; file.tokens.len()];
-    let mut fresh = BTreeMap::new();
-    let mut left_out = file.left_out.clone();
-    for (i, tk) in file.tokens.iter().enumerate() {
-        let Body::Var { kind, .. } = tk.body else {
-            continue;
-        };
-        let by_id = tk
-            .id
-            .map(VarId)
-            .filter(|id| !taken.contains(id) && t.get(*id).is_some());
-        let found = by_id
-            .or_else(|| {
-                by_path
-                    .get(&(landing[tk.collection], tk.name.clone()))
-                    .copied()
-                    .filter(|id| !taken.contains(id))
-            })
-            .or_else(|| kit_by_path.get(&tk.name).copied());
-        let id = match found.and_then(|id| t.get(id)) {
-            Some(v) if v.kind != kind => {
-                // Still the file's, so not offered for removal as well.
-                taken.insert(v.id);
-                left_out.push(LeftOut {
-                    path: tk.path.join("."),
-                    ty: format!("a {} here", v.kind.word()),
-                });
+        let mut taken: BTreeSet<VarId> = BTreeSet::new();
+        let mut target: Vec<Option<Target>> = vec![None; file.tokens.len()];
+        let mut fresh = BTreeMap::new();
+        let mut left_out = file.left_out.clone();
+        for (i, tk) in file.tokens.iter().enumerate() {
+            let Body::Var { kind, .. } = tk.body else {
                 continue;
-            }
-            Some(v) => v.id,
-            None => {
-                let id = ids.mint_var();
-                fresh.insert(id, tk.path.join("."));
-                id
-            }
-        };
-        taken.insert(id);
-        target[i] = Some(Target { id, kind });
-    }
-    let at_path: HashMap<&[String], Target> = file
-        .tokens
-        .iter()
-        .zip(&target)
-        .filter_map(|(tk, t)| Some((tk.path.as_slice(), (*t)?)))
-        .collect();
-    // A reference into the document rather than the file keeps that variable.
-    let mut referenced: BTreeSet<VarId> = BTreeSet::new();
-    // A reference to the document: under a collection's group, its variable of
-    // that path; else `into`'s, else any collection's, else a kit's.
-    let in_doc = |to: &[String]| -> Option<&VarId> {
-        let grouped = file.collections.iter().enumerate().find(|(_, fc)| {
-            fc.key
-                .as_deref()
-                .is_some_and(|k| to.first().is_some_and(|p| p == k))
-        });
-        match grouped {
-            Some((k, _)) if to.len() > 1 => by_path.get(&(landing[k], to[1..].to_vec())),
-            _ => by_path
-                .get(&(into, to.to_vec()))
+            };
+            let by_id = tk
+                .id
+                .map(VarId)
+                .filter(|id| !taken.contains(id) && t.get(*id).is_some());
+            let found = by_id
                 .or_else(|| {
-                    t.collections()
-                        .iter()
-                        .find_map(|c| by_path.get(&(c.id, to.to_vec())))
+                    by_path
+                        .get(&(landing[tk.collection], tk.name.clone()))
+                        .copied()
+                        .filter(|id| !taken.contains(id))
                 })
-                .or_else(|| kit_by_path.get(to)),
-        }
-    };
-    let resolve = |path: &[String],
-                   to: &[String],
-                   kind: VarKind,
-                   referenced: &mut BTreeSet<VarId>|
-     -> Result<VarId, Refusal> {
-        let (id, k) = match at_path.get(to) {
-            Some(x) => (x.id, x.kind),
-            None => match in_doc(to) {
-                Some(id) => {
-                    referenced.insert(*id);
-                    (*id, t.get(*id).map_or(kind, |v| v.kind))
+                .or_else(|| kit_by_path.get(&tk.name).copied());
+            let id = match found.and_then(|id| t.get(id)) {
+                Some(v) if v.kind != kind => {
+                    // Still the file's, so not offered for removal as well.
+                    taken.insert(v.id);
+                    left_out.push(LeftOut {
+                        path: tk.path.join("."),
+                        ty: format!("a {} here", v.kind.word()),
+                    });
+                    continue;
                 }
+                Some(v) => v.id,
                 None => {
-                    return refuse(
-                        path,
-                        format!("refers to {{{}}}, which is not in the file", to.join(".")),
-                    );
+                    let id = ids.mint_var();
+                    fresh.insert(id, tk.path.join("."));
+                    id
                 }
-            },
-        };
-        if k != kind {
-            return refuse(
-                path,
-                format!("refers to {{{}}}, a {}", to.join("."), k.word()),
-            );
+            };
+            taken.insert(id);
+            target[i] = Some(Target { id, kind });
         }
-        Ok(id)
-    };
-    // A string's or a boolean's alias by name: in the referrer's collection,
-    // or the one it names.
-    let named = |path: &[String],
-                 from: usize,
-                 collection: Option<&str>,
-                 name: &str,
-                 kind: VarKind|
-     -> Result<VarId, Refusal> {
-        let k = match collection {
-            Some(c) => file
-                .collections
-                .iter()
-                .position(|fc| fc.name.as_deref() == Some(c)),
-            None => Some(from),
-        };
-        let in_file = file
+        let at_path: HashMap<&[String], Target> = file
             .tokens
             .iter()
             .zip(&target)
-            .find(|(tk, _)| Some(tk.collection) == k && tk.name.join("/") == name)
-            .and_then(|(_, t)| *t);
-        let here = match collection {
-            Some(c) => t
-                .collections()
-                .iter()
-                .find(|x| x.name == c)
-                .and_then(|x| t.by_name_in(x.id, name)),
-            None => t.by_name_in(landing[from], name),
-        };
-        match in_file
-            .map(|t| t.id)
-            .or_else(|| here.or_else(|| t.by_name(name)).map(|v| v.id))
-        {
-            Some(id) if t.get(id).is_none_or(|v| v.kind == kind) => Ok(id),
-            _ => refuse(path, format!("refers to {name}, which is not in the file")),
-        }
-    };
+            .filter_map(|(tk, t)| Some((tk.path.as_slice(), (*t)?)))
+            .collect();
+        self.by_path = by_path;
+        self.kit_by_path = kit_by_path;
+        self.taken = taken;
+        self.target = target;
+        self.fresh = fresh;
+        self.left_out = left_out;
+        self.at_path = at_path;
+    }
 
-    // The variables as the file wants them.
-    let mut vars: Vec<Wanted> = Vec::new();
-    let mut plan_of: Vec<Option<usize>> = vec![None; file.tokens.len()];
-    for (i, tk) in file.tokens.iter().enumerate() {
-        let (Some(tg), Body::Var { kind, values }) = (target[i], &tk.body) else {
-            continue;
+    /// The variables as the file wants them, each token's values read through
+    /// the references it makes; refused at the first that cannot be read.
+    fn want_variables(&mut self) -> Result<(), Refusal> {
+        let Plan {
+            doc,
+            file,
+            into,
+            ref landing,
+            ref added_modes,
+            ref mode_of,
+            ref columns,
+            ref by_path,
+            ref kit_by_path,
+            ref target,
+            ref at_path,
+            ..
+        } = *self;
+        let t = doc.variables();
+        let column_of = |m: ModeId| -> Option<CollectionId> {
+            t.collection_of_mode(m)
+                .map(|c| c.id)
+                .or_else(|| added_modes.iter().find(|(_, x)| x.id == m).map(|(c, _)| *c))
         };
-        let held = t.get(tg.id);
-        if held.is_some_and(|v| v.origin.is_some()) {
-            continue;
-        }
-        let cell_of = |v: &V, referenced: &mut BTreeSet<VarId>| -> Result<Cell, Refusal> {
-            Ok(match v {
-                V::Lit(c) => c.clone(),
-                V::Ref(to) => Cell::Alias(resolve(&tk.path, to, *kind, referenced)?),
-                V::Named(c, name) => {
-                    Cell::Alias(named(&tk.path, tk.collection, c.as_deref(), name, *kind)?)
-                }
-                V::NamedNot(c, name) => {
-                    Cell::Not(named(&tk.path, tk.collection, c.as_deref(), name, *kind)?)
-                }
-            })
+        // A reference into the document rather than the file keeps that variable.
+        let mut referenced: BTreeSet<VarId> = BTreeSet::new();
+        // A reference to the document: under a collection's group, its variable of
+        // that path; else `into`'s, else any collection's, else a kit's.
+        let in_doc = |to: &[String]| -> Option<&VarId> {
+            let grouped = file.collections.iter().enumerate().find(|(_, fc)| {
+                fc.key
+                    .as_deref()
+                    .is_some_and(|k| to.first().is_some_and(|p| p == k))
+            });
+            match grouped {
+                Some((k, _)) if to.len() > 1 => by_path.get(&(landing[k], to[1..].to_vec())),
+                _ => by_path
+                    .get(&(into, to.to_vec()))
+                    .or_else(|| {
+                        t.collections()
+                            .iter()
+                            .find_map(|c| by_path.get(&(c.id, to.to_vec())))
+                    })
+                    .or_else(|| kit_by_path.get(to)),
+            }
         };
-        let fallback = values.first().map(|(_, v)| v);
-        // Its cells in the collection it lands in: a variable matched in
-        // another moves there, keeping none of the cells it had.
-        let lands = landing[tk.collection];
-        let stays = held.is_some_and(|v| t.collection_of(v.id).map(|c| c.id) == Some(lands));
-        let mut cells = match stays {
-            true => held.map(|v| v.cells.clone()).unwrap_or_default(),
-            false => BTreeMap::new(),
-        };
-        let held_here = held.filter(|_| stays);
-        for (_, m) in columns.iter().filter(|(_, m)| column_of(*m) == Some(lands)) {
-            let given = values
-                .iter()
-                .find(|(name, _)| mode_of.get(&(tk.collection, name.clone())) == Some(m))
-                .map(|(_, v)| v);
-            let added = added_modes.iter().any(|(_, a)| a.id == *m);
-            let v = match (given, held_here) {
-                (Some(v), _) => v,
-                (None, Some(_)) if !added => continue,
-                (None, _) => match fallback {
-                    Some(v) => v,
-                    None => continue,
+        let resolve = |path: &[String],
+                       to: &[String],
+                       kind: VarKind,
+                       referenced: &mut BTreeSet<VarId>|
+         -> Result<VarId, Refusal> {
+            let (id, k) = match at_path.get(to) {
+                Some(x) => (x.id, x.kind),
+                None => match in_doc(to) {
+                    Some(id) => {
+                        referenced.insert(*id);
+                        (*id, t.get(*id).map_or(kind, |v| v.kind))
+                    }
+                    None => {
+                        return refuse(
+                            path,
+                            format!("refers to {{{}}}, which is not in the file", to.join(".")),
+                        );
+                    }
                 },
             };
-            let cell = cell_of(v, &mut referenced)?;
-            // The export rounds a colour's components; a value it would write
-            // the same is the value held.
-            let same = cells.get(m).is_some_and(|c| same_cell(c, &cell));
-            if !same {
-                cells.insert(*m, cell);
+            if k != kind {
+                return refuse(
+                    path,
+                    format!("refers to {{{}}}, a {}", to.join("."), k.word()),
+                );
             }
-        }
-        if cells.values().any(|c| c.target() == Some(tg.id)) {
-            return refuse(&tk.path, "the token refers to itself");
-        }
-        let name = match held {
-            Some(v) if token_path(&v.name) == tk.name => v.name.clone(),
-            _ => tk.name.join("/"),
+            Ok(id)
         };
-        let description = match (&tk.description, held) {
-            (Some(d), _) => d.clone(),
-            (None, Some(v)) => v.description.clone(),
-            (None, None) => String::new(),
+        // A string's or a boolean's alias by name: in the referrer's collection,
+        // or the one it names.
+        let named = |path: &[String],
+                     from: usize,
+                     collection: Option<&str>,
+                     name: &str,
+                     kind: VarKind|
+         -> Result<VarId, Refusal> {
+            let k = match collection {
+                Some(c) => file
+                    .collections
+                    .iter()
+                    .position(|fc| fc.name.as_deref() == Some(c)),
+                None => Some(from),
+            };
+            let in_file = file
+                .tokens
+                .iter()
+                .zip(target)
+                .find(|(tk, _)| Some(tk.collection) == k && tk.name.join("/") == name)
+                .and_then(|(_, t)| *t);
+            let here = match collection {
+                Some(c) => t
+                    .collections()
+                    .iter()
+                    .find(|x| x.name == c)
+                    .and_then(|x| t.by_name_in(x.id, name)),
+                None => t.by_name_in(landing[from], name),
+            };
+            match in_file
+                .map(|t| t.id)
+                .or_else(|| here.or_else(|| t.by_name(name)).map(|v| v.id))
+            {
+                Some(id) if t.get(id).is_none_or(|v| v.kind == kind) => Ok(id),
+                _ => refuse(path, format!("refers to {name}, which is not in the file")),
+            }
         };
-        // The extension's scope, else the one held, else its type's for a new
-        // number; a boolean has none.
-        let scope = match held {
-            Some(v) => tk.scope.or(v.scope),
-            None => tk.scope.or(tk.type_scope),
-        }
-        .filter(|_| *kind != VarKind::Boolean);
-        plan_of[i] = Some(vars.len());
-        vars.push(Wanted {
-            var: Variable {
-                id: tg.id,
-                name,
-                kind: *kind,
-                cells,
-                scope,
-                origin: None,
-                forked: held.and_then(|v| v.forked.clone()),
-                description,
-            },
-            new: held.is_none(),
-        });
-    }
 
-    // References that loop, followed through what the file wants.
-    let wanted: HashMap<VarId, &Variable> = vars.iter().map(|w| (w.var.id, &w.var)).collect();
-    for w in &vars {
-        for (m, c) in &w.var.cells {
-            let mut at = c.clone();
-            let mut steps = 0;
-            while let Some(to) = at.target() {
-                steps += 1;
-                if steps > wanted.len() + t.iter().count() + 1 {
-                    return refuse(&token_path(&w.var.name), "its references loop");
-                }
-                let next = wanted
-                    .get(&to)
-                    .map(|v| v.cells.get(m).cloned())
-                    .unwrap_or_else(|| t.get(to).and_then(|v| v.cells.get(m).cloned()));
-                match next {
-                    Some(n) => at = n,
-                    None => break,
+        // The variables as the file wants them.
+        let mut vars: Vec<Wanted> = Vec::new();
+        let mut plan_of: Vec<Option<usize>> = vec![None; file.tokens.len()];
+        for (i, tk) in file.tokens.iter().enumerate() {
+            let (Some(tg), Body::Var { kind, values }) = (target[i], &tk.body) else {
+                continue;
+            };
+            let held = t.get(tg.id);
+            if held.is_some_and(|v| v.origin.is_some()) {
+                continue;
+            }
+            let cell_of = |v: &V, referenced: &mut BTreeSet<VarId>| -> Result<Cell, Refusal> {
+                Ok(match v {
+                    V::Lit(c) => c.clone(),
+                    V::Ref(to) => Cell::Alias(resolve(&tk.path, to, *kind, referenced)?),
+                    V::Named(c, name) => {
+                        Cell::Alias(named(&tk.path, tk.collection, c.as_deref(), name, *kind)?)
+                    }
+                    V::NamedNot(c, name) => {
+                        Cell::Not(named(&tk.path, tk.collection, c.as_deref(), name, *kind)?)
+                    }
+                })
+            };
+            let fallback = values.first().map(|(_, v)| v);
+            // Its cells in the collection it lands in: a variable matched in
+            // another moves there, keeping none of the cells it had.
+            let lands = landing[tk.collection];
+            let stays = held.is_some_and(|v| t.collection_of(v.id).map(|c| c.id) == Some(lands));
+            let mut cells = match stays {
+                true => held.map(|v| v.cells.clone()).unwrap_or_default(),
+                false => BTreeMap::new(),
+            };
+            let held_here = held.filter(|_| stays);
+            for (_, m) in columns.iter().filter(|(_, m)| column_of(*m) == Some(lands)) {
+                let given = values
+                    .iter()
+                    .find(|(name, _)| mode_of.get(&(tk.collection, name.clone())) == Some(m))
+                    .map(|(_, v)| v);
+                let added = added_modes.iter().any(|(_, a)| a.id == *m);
+                let v = match (given, held_here) {
+                    (Some(v), _) => v,
+                    (None, Some(_)) if !added => continue,
+                    (None, _) => match fallback {
+                        Some(v) => v,
+                        None => continue,
+                    },
+                };
+                let cell = cell_of(v, &mut referenced)?;
+                // The export rounds a colour's components; a value it would write
+                // the same is the value held.
+                let same = cells.get(m).is_some_and(|c| same_cell(c, &cell));
+                if !same {
+                    cells.insert(*m, cell);
                 }
             }
-        }
-    }
-
-    // The styles as the file wants them.
-    let mut style_by_path: HashMap<(StyleSlot, Vec<String>), StyleId> = HashMap::new();
-    let mut kit_style: HashMap<(StyleSlot, Vec<String>), StyleId> = HashMap::new();
-    for s in doc.styles().iter() {
-        let at = match s.origin {
-            None => &mut style_by_path,
-            Some(_) => &mut kit_style,
-        };
-        at.entry((s.slot(), token_path(&s.name))).or_insert(s.id);
-    }
-    let value_mode = file.collections.first().and_then(|fc| {
-        mode_of
-            .get(&(0, fc.modes.first().cloned().unwrap_or_default()))
-            .copied()
-    });
-    let ctx = Ctx {
-        doc,
-        file,
-        at_path: &at_path,
-        wanted: &wanted,
-        mode: value_mode,
-    };
-    let mut styles: Vec<WantedStyle> = Vec::new();
-    let mut style_plan: Vec<Option<usize>> = vec![None; file.tokens.len()];
-    let mut kit_tokens: BTreeSet<usize> = BTreeSet::new();
-    let mut style_taken: BTreeSet<StyleId> = BTreeSet::new();
-    for (i, tk) in file.tokens.iter().enumerate() {
-        let Body::Style { slot, name, value } = &tk.body else {
-            continue;
-        };
-        let key = (*slot, name.clone());
-        let by_id = tk
-            .id
-            .map(StyleId)
-            .filter(|id| !style_taken.contains(id))
-            .and_then(|id| doc.styles().get(id))
-            .filter(|s| s.slot() == *slot);
-        let held = by_id.or_else(|| {
-            style_by_path
-                .get(&key)
-                .filter(|id| !style_taken.contains(id))
-                .and_then(|id| doc.styles().get(*id))
-        });
-        if held.is_some_and(|s| s.origin.is_some())
-            || (held.is_none() && kit_style.contains_key(&key))
-        {
-            kit_tokens.insert(i);
-            continue;
-        }
-        let value = ctx.style_value(&tk.path, *slot, value, held.map(|s| &s.value), ids, 0)?;
-        let Some(value) = value else {
-            left_out.push(LeftOut {
-                path: tk.path.join("."),
-                ty: "a style of another kind here".to_string(),
-            });
-            continue;
-        };
-        let style = Style {
-            id: held.map_or_else(|| ids.mint_style(), |s| s.id),
-            name: match held {
-                Some(s) if token_path(&s.name) == *name => s.name.clone(),
-                _ => name.join("/"),
-            },
-            value,
-            origin: None,
-            forked: held.and_then(|s| s.forked.clone()),
-            description: match (&tk.description, held) {
+            if cells.values().any(|c| c.target() == Some(tg.id)) {
+                return refuse(&tk.path, "the token refers to itself");
+            }
+            let name = match held {
+                Some(v) if token_path(&v.name) == tk.name => v.name.clone(),
+                _ => tk.name.join("/"),
+            };
+            let description = match (&tk.description, held) {
                 (Some(d), _) => d.clone(),
-                (None, Some(s)) => s.description.clone(),
+                (None, Some(v)) => v.description.clone(),
                 (None, None) => String::new(),
-            },
-        };
-        style_taken.insert(style.id);
-        style_plan[i] = Some(styles.len());
-        styles.push(WantedStyle {
-            style,
-            new: held.is_none(),
-        });
-    }
-
-    // The rows.
-    let shown = Shower {
-        doc,
-        wanted: &wanted,
-    };
-    let mut rows: Vec<Row> = Vec::new();
-    // A document without modes still shows a style's value in one column.
-    let blank = || vec![Column::default(); columns.len().max(1)];
-    let collection_name = |c: CollectionId| {
-        t.collection(c)
-            .or_else(|| added_collections.iter().find(|x| x.id == c))
-            .map(|x| x.name.clone())
-            .unwrap_or_default()
-    };
-    for (i, (c, m)) in added_modes.iter().enumerate() {
-        let name = match labelled {
-            true => format!(
-                "Adds mode \u{201c}{}\u{201d} to {}",
-                m.name,
-                collection_name(*c)
-            ),
-            false => format!("Adds mode \u{201c}{}\u{201d}", m.name),
-        };
-        rows.push(Row {
-            change: Change::Added,
-            group: "Modes".to_string(),
-            name,
-            sub: Some("every token's value for it comes from the file".to_string()),
-            cells: blank(),
-            ticked: true,
-            item: Item::Mode(i),
-        });
-    }
-    for (i, tk) in file.tokens.iter().enumerate() {
-        let group = group_of(&tk.path);
-        let name = tk.path.join(".");
-        if let Some(p) = plan_of[i] {
-            let w = &vars[p];
-            let held = t.get(w.var.id);
-            let cells: Vec<Column> = columns
-                .iter()
-                .map(|(_, m)| {
-                    let new = w.var.cells.get(m).map(|c| shown.cell(c, *m));
-                    let old = held
-                        .and_then(|h| h.cells.get(m))
-                        .filter(|c| w.var.cells.get(m) != Some(*c))
-                        .map(|c| shown.cell(c, *m));
-                    Column { old, new }
-                })
-                .collect();
-            let (change, sub) = match held {
-                None => (Change::Added, None),
-                Some(h) if h.name != w.var.name => (
-                    Change::Renamed,
-                    Some(format!(
-                        "was {} \u{b7} {} kept",
-                        token_path(&h.name).join("."),
-                        count(readers(doc, h.id), "binding")
-                    )),
-                ),
-                // A cell for an added mode alone is the mode's row: `AddMode`
-                // writes it whether this one is ticked or not.
-                Some(h)
-                    if h.cells.iter().any(|(m, c)| w.var.cells.get(m) != Some(c))
-                        || h.description != w.var.description
-                        || h.scope != w.var.scope =>
-                {
-                    let same = h.cells.iter().all(|(m, c)| w.var.cells.get(m) == Some(c));
-                    let sub = match (same, h.scope != w.var.scope) {
-                        (false, _) => None,
-                        (true, true) => Some("scope changed".to_string()),
-                        (true, false) => Some("description changed".to_string()),
-                    };
-                    (Change::Changed, sub)
-                }
-                Some(_) => continue,
             };
-            rows.push(Row {
-                change,
-                group,
-                name,
-                sub,
-                cells,
-                ticked: true,
-                item: Item::Var { plan: p, token: i },
-            });
-        } else if let Some(p) = style_plan[i] {
-            let w = &styles[p];
-            let held = doc.styles().get(w.style.id);
-            let mut cells = blank();
-            if let Some(c) = cells.first_mut() {
-                c.new = Some(shown.style(&w.style.value));
-                c.old = held
-                    .filter(|h| h.value != w.style.value)
-                    .map(|h| shown.style(&h.value));
+            // The extension's scope, else the one held, else its type's for a new
+            // number; a boolean has none.
+            let scope = match held {
+                Some(v) => tk.scope.or(v.scope),
+                None => tk.scope.or(tk.type_scope),
             }
-            let (change, sub) = match held {
-                None => (Change::Added, None),
-                Some(h) if h.name != w.style.name => (
-                    Change::Renamed,
-                    Some(format!(
-                        "was {} \u{b7} {} kept",
-                        token_path(&h.name).join("."),
-                        count(style::users(doc, h.id).len(), "layer")
-                    )),
-                ),
-                Some(h) if h.value != w.style.value || h.description != w.style.description => {
-                    (Change::Changed, None)
+            .filter(|_| *kind != VarKind::Boolean);
+            plan_of[i] = Some(vars.len());
+            vars.push(Wanted {
+                var: Variable {
+                    id: tg.id,
+                    name,
+                    kind: *kind,
+                    cells,
+                    scope,
+                    origin: None,
+                    forked: held.and_then(|v| v.forked.clone()),
+                    description,
+                },
+                new: held.is_none(),
+            });
+        }
+
+        // References that loop, followed through what the file wants.
+        let wanted: HashMap<VarId, &Variable> = vars.iter().map(|w| (w.var.id, &w.var)).collect();
+        for w in &vars {
+            for (m, c) in &w.var.cells {
+                let mut at = c.clone();
+                let mut steps = 0;
+                while let Some(to) = at.target() {
+                    steps += 1;
+                    if steps > wanted.len() + t.iter().count() + 1 {
+                        return refuse(&token_path(&w.var.name), "its references loop");
+                    }
+                    let next = wanted
+                        .get(&to)
+                        .map(|v| v.cells.get(m).cloned())
+                        .unwrap_or_else(|| t.get(to).and_then(|v| v.cells.get(m).cloned()));
+                    match next {
+                        Some(n) => at = n,
+                        None => break,
+                    }
                 }
-                Some(_) => continue,
+            }
+        }
+        self.referenced = referenced;
+        self.vars = vars;
+        self.plan_of = plan_of;
+        Ok(())
+    }
+
+    /// The styles as the file wants them; a token matching a kit's style is
+    /// set apart, and one matching a style of another kind left out.
+    fn want_styles(&mut self, ids: &mut IdSource) -> Result<(), Refusal> {
+        let Plan {
+            doc,
+            file,
+            ref mode_of,
+            ref at_path,
+            ref vars,
+            ref mut left_out,
+            ..
+        } = *self;
+        let wanted: HashMap<VarId, &Variable> = vars.iter().map(|w| (w.var.id, &w.var)).collect();
+        let mut style_by_path: HashMap<(StyleSlot, Vec<String>), StyleId> = HashMap::new();
+        let mut kit_style: HashMap<(StyleSlot, Vec<String>), StyleId> = HashMap::new();
+        for s in doc.styles().iter() {
+            let at = match s.origin {
+                None => &mut style_by_path,
+                Some(_) => &mut kit_style,
+            };
+            at.entry((s.slot(), token_path(&s.name))).or_insert(s.id);
+        }
+        let value_mode = file.collections.first().and_then(|fc| {
+            mode_of
+                .get(&(0, fc.modes.first().cloned().unwrap_or_default()))
+                .copied()
+        });
+        let ctx = Ctx {
+            doc,
+            file,
+            at_path,
+            wanted: &wanted,
+            mode: value_mode,
+        };
+        let mut styles: Vec<WantedStyle> = Vec::new();
+        let mut style_plan: Vec<Option<usize>> = vec![None; file.tokens.len()];
+        let mut kit_tokens: BTreeSet<usize> = BTreeSet::new();
+        let mut style_taken: BTreeSet<StyleId> = BTreeSet::new();
+        for (i, tk) in file.tokens.iter().enumerate() {
+            let Body::Style { slot, name, value } = &tk.body else {
+                continue;
+            };
+            let key = (*slot, name.clone());
+            let by_id = tk
+                .id
+                .map(StyleId)
+                .filter(|id| !style_taken.contains(id))
+                .and_then(|id| doc.styles().get(id))
+                .filter(|s| s.slot() == *slot);
+            let held = by_id.or_else(|| {
+                style_by_path
+                    .get(&key)
+                    .filter(|id| !style_taken.contains(id))
+                    .and_then(|id| doc.styles().get(*id))
+            });
+            if held.is_some_and(|s| s.origin.is_some())
+                || (held.is_none() && kit_style.contains_key(&key))
+            {
+                kit_tokens.insert(i);
+                continue;
+            }
+            let value = ctx.style_value(&tk.path, *slot, value, held.map(|s| &s.value), ids, 0)?;
+            let Some(value) = value else {
+                left_out.push(LeftOut {
+                    path: tk.path.join("."),
+                    ty: "a style of another kind here".to_string(),
+                });
+                continue;
+            };
+            let style = Style {
+                id: held.map_or_else(|| ids.mint_style(), |s| s.id),
+                name: match held {
+                    Some(s) if token_path(&s.name) == *name => s.name.clone(),
+                    _ => name.join("/"),
+                },
+                value,
+                origin: None,
+                forked: held.and_then(|s| s.forked.clone()),
+                description: match (&tk.description, held) {
+                    (Some(d), _) => d.clone(),
+                    (None, Some(s)) => s.description.clone(),
+                    (None, None) => String::new(),
+                },
+            };
+            style_taken.insert(style.id);
+            style_plan[i] = Some(styles.len());
+            styles.push(WantedStyle {
+                style,
+                new: held.is_none(),
+            });
+        }
+        self.styles = styles;
+        self.style_plan = style_plan;
+        self.kit_tokens = kit_tokens;
+        Ok(())
+    }
+
+    /// The rows, under their group headers, and the review they make.
+    fn rows(self) -> Review {
+        let Plan {
+            doc,
+            file,
+            into,
+            added_collections,
+            landing,
+            touched,
+            added_modes,
+            labelled,
+            columns,
+            kept_modes,
+            taken,
+            target,
+            fresh,
+            left_out,
+            referenced,
+            vars,
+            plan_of,
+            styles,
+            style_plan,
+            kit_tokens,
+            ..
+        } = self;
+        let t = doc.variables();
+        let wanted: HashMap<VarId, &Variable> = vars.iter().map(|w| (w.var.id, &w.var)).collect();
+        let shown = Shower {
+            doc,
+            wanted: &wanted,
+        };
+        let mut rows: Vec<Row> = Vec::new();
+        // A document without modes still shows a style's value in one column.
+        let blank = || vec![Column::default(); columns.len().max(1)];
+        let collection_name = |c: CollectionId| {
+            t.collection(c)
+                .or_else(|| added_collections.iter().find(|x| x.id == c))
+                .map(|x| x.name.clone())
+                .unwrap_or_default()
+        };
+        for (i, (c, m)) in added_modes.iter().enumerate() {
+            let name = match labelled {
+                true => format!(
+                    "Adds mode \u{201c}{}\u{201d} to {}",
+                    m.name,
+                    collection_name(*c)
+                ),
+                false => format!("Adds mode \u{201c}{}\u{201d}", m.name),
             };
             rows.push(Row {
-                change,
-                group,
+                change: Change::Added,
+                group: "Modes".to_string(),
                 name,
-                sub,
-                cells,
-                ticked: true,
-                item: Item::Style { plan: p, token: i },
-            });
-        } else if kit_tokens.contains(&i)
-            || target[i].is_some_and(|tg| t.get(tg.id).is_some_and(|v| v.origin.is_some()))
-        {
-            rows.push(Row {
-                change: Change::Kit,
-                group,
-                name,
-                sub: Some("Kit's \u{b7} changes through the kit's update".to_string()),
+                sub: Some("every token's value for it comes from the file".to_string()),
                 cells: blank(),
-                ticked: false,
-                item: Item::Kit { token: i },
+                ticked: true,
+                item: Item::Mode(i),
             });
         }
-    }
-    for v in t.local() {
-        if taken.contains(&v.id)
-            || referenced.contains(&v.id)
-            || t.collection_of(v.id)
-                .is_none_or(|c| !touched.contains(&c.id))
-        {
-            continue;
+        for (i, tk) in file.tokens.iter().enumerate() {
+            let group = group_of(&tk.path);
+            let name = tk.path.join(".");
+            if let Some(p) = plan_of[i] {
+                let w = &vars[p];
+                let held = t.get(w.var.id);
+                let cells: Vec<Column> = columns
+                    .iter()
+                    .map(|(_, m)| {
+                        let new = w.var.cells.get(m).map(|c| shown.cell(c, *m));
+                        let old = held
+                            .and_then(|h| h.cells.get(m))
+                            .filter(|c| w.var.cells.get(m) != Some(*c))
+                            .map(|c| shown.cell(c, *m));
+                        Column { old, new }
+                    })
+                    .collect();
+                let (change, sub) = match held {
+                    None => (Change::Added, None),
+                    Some(h) if h.name != w.var.name => (
+                        Change::Renamed,
+                        Some(format!(
+                            "was {} \u{b7} {} kept",
+                            token_path(&h.name).join("."),
+                            count(readers(doc, h.id), "binding")
+                        )),
+                    ),
+                    // A cell for an added mode alone is the mode's row: `AddMode`
+                    // writes it whether this one is ticked or not.
+                    Some(h)
+                        if h.cells.iter().any(|(m, c)| w.var.cells.get(m) != Some(c))
+                            || h.description != w.var.description
+                            || h.scope != w.var.scope =>
+                    {
+                        let same = h.cells.iter().all(|(m, c)| w.var.cells.get(m) == Some(c));
+                        let sub = match (same, h.scope != w.var.scope) {
+                            (false, _) => None,
+                            (true, true) => Some("scope changed".to_string()),
+                            (true, false) => Some("description changed".to_string()),
+                        };
+                        (Change::Changed, sub)
+                    }
+                    Some(_) => continue,
+                };
+                rows.push(Row {
+                    change,
+                    group,
+                    name,
+                    sub,
+                    cells,
+                    ticked: true,
+                    item: Item::Var { plan: p, token: i },
+                });
+            } else if let Some(p) = style_plan[i] {
+                let w = &styles[p];
+                let held = doc.styles().get(w.style.id);
+                let mut cells = blank();
+                if let Some(c) = cells.first_mut() {
+                    c.new = Some(shown.style(&w.style.value));
+                    c.old = held
+                        .filter(|h| h.value != w.style.value)
+                        .map(|h| shown.style(&h.value));
+                }
+                let (change, sub) = match held {
+                    None => (Change::Added, None),
+                    Some(h) if h.name != w.style.name => (
+                        Change::Renamed,
+                        Some(format!(
+                            "was {} \u{b7} {} kept",
+                            token_path(&h.name).join("."),
+                            count(style::users(doc, h.id).len(), "layer")
+                        )),
+                    ),
+                    Some(h) if h.value != w.style.value || h.description != w.style.description => {
+                        (Change::Changed, None)
+                    }
+                    Some(_) => continue,
+                };
+                rows.push(Row {
+                    change,
+                    group,
+                    name,
+                    sub,
+                    cells,
+                    ticked: true,
+                    item: Item::Style { plan: p, token: i },
+                });
+            } else if kit_tokens.contains(&i)
+                || target[i].is_some_and(|tg| t.get(tg.id).is_some_and(|v| v.origin.is_some()))
+            {
+                rows.push(Row {
+                    change: Change::Kit,
+                    group,
+                    name,
+                    sub: Some("Kit's \u{b7} changes through the kit's update".to_string()),
+                    cells: blank(),
+                    ticked: false,
+                    item: Item::Kit { token: i },
+                });
+            }
         }
-        let path = token_path(&v.name);
-        let layers = variable::users(doc, v.id).len();
-        let styled = doc
-            .styles()
-            .iter()
-            .filter(|s| style_reads(&s.value, v.id))
-            .count();
-        let sub = match (layers, styled) {
-            (0, 0) => "read by nothing".to_string(),
-            (l, 0) => format!("read by {}", count(l, "layer")),
-            (0, s) => format!("read by {}", count(s, "style")),
-            (l, s) => format!("read by {} and {}", count(l, "layer"), count(s, "style")),
-        };
-        rows.push(Row {
-            change: Change::Removed,
-            group: group_of(&path),
-            name: path.join("."),
-            sub: Some(sub),
-            cells: columns
+        for v in t.local() {
+            if taken.contains(&v.id)
+                || referenced.contains(&v.id)
+                || t.collection_of(v.id)
+                    .is_none_or(|c| !touched.contains(&c.id))
+            {
+                continue;
+            }
+            let path = token_path(&v.name);
+            let layers = variable::users(doc, v.id).len();
+            let styled = doc
+                .styles()
                 .iter()
-                .map(|(_, m)| Column {
-                    old: None,
-                    new: v.cells.get(m).map(|c| shown.cell(c, *m)),
-                })
-                .collect(),
-            ticked: false,
-            item: Item::Remove { var: v.id, path },
-        });
-    }
-    // Rows under their group headers, the groups in the order they first come.
-    let mut order: Vec<String> = Vec::new();
-    for r in &rows {
-        if !order.contains(&r.group) {
-            order.push(r.group.clone());
+                .filter(|s| style_reads(&s.value, v.id))
+                .count();
+            let sub = match (layers, styled) {
+                (0, 0) => "read by nothing".to_string(),
+                (l, 0) => format!("read by {}", count(l, "layer")),
+                (0, s) => format!("read by {}", count(s, "style")),
+                (l, s) => format!("read by {} and {}", count(l, "layer"), count(s, "style")),
+            };
+            rows.push(Row {
+                change: Change::Removed,
+                group: group_of(&path),
+                name: path.join("."),
+                sub: Some(sub),
+                cells: columns
+                    .iter()
+                    .map(|(_, m)| Column {
+                        old: None,
+                        new: v.cells.get(m).map(|c| shown.cell(c, *m)),
+                    })
+                    .collect(),
+                ticked: false,
+                item: Item::Remove { var: v.id, path },
+            });
         }
-    }
-    rows.sort_by_key(|r| order.iter().position(|g| *g == r.group));
+        // Rows under their group headers, the groups in the order they first come.
+        let mut order: Vec<String> = Vec::new();
+        for r in &rows {
+            if !order.contains(&r.group) {
+                order.push(r.group.clone());
+            }
+        }
+        rows.sort_by_key(|r| order.iter().position(|g| *g == r.group));
 
-    let mode_columns: Vec<ModeId> = columns.iter().map(|(_, m)| *m).collect();
-    let mut columns: Vec<String> = columns.into_iter().map(|(n, _)| n).collect();
-    if columns.is_empty() {
-        columns.push("Value".to_string());
+        let mode_columns: Vec<ModeId> = columns.iter().map(|(_, m)| *m).collect();
+        let mut columns: Vec<String> = columns.into_iter().map(|(n, _)| n).collect();
+        if columns.is_empty() {
+            columns.push("Value".to_string());
+        }
+        let widths = file
+            .collections
+            .iter()
+            .zip(&landing)
+            .filter(|(fc, _)| !fc.widths.is_empty())
+            .map(|(fc, c)| (*c, fc.widths.clone()))
+            .collect();
+        let named = t
+            .collections()
+            .iter()
+            .chain(&added_collections)
+            .map(|c| (c.name.clone(), c.id))
+            .collect();
+        let mut review = Review {
+            columns,
+            rows,
+            left_out,
+            kept_modes,
+            added_modes,
+            added_collections,
+            widths,
+            into,
+            named,
+            vars,
+            styles,
+            fresh,
+        };
+        review.width_rows(doc, &mode_columns, labelled);
+        review
     }
-    let widths = file
-        .collections
-        .iter()
-        .zip(&landing)
-        .filter(|(fc, _)| !fc.widths.is_empty())
-        .map(|(fc, c)| (*c, fc.widths.clone()))
-        .collect();
-    let named = t
-        .collections()
-        .iter()
-        .chain(&added_collections)
-        .map(|c| (c.name.clone(), c.id))
-        .collect();
-    let mut review = Review {
-        columns,
-        rows,
-        left_out,
-        kept_modes,
-        added_modes,
-        added_collections,
-        widths,
-        into,
-        named,
-        vars,
-        styles,
-        fresh,
-    };
-    review.width_rows(doc, &mode_columns, labelled);
-    Ok(review)
 }
 
 /// What a style token's references are read against.
