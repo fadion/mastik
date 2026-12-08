@@ -16,6 +16,12 @@ use crate::node::{Node, NodeKind};
 use crate::op::{Operation, Transaction};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+pub mod propagate;
+pub mod push;
+pub mod reset;
+pub mod swap;
+pub mod variant;
+
 /// Which rule a document broke. Carried by `OpError::BadLink` and turned into the
 /// loader's message, so both doors say the same thing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

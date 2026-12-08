@@ -246,7 +246,7 @@ link map:
   move carries `goes` (inherited by moves below) and `origin` (the main layer whose written fields a
   kept child pins).
 
-### Reset — `reset.rs`
+### Reset — `component/reset.rs`
 
 Reset a field; reset structure (re-insert missing counterparts at their anchors, local layers left
 alone); reset all (fields, missing counterparts, the main's order).
@@ -296,7 +296,7 @@ alone); reset all (fields, missing counterparts, the main's order).
   the hand's resize. `reset::stated` is a reset with both (`reset::placement_stated` the insets), the
   context menu's door and `reset_overrides`'.
 
-### Push to main — `push.rs`
+### Push to main — `component/push.rs`
 
 Reset's opposite: an instance's differences written into its main. The commit's own passes carry them
 on — an instance still equal to the main's old value takes the new one, one with its own keeps it.
@@ -672,7 +672,7 @@ A selection never spans pages, so *Select all instances* selects those on the cu
 status line counts the ones on other pages; *Go to main component* switches to the main's page
 (`MastikApp::select_main`).
 
-### Variants and component properties — `variant.rs`
+### Variants and component properties — `component/variant/`
 
 Rulings: deleting a variant detaches its instances (deleting a value deletes the variants holding it,
 so theirs detach too); `Ctrl+D` on a variant makes an **instance** (a plain layer in the set) — *Add
@@ -821,7 +821,7 @@ variant's as `RootElement::{Button, Link, Plain}`, Plain standing for Automatic 
 - A set saved before lineage keys is not stamped when tied: its layers pair by name path until a
   variant is copied again.
 
-### Instance swap — `swap.rs`
+### Instance swap — `component/swap.rs`
 
 **The link keeps the slot, the swap brings the contents.** `Node::swap` names the main a nested copy
 inside an outer instance shows instead of its link's; `link` keeps the slot's identity (what places,
