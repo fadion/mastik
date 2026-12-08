@@ -345,17 +345,17 @@ impl MastikApp {
     /// One transaction, so one undo step.
     pub(crate) fn rotate_selection_quarter(&mut self, angle: f64) {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
-        if let Some(p) = self.selection_pivot_world() {
+        if let Some(p) = self.session.selection_pivot_world() {
             let roots = build::outermost(doc, self.session.selection.ids());
             let tx = tools::rotate_selection(doc, res, &roots, p, angle);
-            let before = self.selection_turn_state();
+            let before = self.session.selection_turn_state();
             if self.commit_edit(tx) {
                 let was = self.session.selection.frame();
                 self.session
                     .selection
                     .set_frame(tools::turn_about(p, angle) * was);
-                self.keep_selection_pivot(p);
-                self.note_selection_turn(before);
+                self.session.keep_selection_pivot(p);
+                self.session.note_selection_turn(before);
             }
             return;
         }
