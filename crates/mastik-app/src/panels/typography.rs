@@ -40,9 +40,9 @@ use super::overrides::{OverrideMark, mark_num};
 use super::paint::{CharSlot, CharWrite, DecorationSide};
 use super::{ClickAway, dismissed_by_click};
 use crate::app::{MastikApp, TypeTab};
-use crate::ui::field_math as expr;
 use crate::input::TextChord;
 use crate::theme::{self, icon};
+use crate::ui::field_math as expr;
 use crate::ui::{
     self, Prefix, Scrub, Suffix, field_button, field_row, segment_glyph, segment_label,
     segment_mixed, segmented, value_field, value_field_suffixed,

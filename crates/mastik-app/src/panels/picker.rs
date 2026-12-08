@@ -1689,7 +1689,8 @@ impl MastikApp {
                     // Read only when the edit ends, so a number half-typed is never
                     // mistaken for a colour on the way.
                     let parse = |s: &str| {
-                        let number = crate::ui::field_math::eval(s).filter(|n| !hex_not_number(s, *n, max));
+                        let number =
+                            crate::ui::field_math::eval(s).filter(|n| !hex_not_number(s, *n, max));
                         number.or_else(|| match colour_text::parse(s) {
                             Some(t) => {
                                 whole.set(Some(t));
