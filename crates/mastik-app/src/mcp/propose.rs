@@ -5,6 +5,7 @@
 //! runs them again on the document as it is then, as one undo step.
 
 use super::Connection;
+use super::steps::seal_mcp_step;
 use super::writes::write;
 use crate::session::EditorSession;
 use mastik_core::{Node, NodeId};
@@ -310,12 +311,8 @@ fn finish_apply(session: &mut EditorSession, p: &Proposal, made: usize) -> Resul
         return Err("The proposal changes nothing now.".into());
     }
     session.history.join_last(made);
-    if let Some(note) = session.history.current_note_mut() {
-        note.label = p.title.clone();
-        note.origin = mastik_core::Origin::Mcp {
-            client: p.client.clone(),
-            tool: "propose_edit".into(),
-        };
+    let title = Some(p.title.clone());
+    if let Some(note) = seal_mcp_step(session, title, &p.client, "propose_edit", None) {
         // The chat's, as its own writes are, though the person applied it.
         note.agent = p.key.as_deref().map(super::keyed_agent);
     }

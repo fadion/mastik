@@ -4,6 +4,7 @@
 //! A group the client leaves open closes at its turn's end (the assistant's)
 //! or when its connection closes.
 
+use super::steps::seal_mcp_step;
 use super::{Answer, Connection, Documents};
 use crate::session::EditorSession;
 use serde_json::{Value, json};
@@ -87,15 +88,9 @@ pub(super) fn close(docs: &mut impl Documents, group: Group) {
 /// the client's steps under a step of anyone else's stay apart (`separate`).
 fn join(s: &mut EditorSession, group: Group) -> Value {
     let (joined, separate) = s.join_agent_run(group.after, &group.agent);
-    if joined > 0
-        && let Some(note) = s.history.current_note_mut()
-    {
-        note.label.clone_from(&group.name);
-        note.origin = mastik_core::Origin::Mcp {
-            client: group.client,
-            tool: "group_steps".into(),
-        };
-        note.glyph = "".into();
+    if joined > 0 {
+        let label = Some(group.name.clone());
+        seal_mcp_step(s, label, group.client, "group_steps", Some(""));
     }
     let mut answer = json!({ "ended": group.name, "joined": joined });
     if separate > 0 {

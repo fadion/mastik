@@ -2,6 +2,7 @@
 //! which runs several as one that lands whole or not at all.
 
 use super::set::set;
+use super::steps::seal_mcp_step;
 use super::{Answer, Connection, node, revisions::stale};
 use crate::session::EditorSession;
 use mastik_core::NodeId;
@@ -338,14 +339,8 @@ pub(super) fn batch(
     if made > 1 {
         s.history.join_last(made);
     }
-    if made > 0
-        && let Some(note) = s.history.current_note_mut()
-    {
-        note.label = "batch".into();
-        note.origin = mastik_core::Origin::Mcp {
-            client: client.to_owned(),
-            tool: "batch".into(),
-        };
+    if made > 0 {
+        seal_mcp_step(s, Some("batch".into()), client, "batch", None);
     }
     Ok(Answer::Json(json!({ "steps": answers })))
 }

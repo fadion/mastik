@@ -1,6 +1,7 @@
 //! `set`: several properties of several layers in one call, through each
 //! property's own setter, with the spellings agents guess for them.
 
+use super::steps::seal_mcp_step;
 use super::writes::{batch, commit};
 use super::{Answer, Connection, nodes, revisions::stale};
 use crate::session::EditorSession;
@@ -291,14 +292,9 @@ pub(super) fn set(
     let mut written: Vec<&str> = props.keys().map(String::as_str).collect();
     written.sort_unstable();
     // Named by what it set, as a setter's step is named by its tool.
-    if made > 0
-        && let Some(note) = s.history.current_note_mut()
-    {
-        note.label = format!("set {}", written.join(", "));
-        note.origin = mastik_core::Origin::Mcp {
-            client: client.to_owned(),
-            tool: "set".into(),
-        };
+    if made > 0 {
+        let label = format!("set {}", written.join(", "));
+        seal_mcp_step(s, Some(label), client, "set", None);
     }
     if made == 0 {
         // A write that lands nothing must not read as one that did.

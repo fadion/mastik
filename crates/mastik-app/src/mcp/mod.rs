@@ -28,6 +28,7 @@ pub(crate) mod revisions;
 pub(crate) mod serve;
 mod set;
 mod short;
+mod steps;
 pub(crate) mod system_fonts;
 mod tree;
 pub(crate) mod window;
@@ -52,6 +53,7 @@ use revisions::{catch_up, delta, last_layers, layers_of, remember, snapshot_of, 
 use serde_json::{Map, Value, json};
 use set::set;
 use std::path::{Path, PathBuf};
+use steps::seal_mcp_step;
 use tree::{outline_of, view};
 use writes::{READ_ONLY, batch, write};
 
@@ -973,14 +975,8 @@ fn run_script(
         Ok(outcome)
     });
     let (outcome, counts, serial) = ran.map_err(|e| format!("{e}. Nothing was changed."))?;
-    if serial.is_some()
-        && let Some(note) = s.history.current_note_mut()
-    {
-        note.origin = mastik_core::Origin::Mcp {
-            client: client.to_owned(),
-            tool: "run_script".into(),
-        };
-        note.glyph = "".into();
+    if serial.is_some() {
+        seal_mcp_step(s, None, client, "run_script", Some(""));
     }
     let printed = &outcome.printed;
     let cut = printed.len().saturating_sub(PRINTED_LISTED);
