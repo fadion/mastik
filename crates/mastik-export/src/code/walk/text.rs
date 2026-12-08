@@ -91,6 +91,7 @@ impl Walk<'_> {
         // A content that varies by mode is each mode's text, shown by a hidden
         // token of that mode; a property's value replaces it anyway.
         let prop = self
+            .file
             .bound
             .get(&node.id())
             .is_some_and(|b| b.kind == PropKind::Text);
@@ -180,7 +181,9 @@ impl Walk<'_> {
                 Some(display) => {
                     let mut wrap = Element::new(
                         "span",
-                        self.classes.mint(&format!("{} mode", el.class), "mode"),
+                        self.file
+                            .classes
+                            .mint(&format!("{} mode", el.class), "mode"),
                     );
                     wrap.set("display", display);
                     wrap.children = paras;
@@ -331,7 +334,7 @@ impl Walk<'_> {
                     .approximate(format!("text {}: list markers", label(node)));
             }
             p.style = decl;
-            p.class = self.classes.mint(&format!("{} p", el.class), "p");
+            p.class = self.file.classes.mint(&format!("{} p", el.class), "p");
             for (range, s) in &runs {
                 let lo = range.start.max(start);
                 let hi = range.end.min(end);
@@ -381,7 +384,10 @@ impl Walk<'_> {
             .as_ref()
             .map(|d| self.decoration(node, "line-through", d, s));
         let span = |walk: &mut Self, style: Vec<(&'static str, String)>, child: Child| {
-            let mut e = Element::new("span", walk.classes.mint(&format!("{class} span"), "span"));
+            let mut e = Element::new(
+                "span",
+                walk.file.classes.mint(&format!("{class} span"), "span"),
+            );
             e.style = style;
             e.children.push(child);
             Child::Element(Box::new(e))

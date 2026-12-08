@@ -10,7 +10,10 @@ impl Walk<'_> {
         let id = node.id();
         let ink = self.res.ink_bounds(id)?;
         let world = self.res.world_transform(id)?;
-        let class = self.classes.mint(node.name(), node.kind().default_name());
+        let class = self
+            .file
+            .classes
+            .mint(node.name(), node.kind().default_name());
         // Pictures are linked, so every layer drawing one shares its file.
         let mut linked = HashMap::new();
         let mut files = Vec::new();
@@ -42,7 +45,7 @@ impl Walk<'_> {
         // The layers drawn into the picture are never walked, so their keys go.
         for at in drawn.iter().filter(|d| **d != id) {
             let Some(n) = self.doc.get(*at) else { continue };
-            if motion::scope(self.doc, n, self.shown).screen.is_some() {
+            if motion::scope(self.doc, n, self.file.shown).screen.is_some() {
                 self.report.motion(format!(
                     "{} {}: inside {} {}, drawn as a picture, so its keys are left out",
                     kind_word(n),
@@ -250,8 +253,10 @@ impl Walk<'_> {
                 // is kept.
                 let kind = self.res.used_kind_of(node).clone();
                 let bx = self.box_rect(node);
-                let mut holder =
-                    Element::new("div", self.classes.mint(&format!("{class} box"), "box"));
+                let mut holder = Element::new(
+                    "div",
+                    self.file.classes.mint(&format!("{class} box"), "box"),
+                );
                 let placed = self.place(&mut holder, node, &kind, bx, place);
                 let origin = bx.map(|b| b.origin().to_vec2()).unwrap_or_default();
                 let to_box = Affine::translate(-origin) * world.inverse() * at_ink;
@@ -307,7 +312,10 @@ impl Walk<'_> {
         let bx = self.box_rect(node).or(shared)?;
         if css::is_translation(world) {
             let view = bx + (world.translation() - ink.origin().to_vec2());
-            let class = self.classes.mint(&format!("{} box", node.name()), "box");
+            let class = self
+                .file
+                .classes
+                .mint(&format!("{} box", node.name()), "box");
             let mut holder = Element::new("div", class);
             let placed = self.place(&mut holder, node, &kind, Some(bx), place);
             return Some(Stretching {
@@ -335,7 +343,10 @@ impl Walk<'_> {
             return None;
         }
         let into_own = world.inverse() * Affine::translate(ink.origin().to_vec2());
-        let class = self.classes.mint(&format!("{} box", node.name()), "box");
+        let class = self
+            .file
+            .classes
+            .mint(&format!("{} box", node.name()), "box");
         let mut holder = Element::new("div", class);
         let placed = self.place(&mut holder, node, &kind, Some(bx), place);
         Some(Stretching {

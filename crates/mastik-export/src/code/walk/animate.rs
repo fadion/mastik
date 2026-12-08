@@ -12,7 +12,7 @@ impl Walk<'_> {
     pub(super) fn animate(&mut self, el: &mut Element, node: &Node, placed: Placed, used: bool) {
         use mastik_core::motion::Property;
         let doc = self.doc;
-        let scope = motion::scope(doc, node, self.shown);
+        let scope = motion::scope(doc, node, self.file.shown);
         let who = format!("{} {}", kind_word(node), label(node));
         if let Some(why) = &scope.left_out {
             self.report.motion(format!("{who}: {why}"));
@@ -20,7 +20,7 @@ impl Walk<'_> {
         // An instance root sets the clock its inside plays its main's timeline on.
         let root = component::instance_root(doc, node.id()) == Some(node.id());
         let sets_clock = root
-            && motion::instance_clock(doc, node.id(), self.shown, used).is_some_and(|decls| {
+            && motion::instance_clock(doc, node.id(), self.file.shown, used).is_some_and(|decls| {
                 for (p, v) in decls {
                     el.set(p, v);
                 }
@@ -48,7 +48,7 @@ impl Walk<'_> {
                 .and_then(Node::timeline)
                 .is_some_and(|t| matches!(t.drive, mastik_core::motion::Drive::View(_)))
         };
-        let names_view = match (root, self.shown) {
+        let names_view = match (root, self.file.shown) {
             (true, _) if !used => component::main_of(doc, node.id()),
             (_, Some(shown)) if shown == node.id() => Some(shown),
             _ => None,
@@ -201,8 +201,8 @@ impl Walk<'_> {
                 true => motion::stagger_ms(doc, node.id(), false) as u32,
                 false => 0,
             },
-            switch: match scope.main.is_some() && scope.main == self.shown {
-                true => self.switch.clone(),
+            switch: match scope.main.is_some() && scope.main == self.file.shown {
+                true => self.file.switch.clone(),
                 false => None,
             },
             beside: None,
@@ -968,18 +968,18 @@ impl Walk<'_> {
     ) {
         use mastik_core::motion::Property as P;
         let doc = self.doc;
-        let scope = motion::scope(doc, node, self.shown);
+        let scope = motion::scope(doc, node, self.file.shown);
         let Some(own) = scope.tracks.iter().find(|t| t.property == P::Visible) else {
             return (None, Vec::new(), None);
         };
         let (folded, nodes, apart) =
-            motion::visibility_fold(doc, node, self.shown, &own.value, false, |_| true);
+            motion::visibility_fold(doc, node, self.file.shown, &own.value, false, |_| true);
         (Some(motion::all_shown(&folded)), nodes, apart)
     }
 
     /// Whether a timeline plays a visibility track on `node`.
     pub(super) fn plays_visibility(&self, node: &Node) -> bool {
-        let scope = motion::scope(self.doc, node, self.shown);
+        let scope = motion::scope(self.doc, node, self.file.shown);
         scope.screen.is_some()
             && scope
                 .tracks
@@ -1024,7 +1024,7 @@ impl Walk<'_> {
     /// written as a component, else the top-level frame holding `id`, or `id`
     /// itself outside any.
     pub(super) fn counted(&self, id: NodeId) -> NodeId {
-        if let Some(main) = self.shown {
+        if let Some(main) = self.file.shown {
             return main;
         }
         self.doc
@@ -1040,7 +1040,7 @@ impl Walk<'_> {
         &self,
         node: &Node,
     ) -> Vec<(mastik_core::motion::Property, &'static str)> {
-        let scope = motion::scope(self.doc, node, self.shown);
+        let scope = motion::scope(self.doc, node, self.file.shown);
         match scope.screen {
             Some(_) => {
                 let all: Vec<_> = scope.tracks.iter().chain(&scope.own).copied().collect();

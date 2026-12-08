@@ -148,7 +148,7 @@ enum ParamKind {
     },
 }
 
-/// What [`Walk::bound`] knows of a property while its main is written.
+/// What [`FileCtx::bound`] knows of a property while its main is written.
 #[derive(Clone)]
 struct BoundProp {
     name: String,
@@ -255,7 +255,10 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
         .map(|s| (s.id, names.mint(&format!("text {}", s.name), "text style")))
         .collect();
     let mut walk = Walk {
-        classes: Classes::reserving(text_names.values()),
+        file: FileCtx {
+            classes: Classes::reserving(text_names.values()),
+            ..FileCtx::default()
+        },
         text_names,
         // The page's name, and the component types React and Vue import.
         components: components.then(|| Components {
@@ -397,25 +400,15 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
 struct Walk<'a> {
     doc: &'a Document,
     res: &'a Resolved,
-    /// The classes of the file being written: the page's, or a component's.
-    classes: Classes,
+    file: FileCtx,
     /// Every text style's class name, by style.
     text_names: HashMap<StyleId, String>,
     /// The text styles worn so far, in the order first met.
     text_classes: Vec<(StyleId, Rc<TextClass>)>,
-    /// The elements written around the layer being walked, outermost first.
-    inside: Vec<HtmlElement>,
-    /// Whether the file being written already holds its one `main`.
-    main_written: bool,
     report: Report,
     assets: Vec<(String, Vec<u8>)>,
     tokens: Tokens,
     components: Option<Components>,
-    /// The properties of the main being written as a component, by bound layer.
-    bound: HashMap<NodeId, BoundProp>,
-    /// The shown slots of the main being written, each with what its use
-    /// passes on.
-    forwards: HashMap<NodeId, Vec<Forwarded>>,
     /// [`Self::params`] by owner, and [`Self::why_inline`] by root: both read
     /// only the document and are asked again at every level of a nesting.
     params_memo: RefCell<HashMap<NodeId, Rc<Vec<Param>>>>,
@@ -435,12 +428,6 @@ struct Walk<'a> {
     /// Whether a timeline was, which reduced motion holds where it keeps a
     /// scroll effect.
     scroll_timeline: bool,
-    /// The main whose tree is being written as a component: its tracks play
-    /// on its own timeline, on the clock its use sets.
-    shown: Option<NodeId>,
-    /// How long the shown main's timeline waits for the transition a switch
-    /// to it plays, and the custom property that gates it (`Motion::switch`).
-    switch: Option<(u32, String)>,
     /// Set by a child instance root that sets its own clock and is animated
     /// by an instance's timeline around it: the clock of that timeline, which
     /// the element being built passes down, and the set of properties the root
@@ -449,6 +436,29 @@ struct Walk<'a> {
     /// The strokes whose keyed trim a picture wrote as a dash pattern its
     /// element's `--m-trim-*` reach, by layer and stroke.
     trims_written: Vec<(NodeId, mastik_core::ItemId)>,
+}
+
+/// What belongs to the file being written, the page's or a component's: a
+/// component swaps in its own while it is written.
+#[derive(Default)]
+struct FileCtx {
+    /// The classes of the file being written: the page's, or a component's.
+    classes: Classes,
+    /// The elements written around the layer being walked, outermost first.
+    inside: Vec<HtmlElement>,
+    /// Whether the file being written already holds its one `main`.
+    main_written: bool,
+    /// The properties of the main being written as a component, by bound layer.
+    bound: HashMap<NodeId, BoundProp>,
+    /// The shown slots of the main being written, each with what its use
+    /// passes on.
+    forwards: HashMap<NodeId, Vec<Forwarded>>,
+    /// The main whose tree is being written as a component: its tracks play
+    /// on its own timeline, on the clock its use sets.
+    shown: Option<NodeId>,
+    /// How long the shown main's timeline waits for the transition a switch
+    /// to it plays, and the custom property that gates it (`Motion::switch`).
+    switch: Option<(u32, String)>,
 }
 
 /// The components made so far.
@@ -516,17 +526,13 @@ impl<'a> Walk<'a> {
         Walk {
             doc,
             res,
-            classes: Classes::default(),
+            file: FileCtx::default(),
             text_names: HashMap::new(),
             text_classes: Vec::new(),
-            inside: Vec::new(),
-            main_written: false,
             report: Report::default(),
             assets: Vec::new(),
             tokens: Tokens::new(doc),
             components: None,
-            bound: HashMap::new(),
-            forwards: HashMap::new(),
             params_memo: RefCell::default(),
             inline_memo: RefCell::default(),
             window: None,
@@ -534,8 +540,6 @@ impl<'a> Walk<'a> {
             timelines: Vec::new(),
             scroll_driven: false,
             scroll_timeline: false,
-            shown: None,
-            switch: None,
             parent_clock: None,
             trims_written: Vec::new(),
         }
@@ -550,10 +554,10 @@ impl Walk<'_> {
     fn page_root(&mut self, origins: &[NodeId]) -> Element {
         let (doc, res) = (self.doc, self.res);
         // Each page is a document of its own, holding its own main.
-        self.main_written = false;
+        self.file.main_written = false;
         let view = crate::extent(res, &crate::drawn_origins(doc, origins))
             .unwrap_or(Rect::new(0.0, 0.0, 100.0, 100.0));
-        let mut root = Element::new("div", self.classes.mint("page", "page"));
+        let mut root = Element::new("div", self.file.classes.mint("page", "page"));
         root.set("position", "relative");
         root.set("width", px(view.width()));
         root.set("height", px(view.height()));
@@ -642,6 +646,7 @@ impl Walk<'_> {
         let doc = self.doc;
         let node = doc.get(id)?;
         let shown_by = self
+            .file
             .bound
             .get(&id)
             .filter(|b| b.kind == PropKind::Boolean)
@@ -691,8 +696,8 @@ impl Walk<'_> {
         // that only a report can flag.
         if let Some(i) = used.as_ref().and_then(|u| u.instance.as_ref()) {
             let comps = self.components.as_ref().expect("components are on");
-            let in_link = self.inside.iter().any(|a| a.interactive());
-            let why = if self.inside.contains(&HtmlElement::Button) {
+            let in_link = self.file.inside.iter().any(|a| a.interactive());
+            let why = if self.file.inside.contains(&HtmlElement::Button) {
                 Some(" sits inside a button, which holds only text and pictures")
             } else if in_link && comps.interactive.contains(&i.component) {
                 Some(", which is interactive, sits inside a button or a link")
@@ -710,7 +715,7 @@ impl Walk<'_> {
             }
         }
         if let Some(e) = element {
-            self.inside.push(e);
+            self.file.inside.push(e);
         }
         let used_here = used.is_some();
         let built = match used {
@@ -721,7 +726,7 @@ impl Walk<'_> {
             },
         };
         if element.is_some() {
-            self.inside.pop();
+            self.file.inside.pop();
         }
         let placed = self.placed.take();
         let mut el = built?;

@@ -271,7 +271,10 @@ impl Walk<'_> {
         let doc = self.doc;
         let id = node.id();
         let kind = self.res.used_kind_of(node).clone();
-        let mut el = Element::new("div", self.classes.mint(node.name(), kind.default_name()));
+        let mut el = Element::new(
+            "div",
+            self.file.classes.mint(node.name(), kind.default_name()),
+        );
         let shared = self.shared_box(node, place);
         let bx = self.box_rect(node).or(shared);
         let placed = self.place(&mut el, node, &kind, bx, place);
@@ -347,7 +350,12 @@ impl Walk<'_> {
             }
             NodeKind::Text { .. } => {
                 self.text(&mut el, node, matches!(place, Place::Share { .. }));
-                if let Some(b) = self.bound.get(&id).filter(|b| b.kind == PropKind::Text) {
+                if let Some(b) = self
+                    .file
+                    .bound
+                    .get(&id)
+                    .filter(|b| b.kind == PropKind::Text)
+                {
                     // One value in the first paragraph's style, which is what the
                     // canvas does with a value that is not the main's.
                     if b.styled {
@@ -1053,7 +1061,10 @@ impl Walk<'_> {
                 outline(el, own);
             }
             over.map(|over| {
-                let class = self.classes.mint(&format!("{} stroke", el.class), "stroke");
+                let class = self
+                    .file
+                    .classes
+                    .mint(&format!("{} stroke", el.class), "stroke");
                 let mut e = Element::new("div", class);
                 for (p, v) in [
                     ("position", "absolute"),
@@ -1179,7 +1190,10 @@ impl Walk<'_> {
         {
             self.assets.push((v.src.clone(), bytes.to_vec()));
         }
-        let class = self.classes.mint(&format!("{} video", el.class), "video");
+        let class = self
+            .file
+            .classes
+            .mint(&format!("{} video", el.class), "video");
         let mut video = Element::new("video", class);
         video.attrs = vec![
             ("src", v.src),
@@ -1261,7 +1275,10 @@ impl Walk<'_> {
                 ("fill", rect)
             }
         };
-        let class = self.classes.mint(&format!("{} video box", el.class), "box");
+        let class = self
+            .file
+            .classes
+            .mint(&format!("{} video box", el.class), "box");
         let mut clip = Element::new("div", class);
         whole(&mut clip);
         clip.set("overflow", "hidden");
@@ -1467,12 +1484,12 @@ impl Walk<'_> {
         use HtmlElement as H;
         let offered = mastik_core::element::offered(node.kind())?;
         let e = node.element().filter(|e| offered.contains(e))?;
-        let around = |f: &dyn Fn(HtmlElement) -> bool| self.inside.iter().any(|a| f(*a));
+        let around = |f: &dyn Fn(HtmlElement) -> bool| self.file.inside.iter().any(|a| f(*a));
         let why = if around(&|a| a == H::Button) {
             Some("inside a button, which holds only text and pictures".to_string())
         } else if e.interactive() && around(&|a| a.interactive()) {
             Some("a button or a link cannot sit inside another".into())
-        } else if e == H::Main && self.main_written {
+        } else if e == H::Main && self.file.main_written {
             Some("a page has one main".into())
         } else if e == H::Main && around(&|a| a.bars_main()) {
             Some("the main sits only inside plain boxes".into())
@@ -1492,7 +1509,7 @@ impl Walk<'_> {
             return None;
         }
         if e == H::Main {
-            self.main_written = true;
+            self.file.main_written = true;
         }
         Some(e)
     }
@@ -1510,7 +1527,7 @@ impl Walk<'_> {
             ));
             // A picture holds no layers, so the page's main is still to come.
             if e == H::Main {
-                self.main_written = false;
+                self.file.main_written = false;
             }
             return;
         }
@@ -1560,7 +1577,7 @@ impl Walk<'_> {
             }
             let mut li = Element::new(
                 "li",
-                self.classes.mint(&format!("{} item", e.class), "item"),
+                self.file.classes.mint(&format!("{} item", e.class), "item"),
             );
             li.set("display", "contents");
             li.children.push(Child::Element(e.clone()));

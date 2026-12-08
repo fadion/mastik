@@ -563,11 +563,14 @@ impl Walk<'_> {
         let main = component::main_of(doc, node.id()).expect("checked by why_inline");
         let sig = self.component(main);
         let kind = self.res.used_kind_of(node).clone();
-        let mut el = Element::new("div", self.classes.mint(node.name(), kind.default_name()));
+        let mut el = Element::new(
+            "div",
+            self.file.classes.mint(node.name(), kind.default_name()),
+        );
         let bx = self.box_rect(node);
         let placed = self.place(&mut el, node, &kind, bx, place);
         let mut args = Vec::new();
-        match self.forwards.get(&node.id()).cloned() {
+        match self.file.forwards.get(&node.id()).cloned() {
             // A shown slot passes on the main's own parameters, its value where
             // it differs standing in for one left unset.
             Some(forwarded) => {
@@ -589,6 +592,7 @@ impl Walk<'_> {
             }
         }
         let slot = self
+            .file
             .bound
             .get(&node.id())
             .filter(|b| b.kind == PropKind::Swap)
@@ -638,7 +642,7 @@ impl Walk<'_> {
 
     /// `used` inside an element of class `name` that draws no box.
     pub(super) fn around(&mut self, used: Element, name: &str) -> Element {
-        let mut around = Element::new("div", self.classes.mint(name, name));
+        let mut around = Element::new("div", self.file.classes.mint(name, name));
         around.set("display", "contents");
         around.children.push(Child::Element(Box::new(used)));
         around
@@ -799,17 +803,16 @@ impl Walk<'_> {
         }
 
         // One file's classes across every variant's tree.
-        let classes = std::mem::replace(
-            &mut self.classes,
-            Classes::reserving(self.text_names.values()),
-        );
         // A component is its own file: nothing around its use, and no main yet.
-        let outer_inside = std::mem::take(&mut self.inside);
-        let outer_main = std::mem::replace(&mut self.main_written, false);
-        let outer_bound = std::mem::replace(&mut self.bound, bound);
-        let outer_forwards = std::mem::replace(&mut self.forwards, forwards);
-        let outer_shown = self.shown;
-        let outer_switch = self.switch.take();
+        let outer = std::mem::replace(
+            &mut self.file,
+            FileCtx {
+                classes: Classes::reserving(self.text_names.values()),
+                bound,
+                forwards,
+                ..FileCtx::default()
+            },
+        );
         // The property this component's root sets once switched, which gates
         // the wait of every variant that waits for the switch.
         let switched_by = format!("--m-switched-{}", super::dom::slug(&name));
@@ -831,8 +834,8 @@ impl Walk<'_> {
             // marked set's button or link root is written by `as_element`, but
             // what it is still bars what may sit inside it; any other element
             // is written here, as an unmarked root's is.
-            self.main_written = false;
-            self.shown = Some(*t);
+            self.file.main_written = false;
+            self.file.shown = Some(*t);
             // The default shows on load and an interaction state at once, as
             // the player switches them, with no transition to wait for.
             let after = mastik_core::keying::timeline_of(doc, *t).start
@@ -842,7 +845,7 @@ impl Walk<'_> {
                     .get(*at)
                     .is_some_and(|v| ties.contains_key(v))
             });
-            self.switch = match *t != default && after && !state && switch_ms > 0 {
+            self.file.switch = match *t != default && after && !state && switch_ms > 0 {
                 true => {
                     waits = true;
                     Some((switch_ms, switched_by.clone()))
@@ -855,12 +858,12 @@ impl Walk<'_> {
                     .or_else(|| self.element_of(node)),
                 None => self.element_of(node),
             };
-            self.inside.extend(element);
+            self.file.inside.extend(element);
             let mut root = self.css_element(node, Place::Root);
             if let Some(placed) = self.placed.take() {
                 self.animate(&mut root, node, placed, false);
             }
-            self.inside.clear();
+            self.file.inside.clear();
             if let Some(e) = element.filter(|e| marked.is_none() || !e.interactive()) {
                 self.write_element(&mut root, node, e);
             }
@@ -898,10 +901,6 @@ impl Walk<'_> {
             });
         }
         bodies.rotate_left(1);
-        self.bound = outer_bound;
-        self.forwards = outer_forwards;
-        self.shown = outer_shown;
-        self.switch = outer_switch;
         // Every tree's layers keyed as the default's counterparts.
         if let Some((last, others)) = bodies.split_last_mut() {
             for b in others {
@@ -917,7 +916,7 @@ impl Walk<'_> {
                     rest,
                     ties,
                 };
-                super::states::write(bodies, &m, &mut self.classes, &mut self.report)
+                super::states::write(bodies, &m, &mut self.file.classes, &mut self.report)
             }
             None => {
                 let whens: Vec<When> = bodies.iter().map(|b| b.when.clone()).collect();
@@ -929,7 +928,7 @@ impl Walk<'_> {
                     .collect();
                 let mut bodies = merged.bodies;
                 if let Some((_, one)) = bodies.last_mut() {
-                    motion::split_roots(one, &joined, &mut self.classes);
+                    motion::split_roots(one, &joined, &mut self.file.classes);
                 }
                 bodies
             }
@@ -1005,9 +1004,7 @@ impl Walk<'_> {
                 root.switched = Some((switched_by.clone(), choices.clone()));
             }
         }
-        self.classes = classes;
-        self.inside = outer_inside;
-        self.main_written = outer_main;
+        self.file = outer;
 
         // Pushed once finished, so after the components it uses.
         let comps = self.components.as_mut().expect("components are on");
