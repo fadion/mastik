@@ -30,6 +30,7 @@ mod clipboard;
 mod commit;
 mod frame;
 mod lifecycle;
+mod state;
 mod status_bar;
 mod top_bar;
 mod verbs;
