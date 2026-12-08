@@ -22,6 +22,7 @@ mod nodes;
 mod ops;
 use nodes::NodeTable;
 
+pub(crate) use apply::tree_rules;
 pub use ids::{minted_ids, remap_subtree, reserve_existing_ids};
 
 /// What a page without its own ground is drawn on outside the app — the CLI,

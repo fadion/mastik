@@ -1550,17 +1550,11 @@ fn verify_integrity(
         )));
     }
 
-    // The component rules (§15 D978), after the tree is known to be a tree: the
-    // ancestor walks in `component::check` assume parents resolve and end. A link
-    // to nothing is refused, since dropping it would silently detach an instance.
-    crate::component::check(nodes)
-        .map_err(|(id, rule)| IoError::Integrity(format!("node {id:?} {rule}")))?;
-    // And the vault's (§15 D1012), `Document::apply`'s post-condition at this door.
-    crate::kit::check(nodes, vault)
-        .map_err(|(id, rule)| IoError::Integrity(format!("node {id:?} {rule}")))?;
-    // And where a chart may sit; a guide on a chart is refused with the guides.
-    crate::chart::check(nodes, vault, [])
-        .map_err(|(id, rule)| IoError::Integrity(format!("node {id:?} {rule}")))?;
+    // `Document::apply`'s whole-tree rules, after the tree is known to be a tree:
+    // their ancestor walks assume parents resolve and end. A link to nothing is
+    // refused, since dropping it would silently detach an instance. A guide on a
+    // chart is refused with the guides.
+    crate::document::tree_rules(nodes, vault, []).map_err(|b| IoError::Integrity(b.to_string()))?;
 
     Ok(())
 }

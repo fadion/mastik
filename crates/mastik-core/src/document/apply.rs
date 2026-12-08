@@ -90,17 +90,16 @@ impl Document {
             }
         }
 
-        // The component rules (§15 D978): every link resolves, a main is a frame
-        // or a group outside any main or instance, an instance's nodes belong to
-        // it, no main holds an instance of itself. Over the whole document rather
-        // than `dirty`, because a delete dirties the deleted node, not the
-        // instance pointing at it (`component::check`).
-        crate::component::check(&self.nodes).map_err(|(id, rule)| OpError::BadLink(id, rule))?;
-
-        // Where a chart may sit, over the whole document for the same reason.
-        crate::chart::check(&self.nodes, self.vault, self.guides.iter().map(|g| g.owner))
-            .map_err(|(id, rule)| OpError::ChartPlacement(id, rule))?;
-        // And where a list may stand, the same way.
+        // The components', charts' and vault's rules, which the loader holds a
+        // file to as well.
+        tree_rules(&self.nodes, self.vault, self.guides.iter().map(|g| g.owner)).map_err(|b| {
+            match b {
+                TreeBreak::Link(id, rule) => OpError::BadLink(id, rule),
+                TreeBreak::Chart(id, rule) => OpError::ChartPlacement(id, rule),
+                TreeBreak::Vault(id, rule) => OpError::Vault(id, rule),
+            }
+        })?;
+        // Where a list may stand, over the whole document the same way.
         if let Some(id) = crate::list::misplaced(&self.nodes, self.vault).first() {
             return Err(OpError::ListPlacement(*id));
         }
@@ -116,12 +115,6 @@ impl Document {
                 return Err(OpError::DataSetRead(*id));
             }
         }
-
-        // The vault's rules (§15 D1012): an origin on every vault node and on
-        // nothing else, a main or a set at each of its children. After the last op
-        // for the guide owners' reason — vendoring opens the vault, then inserts.
-        crate::kit::check(&self.nodes, self.vault)
-            .map_err(|(id, rule)| OpError::Vault(id, rule))?;
 
         // The variables rules (§5.3f): every binding resolves to a variable of its
         // kind, every variable has a cell in every mode, no alias loops, a mode set
@@ -648,6 +641,46 @@ impl Document {
             }),
         }
     }
+}
+
+/// A whole-tree rule a document breaks, at the node that breaks it.
+pub(crate) enum TreeBreak {
+    Link(NodeId, crate::component::LinkRule),
+    Chart(NodeId, crate::chart::PlacementRule),
+    Vault(NodeId, crate::kit::VaultRule),
+}
+
+impl std::fmt::Display for TreeBreak {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TreeBreak::Link(id, rule) => write!(f, "node {id:?} {rule}"),
+            TreeBreak::Chart(id, rule) => write!(f, "node {id:?} {rule}"),
+            TreeBreak::Vault(id, rule) => write!(f, "node {id:?} {rule}"),
+        }
+    }
+}
+
+/// The rules over the whole tree that both [`Document::apply`] (after the last
+/// op) and the loader hold a document to, in one list so neither door misses
+/// one:
+/// - the components': every link resolves, a main is a frame or a group outside
+///   any main or instance, an instance's nodes belong to it, no main holds an
+///   instance of itself;
+/// - where a chart may sit, and no guide in `guide_owners` on one of its parts;
+/// - the vault's: an origin on every vault node and on nothing else, a main or
+///   a set at each of its children.
+///
+/// Whole-document rather than over the dirtied nodes, because a write dirties
+/// the node it writes, not the instance or chart below it that it breaks.
+pub(crate) fn tree_rules(
+    nodes: &FxHashMap<NodeId, crate::node::Node>,
+    vault: Option<NodeId>,
+    guide_owners: impl IntoIterator<Item = NodeId>,
+) -> Result<(), TreeBreak> {
+    crate::component::check(nodes).map_err(|(id, rule)| TreeBreak::Link(id, rule))?;
+    crate::chart::check(nodes, vault, guide_owners)
+        .map_err(|(id, rule)| TreeBreak::Chart(id, rule))?;
+    crate::kit::check(nodes, vault).map_err(|(id, rule)| TreeBreak::Vault(id, rule))
 }
 
 /// A transaction being applied in place ([`Document::apply`]). Dropped without
