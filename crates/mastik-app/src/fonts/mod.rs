@@ -38,8 +38,11 @@ use std::time::SystemTime;
 
 use mastik_core::fallback_fonts::{Subset, subset_alias};
 
+mod cache;
 mod preview;
 mod queue;
+
+use cache::{families_over_budget, touch, trim_font_cache};
 
 pub use preview::FontPreviews;
 use queue::{Job, Queue};
@@ -1536,32 +1539,6 @@ impl FontService {
     }
 }
 
-/// Which of `candidates` — `(touched, bytes, family)` — to un-register, to get
-/// `total` bytes back under [`PREVIEW_BYTES`] without taking the count below
-/// [`PREVIEW_FLOOR`]. Oldest-drawn first.
-///
-/// Split out from [`FontService::trim_previews`] so the policy can be tested
-/// without building a `FontService`.
-fn families_over_budget(
-    mut candidates: Vec<(u64, usize, String)>,
-    mut total: usize,
-) -> Vec<String> {
-    // `touched` leads, so the sort is LRU order; the rest only make ties
-    // deterministic.
-    candidates.sort_unstable();
-    let mut held = candidates.len();
-    let mut drop = Vec::new();
-    for (_, bytes, family) in candidates {
-        if total <= PREVIEW_BYTES || held <= PREVIEW_FLOOR {
-            break;
-        }
-        total = total.saturating_sub(bytes);
-        held -= 1;
-        drop.push(family);
-    }
-    drop
-}
-
 /// The families the picker lists: one name per face, the first, which `fontdb`
 /// sets to the English one. A face also carries its name in other languages
 /// (macOS's system font has dozens), and each would be a row of its own; those
@@ -1659,65 +1636,6 @@ fn spawn_catalog(
         }
     });
     rx
-}
-
-/// Which of `candidates` — `(used, bytes, path)` — to delete, to get `total` bytes
-/// back under `budget`. Least recently used first.
-///
-/// `budget` is a parameter so a test need not write 256 MB. Split out from
-/// [`trim_font_cache`] so the policy can be tested without a real directory.
-///
-/// No floor, unlike [`families_over_budget`]: this runs once at startup with
-/// nothing on screen, so there is nothing to thrash against.
-fn files_over_budget(
-    mut candidates: Vec<(SystemTime, u64, PathBuf)>,
-    mut total: u64,
-    budget: u64,
-) -> Vec<PathBuf> {
-    // `used` leads, so the sort is LRU order; the rest only make ties
-    // deterministic.
-    candidates.sort_unstable();
-    let mut drop = Vec::new();
-    for (_, bytes, path) in candidates {
-        if total <= budget {
-            break;
-        }
-        total = total.saturating_sub(bytes);
-        drop.push(path);
-    }
-    drop
-}
-
-/// Delete the least recently used cached faces until the directory is back under
-/// [`FONT_CACHE_BYTES`].
-///
-/// Run once, off the startup path, which is what makes the missing floor safe (see
-/// [`files_over_budget`]).
-///
-/// "Least recently used" rests on the mtime: [`load_face`] touches the file on a
-/// cache hit, so the stamp means "last wanted". Subdirectories and unreadable
-/// entries are skipped; they are not this function's to delete.
-fn trim_font_cache(dir: &Path, budget: u64) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let (mut total, mut candidates) = (0_u64, Vec::new());
-    for entry in entries.flatten() {
-        let Ok(meta) = entry.metadata() else { continue };
-        if !meta.is_file() {
-            continue;
-        }
-        // An unknown mtime sorts as the epoch, i.e. goes first (as in `is_fresh`).
-        let used = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-        total += meta.len();
-        candidates.push((used, meta.len(), entry.path()));
-    }
-    if total <= budget {
-        return;
-    }
-    for path in files_over_budget(candidates, total, budget) {
-        let _ = std::fs::remove_file(path);
-    }
 }
 
 impl Drop for FontService {
@@ -1974,19 +1892,6 @@ fn sfnt_from(raw: Vec<u8>) -> Option<Vec<u8>> {
     is_sfnt(&bytes).then_some(bytes)
 }
 
-/// Stamp a cached face as used now, so [`trim_font_cache`]'s "oldest first" means
-/// least recently *wanted* rather than first downloaded.
-///
-/// Opened for writing because `File::set_modified` needs write access on Windows;
-/// `write(true)` alone does not truncate. Every failure is ignored: an untouched
-/// file is evicted a little early, costing one re-download.
-fn touch(path: &Path) {
-    let _ = std::fs::OpenOptions::new()
-        .write(true)
-        .open(path)
-        .and_then(|f| f.set_modified(SystemTime::now()));
-}
-
 /// The one agent every request in this process goes through, with deadlines on
 /// it.
 ///
@@ -2150,6 +2055,7 @@ fn is_sfnt(bytes: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::cache::files_over_budget;
     use super::*;
 
     /// A malformed woff2 (one table declaring `origLength` 1,000,000) is a failed
