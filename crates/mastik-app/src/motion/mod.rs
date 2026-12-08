@@ -394,6 +394,66 @@ enum Handled {
     Fields,
 }
 
+/// What [`rewrite`] adds as it reads each layer: the operations after the edit's
+/// own, which part of each layer's edit it took over, and the properties keyed.
+#[derive(Default)]
+struct Out {
+    extra: Vec<Operation>,
+    handled: Vec<(NodeId, Handled)>,
+    keyed: Vec<(NodeId, Property)>,
+}
+
+impl Out {
+    /// Note `p` of `id` keyed, once.
+    fn key(&mut self, id: NodeId, p: Property) {
+        if !self.keyed.contains(&(id, p)) {
+            self.keyed.push((id, p));
+        }
+    }
+}
+
+/// One layer [`rewrite`] keys, as the playhead draws it: its tracks' owner side,
+/// its own pose, the other owner's part, and what is drawn of both.
+struct Layer<'a> {
+    doc: &'a Document,
+    cx: Ctx,
+    id: NodeId,
+    n: &'a mastik_core::Node,
+    bp: bool,
+    old: Pose,
+    other: Pose,
+    shown: Pose,
+    /// Auto-key may make a track here: off the design time, and not where code
+    /// export could not play it.
+    may_new: bool,
+}
+
+impl Layer<'_> {
+    /// `tracks` has a track of `p` on this layer's owner side.
+    fn has(&self, tracks: &[Keyed<Track>], p: Property) -> bool {
+        tracks
+            .iter()
+            .any(|t| t.property == p && t.by_parent == self.bp)
+    }
+
+    /// Auto-key may make a track of `p` here.
+    fn may(&self, p: Property) -> bool {
+        self.may_new && keying::keyable(self.doc, self.id, p).is_ok()
+    }
+}
+
+/// How a resize at the playhead keys: turned to scale where scale is keyed (or
+/// Auto-key may key it) and the header's toggle says so, else width and height
+/// where they have a track or, with the toggle on size, where Auto-key may make
+/// one.
+#[derive(Clone, Copy)]
+struct Resize {
+    /// The box before and after, when the edit resizes the layer.
+    size: Option<(Rect, Rect)>,
+    to_scale: Option<(Rect, Rect)>,
+    keys: bool,
+}
+
 /// The layer whose absolute fields `op` writes (`keying::Fields::with`'s
 /// operations): opacity, visibility, fills, strokes, effects, size or corners.
 fn field_op(op: &Operation) -> Option<NodeId> {
@@ -630,12 +690,9 @@ pub(crate) fn rewrite(
     }
     let at = f64::from(cx.at);
     let new_tracks_allowed = cx.auto_key && cx.at != cx.design_ms;
-    let mut out: Vec<Operation> = Vec::new();
-    let mut extra: Vec<Operation> = Vec::new();
-    let mut keyed: Vec<(NodeId, Property)> = Vec::new();
     // Per layer: its transform rewritten, its resize turned to scale, its
     // absolute fields rewritten.
-    let mut handled: Vec<(NodeId, Handled)> = Vec::new();
+    let mut out = Out::default();
     for &id in &touched {
         let Some(n) = doc.get(id) else { continue };
         let bp = keying::by_parent_in(doc, id, cx.owner);
@@ -650,225 +707,46 @@ pub(crate) fn rewrite(
         other.offset += along.0;
         other.rotation += along.1;
         let shown = old.combine(&other);
-        let has = |tracks: &[Keyed<Track>], p: Property| {
-            tracks.iter().any(|t| t.property == p && t.by_parent == bp)
-        };
         // Auto-key makes no track code export could not play: a mask, or a
         // layer it draws inside one picture.
         let exported =
             !new_tracks_allowed || mastik_export::code::motion_blocker(doc, res, id).is_none();
-        let may =
-            |p: Property| new_tracks_allowed && exported && keying::keyable(doc, id, p).is_ok();
-        let mut changed_props: Vec<Property> = Vec::new();
+        let l = Layer {
+            doc,
+            cx,
+            id,
+            n,
+            bp,
+            old,
+            other,
+            shown,
+            may_new: new_tracks_allowed && exported,
+        };
 
         // The transform, a resize at the playhead included.
         let new_t = tx.0.iter().rev().find_map(|op| match op {
             Operation::SetTransform { id: i, transform } if *i == id => Some(*transform),
             _ => None,
         });
-        let size = resized(doc, res, id, &tx);
-        let scale_keyed = has(&tracks, Property::ScaleX)
-            || has(&tracks, Property::ScaleY)
-            || may(Property::ScaleX);
-        let to_scale = size.filter(|_| cx.resize_scale && cx.at != cx.design_ms && scale_keyed);
-        // Otherwise a resize keys width and height where they have a track, or,
-        // with the header's resize toggle on size, where Auto-key may make one.
-        let size_keys = size.is_some()
-            && to_scale.is_none()
-            && (has(&tracks, Property::Width)
-                || has(&tracks, Property::Height)
-                || (!cx.resize_scale && may(Property::Width)));
-        if new_t.is_some() || size.is_some() {
-            let design = n.transform();
-            let pivot = keying::pivot_of(doc, res, id);
-            let edited = new_t.unwrap_or(design);
-            let delta = edited * design.inverse();
-            let target = delta * mastik_core::motion::compose(design, pivot, &shown);
-            // Size keyed off the design time leaves the design's box, and its
-            // pivot, as they are.
-            let keeps_box = size_keys && cx.at != cx.design_ms;
-            // The point the drawn layer turns about, after the edit.
-            let (pp, ratio) = match (to_scale, size) {
-                (Some((o, nw)), _) => {
-                    let r = Vec2::new(
-                        nw.width() / o.width().max(1e-9),
-                        nw.height() / o.height().max(1e-9),
-                    );
-                    let p = Point::new(
-                        nw.x0 + (pivot.x - o.x0) * r.x,
-                        nw.y0 + (pivot.y - o.y0) * r.y,
-                    );
-                    (p, r)
-                }
-                (None, Some((_, nw))) if !keeps_box => (
-                    mastik_core::geometry::pivot_point(n.pivot(), nw),
-                    Vec2::new(1.0, 1.0),
-                ),
-                (None, _) => (pivot, Vec2::new(1.0, 1.0)),
-            };
-            let angle_d = Orientation::of(design).angle;
-            let [a, b, c, d, _, _] = design.as_coeffs();
-            let rest = Affine::rotate(-angle_d) * Affine::new([a, b, c, d, 0.0, 0.0]);
-            let theta = Orientation::of(target).angle;
-            let [ta, tb, tc, td, _, _] = target.as_coeffs();
-            let s =
-                Affine::rotate(-theta) * Affine::new([ta, tb, tc, td, 0.0, 0.0]) * rest.inverse();
-            let [sa, _, _, sd, _, _] = s.as_coeffs();
-            // With a resize turned to scale, the box keeps its design size.
-            let (sa, sd) = match to_scale {
-                Some(_) => (sa * ratio.x, sd * ratio.y),
-                None => (sa, sd),
-            };
-            let q = target * pp;
-            let anchor = design * if to_scale.is_some() { pivot } else { pp };
-            // What is drawn, less the other owner's part: offsets and turns add,
-            // scales multiply (`Pose::combine`).
-            let off = q - anchor - other.offset;
-            let rot = nearest_turn(
-                (theta - angle_d).to_degrees() - other.rotation,
-                old.rotation,
-            );
-            let (sa, sd) = (sa / other.scale.x.max(1e-9), sd / other.scale.y.max(1e-9));
-            for (p, v, was) in [
-                (Property::X, off.x, old.offset.x),
-                (Property::Y, off.y, old.offset.y),
-                (Property::Rotation, rot, old.rotation),
-                (Property::ScaleX, sa, old.scale.x),
-                (Property::ScaleY, sd, old.scale.y),
-            ] {
-                if (v - was).abs() < 1e-6 || !(has(&tracks, p) || may(p)) {
-                    continue;
-                }
-                let neutral = p.neutral().unwrap_or(0.0);
-                set_key(
-                    &mut tracks,
-                    ids,
-                    (p, bp),
-                    (cx.at, Value::Number(v)),
-                    (cx.design_ms, Value::Number(neutral)),
-                );
-                changed_props.push(p);
-            }
-            keying::normalize(&mut tracks, cx.design_ms, bp);
-            // The design that draws `target` under the final pose.
-            let fin = pose(&tracks, bp, at).combine(&other);
-            // A resize turned to scale keeps the design's box, and its pivot.
-            let new_pivot = if to_scale.is_some() { pivot } else { pp };
-            let angle_new = theta - fin.rotation.to_radians();
-            let new_anchor = q - fin.offset;
-            let new_design = Affine::translate(new_anchor.to_vec2())
-                * Affine::rotate(angle_new)
-                * rest
-                * Affine::translate(-new_pivot.to_vec2());
-            let same = new_design
-                .as_coeffs()
-                .iter()
-                .zip(design.as_coeffs())
-                .all(|(x, y)| (x - y).abs() < 1e-9);
-            if !same {
-                extra.push(Operation::SetTransform {
-                    id,
-                    transform: new_design,
-                });
-            }
-            handled.push((id, Handled::Transform));
-            if to_scale.is_some() {
-                handled.push((id, Handled::Size));
-            }
+        let resize = rewrite_resize(&l, res, &tx, &tracks);
+        if new_t.is_some() || resize.size.is_some() {
+            rewrite_transform(&l, res, ids, &mut tracks, new_t, resize, &mut out);
         }
-
-        // The absolute fields the edit writes: each compared with what is drawn
-        // and keyed where it differs, the design kept at its design-time value.
-        let ops: Vec<Operation> =
-            tx.0.iter()
-                .filter(|op| field_op(op) == Some(id))
-                .filter(|op| to_scale.is_none() || !(is_size(op) || scales_with_box(doc, id, op)))
-                .cloned()
-                .collect();
-        if !ops.is_empty() {
-            let base = keying::Fields::of(n);
-            let edited = base.clone().with(id, &ops);
-            let mut opacity_design = None;
-            let mut design_values: Vec<(Property, Value)> = Vec::new();
-            let mut any = false;
-            for p in written_properties(id, &ops, &edited) {
-                let Some(v) = edited.design_value(p) else {
-                    continue;
-                };
-                let committed = base.design_value(p);
-                let drawn = match p {
-                    Property::Opacity => shown.opacity.map(Value::Number),
-                    _ => shown.values.iter().find(|(q, _)| *q == p).map(|(_, v)| *v),
-                };
-                let differs = !same_value(drawn.or(committed), v);
-                let sized = matches!(p, Property::Width | Property::Height);
-                // A size the resize turned to scale, or left to the design.
-                if sized && !size_keys {
-                    continue;
-                }
-                // The other owner's own property, which this timeline may not key.
-                let theirs = !p.combines() && other.values.iter().any(|(q, _)| *q == p);
-                let new_track = differs && may(p) && !(sized && cx.resize_scale);
-                if theirs || !(has(&tracks, p) || new_track) {
-                    continue;
-                }
-                if differs {
-                    // Keyed as the scope's factor of what the other owner draws.
-                    let mine = match (p, v, other.opacity) {
-                        (Property::Opacity, Value::Number(o), Some(m)) if m > 1e-9 => {
-                            Value::Number(o / m)
-                        }
-                        _ => v,
-                    };
-                    let mine = match (mine, p.range()) {
-                        (Value::Number(x), Some(r)) => Value::Number(x.clamp(*r.start(), *r.end())),
-                        (m, _) => m,
-                    };
-                    set_key(
-                        &mut tracks,
-                        ids,
-                        (p, bp),
-                        (cx.at, mine),
-                        (cx.design_ms, committed.unwrap_or(v)),
-                    );
-                    changed_props.push(p);
-                }
-                let design = tracks
-                    .iter()
-                    .find(|t| t.property == p && t.by_parent == bp)
-                    .map(|t| sample_in_range(t, f64::from(cx.design_ms)))
-                    .or(committed)
-                    .unwrap_or(v);
-                match (p, design) {
-                    (Property::Opacity, Value::Number(o)) => opacity_design = Some(o),
-                    _ => design_values.push((p, design)),
-                }
-                any = true;
-            }
-            if any {
-                let fix = keying::value_ops(id, &edited, opacity_design, &design_values);
-                let design = edited.clone().with(id, &fix);
-                extra.extend(field_diff(id, &base, &design));
-                handled.push((id, Handled::Fields));
-            }
-        }
+        rewrite_fields(&l, ids, &mut tracks, &tx, resize, &mut out);
 
         if tracks != all {
-            extra.push(Operation::SetTracks { id, tracks });
-        }
-        for p in changed_props {
-            if !keyed.contains(&(id, p)) {
-                keyed.push((id, p));
-            }
+            out.extra.push(Operation::SetTracks { id, tracks });
         }
     }
     // A resize turned to scale: the box and what scaled with it.
+    let handled = &out.handled;
     let scaled = |op: &Operation| {
         handled.iter().any(|(id, h)| {
             *h == Handled::Size
                 && ((is_size(op) && field_op(op) == Some(*id)) || scales_with_box(doc, *id, op))
         })
     };
+    let mut ops: Vec<Operation> = Vec::new();
     for op in tx.0 {
         let dropped = scaled(&op)
             || match &op {
@@ -879,13 +757,255 @@ pub(crate) fn rewrite(
                 }),
             };
         if !dropped {
-            out.push(op);
+            ops.push(op);
         }
     }
-    out.extend(extra);
+    ops.extend(out.extra);
     Rewritten {
-        tx: Transaction(out),
-        keyed,
+        tx: Transaction(ops),
+        keyed: out.keyed,
+    }
+}
+
+/// The resize `tx` makes of `l`'s layer, and how it keys.
+fn rewrite_resize(
+    l: &Layer<'_>,
+    res: &Resolved,
+    tx: &Transaction,
+    tracks: &[Keyed<Track>],
+) -> Resize {
+    let (doc, cx, id) = (l.doc, l.cx, l.id);
+    let has = |tracks: &[Keyed<Track>], p: Property| l.has(tracks, p);
+    let may = |p: Property| l.may(p);
+    let size = resized(doc, res, id, tx);
+    let scale_keyed =
+        has(tracks, Property::ScaleX) || has(tracks, Property::ScaleY) || may(Property::ScaleX);
+    let to_scale = size.filter(|_| cx.resize_scale && cx.at != cx.design_ms && scale_keyed);
+    // Otherwise a resize keys width and height where they have a track, or,
+    // with the header's resize toggle on size, where Auto-key may make one.
+    let keys = size.is_some()
+        && to_scale.is_none()
+        && (has(tracks, Property::Width)
+            || has(tracks, Property::Height)
+            || (!cx.resize_scale && may(Property::Width)));
+    Resize {
+        size,
+        to_scale,
+        keys,
+    }
+}
+
+/// `l`'s transform edit `new_t` (or its design transform under a resize), read
+/// as the change it makes to the committed layer applied to the layer as drawn:
+/// keyed on X, Y, rotation and scale where they have or may make a track, and
+/// the design rewritten to draw the same under the new pose.
+fn rewrite_transform(
+    l: &Layer<'_>,
+    res: &Resolved,
+    ids: &mut mastik_core::IdSource,
+    tracks: &mut Vec<Keyed<Track>>,
+    new_t: Option<Affine>,
+    resize: Resize,
+    out: &mut Out,
+) {
+    let (doc, cx, id, n, bp) = (l.doc, l.cx, l.id, l.n, l.bp);
+    let (old, other) = (&l.old, &l.other);
+    let at = f64::from(cx.at);
+    let has = |tracks: &[Keyed<Track>], p: Property| l.has(tracks, p);
+    let may = |p: Property| l.may(p);
+    let Resize {
+        size,
+        to_scale,
+        keys: size_keys,
+    } = resize;
+    let design = n.transform();
+    let pivot = keying::pivot_of(doc, res, id);
+    let edited = new_t.unwrap_or(design);
+    let delta = edited * design.inverse();
+    let target = delta * mastik_core::motion::compose(design, pivot, &l.shown);
+    // Size keyed off the design time leaves the design's box, and its
+    // pivot, as they are.
+    let keeps_box = size_keys && cx.at != cx.design_ms;
+    // The point the drawn layer turns about, after the edit.
+    let (pp, ratio) = match (to_scale, size) {
+        (Some((o, nw)), _) => {
+            let r = Vec2::new(
+                nw.width() / o.width().max(1e-9),
+                nw.height() / o.height().max(1e-9),
+            );
+            let p = Point::new(
+                nw.x0 + (pivot.x - o.x0) * r.x,
+                nw.y0 + (pivot.y - o.y0) * r.y,
+            );
+            (p, r)
+        }
+        (None, Some((_, nw))) if !keeps_box => (
+            mastik_core::geometry::pivot_point(n.pivot(), nw),
+            Vec2::new(1.0, 1.0),
+        ),
+        (None, _) => (pivot, Vec2::new(1.0, 1.0)),
+    };
+    let angle_d = Orientation::of(design).angle;
+    let [a, b, c, d, _, _] = design.as_coeffs();
+    let rest = Affine::rotate(-angle_d) * Affine::new([a, b, c, d, 0.0, 0.0]);
+    let theta = Orientation::of(target).angle;
+    let [ta, tb, tc, td, _, _] = target.as_coeffs();
+    let s = Affine::rotate(-theta) * Affine::new([ta, tb, tc, td, 0.0, 0.0]) * rest.inverse();
+    let [sa, _, _, sd, _, _] = s.as_coeffs();
+    // With a resize turned to scale, the box keeps its design size.
+    let (sa, sd) = match to_scale {
+        Some(_) => (sa * ratio.x, sd * ratio.y),
+        None => (sa, sd),
+    };
+    let q = target * pp;
+    let anchor = design * if to_scale.is_some() { pivot } else { pp };
+    // What is drawn, less the other owner's part: offsets and turns add,
+    // scales multiply (`Pose::combine`).
+    let off = q - anchor - other.offset;
+    let rot = nearest_turn(
+        (theta - angle_d).to_degrees() - other.rotation,
+        old.rotation,
+    );
+    let (sa, sd) = (sa / other.scale.x.max(1e-9), sd / other.scale.y.max(1e-9));
+    for (p, v, was) in [
+        (Property::X, off.x, old.offset.x),
+        (Property::Y, off.y, old.offset.y),
+        (Property::Rotation, rot, old.rotation),
+        (Property::ScaleX, sa, old.scale.x),
+        (Property::ScaleY, sd, old.scale.y),
+    ] {
+        if (v - was).abs() < 1e-6 || !(has(tracks, p) || may(p)) {
+            continue;
+        }
+        let neutral = p.neutral().unwrap_or(0.0);
+        set_key(
+            tracks,
+            ids,
+            (p, bp),
+            (cx.at, Value::Number(v)),
+            (cx.design_ms, Value::Number(neutral)),
+        );
+        out.key(id, p);
+    }
+    keying::normalize(tracks, cx.design_ms, bp);
+    // The design that draws `target` under the final pose.
+    let fin = pose(tracks, bp, at).combine(other);
+    // A resize turned to scale keeps the design's box, and its pivot.
+    let new_pivot = if to_scale.is_some() { pivot } else { pp };
+    let angle_new = theta - fin.rotation.to_radians();
+    let new_anchor = q - fin.offset;
+    let new_design = Affine::translate(new_anchor.to_vec2())
+        * Affine::rotate(angle_new)
+        * rest
+        * Affine::translate(-new_pivot.to_vec2());
+    let same = new_design
+        .as_coeffs()
+        .iter()
+        .zip(design.as_coeffs())
+        .all(|(x, y)| (x - y).abs() < 1e-9);
+    if !same {
+        out.extra.push(Operation::SetTransform {
+            id,
+            transform: new_design,
+        });
+    }
+    out.handled.push((id, Handled::Transform));
+    if to_scale.is_some() {
+        out.handled.push((id, Handled::Size));
+    }
+}
+
+/// The absolute fields `tx` writes of `l`'s layer: each compared with what is
+/// drawn and keyed where it differs, the design kept at its design-time value.
+fn rewrite_fields(
+    l: &Layer<'_>,
+    ids: &mut mastik_core::IdSource,
+    tracks: &mut Vec<Keyed<Track>>,
+    tx: &Transaction,
+    resize: Resize,
+    out: &mut Out,
+) {
+    let (doc, cx, id, n, bp) = (l.doc, l.cx, l.id, l.n, l.bp);
+    let (shown, other) = (&l.shown, &l.other);
+    let has = |tracks: &[Keyed<Track>], p: Property| l.has(tracks, p);
+    let may = |p: Property| l.may(p);
+    let Resize {
+        to_scale,
+        keys: size_keys,
+        ..
+    } = resize;
+    let ops: Vec<Operation> =
+        tx.0.iter()
+            .filter(|op| field_op(op) == Some(id))
+            .filter(|op| to_scale.is_none() || !(is_size(op) || scales_with_box(doc, id, op)))
+            .cloned()
+            .collect();
+    if !ops.is_empty() {
+        let base = keying::Fields::of(n);
+        let edited = base.clone().with(id, &ops);
+        let mut opacity_design = None;
+        let mut design_values: Vec<(Property, Value)> = Vec::new();
+        let mut any = false;
+        for p in written_properties(id, &ops, &edited) {
+            let Some(v) = edited.design_value(p) else {
+                continue;
+            };
+            let committed = base.design_value(p);
+            let drawn = match p {
+                Property::Opacity => shown.opacity.map(Value::Number),
+                _ => shown.values.iter().find(|(q, _)| *q == p).map(|(_, v)| *v),
+            };
+            let differs = !same_value(drawn.or(committed), v);
+            let sized = matches!(p, Property::Width | Property::Height);
+            // A size the resize turned to scale, or left to the design.
+            if sized && !size_keys {
+                continue;
+            }
+            // The other owner's own property, which this timeline may not key.
+            let theirs = !p.combines() && other.values.iter().any(|(q, _)| *q == p);
+            let new_track = differs && may(p) && !(sized && cx.resize_scale);
+            if theirs || !(has(tracks, p) || new_track) {
+                continue;
+            }
+            if differs {
+                // Keyed as the scope's factor of what the other owner draws.
+                let mine = match (p, v, other.opacity) {
+                    (Property::Opacity, Value::Number(o), Some(m)) if m > 1e-9 => {
+                        Value::Number(o / m)
+                    }
+                    _ => v,
+                };
+                let mine = match (mine, p.range()) {
+                    (Value::Number(x), Some(r)) => Value::Number(x.clamp(*r.start(), *r.end())),
+                    (m, _) => m,
+                };
+                set_key(
+                    tracks,
+                    ids,
+                    (p, bp),
+                    (cx.at, mine),
+                    (cx.design_ms, committed.unwrap_or(v)),
+                );
+                out.key(id, p);
+            }
+            let design = tracks
+                .iter()
+                .find(|t| t.property == p && t.by_parent == bp)
+                .map(|t| sample_in_range(t, f64::from(cx.design_ms)))
+                .or(committed)
+                .unwrap_or(v);
+            match (p, design) {
+                (Property::Opacity, Value::Number(o)) => opacity_design = Some(o),
+                _ => design_values.push((p, design)),
+            }
+            any = true;
+        }
+        if any {
+            let fix = keying::value_ops(id, &edited, opacity_design, &design_values);
+            let design = edited.clone().with(id, &fix);
+            out.extra.extend(field_diff(id, &base, &design));
+            out.handled.push((id, Handled::Fields));
+        }
     }
 }
 
