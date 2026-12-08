@@ -4448,7 +4448,7 @@ fn a_numbered_boolean_is_still_renamed_when_its_operation_changes() {
 /// quietly.
 #[test]
 fn a_copied_picture_arrives_in_a_document_that_never_had_it() {
-    use mastik_core::{Fill, ImageEntry, ImageFormat, ImageId, ImageSource, image_brush};
+    use mastik_core::{Fill, ImageEntry, ImageFormat, ImageId, ImageSource, image::image_brush};
 
     let key = ImageId("hash-of-the-photo".to_string());
     let entry = ImageEntry {
@@ -4698,7 +4698,7 @@ fn mask_refuses_a_frame_and_a_booleans_operands() {
 
 /// Put a picture on `id`, so `Paint::image_fill` says yes about it.
 fn make_it_a_picture(f: &mut Fixture, id: NodeId) {
-    use mastik_core::{Fill, ImageEntry, ImageFormat, ImageId, ImageSource, image_brush};
+    use mastik_core::{Fill, ImageEntry, ImageFormat, ImageId, ImageSource, image::image_brush};
     let key = ImageId(format!("photo-{id:?}"));
     f.commit(Transaction(vec![
         Operation::AddImage {

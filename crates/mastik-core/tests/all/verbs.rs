@@ -8,7 +8,7 @@ use mastik_core::peniko::Color;
 use mastik_core::verbs::{self, Ctx, Done, Lent, ParamKind, VerbError};
 use mastik_core::{
     Brush, Document, Fill, Guide, GuideAxis, GuideId, IdSource, ImageEntry, ImageFormat, ImageId,
-    ImageSource, NodeId, NodeKind, Operation, Resolved, Transaction, image_brush,
+    ImageSource, NodeId, NodeKind, Operation, Resolved, Transaction, image::image_brush,
 };
 use serde_json::{Value, json};
 

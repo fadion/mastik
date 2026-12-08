@@ -327,7 +327,7 @@ type Contributions = Box<[[[i64; 3]; 256]; 3]>;
 /// An [`AdjustPipeline`] compiled to lookup tables.
 ///
 /// A memoization of core's function, not a second copy: every number is read out
-/// of the pipeline or produced by [`mastik_core::transfer`]. It exists because one
+/// of the pipeline or produced by [`mastik_core::image::transfer`]. It exists because one
 /// `apply` per pixel is too slow for a scrub, which rebuilds the buffer every
 /// frame; the tables and the dev profile's `opt-level` are separate fixes.
 pub(super) struct AdjustLut {
@@ -363,7 +363,7 @@ impl AdjustLut {
             (contrib, offset)
         });
         let level = |c: &[f32; mastik_core::image::TONE_STEPS], x: f32| {
-            (mastik_core::transfer(c, x) * 255.0 + 0.5) as u8
+            (mastik_core::image::transfer(c, x) * 255.0 + 0.5) as u8
         };
         let curve = p.curve.filter(|_| matrix.is_none()).map(|c| {
             let mut lut = [[0u8; 256]; 3];

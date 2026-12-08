@@ -300,7 +300,7 @@ pub fn crop_after_cut(img: &crate::ImageRef, width: u32, height: u32) -> Option<
         oriented.x1 / nw,
         oriented.y1 / nh,
     );
-    let whole = crate::whole_crop();
+    let whole = crate::image::whole_crop();
     let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
     Some(
         if near(crop.x0, whole.x0)

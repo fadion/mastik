@@ -9,7 +9,7 @@ use mastik_core::peniko::Color;
 use mastik_core::{
     Document, DocumentMeta, Effect, EffectKind, Fill, Filters, GradientBrush, Guide, GuideAxis,
     GuideId, History, IdSource, ImageEntry, ImageFormat, ImageId, ImageSource, NodeId, NodeKind,
-    OpError, Operation, Pivot, Shadow, Stroke, StrokeAlign, Transaction, image_brush,
+    OpError, Operation, Pivot, Shadow, Stroke, StrokeAlign, Transaction, image::image_brush,
     keyed_by_position,
 };
 

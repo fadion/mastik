@@ -477,7 +477,7 @@ impl MastikApp {
                                         if let Some((now, _)) = scale
                                             && crop_pct > 0.0
                                         {
-                                            r.crop = mastik_core::crop_scaled(
+                                            r.crop = mastik_core::image::crop_scaled(
                                                 r.crop,
                                                 now / (crop_pct / 100.0),
                                             );
@@ -578,7 +578,7 @@ impl MastikApp {
                             ) {
                                 reduce = true;
                             }
-                            let uncut = img.crop == mastik_core::whole_crop();
+                            let uncut = img.crop == mastik_core::image::whole_crop();
                             let why_not = if missing {
                                 Some(MISSING)
                             } else if moving {

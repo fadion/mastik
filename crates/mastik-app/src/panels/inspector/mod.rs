@@ -7012,7 +7012,8 @@ mod fill_row_door_tests {
     use mastik_core::kurbo::Size;
     use mastik_core::peniko::Color;
     use mastik_core::{
-        Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Transaction, image_brush,
+        Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Transaction,
+        image::image_brush,
     };
 
     /// A rect whose fills are the given brushes, in order.
@@ -11554,7 +11555,7 @@ mod mixed_spread_tests {
             ops.push(Operation::SetFills {
                 id,
                 fills: mastik_core::keyed_by_position([Fill {
-                    brush: mastik_core::image_brush(image.clone()).into(),
+                    brush: mastik_core::image::image_brush(image.clone()).into(),
                     visible: true,
                 }]),
             });
@@ -11567,7 +11568,7 @@ mod mixed_spread_tests {
             let w = app.session.resolved.world_transform(id).expect("placed");
             (b.size(), w * b.center())
         };
-        let brush = mastik_core::image_brush(image);
+        let brush = mastik_core::image::image_brush(image);
 
         let (_, centre) = size_and_centre(&app, wide);
         app.turn_picture(wide, PaintSlot::Fill(0), &brush, true);
@@ -11695,7 +11696,7 @@ mod mixed_spread_tests {
         app.session.adopt_document(doc, None);
         app.session.selection.set(vec![id]);
 
-        let brush = mastik_core::image_brush(image);
+        let brush = mastik_core::image::image_brush(image);
         assert_eq!(
             app.image_pixels(PaintSlot::Fill(0), &brush),
             Some((4, 3)),
@@ -11872,7 +11873,7 @@ mod slot_decision_tests {
             Operation::SetFills {
                 id,
                 fills: mastik_core::keyed_by_position([Fill {
-                    brush: paint::map_image(&mastik_core::image_brush(image.clone()), |r| {
+                    brush: paint::map_image(&mastik_core::image::image_brush(image.clone()), |r| {
                         *r = picture.clone()
                     })
                     .into(),
@@ -11975,7 +11976,7 @@ mod slot_decision_tests {
         .expect("a rect and an image");
         app.session.adopt_document(doc, None);
         app.session.selection.set(vec![id]);
-        let brush = mastik_core::image_brush(image);
+        let brush = mastik_core::image::image_brush(image);
 
         assert_eq!(
             app.crop_seed(id, PaintSlot::Fill(0), &brush)
@@ -13022,7 +13023,8 @@ mod image_card_tests {
             Operation::SetFills {
                 id: rect,
                 fills: mastik_core::keyed_by_position([mastik_core::Fill {
-                    brush: mastik_core::image_brush(mastik_core::ImageId("a-photo".into())).into(),
+                    brush: mastik_core::image::image_brush(mastik_core::ImageId("a-photo".into()))
+                        .into(),
                     visible: true,
                 }]),
             },

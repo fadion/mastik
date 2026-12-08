@@ -944,7 +944,7 @@ fn resetting_a_copys_photo_fill_takes_its_credit() {
         inserted: "2026-11-08".into(),
     };
     let fills = mastik_core::keyed_by_position([mastik_core::Fill {
-        brush: mastik_core::image_brush(mastik_core::ImageId("sha:p".into())).into(),
+        brush: mastik_core::image::image_brush(mastik_core::ImageId("sha:p".into())).into(),
         visible: true,
     }]);
     assert!(f.app.session.commit(Transaction(vec![
@@ -993,7 +993,7 @@ fn resetting_a_replaced_copy_fill_brings_the_mains_credit_back() {
     };
     let image = |sha: &str| {
         mastik_core::keyed_by_position([mastik_core::Fill {
-            brush: mastik_core::image_brush(mastik_core::ImageId(sha.into())).into(),
+            brush: mastik_core::image::image_brush(mastik_core::ImageId(sha.into())).into(),
             visible: true,
         }])
     };

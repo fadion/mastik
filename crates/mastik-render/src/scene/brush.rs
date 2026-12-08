@@ -61,7 +61,7 @@ pub(super) fn fill_or_placeholder<P: ScenePainter>(
 /// (the SVG writer draws it off the same `missing_placeholder`). Cut to the shape,
 /// not its box.
 pub(super) fn paint_missing<P: ScenePainter>(painter: &mut P, world: Affine, path: &BezPath) {
-    let Some(m) = mastik_core::missing_placeholder(path.bounding_box()) else {
+    let Some(m) = mastik_core::image::missing_placeholder(path.bounding_box()) else {
         return;
     };
     painter.fill_path(

@@ -1016,7 +1016,7 @@ pub(crate) mod tests {
             Operation::SetFills {
                 id: rect,
                 fills: mastik_core::keyed_by_position([Fill {
-                    brush: mastik_core::image_brush(picture).into(),
+                    brush: mastik_core::image::image_brush(picture).into(),
                     visible: true,
                 }]),
             },

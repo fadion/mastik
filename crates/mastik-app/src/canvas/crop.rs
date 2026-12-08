@@ -129,7 +129,7 @@ impl MastikApp {
             return None;
         };
         img.image.fit = mastik_core::ImageFit::Crop;
-        img.image.crop = mastik_core::crop_reframed(start, frame, next);
+        img.image.crop = mastik_core::image::crop_reframed(start, frame, next);
         tx.0.push(Operation::SetFills { id, fills });
         Some(tx)
     }
@@ -240,7 +240,7 @@ impl MastikApp {
         let image = mastik_core::ImageBrush {
             image: mastik_core::ImageRef {
                 fit: mastik_core::ImageFit::Crop,
-                crop: mastik_core::whole_crop(),
+                crop: mastik_core::image::whole_crop(),
                 ..img.image.clone()
             },
             sampler: img.sampler,
@@ -395,7 +395,11 @@ impl MastikApp {
                 grab,
                 grab_world,
             } => (
-                self.crop_tx(id, fill, mastik_core::crop_panned(start, at - grab, frame)),
+                self.crop_tx(
+                    id,
+                    fill,
+                    mastik_core::image::crop_panned(start, at - grab, frame),
+                ),
                 self.gesture_travelled(world_at - grab_world),
             ),
             Drag::CropResize {
@@ -734,7 +738,7 @@ mod crop_click_tests {
 
     use super::*;
     use mastik_core::kurbo::Size;
-    use mastik_core::{Fill, ImageEntry, ImageFit, ImageFormat, ImageSource, image_brush};
+    use mastik_core::{Fill, ImageEntry, ImageFit, ImageFormat, ImageSource, image::image_brush};
 
     /// A 100×100 rect carrying one picture fill, selected, with image editing armed
     /// and the picture's entry in the document (`crop_state` needs its shape).

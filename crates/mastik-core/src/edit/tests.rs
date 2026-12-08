@@ -135,7 +135,8 @@ fn a_crop_cuts_the_stored_pixels_through_the_orientation() {
 /// vault included.
 #[test]
 fn repoint_image_moves_every_layer_onto_the_new_picture() {
-    use crate::{Fill, Stroke, image_brush};
+    use crate::image::image_brush;
+    use crate::{Fill, Stroke};
     let mut ids = crate::IdSource::new(0x2E9);
     let root = ids.mint();
     let mut doc = Document::new(root);
@@ -248,7 +249,7 @@ fn repoint_image_leaves_a_kits_style_alone() {
     let (old, new) = (crate::ImageId("old".into()), crate::ImageId("new".into()));
     let fills = || {
         StyleValue::Fills(crate::keyed_by_position([crate::Fill {
-            brush: crate::image_brush(old.clone()).into(),
+            brush: crate::image::image_brush(old.clone()).into(),
             visible: true,
         }]))
     };
@@ -406,7 +407,8 @@ fn reshape_box_lands_the_box_where_it_was_asked() {
 /// The cropped fill is the first visible image; hidden images and solids are skipped.
 #[test]
 fn the_cropped_fill_is_the_first_visible_image() {
-    use crate::{Fill, Paint, image_brush};
+    use crate::image::image_brush;
+    use crate::{Fill, Paint};
     let img = |v: bool| Fill {
         brush: image_brush(crate::ImageId("a".into())).into(),
         visible: v,
@@ -509,7 +511,7 @@ fn a_crop_drag_leaves_the_photograph_exactly_where_it_was() {
     ] {
         let next = crop_resized(frame, handle, at, limit);
         let after_img = crate::ImageRef {
-            crop: crate::crop_reframed(img.crop, frame, next),
+            crop: crate::image::crop_reframed(img.crop, frame, next),
             ..img.clone()
         };
         let (ux, uy) = handle.unit();
@@ -5936,7 +5938,7 @@ fn placing_adds_the_image_before_the_layer_and_fills_with_it() {
     let Operation::SetFills { fills, .. } = &tx.0[2] else {
         panic!("expected the fill last, got {:?}", tx.0[2]);
     };
-    assert_eq!(fills[0].brush, crate::image_brush(id).into());
+    assert_eq!(fills[0].brush, crate::image::image_brush(id).into());
 
     // The layer is named for the file.
     let Operation::CreateNode { name, .. } = &tx.0[1] else {
@@ -5970,7 +5972,7 @@ fn placing_an_image_the_document_already_has_adds_no_second_copy() {
     };
     assert_eq!(
         fills[0].brush,
-        crate::image_brush(id).into(),
+        crate::image::image_brush(id).into(),
         "the second layer still points at the one copy"
     );
 }

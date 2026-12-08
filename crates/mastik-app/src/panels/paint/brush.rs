@@ -428,7 +428,7 @@ pub fn map_image(brush: &Brush, edit: impl FnOnce(&mut mastik_core::ImageRef)) -
 /// the crop. A brush that is not an image is returned unchanged.
 ///
 /// `frame` makes switching to `Crop` change nothing on screen: an uncropped picture
-/// carries `mastik_core::whole_crop`, which stretches on a frame of another aspect,
+/// carries `mastik_core::image::whole_crop`, which stretches on a frame of another aspect,
 /// so the switch seeds `ImageRef::cover_crop` (what `Fill` shows), as the canvas
 /// gesture does. `None` where the frame is unknowable (a mixed selection, a lost
 /// image) sets the mode without a seed.
@@ -443,7 +443,7 @@ pub fn with_fit(
     let mut img = img.clone();
     img.image.fit = fit;
     if fit == mastik_core::ImageFit::Crop
-        && img.image.crop == mastik_core::whole_crop()
+        && img.image.crop == mastik_core::image::whole_crop()
         && let Some((frame, w, h)) = frame
     {
         img.image.crop = img.image.cover_crop(frame, w, h);
@@ -944,7 +944,7 @@ mod tests {
     const BOX: Size = Size::new(200.0, 100.0);
 
     fn an_image() -> Brush {
-        mastik_core::image_brush(mastik_core::ImageId("sha256:photo".into()))
+        mastik_core::image::image_brush(mastik_core::ImageId("sha256:photo".into()))
     }
 
     /// A mesh's chip is dimmed by the mesh's opacity, as the canvas draws it.
@@ -988,7 +988,7 @@ mod tests {
             let now = from.crop_scale(frame, w, h).expect("a scale");
             let next = now * 100.0 + step;
             let moved = mastik_core::ImageRef {
-                crop: mastik_core::crop_scaled(from.crop, now / (next / 100.0)),
+                crop: mastik_core::image::crop_scaled(from.crop, now / (next / 100.0)),
                 ..from.clone()
             };
             let before = from.framing(frame, w, h).transform;
@@ -1017,7 +1017,7 @@ mod tests {
         );
         // The same step three times higher up the range: the ratio is the diagnosis.
         let zoomed = mastik_core::ImageRef {
-            crop: mastik_core::crop_scaled(img.crop, 1.0 / 3.0),
+            crop: mastik_core::image::crop_scaled(img.crop, 1.0 / 3.0),
             ..img.clone()
         };
         let high = lurch(&zoomed, 1.0);
@@ -1127,7 +1127,7 @@ mod tests {
         let Brush::Image(img) = &bare else {
             unreachable!()
         };
-        assert_eq!(img.image.crop, mastik_core::whole_crop());
+        assert_eq!(img.image.crop, mastik_core::image::whole_crop());
         assert_eq!(img.image.fit, ImageFit::Crop);
 
         // An authored crop is never overwritten by the seed.
@@ -1750,7 +1750,8 @@ mod image_alpha_tests {
     use super::*;
 
     fn faded(alpha: f32) -> Brush {
-        let Brush::Image(mut img) = mastik_core::image_brush(mastik_core::ImageId("b".repeat(64)))
+        let Brush::Image(mut img) =
+            mastik_core::image::image_brush(mastik_core::ImageId("b".repeat(64)))
         else {
             unreachable!("image_brush builds an image brush")
         };
@@ -1869,7 +1870,7 @@ mod see_through_tests {
             None,
             "two fills"
         );
-        let image = mastik_core::image_brush(mastik_core::ImageId("sha256:photo".into()));
+        let image = mastik_core::image::image_brush(mastik_core::ImageId("sha256:photo".into()));
         assert_eq!(thinned(rect(), vec![(image, true)]), None, "an image");
         let line = NodeKind::Line {
             end: mastik_core::kurbo::Point::new(10.0, 0.0),

@@ -1733,7 +1733,7 @@ fn picture(
     mastik_core::ImageEntry,
     mastik_core::Fill,
 ) {
-    use mastik_core::{Fill, ImageEntry, ImageFormat, ImageId, ImageSource, image_brush};
+    use mastik_core::{Fill, ImageEntry, ImageFormat, ImageId, ImageSource, image::image_brush};
     let id = ImageId(key.into());
     let entry = ImageEntry {
         source: ImageSource::Embedded(vec![1, 2, 3, 4].into()),

@@ -7,7 +7,7 @@ use mastik_core::kurbo::{Affine, Rect, RoundedRectRadii, Size};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Document, Fill, IdSource, ImageEntry, ImageFormat, ImageId, ImageSource, NodeId, NodeKind,
-    Operation, Resolved, StrokeAlign, Transaction, image_brush, keyed_by_position,
+    Operation, Resolved, StrokeAlign, Transaction, image::image_brush, keyed_by_position,
 };
 use mastik_export::png::png;
 use mastik_render::{VelloCpuRenderer, Viewport};
@@ -1421,7 +1421,7 @@ fn an_image_whose_bytes_do_not_decode_draws_the_placeholder_too() {
 
 /// The placeholder's ground, as the one description gives it (§15 D179).
 fn ground_colour() -> [u8; 3] {
-    let c = mastik_core::missing_placeholder(Rect::new(0.0, 0.0, 100.0, 100.0))
+    let c = mastik_core::image::missing_placeholder(Rect::new(0.0, 0.0, 100.0, 100.0))
         .expect("a placeholder for a real box")
         .ground
         .to_rgba8();

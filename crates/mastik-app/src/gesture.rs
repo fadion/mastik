@@ -352,7 +352,7 @@ pub enum Drag {
     /// grows and the picture stays exactly where it is (`Tool::ImageEdit`).
     ///
     /// Both starting values are carried: `frame` is the layer's local box at the
-    /// press and `start` the crop rectangle, and `mastik_core::crop_reframed` maps
+    /// press and `start` the crop rectangle, and `mastik_core::image::crop_reframed` maps
     /// between them. Reading either off the preview would compound.
     ///
     /// `limit` is `ImageRef::picture_box` at the press — the rectangle the whole

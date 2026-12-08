@@ -3551,7 +3551,7 @@ mod tests {
         let layer = rect(&mut engine, &mut docs, 1, "Picture");
         let set = |engine: &mut Engine, docs: &mut One, id: &str, frame: u64| {
             let mut fill = serde_json::to_value(mastik_core::Fill {
-                brush: mastik_core::image_brush(ImageId(id.into())).into(),
+                brush: mastik_core::image::image_brush(ImageId(id.into())).into(),
                 visible: true,
             })
             .unwrap();

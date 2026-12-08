@@ -1273,7 +1273,7 @@ fn a_column_of_pictures_fills_an_image_property() {
         json!({ "parent": main.to_wire(), "kind": rect }),
     )[0];
     let mut fill = mastik_core::Fill {
-        brush: mastik_core::BrushSource::Literal(mastik_core::image_brush(a.clone())),
+        brush: mastik_core::BrushSource::Literal(mastik_core::image::image_brush(a.clone())),
         visible: true,
     };
     if let mastik_core::BrushSource::Literal(mastik_core::Brush::Image(img)) = &mut fill.brush {

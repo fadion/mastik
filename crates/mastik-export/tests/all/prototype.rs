@@ -5,7 +5,7 @@ use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
 use mastik_core::prototype::{Action, Flow, FlowRef, PlayExport, Reaction, Transition, Trigger};
 use mastik_core::{
     Document, Fill, IdSource, ImageEntry, ImageFormat, ImageId, ImageSource, Keyed, NodeId,
-    NodeKind, Operation, Transaction, image_brush, io, keyed_by_position,
+    NodeKind, Operation, Transaction, image::image_brush, io, keyed_by_position,
 };
 use mastik_export::prototype::{
     HoldWhy, Opening, Parts, Player, chosen_flows, holds, prune, prune_mirror, reached_pages,

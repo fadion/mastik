@@ -3361,7 +3361,7 @@ impl MastikApp {
                     ..mastik_core::ImageRef::new(image.id.clone())
                 };
             }),
-            _ => mastik_core::image_brush(image.id.clone()),
+            _ => mastik_core::image::image_brush(image.id.clone()),
         };
         // The poster named a moment of the old picture. A moving picture takes no
         // adjustments, so a still's go in the same step, and the status says so.
@@ -5359,7 +5359,7 @@ mod image_edit_lock_tests {
     use crate::tools::Tool;
     use mastik_core::kurbo::Size;
     use mastik_core::{
-        Document, Fill, IdSource, NodeId, NodeKind, Operation, Transaction, image_brush,
+        Document, Fill, IdSource, NodeId, NodeKind, Operation, Transaction, image::image_brush,
     };
 
     /// A headless app holding one 80×60 picture rect, selected, `Select` armed, locked if asked.

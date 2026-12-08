@@ -271,7 +271,7 @@ impl Plan {
                     ops.push(Operation::SetFills {
                         id: row.node,
                         fills: keyed_by_position([Fill {
-                            brush: crate::image_brush(id).into(),
+                            brush: crate::image::image_brush(id).into(),
                             visible: true,
                         }]),
                     });
@@ -286,7 +286,7 @@ impl Plan {
                     ops.push(Operation::SetFills {
                         id: row.node,
                         fills: keyed_by_position([Fill {
-                            brush: crate::image_brush(id.clone()).into(),
+                            brush: crate::image::image_brush(id.clone()).into(),
                             visible: true,
                         }]),
                     });

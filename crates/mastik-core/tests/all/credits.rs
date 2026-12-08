@@ -589,7 +589,7 @@ fn replacing_one_of_two_pictures_keeps_the_credit() {
     let mut f = F::new();
     let id = f.add(f.root, rect());
     let picture = |name: &str| Fill {
-        brush: mastik_core::image_brush(mastik_core::ImageId(name.into())).into(),
+        brush: mastik_core::image::image_brush(mastik_core::ImageId(name.into())).into(),
         visible: true,
     };
     f.commit(Transaction(vec![Operation::SetFills {

@@ -141,7 +141,7 @@ impl MastikApp {
         else {
             return;
         };
-        let crop = mastik_core::crop_reframed(img.crop, frame, next);
+        let crop = mastik_core::image::crop_reframed(img.crop, frame, next);
         let shaped = paint::map_image(&seeded, |r| r.crop = crop);
         let mut tx = tools::reshape_box(&self.session.doc, &self.session.resolved, id, next);
         tx.0.extend(self.slot_transaction(id, slot, shaped).0);

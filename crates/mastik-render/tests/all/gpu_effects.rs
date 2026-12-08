@@ -365,7 +365,7 @@ fn the_canvas_turns_a_shadow_with_its_layer() {
 /// `n` photographs of `w`×`h`, each on its own 25 × 25 rect, laid out along the
 /// top of the page.
 fn photographs(n: usize, w: u32, h: u32) -> (Document, Resolved, ImageStore) {
-    use mastik_core::{ImageEntry, ImageFormat, ImageId, ImageSource, image_brush};
+    use mastik_core::{ImageEntry, ImageFormat, ImageId, ImageSource, image::image_brush};
     let mut store = ImageStore::new();
     let mut ids = mastik_core::IdSource::new(1);
     let root = ids.mint();
@@ -1297,7 +1297,7 @@ fn picture_inside_an_effect_among_others(n: usize) -> (Document, Resolved, Image
 }
 
 fn build_picture_doc(others: usize, on_the_picture: bool) -> (Document, Resolved, ImageStore) {
-    use mastik_core::{ImageEntry, ImageFormat, ImageId, ImageSource, image_brush};
+    use mastik_core::{ImageEntry, ImageFormat, ImageId, ImageSource, image::image_brush};
     let mut store = ImageStore::new();
     let iid = ImageId("sha256:probe".into());
     let bytes = solid_png(PICTURE);

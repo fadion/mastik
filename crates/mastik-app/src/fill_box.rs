@@ -1758,7 +1758,7 @@ mod tests {
         let fill = &doc.get(avatar(&app, rows[0])).unwrap().paint().fills[0];
         assert_eq!(
             fill.brush.literal(),
-            Some(&mastik_core::image_brush(id)),
+            Some(&mastik_core::image::image_brush(id)),
             "the picture beside the file"
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -1916,7 +1916,10 @@ mod tests {
             .picture(doc, "ada.png")
             .expect("the table maps it now");
         let fill = &doc.get(avatar).unwrap().paint().fills[0];
-        assert_eq!(fill.brush.literal(), Some(&mastik_core::image_brush(id)));
+        assert_eq!(
+            fill.brush.literal(),
+            Some(&mastik_core::image::image_brush(id))
+        );
     }
 
     /// With nothing fillable selected the box still opens, *Fill* dim with its

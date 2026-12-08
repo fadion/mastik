@@ -89,7 +89,7 @@ pub(crate) fn fill_tx(
             ops.push(Operation::SetFills {
                 id,
                 fills: mastik_core::keyed_by_position([mastik_core::Fill {
-                    brush: mastik_core::image_brush(image.id.clone()).into(),
+                    brush: mastik_core::image::image_brush(image.id.clone()).into(),
                     visible: true,
                 }]),
             });

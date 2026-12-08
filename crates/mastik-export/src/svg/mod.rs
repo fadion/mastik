@@ -567,7 +567,7 @@ fn emit_missing(
     let Some(frame) = paint_frame(node, res, id) else {
         return;
     };
-    let Some(m) = mastik_core::missing_placeholder(frame) else {
+    let Some(m) = mastik_core::image::missing_placeholder(frame) else {
         return;
     };
     let ground = format!(r##" fill="{}""##, hex(m.ground));
@@ -630,7 +630,7 @@ fn emit_failed_boolean(
     let Some(area) = mastik_core::boolean_placeholder(doc, res, id) else {
         return false;
     };
-    let Some(m) = mastik_core::missing_placeholder(area) else {
+    let Some(m) = mastik_core::image::missing_placeholder(area) else {
         return false;
     };
     // Any tolerance: a rectangle's path is four straight lines and flattens to

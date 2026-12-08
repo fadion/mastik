@@ -538,7 +538,7 @@ fn text_pictures_and_other_counts_are_refused() {
     assert_eq!(blend::pair(&f.doc, &[f.circle, text]), Err(Refusal::Text));
     assert_eq!(Refusal::Text.says(), "Blend shapes can't take text");
 
-    let picture = mastik_core::image_brush(mastik_core::ImageId("photo".into()));
+    let picture = mastik_core::image::image_brush(mastik_core::ImageId("photo".into()));
     f.doc
         .apply(&Transaction(vec![Operation::SetFills {
             id: f.square,

@@ -457,7 +457,8 @@ mod tests {
             Operation::SetFills {
                 id: photo,
                 fills: mastik_core::keyed_by_position([mastik_core::Fill {
-                    brush: mastik_core::image_brush(mastik_core::ImageId("seal".into())).into(),
+                    brush: mastik_core::image::image_brush(mastik_core::ImageId("seal".into()))
+                        .into(),
                     visible: true,
                 }]),
             },

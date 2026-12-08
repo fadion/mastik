@@ -1194,7 +1194,7 @@ impl Writer<'_> {
                     ImageFit::Fit => 3,
                     ImageFit::Tile => 0,
                     ImageFit::Crop => {
-                        if img.image.crop != mastik_core::whole_crop() {
+                        if img.image.crop != mastik_core::image::whole_crop() {
                             self.approximate("Cropped pictures, shown whole");
                         }
                         2

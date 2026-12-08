@@ -1825,7 +1825,8 @@ fn sweep_on(theme: Theme) {
             .try_commit(Transaction(vec![Operation::SetFills {
                 id,
                 fills: mastik_core::keyed_by_position([mastik_core::Fill {
-                    brush: mastik_core::image_brush(mastik_core::ImageId("a-photo".into())).into(),
+                    brush: mastik_core::image::image_brush(mastik_core::ImageId("a-photo".into()))
+                        .into(),
                     visible: true,
                 }]),
             }]))
@@ -2260,7 +2261,7 @@ fn sweep_on(theme: Theme) {
         assert!(a.session.commit(Transaction(vec![Operation::SetFills {
             id,
             fills: mastik_core::keyed_by_position([mastik_core::Fill {
-                brush: mastik_core::image_brush(mastik_core::ImageId("audit".into())).into(),
+                brush: mastik_core::image::image_brush(mastik_core::ImageId("audit".into())).into(),
                 visible: true,
             }]),
         }])));
@@ -2289,7 +2290,7 @@ fn sweep_on(theme: Theme) {
             Operation::SetFills {
                 id,
                 fills: mastik_core::keyed_by_position([mastik_core::Fill {
-                    brush: mastik_core::image_brush(picture.clone()).into(),
+                    brush: mastik_core::image::image_brush(picture.clone()).into(),
                     visible: true,
                 }]),
             },

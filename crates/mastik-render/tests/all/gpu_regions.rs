@@ -727,7 +727,7 @@ fn the_exposed_regions_cover_what_the_shift_uncovered() {
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn a_picture_survives_a_frame_that_draws_none() {
-    use mastik_core::{ImageEntry, ImageFormat, ImageId, ImageSource, image_brush};
+    use mastik_core::{ImageEntry, ImageFormat, ImageId, ImageSource, image::image_brush};
     let _one = ADAPTER.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut g) = gpu() else {
         eprintln!("no adapter; skipping");

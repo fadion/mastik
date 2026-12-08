@@ -776,7 +776,7 @@ impl Writer<'_> {
                 let media = self.picture(&img.image)?;
                 let keep = match img.image.fit {
                     ImageFit::Fill => true,
-                    ImageFit::Crop if img.image.crop == mastik_core::whole_crop() => false,
+                    ImageFit::Crop if img.image.crop == mastik_core::image::whole_crop() => false,
                     ImageFit::Crop => {
                         self.approximate("Cropped pictures, shown whole");
                         false

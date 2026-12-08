@@ -273,7 +273,7 @@ mod tests {
     #[test]
     fn an_image_brush_resolves_through_the_store_and_a_missing_one_does_not() {
         use crate::images::ImageStore;
-        use mastik_core::{ImageFormat, ImageId, image_brush};
+        use mastik_core::{ImageFormat, ImageId, image::image_brush};
 
         let mut png = Vec::new();
         {

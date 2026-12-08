@@ -2422,7 +2422,8 @@ fn a_chrome_ghost_draws_under_its_layer_without_counting_as_a_preview() {
 /// complaint was that it drifts *as you drag*.
 #[test]
 fn the_crop_ghosts_picture_lands_exactly_where_the_layers_does() {
-    use mastik_core::{ImageEntry, ImageFormat, ImageId, ImageRef, ImageSource, image_brush};
+    use mastik_core::image::image_brush;
+    use mastik_core::{ImageEntry, ImageFormat, ImageId, ImageRef, ImageSource};
 
     #[derive(Default)]
     struct Framings(Vec<(Affine, Option<mastik_core::Framing>)>);
@@ -2499,7 +2500,7 @@ fn the_crop_ghosts_picture_lands_exactly_where_the_layers_does() {
         let frame = Rect::new(0.0, 0.0, fw, 70.0);
         let limit = img.picture_box(frame, w, h).expect("a picture box");
         let mut whole = brush.clone();
-        whole.image.crop = mastik_core::whole_crop();
+        whole.image.crop = mastik_core::image::whole_crop();
         let mut ov = RenderOverrides::default();
         // Paired with the layer it continues, which is what exempts both from
         // pixel snapping — the whole subject of this test.

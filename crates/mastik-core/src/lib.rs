@@ -144,8 +144,7 @@ pub use image::{
     AdjustPipeline, AdjustSection, Adjustment, BalanceAxis, BalanceTone, Brush, CURVE_POINTS,
     CurvePoints, DUOTONE_DARK, DUOTONE_LIGHT, DuotoneEnd, Framing, GradientBrush, ImageAdjust,
     ImageBrush, ImageEntry, ImageFit, ImageFormat, ImageId, ImageOrient, ImageRef, ImageSource,
-    LUMINANCE, Levels, Missing, OrientOp, TONE_STEPS, crop_clamped, crop_panned, crop_reframed,
-    crop_scaled, image_brush, missing_placeholder, transfer, whole_crop,
+    LUMINANCE, Levels, Missing, OrientOp, TONE_STEPS,
 };
 pub use item::{ItemId, Keyed, keyed_by_position, same_values};
 pub use marker::{Marker, Markers};

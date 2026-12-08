@@ -2384,7 +2384,7 @@ fn an_image_with_no_table_entry_exports_as_the_placeholder() {
         .apply(&Transaction(vec![Operation::SetFills {
             id: f.rect,
             fills: keyed_by_position([Fill {
-                brush: mastik_core::image_brush(ImageId("missing".into())).into(),
+                brush: mastik_core::image::image_brush(ImageId("missing".into())).into(),
                 visible: true,
             }]),
         }]))
@@ -2398,8 +2398,10 @@ fn an_image_with_no_table_entry_exports_as_the_placeholder() {
     // The same three pieces the canvas paints, off the same `missing_placeholder`
     // — the ground on the shape's own element, then the rim and the cross inside
     // a clip of that shape, so a rounded rect stays rounded.
-    let m = mastik_core::missing_placeholder(mastik_core::kurbo::Rect::new(0.0, 0.0, 80.0, 40.0))
-        .expect("a placeholder for a real box");
+    let m = mastik_core::image::missing_placeholder(mastik_core::kurbo::Rect::new(
+        0.0, 0.0, 80.0, 40.0,
+    ))
+    .expect("a placeholder for a real box");
     let [r, g, b] = [
         m.ground.to_rgba8().r,
         m.ground.to_rgba8().g,
@@ -2449,7 +2451,7 @@ fn an_image_filled_text_node_is_framed_by_its_layout_box() {
             Operation::SetFills {
                 id: f.text,
                 fills: keyed_by_position([Fill {
-                    brush: mastik_core::image_brush(id.clone()).into(),
+                    brush: mastik_core::image::image_brush(id.clone()).into(),
                     visible: true,
                 }]),
             },
@@ -2516,7 +2518,7 @@ fn a_picture_at_its_frames_own_size_writes_no_pattern_transform() {
             Operation::SetFills {
                 id: f.rect,
                 fills: keyed_by_position([Fill {
-                    brush: mastik_core::image_brush(id).into(),
+                    brush: mastik_core::image::image_brush(id).into(),
                     visible: true,
                 }]),
             },
@@ -2558,7 +2560,7 @@ fn a_frames_missing_background_exports_the_placeholder_too() {
         .apply(&Transaction(vec![Operation::SetFills {
             id: f.artboard,
             fills: keyed_by_position([Fill {
-                brush: mastik_core::image_brush(ImageId("gone".into())).into(),
+                brush: mastik_core::image::image_brush(ImageId("gone".into())).into(),
                 visible: true,
             }]),
         }]))
@@ -2747,7 +2749,7 @@ fn the_filters_numbers_paint_the_picture_the_canvas_paints() {
             (m[row * 5] * r + m[row * 5 + 1] * g + m[row * 5 + 2] * b + m[row * 5 + 4])
                 .clamp(0.0, 1.0)
         });
-        after.map(|v| mastik_core::transfer(&table, v))
+        after.map(|v| mastik_core::image::transfer(&table, v))
     };
     let pipeline = adjust.pipeline().expect("seven moved sliders");
     for probe in [
@@ -3531,7 +3533,7 @@ fn a_boolean_the_arithmetic_gave_up_on_exports_as_the_placeholder() {
         (area.x0 + 10.0).abs() < 1.0 && (area.x1 - 410.0).abs() < 1.0,
         "the operands' union, which is the only extent left: {area:?}"
     );
-    let m = mastik_core::missing_placeholder(area).expect("a placeholder for a real box");
+    let m = mastik_core::image::missing_placeholder(area).expect("a placeholder for a real box");
     let rgba = m.ground.to_rgba8();
     assert!(
         out.contains(&format!(

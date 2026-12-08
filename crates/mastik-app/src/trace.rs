@@ -615,7 +615,7 @@ mod tests {
     use mastik_core::kurbo::{Affine, Shape, Size};
     use mastik_core::{
         Document, Fill, IdSource, ImageEntry, ImageFormat, ImageId, ImageSource, NodeKind,
-        Operation, Transaction, image_brush,
+        Operation, Transaction, image::image_brush,
     };
 
     /// A headless app holding an 80×60 picture at (100, 50), selected: a 40×30 PNG

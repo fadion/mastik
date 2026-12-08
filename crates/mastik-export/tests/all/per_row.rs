@@ -105,7 +105,7 @@ fn fixture(rows: &[[&str; 3]]) -> Fixture {
         Operation::SetFills {
             id: photo,
             fills: mastik_core::keyed_by_position([Fill {
-                brush: mastik_core::image_brush(mastik_core::ImageId("seal".into())).into(),
+                brush: mastik_core::image::image_brush(mastik_core::ImageId("seal".into())).into(),
                 visible: true,
             }]),
         },

@@ -280,7 +280,7 @@ fn red_to_video() -> (Document, Take) {
         Operation::SetFills {
             id: blue,
             fills: keyed_by_position([Fill {
-                brush: mastik_core::image_brush(video).into(),
+                brush: mastik_core::image::image_brush(video).into(),
                 visible: true,
             }]),
         },

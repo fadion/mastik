@@ -8006,7 +8006,7 @@ mod locked_picture_tests {
 
     use super::*;
     use mastik_core::kurbo::Size;
-    use mastik_core::{Fill, image_brush};
+    use mastik_core::{Fill, image::image_brush};
 
     /// A 100×100 rect carrying one picture fill, selected, not yet locked.
     pub(super) fn app_with_a_picture(ctx: &egui::Context) -> (MastikApp, NodeId) {

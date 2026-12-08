@@ -2056,7 +2056,7 @@ mod tests {
                 fills: vec![Keyed::new(
                     item,
                     Fill {
-                        brush: mastik_core::image_brush(image).into(),
+                        brush: mastik_core::image::image_brush(image).into(),
                         visible: true,
                     },
                 )],

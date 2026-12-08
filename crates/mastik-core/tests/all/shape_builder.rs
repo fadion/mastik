@@ -491,7 +491,7 @@ fn locked_hidden_and_pictured_shapes_are_left_out() {
     f.set(Operation::SetFills {
         id: c,
         fills: keyed_by_position([Fill {
-            brush: mastik_core::image_brush(mastik_core::ImageId("pic".into())).into(),
+            brush: mastik_core::image::image_brush(mastik_core::ImageId("pic".into())).into(),
             visible: true,
         }]),
     });

@@ -3155,7 +3155,9 @@ mod tests {
             json!({ "parent": main.to_wire(), "kind": rect }),
         )[0];
         let fill = mastik_core::Fill {
-            brush: mastik_core::BrushSource::Literal(mastik_core::image_brush(main_pic.id.clone())),
+            brush: mastik_core::BrushSource::Literal(mastik_core::image::image_brush(
+                main_pic.id.clone(),
+            )),
             visible: true,
         };
         let item = app.session.ids.mint_item();

@@ -1069,7 +1069,7 @@ mod card_tests {
             Operation::SetFills {
                 id: rect,
                 fills: mastik_core::keyed_by_position([mastik_core::Fill {
-                    brush: mastik_core::image_brush(ImageId("a-photo".into())).into(),
+                    brush: mastik_core::image::image_brush(ImageId("a-photo".into())).into(),
                     visible: true,
                 }]),
             },
@@ -1902,7 +1902,7 @@ mod moving_card_tests {
             Operation::SetFills {
                 id: rect,
                 fills: mastik_core::keyed_by_position([mastik_core::Fill {
-                    brush: mastik_core::image_brush(id.clone()).into(),
+                    brush: mastik_core::image::image_brush(id.clone()).into(),
                     visible: true,
                 }]),
             },

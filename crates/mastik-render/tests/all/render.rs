@@ -1303,7 +1303,7 @@ fn gradient_fills_reach_the_backend_intact() {
 ///   assertion; asserting only that the stroke has one would pass either way.
 #[test]
 fn an_image_is_framed_by_its_shape_and_its_stroke_agrees() {
-    use mastik_core::{ImageEntry, ImageFormat, ImageId, ImageSource, image_brush};
+    use mastik_core::{ImageEntry, ImageFormat, ImageId, ImageSource, image::image_brush};
 
     #[derive(Default)]
     struct FramingRecorder {

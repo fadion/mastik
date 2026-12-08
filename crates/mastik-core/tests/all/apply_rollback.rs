@@ -11,7 +11,7 @@ use mastik_core::{
     Brush, Cell, CharSpans, Described, Document, Fill, Guide, GuideAxis, GuideId, IdSource,
     ImageEntry, ImageFormat, ImageId, ImageSource, Mode, ModeId, NodeId, NodeKind, Operation,
     ParaSpans, Script, ScriptId, TextSizing, TextStyle, Transaction, VarId, VarKind, Variable,
-    image_brush, keyed_by_position,
+    image::image_brush, keyed_by_position,
 };
 
 fn rect(w: f64) -> NodeKind {

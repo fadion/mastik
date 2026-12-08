@@ -941,7 +941,7 @@ fn reduce_body(ui: &mut egui::Ui, card: &mut ReduceCard, before: u64) {
 mod tests {
     use super::*;
     use mastik_core::kurbo::{Affine, Size};
-    use mastik_core::{Fill, IdSource, NodeKind, image_brush};
+    use mastik_core::{Fill, IdSource, NodeKind, image::image_brush};
 
     /// A 4 × 2 PNG whose left half is red and right half blue.
     fn halves() -> Vec<u8> {
@@ -1055,7 +1055,7 @@ mod tests {
             [0, 0, 255, 255],
             "the right half, blue"
         );
-        assert_eq!(now.crop, mastik_core::whole_crop());
+        assert_eq!(now.crop, mastik_core::image::whole_crop());
         assert_eq!(now.fit, mastik_core::ImageFit::Crop);
         let after = now.framing(frame, 2, 2).transform;
         use mastik_core::kurbo::Point;
@@ -1147,8 +1147,11 @@ mod tests {
     #[test]
     fn a_retouch_lands_after_an_edit_meanwhile() {
         let ctx = crate::theme::test_context();
-        let (mut app, rect, old) =
-            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let (mut app, rect, old) = app_with(
+            &ctx,
+            mastik_core::ImageFit::Fill,
+            mastik_core::image::whole_crop(),
+        );
         let px = image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 200, 30, 255]));
         let encoded = encode(&px, Out::Png).expect("encodes");
         let new = crate::app::content_hash(&encoded.bytes);
@@ -1178,8 +1181,11 @@ mod tests {
     #[test]
     fn a_retouch_lands_only_in_its_own_tab() {
         let ctx = crate::theme::test_context();
-        let (mut app, rect, old) =
-            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let (mut app, rect, old) = app_with(
+            &ctx,
+            mastik_core::ImageFit::Fill,
+            mastik_core::image::whole_crop(),
+        );
         let doc = app.session.doc.clone();
         let a = app.tabs.active.expect("the starter tab");
         let px = image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 200, 30, 255]));
@@ -1226,8 +1232,11 @@ mod tests {
     #[test]
     fn a_pictures_weight_is_its_largest_drawn_size_over_every_layer() {
         let ctx = crate::theme::test_context();
-        let (mut app, _, old) =
-            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let (mut app, _, old) = app_with(
+            &ctx,
+            mastik_core::ImageFit::Fill,
+            mastik_core::image::whole_crop(),
+        );
         let mut ids = IdSource::new(0x91E);
         let (big, stroked) = (ids.mint(), ids.mint());
         let page = app.session.page;
@@ -1280,8 +1289,11 @@ mod tests {
     #[test]
     fn the_reduce_card_keeps_alpha_and_answers_only_what_is_asked() {
         let ctx = crate::theme::test_context();
-        let (mut app, rect, old) =
-            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let (mut app, rect, old) = app_with(
+            &ctx,
+            mastik_core::ImageFit::Fill,
+            mastik_core::image::whole_crop(),
+        );
         app.open_reduce(rect, old);
         let mut card = app.modals.reduce.take().expect("the card");
         let px = card.decoding.take().expect("decoding").wait().flatten();
@@ -1334,8 +1346,11 @@ mod tests {
     #[test]
     fn reduce_lands_on_every_layer_showing_the_picture() {
         let ctx = crate::theme::test_context();
-        let (mut app, rect, old) =
-            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let (mut app, rect, old) = app_with(
+            &ctx,
+            mastik_core::ImageFit::Fill,
+            mastik_core::image::whole_crop(),
+        );
         let mut ids = IdSource::new(0x91D);
         let (stroked, tiled) = (ids.mint(), ids.mint());
         let style = mastik_core::style::StyleId(ids.mint());
@@ -1499,8 +1514,11 @@ mod tests {
     #[test]
     fn remove_unused_takes_only_the_orphans() {
         let ctx = crate::theme::test_context();
-        let (mut app, _, used) =
-            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let (mut app, _, used) = app_with(
+            &ctx,
+            mastik_core::ImageFit::Fill,
+            mastik_core::image::whole_crop(),
+        );
         let orphan = ImageId("sha256:orphan".into());
         app.session.commit(Transaction(vec![Operation::AddImage {
             id: orphan.clone(),
@@ -1535,8 +1553,11 @@ mod tests {
     #[test]
     fn a_revert_under_a_purge_brings_the_picture_back() {
         let ctx = crate::theme::test_context();
-        let (mut app, rect, picture) =
-            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let (mut app, rect, picture) = app_with(
+            &ctx,
+            mastik_core::ImageFit::Fill,
+            mastik_core::image::whole_crop(),
+        );
         assert!(
             app.session
                 .commit(Transaction(vec![Operation::DeleteNode { id: rect }]))
@@ -1566,8 +1587,11 @@ mod tests {
     #[test]
     fn a_revert_of_a_placed_picture_keeps_it_for_a_later_copy() {
         let ctx = crate::theme::test_context();
-        let (mut app, _, _) =
-            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let (mut app, _, _) = app_with(
+            &ctx,
+            mastik_core::ImageFit::Fill,
+            mastik_core::image::whole_crop(),
+        );
         let page = app.session.doc.first_page();
         let placed = ImageId("sha256:placed".into());
         let mut ids = IdSource::new(0x91D);
@@ -1650,8 +1674,11 @@ mod tests {
     #[test]
     fn done_writes_the_dabs_as_one_retouch_step() {
         let ctx = crate::theme::test_context();
-        let (mut app, rect, old) =
-            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let (mut app, rect, old) = app_with(
+            &ctx,
+            mastik_core::ImageFit::Fill,
+            mastik_core::image::whole_crop(),
+        );
         cloned_dab(&mut app, rect);
         assert_eq!(
             app.tool,
@@ -1697,8 +1724,11 @@ mod tests {
     #[test]
     fn the_modes_undo_and_escape_touch_only_the_dabs() {
         let ctx = crate::theme::test_context();
-        let (mut app, rect, old) =
-            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let (mut app, rect, old) = app_with(
+            &ctx,
+            mastik_core::ImageFit::Fill,
+            mastik_core::image::whole_crop(),
+        );
         let depth = app.session.history.undo_depth();
         cloned_dab(&mut app, rect);
         app.dispatch(&ctx, crate::input::Action::Undo);
@@ -1730,8 +1760,11 @@ mod tests {
     #[test]
     fn done_while_a_rewrite_runs_keeps_the_dabs() {
         let ctx = crate::theme::test_context();
-        let (mut app, rect, _) =
-            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let (mut app, rect, _) = app_with(
+            &ctx,
+            mastik_core::ImageFit::Fill,
+            mastik_core::image::whole_crop(),
+        );
         cloned_dab(&mut app, rect);
         // Another rewrite, started while the mode was open.
         app.picture_job = Some(PictureJob {
@@ -1758,8 +1791,11 @@ mod tests {
     #[test]
     fn retouch_refuses_a_locked_layer() {
         let ctx = crate::theme::test_context();
-        let (mut app, rect, _) =
-            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let (mut app, rect, _) = app_with(
+            &ctx,
+            mastik_core::ImageFit::Fill,
+            mastik_core::image::whole_crop(),
+        );
         assert_eq!(app.retouch_refusal(rect, 0), None);
         app.session.commit(Transaction(vec![Operation::SetLocked {
             id: rect,
@@ -1778,8 +1814,11 @@ mod tests {
     fn escape_mid_scrub_of_the_brush_size_keeps_the_mode() {
         use crate::repeat::tests::pass;
         let ctx = crate::theme::test_context();
-        let (mut app, rect, _) =
-            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let (mut app, rect, _) = app_with(
+            &ctx,
+            mastik_core::ImageFit::Fill,
+            mastik_core::image::whole_crop(),
+        );
         cloned_dab(&mut app, rect);
         let mut out = pass(&ctx, &mut app, Vec::new());
         for _ in 0..10 {
@@ -1846,8 +1885,11 @@ mod tests {
     fn the_brush_ring_stays_off_the_card() {
         use crate::repeat::tests::pass;
         let ctx = crate::theme::test_context();
-        let (mut app, rect, _) =
-            app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
+        let (mut app, rect, _) = app_with(
+            &ctx,
+            mastik_core::ImageFit::Fill,
+            mastik_core::image::whole_crop(),
+        );
         cloned_dab(&mut app, rect);
         for _ in 0..10 {
             pass(&ctx, &mut app, Vec::new());

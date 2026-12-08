@@ -1437,7 +1437,7 @@ mod missing_picture_tests {
     use mastik_core::peniko::Color;
     use mastik_core::{
         Brush, Document, Fill, IdSource, ImageId, NodeId, NodeKind, Operation, Stroke, StrokeAlign,
-        Transaction, image_brush,
+        Transaction, image::image_brush,
     };
 
     /// One rect carrying `fills` and `strokes`.
@@ -2055,7 +2055,7 @@ mod thumb_tint_tests {
     /// the tint is computed before the thumbnail cache is asked.
     fn faded(alpha: f32) -> mastik_core::ImageBrush {
         let mastik_core::Brush::Image(mut img) =
-            mastik_core::image_brush(mastik_core::ImageId("a".repeat(64)))
+            mastik_core::image::image_brush(mastik_core::ImageId("a".repeat(64)))
         else {
             unreachable!("image_brush builds an image brush")
         };

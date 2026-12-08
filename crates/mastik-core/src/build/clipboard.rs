@@ -390,7 +390,7 @@ pub fn replace_image_fill(
             }
             Brush::Image(b)
         }
-        _ => crate::image_brush(image.clone()),
+        _ => crate::image::image_brush(image.clone()),
     }
     .into();
     let mut ops = Vec::new();

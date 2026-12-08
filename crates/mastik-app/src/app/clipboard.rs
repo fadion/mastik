@@ -1935,7 +1935,9 @@ mod clipboard_crossing_tests {
 
     use super::{Clipboard, MastikApp};
     use mastik_core::kurbo::Size;
-    use mastik_core::{Fill, IdSource, NodeId, NodeKind, Operation, Transaction, image_brush};
+    use mastik_core::{
+        Fill, IdSource, NodeId, NodeKind, Operation, Transaction, image::image_brush,
+    };
 
     /// Every node reachable from the root, which is what a paste adds to.
     fn node_ids(app: &MastikApp) -> Vec<NodeId> {

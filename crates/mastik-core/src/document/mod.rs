@@ -442,7 +442,7 @@ impl Document {
     /// does not carry.
     ///
     /// **A missing entry is a state to draw, not an error**: both backends and the
-    /// SVG writer paint the grey cross [`crate::missing_placeholder`] describes,
+    /// SVG writer paint the grey cross [`crate::image::missing_placeholder`] describes,
     /// and the layers panel tints the row (§15 D179).
     pub fn image(&self, id: &ImageId) -> Option<&ImageEntry> {
         self.images.get(id)

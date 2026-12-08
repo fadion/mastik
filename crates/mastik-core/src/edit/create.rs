@@ -320,7 +320,7 @@ fn image_ops(
     ops.push(Operation::SetFills {
         id,
         fills: keyed_by_position([Fill {
-            brush: crate::image_brush(image).into(),
+            brush: crate::image::image_brush(image).into(),
             visible: true,
         }]),
     });
