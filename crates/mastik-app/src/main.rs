@@ -107,7 +107,6 @@ mod control_audit;
 mod cursor;
 mod data;
 mod export;
-mod eyedropper;
 mod fill_box;
 mod find;
 mod fonts;
@@ -116,8 +115,6 @@ mod import;
 mod infra;
 mod input;
 mod kits;
-mod knife;
-mod lasso;
 mod system_health;
 // No blanket `dead_code` allow here: the plain build is the gate that catches an
 // unwired item. `store::versions` (test-only callers) carries its own allow.
@@ -128,15 +125,12 @@ mod measure;
 mod menu;
 mod meter;
 mod minimap;
-mod mirror;
 mod motion;
 mod navigate;
 mod overlays;
 mod pages;
 mod palette;
 mod panels;
-mod path_bar;
-mod pencil;
 mod phone;
 mod pictures;
 mod platform;
@@ -151,9 +145,7 @@ mod rulers;
 mod scripts;
 mod session;
 mod settings;
-mod shape_builder;
 mod size_preview;
-mod slice;
 mod snap;
 mod spell;
 mod tabs;
@@ -165,6 +157,9 @@ mod ui;
 mod versions;
 mod view;
 mod vision;
+
+// Temporary: the old top-level paths of the modules moved into directories.
+pub(crate) use tools::{eyedropper, knife, mirror, path_bar, pencil, shape_builder};
 
 use cli::doc::{diff_files, parse_diff, parse_merge, run_merge};
 use cli::export::{EXPORT_USAGE, OneOff, parse_export, run_export, run_export_all};

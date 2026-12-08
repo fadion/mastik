@@ -518,7 +518,7 @@ and calls `clear_gesture_preview`. It does not call `clear_preview` (which would
 session's content) nor `cancel_gesture` (which needs an `&egui::Context` and covers states a tool
 switch cannot be in). Unlike `cancel_gesture`'s `InFlight::any`, its three fields are a hand-kept list.
 
-### The Slice tool (`slice.rs`)
+### The Slice tool (`tools/slice.rs`)
 
 `Tool::Slice` (`Shift+F`, glyph `knife`, the Frame slot's second member, crosshair cursor) cuts slices
 (§5.3), the boxes that export a region of their page (§7).
@@ -549,7 +549,7 @@ switch cannot be in). Unlike `cancel_gesture`'s `InFlight::any`, its three field
   (its box would be the box of a turned box), a lone layer's name, one PNG 1× spec, selected afterwards. It dims, and
   does nothing, on a selection of slices only.
 
-### The eyedropper (`eyedropper.rs`)
+### The eyedropper (`tools/eyedropper.rs`)
 
 **It samples what is seen**, anywhere in the window, from two sources:
 

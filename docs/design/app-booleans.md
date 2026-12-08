@@ -260,7 +260,7 @@ plain `Path` layers.
   nearest common parent, where no face gains a parent. Each face takes the
   credit nearest it, on a source over it or a group going with that source.
 
-### The tool (`shape_builder.rs`)
+### The tool (`tools/shape_builder.rs`)
 
 `Tool::ShapeBuilder` (`Shift+M`, glyph `shape-builder`) is the first member of the rail's
 Builder slot, with the knife, above the eyedropper; it stays armed after each edit.

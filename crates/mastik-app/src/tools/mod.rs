@@ -1,10 +1,21 @@
 //! The canvas tools (§9.4): [`Tool`], the tool rail's set, what a plain click with
 //! one makes, and the counts `↑`/`↓` step while a shape is drawn. Each gesture
 //! produces one `Transaction` committed on release (§9.3); the canvas supplies the
-//! egui events.
+//! egui events. The tools with state of their own each have a module here: the
+//! pencil, the knife, the shape builder, the lasso, slices, the eyedropper, mirror
+//! while drawing, and the path bar.
 //!
 //! The arithmetic the gestures run is headless and lives in `mastik_core::edit`;
 //! it is re-exported here, so the canvas calls it as `tools::…`.
+
+pub(crate) mod eyedropper;
+pub(crate) mod knife;
+pub(crate) mod lasso;
+pub(crate) mod mirror;
+pub(crate) mod path_bar;
+pub(crate) mod pencil;
+pub(crate) mod shape_builder;
+pub(crate) mod slice;
 
 pub use mastik_core::edit::{
     ARC_DEFAULT_STEPS, ARC_MAX_STEPS, MAX_SKEW, POLYGON_DEFAULT_SIDES, Resize,
