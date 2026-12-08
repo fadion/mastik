@@ -1,7 +1,7 @@
 //! Chrome text takes its size from `ui`'s type scale and its ink from
 //! `theme::text`'s tiers, not from literals.
 //!
-//! Reads the source, outside `ui.rs` and `theme.rs` (where the scale and the
+//! Reads the source, outside `ui.rs` and `theme.rs` with `theme/` (where the scale and the
 //! tiers are defined) and outside each file's `#[cfg(test)]` tail. A local
 //! `const` given a literal and used as a text call's whole size is refused too
 //! (a role with a reason of its own is spelled from the scale, or keeps its
@@ -195,7 +195,7 @@ fn sources() -> Vec<(PathBuf, String)> {
         .into_iter()
         .filter(|p| {
             let rel = p.strip_prefix(&src).unwrap();
-            rel != Path::new("ui.rs") && rel != Path::new("theme.rs")
+            rel != Path::new("ui.rs") && rel != Path::new("theme.rs") && !rel.starts_with("theme")
         })
         .map(|p| {
             let text = std::fs::read_to_string(&p).expect("a readable source file");
