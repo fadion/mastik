@@ -12,6 +12,9 @@ use crate::view::Camera;
 use mastik_core::NodeId;
 use mastik_core::kurbo::{Point, Rect, Vec2};
 
+/// Why present mode does not start: what the status line and the palette say.
+pub(crate) const NO_FRAMES: &str = "No frames to present";
+
 /// A presentation in progress.
 #[derive(Clone, Debug)]
 pub(crate) struct Presenting {
@@ -182,7 +185,7 @@ impl crate::app::MastikApp {
     pub(crate) fn start_presenting(&mut self, ctx: &egui::Context) {
         let found = self.presentable();
         if found.is_empty() {
-            self.session.info("No frames to present");
+            self.session.info(NO_FRAMES);
             return;
         }
         self.finish_text_first();

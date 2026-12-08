@@ -17,6 +17,9 @@ use mastik_core::repeat::Way;
 use mastik_core::{NodeId, build};
 use std::ops::Range;
 
+/// Why *Export prototype…* and *Export flow map…* are dimmed in the palette.
+const NO_FLOWS: &str = "Add a flow in prototype mode first";
+
 /// The card's width.
 const W: f32 = 560.0;
 /// The field's height, the command bar's too.
@@ -766,8 +769,7 @@ impl MastikApp {
             &mut out,
             Cmd::verb(
                 Item::CompareVersion,
-                (!self.in_library())
-                    .then_some("Save this document to the library to keep its versions"),
+                (!self.in_library()).then_some(crate::versions::NOT_IN_LIBRARY),
             ),
         );
         push(&mut out, Cmd::verb(Item::SaveNamedVersion, None));
@@ -826,17 +828,11 @@ impl MastikApp {
         let no_flows = crate::prototype_export::every_flow(&self.session.doc).is_empty();
         push(
             &mut out,
-            Cmd::verb(
-                Item::ExportPrototype,
-                no_flows.then_some("Add a flow in prototype mode first"),
-            ),
+            Cmd::verb(Item::ExportPrototype, no_flows.then_some(NO_FLOWS)),
         );
         push(
             &mut out,
-            Cmd::verb(
-                Item::ExportFlowMap,
-                no_flows.then_some("Add a flow in prototype mode first"),
-            ),
+            Cmd::verb(Item::ExportFlowMap, no_flows.then_some(NO_FLOWS)),
         );
         for item in [
             Item::Save,
@@ -860,7 +856,10 @@ impl MastikApp {
             crate::player::start_for(doc, self.session.page, self.selected_frame()).is_none();
         push(
             &mut out,
-            Cmd::verb(Item::Present, no_present.then_some("No frames to present")),
+            Cmd::verb(
+                Item::Present,
+                no_present.then_some(crate::present::NO_FRAMES),
+            ),
         );
         push(
             &mut out,

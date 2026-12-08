@@ -24,6 +24,10 @@ use mastik_core::diff::Status;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// Why a document outside the library keeps no versions: what *Save version*,
+/// *Compare with version…* and the palette say.
+pub(crate) const NOT_IN_LIBRARY: &str = "Save this document to the library to keep its versions";
+
 /// The card's width.
 const CARD_W: f32 = 504.0;
 /// How tall the list grows before it scrolls.
@@ -1084,9 +1088,7 @@ impl MastikApp {
             return;
         }
         if !self.in_library() {
-            return self
-                .session
-                .fail("Save this document to the library to keep its versions");
+            return self.session.fail(NOT_IN_LIBRARY);
         }
         if let Some(path) = self.pin_saved_version() {
             self.versions_open = true;
