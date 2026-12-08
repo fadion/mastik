@@ -247,7 +247,7 @@ impl Writer {
     ///
     /// This reads `try_recv`'s error variant rather than collapsing it (§15 D549):
     /// treating `Disconnected` as idle would let a worker that panicked in a
-    /// `Job::Document` disable autosave silently, since `EditorSession::saving`
+    /// `Job::Document` disable autosave silently, since `SaveState::saving`
     /// stays `Some` and `MastikApp::autosave_tick`'s `is_saving()` gate returns
     /// early on every frame, so [`Self::send`]'s failure report is never reached.
     pub fn drain(&mut self) -> Vec<Done> {

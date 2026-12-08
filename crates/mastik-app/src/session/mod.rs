@@ -39,6 +39,7 @@ pub use display::DisplayNode;
 pub use history::Mark;
 pub use ink::{EditInk, InkLog};
 use preview::ChartGenerated;
+use save::SaveState;
 pub use selection::Selection;
 pub(crate) use starter::random_actor;
 use starter::starter_document;
@@ -198,16 +199,8 @@ pub struct EditorSession {
     /// size, a refusal as `None`: a field held focused previews the same edit
     /// every frame, which need not lay the chart out again.
     chart_generated: Vec<ChartGenerated>,
-    /// Whether the document has edits not yet written to `path`.
-    dirty: bool,
-    /// The revision a write now in flight will put on disk, if one is
-    /// (`library::writer`).
-    ///
-    /// While a write is in flight `dirty` stays `true` and only the save dot's
-    /// sentence changes (*Saving…*). **A revision rather than a `bool` because a
-    /// write can be overtaken**: marking the session clean on arrival after a later
-    /// edit would be a lie; [`Self::finish_save`] compares first.
-    saving: Option<u64>,
+    /// Whether the document matches its file, and a queued write's progress.
+    save: SaveState,
     /// The verb and moment of the last run commit, while the run is still open —
     /// see [`Self::commit_run`].
     run: Option<(&'static str, Instant)>,
@@ -223,10 +216,6 @@ pub struct EditorSession {
     /// push), which is never a key edit at the playhead: Motion mode's rewrite
     /// leaves it alone. See [`Self::set_past_rewrite`].
     past_rewrite: bool,
-    /// Which step's state is on disk: `Some(None)` for the document as it was
-    /// opened, `Some(Some(serial))` for the state just after that step, `None`
-    /// when no state in the history is (never saved, or restored from a crash).
-    saved_step: Option<Option<u64>>,
     /// Whether the document was read from a file rather than made new: the
     /// History section's first row says *Opened* or *New document*.
     opened: bool,
@@ -237,9 +226,6 @@ pub struct EditorSession {
     /// layer bound to it is an edit of the style itself (`style::edit_through`, at
     /// the commit door), so the inspector's cards edit every user at once.
     pub style_edit: Option<mastik_core::style::StyleId>,
-    /// When the document last matched what is on disk. `None` for a document never
-    /// read from or written to a file.
-    saved_at: Option<Instant>,
     /// Bumped by every change to the document — a commit, an undo, a redo, a
     /// document adopted — and what a cache of something *derived from* the
     /// document keys on. **Not `dirty`**: a save changes nothing a render would
@@ -358,8 +344,8 @@ impl EditorSession {
         ids: IdSource,
         path: Option<PathBuf>,
     ) -> Self {
-        let saved_at = path.is_some().then(Instant::now);
-        let saved_step = path.is_some().then_some(None);
+        let save = SaveState::opened(path.is_some());
+        let opened = save.saved_step.is_some();
         let page = doc.first_page();
         Self {
             doc,
@@ -385,17 +371,14 @@ impl EditorSession {
             pivot_preview: None,
             chart_preview: None,
             chart_generated: Vec::new(),
-            dirty: false,
-            saving: None,
+            save,
             run: None,
             naming: None,
             mcp_agent: None,
             past_rewrite: false,
-            saved_step,
-            opened: saved_step.is_some(),
+            opened,
             resumed: false,
             style_edit: None,
-            saved_at,
             revision: next_revision(),
             drawn: next_revision(),
             shaped: next_revision(),
@@ -649,8 +632,8 @@ impl EditorSession {
         self.run = None;
         self.style_edit = None;
         // A just-opened document matches its file, so it counts as saved now.
-        self.saved_at = path.is_some().then(Instant::now);
-        self.saved_step = path.is_some().then_some(None);
+        self.save.saved_at = path.is_some().then(Instant::now);
+        self.save.saved_step = path.is_some().then_some(None);
         self.opened = path.is_some();
         self.resumed = false;
         self.naming = None;
@@ -658,7 +641,7 @@ impl EditorSession {
         // The caller stamps a document it read from its path.
         self.disk = None;
         self.clash = Clash::Clear;
-        self.dirty = false;
+        self.save.dirty = false;
         // A different document, so anything derived from the old one is stale.
         self.revision = next_revision();
     }

@@ -236,7 +236,7 @@ impl EditorSession {
             self.fail("A boolean could not be computed and draws nothing — undo to bring its operands back");
         }
         self.keep_page();
-        self.dirty = true;
+        self.save.dirty = true;
         self.revision = revision;
         self.commits = self.commits.wrapping_add(1);
         self.flex_receipt = None;
@@ -375,8 +375,8 @@ impl EditorSession {
         self.finish_note(before);
         // An edit folded into the saved step changes the document under the same
         // serial, so that step no longer names what is on disk.
-        if self.history.current() == before && self.saved_step == Some(before) {
-            self.saved_step = None;
+        if self.history.current() == before && self.save.saved_step == Some(before) {
+            self.save.saved_step = None;
         }
         // **The one place a caught boolean panic becomes something the user sees.**
         // `evaluate` answers `None` for a panic and for a correct empty result alike,
@@ -397,7 +397,7 @@ impl EditorSession {
             self.fail("A boolean could not be computed and draws nothing — undo to bring its operands back");
         }
         self.keep_page();
-        self.dirty = true;
+        self.save.dirty = true;
         // **A counter, not a hash of the document**: anything caching a *rendering*
         // needs only "something was committed since". Undo and redo do not come
         // through this door and bump it themselves; every reader keyed on it

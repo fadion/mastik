@@ -153,7 +153,7 @@ impl EditorSession {
         self.resolved.update(&self.doc, &dirty);
         self.settle_derived((self.revision, revision));
         self.keep_page();
-        self.dirty = true;
+        self.save.dirty = true;
         self.revision = revision;
         self.commits = self.commits.wrapping_add(1);
         Ok(())
@@ -182,8 +182,8 @@ impl EditorSession {
             revision: self.revision,
             step: self.history.current(),
             depth: self.history.undo_depth(),
-            dirty: self.dirty,
-            saved_step: self.saved_step,
+            dirty: self.save.dirty,
+            saved_step: self.save.saved_step,
         }
     }
 
@@ -200,7 +200,8 @@ impl EditorSession {
         }
         self.ink.forget_since(mark.revision);
         self.revision = mark.revision;
-        self.dirty = mark.dirty || self.saved_step != mark.saved_step || self.saving.is_some();
+        self.save.dirty =
+            mark.dirty || self.save.saved_step != mark.saved_step || self.save.saving.is_some();
         true
     }
 
@@ -232,7 +233,7 @@ impl EditorSession {
         self.resolved.update(&self.doc, &dirty);
         self.settle_derived((self.revision, revision));
         self.keep_page();
-        self.dirty = true;
+        self.save.dirty = true;
         // `finish_save` above all must see it, or it marks the session clean over a
         // save queued before the undo. `commits` stays put, so a redo brings the
         // step's receipt back.
@@ -297,7 +298,7 @@ impl EditorSession {
 
     /// Which step's state is on disk — see the field.
     pub fn saved_step(&self) -> Option<Option<u64>> {
-        self.saved_step
+        self.save.saved_step
     }
 
     /// `History::join_agent_run`, keeping the saved mark true: the joined step
@@ -308,10 +309,10 @@ impl EditorSession {
         let (joined, separate) = self.history.join_agent_run(after, agent);
         let now = self.history.current();
         if joined > 1
-            && let (Some(Some(saved)), Some(now), Some(top)) = (self.saved_step, now, top)
+            && let (Some(Some(saved)), Some(now), Some(top)) = (self.save.saved_step, now, top)
             && (now..=top).contains(&saved)
         {
-            self.saved_step = (saved == top).then_some(Some(now));
+            self.save.saved_step = (saved == top).then_some(Some(now));
         }
         (joined, separate)
     }
@@ -326,7 +327,7 @@ impl EditorSession {
     /// the state on disk.
     pub fn resume_history(&mut self, saved: mastik_core::SavedHistory) {
         self.history = History::restore_after(saved, &self.history);
-        self.saved_step = Some(self.history.current());
+        self.save.saved_step = Some(self.history.current());
         self.command_log.seen_up_to(self.history.current());
         self.resumed = true;
     }

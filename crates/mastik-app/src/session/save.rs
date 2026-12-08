@@ -3,10 +3,86 @@
 
 use super::*;
 
+/// Whether the document matches its file, and a queued write's progress: the
+/// save dot's three states and the saved mark the history reads.
+pub(super) struct SaveState {
+    /// Whether the document has edits not yet written to `path`.
+    pub(super) dirty: bool,
+    /// The revision a write now in flight will put on disk, if one is
+    /// (`library::writer`).
+    ///
+    /// While a write is in flight `dirty` stays `true` and only the save dot's
+    /// sentence changes (*Saving…*). **A revision rather than a `bool` because a
+    /// write can be overtaken**: marking the session clean on arrival after a later
+    /// edit would be a lie; [`Self::finish_save`] compares first.
+    pub(super) saving: Option<u64>,
+    /// Which step's state is on disk: `Some(None)` for the document as it was
+    /// opened, `Some(Some(serial))` for the state just after that step, `None`
+    /// when no state in the history is (never saved, or restored from a crash).
+    pub(super) saved_step: Option<Option<u64>>,
+    /// When the document last matched what is on disk. `None` for a document never
+    /// read from or written to a file.
+    pub(super) saved_at: Option<Instant>,
+}
+
+impl SaveState {
+    /// Clean, with nothing in flight: a document read from its file (`from_file`)
+    /// matches it now, at the history's start; a new one was never saved.
+    pub(super) fn opened(from_file: bool) -> Self {
+        Self {
+            dirty: false,
+            saving: None,
+            saved_step: from_file.then_some(None),
+            saved_at: from_file.then(Instant::now),
+        }
+    }
+
+    /// Whether there are edits not yet written to disk.
+    pub(super) fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// The state after history step `step` is what is on disk.
+    pub(super) fn mark_saved(&mut self, step: Option<u64>) {
+        self.dirty = false;
+        self.saved_at = Some(Instant::now());
+        self.saved_step = Some(step);
+        // `save_file` settles before it writes, so there is nothing to clear in
+        // practice; clearing anyway stops the tooltip sticking on *Saving…* if that
+        // order changes.
+        self.saving = None;
+    }
+
+    /// A write of `at` has been queued.
+    pub(super) fn begin_save(&mut self, at: u64) {
+        self.saving = Some(at);
+    }
+
+    /// A queued write of revision `at` has landed; `current` is whether it is
+    /// still the document's state (its revision and path), and `step` the
+    /// history step on top. Answers whether the document went clean — see
+    /// [`EditorSession::finish_save`] for the guards.
+    pub(super) fn finish_save(&mut self, at: u64, current: bool, step: Option<u64>) -> bool {
+        // **Cleared only for the write it is about**: a `take()` here would let an
+        // older result end the *Saving…* of a newer write still in flight.
+        if self.saving != Some(at) {
+            return false;
+        }
+        self.saving = None;
+        if current {
+            // The revision has not moved since the write was queued, so the step on
+            // top now is the one it wrote.
+            self.mark_saved(step);
+            return true;
+        }
+        false
+    }
+}
+
 impl EditorSession {
     /// Whether there are edits not yet written to disk.
     pub fn is_dirty(&self) -> bool {
-        self.dirty
+        self.save.is_dirty()
     }
 
     /// Record that this document is known **not** to match its file, without an
@@ -22,21 +98,15 @@ impl EditorSession {
     /// unsaved by construction, and the autosave tests reach "a dirty document"
     /// without a fixture edit.
     pub fn mark_unsaved(&mut self) {
-        self.dirty = true;
-        self.saved_at = None;
-        self.saved_step = None;
+        self.save.dirty = true;
+        self.save.saved_at = None;
+        self.save.saved_step = None;
     }
 
     /// Record that the current document state is what is on disk.
     pub fn mark_saved(&mut self, path: PathBuf) {
         self.path = Some(path);
-        self.dirty = false;
-        self.saved_at = Some(Instant::now());
-        self.saved_step = Some(self.history.current());
-        // `save_file` settles before it writes, so there is nothing to clear in
-        // practice; clearing anyway stops the tooltip sticking on *Saving…* if that
-        // order changes.
-        self.saving = None;
+        self.save.mark_saved(self.history.current());
     }
 
     /// Count the document clean without saying where it is: its work was thrown
@@ -46,8 +116,8 @@ impl EditorSession {
         match self.path.clone() {
             Some(path) => self.mark_saved(path),
             None => {
-                self.dirty = false;
-                self.saved_step = Some(self.history.current());
+                self.save.dirty = false;
+                self.save.saved_step = Some(self.history.current());
             }
         }
     }
@@ -55,12 +125,12 @@ impl EditorSession {
     /// A write of `at` has been queued: the save dot's tooltip says *Saving…* until
     /// it lands (`library::writer`).
     pub fn begin_save(&mut self, at: u64) {
-        self.saving = Some(at);
+        self.save.begin_save(at);
     }
 
     /// Whether a queued write is still in flight — the save dot tooltip's third state.
     pub fn is_saving(&self) -> bool {
-        self.saving.is_some()
+        self.save.saving.is_some()
     }
 
     /// A queued write is over and did not land.
@@ -70,7 +140,7 @@ impl EditorSession {
     /// `MastikApp::autosave_tick`'s `is_saving` gate never opens again, silently
     /// turning autosave off.
     pub fn save_failed(&mut self) {
-        self.saving = None;
+        self.save.saving = None;
     }
 
     /// A queued write of revision `at` has reached `path`.
@@ -86,31 +156,18 @@ impl EditorSession {
     /// the next interval. Returns whether the session went clean, which
     /// `export_on_save` keys on.
     pub fn finish_save(&mut self, path: &std::path::Path, at: u64) -> bool {
-        // **Cleared only for the write it is about**: a `take()` here would let an
-        // older result end the *Saving…* of a newer write still in flight.
-        if self.saving != Some(at) {
-            return false;
-        }
-        self.saving = None;
-        if self.revision == at && self.path.as_deref() == Some(path) {
-            self.dirty = false;
-            self.saved_at = Some(Instant::now());
-            // The revision has not moved since the write was queued, so the step on
-            // top now is the one it wrote.
-            self.saved_step = Some(self.history.current());
-            return true;
-        }
-        false
+        let current = self.revision == at && self.path.as_deref() == Some(path);
+        self.save.finish_save(at, current, self.history.current())
     }
 
     /// How long ago the document last matched its file, or `None` when it never
     /// has (never saved) or no longer does (unsaved edits). The top bar's save dot
     /// renders exactly this distinction: `None` is red.
     pub fn saved_ago(&self) -> Option<std::time::Duration> {
-        if self.dirty {
+        if self.save.dirty {
             return None;
         }
-        self.saved_at.map(|t| t.elapsed())
+        self.save.saved_at.map(|t| t.elapsed())
     }
 
     /// What to call the open document — the name the user typed, not the file.
