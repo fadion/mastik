@@ -33,7 +33,7 @@
 //! mastik render <file> --component <name> --data <rows.csv> [--name-by <column>]
 //!            [--png|--svg] [--scale <n> | --width <px> | --height <px>] [-o dir]
 //!                                the component once per CSV row, each column
-//!                                feeding the property of its name (render_cli)
+//!                                feeding the property of its name (cli::render)
 //! mastik render <file> --all-modes [--page <name|n>] [--png|--svg] [size] [-o dir]
 //!                                every visible top-level frame once per mode
 //! mastik diff <a> <b> [--json]    what changed from document a to b, by layer;
@@ -100,10 +100,10 @@ mod canvas;
 mod chart_data;
 mod chart_import;
 mod cheatsheet;
-mod check_cli;
 mod chrome;
 mod clean_up_box;
 mod cleanup;
+mod cli;
 mod colour_review;
 mod colour_text;
 mod combs;
@@ -127,12 +127,10 @@ mod grid;
 mod import;
 mod infra;
 mod input;
-mod inspect_cli;
 mod instances;
 mod job;
 mod keychain;
 mod kill_on_exit;
-mod kit_cli;
 mod kits;
 mod knife;
 mod lasso;
@@ -178,11 +176,9 @@ mod prototype_export;
 mod quit;
 mod rail;
 mod reader;
-mod render_cli;
 mod repeat;
 mod retouch;
 mod rulers;
-mod run_cli;
 mod scripts;
 mod session;
 mod settings;
@@ -240,12 +236,12 @@ enum Command {
         page: Option<String>,
     },
     /// `mastik render`: a component once per CSV row, or every frame once per mode.
-    Render(render_cli::Render),
+    Render(cli::render::Render),
     /// Compare two documents (`mastik_core::diff`), `a` the earlier.
     Diff { a: String, b: String, json: bool },
     /// `mastik check`: contrast, code, review, health or layout, over one
     /// document or several.
-    Check(check_cli::Check),
+    Check(cli::check::Check),
     /// Three-way merge of a document (`mastik_core::merge`), the result written to
     /// `out`, by default over `ours` as git's merge driver expects.
     Merge {
@@ -256,11 +252,11 @@ enum Command {
     },
     /// `mastik run`: a Luau script or a JSON batch, as the MCP runs them, applied
     /// to a document or a new one and written to `-o`.
-    Run(run_cli::Run),
+    Run(cli::run::Run),
     /// `mastik inspect`: one of the MCP's reads of a document, as JSON.
-    Inspect(inspect_cli::Inspect),
+    Inspect(cli::inspect::Inspect),
     /// `mastik kit update`: the kits' waiting updates taken into each document.
-    KitUpdate(kit_cli::Update),
+    KitUpdate(cli::kit::Update),
     /// Write the document's variables and styles as DTCG `tokens.json`
     /// (`mastik_export::dtcg`), `mode` naming the mode whose values are `$value`.
     TokensExport {
@@ -491,14 +487,14 @@ commands:
 /// The commands `OVERVIEW` lists, each with what it takes.
 const COMMANDS: [(&str, &str); 12] = [
     ("export", EXPORT_USAGE),
-    ("render", render_cli::USAGE),
-    ("check", check_cli::USAGE),
-    ("inspect", inspect_cli::USAGE),
+    ("render", cli::render::USAGE),
+    ("check", cli::check::USAGE),
+    ("inspect", cli::inspect::USAGE),
     ("diff", DIFF_USAGE),
     ("merge", MERGE_USAGE),
     ("tokens", TOKENS_USAGE),
-    ("kit", kit_cli::USAGE),
-    ("run", run_cli::USAGE),
+    ("kit", cli::kit::USAGE),
+    ("run", cli::run::USAGE),
     ("serve", SERVE_USAGE),
     ("mcp-proxy", MCP_PROXY_USAGE),
     ("gui", GUI_USAGE),
@@ -542,14 +538,14 @@ fn parse(args: &[String]) -> Result<Command, String> {
         Some("serve") if args.len() == 1 => Ok(Command::Serve),
         Some("serve") => Err(SERVE_USAGE.to_string()),
         Some("export") => parse_export(&args[1..]),
-        Some("render") => render_cli::parse(&args[1..]).map(Command::Render),
+        Some("render") => cli::render::parse(&args[1..]).map(Command::Render),
         Some("diff") => parse_diff(&args[1..]),
         Some("tokens") => parse_tokens(&args[1..]),
-        Some("kit") => kit_cli::parse(&args[1..]).map(Command::KitUpdate),
-        Some("inspect") => inspect_cli::parse(&args[1..]).map(Command::Inspect),
+        Some("kit") => cli::kit::parse(&args[1..]).map(Command::KitUpdate),
+        Some("inspect") => cli::inspect::parse(&args[1..]).map(Command::Inspect),
         Some("merge") => parse_merge(&args[1..]),
-        Some("check") => check_cli::parse(&args[1..]).map(Command::Check),
-        Some("run") => run_cli::parse(&args[1..]).map(Command::Run),
+        Some("check") => cli::check::parse(&args[1..]).map(Command::Check),
+        Some("run") => cli::run::parse(&args[1..]).map(Command::Run),
         Some("mcp-proxy") => parse_mcp_proxy(&args[1..]),
         Some(file) if names_a_document(file) => match args.get(1) {
             Some(extra) if help(extra) => Ok(Command::Help(GUI_USAGE.to_string())),
@@ -1217,7 +1213,7 @@ fn main() {
             scale_override,
             page.as_deref(),
         ),
-        Ok(Command::Render(r)) => render_cli::run(&r),
+        Ok(Command::Render(r)) => cli::render::run(&r),
         // `diff`'s own exit codes: 1 is "they differ", so a failure is 2.
         Ok(Command::Diff { a, b, json }) => match diff_files(&a, &b, json) {
             Ok((report, differs)) => {
@@ -1231,10 +1227,10 @@ fn main() {
             }
         },
         // `diff`'s codes: 1 is "a document fails", so an unreadable one is 2.
-        Ok(Command::Check(check)) => std::process::exit(check_cli::run(&check)),
-        Ok(Command::KitUpdate(update)) => std::process::exit(kit_cli::run(&update)),
-        Ok(Command::Inspect(inspect)) => inspect_cli::run(&inspect).map(|text| println!("{text}")),
-        Ok(Command::Run(run)) => run_cli::run(&run).map(|(lines, said)| {
+        Ok(Command::Check(check)) => std::process::exit(cli::check::run(&check)),
+        Ok(Command::KitUpdate(update)) => std::process::exit(cli::kit::run(&update)),
+        Ok(Command::Inspect(inspect)) => cli::inspect::run(&inspect).map(|text| println!("{text}")),
+        Ok(Command::Run(run)) => cli::run::run(&run).map(|(lines, said)| {
             for line in lines {
                 println!("{line}");
             }
@@ -2048,7 +2044,7 @@ mod tests {
             help(&["export", "a.mastik", "--png", "--help"]),
             EXPORT_USAGE
         );
-        assert_eq!(help(&["check", "-h"]), check_cli::USAGE);
+        assert_eq!(help(&["check", "-h"]), cli::check::USAGE);
         assert_eq!(
             help(&["--version"]),
             format!("mastik {}", env!("CARGO_PKG_VERSION"))
