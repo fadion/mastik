@@ -40,6 +40,8 @@
 
 mod edit;
 mod extract;
+pub mod fallback_fonts;
+pub mod families;
 mod fonts;
 mod outline;
 mod rail;

@@ -40,11 +40,14 @@ mastik-core/src/
 │                  #   apply_brush, blend, centroid, clean_up, distort, fit, knife, live_brush,
 │                  #   measure, pixel_fit, presets, repeat, shape_builder, symmetry, trace, warp
 ├─ review/         # contrast.rs and color_review.rs, re-exported at the root
+├─ paint/          # brush.rs, and color_matrix, oklch, pattern, noise, mesh, paint_box, each
+│                  #   re-exported at the root; text/ likewise holds families and fallback_fonts
 ├─ json_tree.rs    # a serde struct read as a JSON tree: the walk the component passes and the
 │                  #   chart's carried edit share (absence a value; a changed variant whole)
 └─ io/
    ├─ mod.rs       # save/load entrypoints
    ├─ schema.rs    # versioned on-disk DTO + full tree-integrity verification
+   ├─ diff.rs merge.rs  # `mastik diff`, `mastik merge`, re-exported at the root
    └─ migrate.rs   # migrations old→current
 ```
 

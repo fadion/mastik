@@ -12,6 +12,8 @@
 //! number this comment has no business carrying.
 
 pub mod clip;
+pub mod diff;
+pub mod merge;
 pub mod migrate;
 pub mod probe;
 pub mod schema;
