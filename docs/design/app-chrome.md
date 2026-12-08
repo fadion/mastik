@@ -261,7 +261,7 @@ mastik-app/src/
 ├─ kits/            kit chrome: the kit menu and tag, the library's kit index, the insert picker, publish and updates (kits.md)
 ├─ assets/          the assets browser: icon sets (sets.rs), photo services (photos.rs), the workers and cache (mod.rs), the panel and inserts (panel.rs) (app-canvas-chrome.md)
 ├─ keychain.rs      the system secret store: the Figma token, the photo services' keys
-├─ canvas/          canvas interaction and overlays (mod.rs); render.rs CanvasRenderer (wgpu texture, the eyedropper's readback, the simulation's `seen` texture); pen.rs the pen gesture; crop.rs image editing's crop; pivot.rs the transform origin; frame_labels.rs frame name tags
+├─ canvas/          canvas interaction and overlays (mod.rs); render.rs CanvasRenderer (wgpu texture, the eyedropper's readback, the simulation's `seen` texture); pen.rs the pen gesture; crop.rs image editing's crop; pivot.rs the transform origin; frame_labels.rs frame name tags; pick.rs what a click picks; cursor_pick.rs the cursor choice; create.rs shape creation and its badge; snapping.rs what a drag snaps to
 ├─ cursor.rs        the canvas cursors, drawn and rasterized (tools.md)
 ├─ eyedropper.rs    the eyedropper: arming, the frozen window, the pending pick, the write, the loupe (§9.4)
 ├─ gradient.rs      the edited gradient's canvas handles: marks, press, click, right-click, drag, drawing (§9.4)
