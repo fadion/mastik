@@ -26,6 +26,7 @@ use mastik_core::{BoolOp, GuideId, NodeId, NodeKind, build};
 
 use crate::input::ViewSwitch;
 
+mod doc_menu;
 mod host;
 mod perform;
 mod registry;
