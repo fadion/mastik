@@ -403,7 +403,7 @@ fn an_instance_is_reported_not_cut() {
         id: f.frame,
         component: true,
     }]);
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[mastik_core::build::Placement {

@@ -246,7 +246,7 @@ fn a_component_link_matches_past_a_rename_and_a_different_place() {
     let deeper = f.add(other, NodeKind::Group, Some("Toolbar"));
     let mut labels = vec![label];
     for parent in [screen, deeper] {
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             &f.doc,
             &mut f.ids,
             &[Placement {

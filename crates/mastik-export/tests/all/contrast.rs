@@ -226,8 +226,13 @@ fn the_worst_mode_is_reported() {
             },
         ]))
         .unwrap();
-    let tx =
-        mastik_core::bind_brush_at_all(&d.doc, &[d.text], mastik_core::PaintTarget::Fill, 0, ink);
+    let tx = mastik_core::build::bind_brush_at_all(
+        &d.doc,
+        &[d.text],
+        mastik_core::PaintTarget::Fill,
+        0,
+        ink,
+    );
     d.doc.apply(&tx).unwrap();
     let f = only(&check(&d.doc, d.page, Level::Aa)).clone();
     assert!(!f.passes(), "{f:?}");
@@ -323,8 +328,13 @@ fn every_mode_keeps_its_sample() {
             var(light_only, "text/faint", (30, 30, 30), (250, 250, 250)),
         ]))
         .unwrap();
-    let tx =
-        mastik_core::bind_brush_at_all(&d.doc, &[d.text], mastik_core::PaintTarget::Fill, 0, ink);
+    let tx = mastik_core::build::bind_brush_at_all(
+        &d.doc,
+        &[d.text],
+        mastik_core::PaintTarget::Fill,
+        0,
+        ink,
+    );
     d.doc.apply(&tx).unwrap();
     let f = only(&check(&d.doc, d.page, Level::Aa)).clone();
     let names: Vec<_> = f.samples.iter().map(|s| s.name.as_deref()).collect();

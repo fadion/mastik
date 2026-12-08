@@ -319,7 +319,7 @@ fn an_instance_of_a_main_cannot_land_where_it_would_close_a_cycle() {
             index: None,
         };
         let (tx, made) =
-            mastik_core::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
+            mastik_core::build::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
         f.doc.apply(&tx).expect("an instance lands");
         assert_eq!(
             f.doc.get(made[0]).unwrap().link(),
@@ -858,7 +858,7 @@ fn pasting_an_instance_into_another_document_drops_its_links() {
     let mut ids = IdSource::new(0xDA);
     let root = ids.mint();
     let mut other = Document::new(root);
-    let (tx, created) = mastik_core::insert_subtrees(
+    let (tx, created) = mastik_core::build::insert_subtrees(
         &other,
         &mut ids,
         &[mastik_core::Placement {

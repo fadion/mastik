@@ -889,7 +889,7 @@ fn a_bound_field_reports_its_drawn_value() {
             },
         ]))
         .unwrap();
-    let mut ops = mastik_core::bind_brush_at_all(
+    let mut ops = mastik_core::build::bind_brush_at_all(
         &f.doc,
         &[f.rect],
         mastik_core::PaintTarget::Fill,
@@ -897,12 +897,12 @@ fn a_bound_field_reports_its_drawn_value() {
         colour,
     )
     .0;
-    ops.extend(mastik_core::bind_corners_ops(
+    ops.extend(mastik_core::build::bind_corners_ops(
         &f.doc,
         f.rect,
         [Some(radius); 4],
     ));
-    ops.extend(mastik_core::bind_text_ops(
+    ops.extend(mastik_core::build::bind_text_ops(
         &f.doc,
         f.text,
         mastik_core::variable::text_vars_at(mastik_core::variable::TEXT_CONTENT, label),
@@ -927,7 +927,7 @@ fn a_bound_field_reports_its_drawn_value() {
     ));
     assert!(rect.visible, "the fixture: shown before its binding");
 
-    let bind = mastik_core::bind_visible_ops(&f.doc, f.rect, shown);
+    let bind = mastik_core::build::bind_visible_ops(&f.doc, f.rect, shown);
     f.doc.apply(&Transaction(bind)).unwrap();
     let res = mastik_core::Resolved::rebuild(&f.doc);
     let snap = snapshot(&f.doc, &res);
@@ -1239,7 +1239,7 @@ fn layout_reads_report_display_item_and_insets() {
             },
         ]))
         .expect("lay the frame out");
-    let bind = mastik_core::bind_spacing_ops(
+    let bind = mastik_core::build::bind_spacing_ops(
         &f.doc,
         f.artboard,
         [Some(gap), None, None, None, None, None],

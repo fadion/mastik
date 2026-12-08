@@ -375,7 +375,7 @@ fn a_bound_opacity_exports_at_its_percentage() {
             },
         ]))
         .unwrap();
-    let ops = mastik_core::bind_opacity_ops(&f.doc, group, muted);
+    let ops = mastik_core::build::bind_opacity_ops(&f.doc, group, muted);
     f.doc.apply(&Transaction(ops)).unwrap();
     assert_eq!(f.doc.get(group).unwrap().opacity(), 0.0, "the literal 0");
     let res = Resolved::rebuild(&f.doc);
@@ -445,7 +445,7 @@ fn a_bound_stroke_width_exports_at_its_number() {
         },
     ]))
     .unwrap();
-    let ops = mastik_core::bind_stroke_width_ops(&doc, rect, item, thick);
+    let ops = mastik_core::build::bind_stroke_width_ops(&doc, rect, item, thick);
     doc.apply(&Transaction(ops)).unwrap();
     let res = Resolved::rebuild(&doc);
     let out = svg(&doc, &res, doc.first_page(), None);
@@ -518,7 +518,7 @@ fn a_bound_fill_and_visibility_export_in_the_mode_in_force() {
             },
         ]))
         .unwrap();
-    let tx = mastik_core::bind_brush_at_all(
+    let tx = mastik_core::build::bind_brush_at_all(
         &f.doc,
         &[f.rect],
         mastik_core::PaintTarget::Fill,
@@ -528,7 +528,7 @@ fn a_bound_fill_and_visibility_export_in_the_mode_in_force() {
     f.doc.apply(&tx).unwrap();
     let out = svg(&f.doc, &Resolved::rebuild(&f.doc), f.doc.first_page(), None);
     assert!(out.contains("fill=\"#0000ff\""), "B's blue:\n{out}");
-    let bind = mastik_core::bind_visible_ops(&f.doc, f.rect, shown);
+    let bind = mastik_core::build::bind_visible_ops(&f.doc, f.rect, shown);
     f.doc.apply(&Transaction(bind)).unwrap();
     let out = svg(&f.doc, &Resolved::rebuild(&f.doc), f.doc.first_page(), None);
     assert!(!out.contains("#0000ff"), "hidden by its variable:\n{out}");
@@ -1240,7 +1240,7 @@ fn an_em_shift_under_a_bound_size_is_reported() {
             },
         ]))
         .expect("a size variable and a shifted text");
-    let bind = mastik_core::bind_text_ops(&f.doc, f.text, text_vars_at(TEXT_SIZE, var));
+    let bind = mastik_core::build::bind_text_ops(&f.doc, f.text, text_vars_at(TEXT_SIZE, var));
     f.doc.apply(&Transaction(bind)).expect("bound");
     f.res = Resolved::rebuild(&f.doc);
     let out = mastik_export::svg::svg_of_reported(&f.doc, &f.res, &[f.doc.first_page()]);

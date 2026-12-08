@@ -9,8 +9,8 @@ use fixtures::Fixture;
 use mastik_core::kurbo::Rect;
 use mastik_core::peniko::Color;
 use mastik_core::{
-    Document, Fill, History, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction, io,
-    keyed_by_position, subtree_nodes,
+    Document, Fill, History, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction,
+    build::subtree_nodes, io, keyed_by_position,
 };
 use mastik_render::gpu::{Region, build_scene, copy_shifted};
 use mastik_render::{ImageStore, RenderOverrides, VelloGpuRenderer, Viewport};

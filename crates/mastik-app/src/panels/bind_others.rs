@@ -653,9 +653,13 @@ impl MastikApp {
                     let Some((target, index)) = super::binding::paint_item(slot) else {
                         continue;
                     };
-                    mastik_core::set_brush_at_all(&scratch, &[k.at()], target, index, |_, _| {
-                        mastik_core::BrushSource::Bound { var, alpha }
-                    })
+                    mastik_core::build::set_brush_at_all(
+                        &scratch,
+                        &[k.at()],
+                        target,
+                        index,
+                        |_, _| mastik_core::BrushSource::Bound { var, alpha },
+                    )
                 }
                 _ => mastik_core::build::bind_field_ops(&scratch, &[k.at()], bf, Some(var)),
             };
@@ -858,7 +862,7 @@ mod tests {
             ]))
             .expect("the layers");
         let doc = &app.session.doc;
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             doc,
             &mut app.session.ids,
             &[mastik_core::Placement {
@@ -1133,7 +1137,7 @@ mod tests {
             ]))
             .expect("the main");
         let doc = &app.session.doc;
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             doc,
             &mut app.session.ids,
             &[mastik_core::Placement {
@@ -1217,7 +1221,7 @@ mod tests {
             ]))
             .expect("the main");
         let doc = &app.session.doc;
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             doc,
             &mut app.session.ids,
             &[mastik_core::Placement {
@@ -1319,7 +1323,7 @@ mod tests {
             .expect("the mains");
         let place = |app: &mut MastikApp, main: NodeId, parent: NodeId| {
             let doc = &app.session.doc;
-            let (tx, made) = mastik_core::insert_subtrees(
+            let (tx, made) = mastik_core::build::insert_subtrees(
                 doc,
                 &mut app.session.ids,
                 &[mastik_core::Placement {
@@ -1443,7 +1447,7 @@ mod tests {
             .expect("the mains");
         let place = |app: &mut MastikApp, main: NodeId, parent: NodeId| {
             let doc = &app.session.doc;
-            let (tx, made) = mastik_core::insert_subtrees(
+            let (tx, made) = mastik_core::build::insert_subtrees(
                 doc,
                 &mut app.session.ids,
                 &[mastik_core::Placement {

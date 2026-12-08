@@ -2510,7 +2510,7 @@ mod bound_eye_tests {
         let (mut app, f, on) = app_with_a_frame(&ctx, false);
         let _ = frame(&mut app, &ctx);
         assert_eq!(capsules(&frame(&mut app, &ctx)), 0, "unbound: no capsule");
-        let ops = mastik_core::bind_visible_ops(&app.session.doc, f, on);
+        let ops = mastik_core::build::bind_visible_ops(&app.session.doc, f, on);
         assert!(app.commit_edit(Transaction(ops)));
         assert_eq!(app.session.doc.get(f).unwrap().visible_var(), Some(on));
         let _ = frame(&mut app, &ctx);

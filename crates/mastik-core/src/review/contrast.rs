@@ -802,7 +802,7 @@ mod tests {
         let grey = Color::from_rgba8(0x77, 0x77, 0x77, 255);
         let fix = Color::from_rgba8(0x60, 0x60, 0x60, 255);
         grey_run(&mut doc, title, grey);
-        let bind = crate::bind_brush_at_all(&doc, &[title], crate::PaintTarget::Fill, 0, fg);
+        let bind = crate::build::bind_brush_at_all(&doc, &[title], crate::PaintTarget::Fill, 0, fg);
         doc.apply(&bind).unwrap();
         let mut finding = on_white(title, grey, 4.48, 4.5, false);
         finding.samples[0].mode = Some(light);

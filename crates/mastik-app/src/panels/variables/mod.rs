@@ -702,7 +702,7 @@ impl MastikApp {
             false => Vec::new(),
         };
         let picked: Option<HashSet<VarId>> = (b.in_selection || b.unused).then(|| {
-            let ids = mastik_core::subtree_nodes(doc, self.session.selection.ids());
+            let ids = mastik_core::build::subtree_nodes(doc, self.session.selection.ids());
             table
                 .iter()
                 .filter(|v| !b.in_selection || users[&v.id].iter().any(|u| ids.contains(u)))
@@ -719,7 +719,7 @@ impl MastikApp {
         }
         let unused = sty::unused(doc);
         let style_picked: Option<HashSet<StyleId>> = (b.in_selection || b.unused).then(|| {
-            let ids = mastik_core::subtree_nodes(doc, self.session.selection.ids());
+            let ids = mastik_core::build::subtree_nodes(doc, self.session.selection.ids());
             doc.styles()
                 .iter()
                 .filter(|s| !b.in_selection || style_users[&s.id].iter().any(|u| ids.contains(u)))
@@ -4142,7 +4142,7 @@ mod tests {
         assert!(app.commit_edit(Transaction(ops)));
         let instance = {
             let doc = &app.session.doc;
-            let (tx, made) = mastik_core::insert_subtrees(
+            let (tx, made) = mastik_core::build::insert_subtrees(
                 doc,
                 &mut app.session.ids,
                 &[mastik_core::Placement {

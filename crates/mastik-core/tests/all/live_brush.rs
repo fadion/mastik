@@ -457,7 +457,7 @@ fn with_instance(f: &mut Fixture) -> (NodeId, NodeId) {
         component: true,
     }]);
     let root = f.doc.get(f.frame).and_then(|n| n.parent()).unwrap();
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[mastik_core::Placement {
@@ -642,7 +642,7 @@ fn a_path_and_its_brush_duplicated_together_link_the_copies() {
     let placements = mastik_core::build::duplicate_placements(&f.doc, &[f.path, f.leaf]);
     assert_eq!(placements.len(), 2, "two placements");
     let (tx, made) =
-        mastik_core::insert_subtrees(&f.doc, &mut f.ids, &placements, Default::default());
+        mastik_core::build::insert_subtrees(&f.doc, &mut f.ids, &placements, Default::default());
     f.edit(tx.0);
     let path_copy = made
         .iter()
@@ -1032,7 +1032,7 @@ fn two_variants(f: &mut Fixture, renames: &[(&str, &str)]) -> (NodeId, NodeId) {
     }
     let (tx, _) = variant::combine(&f.doc, &f.res, &mut f.ids, &[f.frame, second]).unwrap();
     commit(f, tx.0);
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[mastik_core::Placement {

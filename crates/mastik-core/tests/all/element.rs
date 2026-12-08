@@ -476,7 +476,7 @@ fn a_v14_sets_element_moves_onto_its_roots() {
         mastik_core::propagate::owed(&doc, &mut tx, &mut swap_ids);
         doc.apply(&tx).unwrap();
     }
-    let all: Vec<NodeId> = mastik_core::subtree_nodes(&doc, &[page]);
+    let all: Vec<NodeId> = mastik_core::build::subtree_nodes(&doc, &[page]);
     let clear = Transaction(
         all.into_iter()
             .filter(|id| doc.get(*id).is_some_and(|n| n.element().is_some()))

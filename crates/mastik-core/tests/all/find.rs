@@ -136,7 +136,7 @@ fn fixture() -> F {
         create(scrap, draft, text("team", Default::default()), "Scrap"),
     ]))
     .unwrap();
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &doc,
         &mut ids,
         &[Placement {
@@ -247,7 +247,7 @@ fn a_bound_content_is_skipped() {
             },
         ]))
         .unwrap();
-    let bind = mastik_core::bind_text_ops(
+    let bind = mastik_core::build::bind_text_ops(
         &f.doc,
         f.headline,
         mastik_core::variable::text_vars_at(mastik_core::variable::TEXT_CONTENT, var),

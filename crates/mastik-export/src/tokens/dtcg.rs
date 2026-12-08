@@ -839,7 +839,7 @@ fn number_reads(doc: &Document) -> BTreeMap<VarId, BTreeSet<Read>> {
         }
     };
     let ids: Vec<_> = doc.pages().iter().map(|p| p.id).collect();
-    for id in mastik_core::subtree_nodes(doc, &ids) {
+    for id in mastik_core::build::subtree_nodes(doc, &ids) {
         let Some(n) = doc.get(id) else { continue };
         for s in &n.paint().strokes {
             add(s.width_var, Read::Length);

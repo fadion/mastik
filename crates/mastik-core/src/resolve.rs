@@ -769,7 +769,7 @@ impl Resolved {
         let memo = std::cell::RefCell::new(FxHashMap::default());
         let shaper = std::cell::RefCell::new(Shaper::default());
         let pages: Vec<NodeId> = doc.page_ids().collect();
-        for id in crate::subtree_nodes(doc, &pages) {
+        for id in crate::build::subtree_nodes(doc, &pages) {
             let view = UsedView {
                 doc,
                 used: &used,
@@ -836,7 +836,7 @@ impl Resolved {
         // Booleans in a second pass, through `update`, which already owns the
         // children-first ordering; the walk above cannot do them because a nested
         // boolean needs the cache it is itself filling.
-        let booleans: FxHashSet<NodeId> = crate::subtree_nodes(doc, &pages)
+        let booleans: FxHashSet<NodeId> = crate::build::subtree_nodes(doc, &pages)
             .into_iter()
             .filter(|id| {
                 matches!(
@@ -2083,7 +2083,7 @@ fn build_index(
 ) -> FxHashMap<NodeId, RTree<BoundsEntry>> {
     doc.page_ids()
         .map(|page| {
-            let entries: Vec<BoundsEntry> = crate::subtree_nodes(doc, &[page])
+            let entries: Vec<BoundsEntry> = crate::build::subtree_nodes(doc, &[page])
                 .into_iter()
                 .filter(|id| doc.get(*id).is_some_and(|n| is_indexed(n.kind())))
                 .filter_map(|id| {
@@ -2704,7 +2704,7 @@ mod used_geometry_tests {
     fn assert_equal_to_rebuild(doc: &Document, live: &Resolved, when: &str) {
         let fresh = Resolved::rebuild(doc);
         let pages: Vec<NodeId> = doc.page_ids().collect();
-        for id in crate::subtree_nodes(doc, &pages) {
+        for id in crate::build::subtree_nodes(doc, &pages) {
             assert_eq!(
                 live.used_local(doc, id),
                 fresh.used_local(doc, id),

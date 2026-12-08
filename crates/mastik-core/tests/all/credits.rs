@@ -109,7 +109,9 @@ fn style_and_eye(f: &mut F, value: StyleValue, id: NodeId) -> (StyleId, mastik_c
     ops.push(style::add_op(style, "Look", value));
     ops.push(style::bind_op(id, slot, Some(style)));
     f.commit_owed(Transaction(ops));
-    f.commit(Transaction(mastik_core::bind_visible_ops(&f.doc, id, show)));
+    f.commit(Transaction(mastik_core::build::bind_visible_ops(
+        &f.doc, id, show,
+    )));
     (style, show)
 }
 
@@ -207,7 +209,7 @@ fn main_and_instance(f: &mut F) -> (NodeId, NodeId) {
         id: m,
         component: true,
     }]));
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[build::Placement {

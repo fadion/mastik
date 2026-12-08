@@ -179,7 +179,7 @@ fn fixture() -> Fixture {
     let tie = variant::tie_state(&doc, set, 1, 1, Some(variant::Interaction::Hover));
     doc.apply(&tie.unwrap()).unwrap();
 
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &doc,
         &mut ids,
         &[Placement {
@@ -406,7 +406,7 @@ fn chip(edit: impl FnOnce(&mut Document, NodeId, NodeId)) -> (Document, NodeId) 
 
 /// An instance of `main` at the top of the page, `doc` left holding it.
 fn instance_of(doc: &mut Document, ids: &mut IdSource, main: NodeId) -> NodeId {
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         doc,
         ids,
         &[Placement {
@@ -638,7 +638,7 @@ fn html_of_components_reads_the_state_prop() {
     let mut f = fixture();
     let hover = variant::find_variant(&f.doc, f.set, &["Small".into(), "Hover".into()]).unwrap();
     let mut ids = IdSource::new(0x59);
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut ids,
         &[Placement {
@@ -814,7 +814,7 @@ fn a_root_holding_an_interactive_use_is_written_plain() {
     let mut inner = IdSource::new(0x5E);
     let (row, rest) = chip_set(&mut doc, &mut ids, "Row", 400.0, |doc, rest, hover| {
         for v in [rest, hover] {
-            let (tx, _) = mastik_core::insert_subtrees(
+            let (tx, _) = mastik_core::build::insert_subtrees(
                 doc,
                 &mut inner,
                 &[Placement {
@@ -868,7 +868,7 @@ fn a_root_holding_an_interactive_use_is_written_plain() {
     let mut inner = IdSource::new(0x65);
     let (row, rest) = chip_set(&mut doc, &mut ids, "Row", 400.0, |doc, rest, hover| {
         for v in [rest, hover] {
-            let (tx, _) = mastik_core::insert_subtrees(
+            let (tx, _) = mastik_core::build::insert_subtrees(
                 doc,
                 &mut inner,
                 &[Placement {
@@ -903,7 +903,7 @@ fn a_root_holding_an_interactive_use_is_written_plain() {
         },
     ]))
     .unwrap();
-    let (tx, _) = mastik_core::insert_subtrees(
+    let (tx, _) = mastik_core::build::insert_subtrees(
         &doc,
         &mut ids,
         &[Placement {

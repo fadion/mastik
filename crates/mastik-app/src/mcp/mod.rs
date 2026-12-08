@@ -3531,7 +3531,8 @@ mod tests {
                     .expect("a frame");
             }
         }
-        let clip = mastik_export::media::clip::solid((16, 16), 10, &[[9, 9, 9]; 10]).expect("a clip");
+        let clip =
+            mastik_export::media::clip::solid((16, 16), 10, &[[9, 9, 9]; 10]).expect("a clip");
         let still = mastik_export::png::encode_rgba8(&[9, 9, 9, 255], 1, 1);
         let add = |id: &str, bytes: Vec<u8>, format| Operation::AddImage {
             id: ImageId(id.into()),

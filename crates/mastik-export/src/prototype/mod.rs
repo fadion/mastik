@@ -228,7 +228,10 @@ fn still_videos(doc: &mut Document) {
         .map(|(id, e)| (id.clone(), e.clone()))
         .collect();
     for (id, entry) in videos {
-        let Some(still) = entry.bytes().and_then(|b| crate::media::clip::poster(b, 0.0).ok()) else {
+        let Some(still) = entry
+            .bytes()
+            .and_then(|b| crate::media::clip::poster(b, 0.0).ok())
+        else {
             continue;
         };
         let (w, h) = still.dimensions();
@@ -484,7 +487,7 @@ pub const INSPECT_CSS_MAX: usize = 32 * 1024;
 /// left out.
 pub fn inspect_css(doc: &Document, res: &Resolved) -> Vec<(NodeId, String)> {
     let pages: Vec<NodeId> = doc.page_ids().collect();
-    let layers = mastik_core::subtree_nodes(doc, &pages);
+    let layers = mastik_core::build::subtree_nodes(doc, &pages);
     layers
         .into_iter()
         .filter(|id| !pages.contains(id))
@@ -518,7 +521,7 @@ pub fn inspect_files(doc: &Document, res: &Resolved) -> Vec<InspectFile> {
         ..Default::default()
     };
     let mut out = Vec::new();
-    for id in mastik_core::subtree_nodes(doc, &pages) {
+    for id in mastik_core::build::subtree_nodes(doc, &pages) {
         if doc.get(id).is_none_or(|n| n.exports().is_empty()) {
             continue;
         }

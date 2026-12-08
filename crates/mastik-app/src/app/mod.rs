@@ -2507,7 +2507,7 @@ impl MastikApp {
     /// Preview or commit one opacity value across `ids`, with the same transaction
     /// the inspector's opacity field builds (`build::set_opacity_all`).
     fn set_opacity_pct_on(&mut self, ids: &[NodeId], pct: f64, commit: bool) {
-        let tx = mastik_core::set_opacity_all(
+        let tx = mastik_core::build::set_opacity_all(
             &self.session.doc,
             ids,
             (pct / 100.0).clamp(0.0, 1.0) as f32,
@@ -3183,7 +3183,7 @@ impl MastikApp {
         if index.at != Some(at) {
             // Paint order: the last match is the innermost of nested frames.
             let doc = &self.session.doc;
-            let all = mastik_core::subtree_nodes(doc, &[self.session.page]);
+            let all = mastik_core::build::subtree_nodes(doc, &[self.session.page]);
             index.components = all
                 .iter()
                 .filter_map(|id| doc.get(*id))
@@ -10401,7 +10401,7 @@ mod library_wiring_tests {
         app.settle_imports();
 
         let doc = &app.session.doc;
-        let group = mastik_core::subtree_nodes(doc, &[doc.first_page()])
+        let group = mastik_core::build::subtree_nodes(doc, &[doc.first_page()])
             .into_iter()
             .find(|&id| doc.get(id).unwrap().name() == "logo")
             .expect("the SVG became a group named for its file");
@@ -10580,7 +10580,7 @@ mod library_wiring_tests {
 
         drop(&mut app, "logo.pdf", pdf_of_pages(&[(120.0, 80.0)]));
         let doc = &app.session.doc;
-        let made = mastik_core::subtree_nodes(doc, &[doc.first_page()])
+        let made = mastik_core::build::subtree_nodes(doc, &[doc.first_page()])
             .into_iter()
             .find(|&id| doc.get(id).unwrap().name() == "logo")
             .expect("one page became a frame named for its file");
@@ -12329,7 +12329,7 @@ mod component_verb_tests {
         ]))
         .expect("two icon mains and a card frame");
         let place = |doc: &mut Document, ids: &mut IdSource, main: NodeId, parent: NodeId| {
-            let (tx, made) = mastik_core::insert_subtrees(
+            let (tx, made) = mastik_core::build::insert_subtrees(
                 doc,
                 ids,
                 &[mastik_core::Placement {
@@ -12781,7 +12781,7 @@ mod component_verb_tests {
         ]))
         .expect("two icons and a button frame");
         let place = |doc: &Document, ids: &mut IdSource, main, parent| {
-            let (tx, made) = mastik_core::insert_subtrees(
+            let (tx, made) = mastik_core::build::insert_subtrees(
                 doc,
                 ids,
                 &[Placement {
@@ -12961,7 +12961,7 @@ mod component_verb_tests {
         };
         let count = |app: &MastikApp| {
             let doc = &app.session.doc;
-            mastik_core::subtree_nodes(doc, &[doc.first_page()]).len()
+            mastik_core::build::subtree_nodes(doc, &[doc.first_page()]).len()
         };
         let refused = |app: &mut MastikApp, sel: Vec<NodeId>, why: NotMain, case: &str| {
             // Each case is its own action, in its own frame.

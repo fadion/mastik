@@ -4036,7 +4036,7 @@ fn bound_type_numbers_match_the_canvas_in_every_mode() {
         vars[TEXT_LINE_HEIGHT] = Some(leading);
         vars[TEXT_LETTER_SPACING] = Some(tracking);
         vars[TEXT_PARAGRAPH_SPACING] = Some(space);
-        let ops = mastik_core::bind_text_ops(&d.doc, t, vars);
+        let ops = mastik_core::build::bind_text_ops(&d.doc, t, vars);
         d.apply(ops);
     }
     let (doc, res) = d.done();
@@ -4089,7 +4089,7 @@ fn a_paragraph_spacing_of_its_own_stays_under_a_bound_default() {
     let f = d.frame(None, 0.0, 0.0, 300.0, 130.0, "Board");
     let kind = text_node("One\nTwo\nThree", TextSizing::Auto, body_style(), |_| {});
     let t = d.add(Some(f), kind, Affine::translate((12.0, 10.0)), "Copy");
-    let ops = mastik_core::bind_text_ops(
+    let ops = mastik_core::build::bind_text_ops(
         &d.doc,
         t,
         mastik_core::variable::text_vars_at(TEXT_PARAGRAPH_SPACING, space),
@@ -4170,7 +4170,7 @@ fn a_content_varying_by_mode_draws_each_modes_text() {
         }]);
         let kind = text_node("", TextSizing::Auto, body_style(), |_| {});
         let t = d.add(Some(f), kind, Affine::translate((12.0, 10.0)), "Greeting");
-        let ops = mastik_core::bind_text_ops(
+        let ops = mastik_core::build::bind_text_ops(
             &d.doc,
             t,
             mastik_core::variable::text_vars_at(TEXT_CONTENT, greeting),
@@ -4905,7 +4905,8 @@ fn a_video_fill_plays_in_a_video_element() {
     use mastik_core::{
         ImageBrush, ImageEntry, ImageFit, ImageFormat, ImageId, ImageRef, ImageSource,
     };
-    let clip = mastik_export::media::clip::solid((32, 24), 10, &[[200, 40, 40]; 10]).expect("a clip");
+    let clip =
+        mastik_export::media::clip::solid((32, 24), 10, &[[200, 40, 40]; 10]).expect("a clip");
     let mut d = Doc::new();
     let id = ImageId("hero".into());
     d.apply(vec![Operation::AddImage {
@@ -5000,7 +5001,8 @@ fn a_video_fill_plays_in_a_video_element() {
 #[test]
 fn a_video_fills_stroke_draws_over_the_video() {
     use mastik_core::{ImageBrush, ImageEntry, ImageFormat, ImageId, ImageRef, ImageSource};
-    let clip = mastik_export::media::clip::solid((32, 24), 10, &[[200, 40, 40]; 10]).expect("a clip");
+    let clip =
+        mastik_export::media::clip::solid((32, 24), 10, &[[200, 40, 40]; 10]).expect("a clip");
     let mut d = Doc::new();
     let id = ImageId("hero".into());
     d.apply(vec![Operation::AddImage {
@@ -5141,7 +5143,8 @@ fn a_video_is_framed_where_its_poster_is() {
     use mastik_core::{
         ImageBrush, ImageEntry, ImageFit, ImageFormat, ImageId, ImageRef, ImageSource,
     };
-    let clip = mastik_export::media::clip::solid((32, 24), 10, &[[200, 40, 40]; 10]).expect("a clip");
+    let clip =
+        mastik_export::media::clip::solid((32, 24), 10, &[[200, 40, 40]; 10]).expect("a clip");
     let mut d = Doc::new();
     let id = ImageId("hero".into());
     d.apply(vec![Operation::AddImage {
@@ -5764,7 +5767,7 @@ fn a_forced_state_matches_the_canvas() {
     d.doc.apply(&tie).unwrap();
     let board = d.frame(None, 0.0, 0.0, 380.0, 80.0, "Board");
     for (main, x) in [(rest[0], 10.0), (hover, 200.0)] {
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             &d.doc,
             &mut d.ids,
             &[mastik_core::Placement {
@@ -6078,7 +6081,7 @@ fn a_bound_corner_reading_zero_still_notes_its_smoothing() {
         Affine::translate((10.0, 10.0)),
         "Card",
     );
-    let ops = mastik_core::bind_corners_ops(&d.doc, card, [Some(radius); 4]);
+    let ops = mastik_core::build::bind_corners_ops(&d.doc, card, [Some(radius); 4]);
     d.apply(ops);
     let (doc, res) = d.done();
     let export = html_of(&doc, &res, &[f]);

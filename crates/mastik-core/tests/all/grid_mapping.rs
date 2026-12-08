@@ -104,7 +104,7 @@ impl Scene {
 
     fn assert_equal_to_rebuild(&self) {
         let fresh = Resolved::rebuild(&self.doc);
-        for id in mastik_core::subtree_nodes(&self.doc, &[self.root]) {
+        for id in mastik_core::build::subtree_nodes(&self.doc, &[self.root]) {
             assert_eq!(
                 self.res.used_local(&self.doc, id),
                 fresh.used_local(&self.doc, id),

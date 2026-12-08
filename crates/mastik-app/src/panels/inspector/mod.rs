@@ -5792,7 +5792,7 @@ mod frame_fill_tests {
         // The control: the census counts one layer, so the assertion below cannot pass
         // against an empty scope.
         let key = red.to_rgba8().to_u8_array();
-        let census = mastik_core::colors_in(&app.session.doc, &app.group_color_scope());
+        let census = mastik_core::build::colors_in(&app.session.doc, &app.group_color_scope());
         let counted = census
             .iter()
             .find(|u| u.color.to_rgba8().to_u8_array() == key)
@@ -6662,7 +6662,8 @@ mod several_layer_binding_tests {
                 },
             ]))
             .unwrap();
-            let bind = mastik_core::bind_effect_ops(&doc, id, item, mastik_core::EFFECT_X, var);
+            let bind =
+                mastik_core::build::bind_effect_ops(&doc, id, item, mastik_core::EFFECT_X, var);
             doc.apply(&Transaction(bind)).unwrap();
             made.push(id);
         }
@@ -6888,14 +6889,14 @@ mod several_layer_binding_tests {
                 component: true,
             },
         ])));
-        let ops = mastik_core::bind_opacity_ops(&app.session.doc, ids[0], var);
+        let ops = mastik_core::build::bind_opacity_ops(&app.session.doc, ids[0], var);
         assert!(app.session.commit(Transaction(ops)));
         let place = mastik_core::Placement {
             nodes: app.session.doc.capture_subtree(frame).unwrap(),
             parent: root,
             index: None,
         };
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             &app.session.doc,
             &mut app.session.ids,
             &[place],
@@ -6903,7 +6904,7 @@ mod several_layer_binding_tests {
         );
         assert!(app.session.commit(tx));
         let copy = app.session.doc.get(made[0]).unwrap().children()[0];
-        let ops = mastik_core::bind_opacity_ops(&app.session.doc, copy, other);
+        let ops = mastik_core::build::bind_opacity_ops(&app.session.doc, copy, other);
         assert!(app.session.commit(Transaction(ops)));
         let (opacity, _) = app.multi_appearance_marks(&[copy, ids[1]], false);
         assert!(opacity.is_some(), "the copy's binding is marked");
@@ -7870,7 +7871,7 @@ mod multi_valve_tests {
 
         let ctx = crate::theme::test_context();
         let (mut app, a, b) = two_rects(&ctx);
-        let tx = mastik_core::set_corner_radius_all(&app.session.doc, &[a, b], 4.5);
+        let tx = mastik_core::build::set_corner_radius_all(&app.session.doc, &[a, b], 4.5);
         app.session.commit(tx);
         assert!(
             matches!(
@@ -10385,7 +10386,7 @@ mod paint_write_tests {
             },
         ]))
         .expect("a main and a plain frame");
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             &doc,
             &mut ids,
             &[Placement {

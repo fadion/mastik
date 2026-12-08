@@ -453,7 +453,7 @@ fn place_instance(s: &mut EditorSession, main: NodeId) -> Result<NodeId, String>
     let template = doc
         .capture_subtree(main)
         .ok_or_else(|| "the component is not in the document".to_string())?;
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         doc,
         &mut s.ids,
         &[mastik_core::build::Placement {
@@ -1445,7 +1445,7 @@ mod tests {
         ]))
         .expect("mains, a set and a card");
         let template = doc.capture_subtree(dot).unwrap();
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             &doc,
             &mut ids,
             &[mastik_core::build::Placement {

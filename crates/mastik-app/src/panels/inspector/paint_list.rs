@@ -15,8 +15,8 @@ impl MastikApp {
     /// by place (`PaintSlot::GroupGradient`) and edited through `build::repaint`.
     pub(super) fn inspector_group_colors(&mut self, ui: &mut egui::Ui) {
         let ids = self.group_color_scope();
-        let colors = mastik_core::colors_in(&self.session.doc, &ids);
-        let gradients = mastik_core::gradients_in(&self.session.doc, &ids);
+        let colors = mastik_core::build::colors_in(&self.session.doc, &ids);
+        let gradients = mastik_core::build::gradients_in(&self.session.doc, &ids);
         if colors.is_empty() && gradients.is_empty() {
             return;
         }
@@ -118,7 +118,7 @@ impl MastikApp {
                 None => return,
             },
             PaintScope::Selection => {
-                mastik_core::any_paint_in(&self.session.doc, self.session.selection.ids())
+                mastik_core::build::any_paint_in(&self.session.doc, self.session.selection.ids())
             }
         };
         if fresh {
@@ -316,10 +316,13 @@ impl MastikApp {
         }
         if out.remove {
             let tx = match target {
-                mastik_core::PaintTarget::Fill => {
-                    mastik_core::set_fills_all(&self.session.doc, &ids, &[], &mut self.session.ids)
-                }
-                mastik_core::PaintTarget::Stroke => mastik_core::set_strokes_all(
+                mastik_core::PaintTarget::Fill => mastik_core::build::set_fills_all(
+                    &self.session.doc,
+                    &ids,
+                    &[],
+                    &mut self.session.ids,
+                ),
+                mastik_core::PaintTarget::Stroke => mastik_core::build::set_strokes_all(
                     &self.session.doc,
                     &ids,
                     &[],
@@ -331,10 +334,14 @@ impl MastikApp {
         } else if out.toggle {
             let tx = match target {
                 mastik_core::PaintTarget::Fill => {
-                    mastik_core::edit_fills_all(&self.session.doc, &ids, |f| f.visible = !visible)
+                    mastik_core::build::edit_fills_all(&self.session.doc, &ids, |f| {
+                        f.visible = !visible
+                    })
                 }
                 mastik_core::PaintTarget::Stroke => {
-                    mastik_core::edit_strokes_all(&self.session.doc, &ids, |s| s.visible = !visible)
+                    mastik_core::build::edit_strokes_all(&self.session.doc, &ids, |s| {
+                        s.visible = !visible
+                    })
                 }
             };
             self.commit_edit(tx);
@@ -499,7 +506,7 @@ impl MastikApp {
                     .unwrap_or_default(),
             ),
             PaintScope::Selection => {
-                mastik_core::shared_strokes(&self.session.doc, self.session.selection.ids())
+                mastik_core::build::shared_strokes(&self.session.doc, self.session.selection.ids())
             }
         }
     }
@@ -514,7 +521,7 @@ impl MastikApp {
                     .unwrap_or_default(),
             ),
             PaintScope::Selection => {
-                mastik_core::shared_fills(&self.session.doc, self.session.selection.ids())
+                mastik_core::build::shared_fills(&self.session.doc, self.session.selection.ids())
             }
         }
     }
@@ -539,7 +546,7 @@ impl MastikApp {
         brush_of: impl Fn(&Brush) -> Brush,
     ) -> Transaction {
         let (doc, ids) = (&self.session.doc, self.session.selection.ids());
-        mastik_core::edit_brushes_all(doc, ids, target, brush_of)
+        mastik_core::build::edit_brushes_all(doc, ids, target, brush_of)
     }
     /// Every fill in scope's value for one property, as shown — a [`Spread`].
     ///
@@ -562,7 +569,8 @@ impl MastikApp {
         of: impl Fn(&P) -> T,
     ) -> Spread<T> {
         let mut spread = Spread::default();
-        for id in mastik_core::paint_targets(&self.session.doc, self.session.selection.ids()) {
+        for id in mastik_core::build::paint_targets(&self.session.doc, self.session.selection.ids())
+        {
             let Some(node) = self.session.display_node(id) else {
                 continue;
             };
@@ -1091,7 +1099,7 @@ impl MastikApp {
                         PaintSlot::Selection(t, i) => (t, i),
                         _ => return,
                     };
-                    let tx = mastik_core::set_brush_at_all(
+                    let tx = mastik_core::build::set_brush_at_all(
                         &self.session.doc,
                         &ids,
                         target,
@@ -1262,7 +1270,7 @@ impl MastikApp {
             fills,
             anchor,
             |id, fills| Operation::SetFills { id, fills },
-            mastik_core::retarget_fills_all,
+            mastik_core::build::retarget_fills_all,
         );
     }
     pub(super) fn write_strokes(&mut self, scope: PaintScope, strokes: Vec<Keyed<Stroke>>) {
@@ -1275,7 +1283,7 @@ impl MastikApp {
             strokes,
             anchor,
             |id, strokes| Operation::SetStrokes { id, strokes },
-            mastik_core::retarget_strokes_all,
+            mastik_core::build::retarget_strokes_all,
         );
     }
     /// Open (or retarget) the detached picker on a slot.

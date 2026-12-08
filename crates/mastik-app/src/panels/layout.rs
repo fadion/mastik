@@ -2117,7 +2117,7 @@ mod tests {
         ])));
         let inst = {
             let doc = &s.app.session.doc;
-            let (tx, made) = mastik_core::insert_subtrees(
+            let (tx, made) = mastik_core::build::insert_subtrees(
                 doc,
                 &mut s.app.session.ids,
                 &[mastik_core::Placement {
@@ -2176,7 +2176,7 @@ mod tests {
         );
         let inst = {
             let doc = &s.app.session.doc;
-            let (tx, made) = mastik_core::insert_subtrees(
+            let (tx, made) = mastik_core::build::insert_subtrees(
                 doc,
                 &mut s.app.session.ids,
                 &[mastik_core::Placement {
@@ -3970,7 +3970,7 @@ mod tests {
         );
         let inst = {
             let doc = &s.app.session.doc;
-            let (tx, made) = mastik_core::insert_subtrees(
+            let (tx, made) = mastik_core::build::insert_subtrees(
                 doc,
                 &mut s.app.session.ids,
                 &[mastik_core::Placement {
@@ -4044,7 +4044,7 @@ mod tests {
                 }]))
         );
         let doc = &s.app.session.doc;
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             doc,
             &mut s.app.session.ids,
             &[mastik_core::Placement {

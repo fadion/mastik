@@ -199,7 +199,7 @@ fn bold_word(doc: &mut Document, id: NodeId) {
 fn a_bound_content_and_family_draw_their_strings_in_the_mode_in_force() {
     let mut f = fixture();
     bold_word(&mut f.doc, f.text);
-    let ops = mastik_core::bind_text_ops(&f.doc, f.text, two(Some(f.label), Some(f.font)));
+    let ops = mastik_core::build::bind_text_ops(&f.doc, f.text, two(Some(f.label), Some(f.font)));
     f.doc.apply(&Transaction(ops)).unwrap();
     assert_eq!(
         stored(&f.doc, f.text),
@@ -252,7 +252,7 @@ fn binding_the_family_alone_keeps_the_content_and_its_other_spans() {
             spans,
         }]))
         .unwrap();
-    let ops = mastik_core::bind_text_ops(&f.doc, f.text, two(None, Some(f.font)));
+    let ops = mastik_core::build::bind_text_ops(&f.doc, f.text, two(None, Some(f.font)));
     f.doc.apply(&Transaction(ops)).unwrap();
     let NodeKind::Text {
         content,
@@ -293,10 +293,10 @@ fn binding_the_family_alone_keeps_the_content_and_its_other_spans() {
 #[test]
 fn an_edit_of_a_bound_text_detaches_what_it_edits() {
     let mut f = fixture();
-    let ops = mastik_core::bind_text_ops(&f.doc, f.text, two(Some(f.label), Some(f.font)));
+    let ops = mastik_core::build::bind_text_ops(&f.doc, f.text, two(Some(f.label), Some(f.font)));
     f.doc.apply(&Transaction(ops)).unwrap();
     let keep = |doc: &Document, ops: Vec<Operation>| {
-        mastik_core::keep_text_bindings(doc, Transaction(ops))
+        mastik_core::build::keep_text_bindings(doc, Transaction(ops))
     };
     let set_text = |content: &str, spans: CharSpans| Operation::SetText {
         id: f.text,
@@ -405,7 +405,7 @@ fn string_bindings_detach_to_what_they_draw_and_round_trip() {
             modes: vec![f.dark],
         }]))
         .unwrap();
-    let ops = mastik_core::bind_text_ops(&f.doc, f.text, two(Some(f.label), Some(f.font)));
+    let ops = mastik_core::build::bind_text_ops(&f.doc, f.text, two(Some(f.label), Some(f.font)));
     f.doc.apply(&Transaction(ops)).unwrap();
     let bytes = mastik_core::io::save(&f.doc).unwrap();
     let back = mastik_core::io::load(&bytes).unwrap();
@@ -419,7 +419,7 @@ fn string_bindings_detach_to_what_they_draw_and_round_trip() {
 
     let before = f.doc.clone();
     f.doc
-        .apply(&Transaction(mastik_core::detach_text_ops(
+        .apply(&Transaction(mastik_core::build::detach_text_ops(
             &f.doc,
             f.text,
             [true, true, false, false, false, false, false],
@@ -457,7 +457,7 @@ fn string_bindings_detach_to_what_they_draw_and_round_trip() {
 #[test]
 fn a_paste_without_the_variable_detaches_to_the_copied_strings() {
     let mut f = fixture();
-    let ops = mastik_core::bind_text_ops(&f.doc, f.text, two(Some(f.label), Some(f.font)));
+    let ops = mastik_core::build::bind_text_ops(&f.doc, f.text, two(Some(f.label), Some(f.font)));
     f.doc.apply(&Transaction(ops)).unwrap();
     let node = f.doc.get(f.text).unwrap().clone();
     let carried = mastik_core::variable::carried(&f.doc, &[vec![node.clone()]]);
@@ -480,7 +480,7 @@ fn a_paste_without_the_variable_detaches_to_the_copied_strings() {
 #[test]
 fn a_text_property_reads_the_bound_string() {
     let mut f = fixture();
-    let ops = mastik_core::bind_text_ops(&f.doc, f.text, two(Some(f.label), None));
+    let ops = mastik_core::build::bind_text_ops(&f.doc, f.text, two(Some(f.label), None));
     f.doc.apply(&Transaction(ops)).unwrap();
     assert_eq!(
         mastik_core::variant::field_value(&f.doc, f.text, mastik_core::variant::PropKind::Text),
@@ -498,9 +498,9 @@ fn a_text_property_reads_the_bound_string() {
 #[test]
 fn a_bound_text_emptied_detaches_empty() {
     let mut f = fixture();
-    let ops = mastik_core::bind_text_ops(&f.doc, f.text, two(Some(f.label), None));
+    let ops = mastik_core::build::bind_text_ops(&f.doc, f.text, two(Some(f.label), None));
     f.doc.apply(&Transaction(ops)).unwrap();
-    let tx = mastik_core::keep_text_bindings(
+    let tx = mastik_core::build::keep_text_bindings(
         &f.doc,
         Transaction(vec![Operation::SetText {
             id: f.text,
@@ -553,7 +553,7 @@ fn a_mode_change_re_measures_a_bound_text_in_a_layout() {
             },
         ]))
         .unwrap();
-    let ops = mastik_core::bind_text_ops(&f.doc, f.text, two(Some(f.label), None));
+    let ops = mastik_core::build::bind_text_ops(&f.doc, f.text, two(Some(f.label), None));
     f.doc.apply(&Transaction(ops)).unwrap();
     let mut live = Resolved::rebuild(&f.doc);
     let x = |r: &Resolved| r.world_bounds(second).unwrap().min_x();
@@ -584,7 +584,7 @@ fn a_mode_change_re_measures_a_bound_text_in_a_layout() {
 #[test]
 fn a_text_property_reset_takes_the_mains_binding_back() {
     let mut f = fixture();
-    let ops = mastik_core::bind_text_ops(&f.doc, f.text, two(Some(f.label), None));
+    let ops = mastik_core::build::bind_text_ops(&f.doc, f.text, two(Some(f.label), None));
     f.doc.apply(&Transaction(ops)).unwrap();
     f.doc
         .apply(&Transaction(vec![Operation::SetComponent {
@@ -597,7 +597,8 @@ fn a_text_property_reset_takes_the_mains_binding_back() {
         parent: f.root,
         index: None,
     };
-    let (tx, made) = mastik_core::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
+    let (tx, made) =
+        mastik_core::build::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
     f.doc.apply(&tx).unwrap();
     let copy = f.doc.get(made[0]).unwrap().children()[0];
     assert_eq!(
@@ -605,7 +606,7 @@ fn a_text_property_reset_takes_the_mains_binding_back() {
         Some(f.label),
         "the copy follows"
     );
-    let tx = mastik_core::keep_text_bindings(
+    let tx = mastik_core::build::keep_text_bindings(
         &f.doc,
         Transaction(vec![Operation::SetText {
             id: copy,
@@ -657,10 +658,11 @@ fn a_copys_family_binding_goes_with_its_mains_text_style() {
         parent: f.root,
         index: None,
     };
-    let (tx, made) = mastik_core::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
+    let (tx, made) =
+        mastik_core::build::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
     f.doc.apply(&tx).unwrap();
     let copy = f.doc.get(made[0]).unwrap().children()[0];
-    let ops = mastik_core::bind_text_ops(&f.doc, copy, two(None, Some(f.font)));
+    let ops = mastik_core::build::bind_text_ops(&f.doc, copy, two(None, Some(f.font)));
     f.doc.apply(&Transaction(ops)).unwrap();
     let s = mastik_core::style::StyleId(f.ids.mint());
     f.doc
@@ -678,7 +680,7 @@ fn a_copys_family_binding_goes_with_its_mains_text_style() {
             },
         }]))
         .unwrap();
-    let mut tx = mastik_core::keep_text_bindings(
+    let mut tx = mastik_core::build::keep_text_bindings(
         &f.doc,
         Transaction(vec![Operation::SetTypeStyle {
             id: f.text,
@@ -726,7 +728,7 @@ fn a_mains_span_edit_skips_a_copy_bound_to_its_own_string() {
             ),
         }]))
         .unwrap();
-    let ops = mastik_core::bind_text_ops(&f.doc, f.text, two(Some(f.label), None));
+    let ops = mastik_core::build::bind_text_ops(&f.doc, f.text, two(Some(f.label), None));
     f.doc.apply(&Transaction(ops)).unwrap();
     f.doc
         .apply(&Transaction(vec![Operation::SetComponent {
@@ -739,17 +741,18 @@ fn a_mains_span_edit_skips_a_copy_bound_to_its_own_string() {
         parent: f.root,
         index: None,
     };
-    let (tx, made) = mastik_core::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
+    let (tx, made) =
+        mastik_core::build::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
     f.doc.apply(&tx).unwrap();
     let copy = f.doc.get(made[0]).unwrap().children()[0];
-    let ops = mastik_core::bind_text_ops(&f.doc, copy, two(Some(ru), None));
+    let ops = mastik_core::build::bind_text_ops(&f.doc, copy, two(Some(ru), None));
     f.doc.apply(&Transaction(ops)).unwrap();
     let NodeKind::Text { style, .. } = f.doc.get(f.text).unwrap().kind() else {
         unreachable!()
     };
     let mut spans = CharSpans::default();
     spans.set(1..2, CharAttr::Weight(700), style);
-    let mut tx = mastik_core::keep_text_bindings(
+    let mut tx = mastik_core::build::keep_text_bindings(
         &f.doc,
         Transaction(vec![Operation::SetTextSpans { id: f.text, spans }]),
     );
@@ -796,7 +799,7 @@ fn a_bound_content_draws_without_spans_it_should_not_hold() {
             display: Some(mastik_core::container::Display::Flex(Default::default())),
         }]))
         .unwrap();
-    let ops = mastik_core::bind_text_ops(&f.doc, f.text, two(Some(ru), None));
+    let ops = mastik_core::build::bind_text_ops(&f.doc, f.text, two(Some(ru), None));
     f.doc.apply(&Transaction(ops)).unwrap();
     let NodeKind::Text { style, .. } = f.doc.get(f.text).unwrap().kind() else {
         unreachable!()

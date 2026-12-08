@@ -381,7 +381,8 @@ fn instance(f: &mut F) -> NodeId {
         parent: f.root,
         index: None,
     };
-    let (tx, made) = mastik_core::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
+    let (tx, made) =
+        mastik_core::build::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
     f.doc.apply(&tx).unwrap();
     made[0]
 }
@@ -533,7 +534,7 @@ fn a_paste_keeps_rebinds_or_detaches_a_style() {
     let landed = mastik_core::variable::land(&other, &carried, copy[0].clone());
     assert_eq!(landed[0].styles().fills, Some(theirs));
     let root = other.first_page();
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &other,
         &mut ids,
         &[Placement {

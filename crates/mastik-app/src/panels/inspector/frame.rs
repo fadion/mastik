@@ -663,7 +663,10 @@ impl MastikApp {
         };
         let mut ops = build::baked_ops(id, node, p.local, &p.kind);
         if res.used_stretch(id).is_some_and(|s| !s.is_identity()) {
-            for d in mastik_core::subtree_nodes(doc, &[id]).into_iter().skip(1) {
+            for d in mastik_core::build::subtree_nodes(doc, &[id])
+                .into_iter()
+                .skip(1)
+            {
                 let Some(n) = doc.get(d) else { continue };
                 let local = res.used_local(doc, d).unwrap_or(n.transform());
                 let kind = res.used_kind(doc, d).unwrap_or(n.kind());

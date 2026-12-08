@@ -104,7 +104,7 @@ impl Scene {
 
     fn assert_equal_to_rebuild(&self) {
         let fresh = Resolved::rebuild(&self.doc);
-        for id in mastik_core::subtree_nodes(&self.doc, &[self.root]) {
+        for id in mastik_core::build::subtree_nodes(&self.doc, &[self.root]) {
             assert_eq!(
                 self.res.used_local(&self.doc, id),
                 fresh.used_local(&self.doc, id),
@@ -2137,7 +2137,7 @@ fn a_copy_overriding_its_areas_keeps_its_items_on_them() {
                 component: true,
             }],
         );
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             &s.doc,
             &mut s.ids,
             &[mastik_core::Placement {

@@ -596,7 +596,7 @@ impl MastikApp {
         };
 
         // Document order, not click order.
-        let order = mastik_core::subtree_nodes(&self.session.doc, &[self.session.page]);
+        let order = mastik_core::build::subtree_nodes(&self.session.doc, &[self.session.page]);
         let mut moving: Vec<NodeId> = drag
             .ids
             .into_iter()

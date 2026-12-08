@@ -281,7 +281,7 @@ impl MastikApp {
             .on_hover_text("One stroke at a time: which sides the stroke is on");
         });
         if let Some(a) = picked {
-            let tx = mastik_core::edit_strokes_all(&self.session.doc, &ids, |s| s.align = a);
+            let tx = mastik_core::build::edit_strokes_all(&self.session.doc, &ids, |s| s.align = a);
             self.session.name_step("Stroke position", icon::SQUARE_HALF);
             self.commit_edit(tx);
         }
@@ -537,8 +537,10 @@ impl MastikApp {
                     .unwrap_or(&NodeKind::Group),
             ),
             PaintScope::Selection => {
-                let targets =
-                    mastik_core::paint_targets(&self.session.doc, self.session.selection.ids());
+                let targets = mastik_core::build::paint_targets(
+                    &self.session.doc,
+                    self.session.selection.ids(),
+                );
                 !targets.is_empty()
                     && targets.iter().all(|id| {
                         self.session
@@ -573,7 +575,7 @@ impl MastikApp {
             }
             PaintScope::Selection => {
                 let anchor = self.strokes_in_scope(PaintScope::Selection);
-                mastik_core::retarget_strokes_all(
+                mastik_core::build::retarget_strokes_all(
                     &self.session.doc,
                     self.session.selection.ids(),
                     &anchor,
@@ -1501,13 +1503,13 @@ pub(in crate::panels) fn set_stroke_weight(stroke: &mut Stroke, width: f64) {
 /// through [`set_stroke_weight`], each bound width detached in the edit itself,
 /// except a stroke whose bound width already draws `width` (as the opacity row
 /// does). Resolved in each layer's own mode, hence
-/// [`mastik_core::edit_strokes_at_all`], not the id-blind `edit_strokes_all`.
+/// [`mastik_core::build::edit_strokes_at_all`], not the id-blind `edit_strokes_all`.
 pub(in crate::panels) fn weight_all_tx(
     doc: &mastik_core::Document,
     ids: &[NodeId],
     width: f64,
 ) -> Transaction {
-    mastik_core::edit_strokes_at_all(doc, ids, |id, s| {
+    mastik_core::build::edit_strokes_at_all(doc, ids, |id, s| {
         let drawn = s
             .width_var
             .map(|v| doc.stroke_width_drawn_in(doc.variables(), id, v));

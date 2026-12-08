@@ -102,7 +102,7 @@ fn fixture() -> F {
     ]))
     .expect("a main");
     // The instance, through the copy path, so its item ids are the main's.
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &doc,
         &mut ids,
         &[Placement {
@@ -204,7 +204,8 @@ fn an_overridden_fill_is_kept_while_its_sibling_follows() {
 fn a_fill_added_to_a_main_and_its_instance_together_is_one_item() {
     let mut f = fixture();
     let both = [f.a, f.ia];
-    let mastik_core::PaintShown::List(anchor) = mastik_core::shared_fills(&f.doc, &both) else {
+    let mastik_core::PaintShown::List(anchor) = mastik_core::build::shared_fills(&f.doc, &both)
+    else {
         panic!("the pair agrees, so the card shows one list");
     };
     let mut edited = anchor.clone();
@@ -215,7 +216,7 @@ fn a_fill_added_to_a_main_and_its_instance_together_is_one_item() {
             visible: true,
         },
     ));
-    let tx = mastik_core::retarget_fills_all(&f.doc, &both, &anchor, &edited, &mut f.ids);
+    let tx = mastik_core::build::retarget_fills_all(&f.doc, &both, &anchor, &edited, &mut f.ids);
     commit(&mut f.doc, tx.0);
     let (main, copy) = (fills(&f.doc, f.a), fills(&f.doc, f.ia));
     assert_eq!(main.len(), 3, "the fixture: the row landed");
@@ -255,7 +256,7 @@ fn a_paste_onto_a_main_and_its_instance_gives_a_new_fill_one_id() {
         brush: solid(r).into(),
         visible: true,
     });
-    let tx = mastik_core::set_fills_all(&f.doc, &both, &pasted, &mut f.ids);
+    let tx = mastik_core::build::set_fills_all(&f.doc, &both, &pasted, &mut f.ids);
     commit(&mut f.doc, tx.0);
     let (main, copy) = (fills(&f.doc, f.a), fills(&f.doc, f.ia));
     assert_eq!(main.len(), 3, "the fixture: the paste landed");
@@ -402,7 +403,7 @@ fn an_edit_reaches_through_a_nested_instance() {
             },
         ]))
         .expect("an outer main holding the instance");
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {
@@ -563,7 +564,7 @@ fn children_a_main_gains_reach_its_instance_in_order() {
 fn a_lost_child_takes_untouched_counterparts_and_leaves_changed_ones() {
     let mut f = fixture();
     let i = f.i;
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {
@@ -718,7 +719,7 @@ fn a_gained_child_reaches_through_a_nested_instance() {
             },
         ]))
         .unwrap();
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {
@@ -786,7 +787,7 @@ fn a_nested_instance_moved_inside_its_outer_main_moves_in_its_instances() {
             },
         ]))
         .unwrap();
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {
@@ -964,7 +965,7 @@ fn nest(f: &mut F) -> NodeId {
             },
         ]))
         .unwrap();
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {
@@ -1494,13 +1495,13 @@ fn a_size_binding_reaches_a_copy_bound_on_another_slot() {
     let (family, size) = (made[0], made[1]);
     let mut own = [None; 7];
     own[TEXT_FAMILY] = Some(family);
-    let ops = mastik_core::bind_text_ops(&f.doc, f.it, own);
+    let ops = mastik_core::build::bind_text_ops(&f.doc, f.it, own);
     f.doc
         .apply(&Transaction(ops))
         .expect("the copy's family bound");
     let mut main = [None; 7];
     main[TEXT_SIZE] = Some(size);
-    let ops = mastik_core::bind_text_ops(&f.doc, f.t, main);
+    let ops = mastik_core::build::bind_text_ops(&f.doc, f.t, main);
     commit_all(&mut f, ops);
     let vars = f.doc.get(f.it).unwrap().text_vars();
     assert_eq!(

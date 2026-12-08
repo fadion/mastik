@@ -1231,7 +1231,7 @@ fn hidden_bound_and_locked_layers_are_passed_over() {
     f.commit(ops);
     let mut vars = mastik_core::TextVars::default();
     vars[mastik_core::variable::TEXT_CONTENT] = Some(var);
-    let bind = mastik_core::bind_text_ops(&f.doc, bound, vars);
+    let bind = mastik_core::build::bind_text_ops(&f.doc, bound, vars);
     f.commit(bind);
     assert!(
         f.plan(&[bound], &Options::default()).rows.is_empty(),

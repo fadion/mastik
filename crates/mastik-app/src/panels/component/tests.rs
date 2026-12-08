@@ -54,7 +54,7 @@ fn fixture(ctx: &egui::Context) -> F {
         },
     ]))
     .expect("a main");
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &doc,
         &mut ids,
         &[Placement {
@@ -136,7 +136,7 @@ fn each_selection_gets_its_face() {
     assert!(face_of(&mut f.app, &[f.plain]).is_none());
     let second = {
         let doc = &f.app.session.doc;
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             doc,
             &mut f.app.session.ids,
             &[Placement {
@@ -856,14 +856,14 @@ fn a_copys_corner_binding_marks_the_radius_and_its_reset_rebinds() {
             var: number(lg, "radius/lg", 12.0),
         },
     ];
-    ops.extend(mastik_core::bind_corners_ops(doc, r, [Some(md); 4]));
+    ops.extend(mastik_core::build::bind_corners_ops(doc, r, [Some(md); 4]));
     assert!(f.app.session.commit(Transaction(ops)));
     assert_eq!(
         f.app.session.doc.get(f.ir).unwrap().corner_vars(),
         [Some(md); 4],
         "the copy follows its main's binding"
     );
-    let rebind = mastik_core::bind_corners_ops(&f.app.session.doc, f.ir, [Some(lg); 4]);
+    let rebind = mastik_core::build::bind_corners_ops(&f.app.session.doc, f.ir, [Some(lg); 4]);
     assert!(f.app.session.commit(Transaction(rebind)));
     f.app.session.selection.set_one(f.ir);
     f.app.gather_card_overrides();
@@ -877,7 +877,7 @@ fn a_copys_corner_binding_marks_the_radius_and_its_reset_rebinds() {
         "the reset puts the main's binding back"
     );
 
-    let one = mastik_core::bind_corners_ops(
+    let one = mastik_core::build::bind_corners_ops(
         &f.app.session.doc,
         f.ir,
         [Some(md), Some(md), Some(lg), Some(md)],
@@ -1072,7 +1072,7 @@ fn a_copys_detached_width_marks_w_and_its_reset_rebinds() {
             },
         },
     ];
-    ops.extend(mastik_core::bind_size_ops(doc, r, [Some(w), None]));
+    ops.extend(mastik_core::build::bind_size_ops(doc, r, [Some(w), None]));
     assert!(f.app.session.commit(Transaction(ops)));
     let drawn = |f: &F| {
         let doc = &f.app.session.doc;
@@ -2648,7 +2648,7 @@ fn variants_fixture(ctx: &egui::Context) -> V {
         },
     ]))
     .expect("a set of two variants");
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &doc,
         &mut ids,
         &[Placement {
@@ -3164,7 +3164,7 @@ fn nested_fixture(ctx: &egui::Context) -> N {
     ]))
     .expect("a Badge main and a Button frame");
     let place = |doc: &Document, ids: &mut IdSource, main, parent| {
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             doc,
             ids,
             &[Placement {
@@ -3526,7 +3526,7 @@ fn a_boolean_property_over_a_bound_layer_shows_the_chip() {
             },
         },
     ])));
-    let ops = mastik_core::bind_visible_ops(&v.app.session.doc, c, on);
+    let ops = mastik_core::build::bind_visible_ops(&v.app.session.doc, c, on);
     assert!(v.app.commit_edit(Transaction(ops)));
     assert_eq!(v.app.session.doc.get(c).unwrap().visible_var(), Some(on));
 
@@ -3726,12 +3726,12 @@ fn a_boolean_property_over_layers_bound_apart_follows_a4() {
             .count()
     };
 
-    let ops = mastik_core::bind_visible_ops(&v.app.session.doc, cps[0], a);
+    let ops = mastik_core::build::bind_visible_ops(&v.app.session.doc, cps[0], a);
     assert!(v.app.commit_edit(Transaction(ops)));
     let out = settled(&mut v.app, &ctx, v.i);
     assert_eq!(capsules(&out), 0, "one bound and one not: no capsule");
 
-    let ops = mastik_core::bind_visible_ops(&v.app.session.doc, cps[1], b);
+    let ops = mastik_core::build::bind_visible_ops(&v.app.session.doc, cps[1], b);
     assert!(v.app.commit_edit(Transaction(ops)));
     let out = settled(&mut v.app, &ctx, v.i);
     assert_eq!(capsules(&out), 1, "two variables: the capsule");
@@ -4815,7 +4815,7 @@ fn the_set_card_is_one_line_the_clash_is_short_and_components_get_no_templates()
 /// A second instance of Small beside `v.i`, its label set to `text`.
 fn second_instance(v: &mut V, text: &str) -> NodeId {
     let doc = &v.app.session.doc;
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         doc,
         &mut v.app.session.ids,
         &[Placement {
@@ -5253,7 +5253,7 @@ fn a_reset_over_two_instances_resets_both() {
     let mut f = fixture(&ctx);
     let second = {
         let doc = &f.app.session.doc;
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             doc,
             &mut f.app.session.ids,
             &[Placement {
@@ -5316,7 +5316,7 @@ fn several_instances_are_named_for_their_set_or_counted() {
     let mut v = variants_fixture(&ctx);
     let k = {
         let doc = &v.app.session.doc;
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             doc,
             &mut v.app.session.ids,
             &[Placement {
@@ -5368,7 +5368,7 @@ fn several_instances_are_named_for_their_set_or_counted() {
     ])));
     let other = {
         let doc = &f.app.session.doc;
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             doc,
             &mut f.app.session.ids,
             &[Placement {
@@ -5394,7 +5394,7 @@ fn several_instances_are_named_for_their_set_or_counted() {
 /// A second instance of the fixture's main, at the page's end.
 fn another_instance(f: &mut F) -> NodeId {
     let doc = &f.app.session.doc;
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         doc,
         &mut f.app.session.ids,
         &[Placement {
@@ -5607,7 +5607,7 @@ fn a_swap_pushed_from_a_nested_copy_names_the_outer_main() {
     ]))
     .unwrap();
     let mut place = |doc: &mut Document, main: NodeId, parent: NodeId| {
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             doc,
             &mut ids,
             &[Placement {

@@ -411,7 +411,7 @@ impl MastikApp {
                             var,
                             &mut self.session.ids,
                         ),
-                        None => mastik_core::set_top_paint_all(
+                        None => mastik_core::build::set_top_paint_all(
                             &self.session.doc,
                             &ids,
                             target,

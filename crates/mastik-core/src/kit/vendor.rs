@@ -498,7 +498,8 @@ pub fn insert_carrying(
     // And the kits' variables and styles the copy reads (§15 D1064), held here
     // first: the adopted copies and the pasted layers are pointed at them.
     let pasted = placements.iter().flat_map(|p| p.nodes.iter());
-    let plan = crate::kit_tokens::plan_carried(doc, ids, tokens, kits.iter().flatten().chain(pasted))?;
+    let plan =
+        crate::kit_tokens::plan_carried(doc, ids, tokens, kits.iter().flatten().chain(pasted))?;
     for op in &mut ops {
         if let Operation::InsertSubtree { nodes, .. } = op {
             nodes.iter_mut().for_each(|n| plan.apply(n));

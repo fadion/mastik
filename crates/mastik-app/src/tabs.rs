@@ -1952,7 +1952,7 @@ mod tests {
         };
         let has_logo = |app: &MastikApp| {
             let doc = &app.session.doc;
-            mastik_core::subtree_nodes(doc, &[doc.first_page()])
+            mastik_core::build::subtree_nodes(doc, &[doc.first_page()])
                 .into_iter()
                 .any(|id| doc.get(id).unwrap().name() == "logo")
         };

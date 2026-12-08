@@ -108,8 +108,8 @@ fn doc() -> Doc {
             add_var(loose, "count", VarKind::Number, num(3.0, 3.0)),
         ]))
         .unwrap();
-    let mut ops = mastik_core::bind_corners_ops(&f.doc, f.rect, [Some(radius); 4]);
-    ops.extend(mastik_core::bind_opacity_ops(&f.doc, f.rect, fade));
+    let mut ops = mastik_core::build::bind_corners_ops(&f.doc, f.rect, [Some(radius); 4]);
+    ops.extend(mastik_core::build::bind_opacity_ops(&f.doc, f.rect, fade));
     f.doc.apply(&Transaction(ops)).unwrap();
     Doc {
         f,
@@ -203,7 +203,7 @@ fn an_alias_and_its_target_share_a_type() {
             add_var(alias, "gap", VarKind::Number, vec![(m, Cell::Alias(base))]),
         ]))
         .unwrap();
-    let ops = mastik_core::bind_corners_ops(&f.doc, f.rect, [Some(alias); 4]);
+    let ops = mastik_core::build::bind_corners_ops(&f.doc, f.rect, [Some(alias); 4]);
     f.doc.apply(&Transaction(ops)).unwrap();
     let v = parse(&tokens(&f.doc, None).json);
     assert_eq!(at(&v, "space.4.$type"), "dimension");
@@ -799,7 +799,7 @@ fn a_border_width_is_always_a_dimension() {
     assert_eq!(at(&v, "styles.stroke.Hairline.$value.width"), "{w}");
 
     // Read as an opacity as well, `w` is a plain number.
-    let ops = mastik_core::bind_opacity_ops(&f.doc, f.rect, w);
+    let ops = mastik_core::build::bind_opacity_ops(&f.doc, f.rect, w);
     f.doc.apply(&Transaction(ops)).unwrap();
     let out = tokens(&f.doc, None);
     let v = parse(&out.json);

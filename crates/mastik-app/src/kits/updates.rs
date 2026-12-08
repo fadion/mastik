@@ -2137,7 +2137,7 @@ pub(crate) mod tests {
             frame(card, r, 1, "Card"),
         ]))
         .unwrap();
-        let (tx, _) = mastik_core::insert_subtrees(
+        let (tx, _) = mastik_core::build::insert_subtrees(
             &kit,
             &mut ids,
             &[mastik_core::Placement {

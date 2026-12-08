@@ -399,7 +399,7 @@ pub(super) fn prototype(doc: &Document) -> Value {
         .iter()
         .map(|&frame| {
             let mut interactions = Vec::new();
-            for layer in mastik_core::subtree_nodes(doc, &[frame]) {
+            for layer in mastik_core::build::subtree_nodes(doc, &[frame]) {
                 if mastik_core::list::copy_owner(doc, layer).is_some() {
                     continue;
                 }

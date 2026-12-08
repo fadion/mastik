@@ -334,7 +334,10 @@ mod tests {
             let _ = tx.lock().unwrap().send(());
         });
         let mut feed = codec.open(bytes).expect("opens");
-        assert!((feed.fps() - crate::media::clip::MAX_PACE).abs() < 1e-9, "paced");
+        assert!(
+            (feed.fps() - crate::media::clip::MAX_PACE).abs() < 1e-9,
+            "paced"
+        );
         assert!(
             (feed.rate() - 4.0).abs() < 1e-9,
             "its own rate, four frames in a second: {}",

@@ -88,7 +88,7 @@ fn stretched() -> (Document, Resolved, NodeId) {
         },
     ]))
     .expect("the fixture");
-    doc.apply(&Transaction(mastik_core::bind_size_ops(
+    doc.apply(&Transaction(mastik_core::build::bind_size_ops(
         &doc,
         rect,
         [Some(w), None],

@@ -889,7 +889,7 @@ mod tests {
             },
         ]))
         .expect("the screens");
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             &doc,
             &mut ids,
             &[Placement {

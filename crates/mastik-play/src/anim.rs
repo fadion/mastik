@@ -13,7 +13,8 @@ use mastik_core::prototype::{
     Direction, ScrollAxis, ScrollProp, Timing, Transition, TransitionKind,
 };
 use mastik_core::{
-    Brush, BrushSource, Effect, EffectKind, Keyed, NodeId, Paint, Shadow, subtree_nodes, variant,
+    Brush, BrushSource, Effect, EffectKind, Keyed, NodeId, Paint, Shadow, build::subtree_nodes,
+    variant,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 

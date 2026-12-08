@@ -129,7 +129,7 @@ fn fixture() -> F {
 /// `live` against a rebuild, node by node over what a bound corner can move.
 fn assert_matches_rebuild(doc: &Document, live: &Resolved) {
     let fresh = Resolved::rebuild(doc);
-    for id in mastik_core::subtree_nodes(doc, &[doc.first_page()]) {
+    for id in mastik_core::build::subtree_nodes(doc, &[doc.first_page()]) {
         assert_eq!(live.used_kind(doc, id), fresh.used_kind(doc, id), "{id:?}");
         assert_eq!(live.world_bounds(id), fresh.world_bounds(id), "{id:?}");
         assert_eq!(live.ink_bounds(id), fresh.ink_bounds(id), "{id:?}");
@@ -496,7 +496,7 @@ fn an_opposite_reads_its_target_negated() {
 #[test]
 fn a_bound_corner_is_drawn_from_the_used_kind_and_follows_a_cell_edit() {
     let mut f = fixture();
-    let ops = mastik_core::bind_corners_ops(&f.doc, f.rect, [Some(f.radius); 4]);
+    let ops = mastik_core::build::bind_corners_ops(&f.doc, f.rect, [Some(f.radius); 4]);
     f.doc.apply(&Transaction(ops)).unwrap();
     let mut res = Resolved::rebuild(&f.doc);
     let radius_of = |res: &Resolved, doc: &Document| match res.used_kind(doc, f.rect) {
@@ -550,7 +550,7 @@ fn a_bound_corner_keeps_the_rects_smoothing() {
         id: f.rect,
         geometry: mastik_core::GeometryPatch::CornerSmoothing(0.6),
     }];
-    ops.extend(mastik_core::bind_corners_ops(
+    ops.extend(mastik_core::build::bind_corners_ops(
         &f.doc,
         f.rect,
         [Some(f.radius), None, None, None],
@@ -586,9 +586,10 @@ fn a_bound_corner_keeps_the_rects_smoothing() {
 #[test]
 fn detaching_corners_keeps_what_they_draw() {
     let mut f = fixture();
-    let ops = mastik_core::bind_corners_ops(&f.doc, f.rect, [Some(f.radius), None, None, None]);
+    let ops =
+        mastik_core::build::bind_corners_ops(&f.doc, f.rect, [Some(f.radius), None, None, None]);
     f.doc.apply(&Transaction(ops)).unwrap();
-    let ops = mastik_core::detach_corners_ops(&f.doc, f.rect);
+    let ops = mastik_core::build::detach_corners_ops(&f.doc, f.rect);
     f.doc.apply(&Transaction(ops)).unwrap();
     let node = f.doc.get(f.rect).unwrap();
     assert_eq!(node.corner_vars(), [None; 4]);
@@ -610,7 +611,7 @@ fn detaching_corners_keeps_what_they_draw() {
 fn the_table_and_its_bindings_round_trip_through_a_save() {
     let mut f = fixture();
     bind_fill(&mut f.doc, f.rect, f.brand, 0.25);
-    let ops = mastik_core::bind_corners_ops(&f.doc, f.rect, [Some(f.radius); 4]);
+    let ops = mastik_core::build::bind_corners_ops(&f.doc, f.rect, [Some(f.radius); 4]);
     f.doc.apply(&Transaction(ops)).unwrap();
     f.doc
         .apply(&Transaction(vec![Operation::SetModes {
@@ -713,7 +714,7 @@ fn a_paste_keeps_rebinds_or_detaches() {
     );
     // And it pastes: the commit's check is satisfied.
     let root = bare.first_page();
-    let (tx, _) = mastik_core::insert_subtrees(
+    let (tx, _) = mastik_core::build::insert_subtrees(
         &bare,
         &mut ids,
         &[Placement {
@@ -882,8 +883,12 @@ fn a_main_rebinding_reaches_a_copy_bound_as_it_was() {
         parent: f.root,
         index: None,
     };
-    let (tx, made) =
-        mastik_core::insert_subtrees(&f.doc, &mut f.ids, &[place(), place()], Default::default());
+    let (tx, made) = mastik_core::build::insert_subtrees(
+        &f.doc,
+        &mut f.ids,
+        &[place(), place()],
+        Default::default(),
+    );
     f.doc.apply(&tx).unwrap();
     let copy_rect = |doc: &Document, i: NodeId| doc.get(i).unwrap().children()[0];
     let (kept, own) = (copy_rect(&f.doc, made[0]), copy_rect(&f.doc, made[1]));
@@ -956,14 +961,15 @@ fn an_instance_roots_visibility_binding_is_its_own() {
         parent: f.root,
         index: None,
     };
-    let (tx, made) = mastik_core::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
+    let (tx, made) =
+        mastik_core::build::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
     f.doc.apply(&tx).unwrap();
     let inst = made[0];
     let copy_rect = f.doc.get(inst).unwrap().children()[0];
     let mut tx = Transaction(
-        mastik_core::bind_visible_ops(&f.doc, f.frame, show)
+        mastik_core::build::bind_visible_ops(&f.doc, f.frame, show)
             .into_iter()
-            .chain(mastik_core::bind_visible_ops(&f.doc, f.rect, show))
+            .chain(mastik_core::build::bind_visible_ops(&f.doc, f.rect, show))
             .collect(),
     );
     mastik_core::propagate::owed(&f.doc, &mut tx, &mut f.ids);
@@ -978,7 +984,7 @@ fn an_instance_roots_visibility_binding_is_its_own() {
         Some(show),
         "a layer inside the main reaches its copy"
     );
-    let own = Transaction(mastik_core::bind_visible_ops(&f.doc, inst, show));
+    let own = Transaction(mastik_core::build::bind_visible_ops(&f.doc, inst, show));
     f.doc.apply(&own).unwrap();
     assert!(
         !mastik_core::reset::overrides(&f.doc, inst)
@@ -995,7 +1001,8 @@ fn an_instance_roots_visibility_binding_is_its_own() {
 fn deleting_a_variable_detaches_its_fields_and_its_aliases() {
     let mut f = fixture();
     bind_fill(&mut f.doc, f.rect, f.brand, 1.0);
-    let ops = mastik_core::bind_corners_ops(&f.doc, f.rect, [Some(f.radius), None, None, None]);
+    let ops =
+        mastik_core::build::bind_corners_ops(&f.doc, f.rect, [Some(f.radius), None, None, None]);
     f.doc.apply(&Transaction(ops)).unwrap();
     let alias = f.ids.mint_var();
     f.doc
@@ -1039,7 +1046,8 @@ fn deleting_a_variable_detaches_its_fields_and_its_aliases() {
 fn deleting_a_variable_detaches_each_user_in_its_own_mode() {
     let mut f = fixture();
     bind_fill(&mut f.doc, f.rect, f.brand, 1.0);
-    let ops = mastik_core::bind_corners_ops(&f.doc, f.rect, [Some(f.radius), None, None, None]);
+    let ops =
+        mastik_core::build::bind_corners_ops(&f.doc, f.rect, [Some(f.radius), None, None, None]);
     f.doc.apply(&Transaction(ops)).unwrap();
     f.doc
         .apply(&Transaction(vec![Operation::SetModes {
@@ -1156,12 +1164,12 @@ fn deleting_a_mode_and_renaming_a_group() {
 #[test]
 fn a_radius_written_over_a_bound_corner_detaches_that_corner() {
     let mut f = fixture();
-    let bind = Transaction(mastik_core::bind_corners_ops(
+    let bind = Transaction(mastik_core::build::bind_corners_ops(
         &f.doc,
         f.rect,
         [Some(f.radius); 4],
     ));
-    let bind = mastik_core::keep_corner_bindings(&f.doc, bind);
+    let bind = mastik_core::build::keep_corner_bindings(&f.doc, bind);
     f.doc.apply(&bind).unwrap();
     assert_eq!(
         f.doc.get(f.rect).unwrap().corner_vars(),
@@ -1179,7 +1187,7 @@ fn a_radius_written_over_a_bound_corner_detaches_that_corner() {
         id: f.rect,
         geometry: mastik_core::GeometryPatch::CornerRadius(4.0),
     }]);
-    let click = mastik_core::keep_corner_bindings(&f.doc, click);
+    let click = mastik_core::build::keep_corner_bindings(&f.doc, click);
     assert!(
         click.changes_nothing(&f.doc),
         "a click through a bound field is a no-op"
@@ -1194,7 +1202,7 @@ fn a_radius_written_over_a_bound_corner_detaches_that_corner() {
         }),
     }]);
     f.doc
-        .apply(&mastik_core::keep_corner_bindings(&f.doc, one))
+        .apply(&mastik_core::build::keep_corner_bindings(&f.doc, one))
         .unwrap();
     let vars = f.doc.get(f.rect).unwrap().corner_vars();
     assert_eq!(vars[0], None, "the edited corner detaches");
@@ -1218,7 +1226,7 @@ fn a_radius_written_over_a_bound_corner_detaches_that_corner() {
         }),
     }]);
     f.doc
-        .apply(&mastik_core::keep_corner_bindings(&f.doc, scaled))
+        .apply(&mastik_core::build::keep_corner_bindings(&f.doc, scaled))
         .unwrap();
     let vars = f.doc.get(f.rect).unwrap().corner_vars();
     assert_eq!(
@@ -1279,7 +1287,7 @@ fn a_bound_gap_and_padding_lay_out_at_the_variables_number() {
     let mut vars = [None; 6];
     vars[0] = Some(f.radius);
     vars[5] = Some(f.radius);
-    let ops = mastik_core::bind_spacing_ops(&f.doc, f.frame, vars);
+    let ops = mastik_core::build::bind_spacing_ops(&f.doc, f.frame, vars);
     f.doc.apply(&Transaction(ops)).unwrap();
     assert_eq!(
         spacing(&f.doc, f.frame),
@@ -1323,14 +1331,14 @@ fn a_spacing_written_over_a_bound_slot_detaches_it() {
     let mut vars = [None; 6];
     vars[0] = Some(f.radius);
     vars[2] = Some(f.radius);
-    let bind = Transaction(mastik_core::bind_spacing_ops(&f.doc, f.frame, vars));
+    let bind = Transaction(mastik_core::build::bind_spacing_ops(&f.doc, f.frame, vars));
     f.doc
-        .apply(&mastik_core::keep_spacing_bindings(&f.doc, bind))
+        .apply(&mastik_core::build::keep_spacing_bindings(&f.doc, bind))
         .unwrap();
     let write = |doc: &Document, s: [f64; 6]| {
         let mut d = doc.get(f.frame).unwrap().display().unwrap().clone();
         d.set_spacing(s);
-        mastik_core::keep_spacing_bindings(
+        mastik_core::build::keep_spacing_bindings(
             doc,
             Transaction(vec![Operation::SetDisplay {
                 id: f.frame,
@@ -1359,7 +1367,7 @@ fn a_spacing_written_over_a_bound_slot_detaches_it() {
     );
     assert_eq!(now[2], None, "the padding written 9 detaches");
     assert_eq!(spacing(&f.doc, f.frame)[..3], [0.0, 7.0, 9.0]);
-    let tx = mastik_core::keep_spacing_bindings(
+    let tx = mastik_core::build::keep_spacing_bindings(
         &f.doc,
         Transaction(vec![Operation::SetDisplay {
             id: f.frame,
@@ -1383,14 +1391,14 @@ fn spacing_bindings_detach_to_what_they_draw_and_round_trip() {
     let mut vars = [None; 6];
     vars[1] = Some(f.radius);
     vars[3] = Some(f.radius);
-    let ops = mastik_core::bind_spacing_ops(&f.doc, f.frame, vars);
+    let ops = mastik_core::build::bind_spacing_ops(&f.doc, f.frame, vars);
     f.doc.apply(&Transaction(ops)).unwrap();
     let bytes = mastik_core::io::save(&f.doc).unwrap();
     let back = mastik_core::io::load(&bytes).unwrap();
     assert_eq!(back, f.doc, "the bindings round-trip");
     let mut which = [false; 6];
     which[1] = true;
-    let ops = mastik_core::detach_spacing_ops(&f.doc, f.frame, which);
+    let ops = mastik_core::build::detach_spacing_ops(&f.doc, f.frame, which);
     f.doc.apply(&Transaction(ops)).unwrap();
     assert_eq!(f.doc.get(f.frame).unwrap().spacing_vars()[1], None);
     assert_eq!(
@@ -1435,7 +1443,7 @@ fn a_bound_visibility_shows_by_its_variable_in_the_mode_in_force() {
     let mut f = fixture();
     let second = flex_frame(&mut f);
     let show = show_var(&mut f);
-    let ops = mastik_core::bind_visible_ops(&f.doc, f.rect, show);
+    let ops = mastik_core::build::bind_visible_ops(&f.doc, f.rect, show);
     f.doc.apply(&Transaction(ops)).unwrap();
     assert!(f.doc.shown(f.rect), "Light's true");
     let x = |doc: &Document| Resolved::rebuild(doc).world_bounds(second).unwrap().min_x();
@@ -1466,10 +1474,10 @@ fn a_bound_visibility_shows_by_its_variable_in_the_mode_in_force() {
 fn a_visibility_written_over_a_bound_layer_detaches_it() {
     let mut f = fixture();
     let show = show_var(&mut f);
-    let ops = mastik_core::bind_visible_ops(&f.doc, f.rect, show);
+    let ops = mastik_core::build::bind_visible_ops(&f.doc, f.rect, show);
     f.doc.apply(&Transaction(ops)).unwrap();
     let write = |doc: &Document, visible| {
-        mastik_core::keep_visible_bindings(
+        mastik_core::build::keep_visible_bindings(
             doc,
             Transaction(vec![Operation::SetVisible {
                 id: f.rect,
@@ -1511,7 +1519,7 @@ fn a_visibility_binding_detaches_to_what_it_shows_and_round_trips() {
             modes: vec![f.dark],
         }]))
         .unwrap();
-    let ops = mastik_core::bind_visible_ops(&f.doc, f.rect, show);
+    let ops = mastik_core::build::bind_visible_ops(&f.doc, f.rect, show);
     f.doc.apply(&Transaction(ops)).unwrap();
     let bytes = mastik_core::io::save(&f.doc).unwrap();
     let back = mastik_core::io::load(&bytes).unwrap();
@@ -1524,7 +1532,7 @@ fn a_visibility_binding_detaches_to_what_it_shows_and_round_trips() {
     );
     let before = f.doc.clone();
     f.doc
-        .apply(&Transaction(mastik_core::detach_visible_ops(
+        .apply(&Transaction(mastik_core::build::detach_visible_ops(
             &f.doc, f.rect,
         )))
         .unwrap();
@@ -1564,8 +1572,13 @@ fn binding_a_paint_keeps_its_percent_and_detaching_keeps_its_colour() {
         }]))
         .unwrap();
     let ids = [f.rect];
-    let tx =
-        mastik_core::bind_brush_at_all(&f.doc, &ids, mastik_core::PaintTarget::Fill, 0, f.brand);
+    let tx = mastik_core::build::bind_brush_at_all(
+        &f.doc,
+        &ids,
+        mastik_core::PaintTarget::Fill,
+        0,
+        f.brand,
+    );
     f.doc.apply(&tx).unwrap();
     assert_eq!(
         f.doc.get(f.rect).unwrap().paint().fills[0].brush,
@@ -1574,7 +1587,8 @@ fn binding_a_paint_keeps_its_percent_and_detaching_keeps_its_colour() {
             alpha: 0.5
         }
     );
-    let tx = mastik_core::detach_brush_at_all(&f.doc, &ids, mastik_core::PaintTarget::Fill, 0);
+    let tx =
+        mastik_core::build::detach_brush_at_all(&f.doc, &ids, mastik_core::PaintTarget::Fill, 0);
     f.doc.apply(&tx).unwrap();
     assert_eq!(
         f.doc.get(f.rect).unwrap().paint().fills[0].brush,
@@ -1702,9 +1716,9 @@ fn incremental_update_equals_rebuild_over_random_variable_ops() {
                 1 => {
                     let mut vars = [None; 4];
                     vars[rng.below(4)] = Some(number);
-                    Transaction(mastik_core::bind_corners_ops(&f.doc, rect, vars))
+                    Transaction(mastik_core::build::bind_corners_ops(&f.doc, rect, vars))
                 }
-                2 => Transaction(mastik_core::detach_corners_ops(&f.doc, rect)),
+                2 => Transaction(mastik_core::build::detach_corners_ops(&f.doc, rect)),
                 3 => Transaction(vec![Operation::SetVariableCell {
                     id: f.radius,
                     mode: modes[rng.below(modes.len())],
@@ -1754,16 +1768,18 @@ fn incremental_update_equals_rebuild_over_random_variable_ops() {
                 7 => {
                     let mut vars = [None; 6];
                     vars[rng.below(6)] = Some(f.radius);
-                    Transaction(mastik_core::bind_spacing_ops(&f.doc, f.frame, vars))
+                    Transaction(mastik_core::build::bind_spacing_ops(&f.doc, f.frame, vars))
                 }
                 8 => {
                     let mut which = [false; 6];
                     which[rng.below(6)] = true;
-                    Transaction(mastik_core::detach_spacing_ops(&f.doc, f.frame, which))
+                    Transaction(mastik_core::build::detach_spacing_ops(
+                        &f.doc, f.frame, which,
+                    ))
                 }
                 // Bind a rect's visibility, or detach it.
-                9 => Transaction(mastik_core::bind_visible_ops(&f.doc, rect, show)),
-                10 => Transaction(mastik_core::detach_visible_ops(&f.doc, rect)),
+                9 => Transaction(mastik_core::build::bind_visible_ops(&f.doc, rect, show)),
+                10 => Transaction(mastik_core::build::detach_visible_ops(&f.doc, rect)),
                 // Bind a rect's or a frame's width or height, or detach one
                 // (§15 D1061) — a bound item's size moves its flex neighbours.
                 11 | 12 => {
@@ -1776,9 +1792,9 @@ fn incremental_update_equals_rebuild_over_random_variable_ops() {
                     axes[rng.below(2)] = true;
                     if step % 2 == 0 {
                         let vars = axes.map(|a| a.then_some(f.radius));
-                        Transaction(mastik_core::bind_size_ops(&f.doc, id, vars))
+                        Transaction(mastik_core::build::bind_size_ops(&f.doc, id, vars))
                     } else {
-                        Transaction(mastik_core::detach_size_ops(&f.doc, id, axes))
+                        Transaction(mastik_core::build::detach_size_ops(&f.doc, id, axes))
                     }
                 }
                 // A stroke whose width is bound — its ink is the width's.
@@ -1873,7 +1889,7 @@ fn an_edit_as_drawn_keeps_a_binding_for_a_percent_and_detaches_for_a_colour() {
     let mut f = fixture();
     bind_fill(&mut f.doc, f.rect, f.brand, 1.0);
     let src = f.doc.get(f.rect).unwrap().paint().fills[0].brush.clone();
-    let faded = mastik_core::edited_brush(&f.doc, f.rect, &src, |b| match b {
+    let faded = mastik_core::build::edited_brush(&f.doc, f.rect, &src, |b| match b {
         Brush::Solid(c) => Brush::Solid(c.with_alpha(0.4)),
         other => other.clone(),
     });
@@ -1884,7 +1900,7 @@ fn an_edit_as_drawn_keeps_a_binding_for_a_percent_and_detaches_for_a_colour() {
         }
         other => panic!("detached: {other:?}"),
     }
-    let recoloured = mastik_core::edited_brush(&f.doc, f.rect, &src, |_| Brush::Solid(RED));
+    let recoloured = mastik_core::build::edited_brush(&f.doc, f.rect, &src, |_| Brush::Solid(RED));
     assert_eq!(recoloured, BrushSource::Literal(Brush::Solid(RED)));
 }
 
@@ -1926,7 +1942,7 @@ fn stored_size(doc: &Document, id: NodeId) -> Size {
 fn a_bound_size_is_drawn_and_laid_out_at_the_variables_number() {
     let mut f = fixture();
     let w = width_var(&mut f);
-    let ops = mastik_core::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
     f.doc.apply(&Transaction(ops)).unwrap();
     assert_eq!(
         stored_size(&f.doc, f.rect),
@@ -1964,7 +1980,7 @@ fn a_bound_size_is_drawn_and_laid_out_at_the_variables_number() {
             },
         }]))
         .unwrap();
-    let ops = mastik_core::bind_size_ops(&f.doc, f.frame, [Some(w), None]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, f.frame, [Some(w), None]);
     f.doc.apply(&Transaction(ops)).unwrap();
     let mut live = Resolved::rebuild(&f.doc);
     let right = |live: &Resolved| live.world_bounds(pinned).unwrap().max_x();
@@ -1995,7 +2011,7 @@ fn a_bound_size_is_drawn_and_laid_out_at_the_variables_number() {
     let mut g = fixture();
     let w = width_var(&mut g);
     let second = flex_frame(&mut g);
-    let ops = mastik_core::bind_size_ops(&g.doc, g.rect, [Some(w), None]);
+    let ops = mastik_core::build::bind_size_ops(&g.doc, g.rect, [Some(w), None]);
     g.doc.apply(&Transaction(ops)).unwrap();
     let x = Resolved::rebuild(&g.doc)
         .world_bounds(second)
@@ -2015,10 +2031,10 @@ fn a_bound_size_is_drawn_and_laid_out_at_the_variables_number() {
 fn a_size_written_over_a_bound_axis_detaches_it() {
     let mut f = fixture();
     let w = width_var(&mut f);
-    let ops = mastik_core::bind_size_ops(&f.doc, f.rect, [Some(w), Some(w)]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, f.rect, [Some(w), Some(w)]);
     f.doc.apply(&Transaction(ops)).unwrap();
     let write = |doc: &Document, s: Size| {
-        mastik_core::keep_size_bindings(
+        mastik_core::build::keep_size_bindings(
             doc,
             None,
             Transaction(vec![Operation::SetGeometry {
@@ -2057,7 +2073,7 @@ fn an_axis_made_computed_detaches_and_a_computed_axis_does_not_bind() {
     let mut f = fixture();
     let w = width_var(&mut f);
     flex_frame(&mut f);
-    let ops = mastik_core::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
     f.doc.apply(&Transaction(ops)).unwrap();
     assert_eq!(f.doc.get(f.rect).unwrap().size_vars(), [Some(w), None]);
     // Aligned to the start, so its height — stretched under the row's default —
@@ -2067,7 +2083,7 @@ fn an_axis_made_computed_detaches_and_a_computed_axis_does_not_bind() {
         align_self: Some(mastik_core::container::AlignItems::Start),
         ..*f.doc.get(f.rect).unwrap().item()
     };
-    let tx = mastik_core::keep_size_bindings(
+    let tx = mastik_core::build::keep_size_bindings(
         &f.doc,
         None,
         Transaction(vec![Operation::SetLayoutItem {
@@ -2087,11 +2103,11 @@ fn an_axis_made_computed_detaches_and_a_computed_axis_does_not_bind() {
         "to the width it drew"
     );
     assert_eq!(
-        mastik_core::bindable_size_axes(&f.doc, f.rect),
+        mastik_core::build::bindable_size_axes(&f.doc, f.rect),
         [false, true],
         "a growing item's width is the line's"
     );
-    let ops = mastik_core::bind_size_ops(&f.doc, f.rect, [Some(w), Some(w)]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, f.rect, [Some(w), Some(w)]);
     f.doc.apply(&Transaction(ops)).unwrap();
     assert_eq!(f.doc.get(f.rect).unwrap().size_vars(), [None, Some(w)]);
 }
@@ -2103,12 +2119,12 @@ fn an_axis_made_computed_detaches_and_a_computed_axis_does_not_bind() {
 fn size_bindings_detach_to_what_they_draw_round_trip_and_fit_their_kind() {
     let mut f = fixture();
     let w = width_var(&mut f);
-    let ops = mastik_core::bind_size_ops(&f.doc, f.rect, [Some(w), Some(w)]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, f.rect, [Some(w), Some(w)]);
     f.doc.apply(&Transaction(ops)).unwrap();
     let bytes = mastik_core::io::save(&f.doc).unwrap();
     let back = mastik_core::io::load(&bytes).unwrap();
     assert_eq!(back, f.doc, "the bindings round-trip");
-    let ops = mastik_core::detach_size_ops(&f.doc, f.rect, [true, false]);
+    let ops = mastik_core::build::detach_size_ops(&f.doc, f.rect, [true, false]);
     f.doc.apply(&Transaction(ops)).unwrap();
     assert_eq!(f.doc.get(f.rect).unwrap().size_vars(), [None, Some(w)]);
     assert_eq!(stored_size(&f.doc, f.rect), Size::new(60.0, 0.0));
@@ -2136,7 +2152,7 @@ fn size_bindings_detach_to_what_they_draw_round_trip_and_fit_their_kind() {
         }]))
         .unwrap();
     assert!(
-        mastik_core::bind_size_ops(&f.doc, line, [Some(w), None]).is_empty(),
+        mastik_core::build::bind_size_ops(&f.doc, line, [Some(w), None]).is_empty(),
         "no stored size, no binding"
     );
     assert!(
@@ -2183,8 +2199,8 @@ fn column(f: &mut F) -> NodeId {
 /// applied — `EditorSession::commit_inner`'s order for these fields.
 fn commit_sized(f: &mut F, tx: Transaction) {
     let res = Resolved::rebuild(&f.doc);
-    let tx = mastik_core::keep_visible_bindings(&f.doc, tx);
-    let mut tx = mastik_core::keep_size_bindings(&f.doc, Some(&res), tx);
+    let tx = mastik_core::build::keep_visible_bindings(&f.doc, tx);
+    let mut tx = mastik_core::build::keep_size_bindings(&f.doc, Some(&res), tx);
     mastik_core::propagate::owed(&f.doc, &mut tx, &mut f.ids);
     f.doc.apply(&tx).unwrap();
 }
@@ -2203,7 +2219,8 @@ fn instance_of_frame(f: &mut F) -> (NodeId, NodeId) {
         parent: f.root,
         index: None,
     };
-    let (tx, made) = mastik_core::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
+    let (tx, made) =
+        mastik_core::build::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
     f.doc.apply(&tx).unwrap();
     (made[0], f.doc.get(made[0]).unwrap().children()[0])
 }
@@ -2219,11 +2236,11 @@ fn a_copys_own_width_binding_detaches_when_its_mains_growth_follows() {
     let mut f = fixture();
     let w = width_var(&mut f);
     flex_frame(&mut f);
-    let ops = mastik_core::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
     f.doc.apply(&Transaction(ops)).unwrap();
     let (_, copy) = instance_of_frame(&mut f);
     let own = f.radius;
-    let ops = mastik_core::bind_size_ops(&f.doc, copy, [Some(own), None]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, copy, [Some(own), None]);
     f.doc.apply(&Transaction(ops)).unwrap();
     assert_eq!(f.doc.get(copy).unwrap().size_vars(), [Some(own), None]);
     let grow = mastik_core::container::LayoutItem {
@@ -2256,14 +2273,15 @@ fn a_bound_width_pasted_into_a_stretching_column_detaches() {
     let mut f = fixture();
     let w = width_var(&mut f);
     let col = column(&mut f);
-    let ops = mastik_core::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
     f.doc.apply(&Transaction(ops)).unwrap();
     let place = Placement {
         nodes: f.doc.capture_subtree(f.rect).unwrap(),
         parent: col,
         index: None,
     };
-    let (tx, made) = mastik_core::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
+    let (tx, made) =
+        mastik_core::build::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
     commit_sized(&mut f, tx);
     assert_eq!(
         f.doc.get(made[0]).unwrap().size_vars(),
@@ -2296,7 +2314,7 @@ fn a_hidden_bound_layer_shown_into_a_stretching_column_detaches() {
             },
         ]))
         .unwrap();
-    let ops = mastik_core::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
     f.doc.apply(&Transaction(ops)).unwrap();
     assert_eq!(f.doc.get(f.rect).unwrap().size_vars(), [Some(w), None]);
     let tx = Transaction(vec![Operation::SetVisible {
@@ -2324,7 +2342,7 @@ fn an_instance_member_moved_into_a_stretching_column_detaches_its_width() {
     let w = width_var(&mut f);
     let col = column(&mut f);
     let (_, copy) = instance_of_frame(&mut f);
-    let ops = mastik_core::bind_size_ops(&f.doc, copy, [Some(w), None]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, copy, [Some(w), None]);
     f.doc.apply(&Transaction(ops)).unwrap();
     commit_sized(
         &mut f,
@@ -2371,7 +2389,7 @@ fn a_height_written_beside_a_squeezed_bound_width_keeps_it() {
             },
         ]))
         .unwrap();
-    let ops = mastik_core::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
     f.doc.apply(&Transaction(ops)).unwrap();
     let res = Resolved::rebuild(&f.doc);
     let used = res.used_kind(&f.doc, f.rect).unwrap().box_size().unwrap();
@@ -2403,7 +2421,7 @@ fn a_height_written_beside_a_squeezed_bound_width_keeps_it() {
 fn a_copys_own_gap_binding_goes_with_the_layout_its_main_loses() {
     let mut f = fixture();
     flex_frame(&mut f);
-    let ops = mastik_core::bind_spacing_ops(
+    let ops = mastik_core::build::bind_spacing_ops(
         &f.doc,
         f.frame,
         [Some(f.radius), None, None, None, None, None],
@@ -2411,10 +2429,13 @@ fn a_copys_own_gap_binding_goes_with_the_layout_its_main_loses() {
     f.doc.apply(&Transaction(ops)).unwrap();
     let (inst, _) = instance_of_frame(&mut f);
     let own = width_var(&mut f);
-    let ops =
-        mastik_core::bind_spacing_ops(&f.doc, inst, [Some(own), None, None, None, None, None]);
+    let ops = mastik_core::build::bind_spacing_ops(
+        &f.doc,
+        inst,
+        [Some(own), None, None, None, None, None],
+    );
     f.doc.apply(&Transaction(ops)).unwrap();
-    let tx = mastik_core::keep_spacing_bindings(
+    let tx = mastik_core::build::keep_spacing_bindings(
         &f.doc,
         Transaction(vec![Operation::SetDisplay {
             id: f.frame,
@@ -2447,7 +2468,7 @@ fn a_copys_own_gap_binding_goes_with_the_layout_its_main_loses() {
 fn deleting_a_variable_clears_an_inert_spacing_binding() {
     let mut f = fixture();
     flex_frame(&mut f);
-    let ops = mastik_core::bind_spacing_ops(
+    let ops = mastik_core::build::bind_spacing_ops(
         &f.doc,
         f.frame,
         [Some(f.radius), None, None, None, None, None],
@@ -2507,7 +2528,7 @@ fn binding_a_width_carries_its_gradient_by_the_drawn_box() {
     let mut f = fixture();
     gradient_rect(&mut f);
     let w = width_var(&mut f);
-    let ops = mastik_core::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
     commit_carried(&mut f, ops);
     assert_eq!(stored_size(&f.doc, f.rect).width, 0.0, "fixture: bound");
     let carried = mastik_core::kurbo::Affine::scale_non_uniform(1.5, 1.0);
@@ -2516,7 +2537,7 @@ fn binding_a_width_carries_its_gradient_by_the_drawn_box() {
         carried,
         "never collapsed onto the 0"
     );
-    let ops = mastik_core::detach_size_ops(&f.doc, f.rect, [true, false]);
+    let ops = mastik_core::build::detach_size_ops(&f.doc, f.rect, [true, false]);
     commit_carried(&mut f, ops);
     assert_eq!(
         stored_size(&f.doc, f.rect),
@@ -2540,7 +2561,7 @@ fn a_bound_width_in_another_mode_stretches_its_gradient() {
     let mut f = fixture();
     gradient_rect(&mut f);
     let w = width_var(&mut f);
-    let ops = mastik_core::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
     commit_carried(&mut f, ops);
     f.doc
         .apply(&Transaction(vec![Operation::SetModes {
@@ -2583,7 +2604,7 @@ fn a_stars_radius_takes_a_variable() {
             name: None,
         }]))
         .unwrap();
-    let ops = mastik_core::bind_corners_ops(&f.doc, star, [Some(f.radius); 4]);
+    let ops = mastik_core::build::bind_corners_ops(&f.doc, star, [Some(f.radius); 4]);
     assert!(!ops.is_empty(), "bound");
     f.doc.apply(&Transaction(ops)).unwrap();
     assert_eq!(f.doc.get(star).unwrap().corner_vars(), [Some(f.radius); 4]);
@@ -2607,7 +2628,7 @@ fn a_stars_radius_takes_a_variable() {
         .expect("a bound star's corners pass the load's rules");
     assert_eq!(loaded.get(star).unwrap().corner_vars(), [Some(f.radius); 4]);
 
-    let ops = mastik_core::detach_corners_ops(&f.doc, star);
+    let ops = mastik_core::build::detach_corners_ops(&f.doc, star);
     f.doc.apply(&Transaction(ops)).unwrap();
     let node = f.doc.get(star).unwrap();
     assert_eq!(node.corner_vars(), [None; 4]);

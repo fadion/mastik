@@ -11,7 +11,7 @@ use mastik_core::list::{self, DataSetId};
 use mastik_core::prototype::expr::{self, Ref, TableEnv, Unread};
 use mastik_core::prototype::{CellWrite, Expr, ExprError, RowEnd, Trigger, WhichRow};
 use mastik_core::variable::Value;
-use mastik_core::{ItemId, NodeId, Operation, Transaction, subtree_nodes};
+use mastik_core::{ItemId, NodeId, Operation, Transaction, build::subtree_nodes};
 use std::collections::BTreeMap;
 
 /// One table in the state card's *Tables*: a table play wrote this run.

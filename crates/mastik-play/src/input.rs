@@ -8,7 +8,7 @@ use mastik_core::kurbo::{Affine, Point, Rect, Size, Vec2};
 use mastik_core::prototype::{self, Going, Pin, ScrollAxis, Side, Trigger};
 use mastik_core::variable::{ModeId, Value, VarId};
 use mastik_core::variant::{self, Interaction};
-use mastik_core::{ItemId, NodeId, NodeKind, subtree_nodes};
+use mastik_core::{ItemId, NodeId, NodeKind, build::subtree_nodes};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// How far, in screen units, a press moves before it is a drag.

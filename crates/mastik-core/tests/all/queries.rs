@@ -150,7 +150,7 @@ impl F {
 
     /// An instance of Card under `parent`, `w` wide.
     fn instance(&mut self, parent: NodeId, w: f64) -> NodeId {
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             &self.doc,
             &mut self.ids,
             &[Placement {
@@ -385,7 +385,7 @@ fn a_querying_frame_shrunk_by_a_row_is_contained_at_its_minimum() {
             },
         },
     ]);
-    let ops = mastik_core::bind_size_ops(&f.doc, bar, [Some(w), None]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, bar, [Some(w), None]);
     assert!(!ops.is_empty(), "the fixture: the bar's width binds");
     f.commit(ops);
     let ops = variable::query_ops(&f.doc, q, ModeOwner::Collection(f.density), true)
@@ -506,7 +506,7 @@ fn a_percentage_querying_frame_under_a_hugging_row_settles() {
     let mut item = *f.doc.get(q).unwrap().item();
     item.width = Dimension::Percent(100.0);
     f.commit(vec![Operation::SetLayoutItem { id: q, item }]);
-    let ops = mastik_core::bind_size_ops(&f.doc, bar, [Some(w), None]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, bar, [Some(w), None]);
     assert!(!ops.is_empty(), "the fixture: the bar's width binds");
     f.commit(ops);
     let ops = variable::query_ops(&f.doc, q, ModeOwner::Collection(f.density), true)
@@ -736,7 +736,7 @@ fn a_nested_query_settles_after_the_one_around_it() {
         .expect("a plain frame picks by width");
     f.commit(ops);
     let inner = f.instance(shell, 300.0);
-    let ops = mastik_core::bind_size_ops(&f.doc, inner, [Some(w), None]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, inner, [Some(w), None]);
     assert!(!ops.is_empty(), "the fixture: the width binds");
     f.commit(ops);
     assert_eq!(

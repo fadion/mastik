@@ -1158,7 +1158,7 @@ mod tests {
                 component: true,
             },
         ])));
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             &s.doc,
             &mut s.ids,
             &[mastik_core::Placement {

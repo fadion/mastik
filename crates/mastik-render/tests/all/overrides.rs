@@ -873,7 +873,7 @@ fn a_dropped_copy_previews_at_its_opacity_bound_or_not() {
             },
         ]))
         .unwrap();
-    let bind = mastik_core::bind_opacity_ops(&f.doc, f.group, var);
+    let bind = mastik_core::build::bind_opacity_ops(&f.doc, f.group, var);
     f.doc.apply(&Transaction(bind)).unwrap();
     let tx = drop(&f.doc, &mut ids);
     assert_preview_matches_commit(&f.doc, &tx, "a copy of a bound group");
@@ -5176,7 +5176,7 @@ fn a_corner_binding_previews_as_the_radius_it_will_draw() {
         },
     ]))
     .unwrap();
-    let tx = Transaction(mastik_core::bind_corners_ops(
+    let tx = Transaction(mastik_core::build::bind_corners_ops(
         &doc,
         rect,
         [Some(var), None, Some(var), None],
@@ -5204,7 +5204,7 @@ fn a_corner_binding_previews_as_the_radius_it_will_draw() {
     let previewed = record(&doc, &res, &ov);
     let mut committed = doc.clone();
     committed
-        .apply(&mastik_core::keep_corner_bindings(&doc, scaled))
+        .apply(&mastik_core::build::keep_corner_bindings(&doc, scaled))
         .unwrap();
     let committed_res = Resolved::rebuild(&committed);
     assert_eq!(
@@ -5272,7 +5272,7 @@ fn a_smoothed_rects_bound_corners_preview_smoothed() {
         },
     ]))
     .unwrap();
-    let tx = Transaction(mastik_core::bind_corners_ops(
+    let tx = Transaction(mastik_core::build::bind_corners_ops(
         &doc,
         rect,
         [Some(var), None, Some(var), None],
@@ -5385,7 +5385,7 @@ fn a_spacing_binding_previews_as_the_layout_it_will_lay_out() {
     let mut vars = [None; 6];
     vars[0] = Some(var);
     vars[5] = Some(var);
-    let tx = Transaction(mastik_core::bind_spacing_ops(&doc, frame, vars));
+    let tx = Transaction(mastik_core::build::bind_spacing_ops(&doc, frame, vars));
     assert!(!tx.0.is_empty(), "the fixture binds something");
     assert_preview_matches_commit(&doc, &tx, "gap and padding bound");
     doc.apply(&tx).unwrap();
@@ -5415,7 +5415,7 @@ fn a_spacing_binding_previews_as_the_layout_it_will_lay_out() {
     let previewed = record(&doc, &res, &ov);
     let mut committed = doc.clone();
     committed
-        .apply(&mastik_core::keep_spacing_bindings(&doc, scrub))
+        .apply(&mastik_core::build::keep_spacing_bindings(&doc, scrub))
         .unwrap();
     assert_eq!(
         committed.get(frame).unwrap().spacing_vars()[5],
@@ -5488,7 +5488,7 @@ fn a_visibility_binding_previews_as_what_it_will_show() {
         },
     ]))
     .unwrap();
-    let tx = Transaction(mastik_core::bind_visible_ops(&doc, rect, var));
+    let tx = Transaction(mastik_core::build::bind_visible_ops(&doc, rect, var));
     assert!(!tx.0.is_empty(), "the fixture binds something");
     assert_preview_matches_commit(&doc, &tx, "bound to false");
     doc.apply(&tx).unwrap();
@@ -5592,7 +5592,7 @@ fn hiding_an_in_flow_item_through_its_binding_previews_its_siblings_moved() {
         },
     ]))
     .unwrap();
-    let tx = Transaction(mastik_core::bind_visible_ops(&doc, a, var));
+    let tx = Transaction(mastik_core::build::bind_visible_ops(&doc, a, var));
     assert_preview_matches_commit(&doc, &tx, "an in-flow item hidden by its binding");
     doc.apply(&tx).unwrap();
     let cell = Transaction(vec![Operation::SetVariableCell {
@@ -5659,7 +5659,11 @@ fn a_bound_rect_resized_previews_its_bound_corners() {
         },
     ]))
     .unwrap();
-    let bind = Transaction(mastik_core::bind_corners_ops(&doc, rect, [Some(var); 4]));
+    let bind = Transaction(mastik_core::build::bind_corners_ops(
+        &doc,
+        rect,
+        [Some(var); 4],
+    ));
     doc.apply(&bind).unwrap();
     let resize = Transaction(vec![Operation::SetGeometry {
         id: rect,
@@ -5738,7 +5742,11 @@ fn a_bound_size_previews_where_the_commit_draws_it() {
         number(wide, "size/wide", 140.0),
     ]))
     .unwrap();
-    let bind = Transaction(mastik_core::bind_size_ops(&doc, rect, [Some(w), Some(w)]));
+    let bind = Transaction(mastik_core::build::bind_size_ops(
+        &doc,
+        rect,
+        [Some(w), Some(w)],
+    ));
     doc.apply(&bind).unwrap();
     let check = |tx: Transaction, what: &str| {
         let res = Resolved::rebuild(&doc);
@@ -5747,7 +5755,11 @@ fn a_bound_size_previews_where_the_commit_draws_it() {
         let previewed = record(&doc, &res, &overrides);
         let mut committed_doc = doc.clone();
         committed_doc
-            .apply(&mastik_core::keep_size_bindings(&doc, Some(&res), tx))
+            .apply(&mastik_core::build::keep_size_bindings(
+                &doc,
+                Some(&res),
+                tx,
+            ))
             .expect("transaction applies");
         let committed_res = Resolved::rebuild(&committed_doc);
         let committed = record(&committed_doc, &committed_res, &RenderOverrides::default());
@@ -5768,11 +5780,19 @@ fn a_bound_size_previews_where_the_commit_draws_it() {
         "a side handle past the bound height",
     );
     check(
-        Transaction(mastik_core::bind_size_ops(&doc, rect, [Some(wide), None])),
+        Transaction(mastik_core::build::bind_size_ops(
+            &doc,
+            rect,
+            [Some(wide), None],
+        )),
         "the width bound to another variable",
     );
     check(
-        Transaction(mastik_core::bind_corners_ops(&doc, rect, [Some(w); 4])),
+        Transaction(mastik_core::build::bind_corners_ops(
+            &doc,
+            rect,
+            [Some(w); 4],
+        )),
         "a corner binding on a bound size",
     );
 }
@@ -5859,21 +5879,22 @@ fn a_copy_bound_on_its_own_previews_its_mains_resize_as_committed() {
         },
     ]))
     .unwrap();
-    let ops = mastik_core::bind_size_ops(&doc, rect, [Some(w), None]);
+    let ops = mastik_core::build::bind_size_ops(&doc, rect, [Some(w), None]);
     doc.apply(&Transaction(ops)).unwrap();
-    let ops = mastik_core::bind_corners_ops(&doc, rect, [Some(w); 4]);
+    let ops = mastik_core::build::bind_corners_ops(&doc, rect, [Some(w); 4]);
     doc.apply(&Transaction(ops)).unwrap();
     let place = mastik_core::Placement {
         nodes: doc.capture_subtree(main).unwrap(),
         parent: root,
         index: None,
     };
-    let (tx, made) = mastik_core::insert_subtrees(&doc, &mut ids, &[place], Default::default());
+    let (tx, made) =
+        mastik_core::build::insert_subtrees(&doc, &mut ids, &[place], Default::default());
     doc.apply(&tx).unwrap();
     let copy = doc.get(made[0]).unwrap().children()[0];
-    let ops = mastik_core::bind_size_ops(&doc, copy, [Some(own), None]);
+    let ops = mastik_core::build::bind_size_ops(&doc, copy, [Some(own), None]);
     doc.apply(&Transaction(ops)).unwrap();
-    let ops = mastik_core::bind_corners_ops(&doc, copy, [Some(own); 4]);
+    let ops = mastik_core::build::bind_corners_ops(&doc, copy, [Some(own); 4]);
     doc.apply(&Transaction(ops)).unwrap();
     let check = |tx: Transaction, what: &str| {
         let res = Resolved::rebuild(&doc);
@@ -5883,8 +5904,8 @@ fn a_copy_bound_on_its_own_previews_its_mains_resize_as_committed() {
                 .unwrap_or_else(|| panic!("{what}: not representable"));
         let previewed = record(&doc, &res, &overrides);
         let mut ids = IdSource::new(0xD2);
-        let tx = mastik_core::keep_corner_bindings(&doc, tx);
-        let mut tx = mastik_core::keep_size_bindings(&doc, Some(&res), tx);
+        let tx = mastik_core::build::keep_corner_bindings(&doc, tx);
+        let mut tx = mastik_core::build::keep_size_bindings(&doc, Some(&res), tx);
         mastik_core::propagate::owed(&doc, &mut tx, &mut ids);
         let mut committed_doc = doc.clone();
         committed_doc.apply(&tx).expect("transaction applies");
@@ -6014,7 +6035,7 @@ fn a_bound_item_beside_a_resize_previews_at_its_number() {
         },
     ]))
     .unwrap();
-    doc.apply(&Transaction(mastik_core::bind_size_ops(
+    doc.apply(&Transaction(mastik_core::build::bind_size_ops(
         &doc,
         a,
         [Some(w), None],
@@ -6147,7 +6168,7 @@ fn a_rect_with_bound_corners_previews_rounded_when_relaid_or_ghosted() {
         },
     ]))
     .unwrap();
-    doc.apply(&Transaction(mastik_core::bind_corners_ops(
+    doc.apply(&Transaction(mastik_core::build::bind_corners_ops(
         &doc,
         a,
         [Some(r); 4],
@@ -6252,7 +6273,7 @@ fn a_variable_cell_previews_on_what_reads_it() {
         },
     ]))
     .unwrap();
-    doc.apply(&Transaction(mastik_core::bind_corners_ops(
+    doc.apply(&Transaction(mastik_core::build::bind_corners_ops(
         &doc,
         rect,
         [Some(radius); 4],
@@ -6327,7 +6348,7 @@ fn an_opacity_binding_previews_as_the_percentage_it_will_draw() {
         },
     ]))
     .unwrap();
-    let tx = Transaction(mastik_core::bind_opacity_ops(&doc, rect, var));
+    let tx = Transaction(mastik_core::build::bind_opacity_ops(&doc, rect, var));
     assert_eq!(tx.0.len(), 2, "the literal 0 and the binding");
     assert_preview_matches_commit(&doc, &tx, "opacity bound");
     doc.apply(&tx).unwrap();
@@ -6349,7 +6370,7 @@ fn an_opacity_binding_previews_as_the_percentage_it_will_draw() {
     let previewed = record(&doc, &res, &ov);
     let mut committed = doc.clone();
     committed
-        .apply(&mastik_core::keep_opacity_bindings(&doc, write))
+        .apply(&mastik_core::build::keep_opacity_bindings(&doc, write))
         .unwrap();
     assert_eq!(committed.get(rect).unwrap().opacity_var(), None, "detached");
     let committed_res = Resolved::rebuild(&committed);
@@ -6424,7 +6445,9 @@ fn a_stroke_width_binding_previews_as_the_width_it_will_draw() {
         },
     ]))
     .unwrap();
-    let tx = Transaction(mastik_core::bind_stroke_width_ops(&doc, rect, item, var));
+    let tx = Transaction(mastik_core::build::bind_stroke_width_ops(
+        &doc, rect, item, var,
+    ));
     assert_eq!(tx.0.len(), 1, "the bind's list write");
     assert_preview_matches_commit(&doc, &tx, "stroke width bound");
     doc.apply(&tx).unwrap();
@@ -6443,7 +6466,7 @@ fn a_stroke_width_binding_previews_as_the_width_it_will_draw() {
     let previewed = record(&doc, &res, &ov);
     let mut committed = doc.clone();
     committed
-        .apply(&mastik_core::keep_stroke_width_bindings(&doc, write))
+        .apply(&mastik_core::build::keep_stroke_width_bindings(&doc, write))
         .unwrap();
     assert_eq!(
         committed.get(rect).unwrap().paint().strokes[0].width_var,
@@ -6532,7 +6555,9 @@ fn an_effect_binding_previews_as_the_number_it_will_draw() {
     ]))
     .unwrap();
     let blur = mastik_core::EFFECT_BLUR;
-    let tx = Transaction(mastik_core::bind_effect_ops(&doc, rect, item, blur, var));
+    let tx = Transaction(mastik_core::build::bind_effect_ops(
+        &doc, rect, item, blur, var,
+    ));
     assert_eq!(tx.0.len(), 1, "the bind's list write");
     assert_preview_matches_commit(&doc, &tx, "blur bound");
     doc.apply(&tx).unwrap();
@@ -6551,7 +6576,7 @@ fn an_effect_binding_previews_as_the_number_it_will_draw() {
     let previewed = record(&doc, &res, &ov);
     let mut committed = doc.clone();
     committed
-        .apply(&mastik_core::keep_effect_bindings(&doc, write))
+        .apply(&mastik_core::build::keep_effect_bindings(&doc, write))
         .unwrap();
     assert_eq!(
         committed.get(rect).unwrap().effects()[0].vars,
@@ -6964,7 +6989,7 @@ fn a_bound_size_frame_dragged_across_a_breakpoint_draws_its_own_fill_anew() {
         },
     ]))
     .unwrap();
-    doc.apply(&Transaction(mastik_core::bind_size_ops(
+    doc.apply(&Transaction(mastik_core::build::bind_size_ops(
         &doc,
         home,
         [Some(wide), None],
@@ -6972,7 +6997,7 @@ fn a_bound_size_frame_dragged_across_a_breakpoint_draws_its_own_fill_anew() {
     .unwrap();
     assert_eq!(doc.get(home).unwrap().size_vars()[0], Some(wide));
     // Through the commit's pass, which detaches the width the drag writes past.
-    let resize = mastik_core::keep_size_bindings(
+    let resize = mastik_core::build::keep_size_bindings(
         &doc,
         None,
         Transaction(vec![Operation::SetGeometry {

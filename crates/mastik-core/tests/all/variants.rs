@@ -143,7 +143,7 @@ fn fixture() -> F {
         },
     ]))
     .expect("a set of two variants");
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &doc,
         &mut ids,
         &[Placement {
@@ -672,7 +672,7 @@ fn editing_a_property_touches_only_its_item() {
 #[test]
 fn a_copy_of_a_variant_is_an_instance_of_it() {
     let mut f = fixture();
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {
@@ -917,7 +917,7 @@ fn a_switch_carries_a_fill_override_between_variants_made_apart() {
             fills: large_fill,
         },
     ]);
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {
@@ -1199,7 +1199,7 @@ fn a_description_stays_on_what_it_describes() {
     ]);
     assert_eq!(f.doc.get(main).unwrap().description(), "The compact button");
     assert_eq!(f.doc.get(f.i).unwrap().description(), "", "not propagated");
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {
@@ -1280,7 +1280,7 @@ fn a_doc_link_is_a_web_address_kept_on_its_main() {
     let loaded = io::load(tampered.as_bytes()).unwrap();
     assert_eq!(loaded.get(main).unwrap().doc_link(), "", "dropped on load");
 
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {
@@ -1320,7 +1320,7 @@ fn an_annotation_is_saved_undone_and_copied() {
     let saved = io::save(&f.doc).unwrap();
     let loaded = io::load(&saved).unwrap();
     assert_eq!(loaded.get(id).unwrap().note(), "48 px touch target");
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {
@@ -1627,7 +1627,7 @@ fn adding_a_variant_takes_the_next_free_combination() {
 #[test]
 fn a_duplicated_set_is_a_new_set_of_new_variants() {
     let mut f = fixture();
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {
@@ -1870,7 +1870,7 @@ fn a_variant_pasted_where_no_set_is_lands_a_plain_main() {
     ]);
     f.commit(ops);
     let root = f.root;
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {
@@ -2140,7 +2140,7 @@ fn a_styled_layer_crosses_a_switch_and_a_structural_add() {
     );
 
     // A second instance whose Bg is on a style of its own.
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {
@@ -2406,7 +2406,7 @@ fn an_added_variant_shares_its_sources_keys() {
         assert_eq!(key(&f, kids[1]), f.label);
     }
     let first = f.kids(huge)[0];
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {
@@ -2503,7 +2503,7 @@ fn a_set_read_and_inserted_keeps_its_lineage_keys() {
         "the key remapped into the copy"
     );
 
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {

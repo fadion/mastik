@@ -8,6 +8,7 @@
 //! publish, the insert, the mapping, the update, the carrying paste, the file and
 //! the vault's rule.
 
+use mastik_core::build::{bind_effect_ops, bind_opacity_ops, bind_stroke_width_ops};
 use mastik_core::kit::{self, KitError, Published};
 use mastik_core::kurbo::{RoundedRectRadii, Size};
 use mastik_core::meta::{DocumentMeta, KitMark};
@@ -17,8 +18,7 @@ use mastik_core::variable::{KitModes, VarRule};
 use mastik_core::{
     Brush, BrushSource, Cell, Document, EFFECT_BLUR, Effect, EffectKind, Fill, IdSource, Mode,
     ModeId, NodeId, NodeKind, OpError, Operation, Placement, Shadow, Stroke, Transaction, VarId,
-    VarKind, Variable, bind_effect_ops, bind_opacity_ops, bind_stroke_width_ops, io,
-    keyed_by_position,
+    VarKind, Variable, io, keyed_by_position,
 };
 
 const L_ID: &str = "5eed0000000000000000000000000011";
@@ -1607,7 +1607,7 @@ fn adopting_a_kits_modes_leaves_another_kit_reading_its_first() {
 #[test]
 fn make_local_leaves_a_nested_kit_instance_the_kits() {
     let mut k = kit();
-    let (tx, _) = mastik_core::insert_subtrees(
+    let (tx, _) = mastik_core::build::insert_subtrees(
         &k.doc,
         &mut k.ids,
         &[Placement {
@@ -1651,7 +1651,7 @@ fn make_local_leaves_a_nested_kit_instance_the_kits() {
 #[test]
 fn make_local_matches_a_drifted_copys_fills_by_item() {
     let mut k = kit();
-    let (tx, _) = mastik_core::insert_subtrees(
+    let (tx, _) = mastik_core::build::insert_subtrees(
         &k.doc,
         &mut k.ids,
         &[Placement {

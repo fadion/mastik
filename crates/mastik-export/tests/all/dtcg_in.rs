@@ -166,7 +166,7 @@ fn doc() -> Doc {
         }])),
     ));
     doc.apply(&Transaction(ops)).unwrap();
-    let corners = mastik_core::bind_corners_ops(&doc, f.rect, [Some(radius); 4]);
+    let corners = mastik_core::build::bind_corners_ops(&doc, f.rect, [Some(radius); 4]);
     doc.apply(&Transaction(corners)).unwrap();
     Doc {
         doc,

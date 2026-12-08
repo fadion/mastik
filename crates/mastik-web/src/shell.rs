@@ -7,7 +7,7 @@
 use mastik_core::kurbo::{Point, Rect, Size, Vec2};
 use mastik_core::measure;
 use mastik_core::prototype::{FlowRef, Scaling};
-use mastik_core::{Document, NodeId, NodeKind, subtree_nodes};
+use mastik_core::{Document, NodeId, NodeKind, build::subtree_nodes};
 use mastik_play::{Notice, Start};
 
 /// Every flow in the document, in page order, with its name.

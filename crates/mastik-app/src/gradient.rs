@@ -1672,7 +1672,7 @@ mod canvas_tests {
             },
         ]))
         .expect("a Dark frame and a width variable");
-        doc.apply(&Transaction(mastik_core::bind_size_ops(
+        doc.apply(&Transaction(mastik_core::build::bind_size_ops(
             &doc,
             id,
             [Some(w), None],
@@ -2005,7 +2005,7 @@ mod canvas_tests {
         ]))
         .expect("a variable");
         let item = doc.get(id).unwrap().effects()[0].id;
-        let bind = mastik_core::bind_effect_ops(&doc, id, item, mastik_core::EFFECT_X, var);
+        let bind = mastik_core::build::bind_effect_ops(&doc, id, item, mastik_core::EFFECT_X, var);
         doc.apply(&Transaction(bind)).expect("the binding");
         app.session.adopt_document(doc, None);
         app.session.selection.set_one(id);

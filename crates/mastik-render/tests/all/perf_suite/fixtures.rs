@@ -10,7 +10,7 @@ use mastik_core::kurbo::{Affine, BezPath, RoundedRectRadii, Size, Vec2};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Document, Effect, EffectKind, Fill, IdSource, NodeId, NodeKind, Operation, Shadow, Stroke,
-    TextSizing, TextStyle, Transaction, keyed_by_position, remap_subtree, subtree_nodes,
+    TextSizing, TextStyle, Transaction, build::subtree_nodes, keyed_by_position, remap_subtree,
 };
 use std::collections::HashMap;
 

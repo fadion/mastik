@@ -380,7 +380,8 @@ fn a_style_edit_reaches_a_copy_of_a_styled_main() {
         parent: f.root,
         index: None,
     };
-    let (tx, made) = mastik_core::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
+    let (tx, made) =
+        mastik_core::build::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
     f.doc.apply(&tx).unwrap();
     let ca = *f
         .doc

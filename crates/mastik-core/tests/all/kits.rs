@@ -55,7 +55,7 @@ fn main_on(id: NodeId) -> Operation {
 
 /// An instance of `main` placed under `parent` — the duplicate verb's own path.
 fn instance(doc: &mut Document, ids: &mut IdSource, main: NodeId, parent: NodeId) -> NodeId {
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         doc,
         ids,
         &[Placement {

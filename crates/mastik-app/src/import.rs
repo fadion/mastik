@@ -1297,7 +1297,7 @@ mod tests {
     /// The nodes on the document's first page.
     fn page_nodes(app: &MastikApp) -> Vec<&mastik_core::Node> {
         let doc = &app.session.doc;
-        mastik_core::subtree_nodes(doc, &[doc.first_page()])
+        mastik_core::build::subtree_nodes(doc, &[doc.first_page()])
             .into_iter()
             .filter_map(|id| doc.get(id))
             .collect()

@@ -935,7 +935,8 @@ fn grid_axis(map: &Map<String, Value>) -> Option<crate::container::grid::GridAxi
 
 /// A new grid on `axis`, in the shape [`tighten`] writes, colour as hex.
 fn grid_default(axis: crate::container::grid::GridAxis) -> Map<String, Value> {
-    let mut v = serde_json::to_value(crate::container::grid::LayoutGrid::new(axis)).unwrap_or_default();
+    let mut v =
+        serde_json::to_value(crate::container::grid::LayoutGrid::new(axis)).unwrap_or_default();
     tighten("", &mut v);
     match v {
         Value::Object(map) => map,

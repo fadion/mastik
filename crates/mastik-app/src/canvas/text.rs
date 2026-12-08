@@ -1418,8 +1418,10 @@ mod bound_default_span_tests {
         .expect("the fixture");
         let mut vars = [None; 7];
         vars[mastik_core::variable::TEXT_SIZE] = Some(size);
-        doc.apply(&Transaction(mastik_core::bind_text_ops(&doc, text, vars)))
-            .expect("the bound size");
+        doc.apply(&Transaction(mastik_core::build::bind_text_ops(
+            &doc, text, vars,
+        )))
+        .expect("the bound size");
         let NodeKind::Text { style, spans, .. } = doc.get(text).unwrap().kind() else {
             unreachable!()
         };

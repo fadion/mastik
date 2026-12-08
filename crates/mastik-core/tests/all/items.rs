@@ -73,7 +73,7 @@ fn fills(doc: &Document, id: NodeId) -> Vec<Keyed<Fill>> {
 fn a_shared_fill_list_agrees_by_value_not_by_id() {
     let (doc, _, ids) = rects(2);
     assert_ne!(fills(&doc, ids[0])[0].id, fills(&doc, ids[1])[0].id);
-    match mastik_core::shared_fills(&doc, &ids) {
+    match mastik_core::build::shared_fills(&doc, &ids) {
         PaintShown::List(l) => assert_eq!(l, fills(&doc, ids[0]), "the anchor is the first's"),
         PaintShown::Mixed => panic!("equal values read as mixed"),
     }
@@ -93,7 +93,7 @@ fn an_edit_over_a_selection_keeps_each_layers_item_ids() {
     edited.remove(0);
     let added = Keyed::new(src.mint_item(), solid(30));
     edited.push(added.clone());
-    let tx = mastik_core::retarget_fills_all(&doc, &ids, &anchor, &edited, &mut src);
+    let tx = mastik_core::build::retarget_fills_all(&doc, &ids, &anchor, &edited, &mut src);
     doc.apply(&tx).unwrap();
     let (a2, b2) = (fills(&doc, ids[0]), fills(&doc, ids[1]));
     assert_eq!(a2.len(), 2);
@@ -117,14 +117,16 @@ fn an_edit_over_a_selection_keeps_each_layers_item_ids() {
 fn a_replacement_keeps_ids_by_position_and_mints_past_the_end() {
     let (mut doc, mut src, ids) = rects(1);
     let before = fills(&doc, ids[0]);
-    let tx = mastik_core::set_fills_all(&doc, &ids, &[solid(1), solid(2), solid(3)], &mut src);
+    let tx =
+        mastik_core::build::set_fills_all(&doc, &ids, &[solid(1), solid(2), solid(3)], &mut src);
     doc.apply(&tx).unwrap();
     let after = fills(&doc, ids[0]);
     assert_eq!(after[0].id, before[0].id);
     assert_eq!(after[1].id, before[1].id);
     assert!(before.iter().all(|k| k.id != after[2].id));
     // The same values again is nothing to do.
-    let again = mastik_core::set_fills_all(&doc, &ids, &[solid(1), solid(2), solid(3)], &mut src);
+    let again =
+        mastik_core::build::set_fills_all(&doc, &ids, &[solid(1), solid(2), solid(3)], &mut src);
     assert!(again.0.is_empty());
 }
 

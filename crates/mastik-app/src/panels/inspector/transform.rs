@@ -1264,7 +1264,7 @@ impl MastikApp {
                         // Bound, the field is a chip; only an axis the user sets takes a binding.
                         let axis = usize::from(!horizontal);
                         let key = super::super::binding::FieldKey::Size { id, axis };
-                        let bindable = mastik_core::bindable_size_axes(&app.session.doc, id)[axis];
+                        let bindable = mastik_core::build::bindable_size_axes(&app.session.doc, id)[axis];
                         let held = if horizontal { &marks.w } else { &marks.h };
                         if (bindable || app.field_var(key).is_some())
                             && app.bound_field_ui(ui, key, slot.x, held)

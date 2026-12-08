@@ -2064,7 +2064,7 @@ impl MastikApp {
     /// new place a colour can hide.
     fn document_palette(&self, want: usize) -> Vec<Color> {
         let pages: Vec<NodeId> = self.session.doc.page_ids().collect();
-        mastik_core::colors_in(&self.session.doc, &pages)
+        mastik_core::build::colors_in(&self.session.doc, &pages)
             .into_iter()
             .take(want)
             .map(|u| u.color)
@@ -4084,8 +4084,8 @@ mod grid_orphan_tests {
     use super::*;
     use crate::app::MastikApp;
     use crate::theme;
-    use mastik_core::kurbo::Size;
     use mastik_core::container::grid::{GridAxis, LayoutGrid};
+    use mastik_core::kurbo::Size;
     use mastik_core::peniko::Color;
     use mastik_core::{Document, IdSource, NodeId, NodeKind, Operation, Transaction};
 

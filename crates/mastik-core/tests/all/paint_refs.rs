@@ -105,7 +105,7 @@ impl Fixture {
 
     /// A copy of *Card* placed on the page: an instance when *Card* is a main.
     fn place(&mut self) -> NodeId {
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             &self.doc,
             &mut self.ids,
             &[Placement {
@@ -164,7 +164,7 @@ fn a_fill_and_its_source_duplicated_together_tile_the_copy() {
     let placements = mastik_core::build::duplicate_placements(&f.doc, &[f.star, f.tiled]);
     assert_eq!(placements.len(), 2, "two placements");
     let (tx, made) =
-        mastik_core::insert_subtrees(&f.doc, &mut f.ids, &placements, Default::default());
+        mastik_core::build::insert_subtrees(&f.doc, &mut f.ids, &placements, Default::default());
     f.doc.apply(&tx).expect("the duplicate lands");
     assert_eq!(pattern_of(&f.doc, made[1]).0, made[0]);
 }
@@ -238,7 +238,7 @@ fn a_pattern_source_in_a_nested_instance_is_no_override() {
             component: true,
         },
     ]);
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {

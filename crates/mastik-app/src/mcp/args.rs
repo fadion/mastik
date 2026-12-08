@@ -119,13 +119,13 @@ pub(super) fn posters_by_frame(
     }
     // A video's frames keep the source's own spacing, a GIF's each its own
     // delay: either frame's start shows it.
-    let start =
-        match entry.format.is_video() {
-            true => mastik_export::media::clip::frame_start(bytes, n)
-                .unwrap_or(length * n as f64 / frames as f64),
-            false => mastik_render::images::decode_frames(bytes, entry.format)
-                .map_or(0.0, |m| m.start(n)),
-        };
+    let start = match entry.format.is_video() {
+        true => mastik_export::media::clip::frame_start(bytes, n)
+            .unwrap_or(length * n as f64 / frames as f64),
+        false => {
+            mastik_render::images::decode_frames(bytes, entry.format).map_or(0.0, |m| m.start(n))
+        }
+    };
     map.insert("poster".into(), json!(start));
     Ok(())
 }

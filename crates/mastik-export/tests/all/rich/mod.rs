@@ -741,7 +741,7 @@ pub fn fixture() -> Fixture {
     .expect("build the fixture");
 
     // An instance of the button, its label overridden.
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &doc,
         &mut ids,
         &[Placement {
@@ -769,7 +769,7 @@ pub fn fixture() -> Fixture {
     .expect("override the copy");
 
     // Another, turned 30° and mirrored, its label's first two letters bold.
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &doc,
         &mut ids,
         &[Placement {

@@ -1988,7 +1988,7 @@ mod canvas_tests {
             parent: app.session.doc.first_page(),
             index: None,
         };
-        let (mut tx, made) = mastik_core::insert_subtrees(
+        let (mut tx, made) = mastik_core::build::insert_subtrees(
             &app.session.doc,
             &mut app.session.ids,
             &[place],
@@ -2122,7 +2122,7 @@ mod canvas_tests {
                 }]))
         );
         let doc = &app.session.doc;
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             doc,
             &mut app.session.ids,
             &[mastik_core::Placement {

@@ -396,7 +396,7 @@ impl MastikApp {
     /// caret can fold.
     fn tree_containers(&self) -> Vec<NodeId> {
         let root = self.session.page;
-        mastik_core::subtree_nodes(&self.session.doc, &[root])
+        mastik_core::build::subtree_nodes(&self.session.doc, &[root])
             .into_iter()
             .filter(|id| {
                 *id != root

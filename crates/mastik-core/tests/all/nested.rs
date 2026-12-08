@@ -72,7 +72,7 @@ fn instance(
     main: NodeId,
     parent: NodeId,
 ) -> (Transaction, NodeId) {
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         doc,
         ids,
         &[Placement {

@@ -184,7 +184,7 @@ impl MastikApp {
     pub(in crate::panels) fn group_color_shown(&self, key: [u8; 4]) -> Option<Brush> {
         // The census's scope, or this could find the colour on a layer the row
         // does not stand for.
-        for id in mastik_core::subtree_nodes(&self.session.doc, &self.group_color_scope()) {
+        for id in mastik_core::build::subtree_nodes(&self.session.doc, &self.group_color_scope()) {
             let Some(committed) = self.session.doc.get(id) else {
                 continue;
             };
@@ -286,7 +286,8 @@ impl MastikApp {
                 match fills.get_mut(i) {
                     Some(f) => {
                         let brush = self.stored_on_box(id, &f.brush, brush);
-                        f.brush = mastik_core::edited_brush(doc, id, &f.brush, |_| brush.clone())
+                        f.brush =
+                            mastik_core::build::edited_brush(doc, id, &f.brush, |_| brush.clone())
                     }
                     None => return Transaction(Vec::new()),
                 }
@@ -297,7 +298,8 @@ impl MastikApp {
                 match strokes.get_mut(i) {
                     Some(s) => {
                         let brush = self.stored_on_box(id, &s.brush, brush);
-                        s.brush = mastik_core::edited_brush(doc, id, &s.brush, |_| brush.clone())
+                        s.brush =
+                            mastik_core::build::edited_brush(doc, id, &s.brush, |_| brush.clone())
                     }
                     None => return Transaction(Vec::new()),
                 }
@@ -344,7 +346,7 @@ impl MastikApp {
                     (Some(Brush::Solid(was)), Brush::Solid(now)) => rgb(was) == rgb(now),
                     _ => false,
                 };
-                mastik_core::edit_brush_at_all(doc, ids, target, i, |drawn| match drawn {
+                mastik_core::build::edit_brush_at_all(doc, ids, target, i, |drawn| match drawn {
                     Brush::Solid(c) if alpha_only => {
                         let Brush::Solid(now) = &brush else {
                             unreachable!()
@@ -358,7 +360,7 @@ impl MastikApp {
             // Recolour by colour: every use of the key. A non-solid brush is
             // dropped, not flattened.
             PaintSlot::GroupColor(key) => match &brush {
-                Brush::Solid(to) => mastik_core::recolor(
+                Brush::Solid(to) => mastik_core::build::recolor(
                     &self.session.doc,
                     &self.group_color_scope(),
                     key_color(key),
@@ -368,15 +370,20 @@ impl MastikApp {
             },
             // The same edit by value: `from` is read from the committed place, since
             // mid-drag the preview already holds the new brush.
-            PaintSlot::GroupGradient(at) => match mastik_core::paint_at(&self.session.doc, at)
-                .as_ref()
-                .and_then(mastik_core::BrushSource::literal)
-            {
-                Some(from) => {
-                    mastik_core::repaint(&self.session.doc, &self.group_color_scope(), from, &brush)
+            PaintSlot::GroupGradient(at) => {
+                match mastik_core::build::paint_at(&self.session.doc, at)
+                    .as_ref()
+                    .and_then(mastik_core::BrushSource::literal)
+                {
+                    Some(from) => mastik_core::build::repaint(
+                        &self.session.doc,
+                        &self.group_color_scope(),
+                        from,
+                        &brush,
+                    ),
+                    None => Transaction(Vec::new()),
                 }
-                None => Transaction(Vec::new()),
-            },
+            }
             // Diverted to `write_char_slot` by every slot verb before this; empty
             // rather than `unreachable!`, so being wrong is not a panic.
             PaintSlot::TextDecoration(_) | PaintSlot::TextColor => Transaction(Vec::new()),

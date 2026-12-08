@@ -100,7 +100,7 @@ fn fixture() -> F {
     .expect("two frames, a rect and a number variable");
     let mut vars = [None; 6];
     vars[1] = Some(md); // the row gap
-    let bind = mastik_core::bind_spacing_ops(&doc, a, vars);
+    let bind = mastik_core::build::bind_spacing_ops(&doc, a, vars);
     doc.apply(&Transaction(bind)).expect("the gap bound");
     F {
         doc,
@@ -331,8 +331,11 @@ fn an_edit_through_a_user_judges_a_bound_gap() {
 fn a_detach_under_a_layout_styles_edit_keeps_the_number() {
     let mut f = fixture();
     let s = styled(&mut f);
-    let detach =
-        mastik_core::detach_spacing_ops(&f.doc, f.a, [false, true, false, false, false, false]);
+    let detach = mastik_core::build::detach_spacing_ops(
+        &f.doc,
+        f.a,
+        [false, true, false, false, false, false],
+    );
     let tx = mastik_core::style::edit_through(&f.doc, Transaction(detach), s);
     commit(&mut f, tx.0).unwrap();
     let value = match &f.doc.styles().get(s).unwrap().value {
@@ -382,7 +385,7 @@ fn a_layout_style_detaches_a_child_size_its_layout_computes() {
             name: None,
         }]))
         .unwrap();
-    let bind = mastik_core::bind_size_ops(&f.doc, child, [Some(f.md), None]);
+    let bind = mastik_core::build::bind_size_ops(&f.doc, child, [Some(f.md), None]);
     assert!(!bind.is_empty(), "fixture: the width is hand-set and binds");
     f.doc.apply(&Transaction(bind)).unwrap();
     let s = f.ids.mint_style();

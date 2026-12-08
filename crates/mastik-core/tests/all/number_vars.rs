@@ -115,7 +115,7 @@ fn fixture() -> F {
 }
 
 fn bind(f: &mut F) {
-    let ops = mastik_core::bind_opacity_ops(&f.doc, f.rect, f.muted);
+    let ops = mastik_core::build::bind_opacity_ops(&f.doc, f.rect, f.muted);
     f.doc.apply(&Transaction(ops)).expect("bound");
 }
 
@@ -164,7 +164,7 @@ fn an_opacity_written_over_a_bound_layer_detaches_it() {
     let mut f = fixture();
     bind(&mut f);
     let write = |doc: &Document, opacity| {
-        mastik_core::keep_opacity_bindings(
+        mastik_core::build::keep_opacity_bindings(
             doc,
             Transaction(vec![Operation::SetOpacity {
                 id: f.rect,
@@ -199,9 +199,9 @@ fn an_opacity_written_over_a_bound_layer_detaches_it() {
 fn set_opacity_all_compares_what_a_bound_layer_draws() {
     let mut f = fixture();
     bind(&mut f);
-    let none = mastik_core::set_opacity_all(&f.doc, &[f.rect], 0.4);
+    let none = mastik_core::build::set_opacity_all(&f.doc, &[f.rect], 0.4);
     assert!(none.0.is_empty(), "40% over 40% writes nothing");
-    let zero = mastik_core::set_opacity_all(&f.doc, &[f.rect], 0.0);
+    let zero = mastik_core::build::set_opacity_all(&f.doc, &[f.rect], 0.0);
     assert_eq!(zero.0.len(), 1, "0% is written");
 }
 
@@ -218,7 +218,7 @@ fn an_opacity_binding_detaches_to_what_it_draws_and_round_trips() {
     assert_eq!(back, f.doc, "the binding round-trips");
     let before = f.doc.clone();
     f.doc
-        .apply(&Transaction(mastik_core::detach_opacity_ops(
+        .apply(&Transaction(mastik_core::build::detach_opacity_ops(
             &f.doc, f.rect,
         )))
         .unwrap();
@@ -336,7 +336,7 @@ fn drawn_width(doc: &Document, id: NodeId) -> f64 {
 fn a_bound_stroke_width_draws_and_measures_at_its_number() {
     let mut f = fixture();
     let item = stroked(&mut f);
-    let ops = mastik_core::bind_stroke_width_ops(&f.doc, f.rect, item, f.muted);
+    let ops = mastik_core::build::bind_stroke_width_ops(&f.doc, f.rect, item, f.muted);
     assert_eq!(ops.len(), 1, "one list write");
     f.doc.apply(&Transaction(ops)).unwrap();
     assert_eq!(stroke(&f.doc, f.rect).width, 0.0, "the literal 0");
@@ -381,12 +381,12 @@ fn a_bound_stroke_width_draws_and_measures_at_its_number() {
 fn a_stroke_list_write_keeps_a_bound_width_by_two_halves() {
     let mut f = fixture();
     let item = stroked(&mut f);
-    let ops = mastik_core::bind_stroke_width_ops(&f.doc, f.rect, item, f.muted);
+    let ops = mastik_core::build::bind_stroke_width_ops(&f.doc, f.rect, item, f.muted);
     f.doc.apply(&Transaction(ops)).unwrap();
     let write = |doc: &Document, edit: &dyn Fn(&mut mastik_core::Stroke)| {
         let mut strokes = doc.get(f.rect).unwrap().paint().strokes.clone();
         edit(&mut strokes[0].value);
-        mastik_core::keep_stroke_width_bindings(
+        mastik_core::build::keep_stroke_width_bindings(
             doc,
             Transaction(vec![Operation::SetStrokes {
                 id: f.rect,
@@ -435,7 +435,7 @@ fn a_stroke_list_write_keeps_a_bound_width_by_two_halves() {
         "made Custom, detached at what it drew"
     );
     assert!(
-        mastik_core::bind_stroke_width_ops(
+        mastik_core::build::bind_stroke_width_ops(
             &{
                 let mut d = f.doc.clone();
                 d.apply(&write(&f.doc, &|s| {
@@ -467,13 +467,13 @@ fn a_stroke_list_write_keeps_a_bound_width_by_two_halves() {
 fn a_stroke_width_binding_detaches_to_what_it_draws_and_round_trips() {
     let mut f = fixture();
     let item = stroked(&mut f);
-    let ops = mastik_core::bind_stroke_width_ops(&f.doc, f.rect, item, f.muted);
+    let ops = mastik_core::build::bind_stroke_width_ops(&f.doc, f.rect, item, f.muted);
     f.doc.apply(&Transaction(ops)).unwrap();
     let bytes = mastik_core::io::save(&f.doc).unwrap();
     assert_eq!(mastik_core::io::load(&bytes).unwrap(), f.doc, "round-trips");
 
     let mut d = f.doc.clone();
-    d.apply(&Transaction(mastik_core::detach_stroke_width_ops(
+    d.apply(&Transaction(mastik_core::build::detach_stroke_width_ops(
         &d, f.rect, item,
     )))
     .unwrap();
@@ -569,7 +569,7 @@ fn a_custom_stroke_binds_only_where_it_draws_its_outline() {
             },
         ]))
         .unwrap();
-    let ops = mastik_core::bind_stroke_width_ops(&f.doc, ellipse, item, f.muted);
+    let ops = mastik_core::build::bind_stroke_width_ops(&f.doc, ellipse, item, f.muted);
     assert_eq!(ops.len(), 1, "an ellipse's Custom stroke binds");
     let rect_item = stroked(&mut f);
     let mut strokes = f.doc.get(f.rect).unwrap().paint().strokes.clone();
@@ -581,7 +581,7 @@ fn a_custom_stroke_binds_only_where_it_draws_its_outline() {
         }]))
         .unwrap();
     assert!(
-        mastik_core::bind_stroke_width_ops(&f.doc, f.rect, rect_item, f.muted).is_empty(),
+        mastik_core::build::bind_stroke_width_ops(&f.doc, f.rect, rect_item, f.muted).is_empty(),
         "a rect's Custom stroke does not"
     );
 
@@ -595,7 +595,7 @@ fn a_custom_stroke_binds_only_where_it_draws_its_outline() {
         Some(f.muted),
         "fixture: bound on the ellipse"
     );
-    let kept = mastik_core::kept_stroke_widths(&f.doc, f.rect, pasted);
+    let kept = mastik_core::build::kept_stroke_widths(&f.doc, f.rect, pasted);
     assert_eq!(
         (kept[0].width, kept[0].width_var),
         (40.0, None),
@@ -615,7 +615,7 @@ fn a_custom_stroke_binds_only_where_it_draws_its_outline() {
 fn paste_properties_carries_a_bound_stroke_width_by_the_paste_rule() {
     let mut f = fixture();
     let item = stroked(&mut f);
-    let ops = mastik_core::bind_stroke_width_ops(&f.doc, f.rect, item, f.muted);
+    let ops = mastik_core::build::bind_stroke_width_ops(&f.doc, f.rect, item, f.muted);
     f.doc.apply(&Transaction(ops)).unwrap();
     let other = f.ids.mint();
     f.doc
@@ -691,7 +691,7 @@ fn paste_properties_carries_effects_by_the_paste_rule() {
     use mastik_core::EFFECT_SPREAD;
     let mut f = fixture();
     let item = shadowed(&mut f);
-    let ops = mastik_core::bind_effect_ops(&f.doc, f.rect, item, EFFECT_SPREAD, f.muted);
+    let ops = mastik_core::build::bind_effect_ops(&f.doc, f.rect, item, EFFECT_SPREAD, f.muted);
     f.doc.apply(&Transaction(ops)).unwrap();
     let other = f.ids.mint();
     f.doc
@@ -750,7 +750,7 @@ fn a_bound_effect_number_draws_and_reaches_at_its_number() {
     let plain = mastik_core::Resolved::rebuild(&f.doc)
         .ink_bounds(f.rect)
         .unwrap();
-    let ops = mastik_core::bind_effect_ops(&f.doc, f.rect, item, EFFECT_SPREAD, f.muted);
+    let ops = mastik_core::build::bind_effect_ops(&f.doc, f.rect, item, EFFECT_SPREAD, f.muted);
     assert_eq!(ops.len(), 1, "one list write");
     f.doc.apply(&Transaction(ops)).unwrap();
     assert_eq!(effect(&f.doc, f.rect).numbers()[EFFECT_SPREAD], Some(0.0));
@@ -789,12 +789,12 @@ fn an_effect_list_write_keeps_a_bound_number_by_two_halves() {
     use mastik_core::EFFECT_SPREAD;
     let mut f = fixture();
     let item = shadowed(&mut f);
-    let ops = mastik_core::bind_effect_ops(&f.doc, f.rect, item, EFFECT_SPREAD, f.muted);
+    let ops = mastik_core::build::bind_effect_ops(&f.doc, f.rect, item, EFFECT_SPREAD, f.muted);
     f.doc.apply(&Transaction(ops)).unwrap();
     let write = |doc: &Document, edit: &dyn Fn(&mut mastik_core::Effect)| {
         let mut effects = doc.get(f.rect).unwrap().effects().to_vec();
         edit(&mut effects[0].value);
-        let tx = mastik_core::keep_effect_bindings(
+        let tx = mastik_core::build::keep_effect_bindings(
             doc,
             Transaction(vec![Operation::SetEffects {
                 id: f.rect,
@@ -845,13 +845,13 @@ fn an_effect_binding_detaches_to_what_it_draws_and_round_trips() {
     use mastik_core::EFFECT_BLUR;
     let mut f = fixture();
     let item = shadowed(&mut f);
-    let ops = mastik_core::bind_effect_ops(&f.doc, f.rect, item, EFFECT_BLUR, f.muted);
+    let ops = mastik_core::build::bind_effect_ops(&f.doc, f.rect, item, EFFECT_BLUR, f.muted);
     f.doc.apply(&Transaction(ops)).unwrap();
     let bytes = mastik_core::io::save(&f.doc).unwrap();
     assert_eq!(mastik_core::io::load(&bytes).unwrap(), f.doc, "round-trips");
 
     let mut d = f.doc.clone();
-    d.apply(&Transaction(mastik_core::detach_effect_ops(
+    d.apply(&Transaction(mastik_core::build::detach_effect_ops(
         &d,
         f.rect,
         item,

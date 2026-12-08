@@ -185,7 +185,7 @@ fn a_layer_moved_between_pages_lands_in_that_pages_index() {
     );
     assert!(!hit_test(&res, &doc, second, p, 0.0).contains(&shape));
 
-    let tx = mastik_core::reparent_preserving_world(&doc, &res, shape, second, 1).unwrap();
+    let tx = mastik_core::build::reparent_preserving_world(&doc, &res, shape, second, 1).unwrap();
     let out = doc.apply(&tx).unwrap();
     res.update(&doc, &out.dirty);
     assert_eq!(doc.page_of(shape), Some(second));
@@ -481,7 +481,7 @@ fn a_draft_page_keeps_its_mains_out_of_a_kit_but_not_the_ones_used() {
 
     // An instance of the draft's main inside the published one.
     let template = doc.capture_subtree(b).unwrap();
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &doc,
         &mut ids,
         &[Placement {
@@ -532,7 +532,7 @@ fn a_draft_main_used_by_a_carried_one_is_carried_too() {
     .unwrap();
     let mut instance = |doc: &mut Document, main: NodeId, parent: NodeId| {
         let template = doc.capture_subtree(main).unwrap();
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             doc,
             &mut ids,
             &[Placement {

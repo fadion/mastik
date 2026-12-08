@@ -15,7 +15,7 @@ impl MastikApp {
         let ids = self.session.selection.ids().to_vec();
         let opacity = self.shared_opacity_shown();
         let radius = self.shared_radius_shown();
-        let has_corners = mastik_core::any_cornered_in(&self.session.doc, &ids);
+        let has_corners = mastik_core::build::any_cornered_in(&self.session.doc, &ids);
         let (opacity_mark, radius_mark) = self.multi_appearance_marks(&ids, has_corners);
         self.multi_appearance_card(
             ui,
@@ -80,7 +80,7 @@ impl MastikApp {
         );
         // Every shape the field writes, compared on all four radii.
         let rects: Vec<NodeId> = match has_corners {
-            true => mastik_core::subtree_nodes(&self.session.doc, ids)
+            true => mastik_core::build::subtree_nodes(&self.session.doc, ids)
                 .into_iter()
                 .filter(|id| {
                     self.session
@@ -185,7 +185,7 @@ impl MastikApp {
                 if ui::interacting(&ro) {
                     let doc = &app.session.doc;
                     let to = (pct / 100.0).clamp(0.0, 1.0) as f32;
-                    let set = mastik_core::set_opacity_all(doc, ids, to);
+                    let set = mastik_core::build::set_opacity_all(doc, ids, to);
                     // Each bound layer the write changes is detached in the edit itself.
                     let mut ops: Vec<Operation> = set
                         .0
@@ -194,7 +194,7 @@ impl MastikApp {
                             Operation::SetOpacity { id, .. } => Some(*id),
                             _ => None,
                         })
-                        .flat_map(|id| mastik_core::detach_opacity_ops(doc, id))
+                        .flat_map(|id| mastik_core::build::detach_opacity_ops(doc, id))
                         .collect();
                     ops.extend(set.0);
                     app.named_valve("Opacity", icon::CHECKERBOARD, &ro, Transaction(ops));
@@ -230,7 +230,11 @@ impl MastikApp {
                 );
                 app.reset_marked(hit, &radius_mark);
                 if ui::interacting(&rr) {
-                    let tx = mastik_core::set_corner_radius_all(&app.session.doc, ids, r.max(0.0));
+                    let tx = mastik_core::build::set_corner_radius_all(
+                        &app.session.doc,
+                        ids,
+                        r.max(0.0),
+                    );
                     app.named_valve("Corner radius", icon::CORNERS_OUT, &rr, tx);
                 }
                 // Present and inert: the disclosures are keyed by node, and a
@@ -266,7 +270,8 @@ impl MastikApp {
     /// `None` when they differ, one is unevenly rounded, or there is none.
     pub(super) fn shared_radius_shown(&self) -> Option<f64> {
         let mut shared: Option<f64> = None;
-        for id in mastik_core::subtree_nodes(&self.session.doc, self.session.selection.ids()) {
+        for id in mastik_core::build::subtree_nodes(&self.session.doc, self.session.selection.ids())
+        {
             let Some(node) = self.session.display_node(id) else {
                 continue;
             };

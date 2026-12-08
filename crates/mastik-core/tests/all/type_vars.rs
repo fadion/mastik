@@ -144,7 +144,7 @@ fn fixture() -> F {
 }
 
 fn bind(slot: usize, var: VarId, f: &mut F) {
-    let ops = mastik_core::bind_text_ops(&f.doc, f.text, text_vars_at(slot, var));
+    let ops = mastik_core::build::bind_text_ops(&f.doc, f.text, text_vars_at(slot, var));
     assert!(!ops.is_empty(), "the bind writes");
     f.doc.apply(&Transaction(ops)).expect("bound");
 }
@@ -229,7 +229,7 @@ fn a_style_write_keeps_what_it_carries_and_detaches_a_new_value() {
     let mut f = fixture();
     bind(TEXT_SIZE, f.size, &mut f);
     let commit = |doc: &mut Document, ops: Vec<Operation>| {
-        let tx = mastik_core::keep_text_bindings(doc, Transaction(ops));
+        let tx = mastik_core::build::keep_text_bindings(doc, Transaction(ops));
         doc.apply(&tx).unwrap();
     };
     let (mut s, _) = stored(&f.doc, f.text);
@@ -282,7 +282,7 @@ fn a_line_height_moved_to_another_unit_detaches() {
     bind(TEXT_LINE_HEIGHT, f.leading, &mut f);
     let (mut s, _) = stored(&f.doc, f.text);
     s.line_height = Some(Length::Px(0.0));
-    let tx = mastik_core::keep_text_bindings(
+    let tx = mastik_core::build::keep_text_bindings(
         &f.doc,
         Transaction(vec![Operation::SetTextStyle {
             id: f.text,
@@ -321,7 +321,7 @@ fn a_text_style_detaches_the_character_numbers_alone() {
             },
         }]))
         .unwrap();
-    let tx = mastik_core::keep_text_bindings(
+    let tx = mastik_core::build::keep_text_bindings(
         &f.doc,
         Transaction(vec![Operation::SetTypeStyle {
             id: f.text,
@@ -338,7 +338,8 @@ fn a_text_style_detaches_the_character_numbers_alone() {
         "the paragraph's stays"
     );
     assert!(
-        mastik_core::bind_text_ops(&f.doc, f.text, text_vars_at(TEXT_SIZE, f.size)).is_empty(),
+        mastik_core::build::bind_text_ops(&f.doc, f.text, text_vars_at(TEXT_SIZE, f.size))
+            .is_empty(),
         "and no character number binds under a style"
     );
 }

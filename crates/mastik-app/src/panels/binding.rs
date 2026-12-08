@@ -1187,7 +1187,8 @@ impl MastikApp {
             return Transaction::default();
         };
         let ids = self.field_ids(key);
-        mastik_core::set_brush_at_all(&self.session.doc, &ids, target, index, |_, b| match b {
+        mastik_core::build::set_brush_at_all(&self.session.doc, &ids, target, index, |_, b| match b
+        {
             mastik_core::BrushSource::Bound { var, .. } => {
                 mastik_core::BrushSource::Bound { var: *var, alpha }
             }
@@ -3971,8 +3972,11 @@ mod tests {
     fn a_number_typed_back_keeps_a_partly_bound_rects_binding() {
         let (ctx, mut app, rect, _, radius) = fixture();
         crate::theme::install(&ctx);
-        let ops =
-            mastik_core::bind_corners_ops(&app.session.doc, rect, [Some(radius), None, None, None]);
+        let ops = mastik_core::build::bind_corners_ops(
+            &app.session.doc,
+            rect,
+            [Some(radius), None, None, None],
+        );
         assert!(app.commit_edit(Transaction(ops)));
         let k = FieldKey::Radius { id: rect };
         assert_eq!(
@@ -4051,7 +4055,7 @@ mod tests {
                 },
             },
         ])));
-        let ops = mastik_core::bind_spacing_ops(
+        let ops = mastik_core::build::bind_spacing_ops(
             &app.session.doc,
             frame,
             [None, None, None, Some(radius), None, Some(wide)],
@@ -4830,7 +4834,7 @@ mod tests {
             },
         ])));
         assert_eq!(
-            mastik_core::bindable_size_axes(&app.session.doc, rect),
+            mastik_core::build::bindable_size_axes(&app.session.doc, rect),
             [false, false]
         );
         for axis in [0, 1] {

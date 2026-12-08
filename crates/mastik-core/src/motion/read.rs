@@ -104,7 +104,7 @@ fn scope_of(doc: &Document, id: NodeId) -> Result<NodeId, String> {
 
 fn all_nodes(doc: &Document) -> impl Iterator<Item = NodeId> + '_ {
     doc.page_ids()
-        .flat_map(|page| crate::subtree_nodes(doc, &[page]))
+        .flat_map(|page| crate::build::subtree_nodes(doc, &[page]))
 }
 
 /// Each owner with settings of its own or a layer keyed on it, in document

@@ -73,7 +73,7 @@ fn create(id: NodeId, parent: NodeId, index: usize, kind: NodeKind, name: &str) 
 
 /// An instance of `main` under `parent`, through the copy path.
 fn instance(doc: &mut Document, ids: &mut IdSource, main: NodeId, parent: NodeId) -> NodeId {
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         doc,
         ids,
         &[Placement {
@@ -387,7 +387,7 @@ fn a_push_from_a_nested_copy_counts_the_other_instances() {
         },
     ]);
     // Committed, so `owed` gives every instance of Card its copy of it.
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {

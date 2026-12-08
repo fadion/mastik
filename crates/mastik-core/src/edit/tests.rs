@@ -4737,7 +4737,8 @@ fn scaling_a_text_keeps_its_bound_size() {
         },
     ]))
     .unwrap();
-    let bind = crate::bind_text_ops(&doc, text, crate::variable::text_vars_at(TEXT_SIZE, var));
+    let bind =
+        crate::build::bind_text_ops(&doc, text, crate::variable::text_vars_at(TEXT_SIZE, var));
     doc.apply(&Transaction(bind)).unwrap();
     let res = Resolved::rebuild(&doc);
     let local = crate::local_box(&doc, &res, group).expect("group box");

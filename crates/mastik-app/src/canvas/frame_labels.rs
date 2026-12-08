@@ -1265,7 +1265,7 @@ mod frame_menu_door_tests {
             "the fixture's main"
         );
         let doc = &app.session.doc;
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             doc,
             &mut app.session.ids,
             &[mastik_core::Placement {
@@ -1592,7 +1592,7 @@ mod frame_menu_door_tests {
         app.session.selection.set_one(icon);
         app.create_component();
         let doc = &app.session.doc;
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             doc,
             &mut app.session.ids,
             &[mastik_core::Placement {
@@ -1704,7 +1704,7 @@ mod frame_menu_door_tests {
             Some(NodeKind::Group)
         ));
         assert_eq!(mastik_core::component::instance_root(doc, inst), Some(inst));
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             doc,
             &mut app.session.ids,
             &[mastik_core::Placement {

@@ -11,7 +11,7 @@ use mastik_core::prototype::{
 
 use mastik_core::variable::{ModeId, Value, VarId};
 use mastik_core::{
-    ItemId, Keyed, NodeId, NodeKind, Operation, Transaction, subtree_nodes, variant,
+    ItemId, Keyed, NodeId, NodeKind, Operation, Transaction, build::subtree_nodes, variant,
 };
 
 /// Where a layer sits in a list's row, found again after the list is made

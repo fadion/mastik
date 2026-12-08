@@ -1179,7 +1179,7 @@ fn two_fields() -> (Fx, NodeId, [NodeId; 2], [NodeId; 2], [NodeId; 2]) {
     fx.apply(ops);
     let mut instances = [rest; 2];
     for (i, at) in [(10.0, 60.0), (200.0, 10.0)].into_iter().enumerate() {
-        let (tx, made) = mastik_core::insert_subtrees(
+        let (tx, made) = mastik_core::build::insert_subtrees(
             &fx.doc,
             &mut fx.ids,
             &[Placement {
@@ -2212,7 +2212,7 @@ fn button_set() -> (Fx, NodeId, NodeId, [NodeId; 3]) {
         });
     }
     fx.apply(ops);
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &fx.doc,
         &mut fx.ids,
         &[Placement {
@@ -2384,7 +2384,7 @@ fn a_checkbox_input_writes_and_shows_its_variable() {
             values: vec!["On".into()],
         },
     ]);
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &fx.doc,
         &mut fx.ids,
         &[Placement {
@@ -2422,7 +2422,7 @@ fn a_checkbox_input_writes_and_shows_its_variable() {
 
 /// An instance of `main` placed in `parent` at `at`.
 fn place(fx: &mut Fx, main: NodeId, parent: NodeId, at: (f64, f64)) -> NodeId {
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &fx.doc,
         &mut fx.ids,
         &[Placement {
@@ -5054,7 +5054,7 @@ fn a_click_follows_a_scroll_effect() {
 
 /// An instance of a main `Row` (180×30) placed in `parent` at (10, 10).
 fn row_instance(fx: &mut Fx, main: NodeId, parent: NodeId) -> NodeId {
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &fx.doc,
         &mut fx.ids,
         &[Placement {

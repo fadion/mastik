@@ -226,7 +226,7 @@ fn fixture() -> (Document, Rect) {
 fn visible(doc: &Document, res: &Resolved, view: Rect) -> (usize, usize) {
     let mut total = 0;
     let mut shown = 0;
-    for id in mastik_core::subtree_nodes(doc, &[doc.first_page()]) {
+    for id in mastik_core::build::subtree_nodes(doc, &[doc.first_page()]) {
         let Some(node) = doc.get(id) else { continue };
         if !matches!(node.kind(), NodeKind::Path { .. }) {
             continue;
@@ -307,7 +307,7 @@ fn zoom_sweep_frame_times() {
     // Ablation: the same drawing with no effect layer at all, which takes the
     // whole `fx` batch out of the frame and leaves the main scene alone.
     if std::env::var("MASTIK_SWEEP_NO_FX").is_ok() {
-        let strip: Vec<NodeId> = mastik_core::subtree_nodes(&doc, &[doc.first_page()])
+        let strip: Vec<NodeId> = mastik_core::build::subtree_nodes(&doc, &[doc.first_page()])
             .into_iter()
             .filter(|id| doc.get(*id).is_some_and(|n| !n.effects().is_empty()))
             .collect();

@@ -3278,7 +3278,7 @@ mod tests {
                 .expect("a plain frame picks by width");
             assert!(s.commit(Transaction(ops)));
         }
-        let ops = mastik_core::bind_size_ops(&s.doc, inner, [Some(w), None]);
+        let ops = mastik_core::build::bind_size_ops(&s.doc, inner, [Some(w), None]);
         assert!(!ops.is_empty(), "the fixture: the width binds");
         assert!(s.commit(Transaction(ops)));
         assert_eq!(

@@ -7664,7 +7664,10 @@ fn layout_grids_are_written_short_and_read_back() {
         json!({ "nodes": [f.to_wire()], "grids": [{ "axis": "row", "count": 8 }] }),
     );
     let stored = doc.get(f).unwrap().grids();
-    assert_eq!(stored[0].value.axis, mastik_core::container::grid::GridAxis::Rows);
+    assert_eq!(
+        stored[0].value.axis,
+        mastik_core::container::grid::GridAxis::Rows
+    );
 }
 
 /// `set_guides` keeps a listed guide by its id and moves it, adds one with no

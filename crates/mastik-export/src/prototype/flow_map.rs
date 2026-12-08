@@ -17,7 +17,7 @@ use mastik_core::prototype::{
     Action, Direction, Easing, FlowRef, OverlayPosition, OverlaySettings, Reaction, Timing,
     Transition, TransitionKind, Trigger, VarChange,
 };
-use mastik_core::{Document, ExportText, Keyed, NodeId, NodeKind, Resolved, subtree_nodes};
+use mastik_core::{Document, ExportText, Keyed, NodeId, NodeKind, Resolved, build::subtree_nodes};
 
 use crate::svg::escape_xml as escape;
 

@@ -614,7 +614,8 @@ fn an_instance_and_shapes_inside_one_are_refused() {
         parent: f.frame,
         index: None,
     };
-    let (tx, made) = mastik_core::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
+    let (tx, made) =
+        mastik_core::build::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
     f.doc.apply(&tx).unwrap();
     let instance = made[0];
     let copies = f.doc.get(instance).unwrap().children().to_vec();

@@ -74,7 +74,7 @@ fn instance(
     main: NodeId,
     parent: NodeId,
 ) -> (Transaction, NodeId) {
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         doc,
         ids,
         &[Placement {
@@ -1387,7 +1387,7 @@ fn a_pasted_swapped_copy_commits_where_its_slot_is_not() {
     let mut ids = IdSource::new(0x5B);
     let root = ids.mint();
     let mut doc = Document::new(root);
-    let (mut tx, made) = mastik_core::insert_subtrees(
+    let (mut tx, made) = mastik_core::build::insert_subtrees(
         &doc,
         &mut ids,
         &[Placement {
@@ -1410,7 +1410,7 @@ fn a_pasted_swapped_copy_commits_where_its_slot_is_not() {
     ]);
     f.commit(ops);
     let root = f.root;
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {
@@ -1492,7 +1492,7 @@ fn a_nested_instance_in_a_copied_member_climbs() {
         "r moved into the group's copy"
     );
     let b1 = f.b1;
-    let (tx, made) = mastik_core::insert_subtrees(
+    let (tx, made) = mastik_core::build::insert_subtrees(
         &f.doc,
         &mut f.ids,
         &[Placement {
