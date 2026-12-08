@@ -249,7 +249,7 @@ mastik-app/src/
 ├─ logging.rs       config_dir()/mastik/mastik.log
 ├─ machine_dir.rs   cache_dir()/mastik (MastikData on Windows)
 ├─ instances.rs     lock file per running Mastik
-├─ app.rs           MastikApp: window layout, top bar, tool rail, Action dispatch, file IO
+├─ app/             MastikApp: window layout, tool rail, Action dispatch (mod.rs); frame.rs the per-frame steps and key routing; top_bar.rs, status_bar.rs; clipboard.rs; verbs.rs; commit.rs the inspector's commit path; lifecycle.rs save, autosave, recovery
 ├─ session.rs       EditorSession: Document, History, Resolved, IdSource, Selection, Camera, current page, save state, status. NO GPU
 ├─ tabs.rs          document tabs: the strip, parking and unparking, opening and closing, the tab keys, next launch
 ├─ pages.rs         the Pages section and the page verbs (below)
