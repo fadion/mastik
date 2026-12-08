@@ -1318,7 +1318,7 @@ pub struct MastikApp {
     /// The Distort card's numbers, kept while it is closed.
     pub(crate) distort_numbers: crate::distort::DistortNumbers,
     /// Exports rendering and writing on workers (`panels::export`).
-    pub(crate) exports: Vec<crate::panels::RunningExport>,
+    pub(crate) exports: Vec<crate::export::run::RunningExport>,
     /// Dropped and picked files being read on workers, oldest first (`crate::import`).
     pub(crate) imports: Vec<crate::import::Import>,
     /// Set while one of those imports prepares a video, which another refuses
@@ -1327,7 +1327,7 @@ pub struct MastikApp {
     /// *Copy as PNG*'s render on a worker, and how many layers it shows.
     pub(crate) png_copy: Option<(crate::job::Job<Option<mastik_export::png::Raster>>, usize)>,
     /// The order those exports write in.
-    pub(crate) export_turns: crate::panels::ExportTurns,
+    pub(crate) export_turns: crate::export::run::ExportTurns,
     /// The window's context, for work that must wake the frame loop from a worker.
     pub(crate) egui_ctx: egui::Context,
     /// The MCP endpoint agents reach this window through; `None` in tests and

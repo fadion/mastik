@@ -93,9 +93,9 @@ pub(super) fn run_exports(
     }
     // A row's pictures beside a linked table, read as the export worker reads them.
     let pictured;
-    let doc = match plan.iter().any(crate::panels::draws_rows) {
+    let doc = match plan.iter().any(crate::export::run::draws_rows) {
         true => {
-            pictured = crate::panels::with_row_pictures(s.doc.clone(), &plan);
+            pictured = crate::export::run::with_row_pictures(s.doc.clone(), &plan);
             &pictured
         }
         false => &s.doc,

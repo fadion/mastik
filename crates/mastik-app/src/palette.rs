@@ -793,7 +793,7 @@ impl MastikApp {
                 ),
             );
         }
-        for f in crate::panels::EditableFormat::ALL {
+        for f in crate::export::document::EditableFormat::ALL {
             push(&mut out, Cmd::verb(Item::ExportEditable(f), None));
         }
         let no_flows = crate::prototype_export::every_flow(&self.session.doc).is_empty();
@@ -2051,7 +2051,7 @@ pub(crate) mod tests {
     /// export.
     #[test]
     fn exporting_as_another_tools_file_needs_no_selection() {
-        use crate::panels::EditableFormat;
+        use crate::export::document::EditableFormat;
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);

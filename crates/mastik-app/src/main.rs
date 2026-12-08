@@ -114,6 +114,7 @@ mod contrast;
 mod control_audit;
 mod cursor;
 mod distort;
+mod export;
 mod expr;
 mod eyedropper;
 #[cfg(windows)]
@@ -1853,7 +1854,7 @@ fn export_all(
 
     // The pictures beside a linked table, for every row a file reads, as the
     // app's export worker reads them.
-    let doc = panels::with_row_pictures(doc, &plan);
+    let doc = export::run::with_row_pictures(doc, &plan);
     let mut written = Vec::new();
     let mut skipped = 0usize;
     // A cell naming a missing picture counts once however many files read it.
@@ -1896,7 +1897,7 @@ fn export_all(
     // `write_export`'s, a separate implementation of the same walk.
     let replaced = write_planned(&written)?;
     let report = export_all_report(written.len(), replaced, skipped, &dir);
-    let refused = panels::refused_count(&doc, &missing);
+    let refused = export::run::refused_count(&doc, &missing);
     let report = match missing.len() - refused {
         0 => report,
         n => format!("{report} ({} not found)", ui::count(n, "picture")),

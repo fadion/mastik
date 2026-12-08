@@ -183,7 +183,7 @@ pub enum Action {
     /// in another tool's editable format, through a save dialog
     /// (`MastikApp::export_editable`). No chord and no menu row: the command
     /// palette is its door.
-    ExportEditable(crate::panels::EditableFormat),
+    ExportEditable(crate::export::document::EditableFormat),
     /// The prototype's export card (`prototype_export.rs`). No chord: the palette
     /// and the player's bar.
     ExportPrototype,

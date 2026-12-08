@@ -310,8 +310,8 @@ impl MastikApp {
             return;
         };
         self.open_menu = TopMenu::None;
+        use crate::export::document::EditableFormat;
         use crate::input::Action;
-        use crate::panels::EditableFormat;
         match r {
             DocExport::Pdf => self.export_frames_pdf(),
             DocExport::Penpot => self.dispatch(ctx, Action::ExportEditable(EditableFormat::Penpot)),

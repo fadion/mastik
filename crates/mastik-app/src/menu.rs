@@ -517,7 +517,7 @@ pub enum Item {
     Library,
     Settings,
     ExportCode(mastik_export::code::Target),
-    ExportEditable(crate::panels::EditableFormat),
+    ExportEditable(crate::export::document::EditableFormat),
     /// `Action::ExportPrototype`: the prototype as one HTML file.
     ExportPrototype,
     /// `Action::ExportFlowMap`: each flow as a PDF page for review.
