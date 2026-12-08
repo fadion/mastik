@@ -173,9 +173,6 @@ mod view;
 mod vision;
 mod width_handles;
 
-// Temporary: the old top-level paths of the modules moved into directories.
-pub(crate) use cards::{apply_brush, blend, cleanup, distort, repeat, retouch, trace, warp};
-
 use cli::doc::{diff_files, parse_diff, parse_merge, run_merge};
 use cli::export::{EXPORT_USAGE, OneOff, parse_export, run_export, run_export_all};
 use cli::tokens::{TOKENS_USAGE, parse_tokens, run_tokens_export, run_tokens_import};

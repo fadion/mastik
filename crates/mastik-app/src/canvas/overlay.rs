@@ -557,7 +557,7 @@ impl MastikApp {
         }
     }
 
-    /// A warp's envelope (`crate::warp`): its outline, the corners or the bend's
+    /// A warp's envelope (`crate::cards::warp`): its outline, the corners or the bend's
     /// round handle, and, while a handle is in the hand or the pointer is inside,
     /// the mesh lines at thirds that show how the inside follows. A bend in the hand
     /// carries its value in a pill.
@@ -592,8 +592,8 @@ impl MastikApp {
         // points it is pulled by, not the selection's resize squares. The one in
         // the hand inverts, as a dragged shape dot does.
         let held = match s.grab {
-            Some(crate::warp::Grab::Corner { i, .. }) => Some(i),
-            Some(crate::warp::Grab::Bend) => Some(0),
+            Some(crate::cards::warp::Grab::Corner { i, .. }) => Some(i),
+            Some(crate::cards::warp::Grab::Bend) => Some(0),
             None => None,
         };
         for (k, h) in s.handles().into_iter().enumerate() {
@@ -606,7 +606,7 @@ impl MastikApp {
             );
         }
         // The value beside the pointer, as a shape dot's drag says it.
-        if matches!(s.grab, Some(crate::warp::Grab::Bend))
+        if matches!(s.grab, Some(crate::cards::warp::Grab::Bend))
             && let Some(at) = painter.ctx().input(|i| i.pointer.latest_pos())
         {
             let label = format!("Bend {:.0}%", s.bend * 100.0);

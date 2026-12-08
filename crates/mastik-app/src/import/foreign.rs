@@ -164,7 +164,7 @@ impl mastik_core::image::ImageSink for Pictures {
         res: &mastik_core::Resolved,
         id: mastik_core::NodeId,
     ) -> Option<mastik_core::trace::Shot> {
-        crate::trace::shoot(doc, res, id)
+        crate::cards::trace::shoot(doc, res, id)
     }
 }
 

@@ -5,7 +5,7 @@
 //! switch instead (`crate::mirror`), and for the pen the combs' switch too.
 //!
 //! It floats over the canvas, the ruler included, centred on the rail's Pen button,
-//! so it reads as that button's drawer. *Clean up* opens its card (`crate::cleanup`)
+//! so it reads as that button's drawer. *Clean up* opens its card (`crate::cards::cleanup`)
 //! beside it. *Offset* opens a card with one scrubbable distance field, previewed
 //! through the edit valve and always measured from the outline the card opened on,
 //! so scrubbing back to zero gives the path back.
@@ -1049,7 +1049,7 @@ pub(crate) mod tests {
     /// is back".
     #[test]
     fn a_right_click_winds_an_offset_scrub_back() {
-        use crate::repeat::tests::{pass, scrub_then_right_click};
+        use crate::cards::repeat::tests::{pass, scrub_then_right_click};
         for outside in [false, true] {
             let ctx = crate::theme::test_context();
             let (mut app, id) = app_with_a_ring(&ctx);

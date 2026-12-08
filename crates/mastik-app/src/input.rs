@@ -318,7 +318,7 @@ pub enum Action {
     /// *Transform again* (`crate::again`). Unbound: Ctrl+Alt+D is AltGr+D, which
     /// types a letter on several European layouts.
     TransformAgain,
-    /// Open the Repeat card on one way (`crate::repeat`). Unbound.
+    /// Open the Repeat card on one way (`crate::cards::repeat`). Unbound.
     Repeat(mastik_core::repeat::Way),
     /// Move the selection by a world-space delta (arrow keys).
     Nudge(Vec2),

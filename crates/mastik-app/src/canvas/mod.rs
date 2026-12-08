@@ -1384,7 +1384,7 @@ impl MastikApp {
                 }
                 return;
             }
-            // So the selection the envelope wraps cannot change under it (`crate::warp`).
+            // So the selection the envelope wraps cannot change under it (`crate::cards::warp`).
             Owner::Warp => {
                 self.warp_input(ui, resp, rect, ppp);
                 return;

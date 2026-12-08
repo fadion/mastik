@@ -488,7 +488,10 @@ impl MastikApp {
         let (edge, _) = self.badge_placement(rect, ppp, egui::Vec2::ZERO)?;
         // The held shape is named on the canvas too, where the drag happens;
         // retouching counts the dabs it applies, and is only Done with none.
-        let retouching = self.retouch.as_ref().map(crate::retouch::Retouch::dabs);
+        let retouching = self
+            .retouch
+            .as_ref()
+            .map(crate::cards::retouch::Retouch::dabs);
         let word = match (retouching, self.crop_shape_in_force(id, fill)) {
             (Some(0), _) => "Done".to_string(),
             (Some(n), _) => format!("Apply · {n}"),

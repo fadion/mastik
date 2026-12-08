@@ -623,8 +623,8 @@ fn simplify_note(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cards::repeat::tests::{pass, scrub_then_right_click};
     use crate::path_bar::tests::{app_with_a_ring, stored};
-    use crate::repeat::tests::{pass, scrub_then_right_click};
 
     /// How many anchors the ring stores.
     fn anchors(app: &MastikApp, id: NodeId) -> usize {

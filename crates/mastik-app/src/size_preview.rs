@@ -439,7 +439,7 @@ impl MastikApp {
         let slow = self
             .size_preview
             .waiting
-            .is_some_and(|t| now - t > crate::cleanup::FIT_PATIENCE);
+            .is_some_and(|t| now - t > crate::cards::cleanup::FIT_PATIENCE);
         if slow || self.size_preview.job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_secs_f32(1.0 / 30.0));
         }
@@ -818,7 +818,7 @@ fn paint_ground_cell(p: &egui::Painter, i: usize, r: egui::Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::repeat::tests::pass;
+    use crate::cards::repeat::tests::pass;
 
     /// Wait for the render in flight and leave it for the next frame to land.
     fn settle(ctx: &egui::Context, app: &mut MastikApp) {

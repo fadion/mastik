@@ -1376,7 +1376,7 @@ fn resizing_keys_picks_scale_or_size() {
 /// keyed".
 #[test]
 fn typing_a_scale_at_the_playhead_keys_it() {
-    use crate::repeat::tests::pass;
+    use crate::cards::repeat::tests::pass;
     let mut f = fixture();
     f.app.set_motion_mode(true);
     f.app.motion_seek(250.0);
@@ -1611,7 +1611,7 @@ fn the_scale_tool_at_the_playhead_keys_scale_alone() {
 
 /// `typed` entered into the several-layer card's Scale.
 fn type_several_scale(f: &mut F, typed: &str) {
-    use crate::repeat::tests::pass;
+    use crate::cards::repeat::tests::pass;
     let mut out = pass(&f.ctx, &mut f.app, vec![]);
     for _ in 0..3 {
         out = pass(&f.ctx, &mut f.app, vec![]);
@@ -3255,7 +3255,7 @@ fn texts(out: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
 /// stays open".
 #[test]
 fn escape_mid_length_scrub_keeps_the_menu() {
-    use crate::repeat::tests::pass;
+    use crate::cards::repeat::tests::pass;
     let mut f = fixture();
     f.app.set_motion_mode(true);
     let mut out = pass(&f.ctx, &mut f.app, vec![]);
@@ -3363,7 +3363,7 @@ fn the_loop_button_sits_midway_between_play_and_the_time() {
 /// drawn".
 #[test]
 fn onion_skin_draws_copies_of_the_selection() {
-    use crate::repeat::tests::pass;
+    use crate::cards::repeat::tests::pass;
     let mut f = fixture();
     f.app.set_motion_mode(true);
     f.app.session.motion.onion = true;
@@ -3417,7 +3417,7 @@ fn a_track_row_lights_under_its_key_button() {
 /// at "the popover opens".
 #[test]
 fn a_click_on_a_key_opens_its_popover_above_it() {
-    use crate::repeat::tests::pass;
+    use crate::cards::repeat::tests::pass;
     let mut f = fixture();
     f.app.set_motion_mode(true);
     f.app.session.motion.open.push(f.card);
@@ -3500,7 +3500,7 @@ fn a_click_on_a_key_opens_its_popover_above_it() {
 /// fails at "closed after the timeline was hidden".
 #[test]
 fn the_key_popover_closes_when_the_timeline_hides() {
-    use crate::repeat::tests::pass;
+    use crate::cards::repeat::tests::pass;
     let mut f = fixture();
     f.app.set_motion_mode(true);
     let track = f.app.session.doc.get(f.card).unwrap().tracks()[0].id;
@@ -3534,7 +3534,7 @@ fn the_key_popover_closes_when_the_timeline_hides() {
 /// the whole drag".
 #[test]
 fn scrubbing_a_keys_time_moves_it() {
-    use crate::repeat::tests::pass;
+    use crate::cards::repeat::tests::pass;
     let mut f = fixture();
     f.app.set_motion_mode(true);
     let track = f.app.session.doc.get(f.card).unwrap().tracks()[0].id;
@@ -4392,7 +4392,7 @@ fn a_key_dragged_onto_the_design_time_re_derives_the_design() {
 /// lands nothing".
 #[test]
 fn a_keys_time_typed_to_the_design_time_re_derives_the_design() {
-    use crate::repeat::tests::pass;
+    use crate::cards::repeat::tests::pass;
     let mut f = fixture();
     f.app.set_motion_mode(true);
     let track = f.app.session.doc.get(f.card).unwrap().tracks()[0].id;

@@ -916,7 +916,7 @@ impl MastikApp {
                             Prefix::Text(""),
                             value,
                             Scrub::whole(0.5).range(range),
-                            mixed_or(mixed, crate::trace::percent),
+                            mixed_or(mixed, crate::cards::trace::percent),
                         );
                         scrubbing |= resp.dragged();
                         resp.on_hover_text(tip);
@@ -955,7 +955,7 @@ impl MastikApp {
                         }
                         return;
                     }
-                    crate::repeat::pair(ui, |ui, left| match left {
+                    crate::cards::repeat::pair(ui, |ui, left| match left {
                         true => ui::labelled(ui, "Spacing", |ui| {
                             field(
                                 ui,
@@ -977,7 +977,7 @@ impl MastikApp {
                             );
                         }),
                     });
-                    crate::repeat::pair(ui, |ui, left| match left {
+                    crate::cards::repeat::pair(ui, |ui, left| match left {
                         true => ui::labelled(ui, "Size varies", |ui| {
                             field(
                                 ui,
@@ -1376,11 +1376,11 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, _, _) = path_and_leaf(&ctx);
         let id = egui::Id::unique("apply-brush");
-        crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
+        crate::cards::repeat::tests::pass(&ctx, &mut app, Vec::new());
         app.open_brush();
         let height = |app: &mut MastikApp| {
             for _ in 0..3 {
-                crate::repeat::tests::pass(&ctx, app, Vec::new());
+                crate::cards::repeat::tests::pass(&ctx, app, Vec::new());
             }
             ctx.memory(|m| m.area_rect(id)).expect("the card").height()
         };
@@ -1396,11 +1396,11 @@ mod tests {
     /// back".
     #[test]
     fn a_right_click_winds_a_width_scrub_back() {
-        use crate::repeat::tests::scrub_then_right_click;
+        use crate::cards::repeat::tests::scrub_then_right_click;
         let id = egui::Id::unique("apply-brush");
         let ctx = crate::theme::test_context();
         let (mut app, _, _) = path_and_leaf(&ctx);
-        crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
+        crate::cards::repeat::tests::pass(&ctx, &mut app, Vec::new());
         app.open_brush();
         let before = app.brush.numbers;
         scrub_then_right_click(

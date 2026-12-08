@@ -1812,7 +1812,7 @@ mod tests {
     /// the mode" (the press falls to the ladder's discard rung).
     #[test]
     fn escape_mid_scrub_of_the_brush_size_keeps_the_mode() {
-        use crate::repeat::tests::pass;
+        use crate::cards::repeat::tests::pass;
         let ctx = crate::theme::test_context();
         let (mut app, rect, _) = app_with(
             &ctx,
@@ -1883,7 +1883,7 @@ mod tests {
     /// over the card".
     #[test]
     fn the_brush_ring_stays_off_the_card() {
-        use crate::repeat::tests::pass;
+        use crate::cards::repeat::tests::pass;
         let ctx = crate::theme::test_context();
         let (mut app, rect, _) = app_with(
             &ctx,

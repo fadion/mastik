@@ -455,7 +455,7 @@ impl MastikApp {
                 (None, false) => ui::FieldButton::Off,
             };
             let tip = app.repeat_refusal().unwrap_or("Repeat…");
-            let glyph = crate::repeat::way_glyph(app.repeat_door_way());
+            let glyph = crate::cards::repeat::way_glyph(app.repeat_door_way());
             if ui::field_button_sized(ui, glyph, bw, state)
                 .on_hover_text(tip)
                 .clicked()

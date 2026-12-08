@@ -197,11 +197,11 @@ pub enum Item {
     /// §5.7 — `Tool::ImageEdit`. Named for the mode and carries no ellipsis, since
     /// it opens no dialog, like *Edit text* and *Edit points*.
     EditImage,
-    /// *Retouch picture…*: image editing's retouch mode (`crate::retouch`).
+    /// *Retouch picture…*: image editing's retouch mode (`crate::cards::retouch`).
     RetouchImage,
     /// §5.7 — the picture's own pixels, *turned* for a turned picture.
     OriginalSize,
-    /// *Trace image…*: the picture to filled paths, on a card (`crate::trace`).
+    /// *Trace image…*: the picture to filled paths, on a card (`crate::cards::trace`).
     TraceImage,
 
     // --- clipboard --------------------------------------------------------
@@ -319,10 +319,10 @@ pub enum Item {
     /// its own (`shape_builder::divide`). One-way, so it is never checked.
     Divide,
     /// *Blend shapes…*: the card that makes the steps between two shapes
-    /// (`crate::blend`).
+    /// (`crate::cards::blend`).
     BlendShapes,
     /// *Apply brush…*: the card that bends or scatters one shape along a path
-    /// (`crate::apply_brush`).
+    /// (`crate::cards::apply_brush`).
     ApplyBrush,
     /// *Edit brush…*: the same card on layers drawn with a live brush.
     EditBrush,
@@ -331,7 +331,7 @@ pub enum Item {
     /// *Remove brush*: a live brush dropped, the path's own strokes back.
     RemoveBrush,
     /// *Warp…*: an envelope round the selection, baked into paths
-    /// (`crate::warp`). Among the conversions because it ends as a path.
+    /// (`crate::cards::warp`). Among the conversions because it ends as a path.
     Warp,
     /// §4 / §5.4 / §5.5 — one shape becomes the `Path` its outline traces
     /// (`build::outline`).
@@ -561,7 +561,7 @@ pub enum Item {
     /// (`crate::again`). The palette's row names the step.
     TransformAgain,
     /// *Repeat around origin…*, *Repeat in a line…*, *Repeat in a grid…*: the
-    /// Repeat card opened on that way (`crate::repeat`).
+    /// Repeat card opened on that way (`crate::cards::repeat`).
     Repeat(mastik_core::repeat::Way),
     /// *Select same fill* and its siblings (`MastikApp::select_same`).
     SelectSame(crate::input::Same),
@@ -1418,7 +1418,7 @@ impl Item {
                     Way::Line => "Repeat in a line…",
                     Way::Grid => "Repeat in a grid…",
                 },
-                crate::repeat::way_glyph(way),
+                crate::cards::repeat::way_glyph(way),
                 None,
                 Group::Transform,
             ),

@@ -517,7 +517,7 @@ impl MastikApp {
             }
         });
         let mut gaps = [p.gap.x, p.gap.y];
-        crate::repeat::pair(ui, |ui, left| {
+        crate::cards::repeat::pair(ui, |ui, left| {
             let (label, axis, glyph, tip) = match left {
                 true => (
                     "Gap across",
@@ -558,7 +558,7 @@ impl MastikApp {
             }
             return;
         };
-        crate::repeat::pair(ui, |ui, left| {
+        crate::cards::repeat::pair(ui, |ui, left| {
             if left {
                 self.pattern_scale_field(ui, node, slot, p, live);
             } else {

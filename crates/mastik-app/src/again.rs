@@ -239,7 +239,7 @@ mod tests {
     #[test]
     fn a_rotation_is_learnt_at_the_commit_and_applied_again_about_each_origin() {
         let ctx = crate::theme::test_context();
-        let (mut app, frame, tick) = crate::repeat::tests::tick_app(&ctx);
+        let (mut app, frame, tick) = crate::cards::repeat::tests::tick_app(&ctx);
         let (doc, res) = (&app.session.doc, &app.session.resolved);
         let p = mastik_core::query::pivot_world(doc, res, tick).unwrap();
         let tx = crate::tools::rotate_node(doc, res, tick, p, 15f64.to_radians());
@@ -273,7 +273,7 @@ mod tests {
     #[test]
     fn a_move_and_a_scale_are_applied_again() {
         let ctx = crate::theme::test_context();
-        let (mut app, _, tick) = crate::repeat::tests::tick_app(&ctx);
+        let (mut app, _, tick) = crate::cards::repeat::tests::tick_app(&ctx);
         let was = app.session.resolved.world_bounds(tick).unwrap();
         let (doc, res) = (&app.session.doc, &app.session.resolved);
         let tx = build::offsets(doc, res, &[tick], &[Vec2::new(24.0, 0.0)]);
@@ -313,7 +313,7 @@ mod tests {
         use mastik_core::kurbo::Size;
         use mastik_core::{GeometryPatch, NodeKind, Operation};
         let ctx = crate::theme::test_context();
-        let (mut app, ..) = crate::repeat::tests::tick_app(&ctx);
+        let (mut app, ..) = crate::cards::repeat::tests::tick_app(&ctx);
         let id = app.session.ids.mint();
         let page = app.session.page;
         assert!(app.session.commit(Transaction(vec![Operation::CreateNode {
@@ -357,7 +357,7 @@ mod tests {
         use mastik_core::kurbo::Size;
         use mastik_core::{NodeKind, Operation};
         let ctx = crate::theme::test_context();
-        let (mut app, ..) = crate::repeat::tests::tick_app(&ctx);
+        let (mut app, ..) = crate::cards::repeat::tests::tick_app(&ctx);
         let id = app.session.ids.mint();
         let page = app.session.page;
         let at = Affine::translate((300.0, 300.0));
@@ -403,7 +403,7 @@ mod tests {
     #[test]
     fn nothing_to_repeat_says_so() {
         let ctx = crate::theme::test_context();
-        let (mut app, _, _) = crate::repeat::tests::tick_app(&ctx);
+        let (mut app, _, _) = crate::cards::repeat::tests::tick_app(&ctx);
         let depth = app.session.history.undo_depth();
         app.transform_again();
         assert_eq!(app.session.status().text, NOTHING_YET);

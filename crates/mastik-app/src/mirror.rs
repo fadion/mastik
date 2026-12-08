@@ -1409,7 +1409,7 @@ mod tests {
     /// fails at "one height".
     #[test]
     fn the_flyout_keeps_one_height_and_the_button_its_glyph() {
-        use crate::repeat::tests::pass;
+        use crate::cards::repeat::tests::pass;
         let ctx = crate::theme::test_context();
         let mut app = mirroring_pen(&ctx);
         app.mirror_open = true;
@@ -1439,7 +1439,7 @@ mod tests {
     /// `gesture_cancelled` → fails at "still open".
     #[test]
     fn a_right_click_winds_a_copies_scrub_back() {
-        use crate::repeat::tests::scrub_then_right_click;
+        use crate::cards::repeat::tests::scrub_then_right_click;
         for outside in [false, true] {
             let ctx = crate::theme::test_context();
             let mut app = mirroring_pen(&ctx);

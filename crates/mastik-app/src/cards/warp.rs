@@ -478,7 +478,7 @@ mod tests {
     /// flip: `warp_card` not arming `warp_scrub` → fails at "the scrub is armed".
     #[test]
     fn a_right_click_winds_a_bend_scrub_back() {
-        use crate::repeat::tests::{scrub_then_right_click, tick_app};
+        use crate::cards::repeat::tests::{scrub_then_right_click, tick_app};
         let ctx = crate::theme::test_context();
         let (mut app, _, _) = tick_app(&ctx);
         app.open_warp();

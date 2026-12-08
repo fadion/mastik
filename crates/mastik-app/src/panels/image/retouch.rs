@@ -2,7 +2,7 @@
 //! tab strip, the brush and its numbers, the dab count, and Apply and Discard.
 
 use crate::app::MastikApp;
-use crate::retouch::{Brush, SIZE_RANGE};
+use crate::cards::retouch::{Brush, SIZE_RANGE};
 use crate::theme::{self, icon};
 use crate::ui::{self, Prefix, Scrub, menu_action};
 use eframe::egui;

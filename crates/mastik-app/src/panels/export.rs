@@ -5552,7 +5552,7 @@ mod code_export_tests {
             let ctx = crate::theme::test_context();
             let (mut app, frame) = svg_settings_app(&ctx);
             let steps = app.session.history.undo_depth();
-            crate::repeat::tests::scrub_then_right_click(
+            crate::cards::repeat::tests::scrub_then_right_click(
                 &ctx,
                 &mut app,
                 egui::Id::unique(("export-settings", 0usize)),
@@ -5594,7 +5594,7 @@ mod code_export_tests {
         let ctx = crate::theme::test_context();
         let (mut app, frame) = svg_settings_app(&ctx);
         let steps = app.session.history.undo_depth();
-        crate::repeat::tests::scrub_then_cancel(
+        crate::cards::repeat::tests::scrub_then_cancel(
             &ctx,
             &mut app,
             egui::Id::unique(("export-settings", 0usize)),
@@ -6203,7 +6203,7 @@ mod code_export_tests {
                 app.export.custom_sizes = Some((vec![frame], 0, rows[0].icon_sizes()));
             }
             for _ in 0..10 {
-                crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
+                crate::cards::repeat::tests::pass(&ctx, &mut app, Vec::new());
             }
             ctx.memory(|m| m.area_rect(egui::Id::unique("inspector")))
                 .expect("the inspector")
@@ -6236,9 +6236,9 @@ mod code_export_tests {
             exports: mastik_core::item::keyed_by_position([ico]),
         }])));
         app.collapsed_panels.remove(&PREVIEW);
-        let mut out = crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
+        let mut out = crate::cards::repeat::tests::pass(&ctx, &mut app, Vec::new());
         for _ in 0..10 {
-            out = crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
+            out = crate::cards::repeat::tests::pass(&ctx, &mut app, Vec::new());
         }
         // The tiles are drawn on a worker: wait for them to land.
         for _ in 0..400 {
@@ -6251,7 +6251,7 @@ mod code_export_tests {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
-            out = crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
+            out = crate::cards::repeat::tests::pass(&ctx, &mut app, Vec::new());
         }
         let card = ctx
             .memory(|m| m.area_rect(egui::Id::unique(("export-settings", 0usize))))
@@ -6280,9 +6280,9 @@ mod code_export_tests {
             pressed,
             modifiers: egui::Modifiers::NONE,
         };
-        crate::repeat::tests::pass(&ctx, &mut app, vec![egui::Event::PointerMoved(chip)]);
-        crate::repeat::tests::pass(&ctx, &mut app, vec![button(true)]);
-        crate::repeat::tests::pass(&ctx, &mut app, vec![button(false)]);
+        crate::cards::repeat::tests::pass(&ctx, &mut app, vec![egui::Event::PointerMoved(chip)]);
+        crate::cards::repeat::tests::pass(&ctx, &mut app, vec![button(true)]);
+        crate::cards::repeat::tests::pass(&ctx, &mut app, vec![button(false)]);
         let now = app.session.doc.get(frame).expect("the frame").exports()[0]
             .value
             .icon_sizes();
@@ -6293,7 +6293,7 @@ mod code_export_tests {
     /// Run frames until the icon worker in flight lands.
     fn land(ctx: &egui::Context, app: &mut crate::app::MastikApp) {
         for _ in 0..400 {
-            crate::repeat::tests::pass(ctx, app, Vec::new());
+            crate::cards::repeat::tests::pass(ctx, app, Vec::new());
             if app
                 .export
                 .preview
@@ -6344,7 +6344,7 @@ mod code_export_tests {
         app.export.preview.as_mut().unwrap().icons_job = Some(held);
         for sizes in [vec![16, 32], vec![16], vec![16, 32, 48, 256]] {
             set(&mut app, sizes);
-            crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
+            crate::cards::repeat::tests::pass(&ctx, &mut app, Vec::new());
         }
         assert_eq!(preview(&app), (landed_at, 3, true), "no second worker");
 
@@ -6359,7 +6359,7 @@ mod code_export_tests {
         assert_eq!(tiles, 4, "every size of the newest key");
 
         set(&mut app, vec![16, 32]);
-        crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
+        crate::cards::repeat::tests::pass(&ctx, &mut app, Vec::new());
         let (_, tiles, running) = preview(&app);
         assert!(running, "the fixture: the new tiles are still being drawn");
         assert_eq!(tiles, 4, "the last tiles stay up");

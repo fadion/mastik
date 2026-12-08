@@ -266,20 +266,20 @@ pub(crate) struct InFlight {
     pub(crate) rename_scrub: Option<mastik_core::rename::Numbering>,
     /// The Repeat card's numbers as they were when a scrub of one began, for the
     /// same reasons as [`Self::settings_scrub`].
-    pub(crate) repeat_scrub: Option<crate::repeat::Numbers>,
+    pub(crate) repeat_scrub: Option<crate::cards::repeat::Numbers>,
     /// *Blend shapes…*'s step count as it was when its scrub began, likewise.
     pub(crate) blend_scrub: Option<f64>,
     /// *Apply brush…*'s numbers, and which were mixed, as they were when a scrub
     /// of one began, likewise.
-    pub(crate) brush_scrub: Option<crate::apply_brush::Scrubbed>,
+    pub(crate) brush_scrub: Option<crate::cards::apply_brush::Scrubbed>,
     /// The warp card's bend as it was when its scrub began, likewise.
     pub(crate) warp_scrub: Option<f64>,
     /// The trace card's numbers as they were when a scrub of one began, likewise.
-    pub(crate) trace_scrub: Option<crate::trace::TraceNumbers>,
+    pub(crate) trace_scrub: Option<crate::cards::trace::TraceNumbers>,
     /// The Clean up card's numbers as they were when a scrub of one began, likewise.
-    pub(crate) cleanup_scrub: Option<crate::cleanup::CleanupNumbers>,
+    pub(crate) cleanup_scrub: Option<crate::cards::cleanup::CleanupNumbers>,
     /// The Distort card's numbers as they were when a scrub of one began, likewise.
-    pub(crate) distort_scrub: Option<crate::distort::DistortNumbers>,
+    pub(crate) distort_scrub: Option<crate::cards::distort::DistortNumbers>,
     /// The Offset card's distance as it was when its scrub began, likewise.
     pub(crate) offset_scrub: Option<f64>,
     /// The mirror flyout's copies as they were when its scrub began, likewise.
@@ -427,7 +427,7 @@ mod in_flight_tests {
             (
                 "repeat_scrub",
                 InFlight {
-                    repeat_scrub: Some(crate::repeat::Numbers::default()),
+                    repeat_scrub: Some(crate::cards::repeat::Numbers::default()),
                     ..Default::default()
                 },
             ),
@@ -1035,8 +1035,8 @@ pub struct MastikApp {
     /// *Apply crop* on its worker (`MastikApp::poll_pictures` lands it).
     pub(crate) picture_job: Option<crate::pictures::PictureJob>,
     /// The retouch mode, while a picture is being healed or cloned
-    /// (`crate::retouch`).
-    pub(crate) retouch: Option<crate::retouch::Retouch>,
+    /// (`crate::cards::retouch`).
+    pub(crate) retouch: Option<crate::cards::retouch::Retouch>,
     /// The strokes whose sides selector row is showing. The only thing deciding whether
     /// the row shows; a collapsed row still declares its setting through
     /// [`crate::ui::FieldButton::Set`], so losing this never loses a setting.
@@ -1108,14 +1108,14 @@ pub struct MastikApp {
     pub(crate) offset_card: Option<crate::path_bar::OffsetCard>,
     /// The curvature combs' card and Fixed scale (`crate::combs`).
     pub(crate) combs: crate::combs::CombState,
-    /// The path bar's Clean up card, while it is open (`crate::cleanup`).
-    pub(crate) cleanup: Option<crate::cleanup::CleanupCard>,
+    /// The path bar's Clean up card, while it is open (`crate::cards::cleanup`).
+    pub(crate) cleanup: Option<crate::cards::cleanup::CleanupCard>,
     /// The Clean up card's numbers, kept while it is closed.
-    pub(crate) cleanup_numbers: crate::cleanup::CleanupNumbers,
-    /// The path bar's Distort card, while it is open (`crate::distort`).
-    pub(crate) distort: Option<crate::distort::DistortCard>,
+    pub(crate) cleanup_numbers: crate::cards::cleanup::CleanupNumbers,
+    /// The path bar's Distort card, while it is open (`crate::cards::distort`).
+    pub(crate) distort: Option<crate::cards::distort::DistortCard>,
     /// The Distort card's numbers, kept while it is closed.
-    pub(crate) distort_numbers: crate::distort::DistortNumbers,
+    pub(crate) distort_numbers: crate::cards::distort::DistortNumbers,
     /// Exports rendering and writing on workers (`panels::export`).
     pub(crate) exports: Vec<crate::export::run::RunningExport>,
     /// Dropped and picked files being read on workers, oldest first (`crate::import`).
@@ -1220,14 +1220,14 @@ pub struct MastikApp {
     pub(crate) coverage_cache: std::cell::Cell<Option<(u64, Option<usize>)>>,
     /// The card holding the popover lane, one at a time (`MastikApp::open_lane`).
     pub(crate) lane: Option<LaneCard>,
-    /// The Repeat card (`crate::repeat`).
-    pub(crate) repeat: crate::repeat::RepeatCard,
-    /// *Blend shapes…*'s card (`crate::blend`).
-    pub(crate) blend: crate::blend::BlendCard,
-    /// *Apply brush…*'s card (`crate::apply_brush`).
-    pub(crate) brush: crate::apply_brush::BrushCard,
-    /// *Warp…*'s envelope while it is open (`crate::warp`).
-    pub(crate) warp: Option<crate::warp::WarpSession>,
+    /// The Repeat card (`crate::cards::repeat`).
+    pub(crate) repeat: crate::cards::repeat::RepeatCard,
+    /// *Blend shapes…*'s card (`crate::cards::blend`).
+    pub(crate) blend: crate::cards::blend::BlendCard,
+    /// *Apply brush…*'s card (`crate::cards::apply_brush`).
+    pub(crate) brush: crate::cards::apply_brush::BrushCard,
+    /// *Warp…*'s envelope while it is open (`crate::cards::warp`).
+    pub(crate) warp: Option<crate::cards::warp::WarpSession>,
     /// The path bar's mirror flyout is open (`crate::mirror`).
     pub(crate) mirror_open: bool,
     /// The mirror axes' grab pills as last painted (`crate::mirror::Grips`).

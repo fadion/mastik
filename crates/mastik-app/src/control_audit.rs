@@ -2599,7 +2599,7 @@ fn sweep_on(theme: Theme) {
     });
     check("chart reference popover", app, found);
     // The retouch card, where the image card stands in the retouch mode.
-    let (mut app, rect) = crate::retouch::tests::retouching(&ctx);
+    let (mut app, rect) = crate::cards::retouch::tests::retouching(&ctx);
     app.session.selection.set_one(rect);
     let found = settle(&ctx, &mut app);
     let card = ctx

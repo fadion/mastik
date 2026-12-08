@@ -812,7 +812,7 @@ mod tests {
             to: 1,
             slots: Default::default(),
         });
-        crate::repeat::tests::pass(&ctx, &mut app, vec![]);
+        crate::cards::repeat::tests::pass(&ctx, &mut app, vec![]);
         assert!(
             app.in_flight.flow_drag.is_none(),
             "the flow drag is dropped"
@@ -1240,7 +1240,7 @@ mod tests {
     /// popover stays".
     #[test]
     fn escape_mid_scrub_of_a_duration_keeps_the_popover() {
-        use crate::repeat::tests::pass;
+        use crate::cards::repeat::tests::pass;
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);

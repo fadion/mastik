@@ -509,12 +509,12 @@ mod tests {
     /// flip: `cancel_gesture` not restoring `blend_scrub` → fails at "the steps are back".
     #[test]
     fn a_right_click_winds_a_steps_scrub_back() {
-        use crate::repeat::tests::scrub_then_right_click;
+        use crate::cards::repeat::tests::scrub_then_right_click;
         let id = egui::Id::unique("blend-shapes");
         for outside in [false, true] {
             let ctx = crate::theme::test_context();
             let (mut app, _, _) = two_shapes(&ctx);
-            crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
+            crate::cards::repeat::tests::pass(&ctx, &mut app, Vec::new());
             app.open_blend();
             let before = app.blend.steps;
             scrub_then_right_click(
@@ -681,11 +681,11 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, _, _, spine) = with_spine(&ctx);
         let id = egui::Id::unique("blend-shapes");
-        crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
+        crate::cards::repeat::tests::pass(&ctx, &mut app, Vec::new());
         app.open_blend();
         let height = |app: &mut MastikApp| {
             for _ in 0..3 {
-                crate::repeat::tests::pass(&ctx, app, Vec::new());
+                crate::cards::repeat::tests::pass(&ctx, app, Vec::new());
             }
             ctx.memory(|m| m.area_rect(id)).expect("the card").height()
         };

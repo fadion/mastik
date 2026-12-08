@@ -812,7 +812,7 @@ mod tests {
     /// flip: `trace_ui` not arming `trace_scrub` → fails at "the scrub is armed".
     #[test]
     fn a_right_click_winds_a_scrub_back() {
-        use crate::repeat::tests::scrub_then_right_click;
+        use crate::cards::repeat::tests::scrub_then_right_click;
         let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_disc(&ctx);
         app.open_trace();
@@ -859,7 +859,7 @@ mod tests {
             repeat: false,
             modifiers: egui::Modifiers::NONE,
         };
-        crate::repeat::tests::pass(&ctx, &mut app, vec![enter]);
+        crate::cards::repeat::tests::pass(&ctx, &mut app, vec![enter]);
         assert!(app.modals.trace.is_some(), "the card stays");
     }
 

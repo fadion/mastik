@@ -87,7 +87,7 @@ mod tests {
         app.modals.confirming_close = true;
         pending().push(path.clone());
         raise();
-        let out = crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
+        let out = crate::cards::repeat::tests::pass(&ctx, &mut app, Vec::new());
         let focused = out.viewport_output.values().any(|v| {
             v.commands
                 .iter()
@@ -105,7 +105,7 @@ mod tests {
             "flagged"
         );
         for _ in 0..2 {
-            let _ = crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
+            let _ = crate::cards::repeat::tests::pass(&ctx, &mut app, Vec::new());
         }
         assert_eq!(
             pending().as_slice(),
@@ -115,7 +115,7 @@ mod tests {
         assert_ne!(app.session.path.as_deref(), Some(path.as_path()));
 
         app.modals.confirming_close = false;
-        let _ = crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
+        let _ = crate::cards::repeat::tests::pass(&ctx, &mut app, Vec::new());
         assert!(pending().is_empty(), "taken");
         assert_eq!(
             app.session.path.as_deref(),

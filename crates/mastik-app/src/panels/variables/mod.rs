@@ -4622,7 +4622,7 @@ mod tests {
     /// count is back".
     #[test]
     fn a_right_click_winds_a_steps_scrub_back() {
-        use crate::repeat::tests::pass;
+        use crate::cards::repeat::tests::pass;
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);

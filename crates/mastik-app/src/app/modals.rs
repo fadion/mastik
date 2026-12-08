@@ -40,8 +40,8 @@ pub(crate) struct Modals {
     pub(crate) tokens_import: Option<crate::tokens_import::TokensImport>,
     /// The chart import box, while it is open (`crate::data`).
     pub(crate) chart_import: Option<crate::data::import_box::ChartImport>,
-    /// *Trace image…*'s card while it is open (`crate::trace`).
-    pub(crate) trace: Option<crate::trace::TraceCard>,
+    /// *Trace image…*'s card while it is open (`crate::cards::trace`).
+    pub(crate) trace: Option<crate::cards::trace::TraceCard>,
     /// *Reduce picture…*'s card, while it is open.
     pub(crate) reduce: Option<crate::pictures::ReduceCard>,
 }

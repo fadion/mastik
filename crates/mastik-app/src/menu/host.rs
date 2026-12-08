@@ -699,7 +699,7 @@ impl MastikApp {
             // The row dims on the picture already being retouched, whose dabs a
             // fresh start would throw away.
             retouch_refusal: picture.and_then(|i| match self.retouch_on(id) {
-                Some(r) if r.fill == i => Some(crate::retouch::ALREADY_RETOUCHING),
+                Some(r) if r.fill == i => Some(crate::cards::retouch::ALREADY_RETOUCHING),
                 _ => self.retouch_refusal(id, i),
             }),
             mirrored: build::is_mirrored_path(&self.session.doc, id),
