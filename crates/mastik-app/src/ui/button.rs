@@ -1,0 +1,747 @@
+//! The app's buttons: icon buttons, field buttons, label buttons, the split button
+//! and the action button.
+
+use super::*;
+
+/// What a ground-less [`icon_button`] is for, which fixes its box and glyph so a
+/// caller never picks two numbers. A button in a card's body is a
+/// [`field_button`] instead.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum IconButton {
+    /// A small act on a row, a field's end or a popover head: the
+    /// [`close_button`]'s 18 box and 13 glyph.
+    RowAct,
+    /// A card or section head's action: [`HEAD_ACTION_W`] and
+    /// [`HEAD_ACTION_GLYPH_PT`].
+    Head,
+    /// The canvas bars over the page (compare, contrast, find, vision): a
+    /// [`TOOLBAR_H`] box and a 13 glyph.
+    Toolbar,
+    /// The editor's and the library's top bars and the timeline's play bar: a
+    /// 26 box and a 16 glyph.
+    Bar,
+    /// The tool rail and the path bar's mode buttons: a 30 box and a 20 glyph.
+    Rail,
+}
+
+impl IconButton {
+    /// The square box the button paints and senses.
+    pub const fn box_size(self) -> f32 {
+        match self {
+            Self::RowAct => CLOSE_BUTTON_W,
+            Self::Head => HEAD_ACTION_W,
+            Self::Toolbar => TOOLBAR_H,
+            Self::Bar => 26.0,
+            Self::Rail => 30.0,
+        }
+    }
+
+    /// The glyph's size inside [`Self::box_size`].
+    pub const fn glyph_pt(self) -> f32 {
+        match self {
+            Self::RowAct | Self::Toolbar => CLOSE_GLYPH_PT,
+            Self::Head => HEAD_ACTION_GLYPH_PT,
+            Self::Bar => 16.0,
+            Self::Rail => 20.0,
+        }
+    }
+}
+
+/// An [`icon_button`] at `role`'s box and glyph.
+pub fn icon_button_as(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    role: IconButton,
+    active: bool,
+    enabled: bool,
+) -> egui::Response {
+    icon_button(ui, glyph, role.box_size(), role.glyph_pt(), active, enabled)
+}
+
+/// A small act on a row, tipped `tip`: an [`IconButton::RowAct`].
+pub fn row_act(ui: &mut egui::Ui, glyph: &str, tip: &str) -> egui::Response {
+    icon_button_as(ui, glyph, IconButton::RowAct, false, true).on_hover_text(tip)
+}
+
+/// A flat icon button at a box and glyph of the caller's own, for a button no
+/// [`IconButton`] role fits (the Align row's 24×22 cells); every other caller
+/// goes through [`icon_button_as`]. Paints its own ground so it can be
+/// transparent at rest, tinted on hover, and accent-filled when `active`.
+/// `enabled: false` dims the glyph and suppresses hover feedback.
+pub fn icon_button(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    box_size: f32,
+    glyph_size: f32,
+    active: bool,
+    enabled: bool,
+) -> egui::Response {
+    icon_button_sized(
+        ui,
+        glyph,
+        egui::vec2(box_size, box_size),
+        glyph_size,
+        active,
+        enabled,
+    )
+}
+
+/// [`icon_button`] on a box that need not be square (the Align row's are 24×22).
+pub fn icon_button_sized(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    box_size: egui::Vec2,
+    glyph_size: f32,
+    active: bool,
+    enabled: bool,
+) -> egui::Response {
+    icon_button_padded(
+        ui,
+        glyph,
+        box_size,
+        glyph_size,
+        active,
+        enabled,
+        egui::Margin::ZERO,
+    )
+}
+
+/// [`icon_button_sized`] whose hit target is `pad` larger than the box it paints,
+/// on each side (see [`HEAD_ACTION_PAD`]).
+///
+/// One widget, not two: a clickable square inside a larger clickable one wins the
+/// hit test wherever it lies, so the box senses nothing and the padded rect does.
+pub fn icon_button_padded(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    box_size: egui::Vec2,
+    glyph_size: f32,
+    active: bool,
+    enabled: bool,
+    pad: egui::Margin,
+) -> egui::Response {
+    icon_button_face(ui, glyph, box_size, glyph_size, active, false, enabled, pad)
+}
+
+/// [`icon_button_sized`] whose glyph wears the accent with no ground of its own: a
+/// button whose act a mode of its card has changed, as the Align card's centre
+/// buttons while its visual-centre toggle is on. Not *On*: the button is not
+/// latched, its card is.
+pub fn icon_button_lit(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    box_size: egui::Vec2,
+    glyph_size: f32,
+    enabled: bool,
+) -> egui::Response {
+    icon_button_face(
+        ui,
+        glyph,
+        box_size,
+        glyph_size,
+        false,
+        true,
+        enabled,
+        egui::Margin::ZERO,
+    )
+}
+
+/// The one painter behind [`icon_button_padded`] and [`icon_button_lit`].
+#[allow(clippy::too_many_arguments)]
+fn icon_button_face(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    box_size: egui::Vec2,
+    glyph_size: f32,
+    active: bool,
+    lit: bool,
+    enabled: bool,
+    pad: egui::Margin,
+) -> egui::Response {
+    let sense = if pad == egui::Margin::ZERO {
+        egui::Sense::click()
+    } else {
+        egui::Sense::empty()
+    };
+    let (rect, mut resp) = ui.allocate_exact_size(box_size, sense);
+    if pad != egui::Margin::ZERO {
+        resp = ui.interact(rect + pad, resp.id.with("padded"), egui::Sense::click());
+    }
+    let hovered = enabled && resp.hovered();
+    let resting = resting_ink(ui, enabled);
+    let p = ui.painter();
+    let fg = if active {
+        color::accent_100()
+    } else if lit && enabled {
+        match hovered {
+            true => color::accent_200(),
+            false => color::accent_300(),
+        }
+    } else if hovered {
+        color::text()
+    } else {
+        resting
+    };
+    icon_button_ground(p, rect, active, hovered);
+    p.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        glyph,
+        theme::icon_font(glyph_size),
+        fg,
+    );
+    resp
+}
+
+/// The icon buttons' ground: the accent fill and ring while `active`, the
+/// hover ground while hovered, nothing at rest.
+pub(super) fn icon_button_ground(p: &egui::Painter, rect: egui::Rect, active: bool, hovered: bool) {
+    let r5 = egui::CornerRadius::same(BUTTON_R);
+    if active {
+        p.rect_filled(rect, r5, color::accent_800());
+        p.rect_stroke(
+            rect,
+            r5,
+            egui::Stroke::new(1.0, color::accent()),
+            egui::StrokeKind::Inside,
+        );
+    } else if hovered {
+        p.rect_filled(rect, r5, theme::color::hover());
+    }
+}
+
+/// The air either side of an [`icon_count_button`]'s run. An icon button
+/// centres one glyph in its square; a run of glyphs and counts has no square,
+/// so it takes this much on each side.
+pub const COUNT_BUTTON_PAD_X: f32 = 6.0;
+
+/// An icon button that shows each of `items`' glyphs with its count after it
+/// (`⚠ 2  ⚠ 1`), [`CONTROL_H`] tall: the glyphs at `glyph_pt` in their own
+/// inks, the counts in the caption size, on [`icon_button`]'s hover ground, the
+/// counts brightening on hover as an icon button's glyph does. `enabled: false`
+/// dims the counts and drops the hover.
+pub fn icon_count_button(
+    ui: &mut egui::Ui,
+    items: &[(&str, egui::Color32, usize)],
+    glyph_pt: f32,
+    enabled: bool,
+) -> egui::Response {
+    let glyph = theme::icon_font(glyph_pt);
+    let num = egui::FontId::proportional(CAPTION_PT);
+    let job = |count_ink: egui::Color32| {
+        let mut job = egui::text::LayoutJob::default();
+        for (i, (g, ink, n)) in items.iter().enumerate() {
+            if i > 0 {
+                job.append("  ", 0.0, egui::TextFormat::simple(num.clone(), count_ink));
+            }
+            job.append(g, 0.0, egui::TextFormat::simple(glyph.clone(), *ink));
+            let count = format!(" {n}");
+            job.append(
+                &count,
+                0.0,
+                egui::TextFormat::simple(num.clone(), count_ink),
+            );
+        }
+        job
+    };
+    let resting = resting_ink(ui, enabled);
+    let width = ui.fonts_mut(|f| f.layout_job(job(resting))).size().x;
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(width + 2.0 * COUNT_BUTTON_PAD_X, CONTROL_H),
+        egui::Sense::click(),
+    );
+    let hovered = enabled && resp.hovered();
+    let ink = if hovered { color::text() } else { resting };
+    let g = ui.fonts_mut(|f| f.layout_job(job(ink)));
+    let p = ui.painter();
+    icon_button_ground(p, rect, false, hovered);
+    let at = egui::pos2(
+        rect.left() + COUNT_BUTTON_PAD_X,
+        rect.center().y - g.size().y / 2.0,
+    );
+    p.galley(at, g, ink);
+    resp
+}
+
+/// What a [`field_button`] is saying about itself.
+///
+/// Three visual states rather than two `bool`s: [`FieldButton::Set`] is off while
+/// holding a value, which `(active, enabled)` cannot express.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum FieldButton {
+    /// Off: the field ground and a muted glyph.
+    #[default]
+    Off,
+    /// On — the accent wash and an accent border, for a toggle whose extra fields
+    /// are showing; lighter than [`icon_button`]'s pressed state.
+    On,
+    /// Off, but not at its default: the ordinary ground and glyph with the on
+    /// border, so a control can collapse without discarding its value (the stroke
+    /// panel's sides selector).
+    Set,
+    /// Nothing to do: a dimmed glyph and no hover feedback. Callers must still
+    /// ignore the click; this only draws the state.
+    Disabled,
+    /// [`FieldButton::On`] in red, on [`theme::color`]'s danger ramp: the
+    /// confirming button of a card that destroys something. Quieter than
+    /// [`FieldButton::Primary`], so a destructive confirm is never the loudest.
+    Danger,
+    /// A surface's one main action (a dialog's confirm, *New file*, *Publish*):
+    /// the solid accent and [`theme::color::accent_ink`]. An action, where
+    /// [`FieldButton::On`] is a state, so the two look different.
+    Primary,
+}
+
+impl FieldButton {
+    /// [`FieldButton::On`] or [`FieldButton::Off`] — the plain toggle case.
+    pub fn on_if(on: bool) -> Self {
+        if on { Self::On } else { Self::Off }
+    }
+
+    /// [`FieldButton::Off`] or [`FieldButton::Disabled`] — an action that is
+    /// sometimes unavailable.
+    pub fn enabled_if(enabled: bool) -> Self {
+        if enabled { Self::Off } else { Self::Disabled }
+    }
+
+    /// Whether a click on it means anything.
+    pub fn is_enabled(self) -> bool {
+        self != Self::Disabled
+    }
+}
+
+/// The corner every [`button_face`] is rounded to, and every overlay painted on
+/// one has to match.
+pub const BUTTON_R: u8 = 5;
+
+/// A square button that sits *in* a field row rather than floating on the card:
+/// the recessed ground and hairline of [`field_frame`], sized to match the value
+/// fields beside it (the flip and per-corner buttons, 28×28). The glyph's size is
+/// the box's [`Scale`]'s, never the caller's.
+pub fn field_button(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    box_size: f32,
+    state: FieldButton,
+) -> egui::Response {
+    field_button_sized(ui, glyph, egui::vec2(box_size, box_size), state)
+}
+
+/// The ↺ at the end of a row that puts its value back: a `h`-square
+/// [`field_button`], always shown and dimmed when there is nothing to put back
+/// (an empty slot would read as the row stopping short), tipped `live` or
+/// `dead` to match. True only on a live press.
+pub fn reset_button(ui: &mut egui::Ui, h: f32, set: bool, (live, dead): (&str, &str)) -> bool {
+    field_button(
+        ui,
+        icon::ARROW_COUNTER_CLOCKWISE,
+        h,
+        FieldButton::enabled_if(set),
+    )
+    .on_hover_text(if set { live } else { dead })
+    .clicked()
+        && set
+}
+
+/// The ↺ glyph that shows under the pointer beside a marked label or an
+/// override's slot, to reset it: smaller than a [`reset_button`]'s, since it
+/// sits in a label's line rather than a control's box.
+pub const RESET_GLYPH_PT: f32 = 12.0;
+
+/// [`field_button`] on a box that need not be square — the Transform panel's row
+/// of four buttons splits the card evenly between them.
+pub fn field_button_sized(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    box_size: egui::Vec2,
+    state: FieldButton,
+) -> egui::Response {
+    let (rect, resp, fg) = button_face(ui, box_size, state);
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        glyph,
+        theme::icon_font(Scale::of(box_size.y).glyph_pt()),
+        fg,
+    );
+    resp
+}
+
+/// [`field_button_sized`] with an override mark ([`FieldMark`]); the second return
+/// value is whether the mark's reset was clicked, in which case the button's own
+/// click is not the caller's to act on. [`segmented_marked`]'s lit cell for a
+/// toggle: a click on a marked toggle is the reset; a second click toggles.
+pub fn field_button_marked(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    box_size: egui::Vec2,
+    state: FieldButton,
+    mark: Option<FieldMark<'_>>,
+) -> (egui::Response, bool) {
+    let glyph_size = Scale::of(box_size.y).glyph_pt();
+    field_button_drawn(ui, box_size, state, mark, |p, rect, fg| {
+        p.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            glyph,
+            theme::icon_font(glyph_size),
+            fg,
+        );
+    })
+}
+
+/// [`field_button_marked`] whose face is a picture `paint` draws in the button's
+/// ink rather than a glyph from the icon font — a toggle whose picture turns with
+/// what it describes (the Container card's *Stretch* and *Baseline*).
+pub fn field_button_drawn(
+    ui: &mut egui::Ui,
+    box_size: egui::Vec2,
+    state: FieldButton,
+    mark: Option<FieldMark<'_>>,
+    paint: impl FnOnce(&egui::Painter, egui::Rect, egui::Color32),
+) -> (egui::Response, bool) {
+    let glyph_size = Scale::of(box_size.y).glyph_pt();
+    let (rect, resp, fg) = button_face(ui, box_size, state);
+    let Some(m) = mark else {
+        paint(ui.painter(), rect, fg);
+        return (resp, false);
+    };
+    if resp.hovered() {
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            icon::ARROW_COUNTER_CLOCKWISE,
+            theme::icon_font(glyph_size),
+            fg,
+        );
+    } else {
+        paint(ui.painter(), rect, fg);
+        override_dot(ui.painter(), rect.right_top() + egui::vec2(-4.0, 4.0));
+    }
+    let resp = resp.on_hover_text(m.tip);
+    let reset = resp.clicked() || mark_menu(&resp);
+    (resp, reset)
+}
+
+/// [`field_button_sized`] with a **word** in it instead of a glyph, for an act
+/// no glyph names: *Apply*, *Undo*, *Merge*. Words too long for the box are cut
+/// with an ellipsis, [`FIELD_PAD_X`] in from each side, and the whole is the
+/// tooltip: an assistant's reply options are the agent's text.
+pub fn label_button(
+    ui: &mut egui::Ui,
+    text: &str,
+    box_size: egui::Vec2,
+    state: FieldButton,
+) -> egui::Response {
+    let (rect, resp, fg) = button_face(ui, box_size, state);
+    let p = ui.painter();
+    let (galley, cut) = cut_line(
+        p,
+        text,
+        egui::FontId::proportional(Scale::of(box_size.y).text_pt()),
+        fg,
+        rect.width() - FIELD_PAD_X * 2.0,
+    );
+    p.galley(rect.center() - galley.size() / 2.0, galley, fg);
+    say_whole_if_cut(resp, cut, text)
+}
+
+/// [`label_button`] with a `note` after its word, in [`SMALL_PT`] mono and
+/// [`theme::text::faint()`] — never the accent — sized by
+/// [`label_button_noted_w`]: a set's value chip naming the state it is tied to.
+pub fn label_button_noted(
+    ui: &mut egui::Ui,
+    text: &str,
+    note: &str,
+    state: FieldButton,
+) -> egui::Response {
+    let w = label_button_noted_w(ui.ctx(), text, note);
+    let (rect, resp, fg) = button_face(ui, egui::vec2(w, CONTROL_H), state);
+    let p = ui.painter();
+    let word = p.text(
+        egui::pos2(rect.left() + FIELD_PAD_X, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        text,
+        egui::FontId::proportional(CONTROL_PT),
+        fg,
+    );
+    p.text(
+        egui::pos2(word.right() + NOTE_GAP, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        note,
+        egui::FontId::monospace(SMALL_PT),
+        theme::text::faint(),
+    );
+    resp
+}
+
+/// The air between a [`label_button_noted`]'s word and its note.
+const NOTE_GAP: f32 = 5.0;
+
+/// The width a [`label_button_noted`] takes: its word, the gap, its note, and
+/// [`FIELD_PAD_X`] each side; a plain [`label_button`]'s with no note.
+pub fn label_button_noted_w(ctx: &egui::Context, text: &str, note: &str) -> f32 {
+    let w = |s: &str, font: egui::FontId| {
+        ctx.fonts_mut(|f| {
+            f.layout_no_wrap(s.to_owned(), font, egui::Color32::PLACEHOLDER)
+                .size()
+                .x
+        })
+    };
+    let note_w = match note.is_empty() {
+        true => 0.0,
+        false => NOTE_GAP + w(note, egui::FontId::monospace(SMALL_PT)),
+    };
+    (w(text, egui::FontId::proportional(CONTROL_PT)) + note_w + FIELD_PAD_X * 2.0).ceil()
+}
+
+/// The ink a resting control's content takes: [`theme::text::muted()`] while it can
+/// be used, [`theme::text::disabled()`] when it cannot. `enabled` is ignored under an
+/// already-disabled `Ui` ([`disable_unless`]): faded `muted()` is `text::disabled()`.
+fn resting_ink(ui: &egui::Ui, enabled: bool) -> egui::Color32 {
+    match enabled || !ui.is_enabled() {
+        true => theme::text::muted(),
+        false => theme::text::disabled(),
+    }
+}
+
+/// A top bar's pill (a changed linked file, kit updates, private mode): `glyph`
+/// and `text` at [`Scale::Toolbar`] on a [`button_face`] of [`TOOLBAR_H`],
+/// lit in `state`, as wide as its words.
+pub fn toolbar_pill(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    text: &str,
+    state: FieldButton,
+) -> egui::Response {
+    /// The inset at either end.
+    const PAD: f32 = 9.0;
+    /// Between the glyph and the words.
+    const GAP: f32 = 6.0;
+    let scale = Scale::Toolbar;
+    let glyph_pt = scale.glyph_pt();
+    let font = egui::FontId::proportional(scale.text_pt());
+    let text_w = ui
+        .ctx()
+        .fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), theme::color::text()))
+        .size()
+        .x;
+    let w = PAD + glyph_pt + GAP + text_w + PAD;
+    let (rect, resp, fg) = button_face(ui, egui::vec2(w, TOOLBAR_H), state);
+    let p = ui.painter();
+    let y = rect.center().y;
+    p.text(
+        egui::pos2(rect.left() + PAD, y),
+        egui::Align2::LEFT_CENTER,
+        glyph,
+        theme::icon_font(glyph_pt),
+        fg,
+    );
+    p.text(
+        egui::pos2(rect.left() + PAD + glyph_pt + GAP, y),
+        egui::Align2::LEFT_CENTER,
+        text,
+        font,
+        fg,
+    );
+    resp
+}
+
+/// The ground, hairline and hover treatment every field-row button shares, and
+/// the colour its content should be drawn in. Its corner is [`BUTTON_R`], which a
+/// caller painting over the face must match. `pub` for callers whose content is
+/// neither a glyph nor a word.
+pub fn button_face(
+    ui: &mut egui::Ui,
+    box_size: egui::Vec2,
+    state: FieldButton,
+) -> (egui::Rect, egui::Response, egui::Color32) {
+    let (rect, resp) = ui.allocate_exact_size(box_size, egui::Sense::click());
+    let hovered = state.is_enabled() && resp.hovered();
+    let dead = resting_ink(ui, false);
+    let r5 = egui::CornerRadius::same(BUTTON_R);
+    let p = ui.painter();
+    // `Set` takes an ordinary button's hover; the filled states lighten one ramp
+    // step, ink fixed (the danger ramp has no twin of `accent_100()`).
+    let (bg, fg) = match (state, hovered) {
+        (FieldButton::On, false) => (color::accent_900(), color::accent_200()),
+        (FieldButton::On, true) => (color::accent_800(), color::accent_200()),
+        (FieldButton::Danger, false) => (color::danger_900(), color::danger_200()),
+        (FieldButton::Danger, true) => (color::danger_800(), color::danger_200()),
+        (FieldButton::Primary, false) => (color::accent(), color::accent_ink()),
+        (FieldButton::Primary, true) => (color::accent_400(), color::accent_ink()),
+        (_, true) => (color::hover(), color::text()),
+        (FieldButton::Disabled, false) => (color::field(), dead),
+        (_, false) => (color::field(), theme::text::muted()),
+    };
+    p.rect_filled(rect, r5, bg);
+    p.rect_stroke(
+        rect,
+        r5,
+        egui::Stroke::new(
+            1.0,
+            match state {
+                FieldButton::On | FieldButton::Set => color::accent_700(),
+                FieldButton::Danger => color::danger_700(),
+                FieldButton::Primary => match hovered {
+                    true => color::accent_400(),
+                    false => color::accent(),
+                },
+                FieldButton::Off | FieldButton::Disabled => color::field_border(),
+            },
+        ),
+        egui::StrokeKind::Inside,
+    );
+    (rect, refuse_tip(ui, resp), fg)
+}
+
+/// What a word on a [`label_button`] sized to it keeps clear of the button's
+/// corners, per side: a dialog's word buttons, and [`split_button`]'s word.
+pub const LABEL_BUTTON_PAD_X: f32 = 14.0;
+
+/// A [`label_button`] [`CONTROL_H`] tall and as wide as its word
+/// ([`label_button_fit_w`]): a dialog's or card's word buttons, which differ in
+/// length side by side. Not the value chip of [`label_button_noted`], which sits
+/// in a field row and keeps the field's narrower inset.
+pub fn label_button_fit(ui: &mut egui::Ui, label: &str, state: FieldButton) -> egui::Response {
+    let w = label_button_fit_w(ui.ctx(), label);
+    label_button(ui, label, egui::vec2(w, CONTROL_H), state)
+}
+
+/// The width [`label_button_fit`] gives `label`: the word at [`CONTROL_PT`] and
+/// [`LABEL_BUTTON_PAD_X`] each side.
+pub fn label_button_fit_w(ctx: &egui::Context, label: &str) -> f32 {
+    text_width(ctx, label, CONTROL_PT) + LABEL_BUTTON_PAD_X * 2.0
+}
+
+/// The caret end of a [`split_button`]: its width.
+pub const SPLIT_CARET_W: f32 = 24.0;
+
+/// What a [`split_button`] was asked.
+pub struct SplitButton {
+    /// The whole button, for its tooltip.
+    pub resp: egui::Response,
+    /// The word was clicked; meaningless while the action is unavailable.
+    pub action: bool,
+    /// The caret was clicked: open the other choices.
+    pub caret: bool,
+    /// Where the caret is, to hang its menu from.
+    pub caret_rect: egui::Rect,
+}
+
+/// An action with a caret at its end that opens the other ways to do it —
+/// Colour review's *Merge*. One [`button_face`] of `h`, [`FieldButton::Primary`]
+/// while `enabled`, with a hairline before the caret; which end a click landed
+/// on decides what it asks. Unavailable, the face is an ordinary button with the
+/// word dimmed, and the caret still opens the choices. One tab stop: `Enter`
+/// asks the action, `Alt+↓` the caret, as a dropdown opens.
+pub fn split_button(ui: &mut egui::Ui, text: &str, h: f32, enabled: bool) -> SplitButton {
+    let font = egui::FontId::proportional(Scale::of(h).text_pt());
+    // The placeholder, so the word takes the face's ink when it is painted.
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.into(), font, egui::Color32::PLACEHOLDER);
+    let main_w = galley.size().x + LABEL_BUTTON_PAD_X * 2.0;
+    let state = match enabled {
+        true => FieldButton::Primary,
+        false => FieldButton::Off,
+    };
+    let (rect, resp, ink) = button_face(ui, egui::vec2(main_w + SPLIT_CARET_W, h), state);
+    let caret_rect = egui::Rect::from_min_max(
+        egui::pos2(rect.right() - SPLIT_CARET_W, rect.top()),
+        rect.max,
+    );
+    let on_caret = resp
+        .interact_pointer_pos()
+        .is_some_and(|p| caret_rect.contains(p));
+    let word_ink = if enabled { ink } else { resting_ink(ui, false) };
+    let p = ui.painter();
+    p.vline(
+        caret_rect.left(),
+        rect.y_range().shrink(6.0),
+        egui::Stroke::new(1.0, ink.gamma_multiply(0.35)),
+    );
+    let word = egui::Rect::from_min_max(rect.min, egui::pos2(caret_rect.left(), rect.bottom()));
+    p.galley(word.center() - galley.size() / 2.0, galley, word_ink);
+    p.text(
+        caret_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        icon::CARET_DOWN,
+        theme::icon_font(COMBO_CHEVRON_PT),
+        ink,
+    );
+    let alt_down = list_key(ui, &resp);
+    SplitButton {
+        action: resp.clicked() && !on_caret,
+        caret: resp.clicked() && on_caret || alt_down,
+        resp,
+        caret_rect,
+    }
+}
+
+/// Between an [`action_button`]'s glyph and its word.
+const ACTION_GAP: f32 = GLYPH_TEXT_GAP;
+/// An [`action_button`]'s leading glyph.
+const ACTION_GLYPH_PT: f32 = CONTROL_GLYPH_PT;
+
+/// What an [`action_button`]'s pair keeps clear of its own corners, so an elided
+/// name ends in a `…` with air after it.
+const ACTION_PAD: f32 = 10.0;
+/// An [`action_button`]'s word.
+const ACTION_LABEL_PT: f32 = CONTROL_PT;
+
+/// The width an [`action_button`] needs to show `label` without eliding it,
+/// measured off the constants the button lays itself out with.
+pub fn action_button_w(ctx: &egui::Context, label: &str) -> f32 {
+    let w = ctx
+        .fonts_mut(|f| {
+            f.layout_no_wrap(
+                label.to_owned(),
+                egui::FontId::proportional(ACTION_LABEL_PT),
+                theme::text::muted(),
+            )
+        })
+        .size()
+        .x;
+    ACTION_PAD * 2.0 + ACTION_GLYPH_PT + ACTION_GAP + w
+}
+
+/// A wide button with a glyph and a word, centred as a pair (where [`toggle_row`]
+/// is left-aligned, being a row in a list): the Export panel's actions and the
+/// dashboard's sort control. The word is elided to fit, since it may be a layer's
+/// name and `p.text` clips against nothing; a caller that would rather grow the
+/// box asks [`action_button_w`].
+pub fn action_button(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    label: &str,
+    state: FieldButton,
+    size: egui::Vec2,
+) -> egui::Response {
+    const GAP: f32 = ACTION_GAP;
+    const GLYPH_PT: f32 = ACTION_GLYPH_PT;
+    const PAD: f32 = ACTION_PAD;
+    let (rect, resp, fg) = button_face(ui, size, state);
+    let font = egui::FontId::proportional(ACTION_LABEL_PT);
+    // Measured after eliding, so the pair is centred as one thing.
+    let galley = ui.ctx().fonts_mut(|f| {
+        let mut job = egui::text::LayoutJob::simple_singleline(label.to_owned(), font, fg);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(
+            (rect.width() - PAD * 2.0 - GLYPH_PT - GAP).max(0.0),
+        );
+        f.layout_job(job)
+    });
+    let total = GLYPH_PT + GAP + galley.size().x;
+    let left = rect.center().x - total / 2.0;
+    let p = ui.painter();
+    p.text(
+        egui::pos2(left + GLYPH_PT / 2.0, rect.center().y),
+        egui::Align2::CENTER_CENTER,
+        glyph,
+        theme::icon_font(GLYPH_PT),
+        fg,
+    );
+    let top = rect.center().y - galley.size().y / 2.0;
+    p.galley(egui::pos2(left + GLYPH_PT + GAP, top), galley, fg);
+    resp
+}
