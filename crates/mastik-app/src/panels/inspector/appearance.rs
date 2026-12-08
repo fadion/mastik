@@ -1412,3 +1412,779 @@ impl MastikApp {
         });
     }
 }
+
+#[cfg(test)]
+mod mixed_opacity_tests {
+    //! A Mixed opacity field the user has not moved writes nothing: `paint_row` seeds its `pct`
+    //! from `Spread::base()`, and `edit_valve` commits on the transition a bare click produces.
+    //! An agreeing selection is the control.
+
+    use crate::app::MastikApp;
+    use crate::panels::paint::PaintList;
+    use crate::theme;
+    use eframe::egui;
+    use mastik_core::peniko::Color;
+    use mastik_core::{
+        Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Transaction, kurbo::Size,
+    };
+
+    /// Two rects, one solid fill each, at the two given alphas, both selected.
+    fn two_rects(ctx: &egui::Context, alphas: (f32, f32)) -> (MastikApp, NodeId, NodeId) {
+        theme::install(ctx);
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = IdSource::new(0x0A1);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let (a, b) = (ids.mint(), ids.mint());
+        let rect = |id| Operation::CreateNode {
+            id,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(20.0, 20.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        };
+        let paint = |id, alpha: f32| Operation::SetFills {
+            id,
+            fills: mastik_core::item::keyed_by_position([Fill {
+                brush: Brush::Solid(Color::new([1.0, 0.0, 0.0, alpha])).into(),
+                visible: true,
+            }]),
+        };
+        doc.apply(&Transaction(vec![
+            rect(a),
+            rect(b),
+            paint(a, alphas.0),
+            paint(b, alphas.1),
+        ]))
+        .expect("build");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set(vec![a, b]);
+        (app, a, b)
+    }
+
+    /// The alpha of `id`'s first fill.
+    fn alpha_of(app: &MastikApp, id: NodeId) -> f32 {
+        match app.session.doc.get(id).expect("node").paint().fills[0]
+            .brush
+            .literal()
+        {
+            Some(Brush::Solid(c)) => c.components[3],
+            other => panic!("the fixture's fill is a solid colour, got {other:?}"),
+        }
+    }
+
+    /// Draw the mixed row, click into its opacity field, and finish the gesture. In a 320-wide row
+    /// the field spans about x = 200 to 255, the `x` 260 to 285, the eye 290 to 315.
+    fn click_the_opacity_field(ctx: &egui::Context, app: &mut MastikApp) {
+        click_at(ctx, app, egui::pos2(225.0, 14.0));
+    }
+
+    fn click_at(ctx: &egui::Context, app: &mut MastikApp, at: egui::Pos2) {
+        let pass = |app: &mut MastikApp, events: Vec<egui::Event>| {
+            let out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::pos2(0.0, 0.0),
+                        egui::vec2(320.0, 600.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| app.mixed_paint_row(ui, PaintList::Fill),
+            );
+            let _ = out;
+        };
+        pass(app, Vec::new());
+        let key = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        pass(app, vec![egui::Event::PointerMoved(at), key(true)]);
+        pass(app, vec![key(false)]);
+        // `edit_valve` commits on the `!engaged && was_engaged` transition, so only `Enter` finishes the gesture.
+        pass(
+            app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }],
+        );
+        pass(app, Vec::new());
+        pass(app, Vec::new());
+    }
+
+    /// A bare click through a mixed opacity field writes nothing; the agreeing control shows the
+    /// harness reaches the field. The `Enter` is load-bearing.
+    #[test]
+    fn a_bare_click_through_a_mixed_opacity_field_writes_nothing() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
+        click_the_opacity_field(&ctx, &mut app);
+        assert_eq!(
+            app.session.doc.get(a).expect("node").paint().fills.len(),
+            1,
+            "fixture: the aim point must be the opacity field and not the row's `x`, \
+             which clears every fill"
+        );
+        assert_eq!(
+            (alpha_of(&app, a), alpha_of(&app, b)),
+            (1.0, 0.4),
+            "a click that typed nothing and dragged nothing must leave both alphas"
+        );
+        assert_eq!(
+            app.session.history.undo_depth(),
+            0,
+            "and must not be an undo step"
+        );
+
+        // The control: the same events over an agreeing selection.
+        let ctx = crate::theme::test_context();
+        let (mut app, a, b) = two_rects(&ctx, (0.4, 0.4));
+        click_the_opacity_field(&ctx, &mut app);
+        assert_eq!((alpha_of(&app, a), alpha_of(&app, b)), (0.4, 0.4));
+        assert_eq!(app.session.history.undo_depth(), 0);
+    }
+
+    /// The mixed row's `x` clears the paint on every target (and drops the picker), and its eye
+    /// hides it. One test, since the aim points are close and each confirms the other's.
+    #[test]
+    fn the_mixed_rows_x_clears_every_fill_and_its_eye_hides_them() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
+        let fills = |app: &MastikApp, id: NodeId| {
+            app.session.doc.get(id).expect("node").paint().fills.len()
+        };
+        let visible = |app: &MastikApp, id: NodeId| {
+            app.session.doc.get(id).expect("node").paint().fills[0].visible
+        };
+        assert_eq!(
+            (fills(&app, a), fills(&app, b)),
+            (1, 1),
+            "the fixture: one fill each"
+        );
+        assert!(
+            visible(&app, a) && visible(&app, b),
+            "the fixture: both showing"
+        );
+
+        // The eye first, because the `x` takes the fills the eye needs.
+        click_at(&ctx, &mut app, egui::pos2(302.0, 14.0));
+        assert!(
+            !visible(&app, a) && !visible(&app, b),
+            "one press of the eye hides the fill on every target in the selection"
+        );
+        assert_eq!(
+            app.session.history.undo_depth(),
+            1,
+            "as one undo step, not one per layer"
+        );
+
+        let ctx = crate::theme::test_context();
+        let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
+        app.doc_now.picker = Some(super::Picker::new(
+            app.session.doc.first_page(),
+            super::PaintSlot::SelectionAll(mastik_core::PaintTarget::Fill),
+            egui::Pos2::ZERO,
+        ));
+        click_at(&ctx, &mut app, egui::pos2(272.0, 14.0));
+        assert_eq!(
+            (fills(&app, a), fills(&app, b)),
+            (0, 0),
+            "the x empties the fill list on every target — the only way back to \
+             an empty panel"
+        );
+        assert_eq!(
+            app.session.history.undo_depth(),
+            1,
+            "as one undo step, not one per layer"
+        );
+        assert!(
+            app.doc_now.picker.is_none(),
+            "and the picker goes with them, or it is editing a paint that is gone"
+        );
+    }
+}
+
+#[cfg(test)]
+mod mixed_corner_radius_tests {
+    //! A bare click through the single corner-radius field does not flatten a mixed set.
+    //!
+    //! The field shows `largest(corners)` while the four disagree, and writing that back as
+    //! `GeometryPatch::CornerRadius` would set all four; only the mixed case shows it.
+
+    use crate::app::MastikApp;
+    use crate::theme;
+    use eframe::egui;
+    use mastik_core::kurbo::{RoundedRectRadii, Size};
+    use mastik_core::{Document, IdSource, NodeId, NodeKind, Operation, Transaction};
+
+    /// The corner-radius field's centre; a mis-aimed press writes nothing and goes green for the
+    /// wrong reason. In a 320-wide card the row is y = 46 to 74, the opacity field x = 47 to 134,
+    /// the radius field x = 178 to 265, the per-corner button x = 272 to 310, at every pixel scale.
+    const RADIUS_FIELD: egui::Pos2 = egui::pos2(200.0, 60.0);
+
+    /// One 80×60 rect with the given radii, selected.
+    fn one_rect(ctx: &egui::Context, radii: RoundedRectRadii) -> (MastikApp, NodeId) {
+        theme::install(ctx);
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = IdSource::new(0x0C4);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let rect = ids.mint();
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id: rect,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(80.0, 60.0),
+                corner_radii: radii,
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        }]))
+        .expect("build");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set(vec![rect]);
+        (app, rect)
+    }
+
+    fn corners_of(app: &MastikApp, id: NodeId) -> (f64, f64, f64, f64) {
+        match app.session.doc.get(id).expect("the rect").kind() {
+            NodeKind::Rect {
+                corner_radii: r, ..
+            } => (r.top_left, r.top_right, r.bottom_right, r.bottom_left),
+            other => panic!("the fixture is a rect, got {other:?}"),
+        }
+    }
+
+    /// One frame of the Appearance card. It reads `display_node`, not `doc`: a live drag lives in
+    /// the preview, and a committed re-read would make the guard vacuous.
+    fn frame(ctx: &egui::Context, app: &mut MastikApp, id: NodeId, events: Vec<egui::Event>) {
+        let _ = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(320.0, 600.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                // Snapshot, then drop the borrow before the `&mut self` call.
+                let (opacity0, corners0) = {
+                    let node = app.session.display_node(id).expect("the rect");
+                    let corners = match node.kind() {
+                        NodeKind::Rect { corner_radii, .. } => Some(*corner_radii),
+                        _ => None,
+                    };
+                    (node.opacity(), corners)
+                };
+                app.inspector_appearance(ui, id, opacity0, corners0, None, None);
+            },
+        );
+    }
+
+    fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        }
+    }
+
+    fn enter() -> egui::Event {
+        egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        }
+    }
+
+    /// Press, release, `Enter`, settle; the `Enter` is load-bearing, as in `click_the_opacity_field`.
+    fn bare_click(ctx: &egui::Context, app: &mut MastikApp, id: NodeId) {
+        frame(ctx, app, id, Vec::new());
+        frame(
+            ctx,
+            app,
+            id,
+            vec![
+                egui::Event::PointerMoved(RADIUS_FIELD),
+                button(RADIUS_FIELD, true),
+            ],
+        );
+        frame(ctx, app, id, vec![button(RADIUS_FIELD, false)]);
+        frame(ctx, app, id, vec![enter()]);
+        frame(ctx, app, id, Vec::new());
+        frame(ctx, app, id, Vec::new());
+    }
+
+    /// The same field, moved `dx` points right over six steps, then released. `dx` must be at
+    /// least 8: below egui's drag threshold the press is a bare click.
+    fn drag(ctx: &egui::Context, app: &mut MastikApp, id: NodeId, dx: f32) {
+        frame(ctx, app, id, Vec::new());
+        frame(
+            ctx,
+            app,
+            id,
+            vec![
+                egui::Event::PointerMoved(RADIUS_FIELD),
+                button(RADIUS_FIELD, true),
+            ],
+        );
+        for i in 1..=6 {
+            let at = RADIUS_FIELD + egui::vec2(dx * i as f32 / 6.0, 0.0);
+            frame(ctx, app, id, vec![egui::Event::PointerMoved(at)]);
+        }
+        let end = RADIUS_FIELD + egui::vec2(dx, 0.0);
+        frame(ctx, app, id, vec![button(end, false)]);
+        frame(ctx, app, id, Vec::new());
+    }
+
+    /// A bare click through a mixed corner-radius field writes nothing; the drag control shows the aim is right.
+    #[test]
+    fn a_bare_click_through_a_mixed_corner_radius_field_writes_nothing() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = one_rect(&ctx, RoundedRectRadii::new(10.0, 0.0, 0.0, 0.0));
+        bare_click(&ctx, &mut app, id);
+        assert_eq!(
+            corners_of(&app, id),
+            (10.0, 0.0, 0.0, 0.0),
+            "a click that typed nothing and dragged nothing must leave all four \
+             corners — the field's seed is a drag's starting point, not an edit"
+        );
+        assert_eq!(
+            app.session.history.undo_depth(),
+            0,
+            "and must not be an undo step"
+        );
+        assert!(
+            !app.session.is_dirty(),
+            "nor an autosave and a crash-snapshot write"
+        );
+
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = one_rect(&ctx, RoundedRectRadii::new(10.0, 0.0, 0.0, 0.0));
+        drag(&ctx, &mut app, id, 60.0);
+        assert_eq!(
+            corners_of(&app, id),
+            (25.0, 25.0, 25.0, 25.0),
+            "control: a drag is an edit and still sets all four — the aim point \
+             is the radius field and the guard has not turned it off"
+        );
+        assert_eq!(
+            app.session.history.undo_depth(),
+            1,
+            "control: as one undo step, on the release frame"
+        );
+    }
+
+    /// An agreeing set is untouched either way (`changes_nothing` absorbs the write): a control only.
+    #[test]
+    fn a_bare_click_through_an_agreeing_corner_radius_field_was_always_clean() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = one_rect(&ctx, RoundedRectRadii::from_single_radius(10.0));
+        bare_click(&ctx, &mut app, id);
+        assert_eq!(corners_of(&app, id), (10.0, 10.0, 10.0, 10.0));
+        assert_eq!(app.session.history.undo_depth(), 0);
+    }
+
+    /// A mixed field shows the largest of the four, the seed a drag counts from (a seed of `0`
+    /// would drop every corner to nothing). Two fixtures use different corners.
+    #[test]
+    fn a_mixed_corner_radius_field_shows_the_largest_of_the_four() {
+        let ctx = crate::theme::test_context();
+
+        let shown = |radii: RoundedRectRadii| -> Vec<String> {
+            let (mut app, id) = one_rect(&ctx, radii);
+            let mut out = Vec::new();
+            for _ in 0..2 {
+                out = galleys(&ctx, &mut app, id);
+            }
+            out
+        };
+
+        let one_corner = shown(RoundedRectRadii::new(10.0, 0.0, 0.0, 0.0));
+        assert!(
+            one_corner.iter().any(|t| t == "10"),
+            "a rect with one 10pt corner reads 10, in {one_corner:?}"
+        );
+
+        let far_corner = shown(RoundedRectRadii::new(0.0, 0.0, 7.0, 0.0));
+        assert!(
+            far_corner.iter().any(|t| t == "7"),
+            "and one with a 7pt bottom-right reads 7 — the largest, whichever \
+             corner holds it, in {far_corner:?}"
+        );
+    }
+
+    /// Every galley one frame of the Appearance card paints, recursively (an `egui::Frame` paints
+    /// as a `Shape::Vec`).
+    fn galleys(ctx: &egui::Context, app: &mut MastikApp, id: NodeId) -> Vec<String> {
+        fn text_of(shape: &egui::Shape, into: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(t) => into.push(t.galley.text().to_string()),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| text_of(s, into)),
+                _ => {}
+            }
+        }
+        let out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(320.0, 600.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                let (opacity0, corners0) = {
+                    let node = app.session.display_node(id).expect("the rect");
+                    let corners = match node.kind() {
+                        NodeKind::Rect { corner_radii, .. } => Some(*corner_radii),
+                        _ => None,
+                    };
+                    (node.opacity(), corners)
+                };
+                app.inspector_appearance(ui, id, opacity0, corners0, None, None);
+            },
+        );
+        let mut v = Vec::new();
+        for cs in &out.shapes {
+            text_of(&cs.shape, &mut v);
+        }
+        v
+    }
+}
+
+#[cfg(test)]
+pub(super) mod blend_menu_tests {
+    //! The Appearance header's blend-mode menu and the `Shift`+digit chords.
+    use super::*;
+    use crate::app::MastikApp;
+    use mastik_core::kurbo::Size;
+
+    /// A group holding a rect, the rect selected.
+    fn app(ctx: &egui::Context) -> (MastikApp, NodeId, NodeId) {
+        crate::theme::install(ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = mastik_core::IdSource::new(0xB1);
+        let root = ids.mint();
+        let mut doc = mastik_core::Document::new(root);
+        let (group, rect) = (ids.mint(), ids.mint());
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: group,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Group,
+                transform: None,
+                name: None,
+            },
+            Operation::CreateNode {
+                id: rect,
+                parent: group,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(40.0, 40.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+        ]))
+        .unwrap();
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(rect);
+        (app, group, rect)
+    }
+
+    pub(in crate::panels::inspector) fn frame(
+        app: &mut MastikApp,
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1200.0, 1600.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        ctx.run_ui(input, |ui| {
+            ui.set_max_width(280.0);
+            app.inspector_ui(ui)
+        })
+    }
+
+    /// Every text painted, with its rect.
+    fn texts(out: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
+        let mut found = Vec::new();
+        for clipped in &out.shapes {
+            if let egui::Shape::Text(t) = &clipped.shape {
+                found.push((t.galley.text().to_owned(), t.visual_bounding_rect()));
+            }
+        }
+        found
+    }
+
+    fn find(out: &egui::FullOutput, text: &str) -> egui::Pos2 {
+        let painted = texts(out);
+        painted
+            .iter()
+            .find(|(t, _)| t == text)
+            .unwrap_or_else(|| panic!("no {text:?} in {painted:?}"))
+            .1
+            .center()
+    }
+
+    fn hover(app: &mut MastikApp, ctx: &egui::Context, at: egui::Pos2) -> egui::FullOutput {
+        frame(app, ctx, vec![egui::Event::PointerMoved(at)]);
+        frame(app, ctx, Vec::new())
+    }
+
+    pub(in crate::panels::inspector) fn click(
+        app: &mut MastikApp,
+        ctx: &egui::Context,
+        at: egui::Pos2,
+    ) -> egui::FullOutput {
+        hover(app, ctx, at);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(app, ctx, vec![button(true)]);
+        frame(app, ctx, vec![button(false)]);
+        frame(app, ctx, Vec::new())
+    }
+
+    fn escape() -> egui::Event {
+        egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    fn previewed(app: &MastikApp, id: NodeId) -> Option<BlendMode> {
+        app.session.render_inputs().2.get(id).and_then(|o| o.blend)
+    }
+
+    /// The header reads the mode; its menu previews the row under the pointer
+    /// without committing, a click commits one named step, and leaving the menu
+    /// takes the preview back.
+    /// flip: `blend_menu` skipping `set_preview` → fails at "Multiply previews".
+    #[test]
+    fn hovering_previews_and_a_click_commits_one_step() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _, rect) = app(&ctx);
+        frame(&mut app, &ctx, Vec::new());
+        let out = frame(&mut app, &ctx, Vec::new());
+        let drop = find(&out, "Normal");
+        let out = click(&mut app, &ctx, drop);
+        let multiply = find(&out, "Multiply");
+        let depth = app.session.history.undo_depth();
+
+        hover(&mut app, &ctx, multiply);
+        assert_eq!(
+            previewed(&app, rect),
+            Some(BlendMode::Multiply),
+            "Multiply previews"
+        );
+        assert_eq!(
+            app.session.doc.get(rect).unwrap().blend(),
+            BlendMode::Normal,
+            "a preview is not a commit"
+        );
+
+        let out = hover(&mut app, &ctx, find(&out, "Screen"));
+        assert_eq!(
+            previewed(&app, rect),
+            Some(BlendMode::Screen),
+            "the row under it"
+        );
+        let screen = find(&out, "Screen");
+        click(&mut app, &ctx, screen);
+        assert_eq!(
+            app.session.doc.get(rect).unwrap().blend(),
+            BlendMode::Screen
+        );
+        assert_eq!(app.session.history.undo_depth(), depth + 1, "one step");
+        assert_eq!(
+            app.session
+                .history
+                .current_note_mut()
+                .map(|n| n.label.clone()),
+            Some("Blend · Screen".into())
+        );
+        assert_eq!(previewed(&app, rect), None, "nothing left previewing");
+    }
+
+    /// Leaving the rows puts the old mode back with the menu still open, and so
+    /// does Esc, which closes it.
+    /// flip: `blend_menu`'s no-row arm doing nothing → fails at "off the rows".
+    /// The Esc half has a second defence in `inspector_ui`, so that flip alone
+    /// leaves "the old mode back" green.
+    #[test]
+    fn leaving_the_rows_or_escape_takes_the_preview_back() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _, rect) = app(&ctx);
+        frame(&mut app, &ctx, Vec::new());
+        let out = frame(&mut app, &ctx, Vec::new());
+        let out = click(&mut app, &ctx, find(&out, "Normal"));
+        let multiply = find(&out, "Multiply");
+        hover(&mut app, &ctx, multiply);
+        assert_eq!(previewed(&app, rect), Some(BlendMode::Multiply), "fixture");
+        hover(&mut app, &ctx, egui::pos2(700.0, 1500.0));
+        assert!(
+            egui::Popup::is_id_open(&ctx, blend_menu_id()),
+            "a pointer move closes nothing"
+        );
+        assert_eq!(previewed(&app, rect), None, "off the rows");
+        hover(&mut app, &ctx, multiply);
+        assert_eq!(previewed(&app, rect), Some(BlendMode::Multiply), "back on");
+        frame(&mut app, &ctx, vec![escape()]);
+        frame(&mut app, &ctx, Vec::new());
+        assert_eq!(previewed(&app, rect), None, "the old mode back");
+        assert_eq!(
+            app.session.doc.get(rect).unwrap().blend(),
+            BlendMode::Normal
+        );
+    }
+
+    /// Taking the hover preview back leaves a live session's own preview drawn,
+    /// and focus mode, which hides the menu, takes the hover preview back.
+    /// flip: `end_blend_preview` calling `clear_preview` → fails at "the session's
+    /// preview stays".
+    #[test]
+    fn the_preview_goes_without_the_sessions_and_with_the_chrome() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _, rect) = app(&ctx);
+        frame(&mut app, &ctx, Vec::new());
+        let out = frame(&mut app, &ctx, Vec::new());
+        app.session.set_session_preview(
+            &Transaction(vec![Operation::SetOpacity {
+                id: rect,
+                opacity: 0.5,
+            }]),
+            None,
+        );
+        let out = click(&mut app, &ctx, find(&out, "Normal"));
+        let multiply = find(&out, "Multiply");
+        hover(&mut app, &ctx, multiply);
+        assert_eq!(previewed(&app, rect), Some(BlendMode::Multiply), "fixture");
+        hover(&mut app, &ctx, egui::pos2(700.0, 1500.0));
+        assert_eq!(previewed(&app, rect), None, "off the rows");
+        let opacity = |app: &MastikApp| {
+            app.session
+                .render_inputs()
+                .2
+                .get(rect)
+                .and_then(|o| o.opacity)
+        };
+        assert_eq!(opacity(&app), Some(0.5), "the session's preview stays");
+
+        hover(&mut app, &ctx, multiply);
+        assert_eq!(previewed(&app, rect), Some(BlendMode::Multiply), "back on");
+        // This rig draws the inspector whatever the mode, so the switch is read alone.
+        app.set_view_switch(crate::input::ViewSwitch::Focus, true);
+        assert_eq!(previewed(&app, rect), None, "focus mode takes it back");
+    }
+
+    /// Pass through is offered only to a frame or a group, and a group's header
+    /// reads it at the default.
+    #[test]
+    fn pass_through_is_offered_to_a_group_alone() {
+        let ctx = crate::theme::test_context();
+        let (mut app, group, _) = app(&ctx);
+        frame(&mut app, &ctx, Vec::new());
+        let out = frame(&mut app, &ctx, Vec::new());
+        let out = click(&mut app, &ctx, find(&out, "Normal"));
+        // The mode in use is lit, not ticked.
+        let ticks = out
+            .shapes
+            .iter()
+            .filter(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == icon::CHECK))
+            .count();
+        assert_eq!(ticks, 0, "a one-value menu wears no tick");
+        let pass = find(&out, "Pass through");
+        click(&mut app, &ctx, pass);
+        assert_eq!(
+            app.session.doc.get(group).unwrap().blend(),
+            BlendMode::PassThrough
+        );
+        let rect = app.session.selection.single().unwrap();
+        assert_eq!(
+            app.session.doc.get(rect).unwrap().blend(),
+            BlendMode::Normal,
+            "a dimmed row takes no click"
+        );
+        // Nor does it close the menu.
+        frame(&mut app, &ctx, vec![escape()]);
+
+        app.session.selection.set_one(group);
+        frame(&mut app, &ctx, Vec::new());
+        let out = frame(&mut app, &ctx, Vec::new());
+        let out = click(&mut app, &ctx, find(&out, "Pass through"));
+        click(&mut app, &ctx, find(&out, "Normal"));
+        assert_eq!(
+            app.session.doc.get(group).unwrap().blend(),
+            BlendMode::Normal
+        );
+    }
+
+    /// `Shift`+`5` sets Screen in one step and says so; `Shift`+`3` puts each
+    /// layer's default back, Pass through on the group and Normal on the rect.
+    #[test]
+    fn the_chords_set_a_mode_and_three_restores_each_default() {
+        let ctx = crate::theme::test_context();
+        let (mut app, group, rect) = app(&ctx);
+        app.session.selection.set(vec![group]);
+        app.blend_chord(5);
+        assert_eq!(
+            app.session.doc.get(group).unwrap().blend(),
+            BlendMode::Screen
+        );
+        assert_eq!(app.session.status().text, "Screen");
+        assert_eq!(
+            app.session
+                .history
+                .current_note_mut()
+                .map(|n| n.label.clone()),
+            Some("Blend · Screen".into())
+        );
+        app.session.selection.set_one(rect);
+        app.blend_chord(8);
+        app.session.selection.set(vec![group]);
+        app.blend_chord(3);
+        assert_eq!(
+            app.session.doc.get(group).unwrap().blend(),
+            BlendMode::PassThrough
+        );
+        app.session.selection.set_one(rect);
+        app.blend_chord(3);
+        assert_eq!(
+            app.session.doc.get(rect).unwrap().blend(),
+            BlendMode::Normal
+        );
+    }
+}
