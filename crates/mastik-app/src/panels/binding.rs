@@ -4490,7 +4490,7 @@ mod tests {
     /// the list rather than appending; bound again, a chip retyped *3* lands 3
     /// wide, unbound, silent.
     ///
-    /// Flip, run: `commit_inner` without its `stroke_widths_cut` reading fails
+    /// Flip, run: `settle_edit` without its `stroke_widths_cut` reading fails
     /// *"and says so"* at `""`, the detach itself still green.
     #[test]
     fn a_stroke_width_binds_detaches_and_retypes() {

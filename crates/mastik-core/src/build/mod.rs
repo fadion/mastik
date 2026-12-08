@@ -27,6 +27,7 @@ mod clipboard;
 mod layout_holds;
 mod outline;
 mod paint;
+mod settle;
 mod structure;
 
 pub use arrange::*;
@@ -35,6 +36,7 @@ pub use clipboard::*;
 pub use layout_holds::*;
 pub use outline::*;
 pub use paint::*;
+pub use settle::{Settled, settle_edit, styles_detached};
 pub use structure::*;
 
 /// The local transform that puts `id` at `world`, given where its parent sits.

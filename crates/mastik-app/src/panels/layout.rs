@@ -3457,7 +3457,7 @@ mod tests {
     /// detaches.
     ///
     /// flip: `number_retype`'s `Limit` arm returning early → fails at *"the
-    /// typed min"*; `commit_inner`'s `limits_cut` left out of the status → fails
+    /// typed min"*; `settle_edit`'s `limits_cut` left out of the status → fails
     /// at *"and says so"*.
     #[test]
     fn a_min_width_binds_and_takes_a_number_back() {
