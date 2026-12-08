@@ -3,7 +3,7 @@
 //! file change, and *Update*, *Relink* and *Unlink*.
 //!
 //! The path is the document's, so untrusted: it is looked at and read only by
-//! the tokens link's rules (`tokens_import::local_path`, `read_linked`), and a
+//! the linked-file rules (`data::link::local_path`, `read_linked`), and a
 //! file's contents enter the document only on the user's click.
 
 use crate::app::MastikApp;
@@ -170,11 +170,11 @@ fn read_source_with(
     stop: &AtomicBool,
     between: impl FnOnce(),
 ) -> Result<Vec<Parsed>, String> {
-    let max = crate::tokens_import::MAX_READ;
+    let max = crate::data::link::MAX_READ;
     let (bytes, stat) = match source {
         Source::File(path) => {
             let stat = stat_of(&path);
-            (crate::tokens_import::read_linked_bytes(&path, max)?, stat)
+            (crate::data::link::read_linked_bytes(&path, max)?, stat)
         }
         Source::Bytes(b) if b.len() as u64 > max => {
             return Err(format!("larger than {} MB", max / (1024 * 1024)));
@@ -272,7 +272,7 @@ pub(crate) fn link_pill(ui: &mut egui::Ui, text: &str, tip: &str) -> bool {
 
 /// The stat a link stores: modified seconds and size.
 fn stat_of(path: &Path) -> Option<(u64, u64)> {
-    crate::tokens_import::on_disk(path)
+    crate::data::link::on_disk(path)
 }
 
 /// A link's file name, for the pill and the status line.
@@ -754,7 +754,7 @@ impl MastikApp {
         let hold = crate::ui::CardHold::Modal;
         let clicked_away =
             crate::ui::movable_canvas_card(ctx, "chart-import", canvas, W, hold, |ui| {
-                let (name, dirs) = crate::tokens_import::where_label(&t.path);
+                let (name, dirs) = crate::data::link::where_label(&t.path);
                 let place = match dirs.is_empty() || !t.linkable {
                     true => name,
                     false => format!("{name} \u{b7} {dirs}"),
@@ -1156,9 +1156,9 @@ impl MastikApp {
             let bytes = file.bytes.as_ref().map(|b| b.to_vec());
             if bytes
                 .as_ref()
-                .is_some_and(|b| b.len() as u64 > crate::tokens_import::MAX_READ)
+                .is_some_and(|b| b.len() as u64 > crate::data::link::MAX_READ)
             {
-                let max = crate::tokens_import::MAX_READ;
+                let max = crate::data::link::MAX_READ;
                 self.session.fail(format!(
                     "Cannot import {name}: larger than {} MB",
                     max / (1024 * 1024)
@@ -1179,7 +1179,7 @@ impl MastikApp {
         }
         // A browser drop's bytes, refused past the read limit before they are
         // copied, and parsed on the worker as a file is.
-        let max = crate::tokens_import::MAX_READ;
+        let max = crate::data::link::MAX_READ;
         let bytes = match (&file.path, &file.bytes) {
             (Some(_), _) => None,
             (None, Some(b)) if b.len() as u64 > max => {
@@ -1788,7 +1788,7 @@ mod tests {
         app.chart_import = None;
         let big = crate::import::Incoming {
             name: "big.csv".into(),
-            bytes: Some(vec![b'a'; crate::tokens_import::MAX_READ as usize + 1].into()),
+            bytes: Some(vec![b'a'; crate::data::link::MAX_READ as usize + 1].into()),
             path: None,
         };
         assert!(app.drop_chart_data(&big, "big.csv", None));

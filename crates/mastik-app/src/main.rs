@@ -113,6 +113,7 @@ mod contrast;
 #[cfg(test)]
 mod control_audit;
 mod cursor;
+mod data;
 mod distort;
 mod export;
 mod expr;
@@ -787,7 +788,7 @@ fn run_tokens_import(
     let doc = mastik_core::io::load(&bytes).map_err(|e| format!("cannot load {file}: {e}"))?;
     let text = std::fs::read(tokens)
         .map_err(|e| e.to_string())
-        .and_then(tokens_import::tokens_text)
+        .and_then(data::link::tokens_text)
         .map_err(|e| format!("cannot read {tokens}: {e}"))?;
     let mut s = session::EditorSession::new();
     s.adopt_document(doc, None);

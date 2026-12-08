@@ -423,7 +423,7 @@ pub(crate) fn beside_path(dir: &Path, cell: &str) -> Option<PathBuf> {
         )
     });
     let path = dir.join(&rel);
-    (plain && crate::tokens_import::local_path(&path)).then_some(path)
+    (plain && crate::data::link::local_path(&path)).then_some(path)
 }
 
 /// [`read_pictures`] over table rows `rows`: every row for an export, which
@@ -465,7 +465,7 @@ pub(crate) fn read_pictures_in(
                 continue;
             };
             let shown = crate::app::image_name(&path);
-            let max = crate::tokens_import::MAX_READ;
+            let max = crate::data::link::MAX_READ;
             if size > max {
                 let why = format!("“{shown}” is larger than {} MB", max / (1024 * 1024));
                 refuse(&path, why);

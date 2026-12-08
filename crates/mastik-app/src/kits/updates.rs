@@ -135,19 +135,6 @@ pub(crate) const LIST_MAX_H: f32 = 400.0;
 /// padding — taken from the room below the pill before the list's cap.
 const POP_CHROME_H: f32 = 130.0;
 
-/// A file's modification time, in the scan's whole seconds, and its size — what
-/// the library scan read of it (`library::scan`), so the two compare. `None`
-/// when it cannot be read.
-fn on_disk(path: &std::path::Path) -> Option<(u64, u64)> {
-    let m = std::fs::metadata(path).ok()?;
-    let modified = m
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_secs());
-    Some((modified, m.len()))
-}
-
 impl MastikApp {
     /// Bring the update pill when a kit this document uses publishes while
     /// it is open: checked every [`WATCH_EVERY`] seconds and whenever the window
@@ -185,7 +172,8 @@ impl MastikApp {
                 continue;
             };
             let read = self.library.entry_at(&k.path).map(|e| (e.modified, e.size));
-            stale |= on_disk(&k.path) != read;
+            // The stat in the scan's whole seconds, so the two compare.
+            stale |= crate::data::link::stat(&k.path) != read;
         }
         if stale {
             self.library.refresh();

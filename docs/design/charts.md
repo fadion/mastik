@@ -1243,7 +1243,7 @@ window the name opens for typing, the next thing to write.
   as *Changed*, and the box's *First row is the header* choice, which *Update* reads the file
   with (`header` absent from the file when `None`: a canvas drop, guessed on each read). The table is always the document's own copy, so a chart whose file is gone still
   draws. **The path is the document's, so untrusted**: the tokens link's rules hold
-  (`styles-variables.md`, *A linked file*; `tokens_import::read_linked`) — absolute, on a local
+  (`styles-variables.md`, *A linked file*; `data::link::read_linked`) — absolute, on a local
   drive, a regular file of at most 16 MB. The file is read and parsed on a worker
   (`chart_import::ChartRead`, one at a time, a later read replacing the pending one, which stops
   before its next parse) for every door: *Import…*, a file dropped on a chart or on bare canvas,
