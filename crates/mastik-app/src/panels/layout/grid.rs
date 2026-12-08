@@ -326,7 +326,8 @@ fn converted(t: &Track, k: Kind) -> Track {
     }
 }
 
-/// What a [`breadth_field`] did this frame — [`SizeEdit`]'s shape for a track.
+/// What a [`breadth_field`] did this frame — [`SizeEdit`](super::size::SizeEdit)'s
+/// shape for a track.
 struct BreadthEdit {
     resp: egui::Response,
     picked: Option<TrackBreadth>,
