@@ -30,6 +30,8 @@ mod clipboard;
 mod commit;
 mod frame;
 mod lifecycle;
+mod modals;
+pub(crate) use modals::Modals;
 mod popovers;
 pub(crate) use popovers::InspectorPopovers;
 mod state;
@@ -862,10 +864,6 @@ pub struct MastikApp {
     pub(crate) presenting: Option<crate::present::Presenting>,
     /// A prototype being played (`player.rs`), wherever it shows.
     pub(crate) playing: Option<Box<crate::player::Playing>>,
-    /// Play asked for, held while its scripts are shown first.
-    pub(crate) play_disclosure: Option<crate::player::Owed>,
-    /// The prototype's export card, while open (`prototype_export.rs`).
-    pub(crate) proto_export: Option<crate::prototype_export::ExportCard>,
     /// In-progress annotation edit in the identity card; commits once, on defocus.
     pub(crate) annotation_edit: Option<crate::ui::Draft<NodeId>>,
     /// System and web fonts, loaded into core on demand.
@@ -933,15 +931,10 @@ pub struct MastikApp {
     /// The onion skin's copies as last built, with what they were built from
     /// (`MastikApp::onion_ghosts`).
     pub(crate) onion: Option<crate::motion::Onion>,
-    /// Set when the window manager asked to close and there are unsaved edits.
-    pub(crate) confirming_close: bool,
+    /// The modal cards' open state (`MastikApp::dialog_is_up`).
+    pub(crate) modals: Modals,
     /// The open documents' tabs (`crate::tabs`).
     pub(crate) tabs: crate::tabs::Tabs,
-    /// The tabs whose close is waiting on the *Unsaved changes* card.
-    pub(crate) closing_tabs: Vec<crate::tabs::TabId>,
-    /// A set's value the user asked to delete while variants use it, until the
-    /// confirmation modal is answered.
-    pub(crate) deleting_value: Option<crate::panels::ValueDelete>,
     /// The selection the inspector last drew while one of its fields held the keyboard,
     /// kept until that field lets go so a click elsewhere commits what was typed
     /// ([`Self::inspector_panel`]).
@@ -1039,8 +1032,6 @@ pub struct MastikApp {
     pub(crate) unused_cache: std::cell::RefCell<crate::pictures::Unused>,
     /// *Apply crop* on its worker (`MastikApp::poll_pictures` lands it).
     pub(crate) picture_job: Option<crate::pictures::PictureJob>,
-    /// *Reduce picture…*'s card, while it is open.
-    pub(crate) reduce: Option<crate::pictures::ReduceCard>,
     /// The retouch mode, while a picture is being healed or cloned
     /// (`crate::retouch`).
     pub(crate) retouch: Option<crate::retouch::Retouch>,
@@ -1051,8 +1042,6 @@ pub struct MastikApp {
     /// Settings that outlive the session. Held rather than re-read, because the export
     /// panel asks every frame.
     pub(crate) prefs: crate::prefs::Prefs,
-    /// The Settings modal's staged edits (`crate::settings`); `Some` is the modal open.
-    pub(crate) settings: Option<crate::settings::Settings>,
     /// The Settings tab shown last this run, which the modal opens on.
     pub(crate) settings_tab: crate::settings::SettingsTab,
     /// The Export panel's view state (`crate::panels::export`).
@@ -1155,8 +1144,6 @@ pub struct MastikApp {
     pub(crate) command_bar: Option<crate::command::Bar>,
     /// The script editor and its run form, for the session (`crate::command::editor`).
     pub(crate) scripts: crate::command::editor::Scripts,
-    /// The open shortcut cheatsheet (`crate::cheatsheet`); a modal on either screen.
-    pub(crate) cheatsheet: Option<crate::cheatsheet::Cheatsheet>,
     /// A card a palette row asked to show: the inspector opens it and scrolls to it
     /// on the next frame it draws it, then clears this.
     pub(crate) reveal_card: Option<crate::panels::Card>,
@@ -1211,8 +1198,6 @@ pub struct MastikApp {
     pub(crate) clean_up: Option<crate::clean_up_box::CleanUpBox>,
     /// The Fill with content box, while it is open (`fill_box.rs`).
     pub(crate) fill_content: Option<crate::fill_box::FillBox>,
-    /// The design tokens review, while it is open (`tokens_import.rs`).
-    pub(crate) tokens_import: Option<crate::tokens_import::TokensImport>,
     /// The chart data window, the import box and the linked files (`crate::data`).
     pub(crate) charts: crate::data::ChartUi,
     /// A *Row* list whose row a table edit deleting rows moved onto another
@@ -1236,8 +1221,6 @@ pub struct MastikApp {
     pub(crate) brush: crate::apply_brush::BrushCard,
     /// *Warp…*'s envelope while it is open (`crate::warp`).
     pub(crate) warp: Option<crate::warp::WarpSession>,
-    /// *Trace image…*'s card while it is open (`crate::trace`).
-    pub(crate) trace: Option<crate::trace::TraceCard>,
     /// The path bar's mirror flyout is open (`crate::mirror`).
     pub(crate) mirror_open: bool,
     /// The mirror axes' grab pills as last painted (`crate::mirror::Grips`).
@@ -1704,12 +1687,10 @@ impl MastikApp {
             timeline_front: false,
             space_tap: None,
             onion: None,
-            confirming_close: false,
+            modals: Modals::default(),
             // The starter document in a tab of its own; `open_at_launch` starts
             // the window with none.
             tabs: crate::tabs::Tabs::with_active(),
-            closing_tabs: Vec::new(),
-            deleting_value: None,
             inspector_hold: None,
             canvas_px: (1, 1),
             canvas_ppp: 1.0,
@@ -1770,7 +1751,6 @@ impl MastikApp {
             palette: None,
             command_bar: None,
             scripts: Default::default(),
-            cheatsheet: None,
             reveal_card: None,
             cards_drawn: Vec::new(),
             transform_card: None,
@@ -1790,7 +1770,6 @@ impl MastikApp {
             batch_rename: None,
             clean_up: None,
             fill_content: None,
-            tokens_import: None,
             charts: Default::default(),
             list_row_moved: None,
             find: Default::default(),
@@ -1801,7 +1780,6 @@ impl MastikApp {
             blend: Default::default(),
             brush: Default::default(),
             warp: None,
-            trace: None,
             mirror_open: false,
             mirror_grips: Default::default(),
             edit_mirror: None,
@@ -1829,11 +1807,9 @@ impl MastikApp {
             crop_aspect: Default::default(),
             unused_cache: Default::default(),
             picture_job: None,
-            reduce: None,
             retouch: None,
             stroke_sides_open: Vec::new(),
             prefs,
-            settings: None,
             settings_tab: Default::default(),
             export: Default::default(),
             feature_filter: String::new(),
@@ -1866,8 +1842,6 @@ impl MastikApp {
             window_focused: true,
             presenting: None,
             playing: None,
-            play_disclosure: None,
-            proto_export: None,
         }
     }
 }
@@ -2170,14 +2144,14 @@ impl MastikApp {
                 self.make_kit()
             }
             Action::KitsUsed if self.verb_refusal(crate::menu::Item::KitsUsed).is_none() => {
-                self.kits.used_open = true
+                self.modals.kits_used = true
             }
             Action::StopSharingKit
                 if self
                     .verb_refusal(crate::menu::Item::StopSharingKit)
                     .is_none() =>
             {
-                self.kits.unsharing_kit = Some(None);
+                self.modals.unsharing_kit = Some(None);
             }
             Action::IconPack => {
                 if let Some(on) = self.shared_kit().map(|k| k.icons) {
@@ -2186,9 +2160,9 @@ impl MastikApp {
             }
             Action::MakeKit | Action::KitsUsed | Action::StopSharingKit => {}
             Action::ShowInLibrary => self.go_to_dashboard(),
-            Action::VersionHistory => self.versions.open = true,
+            Action::VersionHistory => self.modals.versions = true,
             Action::CompareVersion => {
-                self.versions.open = true;
+                self.modals.versions = true;
                 self.versions.compare = true;
             }
             Action::SaveNamedVersion => self.save_named_version(),
@@ -2657,7 +2631,13 @@ impl MastikApp {
             return true;
         }
         // And a warp envelope's corner or bend handle, and the trace card's divider.
-        if self.cancel_warp_grab() || self.trace.as_mut().is_some_and(|t| t.cancel_divider()) {
+        if self.cancel_warp_grab()
+            || self
+                .modals
+                .trace
+                .as_mut()
+                .is_some_and(|t| t.cancel_divider())
+        {
             self.gesture_cancelled = true;
             ctx.stop_dragging();
             return true;
@@ -2716,7 +2696,7 @@ impl MastikApp {
         }
         // And the Settings modal's scrubbed numbers.
         if let Some(scrubbed) = self.in_flight.settings_scrub.take()
-            && let Some(settings) = &mut self.settings
+            && let Some(settings) = &mut self.modals.settings
         {
             settings.restore(scrubbed);
         }
@@ -2751,7 +2731,7 @@ impl MastikApp {
             self.restore_warp_bend(bend);
         }
         if let Some(n) = self.in_flight.trace_scrub.take()
-            && let Some(card) = &mut self.trace
+            && let Some(card) = &mut self.modals.trace
         {
             card.restore(n);
         }
@@ -3930,25 +3910,10 @@ impl MastikApp {
     /// every popover and take `Escape` before one (`ui::keep_modal_escape`), where
     /// the publish popover, a top-bar dropdown, takes it as a popover.
     fn dialog_is_up(&self) -> bool {
-        self.settings.is_some()
-            || self.play_disclosure.is_some()
-            || self.proto_export.is_some()
-            || self.confirming_close
-            || !self.closing_tabs.is_empty()
+        self.modals.any()
             || self.session.clash == crate::session::Clash::Ask
             || !self.recovery.pending.is_empty()
-            || self.deleting_value.is_some()
             || self.doc_now.pages.deleting.is_some()
-            || self.kits.making_local.is_some()
-            || self.kits.used_open
-            || self.versions.open
-            || self.kits.making_all_local.is_some()
-            || self.kits.unsharing_kit.is_some()
-            || self.cheatsheet.is_some()
-            || self.tokens_import.is_some()
-            || self.charts.import.is_some()
-            || self.trace.is_some()
-            || self.reduce.is_some()
             || self.scripts.modal_up()
     }
 
@@ -6958,7 +6923,7 @@ mod library_wiring_tests {
         app.watch_disk_at(0.0, true);
         app.session.disk = stamp;
         app.watch_disk_at(1.0, false);
-        app.versions.open = true;
+        app.modals.versions = true;
         assert!(app.modal_is_up(), "the fixture: a modal");
         app.watch_disk_at(2.0, true);
         assert_ne!(
@@ -6966,7 +6931,7 @@ mod library_wiring_tests {
             Some("Theirs"),
             "held off under the modal"
         );
-        app.versions.open = false;
+        app.modals.versions = false;
         app.watch_disk_at(3.0, true);
         assert_eq!(
             app.session.doc.meta().name.as_deref(),
@@ -7912,7 +7877,7 @@ mod library_wiring_tests {
 
     /// A modal owns the keyboard: the gate in `MastikApp::frame_body` must
     /// cover every modal, since `egui_wants_keyboard_input()` is false for a modal of
-    /// buttons. The no-modal row is the positive control. flip: narrow the arm to `self.settings.is_some()` → fails at the
+    /// buttons. The no-modal row is the positive control. flip: narrow the arm to `self.modals.settings.is_some()` → fails at the
     /// `confirming_close` row
     #[test]
     fn every_modal_owns_the_keyboard_not_only_settings() {
@@ -7948,7 +7913,7 @@ mod library_wiring_tests {
             match modal {
                 "none" => {}
                 "settings" => app.toggle_settings(ctx, None),
-                "confirming_close" => app.confirming_close = true,
+                "confirming_close" => app.modals.confirming_close = true,
                 "recovery" => {
                     app.recovery
                         .pending
@@ -9875,7 +9840,7 @@ mod library_wiring_tests {
             app.doc_now.text.is_none() && app.session.is_dirty(),
             "committed for the question"
         );
-        assert!(app.confirming_close, "the question is put");
+        assert!(app.modals.confirming_close, "the question is put");
         assert!(
             app.tab_infos().iter().any(|t| t.dirty),
             "the card lists the document"
@@ -10189,7 +10154,7 @@ mod library_wiring_tests {
     /// Every close request cancels while the work is unsaved, not only the first;
     /// the title bar is not covered by the in-app modal, so a double ✕ sends two.
     ///
-    /// flip: putting the `&& !self.confirming_close` term back → fails at the second request's assertion
+    /// flip: putting the `&& !self.modals.confirming_close` term back → fails at the second request's assertion
     #[test]
     fn a_second_close_request_cancels_too() {
         let ctx = crate::theme::test_context();
@@ -10216,7 +10181,7 @@ mod library_wiring_tests {
         app.session.mark_unsaved();
 
         assert!(close_request(&ctx, &mut app), "the first ✕ cancels");
-        assert!(app.confirming_close, "and raises the card");
+        assert!(app.modals.confirming_close, "and raises the card");
         assert!(
             close_request(&ctx, &mut app),
             "and so does the second, taken while the card is still up"
@@ -10305,7 +10270,7 @@ mod library_wiring_tests {
             let settled = kids(&app);
             match arm {
                 0 => app.toggle_settings(&ctx, None),
-                1 => app.confirming_close = true,
+                1 => app.modals.confirming_close = true,
                 _ => app
                     .recovery
                     .pending
@@ -10683,14 +10648,17 @@ mod library_wiring_tests {
         let mut app = app_at(&ctx, root.clone());
         app.save_file(false);
         app.session.mark_unsaved();
-        app.confirming_close = true;
+        app.modals.confirming_close = true;
         app.tool = crate::tools::Tool::Rect;
 
         // `should_close` needs the card's `Area` to exist.
         whole_frame(&ctx, &mut app, Vec::new());
         whole_frame(&ctx, &mut app, vec![escape()]);
 
-        assert!(!app.confirming_close, "the card took the key as *Cancel*");
+        assert!(
+            !app.modals.confirming_close,
+            "the card took the key as *Cancel*"
+        );
         assert_eq!(
             app.tool,
             crate::tools::Tool::Rect,
@@ -10734,7 +10702,7 @@ mod library_wiring_tests {
         });
 
         assert!(
-            app.confirming_close,
+            app.modals.confirming_close,
             "the ✕ raised the card from behind the library"
         );
         assert!(
@@ -11037,11 +11005,14 @@ mod library_wiring_tests {
         let root = temp_root("close-walk");
         let mut app = app_at(&ctx, root.clone());
         app.save_file(false);
-        app.confirming_close = true;
+        app.modals.confirming_close = true;
 
         app.go_to_dashboard();
 
-        assert!(!app.confirming_close, "the question left with the editor");
+        assert!(
+            !app.modals.confirming_close,
+            "the question left with the editor"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

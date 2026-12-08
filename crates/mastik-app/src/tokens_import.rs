@@ -313,7 +313,7 @@ impl MastikApp {
             why_not: None,
         };
         t.why_not = self.tokens_why_not(&t);
-        self.tokens_import = Some(t);
+        self.modals.tokens_import = Some(t);
     }
 
     /// Whether a compare holds the document read-only, saying so: the guard for
@@ -457,7 +457,7 @@ impl MastikApp {
     /// Draw the open review and answer its keys and clicks. A modal with a clear
     /// backdrop, as batch rename's: a click outside or `Escape` cancels.
     pub(crate) fn tokens_import_ui(&mut self, ctx: &egui::Context, canvas: egui::Rect) {
-        let Some(mut t) = self.tokens_import.take() else {
+        let Some(mut t) = self.modals.tokens_import.take() else {
             return;
         };
         if ui::modal_escaped(ctx) {
@@ -504,7 +504,7 @@ impl MastikApp {
                 self.commit_tokens_import(&t);
                 ctx.request_repaint();
             }
-            _ => self.tokens_import = Some(t),
+            _ => self.modals.tokens_import = Some(t),
         }
     }
 }
@@ -1075,7 +1075,7 @@ mod tests {
 
     /// Apply the open review as its boxes stand.
     fn apply(app: &mut MastikApp) {
-        let t = app.tokens_import.take().expect("the review is open");
+        let t = app.modals.tokens_import.take().expect("the review is open");
         assert_eq!(t.why_not, None);
         app.commit_tokens_import(&t);
     }
@@ -1087,7 +1087,7 @@ mod tests {
         let (_ctx, mut app) = app();
         let path = temp_file("apply", FILE);
         app.open_tokens_import(path.clone(), false);
-        let t = app.tokens_import.as_ref().expect("opened");
+        let t = app.modals.tokens_import.as_ref().expect("opened");
         let names: Vec<&str> = t.review.rows.iter().map(|r| r.name.as_str()).collect();
         assert!(
             names.contains(&"brand.500") && names.contains(&"space.gutter"),
@@ -1127,7 +1127,7 @@ mod tests {
         let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.watch_tokens(ui.ctx()));
         assert_eq!(app.tokens_watch.changes, 1);
         app.open_linked_tokens();
-        let t = app.tokens_import.as_ref().expect("opened");
+        let t = app.modals.tokens_import.as_ref().expect("opened");
         assert!(t.from_link);
         let names: Vec<&str> = t.review.rows.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["space.gutter"]);
@@ -1214,7 +1214,7 @@ mod tests {
         for _ in 0..4 {
             frame(&mut app, vec![]);
         }
-        assert!(app.tokens_import.is_some(), "still open");
+        assert!(app.modals.tokens_import.is_some(), "still open");
         let escape = egui::Event::Key {
             key: egui::Key::Escape,
             physical_key: None,
@@ -1223,7 +1223,7 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         };
         frame(&mut app, vec![escape]);
-        assert!(app.tokens_import.is_none());
+        assert!(app.modals.tokens_import.is_none());
         assert!(app.session.doc.variables().is_empty(), "nothing applied");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
@@ -1308,7 +1308,7 @@ mod tests {
         assert!(app.session.doc.variables().is_empty(), "applies nothing");
 
         // The control: with nothing focused, Enter applies.
-        app.tokens_import = None;
+        app.modals.tokens_import = None;
         ctx.memory_mut(|m| m.surrender_focus(m.focused().unwrap_or(egui::Id::NULL)));
         app.open_tokens_import(path.clone(), false);
         for _ in 0..3 {
@@ -1328,7 +1328,7 @@ mod tests {
         let (ctx, mut app) = app();
         let path = temp_file("tab", FILE);
         app.open_tokens_import(path.clone(), false);
-        let mut t = app.tokens_import.take().expect("opened");
+        let mut t = app.modals.tokens_import.take().expect("opened");
         assert!(t.linkable, "the box is drawn");
         let frame = |t: &mut TokensImport, events: Vec<egui::Event>| {
             let input = egui::RawInput {
@@ -1404,7 +1404,7 @@ mod tests {
             boxed.top() + 40.0 + 34.0 + 1.0 + 28.0 + 12.0,
         );
         let groups: HashSet<String> = {
-            let t = app.tokens_import.as_ref().unwrap();
+            let t = app.modals.tokens_import.as_ref().unwrap();
             t.review
                 .rows
                 .iter()
@@ -1414,7 +1414,7 @@ mod tests {
         };
         assert!(groups.len() >= 2, "the fixture has groups: {groups:?}");
         let first = {
-            let t = app.tokens_import.as_ref().unwrap();
+            let t = app.modals.tokens_import.as_ref().unwrap();
             t.review
                 .rows
                 .iter()
@@ -1437,7 +1437,8 @@ mod tests {
                 frame(app, vec![], none);
             }
         };
-        let collapsed = |app: &MastikApp| app.tokens_import.as_ref().unwrap().collapsed.clone();
+        let collapsed =
+            |app: &MastikApp| app.modals.tokens_import.as_ref().unwrap().collapsed.clone();
         click(&mut app, none);
         assert_eq!(
             collapsed(&app),
@@ -1461,7 +1462,11 @@ mod tests {
             ..Default::default()
         };
         let _ = ctx.run_ui(input, |ui| app.take_dropped_images(ui.ctx()));
-        let t = app.tokens_import.as_ref().expect("the review opened");
+        let t = app
+            .modals
+            .tokens_import
+            .as_ref()
+            .expect("the review opened");
         assert!(!t.linkable && !t.link);
     }
 
@@ -1471,7 +1476,7 @@ mod tests {
         let (_ctx, mut app) = app();
         let path = temp_file("refuse", "{ \"a\": 1 }");
         app.open_tokens_import(path.clone(), false);
-        assert!(app.tokens_import.is_none());
+        assert!(app.modals.tokens_import.is_none());
         assert_eq!(
             app.session.status().text,
             "“tokens.json” is not design tokens: a: a group or token must be an object"

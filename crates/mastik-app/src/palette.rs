@@ -2232,7 +2232,10 @@ pub(crate) mod tests {
             pass(&ctx, &mut app, vec![key(k, shift_ctrl)], shift_ctrl);
             pass(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
             assert!(app.palette.is_none(), "{spelling}: the palette closed");
-            assert!(app.cheatsheet.is_some(), "{spelling}: the sheet opened");
+            assert!(
+                app.modals.cheatsheet.is_some(),
+                "{spelling}: the sheet opened"
+            );
         }
     }
 

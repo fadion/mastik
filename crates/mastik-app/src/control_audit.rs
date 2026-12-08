@@ -1092,7 +1092,7 @@ fn with_versions(app: &mut MastikApp, scratch: &std::path::Path) {
     assert!(app.save_file(true), "fixture: filed and pinned");
     assert!(app.pin_saved_version().is_some(), "fixture: a second pin");
     assert_eq!(app.document_versions().len(), 2, "fixture: two rows");
-    app.versions.open = true;
+    app.modals.versions = true;
 }
 
 /// The centre of the text `label` painted in the inspector's column.
@@ -2264,7 +2264,7 @@ fn sweep_on(theme: Theme) {
         a.session.selection.set_one(id);
     }
     let found = opened(&ctx, &mut app, |_, a| a.open_trace());
-    assert!(app.trace.is_some(), "the trace card opened");
+    assert!(app.modals.trace.is_some(), "the trace card opened");
     check("trace card", app, found);
     // *Reduce picture…* on a large picture drawn small: its size and format
     // dropdowns, the quality field and the foot. Its bytes do not decode, so the
@@ -2293,7 +2293,7 @@ fn sweep_on(theme: Theme) {
         ]))
         .expect("a picture fill");
     let found = opened(&ctx, &mut app, |_, a| a.open_reduce(id, picture));
-    assert!(app.reduce.is_some(), "the reduce card opened");
+    assert!(app.modals.reduce.is_some(), "the reduce card opened");
     check("reduce card", app, found);
     let mut app = with_a_set(&ctx);
     let found = inspector(&ctx, &mut app);
@@ -2431,7 +2431,10 @@ fn sweep_on(theme: Theme) {
     let mut app = with_a_rect(&ctx);
     let file = tokens.clone();
     let found = opened(&ctx, &mut app, |_, a| a.open_tokens_import(file, false));
-    assert!(app.tokens_import.is_some(), "the tokens review opened");
+    assert!(
+        app.modals.tokens_import.is_some(),
+        "the tokens review opened"
+    );
     check("tokens import", app, found);
     // The assets browser with nothing switched on: its tabs, search and the
     // empty state's button.

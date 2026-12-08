@@ -219,14 +219,14 @@ mod tests {
         assert!(app.save_file(false), "the user saved");
         app.library.refresh();
 
-        app.kits.unsharing_kit = Some(Some(k.path.clone()));
+        app.modals.unsharing_kit = Some(Some(k.path.clone()));
         let _ = ctx.run_ui(Default::default(), |_| app.stop_sharing_dialog(&ctx));
         let users = app.kits.users.as_mut().expect("the count started");
         assert_eq!(users.kit, kit);
         users.settle();
         assert_eq!(users.count, Some(1), "only the kit's users");
 
-        app.kits.unsharing_kit = None;
+        app.modals.unsharing_kit = None;
         let _ = ctx.run_ui(Default::default(), |_| app.stop_sharing_dialog(&ctx));
         assert!(app.kits.users.is_none(), "dropped with the dialog");
         let _ = std::fs::remove_dir_all(&dir);

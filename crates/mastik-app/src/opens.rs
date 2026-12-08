@@ -84,7 +84,7 @@ mod tests {
         // The one headless app that takes the queue, so no other test's frame
         // drains it.
         app.os_opens = true;
-        app.confirming_close = true;
+        app.modals.confirming_close = true;
         pending().push(path.clone());
         raise();
         let out = crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
@@ -114,7 +114,7 @@ mod tests {
         );
         assert_ne!(app.session.path.as_deref(), Some(path.as_path()));
 
-        app.confirming_close = false;
+        app.modals.confirming_close = false;
         let _ = crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
         assert!(pending().is_empty(), "taken");
         assert_eq!(

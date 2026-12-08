@@ -452,7 +452,7 @@ impl MastikApp {
             Opened::Editor if self.picking() => Lead::Navigate,
             Opened::Editor => Lead::None,
         };
-        self.cheatsheet = Some(Cheatsheet {
+        self.modals.cheatsheet = Some(Cheatsheet {
             filter: String::new(),
             first,
             just_opened: true,
@@ -462,14 +462,14 @@ impl MastikApp {
 
     /// Draw the open sheet and close it the ways a modal closes, plus its chord.
     pub(crate) fn cheatsheet_ui(&mut self, ctx: &egui::Context) {
-        let Some(sheet) = self.cheatsheet.as_mut() else {
+        let Some(sheet) = self.modals.cheatsheet.as_mut() else {
             return;
         };
         // The chord again closes, as it toggles the palette. Not on the opening
         // frame, which drew the sheet after the door that read the same press.
         let opening = std::mem::take(&mut sheet.just_opened);
         if !opening && crate::input::cheatsheet_chord(ctx) {
-            self.cheatsheet = None;
+            self.modals.cheatsheet = None;
             return;
         }
         let query: Vec<String> = sheet
@@ -583,7 +583,7 @@ impl MastikApp {
             crate::ui::hold_tab(ui);
         });
         if closed || modal.should_close() {
-            self.cheatsheet = None;
+            self.modals.cheatsheet = None;
         }
     }
 }
@@ -1064,11 +1064,14 @@ mod tests {
             }
             press(&mut app, Vec::new(), egui::Modifiers::NONE);
             press(&mut app, slash(), chord);
-            assert!(app.cheatsheet.is_some(), "stays open (library: {library})");
+            assert!(
+                app.modals.cheatsheet.is_some(),
+                "stays open (library: {library})"
+            );
             press(&mut app, Vec::new(), egui::Modifiers::NONE);
             press(&mut app, slash(), chord);
             assert!(
-                app.cheatsheet.is_none(),
+                app.modals.cheatsheet.is_none(),
                 "the chord again closes (library: {library})"
             );
         }
@@ -1206,7 +1209,7 @@ mod tests {
         }
         let full = card_rect(&ctx).height();
 
-        app.cheatsheet.as_mut().unwrap().filter = "group".into();
+        app.modals.cheatsheet.as_mut().unwrap().filter = "group".into();
         for _ in 0..4 {
             app_frame(&ctx, &mut app, size, Vec::new());
         }
@@ -1216,7 +1219,7 @@ mod tests {
             "the filter has to shrink the card ({filtered} of {full})"
         );
 
-        app.cheatsheet.as_mut().unwrap().filter.clear();
+        app.modals.cheatsheet.as_mut().unwrap().filter.clear();
         app_frame(&ctx, &mut app, size, Vec::new());
         app_frame(&ctx, &mut app, size, Vec::new());
         assert_eq!(card_rect(&ctx).height(), full);
@@ -1323,7 +1326,7 @@ mod tests {
         app_frame(&ctx, &mut app, size, vec![button(true)]);
         app_frame(&ctx, &mut app, size, vec![button(false)]);
         assert!(
-            app.cheatsheet.is_some(),
+            app.modals.cheatsheet.is_some(),
             "fixture: the click kept the sheet"
         );
         assert_eq!(
@@ -1348,7 +1351,7 @@ mod tests {
         };
         assert_eq!(content(&app).as_deref(), Some("hello"), "the text");
         app_frame(&ctx, &mut app, size, vec![key(egui::Key::Escape)]);
-        assert!(app.cheatsheet.is_none(), "Escape closed the sheet");
+        assert!(app.modals.cheatsheet.is_none(), "Escape closed the sheet");
         assert_eq!(
             content(&app).as_deref(),
             Some("hello"),

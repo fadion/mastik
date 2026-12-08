@@ -1181,7 +1181,7 @@ pub(crate) mod tests {
             let _ = ctx.run_ui(input, |ui| app.handle_close_request(ui.ctx()));
         };
         close(&mut app);
-        assert!(!app.confirming_close, "held, not asked");
+        assert!(!app.modals.confirming_close, "held, not asked");
         assert_eq!(
             app.session.status().text,
             "Apply or discard the retouch first"
@@ -1190,7 +1190,7 @@ pub(crate) mod tests {
         app.finish_retouch();
         assert!(app.any_unsaved(), "an encode pending counts");
         close(&mut app);
-        assert!(!app.confirming_close, "held while it encodes");
+        assert!(!app.modals.confirming_close, "held while it encodes");
         assert_eq!(app.session.status().text, crate::pictures::STILL_REWRITING);
     }
 

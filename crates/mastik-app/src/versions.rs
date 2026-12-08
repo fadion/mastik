@@ -24,12 +24,10 @@ use mastik_core::diff::Status;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// *Version history…*'s state on [`MastikApp`]: the card, its picks and the
-/// compare's canvases.
+/// *Version history…*'s state on [`MastikApp`]: the card's picks and the
+/// compare's canvases. Whether the card is open is [`crate::app::Modals::versions`].
 #[derive(Default)]
 pub(crate) struct VersionsUi {
-    /// *Version history…*, while it is open.
-    pub(crate) open: bool,
     /// The card was opened by *Compare with version…*, so its compare buttons are
     /// lit; cleared when it closes.
     pub(crate) compare: bool,
@@ -1121,7 +1119,7 @@ impl MastikApp {
             return self.session.fail(NOT_IN_LIBRARY);
         }
         if let Some(path) = self.pin_saved_version() {
-            self.versions.open = true;
+            self.modals.versions = true;
             self.versions.naming = Some(Naming {
                 path,
                 text: String::new(),
@@ -1205,7 +1203,7 @@ impl MastikApp {
 
     /// The *Version history* card, while it is open.
     pub(crate) fn version_history_dialog(&mut self, ctx: &egui::Context) {
-        if !self.versions.open {
+        if !self.modals.versions {
             self.versions.list = None;
             return;
         }
@@ -1429,7 +1427,7 @@ impl MastikApp {
             self.commit_version_name(n);
         }
         if leaving {
-            self.versions.open = false;
+            self.modals.versions = false;
             self.versions.compare = false;
             self.versions.pick = None;
             self.versions.opened = None;
@@ -1750,7 +1748,7 @@ mod tests {
         assert!(app.pin_saved_version().is_some(), "fixture: two pins");
         let versions = app.document_versions();
         assert_eq!(versions.len(), 2, "fixture: two rows");
-        app.versions.open = true;
+        app.modals.versions = true;
         let times =
             |drawn: Vec<(String, egui::Pos2)>| below_title(&drawn, |t| is_time(t) || t == "Now");
         let before = times(settled(&ctx, &mut app));
@@ -1777,7 +1775,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, root) = filed(&ctx, "note-baseline");
         assert!(app.save_file(true), "fixture: one pin");
-        app.versions.open = true;
+        app.modals.versions = true;
         settled(&ctx, &mut app);
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -1831,7 +1829,7 @@ mod tests {
         assert!(app.save_file(true), "fixture: a rectangle more");
         let versions = app.document_versions();
         assert_eq!(versions.len(), 3, "fixture: three rows");
-        app.versions.open = true;
+        app.modals.versions = true;
         let drawn: Vec<String> = settled(&ctx, &mut app)
             .into_iter()
             .map(|(t, _)| t)
@@ -1893,7 +1891,7 @@ mod tests {
         add_rect(&mut app, 0x53, "Chip");
         assert!(app.save_file(true), "fixture: the third");
         let versions = app.document_versions();
-        app.versions.open = true;
+        app.modals.versions = true;
         let saved = |drawn: &[(String, egui::Pos2)]| below_title(drawn, |t| t == "Saved");
         let before = saved(&settled(&ctx, &mut app));
         assert_eq!(before.len(), 3, "fixture: three rows");
@@ -1925,7 +1923,7 @@ mod tests {
         add_rect(&mut app, 0x57, "Chip");
         assert!(app.save_file(true), "fixture: the third");
         let versions = app.document_versions();
-        app.versions.open = true;
+        app.modals.versions = true;
         app.versions.opened = Some(Later::Version(versions[1].path.clone()));
         let drawn = settled(&ctx, &mut app);
         let restores =
@@ -1959,7 +1957,7 @@ mod tests {
         assert!(app.save_file(true), "fixture: the second");
         add_rect(&mut app, 0x55, "Chip");
         let versions = app.document_versions();
-        app.versions.open = true;
+        app.modals.versions = true;
         app.versions.opened = Some(Later::Version(versions[0].path.clone()));
         let drawn = settled(&ctx, &mut app);
         let (_, at) = drawn
@@ -1984,7 +1982,7 @@ mod tests {
             Some(versions[0].path.clone()),
             "the version standing for Now"
         );
-        assert!(!app.versions.open, "and the card closes");
+        assert!(!app.modals.versions, "and the card closes");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2003,7 +2001,7 @@ mod tests {
         // Unsaved work, so a compare with now would open too.
         add_rect(&mut app, 0x59, "Chip");
         let versions = app.document_versions();
-        app.versions.open = true;
+        app.modals.versions = true;
         let drawn = settled(&ctx, &mut app);
         let (_, saved) = drawn
             .iter()
@@ -2066,7 +2064,7 @@ mod tests {
         app.save_named_version();
         let versions = app.document_versions();
         assert_eq!(versions.len(), 1, "pinned whatever the preference says");
-        assert!(app.versions.open, "the card opens");
+        assert!(app.modals.versions, "the card opens");
         let field = egui::Id::unique(("version-name", &versions[0].path));
         card_frame(&ctx, &mut app, Vec::new());
         card_frame(&ctx, &mut app, Vec::new());
@@ -2089,7 +2087,7 @@ mod tests {
             "the name is kept"
         );
         assert!(app.versions.naming.is_none(), "the field closes");
-        assert!(app.versions.open, "and the card stays");
+        assert!(app.modals.versions, "and the card stays");
         assert!(
             drawn.iter().any(|t| t == "Sent to client"),
             "the row leads with it"
@@ -2116,9 +2114,9 @@ mod tests {
         card_frame(&ctx, &mut app, Vec::new());
         assert_eq!(store::version_label(&path), None, "nothing typed is kept");
         assert!(app.versions.naming.is_none(), "the field closes");
-        assert!(app.versions.open, "the card stays");
+        assert!(app.modals.versions, "the card stays");
         card_frame(&ctx, &mut app, vec![key(egui::Key::Escape)]);
-        assert!(!app.versions.open, "a second Escape closes it");
+        assert!(!app.modals.versions, "a second Escape closes it");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2134,7 +2132,7 @@ mod tests {
         assert!(app.save_file(true), "fixture: one pin");
         let path = app.document_versions()[0].path.clone();
         store::set_version_label(&path, "Acme pitch").unwrap();
-        app.versions.open = true;
+        app.modals.versions = true;
         crate::private::set(true);
         app.versions.naming = Some(Naming {
             path: path.clone(),
@@ -2171,7 +2169,7 @@ mod tests {
         let (mut app, root) = filed(&ctx, "read-once");
         assert!(app.save_file(true), "fixture: one pin");
         let path = app.document_versions()[0].path.clone();
-        app.versions.open = true;
+        app.modals.versions = true;
         card_frame(&ctx, &mut app, Vec::new());
         store::set_version_label(&path, "Behind the card").unwrap();
         let drawn = card_frame(&ctx, &mut app, Vec::new());
@@ -2186,7 +2184,7 @@ mod tests {
         });
         let drawn = card_frame(&ctx, &mut app, Vec::new());
         assert!(drawn.iter().any(|t| t == "Sent"), "read again: {drawn:?}");
-        app.versions.open = false;
+        app.modals.versions = false;
         card_frame(&ctx, &mut app, Vec::new());
         assert!(app.versions.list.is_none(), "dropped with the card");
         app.versions.diffs.settle();

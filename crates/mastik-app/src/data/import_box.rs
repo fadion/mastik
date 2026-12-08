@@ -332,7 +332,7 @@ impl MastikApp {
         else {
             return;
         };
-        self.charts.import = Some(ChartImport {
+        self.modals.chart_import = Some(ChartImport {
             chart: id,
             path,
             linkable,
@@ -352,7 +352,7 @@ impl MastikApp {
     pub(crate) fn open_table_import_box(&mut self, path: PathBuf, linkable: bool, parsed: Parsed) {
         let page = self.session.page;
         self.open_import_box(page, path, linkable, parsed);
-        if let Some(t) = &mut self.charts.import {
+        if let Some(t) = &mut self.modals.chart_import {
             t.table = true;
         }
     }
@@ -390,7 +390,7 @@ impl MastikApp {
                 (target, name, glyph, col)
             })
             .collect();
-        self.charts.import = Some(ChartImport {
+        self.modals.chart_import = Some(ChartImport {
             chart: instance,
             path,
             linkable,
@@ -518,7 +518,7 @@ impl MastikApp {
     /// The open box's Fill section as (property, column) pairs, for a test.
     #[cfg(test)]
     pub(crate) fn import_fill(&self) -> Option<Vec<(String, Option<String>)>> {
-        let l = self.charts.import.as_ref()?.list.as_ref()?;
+        let l = self.modals.chart_import.as_ref()?.list.as_ref()?;
         Some(l.rows.iter().map(|r| (r.1.clone(), r.3.clone())).collect())
     }
 
@@ -526,7 +526,7 @@ impl MastikApp {
     /// list*, for a test.
     #[cfg(test)]
     pub(crate) fn press_make_list(&mut self, property: &str, column: Option<&str>) {
-        let Some(mut t) = self.charts.import.take() else {
+        let Some(mut t) = self.modals.chart_import.take() else {
             return;
         };
         let Some(mut l) = t.list.take() else {
@@ -564,7 +564,7 @@ impl MastikApp {
     /// Draw the open box and answer its keys and clicks: a modal with a clear
     /// backdrop, as the tokens review's.
     pub(crate) fn chart_import_ui(&mut self, ctx: &egui::Context, canvas: egui::Rect) {
-        let Some(mut t) = self.charts.import.take() else {
+        let Some(mut t) = self.modals.chart_import.take() else {
             return;
         };
         if ui::modal_escaped(ctx) {
@@ -679,7 +679,7 @@ impl MastikApp {
             }
             return;
         }
-        self.charts.import = Some(t);
+        self.modals.chart_import = Some(t);
     }
 
     /// The linked files' state, `stat`ed every `kits::updates::WATCH_EVERY` and
@@ -1294,14 +1294,14 @@ mod tests {
         let path = temp_csv("link", "Category,Revenue,Units\nQ1,10,3\nQ2,12,4\n");
         app.open_chart_import(id, path.clone(), None);
         assert!(
-            app.charts.import.is_none(),
+            app.modals.chart_import.is_none(),
             "the file is read off the UI thread"
         );
         app.settle_chart_read();
-        assert!(app.charts.import.is_some(), "the box opened");
+        assert!(app.modals.chart_import.is_some(), "the box opened");
         pass(&ctx, &mut app, Vec::new());
         pass(&ctx, &mut app, vec![enter()]);
-        assert!(app.charts.import.is_none(), "Enter replaced the data");
+        assert!(app.modals.chart_import.is_none(), "Enter replaced the data");
         let chart = app.session.doc.get(id).and_then(|n| n.chart()).unwrap();
         assert_eq!(chart.table.rows.len(), 2);
         assert!(
@@ -1353,7 +1353,7 @@ mod tests {
         let id = *app.session.selection.ids().first().unwrap();
         app.open_chart_import(id, PathBuf::from(r"\\host\share\sales.csv"), None);
         app.settle_chart_read();
-        assert!(app.charts.import.is_none(), "a share is never read");
+        assert!(app.modals.chart_import.is_none(), "a share is never read");
     }
 
     /// The import box holds the keymap off: `Delete` while it is up leaves the
@@ -1373,7 +1373,7 @@ mod tests {
         let path = temp_csv("modal", "Category,Revenue\nQ1,10\n");
         app.open_chart_import(id, path.clone(), None);
         app.settle_chart_read();
-        assert!(app.charts.import.is_some(), "the box opened");
+        assert!(app.modals.chart_import.is_some(), "the box opened");
         pass(&ctx, &mut app, Vec::new());
         let delete = egui::Event::Key {
             key: egui::Key::Delete,
@@ -1404,7 +1404,7 @@ mod tests {
         let path = temp_csv("header", "Category,Revenue\nQ1,10\n");
         app.open_chart_import(id, path.clone(), None);
         app.settle_chart_read();
-        let t = app.charts.import.as_mut().expect("the box opened");
+        let t = app.modals.chart_import.as_mut().expect("the box opened");
         assert!(t.header, "the guess takes the first row as the header");
         t.header = false;
         t.read = table_io::read(&t.text, t.format, Some(false)).unwrap();
@@ -1512,7 +1512,7 @@ mod tests {
             let id = *app.session.selection.ids().first().unwrap();
             app.open_chart_import(id, path.clone(), None);
             app.settle_chart_read();
-            let t = app.charts.import.as_mut().expect("the box opened");
+            let t = app.modals.chart_import.as_mut().expect("the box opened");
             t.header = header;
             t.read = table_io::read(&t.text, t.format, Some(header)).unwrap();
             pass(&ctx, &mut app, Vec::new());
@@ -1605,11 +1605,11 @@ mod tests {
         let id = *app.session.selection.ids().first().unwrap();
         let bytes = b"Category,Revenue\nQ1,10\n".to_vec();
         app.open_chart_import(id, PathBuf::from("drop.csv"), Some(bytes));
-        assert!(app.charts.import.is_none(), "on the worker");
+        assert!(app.modals.chart_import.is_none(), "on the worker");
         app.settle_chart_read();
-        let t = app.charts.import.as_ref().expect("the box opened");
+        let t = app.modals.chart_import.as_ref().expect("the box opened");
         assert!(!t.linkable, "a browser drop has no path to link");
-        app.charts.import = None;
+        app.modals.chart_import = None;
         let big = crate::import::Incoming {
             name: "big.csv".into(),
             bytes: Some(vec![b'a'; crate::data::link::MAX_READ as usize + 1].into()),
@@ -1636,11 +1636,11 @@ mod tests {
         let path = temp_csv("stat", "Category,Revenue\nQ1,10\n");
         app.open_chart_import(id, path.clone(), None);
         app.settle_chart_read();
-        assert!(app.charts.import.is_some(), "the box opened");
+        assert!(app.modals.chart_import.is_some(), "the box opened");
         std::fs::write(&path, "Category,Revenue\nQ1,10\nQ2,12\nQ3,14\n").unwrap();
         pass(&ctx, &mut app, Vec::new());
         pass(&ctx, &mut app, vec![enter()]);
-        assert!(app.charts.import.is_none(), "Enter replaced the data");
+        assert!(app.modals.chart_import.is_none(), "Enter replaced the data");
         app.charts.watch.cadence.look_now();
         app.watch_chart_links(&ctx);
         assert_eq!(

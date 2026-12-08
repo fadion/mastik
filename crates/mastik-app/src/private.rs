@@ -679,8 +679,8 @@ mod leak {
             c,
             &mut app,
             "version history",
-            |app, _| app.versions.open = true,
-            |app| app.versions.open = false,
+            |app, _| app.modals.versions = true,
+            |app| app.modals.versions = false,
         ));
         found.extend(surface(
             c,
@@ -705,9 +705,9 @@ mod leak {
             "close confirmation",
             |app, _| {
                 app.session.mark_unsaved();
-                app.confirming_close = true;
+                app.modals.confirming_close = true;
             },
-            |app| app.confirming_close = false,
+            |app| app.modals.confirming_close = false,
         ));
         // Present mode's counter names the frame on show.
         found.extend(surface(
@@ -900,14 +900,14 @@ mod leak {
         one(
             &mut app,
             "kits used",
-            &|app, _| app.kits.used_open = true,
-            &|app| app.kits.used_open = false,
+            &|app, _| app.modals.kits_used = true,
+            &|app| app.modals.kits_used = false,
         );
         one(
             &mut app,
             "make local",
-            &|app, _| app.kits.making_local = Some(top),
-            &|app| app.kits.making_local = None,
+            &|app, _| app.modals.making_local = Some(top),
+            &|app| app.modals.making_local = None,
         );
         // The kit publishes again: the update pill's popover names the kit, and
         // its one kit's table opens on the components, named as layers are.

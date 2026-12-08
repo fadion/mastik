@@ -246,12 +246,12 @@ impl MastikApp {
             return;
         }
         let takes = self.front_takes().len();
-        if let Some(card) = self.proto_export.as_mut() {
+        if let Some(card) = self.modals.proto_export.as_mut() {
             card.output = output;
             card.video.take = takes.saturating_sub(1);
             return;
         }
-        self.proto_export = Some(ExportCard {
+        self.modals.proto_export = Some(ExportCard {
             output,
             settings: self.session.doc.play_export().clone(),
             downscale: Vec::new(),
@@ -290,7 +290,7 @@ impl MastikApp {
             ),
             Item::ExportPrototype => {
                 self.open_export(Output::Html);
-                if let Some(card) = self.proto_export.as_mut() {
+                if let Some(card) = self.modals.proto_export.as_mut() {
                     let all: Vec<FlowRef> = every_flow(&self.session.doc)
                         .into_iter()
                         .map(|(r, _)| r)
@@ -303,7 +303,7 @@ impl MastikApp {
             }
             Item::ExportFlowMap => {
                 self.open_export(Output::FlowMap);
-                if let Some(card) = self.proto_export.as_mut() {
+                if let Some(card) = self.modals.proto_export.as_mut() {
                     card.map_flows = vec![flow];
                 }
             }
@@ -313,7 +313,7 @@ impl MastikApp {
 
     /// The export card, while open.
     pub(crate) fn prototype_export_ui(&mut self, ctx: &egui::Context, canvas: egui::Rect) {
-        let Some(mut card) = self.proto_export.take() else {
+        let Some(mut card) = self.modals.proto_export.take() else {
             return;
         };
         let revision = self.session.revision();
@@ -424,7 +424,7 @@ impl MastikApp {
             }
         }
         if !close {
-            self.proto_export = Some(card);
+            self.modals.proto_export = Some(card);
         }
     }
 
@@ -739,7 +739,7 @@ impl MastikApp {
         let settings = card.settings.clone();
         let name = html_name(&self.session.doc, &settings, &self.export_stem());
         let Some(path) = self.ask_path("HTML file", "html", &name) else {
-            self.proto_export = Some(card);
+            self.modals.proto_export = Some(card);
             return;
         };
         if *self.session.doc.play_export() != settings {
@@ -967,10 +967,10 @@ mod tests {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.open_export(Output::FlowMap);
-        assert!(app.proto_export.is_none(), "no flow, no map");
+        assert!(app.modals.proto_export.is_none(), "no flow, no map");
         app.open_export(Output::Video);
         assert_eq!(
-            app.proto_export.as_ref().map(|c| c.output),
+            app.modals.proto_export.as_ref().map(|c| c.output),
             Some(Output::Video),
             "a video opens"
         );

@@ -1037,7 +1037,7 @@ impl MastikApp {
                 });
             if let Some((pi, vi)) = at {
                 (c.prop, c.value, c.name) = (pi, vi, value);
-                self.deleting_value = Some(c);
+                self.modals.deleting_value = Some(c);
             }
         }
         if select_all {
@@ -1058,7 +1058,7 @@ impl MastikApp {
     /// value that is no longer there by the time *Delete* is pressed deletes
     /// nothing.
     pub(crate) fn value_delete_confirmation(&mut self, ctx: &egui::Context) {
-        let Some(pending) = &self.deleting_value else {
+        let Some(pending) = &self.modals.deleting_value else {
             return;
         };
         let mut delete = false;
@@ -1100,7 +1100,7 @@ impl MastikApp {
         if modal.should_close() {
             cancel = true;
         }
-        if delete && let Some(p) = self.deleting_value.take() {
+        if delete && let Some(p) = self.modals.deleting_value.take() {
             let still = self
                 .session
                 .doc
@@ -1116,7 +1116,7 @@ impl MastikApp {
                 self.commit_edit(tx);
             }
         } else if cancel {
-            self.deleting_value = None;
+            self.modals.deleting_value = None;
         }
     }
 

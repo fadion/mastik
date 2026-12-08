@@ -283,7 +283,7 @@ impl MastikApp {
     /// Drawn in the top bar's `right_to_left` cluster, so it is added first to end
     /// up last.
     pub(crate) fn settings_button(&mut self, ui: &mut egui::Ui) {
-        let open = self.settings.is_some();
+        let open = self.modals.settings.is_some();
         if ui::icon_button_as(ui, icon::SLIDERS, SETTINGS_ROLE, open, true)
             .on_hover_text(crate::input::tip(
                 "Settings",
@@ -304,13 +304,13 @@ impl MastikApp {
     pub(crate) fn toggle_settings(&mut self, ctx: &egui::Context, tab: Option<SettingsTab>) {
         if let Some(tab) = tab {
             self.settings_tab = tab;
-            if self.settings.is_some() {
+            if self.modals.settings.is_some() {
                 return;
             }
         }
         // No scrub survives either way: there is nothing to wind back into.
         self.in_flight.settings_scrub = None;
-        self.settings = match self.settings {
+        self.modals.settings = match self.modals.settings {
             Some(_) => None,
             None => {
                 // Every tab is measured afresh: its rows may have changed since.
@@ -331,7 +331,7 @@ impl MastikApp {
     /// `MastikApp::frame_body`); otherwise an arrow key would nudge the
     /// selection behind the backdrop.
     pub(crate) fn settings_ui(&mut self, ctx: &egui::Context) {
-        let Some(mut draft) = self.settings.clone() else {
+        let Some(mut draft) = self.modals.settings.clone() else {
             return;
         };
         let mut saved = Settings::from_prefs(&self.prefs, &self.library.root);
@@ -438,9 +438,9 @@ impl MastikApp {
         });
 
         // The two colours are written through their paint slot, by the hex fields
-        // above and by the picker, into `self.settings`; the rest of the form into
+        // above and by the picker, into `self.modals.settings`; the rest of the form into
         // `draft`. Taken back before the draft is saved or written over them.
-        if let Some(live) = &self.settings {
+        if let Some(live) = &self.modals.settings {
             draft.canvas.guide_colour = live.canvas.guide_colour;
             draft.canvas.grid_ink = live.canvas.grid_ink;
             draft.canvas.frame_fill = live.canvas.frame_fill;
@@ -454,7 +454,7 @@ impl MastikApp {
 
         match decision {
             Some(Decision::Cancel) => {
-                self.settings = None;
+                self.modals.settings = None;
                 self.in_flight.settings_scrub = None;
             }
             Some(Decision::Save) => {
@@ -476,11 +476,11 @@ impl MastikApp {
                     });
                     self.apply_library_settings();
                 }
-                self.settings = None;
+                self.modals.settings = None;
                 self.in_flight.settings_scrub = None;
             }
             // Still open: keep whatever was typed into it this frame.
-            None => self.settings = Some(draft),
+            None => self.modals.settings = Some(draft),
         }
         // After the match, so a retry cannot race a Save that re-points the library.
         if retry {
@@ -749,7 +749,7 @@ impl MastikApp {
 
     /// The Settings draft's colour for `which`, or `None` while the modal is shut.
     pub(crate) fn pref_colour(&self, which: PrefColour) -> Option<mastik_core::peniko::Color> {
-        let mut canvas = self.settings.as_ref()?.canvas;
+        let mut canvas = self.modals.settings.as_ref()?.canvas;
         Some(*pref_colour_of(&mut canvas, which))
     }
 
@@ -763,7 +763,7 @@ impl MastikApp {
         let Some((_, colour)) = crate::panels::paint::stops_of(brush).first().copied() else {
             return false;
         };
-        let Some(settings) = self.settings.as_mut() else {
+        let Some(settings) = self.modals.settings.as_mut() else {
             return false;
         };
         let colour = match which {
@@ -975,7 +975,7 @@ impl MastikApp {
         if let Some(why) = landed.failed {
             self.session.fail(why);
         }
-        if let Some(s) = self.settings.as_mut()
+        if let Some(s) = self.modals.settings.as_mut()
             && s.keys.is_empty()
         {
             s.keys = landed.keys.clone();
@@ -1721,9 +1721,9 @@ mod tests {
         );
 
         // One row moved.
-        let mut edited = app.settings.clone().expect("the modal is open");
+        let mut edited = app.modals.settings.clone().expect("the modal is open");
         edited.web_fonts = !edited.web_fonts;
-        app.settings = Some(edited);
+        app.modals.settings = Some(edited);
 
         let dirty = button_grounds(&mut app, &ctx, &["Save changes", "Cancel"]);
         let (save, cancel) = (dirty[0], dirty[1]);
@@ -1842,7 +1842,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, Some(SettingsTab::Canvas));
-        app.settings = Some(Settings {
+        app.modals.settings = Some(Settings {
             nudge: NudgeStep {
                 small: 0.4,
                 large: 1.6,
@@ -1850,7 +1850,7 @@ mod tests {
             ..Settings::from_prefs(&app.prefs, &app.library.root)
         });
         let _ = ink(&mut app, &ctx);
-        let got = app.settings.expect("the modal is still open").nudge;
+        let got = app.modals.settings.expect("the modal is still open").nudge;
         assert_eq!(
             got,
             NudgeStep {
@@ -1874,14 +1874,14 @@ mod tests {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, None);
-        let before = app.settings.as_ref().expect("open").nudge;
+        let before = app.modals.settings.as_ref().expect("open").nudge;
 
         // The state a live scrub leaves, set directly: the cancel is under test,
         // not egui's drag detection.
         app.in_flight.settings_scrub = Some(before_form(&app).scrubbed());
         let mut canvas = before_form(&app).canvas;
         canvas.guide_thickness = 4;
-        app.settings = Some(Settings {
+        app.modals.settings = Some(Settings {
             nudge: NudgeStep {
                 small: 37.0,
                 large: before.large,
@@ -1895,12 +1895,13 @@ mod tests {
             "a settings scrub is a gesture in flight, so the cancel has something to do"
         );
         assert_eq!(
-            app.settings.as_ref().expect("still open").nudge,
+            app.modals.settings.as_ref().expect("still open").nudge,
             before,
             "the pair the scrub started from is what comes back"
         );
         assert_eq!(
-            app.settings
+            app.modals
+                .settings
                 .as_ref()
                 .expect("still open")
                 .canvas
@@ -1929,17 +1930,22 @@ mod tests {
         scrubbed.library.autosave_secs = 900;
         scrubbed.library.trash_keep_days = 0;
         assert_ne!(scrubbed.library.numbers(), before.library.numbers());
-        app.settings = Some(scrubbed);
+        app.modals.settings = Some(scrubbed);
         assert!(app.cancel_gesture(&ctx));
         assert_eq!(
-            app.settings.as_ref().expect("still open").library.numbers(),
+            app.modals
+                .settings
+                .as_ref()
+                .expect("still open")
+                .library
+                .numbers(),
             before.library.numbers()
         );
     }
 
     /// The draft's non-nudge rows as they stand, for building a modified one.
     fn before_form(app: &MastikApp) -> Settings {
-        app.settings.clone().expect("the modal is open")
+        app.modals.settings.clone().expect("the modal is open")
     }
 
     /// A cache that has not been counted must not read as an empty one.
@@ -2447,7 +2453,10 @@ mod tests {
         );
         let before = app.pref_colour(PrefColour::Guide);
         click(&ctx, &mut app, picker.center());
-        assert!(app.settings.is_some(), "the press is not a backdrop click");
+        assert!(
+            app.modals.settings.is_some(),
+            "the press is not a backdrop click"
+        );
         assert!(app.doc_now.picker.is_some(), "and the picker is still open");
         assert_ne!(
             app.pref_colour(PrefColour::Guide),
@@ -2515,10 +2524,13 @@ mod tests {
         };
         frame(&ctx, &mut app, vec![escape()]);
         assert!(app.doc_now.picker.is_none(), "the picker closes");
-        assert!(app.settings.is_some(), "the form stays");
+        assert!(app.modals.settings.is_some(), "the form stays");
         frame(&ctx, &mut app, Vec::new());
         frame(&ctx, &mut app, vec![escape()]);
-        assert!(app.settings.is_none(), "a second Escape discards the form");
+        assert!(
+            app.modals.settings.is_none(),
+            "a second Escape discards the form"
+        );
     }
 
     /// The photo services' key fields, one holding a long key, leave the card as
@@ -2588,7 +2600,7 @@ mod tests {
         draft.library.reopen_last = !app.prefs.reopen_last;
         draft.theme = ThemePref::Light;
         let want_reopen = draft.library.reopen_last;
-        app.settings = Some(draft);
+        app.modals.settings = Some(draft);
         let runs = galleys(&mut app, &ctx);
         let (pos, size, _) = runs
             .iter()
@@ -2596,7 +2608,7 @@ mod tests {
             .expect("the footer shows");
         click(&ctx, &mut app, *pos + *size / 2.0);
         assert!(
-            app.settings.is_none(),
+            app.modals.settings.is_none(),
             "the press saved and closed the card"
         );
         assert_eq!(app.prefs.autosave_secs, 90);
@@ -2661,7 +2673,7 @@ mod tests {
             edited.dirty_tabs(&saved),
             [false, false, true, false, false, false]
         );
-        app.settings = Some(edited.clone());
+        app.modals.settings = Some(edited.clone());
         // The strip paints the dot: a circle of its radius.
         let dots = |app: &mut MastikApp| {
             let input = egui::RawInput {
@@ -2683,12 +2695,15 @@ mod tests {
         app.settings_tab = SettingsTab::Assistant;
         let _ = galleys(&mut app, &ctx);
         assert_eq!(
-            app.settings.as_ref().map(|s| s.canvas.guide_thickness),
+            app.modals
+                .settings
+                .as_ref()
+                .map(|s| s.canvas.guide_thickness),
             Some(edited.canvas.guide_thickness),
             "switching keeps the edit"
         );
         assert_eq!(dots(&mut app), 1, "and its mark");
-        app.settings = Some(saved);
+        app.modals.settings = Some(saved);
         assert_eq!(dots(&mut app), 0, "the value put back, the mark goes");
     }
 
@@ -2736,11 +2751,11 @@ mod tests {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         app.toggle_settings(&ctx, Some(SettingsTab::Assets));
-        assert!(app.settings.is_some());
+        assert!(app.modals.settings.is_some());
         assert_eq!(app.settings_tab, SettingsTab::Assets, "the door's tab");
         app.toggle_settings(&ctx, None);
         assert!(
-            app.settings.is_none(),
+            app.modals.settings.is_none(),
             "the plain opener closes an open card"
         );
         app.toggle_settings(&ctx, None);
@@ -2750,7 +2765,7 @@ mod tests {
             "and opens on the last tab"
         );
         app.toggle_settings(&ctx, Some(SettingsTab::Assistant));
-        assert!(app.settings.is_some(), "a door never closes it");
+        assert!(app.modals.settings.is_some(), "a door never closes it");
         assert_eq!(app.settings_tab, SettingsTab::Assistant);
     }
 }

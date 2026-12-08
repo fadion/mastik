@@ -677,7 +677,7 @@ impl MastikApp {
         }
         // Cards that would edit: their writes are refused, so they close.
         self.colour_review.open = false;
-        self.tokens_import = None;
+        self.modals.tokens_import = None;
         self.end_contrast();
         self.doc_now.vision = None;
         self.session.clear_gesture_preview();
@@ -2759,7 +2759,10 @@ mod tests {
         f.app.open_colour_review();
         f.app
             .open_tokens_text(path.clone(), TOKENS.into(), false, false);
-        assert!(f.app.tokens_import.is_some(), "the fixture's review opened");
+        assert!(
+            f.app.modals.tokens_import.is_some(),
+            "the fixture's review opened"
+        );
         let link = mastik_core::meta::TokensLink {
             path: "C:/work/tokens.json".into(),
             applied: serde_json::json!({}),
@@ -2768,9 +2771,12 @@ mod tests {
         f.app.session.doc.set_tokens_link(Some(link.clone()));
         open(&mut f);
         assert!(!f.app.colour_review.open, "Colour review closed");
-        assert!(f.app.tokens_import.is_none(), "the tokens review closed");
+        assert!(
+            f.app.modals.tokens_import.is_none(),
+            "the tokens review closed"
+        );
         f.app.open_tokens_text(path, TOKENS.into(), false, false);
-        assert!(f.app.tokens_import.is_none(), "no review opens");
+        assert!(f.app.modals.tokens_import.is_none(), "no review opens");
         f.app.unlink_tokens();
         assert_eq!(
             f.app.session.doc.tokens_link(),

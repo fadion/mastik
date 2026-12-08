@@ -3942,6 +3942,7 @@ fn a_used_value_renamed_then_deleted_is_asked_about_by_its_new_name() {
     assert_eq!(values, ["Small2", "Large"], "fixture: the rename landed");
     let asked = v
         .app
+        .modals
         .deleting_value
         .as_ref()
         .expect("a used value is asked about");
@@ -4219,7 +4220,7 @@ fn deleting_a_used_value_asks_in_a_modal() {
     assert!(!v.app.modal_is_up(), "Escape cancelled");
     assert_eq!(values(&v.app), ["Small", "Large"], "and kept the value");
 
-    v.app.deleting_value = Some(crate::panels::ValueDelete {
+    v.app.modals.deleting_value = Some(crate::panels::ValueDelete {
         set: v.set,
         prop: 0,
         value: 0,

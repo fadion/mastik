@@ -65,8 +65,8 @@ impl MastikApp {
         // The recovery, *Unsaved changes* and *Changed on disk* cards are drawn by
         // `MastikApp::ui` above the view branch, so this file lists them by name.
         self.recovery.pending.is_empty()
-            && !self.confirming_close
-            && self.closing_tabs.is_empty()
+            && !self.modals.confirming_close
+            && self.modals.closing_tabs.is_empty()
             && self.session.clash != crate::session::Clash::Ask
             && self.dash.moving.is_none()
             && self.dash.deleting.is_none()
@@ -77,8 +77,8 @@ impl MastikApp {
             && self.dash.import.is_none()
             && self.library_settings.is_none()
             && self.rename_entry.is_none()
-            && self.kits.unsharing_kit.is_none()
-            && self.cheatsheet.is_none()
+            && self.modals.unsharing_kit.is_none()
+            && self.modals.cheatsheet.is_none()
             && self.tabs.menu.is_none()
     }
 

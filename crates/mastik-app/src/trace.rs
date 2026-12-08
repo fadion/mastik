@@ -258,7 +258,7 @@ impl MastikApp {
         let shooting = Job::spawn("mastik-trace-shot", &self.egui_ctx, move || {
             shoot(&doc, &res, id)
         });
-        self.trace = Some(TraceCard {
+        self.modals.trace = Some(TraceCard {
             picture: id,
             revision: self.session.revision(),
             settings: Settings::default(),
@@ -310,7 +310,7 @@ impl MastikApp {
     /// The card over the canvas while it is open: the preview, the settings and
     /// the footer. Escape, the ×, *Cancel* or a change under it closes it.
     pub(crate) fn trace_ui(&mut self, ctx: &egui::Context, canvas: egui::Rect) {
-        let Some(mut card) = self.trace.take() else {
+        let Some(mut card) = self.modals.trace.take() else {
             return;
         };
         if card.revision != self.session.revision() || self.session.doc.get(card.picture).is_none()
@@ -370,7 +370,7 @@ impl MastikApp {
                 self.commit_trace(card);
                 ctx.request_repaint();
             }
-            Act::None => self.trace = Some(card),
+            Act::None => self.modals.trace = Some(card),
         }
     }
 }
@@ -696,7 +696,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, picture) = app_with_a_disc(&ctx);
         app.open_trace();
-        let card = app.trace.take().expect("opened");
+        let card = app.modals.trace.take().expect("opened");
         let depth = app.session.history.undo_depth();
         app.commit_trace(card);
         assert_eq!(app.session.history.undo_depth(), depth + 1, "one step");
@@ -746,7 +746,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_disc(&ctx);
         app.open_trace();
-        let mut card = app.trace.take().expect("opened");
+        let mut card = app.modals.trace.take().expect("opened");
         card.settle();
         let shot = card.shot.clone().expect("rendered");
         let ink = made(&shot, &card.asked()).ink;
@@ -765,7 +765,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_disc(&ctx);
         app.open_trace();
-        let mut card = app.trace.take().expect("opened");
+        let mut card = app.modals.trace.take().expect("opened");
         card.settle();
         let frame = |card: &mut TraceCard, events: Vec<egui::Event>| {
             let mut rect = egui::Rect::NOTHING;
@@ -816,8 +816,8 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_disc(&ctx);
         app.open_trace();
-        app.trace.as_mut().expect("opened").settle();
-        let before = app.trace.as_ref().unwrap().settings.detail;
+        app.modals.trace.as_mut().expect("opened").settle();
+        let before = app.modals.trace.as_ref().unwrap().settings.detail;
         scrub_then_right_click(
             &ctx,
             &mut app,
@@ -825,12 +825,16 @@ mod tests {
             "Detail",
             |at| at,
             |app| {
-                let card = app.trace.as_ref().expect("open");
+                let card = app.modals.trace.as_ref().expect("open");
                 assert_ne!(card.settings.detail, before, "the drag scrubbed it");
                 assert!(app.in_flight.trace_scrub.is_some(), "the scrub is armed");
             },
         );
-        let card = app.trace.as_ref().expect("the right-click closed nothing");
+        let card = app
+            .modals
+            .trace
+            .as_ref()
+            .expect("the right-click closed nothing");
         assert_eq!(card.settings.detail, before, "the detail is back");
     }
 
@@ -844,7 +848,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_disc(&ctx);
         app.open_trace();
-        let card = app.trace.as_mut().expect("opened");
+        let card = app.modals.trace.as_mut().expect("opened");
         // A render that never lands: the card goes on reading the picture.
         drop(card.shooting.take().expect("the render is asked for"));
         assert!(card.shot.is_none(), "the fixture: no render");
@@ -856,7 +860,7 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         };
         crate::repeat::tests::pass(&ctx, &mut app, vec![enter]);
-        assert!(app.trace.is_some(), "the card stays");
+        assert!(app.modals.trace.is_some(), "the card stays");
     }
 
     /// Without *Keep the picture*, the trace takes the picture's place.
@@ -865,7 +869,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, picture) = app_with_a_disc(&ctx);
         app.open_trace();
-        let mut card = app.trace.take().expect("opened");
+        let mut card = app.modals.trace.take().expect("opened");
         card.keep = false;
         app.commit_trace(card);
         assert!(app.session.doc.get(picture).is_none());
@@ -880,10 +884,10 @@ mod tests {
         let (mut app, picture) = app_with_a_disc(&ctx);
         app.session.selection.clear();
         app.open_trace();
-        assert!(app.trace.is_none());
+        assert!(app.modals.trace.is_none());
         app.session.selection.set_one(picture);
         app.open_trace();
-        assert!(app.trace.is_some());
+        assert!(app.modals.trace.is_some());
         let rename = Transaction(vec![Operation::SetName {
             id: picture,
             name: "Moved on".into(),
@@ -895,6 +899,6 @@ mod tests {
                 egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0)),
             )
         });
-        assert!(app.trace.is_none(), "an edit under it closes it");
+        assert!(app.modals.trace.is_none(), "an edit under it closes it");
     }
 }

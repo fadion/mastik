@@ -2707,12 +2707,15 @@ mod tests {
         let (mut app, root) = app(&ctx, "closing-keys");
         app.dash.nav = Nav::All;
         let cmd = egui::Modifiers::COMMAND;
-        app.confirming_close = true;
+        app.modals.confirming_close = true;
         press_with(&mut app, &ctx, egui::Key::K, cmd);
         assert_eq!(app.dash.search, None, "the quit card");
-        app.confirming_close = false;
-        app.closing_tabs = app.tabs.list.iter().map(|t| t.id).take(1).collect();
-        assert!(!app.closing_tabs.is_empty(), "fixture: a tab to close");
+        app.modals.confirming_close = false;
+        app.modals.closing_tabs = app.tabs.list.iter().map(|t| t.id).take(1).collect();
+        assert!(
+            !app.modals.closing_tabs.is_empty(),
+            "fixture: a tab to close"
+        );
         press_with(&mut app, &ctx, egui::Key::K, cmd);
         assert_eq!(app.dash.search, None, "the tab card");
         let _ = std::fs::remove_dir_all(&root);
@@ -6258,7 +6261,7 @@ mod tests {
                 .is_none(),
             "the row opens the confirmation rather than acting"
         );
-        assert_eq!(app.kits.unsharing_kit, Some(Some(atlas.clone())));
+        assert_eq!(app.modals.unsharing_kit, Some(Some(atlas.clone())));
         let text = galleys(&mut app, &ctx);
         assert!(
             text.iter()
@@ -6270,7 +6273,7 @@ mod tests {
             Some(true),
             "asking changed nothing"
         );
-        app.kits.unsharing_kit = None;
+        app.modals.unsharing_kit = None;
         app.set_kit_at(&atlas, false);
         assert_eq!(mark_in(&atlas).map(|k| k.sharing), Some(false), "stopped");
         assert_eq!(
@@ -6488,7 +6491,7 @@ mod tests {
         store::file_document(&root, None, "Landing", &mut other).unwrap();
         assert_eq!(app.library.entries.len(), 1, "fixture: not scanned yet");
 
-        app.kits.unsharing_kit = Some(None);
+        app.modals.unsharing_kit = Some(None);
         let _ = ctx.run_ui(Default::default(), |_| app.stop_sharing_dialog(&ctx));
         assert_eq!(
             app.library.entries.len(),

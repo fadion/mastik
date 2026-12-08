@@ -1911,7 +1911,7 @@ pub(crate) mod tests {
         app.library.refresh();
         assert_eq!(app.kits_used()[0].status(), "v5 waiting");
 
-        app.kits.used_open = true;
+        app.modals.kits_used = true;
         let mut painted = Vec::new();
         for _ in 0..2 {
             painted = ctx
@@ -2454,7 +2454,7 @@ pub(crate) mod tests {
                 |_| app.make_all_local_dialog(&ctx),
             )
         };
-        app.kits.making_all_local = Some(kit.clone());
+        app.modals.making_all_local = Some(kit.clone());
         run(&mut app, vec![]);
         let out = run(&mut app, vec![]);
         let at = out
@@ -2476,7 +2476,7 @@ pub(crate) mod tests {
         run(&mut app, vec![egui::Event::PointerMoved(at)]);
         run(&mut app, vec![press(true)]);
         run(&mut app, vec![press(false)]);
-        assert!(app.kits.making_all_local.is_none(), "the dialog closed");
+        assert!(app.modals.making_all_local.is_none(), "the dialog closed");
 
         let doc = &app.session.doc;
         for t in &tops {

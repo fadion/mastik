@@ -537,7 +537,7 @@ impl MastikApp {
         // A chart's data window, import box and pending read name this
         // document's charts; another may share the node ids.
         self.charts.data = None;
-        self.charts.import = None;
+        self.modals.chart_import = None;
         self.charts.read = None;
         // The bar's error and completions are of this document.
         self.command_bar = None;
@@ -778,7 +778,7 @@ impl MastikApp {
             self.discard_tab(id);
         }
         if !asked.is_empty() {
-            self.closing_tabs = asked;
+            self.modals.closing_tabs = asked;
         }
     }
 
@@ -1965,10 +1965,10 @@ mod tests {
         assert_eq!(app.imports.len(), 1, "held for a");
 
         app.activate_tab(app.tab_of_path(&a).unwrap());
-        app.confirming_close = true;
+        app.modals.confirming_close = true;
         app.poll_imports();
         assert!(!has_logo(&app), "held while a modal is up");
-        app.confirming_close = false;
+        app.modals.confirming_close = false;
         app.poll_imports();
         assert!(has_logo(&app), "landed in a once it is in front");
         assert!(app.imports.is_empty());
@@ -2191,16 +2191,16 @@ mod tests {
         let starter = app.tabs.active.unwrap();
         edit(&mut app);
         app.close_tab(starter);
-        assert_eq!(app.closing_tabs, vec![starter], "asks");
+        assert_eq!(app.modals.closing_tabs, vec![starter], "asks");
         assert!(app.tabs.get(starter).is_some(), "and waits");
 
-        app.closing_tabs.clear();
+        app.modals.closing_tabs.clear();
         let a = file(&root, "a");
         app.open_path(&a);
         edit(&mut app);
         let a_tab = app.front_tab().unwrap();
         app.close_tab(a_tab);
-        assert!(app.closing_tabs.is_empty(), "saved instead of asked");
+        assert!(app.modals.closing_tabs.is_empty(), "saved instead of asked");
         assert!(app.tabs.get(a_tab).is_none());
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -2955,7 +2955,7 @@ mod tests {
         app.session.path = None;
         app.close_all_tabs();
         assert_eq!(
-            app.closing_tabs,
+            app.modals.closing_tabs,
             vec![c_tab],
             "unsavable work is asked about"
         );

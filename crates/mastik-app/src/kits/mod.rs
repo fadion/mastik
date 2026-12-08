@@ -50,15 +50,6 @@ pub(crate) struct KitUi {
     /// This kit's changes since its last publish, with the session revision and mark
     /// version they were counted at (`MastikApp::kit_changes`).
     pub(crate) changes: Option<(u64, u32, mastik_core::kit::Changes)>,
-    /// The vendored main *Make local*'s confirmation is asking about.
-    pub(crate) making_local: Option<mastik_core::NodeId>,
-    /// *Kits used…*, while it is open.
-    pub(crate) used_open: bool,
-    /// The kit *Make all local*'s confirmation is asking about.
-    pub(crate) making_all_local: Option<String>,
-    /// *Stop sharing as kit*'s confirmation: `Some(None)` asks about the open document,
-    /// `Some(Some(path))` about a library file from its card.
-    pub(crate) unsharing_kit: Option<Option<std::path::PathBuf>>,
 }
 
 impl KitUi {
@@ -74,10 +65,6 @@ impl KitUi {
             button: egui::Rect::NOTHING,
             publishing: None,
             changes: None,
-            making_local: None,
-            used_open: false,
-            making_all_local: None,
-            unsharing_kit: None,
         }
     }
 }
@@ -320,7 +307,7 @@ impl MastikApp {
     /// closes, so each opening counts afresh; until it arrives the first line
     /// says it is checking ([`users::CHECKING`]).
     pub(crate) fn stop_sharing_dialog(&mut self, ctx: &egui::Context) {
-        let Some(target) = self.kits.unsharing_kit.clone() else {
+        let Some(target) = self.modals.unsharing_kit.clone() else {
             self.kits.users = None;
             return;
         };
@@ -347,7 +334,7 @@ impl MastikApp {
                 })
         };
         let Some((name, version)) = found else {
-            self.kits.unsharing_kit = None;
+            self.modals.unsharing_kit = None;
             return;
         };
         let kit_id = if here {
@@ -423,16 +410,16 @@ impl MastikApp {
         }
         match decision {
             Some(true) => {
-                self.kits.unsharing_kit = None;
+                self.modals.unsharing_kit = None;
                 match target {
                     Some(path) => self.set_kit_at(&path, false),
                     None => self.stop_sharing_kit(),
                 }
             }
-            Some(false) => self.kits.unsharing_kit = None,
+            Some(false) => self.modals.unsharing_kit = None,
             None => {}
         }
-        if self.kits.unsharing_kit.is_none() {
+        if self.modals.unsharing_kit.is_none() {
             self.kits.users = None;
         }
     }

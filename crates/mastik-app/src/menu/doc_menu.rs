@@ -129,7 +129,7 @@ impl MastikApp {
             // The document's own verbs, above the kit's.
             if item(ui, Item::VersionHistory).clicked() {
                 app.open_menu = TopMenu::None;
-                app.versions.open = true;
+                app.modals.versions = true;
             }
             if item(ui, Item::SaveNamedVersion).clicked() {
                 app.open_menu = TopMenu::None;
@@ -180,7 +180,7 @@ impl MastikApp {
             // when the document vendors from any kit.
             if uses_kits && item(ui, Item::KitsUsed).clicked() {
                 app.open_menu = TopMenu::None;
-                app.kits.used_open = true;
+                app.modals.kits_used = true;
             }
             if shared {
                 let on = app.shared_kit().is_some_and(|k| k.icons);
@@ -196,7 +196,7 @@ impl MastikApp {
                 // Asks first, as the card's row does — so an ellipsis, as on
                 // this menu's other dialog rows.
                 if item(ui, Item::StopSharingKit).clicked() {
-                    app.kits.unsharing_kit = Some(None);
+                    app.modals.unsharing_kit = Some(None);
                     app.open_menu = TopMenu::None;
                 }
             } else if item(ui, Item::MakeKit)

@@ -75,7 +75,7 @@ impl MastikApp {
         crate::private::set(self.prefs.private);
         // Before anything paints: an open Settings modal, on either screen, previews
         // its own pick.
-        let pref = match (&self.settings, &self.library_settings) {
+        let pref = match (&self.modals.settings, &self.library_settings) {
             (Some(s), _) => s.theme(),
             (None, Some(l)) => l.theme,
             (None, None) => self.prefs.theme,
@@ -1564,8 +1564,8 @@ mod context_menu_rule_tests {
         case("command bar", &|a, _| a.open_command_bar(), &|a| {
             a.command_bar.is_some()
         });
-        case("dialog", &|a, _| a.confirming_close = true, &|a| {
-            a.confirming_close
+        case("dialog", &|a, _| a.modals.confirming_close = true, &|a| {
+            a.modals.confirming_close
         });
     }
 }

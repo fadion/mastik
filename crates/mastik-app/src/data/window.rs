@@ -747,7 +747,7 @@ impl MastikApp {
         };
         // The import box is modal over it: the grid lets go of the keyboard while
         // it is up, and takes it back after.
-        if self.charts.import.is_some() {
+        if self.modals.chart_import.is_some() {
             let grid = egui::Id::unique(GRID_ID);
             ctx.memory_mut(|m| m.surrender_focus(grid));
             open.focus = true;

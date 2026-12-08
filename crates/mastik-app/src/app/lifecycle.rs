@@ -500,7 +500,7 @@ impl MastikApp {
         self.open_menu = TopMenu::None;
         self.rename_entry = None;
         // The close card too (reachable via `Ctrl+O`), or it returns over a clean document.
-        self.confirming_close = false;
+        self.modals.confirming_close = false;
     }
 
     /// Open a document into the editor on this frame, in a new tab at the end of the
@@ -718,9 +718,9 @@ impl MastikApp {
         self.vars.style_menu = None;
         self.vars.style_picker = None;
         self.vars.style_naming = None;
-        self.kits.making_local = None;
-        self.kits.used_open = false;
-        self.versions.open = false;
+        self.modals.making_local = None;
+        self.modals.kits_used = false;
+        self.modals.versions = false;
         self.versions.compare = false;
         self.versions.pick = None;
         self.versions.opened = None;
@@ -729,8 +729,8 @@ impl MastikApp {
         if let Some(n) = self.versions.naming.take() {
             self.commit_version_name(n);
         }
-        self.kits.making_all_local = None;
-        self.kits.unsharing_kit = None;
+        self.modals.making_all_local = None;
+        self.modals.unsharing_kit = None;
     }
 
     /// The update chip's click, from either screen's bar: ask the window to close and
@@ -775,8 +775,8 @@ impl MastikApp {
         }
         // A tab's own question gives way to the window's, which covers it.
         if self.any_unsaved() {
-            self.closing_tabs.clear();
-            self.confirming_close = true;
+            self.modals.closing_tabs.clear();
+            self.modals.confirming_close = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
     }
@@ -991,14 +991,14 @@ impl MastikApp {
     /// every tab with unsaved changes, or of the tabs being closed
     /// ([`Self::closing_tabs`]).
     pub(super) fn close_confirmation(&mut self, ctx: &egui::Context) {
-        if !self.confirming_close && self.closing_tabs.is_empty() {
+        if !self.modals.confirming_close && self.modals.closing_tabs.is_empty() {
             return;
         }
-        let window = self.confirming_close;
+        let window = self.modals.confirming_close;
         let asked: Vec<crate::tabs::TabInfo> = self
             .tab_infos()
             .into_iter()
-            .filter(|t| t.dirty && (window || self.closing_tabs.contains(&t.id)))
+            .filter(|t| t.dirty && (window || self.modals.closing_tabs.contains(&t.id)))
             .collect();
         // A scratch session no tab holds has only its own name to give.
         let scratch = (window && self.tabs.active.is_none() && self.session.is_dirty())
@@ -1052,7 +1052,7 @@ impl MastikApp {
         let ids: Vec<crate::tabs::TabId> = asked.iter().map(|t| t.id).collect();
         match decision {
             Some(CloseChoice::Save) if !window => {
-                self.closing_tabs.clear();
+                self.modals.closing_tabs.clear();
                 // Each in turn in front, since saving a never-filed one files it; one
                 // whose save fails stays open.
                 for id in ids {
@@ -1064,7 +1064,7 @@ impl MastikApp {
                 self.front_a_held_save();
             }
             Some(CloseChoice::Save) => {
-                self.confirming_close = false;
+                self.modals.confirming_close = false;
                 // The tab in front saves without parking, so its untouched trial
                 // outline is taken back here; the others' went as they parked.
                 self.end_trial_outline();
@@ -1089,13 +1089,13 @@ impl MastikApp {
                 }
             }
             Some(CloseChoice::Discard) if !window => {
-                self.closing_tabs.clear();
+                self.modals.closing_tabs.clear();
                 for id in ids {
                     self.discard_tab(id);
                 }
             }
             Some(CloseChoice::Discard) => {
-                self.confirming_close = false;
+                self.modals.confirming_close = false;
                 for id in ids {
                     self.forget_tab_work(id);
                 }
@@ -1105,8 +1105,8 @@ impl MastikApp {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             Some(CloseChoice::Cancel) => {
-                self.confirming_close = false;
-                self.closing_tabs.clear();
+                self.modals.confirming_close = false;
+                self.modals.closing_tabs.clear();
                 // Or the next close for any reason would apply the update.
                 self.updater.restart_called_off();
             }
@@ -1262,7 +1262,7 @@ mod close_confirmation_tests {
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
-        app.confirming_close = true;
+        app.modals.confirming_close = true;
 
         assert_eq!(
             accent_rings(&mut app, &ctx, Vec::new()),
@@ -1294,7 +1294,7 @@ mod close_confirmation_tests {
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
-        app.confirming_close = true;
+        app.modals.confirming_close = true;
 
         let painted = rects(&mut app, &ctx, Vec::new());
         let fills: Vec<egui::Color32> = painted.iter().map(|r| r.fill).collect();
@@ -1439,7 +1439,7 @@ mod close_confirmation_tests {
         app.double_click_pick(Some(rect), mastik_core::kurbo::Point::new(5.0, 5.0));
         assert!(app.trial_outline.is_some(), "fixture: on trial");
         assert!(app.any_unsaved(), "fixture: the outline unsaved");
-        app.confirming_close = true;
+        app.modals.confirming_close = true;
         answer(&mut app, &ctx, "Save and close");
         let on_disk =
             mastik_core::io::load(&std::fs::read(root.join("c.mastik")).unwrap()).unwrap();
@@ -1463,7 +1463,7 @@ mod close_confirmation_tests {
         crate::theme::install(&ctx);
         let (mut app, [a, b, c], root) = three_tabs(&ctx, "save");
         let before = documents_under(&root);
-        app.closing_tabs = vec![a, b];
+        app.modals.closing_tabs = vec![a, b];
         answer(&mut app, &ctx, "Save and close");
         assert!(
             app.tabs.get(a).is_none() && app.tabs.get(b).is_none(),
@@ -1471,7 +1471,7 @@ mod close_confirmation_tests {
         );
         assert_eq!(documents_under(&root), before + 2, "both filed");
         assert!(app.tabs.get(c).is_some(), "the tab not asked about stays");
-        assert!(app.closing_tabs.is_empty());
+        assert!(app.modals.closing_tabs.is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1489,12 +1489,12 @@ mod close_confirmation_tests {
         app.activate_tab(b);
         app.session.path = Some(root.join("blocker").join("b.mastik"));
         app.activate_tab(c);
-        app.closing_tabs = vec![a, b];
+        app.modals.closing_tabs = vec![a, b];
         answer(&mut app, &ctx, "Save and close");
         assert!(app.tabs.get(a).is_none(), "the one that saved closes");
         assert!(app.tabs.get(b).is_some(), "the failed tab stays");
         assert!(app.dirty_tabs().contains(&b), "with its work");
-        assert!(app.closing_tabs.is_empty());
+        assert!(app.modals.closing_tabs.is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1518,7 +1518,7 @@ mod close_confirmation_tests {
         meta.name = Some("Theirs".into());
         theirs.set_meta(meta);
         crate::library::store::write_document(&path, &theirs).unwrap();
-        app.confirming_close = true;
+        app.modals.confirming_close = true;
         answer(&mut app, &ctx, "Save and close");
         assert!(app.any_unsaved(), "the fixture: the close stays open");
         assert_eq!(
@@ -1540,7 +1540,7 @@ mod close_confirmation_tests {
         crate::theme::install(&ctx);
         let (mut app, [a, b, c], root) = three_tabs(&ctx, "discard");
         let before = documents_under(&root);
-        app.closing_tabs = vec![a, b];
+        app.modals.closing_tabs = vec![a, b];
         answer(&mut app, &ctx, "Discard");
         assert!(
             app.tabs.get(a).is_none() && app.tabs.get(b).is_none(),
@@ -1548,7 +1548,7 @@ mod close_confirmation_tests {
         );
         assert_eq!(documents_under(&root), before, "nothing written");
         assert!(app.tabs.get(c).is_some(), "the tab not asked about stays");
-        assert!(app.closing_tabs.is_empty());
+        assert!(app.modals.closing_tabs.is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

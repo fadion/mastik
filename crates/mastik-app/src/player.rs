@@ -1456,7 +1456,7 @@ impl crate::app::MastikApp {
             })
             .collect();
         if !unseen.is_empty() {
-            self.play_disclosure = Some(Owed {
+            self.modals.play_disclosure = Some(Owed {
                 start,
                 place,
                 from_present,
@@ -2154,7 +2154,7 @@ impl crate::app::MastikApp {
             place,
             from_present,
             scripts,
-        }) = self.play_disclosure.clone()
+        }) = self.modals.play_disclosure.clone()
         else {
             return;
         };
@@ -2224,7 +2224,7 @@ impl crate::app::MastikApp {
         let Some(play) = answer else {
             return;
         };
-        self.play_disclosure = None;
+        self.modals.play_disclosure = None;
         if !play {
             return;
         }
@@ -3162,12 +3162,15 @@ mod tests {
         app.player_act(&ctx, BarAct::Record);
         app.player_act(&ctx, BarAct::Record);
         app.player_act(&ctx, BarAct::Export);
-        assert!(app.proto_export.is_some(), "fixture: the card asked for");
+        assert!(
+            app.modals.proto_export.is_some(),
+            "fixture: the card asked for"
+        );
         whole_frame(&ctx, &mut app, Vec::new());
         let p = app.playing.as_ref().expect("still playing");
         assert_eq!(p.place, Place::Over, "back over the canvas");
         assert_eq!(p.takes.len(), 1, "the take kept");
-        assert!(app.proto_export.is_some(), "the card is up");
+        assert!(app.modals.proto_export.is_some(), "the card is up");
     }
 
     /// Filling the window, a click on the floating bar's *Hotspots* is the

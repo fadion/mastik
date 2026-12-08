@@ -144,7 +144,7 @@ impl MastikApp {
 
     /// The *Kits used* dialog, while it is open.
     pub(crate) fn kits_used_dialog(&mut self, ctx: &egui::Context) {
-        if !self.kits.used_open {
+        if !self.modals.kits_used {
             return;
         }
         let used = self.kits_used();
@@ -259,14 +259,14 @@ impl MastikApp {
         }
         match act {
             None => {}
-            Some(Act::Close) => self.kits.used_open = false,
+            Some(Act::Close) => self.modals.kits_used = false,
             Some(Act::Open(path)) => {
-                self.kits.used_open = false;
+                self.modals.kits_used = false;
                 self.open_path(&path);
             }
             Some(Act::Accept(kit)) => self.accept_kit_updates(Some(&kit)),
             Some(Act::AcceptAll) => self.accept_kit_updates(None),
-            Some(Act::MakeAllLocal(kit)) => self.kits.making_all_local = Some(kit),
+            Some(Act::MakeAllLocal(kit)) => self.modals.making_all_local = Some(kit),
         }
         self.make_all_local_dialog(ctx);
     }
@@ -275,11 +275,11 @@ impl MastikApp {
     /// instance and override kept, undoable. The kit then leaves the list and the
     /// picker's used group.
     pub(crate) fn make_all_local_dialog(&mut self, ctx: &egui::Context) {
-        let Some(kit) = self.kits.making_all_local.clone() else {
+        let Some(kit) = self.modals.making_all_local.clone() else {
             return;
         };
         let Some(u) = self.kits_used().into_iter().find(|u| u.kit == kit) else {
-            self.kits.making_all_local = None;
+            self.modals.making_all_local = None;
             return;
         };
         let mut decision: Option<bool> = None;
@@ -322,10 +322,10 @@ impl MastikApp {
         }
         match decision {
             Some(true) => {
-                self.kits.making_all_local = None;
+                self.modals.making_all_local = None;
                 self.make_local_now(&u.tops);
             }
-            Some(false) => self.kits.making_all_local = None,
+            Some(false) => self.modals.making_all_local = None,
             None => {}
         }
     }

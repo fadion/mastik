@@ -535,7 +535,7 @@ impl MastikApp {
                     || self.session.doc.variables().mode(mode).is_none()
             }
             // A Settings colour belongs to the open form, whatever is selected.
-            PaintSlot::Pref(_) => self.settings.is_none(),
+            PaintSlot::Pref(_) => self.modals.settings.is_none(),
             _ => !self.session.selection.contains(node),
         };
         // A cell's previewed colour lives only while a button is held, so a

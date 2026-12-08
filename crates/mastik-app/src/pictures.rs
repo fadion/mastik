@@ -500,7 +500,7 @@ impl MastikApp {
         let decoding = Job::spawn("mastik-reduce-read", &self.egui_ctx, move || {
             decode_rgba(&entry).map(Arc::new)
         });
-        self.reduce = Some(ReduceCard {
+        self.modals.reduce = Some(ReduceCard {
             layer: id,
             picture,
             revision: self.session.revision(),
@@ -521,7 +521,7 @@ impl MastikApp {
     /// weight now and measured after, then *Cancel* and *Reduce*. Escape, the ×,
     /// *Cancel* or a change under it closes it.
     pub(crate) fn reduce_ui(&mut self, ctx: &egui::Context, canvas: egui::Rect) {
-        let Some(mut card) = self.reduce.take() else {
+        let Some(mut card) = self.modals.reduce.take() else {
             return;
         };
         if card.revision != self.session.revision() || crate::ui::modal_escaped(ctx) {
@@ -583,7 +583,7 @@ impl MastikApp {
                     self.land_rewrite(&p, (*e).clone());
                 }
             }
-            None => self.reduce = Some(card),
+            None => self.modals.reduce = Some(card),
         }
     }
 }
@@ -1283,7 +1283,7 @@ mod tests {
         let (mut app, rect, old) =
             app_with(&ctx, mastik_core::ImageFit::Fill, mastik_core::whole_crop());
         app.open_reduce(rect, old);
-        let mut card = app.reduce.take().expect("the card");
+        let mut card = app.modals.reduce.take().expect("the card");
         let px = card.decoding.take().expect("decoding").wait().flatten();
         card.pixels = px;
         assert!(
