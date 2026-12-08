@@ -19,6 +19,7 @@ mod group;
 mod history;
 mod inspect;
 pub(crate) mod kits;
+mod look;
 pub(crate) mod propose;
 pub(crate) mod proxy;
 mod reads;
@@ -27,6 +28,7 @@ pub(crate) mod serve;
 mod set;
 mod short;
 pub(crate) mod system_fonts;
+mod tree;
 pub(crate) mod window;
 pub(crate) mod writes;
 
@@ -38,17 +40,19 @@ use args::{
 };
 use describe::{describe_tools, no_such_tool};
 use history::{own_step, undo};
+pub(crate) use look::PNG_CEILING;
+use look::{CHAT_PNG_MAX, PNG_MAX, png_viewport};
 use mastik_core::NodeId;
 use mastik_mcp::queue::{Call, Conn};
 use mastik_mcp::wire::{Content, Output};
 use revisions::{
-    Scope, Shown, catch_up, delta, last_layers, layers_of, remember, since, snapshot_of, stale,
-    stamp,
+    Shown, catch_up, delta, last_layers, layers_of, remember, snapshot_of, stale, stamp,
 };
 use serde_json::{Map, Value, json};
 use set::set;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use tree::{outline_of, view};
 use writes::{READ_ONLY, batch, write};
 
 /// What a host lends the engine: its documents, by absolute path.
@@ -1041,33 +1045,6 @@ enum Answer {
     Files(Value, Vec<Content>),
 }
 
-/// What the person sees of the document: the page they are on, the camera's
-/// centre and zoom, and, while it is the tab in front (`canvas`), the world
-/// rectangle the canvas shows.
-fn view(s: &EditorSession, canvas: Option<(u32, u32)>) -> Value {
-    let name = s.doc.get(s.page).map(|p| p.name().to_owned());
-    let c = s.camera;
-    let mut answer = json!({
-        "page": { "id": s.page.to_wire(), "name": name },
-        "center": [c.center.x, c.center.y],
-        "zoom": c.zoom,
-        "in_front": canvas.is_some(),
-    });
-    if let Some(px) = canvas {
-        let r = c.viewport(px).view;
-        answer["visible"] = json!([r.x0, r.y0, r.width(), r.height()]);
-    }
-    answer
-}
-
-/// The default longest side of `export_png`.
-const PNG_MAX: u64 = 1600;
-
-/// [`PNG_MAX`] for an assistant chat, whose pictures are read again on every
-/// later step of its turn: about half the image tokens, still enough to judge
-/// a page by.
-const CHAT_PNG_MAX: u64 = 1000;
-
 /// The longest answer any read gives, in bytes. Harnesses cut a tool
 /// result past their own limit (Claude Code's is about 25,000 tokens), and a
 /// snapshot cut mid-way reads as a smaller document; a refusal naming the size
@@ -1139,376 +1116,28 @@ fn read_fits(tool: &str, answer: Answer) -> Result<Answer, String> {
     ))
 }
 
-/// The most `export_png`'s `max` is taken at, and the longest side an
-/// attached layer is drawn at for the assistant: a raster held in the person's
-/// window, where an unbounded one could exhaust its memory and lose every tab.
-pub(crate) const PNG_CEILING: u64 = 4096;
-
-/// The viewport `export_png` draws `view` through, refused when it would pass
-/// `max` pixels: the renderer floors its scale, so a huge box would otherwise
-/// draw a raster of gigabytes on the person's UI thread.
-fn png_viewport(
-    what: &str,
-    view: mastik_core::kurbo::Rect,
-    scale: f64,
-    max: f64,
-) -> Result<mastik_render::Viewport, String> {
-    let vp = mastik_export::png::viewport_at(view, scale);
-    let side = f64::from(vp.pixel_size.0.max(vp.pixel_size.1));
-    if !view.width().is_finite() || !view.height().is_finite() || side > max.ceil() + 1.0 {
-        return Err(format!(
-            "{what} is too large to draw within `max` pixels; export a smaller part"
-        ));
-    }
-    Ok(vp)
-}
-
 fn run(conn: &Connection, s: &mut EditorSession, call: &Call) -> Result<Answer, String> {
     let args = &call.args;
     let json = |v: Value| Ok(Answer::Json(v));
     match call.tool.as_str() {
         "get_document" if args.get("brief") == Some(&json!(true)) => {
-            let since = index(args, "since").ok_or(
-                "`brief` lists what changed since a revision: pass `since`, a `rev` you were given",
-            )?;
-            let answer = revisions::since_brief(conn, since, s)?;
-            within_budget(
-                &answer.to_string(),
-                "What changed",
-                "read the sections `left_out.in` names with `get_outline`",
-            )?;
-            json(answer)
+            tree::get_document_brief(conn, s, args)
         }
-        "get_document" => {
-            let snap = snapshot_of(s);
-            if let Some(since) = since(conn, args, s, Scope::Document)? {
-                within_budget(&since.to_string(), "What changed", NARROWER)?;
-                return json(since);
-            }
-            let whole = serde_json::to_value(&snap).map_err(|e| e.to_string())?;
-            within_budget(&whole.to_string(), "The whole document", NARROWER)?;
-            json(whole)
-        }
-        "get_tree" => {
-            let id = required(args, "id")?;
-            if is_page(s, id) {
-                return Err(format!(
-                    "`{}` is a page: `get_outline` names its layers, each a tree",
-                    id.to_wire()
-                ));
-            }
-            let depth = index(args, "depth").map(|d| d as usize);
-            let tree = mastik_core::verbs::tree_to(&s.doc, id, depth)
-                .ok_or_else(|| format!("no layer `{}`", id.to_wire()))?;
-            let answer = json!({ "tree": tree });
-            within_budget(
-                &answer.to_string(),
-                "This tree",
-                "pass a `depth`, then read each layer it cut one `get_tree` at a time",
-            )?;
-            json(answer)
-        }
-        "get_node" => {
-            let id = required(args, "id")?;
-            if s.doc.get(id).is_none() {
-                return Err(format!("no layer `{}`", id.to_wire()));
-            }
-            let id = id.to_wire();
-            let snap = snapshot_of(s);
-            let subtree = args.get("subtree").and_then(Value::as_bool) == Some(true);
-            let scope = match subtree {
-                true => Scope::Subtree(&id),
-                false => Scope::Node(&id),
-            };
-            if let Some(since) = since(conn, args, s, scope)? {
-                within_budget(&since.to_string(), "What changed", NARROWER)?;
-                return json(since);
-            }
-            let by_id: HashMap<&str, &mastik_export::snapshot::NodeSnapshot> =
-                snap.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-            let root = by_id
-                .get(id.as_str())
-                .ok_or_else(|| format!("no layer `{id}`"))?;
-            let mut nodes = vec![*root];
-            if subtree {
-                let mut i = 0;
-                while i < nodes.len() {
-                    for c in &nodes[i].children {
-                        if let Some(n) = by_id.get(c.as_str()) {
-                            nodes.push(n);
-                        }
-                    }
-                    i += 1;
-                }
-            }
-            let mut answer = json!({ "nodes": nodes });
-            // A page's flows and prototype settings are its page entry's, read
-            // with its root as `set` writes them.
-            if let Some(p) = snap.pages.iter().find(|p| p.id == id)
-                && let Some(root) = answer["nodes"].get_mut(0).and_then(Value::as_object_mut)
-            {
-                for (k, v) in [("flows", &p.flows), ("play", &p.play)] {
-                    if let Some(v) = v {
-                        root.insert(k.into(), v.clone());
-                    }
-                }
-            }
-            // Below the root, a layer's page and frame are the root's or the
-            // root itself: written once, on the root.
-            if let Some(Value::Array(list)) = answer.get_mut("nodes")
-                && let Some((root, below)) = list.split_first_mut()
-            {
-                let frame = root.get("artboard").cloned();
-                for n in below.iter_mut().filter_map(Value::as_object_mut) {
-                    n.remove("page");
-                    if n.get("artboard") == frame.as_ref() || n.get("artboard") == root.get("id") {
-                        n.remove("artboard");
-                    }
-                }
-            }
-            within_budget(&answer.to_string(), "This subtree", NARROWER)?;
-            json(answer)
-        }
-        "list_children" => {
-            let id = node(args, "id")?;
-            if let Some(id) = id
-                && s.doc.get(id).is_none()
-            {
-                return Err(format!("no layer `{}`", id.to_wire()));
-            }
-            let snap = snapshot_of(s);
-            let wire = id.map(NodeId::to_wire);
-            // Answered in its own rows: whole when any of them, or the parent's
-            // order of them, moved.
-            let moved = match since(conn, args, s, Scope::Children(wire.as_deref()))? {
-                Some(v) if v.get("unchanged").is_some() => return json(v),
-                Some(v) => v.get("since").cloned(),
-                None => None,
-            };
-            let rows = |children: Vec<Value>| match &moved {
-                Some(since) => json!({ "since": since, "children": children }),
-                None => json!({ "children": children }),
-            };
-            let Some(id) = wire else {
-                let pages: Vec<Value> = snap
-                    .pages
-                    .iter()
-                    .map(|p| json!({ "id": p.id, "name": p.name, "kind": "page" }))
-                    .collect();
-                return json(rows(pages));
-            };
-            let by_id: HashMap<&str, &mastik_export::snapshot::NodeSnapshot> =
-                snap.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-            let parent = by_id
-                .get(id.as_str())
-                .ok_or_else(|| format!("no layer `{id}`"))?;
-            let children: Vec<Value> = parent
-                .children
-                .iter()
-                .filter_map(|c| by_id.get(c.as_str()))
-                .map(|n| json!({ "id": n.id, "name": n.name, "kind": n.kind }))
-                .collect();
-            json(rows(children))
-        }
-        "get_outline" => {
-            let answer = outline_of(s, args)?;
-            within_budget(
-                &answer.to_string(),
-                "This outline",
-                "pass a smaller `depth` or `limit`, or outline one layer with `id`",
-            )?;
-            json(answer)
-        }
-        "find_nodes" => {
-            let query = args
-                .get("query")
-                .and_then(Value::as_str)
-                .ok_or("needs `query`")?
-                .to_lowercase();
-            let page = node(args, "page")?.map(NodeId::to_wire);
-            let limit = index(args, "limit").unwrap_or(50) as usize;
-            let snap = snapshot_of(s);
-            let by_id: HashMap<&str, &mastik_export::snapshot::NodeSnapshot> =
-                snap.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-            let mut found = Vec::new();
-            let mut more = false;
-            for n in &snap.nodes {
-                if page.as_ref().is_some_and(|p| *p != n.page) || n.id == n.page {
-                    continue;
-                }
-                let text = match &n.geometry {
-                    mastik_export::snapshot::Geometry::Text { content, .. } => content.as_str(),
-                    _ => "",
-                };
-                if !(n.name.to_lowercase().contains(&query) || text.to_lowercase().contains(&query))
-                {
-                    continue;
-                }
-                if found.len() == limit {
-                    more = true;
-                    break;
-                }
-                let mut path = Vec::new();
-                let mut up = n.parent.as_deref();
-                while let Some(p) = up.and_then(|p| by_id.get(p)) {
-                    path.push(p.name.clone());
-                    up = p.parent.as_deref();
-                }
-                path.reverse();
-                let mut entry = json!({ "id": n.id, "name": n.name, "kind": n.kind, "path": path });
-                if let Some(id) = NodeId::from_wire(&n.id) {
-                    entry["box"] = reads::bounds_box(s, id);
-                    if s.selection
-                        .ids()
-                        .iter()
-                        .any(|sel| reads::within(&s.doc, *sel, id))
-                    {
-                        entry["selected"] = json!(true);
-                    }
-                }
-                found.push(entry);
-            }
-            json(json!({ "nodes": found, "more": more }))
-        }
-        "hit_test" => {
-            let x = args.get("x").and_then(Value::as_f64).ok_or("needs `x`")?;
-            let y = args.get("y").and_then(Value::as_f64).ok_or("needs `y`")?;
-            let page = page_of(s, node(args, "page")?)?;
-            let hits = mastik_core::query::hit_test(&s.resolved, &s.doc, page, (x, y).into(), 0.0);
-            json(json!({ "ids": hits.iter().map(|h| h.to_wire()).collect::<Vec<_>>() }))
-        }
-        "get_bounds" => {
-            let id = required(args, "id")?;
-            let r = s
-                .resolved
-                .world_bounds(id)
-                .ok_or_else(|| format!("`{}` has no bounds", id.to_wire()))?;
-            json(json!({ "bounds": [r.x0, r.y0, r.width(), r.height()] }))
-        }
-        "get_selection" => json(json!({
-            "ids": s.selection.ids().iter().map(|i| i.to_wire()).collect::<Vec<_>>()
-        })),
-        "set_selection" => {
-            let ids = args
-                .get("ids")
-                .and_then(Value::as_array)
-                .ok_or("needs `ids`")?
-                .iter()
-                .map(|v| {
-                    v.as_str()
-                        .and_then(NodeId::from_wire)
-                        .filter(|id| s.doc.get(*id).is_some())
-                        .ok_or_else(|| format!("`{v}` is no layer"))
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            // As a person can select: layers of the page shown, never the page
-            // itself or a kit's vendored component. The page is not switched,
-            // which would move the person's view.
-            if let Some(id) = ids
-                .iter()
-                .find(|id| **id == s.page || s.doc.page_of(**id) != Some(s.page))
-            {
-                return Err(format!(
-                    "`{}` is not a layer of the page the person is on (`{}`); a selection \
-                     never spans pages",
-                    id.to_wire(),
-                    s.page.to_wire()
-                ));
-            }
-            let mut seen = std::collections::HashSet::new();
-            let ids: Vec<NodeId> = ids.into_iter().filter(|id| seen.insert(*id)).collect();
-            s.selection.set(ids);
-            json(json!({}))
-        }
-        "export_svg" => {
-            let id = node(args, "id")?;
-            let svg = match id {
-                Some(id) if !is_page(s, id) => {
-                    mastik_export::svg::svg_of(&s.doc, &s.resolved, &[id])
-                }
-                _ => {
-                    let page = page_of(s, id)?;
-                    mastik_export::svg::svg(&s.doc, &s.resolved, page, None)
-                }
-            };
-            within_budget(
-                &svg,
-                "The SVG",
-                "export one layer with `id`, or look with `export_png`",
-            )?;
-            // The read is a still; where what it drew moves, it says how to get the motion.
-            let subjects = match id {
-                Some(id) if !is_page(s, id) => vec![id],
-                _ => {
-                    let page = page_of(s, id)?;
-                    s.doc
-                        .get(page)
-                        .map(|p| p.children().to_vec())
-                        .unwrap_or_default()
-                }
-            };
-            let mut answer = json!({ "svg": svg });
-            if subjects
-                .iter()
-                .any(|&n| mastik_export::svg::animates(&s.doc, &s.resolved, n))
-            {
-                answer["motion"] = json!(
-                    "This SVG is still, though its layers move: an SVG export setting with \
-                     `motion: \"Animated\"` (`set_exports`, then `run_exports`) plays their timelines"
-                );
-            }
-            json(answer)
-        }
+        "get_document" => tree::get_document(conn, s, args),
+        "get_tree" => tree::get_tree(s, args),
+        "get_node" => tree::get_node(conn, s, args),
+        "list_children" => tree::list_children(conn, s, args),
+        "get_outline" => tree::get_outline(s, args),
+        "find_nodes" => tree::find_nodes(s, args),
+        "hit_test" => tree::hit_test(s, args),
+        "get_bounds" => tree::get_bounds(s, args),
+        "get_selection" => tree::get_selection(s),
+        "set_selection" => tree::set_selection(s, args),
+        "export_svg" => look::export_svg(s, args),
         "export_png" if index(args, "since").is_some() => {
             diff::export_png_since(conn, s, args, index(args, "since").unwrap_or_default())
         }
-        "export_png" => {
-            let id = node(args, "id")?;
-            let max = index(args, "max").unwrap_or(PNG_MAX);
-            if max > PNG_CEILING {
-                return Err(format!(
-                    "`max` is at most {PNG_CEILING}; export a part with `id` to see it closer"
-                ));
-            }
-            let max = max.max(16) as f64;
-            if let Some(region) = region(args)? {
-                let page = region_page(s, id)?;
-                let scale = (max / region.width().max(region.height())).min(2.0);
-                let vp = png_viewport("`region`", region, scale, max)?;
-                return Ok(Answer::Image(mastik_export::png::png(
-                    &s.doc,
-                    &s.resolved,
-                    &vp,
-                    page,
-                )));
-            }
-            let png = match id {
-                Some(id) if !is_page(s, id) => {
-                    // The box `raster_of` frames: the ink, effects and unclipped
-                    // children included, so `max` bounds what is drawn.
-                    let r = mastik_export::extent(&s.resolved, &[id])
-                        .ok_or_else(|| format!("`{}` has no bounds", id.to_wire()))?;
-                    let scale = (max / r.width().max(r.height()).max(1.0)).min(2.0);
-                    png_viewport("The layer", r, scale, max)?;
-                    let opts = mastik_export::png::RasterOpts {
-                        scale,
-                        ..Default::default()
-                    };
-                    let r = mastik_export::png::raster_of(&s.doc, &s.resolved, &[id], &opts)
-                        .ok_or("nothing to draw")?;
-                    mastik_export::png::encode_rgba8(&r.rgba, r.width, r.height)
-                }
-                _ => {
-                    let page = page_of(s, id)?;
-                    let view = mastik_export::extent(&s.resolved, &[page])
-                        .unwrap_or_else(|| mastik_core::kurbo::Rect::new(0.0, 0.0, 512.0, 512.0));
-                    let scale = (max / view.width().max(view.height()).max(1.0)).min(1.0);
-                    let vp = png_viewport("The page", view, scale, max)?;
-                    mastik_export::png::png(&s.doc, &s.resolved, &vp, page)
-                }
-            };
-            Ok(Answer::Image(png))
-        }
+        "export_png" => look::export_png(s, args),
         "undo" | "redo" if s.compare.is_some() => Err(READ_ONLY.to_owned()),
         "undo" => undo(s, &agent(call)),
         "redo" => {
@@ -1564,21 +1193,6 @@ pub(crate) fn run_offline(
         Answer::Json(v) => Ok(v),
         _ => Err(format!("`{tool}` answers JSON")),
     }
-}
-
-/// `get_outline`'s answer: the layers below `id`, else the current page, to
-/// `depth` levels (2) and `limit` rows (200).
-fn outline_of(s: &EditorSession, args: &Value) -> Result<Value, String> {
-    let root = match node(args, "id")? {
-        Some(id) if s.doc.get(id).is_none() => {
-            return Err(format!("no layer `{}`", id.to_wire()));
-        }
-        Some(id) => id,
-        None => s.page,
-    };
-    let depth = index(args, "depth").unwrap_or(2);
-    let limit = index(args, "limit").unwrap_or(200) as usize;
-    Ok(reads::outline(s, root, depth, limit))
 }
 
 /// The most printed lines `run_script` answers; the earlier ones are counted.
