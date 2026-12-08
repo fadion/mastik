@@ -639,11 +639,11 @@ impl MastikApp {
         let mut text = match &edit {
             Some(e) => e.text.clone(),
             None if focused => saved.clone(),
-            None => mastik_core::link_host(&saved).to_string(),
+            None => mastik_core::node::link_host(&saved).to_string(),
         };
         let hint = match (private, saved.is_empty() && !inherited.is_empty()) {
             (true, _) => "Link hidden in private mode".to_string(),
-            (false, true) => mastik_core::link_host(&inherited).to_string(),
+            (false, true) => mastik_core::node::link_host(&inherited).to_string(),
             (false, false) => "Add a link".to_string(),
         };
         if private {
@@ -655,7 +655,10 @@ impl MastikApp {
         let open = !inherited.is_empty() && edit.is_none() && !focused;
         let open_tip = match private {
             true => "Open documentation".to_string(),
-            false => format!("Open documentation: {}", mastik_core::link_host(&inherited)),
+            false => format!(
+                "Open documentation: {}",
+                mastik_core::node::link_host(&inherited)
+            ),
         };
         let field = ui::GlyphField {
             refused: refused.is_some(),
@@ -674,7 +677,7 @@ impl MastikApp {
             self.doc_now.link_edit = Some(ui::Draft::new(ui.ctx(), id, saved.clone()));
         }
         if let Some(typed) = ui::Draft::follow(&mut self.doc_now.link_edit, &resp, id, &text) {
-            match mastik_core::web_link(&typed) {
+            match mastik_core::node::web_link(&typed) {
                 Ok(url) if url == saved => {}
                 Ok(url) => {
                     self.session.name_step("Link", icon::GLOBE);

@@ -1344,7 +1344,8 @@ fn an_annotation_is_saved_undone_and_copied() {
 /// refuses every other scheme; `link_host` is what a card shows of the result.
 #[test]
 fn a_typed_link_is_made_a_web_address_or_refused() {
-    use mastik_core::{LinkRefusal, link_host, web_link};
+    use mastik_core::LinkRefusal;
+    use mastik_core::node::{link_host, web_link};
     let ok = |typed: &str| web_link(typed).unwrap();
     assert_eq!(ok(""), "");
     assert_eq!(ok("  design.kestrel.app "), "https://design.kestrel.app");

@@ -467,7 +467,7 @@ mod tests {
             "the sharp corner is {angle}°"
         );
         let at = |degrees: f64| Stroke {
-            miter_limit: mastik_core::miter_ratio_of_degrees(degrees),
+            miter_limit: mastik_core::node::miter_ratio_of_degrees(degrees),
             ..Stroke::default()
         };
         assert_eq!(miter_note(&at(29.0)), "54° keeps its point");

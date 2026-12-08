@@ -1994,7 +1994,7 @@ fn stroke_expansion_follows_the_sides_a_stroke_actually_paints() {
 /// back to, and the pair has to round-trip or scrubbing the field would drift it.
 #[test]
 fn the_mitre_angle_and_its_ratio_convert_both_ways() {
-    use mastik_core::{miter_degrees_of_ratio, miter_ratio_of_degrees};
+    use mastik_core::node::{miter_degrees_of_ratio, miter_ratio_of_degrees};
 
     let default_degrees = miter_degrees_of_ratio(4.0);
     assert!(

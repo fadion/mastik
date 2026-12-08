@@ -202,7 +202,7 @@ pub fn set_kit_icons(root: &Path, entry: &Entry, on: bool) -> io::Result<()> {
 /// is no kit until made one, and a kept copy would make its first publish compare
 /// against a dead set of mains.
 ///
-/// Not `mastik_core::copy_name`, which numbers a name within a set of siblings and
+/// Not `mastik_core::naming::copy_name`, which numbers a name within a set of siblings and
 /// returns `None` for a name a person typed; every document name is one, and
 /// documents may share a name. Appending " copy" is the whole rule.
 pub fn duplicate(root: &Path, entry: &Entry, project: Option<&Project>) -> io::Result<PathBuf> {

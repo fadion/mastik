@@ -1197,7 +1197,7 @@ impl MastikApp {
                             // The scope carries the label's gap; this tops up to the
                             // Transform card's row pitch.
                             ui.add_space(ui::CARD_ROW_GAP - ui::SECTION_LABEL_GAP);
-                            let shown = mastik_core::miter_degrees_of_ratio(s.miter_limit);
+                            let shown = mastik_core::node::miter_degrees_of_ratio(s.miter_limit);
                             let mut degrees = shown;
                             // Whether the specimen's sharp corner keeps its point.
                             let note = stroke_specimen::miter_note(s);
@@ -1225,7 +1225,8 @@ impl MastikApp {
                             // equality guard and into the undo stack.
                             self.stroke_valve(&resp, scope, index, move |st| {
                                 if degrees != shown {
-                                    st.miter_limit = mastik_core::miter_ratio_of_degrees(degrees);
+                                    st.miter_limit =
+                                        mastik_core::node::miter_ratio_of_degrees(degrees);
                                 }
                             });
                         }

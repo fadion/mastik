@@ -20,7 +20,7 @@ pub enum CreditKind {
 
 /// One asset's provenance and attribution.
 ///
-/// Every address is an `http`/`https` link in [`crate::web_link`]'s form, or empty
+/// Every address is an `http`/`https` link in [`crate::node::web_link`]'s form, or empty
 /// for none: [`Credit::normalized`] holds that on load and the operation refuses
 /// anything else, so a reader can open any non-empty one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,7 +66,7 @@ impl Credit {
         ]
     }
 
-    /// Whether every address is empty or already in [`crate::web_link`]'s form —
+    /// Whether every address is empty or already in [`crate::node::web_link`]'s form —
     /// what `Operation::SetCredit` asks before writing one.
     pub fn is_well_formed(&self) -> bool {
         [
@@ -79,7 +79,7 @@ impl Credit {
         .all(|u| crate::node::web_link(u).ok().as_deref() == Some(u.as_str()))
     }
 
-    /// This credit with every address not in [`crate::web_link`]'s form emptied —
+    /// This credit with every address not in [`crate::node::web_link`]'s form emptied —
     /// how a hand-edited file's credit loads, rather than refusing the document.
     pub fn normalized(mut self) -> Self {
         for u in self.urls_mut() {

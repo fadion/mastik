@@ -316,7 +316,7 @@ pub enum Operation {
         text: String,
     },
     /// A main's or a set's documentation address, never drawn and never opened
-    /// by the document. Refused unless already in [`crate::web_link`]'s form;
+    /// by the document. Refused unless already in [`crate::node::web_link`]'s form;
     /// empty is none.
     SetDocLink {
         id: NodeId,
@@ -335,7 +335,7 @@ pub enum Operation {
         lineage: Option<NodeId>,
     },
     /// A layer's credit (`crate::credit`), never drawn; `None` drops it. Refused
-    /// unless every address is in [`crate::web_link`]'s form.
+    /// unless every address is in [`crate::node::web_link`]'s form.
     SetCredit {
         id: NodeId,
         credit: Option<Box<crate::credit::Credit>>,
@@ -1853,10 +1853,10 @@ pub enum OpError {
     BlurTooLarge,
     #[error("operation not valid for this node kind")]
     WrongKindForOp,
-    /// A documentation link not in [`crate::web_link`]'s form.
+    /// A documentation link not in [`crate::node::web_link`]'s form.
     #[error("a documentation link must be an http or https address")]
     BadDocLink,
-    /// A credit holding an address not in [`crate::web_link`]'s form.
+    /// A credit holding an address not in [`crate::node::web_link`]'s form.
     #[error("a credit's links must be http or https addresses")]
     BadCredit,
     /// An HTML element the layer's kind is not offered (`crate::element::offered`).

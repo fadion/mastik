@@ -163,7 +163,7 @@ pub(super) fn heading(
                     let tip = if crate::private::on() {
                         "Open documentation".to_string()
                     } else {
-                        format!("Open documentation: {}", mastik_core::link_host(docs))
+                        format!("Open documentation: {}", mastik_core::node::link_host(docs))
                     };
                     if ui::icon_button(
                         ui,
@@ -482,7 +482,7 @@ pub(crate) fn doc_link_of(doc: &mastik_core::Document, main: NodeId) -> &str {
 /// Hand a stored link to the system browser. Checked again here so that only an
 /// `http`/`https` address ever leaves the app, whatever a file carried.
 pub(crate) fn open_doc_link(ctx: &egui::Context, url: &str) {
-    if mastik_core::web_link(url).is_ok_and(|u| u == url) && !url.is_empty() {
+    if mastik_core::node::web_link(url).is_ok_and(|u| u == url) && !url.is_empty() {
         ctx.open_url(egui::OpenUrl::new_tab(url));
     }
 }

@@ -62,7 +62,7 @@ fn sentence(ui: &mut egui::Ui, c: &Credit) -> Option<String> {
             }
             plain(ui, &c.text[at..start]);
             let link = ui::word_link_pt(ui, name, false, ui::CONTROL_PT)
-                .on_hover_text(mastik_core::link_host(url));
+                .on_hover_text(mastik_core::node::link_host(url));
             if link.clicked() {
                 clicked = Some(url.to_string());
             }

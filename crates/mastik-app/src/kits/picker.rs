@@ -1798,7 +1798,7 @@ fn hover_card(ctx: &egui::Context, item: &Item, panel: egui::Rect, row: egui::Re
                         .color(theme::text::faint()),
                 );
                 let host = ui.label(
-                    egui::RichText::new(mastik_core::link_host(&item.docs))
+                    egui::RichText::new(mastik_core::node::link_host(&item.docs))
                         .size(ui::SMALL_PT)
                         .color(theme::text::dim()),
                 );

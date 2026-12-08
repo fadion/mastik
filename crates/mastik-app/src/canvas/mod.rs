@@ -2485,7 +2485,9 @@ impl MastikApp {
 /// but an image is a fill on a Rect; `"Image"` stays out of core's
 /// `GENERATED_NAMES`, which inverts `NodeKind::default_name`.
 pub(crate) fn image_layer_name(doc: &Document, parent: NodeId, given: Option<String>) -> String {
-    given.unwrap_or_else(|| mastik_core::free_name(&doc.child_names(parent, &[]), "Image", 1))
+    given.unwrap_or_else(|| {
+        mastik_core::naming::free_name(&doc.child_names(parent, &[]), "Image", 1)
+    })
 }
 
 /// A path anchor's mark: a filled disc with a hairline rim, [`POINT_PX`] across.
