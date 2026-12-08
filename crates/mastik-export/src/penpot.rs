@@ -20,14 +20,15 @@
 //! Ids are UUIDs derived from the node ids, so the same document writes the same
 //! file; Penpot gives everything fresh ids when it imports.
 
+use crate::foreign_out::{Pictures, Sink, Still, text_box};
 use crate::stable_id::uuid;
 use mastik_core::container::{AlignContent, AlignItems, Dimension, Display, JustifyContent};
 use mastik_core::kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
 use mastik_core::peniko::{Color, Extend, GradientKind};
 use mastik_core::{
-    BlendMode, BoolOp, Brush, Document, EffectKind, ExportFormat, ExportScale, ImageFit,
-    ImageFormat, ImageId, Length, MaskMode, Node, NodeId, NodeKind, Operation, Resolved, Stroke,
-    StrokeAlign, TextAlign, TextCase, TextSizing, TextStyle, VarId, VarKind, VerticalAlign,
+    BlendMode, BoolOp, Brush, Document, EffectKind, ExportFormat, ExportScale, ImageFit, Length,
+    MaskMode, Node, NodeId, NodeKind, Operation, Resolved, Stroke, StrokeAlign, TextAlign,
+    TextCase, TextSizing, TextStyle, VarId, VarKind, VerticalAlign,
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -65,7 +66,7 @@ pub fn export(doc: &Document, res: &Resolved, name: &str) -> std::io::Result<Pen
         res,
         file: file.clone(),
         entries: Vec::new(),
-        media: BTreeMap::new(),
+        pictures: Pictures::default(),
         approximated: Vec::new(),
         colours: HashMap::new(),
         typographies: HashMap::new(),
@@ -170,7 +171,8 @@ struct Writer<'a> {
     res: &'a Resolved,
     file: String,
     entries: Vec<(String, Vec<u8>)>,
-    media: BTreeMap<String, Option<Media>>,
+    /// Picture → its media, `None` for one with no bytes here.
+    pictures: Pictures<Media>,
     approximated: Vec<String>,
     /// Colour variables written as library colours: their id and the colour.
     colours: HashMap<VarId, (String, Color)>,
@@ -190,6 +192,20 @@ struct Written {
     extent: Option<Rect>,
 }
 
+/// A picture is a media object and its entry, named by its key.
+impl Sink for Writer<'_> {
+    type Out = Media;
+
+    fn write(&mut self, still: Still) -> Media {
+        let kind = (still.format.mime(), still.format.extension());
+        self.put_media(&still.name, kind, still.bytes, still.size)
+    }
+
+    fn approximate(&mut self, what: &str) {
+        Writer::approximate(self, what);
+    }
+}
+
 impl Writer<'_> {
     fn put(&mut self, name: String, v: &Value) {
         let bytes = serde_json::to_vec_pretty(v).unwrap_or_default();
@@ -198,9 +214,7 @@ impl Writer<'_> {
 
     /// Penpot draws this differently. Deduplicated by wording.
     fn approximate(&mut self, what: &str) {
-        if !self.approximated.iter().any(|s| s == what) {
-            self.approximated.push(what.to_owned());
-        }
+        crate::foreign_out::approximate(&mut self.approximated, what);
     }
 
     /// Colour variables as library colours, in the default mode, and text styles
@@ -891,75 +905,21 @@ impl Writer<'_> {
         Some((gradient, g.opacity.clamp(0.0, 1.0)))
     }
 
-    /// The media entry `r` draws: a moving picture's at its poster, as a PNG
-    /// written once per distinct still and reported, since Penpot plays no
-    /// video and a GIF there plays from its first frame; else [`Self::picture_file`].
+    /// The media entry `r` draws ([`Pictures::picture`]).
     fn picture(&mut self, r: &mastik_core::ImageRef) -> Option<Media> {
-        let Some(entry) = self.doc.image(&r.id).filter(|e| e.bytes().is_some()) else {
-            return self.picture_file(&r.id);
-        };
-        if !(entry.format.is_video() || entry.format == ImageFormat::Gif && r.poster > 0.0) {
-            return self.picture_file(&r.id);
-        }
-        let key = format!("{}@{}", r.id.0, (r.poster * 1000.0).round());
-        if let Some(known) = self.media.get(&key) {
-            return known.clone();
-        }
-        let made = match crate::png::poster(&r.id, entry, r.poster) {
-            Some(p) => {
-                self.approximate(crate::svg::STILLED);
-                match self.media.get(&p.name) {
-                    Some(known) => known.clone(),
-                    None => {
-                        let media = self.put_media(&p.name, ("image/png", "png"), p.png, p.size);
-                        self.media.insert(p.name, Some(media.clone()));
-                        Some(media)
-                    }
-                }
-            }
-            None if entry.format.is_video() => {
-                self.approximate(crate::svg::STILLED);
-                None
-            }
-            None => self.picture_file(&r.id),
-        };
-        self.media.insert(key, made.clone());
-        made
-    }
-
-    /// A picture's own file as a media entry, written once. A linked picture
-    /// has no bytes here and is left out.
-    fn picture_file(&mut self, image: &ImageId) -> Option<Media> {
-        if let Some(known) = self.media.get(&image.0) {
-            return known.clone();
-        }
-        let entry = self.doc.image(image);
-        let made = match entry.and_then(|e| e.bytes().map(|b| (e, b))) {
-            None => {
-                self.approximate("Linked or missing pictures, left out");
-                None
-            }
-            // A video never reaches here: `picture` writes it as its poster.
-            Some((entry, bytes)) => {
-                let kind = (entry.format.mime(), entry.format.extension());
-                let size = (entry.width, entry.height);
-                Some(self.put_media(&image.0, kind, bytes.to_vec(), size))
-            }
-        };
-        self.media.insert(image.0.clone(), made.clone());
-        made
+        let mut pictures = std::mem::take(&mut self.pictures);
+        let out = pictures.picture(self.doc, r, self);
+        self.pictures = pictures;
+        out
     }
 
     /// A mesh's picture as a media entry, written once per picture.
     fn mesh_picture(&mut self, m: &mastik_core::mesh::MeshGradient, unit: Affine) -> Media {
-        let (bytes, w, h) = crate::mesh::png(m, unit);
-        let name = format!("mesh-{:016x}-{w}x{h}", m.picture_key());
-        if let Some(Some(known)) = self.media.get(&name) {
-            return known.clone();
-        }
-        let media = self.put_media(&name, ("image/png", "png"), bytes, (w, h));
-        self.media.insert(name, Some(media.clone()));
-        media
+        let png = crate::mesh::png(m, unit);
+        let mut pictures = std::mem::take(&mut self.pictures);
+        let out = pictures.drawn("mesh", m.picture_key(), png, self);
+        self.pictures = pictures;
+        out
     }
 
     /// A pattern's picture over the box `unit` maps onto, as a media entry
@@ -969,14 +929,12 @@ impl Writer<'_> {
         p: &mastik_core::pattern::PatternPaint,
         unit: Affine,
     ) -> Option<Media> {
-        let (bytes, w, h) = self.patterns.png(self.doc, self.res, p, unit)?;
-        let name = format!("pattern-{:016x}-{w}x{h}", crate::pattern::key(&bytes));
-        if let Some(Some(known)) = self.media.get(&name) {
-            return Some(known.clone());
-        }
-        let media = self.put_media(&name, ("image/png", "png"), bytes, (w, h));
-        self.media.insert(name, Some(media.clone()));
-        Some(media)
+        let png = self.patterns.png(self.doc, self.res, p, unit)?;
+        let key = crate::pattern::key(&png.0);
+        let mut pictures = std::mem::take(&mut self.pictures);
+        let out = pictures.drawn("pattern", key, png, self);
+        self.pictures = pictures;
+        Some(out)
     }
 
     /// Write `bytes` as a media object named `name`, of type `mtype` and file
@@ -1747,22 +1705,6 @@ fn radii(s: &mut Value, r: mastik_core::kurbo::RoundedRectRadii, f: &Frame) {
 
 fn local_box(size: Size) -> Rect {
     Rect::from_origin_size(Point::ZERO, size)
-}
-
-/// A text's box in its own space: the fixed size, or the laid-out lines.
-fn text_box(res: &Resolved, id: NodeId, kind: &NodeKind) -> Rect {
-    let laid = res.text_layout(id).map(|l| l.bounds());
-    match kind {
-        NodeKind::Text {
-            sizing: TextSizing::Fixed(size),
-            ..
-        } => local_box(*size),
-        NodeKind::Text {
-            sizing: TextSizing::AutoHeight(w),
-            ..
-        } => Rect::new(0.0, 0.0, *w, laid.map_or(0.0, |l| l.y1.max(0.0))),
-        _ => laid.unwrap_or(Rect::ZERO),
-    }
 }
 
 fn ids(written: &[Written]) -> Value {

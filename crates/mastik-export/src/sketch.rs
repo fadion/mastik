@@ -17,13 +17,14 @@
 //! copy is a symbol instance carrying its text overrides; one that differs from
 //! its main in anything else is written as plain layers.
 
+use crate::foreign_out::{Pictures, Sink, Still, text_box};
 use crate::stable_id::uuid as stable_uuid;
 use mastik_core::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Size, Vec2};
 use mastik_core::peniko::{Color, Extend, GradientKind};
 use mastik_core::{
-    BlendMode, BoolOp, Brush, Document, EffectKind, FillRule, ImageFit, ImageFormat, ImageId,
-    Length, MaskMode, Node, NodeId, NodeKind, Operation, Resolved, Stroke, StrokeAlign, TextAlign,
-    TextCase, TextSizing, TextStyle, VarId, VarKind, VerticalAlign,
+    BlendMode, BoolOp, Brush, Document, EffectKind, FillRule, ImageFit, Length, MaskMode, Node,
+    NodeId, NodeKind, Operation, Resolved, Stroke, StrokeAlign, TextAlign, TextCase, TextSizing,
+    TextStyle, VarId, VarKind, VerticalAlign,
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -53,7 +54,7 @@ pub fn export(doc: &Document, res: &Resolved, name: &str) -> std::io::Result<Ske
         doc,
         res,
         entries: Vec::new(),
-        images: BTreeMap::new(),
+        pictures: Pictures::default(),
         approximated: Vec::new(),
         swatches: HashMap::new(),
         text_styles: HashMap::new(),
@@ -180,7 +181,7 @@ struct Writer<'a> {
     res: &'a Resolved,
     entries: Vec<(String, Vec<u8>)>,
     /// Picture → its entry in `images/`, `None` for one with no bytes here.
-    images: BTreeMap<String, Option<String>>,
+    pictures: Pictures<String>,
     approximated: Vec<String>,
     /// Colour variables written as swatches: their id and default colour.
     swatches: HashMap<VarId, (String, Color)>,
@@ -193,6 +194,27 @@ struct Writer<'a> {
     patterns: crate::pattern::Pictures,
 }
 
+/// A picture goes into `images/`, named by its key's stable id.
+impl Sink for Writer<'_> {
+    type Out = String;
+
+    fn write(&mut self, still: Still) -> String {
+        let name = format!(
+            "images/{}.{}",
+            uuid(&["image", &still.name]).to_lowercase(),
+            still.format.extension()
+        );
+        if !self.entries.iter().any(|(n, _)| *n == name) {
+            self.entries.push((name.clone(), still.bytes));
+        }
+        name
+    }
+
+    fn approximate(&mut self, what: &str) {
+        Writer::approximate(self, what);
+    }
+}
+
 impl Writer<'_> {
     fn put(&mut self, name: String, v: &Value) {
         let bytes = serde_json::to_vec(v).unwrap_or_default();
@@ -201,9 +223,7 @@ impl Writer<'_> {
 
     /// Sketch draws this differently. Deduplicated by wording.
     fn approximate(&mut self, what: &str) {
-        if !self.approximated.iter().any(|s| s == what) {
-            self.approximated.push(what.to_owned());
-        }
+        crate::foreign_out::approximate(&mut self.approximated, what);
     }
 
     /// Colour variables as swatches, in the default mode, and text styles as
@@ -1282,81 +1302,21 @@ impl Writer<'_> {
         }))
     }
 
-    /// The `images/` entry `r` draws: a moving picture's at its poster, as a PNG
-    /// written once per distinct still and reported, since Sketch plays neither
-    /// a video nor a GIF; else [`Self::picture_file`].
+    /// The `images/` entry `r` draws ([`Pictures::picture`]).
     fn picture(&mut self, r: &mastik_core::ImageRef) -> Option<String> {
-        let Some(entry) = self.doc.image(&r.id).filter(|e| e.bytes().is_some()) else {
-            return self.picture_file(&r.id);
-        };
-        if !(entry.format.is_video() || entry.format == ImageFormat::Gif && r.poster > 0.0) {
-            return self.picture_file(&r.id);
-        }
-        let key = format!("{}@{}", r.id.0, (r.poster * 1000.0).round());
-        if let Some(known) = self.images.get(&key) {
-            return known.clone();
-        }
-        let made = match crate::png::poster(&r.id, entry, r.poster) {
-            Some(p) => {
-                self.approximate(crate::svg::STILLED);
-                let name = format!("images/{}.png", uuid(&["image", &p.name]).to_lowercase());
-                if !self.entries.iter().any(|(n, _)| *n == name) {
-                    self.entries.push((name.clone(), p.png));
-                }
-                Some(name)
-            }
-            None if entry.format.is_video() => {
-                self.approximate(crate::svg::STILLED);
-                None
-            }
-            None => self.picture_file(&r.id),
-        };
-        self.images.insert(key, made.clone());
-        made
-    }
-
-    /// A picture's own file in `images/`, written once; a linked one is left
-    /// out.
-    fn picture_file(&mut self, image: &ImageId) -> Option<String> {
-        if let Some(known) = self.images.get(&image.0) {
-            return known.clone();
-        }
-        let made = match self
-            .doc
-            .image(image)
-            .and_then(|e| e.bytes().map(|b| (e, b)))
-        {
-            None => {
-                self.approximate("Linked or missing pictures, left out");
-                None
-            }
-            // A video goes through `picture`, as its poster.
-            Some((entry, _)) if entry.format.is_video() => None,
-            Some((entry, bytes)) => {
-                let name = format!(
-                    "images/{}.{}",
-                    uuid(&["image", &image.0]).to_lowercase(),
-                    entry.format.extension()
-                );
-                self.entries.push((name.clone(), bytes.to_vec()));
-                Some(name)
-            }
-        };
-        self.images.insert(image.0.clone(), made.clone());
-        made
+        let mut pictures = std::mem::take(&mut self.pictures);
+        let out = pictures.picture(self.doc, r, self);
+        self.pictures = pictures;
+        out
     }
 
     /// A mesh's picture's entry in `images/`, written once per picture.
     fn mesh_picture(&mut self, m: &mastik_core::mesh::MeshGradient, unit: Affine) -> String {
-        let (bytes, w, h) = crate::mesh::png(m, unit);
-        let key = format!("mesh-{:016x}-{w}x{h}", m.picture_key());
-        if let Some(Some(known)) = self.images.get(&key) {
-            return known.clone();
-        }
-        let name = format!("images/{}.png", uuid(&["image", &key]).to_lowercase());
-        self.entries.push((name.clone(), bytes));
-        self.images.insert(key, Some(name.clone()));
-        name
+        let png = crate::mesh::png(m, unit);
+        let mut pictures = std::mem::take(&mut self.pictures);
+        let out = pictures.drawn("mesh", m.picture_key(), png, self);
+        self.pictures = pictures;
+        out
     }
 
     /// A pattern's picture's entry in `images/` over the frame `unit` maps onto,
@@ -1366,15 +1326,12 @@ impl Writer<'_> {
         p: &mastik_core::pattern::PatternPaint,
         unit: Affine,
     ) -> Option<String> {
-        let (bytes, w, h) = self.patterns.png(self.doc, self.res, p, unit)?;
-        let key = format!("pattern-{:016x}-{w}x{h}", crate::pattern::key(&bytes));
-        if let Some(Some(known)) = self.images.get(&key) {
-            return Some(known.clone());
-        }
-        let name = format!("images/{}.png", uuid(&["image", &key]).to_lowercase());
-        self.entries.push((name.clone(), bytes));
-        self.images.insert(key, Some(name.clone()));
-        Some(name)
+        let png = self.patterns.png(self.doc, self.res, p, unit)?;
+        let key = crate::pattern::key(&png.0);
+        let mut pictures = std::mem::take(&mut self.pictures);
+        let out = pictures.drawn("pattern", key, png, self);
+        self.pictures = pictures;
+        Some(out)
     }
 
     /// A text layer's string, its runs' attributes, sizing and style.
@@ -2013,22 +1970,6 @@ fn single_path(id: &str, name: &str, path: &BezPath) -> Option<Value> {
     shape(&mut l, false);
     l["isClosed"] = json!(closed);
     Some(l)
-}
-
-/// A text's box in its own space: the fixed size, or the laid-out lines.
-fn text_box(res: &Resolved, id: NodeId, kind: &NodeKind) -> Rect {
-    let laid = res.text_layout(id).map(|l| l.bounds());
-    match kind {
-        NodeKind::Text {
-            sizing: TextSizing::Fixed(size),
-            ..
-        } => Rect::from_origin_size(Point::ZERO, *size),
-        NodeKind::Text {
-            sizing: TextSizing::AutoHeight(w),
-            ..
-        } => Rect::new(0.0, 0.0, *w, laid.map_or(0.0, |l| l.y1.max(0.0))),
-        _ => laid.unwrap_or(Rect::ZERO),
-    }
 }
 
 #[cfg(test)]

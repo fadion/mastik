@@ -33,6 +33,7 @@ pub mod contrast;
 pub mod dtcg;
 pub mod dtcg_in;
 pub mod flow_map;
+mod foreign_out;
 mod h264;
 pub mod icon;
 pub mod jpeg;
