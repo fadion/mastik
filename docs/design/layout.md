@@ -187,7 +187,7 @@ Nothing is drawn at rest. With the pointer inside the subject every band is draw
 
 ### Spacing handles on a loose selection
 
-Layers with no container get gap bands too (`loose_spacing.rs`), when they already sit as a row, a column or a grid with even gaps. A drag moves the layers; the layer tree is untouched.
+Layers with no container get gap bands too (`overlays/loose_spacing.rs`), when they already sit as a row, a column or a grid with even gaps. A drag moves the layers; the layer tree is untouched.
 
 - **When.** Select or Scale, nothing edited in place; two or more selected layers, all children of one parent that is not a flex or grid container (`resolved_display` is `None`: inside a container its own bands rule); each one not effectively locked, shown (`shown_visible`) and unrotated (no rotation or skew in its world transform; flips pass). Two layers count only side by side, in one row or one column: any two read as evenly spaced, and two diagonal ones would lay bands over open canvas. `MastikApp::loose_run` reads their committed world bounds.
 - **The arrangement** (`build::arrangement`): rows and columns are *Tidy up*'s clusters (`tidy_bands`); each box needs a cell of its own; no column may overlap the next, nor any row; the gaps between neighbouring columns agree to `EVEN_GAP` (0.5 world units), as do the rows'. Otherwise `None` and no bands: dragging uneven gaps would first snap them even, which Distribute or Tidy up already do. `Arrangement` holds each box's `(row, col)`, the column and row extents, the two gaps (`None` with one band) and `reading_order()`, row by row.

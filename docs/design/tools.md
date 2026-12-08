@@ -360,7 +360,7 @@ carried at the commit door (§6.2).
 - `scaled_about` returns `Option<Affine>`; a product that overflows to `inf` is skipped.
 - `split_geometry_scale` returns `Option<(Affine, f64, f64)>`, refusing a finite basis that cannot be written as `orientation × scale`, such as a rank-1 matrix (`build::Basis::exact`, §5.7a). All six call sites refuse per node: a missing edit is recoverable, a wrong one is not.
 
-### Gradient handles (`gradient.rs`)
+### Gradient handles (`overlays/gradient.rs`)
 
 **The open picker is the mode**; there is no gradient tool. `MastikApp::edited_gradient` answers while
 a selecting tool is up, the picker shows a gradient or Pattern face (not *Variables*) for a `Fill(i)` or
@@ -413,7 +413,7 @@ chrome hides, and the box handles, a lone line's ends and the rail handle do not
   plain arrow over the bare guide, where the ghost dot is the affordance. A locked layer draws the handles and arms none
   of them.
 
-### Mesh points (`mesh_handles.rs`)
+### Mesh points (`overlays/mesh_handles.rs`)
 
 **The same mode for a mesh**: `MastikApp::edited_mesh` answers on the gradient's terms when the
 picker shows the Mesh face for a `Fill(i)` or `Stroke(i)`, and `gradient_handles_up` counts it. Its
@@ -444,7 +444,7 @@ order the cursor follows), the press, click, right-click and draw in `canvas/mod
   through the picker's slot verbs as a gradient drag does; a colour edit from the picker is the picker's *Fill* or *Stroke*
   step. A locked layer draws the marks and arms none of them.
 
-### Width handles (`width_handles.rs`)
+### Width handles (`overlays/width_handles.rs`)
 
 **The open stroke popover is the mode**, as the picker is for a gradient. `MastikApp::edited_profile`
 answers while a selecting tool is up, the popover is open on a stroke that draws with its profile
@@ -472,7 +472,7 @@ so the selection chrome steps aside as for a gradient.
   right-click's *Remove width point* (`icon::X`). A pill (`paint_label`) reads *Width N*, the point's whole
   width, while dragging. Cursor and lock as for gradient handles.
 
-### Shape handles (`shape_handles.rs`)
+### Shape handles (`overlays/shape_handles.rs`)
 
 Under Select, one selected rect or ellipse that is unlocked and shown draws dots while the pointer is
 over it or a dot is dragged. A frame has none: its radius is rarely set, and its Appearance fields

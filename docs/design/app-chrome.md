@@ -250,9 +250,7 @@ mastik-app/src/
 ├─ canvas/          canvas input, paste and placement (mod.rs); overlay.rs the chrome drawn over the texture (`draw_canvas`, outlines, selection frame and handles, grids, size badge, drop indicator); drag.rs the Select tool's drag and its move, resize, skew, rotate and marquee; points.rs the node tool; text.rs the text session; render.rs CanvasRenderer (wgpu texture, the eyedropper's readback, the simulation's `seen` texture); pen.rs the pen gesture; crop.rs image editing's crop; pivot.rs the transform origin; frame_labels.rs frame name tags; pick.rs what a click picks; cursor_pick.rs the cursor choice; create.rs shape creation and its badge; snapping.rs what a drag snaps to
 ├─ cursor.rs        the canvas cursors, drawn and rasterized (tools.md)
 ├─ eyedropper.rs    the eyedropper: arming, the frozen window, the pending pick, the write, the loupe (§9.4)
-├─ gradient.rs      the edited gradient's canvas handles: marks, press, click, right-click, drag, drawing (§9.4)
-├─ mesh_handles.rs  the edited mesh's points, handles and lines on the canvas: picking, drags, adding lines, nudges (tools.md)
-├─ width_handles.rs the edited stroke's width profile handles on the path: marks, press, click, right-click, drag, drawing (tools.md)
+├─ overlays/        what the canvas paints over the document for its own handles and readouts (overlays.rs): paint.rs the shared paint; gradient.rs the edited gradient's canvas handles, marks, press, click, right-click, drag, drawing (§9.4); mesh_handles.rs the edited mesh's points, handles and lines on the canvas, picking, drags, adding lines, nudges (tools.md); width_handles.rs the edited stroke's width profile handles on the path (tools.md); shape_handles.rs a rectangle's corner dots and an ellipse's arc dots (tools.md); spacing.rs spacing handles, a flex or grid container's gaps and padding dragged on the canvas; loose_spacing.rs spacing handles on a loose selection in a row, column or grid, gaps dragged, layers reordered (layout.md); combs.rs curvature combs on the edited path or the pen's run, teeth, join diagnostics, the Combs card (app-pen-and-nodes.md)
 ├─ grid.rs          pixel grid (one-world-unit lattice)
 ├─ input.rs         Mode + Action: mode-aware keyboard routing
 ├─ measure.rs       the measure pill's padding; the geometry (Axis + Measure, Alt-hover measure and spacing-snap gaps) is mastik_core::measure, shared with the exported player's inspect mode
@@ -261,7 +259,6 @@ mastik-app/src/
 ├─ size_preview.rs  the size preview card in the minimap's corner; renders on a worker (app-canvas-chrome.md)
 ├─ path_bar.rs      the path bar beside the rail while points are edited or the pen or pencil is armed (app-pen-and-nodes.md); the warp bar and card in its place (tools.md)
 ├─ cards/           the tool cards and popovers that rework the selection: cleanup.rs the path bar's Clean up card, simplify, remove or add points, smooth (app-pen-and-nodes.md); distort.rs the path bar's Distort card, roughen, zig-zag, pucker or bloat (app-pen-and-nodes.md); trace.rs *Trace image…*, the card that turns a picture layer into filled paths (images.md); apply_brush.rs, blend.rs (app-booleans.md); repeat.rs, warp.rs (tools.md); pixel_fit.rs the canvas's Pixel-fit; retouch.rs spot heal and clone (app-image-editing.md)
-├─ combs.rs         curvature combs on the edited path or the pen's run: teeth, join diagnostics, the Combs card (app-pen-and-nodes.md)
 ├─ mirror.rs        mirror while drawing: the axes, the joining rule, the canvas axes and the flyout; a mirrored path kept symmetric under point editing (app-pen-and-nodes.md)
 ├─ rail.rs          the tool rail's grouped slots and their members' row (tools.md)
 ├─ pencil.rs        the pencil: the freehand trail, its fit on release, extending and closing (app-pen-and-nodes.md)
@@ -278,8 +275,6 @@ mastik-app/src/
 ├─ colour_review.rs colour review: the card listing near-identical colours and merging each group (app-canvas-chrome.md)
 ├─ system_health.rs system health: the card reading how much is bound to the design system and what is left to tidy (app-canvas-chrome.md)
 ├─ spell/           spell check while editing text: the OS's checker on a worker, one arm per platform (text.md)
-├─ spacing.rs       spacing handles: a flex or grid container's gaps and padding dragged on the canvas
-├─ loose_spacing.rs spacing handles on a loose selection in a row, column or grid: gaps dragged, layers reordered (layout.md)
 ├─ cheatsheet.rs    the shortcut cheatsheet (app-canvas-chrome.md)
 ├─ present.rs       present mode: top-level frames one at a time, page by page, fullscreen (app-canvas-chrome.md)
 ├─ gesture.rs       in-flight gesture state (Drag, PenState, PenEdit, TextSession) + PointSet

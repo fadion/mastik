@@ -100,7 +100,6 @@ mod clean_up_box;
 mod cli;
 mod colour_review;
 mod colour_text;
-mod combs;
 mod command;
 mod contrast;
 #[cfg(test)]
@@ -112,7 +111,6 @@ mod eyedropper;
 mod fill_box;
 mod find;
 mod fonts;
-mod gradient;
 mod grid;
 mod import;
 mod infra;
@@ -120,8 +118,6 @@ mod input;
 mod kits;
 mod knife;
 mod lasso;
-mod loose_spacing;
-mod shape_handles;
 mod system_health;
 // No blanket `dead_code` allow here: the plain build is the gate that catches an
 // unwired item. `store::versions` (test-only callers) carries its own allow.
@@ -130,7 +126,6 @@ mod library;
 mod mcp;
 mod measure;
 mod menu;
-mod mesh_handles;
 mod meter;
 mod minimap;
 mod mirror;
@@ -160,7 +155,6 @@ mod shape_builder;
 mod size_preview;
 mod slice;
 mod snap;
-mod spacing;
 mod spell;
 mod tabs;
 mod theme;
@@ -171,7 +165,11 @@ mod ui;
 mod versions;
 mod view;
 mod vision;
-mod width_handles;
+
+// Temporary: the old top-level paths of the modules moved into directories.
+pub(crate) use overlays::{
+    combs, gradient, loose_spacing, mesh_handles, shape_handles, spacing, width_handles,
+};
 
 use cli::doc::{diff_files, parse_diff, parse_merge, run_merge};
 use cli::export::{EXPORT_USAGE, OneOff, parse_export, run_export, run_export_all};
