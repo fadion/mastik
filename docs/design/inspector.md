@@ -389,7 +389,7 @@ Lists every distinct solid colour in scope as an editable row. Editing one recol
 stroke using it, in one transaction.
 
 - **Scope.** The selection, except that a single selected container contributes its children rather than itself (`group_color_scope`). The listing, both edits and `group_color_shown` all use this one function.
-- **Colour slot.** `PaintSlot::GroupColor([u8; 4])` is keyed by the committed colour. After a commit, row and picker are retargeted to the new colour, from both `write_slot` and `valve_slot` through `inspector::retarget_after`. `group_color_shown` finds uses in the committed document and shows the override's value.
+- **Colour slot.** `PaintSlot::GroupColor([u8; 4])` is keyed by the committed colour. After a commit, row and picker are retargeted to the new colour, from both `write_slot` and `valve_slot` through `paint::door::retarget_after`. `group_color_shown` finds uses in the committed document and shows the override's value.
 - **Row ending.** A layer count (`ColorUse::nodes.len()`) and a reticle that selects those layers. `uses` counts paint slots instead, so the two differ.
 - **Locked layers.** The reticle goes through `MastikApp::may_select_in_bulk` and leaves locked layers out, saying so (*"Selected 2 of 3 layers with this colour — 1 locked"*). The count is not narrowed. If every user is locked, nothing changes.
 - **Gradients** are listed under the solids (`build::gradients_in`, §5.7a) on `PaintSlot::GroupGradient(PaintAt)`, keyed by first location, stable because the census orders its roots. Edits read the brush from the committed document and `build::repaint` every use. A location key needs no retargeting (§15 D135).

@@ -138,7 +138,7 @@ a path's points everywhere*). A card no track can reach is drawn inside `ui::ref
 (`MastikApp::refusal`, Motion mode only), so every control on it says why, not only its value
 fields:
 
-| Controls | Reason (`panels/inspector.rs`) |
+| Controls | Reason (`panels/inspector/`) |
 | --- | --- |
 | The Type card | `TYPE_NOT_KEYABLE`: *type settings reflow the text on every frame; key the layer's scale instead* |
 | An image fill's editing card | `FRAMING_NOT_KEYABLE`: *a fill keys only its solid colour, never an image's framing* |

@@ -23,7 +23,7 @@ Part of §9.4.
 - The Fill/Fit/Crop/Tile strip and popover buttons live in the image-editing card, not the row. Mode
   writes go through `write_slot` and `paint::with_fit` everywhere, keeping the crop across a switch.
 
-## The image-editing card (`inspector::image_edit_card`)
+## The image-editing card (`image::image_edit_card`)
 
 - A `POPOVER_W` `Foreground` `Area` in `menu_frame`, at `popover_anchor` taken from the **paint row's**
   rect, in the shared lane (`picker_lane_right`, which asks `edited_image`).
@@ -131,7 +131,7 @@ Part of §9.4.
     below). Dimmed first with *This layer is locked*.
   A replacement drops the layer's photo credit (`credit::dropped_by_replace`, in `replace_image_with`),
   since the photo it credited is gone; an icon's credit stays.
-- **Poster** eyebrow, a moving picture's only (`inspector::poster_rows`), between the actions and
+- **Poster** eyebrow, a moving picture's only (`image::settings::poster_rows`), between the actions and
   Asset:
   - a strip of up to `POSTER_CELLS` (8) evenly spaced frames, first and last included, each a
     thumbnail on `ui::tile_ground`, the poster's tile lit. A click makes that frame the poster
@@ -170,12 +170,12 @@ Part of §9.4.
   Invert, Duotone with its two ends). The heads have no tooltip. Each head carries a count
   (`AdjustSection::moved`, drawn as a card header's overrides): the amounts in that fold away from
   rest, so a folded section is never silently adjusted.
-- **Folds are remembered per section** in `collapsed_panels` (`inspector::image_fold_key`) and open
+- **Folds are remembered per section** in `collapsed_panels` (`image::image_fold_key`) and open
   independently. A new session opens Light and folds Colour, Balance and Looks (`IMAGE_FOLDED`).
 - **The folds scroll** in a body of fixed height between the tab strip and *Reset adjustments*, with no
   bar and `ui::scroll_fade_top` once scrolled; the strip and the reset stay put.
 - One row per amount, in `Adjustment::ALL`'s order, at `ui::CARD_ROW_GAP`, each drawn by
-  `inspector::image_amount_row` (the Balance rows too): a `ui::value_field_metered` with the **word**
+  `image::image_amount_row` (the Balance rows too): a `ui::value_field_metered` with the **word**
   as prefix, scrubbing `Adjustment::shown_scale` (percent, hue in degrees) over the model's
   `Adjustment::range`, written through `valve_slot` (one undo step per scrub), and its reset.
 - The meter (`ui::Meter`) is an accent wash across the field's ink. A two-sided amount is
@@ -333,7 +333,7 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
   and said so first.
 - **The card** (`panels::image_retouch`, `retouch_card`): the tab strip gives way to a *Retouch*
   `ui::popover_head` with its ✕, at the image card's anchor, and the card fits its content. Its `Area`
-  is its own (`image_retouch::retouch_area`), not the image card's: an egui `Area` that shrank never
+  is its own (`image::retouch::retouch_area`), not the image card's: an egui `Area` that shrank never
   grows back, so a shared id would clip the image card's tabs after leaving. Then a *Spot heal ·
   Clone* `ui::segmented`; half-width *Size* (source pixels across, 2–500) and *Hardness* (%) fields;
   an *Aligned* switch under Clone only, the card settling its height as the brush changes
