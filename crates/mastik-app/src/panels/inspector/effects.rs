@@ -879,6 +879,8 @@ impl MastikApp {
         // A blur's Even / Progressive switch and a progressive one's ease.
         let mut progressive: Option<bool> = None;
         let mut ease: Option<mastik_core::RampEase> = None;
+        // A Filters channel put back at rest by its reset.
+        let mut filters_reset: Option<mastik_core::effect::Filters> = None;
         // The kind combo's list is its own `Area` above this one, so a pick there
         // misses `contains_pointer`; asked by layer order.
         let over_overlay = ctx
@@ -1608,15 +1610,7 @@ impl MastikApp {
                                     {
                                         let mut next = f;
                                         channel.set(&mut next, channel.neutral());
-                                        let mut effects =
-                                            match self.session.display_node(id) {
-                                                Some(n) => n.effects().to_vec(),
-                                                None => return,
-                                            };
-                                        if let Some(entry) = effects.get_mut(index) {
-                                            entry.kind = EffectKind::Filters(next);
-                                            self.write_effects(subjects, effects);
-                                        }
+                                        filters_reset = Some(next);
                                     }
                                 });
                             }
@@ -1663,6 +1657,12 @@ impl MastikApp {
             ui::keep_popover_escape(&ctx);
         }
         // After the `Area`, whose closure holds `&mut self`.
+        if let Some(next) = filters_reset {
+            self.edit_effect_at(subjects, index, |_, _, entry| {
+                entry.kind = EffectKind::Filters(next);
+                true
+            });
+        }
         if let Some(mode) = shadow_blend {
             self.edit_effect_at(subjects, index, |app, _, entry| {
                 let named = match &mut entry.kind {
