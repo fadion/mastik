@@ -12,8 +12,8 @@ use crate::menu::{self, Door, Group, Item, Kind, Target};
 use crate::theme::{self, color, icon};
 use crate::tools::Tool;
 use crate::ui::card_row::{
-    FIELD_H, FooterLine, PAD, ROW_H, ROW_LABEL_X, caption_font, footer_line, lit_label,
-    row_font, row_glyph, row_ground, row_texts, section_label,
+    FIELD_H, FooterLine, PAD, ROW_H, ROW_LABEL_X, caption_font, footer_line, lit_label, row_font,
+    row_glyph, row_ground, row_texts, section_label,
 };
 use eframe::egui;
 use mastik_core::chart::ChartKind;

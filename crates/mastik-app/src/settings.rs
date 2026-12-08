@@ -1098,7 +1098,6 @@ fn pref_colour_of(canvas: &mut CanvasPrefs, which: PrefColour) -> &mut mastik_co
     }
 }
 
-
 /// The *Snap distance* row, into `canvas`. Returns whether it is being scrubbed.
 fn snap_row(ui: &mut egui::Ui, canvas: &mut CanvasPrefs) -> bool {
     let mut px = f64::from(canvas.snap_px());

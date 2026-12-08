@@ -15,8 +15,8 @@ use mastik_render::vision::{Condition, Effect, MIN_SEVERITY};
 
 use crate::app::MastikApp;
 use crate::contrast::top_level;
-use crate::ui::canvas_bar::{BAR_H, bar_frame, bar_scope_button, cell, separator};
 use crate::theme::{self, color, icon};
+use crate::ui::canvas_bar::{BAR_H, bar_frame, bar_scope_button, cell, separator};
 
 /// What turning the simulation off is called while it is on: the bar's ✕, the
 /// Tools row and the palette row.

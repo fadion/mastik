@@ -10685,13 +10685,19 @@ impl MastikApp {
                                 }
                             }
                             // Also the repair for a missing picture's placeholder.
-                            if ui::menu_action(ui, !replace_scoped, icon::SWAP, "Replace…", &|on| {
-                                if on {
-                                    "Pick a file to show here, keeping the framing".into()
-                                } else {
-                                    "Replacing works on one layer at a time".into()
-                                }
-                            }) {
+                            if ui::menu_action(
+                                ui,
+                                !replace_scoped,
+                                icon::SWAP,
+                                "Replace…",
+                                &|on| {
+                                    if on {
+                                        "Pick a file to show here, keeping the framing".into()
+                                    } else {
+                                        "Replacing works on one layer at a time".into()
+                                    }
+                                },
+                            ) {
                                 replace = Some(true);
                             }
                             // The framing dropped, for a picture of another shape;
@@ -10751,15 +10757,19 @@ impl MastikApp {
                             } else {
                                 None
                             };
-                            if ui::menu_action(ui, why_not.is_none(), icon::CROP, "Apply crop", &|on| {
-                                match (on, why_not) {
+                            if ui::menu_action(
+                                ui,
+                                why_not.is_none(),
+                                icon::CROP,
+                                "Apply crop",
+                                &|on| match (on, why_not) {
                                     (true, _) | (_, None) => "Keep only the pixels inside \
                                                                   the crop — undo brings the \
                                                                   rest back"
                                         .into(),
                                     (false, Some(why)) => why.into(),
-                                }
-                            }) {
+                                },
+                            ) {
                                 apply_crop = true;
                             }
                             let retouch_why = self.retouch_refusal(id, index);

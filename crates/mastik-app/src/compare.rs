@@ -1288,7 +1288,7 @@ fn bar(ui: &mut egui::Ui, c: &Compare, private: bool, act: &mut Option<Act>) {
         )
         .size()
         .x;
-    crate::ui::canvas_bar::cell(ui,at_w.ceil() + 2.0, |ui| {
+    crate::ui::canvas_bar::cell(ui, at_w.ceil() + 2.0, |ui| {
         if let Some(i) = c.current {
             ui.label(
                 egui::RichText::new(format!("{} / {n}", i + 1))

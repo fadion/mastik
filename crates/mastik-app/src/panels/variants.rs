@@ -2356,19 +2356,13 @@ impl MastikApp {
                             }
                             ui::menu_sep(ui);
                             // The file lands on one layer, so it waits for one.
-                            if ui::menu_action(
-                                ui,
-                                one_layer,
-                                icon::SWAP,
-                                "Replace…",
-                                &|on| {
-                                    if on {
-                                        "Pick a file to show here, keeping the framing".into()
-                                    } else {
-                                        "Replacing works on one layer at a time".into()
-                                    }
-                                },
-                            ) {
+                            if ui::menu_action(ui, one_layer, icon::SWAP, "Replace…", &|on| {
+                                if on {
+                                    "Pick a file to show here, keeping the framing".into()
+                                } else {
+                                    "Replacing works on one layer at a time".into()
+                                }
+                            }) {
                                 replace = true;
                             }
                         });

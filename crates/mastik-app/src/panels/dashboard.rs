@@ -14,11 +14,11 @@ use crate::app::MastikApp;
 use crate::library::scan::Entry;
 use crate::library::state::{Sort, SortBy};
 use crate::library::{clock, cover, ids, index, naming, project, search, store};
-use crate::ui::{Nav as MenuNav, navigate_index, pointer_moved};
 use crate::settings;
 use crate::theme;
 use crate::theme::{color, icon};
 use crate::ui::{self, FieldButton};
+use crate::ui::{Nav as MenuNav, navigate_index, pointer_moved};
 use eframe::egui;
 use std::path::{Path, PathBuf};
 

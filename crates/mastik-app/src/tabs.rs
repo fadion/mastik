@@ -1223,9 +1223,9 @@ impl MastikApp {
     /// `ui::keep_escape`, closed where the keys are read: the editor's routing and
     /// `dashboard_keys`).
     fn tab_menu(&mut self, ctx: &egui::Context) {
-        use crate::ui::{Nav, navigate_index, pointer_moved};
         use crate::theme::icon;
         use crate::ui::{MENU_PAD, MenuRow, menu_row};
+        use crate::ui::{Nav, navigate_index, pointer_moved};
         // A context menu, so the context-menu family's width.
         const W: f32 = crate::menu::MENU_W;
         let Some((id, at, opened)) = self.tabs.menu else {

@@ -2562,16 +2562,12 @@ impl MastikApp {
 
                     // --- moving a set of settings around -----------------------
                     let copyable = current.as_ref().is_some_and(|s| !s.is_empty());
-                    if ui::menu_action(
-                        ui,
-                        copyable,
-                        icon::COPY,
-                        "Copy export settings",
-                        &|live| match live {
+                    if ui::menu_action(ui, copyable, icon::COPY, "Copy export settings", &|live| {
+                        match live {
                             true => "Take this list to another layer".into(),
                             false => "There is no single list here to copy".into(),
-                        },
-                    ) {
+                        }
+                    }) {
                         act = Some(MenuAct::Copy);
                     }
                     let held = self.export_clipboard.clone();
