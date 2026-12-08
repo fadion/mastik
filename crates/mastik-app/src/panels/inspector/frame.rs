@@ -1671,7 +1671,7 @@ pub(super) fn grid_add(shared: Option<&[LayoutGrid]>) -> GridAdd {
         false => GridAxis::Columns,
     };
     let seed = LayoutGrid {
-        color: mastik_core::next_grid_color(seen),
+        color: mastik_core::container::grid::next_grid_color(seen),
         ..LayoutGrid::new(axis)
     };
     match shared {

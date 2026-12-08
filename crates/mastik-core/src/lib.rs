@@ -121,12 +121,8 @@ pub use peniko;
 
 // The root re-exports the model's types; functions are called through their
 // module (`build::subtree_nodes`), so each has one spelling (core-model.md §5.1).
-pub use boolean::evaluate as evaluate_boolean;
 pub use build::{ColorUse, GradientUse, PaintAt, PaintShown, PaintTarget, Placement};
-pub use container::grid::{
-    DEFAULT_GRID_COLOR, GRID_COLORS, GridAlign, GridAxis, LayoutGrid, next_grid_color,
-    tracks as grid_tracks,
-};
+pub use container::grid::{DEFAULT_GRID_COLOR, GRID_COLORS, GridAlign, GridAxis, LayoutGrid};
 pub use container::{AutoMargins, Insets, LengthPct};
 pub use credit::{Credit, CreditKind};
 pub use document::{

@@ -237,7 +237,7 @@ fn a_shape_left_with_nothing_is_removed() {
 fn divide_makes_one_path_per_face_painted_as_it_showed() {
     let mut f = Fixture::new();
     let [a, b, c] = f.venn();
-    let union = mastik_core::evaluate_boolean(
+    let union = mastik_core::boolean::evaluate(
         mastik_core::BoolOp::Union,
         &[f.world(a), f.world(b), f.world(c)],
     )

@@ -971,7 +971,7 @@ impl MastikApp {
             let box_ = KRect::new(0.0, 0.0, size.width, size.height);
             for grid in grids.iter().filter(|g| g.visible) {
                 let ink = crate::ui::color_to_egui(grid.color);
-                for track in mastik_core::grid_tracks(grid, size) {
+                for track in mastik_core::container::grid::tracks(grid, size) {
                     let band = track.intersect(box_);
                     if band.width() <= 0.0 || band.height() <= 0.0 {
                         continue;

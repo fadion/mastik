@@ -236,7 +236,7 @@ impl MastikApp {
             };
             let box_ = KRect::new(0.0, 0.0, size.width, size.height);
             for grid in node.grids().iter().filter(|g| g.visible) {
-                for track in mastik_core::grid_tracks(grid, *size) {
+                for track in mastik_core::container::grid::tracks(grid, *size) {
                     let band = track.intersect(box_);
                     if band.width() <= 0.0 || band.height() <= 0.0 {
                         continue;

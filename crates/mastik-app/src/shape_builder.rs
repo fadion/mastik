@@ -260,7 +260,7 @@ impl MastikApp {
             .iter()
             .filter_map(|i| arr.regions.get(*i).map(|r| r.path.clone()))
             .collect();
-        let outline = mastik_core::evaluate_boolean(mastik_core::BoolOp::Union, &faces);
+        let outline = mastik_core::boolean::evaluate(mastik_core::BoolOp::Union, &faces);
         if let Some(drag) = self.doc_now.builder.as_mut() {
             drag.outline = outline;
         }
