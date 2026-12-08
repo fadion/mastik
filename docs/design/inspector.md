@@ -203,7 +203,7 @@ an ✕; the grid's colour on a Fill row; `N`/`G` and `M`/`W`; a four-cell alignm
 follow the axis.
 
 - Fields an alignment does not read are dimmed, not hidden, so their values survive a switch.
-- **`+`** adds columns to a frame with none, rows to a frame that already has columns. It takes the first `layout::GRID_COLORS` entry the frame is not using (`next_grid_color`) and opens the card.
+- **`+`** adds columns to a frame with none, rows to a frame that already has columns. It takes the first `container::grid::GRID_COLORS` entry the frame is not using (`next_grid_color`) and opens the card.
 - The card rests closed while there is no grid and closes again when the last is deleted (`sync_paint_collapse`, through its own `synced_selection` entry).
 - A hidden grid's controls are `disable`d except the eye and ✕. The eye is `FieldButton::Off` in both states, with `EYE`/`EYE_SLASH`. Rows sit at `ui::CARD_ROW_GAP`, grids twice that apart.
 - *View ▸ Show layout grid* sits above the eye. With it off nothing draws and the card does not say so: workspace state and document state never write to each other.

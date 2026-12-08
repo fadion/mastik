@@ -4085,7 +4085,7 @@ mod grid_orphan_tests {
     use crate::app::MastikApp;
     use crate::theme;
     use mastik_core::kurbo::Size;
-    use mastik_core::layout::{GridAxis, LayoutGrid};
+    use mastik_core::container::grid::{GridAxis, LayoutGrid};
     use mastik_core::peniko::Color;
     use mastik_core::{Document, IdSource, NodeId, NodeKind, Operation, Transaction};
 

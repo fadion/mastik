@@ -148,7 +148,7 @@ impl Document {
             // And nothing carries an effect until someone adds one (§5.3a).
             effects: Vec::new(),
             // Nor a layout grid, which a frame gets only when a designer asks
-            // for one (`crate::layout`).
+            // for one (`crate::container::grid`).
             grids: Vec::new(),
             // Nor insets: a new layer is placed by its transform until it is
             // pinned (`crate::container`).

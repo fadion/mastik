@@ -49,7 +49,7 @@ pub struct Tree {
     pub element: Option<crate::element::HtmlElement>,
     /// The address a layer written as a link goes to, as `set`'s `link`.
     pub link: Option<String>,
-    pub grids: Option<Vec<crate::layout::LayoutGrid>>,
+    pub grids: Option<Vec<crate::container::grid::LayoutGrid>>,
     /// A frame's own guides; each is added anew, whatever `id` it carries.
     pub guides: Option<Vec<GuideIn>>,
     pub styles: Option<crate::style::StyleRefs>,

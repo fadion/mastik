@@ -60,8 +60,6 @@ mod json_tree;
 pub use motion::keying;
 pub mod kit;
 pub mod kit_tokens;
-/// Layout grids, kept in `container/grid.rs` beside the container layout.
-pub use container::grid as layout;
 pub use tools::knife;
 pub mod limits;
 pub mod list;
@@ -168,7 +166,7 @@ pub use image::{
     crop_scaled, image_brush, missing_placeholder, transfer, whole_crop,
 };
 pub use item::{ItemId, Keyed, keyed_by_position, same_values};
-pub use layout::{
+pub use container::grid::{
     DEFAULT_GRID_COLOR, GRID_COLORS, GridAlign, GridAxis, LayoutGrid, next_grid_color,
     tracks as grid_tracks,
 };

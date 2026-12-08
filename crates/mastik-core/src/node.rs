@@ -106,11 +106,11 @@ pub struct Node {
     /// by the export path, so `Operation::SetExports` answers `false` to
     /// `changes_ink`.
     pub(crate) exports: Vec<Keyed<crate::export::ExportSpec>>,
-    /// The columns and rows drawn over this layer (`crate::layout`); chrome, so
+    /// The columns and rows drawn over this layer (`crate::container::grid`); chrome, so
     /// `Operation::SetLayoutGrids` answers `false` to `changes_ink`. Offered only
     /// on a frame: a group's box is derived from its contents, so a grid on it
     /// would move whenever a child did.
-    pub(crate) grids: Vec<Keyed<crate::layout::LayoutGrid>>,
+    pub(crate) grids: Vec<Keyed<crate::container::grid::LayoutGrid>>,
     /// This layer's CSS insets and auto margins inside its frame
     /// (`crate::container`). **Specified, never used**: where the layer is drawn
     /// is derived in [`crate::Resolved`]. Inert outside a frame.
@@ -588,8 +588,8 @@ impl Node {
         &self.clock
     }
     /// The layout grids drawn over this layer, in the order the panel shows
-    /// them (`crate::layout`).
-    pub fn grids(&self) -> &[Keyed<crate::layout::LayoutGrid>] {
+    /// them (`crate::container::grid`).
+    pub fn grids(&self) -> &[Keyed<crate::container::grid::LayoutGrid>] {
         &self.grids
     }
     /// This layer's insets inside its frame (`crate::container`) — the specified

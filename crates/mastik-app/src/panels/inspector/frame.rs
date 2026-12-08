@@ -105,7 +105,7 @@ impl MastikApp {
         sizes.all(|s| s == first).then_some(first)
     }
 
-    /// The frame's columns and rows (`mastik_core::layout`).
+    /// The frame's columns and rows (`mastik_core::container::grid`).
     ///
     /// A frame's panel though `Node::grids` is a layer's field: a grid is measured
     /// against an authored size, which only `NodeKind::Artboard` has. A whole-list

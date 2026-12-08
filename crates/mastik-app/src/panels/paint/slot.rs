@@ -62,7 +62,7 @@ pub enum PaintSlot {
     /// the Fill row's (chip, hex, percentage). A stale index reads back `None` from
     /// `slot_brush` and closes the picker, as for every index-keyed slot.
     Effect(usize, usize),
-    /// One layout grid's colour, by index in the frame's list (`mastik_core::layout`).
+    /// One layout grid's colour, by index in the frame's list (`mastik_core::container::grid`).
     ///
     /// The only slot whose paint is chrome rather than ink: `RenderOverrides` cannot
     /// preview it (`Operation::SetLayoutGrids` is a no-op there), so the preview forks

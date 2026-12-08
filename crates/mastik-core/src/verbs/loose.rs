@@ -921,8 +921,8 @@ fn loosen_text_style(text: &mut Map<String, Value>) {
 /// The axis a layout grid's `axis` names, in any case and either number; the
 /// columns when it has none. `None` for any other word, which is left for serde
 /// to refuse rather than read as either axis.
-fn grid_axis(map: &Map<String, Value>) -> Option<crate::layout::GridAxis> {
-    use crate::layout::GridAxis;
+fn grid_axis(map: &Map<String, Value>) -> Option<crate::container::grid::GridAxis> {
+    use crate::container::grid::GridAxis;
     let Some(axis) = map.get("axis") else {
         return Some(GridAxis::Columns);
     };
@@ -934,8 +934,8 @@ fn grid_axis(map: &Map<String, Value>) -> Option<crate::layout::GridAxis> {
 }
 
 /// A new grid on `axis`, in the shape [`tighten`] writes, colour as hex.
-fn grid_default(axis: crate::layout::GridAxis) -> Map<String, Value> {
-    let mut v = serde_json::to_value(crate::layout::LayoutGrid::new(axis)).unwrap_or_default();
+fn grid_default(axis: crate::container::grid::GridAxis) -> Map<String, Value> {
+    let mut v = serde_json::to_value(crate::container::grid::LayoutGrid::new(axis)).unwrap_or_default();
     tighten("", &mut v);
     match v {
         Value::Object(map) => map,

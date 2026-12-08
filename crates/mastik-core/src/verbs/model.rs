@@ -228,7 +228,7 @@ fn settled_model(model: &str, v: &Value) -> Result<Value, String> {
         "[ExportSpec]" => reads!(Vec<ExportSpec>),
         "[Fill]" => reads!(Vec<Fill>),
         "[Stroke]" => reads!(Vec<Stroke>),
-        "[LayoutGrid]" => reads!(Vec<crate::layout::LayoutGrid>),
+        "[LayoutGrid]" => reads!(Vec<crate::container::grid::LayoutGrid>),
         "[Guide]" => reads!(Vec<GuideIn>),
         "Quad" => reads!([[f64; 2]; 4]),
         "RepeatLine" => reads!(crate::repeat::Line),

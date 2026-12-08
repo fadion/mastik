@@ -7,7 +7,7 @@ use crate::item::Keyed;
 use crate::op::{DirtySet, OpError, Operation};
 
 impl Document {
-    /// Replace a layer's layout grids (`crate::layout`), returning the inverse.
+    /// Replace a layer's layout grids (`crate::container::grid`), returning the inverse.
     ///
     /// **`op_set_exports`' twin**, down to the dirty mark: a grid is chrome over
     /// the frame, and the node is marked anyway so a panel sees the edit.
@@ -16,7 +16,7 @@ impl Document {
     pub(in crate::document) fn op_set_grids(
         &mut self,
         id: NodeId,
-        grids: &[Keyed<crate::layout::LayoutGrid>],
+        grids: &[Keyed<crate::container::grid::LayoutGrid>],
         dirty: &mut DirtySet,
     ) -> Result<Operation, OpError> {
         let node = self.nodes.get_mut(&id).ok_or(OpError::NoSuchNode(id))?;

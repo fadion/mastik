@@ -479,7 +479,7 @@ pub enum ViewSwitch {
     ///
     /// Separate from [`Self::Grid`]: that is the pixel grid drawn above 8×
     /// (`grid::VISIBLE_AT_ZOOM`), this is the column and row bands a frame carries
-    /// (`mastik_core::layout::LayoutGrid`). A grid also draws only while its own eye
+    /// (`mastik_core::container::grid::LayoutGrid`). A grid also draws only while its own eye
     /// is on and on a frame `shown_visible` admits; this sits above both.
     ///
     /// Deliberately unbound, on [`Self::SnapBaselines`]'s reasoning: no convention

@@ -244,11 +244,11 @@ pub enum Operation {
         id: NodeId,
         clock: crate::motion::InstanceClock,
     },
-    /// The columns and rows drawn over this layer (`crate::layout`), written whole.
+    /// The columns and rows drawn over this layer (`crate::container::grid`), written whole.
     /// **Chrome, like the guide operations**: `false` to [`Self::changes_ink`].
     SetLayoutGrids {
         id: NodeId,
-        grids: Vec<Keyed<crate::layout::LayoutGrid>>,
+        grids: Vec<Keyed<crate::container::grid::LayoutGrid>>,
     },
     /// The layer's CSS insets and auto margins inside its frame
     /// (`crate::container`, §15 D871) — the whole set, as four insets and four
@@ -2523,8 +2523,8 @@ mod changes_nothing_tests {
                 },
                 Operation::SetLayoutGrids {
                     id: frame,
-                    grids: crate::keyed_by_position([crate::layout::LayoutGrid::new(
-                        crate::layout::GridAxis::Columns,
+                    grids: crate::keyed_by_position([crate::container::grid::LayoutGrid::new(
+                        crate::container::grid::GridAxis::Columns,
                     )]),
                 },
             ),

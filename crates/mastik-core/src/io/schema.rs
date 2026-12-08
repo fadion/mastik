@@ -319,14 +319,14 @@ pub(crate) struct NodeDto {
     /// The effect stack (§5.3a), absent when empty. Additive, as `exports`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Keyed<Effect>>,
-    /// The layout grids drawn over this layer (`crate::layout`), absent when
+    /// The layout grids drawn over this layer (`crate::container::grid`), absent when
     /// empty. Additive, as `exports`.
     ///
     /// Not normalized away on a kind that cannot be a frame, unlike `clip` and
     /// `mask`: those would change behaviour on the wrong kind, while a stray grid
     /// list is only ignored and dropping it would delete data.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub grids: Vec<Keyed<crate::layout::LayoutGrid>>,
+    pub grids: Vec<Keyed<crate::container::grid::LayoutGrid>>,
     /// The layer's CSS insets inside its frame (`crate::container`), absent when
     /// unset. Additive (§5.11, §15 D868); kept on a layer where they are inert,
     /// for `grids`' reason.

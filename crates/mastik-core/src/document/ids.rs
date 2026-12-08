@@ -122,7 +122,7 @@ pub fn remap_subtree(template: &[Node], ids: &mut IdSource) -> Option<(Vec<Node>
             // files, which `plan` does not overwrite silently.
             exports: n.exports.clone(),
             effects: n.effects.clone(),
-            // The grid is measured against the copy's size (`crate::layout::tracks`
+            // The grid is measured against the copy's size (`crate::container::grid::tracks`
             // stores nothing), so a resized duplicate re-flows its own tracks.
             grids: n.grids.clone(),
             // A copy placed elsewhere is re-pinned by the `SetTransform` that

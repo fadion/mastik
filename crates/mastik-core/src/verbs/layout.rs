@@ -26,7 +26,7 @@ pub(super) fn set_insets(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbEr
 
 /// Answers `set_layout_grids`.
 pub(super) fn set_layout_grids(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
-    let grids = a.model::<Vec<crate::layout::LayoutGrid>>("grids")?;
+    let grids = a.model::<Vec<crate::container::grid::LayoutGrid>>("grids")?;
     let mut ops = Vec::new();
     let mut fresh = PastTheEnd::default();
     for id in existing_layers(ctx, a)? {

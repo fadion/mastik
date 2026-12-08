@@ -10,7 +10,7 @@ pub fn shorten(v: &mut Value) {
 }
 
 /// A frame's layout grids as `set_layout_grids` takes them, in the short forms.
-pub fn grids_value(grids: &[Keyed<crate::layout::LayoutGrid>]) -> Value {
+pub fn grids_value(grids: &[Keyed<crate::container::grid::LayoutGrid>]) -> Value {
     let mut v = serde_json::to_value(grids.iter().map(|k| &k.value).collect::<Vec<_>>())
         .unwrap_or_default();
     loose::tighten("grids", &mut v);
