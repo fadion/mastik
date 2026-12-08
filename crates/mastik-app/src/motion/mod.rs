@@ -44,10 +44,9 @@ pub(crate) struct KeyRef {
 }
 
 /// Motion mode's state for one document, kept with its session and never saved.
+/// Whether the mode is on is the session's `Workspace`.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Motion {
-    /// Motion mode is on.
-    pub on: bool,
     /// The timeline the panel shows: the nearest owner of the selection, kept
     /// while the selection has none.
     pub scope: Option<NodeId>,
@@ -86,9 +85,9 @@ pub(crate) struct Motion {
 }
 
 impl Motion {
-    /// The scope and the playhead's whole ms, while Motion mode is on.
-    pub fn at(&self) -> Option<(NodeId, u32)> {
-        match (self.on, self.scope) {
+    /// The scope and the playhead's whole ms, while Motion mode is `on`.
+    pub fn at(&self, on: bool) -> Option<(NodeId, u32)> {
+        match (on, self.scope) {
             (true, Some(s)) => Some((s, self.playhead.max(0.0).round() as u32)),
             _ => None,
         }
@@ -302,8 +301,9 @@ pub(crate) struct Ctx {
 }
 
 impl Ctx {
-    pub fn of(doc: &Document, motion: &Motion) -> Option<Self> {
-        let (owner, at) = motion.at()?;
+    pub fn of(session: &crate::session::EditorSession) -> Option<Self> {
+        let (doc, motion) = (&session.doc, &session.motion);
+        let (owner, at) = session.motion_at()?;
         Some(Ctx {
             owner,
             at,

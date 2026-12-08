@@ -813,7 +813,8 @@ the exported page and a take's video (`play.md`).
   (`icon::MOTION`) sits after undo and redo with a rule each side, before Prototype mode and
   *Play*; it and Prototype mode exclude each other, since Prototype mode swaps the inspector's
   cards.
-- **Its state is the session's, never saved** (`motion::Motion`): on, the scope, the playhead in
+- **Its state is the session's, never saved** (`motion::Motion`, and whether it is on in
+  `EditorSession::workspace`): the scope, the playhead in
   ms, playing, *Auto-key* (off at first), *Onion skin* (off at first), what a resize keys, the
   picked keys, the panel's focus and the opened rows.
 - **The scope follows the selection**: the scope of the first selected layer that has one

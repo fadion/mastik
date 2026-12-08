@@ -111,7 +111,7 @@ impl MastikApp {
     /// cent, each axis its own, about its own origin
     /// ([`crate::motion::scale_keys`]), in one edit.
     fn several_scale_tx(&mut self, ids: &[NodeId], pct: f64) -> Transaction {
-        let Some(cx) = crate::motion::Ctx::of(&self.session.doc, &self.session.motion) else {
+        let Some(cx) = crate::motion::Ctx::of(&self.session) else {
             return Transaction::default();
         };
         let mut ops = Vec::new();
@@ -154,8 +154,8 @@ impl MastikApp {
         size: egui::Vec2,
         node: Option<NodeId>,
     ) -> egui::Response {
-        let off_design = crate::motion::Ctx::of(&self.session.doc, &self.session.motion)
-            .is_some_and(|cx| cx.at != cx.design_ms);
+        let off_design =
+            crate::motion::Ctx::of(&self.session).is_some_and(|cx| cx.at != cx.design_ms);
         if let Some(id) = node
             && off_design
             && let Some(resp) = self.motion_scale_field(ui, size, id)
@@ -1533,7 +1533,7 @@ impl MastikApp {
         size: egui::Vec2,
         id: NodeId,
     ) -> Option<egui::Response> {
-        let cx = crate::motion::Ctx::of(&self.session.doc, &self.session.motion)?;
+        let cx = crate::motion::Ctx::of(&self.session)?;
         let key = self.key_mark(id, MotionProperty::ScaleX)?;
         let refused = matches!(key, ui::KeyMark::Refused(_));
         let now = crate::motion::value_at(

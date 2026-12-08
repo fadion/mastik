@@ -104,7 +104,7 @@ impl MastikApp {
         if keys.is_empty() {
             return;
         }
-        let Some(cx) = motion::Ctx::of(doc, &self.session.motion) else {
+        let Some(cx) = motion::Ctx::of(&self.session) else {
             return;
         };
         let (first, track) = &keys[0];

@@ -19,7 +19,9 @@ dot's drag in `canvas/mod.rs` (`Drag::Link`).
   unchanged, so a frame can be nudged without leaving the mode. It and Motion mode exclude each
   other: turning either on turns the other off (`motion.md`, *Editor*).
 - **The mode is the document's view, remembered as its camera is.** It lives on the document's
-  session (`EditorSession::prototype_mode`), so each tab has its own, and the library's local
+  session (`EditorSession::workspace`, one `Workspace` of Design, Prototype and Motion, so the two
+  modes exclude each other by construction; `MastikApp::set_workspace` runs the leave and enter
+  steps), so each tab has its own, and the library's local
   index keeps the ids of documents left in it (`LocalIndex::prototype_mode`, beside `last_view`),
   so a document reopens in the mode it was left in (`reopen_prototype_mode`). Never in the file,
   so switching it leaves the document clean; a document never filed has no id and is not

@@ -182,7 +182,7 @@ impl EditorSession {
         let tx = &composed;
         // In Motion mode the copies follow what the commit will write: the
         // rewrite's keys, not the raw move it turns into them.
-        let follows = match crate::motion::Ctx::of(&self.doc, &self.motion) {
+        let follows = match crate::motion::Ctx::of(self) {
             Some(cx) => {
                 let mut scratch = mastik_core::IdSource::new(u64::MAX);
                 let rw =
@@ -387,7 +387,7 @@ impl EditorSession {
             .as_ref()
             .map(|p| p.0.clone())
             .unwrap_or_default();
-        match crate::motion::Ctx::of(&self.doc, &self.motion).filter(|_| gesture) {
+        match crate::motion::Ctx::of(self).filter(|_| gesture) {
             Some(cx) => ops.extend(crate::motion::preview_ops(&self.doc, &self.resolved, tx, cx).0),
             None => ops.extend(tx.0.iter().cloned()),
         }
@@ -592,8 +592,7 @@ impl EditorSession {
     /// The playhead's layer as the document stands now: the scope posed at the
     /// playhead, `None` outside Motion mode or with nothing to pose.
     fn playhead_now(&self) -> Option<Transaction> {
-        self.motion
-            .at()
+        self.motion_at()
             .map(|(owner, _)| {
                 crate::motion::playhead_ops(&self.doc, &self.resolved, owner, self.motion.playhead)
             })

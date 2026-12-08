@@ -272,7 +272,7 @@ impl EditorSession {
         let by_agent = matches!(self.naming, Some((_, _, mastik_core::Origin::Mcp { .. })))
             || self.mcp_agent.is_some();
         let plain = by_agent || self.past_rewrite;
-        let tx = match crate::motion::Ctx::of(&self.doc, &self.motion).filter(|_| !plain) {
+        let tx = match crate::motion::Ctx::of(self).filter(|_| !plain) {
             Some(cx) => {
                 let rw = crate::motion::rewrite(&self.doc, &self.resolved, &mut self.ids, tx, cx);
                 if let Some(name) = crate::motion::step_name(&self.doc, &rw.keyed) {

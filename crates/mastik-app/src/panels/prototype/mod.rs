@@ -9,6 +9,7 @@ use super::proto_picture::{self as pic, Gesture};
 use super::{Card, ClickAway, FoldKey, binding, component, dismissed_by_click, press_began_away};
 use crate::app::MastikApp;
 use crate::gesture::Drag;
+use crate::session::Workspace;
 use crate::theme::{self, color, icon};
 use crate::ui::{self, FieldButton, Prefix, Scrub, escaped, interacting};
 use eframe::egui;
@@ -261,21 +262,20 @@ impl MastikApp {
     /// cards in place of the Design cards. Each tab keeps its own, and the
     /// library remembers it as it does the camera, so a document reopens in it.
     pub(crate) fn prototype_mode(&self) -> bool {
-        self.session.prototype_mode
+        self.session.workspace == Workspace::Prototype
     }
 
     /// Turn prototype mode on or off for the document in front, say so, and
     /// remember it for the document. A view change: the file is untouched.
     pub(crate) fn set_prototype_mode(&mut self, on: bool) {
         if self.prototype_mode() != on {
-            // The two modes exclude each other.
             if on && self.motion_mode() {
-                self.set_motion_mode(false);
+                self.session.info("Motion mode off");
             }
-            self.close_inspector_popovers();
-            self.proto.capture = None;
-            self.session.prototype_mode = on;
-            self.remember_prototype_mode();
+            self.set_workspace(match on {
+                true => Workspace::Prototype,
+                false => Workspace::Design,
+            });
         }
         self.session.info(match on {
             true => "Prototype mode on",
@@ -289,8 +289,9 @@ impl MastikApp {
         let Some(id) = self.session.doc.meta().id.clone() else {
             return;
         };
+        let on = self.prototype_mode();
         let local = &mut self.library.local;
-        let changed = match self.session.prototype_mode {
+        let changed = match on {
             true => local.prototype_mode.insert(id),
             false => local.prototype_mode.remove(&id),
         };
@@ -302,13 +303,18 @@ impl MastikApp {
     /// Put a just-opened document back in prototype mode if it was left in it
     /// here.
     pub(crate) fn reopen_prototype_mode(&mut self) {
-        self.session.prototype_mode = self
+        let remembered = self
             .session
             .doc
             .meta()
             .id
             .as_ref()
             .is_some_and(|id| self.library.local.prototype_mode.contains(id));
+        if remembered {
+            self.session.workspace = Workspace::Prototype;
+        } else if self.prototype_mode() {
+            self.session.workspace = Workspace::Design;
+        }
     }
 
     /// Prototype mode's cards for what is selected.
@@ -1322,7 +1328,7 @@ mod tests {
                 keep_scroll: false,
             },
         );
-        f.app.session.prototype_mode = true;
+        f.app.session.workspace = Workspace::Prototype;
         f.app.open_link(at);
         f.app.dispatch(&ctx, crate::input::Action::Delete);
         let n = f.app.session.doc.get(f.add).expect("the layer stays");
@@ -1404,7 +1410,7 @@ mod tests {
     fn dropping_a_link_on_a_screen_links_to_it() {
         let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
-        f.app.session.prototype_mode = true;
+        f.app.session.workspace = Workspace::Prototype;
         f.app.session.selection.set_one(f.add);
         f.app.proto.block = Some((f.add, item(9)));
         f.app
@@ -1445,7 +1451,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0));
-        f.app.session.prototype_mode = true;
+        f.app.session.workspace = Workspace::Prototype;
         f.app.session.selection.set_one(f.add);
         let q = f.app.selection_quad(f.add, rect, 1.0).expect("on screen");
         let dots = knob_dots(q);
@@ -1472,7 +1478,7 @@ mod tests {
             Some((f.add, dots[0].0)),
             "the hovered layer's"
         );
-        f.app.session.prototype_mode = false;
+        f.app.session.workspace = Workspace::Design;
         assert_eq!(
             f.app.link_knob_at(dots[0].1, rect, 1.0),
             None,
@@ -1689,7 +1695,7 @@ mod tests {
                     )],
                 }]))
         );
-        f.app.session.prototype_mode = true;
+        f.app.session.workspace = Workspace::Prototype;
         ActionAt {
             node: f.add,
             reaction: item(10),
@@ -2119,7 +2125,7 @@ mod tests {
                     )],
                 }]))
         );
-        f.app.session.prototype_mode = true;
+        f.app.session.workspace = Workspace::Prototype;
         // Panned down, so the frames' tops and the cart's name tag are on screen.
         f.app
             .session
@@ -2184,7 +2190,7 @@ mod tests {
                 Keyed::new(item(2), flow("Zqx checkout", f.cart)),
             ],
         }])));
-        f.app.session.prototype_mode = true;
+        f.app.session.workspace = Workspace::Prototype;
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1600.0));
         let words = |app: &MastikApp| {
             let mut out = Vec::new();
@@ -2546,7 +2552,7 @@ mod tests {
         };
         f.app
             .commit_edit(Transaction(vec![Operation::SetPlay { id: f.add, play }]));
-        f.app.session.prototype_mode = true;
+        f.app.session.workspace = Workspace::Prototype;
         f.app.session.selection.set(vec![f.add]);
         let ghosts = f.app.snap_ghosts();
         assert_eq!(ghosts.len(), 1);
@@ -2630,7 +2636,7 @@ mod tests {
         };
         f.app
             .commit_edit(Transaction(vec![Operation::SetPlay { id: f.add, play }]));
-        f.app.session.prototype_mode = true;
+        f.app.session.workspace = Workspace::Prototype;
         f.app.session.selection.set_one(f.add);
         let key = |key, modifiers| egui::Event::Key {
             key,
@@ -3913,7 +3919,7 @@ mod tests {
             f.app.library.local.prototype_mode.contains("proto-doc"),
             "remembered"
         );
-        f.app.session.prototype_mode = false;
+        f.app.session.workspace = Workspace::Design;
         f.app.reopen_prototype_mode();
         assert!(f.app.prototype_mode(), "reopens in it");
         f.app.set_prototype_mode(false);
@@ -4215,7 +4221,7 @@ mod tests {
         )];
         f.app
             .write_reactions(f.add, reactions, "Add interaction", icon::INTERACTION);
-        f.app.session.prototype_mode = true;
+        f.app.session.workspace = Workspace::Prototype;
         f.app.session.selection.set(vec![f.add]);
         let lines = f.app.past_lines();
         assert_eq!(lines.len(), 1);
@@ -4555,7 +4561,7 @@ mod tests {
             icon::INTERACTION,
         );
         f.app.session.selection.set_one(f.add);
-        f.app.session.prototype_mode = true;
+        f.app.session.workspace = Workspace::Prototype;
         let mut out = draw(&mut f.app, &ctx);
         for _ in 0..3 {
             out = draw(&mut f.app, &ctx);
@@ -4600,7 +4606,7 @@ mod tests {
         crate::theme::install(&ctx);
         let mut f = fixture(&ctx);
         f.app.session.selection.set_one(f.add);
-        f.app.session.prototype_mode = true;
+        f.app.session.workspace = Workspace::Prototype;
         for k in [
             "Prototype pin",
             "Prototype scroll effect",
@@ -4659,7 +4665,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let mut f = fixture(&ctx);
         f.app.session.selection.set_one(f.add);
-        f.app.session.prototype_mode = true;
+        f.app.session.workspace = Workspace::Prototype;
         let mut out = draw(&mut f.app, &ctx);
         for _ in 0..3 {
             out = draw(&mut f.app, &ctx);
@@ -4718,7 +4724,7 @@ mod tests {
             1,
             "fixture: the instance follows its main"
         );
-        f.app.session.prototype_mode = true;
+        f.app.session.workspace = Workspace::Prototype;
         f.app.session.selection.set_one(f.inst);
         let clean = draw(&mut f.app, &ctx);
         let before = crate::ui::painted_override_dots(&clean).len();
@@ -4996,7 +5002,7 @@ mod tests {
                 ],
             },
         ])));
-        f.app.session.prototype_mode = true;
+        f.app.session.workspace = Workspace::Prototype;
         f.app.session.selection.clear();
         (dark, count)
     }

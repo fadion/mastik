@@ -157,7 +157,7 @@ impl MastikApp {
     /// selection moved.
     pub(crate) fn onion_now(&mut self) -> (u64, std::sync::Arc<[mastik_render::Ghost]>) {
         let motion = &self.session.motion;
-        let Some(at) = motion.at().filter(|_| motion.onion) else {
+        let Some(at) = self.session.motion_at().filter(|_| motion.onion) else {
             self.onion = None;
             return (0, std::sync::Arc::from([]));
         };
@@ -178,7 +178,7 @@ impl MastikApp {
     /// playhead's offset, dashed in the playhead's accent on the scroller with
     /// its offset on a pill: the canvas never scrolls the frame itself.
     fn draw_scroll_view(&self, painter: &egui::Painter, rect: egui::Rect, ppp: f32) {
-        let Some((scope, at)) = self.session.motion.at() else {
+        let Some((scope, at)) = self.session.motion_at() else {
             return;
         };
         let doc = &self.session.doc;

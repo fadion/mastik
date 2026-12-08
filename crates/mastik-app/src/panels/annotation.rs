@@ -371,7 +371,7 @@ mod tests {
             "Add interaction",
             crate::theme::icon::INTERACTION,
         );
-        app.session.prototype_mode = true;
+        app.session.workspace = crate::session::Workspace::Prototype;
         app.switches.annotations = true;
         let mut tag = None;
         let _ = ctx.run_ui(Default::default(), |ui| {

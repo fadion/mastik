@@ -112,6 +112,17 @@ pub enum Clash {
     Held,
 }
 
+/// The workspace a document is edited in (`MastikApp::set_workspace`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Workspace {
+    /// The Design cards.
+    Design,
+    /// Prototype mode: the inspector shows its cards in place of the Design cards.
+    Prototype,
+    /// Motion mode: the timeline joins the Design cards.
+    Motion,
+}
+
 pub struct EditorSession {
     pub doc: Document,
     pub history: History,
@@ -137,10 +148,12 @@ pub struct EditorSession {
     /// document rather than the app, so a tab parked before its first frame still
     /// gets it.
     pub home_pending: bool,
-    /// Prototype mode is on for this document (`panels::prototype`). Kept with
-    /// the document's session, so each tab has its own, and remembered by the
-    /// library beside the camera (`LocalIndex::prototype_mode`), never in the file.
-    pub prototype_mode: bool,
+    /// Which workspace the document is in: Design, Prototype mode (`panels::prototype`)
+    /// or Motion mode (`crate::motion`); one value, so the two modes exclude each
+    /// other by construction. Kept with the document's session, so each tab has its
+    /// own; Prototype mode is remembered by the library beside the camera
+    /// (`LocalIndex::prototype_mode`), never in the file.
+    pub(crate) workspace: Workspace,
     /// Motion mode's state for this document (`crate::motion`): the scope, the
     /// playhead and the panel's switches. Kept with the session, never saved.
     pub(crate) motion: crate::motion::Motion,
@@ -317,6 +330,11 @@ impl Default for EditorSession {
 }
 
 impl EditorSession {
+    /// The scope and the playhead's whole ms, while Motion mode is on.
+    pub(crate) fn motion_at(&self) -> Option<(NodeId, u32)> {
+        self.motion.at(self.workspace == Workspace::Motion)
+    }
+
     /// A session over the starter document.
     pub fn new() -> Self {
         let (doc, ids) = starter_document();
@@ -358,7 +376,7 @@ impl EditorSession {
             parked: Default::default(),
             first_visit: false,
             home_pending: false,
-            prototype_mode: false,
+            workspace: Workspace::Design,
             motion: Default::default(),
             playhead: None,
             path,
@@ -620,7 +638,10 @@ impl EditorSession {
         self.marks = Default::default();
         self.first_visit = false;
         self.home_pending = false;
-        self.prototype_mode = false;
+        // Prototype mode is the document's and goes with it; Motion mode stays.
+        if self.workspace == Workspace::Prototype {
+            self.workspace = Workspace::Design;
+        }
         self.doc = doc;
         self.ids = IdSource::new(random_actor());
         mastik_core::reserve_existing_ids(&self.doc, &mut self.ids);

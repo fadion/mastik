@@ -778,7 +778,7 @@ fn with_an_interaction(ctx: &egui::Context) -> (MastikApp, crate::panels::protot
         }]))
         .expect("an interaction");
     app.session.selection.set_one(child);
-    app.session.prototype_mode = true;
+    app.session.workspace = crate::session::Workspace::Prototype;
     let at = crate::panels::prototype::ActionAt {
         node: child,
         reaction: r,
@@ -842,7 +842,7 @@ fn with_a_flow(ctx: &egui::Context) -> (MastikApp, mastik_core::item::ItemId) {
             )],
         }]))
         .expect("a flow");
-    app.session.prototype_mode = true;
+    app.session.workspace = crate::session::Workspace::Prototype;
     app.session.selection.clear();
     (app, flow)
 }
@@ -1258,7 +1258,7 @@ fn with_a_motion_path(ctx: &egui::Context) -> MastikApp {
         .expect("a second child");
     app.session.selection.set_one(child);
     app.set_motion_mode(true);
-    let cx = crate::motion::Ctx::of(&app.session.doc, &app.session.motion).expect("a scope");
+    let cx = crate::motion::Ctx::of(&app.session).expect("a scope");
     let tx = crate::motion::set_path(
         &app.session.doc,
         &app.session.resolved,
@@ -1518,7 +1518,7 @@ fn sweep_on(theme: Theme) {
             )],
         }]))
         .expect("the frame's reaction");
-    app.session.prototype_mode = true;
+    app.session.workspace = crate::session::Workspace::Prototype;
     let found = inspector(&ctx, &mut app);
     check("prototype mode, a frame", app, found);
     let (mut app, _) = with_an_interaction(&ctx);
@@ -1604,7 +1604,7 @@ fn sweep_on(theme: Theme) {
         ),
     ] {
         let mut app = with_auto_layout(&ctx);
-        app.session.prototype_mode = true;
+        app.session.workspace = crate::session::Workspace::Prototype;
         // The HTML file needs a flow to export.
         let (page, frame) = (app.session.page, app.session.selection.ids()[0]);
         let flow = app.session.ids.mint_item();

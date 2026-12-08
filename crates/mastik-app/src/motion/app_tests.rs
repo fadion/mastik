@@ -340,7 +340,7 @@ fn the_motion_path_card_disables_what_does_not_apply() {
         },
     ])));
     f.app.set_motion_mode(true);
-    let cx = super::Ctx::of(&f.app.session.doc, &f.app.session.motion).unwrap();
+    let cx = super::Ctx::of(&f.app.session).unwrap();
     for id in [dot, f.card] {
         let tx = super::set_path(
             &f.app.session.doc,
@@ -1486,7 +1486,7 @@ fn key_at_250(f: &F, id: NodeId, p: Property) -> Option<f64> {
 #[test]
 fn several_layers_scale_off_the_design_time_keys_each() {
     let (mut f, dot) = card_and_dot(false);
-    let cx = super::Ctx::of(&f.app.session.doc, &f.app.session.motion).unwrap();
+    let cx = super::Ctx::of(&f.app.session).unwrap();
     let tx = super::scale_keys(
         &f.app.session.doc,
         &f.app.session.resolved,

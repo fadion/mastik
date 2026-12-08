@@ -155,7 +155,7 @@ impl MastikApp {
             }
         });
         let Some((to, step)) = next else { return };
-        let Some(cx) = crate::motion::Ctx::of(&self.session.doc, &self.session.motion) else {
+        let Some(cx) = crate::motion::Ctx::of(&self.session) else {
             return;
         };
         let Some(tx) = crate::motion::set_path(

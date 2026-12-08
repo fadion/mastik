@@ -8,6 +8,7 @@
 
 use super::{KeyRef, ResizeKeys};
 use crate::app::MastikApp;
+use crate::session::Workspace;
 use crate::theme::{self, color, icon};
 use crate::ui;
 use mastik_core::keying;
@@ -152,7 +153,7 @@ enum Row {
 impl MastikApp {
     /// Whether the document in front is in Motion mode.
     pub(crate) fn motion_mode(&self) -> bool {
-        self.session.motion.on
+        self.session.workspace == Workspace::Motion
     }
 
     /// Turn Motion mode on or off. It and Prototype mode exclude each other:
@@ -162,22 +163,47 @@ impl MastikApp {
             return;
         }
         if on && self.prototype_mode() {
-            self.set_prototype_mode(false);
+            self.session.info("Prototype mode off");
         }
-        self.close_inspector_popovers();
-        let m = &mut self.session.motion;
-        m.on = on;
-        m.playing = None;
-        m.selected.clear();
-        m.focused = false;
-        if on {
-            self.follow_motion_scope();
-        }
-        self.session.refresh_playhead();
+        self.set_workspace(match on {
+            true => Workspace::Motion,
+            false => Workspace::Design,
+        });
         self.session.info(match on {
             true => "Motion mode on",
             false => "Motion mode off",
         });
+    }
+
+    /// Move the document in front to `to`, with the leave and enter steps of the
+    /// workspaces it changes: the inspector's popovers go; Prototype mode's key
+    /// capture ends and the library remembers the mode; Motion mode's playing,
+    /// picked keys and focus reset, its scope follows the selection on the way in,
+    /// and the playhead's layer is built again. Says nothing: the switches do.
+    pub(crate) fn set_workspace(&mut self, to: Workspace) {
+        let from = self.session.workspace;
+        if from == to {
+            return;
+        }
+        let touches = |w: Workspace| from == w || to == w;
+        self.close_inspector_popovers();
+        if touches(Workspace::Prototype) {
+            self.proto.capture = None;
+        }
+        self.session.workspace = to;
+        if touches(Workspace::Prototype) {
+            self.remember_prototype_mode();
+        }
+        if touches(Workspace::Motion) {
+            let m = &mut self.session.motion;
+            m.playing = None;
+            m.selected.clear();
+            m.focused = false;
+            if to == Workspace::Motion {
+                self.follow_motion_scope();
+            }
+            self.session.refresh_playhead();
+        }
     }
 
     /// The scope follows the selection: the nearest owner above it, or the
@@ -210,7 +236,7 @@ impl MastikApp {
     /// mode's keys and the playhead's layer.
     pub(crate) fn motion_tick(&mut self, ctx: &egui::Context) {
         if !self.motion_mode() {
-            if self.session.motion.at().is_none() {
+            if self.session.motion_at().is_none() {
                 self.session.refresh_playhead();
             }
             return;
@@ -472,7 +498,7 @@ impl MastikApp {
 
     /// `F6`: key the selection's tracks at the playhead.
     fn motion_key_selection(&mut self) {
-        let Some(cx) = super::Ctx::of(&self.session.doc, &self.session.motion) else {
+        let Some(cx) = super::Ctx::of(&self.session) else {
             return;
         };
         let ids = self.session.selection.ids().to_vec();
@@ -493,7 +519,7 @@ impl MastikApp {
     /// `Shift+F6`: clear the keys picked in the panel, or the keys at the playhead
     /// on the selection.
     pub(super) fn motion_clear_keys(&mut self) {
-        let Some(cx) = super::Ctx::of(&self.session.doc, &self.session.motion) else {
+        let Some(cx) = super::Ctx::of(&self.session) else {
             return;
         };
         let doc = &self.session.doc;
@@ -602,7 +628,7 @@ impl MastikApp {
             self.session.info(said);
             return;
         }
-        let Some(cx) = super::Ctx::of(&self.session.doc, &self.session.motion) else {
+        let Some(cx) = super::Ctx::of(&self.session) else {
             return;
         };
         let had = super::track_of(&self.session.doc, cx.owner, id, property)
@@ -712,7 +738,7 @@ impl MastikApp {
     /// A field's key state in Motion mode: `None` outside it, or for a layer off
     /// the scope's timeline.
     pub(crate) fn key_mark(&self, id: NodeId, property: Property) -> Option<ui::KeyMark<'_>> {
-        let (owner, at) = self.session.motion.at()?;
+        let (owner, at) = self.session.motion_at()?;
         let doc = &self.session.doc;
         // Code export's own refusal: a layer it draws inside one picture.
         let export = self
