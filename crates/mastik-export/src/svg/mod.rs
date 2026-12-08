@@ -409,7 +409,7 @@ pub fn animates(doc: &Document, res: &Resolved, node: NodeId) -> bool {
 }
 
 /// The `outer` an origin is emitted under — its parent's world transform (identity
-/// for the root), since `emit_node` composes `outer * node.transform()`. Shared by
+/// for the root), since `placed` composes it with the node's used local. Shared by
 /// the defs and emit passes so a filter region and its element share a space.
 fn origin_outer(doc: &Document, res: &Resolved, id: NodeId) -> Affine {
     doc.get(id)

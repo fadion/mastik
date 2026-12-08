@@ -15,30 +15,9 @@ repository.workspace = true
 # reader would cite to budget an SVG-only path (a `--svg` build, a wasm target, an
 # MCP `export_svg` handler); budgeting `mastik-core` alone gets the whole GPU tree.
 #
-# ⚠️ **The other repair, costed.** Moving `filter_matrix` and `any_ink`
-# into `mastik-core` would make *"SVG needs core only"* true: both are pure
-# functions of `&[Effect]` / `&Filters` over `mastik_core::effect` types — no
-# device, no texture — so it is two functions and their call sites. **Count those
-# rather than trusting a number here**:
-# `grep -rnE '\b(any_ink|filter_matrix) *\(' crates/` read 14 on 2026-09-09,
-# eleven of them inside `mastik-render` — two in `scene.rs`, two in `fx_gpu.rs`,
-# one in `effects::run` and six in that module's own tests — and three in
-# `svg.rs`. It touches the render boundary, which §3 and §6.4 own between them,
-# so it is a decision rather than a tidy-up and is left to the maintainer.
-#
-# 🚨 **Ruled on and declined** (§15 D783). The move is **not** made and the
-# sentence above stays softened rather than being made true. §3 would permit it —
-# its rule is an allow/deny list of *external* crates and neither helper needs
-# one — so nothing in the dependency rules stands in the way. **§6.4 is what
-# gives**: it puts `effects.rs` where it is on the ground that *"these functions
-# are the specification, the CPU backend is the reference, and the GPU shaders
-# are written against it"*, with `fx.wgsl` carrying one entry point per step of
-# `effects::run` and packing `filter_matrix`'s twenty coefficients five to a row.
-# Moving two of those functions **splits the specification**, leaving a shader's
-# colour-matrix order in a crate that has no backend and is cited across two
-# crate boundaries. Buying a literal dependency comment with a split spec is the
-# wrong trade; the comment is corrected instead, which costs nothing and is what
-# a reader of it actually needs.
+# `filter_matrix` and `any_ink` stay in `mastik-render` although both are pure
+# functions of core's effect types: `effects.rs` is the specification the CPU
+# backend runs and `fx.wgsl` is written against, and moving them would split it.
 [dependencies]
 mastik-core = { path = "../mastik-core" }
 mastik-render = { path = "../mastik-render" }
