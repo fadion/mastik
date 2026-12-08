@@ -2131,3 +2131,73 @@ mod face_swatch_tests {
         assert!(FACE_SWATCH <= advance + 1.0, "{FACE_SWATCH} in {advance}");
     }
 }
+
+#[cfg(test)]
+mod hairline_weight_tests {
+    //! A menu separator's rule keeps its weight as the display scale rises.
+
+    use super::*;
+
+    /// The height `menu_sep` paints, in points, at `ppp`.
+    fn painted_rule(ppp: f32) -> f32 {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        ctx.set_pixels_per_point(ppp);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let out = ctx.run_ui(Default::default(), |ui| {
+            ui.set_max_width(200.0);
+            menu_sep(ui);
+        });
+        out.shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Rect(r) if r.rect.height() < MENU_SEP_H => Some(r.rect.height()),
+                _ => None,
+            })
+            .fold(0.0_f32, f32::max)
+    }
+
+    /// A separator is a nominal 1pt rule snapped to `round(ppp).max(1.0)` whole device pixels, matching `MENU_BORDER`'s weight.
+    ///
+    /// flip: restoring `1.0 / ppp` → fails the third assertion; a bare `1.0` → fails the first (not a whole number of device pixels).
+    #[test]
+    fn a_menu_separator_holds_its_weight_as_the_display_scale_rises() {
+        for ppp in [1.0_f32, 1.5, 2.0, 3.0] {
+            let painted = painted_rule(ppp);
+            let device = painted * ppp;
+            assert!(
+                (device - device.round()).abs() < 1e-3,
+                "at ppp {ppp} the rule paints {painted}pt = {device} device pixels, \
+                 which is not a whole number — the snapping is what keeps it from \
+                 reading as a colour change"
+            );
+            assert!(
+                device >= 1.0,
+                "at ppp {ppp} the rule paints {device} device pixels — a hairline \
+                 thinner than one pixel is a hairline the display cannot draw"
+            );
+            // Exact, not a half-pixel tolerance: at ppp 1.5, 0.667 and 1.333 are equally far from 1pt.
+            let want = (1.0_f32 * ppp).round().max(1.0);
+            assert!(
+                (device - want).abs() < 1e-3,
+                "at ppp {ppp} the rule paints {painted}pt = {device} device pixels \
+                 where a nominal 1pt snaps to {want} — off by this much it no \
+                 longer matches MENU_BORDER 5pt away in the same card"
+            );
+        }
+    }
+
+    /// The rule fits inside the `MENU_SEP_H` that `menu::height` reserves, at every scale.
+    #[test]
+    fn the_rule_still_fits_the_height_the_menu_reserved_for_it() {
+        for ppp in [1.0_f32, 1.5, 2.0, 3.0] {
+            let painted = painted_rule(ppp);
+            assert!(
+                painted < MENU_SEP_H,
+                "at ppp {ppp} the rule is {painted}pt inside an allocation of \
+                 {MENU_SEP_H}pt — a rule that outgrew its own air would move every \
+                 menu that has one"
+            );
+        }
+    }
+}
