@@ -652,32 +652,6 @@ pub(crate) fn lib_doc(path: &str) -> Option<&'static LibDoc> {
     LIB_DOCS.iter().find(|d| d.path == path)
 }
 
-/// Names the language gives besides the verbs, labels and layers: completion
-/// and the unknown-name suggestions read them.
-pub(crate) const NAMES: &[(&str, &str)] = &[
-    ("sel", "The selection, always a collection"),
-    ("selection", "The selection, always a collection"),
-    ("parent", "The selection's shared parent"),
-    ("prev", "The sibling below the one selected layer"),
-    ("next", "The sibling above the one selected layer"),
-    ("children", "The layers inside the selection"),
-    ("param", "The script's inputs, by name"),
-    (
-        "tables",
-        "The document's tables by name: `tables.People[3].Name`, `:add`, `:set`, `:remove`",
-    ),
-    (
-        "play",
-        "In a script a playing prototype runs: `play.vars.Count` reads and writes a play value, `play.row.Name` the row it fired in, `play.go(\"Frame\")` shows a frame",
-    ),
-    ("percent", "`percent(50)` is the size `50%`"),
-    (
-        "random",
-        "`random(seed)`: a generator drawing the same numbers for the same seed",
-    ),
-    ("print", "Show values in the output"),
-];
-
 /// The most a run may print, in bytes, each line counted one more for its own
 /// keeping: the output is held in the host's memory, outside the Lua memory limit.
 const PRINT_CAP: usize = 1 << 20;

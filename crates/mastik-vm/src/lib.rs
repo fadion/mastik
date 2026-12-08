@@ -23,6 +23,7 @@ mod props;
 mod random;
 mod run;
 mod sugar;
+mod vocab;
 
 #[cfg(test)]
 mod tests;

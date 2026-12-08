@@ -61,7 +61,7 @@ fn is_api(src: &str, lexemes: &[lex::Lexeme], i: usize) -> bool {
         Some(":") => METHODS.iter().any(|m| m.name == word),
         // The language's own names, wherever they stand bare: the one table
         // completion, check and hover read.
-        _ => crate::run::NAMES.iter().any(|(n, _)| *n == word) || verbs::find(word).is_some(),
+        _ => crate::vocab::find(word).is_some() || verbs::find(word).is_some(),
     }
 }
 
@@ -205,13 +205,13 @@ pub fn definitions() -> String {
         );
     }
     out.push_str("end\n\n");
-    for (name, doc) in crate::run::NAMES {
-        // The hover's type table; `random` is declared as a function below.
-        let Some(ty) = crate::help::name_type(name).filter(|_| *name != "random") else {
+    for n in crate::vocab::NAMES {
+        // `random` is declared as a function below.
+        let Some(ty) = n.ty.filter(|_| n.name != "random") else {
             continue;
         };
-        comment(&mut out, "", doc);
-        let _ = writeln!(out, "declare {name}: {ty}");
+        comment(&mut out, "", n.doc);
+        let _ = writeln!(out, "declare {}: {ty}", n.name);
     }
     comment(
         &mut out,

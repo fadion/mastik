@@ -12,7 +12,8 @@ use mastik_core::{Document, NodeId};
 use crate::complete::{Decl, declarations};
 use crate::lex::{self, Lexeme, Lx};
 use crate::props::{self, METHODS, PropType};
-use crate::run::{self, NAMES, STDLIB};
+use crate::run::{self, STDLIB};
+use crate::vocab::NAMES;
 
 /// Appended to a verb's doc when it takes layers: the subject is never typed.
 pub const ACTS_ON_SELECTION: &str = "Acts on the selection.";
@@ -440,18 +441,6 @@ fn lib_title(d: &run::LibDoc) -> (String, Option<String>) {
     }
 }
 
-/// The type a name of the language has.
-pub(crate) fn name_type(name: &str) -> Option<&'static str> {
-    match name {
-        "sel" | "selection" | "children" => Some("Layers"),
-        "parent" | "prev" | "next" => Some("Layers?"),
-        "param" | "tables" => Some("{ [string]: any }"),
-        "random" => Some("(seed: number | string) -> Random"),
-        "play" => Some(crate::defs::PLAY_TYPE),
-        _ => None,
-    }
-}
-
 /// A verb's signature as one line, positional.
 fn verb_title(verb: &Verb) -> String {
     let params: Vec<String> = typed_params(verb)
@@ -558,11 +547,11 @@ pub fn hover_at(doc: &Document, page: NodeId, source: &str, at: usize) -> Option
             if shadowed(&decls, &lexemes, source, word) {
                 return None;
             }
-            if let Some((_, d)) = NAMES.iter().find(|(n, _)| *n == word) {
+            if let Some(n) = crate::vocab::find(word) {
                 return Some(hover(
                     word.to_owned(),
-                    name_type(word).map(str::to_owned),
-                    Some((*d).to_owned()),
+                    n.ty.map(str::to_owned),
+                    Some(n.doc.to_owned()),
                     "Name".into(),
                 ));
             }
@@ -736,15 +725,17 @@ pub(crate) fn plain_syntax(message: &str) -> String {
 /// The names a bare word may be besides the script's own: the language's, the
 /// verbs, the standard library and the page's layers.
 pub(crate) fn global_names(doc: &Document, page: NodeId) -> Vec<String> {
-    let mut out: Vec<String> = NAMES.iter().map(|(n, _)| (*n).to_owned()).collect();
+    let mut out: Vec<String> = NAMES.iter().map(|n| n.name.to_owned()).collect();
     out.extend(verbs::VERBS.iter().map(|v| v.name.to_owned()));
     out.extend(STDLIB.iter().map(|s| (*s).to_owned()));
     out.extend(crate::layer_names(doc, page));
     out
 }
 
-/// The language's names that hold layers.
-const COLLECTIONS: &[&str] = &["sel", "selection", "parent", "prev", "next", "children"];
+/// Whether `word` is one of the language's names that hold layers.
+fn holds_layers(word: &str) -> bool {
+    crate::vocab::find(word).is_some_and(|n| n.holds_layers)
+}
 
 /// Every problem the check finds in `source` against `page`, in source order:
 /// a syntax error alone when there is one; else names the check cannot find
@@ -767,7 +758,7 @@ pub fn check(doc: &Document, page: NodeId, source: &str) -> Vec<Problem> {
         .map(|h| h.inputs.into_iter().map(|i| i.name).collect())
         .unwrap_or_default();
     let is_global = |w: &str| {
-        NAMES.iter().any(|(n, _)| *n == w)
+        crate::vocab::find(w).is_some()
             || verbs::find(w).is_some()
             || STDLIB.contains(&w)
             || w == "self"
@@ -790,7 +781,7 @@ pub fn check(doc: &Document, page: NodeId, source: &str) -> Vec<Problem> {
         if let Some(h) = held
             && ident(h)
             && !matches!(text(h + 1), "." | ":" | "(" | "[")
-            && (COLLECTIONS.contains(&text(h))
+            && (holds_layers(text(h))
                 || (layers.iter().any(|l| l == text(h)) && !declared.contains(&text(h))))
         {
             aliases.push(text(at));
@@ -832,8 +823,7 @@ pub fn check(doc: &Document, page: NodeId, source: &str) -> Vec<Problem> {
                 return false;
             }
             return aliases.contains(&w)
-                || (!declared.contains(&w)
-                    && (COLLECTIONS.contains(&w) || layers.iter().any(|l| l == w)));
+                || (!declared.contains(&w) && (holds_layers(w) || layers.iter().any(|l| l == w)));
         }
     };
     let mut depth: Vec<&str> = Vec::new();

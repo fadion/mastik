@@ -318,7 +318,9 @@ pub fn complete(
                 ranked(
                     Section::Names,
                     word,
-                    crate::run::NAMES.iter().map(|(n, d)| (*n, (*d).to_owned())),
+                    crate::vocab::NAMES
+                        .iter()
+                        .map(|n| (n.name, n.doc.to_owned())),
                 ),
                 ranked(
                     Section::Verbs,
@@ -583,7 +585,9 @@ pub fn complete_script(doc: &Document, page: NodeId, source: &str, cursor: usize
                 ranked(
                     Section::Names,
                     word,
-                    crate::run::NAMES.iter().map(|(n, d)| (*n, (*d).to_owned())),
+                    crate::vocab::NAMES
+                        .iter()
+                        .map(|n| (n.name, n.doc.to_owned())),
                 ),
                 ranked(
                     Section::Verbs,

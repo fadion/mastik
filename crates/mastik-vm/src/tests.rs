@@ -321,6 +321,27 @@ fn globals_are_strict() {
     );
 }
 
+/// Every name the vocabulary table lists is one the evaluator binds, so
+/// completion, hover and the highlighter never offer a name a run refuses.
+/// flip: a name added to `vocab::NAMES` that `resolve` does not bind → fails
+/// at "not bound".
+#[test]
+fn every_listed_name_resolves() {
+    let (mut h, ids) = three();
+    let labels = FxHashMap::default();
+    let e = env(&ids[..1], &labels);
+    for n in crate::vocab::NAMES {
+        if let Err(err) = run_script(&mut h, &e, &format!("local _ = {}", n.name)) {
+            assert!(
+                !err.message.starts_with("No name"),
+                "{} not bound: {}",
+                n.name,
+                err.message
+            );
+        }
+    }
+}
+
 /// A read across layers that disagree raises with the values and how to read
 /// one or change each; one that agrees answers the value; `shared` answers nil.
 /// flip: `props::agree` answering true → fails at the first `unwrap_err`.
