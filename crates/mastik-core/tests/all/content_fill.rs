@@ -1,4 +1,4 @@
-//! *Fill with content…* (`content_fill.rs`): what a layer's name and text say it
+//! *Fill with content…* (`content_fill`): what a layer's name and text say it
 //! is, how a frame's values agree, that a draw is repeatable, that values fit
 //! their box, and what the edit writes.
 
