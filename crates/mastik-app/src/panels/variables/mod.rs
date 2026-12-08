@@ -34,7 +34,7 @@ mod cells;
 mod popovers;
 mod styles_tab;
 mod table;
-mod words;
+pub(crate) mod words;
 
 use super::{bind_others, binding};
 use cells::{cell_text, draw_cell, parse_cell, value_text};
@@ -47,10 +47,10 @@ use table::{
     in_group, kind_glyph, kit_row, kit_var_row, linked_line, name_indent, scroll_bar, search_row,
     tabs, unused_line, var_row,
 };
-pub(crate) use words::{
-    collection_head, field_label, number_text, scope_line, scope_words, string_text,
-};
+#[cfg(test)]
+use words::scope_words;
 use words::{every_field, field_group, layers_label, modes_summary};
+pub(crate) use words::{field_label, number_text, scope_line, string_text};
 
 /// The name column, a mode column and the panel's padding: 340 with one
 /// mode, 436 with two, 532 with three, the cap.

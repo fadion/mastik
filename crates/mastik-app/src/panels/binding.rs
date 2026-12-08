@@ -578,9 +578,9 @@ pub(crate) fn chip_tip(doc: &mastik_core::Document, at: NodeId, var: VarId) -> S
     let name = t.get(var).map_or("", |v| v.name.as_str());
     let v = match doc.resolve_var(at, var) {
         Some(Value::Color(c)) => ui::hex_of(c),
-        Some(Value::Number(x)) => trim_number(x),
+        Some(Value::Number(x)) => ui::number_text(x),
         Some(Value::Boolean(b)) => bool_word(b).into(),
-        Some(Value::String(s)) => super::variables::string_text(&s),
+        Some(Value::String(s)) => super::variables::words::string_text(&s),
         None => "—".into(),
     };
     // The mode its own collection reads there, and that collection's name once
@@ -606,15 +606,6 @@ pub(crate) fn chip_tip(doc: &mastik_core::Document, at: NodeId, var: VarId) -> S
 /// the chips, the kit review and the player's state card.
 pub(crate) fn bool_word(b: bool) -> &'static str {
     if b { "True" } else { "False" }
-}
-
-fn trim_number(x: f64) -> String {
-    let r = (x * 100.0).round() / 100.0;
-    if r.fract() == 0.0 {
-        format!("{r:.0}")
-    } else {
-        format!("{r}")
-    }
 }
 
 /// The variables `--query` lists for a field of `kind`: a substring match on the
@@ -1285,7 +1276,7 @@ impl MastikApp {
                     let scoped = out_of_scope(table, field, &format!("--{}", c.query));
                     let notes_top = ui.cursor().top();
                     if let (None, Some(v)) = (&refusal, scoped) {
-                        let words = super::variables::scope_words(v);
+                        let words = super::variables::words::scope_words(v);
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.add_space(8.0);
@@ -1295,7 +1286,7 @@ impl MastikApp {
                                     .color(theme::text::dim()),
                             );
                         });
-                        let adds = super::variables::field_label(field).to_lowercase();
+                        let adds = super::variables::words::field_label(field).to_lowercase();
                         if ui::menu_item(
                             ui,
                             icon::TARGET,
@@ -1374,7 +1365,7 @@ impl MastikApp {
                                     let name = col
                                         .and_then(|x| table.collection(x))
                                         .map_or("", |x| x.name.as_str());
-                                    super::variables::collection_head(ui, name);
+                                    super::variables::words::collection_head(ui, name);
                                 }
                                 // What the binding would draw at the field's layer —
                                 // the door the chip and the face read through, so a
@@ -2527,9 +2518,9 @@ fn list_row(
     );
     let value = match value {
         Some(Value::Color(c)) => ui::hex_of(c),
-        Some(Value::Number(n)) => trim_number(n),
+        Some(Value::Number(n)) => ui::number_text(n),
         Some(Value::Boolean(b)) => bool_word(b).into(),
-        Some(Value::String(s)) => super::variables::string_text(&s),
+        Some(Value::String(s)) => super::variables::words::string_text(&s),
         None => String::new(),
     };
     p.text(
