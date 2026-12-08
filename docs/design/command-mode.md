@@ -444,7 +444,7 @@ nothing changed* or *Card grid stopped: … — nothing changed* (a spent budget
 editor on the script with its line marked. A run the person stopped says *“Card grid” stopped —
 nothing changed* and leaves the editor as it is.
 
-**The editor** (`command/editor.rs`) is in the app: *Tools ▸ Scripts…*, and the palette's *Scripts…*
+**The editor** (`command/editor/`) is in the app: *Tools ▸ Scripts…*, and the palette's *Scripts…*
 and a *Run ‹name›* row per saved script. One floating, resizable window that leaves the canvas
 live, placed as the dialog cards are (centred on the card lane, at `ui::dialog_top`) and movable
 by its head: a list on the left (a
