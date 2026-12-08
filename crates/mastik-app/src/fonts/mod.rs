@@ -39,10 +39,12 @@ use std::time::SystemTime;
 use mastik_core::fallback_fonts::{Subset, subset_alias};
 
 mod cache;
+mod catalog;
 mod preview;
 mod queue;
 
 use cache::{families_over_budget, touch, trim_font_cache};
+use catalog::{agent, download, spawn_catalog};
 
 pub use preview::FontPreviews;
 use queue::{Job, Queue};
@@ -1583,61 +1585,6 @@ fn spawn_system_scan(ctx: &egui::Context) -> Receiver<SystemScan> {
     rx
 }
 
-/// Start the catalog thread and hand back the receiver it will send on: the disk
-/// copy first and the network second, so the picker has the full library on the
-/// frame it first opens — and offline, where the fetch never lands at all (§5.4a).
-///
-/// The network half is gated on the disk copy's age ([`CATALOG_MAX_AGE`]). A
-/// function rather than a block in [`FontService::new`] because turning web fonts
-/// on mid-session starts it too; the sender must not outlive the thread
-/// (`catalog_done` reads the channel disconnecting), so only the receiver returns.
-fn spawn_catalog(
-    ctx: &egui::Context,
-    agent: &ureq::Agent,
-    path: PathBuf,
-    live: Arc<std::sync::atomic::AtomicBool>,
-) -> Receiver<Vec<CatalogEntry>> {
-    let (tx, rx) = channel();
-    let agent = agent.clone();
-    let ctx = ctx.clone();
-    std::thread::spawn(move || {
-        // Freshness is asked of a copy we could actually read: a recent but corrupt
-        // file has a good mtime and no catalog.
-        let disk = read_catalog(&path);
-        // A copy written before the subset lists were kept is stale whatever its age.
-        let fresh = disk
-            .as_ref()
-            .is_some_and(|d| d.iter().any(|e| !e.subsets.is_empty()))
-            && is_fresh(&path, CATALOG_MAX_AGE);
-        if let Some(entries) = disk
-            && tx.send(entries).is_ok()
-        {
-            ctx.request_repaint();
-        }
-        if fresh {
-            return;
-        }
-        // The switch, asked immediately before the network: the disk copy above is
-        // local and sent either way, but everything past here is a request (§15 D330).
-        let live = || live.load(std::sync::atomic::Ordering::Relaxed);
-        if !live() {
-            return;
-        }
-        if let Some(entries) = fetch_catalog(&agent) {
-            // Asked again on the way back: `fetch_catalog` blocks, and the user may
-            // have turned the switch off while it was out.
-            if !live() {
-                return;
-            }
-            write_catalog(&path, &entries);
-            if tx.send(entries).is_ok() {
-                ctx.request_repaint();
-            }
-        }
-    });
-    rx
-}
-
 impl Drop for FontService {
     fn drop(&mut self) {
         self.queue.stop();
@@ -1892,155 +1839,6 @@ fn sfnt_from(raw: Vec<u8>) -> Option<Vec<u8>> {
     is_sfnt(&bytes).then_some(bytes)
 }
 
-/// The one agent every request in this process goes through, with deadlines on
-/// it.
-///
-/// `ureq::Agent::new_with_defaults()` has no timeouts at all (§15 D441), so a
-/// stalled server would block a worker for the session, and with `WORKERS` at 6 a
-/// bad network ends all font loading. The `.limit()` on the body bounds bytes,
-/// which a stall never reaches.
-fn agent() -> ureq::Agent {
-    crate::net::agent(crate::net::Deadlines::STANDARD, true)
-}
-
-fn download(agent: &ureq::Agent, url: &str) -> Option<Vec<u8>> {
-    agent
-        .get(url)
-        .call()
-        .ok()?
-        .body_mut()
-        .with_config()
-        .limit(64 * 1024 * 1024)
-        .read_to_vec()
-        .ok()
-}
-
-/// Fetch + parse the Fontsource catalog, keeping only Google Fonts families and
-/// folding in each family's variable file, where it has one.
-fn fetch_catalog(agent: &ureq::Agent) -> Option<Vec<CatalogEntry>> {
-    /// Raw Fontsource list-API item.
-    #[derive(serde::Deserialize)]
-    struct Item {
-        id: String,
-        family: String,
-        weights: Vec<u16>,
-        styles: Vec<String>,
-        #[serde(rename = "defSubset")]
-        def_subset: String,
-        #[serde(default)]
-        subsets: Vec<String>,
-        #[serde(rename = "type")]
-        kind: String,
-    }
-    /// Raw item from the variable-fonts endpoint. Only the axis names are taken;
-    /// the ranges are read from the face's own `fvar`.
-    #[derive(serde::Deserialize)]
-    struct Variable {
-        axes: HashMap<String, serde::de::IgnoredAny>,
-    }
-
-    let list: Vec<Item> = serde_json::from_slice(&fetch(agent, FONTSOURCE_LIST)?).ok()?;
-    // A missing variable list is not a failed catalog: every family still has
-    // its static cuts.
-    let variable: HashMap<String, Variable> = fetch(agent, FONTSOURCE_VARIABLE)
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default();
-
-    Some(
-        list.into_iter()
-            .filter(|i| i.kind == "google")
-            // Both fields end up in the cache filename and are the whole untrusted
-            // surface. See [`is_catalog_token`].
-            .filter(|i| is_catalog_token(&i.id) && is_catalog_token(&i.def_subset))
-            .map(|i| {
-                let axes = variable.get(&i.id).map(|v| &v.axes);
-                CatalogEntry {
-                    cut: axes.and_then(|a| variable_cut(a.keys().map(String::as_str))),
-                    vf_italic: axes.is_some_and(|a| a.contains_key("ital")),
-                    id: i.id,
-                    family: i.family,
-                    weights: i.weights,
-                    styles: i.styles,
-                    subset: i.def_subset,
-                    // Only compared against `Subset::name`, never put in a path.
-                    subsets: i.subsets,
-                }
-            })
-            .collect(),
-    )
-}
-
-/// Which variable file a family with these axes publishes.
-///
-/// Fontsource names the file after the axis set it carries (probed against the CDN):
-///
-/// - `wght` — exists exactly when the family has a weight axis.
-/// - `standard` — every axis except `ital`, published only when there is
-///   something besides weight (Roboto's `wght`+`wdth`). Preferred over `wght`.
-/// - `full` — the fallback for a family with no weight axis at all.
-fn variable_cut<'a>(axes: impl Iterator<Item = &'a str>) -> Option<String> {
-    let axes: Vec<&str> = axes.collect();
-    if axes.is_empty() {
-        return None;
-    }
-    let has_weight = axes.contains(&"wght");
-    let others = axes.iter().any(|a| *a != "wght" && *a != "ital");
-    Some(
-        match (has_weight, others) {
-            (false, _) => "full",
-            (true, true) => "standard",
-            (true, false) => "wght",
-        }
-        .to_string(),
-    )
-}
-
-fn fetch(agent: &ureq::Agent, url: &str) -> Option<Vec<u8>> {
-    download(agent, url)
-}
-
-/// Whether `path` was written less than `max_age` ago.
-///
-/// Every uncertain answer (missing file, unreadable mtime, a stamp in the future)
-/// is "not fresh": an unneeded refresh costs two requests, a wrongly skipped one
-/// a catalog that never updates.
-fn is_fresh(path: &Path, max_age: std::time::Duration) -> bool {
-    std::fs::metadata(path)
-        .and_then(|m| m.modified())
-        .is_ok_and(|t| t.elapsed().is_ok_and(|age| age < max_age))
-}
-
-fn read_catalog(path: &Path) -> Option<Vec<CatalogEntry>> {
-    let bytes = std::fs::read(path).ok()?;
-    let entries: Vec<CatalogEntry> = serde_json::from_slice(&bytes).ok()?;
-    // Filtered here as well as at `fetch_catalog`, because the catalog is persisted:
-    // one hostile response would otherwise keep working on every later launch.
-    let entries: Vec<CatalogEntry> = entries
-        .into_iter()
-        .filter(|e| is_catalog_token(&e.id) && is_catalog_token(&e.subset))
-        .collect();
-    (!entries.is_empty()).then_some(entries)
-}
-
-/// Whether a value out of the Fontsource catalog is safe to put in a **filename**.
-///
-/// The id is used as a URL segment and as a local cache path (`dir.join(&key)`),
-/// so an id like `"../../AppData/…"` would write a font file outside the cache
-/// directory, and an absolute one discards the base. Rejected at the parse rather
-/// than sanitised at the join; `[a-z0-9-]` is the shape Fontsource publishes. It
-/// needs a hostile API (TLS is verified), so it is a silent filter, not an error.
-fn is_catalog_token(s: &str) -> bool {
-    !s.is_empty()
-        && s.bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-}
-
-fn write_catalog(path: &Path, entries: &[CatalogEntry]) {
-    if let Ok(bytes) = serde_json::to_vec(entries) {
-        let _ = std::fs::write(path, bytes);
-    }
-}
-
 /// Cheap sanity check that bytes begin with a known sfnt signature, so a stray
 /// error page never reaches the shaper.
 fn is_sfnt(bytes: &[u8]) -> bool {
@@ -2056,6 +1854,9 @@ fn is_sfnt(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::cache::files_over_budget;
+    use super::catalog::{
+        fetch_catalog, is_catalog_token, is_fresh, read_catalog, variable_cut, write_catalog,
+    };
     use super::*;
 
     /// A malformed woff2 (one table declaring `origLength` 1,000,000) is a failed
