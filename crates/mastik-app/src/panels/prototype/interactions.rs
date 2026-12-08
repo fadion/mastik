@@ -17,7 +17,7 @@ pub(super) fn row_table_combo(
     table: DataSetId,
     w: f32,
 ) -> Option<DataSetId> {
-    use crate::list_data::{TablePick, TableRows, table_combo};
+    use crate::data::lists::{TablePick, TableRows, table_combo};
     let face = doc
         .data_set(table)
         .map_or_else(|| "Missing table".to_string(), |d| d.name.clone());

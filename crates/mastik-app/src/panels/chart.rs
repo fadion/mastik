@@ -2565,7 +2565,7 @@ impl MastikApp {
     /// (`lists.md`), with *From a file…* reading a new one. The List card's
     /// Data dropdown, with *Own table* first.
     fn chart_table_dropdown(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
-        use crate::list_data::{TablePick, TableRows, table_combo};
+        use crate::data::lists::{TablePick, TableRows, table_combo};
         let doc = &self.session.doc;
         let shown = match chart.data {
             None => "Own table".to_string(),

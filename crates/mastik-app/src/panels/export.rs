@@ -878,7 +878,7 @@ impl MastikApp {
         if let Some(p) = &spec.per_row
             && let Some(set) = doc.data_set(p.table)
             && let Some(link) = &set.source
-            && let unmapped = crate::list_data::unmapped_rows(doc, set, &[row])
+            && let unmapped = crate::data::lists::unmapped_rows(doc, set, &[row])
             && !unmapped.rows.iter().flatten().all(|c| c.trim().is_empty())
         {
             // Read once per row and link: a revision that leaves both as they
@@ -888,11 +888,12 @@ impl MastikApp {
             if memo.as_ref().is_none_or(|(k, _)| *k != key) {
                 let dir = std::path::Path::new(&link.path).parent();
                 let columns: Vec<_> = set.table.columns.iter().map(|c| c.id).collect();
-                let read = crate::list_data::read_pictures_in(doc, dir, &unmapped, &columns, &[0]);
+                let read =
+                    crate::data::lists::read_pictures_in(doc, dir, &unmapped, &columns, &[0]);
                 *memo = Some((key, read));
             }
             if let Some((_, (ops, pairs))) = memo.as_ref()
-                && let Some(next) = crate::list_data::grown_by(set, pairs.clone())
+                && let Some(next) = crate::data::lists::grown_by(set, pairs.clone())
             {
                 let mut ops: Vec<Operation> = ops
                     .iter()
@@ -1757,7 +1758,7 @@ impl MastikApp {
         variants: bool,
         out: &mut Option<ExportSpec>,
     ) {
-        use crate::list_data::{TablePick, TableRows, table_combo};
+        use crate::data::lists::{TablePick, TableRows, table_combo};
         let size = egui::vec2(POP_INNER, POP_CELL);
         let first = self.session.doc.data_sets().first().map(|d| d.id);
         let blocked = variants || (spec.per_row.is_none() && first.is_none());
@@ -1937,7 +1938,7 @@ impl MastikApp {
             ui::selection_note(
                 ui,
                 match instance {
-                    true => crate::list_data::NO_FILL_TARGETS,
+                    true => crate::data::lists::NO_FILL_TARGETS,
                     false => "It holds no text or picture layer a column can fill",
                 },
             );

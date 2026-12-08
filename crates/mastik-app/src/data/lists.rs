@@ -2,10 +2,11 @@
 //! a list moved onto another data set, a linked data set read again, *Detach
 //! list*, and the pill a changed data file shows. The List card is
 //! `panels/list.rs`; the file reads go through the chart import's worker
-//! (`chart_import`), which these land on.
+//! (`data::read`), which these land on.
 
 use crate::app::MastikApp;
-use crate::chart_import::{LinkState, Parsed, Source, Then, file_name};
+use crate::data::import_box::{LinkState, file_name};
+use crate::data::read::{Parsed, Source, Then};
 use crate::theme::icon;
 use eframe::egui;
 use mastik_core::chart::{DataLink, table_io};
@@ -1328,7 +1329,7 @@ impl MastikApp {
             _ => format!("{name} changed \u{b7} Update {}", self.readers_words(set)),
         };
         let tip = format!("{name} changed on disk \u{b7} click to read it into its table");
-        if crate::chart_import::link_pill(ui, &text, &tip) {
+        if crate::data::import_box::link_pill(ui, &text, &tip) {
             self.update_data_set(set);
         }
     }

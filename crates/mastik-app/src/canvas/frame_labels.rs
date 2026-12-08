@@ -137,7 +137,7 @@ impl MastikApp {
             scope_mark(&mut job);
             glyph(&mut job, icon::TABLE, egui::Color32::PLACEHOLDER);
             words(&mut job, &shown, 4.0, egui::Color32::PLACEHOLDER);
-            let (count, ink) = crate::list_data::list_count(doc, id);
+            let (count, ink) = crate::data::lists::list_count(doc, id);
             words(&mut job, &format!("\u{b7} {count}"), 4.0, ink);
         } else if is_set {
             scope_mark(&mut job);

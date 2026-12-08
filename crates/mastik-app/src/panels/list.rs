@@ -3,7 +3,7 @@
 //! template, and *Detach list*.
 
 use crate::app::MastikApp;
-use crate::chart_import::{LinkState, file_name};
+use crate::data::import_box::{LinkState, file_name};
 use crate::theme::{self, color, icon};
 use crate::ui::{self, Prefix, Scrub};
 use eframe::egui;
@@ -186,9 +186,9 @@ impl MastikApp {
         let before = doc
             .get(id)
             .and_then(|n| n.list())
-            .map(|l| crate::list_data::picture_columns(doc, id, &l.fill))
+            .map(|l| crate::data::lists::picture_columns(doc, id, &l.fill))
             .unwrap_or_default();
-        let mut columns = crate::list_data::picture_columns(doc, id, &next.fill);
+        let mut columns = crate::data::lists::picture_columns(doc, id, &next.fill);
         columns.retain(|c| !before.contains(c));
         match set {
             Some(set) => {
@@ -200,7 +200,7 @@ impl MastikApp {
 
     /// The data set's dropdown, its summary, its file and its limits.
     fn list_data_rows(&mut self, ui: &mut egui::Ui, id: NodeId, now: &List) {
-        use crate::list_data::{TablePick, TableRows, table_combo};
+        use crate::data::lists::{TablePick, TableRows, table_combo};
         let doc = &self.session.doc;
         let set = doc.data_set(now.data).cloned();
         let shown = set
@@ -269,7 +269,7 @@ impl MastikApp {
     /// disk*, *File not found*) and its *Update*, *Relink…* and *Unlink*, on the
     /// List and Chart cards; nothing while unlinked.
     pub(crate) fn data_set_link_rows(&mut self, ui: &mut egui::Ui, set: &list::DataSet) {
-        use crate::chart_import::{LinkAct, link_rows};
+        use crate::data::import_box::{LinkAct, link_rows};
         if let Some(link) = &set.source {
             let state = self.data_link_state(set.id).unwrap_or(LinkState::Current);
             let tip = match self.readers_of(set.id) {
@@ -466,7 +466,7 @@ impl MastikApp {
     /// *Row*'s dropdown: the table's rows by number and first cell, as the
     /// player's *Opened rows* lists them.
     fn list_row_pick(&mut self, ui: &mut egui::Ui, id: NodeId, now: &List, n: u32) {
-        use crate::list_data::{ROWS_LISTED, row_words};
+        use crate::data::lists::{ROWS_LISTED, row_words};
         let firsts: Vec<String> = self
             .session
             .doc
@@ -855,7 +855,7 @@ impl MastikApp {
             return;
         }
         if targets.is_empty() {
-            ui::selection_note(ui, crate::list_data::NO_FILL_TARGETS);
+            ui::selection_note(ui, crate::data::lists::NO_FILL_TARGETS);
             return;
         }
         for (target, name) in targets {
@@ -889,7 +889,7 @@ impl MastikApp {
             if matches!(target, Target::Prop(_))
                 && let Some((_, cells)) = no_picture.iter().find(|(p, _)| *p == name)
             {
-                let (missing, refused) = crate::list_data::split_refused(
+                let (missing, refused) = crate::data::lists::split_refused(
                     picture_set.as_ref(),
                     cells.iter().map(String::as_str),
                 );
@@ -1210,10 +1210,10 @@ mod tests {
         let depth = app.session.history.undo_depth();
         app.start_chart_read(
             "moved.csv",
-            crate::chart_import::Source::File(path.clone()),
+            crate::data::read::Source::File(path.clone()),
             mastik_core::chart::table_io::Format::Csv,
             vec![Some(true)],
-            crate::chart_import::Then::DataSet {
+            crate::data::read::Then::DataSet {
                 set,
                 path: path.to_string_lossy().into_owned(),
                 relink: true,
@@ -1251,7 +1251,7 @@ mod tests {
         app: &mut MastikApp,
         name: &str,
         csv: &str,
-        then: impl FnOnce(PathBuf) -> crate::chart_import::Then,
+        then: impl FnOnce(PathBuf) -> crate::data::read::Then,
     ) {
         let dir = std::env::temp_dir().join(format!("mastik-read-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1259,7 +1259,7 @@ mod tests {
         std::fs::write(&path, csv).unwrap();
         app.start_chart_read(
             name,
-            crate::chart_import::Source::File(path.clone()),
+            crate::data::read::Source::File(path.clone()),
             mastik_core::chart::table_io::Format::Csv,
             vec![Some(true)],
             then(path),
@@ -1292,7 +1292,7 @@ mod tests {
         );
         let depth = app.session.history.undo_depth();
         read_into(&mut app, "lost.csv", "note\nx\ny\n", |path| {
-            crate::chart_import::Then::DataSet {
+            crate::data::read::Then::DataSet {
                 set,
                 path: path.to_string_lossy().into_owned(),
                 relink: true,
@@ -1348,7 +1348,7 @@ mod tests {
         .unwrap();
         assert!(app.commit_edit(tx));
         read_into(&mut app, "first.csv", "title\nC\n", |path| {
-            crate::chart_import::Then::DataSet {
+            crate::data::read::Then::DataSet {
                 set: fresh_id,
                 path: path.to_string_lossy().into_owned(),
                 relink: true,
@@ -1367,7 +1367,7 @@ mod tests {
 
         let depth = app.session.history.undo_depth();
         read_into(&mut app, "moved.csv", "x,title\n1,D\n2,E\n", |path| {
-            crate::chart_import::Then::ListData {
+            crate::data::read::Then::ListData {
                 list: l2,
                 path,
                 linkable: true,
@@ -1868,10 +1868,10 @@ mod tests {
         std::fs::write(&path, "title\nC\nD\nE\n").unwrap();
         app.start_chart_read(
             "people.csv",
-            crate::chart_import::Source::File(path.clone()),
+            crate::data::read::Source::File(path.clone()),
             mastik_core::chart::table_io::Format::Csv,
             vec![Some(true)],
-            crate::chart_import::Then::DataSet {
+            crate::data::read::Then::DataSet {
                 set,
                 path: path.to_string_lossy().into_owned(),
                 relink: true,
@@ -1901,7 +1901,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, inst) = with_row(&ctx);
         let (l, set) = listed(&mut app, inst, &["A", "B", "C"]);
-        let count = |app: &MastikApp| crate::list_data::list_count(&app.session.doc, l).0;
+        let count = |app: &MastikApp| crate::data::lists::list_count(&app.session.doc, l).0;
         assert_eq!(count(&app), "3 rows");
         let mut empty = app.session.doc.data_set(set).unwrap().clone();
         empty.table.rows.clear();
@@ -2600,7 +2600,7 @@ mod tests {
         let path = dir.join("products.csv");
         std::fs::write(&path, "title,label\nA,x\nB,y\n").unwrap();
         app.read_list_file(path.clone(), None, |path, linkable| {
-            crate::chart_import::Then::List {
+            crate::data::read::Then::List {
                 instance: inst,
                 path,
                 linkable,
@@ -2675,7 +2675,7 @@ mod tests {
             rows: cells.iter().map(|c| vec![(*c).to_string()]).collect(),
         };
         let (ops, pairs) =
-            crate::list_data::read_pictures(&app.session.doc, Some(&dir), &table, &[ColumnId(0)]);
+            crate::data::lists::read_pictures(&app.session.doc, Some(&dir), &table, &[ColumnId(0)]);
         let _ = std::fs::remove_dir_all(&root);
         let cells: Vec<&str> = pairs.iter().map(|(c, _)| c.as_str()).collect();
         assert_eq!(cells, ["img/a.png"], "not climbed out");
@@ -2716,10 +2716,10 @@ mod tests {
             pictures: Vec::new(),
         };
         let (_, pairs) =
-            crate::list_data::read_pictures(&app.session.doc, Some(&dir), &table, &[ColumnId(0)]);
+            crate::data::lists::read_pictures(&app.session.doc, Some(&dir), &table, &[ColumnId(0)]);
         assert!(pairs.is_empty(), "fixture: nothing reads");
         let (missing, refused) =
-            crate::list_data::split_refused(Some(&set), ["logo.svg", "nobody.png"]);
+            crate::data::lists::split_refused(Some(&set), ["logo.svg", "nobody.png"]);
         assert_eq!(missing, ["nobody.png"], "not found");
         assert_eq!(refused.len(), 1, "not read");
         assert!(
@@ -2730,11 +2730,11 @@ mod tests {
         let png = crate::app::rgba_to_png(&[200; 16], (2, 2)).unwrap();
         std::fs::write(dir.join("logo.svg"), &png).unwrap();
         let _ =
-            crate::list_data::read_pictures(&app.session.doc, Some(&dir), &table, &[ColumnId(0)]);
-        let reads = crate::list_data::last_refusal(&set, "logo.svg");
+            crate::data::lists::read_pictures(&app.session.doc, Some(&dir), &table, &[ColumnId(0)]);
+        let reads = crate::data::lists::last_refusal(&set, "logo.svg");
         // A file no read in this process looked at, as after a reopen.
         std::fs::write(dir.join("unread.png"), &png).unwrap();
-        let (missing, refused) = crate::list_data::split_refused(Some(&set), ["unread.png"]);
+        let (missing, refused) = crate::data::lists::split_refused(Some(&set), ["unread.png"]);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(reads, None, "it reads now");
         assert!(missing.is_empty(), "there, not missing");
@@ -3038,7 +3038,7 @@ mod tests {
         let second = crate::app::rgba_to_png(&[90; 16], (2, 2)).unwrap();
         std::fs::write(there.join("ada.png"), second).unwrap();
         read_into(&mut app, name, "pic\nada.png\n", |path| {
-            crate::chart_import::Then::DataSet {
+            crate::data::read::Then::DataSet {
                 set: data,
                 path: path.to_string_lossy().into_owned(),
                 relink: true,
@@ -3193,7 +3193,7 @@ mod tests {
             rows: vec![vec![r"img\a.png".to_string()]],
         };
         let read = |dir: &Path| {
-            crate::list_data::read_pictures(&app.session.doc, Some(dir), &table, &[ColumnId(0)])
+            crate::data::lists::read_pictures(&app.session.doc, Some(dir), &table, &[ColumnId(0)])
         };
         let abs = std::env::temp_dir().join(format!("mastik-local-{}", std::process::id()));
         std::fs::create_dir_all(abs.join("img")).unwrap();

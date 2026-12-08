@@ -1750,7 +1750,7 @@ impl MastikApp {
                 self.open_reference = Some((leaf, k.index));
                 return;
             }
-            let cell = crate::chart_data::cell_of(chart, key);
+            let cell = crate::data::window::cell_of(chart, key);
             self.open_chart_data(leaf, cell);
             return;
         }

@@ -1094,7 +1094,7 @@ is left out of the Container card's subjects (`container_subjects`), which edits
 alone. A scrub previews every chart, the
 render overrides minting each chart's ghost ids past the others'.
 
-### The data window (`chart_data.rs`)
+### The data window (`data/window.rs`)
 
 A canvas card as Clean up's (`ui::movable_canvas_card` with `CardHold::Open`, at
 `ui::canvas_dialog_area`), so the canvas stays live under it and the chart redraws as cells are

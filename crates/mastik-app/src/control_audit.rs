@@ -1695,10 +1695,10 @@ fn sweep_on(theme: Theme) {
     let found = opened(&ctx, &mut app, |_, a| {
         a.start_chart_read(
             "people.csv",
-            crate::chart_import::Source::File(csv.clone()),
+            crate::data::read::Source::File(csv.clone()),
             mastik_core::chart::table_io::Format::Csv,
             vec![Some(true)],
-            crate::chart_import::Then::List {
+            crate::data::read::Then::List {
                 instance,
                 path: csv.clone(),
                 linkable: true,

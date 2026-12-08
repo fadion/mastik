@@ -1870,7 +1870,7 @@ impl MastikApp {
             Some(RowBadge::Text("pattern".to_string()))
         } else if node.list().is_some() {
             // A list's rows in its canvas tab's words, in place of its size.
-            Some(RowBadge::Text(crate::list_data::list_count(doc, id).0))
+            Some(RowBadge::Text(crate::data::lists::list_count(doc, id).0))
         } else {
             // The frame's used size (§15 D868): where container layout put it.
             match self.session.resolved.used_kind_of(node) {

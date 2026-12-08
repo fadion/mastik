@@ -236,7 +236,7 @@ impl FillBox {
             let dir = std::path::Path::new(&link.path).parent();
             let every: Vec<usize> = (0..table.rows.len()).collect();
             let (images, pairs) =
-                crate::list_data::read_pictures_in(doc, dir, &table, &columns, &every);
+                crate::data::lists::read_pictures_in(doc, dir, &table, &columns, &every);
             for op in images {
                 let mastik_core::Operation::AddImage { id, .. } = &op else {
                     continue;
@@ -685,9 +685,9 @@ fn read_beside(doc: &Document) -> (Vec<mastik_core::Operation>, Vec<Beside>) {
         let Some(link) = &set.source else { continue };
         let dir = std::path::Path::new(&link.path).parent();
         let columns: Vec<_> = set.table.columns.iter().map(|c| c.id).collect();
-        let rows = crate::list_data::drawn_rows(doc, Some(set.id), &set.table, None);
+        let rows = crate::data::lists::drawn_rows(doc, Some(set.id), &set.table, None);
         let (images, pairs) =
-            crate::list_data::read_pictures_in(doc, dir, &set.table, &columns, &rows);
+            crate::data::lists::read_pictures_in(doc, dir, &set.table, &columns, &rows);
         for op in images {
             let new = !ops.iter().any(|o| match (o, &op) {
                 (
@@ -1071,7 +1071,7 @@ fn table_rows_row(ui: &mut egui::Ui, doc: &Document, b: &mut FillBox) {
 }
 
 /// Why each shape `plan` reads a picture for was refused, when its file was
-/// found beside the table but not read (`list_data::refused_picture`).
+/// found beside the table but not read (`data::lists::refused_picture`).
 fn refused_cells(plan: &Plan, doc: &Document) -> Vec<String> {
     plan.rows
         .iter()
@@ -1080,7 +1080,7 @@ fn refused_cells(plan: &Plan, doc: &Document) -> Vec<String> {
             let ((d, c), row) = (r.column?, r.table_row?);
             let set = doc.data_set(d)?;
             let cell = set.table.rows.get(row)?.get(set.table.index_of(c)?)?;
-            crate::list_data::refused_picture(set, cell)
+            crate::data::lists::refused_picture(set, cell)
         })
         .collect()
 }

@@ -205,7 +205,7 @@ pub(crate) struct Playing {
     touch: bool,
     /// The table the state card's *Show* opened, read-only over the screen,
     /// with its grid's state.
-    table_shown: Option<(mastik_core::list::DataSetId, crate::chart_data::ChartData)>,
+    table_shown: Option<(mastik_core::list::DataSetId, crate::data::window::ChartData)>,
     /// How far the stage is scrolled down, in points, while the screen is
     /// taller than the room (*Actual size*, *Fill width*), as the export's does.
     stage_y: f32,
@@ -1213,12 +1213,12 @@ fn mode_row(ui: &mut egui::Ui, p: &mut Playing, i: usize, row: &mastik_play::Mod
 fn opened_row(ui: &mut egui::Ui, p: &mut Playing, i: usize, row: &mastik_play::OpenedRow) {
     let field = state_control_w(ui);
     let mut pick = None;
-    let label = |n: usize| crate::list_data::row_words(n, row.rows.get(n).map(String::as_str));
+    let label = |n: usize| crate::data::lists::row_words(n, row.rows.get(n).map(String::as_str));
     ui::label_row(ui, &row.name, theme::text::muted(), |ui| {
-        let shown = crate::list_data::row_words(row.current, Some(&row.open));
+        let shown = crate::data::lists::row_words(row.current, Some(&row.open));
         ui::fitted_combo(ui, ("play-opened", i), field, &shown, &shown, |ui| {
             ui::menu_rows(ui);
-            for n in 0..row.rows.len().min(crate::list_data::ROWS_LISTED) {
+            for n in 0..row.rows.len().min(crate::data::lists::ROWS_LISTED) {
                 let on = n == row.current;
                 if ui.selectable_label(on, label(n)).clicked() && !on {
                     pick = Some(n);
@@ -1263,7 +1263,7 @@ fn table_row(ui: &mut egui::Ui, p: &mut Playing, row: &mastik_play::TableRow) {
     if show {
         p.table_shown = match shown {
             true => None,
-            false => Some((row.data, crate::chart_data::ChartData::played())),
+            false => Some((row.data, crate::data::window::ChartData::played())),
         };
     }
     if reset {
@@ -1804,7 +1804,7 @@ impl crate::app::MastikApp {
         if let Some((data, state)) = &mut p.table_shown {
             let closed = match p.player.document().data_set(*data) {
                 Some(set) => {
-                    crate::chart_data::played_table_card(ui.ctx(), screen_area, set, state)
+                    crate::data::window::played_table_card(ui.ctx(), screen_area, set, state)
                 }
                 None => true,
             };

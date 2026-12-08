@@ -4,7 +4,7 @@ A list is a frame that repeats a component instance, its **template**, once per 
 the document's **data sets**, each copy's component properties filled from its row's cells. The
 copies are ordinary instances, saved and drawn as any layer is, and made again whenever the
 template, the list's description, its data set or a variable its filter reads changes. Core: `mastik_core::list`; app:
-`list_data.rs` and the List card, `panels/list.rs`.
+`data/lists.rs` and the List card, `panels/list.rs`.
 
 ## Model
 
@@ -265,7 +265,7 @@ list's description as it drops a misplaced one.
     starts with two rows. It is named *Table 1* (`list::free_name`), unlinked; the list is made
     over it and the data window opens typing into row 2's first cell (`type_into_cell`), the
     next thing to write.
-- **The import box** is the chart's (`chart_import.rs`; `charts.md`, *Import and the linked
+- **The import box** is the chart's (`data/import_box.rs`; `charts.md`, *Import and the linked
   file*), headed *Make a list*, with a *Fill · ‹component›* section after the preview: one
   labelled `ui::fitted_combo` per property the List card fills (three to a row, scrolling past six),
   each starting on the column of its name (`fill_by_name`), *None* offered. The fill is held by
@@ -386,7 +386,7 @@ step.
   table by column name and a fill whose column name is gone dropped, and bring every chart over
   it onto the new table; the status line adds *· 1 fill lost its column*. Both read the image columns' pictures again (*Picture columns*).
   *Unlink* drops the link, undo step *Unlink data file*.
-- **Watching** is the chart's (`chart_import`'s watch takes the data sets' linked paths too): the
+- **Watching** is the chart's (`data/import_box.rs`'s watch takes the data sets' linked paths too): the
   toolbar pill *products.csv changed · Update list* (*Update chart* for one chart, *Update 2
   lists, 1 chart* when several read it; tooltip *… click to read it into its table*; shared
   `chart_import::link_pill`) for the first changed set a list or chart reads; a click updates it. A file's
@@ -394,7 +394,7 @@ step.
 
 ### The data window over a data set
 
-The chart's data window (`chart_data.rs`; `charts.md`, *The data window*) opened from a list over
+The chart's data window (`data/window.rs`; `charts.md`, *The data window*) opened from a list over
 its data set, `ChartData.data` naming it. Opened by *Edit data…* on the List card, on a list
 frame's context menu and after *Make a list*'s *New table*. A chart reading a set opens the
 chart's own window, which writes and renames the set, and a chart's own table becomes a set by
@@ -474,7 +474,7 @@ the document's data sets, which it calls tables. Named *Data tables*, not *Conte
 #### Traps
 
 - **Two refusals guard *Delete table***: `delete_table`'s own `list::is_read` check and the
-  commit's `OpError::DataSetRead`. `chart_data.rs · delete_table_only_takes_an_unread_table`
+  commit's `OpError::DataSetRead`. `data/window.rs · delete_table_only_takes_an_unread_table`
   stays green with either removed alone; the commit's refusal is the one every door meets.
 
 ## Verbs

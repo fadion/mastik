@@ -96,7 +96,7 @@ pub(crate) struct Delivered {
     /// the document holds, whose layers kept their own.
     pub(crate) missing_pictures: usize,
     /// Those of them whose file was found beside the table but refused
-    /// (`list_data::refused_picture`): not read, rather than not found.
+    /// (`data::lists::refused_picture`): not read, rather than not found.
     pub(crate) refused_pictures: usize,
     /// The *One file per row* rows whose text is cut or runs outside its
     /// fixed box ([`mastik_core::list::RowFilled::overflowing`]).
@@ -191,7 +191,7 @@ pub(crate) fn refused_count(
                 set.table
                     .index_of(*col)
                     .and_then(|i| set.table.rows.get(*row)?.get(i))
-                    .is_some_and(|cell| crate::list_data::refused_picture(set, cell).is_some())
+                    .is_some_and(|cell| crate::data::lists::refused_picture(set, cell).is_some())
             })
         })
         .count()
@@ -251,7 +251,7 @@ fn row_pictures(
         Some(row) => vec![row],
     };
     let columns: Vec<_> = set.table.columns.iter().map(|c| c.id).collect();
-    let (mut ops, next) = crate::list_data::set_pictures(doc, set, &columns, &rows)?;
+    let (mut ops, next) = crate::data::lists::set_pictures(doc, set, &columns, &rows)?;
     ops.push(Operation::SetDataSet {
         id,
         set: Some(Box::new(next)),

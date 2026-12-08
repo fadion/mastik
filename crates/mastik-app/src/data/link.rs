@@ -48,7 +48,7 @@ pub(crate) fn read_linked(path: &Path, cap: u64) -> Option<String> {
 /// A tokens file's bytes as text: UTF-16 by its byte-order mark, which Windows
 /// PowerShell 5.1's `>` writes, else UTF-8. A UTF-8 mark is left for the parser.
 pub(crate) fn tokens_text(bytes: Vec<u8>) -> Result<String, String> {
-    match crate::chart_import::utf16_by_bom(&bytes) {
+    match crate::data::read::utf16_by_bom(&bytes) {
         Some(text) => Ok(text),
         None => String::from_utf8(bytes).map_err(|_| "not UTF-8 or UTF-16 text".to_string()),
     }

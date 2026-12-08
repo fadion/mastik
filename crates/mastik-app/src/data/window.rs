@@ -20,7 +20,7 @@ pub(crate) const W: f32 = 820.0;
 
 /// The card's width on `canvas`: [`W`], narrower to keep 16 clear of each side,
 /// and never under 320.
-fn card_w(canvas: egui::Rect) -> f32 {
+pub(super) fn card_w(canvas: egui::Rect) -> f32 {
     W.min(canvas.width() - 32.0).max(320.0)
 }
 /// The grid's height, whatever the table holds, so the card keeps its size:
@@ -32,9 +32,9 @@ const GRID_MIN_H: f32 = 240.0;
 /// The card's height around its grid (head, toolbar, gaps, bottom inset)
 /// plus the canvas margin a movable card keeps.
 const GRID_CHROME_H: f32 = 124.0;
-const PAD: f32 = crate::ui::CANVAS_CARD_PAD;
+pub(super) const PAD: f32 = crate::ui::CANVAS_CARD_PAD;
 /// Between the toolbar, the linked line and the grid: Clean up's.
-const GAP: f32 = 10.0;
+pub(super) const GAP: f32 = 10.0;
 /// A cell's width and height, the row-number gutter's width. A header holds
 /// the type tag, the name, the sort arrow and a list's property word.
 const COL_W: f32 = 124.0;
@@ -67,7 +67,7 @@ pub(crate) struct ChartData {
     /// the table *Data tables* has picked, `None` while the document has none.
     pub(crate) data: Option<mastik_core::list::DataSetId>,
     /// The data set's name while it is typed over in the head.
-    naming: Option<String>,
+    pub(super) naming: Option<String>,
     /// The cursor, and the other corner of the selected range.
     pub(crate) at: Cell,
     pub(crate) anchor: Cell,
@@ -84,7 +84,7 @@ pub(crate) struct ChartData {
     /// Scroll the cursor into view on the next pass.
     reveal: bool,
     /// The grid's height this pass, from the canvas ([`grid_h`]).
-    grid_h: f32,
+    pub(super) grid_h: f32,
     /// The column the header menu last sorted by, ascending or not: its header
     /// wears the arrow while the rows still stand in that order ([`sort_holds`]).
     sort: Option<(ColumnId, bool)>,
@@ -155,7 +155,7 @@ impl ChartData {
         Self::over(Some(chart), at)
     }
 
-    fn over(chart: Option<NodeId>, at: Cell) -> Self {
+    pub(super) fn over(chart: Option<NodeId>, at: Cell) -> Self {
         Self {
             chart,
             data: None,
@@ -212,7 +212,7 @@ enum Role {
 
 /// What the grid's headers say of each column, by who opened the window.
 #[derive(Clone, Copy)]
-enum Heads<'a> {
+pub(super) enum Heads<'a> {
     /// A chart's role marks, with each column's series swatch.
     Chart(&'a [Option<egui::Color32>]),
     /// The property each column fills on the list the window was opened from,
@@ -225,7 +225,7 @@ enum Heads<'a> {
 
 /// Where a toolbar addition goes: before *Add row*, or after *Import…*.
 #[derive(Clone, Copy, PartialEq)]
-enum Slot {
+pub(super) enum Slot {
     Lead,
     Trail,
 }
@@ -847,7 +847,7 @@ impl MastikApp {
                 if !own {
                     rename |= rename_button(ui, naming);
                 } else if tool_button(ui, icon::FLOPPY_DISK, "Save as table")
-                    .on_hover_text(crate::list_data::SAVE_AS_TABLE_TIP)
+                    .on_hover_text(crate::data::lists::SAVE_AS_TABLE_TIP)
                     .clicked()
                 {
                     save = true;
@@ -1016,199 +1016,7 @@ impl MastikApp {
     }
 }
 
-/// What *Data tables*' own controls ask of the app after its pass.
-enum TablesAct {
-    Pick(mastik_core::list::DataSetId),
-    New,
-    File,
-    Delete(mastik_core::list::DataSetId),
-}
-
-/// The table dropdown's width in *Data tables*' toolbar, kept whatever the
-/// tables are called.
-const TABLES_PICK_W: f32 = 180.0;
-
 impl MastikApp {
-    /// *Data tables*, the window with nothing behind it: the picked table under
-    /// a dropdown of the document's tables, the head counting who reads it, the
-    /// headers plain, and *Rename table* and *Delete table* at the toolbar's end. It does not
-    /// follow the selection. With no table, the two ways to make one.
-    fn tables_ui(&mut self, ctx: &egui::Context, canvas: egui::Rect) {
-        let Some(mut state) = self.chart_data.take() else {
-            return;
-        };
-        let doc = &self.session.doc;
-        // A picked table gone (deleted, undone away) moves the window to the first.
-        if state.data.is_none_or(|d| doc.data_set(d).is_none()) {
-            let first = doc.data_sets().first().map(|d| d.id);
-            state = ChartData::over(None, (0, 0));
-            state.data = first;
-        }
-        if state.data.is_some() {
-            self.tables_last = state.data;
-        }
-        let data = state.data.and_then(|d| doc.data_set(d)).cloned();
-        let readers = data
-            .as_ref()
-            .map(|d| self.readers_words(d.id))
-            .unwrap_or_default();
-        let w = card_w(canvas);
-        let mut act: Vec<Act> = Vec::new();
-        let mut asked: Option<TablesAct> = None;
-        let mut renamed = None;
-        let mut rename = false;
-        state.grid_h = grid_h(canvas);
-        let naming = state.naming.is_some();
-        let hold = crate::ui::CardHold::Open;
-        crate::ui::movable_canvas_card(ctx, "chart-data", canvas, w, hold, |ui| {
-            let Some(data) = &data else {
-                if crate::ui::card_head_noted(ui, w, "Data tables", None) {
-                    act.push(Act::Close);
-                }
-                let inner = w - 2.0 * PAD;
-                // As tall as the window over a table, so the first one made does
-                // not resize it.
-                let body = egui::vec2(inner, ui::CONTROL_H + GAP + state.grid_h);
-                window_body(ui, |ui| {
-                    let layout = egui::Layout::top_down(egui::Align::Center);
-                    ui.allocate_ui_with_layout(body, layout, |ui| {
-                        ui.set_min_size(body);
-                        ui.add_space(state.grid_h / 4.0);
-                        ui::empty_state(
-                            ui,
-                            Some(icon::TABLE),
-                            "This document has no tables",
-                            "Make one, or read one from a CSV, TSV or JSON file",
-                            |ui| {
-                                use crate::ui::{label_button_fit, label_button_fit_w};
-                                // Word buttons, as every other empty state's.
-                                ui.add_space(2.0);
-                                ui.horizontal(|ui| {
-                                    let both = label_button_fit_w(ui.ctx(), "New table")
-                                        + label_button_fit_w(ui.ctx(), "From a file…")
-                                        + ui::CARD_COL_GAP;
-                                    ui.add_space((ui.available_width() - both) / 2.0);
-                                    ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                                    let off = ui::FieldButton::Off;
-                                    if label_button_fit(ui, "New table", off).clicked() {
-                                        asked = Some(TablesAct::New);
-                                    }
-                                    if label_button_fit(ui, "From a file…", off).clicked() {
-                                        asked = Some(TablesAct::File);
-                                    }
-                                });
-                            },
-                        );
-                    });
-                });
-                return;
-            };
-            let rest = if readers.is_empty() {
-                " \u{b7} not used".to_string()
-            } else {
-                format!(" \u{b7} {readers}")
-            };
-            let (closed, kept) = crate::ui::card_head_renamable(
-                ui,
-                w,
-                "Data tables",
-                &data.name,
-                &rest,
-                &mut state.naming,
-            );
-            if closed {
-                act.push(Act::Close);
-            }
-            renamed = kept;
-            let chart = stand_in(&data.table, data.source.clone());
-            let lock = Lock::of(&chart);
-            let mut bar = |ui: &mut egui::Ui, slot: Slot| match slot {
-                Slot::Lead => {
-                    use crate::list_data::{TablePick, TableRows, table_combo};
-                    let rows = TableRows {
-                        own: None,
-                        new: true,
-                        save: false,
-                        no_file: false,
-                    };
-                    let pick = table_combo(
-                        ui,
-                        "data-tables-pick",
-                        TABLES_PICK_W,
-                        doc,
-                        &data.name,
-                        Some(data.id),
-                        &rows,
-                    );
-                    asked = match pick {
-                        Some(TablePick::Set(d)) => Some(TablesAct::Pick(d)),
-                        Some(TablePick::New) => Some(TablesAct::New),
-                        Some(TablePick::File) => Some(TablesAct::File),
-                        Some(TablePick::Own | TablePick::Save) | None => asked.take(),
-                    };
-                }
-                // Right to left: *Delete table* last, *Rename table* before it.
-                Slot::Trail => {
-                    let free = readers.is_empty();
-                    let tip = if free {
-                        "Delete table".to_string()
-                    } else {
-                        format!(
-                            "Delete table: used by {}. Point them at another table first.",
-                            readers.replace(", ", " and ")
-                        )
-                    };
-                    let face = ui::FieldButton::enabled_if(free);
-                    let resp =
-                        ui::field_button(ui, icon::TRASH, ui::CONTROL_H, face).on_hover_text(tip);
-                    if free && resp.clicked() {
-                        asked = Some(TablesAct::Delete(data.id));
-                    }
-                    rename |= rename_button(ui, naming);
-                }
-            };
-            let heads = Heads::Plain;
-            window_grid(ui, &chart, heads, &mut state, lock, &mut bar, &mut act);
-        });
-        if rename && let Some(d) = &data {
-            state.naming = Some(d.name.clone());
-        }
-        self.chart_data = Some(state);
-        let set = data.map(|d| d.id);
-        if let (Some(name), Some(set)) = (renamed, set) {
-            self.rename_data_set(set, &name);
-        }
-        for a in act {
-            match (a, set) {
-                (Act::Close, _) => self.close_chart_data(),
-                (Act::Import, Some(s)) => self.relink_data_set(s),
-                (Act::Table(t), Some(s)) => self.commit_data_table(s, t),
-                (Act::Chart(c), Some(s)) => self.commit_data_table(s, c.table),
-                (Act::Copy(text), _) => ctx.copy_text(text),
-                (Act::Note(text), _) => self.session.info(text),
-                (Act::Gutter(_), _) | (_, None) => {}
-            }
-        }
-        match asked {
-            Some(TablesAct::Pick(d)) => self.show_table(d),
-            Some(TablesAct::New) => self.new_table(),
-            Some(TablesAct::File) => self.table_file_dialog(),
-            Some(TablesAct::Delete(d)) => self.delete_table(d),
-            None => {}
-        }
-    }
-
-    /// *Data tables* moved onto table `set`, its first cell selected; nothing
-    /// while the window is closed or opened from a reader.
-    pub(crate) fn show_table(&mut self, set: mastik_core::list::DataSetId) {
-        if self.chart_data.as_ref().is_some_and(|d| d.chart.is_none()) {
-            let mut next = ChartData::over(None, (0, 0));
-            next.data = Some(set);
-            self.chart_data = Some(next);
-            self.tables_last = Some(set);
-        }
-    }
-
     /// The window's cursor on cell `at` of its table, being typed into from
     /// empty, the grid holding the keyboard.
     pub(crate) fn type_into_cell(&mut self, at: Cell) {
@@ -1228,7 +1036,7 @@ impl MastikApp {
 }
 
 /// What the window asks of the app after its pass.
-enum Act {
+pub(super) enum Act {
     Close,
     Import,
     Table(chart::Table),
@@ -1243,7 +1051,7 @@ enum Act {
 
 /// The grid's height over `canvas`: [`GRID_H`], shortened so the card fits a
 /// short canvas, never below [`GRID_MIN_H`].
-fn grid_h(canvas: egui::Rect) -> f32 {
+pub(super) fn grid_h(canvas: egui::Rect) -> f32 {
     (canvas.height() - GRID_CHROME_H).clamp(GRID_MIN_H, GRID_H)
 }
 
@@ -1271,7 +1079,7 @@ fn cell_lines(p: &egui::Painter, rc: egui::Rect, at: Cell, stroke: egui::Stroke)
 /// click while it is open keeps the name as `Enter` does: the press already
 /// closed the field, so whether it was open is read at the press, or the
 /// release would open it again. Answers whether to open the field.
-fn rename_button(ui: &mut egui::Ui, open: bool) -> bool {
+pub(super) fn rename_button(ui: &mut egui::Ui, open: bool) -> bool {
     let state = ui::FieldButton::on_if(open);
     let resp = ui::field_button(ui, icon::PENCIL_SIMPLE, ui::CONTROL_H, state)
         .on_hover_text("Rename table");
@@ -1353,7 +1161,7 @@ pub(crate) fn played_table_card(
 
 /// Whether the data window's table takes typing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Lock {
+pub(super) enum Lock {
     /// Typed into in place.
     Open,
     /// Held by its linked file, which *Update* reads again.
@@ -1364,7 +1172,7 @@ enum Lock {
 
 impl Lock {
     /// [`Lock::Linked`] for a table read from a file, else [`Lock::Open`].
-    fn of(chart: &Chart) -> Self {
+    pub(super) fn of(chart: &Chart) -> Self {
         match chart.source.is_some() {
             true => Self::Linked,
             false => Self::Open,
@@ -1373,7 +1181,7 @@ impl Lock {
 }
 
 /// The chart the grid reads for a data set's table: one that maps nothing.
-fn stand_in(table: &chart::Table, source: Option<chart::DataLink>) -> Chart {
+pub(super) fn stand_in(table: &chart::Table, source: Option<chart::DataLink>) -> Chart {
     Chart {
         table: table.clone(),
         source,
@@ -1384,7 +1192,7 @@ fn stand_in(table: &chart::Table, source: Option<chart::DataLink>) -> Chart {
 }
 
 /// The data window's body under its head: `add` inside the window's padding.
-fn window_body<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+pub(super) fn window_body<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     egui::Frame::NONE
         .inner_margin(egui::Margin {
             left: PAD as i8,
@@ -1398,7 +1206,7 @@ fn window_body<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R 
 
 /// [`grid`] as every data window lays it out: in [`window_body`], its cells
 /// [`ui::CARD_COL_GAP`] apart across and [`GAP`] down.
-fn window_grid(
+pub(super) fn window_grid(
     ui: &mut egui::Ui,
     chart: &Chart,
     heads: Heads<'_>,

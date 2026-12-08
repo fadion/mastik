@@ -1525,7 +1525,7 @@ pub struct MastikApp {
     /// The design tokens review, while it is open (`tokens_import.rs`).
     pub(crate) tokens_import: Option<crate::tokens_import::TokensImport>,
     /// The chart data window, while it is open on the selected chart.
-    pub(crate) chart_data: Option<crate::chart_data::ChartData>,
+    pub(crate) chart_data: Option<crate::data::window::ChartData>,
     /// The table *Data tables* last showed, which it opens on again this session.
     pub(crate) tables_last: Option<mastik_core::list::DataSetId>,
     /// A *Row* list whose row a table edit deleting rows moved onto another
@@ -1534,11 +1534,11 @@ pub struct MastikApp {
     /// the history moves.
     pub(crate) list_row_moved: Option<(NodeId, u32, String)>,
     /// The chart import box, while it is open.
-    pub(crate) chart_import: Option<crate::chart_import::ChartImport>,
+    pub(crate) chart_import: Option<crate::data::import_box::ChartImport>,
     /// What the watch last saw of the files charts link.
-    pub(crate) chart_watch: crate::chart_import::ChartWatch,
+    pub(crate) chart_watch: crate::data::import_box::ChartWatch,
     /// A chart data file being read on a worker, and what lands it.
-    pub(crate) chart_read: Option<crate::chart_import::ChartRead>,
+    pub(crate) chart_read: Option<crate::data::read::ChartRead>,
     /// The find and replace box, kept while closed so it reopens as it was left.
     pub(crate) find: crate::find::FindBox,
     /// The Colour review card, where the dialog cards open (`colour_review.rs`).
