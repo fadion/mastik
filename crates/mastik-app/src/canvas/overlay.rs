@@ -2602,3 +2602,1673 @@ impl MastikApp {
             .collect()
     }
 }
+
+/// The layout grid overlay through `draw_layout_grids` on a headless app: the wiring
+/// from `Node::grids` to the painter, the scrub buffer and the suppressing switches.
+#[cfg(test)]
+mod layout_grid_tests {
+    use super::*;
+    use mastik_core::{GridAxis, LayoutGrid, kurbo::Size};
+
+    const FRAME: Size = Size::new(400.0, 200.0);
+
+    /// A document that is one 400×200 frame at the origin, with `grids` on it.
+    fn app_with_grids(ctx: &egui::Context, grids: Vec<LayoutGrid>) -> (MastikApp, NodeId) {
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = mastik_core::IdSource::new(1);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let frame = ids.mint();
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: frame,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: FRAME,
+                    corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetLayoutGrids {
+                id: frame,
+                grids: mastik_core::keyed_by_position(grids),
+            },
+        ]))
+        .expect("build the fixture");
+        app.session.adopt_document(doc, None);
+        (app, frame)
+    }
+
+    /// Every band the overlay painted, as screen rects; filtered by shape, not
+    /// colour, which a document may override.
+    fn bands(app: &MastikApp, ctx: &egui::Context) -> Vec<egui::Rect> {
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
+        ctx.run_ui(Default::default(), |ui| {
+            app.draw_layout_grids(ui.painter(), area, 1.0);
+        })
+        .shapes
+        .into_iter()
+        .filter_map(|c| match c.shape {
+            egui::Shape::Path(p) => Some(p.visual_bounding_rect()),
+            _ => None,
+        })
+        .collect()
+    }
+
+    /// Four columns reach the painter and divide the frame's width.
+    #[test]
+    fn a_frames_columns_reach_the_painter_and_divide_its_box() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let grid = LayoutGrid {
+            count: 4,
+            gutter: 0.0,
+            margin: 0.0,
+            ..LayoutGrid::new(GridAxis::Columns)
+        };
+        let (app, frame) = app_with_grids(&ctx, vec![grid]);
+        let out = bands(&app, &ctx);
+        assert_eq!(out.len(), 4, "four columns, four bands");
+
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
+        let quad = app
+            .selection_quad(frame, area, 1.0)
+            .expect("the frame's box");
+        let (left, right) = (quad[0].x, quad[1].x);
+        assert!(
+            (out[0].left() - left).abs() < 0.5 && (out[3].right() - right).abs() < 0.5,
+            "the run spans the frame: {} to {} against {left} to {right}",
+            out[0].left(),
+            out[3].right()
+        );
+        let widths: Vec<f32> = out.iter().map(|r| r.width()).collect();
+        assert!(
+            widths.windows(2).all(|w| (w[0] - w[1]).abs() < 0.5),
+            "four equal columns, got {widths:?}"
+        );
+    }
+
+    /// The bands follow a gesture that has not committed, including a rotation.
+    /// flip: read `resolved.world_transform` → fails at "the run spans the frame"
+    #[test]
+    fn the_bands_follow_a_frame_that_is_still_being_dragged() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let grid = LayoutGrid {
+            count: 4,
+            gutter: 0.0,
+            margin: 0.0,
+            ..LayoutGrid::new(GridAxis::Columns)
+        };
+        let (mut app, frame) = app_with_grids(&ctx, vec![grid]);
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
+        // The invariant, asked of whatever state the app is in.
+        let spans = |app: &MastikApp| {
+            let out = bands(app, &ctx);
+            assert_eq!(out.len(), 4, "four columns, four bands");
+            let quad = app
+                .selection_quad(frame, area, 1.0)
+                .expect("the frame's box");
+            let left = quad.iter().fold(f32::MAX, |a, p| a.min(p.x));
+            let right = quad.iter().fold(f32::MIN, |a, p| a.max(p.x));
+            let run_l = out.iter().fold(f32::MAX, |a, r| a.min(r.left()));
+            let run_r = out.iter().fold(f32::MIN, |a, r| a.max(r.right()));
+            (run_l, run_r, left, right)
+        };
+
+        let (l, r, ql, qr) = spans(&app);
+        assert!(
+            (l - ql).abs() < 0.5 && (r - qr).abs() < 0.5,
+            "committed: the run spans the frame, {l}..{r} against {ql}..{qr}"
+        );
+        let resting = ql;
+
+        // Mid-drag: moved and turned, and nothing committed.
+        let moved = Affine::translate((137.0, 42.0)) * Affine::rotate(0.4);
+        app.session
+            .set_preview(&Transaction(vec![Operation::SetTransform {
+                id: frame,
+                transform: moved,
+            }]));
+        let before = app.session.revision();
+        let (l, r, ql, qr) = spans(&app);
+        assert!(
+            (l - ql).abs() < 0.5 && (r - qr).abs() < 0.5,
+            "mid-gesture: the run spans the frame, {l}..{r} against {ql}..{qr}"
+        );
+        // The frame really moved, or the assertion above is trivially true.
+        assert!(
+            (ql - resting).abs() > 5.0,
+            "the preview left the frame at {resting}, so this test asserted nothing"
+        );
+        assert_eq!(
+            app.session.revision(),
+            before,
+            "the fixture committed the gesture, so this is not a preview at all"
+        );
+    }
+
+    /// A hidden grid and a hidden frame draw nothing; focus mode is a chrome
+    /// switch and the grid still draws.
+    /// flip: reinstate `if self.focus { return; }` → fails at "focus mode is a chrome switch"
+    #[test]
+    fn a_hidden_grid_and_a_hidden_frame_draw_nothing_and_focus_mode_draws_anyway() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let visible = LayoutGrid::new(GridAxis::Columns);
+        let hidden = LayoutGrid {
+            visible: false,
+            ..visible
+        };
+
+        let (app, _) = app_with_grids(&ctx, vec![hidden]);
+        assert!(bands(&app, &ctx).is_empty(), "the grid's own eye is off");
+
+        let (mut app, frame) = app_with_grids(&ctx, vec![visible]);
+        assert!(!bands(&app, &ctx).is_empty(), "the control case draws");
+        app.focus = true;
+        assert!(
+            !bands(&app, &ctx).is_empty(),
+            "focus mode is a chrome switch, not an overlay switch — the grid is \
+             on the canvas and a designer editing with the panels out of the way \
+             is still aligning to it (§15 D750)"
+        );
+        app.focus = false;
+
+        assert!(app.session.commit(Transaction(vec![Operation::SetVisible {
+            id: frame,
+            visible: false,
+        }])));
+        assert!(
+            bands(&app, &ctx).is_empty(),
+            "a switched-off frame's grid is chrome over nothing, like its name tag"
+        );
+    }
+
+    /// *View ▸ Show layout grid* is an outer gate that hides the bands without
+    /// writing `LayoutGrid::visible`, and back on restores them.
+    /// flip: write over `LayoutGrid::visible` → fails at "the switch left the document alone"
+    #[test]
+    fn the_workspace_switch_hides_every_band_and_spends_no_per_grid_state() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let visible = LayoutGrid::new(GridAxis::Columns);
+        let hidden = LayoutGrid {
+            visible: false,
+            ..visible
+        };
+
+        // One of each, so a switch that wrote the document would come back with both on.
+        let (mut app, frame) = app_with_grids(
+            &ctx,
+            vec![visible, LayoutGrid { ..hidden }, {
+                let mut rows = LayoutGrid::new(GridAxis::Rows);
+                rows.visible = true;
+                rows
+            }],
+        );
+        let grids_unchanged = |app: &MastikApp| {
+            app.session
+                .doc
+                .get(frame)
+                .expect("the frame")
+                .grids()
+                .iter()
+                .map(|g| g.visible)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            grids_unchanged(&app),
+            vec![true, false, true],
+            "the fixture is not in the state this test is about"
+        );
+
+        let lit = bands(&app, &ctx).len();
+        assert!(
+            lit > 0,
+            "the control case draws — two of the three grids have their eye on"
+        );
+
+        app.set_view_switch(crate::input::ViewSwitch::LayoutGrid, false);
+        assert!(
+            bands(&app, &ctx).is_empty(),
+            "the switch takes the bands away"
+        );
+        assert_eq!(
+            grids_unchanged(&app),
+            vec![true, false, true],
+            "the switch left the document alone — it is an outer gate, not a write \
+             over `LayoutGrid::visible` (§15 D387's eye is per grid and saved)"
+        );
+
+        app.set_view_switch(crate::input::ViewSwitch::LayoutGrid, true);
+        assert_eq!(
+            bands(&app, &ctx).len(),
+            lit,
+            "and back on restores exactly what the eyes said, because it never \
+             touched them"
+        );
+
+        // The other two gates still hold with the switch on.
+        app.set_view_switch(crate::input::ViewSwitch::LayoutGrid, true);
+        assert!(app.session.commit(Transaction(vec![Operation::SetVisible {
+            id: frame,
+            visible: false,
+        }])));
+        assert!(
+            bands(&app, &ctx).is_empty(),
+            "the frame's own eye still wins with the workspace switch on"
+        );
+    }
+
+    /// The overlay reads the scrub buffer, so the bands move with the number
+    /// under the hand.
+    /// flip: drop the buffer read → fails at "the in-flight count is what is drawn"
+    #[test]
+    fn the_bands_follow_a_scrub_that_has_not_been_committed() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let grid = LayoutGrid {
+            count: 4,
+            gutter: 0.0,
+            margin: 0.0,
+            ..LayoutGrid::new(GridAxis::Columns)
+        };
+        let (mut app, frame) = app_with_grids(&ctx, vec![grid]);
+        assert_eq!(bands(&app, &ctx).len(), 4);
+
+        app.in_flight.grid_scrub = Some((vec![frame], 0, LayoutGrid { count: 7, ..grid }));
+        assert_eq!(
+            bands(&app, &ctx).len(),
+            7,
+            "the in-flight count is what is drawn"
+        );
+        // The scrub has committed nothing yet.
+        assert_eq!(app.session.doc.get(frame).unwrap().grids()[0].count, 4);
+
+        // A buffer naming a different frame is not this frame's.
+        app.in_flight.grid_scrub = Some((
+            vec![app.session.doc.first_page()],
+            0,
+            LayoutGrid { count: 7, ..grid },
+        ));
+        assert_eq!(bands(&app, &ctx).len(), 4);
+    }
+}
+
+/// A selected grid container's track lines: `track_lines`' arithmetic, and that
+/// `draw_grid_tracks` puts them over the right box while selected.
+#[cfg(test)]
+mod grid_track_tests {
+    use super::*;
+    use mastik_core::container::{Display, Grid, LaidGrid, LaidTracks};
+    use mastik_core::kurbo::Size;
+
+    const AREA: egui::Rect =
+        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 600.0));
+
+    /// A 400×200 frame at the origin laying out `100px 1fr` columns — gap 10,
+    /// padding 20, so columns at 20–120 and 130–380 — with one 20×20 rect in it.
+    fn app_with_grid(ctx: &egui::Context) -> (MastikApp, NodeId) {
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = mastik_core::IdSource::new(1);
+        let root = ids.mint();
+        let (frame, item) = (ids.mint(), ids.mint());
+        let mut doc = Document::new(root);
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: frame,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: Size::new(400.0, 200.0),
+                    corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::CreateNode {
+                id: item,
+                parent: frame,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(20.0, 20.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetDisplay {
+                id: frame,
+                display: Some(Display::Grid(Grid {
+                    columns: mastik_core::container::parse_tracks("100px 1fr").unwrap(),
+                    column_gap: 10.0,
+                    padding: [20.0; 4],
+                    ..Default::default()
+                })),
+            },
+        ]))
+        .expect("build the fixture");
+        app.session.adopt_document(doc, None);
+        // The canvas the size of `AREA`: the lines are cut to the view.
+        app.canvas_px = (800, 600);
+        (app, frame)
+    }
+
+    /// The screen x of every vertical line the overlay drew, and how many gap
+    /// bands — the only `convex_polygon`s it makes.
+    fn drawn(app: &MastikApp, ctx: &egui::Context) -> (Vec<f32>, usize) {
+        let shapes = ctx
+            .run_ui(Default::default(), |ui| {
+                app.draw_grid_tracks(ui.painter(), AREA, 1.0);
+            })
+            .shapes;
+        let mut xs: Vec<f32> = Vec::new();
+        let mut bands = 0;
+        for c in shapes {
+            match c.shape {
+                egui::Shape::LineSegment { points: [a, b], .. } if (a.x - b.x).abs() < 0.01 => {
+                    if !xs.iter().any(|x| (x - a.x).abs() < 0.01) {
+                        xs.push(a.x);
+                    }
+                }
+                egui::Shape::Path(_) => bands += 1,
+                _ => {}
+            }
+        }
+        xs.sort_by(f32::total_cmp);
+        (xs, bands)
+    }
+
+    fn screen_x(app: &MastikApp, x: f64) -> f32 {
+        app.to_screen(Point::new(x, 0.0), AREA, 1.0).x
+    }
+
+    /// A selected grid draws a line per column edge and a band in its gap; an
+    /// unselected one nothing until an item moves; under an Alt-drag a copied
+    /// container's lines ride the copy and a copied item's container stays.
+    /// flip: apply the offset to every subject → fails at "an item's container stays"
+    #[test]
+    fn a_selected_grid_draws_its_column_edges_and_gap() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, frame) = app_with_grid(&ctx);
+        assert_eq!(drawn(&app, &ctx), (Vec::new(), 0), "nothing selected");
+        app.session.selection.set(vec![frame]);
+        let (xs, bands) = drawn(&app, &ctx);
+        let want: Vec<f32> = [20.0, 120.0, 130.0, 380.0]
+            .map(|x| screen_x(&app, x))
+            .to_vec();
+        assert_eq!(xs.len(), 4, "four column edges: {xs:?}");
+        for (x, w) in xs.iter().zip(&want) {
+            assert!((x - w).abs() < 0.01, "{xs:?} against {want:?}");
+        }
+        assert_eq!(bands, 1, "one column gap, and no row gap");
+
+        // An item draws nothing until moved, then its container's lines.
+        let item = app.session.doc.get(frame).unwrap().children()[0];
+        app.session.selection.set(vec![item]);
+        assert_eq!(drawn(&app, &ctx), (Vec::new(), 0), "an item at rest");
+        app.drag = Drag::Move {
+            anchor: Point::ZERO,
+        };
+        let moving = drawn(&app, &ctx).0;
+        assert_eq!(moving.len(), 4, "its container's, while it moves");
+
+        // An Alt-drag carries a copy 50 right.
+        app.alt_clone = Some(AltClone {
+            copies: Vec::new(),
+            delta: Vec2::new(50.0, 0.0),
+        });
+        assert_eq!(drawn(&app, &ctx).0, moving, "an item's container stays");
+        app.session.selection.set(vec![frame]);
+        let copied = drawn(&app, &ctx).0;
+        let shift = screen_x(&app, 70.0) - screen_x(&app, 20.0);
+        assert!(
+            (copied[0] - (moving[0] + shift)).abs() < 0.01,
+            "a copied container's ride the copy: {copied:?} from {moving:?}"
+        );
+    }
+
+    /// The lines follow a resize's preview: 600 wide moves the `1fr` column's end to 580.
+    /// flip: read `build::laid_grid` → fails at "the fr column's end follows the drag"
+    #[test]
+    fn the_lines_follow_a_resize_preview() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, frame) = app_with_grid(&ctx);
+        app.session.selection.set(vec![frame]);
+        app.session
+            .set_preview(&Transaction(vec![Operation::SetGeometry {
+                id: frame,
+                geometry: mastik_core::GeometryPatch::Size(Size::new(600.0, 200.0)),
+            }]));
+        let (xs, _) = drawn(&app, &ctx);
+        let last = *xs.last().expect("lines");
+        assert!(
+            (last - screen_x(&app, 580.0)).abs() < 0.01,
+            "the fr column's end follows the drag: {xs:?}"
+        );
+    }
+
+    /// `track_lines` draws each edge once, dashed wherever an explicit track has it,
+    /// and a band in each gap (implicit rows before and after the template).
+    /// flip: drop the `edge.1 |= …` merge → fails at "an edge an explicit track shares is dashed"
+    #[test]
+    fn track_lines_merge_edges_and_mark_the_explicit_ones() {
+        let tracks = |spans: Vec<(f64, f64)>, before, explicit| LaidTracks {
+            spans,
+            before,
+            explicit,
+        };
+        let grid = LaidGrid {
+            columns: tracks(vec![(20.0, 120.0), (130.0, 210.0), (220.0, 380.0)], 0, 3),
+            rows: tracks(
+                vec![(0.0, 20.0), (20.0, 70.0), (80.0, 120.0), (120.0, 140.0)],
+                1,
+                2,
+            ),
+            areas: Vec::new(),
+        };
+        let out = MastikApp::track_lines(&grid, KRect::new(0.0, 0.0, 400.0, 200.0));
+        let vertical: Vec<(f64, f64, f64, bool)> = out
+            .lines
+            .iter()
+            .filter(|(a, b, _)| a.x == b.x)
+            .map(|(a, b, e)| (a.x, a.y, b.y, *e))
+            .collect();
+        assert_eq!(
+            vertical.iter().map(|v| v.0).collect::<Vec<_>>(),
+            vec![20.0, 120.0, 130.0, 210.0, 220.0, 380.0]
+        );
+        assert!(
+            vertical.iter().all(|v| v.1 == 0.0 && v.2 == 140.0 && v.3),
+            "every column edge crosses the rows' run, dashed: {vertical:?}"
+        );
+        let horizontal: Vec<(f64, bool)> = out
+            .lines
+            .iter()
+            .filter(|(a, b, _)| a.y == b.y)
+            .map(|(a, b, e)| {
+                assert_eq!((a.x, b.x), (20.0, 380.0), "across the columns' run");
+                (a.y, *e)
+            })
+            .collect();
+        assert_eq!(
+            horizontal,
+            vec![
+                (0.0, false),
+                (20.0, true),
+                (70.0, true),
+                (80.0, true),
+                (120.0, true),
+                (140.0, false),
+            ],
+            "an edge an explicit track shares is dashed, each edge once"
+        );
+        assert_eq!(
+            out.gaps,
+            vec![
+                KRect::new(120.0, 0.0, 130.0, 140.0),
+                KRect::new(210.0, 0.0, 220.0, 140.0),
+                KRect::new(20.0, 70.0, 380.0, 80.0),
+            ]
+        );
+    }
+
+    /// Every segment the overlay drew, as its two screen ends.
+    fn segments(app: &MastikApp, ctx: &egui::Context) -> Vec<[egui::Pos2; 2]> {
+        ctx.run_ui(Default::default(), |ui| {
+            app.draw_grid_tracks(ui.painter(), AREA, 1.0);
+        })
+        .shapes
+        .into_iter()
+        .filter_map(|c| match c.shape {
+            egui::Shape::LineSegment { points, .. } => Some(points),
+            _ => None,
+        })
+        .collect()
+    }
+
+    /// The lines follow their container moved 50 right and turned a quarter in the preview.
+    /// flip: read `resolved.world_transform` → fails at "moved 50 right"
+    #[test]
+    fn the_lines_follow_their_container_moved_and_turned() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, frame) = app_with_grid(&ctx);
+        app.session.selection.set(vec![frame]);
+        let at_rest = drawn(&app, &ctx).0;
+        app.session
+            .set_preview(&Transaction(vec![Operation::SetTransform {
+                id: frame,
+                transform: Affine::translate((50.0, 0.0)),
+            }]));
+        let moved = drawn(&app, &ctx).0;
+        let shift = screen_x(&app, 70.0) - screen_x(&app, 20.0);
+        assert_eq!(moved.len(), 4);
+        for (m, r) in moved.iter().zip(&at_rest) {
+            assert!((m - (r + shift)).abs() < 0.01, "moved 50 right: {moved:?}");
+        }
+
+        app.session
+            .set_preview(&Transaction(vec![Operation::SetTransform {
+                id: frame,
+                // 305 right to stay in view and put the turned row edges off every
+                // column edge.
+                transform: Affine::translate((305.0, 0.0))
+                    * Affine::rotate(std::f64::consts::FRAC_PI_2),
+            }]));
+        // None sits where a column was.
+        let upright = drawn(&app, &ctx).0;
+        assert!(
+            at_rest
+                .iter()
+                .all(|c| upright.iter().all(|u| (u - c).abs() > 0.01)),
+            "no column edge left upright: {upright:?}"
+        );
+        let y = |v: f64| app.to_screen(Point::new(0.0, v), AREA, 1.0).y;
+        let mut across: Vec<f32> = Vec::new();
+        for [a, b] in segments(&app, &ctx) {
+            if (a.y - b.y).abs() < 0.01 && !across.iter().any(|v| (v - a.y).abs() < 0.01) {
+                across.push(a.y);
+            }
+        }
+        for want in [20.0, 120.0, 130.0, 380.0] {
+            assert!(
+                across.iter().any(|v| (v - y(want)).abs() < 0.01),
+                "a column edge laid across at {want}: {across:?}"
+            );
+        }
+    }
+
+    /// Explicit edges are dashed (4pt) and implicit ones dotted (1.5pt).
+    /// flip: swap dash and dot → fails at "the columns dashed"
+    #[test]
+    fn explicit_edges_are_dashed_and_implicit_ones_dotted() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, frame) = app_with_grid(&ctx);
+        app.session.selection.set(vec![frame]);
+        let (mut upright, mut level) = (0.0_f32, 0.0_f32);
+        for [a, b] in segments(&app, &ctx) {
+            let length = (b - a).length();
+            if (a.x - b.x).abs() < 0.01 {
+                upright = upright.max(length);
+            } else {
+                level = level.max(length);
+            }
+        }
+        assert!(
+            (upright - 4.0).abs() < 0.01,
+            "the columns dashed: {upright}"
+        );
+        assert!(
+            (level - 1.5).abs() < 0.01,
+            "the implicit row dotted: {level}"
+        );
+    }
+
+    /// Under an inspector edit's hold, the lines stay for a scrub of the container's
+    /// own layout and go for any other, and return on release.
+    /// flip: the hold hides every subject → fails at "a gap scrub keeps them"; ignore the hold → "an opacity scrub hides them"
+    #[test]
+    fn a_layout_scrub_keeps_the_lines_and_any_other_hides_them() {
+        use crate::app::ChromeHold;
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, frame) = app_with_grid(&ctx);
+        app.session.selection.set(vec![frame]);
+        app.chrome_hold = ChromeHold::Scrubbing;
+        let Some(Display::Grid(g)) = app.session.doc.get(frame).unwrap().display().cloned() else {
+            panic!("the fixture's grid");
+        };
+        app.session
+            .set_preview(&Transaction(vec![Operation::SetDisplay {
+                id: frame,
+                display: Some(Display::Grid(Grid {
+                    column_gap: 40.0,
+                    ..g
+                })),
+            }]));
+        let xs = drawn(&app, &ctx).0;
+        assert!(
+            xs.iter().any(|x| (x - screen_x(&app, 160.0)).abs() < 0.01),
+            "a gap scrub keeps them: {xs:?}"
+        );
+        app.session
+            .set_preview(&Transaction(vec![Operation::SetOpacity {
+                id: frame,
+                opacity: 0.5,
+            }]));
+        assert_eq!(
+            drawn(&app, &ctx),
+            (Vec::new(), 0),
+            "an opacity scrub hides them"
+        );
+        app.session.clear_gesture_preview();
+        assert_eq!(drawn(&app, &ctx).0.len(), 4, "and they are back on release");
+    }
+
+    /// While an item is moved, its container's lines are the grid the drop reads:
+    /// the drawn column under the moved centre is the one the drop writes.
+    /// flip: read the container from `ov.laid_grid` → fails at "the drawn column under the centre is the one the drop writes"
+    #[test]
+    fn a_moved_items_lines_are_the_grid_its_drop_reads() {
+        use mastik_core::container::parse_tracks;
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = mastik_core::IdSource::new(1);
+        let root = ids.mint();
+        let frame = ids.mint();
+        let mut doc = Document::new(root);
+        let mut ops = vec![Operation::CreateNode {
+            id: frame,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(400.0, 100.0),
+                corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        }];
+        let mut items = Vec::new();
+        for (i, w) in [200.0, 20.0, 20.0].into_iter().enumerate() {
+            let id = ids.mint();
+            items.push(id);
+            ops.push(Operation::CreateNode {
+                id,
+                parent: frame,
+                index: i,
+                kind: NodeKind::Rect {
+                    size: Size::new(w, 20.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            });
+        }
+        ops.push(Operation::SetDisplay {
+            id: frame,
+            display: Some(Display::Grid(Grid {
+                columns: parse_tracks("auto auto auto").unwrap(),
+                ..Default::default()
+            })),
+        });
+        doc.apply(&Transaction(ops)).expect("build the fixture");
+        app.session.adopt_document(doc, None);
+        app.canvas_px = (800, 600);
+        let b = items[1];
+        let centre = app.session.resolved.world_bounds(b).unwrap().center();
+        assert!(
+            (centre.x - 263.33).abs() < 0.01,
+            "b in the second: {centre:?}"
+        );
+
+        let delta = Vec2::new(-110.0, 0.0);
+        app.session.selection.set(vec![b]);
+        let preview = app.move_preview_tx(delta).expect("a preview");
+        app.session.set_preview(&preview);
+        app.drag = Drag::Move {
+            anchor: Point::ZERO,
+        };
+        let xs = drawn(&app, &ctx).0;
+        assert_eq!(xs.len(), 4, "three columns' edges: {xs:?}");
+        let cx = screen_x(&app, centre.x + delta.x);
+        let under = xs.windows(2).position(|w| w[0] <= cx && cx < w[1]);
+        assert_eq!(
+            under,
+            Some(0),
+            "the drawn column under the centre is the one the drop writes: {xs:?} at {cx}"
+        );
+
+        app.session.clear_gesture_preview();
+        app.drag = Drag::None;
+        let tx = app.move_tx(delta);
+        app.session.commit(tx);
+        let laid = mastik_core::build::laid_grid(&app.session.doc, frame).unwrap();
+        let area = laid.areas.iter().find(|(n, _)| *n == b).unwrap().1;
+        assert_eq!(area[0], 1, "and the drop wrote the first column");
+    }
+
+    /// A grid's lines cost what is on screen: a few hundred shapes at 256×, dash
+    /// phase fixed under a pan, and no layout pass (`GRIDS_LAID`) for an
+    /// off-screen container.
+    /// flip: `dashed_in_view` returns `[a, b]` → fails at "a few hundred at 256×"; cut starts at `t0` → "whole periods from the top"; container cull off → "and no layout pass for it either"
+    #[test]
+    fn the_lines_are_cut_to_the_view_and_hold_their_dashes_still() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, frame) = app_with_grid(&ctx);
+        app.session.selection.set(vec![frame]);
+        let count = |app: &MastikApp| {
+            ctx.run_ui(Default::default(), |ui| {
+                app.draw_grid_tracks(ui.painter(), AREA, 1.0);
+            })
+            .shapes
+            .len()
+        };
+        app.session.camera.zoom = 256.0;
+        app.session.camera.center = Point::new(20.0, 100.0);
+        let zoomed = count(&app);
+        assert!(
+            zoomed > 0 && zoomed < 1500,
+            "a few hundred at 256×: {zoomed}"
+        );
+
+        // The first column edge, x 20, runs down from the row's top.
+        let grid = mastik_core::build::laid_grid(&app.session.doc, frame).unwrap();
+        let top = grid.rows.spans[0].0;
+        for pan in [0.0, 0.0013] {
+            app.session.camera.center = Point::new(20.0, 100.0 + pan);
+            let from = app.to_screen(Point::new(20.0, top), AREA, 1.0);
+            let starts: Vec<f32> = segments(&app, &ctx)
+                .into_iter()
+                .filter(|[a, b]| (a.x - from.x).abs() < 0.01 && (b.x - from.x).abs() < 0.01)
+                .map(|[a, b]| a.y.min(b.y))
+                .collect();
+            assert!(starts.len() > 10, "the edge is drawn: {starts:?}");
+            for s in starts {
+                let periods = (s - from.y) / 7.0;
+                assert!(
+                    (periods - periods.round()).abs() < 0.01,
+                    "whole periods from the top at pan {pan}: {s} from {}",
+                    from.y
+                );
+            }
+        }
+
+        app.session.camera.zoom = 1.0;
+        let laid = || GRIDS_LAID.with(|n| n.get());
+        let before = laid();
+        count(&app);
+        assert_eq!(laid(), before + 1, "the control: on screen, laid once");
+        app.session.camera.center = Point::new(1.0e6, 1.0e6);
+        let before = laid();
+        assert_eq!(count(&app), 0, "nothing off screen");
+        assert_eq!(laid(), before, "and no layout pass for it either");
+    }
+}
+
+#[cfg(test)]
+mod size_badge_lock_tests {
+    //! Which lock the size pill reports: `query::is_effectively_locked`, not `Node::locked`,
+    //! measured as the pill's width (the padlock reserves `LOCK_PT + LOCK_GAP`).
+
+    use super::*;
+    use mastik_core::kurbo::Size;
+
+    /// A 120 × 80 rect inside a group, nothing locked yet.
+    fn app_with_a_grouped_rect(ctx: &egui::Context) -> (MastikApp, NodeId, NodeId) {
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = mastik_core::IdSource::new(1);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let (group, rect) = (ids.mint(), ids.mint());
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: group,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Group,
+                transform: None,
+                name: None,
+            },
+            Operation::CreateNode {
+                id: rect,
+                parent: group,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(120.0, 80.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((200.0, 150.0))),
+                name: None,
+            },
+        ]))
+        .expect("build the fixture");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(rect);
+        (app, group, rect)
+    }
+
+    /// The width of the pill's ground, the only filled polygon the badge draws in
+    /// `color::BADGE`; asserts the badge drew at all first.
+    fn pill_width(app: &MastikApp, ctx: &egui::Context) -> f32 {
+        let view = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let mut drawn = false;
+        let out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(view),
+                ..Default::default()
+            },
+            |ui| {
+                drawn = app
+                    .draw_size_badge(ui.painter(), view, 1.0, egui::Vec2::ZERO)
+                    .is_some();
+            },
+        );
+        assert!(
+            drawn,
+            "no badge was drawn — the fixture is not in the state this test assumes"
+        );
+        out.shapes
+            .into_iter()
+            .find_map(|c| match c.shape {
+                egui::Shape::Path(p) if p.fill == color::BADGE => {
+                    Some(egui::Rect::from_points(&p.points).width())
+                }
+                _ => None,
+            })
+            .expect("the pill's ground is a filled polygon in `color::BADGE`")
+    }
+
+    /// A layer inside a locked group wears the padlock, as one locked itself does.
+    /// flip: the badge reads `n.locked()` → fails at the third (grouped) assertion; the first two only set the scale.
+    #[test]
+    fn the_padlock_follows_the_effective_lock_not_the_nodes_own_flag() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+
+        let (mut app, group, rect) = app_with_a_grouped_rect(&ctx);
+        let free = pill_width(&app, &ctx);
+
+        let lock = |app: &mut MastikApp, id, locked| {
+            app.session
+                .try_commit(Transaction(vec![Operation::SetLocked { id, locked }]))
+                .expect("set the lock");
+        };
+
+        lock(&mut app, rect, true);
+        let own = pill_width(&app, &ctx);
+        // `10.0 + 5.0` is `LOCK_PT + LOCK_GAP` copied: both are local to `paint_size_pill`.
+        assert_eq!(
+            own - free,
+            10.0 + 5.0,
+            "a directly locked layer's pill is {own} against {free} free, and the \
+             padlock is worth `LOCK_PT + LOCK_GAP` — so the badge is not drawing \
+             the lock the way `paint_size_pill` says it does"
+        );
+
+        lock(&mut app, rect, false);
+        lock(&mut app, group, true);
+        assert_eq!(
+            pill_width(&app, &ctx),
+            own,
+            "a layer inside a locked group got the unlocked pill: its box will not \
+             drag and the one thing on the canvas that says why is silent"
+        );
+    }
+}
+
+/// Sliding type along its rail: the handle, a grab on it, and the offset a drag
+/// writes. The bend itself is tested in `mastik_core::text`.
+#[cfg(test)]
+mod rail_drag_tests {
+    use super::*;
+
+    /// One text node on a closed 200-unit ring at the origin, so world and local coincide.
+    fn app_on_a_ring(ctx: &egui::Context) -> (MastikApp, NodeId) {
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = mastik_core::IdSource::new(3);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let text = ids.mint();
+        let ring = mastik_core::geometry::local_path(&NodeKind::Ellipse {
+            size: mastik_core::kurbo::Size::new(200.0, 200.0),
+            arc: mastik_core::EllipseArc::default(),
+        })
+        .expect("an ellipse has an outline");
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id: text,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Text {
+                content: "AROUND".into(),
+                style: Box::new(mastik_core::TextStyle {
+                    font_family: "Inter".into(),
+                    font_size: 16.0,
+                    ..Default::default()
+                }),
+                spans: Default::default(),
+                para_spans: Default::default(),
+                paragraph: Default::default(),
+                block: Default::default(),
+                sizing: mastik_core::TextSizing::Auto,
+                on_path: Some(Box::new(ring)),
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            },
+            transform: None,
+            name: None,
+        }]))
+        .expect("build the fixture");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(text);
+        (app, text)
+    }
+
+    fn context() -> egui::Context {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        ctx
+    }
+
+    fn area() -> egui::Rect {
+        egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0))
+    }
+
+    /// The offset a drag to `world` would write.
+    fn dragged_to(app: &MastikApp, id: NodeId, world: Point) -> f64 {
+        match app.rail_offset_tx(id, world).0.as_slice() {
+            [
+                Operation::SetGeometry {
+                    geometry: mastik_core::GeometryPatch::TextPathOffset(v),
+                    ..
+                },
+            ] => *v,
+            other => panic!("expected one offset patch, got {other:?}"),
+        }
+    }
+
+    /// The handle is drawn where the type starts and moves with it (it reads the
+    /// preview layout).
+    #[test]
+    fn the_handle_sits_where_the_type_starts() {
+        let ctx = context();
+        let (mut app, id) = app_on_a_ring(&ctx);
+
+        let at_zero = app
+            .rail_handle(area(), 1.0)
+            .expect("a railed node has one")
+            .1;
+        let layout = app.session.resolved.text_layout(id).expect("a layout");
+        let first = layout.runs[0].glyphs[0];
+        let glyph = app.to_screen(
+            Point::new(f64::from(first.x), f64::from(first.y)),
+            area(),
+            1.0,
+        );
+        assert!(
+            at_zero.distance(glyph) < 1.0,
+            "the handle is on the type it moves: {at_zero:?} against {glyph:?}"
+        );
+
+        app.session.commit(Transaction(vec![Operation::SetGeometry {
+            id,
+            geometry: mastik_core::GeometryPatch::TextPathOffset(0.25),
+        }]));
+        let moved = app.rail_handle(area(), 1.0).expect("still railed").1;
+        assert!(
+            moved.distance(at_zero) > 50.0,
+            "a quarter of the way round a 200-unit ring is a long way: {moved:?} \
+             against {at_zero:?}"
+        );
+    }
+
+    /// A drag writes the offset that puts the start under the pointer; a press without
+    /// moving, and a drag back to the origin from a committed 0.25, write back what they began with.
+    #[test]
+    fn a_drag_puts_the_start_under_the_pointer_and_returns_it() {
+        let ctx = context();
+        let (mut app, id) = app_on_a_ring(&ctx);
+
+        let handle = app.rail_handle(area(), 1.0).expect("a handle").1;
+        let still = app.to_world(handle, area(), 1.0);
+        assert!(
+            dragged_to(&app, id, still).abs() < 0.02,
+            "a press that does not move must not move the text: {}",
+            dragged_to(&app, id, still)
+        );
+
+        // kurbo starts an ellipse at its rightmost point and runs clockwise: the bottom is a quarter round.
+        let quarter = dragged_to(&app, id, Point::new(100.0, 200.0));
+        assert!(
+            (quarter - 0.25).abs() < 0.02,
+            "dragging to the ring's bottom puts the start a quarter round: {quarter}"
+        );
+
+        app.session.commit(Transaction(vec![Operation::SetGeometry {
+            id,
+            geometry: mastik_core::GeometryPatch::TextPathOffset(0.25),
+        }]));
+        let back = dragged_to(&app, id, Point::new(200.0, 100.0));
+        assert!(
+            back.abs() < 0.02,
+            "dragging back to the rail's start returns to where it began: {back}"
+        );
+    }
+
+    /// A drag on a centred railed node keeps its offset inside one lap (the SVG writer
+    /// emits `startOffset`); centred is the fixture, since with `Start` the normalisation is unreachable.
+    #[test]
+    fn a_drag_on_a_centred_node_stays_inside_one_lap() {
+        let ctx = context();
+        let (mut app, id) = app_on_a_ring(&ctx);
+        app.session
+            .commit(Transaction(vec![Operation::SetParagraphStyle {
+                id,
+                paragraph: mastik_core::ParagraphStyle {
+                    align: mastik_core::TextAlign::Center,
+                    ..Default::default()
+                },
+                spans: None,
+            }]));
+
+        let at_seam = dragged_to(&app, id, Point::new(200.0, 100.0));
+        assert!(
+            (0.0..1.0).contains(&at_seam),
+            "an offset on a loop stays inside one lap: {at_seam}"
+        );
+        assert!(
+            at_seam > 0.5,
+            "and it is the near side of the seam rather than a small positive: \
+             {at_seam}"
+        );
+    }
+
+    /// A grab has to land on the handle, which outranks the box handles at the
+    /// press, so a generous radius would take over drags meant to move the layer.
+    #[test]
+    fn only_a_grab_on_the_handle_is_a_grab() {
+        let ctx = context();
+        let (app, id) = app_on_a_ring(&ctx);
+        let handle = app.rail_handle(area(), 1.0).expect("a handle").1;
+
+        assert_eq!(app.grab_rail_handle(handle, area(), 1.0), Some(id));
+        assert_eq!(
+            app.grab_rail_handle(handle + egui::vec2(HANDLE_PICK_PX * 3.0, 0.0), area(), 1.0),
+            None,
+            "three grab radii away is not a grab"
+        );
+    }
+
+    /// An ordinary text node offers no handle at all (the control).
+    #[test]
+    fn a_node_with_no_rail_has_no_handle() {
+        let ctx = context();
+        let (mut app, id) = app_on_a_ring(&ctx);
+        app.session.commit(Transaction(vec![Operation::SetGeometry {
+            id,
+            geometry: mastik_core::GeometryPatch::TextPath(None),
+        }]));
+        assert!(app.rail_handle(area(), 1.0).is_none());
+    }
+
+    /// The stroked path shapes `draw_text_rails` put on the painter.
+    fn rails_drawn(app: &MastikApp, ctx: &egui::Context) -> usize {
+        let view = area();
+        let out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(view),
+                ..Default::default()
+            },
+            |ui| {
+                app.draw_text_rails(ui.painter(), view, 1.0, egui::Vec2::ZERO);
+            },
+        );
+        out.shapes
+            .into_iter()
+            .filter(|c| matches!(c.shape, egui::Shape::Path(_)))
+            .count()
+    }
+
+    /// The node being edited gets one rail, not two: `draw_text_rails` chains the
+    /// live session's id onto the selection, which `begin_edit_text` has just set.
+    /// flip: drop the `.filter(…)` from `live` → fails at the second assertion (2 against 1).
+    #[test]
+    fn the_edited_nodes_rail_is_drawn_once() {
+        let ctx = context();
+        let (mut app, id) = app_on_a_ring(&ctx);
+
+        assert_eq!(rails_drawn(&app, &ctx), 1, "selected only: one rail");
+
+        app.begin_edit_text(Some(id), None);
+        assert!(
+            app.session.selection.contains(id),
+            "the fixture must reach the state: begin_edit_text selects the node it opens on"
+        );
+        assert_eq!(
+            rails_drawn(&app, &ctx),
+            1,
+            "selected and being edited is still one rail, not two coats of the same stroke"
+        );
+    }
+}
+
+#[cfg(test)]
+mod boolean_outline_tests {
+    //! The hover and key-layer ring over a boolean traces its silhouette on the
+    //! page, not every operand's outline.
+
+    use super::*;
+
+    /// A boolean of two 100×100 rects, the second offset by `offset`. `Subtract` at `(50, 50)`
+    /// gives an L, whose silhouette bends inside its bounding box.
+    fn app_with_boolean(
+        ctx: &egui::Context,
+        op: mastik_core::BoolOp,
+        offset: (f64, f64),
+    ) -> (MastikApp, NodeId, NodeId) {
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = mastik_core::IdSource::new(0xB0);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let b = ids.mint();
+        let (a1, a2) = (ids.mint(), ids.mint());
+        let rect = || NodeKind::Rect {
+            size: mastik_core::kurbo::Size::new(100.0, 100.0),
+            corner_radii: Default::default(),
+            corner_smoothing: 0.0,
+        };
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: b,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Boolean { op },
+                transform: None,
+                name: None,
+            },
+            Operation::CreateNode {
+                id: a1,
+                parent: b,
+                index: 0,
+                kind: rect(),
+                transform: None,
+                name: None,
+            },
+            Operation::CreateNode {
+                id: a2,
+                parent: b,
+                index: 1,
+                kind: rect(),
+                transform: Some(Affine::translate(offset)),
+                name: None,
+            },
+        ]))
+        .expect("build the fixture");
+        app.session.adopt_document(doc, None);
+        app.canvas_px = (800, 600);
+        (app, b, a1)
+    }
+
+    /// Every point `stroke_outlines` painted for `id`, in screen space, with its
+    /// bounding box and how many shapes it took to draw it.
+    fn traced(
+        app: &MastikApp,
+        ctx: &egui::Context,
+        id: NodeId,
+    ) -> (egui::Rect, usize, Vec<egui::Pos2>) {
+        let view = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(view),
+                ..Default::default()
+            },
+            |ui| {
+                let stroke = egui::Stroke::new(3.0, egui::Color32::RED);
+                app.stroke_outlines(
+                    ui.painter(),
+                    id,
+                    view,
+                    1.0,
+                    stroke,
+                    app.outline_view(stroke),
+                );
+            },
+        );
+        let mut bbox = egui::Rect::NOTHING;
+        let mut n = 0;
+        let mut pts = Vec::new();
+        for c in out.shapes {
+            let egui::Shape::Path(p) = c.shape else {
+                continue;
+            };
+            n += 1;
+            for pt in p.points {
+                bbox.extend_with(pt);
+                pts.push(pt);
+            }
+        }
+        (bbox, n, pts)
+    }
+
+    /// A boolean is traced by its silhouette, not its operands or its box: the box catches
+    /// operand outlines, the shape count operands left underneath, the bend a `match` arm
+    /// tracing the selection quad.
+    #[test]
+    fn a_booleans_outline_is_its_own_silhouette_and_not_its_operands() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let (app, b, a1) = app_with_boolean(&ctx, mastik_core::BoolOp::Subtract, (50.0, 50.0));
+
+        let view = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let path = app
+            .session
+            .resolved
+            .boolean_path(b)
+            .expect("the fixture's boolean resolves to a shape")
+            .clone();
+        let want = mastik_core::kurbo::Shape::bounding_box(&path);
+        // The fixture: an L whose box is the first rect's, bitten out at (50, 50).
+        assert!(
+            (want.x0).abs() < 1e-6
+                && (want.y0).abs() < 1e-6
+                && (want.x1 - 100.0).abs() < 1e-6
+                && (want.y1 - 100.0).abs() < 1e-6,
+            "the subtract keeps the first rect's box: {want:?}"
+        );
+        let corner = |x, y| app.to_screen(Point::new(x, y), view, 1.0);
+        let (lo, hi) = (corner(want.x0, want.y0), corner(want.x1, want.y1));
+        let bend = corner(50.0, 50.0);
+
+        let (got, shapes, pts) = traced(&app, &ctx, b);
+        assert!(
+            (got.min.x - lo.x).abs() < 0.5
+                && (got.min.y - lo.y).abs() < 0.5
+                && (got.max.x - hi.x).abs() < 0.5
+                && (got.max.y - hi.y).abs() < 0.5,
+            "traced {got:?}, the silhouette is {lo:?}–{hi:?}"
+        );
+        assert_eq!(shapes, 1, "one outline, not one per operand");
+        assert!(
+            pts.iter()
+                .any(|p| (p.x - bend.x).abs() < 0.5 && (p.y - bend.y).abs() < 0.5),
+            "the ring bends where the shape bends — a quad has no point at \
+             {bend:?}, and traced {pts:?}"
+        );
+
+        let rb =
+            mastik_core::local_box(&app.session.doc, &app.session.resolved, a1).expect("a box");
+        let (rlo, rhi) = (corner(rb.x0, rb.y0), corner(rb.x1, rb.y1));
+        let (rgot, rshapes, _) = traced(&app, &ctx, a1);
+        assert!(
+            (rgot.min.x - rlo.x).abs() < 0.5 && (rgot.max.x - rhi.x).abs() < 0.5,
+            "the control is exact: traced {rgot:?}, wanted {rlo:?}–{rhi:?}"
+        );
+        assert_eq!(rshapes, 1);
+    }
+
+    /// A boolean with no derived outline is traced by its box, as text is, not by its operands.
+    #[test]
+    fn a_boolean_with_no_result_is_traced_by_its_box_and_not_by_its_operands() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let (app, b, _) = app_with_boolean(&ctx, mastik_core::BoolOp::Intersect, (500.0, 0.0));
+        assert!(
+            app.session
+                .resolved
+                .boolean_path(b)
+                .is_none_or(|p| p.is_empty()),
+            "two disjoint rects intersect to nothing"
+        );
+
+        let (_, shapes, pts) = traced(&app, &ctx, b);
+        assert_eq!(
+            shapes, 1,
+            "one mark for the container, not one per operand: {pts:?}"
+        );
+        assert_eq!(pts.len(), 4, "and it is the box: {pts:?}");
+    }
+}
+
+#[cfg(test)]
+mod outline_reject_tests {
+    //! What the hover ring traces of a group, and refuses to: what is off screen and
+    //! what is switched off.
+    //! Asserts shape counts rather than timings.
+
+    use super::*;
+
+    /// A group of `n` 100×100 rects in a row, translated by `at`; `hidden` indexes children switched off.
+    fn app_with_row(
+        ctx: &egui::Context,
+        n: usize,
+        at: (f64, f64),
+        hidden: &[usize],
+    ) -> (MastikApp, NodeId) {
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = mastik_core::IdSource::new(0xC0);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let group = ids.mint();
+        let mut ops = vec![Operation::CreateNode {
+            id: group,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Group,
+            transform: Some(Affine::translate(at)),
+            name: None,
+        }];
+        for i in 0..n {
+            let child = ids.mint();
+            ops.push(Operation::CreateNode {
+                id: child,
+                parent: group,
+                index: i,
+                kind: NodeKind::Rect {
+                    size: mastik_core::kurbo::Size::new(100.0, 100.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((i as f64 * 200.0, 0.0))),
+                name: None,
+            });
+            if hidden.contains(&i) {
+                ops.push(Operation::SetVisible {
+                    id: child,
+                    visible: false,
+                });
+            }
+        }
+        doc.apply(&Transaction(ops)).expect("build the fixture");
+        app.session.adopt_document(doc, None);
+        app.canvas_px = (800, 600);
+        (app, group)
+    }
+
+    /// Every path shape `stroke_outlines` paints for `id`, and their bounding box.
+    fn traced(app: &MastikApp, ctx: &egui::Context, id: NodeId) -> (usize, egui::Rect) {
+        let view = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(view),
+                ..Default::default()
+            },
+            |ui| {
+                let stroke = egui::Stroke::new(3.0, egui::Color32::RED);
+                app.stroke_outlines(
+                    ui.painter(),
+                    id,
+                    view,
+                    1.0,
+                    stroke,
+                    app.outline_view(stroke),
+                );
+            },
+        );
+        let mut bbox = egui::Rect::NOTHING;
+        let mut n = 0;
+        for c in out.shapes {
+            if let egui::Shape::Path(p) = c.shape {
+                n += 1;
+                for pt in p.points {
+                    bbox.extend_with(pt);
+                }
+            }
+        }
+        (n, bbox)
+    }
+
+    /// A group is one ring, its box round its children, and an off-screen group none.
+    /// The `outline_view` padding (a box ending at the view edge) is not covered here.
+    /// flip: `stroke_outlines` without its `NodeKind::Group` box arm → fails at "one ring".
+    #[test]
+    fn a_group_off_screen_is_not_traced_and_one_on_screen_still_is() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+
+        let (app, group) = app_with_row(&ctx, 3, (0.0, 0.0), &[]);
+        let (on_screen, bbox) = traced(&app, &ctx, group);
+        assert_eq!(
+            on_screen, 1,
+            "one ring: the group's box, not a mark per rect"
+        );
+        assert!(
+            bbox.min.x < 10.0 && bbox.max.x > 490.0,
+            "round all three rects, where they were put: {bbox:?}"
+        );
+
+        let (app, group) = app_with_row(&ctx, 3, (1e6, 1e6), &[]);
+        let (off_screen, _) = traced(&app, &ctx, group);
+        assert_eq!(
+            off_screen, 0,
+            "a group a million units away paints no ring and pays for no path"
+        );
+    }
+
+    /// A hidden child is not traced on its own but stays inside its group's ring, as
+    /// in the selection's box; a hidden group, via `display_node`, is no ring.
+    #[test]
+    fn a_hidden_child_is_not_traced() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+
+        let (app, group) = app_with_row(&ctx, 2, (0.0, 0.0), &[1]);
+        let child = app.session.doc.get(group).expect("the group").children()[1];
+        assert_eq!(traced(&app, &ctx, child).0, 0, "a hidden child is no ring");
+        let (n, bbox) = traced(&app, &ctx, group);
+        assert_eq!(n, 1, "the group is one ring");
+        assert!(
+            bbox.max.x > 290.0,
+            "round the hidden child too, as the selection box is: {bbox:?}"
+        );
+
+        let (mut app, group) = app_with_row(&ctx, 2, (0.0, 0.0), &[]);
+        app.session
+            .doc
+            .apply(&Transaction(vec![Operation::SetVisible {
+                id: group,
+                visible: false,
+            }]))
+            .expect("hide the group");
+        assert_eq!(traced(&app, &ctx, group).0, 0, "a hidden group is no ring");
+    }
+}
+
+/// The hover outline under a floating area.
+#[cfg(test)]
+mod hover_under_area_tests {
+    use crate::app::MastikApp;
+    use eframe::egui;
+    use mastik_core::kurbo::{Affine, Size};
+    use mastik_core::{Document, IdSource, NodeKind, Operation, Transaction};
+
+    /// No layer is hovered through an area, even within egui's interaction radius
+    /// of the area's edge, where egui still reports the canvas widget as hovered.
+    /// A point well off the area must hover the layer, or the fixture hovers nothing.
+    ///
+    /// flip: `hover_target` without its `layer_id_at` test → fails at "beside the
+    /// area's edge".
+    #[test]
+    fn no_layer_is_hovered_through_an_areas_edge() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = IdSource::new(0x40);
+        let root = ids.mint();
+        let rect = ids.mint();
+        let mut doc = Document::new(root);
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id: rect,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(20000.0, 20000.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((-10000.0, -10000.0))),
+            name: None,
+        }]))
+        .expect("one rect under everything");
+        app.session.adopt_document(doc, None);
+
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let card = egui::Rect::from_min_size(egui::pos2(200.0, 200.0), egui::vec2(200.0, 200.0));
+        let hover_at = |app: &MastikApp, p: egui::Pos2| {
+            let mut got = None;
+            for _ in 0..3 {
+                let _ = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        events: vec![egui::Event::PointerMoved(p)],
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let resp = ui.interact(
+                            screen,
+                            egui::Id::unique("canvas"),
+                            egui::Sense::click_and_drag(),
+                        );
+                        egui::Area::new(egui::Id::unique("card"))
+                            .order(egui::Order::Foreground)
+                            .fixed_pos(card.min)
+                            .show(ui.ctx(), |ui| {
+                                ui.allocate_exact_size(card.size(), egui::Sense::hover());
+                            });
+                        got = app.hover_target(ui, screen, 1.0, &resp);
+                    },
+                );
+            }
+            got
+        };
+
+        assert_eq!(
+            hover_at(&app, egui::pos2(100.0, 100.0)),
+            Some(rect),
+            "off the area the layer is hovered"
+        );
+        assert_eq!(
+            hover_at(&app, egui::pos2(card.right() - 2.0, card.center().y)),
+            None,
+            "beside the area's edge"
+        );
+    }
+}
+
+#[cfg(test)]
+mod builder_chrome_tests {
+    use super::*;
+    use mastik_core::kurbo::{Affine, Size};
+    use mastik_core::{Document, Operation, Transaction};
+
+    const SIZE: egui::Vec2 = egui::vec2(800.0, 600.0);
+
+    /// A headless app with two overlapping rectangles on a frame, both selected.
+    fn app_with_pair(ctx: &egui::Context) -> MastikApp {
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = mastik_core::IdSource::new(1);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let frame = ids.mint();
+        let mut ops = vec![Operation::CreateNode {
+            id: frame,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(600.0, 400.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        }];
+        let mut pair = Vec::new();
+        for (i, x) in [100.0, 180.0].into_iter().enumerate() {
+            let id = ids.mint();
+            ops.push(Operation::CreateNode {
+                id,
+                parent: frame,
+                index: i,
+                kind: NodeKind::Rect {
+                    size: Size::new(160.0, 120.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((x, 100.0))),
+                name: None,
+            });
+            pair.push(id);
+        }
+        doc.apply(&Transaction(ops)).expect("build the fixture");
+        app.session.adopt_document(doc, None);
+        app.canvas_px = (SIZE.x as u32, SIZE.y as u32);
+        app.session.selection.set(pair);
+        app
+    }
+
+    /// The canvas's chrome for one frame: (handles, member outlines, dim selection boxes).
+    fn chrome(ctx: &egui::Context, app: &mut MastikApp) -> (usize, usize, usize) {
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, SIZE);
+        let out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(rect),
+                ..Default::default()
+            },
+            |ui| {
+                let resp = ui.interact(
+                    rect,
+                    egui::Id::unique("chrome-canvas"),
+                    egui::Sense::hover(),
+                );
+                let painter = ui.painter_at(rect);
+                app.draw_canvas(ui, &painter, rect, 1.0, &resp);
+            },
+        );
+        let (mut handles, mut members, mut boxes) = (0, 0, 0);
+        for c in &out.shapes {
+            match &c.shape {
+                egui::Shape::Rect(r)
+                    if r.stroke.width == HANDLE_STROKE_PX
+                        && r.rect.size() == egui::Vec2::splat(HANDLE_PX) =>
+                {
+                    handles += 1
+                }
+                egui::Shape::Path(p) if p.closed && p.stroke.width == 1.2 => members += 1,
+                egui::Shape::Path(p)
+                    if p.closed
+                        && p.stroke.width == 1.0
+                        && p.stroke.color == egui::epaint::ColorMode::Solid(color::SELECT_DIM) =>
+                {
+                    boxes += 1
+                }
+                _ => {}
+            }
+        }
+        (handles, members, boxes)
+    }
+
+    /// Armed, the shape builder leaves the selection its dim box alone: no member
+    /// outlines and no handles, which Select draws over the same selection.
+    ///
+    /// flip: drop the `ShapeBuilder` guard on the member outlines in `draw_canvas`
+    /// → fails at "no member outlines".
+    #[test]
+    fn the_shape_builder_keeps_only_the_selections_box() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = app_with_pair(&ctx);
+        assert_eq!(
+            chrome(&ctx, &mut app),
+            (4, 2, 1),
+            "the fixture: Select draws four handles, two outlines and the box"
+        );
+
+        app.choose_tool(crate::tools::Tool::ShapeBuilder);
+        let (handles, members, boxes) = chrome(&ctx, &mut app);
+        assert_eq!(
+            members, 0,
+            "no member outlines while the shape builder is armed"
+        );
+        assert_eq!(handles, 0, "no handles: every press builds");
+        assert_eq!(boxes, 1, "the selection's box stays as the bound");
+    }
+}
