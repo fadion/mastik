@@ -118,7 +118,7 @@ enum Step {
 }
 
 /// Take the keys the open palette answers. Called before any panel draws, as
-/// `menu::read_nav` is for a context menu.
+/// `ui::read_nav` is for a context menu.
 pub(crate) fn read_keys(ctx: &egui::Context) -> Keys {
     let none = egui::Modifiers::NONE;
     ctx.input_mut(|i| {

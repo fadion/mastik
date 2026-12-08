@@ -1190,7 +1190,7 @@ impl MastikApp {
         // context menu's: nothing is recalled or run behind it.
         let mut menu_nav = None;
         if bar.log_menu.is_some() {
-            use crate::menu::{Nav, Step};
+            use crate::ui::{Nav, Step};
             menu_nav = match (keys.down, keys.up, keys.enter) {
                 (true, _, _) => Some(Nav::Move(Step::Next)),
                 (_, true, _) => Some(Nav::Move(Step::Prev)),
@@ -1585,9 +1585,9 @@ fn log_menu_ui(
     at: egui::Pos2,
     picked: &[&log::Entry],
     lit: &mut Option<usize>,
-    nav: Option<crate::menu::Nav>,
+    nav: Option<crate::ui::Nav>,
 ) -> LogMenu {
-    use crate::menu::{Nav, navigate_index, pointer_moved};
+    use crate::ui::{Nav, navigate_index, pointer_moved};
     if picked.is_empty() {
         return LogMenu::Closed;
     }

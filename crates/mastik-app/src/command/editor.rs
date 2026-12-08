@@ -121,7 +121,7 @@ pub(crate) struct Scripts {
     menu: Option<Menu>,
     /// The menu's key this frame (`↑`/`↓`, `Enter`), read by the app's key
     /// routing while the menu holds the keyboard.
-    pub(crate) menu_nav: Option<crate::menu::Nav>,
+    pub(crate) menu_nav: Option<crate::ui::Nav>,
     /// The window holds the keyboard: the last press landed on it, or it was
     /// just opened. The canvas takes no keys meanwhile.
     keys: bool,
@@ -261,7 +261,7 @@ impl MastikApp {
         // `Escape` under it is the menu's popup claim, closed as it draws.
         if self.scripts.menu_open() {
             if !crate::ui::popup_escaped(ctx) {
-                self.scripts.menu_nav = crate::menu::read_nav(ctx);
+                self.scripts.menu_nav = crate::ui::read_nav(ctx);
             }
             return;
         }
@@ -2947,7 +2947,7 @@ fn menu_rows(which: &Which) -> Vec<Vec<MenuItem>> {
 /// (`docs/context-menus.md` §8). A choice, `Enter` on the lit row, or a press
 /// outside it and its ⋯ closes it. Answers the choice.
 fn script_menu(ctx: &egui::Context, s: &mut Scripts, which: &Which) -> Option<Act> {
-    use crate::menu::{Nav, navigate_index, pointer_moved};
+    use crate::ui::{Nav, navigate_index, pointer_moved};
     let menu = s.menu.as_mut()?;
     let groups = menu_rows(which);
     let rows: Vec<&MenuItem> = groups.iter().flatten().collect();

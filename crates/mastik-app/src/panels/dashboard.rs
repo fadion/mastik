@@ -14,7 +14,7 @@ use crate::app::MastikApp;
 use crate::library::scan::Entry;
 use crate::library::state::{Sort, SortBy};
 use crate::library::{clock, cover, ids, index, naming, project, search, store};
-use crate::menu::{Nav as MenuNav, navigate_index, pointer_moved};
+use crate::ui::{Nav as MenuNav, navigate_index, pointer_moved};
 use crate::settings;
 use crate::theme;
 use crate::theme::{color, icon};
@@ -1160,7 +1160,7 @@ impl MastikApp {
             if crate::ui::popup_escaped(ui.ctx()) {
                 self.tabs.menu = None;
             } else {
-                self.tabs.menu_nav = crate::menu::read_nav(ui.ctx());
+                self.tabs.menu_nav = crate::ui::read_nav(ui.ctx());
             }
         }
         // A click that dismisses a library menu is spent doing so; the strip latches
@@ -3799,7 +3799,7 @@ impl MastikApp {
                 self.dash.sort_open = false;
             } else {
                 // For the menu to act on as it draws, later this frame.
-                self.dash.menu_keys.nav = crate::menu::read_nav(ctx);
+                self.dash.menu_keys.nav = crate::ui::read_nav(ctx);
             }
             return;
         }
@@ -8288,7 +8288,7 @@ mod tests {
         };
         let mut keys = MenuKeys::default();
         run(&mut keys, 8, None);
-        run(&mut keys, 8, Some(MenuNav::Move(crate::menu::Step::Last)));
+        run(&mut keys, 8, Some(MenuNav::Move(crate::ui::Step::Last)));
         assert_eq!(keys.highlight, Some(7), "on the last row");
         assert_eq!(
             run(&mut keys, 11, Some(MenuNav::Activate)),
@@ -8296,7 +8296,7 @@ mod tests {
             "nothing runs"
         );
         assert_eq!(keys.highlight, None);
-        run(&mut keys, 11, Some(MenuNav::Move(crate::menu::Step::Last)));
+        run(&mut keys, 11, Some(MenuNav::Move(crate::ui::Step::Last)));
         assert_eq!(
             run(&mut keys, 11, Some(MenuNav::Activate)),
             Some(10),

@@ -2746,14 +2746,14 @@ impl MastikApp {
                     self.context_menu = None;
                 }
             } else {
-                nav = crate::menu::read_nav(&ctx);
+                nav = crate::ui::read_nav(&ctx);
             }
         } else if self.tabs.menu.is_some() {
             // The tab menu holds the keyboard; `Escape` closes only it.
             if crate::ui::popup_escaped(&ctx) {
                 self.tabs.menu = None;
             } else {
-                self.tabs.menu_nav = crate::menu::read_nav(&ctx);
+                self.tabs.menu_nav = crate::ui::read_nav(&ctx);
             }
         } else if self.modal_is_up() {
             // A modal owns every key; `input::resolve` is no second guard, since a modal

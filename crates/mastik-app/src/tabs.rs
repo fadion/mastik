@@ -52,7 +52,7 @@ pub(crate) struct Tabs {
     pub(crate) menu_highlight: Option<usize>,
     /// The menu key read with the frame's keys, for `tab_menu` to act on when it
     /// draws.
-    pub(crate) menu_nav: Option<crate::menu::Nav>,
+    pub(crate) menu_nav: Option<crate::ui::Nav>,
     /// Whether [`Self::menu`] was open as the strip began this frame: the click
     /// that closes it is spent, so the strip's and the canvas's left-button doors
     /// stand down for it.
@@ -1223,7 +1223,7 @@ impl MastikApp {
     /// `ui::keep_escape`, closed where the keys are read: the editor's routing and
     /// `dashboard_keys`).
     fn tab_menu(&mut self, ctx: &egui::Context) {
-        use crate::menu::{Nav, navigate_index, pointer_moved};
+        use crate::ui::{Nav, navigate_index, pointer_moved};
         use crate::theme::icon;
         use crate::ui::{MENU_PAD, MenuRow, menu_row};
         // A context menu, so the context-menu family's width.
@@ -1641,7 +1641,7 @@ impl MastikApp {
                 if crate::ui::popup_escaped(&ctx) {
                     self.tabs.menu = None;
                 } else {
-                    self.tabs.menu_nav = crate::menu::read_nav(&ctx);
+                    self.tabs.menu_nav = crate::ui::read_nav(&ctx);
                 }
             }
             self.tab_strip(ui, !self.modal_is_up(), false);
