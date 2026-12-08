@@ -83,6 +83,18 @@ mastik/
    ├─ mastik-core/            # headless engine: model, ops, history, resolve, text layout, io
    ├─ mastik-render/          # ScenePainter + Vello GPU impl + vello_cpu impl
    ├─ mastik-export/          # SVG, PDF, PNG, JPEG, WebP, JSON snapshot; code export (HTML/CSS, React, Vue); export plan and zip; the agent's page reads (`context`)
+   │  └─ src/                 # each module also re-exported at the root (`mastik_export::png`)
+   │     ├─ svg/              # SVG, the animated SVG's plan (`motion`), PDF as that SVG converted (`pdf`)
+   │     ├─ code/             # code export: HTML/CSS, React, Vue
+   │     ├─ css_motion.rs     # the CSS animation layer `svg` and `code` share
+   │     ├─ raster/           # PNG through the CPU renderer, JPEG, WebP, ICO/ICNS (`icon`)
+   │     ├─ stand_in/         # a mesh or pattern drawn as a PNG for a writer without one
+   │     ├─ media/            # a picture fill's clip and its decoder, a take's video, H.264
+   │     ├─ foreign/          # the Sketch and Penpot writers, PDF import (`pdf_in`)
+   │     ├─ tokens/           # DTCG `tokens.json` out (`dtcg`) and in (`dtcg_in`)
+   │     ├─ agent/            # the snapshot, the page reads (`context`), `review`, `contrast`
+   │     ├─ prototype/        # the prototype's HTML export and the flow map PDF (`flow_map`)
+   │     └─ plan.rs           # an `ExportSpec` turned into numbers and filenames
    ├─ mastik-mcp/             # MCP adapter: the wire, the tool table and schemas, the queue
    ├─ mastik-ai/              # the assistant's agent harnesses: find, seal, spawn, decode
    ├─ mastik-vm/              # Command Mode's language: Luau sandbox, bar sugar, header, completion, `.d.luau`
