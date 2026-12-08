@@ -6989,7 +6989,7 @@ mod library_wiring_tests {
         app.doc_now.pen = Some(crate::gesture::PenState {
             parent: page,
             parent_world: mastik_core::kurbo::Affine::IDENTITY,
-            anchors: vec![crate::gesture::PenAnchor::corner(
+            anchors: vec![mastik_core::edit::PenAnchor::corner(
                 mastik_core::kurbo::Point::ZERO,
             )],
             shaping: false,
@@ -11184,10 +11184,10 @@ mod undo_rewind_tests {
     /// A `PenState` extending `id`, shaped as `canvas::pen_resume` shapes one;
     /// written out because `edited_subpaths` is private to `canvas`.
     fn pen_resumed_on(id: NodeId) -> crate::gesture::PenState {
-        let run = crate::gesture::PenSubpath {
+        let run = mastik_core::edit::PenSubpath {
             anchors: vec![
-                crate::gesture::PenAnchor::corner(Point::new(0.0, 0.0)),
-                crate::gesture::PenAnchor::corner(Point::new(100.0, 100.0)),
+                mastik_core::edit::PenAnchor::corner(Point::new(0.0, 0.0)),
+                mastik_core::edit::PenAnchor::corner(Point::new(100.0, 100.0)),
             ],
             closed: false,
         };

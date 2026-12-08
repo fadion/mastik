@@ -189,7 +189,7 @@ impl MastikApp {
                 }
             }
             (Some(side), _) => {
-                let mut run = [crate::gesture::PenSubpath {
+                let mut run = [mastik_core::edit::PenSubpath {
                     anchors: std::mem::take(&mut pen.anchors),
                     closed: false,
                 }];

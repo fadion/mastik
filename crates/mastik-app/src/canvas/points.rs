@@ -1298,7 +1298,7 @@ impl MastikApp {
         let mut saved_plain = false;
         let (id, tx, done) = match pen.editing {
             Some(mut edit) => {
-                let mut sub = crate::gesture::PenSubpath {
+                let mut sub = mastik_core::edit::PenSubpath {
                     anchors: pen.anchors,
                     closed: close,
                 };
@@ -1328,7 +1328,7 @@ impl MastikApp {
                 // The mirror draws the other half, joined where the run meets the axis.
                 let run = self.mirror_run_in(
                     frame,
-                    crate::gesture::PenSubpath {
+                    mastik_core::edit::PenSubpath {
                         anchors: pen.anchors,
                         closed: close,
                     },

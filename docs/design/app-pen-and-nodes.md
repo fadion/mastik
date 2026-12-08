@@ -7,7 +7,7 @@ the node tool (`A`), joining two path layers, per-anchor corner radii, and *Pixe
 
 - Press plants an anchor; dragging before release pulls mirrored handles. **`Alt` while dragging breaks
   the pair** (incoming handle stays), read live every frame.
-- `gesture::PenAnchor { at, out, back }`; a corner when both handles are zero. A segment is a line
+- `edit::PenAnchor { at, out, back }`; a corner when both handles are zero. A segment is a line
   when the two handles it uses are zero (`PenAnchor::straight_to`), else a cubic — clicked corners
   stay a polyline in the file.
 - The rubber band is drawn from `edit::pen_outline` (the commit's function), in the commit's ink

@@ -9,12 +9,12 @@
 //! that button focused, so the wand and then `Enter` simplifies in one go.
 
 use crate::app::MastikApp;
-use crate::gesture::PointRef;
 use crate::infra::job::Job;
 use crate::theme::{self, icon};
 use crate::tools;
 use crate::ui::{self, FieldButton, Prefix, Scrub, Suffix};
 use eframe::egui;
+use mastik_core::edit::PointRef;
 use mastik_core::kurbo::{BezPath, Point};
 use mastik_core::{GeometryPatch, NodeId, NodeKind, Operation, Transaction, build};
 use std::sync::Arc;

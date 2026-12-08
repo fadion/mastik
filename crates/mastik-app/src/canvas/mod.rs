@@ -21,10 +21,7 @@ use crate::cursor::{
     Badge, Bitmap, Pointer, Remaining, Turn, arrow, create_cursor, handle_cursor, node_arrow,
     resize_cursor, skew_cursor,
 };
-use crate::gesture::{
-    Drag, Handle, LineEnd, MarqueeMode, PenAnchor, PenEdit, PenState, PenSubpath, PointRef, Side,
-    Target, TextSession,
-};
+use crate::gesture::{Drag, MarqueeMode, PenEdit, PenState, Target, TextSession};
 use crate::import::vector::{Decoded, PdfRead, SvgImport, root_op};
 use crate::input::Mode;
 use crate::session::{EditInk, EditorSession, InkLog};
@@ -36,6 +33,7 @@ use crate::view::{Camera, pinch_zoom, wheel_travel, wheel_zoom_factor};
 use eframe::egui;
 use eframe::egui_wgpu::RenderState;
 use eframe::wgpu;
+use mastik_core::edit::{Handle, LineEnd, PenAnchor, PenSubpath, PointRef, Side};
 use mastik_core::kurbo::{Affine, PathEl, PathSeg, Point, Rect as KRect, Vec2};
 use mastik_core::measure::{self, Axis};
 use mastik_core::peniko::Color;
@@ -5078,7 +5076,7 @@ mod headless_app_tests {
         let opts = app.resize_opts(crate::gesture::Target::Selection, false, false);
         let tx = app.resize_tx(
             crate::gesture::Target::Selection,
-            crate::gesture::Handle::BottomRight,
+            mastik_core::edit::Handle::BottomRight,
             Point::new(600.0, 100.0),
             opts,
         );

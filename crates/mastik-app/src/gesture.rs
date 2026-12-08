@@ -14,7 +14,7 @@
 //! tool does.
 
 use crate::tools::Tool;
-pub use mastik_core::edit::{Handle, LineEnd, PenAnchor, PenSubpath, PointRef, Side};
+use mastik_core::edit::{Handle, LineEnd, PenAnchor, PenSubpath, PointRef, Side};
 use mastik_core::kurbo::{Affine, Point, Rect, Vec2};
 use mastik_core::{CharSpans, GuideAxis, GuideId, NodeId, ParaSpans, TextEdit};
 use std::collections::BTreeSet;

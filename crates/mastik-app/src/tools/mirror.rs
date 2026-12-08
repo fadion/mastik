@@ -17,11 +17,11 @@
 //! a new run drawn inside it mirrors across its own axes ([`MastikApp::mirror_frame`]).
 
 use crate::app::MastikApp;
-use crate::gesture::{PenSubpath, PointRef};
 use crate::theme::{color, icon};
 use crate::ui;
 use eframe::egui;
 use mastik_core::edit::mirror::Radial;
+use mastik_core::edit::{PenSubpath, PointRef};
 use mastik_core::kurbo::{Affine, Point};
 use mastik_core::symmetry::PathMirror;
 use mastik_core::{NodeId, NodeKind, Operation, Transaction};
@@ -871,7 +871,7 @@ impl MastikApp {
                 Some(id) => {
                     self.pen_verb_press(id, centre, false, crate::canvas::PenVerb::NewSubpath);
                     if let Some(run) = self.doc_now.pen.as_mut() {
-                        run.anchors = vec![crate::gesture::PenAnchor::corner(centre)];
+                        run.anchors = vec![mastik_core::edit::PenAnchor::corner(centre)];
                     }
                 }
                 None => self.pen_press_exact(centre, false, Some(centre)),
@@ -931,7 +931,7 @@ impl MastikApp {
                 anchors: stroke
                     .samples()
                     .iter()
-                    .map(|p| crate::gesture::PenAnchor::corner(*p))
+                    .map(|p| mastik_core::edit::PenAnchor::corner(*p))
                     .collect(),
                 closed: false,
             };
@@ -1129,7 +1129,7 @@ impl MastikApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gesture::PenAnchor;
+    use mastik_core::edit::PenAnchor;
     use mastik_core::kurbo::Vec2;
 
     fn run(points: &[(f64, f64)]) -> PenSubpath {

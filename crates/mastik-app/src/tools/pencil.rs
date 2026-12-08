@@ -11,10 +11,11 @@
 
 use crate::app::MastikApp;
 use crate::canvas::{PEN_STROKE_COLOR, PEN_STROKE_WIDTH};
-use crate::gesture::{PenAnchor, PenEdit, PenSubpath};
+use crate::gesture::PenEdit;
 use crate::theme::{color, icon};
 use crate::tools::{self, Tool};
 use eframe::egui;
+use mastik_core::edit::{PenAnchor, PenSubpath};
 use mastik_core::kurbo::{Affine, Cap, Join, Point, Vec2};
 use mastik_core::{NodeId, Stroke, build};
 

@@ -19,7 +19,6 @@ use super::paint::{self, PaintDrag, PaintKind, PaintList, PaintSlot};
 use super::picker::Picker;
 use crate::app::MastikApp;
 use crate::colour_text;
-use crate::gesture::{Handle, PointRef, Side};
 use crate::session::EditorSession;
 use crate::theme::{self, color, icon};
 use crate::tools;
@@ -34,6 +33,7 @@ use mastik_core::Brush;
 #[cfg(test)]
 use mastik_core::OrientOp;
 use mastik_core::build::{Axis, Edge};
+use mastik_core::edit::{Handle, PointRef, Side};
 use mastik_core::kurbo::{Affine, Cap, Join, Point, Rect, RoundedRectRadii, Size, Vec2};
 use mastik_core::motion::Property as MotionProperty;
 use mastik_core::style::StyleSlot;

@@ -151,7 +151,7 @@ mod reset_tests {
         app.doc_now.pen = Some(crate::gesture::PenState {
             parent: page,
             parent_world: mastik_core::kurbo::Affine::IDENTITY,
-            anchors: vec![crate::gesture::PenAnchor::corner(
+            anchors: vec![mastik_core::edit::PenAnchor::corner(
                 mastik_core::kurbo::Point::ZERO,
             )],
             shaping: false,

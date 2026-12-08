@@ -1414,7 +1414,7 @@ impl MastikApp {
                             &app.session.doc,
                             &app.session.resolved,
                             id,
-                            crate::gesture::LineEnd::End,
+                            mastik_core::edit::LineEnd::End,
                             target,
                         );
                         app.named_valve("Length", icon::LINE_SEGMENT, &rl, tx);
