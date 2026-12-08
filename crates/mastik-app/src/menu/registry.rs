@@ -576,8 +576,8 @@ pub enum Item {
     Suggestion(u8),
     /// Add the misspelled word under the text menu to the user's dictionary.
     AddToDictionary,
-    /// Scroll the inspector to the card with this title and open it.
-    ShowCard(&'static str),
+    /// Scroll the inspector to this card and open it.
+    ShowCard(crate::panels::Card),
     Palette,
     Cheatsheet,
     /// The palette's documents scope; the palette alone offers it, and opens the

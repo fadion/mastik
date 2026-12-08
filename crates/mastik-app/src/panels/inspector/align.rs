@@ -47,7 +47,7 @@ impl MastikApp {
                 (false, true) => "Centre by the box again",
             },
         );
-        let toggled = self.panel(ui, "Align", Some(action), |app, ui| {
+        let toggled = self.panel(ui, Card::Align, Some(action), |app, ui| {
             ui.horizontal(|ui| {
                 // Spread evenly across the row, with a 3pt floor.
                 let ink = 8.0 * ALIGN_CELL.x + 2.0;

@@ -559,7 +559,7 @@ impl MastikApp {
         // the whole card greyed.
         let _ = self.style_card(
             ui,
-            "Container",
+            super::Card::Container,
             mastik_core::style::StyleSlot::Layout,
             &subjects,
             None,
@@ -1195,7 +1195,7 @@ impl MastikApp {
             .copied()
             .filter(|id| self.out_of_flow(*id).is_none())
             .collect();
-        self.panel(ui, "Item", None, |app, ui| {
+        self.panel(ui, super::Card::Item, None, |app, ui| {
             if flowing.is_empty() {
                 if let Some(why) = app.out_of_flow(anchor) {
                     app.out_of_flow_block(ui, &subjects, anchor, why);

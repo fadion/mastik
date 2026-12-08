@@ -313,7 +313,7 @@ impl MastikApp {
         let mut reset_one: Option<ItemId> = None;
         let add = self.panel(
             ui,
-            "Interactions",
+            Card::Interactions,
             Some(ui::HeadAction::new(icon::PLUS, "Add an interaction")),
             |app, ui| {
                 let ghosts = source

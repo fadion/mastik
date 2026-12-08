@@ -23,7 +23,11 @@ impl MastikApp {
             PaintScope::Node(id) => self.session.doc.get(id).and_then(|n| n.brush()).is_some(),
             PaintScope::Selection => false,
         };
-        self.sync_paint_collapse("Stroke", shown.unpainted() && !ghosts && !brushed, fresh);
+        self.sync_paint_collapse(
+            Card::Stroke,
+            shown.unpainted() && !ghosts && !brushed,
+            fresh,
+        );
         let action = Some(if shown.is_mixed() {
             ui::HeadAction::inert(
                 icon::PLUS,
@@ -35,7 +39,7 @@ impl MastikApp {
         let targets = self.paint_style_targets(scope);
         let add = self.style_card(
             ui,
-            "Stroke",
+            Card::Stroke,
             StyleSlot::Strokes,
             &targets,
             action,
@@ -173,7 +177,7 @@ impl MastikApp {
             },
         );
         if add {
-            self.open_paint_panel("Stroke");
+            self.open_paint_panel(Card::Stroke);
             let mut next = strokes.to_vec();
             next.push(Keyed::new(
                 self.session.ids.mint_item(),
@@ -2488,7 +2492,7 @@ mod stroke_card_geometry_tests {
                 },
                 |ui| {
                     let before = ui.min_rect().height();
-                    app.panel(ui, "Stroke", None, |_, _| {});
+                    app.panel(ui, Card::Stroke, None, |_, _| {});
                     height = ui.min_rect().height() - before;
                 },
             );

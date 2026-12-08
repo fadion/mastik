@@ -1179,89 +1179,105 @@ impl MastikApp {
         // was a header, a `+` and a line of grey text. Empty is no property and
         // nothing shown from a nested instance, the card's two lists.
         let empty = props.is_empty() && !slots.iter().any(|(_, shown)| *shown);
-        self.sync_paint_collapse("Properties", empty, fresh);
+        self.sync_paint_collapse(super::Card::Properties, empty, fresh);
         let action = ui::HeadAction::new(icon::PLUS, "Add a property");
-        let clicks = self.panel_head(ui, "Properties", None, Some(action), None, |app, ui| {
-            let doc = &app.session.doc;
-            if props.is_empty() {
-                ui.label(
-                    egui::RichText::new(
-                        // Short on purpose (§15 D993): the sentence it replaced
-                        // named all three kinds of binding, and ran too long to
-                        // be read in the card.
-                        "Bind layers from their Component line",
-                    )
-                    .size(ui::SMALL_PT)
-                    .color(theme::text::dim()),
-                );
-            }
-            // **Three groups with a rule between each** (§15 D1000, the
-            // maintainer's look — the card read as one undivided list): the
-            // boolean and text properties; the swap properties, a rule between
-            // each; and what is shown from nested instances.
-            let (swaps, plain): (Vec<&Keyed<Property>>, Vec<&Keyed<Property>>) =
-                props.iter().partition(|p| p.kind == PropKind::Swap);
-            for p in &plain {
-                property_row(ui, doc, owner, p, &mut edits);
-            }
-            let mut first = plain.is_empty();
-            for p in &swaps {
-                if !std::mem::take(&mut first) {
+        let clicks = self.panel_head(
+            ui,
+            super::Card::Properties,
+            None,
+            Some(action),
+            None,
+            |app, ui| {
+                let doc = &app.session.doc;
+                if props.is_empty() {
+                    ui.label(
+                        egui::RichText::new(
+                            // Short on purpose (§15 D993): the sentence it replaced
+                            // named all three kinds of binding, and ran too long to
+                            // be read in the card.
+                            "Bind layers from their Component line",
+                        )
+                        .size(ui::SMALL_PT)
+                        .color(theme::text::dim()),
+                    );
+                }
+                // **Three groups with a rule between each** (§15 D1000, the
+                // maintainer's look — the card read as one undivided list): the
+                // boolean and text properties; the swap properties, a rule between
+                // each; and what is shown from nested instances.
+                let (swaps, plain): (Vec<&Keyed<Property>>, Vec<&Keyed<Property>>) =
+                    props.iter().partition(|p| p.kind == PropKind::Swap);
+                for p in &plain {
+                    property_row(ui, doc, owner, p, &mut edits);
+                }
+                let mut first = plain.is_empty();
+                for p in &swaps {
+                    if !std::mem::take(&mut first) {
+                        ui::card_rule(ui);
+                    }
+                    property_row(ui, doc, owner, p, &mut edits);
+                }
+                // **Shown from nested**: the nested instances whose properties
+                // the main's instances show, with what they show and a − to stop — a
+                // click on a name selects it. **Only those, and only when there are
+                // any** (§15 D1000): a heading over a list of *Not shown* rows read
+                // as something the card wanted done.
+                let shown: Vec<NodeId> =
+                    slots.iter().filter(|(_, s)| *s).map(|(s, _)| *s).collect();
+                if !shown.is_empty() {
                     ui::card_rule(ui);
-                }
-                property_row(ui, doc, owner, p, &mut edits);
-            }
-            // **Shown from nested**: the nested instances whose properties
-            // the main's instances show, with what they show and a − to stop — a
-            // click on a name selects it. **Only those, and only when there are
-            // any** (§15 D1000): a heading over a list of *Not shown* rows read
-            // as something the card wanted done.
-            let shown: Vec<NodeId> = slots.iter().filter(|(_, s)| *s).map(|(s, _)| *s).collect();
-            if !shown.is_empty() {
-                ui::card_rule(ui);
-                ui.label(ui::eyebrow("Shown from nested"));
-                for slot in &shown {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        // The instance's own mark (§15 D1005): the swap glyph
-                        // is a swap property's, and this row is not one.
-                        ui.label(
-                            egui::RichText::new(icon::HEXAGON)
-                                .font(theme::icon_font(14.0))
-                                .color(theme::text::muted()),
-                        );
-                        let name = crate::private::layer(doc, *slot).into_owned();
-                        let word = egui::RichText::new(&name)
-                            .size(ui::CONTROL_PT)
-                            .color(theme::text::strong());
-                        let name_resp = ui::label_act(ui, word, ui::LabelCut::Whole)
-                            .on_hover_text("Select it in the main");
-                        if name_resp.clicked() {
-                            select = Some(*slot);
-                        }
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "· {}",
-                                shown_names(doc, *slot).join(", ")
-                            ))
-                            .size(ui::CONTROL_PT)
-                            .color(theme::text::dim()),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui::field_button(ui, icon::X, ui::CONTROL_H, FieldButton::Off)
-                                .on_hover_text("Stop showing its properties on instances")
-                                .clicked()
-                            {
-                                let slot = *slot;
-                                edits.push(defer(move |cx| {
-                                    Ok(variant::set_shown(cx.doc, cx.ids, slot, false))
-                                }));
+                    ui.label(ui::eyebrow("Shown from nested"));
+                    for slot in &shown {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            // The instance's own mark (§15 D1005): the swap glyph
+                            // is a swap property's, and this row is not one.
+                            ui.label(
+                                egui::RichText::new(icon::HEXAGON)
+                                    .font(theme::icon_font(14.0))
+                                    .color(theme::text::muted()),
+                            );
+                            let name = crate::private::layer(doc, *slot).into_owned();
+                            let word = egui::RichText::new(&name)
+                                .size(ui::CONTROL_PT)
+                                .color(theme::text::strong());
+                            let name_resp = ui::label_act(ui, word, ui::LabelCut::Whole)
+                                .on_hover_text("Select it in the main");
+                            if name_resp.clicked() {
+                                select = Some(*slot);
                             }
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "· {}",
+                                    shown_names(doc, *slot).join(", ")
+                                ))
+                                .size(ui::CONTROL_PT)
+                                .color(theme::text::dim()),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui::field_button(
+                                        ui,
+                                        icon::X,
+                                        ui::CONTROL_H,
+                                        FieldButton::Off,
+                                    )
+                                    .on_hover_text("Stop showing its properties on instances")
+                                    .clicked()
+                                    {
+                                        let slot = *slot;
+                                        edits.push(defer(move |cx| {
+                                            Ok(variant::set_shown(cx.doc, cx.ids, slot, false))
+                                        }));
+                                    }
+                                },
+                            );
                         });
-                    });
+                    }
                 }
-            }
-        });
+            },
+        );
         // **The `+` menu** (§15 D1005), overturning D995's *Bool* / *Text* /
         // *Var* buttons on the card — the maintainer's call. Each row's kind in
         // full, and in the accelerator column what it binds: the row is wide enough for both, where a third of the card was not
@@ -1367,7 +1383,7 @@ impl MastikApp {
         if let Some(add) = add {
             // A `+` on a collapsed header is a legal press, and what it adds is
             // shown (the Effects card's rule, `open_paint_panel`).
-            self.open_paint_panel("Properties");
+            self.open_paint_panel(super::Card::Properties);
             match add {
                 // The property keeps the kind's full name (§15 D995), made
                 // fresh against the list as the frame's earlier edits left it.

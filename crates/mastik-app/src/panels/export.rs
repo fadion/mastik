@@ -548,7 +548,7 @@ impl MastikApp {
             _ => false,
         };
         self.sync_paint_collapse(
-            "Export",
+            super::Card::Export,
             shared.as_ref().is_some_and(Vec::is_empty) && !ghosts,
             fresh,
         );
@@ -564,7 +564,7 @@ impl MastikApp {
             },
         ));
         // Read before the body, which may edit the list under it.
-        let add = self.panel(ui, "Export", action, |app, ui| {
+        let add = self.panel(ui, super::Card::Export, action, |app, ui| {
             let Some(specs) = shared.clone() else {
                 app.export_mixed_row(ui);
                 app.export_buttons(ui, &subjects);
@@ -680,7 +680,7 @@ impl MastikApp {
             }
             // The panel may be shut (it is, on a layer with no exports); a `+` that
             // adds an unseen row does nothing.
-            self.open_paint_panel("Export");
+            self.open_paint_panel(super::Card::Export);
         }
     }
 

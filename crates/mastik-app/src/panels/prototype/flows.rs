@@ -429,7 +429,7 @@ impl MastikApp {
         let mut next: Option<(Vec<Keyed<Flow>>, &'static str)> = None;
         let mut play = None;
         let mut head = None;
-        let add = self.panel(ui, "Flows", Some(action), |app, ui| {
+        let add = self.panel(ui, Card::Flows, Some(action), |app, ui| {
             if flows.is_empty() {
                 ui::empty_note(
                     ui,
@@ -979,7 +979,7 @@ impl MastikApp {
             .map(|p| p.play.clone())
             .unwrap_or_default();
         let mut next: Option<(PagePlay, &'static str)> = None;
-        self.panel(ui, "Prototype", None, |app, ui| {
+        self.panel(ui, Card::Prototype, None, |app, ui| {
             let w = ui.available_width();
             ui::labelled(ui, "Device", |ui| {
                 let shown = play.device.clone().unwrap_or_else(|| "None".into());

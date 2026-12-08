@@ -130,8 +130,13 @@ pub(crate) fn read_keys(ctx: &egui::Context) -> Keys {
 }
 
 /// How a row is remembered in *Recent*: by verb, so *Hide* and *Show* are one.
+/// A *Show ‹card›* row keeps the key it had when the card was its title
+/// (`ShowCard("Fill")`), so saved recents still match.
 pub(crate) fn verb_key(item: Item) -> String {
-    format!("{item:?}")
+    match item {
+        Item::ShowCard(card) => format!("ShowCard({:?})", card.title()),
+        _ => format!("{item:?}"),
+    }
 }
 
 /// [`verb_key`], but a *Run* row by the script it runs (`runs`, from
@@ -874,15 +879,15 @@ impl MastikApp {
         let focus = self
             .focus
             .then_some("Leave focus mode to see the inspector");
-        let shown: Vec<&'static str> = self.cards_shown.clone();
-        for title in &shown {
-            let mut cmd = Cmd::verb(Item::ShowCard(title), focus);
-            cmd.label = format!("Show {title}");
+        let shown = self.cards_shown.clone();
+        for &card in &shown {
+            let mut cmd = Cmd::verb(Item::ShowCard(card), focus);
+            cmd.label = format!("Show {}", card.title());
             push(&mut out, cmd);
         }
-        for title in self.cards_seen.iter().filter(|t| !shown.contains(t)) {
-            let mut cmd = Cmd::verb(Item::ShowCard(title), Some("Not shown for this selection"));
-            cmd.label = format!("Show {title}");
+        for &card in self.cards_seen.iter().filter(|c| !shown.contains(c)) {
+            let mut cmd = Cmd::verb(Item::ShowCard(card), Some("Not shown for this selection"));
+            cmd.label = format!("Show {}", card.title());
             push(&mut out, cmd);
         }
 
@@ -1917,7 +1922,7 @@ pub(crate) mod tests {
             pass(&ctx, &mut app, Vec::new(), none);
         }
         assert!(
-            app.cards_shown.contains(&"Transform"),
+            app.cards_shown.contains(&crate::panels::Card::Transform),
             "the fixture shows a Transform card: {:?}",
             app.cards_shown
         );

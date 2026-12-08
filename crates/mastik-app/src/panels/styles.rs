@@ -15,6 +15,7 @@
 //! capsule, and the commit door turns its writes into an edit of the style
 //! (`style::edit_through`), which the commit writes back onto every user.
 
+use super::Card;
 use crate::app::MastikApp;
 use crate::theme::{self, color, icon};
 use crate::ui;
@@ -529,13 +530,13 @@ impl MastikApp {
     pub(super) fn style_card(
         &mut self,
         ui: &mut egui::Ui,
-        title: &'static str,
+        card: Card,
         slot: StyleSlot,
         targets: &[NodeId],
         action: Option<ui::HeadAction>,
         body: impl FnOnce(&mut Self, &mut egui::Ui),
     ) -> bool {
-        self.style_card_live(ui, title, slot, targets, action, false, body, |_, _| {})
+        self.style_card_live(ui, card, slot, targets, action, false, body, |_, _| {})
     }
 
     /// [`Self::style_card`] whose rows stay **live** under a styled capsule when
@@ -552,7 +553,7 @@ impl MastikApp {
     pub(super) fn style_card_live(
         &mut self,
         ui: &mut egui::Ui,
-        title: &'static str,
+        card: Card,
         slot: StyleSlot,
         targets: &[NodeId],
         action: Option<ui::HeadAction>,
@@ -560,17 +561,7 @@ impl MastikApp {
         body: impl FnOnce(&mut Self, &mut egui::Ui),
         tail: impl FnOnce(&mut Self, &mut egui::Ui),
     ) -> bool {
-        self.style_card_parts(
-            ui,
-            title,
-            slot,
-            targets,
-            action,
-            live,
-            |_, _| {},
-            body,
-            tail,
-        )
+        self.style_card_parts(ui, card, slot, targets, action, live, |_, _| {}, body, tail)
     }
 
     /// [`Self::style_card_live`] with `head`, rows the style does not hold drawn
@@ -580,7 +571,7 @@ impl MastikApp {
     pub(super) fn style_card_parts(
         &mut self,
         ui: &mut egui::Ui,
-        title: &'static str,
+        card: Card,
         slot: StyleSlot,
         targets: &[NodeId],
         action: Option<ui::HeadAction>,
@@ -598,7 +589,7 @@ impl MastikApp {
         } else {
             action
         };
-        let clicks = self.panel_full(ui, title, None, action, None, true, None, |app, ui| {
+        let clicks = self.panel_full(ui, card, None, action, None, true, None, |app, ui| {
             head(app, ui);
             app.style_rows(ui, &state, slot, targets, editing, live, body);
             tail(app, ui);
@@ -845,7 +836,7 @@ impl MastikApp {
         self.session.name_step("Create style", icon::PLUS_SQUARE);
         if self.commit_edit(Transaction(ops)) {
             // Open, or the name is typed in a card nobody can see.
-            self.open_paint_panel(slot.title());
+            self.open_paint_panel(Card::of_slot(slot));
             self.vars.style_naming = Some(StyleNaming {
                 style: id,
                 text: name,

@@ -1010,9 +1010,9 @@ pub struct MastikApp {
     /// (`crate::panels::component`).
     pub(crate) caches: crate::panels::DriftCaches,
     /// This frame's overrides of the selected instance layers, by inspector card:
-    /// title, unit count and the resetting operations. Gathered at the top of
+    /// card, unit count and the resetting operations. Gathered at the top of
     /// `inspector_ui`.
-    pub(crate) card_overrides: Vec<(&'static str, usize, Vec<Operation>)>,
+    pub(crate) card_overrides: Vec<(crate::panels::Card, usize, Vec<Operation>)>,
     /// This frame's field resets of each selected linked layer, which a field's own
     /// mark reads its source's value from (`MastikApp::sub_mark`).
     pub(crate) field_overrides: Vec<(NodeId, Vec<Operation>)>,
@@ -1227,17 +1227,17 @@ pub struct MastikApp {
     pub(crate) cheatsheet: Option<crate::cheatsheet::Cheatsheet>,
     /// A card a palette row asked to show: the inspector opens it and scrolls to it
     /// on the next frame it draws it, then clears this.
-    pub(crate) reveal_card: Option<&'static str>,
-    /// The inspector cards drawn this frame, by title, and the ones drawn last
-    /// frame, which the palette offers to show.
-    pub(crate) cards_drawn: Vec<&'static str>,
-    pub(crate) cards_shown: Vec<&'static str>,
+    pub(crate) reveal_card: Option<crate::panels::Card>,
+    /// The inspector cards drawn this frame, and the ones drawn last frame, which
+    /// the palette offers to show.
+    pub(crate) cards_drawn: Vec<crate::panels::Card>,
+    pub(crate) cards_shown: Vec<crate::panels::Card>,
     /// Where the inspector drew its Transform card this frame, if it did: what the
     /// Repeat and Blend cards open beside, in the popover lane.
     pub(crate) transform_card: Option<egui::Rect>,
-    /// Every card title drawn this session, so a card the selection does not show
-    /// can still be offered, dim.
-    pub(crate) cards_seen: std::collections::BTreeSet<&'static str>,
+    /// Every card drawn this session, so a card the selection does not show can
+    /// still be offered, dim.
+    pub(crate) cards_seen: std::collections::BTreeSet<crate::panels::Card>,
     /// Where the secondary press that may open a menu landed (§0 R1): egui has forgotten
     /// the press by the time `secondary_clicked` fires on release.
     pub(crate) secondary_press: Option<egui::Pos2>,

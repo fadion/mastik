@@ -27,7 +27,7 @@ impl MastikApp {
         let size = self.shared_frame_size(&subjects);
         let current = size.and_then(preset_named);
         let mut pick: Option<Size> = None;
-        self.panel(ui, "Frame templates", None, |_app, ui| {
+        self.panel(ui, Card::FrameTemplates, None, |_app, ui| {
             egui::ScrollArea::vertical()
                 .max_height(TEMPLATE_LIST_H)
                 .auto_shrink([false, true])
@@ -124,7 +124,7 @@ impl MastikApp {
             _ => false,
         };
         self.sync_paint_collapse(
-            "Layout grid",
+            Card::LayoutGrid,
             shared.as_ref().is_some_and(Vec::is_empty) && !ghosts,
             fresh,
         );
@@ -139,7 +139,7 @@ impl MastikApp {
         ));
         // Collected, not committed in the loop, which later rows are still reading.
         let mut next: Option<Vec<Keyed<LayoutGrid>>> = None;
-        let add = self.panel(ui, "Layout grid", action, |app, ui| {
+        let add = self.panel(ui, Card::LayoutGrid, action, |app, ui| {
             let Some(grids) = shared.clone() else {
                 ui::selection_note(
                     ui,
@@ -233,7 +233,7 @@ impl MastikApp {
                 GridAdd::Append(seed) => self.append_grid(&subjects, seed),
                 GridAdd::Write(seed) => self.write_grids(&subjects, &[seed]),
             }
-            self.open_paint_panel("Layout grid");
+            self.open_paint_panel(Card::LayoutGrid);
         }
     }
 
@@ -284,7 +284,7 @@ impl MastikApp {
             live && !laid && insets.left.is_none() && insets.right.is_none(),
             live && !laid && insets.top.is_none() && insets.bottom.is_none(),
         );
-        self.panel_badged(ui, "Position", None, badge, |app, ui| {
+        self.panel_badged(ui, Card::Position, None, badge, |app, ui| {
             let note = match &inert {
                 Some(why) => Some(why.as_str()),
                 None => mixed

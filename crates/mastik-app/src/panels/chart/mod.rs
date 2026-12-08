@@ -16,7 +16,9 @@ use self::glyph::{self as chart_glyph, Glyph};
 use super::chart_picture::anatomy;
 // Named here so the children's `super::` paths reach the sibling panels.
 use super::paint::{ChartColour, PaintSlot};
-use super::{ClickAway, chart_picture, dismissed_by_click, picker, press_began_away, typography};
+use super::{
+    Card, ClickAway, chart_picture, dismissed_by_click, picker, press_began_away, typography,
+};
 use crate::app::{ChartTab, MastikApp};
 use crate::theme::{self, color, icon};
 use crate::ui::{self, Prefix, Scrub};
@@ -742,7 +744,7 @@ impl MastikApp {
         let styled = super::styles::shown(&self.session.doc, ids, StyleSlot::Chart).any();
         self.style_card_parts(
             ui,
-            "Chart",
+            Card::Chart,
             StyleSlot::Chart,
             ids,
             None,
@@ -1027,7 +1029,7 @@ impl MastikApp {
     /// The Chart card over charts of different kinds, which it cannot edit
     /// together: why, and *Flatten chart*, which applies to any.
     pub(super) fn inspector_charts_mixed(&mut self, ui: &mut egui::Ui, ids: &[NodeId]) {
-        self.panel(ui, "Chart", None, |app, ui| {
+        self.panel(ui, Card::Chart, None, |app, ui| {
             ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
             ui::selection_note(ui, "Select charts of one kind to edit them together");
             app.flatten_button(ui, ids);
@@ -2261,11 +2263,12 @@ mod tests {
             pass(&ctx, &mut app);
         }
         let shown = &app.cards_shown;
-        assert!(shown.contains(&"Chart"), "the Chart card: {shown:?}");
-        for frame_card in ["Container", "Layout grid", "Frame templates"] {
+        assert!(shown.contains(&Card::Chart), "the Chart card: {shown:?}");
+        for frame_card in [Card::Container, Card::LayoutGrid, Card::FrameTemplates] {
             assert!(
                 !shown.contains(&frame_card),
-                "no {frame_card} card: {shown:?}"
+                "no {} card: {shown:?}",
+                frame_card.title()
             );
         }
         let cache = app
@@ -2367,8 +2370,12 @@ mod tests {
         for _ in 0..3 {
             pass(&ctx, &mut app);
         }
-        assert!(app.cards_shown.contains(&"Chart"), "{:?}", app.cards_shown);
-        assert!(!app.cards_shown.contains(&"Container"));
+        assert!(
+            app.cards_shown.contains(&Card::Chart),
+            "{:?}",
+            app.cards_shown
+        );
+        assert!(!app.cards_shown.contains(&Card::Container));
         assert_eq!(app.selected_charts(), Some(vec![a, b]));
 
         let lead = app

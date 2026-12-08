@@ -83,7 +83,7 @@ impl MastikApp {
         };
         let mut open = None;
         let action = Some(ui::HeadAction::new(icon::DOTS_THREE, "More"));
-        let clicks = self.panel_head(ui, "Credit", None, action, None, |_app, ui| {
+        let clicks = self.panel_head(ui, super::Card::Credit, None, action, None, |_app, ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             open = sentence(ui, &credit);
             let mut under = credit.licence.clone();

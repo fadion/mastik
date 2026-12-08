@@ -140,7 +140,7 @@ impl MastikApp {
         let Some(now) = self.session.doc.get(id).and_then(|n| n.list()).cloned() else {
             return;
         };
-        self.panel(ui, "List", None, |app, ui| {
+        self.panel(ui, super::Card::List, None, |app, ui| {
             ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
             app.list_data_rows(ui, id, &now);
             app.list_rows_rows(ui, id, &now);
@@ -1067,8 +1067,14 @@ mod tests {
             pass(&ctx, &mut app);
         }
         let shown = &app.cards_shown;
-        assert!(shown.contains(&"List"), "the List card: {shown:?}");
-        assert!(shown.contains(&"Container"), "its layout stays: {shown:?}");
+        assert!(
+            shown.contains(&crate::panels::Card::List),
+            "the List card: {shown:?}"
+        );
+        assert!(
+            shown.contains(&crate::panels::Card::Container),
+            "its layout stays: {shown:?}"
+        );
 
         let res = &app.session.resolved;
         let at = res.world_bounds(copies[1]).unwrap().center();

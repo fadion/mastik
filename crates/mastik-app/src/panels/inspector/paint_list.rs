@@ -22,7 +22,7 @@ impl MastikApp {
         }
         let root = self.session.page;
         let mut select: Option<Vec<NodeId>> = None;
-        self.panel(ui, "Group colours", None, |app, ui| {
+        self.panel(ui, Card::GroupColours, None, |app, ui| {
             for use_ in &colors {
                 let key = use_.color.to_rgba8().to_u8_array();
                 let brush = Brush::Solid(use_.color);
@@ -146,7 +146,7 @@ impl MastikApp {
         let fills = shown.list();
         // An instance's ghost rows are something to show.
         let ghosts = self.has_ghosts(scope.node(), |n| &n.paint().fills);
-        self.sync_paint_collapse("Fill", shown.unpainted() && !ghosts, fresh);
+        self.sync_paint_collapse(Card::Fill, shown.unpainted() && !ghosts, fresh);
         let action = Some(if shown.is_mixed() {
             ui::HeadAction::inert(
                 icon::PLUS,
@@ -156,105 +156,116 @@ impl MastikApp {
             ui::HeadAction::new(icon::PLUS, "Add a fill")
         });
         let targets = self.paint_style_targets(scope);
-        let add = self.style_card(ui, "Fill", StyleSlot::Fills, &targets, action, |app, ui| {
-            if shown.is_mixed() {
-                app.mixed_paint_row(ui, PaintList::Fill);
-                return;
-            }
-            // Asked before the empty list is: an instance that removed every item still has ghosts.
-            let source = match scope {
-                PaintScope::Node(id) => app.source_list(id, |n| &n.paint().fills),
-                PaintScope::Selection => None,
-            };
-            if fills.is_empty() && source.as_ref().is_none_or(Vec::is_empty) {
-                ui::empty_note(ui, "No fill");
-                return;
-            }
-            let anchor = scope.anchor(app);
-            let states = source
-                .as_ref()
-                .map(|s| mastik_core::reset::item_states(s, fills));
-            let (mut remove, mut toggle, mut reset) = (None, None, None);
-            let carrying = app.carrying(PaintList::Fill, anchor);
-            let order = app.paint_order(ui, PaintList::Fill, anchor, fills.len());
-            let mut slots = paint::Slots::default();
-            for &index in &order {
-                let salt = ("fill-row", index);
-                let shown = app
-                    .session
-                    .doc
-                    .resolve_brush(anchor, &fills[index].brush)
-                    .into_owned();
-                let (out, rect) = carried_unit(ui, carrying == Some(index), salt, |ui| {
-                    app.paint_row(
-                        ui,
-                        RowCtx {
-                            id: anchor,
-                            slot: scope.slot(PaintList::Fill, index),
-                            visible: fills[index].visible,
-                            grip: Some((PaintList::Fill, index)),
-                            reorderable: fills.len() > 1,
-                            census: None,
-                            mixed: None,
-                            item: states.as_ref().map(|s| s[index]),
-                        },
-                        &shown,
-                    )
-                });
-                slots.push(rect.top(), rect.bottom());
-                remove = remove.or(out.remove.then_some(index));
-                toggle = toggle.or(out.toggle.then_some(index));
-                reset = reset.or(out.reset.then_some(index));
-            }
-            // The main's fills this instance removed, as ghost rows.
-            let mut restore = None;
-            let mut pushed = None;
-            for gone in source
-                .as_deref()
-                .map(|s| mastik_core::reset::removed_items(s, fills))
-                .unwrap_or_default()
-            {
-                let lead = super::super::component::GhostLead::Chip;
-                let label = paint::source_label(&app.session.doc, &gone.brush);
-                match super::super::component::ghost_row(ui, lead, &label) {
-                    Some(ui::ResetOrPush::Reset) => restore = Some(gone.id),
-                    Some(ui::ResetOrPush::Push) => pushed = Some(gone.id),
-                    None => {}
+        let add = self.style_card(
+            ui,
+            Card::Fill,
+            StyleSlot::Fills,
+            &targets,
+            action,
+            |app, ui| {
+                if shown.is_mixed() {
+                    app.mixed_paint_row(ui, PaintList::Fill);
+                    return;
                 }
-            }
-            if let (Some(item), PaintScope::Node(id)) = (pushed, scope) {
-                let list = Operation::SetFills {
-                    id,
-                    fills: Vec::new(),
+                // Asked before the empty list is: an instance that removed every item still has ghosts.
+                let source = match scope {
+                    PaintScope::Node(id) => app.source_list(id, |n| &n.paint().fills),
+                    PaintScope::Selection => None,
                 };
-                app.push_item_removal(id, &list, item);
-            }
-            if let Some((from, to)) = app.finish_paint_drag(ui, PaintList::Fill, anchor, slots) {
-                app.write_fill_list(scope, paint::reordered(fills, from, to));
-                let n = fills.len();
-                app.remap_paint_indices(anchor, PaintList::Fill, |i| {
-                    paint::reordered_index(n, from, to, i)
-                });
-            } else if let (Some(_), Some(src)) = (restore, source.as_deref()) {
-                // A ghost row's restore is the whole list back as the main has it.
-                app.past_rewrite(|app| app.write_fill_list(scope, src.to_vec()));
-            } else if let (Some(item), Some(src)) = (reset.map(|i| fills[i].id), source.as_deref())
-            {
-                let list = mastik_core::reset::reset_item(src, fills, item);
-                app.past_rewrite(|app| app.write_fill_list(scope, list));
-            } else if let Some(i) = toggle {
-                let mut next = fills.to_vec();
-                next[i].visible = !next[i].visible;
-                app.write_fill_list(scope, next);
-            } else if let Some(i) = remove {
-                let mut next = fills.to_vec();
-                next.remove(i);
-                app.write_fill_list(scope, next);
-                app.remap_paint_indices(anchor, PaintList::Fill, |j| paint::removed_index(i, j));
-            }
-        });
+                if fills.is_empty() && source.as_ref().is_none_or(Vec::is_empty) {
+                    ui::empty_note(ui, "No fill");
+                    return;
+                }
+                let anchor = scope.anchor(app);
+                let states = source
+                    .as_ref()
+                    .map(|s| mastik_core::reset::item_states(s, fills));
+                let (mut remove, mut toggle, mut reset) = (None, None, None);
+                let carrying = app.carrying(PaintList::Fill, anchor);
+                let order = app.paint_order(ui, PaintList::Fill, anchor, fills.len());
+                let mut slots = paint::Slots::default();
+                for &index in &order {
+                    let salt = ("fill-row", index);
+                    let shown = app
+                        .session
+                        .doc
+                        .resolve_brush(anchor, &fills[index].brush)
+                        .into_owned();
+                    let (out, rect) = carried_unit(ui, carrying == Some(index), salt, |ui| {
+                        app.paint_row(
+                            ui,
+                            RowCtx {
+                                id: anchor,
+                                slot: scope.slot(PaintList::Fill, index),
+                                visible: fills[index].visible,
+                                grip: Some((PaintList::Fill, index)),
+                                reorderable: fills.len() > 1,
+                                census: None,
+                                mixed: None,
+                                item: states.as_ref().map(|s| s[index]),
+                            },
+                            &shown,
+                        )
+                    });
+                    slots.push(rect.top(), rect.bottom());
+                    remove = remove.or(out.remove.then_some(index));
+                    toggle = toggle.or(out.toggle.then_some(index));
+                    reset = reset.or(out.reset.then_some(index));
+                }
+                // The main's fills this instance removed, as ghost rows.
+                let mut restore = None;
+                let mut pushed = None;
+                for gone in source
+                    .as_deref()
+                    .map(|s| mastik_core::reset::removed_items(s, fills))
+                    .unwrap_or_default()
+                {
+                    let lead = super::super::component::GhostLead::Chip;
+                    let label = paint::source_label(&app.session.doc, &gone.brush);
+                    match super::super::component::ghost_row(ui, lead, &label) {
+                        Some(ui::ResetOrPush::Reset) => restore = Some(gone.id),
+                        Some(ui::ResetOrPush::Push) => pushed = Some(gone.id),
+                        None => {}
+                    }
+                }
+                if let (Some(item), PaintScope::Node(id)) = (pushed, scope) {
+                    let list = Operation::SetFills {
+                        id,
+                        fills: Vec::new(),
+                    };
+                    app.push_item_removal(id, &list, item);
+                }
+                if let Some((from, to)) = app.finish_paint_drag(ui, PaintList::Fill, anchor, slots)
+                {
+                    app.write_fill_list(scope, paint::reordered(fills, from, to));
+                    let n = fills.len();
+                    app.remap_paint_indices(anchor, PaintList::Fill, |i| {
+                        paint::reordered_index(n, from, to, i)
+                    });
+                } else if let (Some(_), Some(src)) = (restore, source.as_deref()) {
+                    // A ghost row's restore is the whole list back as the main has it.
+                    app.past_rewrite(|app| app.write_fill_list(scope, src.to_vec()));
+                } else if let (Some(item), Some(src)) =
+                    (reset.map(|i| fills[i].id), source.as_deref())
+                {
+                    let list = mastik_core::reset::reset_item(src, fills, item);
+                    app.past_rewrite(|app| app.write_fill_list(scope, list));
+                } else if let Some(i) = toggle {
+                    let mut next = fills.to_vec();
+                    next[i].visible = !next[i].visible;
+                    app.write_fill_list(scope, next);
+                } else if let Some(i) = remove {
+                    let mut next = fills.to_vec();
+                    next.remove(i);
+                    app.write_fill_list(scope, next);
+                    app.remap_paint_indices(anchor, PaintList::Fill, |j| {
+                        paint::removed_index(i, j)
+                    });
+                }
+            },
+        );
         if add {
-            self.open_paint_panel("Fill");
+            self.open_paint_panel(Card::Fill);
             let mut next = fills.to_vec();
             // Over a selection every layer gets this one id, so a main and its
             // instance added to together share the item.
@@ -439,16 +450,11 @@ impl MastikApp {
     ///
     /// Asserted outright on a new subject and on the empty/non-empty transition
     /// otherwise, so a hand toggle within one selection wins.
-    pub(in crate::panels) fn sync_paint_collapse(
-        &mut self,
-        title: &'static str,
-        empty: bool,
-        fresh: bool,
-    ) {
+    pub(in crate::panels) fn sync_paint_collapse(&mut self, card: Card, empty: bool, fresh: bool) {
         sync_paint_collapse(
             &mut self.collapsed_panels,
             &mut self.paint_auto_collapsed,
-            title,
+            card.title(),
             empty,
             fresh,
         );
@@ -474,11 +480,11 @@ impl MastikApp {
         true
     }
     /// Open a paint panel because a `+` just put something in it.
-    pub(in crate::panels) fn open_paint_panel(&mut self, title: &'static str) {
+    pub(in crate::panels) fn open_paint_panel(&mut self, card: Card) {
         open_paint_panel(
             &mut self.collapsed_panels,
             &mut self.paint_auto_collapsed,
-            title,
+            card.title(),
         );
     }
     /// What the Stroke panel is showing for a scope: the layer's own list, the one

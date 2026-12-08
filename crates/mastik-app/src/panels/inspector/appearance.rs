@@ -723,7 +723,16 @@ impl MastikApp {
             strong: !at_default,
             tooltip: &tooltip,
         };
-        let clicks = self.panel_full(ui, "Appearance", None, None, None, false, Some(drop), body);
+        let clicks = self.panel_full(
+            ui,
+            Card::Appearance,
+            None,
+            None,
+            None,
+            false,
+            Some(drop),
+            body,
+        );
         self.blend_menu(ui, targets, shared, clicks);
     }
 

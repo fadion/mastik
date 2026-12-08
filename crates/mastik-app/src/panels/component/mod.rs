@@ -19,6 +19,7 @@
 //! **The main's glyph is the filled hexagon**, painted by `ui::paint_hexagon_filled`;
 //! a main's and a variant's face carry it, an instance's the outline one.
 
+use super::Card;
 use super::inspector::{PAINT_CHIP, PAINT_CHIP_GAP};
 use super::overrides::OverrideMark;
 use crate::app::MastikApp;
@@ -451,7 +452,7 @@ impl MastikApp {
                 let set = *set;
                 // The set's variant count sits in the card's title, *Variants 4*.
                 let n = mastik_core::variant::variants(&self.session.doc, set).len();
-                self.panel_head(ui, "Variants", Some(n), None, None, |app, ui| {
+                self.panel_head(ui, Card::Variants, Some(n), None, None, |app, ui| {
                     app.set_body(ui, set)
                 });
             }
@@ -459,7 +460,7 @@ impl MastikApp {
             | Face::Variant { .. }
             | Face::Instance { .. }
             | Face::Instances { .. } => {
-                self.panel(ui, "Component", None, |app, ui| match &face {
+                self.panel(ui, Card::Component, None, |app, ui| match &face {
                     Face::Main { name, instances } => {
                         if name_line(ui, None, name, Some(*instances)) {
                             act = Some(Act::SelectAllInstances);

@@ -952,7 +952,10 @@ fn resetting_a_copys_photo_fill_takes_its_credit() {
     ])));
     f.app.session.selection.set_one(f.ir);
     f.app.gather_card_overrides();
-    let (_, ops) = f.app.card_override("Fill").expect("the fill is overridden");
+    let (_, ops) = f
+        .app
+        .card_override(Card::Fill)
+        .expect("the fill is overridden");
     let tx = Transaction(ops.to_vec());
     assert!(f.app.session.commit(tx));
     assert_eq!(
@@ -1018,7 +1021,10 @@ fn resetting_a_replaced_copy_fill_brings_the_mains_credit_back() {
     ])));
     f.app.session.selection.set_one(f.ir);
     f.app.gather_card_overrides();
-    let (_, ops) = f.app.card_override("Fill").expect("the fill is overridden");
+    let (_, ops) = f
+        .app
+        .card_override(Card::Fill)
+        .expect("the fill is overridden");
     assert!(f.app.session.commit(Transaction(ops.to_vec())));
     assert_eq!(
         f.app.session.doc.get(f.ir).unwrap().credit(),
@@ -5242,7 +5248,10 @@ fn a_reset_over_two_instances_resets_both() {
     let opacity = |app: &MastikApp, id| app.session.doc.get(id).unwrap().opacity();
     f.app.session.selection.set(vec![f.i, second]);
     f.app.gather_card_overrides();
-    let (n, ops) = f.app.card_override("Appearance").expect("a header count");
+    let (n, ops) = f
+        .app
+        .card_override(Card::Appearance)
+        .expect("a header count");
     assert_eq!(n, 2, "both counted");
     let header = Transaction(ops.to_vec());
     let field = f

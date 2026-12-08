@@ -7,6 +7,8 @@
 mod annotation;
 pub(crate) mod bind_others;
 pub(crate) mod binding;
+mod card;
+pub(crate) use card::Card;
 mod chart;
 mod chart_picture;
 mod clock;

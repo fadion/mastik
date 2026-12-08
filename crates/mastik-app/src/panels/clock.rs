@@ -68,7 +68,7 @@ impl MastikApp {
             )
         };
         let mut next: Option<(InstanceClock, &'static str)> = None;
-        let reset = self.panel(ui, "Motion", Some(action), |app, ui| {
+        let reset = self.panel(ui, super::Card::Motion, Some(action), |app, ui| {
             let w = ui.available_width();
             let set_name = mastik_core::variant::set_of(&app.session.doc, shown)
                 .and_then(|s| app.session.doc.get(s))

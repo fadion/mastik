@@ -40,7 +40,7 @@ impl MastikApp {
     /// Over several instances a card counts and resets every one of them.
     pub(crate) fn gather_card_overrides(&mut self) {
         let doc = &self.session.doc;
-        let mut cards: Vec<(&'static str, usize, Vec<Operation>)> = Vec::new();
+        let mut cards: Vec<(Card, usize, Vec<Operation>)> = Vec::new();
         let mut fields = Vec::new();
         for id in self.session.selection.ids() {
             let overrides = mastik_core::reset::overrides(doc, *id);
@@ -58,19 +58,19 @@ impl MastikApp {
                     }
                     _ => false,
                 };
-                let title = match photo_credit {
-                    true => Some("Fill"),
+                let card = match photo_credit {
+                    true => Some(Card::Fill),
                     false => card_of(&o.reset),
                 };
-                let Some(title) = title else {
+                let Some(card) = card else {
                     continue;
                 };
-                match cards.iter_mut().find(|(t, ..)| *t == title) {
+                match cards.iter_mut().find(|(c, ..)| *c == card) {
                     Some((_, n, ops)) => {
                         *n += o.units;
                         ops.push(o.reset);
                     }
-                    None => cards.push((title, o.units, vec![o.reset])),
+                    None => cards.push((card, o.units, vec![o.reset])),
                 }
             }
         }
@@ -80,7 +80,7 @@ impl MastikApp {
         // (`propagate::is_placement`), written back unchanged. And only a node whose
         // ops **place** it: a pivot alone moves nothing. The append is
         // `placement_stated`'s.
-        if let Some((_, _, ops)) = cards.iter_mut().find(|(t, ..)| *t == "Transform") {
+        if let Some((_, _, ops)) = cards.iter_mut().find(|(c, ..)| *c == Card::Transform) {
             *ops = mastik_core::reset::placement_stated(doc, Transaction(std::mem::take(ops))).0;
         }
         self.card_overrides = cards;
@@ -215,31 +215,31 @@ impl MastikApp {
         })
     }
 
-    /// The overrides `title`'s header shows, if it has any.
-    pub(crate) fn card_override(&self, title: &str) -> Option<(usize, &[Operation])> {
+    /// The overrides `card`'s header shows, if it has any.
+    pub(crate) fn card_override(&self, card: Card) -> Option<(usize, &[Operation])> {
         self.card_overrides
             .iter()
-            .find(|(t, ..)| *t == title)
+            .find(|(c, ..)| *c == card)
             .map(|(_, n, ops)| (*n, ops.as_slice()))
     }
 }
 
-/// The inspector card that shows the field `op` writes, by title, or `None` for a
+/// The inspector card that shows the field `op` writes, or `None` for a
 /// field no card header owns (the identity card's name, visibility and annotation, a path's
 /// or boolean's shape, the text's content and rail, the mask flag, the fill rule).
 /// Wildcard-free on the operation, so a new field operation is placed here by
 /// whoever adds it.
-fn card_of(op: &Operation) -> Option<&'static str> {
+fn card_of(op: &Operation) -> Option<Card> {
     use Operation as O;
     use mastik_core::GeometryPatch as G;
     match op {
         // A width's or a height's binding is the W or H field's.
-        O::SetTransform { .. } | O::SetPivot { .. } | O::SetSizeVars { .. } => Some("Transform"),
+        O::SetTransform { .. } | O::SetPivot { .. } | O::SetSizeVars { .. } => Some(Card::Transform),
         // A content's or a family's binding is the Type card's Content or family
         // row.
-        O::SetTextVars { .. } => Some("Type"),
+        O::SetTextVars { .. } => Some(Card::Type),
         O::SetGeometry { geometry, .. } => match geometry {
-            G::Size(_) | G::LineEnd(_) => Some("Transform"),
+            G::Size(_) | G::LineEnd(_) => Some(Card::Transform),
             G::CornerRadius(_)
             | G::CornerRadii(_)
             | G::CornerSmoothing(_)
@@ -247,8 +247,8 @@ fn card_of(op: &Operation) -> Option<&'static str> {
             | G::InnerRatio(_)
             | G::Turns(_)
             | G::Sweep(_)
-            | G::Arc(_) => Some("Appearance"),
-            G::TextSizing(_) => Some("Type"),
+            | G::Arc(_) => Some(Card::Appearance),
+            G::TextSizing(_) => Some(Card::Type),
             G::Path { .. }
             | G::TextPath(_)
             | G::TextPathFlip(_)
@@ -261,26 +261,26 @@ fn card_of(op: &Operation) -> Option<&'static str> {
         | O::SetBlend { .. }
         | O::SetClip { .. }
         | O::SetFillHiddenInExport { .. }
-        | O::SetCornerVars { .. } => Some("Appearance"),
-        O::SetMaskMode { .. } | O::SetMaskInverted { .. } => Some("Mask"),
+        | O::SetCornerVars { .. } => Some(Card::Appearance),
+        O::SetMaskMode { .. } | O::SetMaskInverted { .. } => Some(Card::Mask),
         // A card's style is that card's: *Reset fill* restores the main's style
         // with the main's list.
-        O::SetFills { .. } | O::SetFillStyle { .. } => Some("Fill"),
+        O::SetFills { .. } | O::SetFillStyle { .. } => Some(Card::Fill),
         // The brush row heads the Stroke section.
-        O::SetStrokes { .. } | O::SetStrokeStyle { .. } | O::SetBrush { .. } => Some("Stroke"),
-        O::SetEffects { .. } | O::SetEffectsStyle { .. } => Some("Effects"),
-        O::SetExports { .. } => Some("Export"),
-        O::SetLayoutGrids { .. } => Some("Layout grid"),
-        O::SetInsets { .. } => Some("Position"),
-        O::SetLayoutItem { .. } => Some("Item"),
+        O::SetStrokes { .. } | O::SetStrokeStyle { .. } | O::SetBrush { .. } => Some(Card::Stroke),
+        O::SetEffects { .. } | O::SetEffectsStyle { .. } => Some(Card::Effects),
+        O::SetExports { .. } => Some(Card::Export),
+        O::SetLayoutGrids { .. } => Some(Card::LayoutGrid),
+        O::SetInsets { .. } => Some(Card::Position),
+        O::SetLayoutItem { .. } => Some(Card::Item),
         // A gap's or a padding's binding, and the style, are the Container card's.
         O::SetDisplay { .. } | O::SetSpacingVars { .. } | O::SetLayoutStyle { .. } => {
-            Some("Container")
+            Some(Card::Container)
         }
         O::SetTextStyle { .. }
         | O::SetParagraphStyle { .. }
         | O::SetBlockStyle { .. }
-        | O::SetTypeStyle { .. } => Some("Type"),
+        | O::SetTypeStyle { .. } => Some(Card::Type),
         // The annotation is the identity card's last row.
         O::SetName { .. }
         | O::SetNote { .. }
@@ -367,10 +367,10 @@ fn card_of(op: &Operation) -> Option<&'static str> {
         | O::SetScriptSource { .. }
         | O::SetPlayExport { .. } => None,
         // Prototype mode's cards.
-        O::SetReactions { .. } => Some("Interactions"),
-        O::SetPlay { .. } => Some("Prototype"),
+        O::SetReactions { .. } => Some(Card::Interactions),
+        O::SetPlay { .. } => Some(Card::Prototype),
         // Motion mode's card; a timeline is the main's own, never a copy's field.
-        O::SetTracks { .. } | O::SetClock { .. } => Some("Motion"),
+        O::SetTracks { .. } | O::SetClock { .. } => Some(Card::Motion),
         O::SetTimeline { .. } => None,
     }
 }

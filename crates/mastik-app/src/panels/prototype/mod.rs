@@ -6,7 +6,7 @@
 use super::inspector::{FRAME_PRESETS, carried_unit, identity_card, identity_glyph};
 use super::paint::{self, PaintSlot};
 use super::proto_picture::{self as pic, Gesture};
-use super::{ClickAway, binding, component, dismissed_by_click, press_began_away};
+use super::{Card, ClickAway, binding, component, dismissed_by_click, press_began_away};
 use crate::app::MastikApp;
 use crate::gesture::Drag;
 use crate::theme::{self, color, icon};
@@ -470,7 +470,7 @@ impl MastikApp {
         if rows.is_empty() {
             return;
         }
-        self.panel(ui, "Interaction states", None, |_, ui| {
+        self.panel(ui, Card::InteractionStates, None, |_, ui| {
             for (state, value) in &rows {
                 let w = ui.available_width();
                 let rect = ui
@@ -4481,24 +4481,27 @@ mod tests {
         let mut f = fixture(&ctx);
         f.app.session.selection.set_one(f.home);
         draw(&mut f.app, &ctx);
-        assert!(f.app.cards_drawn.contains(&"Fill"), "fixture: design mode");
-        assert!(!f.app.cards_drawn.contains(&"Interactions"));
+        assert!(
+            f.app.cards_drawn.contains(&Card::Fill),
+            "fixture: design mode"
+        );
+        assert!(!f.app.cards_drawn.contains(&Card::Interactions));
         f.app
             .set_view_switch(crate::input::ViewSwitch::PrototypeMode, true);
         f.app.cards_drawn.clear();
         draw(&mut f.app, &ctx);
-        assert!(f.app.cards_drawn.contains(&"Interactions"));
+        assert!(f.app.cards_drawn.contains(&Card::Interactions));
         assert!(
-            f.app.cards_drawn.contains(&"Prototype"),
+            f.app.cards_drawn.contains(&Card::Prototype),
             "a frame's scroll and overlay"
         );
-        assert!(!f.app.cards_drawn.contains(&"Fill"));
+        assert!(!f.app.cards_drawn.contains(&Card::Fill));
         f.app.session.selection.clear();
         f.app.cards_drawn.clear();
         draw(&mut f.app, &ctx);
-        assert!(f.app.cards_drawn.contains(&"Flows"), "the page's flows");
+        assert!(f.app.cards_drawn.contains(&Card::Flows), "the page's flows");
         assert!(
-            f.app.cards_drawn.contains(&"Prototype"),
+            f.app.cards_drawn.contains(&Card::Prototype),
             "the page's Prototype card"
         );
     }
@@ -4736,7 +4739,7 @@ mod tests {
             "the reaction's row wears the dot"
         );
         assert_eq!(
-            f.app.card_override("Interactions").map(|(n, _)| n),
+            f.app.card_override(Card::Interactions).map(|(n, _)| n),
             Some(1),
             "the card counts it"
         );

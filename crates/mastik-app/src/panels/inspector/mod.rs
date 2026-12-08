@@ -10,6 +10,7 @@
 //!
 //! Each section is its own collapsible floating card; collapse state is keyed
 //! by panel title and survives selection changes.
+use super::card::Card;
 #[cfg(test)]
 use super::image::{CropAspect, CropShape, IMAGE_CARD_GAP};
 use super::layout::SizeMode;
@@ -834,7 +835,7 @@ impl MastikApp {
     /// layer gets.
     fn inspector_guide(&mut self, ui: &mut egui::Ui, guides: &[mastik_core::Guide]) {
         self.guide_header(ui, guides);
-        self.panel(ui, "Transform", None, |app, ui| {
+        self.panel(ui, Card::Transform, None, |app, ui| {
             app.guide_position_fields(ui, guides);
         });
         let default = self.prefs.canvas.guide_colour;
@@ -1096,7 +1097,7 @@ impl MastikApp {
         let mut select: Option<Vec<NodeId>> = None;
         self.panel_head(
             ui,
-            "Missing fonts",
+            Card::MissingFonts,
             Some(missing.len()),
             None,
             None,
@@ -1188,7 +1189,7 @@ impl MastikApp {
         reset: impl FnOnce() -> Transaction,
     ) {
         let anchor = ui.cursor().min;
-        self.panel(ui, "Appearance", None, |app, ui| {
+        self.panel(ui, Card::Appearance, None, |app, ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                 let row = egui::vec2(
@@ -1503,7 +1504,7 @@ impl MastikApp {
             })
             .unwrap_or(Point::ZERO);
         let enabled = !selected.is_empty();
-        self.panel(ui, "Transform", None, |app, ui| {
+        self.panel(ui, Card::Transform, None, |app, ui| {
             let fw = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
             let row = egui::vec2(fw, ui::CONTROL_H);
             ui.add_enabled_ui(enabled, |ui| {
@@ -1624,7 +1625,7 @@ impl MastikApp {
         let scope = (!picked.is_empty()).then_some(picked);
         let radius0 = self.corner_radius_of(id, scope.as_deref());
         let marks = self.appearance_marks(id);
-        self.panel(ui, "Appearance", None, |app, ui| {
+        self.panel(ui, Card::Appearance, None, |app, ui| {
             let smoothing = app.corner_smoothing_open.contains(&id);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
@@ -2582,7 +2583,7 @@ impl MastikApp {
         let mut reset = false;
         let mut invert = false;
         let mut invert_reset = false;
-        self.panel(ui, "Mask", None, |_app, ui| {
+        self.panel(ui, Card::Mask, None, |_app, ui| {
             ui::combo_height(ui);
             ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
             let label = match shared {
@@ -3011,20 +3012,20 @@ impl MastikApp {
         }
     }
     // --- panels -----------------------------------------------------------
-    /// A floating, collapsible panel. `title` doubles as the collapse key, so
-    /// the state survives changing selection. Returns whether the header's
-    /// action icon was clicked.
+    /// A floating, collapsible panel headed by `card`'s title. `card` doubles as
+    /// the collapse key, so the state survives changing selection. Returns whether
+    /// the header's action icon was clicked.
     ///
     /// Open, the header row is the toggle target ([`ui::section_head`]); collapsed,
     /// the whole card is. Never both, or one click would toggle twice.
     pub(crate) fn panel(
         &mut self,
         ui: &mut egui::Ui,
-        title: &'static str,
+        card: Card,
         action: Option<ui::HeadAction>,
         body: impl FnOnce(&mut Self, &mut egui::Ui),
     ) -> bool {
-        self.panel_badged(ui, title, action, None, body)
+        self.panel_badged(ui, card, action, None, body)
     }
 
     /// [`Self::panel`] with a badge in its header (`ui::section_head_badged`) —
@@ -3032,27 +3033,27 @@ impl MastikApp {
     pub(super) fn panel_badged(
         &mut self,
         ui: &mut egui::Ui,
-        title: &'static str,
+        card: Card,
         action: Option<ui::HeadAction>,
         badge: Option<&str>,
         body: impl FnOnce(&mut Self, &mut egui::Ui),
     ) -> bool {
-        self.panel_head(ui, title, None, action, badge, body).acted
+        self.panel_head(ui, card, None, action, badge, body).acted
     }
 
     /// [`Self::panel_badged`], answering with the whole of the header's clicks (for a
     /// header `+` that opens a menu) and with `size`, a count after the title
-    /// (*Variants 4*). The title alone stays the card's key.
+    /// (*Variants 4*). The card alone stays the key.
     pub(super) fn panel_head(
         &mut self,
         ui: &mut egui::Ui,
-        title: &'static str,
+        card: Card,
         size: Option<usize>,
         action: Option<ui::HeadAction>,
         badge: Option<&str>,
         body: impl FnOnce(&mut Self, &mut egui::Ui),
     ) -> ui::HeadClicks {
-        self.panel_full(ui, title, size, action, badge, false, None, body)
+        self.panel_full(ui, card, size, action, badge, false, None, body)
     }
 
     /// [`Self::panel_head`] with a `⋯` after the action icon when `more` — a
@@ -3062,7 +3063,7 @@ impl MastikApp {
     pub(super) fn panel_full(
         &mut self,
         ui: &mut egui::Ui,
-        title: &'static str,
+        card: Card,
         size: Option<usize>,
         action: Option<ui::HeadAction>,
         badge: Option<&str>,
@@ -3070,14 +3071,15 @@ impl MastikApp {
         drop: Option<ui::HeadDrop<'_>>,
         body: impl FnOnce(&mut Self, &mut egui::Ui),
     ) -> ui::HeadClicks {
+        let title = card.title();
         let shown = match size {
             Some(n) => format!("{title} {n}"),
             None => title.to_string(),
         };
         // What the palette's *Show ‹card›* rows read next frame.
-        self.cards_drawn.push(title);
-        self.cards_seen.insert(title);
-        let reveal = self.reveal_card == Some(title);
+        self.cards_drawn.push(card);
+        self.cards_seen.insert(card);
+        let reveal = self.reveal_card == Some(card);
         if reveal {
             open_paint_panel(
                 &mut self.collapsed_panels,
@@ -3087,7 +3089,7 @@ impl MastikApp {
         }
         let open = !self.collapsed_panels.contains(title);
         let (count, resets) = self
-            .card_override(title)
+            .card_override(card)
             .map(|(n, ops)| (n, ops.to_vec()))
             .unwrap_or_default();
         let reset_label = format!("Reset {}", title.to_lowercase());
@@ -3112,7 +3114,7 @@ impl MastikApp {
                 })
             })
             .inner;
-        if title == "Transform" {
+        if card == Card::Transform {
             self.transform_card = Some(card_rect);
         }
         if reveal {
@@ -8355,7 +8357,7 @@ mod rhythm_tests {
                 GridAdd::Append(seed) => app.append_grid(&subjects, seed),
                 GridAdd::Write(seed) => app.write_grids(&subjects, &[seed]),
             }
-            app.open_paint_panel("Layout grid");
+            app.open_paint_panel(Card::LayoutGrid);
         }
         let collapsed = app.collapsed_panels.contains("Layout grid");
         (said, collapsed)

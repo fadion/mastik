@@ -108,7 +108,7 @@ impl MastikApp {
             None => "The outline this layer travels; its keys say how far",
         };
         let mut next: Option<(Option<(NodeId, bool)>, &'static str)> = None;
-        self.panel(ui, "Motion path", None, |_, ui| {
+        self.panel(ui, crate::panels::Card::MotionPath, None, |_, ui| {
             let w = ui.available_width();
             ui::labelled(ui, "Path", |ui| {
                 ui::disable_unless(ui, card.combo_live(), |ui| {

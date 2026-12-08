@@ -220,7 +220,7 @@ impl MastikApp {
         let live = subject.partial;
         self.style_card_live(
             ui,
-            "Type",
+            super::Card::Type,
             StyleSlot::Text,
             &targets,
             None,

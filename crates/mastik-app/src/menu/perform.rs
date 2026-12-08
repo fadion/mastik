@@ -423,7 +423,7 @@ impl MastikApp {
                         .info(format!("Cleared {}", crate::ui::count(n, "guide")));
                 }
             }
-            Item::ShowCard(title) => self.reveal_card = Some(title),
+            Item::ShowCard(card) => self.reveal_card = Some(card),
             // Straight to the keymap's own verb: the rows whose run is their chord's
             // `Action`, then the app verbs.
             Item::Cut

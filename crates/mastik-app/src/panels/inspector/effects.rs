@@ -259,7 +259,11 @@ impl MastikApp {
             [one] => self.has_ghosts(Some(*one), |n| n.effects()),
             _ => false,
         };
-        self.sync_paint_collapse("Effects", !mixed && effects.is_empty() && !ghosts, fresh);
+        self.sync_paint_collapse(
+            Card::Effects,
+            !mixed && effects.is_empty() && !ghosts,
+            fresh,
+        );
         let mut out = EffectRowOut::default();
         let mut acted: Option<usize> = None;
         let mut reorder: Option<(usize, usize)> = None;
@@ -279,7 +283,7 @@ impl MastikApp {
         });
         let add = self.style_card(
             ui,
-            "Effects",
+            Card::Effects,
             StyleSlot::Effects,
             subjects,
             action,
@@ -372,7 +376,7 @@ impl MastikApp {
             },
         );
         if add {
-            self.open_paint_panel("Effects");
+            self.open_paint_panel(Card::Effects);
             let [drop, ..] = EffectKind::all_defaults();
             // Over a disagreement `effects` is empty, so this append is the
             // replacement.

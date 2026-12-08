@@ -146,7 +146,7 @@ impl MastikApp {
         }
         let mut next: Option<(LayerPlay, &'static str)> = None;
         let mut select = None;
-        self.panel(ui, "Prototype", None, |app, ui| {
+        self.panel(ui, Card::Prototype, None, |app, ui| {
             let w = ui.available_width();
             let tab = app.tabs.active;
             let lit = app

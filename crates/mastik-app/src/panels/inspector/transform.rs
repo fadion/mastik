@@ -234,7 +234,7 @@ impl MastikApp {
         let members =
             mastik_core::build::outermost(&self.session.doc, self.session.selection.ids());
         let laid_out = laid_out_xy(&self.session.doc, &members);
-        let toggled = self.panel(ui, "Transform", Some(action), |app, ui| {
+        let toggled = self.panel(ui, Card::Transform, Some(action), |app, ui| {
             let fw = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
             let row = egui::vec2(fw, ui::CONTROL_H);
             let xy = ui::disable_unless(ui, laid_out.is_none(), |ui| {
@@ -1082,7 +1082,7 @@ impl MastikApp {
             .map(|b| Point::new(b.x0, b.y0))
             .unwrap_or(Point::ZERO);
         let marks = self.transform_marks(id, world, box_min);
-        let toggled = self.panel(ui, "Transform", Some(action), |app, ui| {
+        let toggled = self.panel(ui, Card::Transform, Some(action), |app, ui| {
             let fw = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
             // The world basis with translation stripped.
             let basis = [world[0], world[1], world[2], world[3], 0.0, 0.0];
