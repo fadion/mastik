@@ -8,7 +8,7 @@
 //! layer clipped to the frame's box and faded by the layer's opacity, over the
 //! layer's backdrop.
 
-use crate::renderer::{RenderOverrides, Viewport};
+use crate::overrides::{RenderOverrides, Viewport};
 use crate::scene::{self, ClipRule, ScenePainter};
 use kurbo::{Affine, Rect, Shape};
 use mastik_core::{Brush, Document, Resolved};

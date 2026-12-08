@@ -9,7 +9,7 @@
 use crate::color;
 use crate::fx_gpu::{self, FxPipelines, FxPool};
 use crate::images::ImageStore;
-use crate::renderer::{RenderOverrides, Viewport};
+use crate::overrides::{RenderOverrides, Viewport};
 use crate::scene::{self, ClipRule, ScenePainter, StrokePaint, TextRun};
 use kurbo::Shape;
 use kurbo::{Affine, BezPath, Rect, Stroke};

@@ -15,7 +15,7 @@
 //!   only when the node isolates (`BlendMode::isolates`) or is a top-level frame
 //!   holding a blended layer.
 
-use crate::renderer::{GhostNode, RenderOverrides, Slot, Viewport};
+use crate::overrides::{GhostNode, RenderOverrides, Slot, Viewport};
 use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
 use mastik_core::Brush;
 use mastik_core::text::{Glyph as TextGlyph, TextLayout};

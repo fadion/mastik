@@ -15,7 +15,7 @@
 
 use crate::color;
 use crate::images::ImageStore;
-use crate::renderer::{RenderOverrides, Viewport};
+use crate::overrides::{RenderOverrides, Viewport};
 use crate::scene::{self, ClipRule, ScenePainter, StrokePaint, TextRun};
 use kurbo::{Affine, BezPath, Rect, Shape, Stroke};
 use mastik_core::peniko::{

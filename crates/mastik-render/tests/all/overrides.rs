@@ -1851,7 +1851,7 @@ fn a_ghost_evaluates_a_boolean_inside_a_boolean() {
 /// **Dragging an operand of the *inner* boolean re-evaluates the outer one too,
 /// and in the right order.**
 ///
-/// §15 D461. `renderer::reevaluate_booleans` counted its sort
+/// §15 D461. `RenderOverrides::reevaluate_booleans` counted its sort
 /// key **upward from the seed**, so a boolean nearer the root carried the larger
 /// number and `Reverse` evaluated the **outermost** first — the opposite of the
 /// rule its own comment states. Measured in release on `Subtract(Union(r1, r2),

@@ -17,14 +17,15 @@ pub mod cpu;
 pub mod effects;
 /// The effect passes as compute shaders — `effects` ported, not reinvented.
 pub mod fx_gpu;
+mod ghost;
 pub mod gpu;
 pub mod grid_ink;
 pub mod images;
 pub mod mesh;
 mod outline_only;
+pub mod overrides;
 /// A prototype's play `Scene` drawn through the scene walk.
 pub mod play;
-pub mod renderer;
 pub mod scene;
 mod tight_stroke;
 pub mod video;
@@ -33,13 +34,11 @@ pub mod vision;
 pub use cpu::{
     MAX_RASTER_SIDE, PlayRaster, VelloCpuRenderer, rasterize_glyph_run, rasterize_paths,
 };
+pub use ghost::{ghost_as_drawn, ghost_posed};
 pub use gpu::VelloGpuRenderer;
 pub use images::{
     ADJUSTED_BYTES, DECODED_BYTES, DecodeError, HISTOGRAM_BINS, ImageStore, PREVIEW_EDGE, Pixels,
     THUMB_BASE, ThumbKey, tone_histograms,
 };
-pub use renderer::{
-    Ghost, GhostNode, NodeOverride, PreviewBrush, RenderOverrides, Viewport, ghost_as_drawn,
-    ghost_posed,
-};
+pub use overrides::{Ghost, GhostNode, NodeOverride, PreviewBrush, RenderOverrides, Viewport};
 pub use scene::{ScenePainter, StrokePaint, TextRun};
