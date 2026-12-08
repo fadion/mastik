@@ -848,7 +848,7 @@ pub struct MastikApp {
     /// What each library document holds, read in the background for search
     /// inside documents and the cards' page counts (`crate::library::index`).
     pub(crate) index: crate::library::index::ContentIndex,
-    /// The library's Settings modal draft while it is up, separate from [`Self::settings`];
+    /// The library's Settings modal draft while it is up, separate from [`Modals::settings`];
     /// Save applies it.
     pub(crate) library_settings: Option<crate::panels::dashboard::LibrarySettings>,
     /// What the last library migration left behind, with both roots so the modal can

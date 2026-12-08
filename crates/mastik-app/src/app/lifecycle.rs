@@ -989,7 +989,7 @@ impl MastikApp {
 
     /// The in-app confirmation shown after a cancelled close of the window, listing
     /// every tab with unsaved changes, or of the tabs being closed
-    /// ([`Self::closing_tabs`]).
+    /// ([`Modals::closing_tabs`](super::Modals::closing_tabs)).
     pub(super) fn close_confirmation(&mut self, ctx: &egui::Context) {
         if !self.modals.confirming_close && self.modals.closing_tabs.is_empty() {
             return;

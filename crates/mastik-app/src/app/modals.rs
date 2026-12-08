@@ -91,6 +91,9 @@ impl Modals {
 mod tests {
     use crate::app::MastikApp;
 
+    /// A case's name and how it raises its modal.
+    type Case = (&'static str, fn(&mut MastikApp, &egui::Context));
+
     /// Each `Modals` field alone arms `modal_is_up`; the untouched app is the control.
     /// The fields whose cards need a document fixture of their own (the play
     /// disclosure, prototype export, value delete, tokens, chart import, trace and
@@ -101,7 +104,7 @@ mod tests {
     fn every_modals_field_arms_modal_is_up() {
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
-        let cases: [(&str, fn(&mut MastikApp, &egui::Context)); 9] = [
+        let cases: [Case; 9] = [
             ("settings", |a, ctx| a.toggle_settings(ctx, None)),
             ("confirming_close", |a, _| a.modals.confirming_close = true),
             ("closing_tabs", |a, _| {
