@@ -53,9 +53,9 @@ mod read;
 mod script;
 mod structure;
 mod style;
+mod subtree;
 mod tables;
 mod text;
-mod tree;
 mod variable;
 
 use boolean::*;
@@ -70,7 +70,7 @@ use prototype::*;
 use read::*;
 use structure::*;
 use style::*;
-use tree::*;
+use subtree::*;
 use variable::*;
 
 pub use crate::keying::design_breaks;
@@ -82,8 +82,8 @@ pub use page::GuideIn;
 pub use read::{grids_value, guides_value, play_value, reactions_value, shorten};
 pub use script::{ScriptError, run_script, substitute};
 pub use style::StyleInput;
+pub use subtree::{Tree, TreeBinding, tree, tree_to};
 pub use tables::{find_table, moved_onto, readers, readers_words};
-pub use tree::{Tree, TreeBinding, tree, tree_to};
 
 /// What a parameter takes, for checking an argument before a verb runs and for
 /// describing the verb to a caller (an MCP schema, Command Mode's completion).
