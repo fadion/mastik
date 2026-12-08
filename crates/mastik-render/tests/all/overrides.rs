@@ -975,6 +975,66 @@ fn a_dropped_luminance_mask_previews_by_luminance() {
     assert_preview_matches_commit(&doc, &tx, "a copy with a luminance mask");
 }
 
+/// Masks and ghosts both ways round preview as they commit: a copy of a frame
+/// whose group masks a shadowed rect, by alpha and by shape, and a copy of the
+/// rect dropped into the original frame's masked run.
+/// flip: `paint_ghost` never keeping its ink mask (`alpha_ghost` left `None`) →
+/// fails at "a copy of a frame with an alpha mask"; the walk closing the mask
+/// run before a ghost slot rather than reopening it → fails at "a copy dropped
+/// under a mask".
+#[test]
+fn a_masked_ghost_previews_as_its_commit() {
+    let f = fixture();
+    let mut ids = IdSource::new(0xC3FF);
+    let masked = |mode: mastik_core::MaskMode| {
+        let mut doc = f.doc.clone();
+        doc.apply(&Transaction(vec![
+            Operation::SetMask {
+                id: f.group,
+                mask: true,
+            },
+            Operation::SetMaskMode { id: f.group, mode },
+            Operation::SetFills {
+                id: f.inner,
+                fills: keyed_by_position([Fill {
+                    brush: Brush::Solid(Color::from_rgba8(0, 0, 0, 180)).into(),
+                    visible: true,
+                }]),
+            },
+            Operation::SetEffects {
+                id: f.rect,
+                effects: keyed_by_position([big_shadow()]),
+            },
+        ]))
+        .unwrap();
+        doc
+    };
+    for (what, mode) in [
+        (
+            "a copy of a frame with an alpha mask",
+            mastik_core::MaskMode::Alpha,
+        ),
+        (
+            "a copy of a frame with a shape mask",
+            mastik_core::MaskMode::Shape,
+        ),
+    ] {
+        let doc = masked(mode);
+        let end = doc.get(f.root).unwrap().children().len();
+        let tx = drop_copy(&doc, &mut ids, f.artboard, f.root, end, (900.0, 0.0));
+        let calls = record(&doc, &Resolved::rebuild(&doc), &RenderOverrides::default());
+        assert_eq!(
+            calls.contains(&Call::MaskPush),
+            mode == mastik_core::MaskMode::Alpha,
+            "fixture: {what} draws its mask as the mode says"
+        );
+        assert_preview_matches_commit(&doc, &tx, what);
+    }
+    let doc = masked(mastik_core::MaskMode::Alpha);
+    let tx = drop_copy(&doc, &mut ids, f.rect, f.artboard, 1, (0.0, 200.0));
+    assert_preview_matches_commit(&doc, &tx, "a copy dropped under a mask");
+}
+
 /// A subtree whose ids the document already holds is not a copy of anything —
 /// `apply` would reject it, so the preview must too.
 #[test]
@@ -2926,6 +2986,113 @@ fn a_ghost_of_a_shadowed_stroked_shape_reserves_the_strokes_reach() {
         },
     ]);
     assert_preview_matches_commit(&f.doc, &tx, "dropping a copy of a shadowed stroked rect");
+}
+
+/// The transaction that drops a copy of `of` into `parent` at `index`, `by` away
+/// from the original: what an Alt-drag or a paste previews as a ghost.
+fn drop_copy(
+    doc: &Document,
+    ids: &mut IdSource,
+    of: NodeId,
+    parent: NodeId,
+    index: usize,
+    by: (f64, f64),
+) -> Transaction {
+    let template = doc.capture_subtree(of).expect("capture the layer");
+    let (nodes, new_root) = mastik_core::remap_subtree(&template, ids).expect("remap");
+    let base = nodes
+        .iter()
+        .find(|n| n.id() == new_root)
+        .map(|n| n.transform())
+        .unwrap();
+    Transaction(vec![
+        Operation::InsertSubtree {
+            nodes,
+            parent,
+            index,
+        },
+        Operation::SetTransform {
+            id: new_root,
+            transform: Affine::translate(by) * base,
+        },
+    ])
+}
+
+/// A copy of a layer whose shadows blend previews in the passes its commit
+/// draws: each shadow in a blend layer of its own around the layer's pass, for a
+/// leaf and for a group, at the layer's opacity.
+/// flip: `paint_ghost` ignoring `shadow_passes` (one effect layer) → fails at
+/// "a copy of a rect whose shadows blend".
+#[test]
+fn a_ghost_whose_shadows_blend_previews_in_its_passes() {
+    let mut f = fixture();
+    let mut ids = IdSource::new(0xE3E3);
+    let multiply = Effect::new(EffectKind::DropShadow(Shadow {
+        offset: Vec2::new(0.0, 8.0),
+        blur: 12.0,
+        spread: 4.0,
+        color: Color::from_rgba8(0, 0, 120, 200),
+        blend: mastik_core::BlendMode::Multiply,
+    }));
+    let inner = Effect::new(EffectKind::InnerShadow(Shadow {
+        offset: Vec2::new(2.0, 3.0),
+        blur: 4.0,
+        spread: 1.0,
+        color: Color::from_rgba8(200, 30, 30, 160),
+        blend: mastik_core::BlendMode::Screen,
+    }));
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetEffects {
+                id: f.rect,
+                effects: keyed_by_position([multiply.clone(), inner.clone()]),
+            },
+            Operation::SetOpacity {
+                id: f.rect,
+                opacity: 0.6,
+            },
+            Operation::SetEffects {
+                id: f.group,
+                effects: keyed_by_position([multiply, big_shadow()]),
+            },
+            Operation::SetFills {
+                id: f.inner,
+                fills: keyed_by_position([Fill {
+                    brush: Brush::Solid(Color::from_rgba8(20, 120, 20, 255)).into(),
+                    visible: true,
+                }]),
+            },
+        ]))
+        .unwrap();
+    let layers = |doc: &Document| {
+        record(doc, &Resolved::rebuild(doc), &RenderOverrides::default())
+            .iter()
+            .filter(|c| matches!(c, Call::Effect(..)))
+            .count()
+    };
+    let before = layers(&f.doc);
+    let end = f.doc.get(f.artboard).unwrap().children().len();
+    for (what, of, by) in [
+        ("a copy of a rect whose shadows blend", f.rect, (0.0, 200.0)),
+        (
+            "a copy of a group whose shadow blends",
+            f.group,
+            (200.0, 0.0),
+        ),
+    ] {
+        let tx = drop_copy(&f.doc, &mut ids, of, f.artboard, end, by);
+        let mut committed = f.doc.clone();
+        committed.apply(&tx).unwrap();
+        // Fixture: the copy draws in passes, each shadow's an effect layer of
+        // its own (rect: a drop and an inner shadow; group: two drop shadows)
+        // and the layer's own pass, with no appearance effect, none.
+        assert_eq!(
+            layers(&committed),
+            before + 2,
+            "fixture: {what} draws in passes"
+        );
+        assert_preview_matches_commit(&f.doc, &tx, what);
+    }
 }
 
 /// **`absorb`'s no-ops absorb to an empty preview, and not all of them are
