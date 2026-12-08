@@ -104,7 +104,6 @@ mod colour_review;
 mod colour_text;
 mod combs;
 mod command;
-mod compare;
 mod contrast;
 #[cfg(test)]
 mod control_audit;
@@ -176,12 +175,14 @@ mod tokens_import;
 mod tools;
 mod trace;
 mod ui;
-mod version_diffs;
 mod versions;
 mod view;
 mod vision;
 mod warp;
 mod width_handles;
+
+// Temporary: the old top-level paths of the modules moved into directories.
+pub(crate) use versions::{compare, diffs as version_diffs};
 
 use cli::doc::{diff_files, parse_diff, parse_merge, run_merge};
 use cli::export::{EXPORT_USAGE, OneOff, parse_export, run_export, run_export_all};

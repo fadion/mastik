@@ -236,9 +236,7 @@ mastik-app/src/
 ├─ cli/             the subcommands past the first argument: export, tokens, diff and merge, render, check, kit, run, inspect
 ├─ bin/mastik-cli.rs console twin (mastik.com on Windows)
 ├─ meter.rs         the top bar's resource meter: CPU and memory
-├─ versions.rs      Version history: the timeline of pinned copies, naming, restore and the compare doors
-├─ version_diffs.rs what each version changed against the one before, worked out off the UI thread and cached
-├─ compare.rs       compare with a version: the read-only mode, its marks, bar and changes card (app-compare.md)
+├─ versions/        Version history: the timeline of pinned copies, naming, restore and the compare doors (mod.rs); diffs.rs what each version changed against the one before, worked out off the UI thread and cached; compare.rs compare with a version: the read-only mode, its marks, bar and changes card (app-compare.md)
 ├─ infra/           plumbing no feature owns: atomic.rs write(), temp, sync_all, rename (every record the app keeps); job.rs Job, one computation on a worker thread, picked up by the frame loop when it lands; logging.rs config_dir()/mastik/mastik.log; machine_dir.rs cache_dir()/mastik (MastikData on Windows); net.rs the HTTP agent and its deadlines; fs.rs file-system rules the CLI and the app share
 ├─ app/             MastikApp: window layout, tool rail, Action dispatch (mod.rs); frame.rs the per-frame steps and key routing; top_bar.rs, status_bar.rs; clipboard.rs; verbs.rs; commit.rs the inspector's commit path; lifecycle.rs save, autosave, recovery
 ├─ session/         EditorSession: Document, History, Resolved, IdSource, Selection, Camera, current page (mod.rs); selection.rs, display.rs, ink.rs, preview.rs, commit.rs, history.rs, save.rs, status.rs, starter.rs. NO GPU

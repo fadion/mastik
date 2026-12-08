@@ -365,7 +365,7 @@ pub fn same_as_newest_version(root: &Path, entry: &Entry) -> bool {
 }
 
 /// A document's pinned versions, newest first — *Version history…*'s list
-/// (`versions.rs`).
+/// (`versions/mod.rs`).
 pub fn versions(root: &Path, id: &str) -> Vec<PathBuf> {
     let dir = root.join(VERSIONS_DIR).join(id);
     let Ok(read) = std::fs::read_dir(&dir) else {

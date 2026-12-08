@@ -14,11 +14,14 @@
 //! keeps the file's path and id, and is saved at once. Undo does not cross it (the
 //! history is the open document's), which is why the pin is unconditional.
 
+pub(crate) mod compare;
+pub(crate) mod diffs;
+
 use crate::app::MastikApp;
-use crate::compare::{self, Pick};
 use crate::library::{clock, store};
 use crate::theme::{self, color, icon};
 use crate::version_diffs::{Brief, Counts, LINES_SHOWN, Later, Pair, Part, Summary};
+use compare::Pick;
 use eframe::egui;
 use mastik_core::diff::Status;
 use std::path::{Path, PathBuf};

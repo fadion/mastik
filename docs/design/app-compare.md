@@ -5,7 +5,7 @@ versions against each other: a read-only mode on the canvas marking every layer 
 bar over the canvas and a changes card in the inspector's place. Part of §9.4. The engine is `mastik_core::diff`, the one `mastik diff` prints,
 matched by id, so a renamed or moved layer is one change.
 
-## Compare with a version (`compare.rs`)
+## Compare with a version (`versions/compare.rs`)
 
 - **State.** `EditorSession::compare: Option<Box<Compare>>`, on the document's session, so it
   travels with its tab; `adopt_document` (open, restore) drops it. `Compare::pick` is the version,

@@ -1138,7 +1138,7 @@ pub struct MastikApp {
     /// The styles and variables chrome: the browser, the binding menus, the style
     /// slot cards (`crate::panels::variables`).
     pub(crate) vars: crate::panels::variables::VarUi,
-    /// *Version history…* and the compare's canvases (`versions.rs`).
+    /// *Version history…* and the compare's canvases (`versions/`).
     pub(crate) versions: crate::versions::VersionsUi,
     /// The one open context menu (`docs/context-menus.md` §0 R4); one slot, so opening
     /// the next closes the last.
