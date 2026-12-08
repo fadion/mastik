@@ -3122,7 +3122,7 @@ mod tests {
     /// flip: `escape_chart_data` not asking `busy` → fails at "the name's
     /// Escape leaves the window".
     /// flip: the grid not calling `ui::keep_modal_escape` → fails at "keeps its
-    /// press"; `frame_body` without its `ui::modal_escaped` arm → fails at "the
+    /// press"; `route_keys` without its `ui::modal_escaped` arm → fails at "the
     /// ladder leaves it open".
     #[test]
     fn escape_in_an_edit_drops_it_and_keeps_the_window() {

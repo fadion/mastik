@@ -14756,7 +14756,7 @@ mod context_menu_rule_tests {
     /// One `Escape` closes each of the five popovers and pays out no rung of the
     /// ladder; the no-popover control proves `Escape` still pays out.
     ///
-    /// flip: removing the `ui::popover_escaped` arm from `frame_body`'s key routing → fails at `stroke_menu`'s tool assertion
+    /// flip: removing the `ui::popover_escaped` arm from `route_keys` → fails at `stroke_menu`'s tool assertion
     /// flip: the arm swallowing every key → fails at "a tool letter still reaches the keymap"
     #[test]
     fn escape_over_a_popover_closes_it_and_pays_out_no_rung() {
@@ -15055,7 +15055,7 @@ mod context_menu_rule_tests {
     /// selection; the next press deselects.
     /// flip: the popovers' end not closing on `ui::popover_escaped` → fails at "Escape
     /// closes the popover".
-    /// flip: `frame_body`'s key routing without its `ui::popover_escaped` arm → fails at "the
+    /// flip: `route_keys` without its `ui::popover_escaped` arm → fails at "the
     /// selection stays".
     #[test]
     fn escape_over_a_popover_closes_it_and_keeps_the_selection() {

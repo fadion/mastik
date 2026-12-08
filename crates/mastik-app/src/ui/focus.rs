@@ -265,7 +265,7 @@ pub fn popup_escaped(ctx: &egui::Context) -> bool {
 /// hosted inside a modal). Call it every frame the popover shows, and close it
 /// on [`popover_escaped`] after drawing its body. The press stays in the input: a
 /// typed field in the popover reads it to give its text up, where its loss of
-/// focus alone would commit it. `MastikApp::frame_body`'s key routing reads
+/// focus alone would commit it. `MastikApp::route_keys` reads
 /// [`popover_escaped`] so no rung of the ladder pays out.
 pub fn keep_popover_escape(ctx: &egui::Context) {
     ctx.data_mut(|d| d.insert_temp(kept_popover_escape_id(), true));

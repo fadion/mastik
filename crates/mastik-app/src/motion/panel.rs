@@ -289,7 +289,7 @@ impl MastikApp {
         self.session.refresh_playhead();
     }
 
-    /// Motion mode's keys, read ahead of the keymap (`frame_body`) and spent so
+    /// Motion mode's keys, read ahead of the keymap (`route_keys`) and spent so
     /// it never also sees them: `F6`/`Shift+F6`, `,`/`.`, `[`/`]` and
     /// `Shift+Space`; with the panel focused and shown, `Home`/`End` move the
     /// playhead, `Delete` clears keys and the arrows nudge the picked keys.
