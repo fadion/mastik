@@ -2,6 +2,7 @@
 
 use crate::document::Document;
 use crate::op::{DirtySet, OpError, Operation};
+use crate::variable::{Breakpoints, Collection, CollectionId, KitModes, ModeId, VarId, Variable};
 
 impl Document {
     // ── The variables table (§5.3f, §15 D1039) ────────────────────────────────
@@ -134,5 +135,161 @@ impl Document {
             index,
             cells,
         })
+    }
+
+    /// A variable's whole record, of the kind it already has.
+    pub(in crate::document) fn op_set_variable(
+        &mut self,
+        var: &Variable,
+        dirty: &mut DirtySet,
+    ) -> Result<Operation, OpError> {
+        let v = self
+            .variables
+            .vars
+            .get_mut(&var.id)
+            .ok_or(OpError::NoSuchVariable(var.id))?;
+        if v.kind != var.kind {
+            return Err(OpError::WrongKindForOp);
+        }
+        let old = std::mem::replace(v, var.clone());
+        dirty.0.extend(self.bound_nodes());
+        Ok(Operation::SetVariable { var: old })
+    }
+
+    pub(in crate::document) fn op_set_kit_modes(
+        &mut self,
+        kit: &str,
+        modes: &Option<KitModes>,
+        dirty: &mut DirtySet,
+    ) -> Result<Operation, OpError> {
+        let old = match modes {
+            Some(m) => self.variables.kits.insert(kit.to_owned(), m.clone()),
+            None => self.variables.kits.remove(kit),
+        };
+        dirty.0.extend(self.bound_nodes());
+        Ok(Operation::SetKitModes {
+            kit: kit.to_owned(),
+            modes: old,
+        })
+    }
+
+    /// A name is never what a bound field reads, so nothing is dirtied.
+    pub(in crate::document) fn op_set_variable_name(
+        &mut self,
+        id: VarId,
+        name: &str,
+    ) -> Result<Operation, OpError> {
+        let v = self
+            .variables
+            .vars
+            .get_mut(&id)
+            .ok_or(OpError::NoSuchVariable(id))?;
+        let old = std::mem::replace(&mut v.name, name.to_owned());
+        Ok(Operation::SetVariableName { id, name: old })
+    }
+
+    pub(in crate::document) fn op_add_collection(
+        &mut self,
+        collection: &Collection,
+        index: usize,
+        dirty: &mut DirtySet,
+    ) -> Result<Operation, OpError> {
+        let t = &mut self.variables;
+        if t.collection(collection.id).is_some() {
+            return Err(OpError::DuplicateCollection(collection.id));
+        }
+        if let Some(m) = collection.modes.iter().find(|m| t.has_mode(m.id)) {
+            return Err(OpError::DuplicateMode(m.id));
+        }
+        if index > t.collections.len() {
+            return Err(OpError::IndexOutOfRange);
+        }
+        t.collections.insert(index, collection.clone());
+        // The order of collections moves which one kits map from.
+        dirty.0.extend(self.bound_nodes());
+        Ok(Operation::RemoveCollection { id: collection.id })
+    }
+
+    pub(in crate::document) fn op_remove_collection(
+        &mut self,
+        id: CollectionId,
+        dirty: &mut DirtySet,
+    ) -> Result<Operation, OpError> {
+        let t = &mut self.variables;
+        let index = t
+            .collection_index(id)
+            .ok_or(OpError::NoSuchCollection(id))?;
+        let collection = t.collections.remove(index);
+        dirty.0.extend(self.bound_nodes());
+        Ok(Operation::AddCollection { collection, index })
+    }
+
+    pub(in crate::document) fn op_set_collection_name(
+        &mut self,
+        id: CollectionId,
+        name: &str,
+        dirty: &mut DirtySet,
+    ) -> Result<Operation, OpError> {
+        let c = self.collection_mut(id)?;
+        let old = std::mem::replace(&mut c.name, name.to_owned());
+        // A kit's collection maps from the document's of its name, so a
+        // rename can move what every kit-bound layer reads.
+        if !self.variables.kits.is_empty() {
+            dirty.0.extend(self.bound_nodes());
+        }
+        Ok(Operation::SetCollectionName { id, name: old })
+    }
+
+    pub(in crate::document) fn op_set_breakpoints(
+        &mut self,
+        id: CollectionId,
+        breakpoints: &Option<Breakpoints>,
+        dirty: &mut DirtySet,
+    ) -> Result<Operation, OpError> {
+        if breakpoints
+            .as_ref()
+            .is_some_and(|b| b.values().any(|w| !w.is_finite()))
+        {
+            return Err(OpError::NonFinite);
+        }
+        let c = self.collection_mut(id)?;
+        let old = std::mem::replace(&mut c.breakpoints, breakpoints.clone());
+        // Every top-level frame may now pick another mode.
+        dirty.0.extend(self.bound_nodes());
+        Ok(Operation::SetBreakpoints {
+            id,
+            breakpoints: old,
+        })
+    }
+
+    pub(in crate::document) fn op_set_mode_name(
+        &mut self,
+        id: ModeId,
+        name: &str,
+        dirty: &mut DirtySet,
+    ) -> Result<Operation, OpError> {
+        let m = self
+            .variables
+            .collections
+            .iter_mut()
+            .flat_map(|c| c.modes.iter_mut())
+            .find(|m| m.id == id)
+            .ok_or(OpError::NoSuchMode(id))?;
+        let old = std::mem::replace(&mut m.name, name.to_owned());
+        // A kit's column is matched to a document mode by name, so a
+        // rename can move what every kit-bound layer reads.
+        if !self.variables.kits.is_empty() {
+            dirty.0.extend(self.bound_nodes());
+        }
+        Ok(Operation::SetModeName { id, name: old })
+    }
+
+    /// The stored collection `id`, to write one of its fields.
+    fn collection_mut(&mut self, id: CollectionId) -> Result<&mut Collection, OpError> {
+        self.variables
+            .collections
+            .iter_mut()
+            .find(|c| c.id == id)
+            .ok_or(OpError::NoSuchCollection(id))
     }
 }

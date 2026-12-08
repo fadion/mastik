@@ -9,7 +9,6 @@ use crate::id::NodeId;
 use crate::image::{ImageEntry, ImageId};
 use crate::meta::DocumentMeta;
 use crate::naming::Numbering;
-use crate::node::NodeKind;
 use crate::op::{ApplyOutcome, Described, DirtySet, OpError, Operation, Transaction};
 use rustc_hash::FxHashMap;
 
@@ -353,60 +352,35 @@ impl Document {
             Operation::SetInsets { id, insets } => self.op_set_insets(*id, insets, dirty),
             Operation::SetDisplay { id, display } => self.op_set_display(*id, display, dirty),
             Operation::SetLayoutItem { id, item } => self.op_set_layout_item(*id, item, dirty),
-            Operation::SetComponent { id, component } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.component, *component);
-                dirty.0.insert(*id);
-                Ok(Operation::SetComponent {
-                    id: *id,
-                    component: old,
-                })
-            }
-            Operation::SetLink { id, link } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.link, *link);
-                dirty.0.insert(*id);
-                Ok(Operation::SetLink { id: *id, link: old })
-            }
-            Operation::SetSwap { id, swap } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.swap, *swap);
-                dirty.0.insert(*id);
-                Ok(Operation::SetSwap { id: *id, swap: old })
-            }
-            Operation::SetVariantSet { id, set } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.set, set.clone());
-                dirty.0.insert(*id);
-                Ok(Operation::SetVariantSet { id: *id, set: old })
-            }
-            Operation::SetVariant { id, values } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.variant, values.clone());
-                dirty.0.insert(*id);
-                Ok(Operation::SetVariant {
-                    id: *id,
-                    values: old,
-                })
-            }
-            // Nothing is dirtied: a key only pairs layers on a variant switch.
-            Operation::SetLineage { id, lineage } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.lineage, *lineage);
-                Ok(Operation::SetLineage {
-                    id: *id,
-                    lineage: old,
-                })
-            }
-            Operation::SetProperties { id, props } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.props, props.clone());
-                dirty.0.insert(*id);
-                Ok(Operation::SetProperties {
-                    id: *id,
-                    props: old,
-                })
-            }
+            Operation::SetComponent { id, component } => Ok(Operation::SetComponent {
+                id: *id,
+                component: self.swap_field(*id, *component, dirty, |n| &mut n.component)?,
+            }),
+            Operation::SetLink { id, link } => Ok(Operation::SetLink {
+                id: *id,
+                link: self.swap_field(*id, *link, dirty, |n| &mut n.link)?,
+            }),
+            Operation::SetSwap { id, swap } => Ok(Operation::SetSwap {
+                id: *id,
+                swap: self.swap_field(*id, *swap, dirty, |n| &mut n.swap)?,
+            }),
+            Operation::SetVariantSet { id, set } => Ok(Operation::SetVariantSet {
+                id: *id,
+                set: self.swap_field(*id, set.clone(), dirty, |n| &mut n.set)?,
+            }),
+            Operation::SetVariant { id, values } => Ok(Operation::SetVariant {
+                id: *id,
+                values: self.swap_field(*id, values.clone(), dirty, |n| &mut n.variant)?,
+            }),
+            // A key only pairs layers on a variant switch.
+            Operation::SetLineage { id, lineage } => Ok(Operation::SetLineage {
+                id: *id,
+                lineage: self.swap_undrawn(*id, *lineage, |n| &mut n.lineage)?,
+            }),
+            Operation::SetProperties { id, props } => Ok(Operation::SetProperties {
+                id: *id,
+                props: self.swap_field(*id, props.clone(), dirty, |n| &mut n.props)?,
+            }),
             Operation::SetPageGround { id, ground } => self.op_set_page_ground(*id, *ground),
             Operation::SetPageDraft { id, draft } => self.op_set_page_draft(*id, *draft),
             Operation::SetFlows { id, flows } => self.op_set_flows(*id, flows),
@@ -445,11 +419,10 @@ impl Document {
             Operation::OpenVault { id } => self.op_open_vault(*id),
             Operation::CloseVault { id } => self.op_close_vault(*id),
             // A record of what a layer was, never drawn.
-            Operation::SetDetachedFrom { id, from } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.detached_from, *from);
-                Ok(Operation::SetDetachedFrom { id: *id, from: old })
-            }
+            Operation::SetDetachedFrom { id, from } => Ok(Operation::SetDetachedFrom {
+                id: *id,
+                from: self.swap_undrawn(*id, *from, |n| &mut n.detached_from)?,
+            }),
             Operation::SetBrush { id, brush } => {
                 let node = self.nodes.get(id).ok_or(OpError::NoSuchNode(*id))?;
                 if let Some(link) = brush
@@ -457,58 +430,20 @@ impl Document {
                 {
                     return Err(OpError::BrushForKind);
                 }
-                let node = self.nodes.get_mut(id).expect("checked above");
-                let old = std::mem::replace(&mut node.brush, *brush);
-                dirty.0.insert(*id);
                 Ok(Operation::SetBrush {
                     id: *id,
-                    brush: old,
+                    brush: self.swap_field(*id, *brush, dirty, |n| &mut n.brush)?,
                 })
             }
-            Operation::SetOrigin { id, origin } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.origin, origin.clone());
-                dirty.0.insert(*id);
-                Ok(Operation::SetOrigin {
-                    id: *id,
-                    origin: old,
-                })
-            }
+            Operation::SetOrigin { id, origin } => Ok(Operation::SetOrigin {
+                id: *id,
+                origin: self.swap_field(*id, origin.clone(), dirty, |n| &mut n.origin)?,
+            }),
             Operation::AddVariable { var } => self.op_add_variable(var, dirty),
             Operation::RemoveVariable { id } => self.op_remove_variable(*id, dirty),
-            Operation::SetVariable { var } => {
-                let v = self
-                    .variables
-                    .vars
-                    .get_mut(&var.id)
-                    .ok_or(OpError::NoSuchVariable(var.id))?;
-                if v.kind != var.kind {
-                    return Err(OpError::WrongKindForOp);
-                }
-                let old = std::mem::replace(v, var.clone());
-                dirty.0.extend(self.bound_nodes());
-                Ok(Operation::SetVariable { var: old })
-            }
-            Operation::SetKitModes { kit, modes } => {
-                let old = match modes {
-                    Some(m) => self.variables.kits.insert(kit.clone(), m.clone()),
-                    None => self.variables.kits.remove(kit),
-                };
-                dirty.0.extend(self.bound_nodes());
-                Ok(Operation::SetKitModes {
-                    kit: kit.clone(),
-                    modes: old,
-                })
-            }
-            Operation::SetVariableName { id, name } => {
-                let v = self
-                    .variables
-                    .vars
-                    .get_mut(id)
-                    .ok_or(OpError::NoSuchVariable(*id))?;
-                let old = std::mem::replace(&mut v.name, name.clone());
-                Ok(Operation::SetVariableName { id: *id, name: old })
-            }
+            Operation::SetVariable { var } => self.op_set_variable(var, dirty),
+            Operation::SetKitModes { kit, modes } => self.op_set_kit_modes(kit, modes, dirty),
+            Operation::SetVariableName { id, name } => self.op_set_variable_name(*id, name),
             Operation::SetVariableCell { id, mode, cell } => {
                 self.op_set_variable_cell(*id, *mode, cell.clone(), dirty)
             }
@@ -520,82 +455,16 @@ impl Document {
             } => self.op_add_mode(*collection, mode, *index, cells, dirty),
             Operation::RemoveMode { id } => self.op_remove_mode(*id, dirty),
             Operation::AddCollection { collection, index } => {
-                let t = &mut self.variables;
-                if t.collection(collection.id).is_some() {
-                    return Err(OpError::DuplicateCollection(collection.id));
-                }
-                if let Some(m) = collection.modes.iter().find(|m| t.has_mode(m.id)) {
-                    return Err(OpError::DuplicateMode(m.id));
-                }
-                if *index > t.collections.len() {
-                    return Err(OpError::IndexOutOfRange);
-                }
-                t.collections.insert(*index, collection.clone());
-                // The order of collections moves which one kits map from.
-                dirty.0.extend(self.bound_nodes());
-                Ok(Operation::RemoveCollection { id: collection.id })
+                self.op_add_collection(collection, *index, dirty)
             }
-            Operation::RemoveCollection { id } => {
-                let t = &mut self.variables;
-                let index = t
-                    .collection_index(*id)
-                    .ok_or(OpError::NoSuchCollection(*id))?;
-                let collection = t.collections.remove(index);
-                dirty.0.extend(self.bound_nodes());
-                Ok(Operation::AddCollection { collection, index })
-            }
+            Operation::RemoveCollection { id } => self.op_remove_collection(*id, dirty),
             Operation::SetCollectionName { id, name } => {
-                let c = self
-                    .variables
-                    .collections
-                    .iter_mut()
-                    .find(|c| c.id == *id)
-                    .ok_or(OpError::NoSuchCollection(*id))?;
-                let old = std::mem::replace(&mut c.name, name.clone());
-                // A kit's collection maps from the document's of its name, so a
-                // rename can move what every kit-bound layer reads.
-                if !self.variables.kits.is_empty() {
-                    dirty.0.extend(self.bound_nodes());
-                }
-                Ok(Operation::SetCollectionName { id: *id, name: old })
+                self.op_set_collection_name(*id, name, dirty)
             }
             Operation::SetBreakpoints { id, breakpoints } => {
-                if breakpoints
-                    .as_ref()
-                    .is_some_and(|b| b.values().any(|w| !w.is_finite()))
-                {
-                    return Err(OpError::NonFinite);
-                }
-                let c = self
-                    .variables
-                    .collections
-                    .iter_mut()
-                    .find(|c| c.id == *id)
-                    .ok_or(OpError::NoSuchCollection(*id))?;
-                let old = std::mem::replace(&mut c.breakpoints, breakpoints.clone());
-                // Every top-level frame may now pick another mode.
-                dirty.0.extend(self.bound_nodes());
-                Ok(Operation::SetBreakpoints {
-                    id: *id,
-                    breakpoints: old,
-                })
+                self.op_set_breakpoints(*id, breakpoints, dirty)
             }
-            Operation::SetModeName { id, name } => {
-                let m = self
-                    .variables
-                    .collections
-                    .iter_mut()
-                    .flat_map(|c| c.modes.iter_mut())
-                    .find(|m| m.id == *id)
-                    .ok_or(OpError::NoSuchMode(*id))?;
-                let old = std::mem::replace(&mut m.name, name.clone());
-                // A kit's column is matched to a document mode by name, so a
-                // rename can move what every kit-bound layer reads.
-                if !self.variables.kits.is_empty() {
-                    dirty.0.extend(self.bound_nodes());
-                }
-                Ok(Operation::SetModeName { id: *id, name: old })
-            }
+            Operation::SetModeName { id, name } => self.op_set_mode_name(*id, name, dirty),
             // Written on any node, so `reset::state_ops` can state every node's
             // mode; *setting* one anywhere but a frame is refused at the commit
             // (`variable::check`), where a transaction is judged by where it ends.
@@ -625,9 +494,7 @@ impl Document {
             // Written on any node, as `SetModes` is; refused anywhere but a frame
             // at the commit (`variable::check`).
             Operation::SetQueries { id, queries } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.queries, queries.clone());
-                dirty.0.insert(*id);
+                let old = self.swap_field(*id, queries.clone(), dirty, |n| &mut n.queries)?;
                 // Every bound layer inside may now read another column.
                 self.dirty_readers_under(*id, dirty);
                 Ok(Operation::SetQueries {
@@ -635,108 +502,39 @@ impl Document {
                     queries: old,
                 })
             }
-            Operation::SetCornerVars { id, vars } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.corner_vars, *vars);
-                dirty.0.insert(*id);
-                Ok(Operation::SetCornerVars { id: *id, vars: old })
-            }
-            Operation::SetSpacingVars { id, vars } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.spacing_vars, *vars);
-                dirty.0.insert(*id);
-                Ok(Operation::SetSpacingVars { id: *id, vars: old })
-            }
-            Operation::SetVisibleVar { id, var } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.visible_var, *var);
-                dirty.0.insert(*id);
-                Ok(Operation::SetVisibleVar { id: *id, var: old })
-            }
-            Operation::SetSizeVars { id, vars } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.size_vars, *vars);
-                dirty.0.insert(*id);
-                Ok(Operation::SetSizeVars { id: *id, vars: old })
-            }
-            Operation::SetTextVars { id, vars } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.text_vars, *vars);
-                dirty.0.insert(*id);
-                Ok(Operation::SetTextVars { id: *id, vars: old })
-            }
-            Operation::SetOpacityVar { id, var } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.opacity_var, *var);
-                dirty.0.insert(*id);
-                Ok(Operation::SetOpacityVar { id: *id, var: old })
-            }
-            // ── The styles (§15 D1062) ── document-level, like the variables:
-            // a style's values are written onto its users by ops of their own
-            // (`style::settle`), so these dirty nothing.
-            Operation::AddStyle { style } => {
-                if !crate::style::survives_save(&style.value) {
-                    return Err(OpError::NonFinite);
-                }
-                if self.styles.styles.contains_key(&style.id) {
-                    return Err(OpError::DuplicateStyle(style.id));
-                }
-                let mut stored = style.clone();
-                stored.value.clamp_lengths();
-                self.styles.styles.insert(style.id, stored);
-                Ok(Operation::RemoveStyle { id: style.id })
-            }
-            Operation::RemoveStyle { id } => {
-                let style = self
-                    .styles
-                    .styles
-                    .remove(id)
-                    .ok_or(OpError::NoSuchStyle(*id))?;
-                Ok(Operation::AddStyle { style })
-            }
-            Operation::SetStyleName { id, name } => {
-                let s = self
-                    .styles
-                    .styles
-                    .get_mut(id)
-                    .ok_or(OpError::NoSuchStyle(*id))?;
-                let old = std::mem::replace(&mut s.name, name.clone());
-                Ok(Operation::SetStyleName { id: *id, name: old })
-            }
-            // ── The scripts (`crate::script`) ── never run and never drawn, so
-            // these dirty nothing.
-            Operation::AddScript { script, index } => {
-                if self.scripts.iter().any(|s| s.id == script.id) {
-                    return Err(OpError::DuplicateScript(script.id));
-                }
-                if *index > self.scripts.len() {
-                    return Err(OpError::IndexOutOfRange);
-                }
-                self.scripts.insert(*index, script.clone());
-                Ok(Operation::RemoveScript { id: script.id })
-            }
-            Operation::RemoveScript { id } => {
-                let index = self
-                    .scripts
-                    .iter()
-                    .position(|s| s.id == *id)
-                    .ok_or(OpError::NoSuchScript(*id))?;
-                let script = self.scripts.remove(index);
-                Ok(Operation::AddScript { script, index })
-            }
-            Operation::SetScriptName { id, name } => {
-                let s = self.script_mut(*id)?;
-                let old = std::mem::replace(&mut s.name, name.clone());
-                Ok(Operation::SetScriptName { id: *id, name: old })
-            }
-            Operation::SetScriptSource { id, source } => {
-                let s = self.script_mut(*id)?;
-                let old = std::mem::replace(&mut s.source, source.clone());
-                Ok(Operation::SetScriptSource {
-                    id: *id,
-                    source: old,
-                })
-            }
+            Operation::SetCornerVars { id, vars } => Ok(Operation::SetCornerVars {
+                id: *id,
+                vars: self.swap_field(*id, *vars, dirty, |n| &mut n.corner_vars)?,
+            }),
+            Operation::SetSpacingVars { id, vars } => Ok(Operation::SetSpacingVars {
+                id: *id,
+                vars: self.swap_field(*id, *vars, dirty, |n| &mut n.spacing_vars)?,
+            }),
+            Operation::SetVisibleVar { id, var } => Ok(Operation::SetVisibleVar {
+                id: *id,
+                var: self.swap_field(*id, *var, dirty, |n| &mut n.visible_var)?,
+            }),
+            Operation::SetSizeVars { id, vars } => Ok(Operation::SetSizeVars {
+                id: *id,
+                vars: self.swap_field(*id, *vars, dirty, |n| &mut n.size_vars)?,
+            }),
+            Operation::SetTextVars { id, vars } => Ok(Operation::SetTextVars {
+                id: *id,
+                vars: self.swap_field(*id, *vars, dirty, |n| &mut n.text_vars)?,
+            }),
+            Operation::SetOpacityVar { id, var } => Ok(Operation::SetOpacityVar {
+                id: *id,
+                var: self.swap_field(*id, *var, dirty, |n| &mut n.opacity_var)?,
+            }),
+            Operation::AddStyle { style } => self.op_add_style(style),
+            Operation::RemoveStyle { id } => self.op_remove_style(*id),
+            Operation::SetStyleName { id, name } => self.op_set_style_name(*id, name),
+            Operation::SetStyleValue { id, value } => self.op_set_style_value(*id, value),
+            Operation::SetStyleOrigin { id, origin } => self.op_set_style_origin(*id, origin),
+            Operation::AddScript { script, index } => self.op_add_script(script, *index),
+            Operation::RemoveScript { id } => self.op_remove_script(*id),
+            Operation::SetScriptName { id, name } => self.op_set_script_name(*id, name),
+            Operation::SetScriptSource { id, source } => self.op_set_script_source(*id, source),
             // Nothing is dirtied: a description is never drawn.
             Operation::SetDescription { of, text } => {
                 let slot = match of {
@@ -772,255 +570,83 @@ impl Document {
                 if crate::node::web_link(url).ok().as_ref() != Some(url) {
                     return Err(OpError::BadDocLink);
                 }
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.doc_link, url.clone());
-                Ok(Operation::SetDocLink { id: *id, url: old })
+                Ok(Operation::SetDocLink {
+                    id: *id,
+                    url: self.swap_undrawn(*id, url.clone(), |n| &mut n.doc_link)?,
+                })
             }
             // Nor by an annotation, which the artwork never draws.
-            Operation::SetNote { id, text } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.note, text.clone());
-                Ok(Operation::SetNote { id: *id, text: old })
-            }
+            Operation::SetNote { id, text } => Ok(Operation::SetNote {
+                id: *id,
+                text: self.swap_undrawn(*id, text.clone(), |n| &mut n.note)?,
+            }),
             // Nor by a credit, which is never drawn.
             Operation::SetCredit { id, credit } => {
                 if credit.as_ref().is_some_and(|c| !c.is_well_formed()) {
                     return Err(OpError::BadCredit);
                 }
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.credit, credit.clone());
                 Ok(Operation::SetCredit {
                     id: *id,
-                    credit: old,
+                    credit: self.swap_undrawn(*id, credit.clone(), |n| &mut n.credit)?,
                 })
             }
             // Nor by what a layer is in code, which only the code export reads.
             Operation::SetElement { id, element } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
+                let node = self.nodes.get(id).ok_or(OpError::NoSuchNode(*id))?;
                 if let Some(e) = element
                     && !crate::element::offered(&node.kind).is_some_and(|o| o.contains(e))
                 {
                     return Err(OpError::ElementForKind);
                 }
-                let old = std::mem::replace(&mut node.element, *element);
                 Ok(Operation::SetElement {
                     id: *id,
-                    element: old,
+                    element: self.swap_undrawn(*id, *element, |n| &mut n.element)?,
                 })
             }
-            // Nor by a chart's description: the parts it draws are written by
-            // the regeneration beside it. **A chart keeps its parts** under a new
-            // description, so undoing an edit never puts back a parts list a later
-            // regeneration replaced; only a chart made from none (a flatten undone)
-            // takes the parts it is given.
-            Operation::SetChart { id, chart } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let mut chart = chart.clone();
-                if let Some(c) = &mut chart {
-                    if !matches!(node.kind, NodeKind::Artboard { .. }) {
-                        return Err(OpError::WrongKindForOp);
-                    }
-                    if let Some(now) = &node.chart {
-                        c.parts = now.parts.clone();
-                        c.minted = now.minted;
-                        c.grounded = now.grounded;
-                        // Stale once the description differs, so settle regenerates.
-                        c.generated = now.generated.filter(|_| now.same_description(c));
-                    }
-                    c.validate().map_err(OpError::BadChart)?;
-                }
-                let old = std::mem::replace(&mut node.chart, chart);
-                Ok(Operation::SetChart {
-                    id: *id,
-                    chart: old,
-                })
-            }
+            Operation::SetChart { id, chart } => self.op_set_chart(*id, chart),
             Operation::SetChartParts {
                 id,
                 parts,
                 at,
                 ground,
-            } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let chart = node.chart.as_mut().ok_or(OpError::WrongKindForOp)?;
-                let old = std::mem::replace(&mut chart.parts, parts.clone());
-                let old_at = std::mem::replace(&mut chart.generated, *at);
-                let old_ground = std::mem::replace(&mut chart.grounded, *ground);
-                // The inverse leaves the mark: an undone part's id stays spent.
-                let actor = crate::chart::part_actor(*id);
-                chart.minted = parts
-                    .iter()
-                    .filter(|(_, p)| p.actor == actor)
-                    .map(|(_, p)| p.seq)
-                    .fold(chart.minted, u64::max);
-                chart.validate().map_err(OpError::BadChart)?;
-                Ok(Operation::SetChartParts {
-                    id: *id,
-                    parts: old,
-                    at: old_at,
-                    ground: old_ground,
-                })
-            }
-            // A list keeps nothing of the description it replaces: its copies
-            // are written by the regeneration in the same step.
-            Operation::SetList { id, list } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                if let Some(l) = list {
-                    if !matches!(node.kind, NodeKind::Artboard { .. }) {
-                        return Err(OpError::BadList(crate::list::ListRule::NotAFrame));
-                    }
-                    l.validate(*id).map_err(OpError::BadList)?;
-                }
-                let old = std::mem::replace(&mut node.list, list.clone());
-                Ok(Operation::SetList { id: *id, list: old })
-            }
-            // ── The data sets (`crate::list`) ── never drawn, so these dirty
-            // nothing; the lists reading one regenerate beside them.
-            Operation::SetDataSet { id, set } => {
-                if let Some(s) = set {
-                    if s.id != *id {
-                        return Err(OpError::BadList(crate::list::ListRule::BadTable));
-                    }
-                    s.validate().map_err(OpError::BadList)?;
-                }
-                let at = self.data.iter().position(|d| d.id == *id);
-                let old = match (at, set) {
-                    (Some(i), Some(s)) => Some(std::mem::replace(&mut self.data[i], (**s).clone())),
-                    (Some(index), None) => {
-                        let set = Box::new(self.data.remove(index));
-                        return Ok(Operation::InsertDataSet { set, index });
-                    }
-                    (None, Some(s)) => {
-                        self.data.push((**s).clone());
-                        None
-                    }
-                    (None, None) => None,
-                };
-                Ok(Operation::SetDataSet {
-                    id: *id,
-                    set: old.map(Box::new),
-                })
-            }
-            Operation::InsertDataSet { set, index } => {
-                if self.data.iter().any(|d| d.id == set.id) {
-                    return Err(OpError::BadList(crate::list::ListRule::BadTable));
-                }
-                if *index > self.data.len() {
-                    return Err(OpError::IndexOutOfRange);
-                }
-                set.validate().map_err(OpError::BadList)?;
-                self.data.insert(*index, (**set).clone());
-                Ok(Operation::SetDataSet {
-                    id: set.id,
-                    set: None,
-                })
-            }
+            } => self.op_set_chart_parts(*id, parts, *at, *ground),
+            Operation::SetList { id, list } => self.op_set_list(*id, list),
+            Operation::SetDataSet { id, set } => self.op_set_data_set(*id, set),
+            Operation::InsertDataSet { set, index } => self.op_insert_data_set(set, *index),
             Operation::SetHref { id, href } => {
                 if !crate::element::is_href(href) {
                     return Err(OpError::BadHref);
                 }
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.href, href.clone());
-                Ok(Operation::SetHref { id: *id, href: old })
-            }
-            Operation::SetStyleValue { id, value } => {
-                if !crate::style::survives_save(value) {
-                    return Err(OpError::NonFinite);
-                }
-                let s = self
-                    .styles
-                    .styles
-                    .get_mut(id)
-                    .ok_or(OpError::NoSuchStyle(*id))?;
-                if s.slot() != value.slot() {
-                    return Err(OpError::WrongKindForOp);
-                }
-                let mut value = value.clone();
-                value.clamp_lengths();
-                let old = std::mem::replace(&mut s.value, value);
-                Ok(Operation::SetStyleValue {
+                Ok(Operation::SetHref {
                     id: *id,
-                    value: old,
+                    href: self.swap_undrawn(*id, href.clone(), |n| &mut n.href)?,
                 })
             }
-            Operation::SetStyleOrigin { id, origin } => {
-                let s = self
-                    .styles
-                    .styles
-                    .get_mut(id)
-                    .ok_or(OpError::NoSuchStyle(*id))?;
-                let old = std::mem::replace(&mut s.origin, origin.clone());
-                Ok(Operation::SetStyleOrigin {
-                    id: *id,
-                    origin: old,
-                })
-            }
-            Operation::SetFillStyle { id, style } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.styles.fills, *style);
-                dirty.0.insert(*id);
-                Ok(Operation::SetFillStyle {
-                    id: *id,
-                    style: old,
-                })
-            }
-            Operation::SetStrokeStyle { id, style } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.styles.strokes, *style);
-                dirty.0.insert(*id);
-                Ok(Operation::SetStrokeStyle {
-                    id: *id,
-                    style: old,
-                })
-            }
-            Operation::SetEffectsStyle { id, style } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.styles.effects, *style);
-                dirty.0.insert(*id);
-                Ok(Operation::SetEffectsStyle {
-                    id: *id,
-                    style: old,
-                })
-            }
-            Operation::SetTypeStyle { id, style } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.styles.text, *style);
-                dirty.0.insert(*id);
-                Ok(Operation::SetTypeStyle {
-                    id: *id,
-                    style: old,
-                })
-            }
-            Operation::SetLayoutStyle { id, style } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.styles.layout, *style);
-                dirty.0.insert(*id);
-                Ok(Operation::SetLayoutStyle {
-                    id: *id,
-                    style: old,
-                })
-            }
-            Operation::SetChartStyle { id, style } => {
-                let node = self.nodes.get_mut(id).ok_or(OpError::NoSuchNode(*id))?;
-                let old = std::mem::replace(&mut node.styles.chart, *style);
-                dirty.0.insert(*id);
-                Ok(Operation::SetChartStyle {
-                    id: *id,
-                    style: old,
-                })
-            }
+            Operation::SetFillStyle { id, style } => Ok(Operation::SetFillStyle {
+                id: *id,
+                style: self.swap_field(*id, *style, dirty, |n| &mut n.styles.fills)?,
+            }),
+            Operation::SetStrokeStyle { id, style } => Ok(Operation::SetStrokeStyle {
+                id: *id,
+                style: self.swap_field(*id, *style, dirty, |n| &mut n.styles.strokes)?,
+            }),
+            Operation::SetEffectsStyle { id, style } => Ok(Operation::SetEffectsStyle {
+                id: *id,
+                style: self.swap_field(*id, *style, dirty, |n| &mut n.styles.effects)?,
+            }),
+            Operation::SetTypeStyle { id, style } => Ok(Operation::SetTypeStyle {
+                id: *id,
+                style: self.swap_field(*id, *style, dirty, |n| &mut n.styles.text)?,
+            }),
+            Operation::SetLayoutStyle { id, style } => Ok(Operation::SetLayoutStyle {
+                id: *id,
+                style: self.swap_field(*id, *style, dirty, |n| &mut n.styles.layout)?,
+            }),
+            Operation::SetChartStyle { id, style } => Ok(Operation::SetChartStyle {
+                id: *id,
+                style: self.swap_field(*id, *style, dirty, |n| &mut n.styles.chart)?,
+            }),
         }
-    }
-
-    /// The stored script `id`, to write one of its fields.
-    fn script_mut(
-        &mut self,
-        id: crate::script::ScriptId,
-    ) -> Result<&mut crate::script::Script, OpError> {
-        self.scripts
-            .iter_mut()
-            .find(|s| s.id == id)
-            .ok_or(OpError::NoSuchScript(id))
     }
 }
 
@@ -1141,7 +767,7 @@ mod tests {
     use super::*;
     use crate::id::IdSource;
     use crate::io::MAX_TREE_DEPTH;
-    use crate::node::{BlendMode, Fill, FillRule, MaskMode, Node, Paint, Pivot, Stroke};
+    use crate::node::{BlendMode, Fill, FillRule, MaskMode, Node, NodeKind, Paint, Pivot, Stroke};
     use crate::op::GeometryPatch;
     use kurbo::{Affine, RoundedRectRadii};
     use kurbo::{Point, Size, Vec2};
