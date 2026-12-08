@@ -701,7 +701,7 @@ fn set_proportions_locked_applies_and_reverses() {
 /// reach, and each would have to be flipped separately to say the same of them.
 #[test]
 fn capture_remap_insert_duplicates_a_subtree_with_fresh_ids() {
-    use mastik_core::remap_subtree;
+    use mastik_core::document::remap_subtree;
     use std::collections::HashSet;
 
     let mut ids = IdSource::new(1);

@@ -8,7 +8,7 @@ use mastik_core::prototype::{self, FlowRef, OverlaySettings, Transition, Trigger
 use mastik_core::variable::{Cell, ModeId, Value, VarId, VarKind};
 use mastik_core::{
     Document, IdSource, ItemId, NodeId, NodeKind, OpError, Resolved, Transaction,
-    build::subtree_nodes, reserve_existing_ids,
+    build::subtree_nodes, document::reserve_existing_ids,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::BTreeMap;

@@ -781,7 +781,8 @@ fn a_dropped_subtree_previews_as_the_artwork_it_will_become() {
     // The group and the shape inside it, copied and dropped 200 to the right —
     // appended to the artboard, which is where a ghost draws.
     let template = f.doc.capture_subtree(f.group).expect("capture the group");
-    let (nodes, new_root) = mastik_core::remap_subtree(&template, &mut ids).expect("remap");
+    let (nodes, new_root) =
+        mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
     let base = nodes
         .iter()
         .find(|n| n.id() == new_root)
@@ -819,7 +820,8 @@ fn a_dropped_copy_previews_at_its_opacity_bound_or_not() {
     let mut ids = IdSource::new(0xC1FF);
     let drop = |doc: &Document, ids: &mut IdSource| {
         let template = doc.capture_subtree(f.group).expect("capture the group");
-        let (nodes, new_root) = mastik_core::remap_subtree(&template, ids).expect("remap");
+        let (nodes, new_root) =
+            mastik_core::document::remap_subtree(&template, ids).expect("remap");
         let base = nodes
             .iter()
             .find(|n| n.id() == new_root)
@@ -891,7 +893,8 @@ fn a_dropped_frame_previews_with_its_clip_and_its_contents() {
         .doc
         .capture_subtree(f.artboard)
         .expect("capture the frame");
-    let (nodes, new_root) = mastik_core::remap_subtree(&template, &mut ids).expect("remap");
+    let (nodes, new_root) =
+        mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
     let base = nodes
         .iter()
         .find(|n| n.id() == new_root)
@@ -949,7 +952,8 @@ fn a_dropped_luminance_mask_previews_by_luminance() {
     .unwrap();
     let mut ids = IdSource::new(0xC2FF);
     let template = doc.capture_subtree(f.artboard).expect("capture the frame");
-    let (nodes, new_root) = mastik_core::remap_subtree(&template, &mut ids).expect("remap");
+    let (nodes, new_root) =
+        mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
     let base = nodes
         .iter()
         .find(|n| n.id() == new_root)
@@ -1219,9 +1223,11 @@ fn values_the_commit_would_reject_are_refused() {
         ]))
         .unwrap();
     let mut remap = IdSource::new(0xBAE);
-    let (nodes, _) =
-        mastik_core::remap_subtree(&holder.capture_subtree(g).expect("a capture"), &mut remap)
-            .expect("a remap");
+    let (nodes, _) = mastik_core::document::remap_subtree(
+        &holder.capture_subtree(g).expect("a capture"),
+        &mut remap,
+    )
+    .expect("a remap");
     let paste = |parent| {
         Transaction(vec![Operation::InsertSubtree {
             nodes: nodes.clone(),
@@ -1424,7 +1430,7 @@ fn a_ghost_leaving_a_frame_escapes_the_clip_too() {
     let res = Resolved::rebuild(&f.doc);
     let mut ids = f.ids;
     let template = f.doc.capture_subtree(f.rect).expect("subtree");
-    let (nodes, copy) = mastik_core::remap_subtree(&template, &mut ids).expect("remap");
+    let (nodes, copy) = mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
     let tx = Transaction(vec![
         Operation::InsertSubtree {
             parent: f.artboard,
@@ -1680,7 +1686,8 @@ fn a_ghost_boolean_previews_its_own_result_and_not_its_operands() {
     // Exactly what Alt-drag emits: the subtree captured, remapped, appended to the
     // same parent, then placed by the pointer.
     let template = doc.capture_subtree(original).expect("capture the boolean");
-    let (nodes, new_root) = mastik_core::remap_subtree(&template, &mut ids).expect("remap");
+    let (nodes, new_root) =
+        mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
     let base = nodes
         .iter()
         .find(|n| n.id() == new_root)
@@ -1743,7 +1750,8 @@ fn a_dropped_copy_lays_a_container_s_ramp_on_its_box() {
     };
     let copy = |doc: &Document, original: NodeId, parent: NodeId, ids: &mut IdSource| {
         let template = doc.capture_subtree(original).expect("capture");
-        let (nodes, new_root) = mastik_core::remap_subtree(&template, ids).expect("remap");
+        let (nodes, new_root) =
+            mastik_core::document::remap_subtree(&template, ids).expect("remap");
         let base = doc.get(original).unwrap().transform();
         let index = doc.get(parent).unwrap().children().len();
         Transaction(vec![
@@ -1893,7 +1901,8 @@ fn a_ghost_evaluates_a_boolean_inside_a_boolean() {
     doc.apply(&tx).expect("wrap");
 
     let template = doc.capture_subtree(outer).expect("capture");
-    let (nodes, new_root) = mastik_core::remap_subtree(&template, &mut ids).expect("remap");
+    let (nodes, new_root) =
+        mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
     let tx = Transaction(vec![
         Operation::InsertSubtree {
             nodes,
@@ -2019,7 +2028,8 @@ fn a_ghost_operand_widens_the_boolean_it_is_dropped_into() {
     // The copy lands in the boolean, 120 to the right — clear of both operands, so the
     // union has to grow to 250 wide rather than stay at 150.
     let template = doc.capture_subtree(a2).expect("capture the operand");
-    let (nodes, new_root) = mastik_core::remap_subtree(&template, &mut ids).expect("remap");
+    let (nodes, new_root) =
+        mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
     let tx = Transaction(vec![
         Operation::InsertSubtree {
             nodes,
@@ -2110,7 +2120,8 @@ fn a_ghost_operand_folds_in_the_slot_its_insert_names() {
 
     let first = doc.get(b).unwrap().children()[0];
     let template = doc.capture_subtree(first).expect("capture an operand");
-    let (nodes, new_root) = mastik_core::remap_subtree(&template, &mut ids).expect("remap");
+    let (nodes, new_root) =
+        mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
     let tx = Transaction(vec![
         Operation::InsertSubtree {
             nodes,
@@ -2167,7 +2178,8 @@ fn a_ghost_draws_at_its_index_not_on_top() {
     // A copy of the *bottom* rect, landing just above it — so two siblings remain
     // above the ghost and the difference between "at index 1" and "last" is visible.
     let template = doc.capture_subtree(three[0]).expect("capture");
-    let (nodes, new_root) = mastik_core::remap_subtree(&template, &mut ids).expect("remap");
+    let (nodes, new_root) =
+        mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
     let tx = Transaction(vec![
         Operation::InsertSubtree {
             nodes,
@@ -2823,7 +2835,8 @@ fn a_ghost_of_a_shadowed_group_previews_with_its_shadow() {
         .unwrap();
 
     let template = f.doc.capture_subtree(f.group).expect("capture the group");
-    let (nodes, new_root) = mastik_core::remap_subtree(&template, &mut ids).expect("remap");
+    let (nodes, new_root) =
+        mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
     let base = nodes
         .iter()
         .find(|n| n.id() == new_root)
@@ -2967,7 +2980,8 @@ fn a_ghost_of_a_shadowed_stroked_shape_reserves_the_strokes_reach() {
         .unwrap();
 
     let template = f.doc.capture_subtree(f.rect).expect("capture the rect");
-    let (nodes, new_root) = mastik_core::remap_subtree(&template, &mut ids).expect("remap");
+    let (nodes, new_root) =
+        mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
     let base = nodes
         .iter()
         .find(|n| n.id() == new_root)
@@ -2999,7 +3013,7 @@ fn drop_copy(
     by: (f64, f64),
 ) -> Transaction {
     let template = doc.capture_subtree(of).expect("capture the layer");
-    let (nodes, new_root) = mastik_core::remap_subtree(&template, ids).expect("remap");
+    let (nodes, new_root) = mastik_core::document::remap_subtree(&template, ids).expect("remap");
     let base = nodes
         .iter()
         .find(|n| n.id() == new_root)
@@ -6060,7 +6074,8 @@ fn a_bound_item_beside_a_resize_previews_at_its_number() {
     // drawn at its number (`ghost_kind`), never at the 0 its literal holds.
     let template = doc.capture_subtree(a).expect("capture the bound rect");
     let mut fresh = IdSource::new(0xDC);
-    let (nodes, new_root) = mastik_core::remap_subtree(&template, &mut fresh).expect("remap");
+    let (nodes, new_root) =
+        mastik_core::document::remap_subtree(&template, &mut fresh).expect("remap");
     let index = doc.get(root).unwrap().children().len();
     let copy = Transaction(vec![
         Operation::InsertSubtree {
@@ -6192,7 +6207,8 @@ fn a_rect_with_bound_corners_previews_rounded_when_relaid_or_ghosted() {
 
     let template = doc.capture_subtree(a).expect("capture the bound rect");
     let mut fresh = IdSource::new(0xDE);
-    let (nodes, new_root) = mastik_core::remap_subtree(&template, &mut fresh).expect("remap");
+    let (nodes, new_root) =
+        mastik_core::document::remap_subtree(&template, &mut fresh).expect("remap");
     let index = doc.get(root).unwrap().children().len();
     let copy = Transaction(vec![
         Operation::InsertSubtree {

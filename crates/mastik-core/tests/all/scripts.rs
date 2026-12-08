@@ -174,7 +174,7 @@ fn scripts_round_trip_and_an_empty_list_is_not_written() {
 
     // A loaded script's id is reserved past, as a style's is.
     let mut fresh = IdSource::new(0x5C);
-    mastik_core::reserve_existing_ids(&back, &mut fresh);
+    mastik_core::document::reserve_existing_ids(&back, &mut fresh);
     assert!(fresh.mint() > a.id.0);
 }
 

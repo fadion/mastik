@@ -1197,7 +1197,7 @@ fn a_saved_file_without_guides_loads_with_none() {
 fn guides_round_trip_and_reserve_their_ids() {
     let (mut doc, _root) = rich_document();
     let mut ids = IdSource::new(0xABCDEF); // the actor `rich_document` uses
-    mastik_core::reserve_existing_ids(&doc, &mut ids);
+    mastik_core::document::reserve_existing_ids(&doc, &mut ids);
 
     let recoloured = Color::from_rgba8(0x2d, 0x7a, 0xa3, 255);
     let horizontal = Guide {
@@ -1227,7 +1227,7 @@ fn guides_round_trip_and_reserve_their_ids() {
 
     // A fresh session over the loaded file must mint past both guides.
     let mut fresh = IdSource::new(0xABCDEF);
-    mastik_core::reserve_existing_ids(&loaded, &mut fresh);
+    mastik_core::document::reserve_existing_ids(&loaded, &mut fresh);
     let next = fresh.mint();
     assert!(
         next.seq > vertical.id.0.seq,
@@ -1240,7 +1240,7 @@ fn guides_round_trip_and_reserve_their_ids() {
 fn guide_order_does_not_change_the_bytes() {
     let (base, _root) = rich_document();
     let mut ids = IdSource::new(0xABCDEF);
-    mastik_core::reserve_existing_ids(&base, &mut ids);
+    mastik_core::document::reserve_existing_ids(&base, &mut ids);
     let a = Guide {
         id: GuideId(ids.mint()),
         axis: GuideAxis::Horizontal,
@@ -1891,7 +1891,7 @@ fn a_frame_scoped_guide_round_trips_with_its_owner() {
         })
         .expect("rich_document has a frame at the root");
     let mut ids = IdSource::new(0xABCDEF);
-    mastik_core::reserve_existing_ids(&doc, &mut ids);
+    mastik_core::document::reserve_existing_ids(&doc, &mut ids);
 
     let scoped = Guide {
         id: GuideId(ids.mint()),

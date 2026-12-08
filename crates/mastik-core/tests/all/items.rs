@@ -6,7 +6,7 @@ use mastik_core::kurbo::{RoundedRectRadii, Size};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Document, Fill, IdSource, ItemId, Keyed, NodeId, NodeKind, OpError, Operation, PaintShown,
-    Transaction, io, keyed_by_position, reserve_existing_ids,
+    Transaction, document::reserve_existing_ids, io, keyed_by_position,
 };
 
 fn solid(r: u8) -> Fill {

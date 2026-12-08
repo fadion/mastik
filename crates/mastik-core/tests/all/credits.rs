@@ -183,7 +183,7 @@ fn copies_and_ungrouped_parts_keep_the_credit() {
     f.set_credit(g, icon.clone());
 
     let template = f.doc.capture_subtree(g).unwrap();
-    let (copy, root) = mastik_core::remap_subtree(&template, &mut f.ids).unwrap();
+    let (copy, root) = mastik_core::document::remap_subtree(&template, &mut f.ids).unwrap();
     let copied = copy.iter().find(|n| n.id() == root).unwrap();
     assert_eq!(copied.credit(), Some(&icon), "a copy keeps it");
 

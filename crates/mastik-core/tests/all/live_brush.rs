@@ -997,7 +997,8 @@ fn two_variants(f: &mut Fixture, renames: &[(&str, &str)]) -> (NodeId, NodeId) {
     f.link(Mode::Art(Art::DEFAULT));
     let root = f.doc.get(f.frame).and_then(|n| n.parent()).unwrap();
     let (nodes, second) =
-        mastik_core::remap_subtree(&f.doc.capture_subtree(f.frame).unwrap(), &mut f.ids).unwrap();
+        mastik_core::document::remap_subtree(&f.doc.capture_subtree(f.frame).unwrap(), &mut f.ids)
+            .unwrap();
     let mut ops: Vec<Operation> = renames
         .iter()
         .map(|(from, to)| Operation::SetName {

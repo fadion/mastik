@@ -418,7 +418,8 @@ fn a_variant_switch_tiles_the_instances_own_copy() {
     let mut f = Fixture::new();
     let page = f.page;
     let (nodes, second) =
-        mastik_core::remap_subtree(&f.doc.capture_subtree(f.card).unwrap(), &mut f.ids).unwrap();
+        mastik_core::document::remap_subtree(&f.doc.capture_subtree(f.card).unwrap(), &mut f.ids)
+            .unwrap();
     let second_star = nodes.iter().find(|n| n.name() == "Star").unwrap().id();
     let second_tiled = nodes.iter().find(|n| n.name() == "Tiled").unwrap().id();
     f.commit(vec![

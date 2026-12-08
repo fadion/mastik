@@ -1329,7 +1329,7 @@ fn replacing_the_default_family_reaches_a_chart_without_one() {
 fn settle_checked(doc: &mut Document, id: NodeId, what: &str) {
     let res = mastik_core::Resolved::rebuild(doc);
     let mut ids = IdSource::new(0xC6);
-    mastik_core::reserve_existing_ids(doc, &mut ids);
+    mastik_core::document::reserve_existing_ids(doc, &mut ids);
     let tx = mastik_core::chart::settle(doc, &res, &mut ids, id, "Inter").expect("a chart");
     if let Err(e) = doc.apply(&tx) {
         panic!("{what}: the regeneration was refused: {e}");

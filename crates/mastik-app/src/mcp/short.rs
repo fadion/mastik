@@ -15,7 +15,7 @@ use serde_json::Value;
 /// script's…), and the session's own. Actor 0, which a migration's item ids
 /// carry, is left out, so a text reading `0:30` stays as written.
 pub(crate) fn known_actors(doc: &Document, own: u64) -> Vec<u64> {
-    let mut known: Vec<u64> = mastik_core::minted_ids(doc)
+    let mut known: Vec<u64> = mastik_core::document::minted_ids(doc)
         .map(|id| id.actor)
         .chain([own])
         .filter(|a| *a != 0)

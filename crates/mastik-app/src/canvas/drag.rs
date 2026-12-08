@@ -664,7 +664,7 @@ impl MastikApp {
                 continue;
             };
             let Some((mut nodes, root)) =
-                mastik_core::remap_subtree(&template, &mut self.session.ids)
+                mastik_core::document::remap_subtree(&template, &mut self.session.ids)
             else {
                 continue;
             };

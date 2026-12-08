@@ -644,7 +644,7 @@ impl EditorSession {
         }
         self.doc = doc;
         self.ids = IdSource::new(random_actor());
-        mastik_core::reserve_existing_ids(&self.doc, &mut self.ids);
+        mastik_core::document::reserve_existing_ids(&self.doc, &mut self.ids);
         // Serials go on from the old history: the command log and the
         // assistant's cards still hold its serials.
         self.history = History::after(&self.history);

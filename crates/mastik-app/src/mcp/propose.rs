@@ -208,7 +208,7 @@ fn scratch(s: &EditorSession) -> EditorSession {
     t.resolved = s.resolved.clone();
     t.page = s.page;
     t.ids = mastik_core::IdSource::new(crate::session::random_actor());
-    mastik_core::reserve_existing_ids(&t.doc, &mut t.ids);
+    mastik_core::document::reserve_existing_ids(&t.doc, &mut t.ids);
     t
 }
 

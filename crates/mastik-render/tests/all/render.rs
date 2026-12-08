@@ -3163,7 +3163,7 @@ fn a_ghost_too_large_to_draw_is_skipped() {
     let copied = |of: NodeId| {
         let mut ids = IdSource::new(0xD0D0);
         let template = doc.capture_subtree(of).unwrap();
-        let (nodes, _) = mastik_core::remap_subtree(&template, &mut ids).unwrap();
+        let (nodes, _) = mastik_core::document::remap_subtree(&template, &mut ids).unwrap();
         let tx = Transaction(vec![Operation::InsertSubtree {
             nodes,
             parent: ab,

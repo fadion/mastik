@@ -125,9 +125,7 @@ pub use build::{ColorUse, GradientUse, PaintAt, PaintShown, PaintTarget, Placeme
 pub use container::grid::{DEFAULT_GRID_COLOR, GRID_COLORS, GridAlign, GridAxis, LayoutGrid};
 pub use container::{AutoMargins, Insets, LengthPct};
 pub use credit::{Credit, CreditKind};
-pub use document::{
-    DEFAULT_CANVAS_BACKGROUND, Document, minted_ids, remap_subtree, reserve_existing_ids,
-};
+pub use document::{DEFAULT_CANVAS_BACKGROUND, Document};
 pub use effect::{
     BLUR_CUTOFF, BLUR_DEVIATION, BlurRamp, DEFAULT_BLUR_RADIUS, EFFECT_BLUR, EFFECT_SPREAD,
     EFFECT_X, EFFECT_Y, Effect, EffectKind, EffectVars, FilterChannel, Filters, Glass, RampEase,

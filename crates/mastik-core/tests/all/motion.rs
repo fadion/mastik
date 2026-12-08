@@ -513,7 +513,7 @@ fn a_duplicate_carries_the_timeline_and_tracks() {
     ]))
     .unwrap();
     let template = doc.capture_subtree(screen).expect("captured");
-    let (nodes, _) = mastik_core::remap_subtree(&template, &mut ids).expect("copied");
+    let (nodes, _) = mastik_core::document::remap_subtree(&template, &mut ids).expect("copied");
     let copy_card = nodes.iter().find(|n| n.name() == "Card").unwrap();
     let copy_screen = nodes.iter().find(|n| n.name() == "Screen").unwrap();
     assert_eq!(copy_card.tracks(), tracks, "tracks carried");
@@ -543,7 +543,7 @@ fn a_copys_scroll_drive_names_the_copys_frame() {
     }]))
     .unwrap();
     let template = doc.capture_subtree(screen).expect("captured");
-    let (nodes, _) = mastik_core::remap_subtree(&template, &mut ids).expect("copied");
+    let (nodes, _) = mastik_core::document::remap_subtree(&template, &mut ids).expect("copied");
     let copy_card = nodes.iter().find(|n| n.name() == "Card").unwrap().id();
     let copy_screen = nodes.iter().find(|n| n.name() == "Screen").unwrap();
     assert_eq!(
@@ -683,6 +683,6 @@ fn a_loaded_track_id_is_never_minted_again() {
     let loaded = round_trip(&doc);
 
     let mut fresh = IdSource::new(0x7E);
-    mastik_core::reserve_existing_ids(&loaded, &mut fresh);
+    mastik_core::document::reserve_existing_ids(&loaded, &mut fresh);
     assert!(fresh.next_seq() > last.0.seq, "past the track");
 }

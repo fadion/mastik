@@ -4,8 +4,8 @@
 use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
 use mastik_core::prototype::{Action, Reaction, ReactionError, Transition, Trigger};
 use mastik_core::{
-    Document, History, IdSource, Keyed, NodeId, NodeKind, OpError, Operation, Transaction, io,
-    remap_subtree,
+    Document, History, IdSource, Keyed, NodeId, NodeKind, OpError, Operation, Transaction,
+    document::remap_subtree, io,
 };
 
 fn frame(id: NodeId, parent: NodeId, index: usize, name: &str) -> Operation {

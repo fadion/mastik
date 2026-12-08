@@ -550,7 +550,7 @@ fn a_copied_main_and_instance_stay_linked_to_each_other() {
         ]))
         .unwrap();
     let template = f.doc.capture_subtree(g).unwrap();
-    let (copy, _) = mastik_core::remap_subtree(&template, &mut f.ids).unwrap();
+    let (copy, _) = mastik_core::document::remap_subtree(&template, &mut f.ids).unwrap();
     let new_of = |old: NodeId| {
         let at = template.iter().position(|n| n.id() == old).unwrap();
         copy[at].id()
@@ -562,7 +562,7 @@ fn a_copied_main_and_instance_stay_linked_to_each_other() {
 
     // An instance copied alone keeps its link to the original main.
     let alone = f.doc.capture_subtree(f.i).unwrap();
-    let (copy, _) = mastik_core::remap_subtree(&alone, &mut f.ids).unwrap();
+    let (copy, _) = mastik_core::document::remap_subtree(&alone, &mut f.ids).unwrap();
     assert_eq!(copy[0].link(), Some(f.m));
 }
 

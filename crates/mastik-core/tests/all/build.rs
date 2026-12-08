@@ -1327,7 +1327,7 @@ fn reserve_existing_ids_prevents_collisions_after_a_load() {
     );
 
     let mut fixed = IdSource::new(0xB0A7);
-    mastik_core::reserve_existing_ids(&loaded, &mut fixed);
+    mastik_core::document::reserve_existing_ids(&loaded, &mut fixed);
     for _ in 0..10 {
         assert!(
             !loaded.contains(fixed.mint()),
@@ -1344,7 +1344,7 @@ fn reserve_existing_ids_never_rewinds_the_counter() {
         ids.mint();
     }
     let before = ids.next_seq();
-    mastik_core::reserve_existing_ids(&f.doc, &mut ids);
+    mastik_core::document::reserve_existing_ids(&f.doc, &mut ids);
     assert_eq!(ids.next_seq(), before, "must only ever move forward");
 }
 

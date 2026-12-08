@@ -2704,7 +2704,7 @@ fn a_copied_set_keeps_a_key_whose_layer_is_gone() {
     }
     f.commit(vec![Operation::DeleteNode { id: f.bg }]);
     let template = f.doc.capture_subtree(f.s).unwrap();
-    let (copy, _) = mastik_core::remap_subtree(&template, &mut f.ids).unwrap();
+    let (copy, _) = mastik_core::document::remap_subtree(&template, &mut f.ids).unwrap();
     let keys: Vec<(NodeId, bool)> = template
         .iter()
         .zip(&copy)
