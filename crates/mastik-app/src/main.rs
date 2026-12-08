@@ -188,15 +188,6 @@ mod vision;
 mod warp;
 mod width_handles;
 
-// Temporary: the old top-level paths of the modules moved into directories.
-#[cfg(windows)]
-pub(crate) use platform::file_type;
-#[cfg(target_os = "macos")]
-pub(crate) use platform::{open_event, quit, traffic_lights};
-pub(crate) use platform::{
-    chrome, instances, keychain, kill_on_exit, one_window, opens, update,
-};
-
 use cli::doc::{diff_files, parse_diff, parse_merge, run_merge};
 use cli::export::{EXPORT_USAGE, OneOff, parse_export, run_export, run_export_all};
 use cli::tokens::{TOKENS_USAGE, parse_tokens, run_tokens_export, run_tokens_import};
@@ -498,7 +489,7 @@ fn main() {
     // It applies nothing at startup: Velopack's default would apply a staged
     // update and stop every running Mastik, killing a dirty window with no
     // question. An update applies only through the chip, once nothing else is
-    // running (`update::Updater::on_exit`). Other command lines skip it, see
+    // running (`platform::update::Updater::on_exit`). Other command lines skip it, see
     // `hook_runs`.
     //
     // On Windows the install and update hooks also register the `.mastik` file type
@@ -509,15 +500,15 @@ fn main() {
         #[cfg(windows)]
         {
             hooks = hooks
-                .on_after_install_fast_callback(|_| file_type::register())
-                .on_after_update_fast_callback(|_| file_type::register())
-                .on_before_uninstall_fast_callback(|_| file_type::unregister());
+                .on_after_install_fast_callback(|_| platform::file_type::register())
+                .on_after_update_fast_callback(|_| platform::file_type::register())
+                .on_before_uninstall_fast_callback(|_| platform::file_type::unregister());
         }
         hooks.run();
     }
     // Counted by any other Mastik's updater before it applies — the GUI and a
     // headless export alike, since the updater stops both.
-    instances::register();
+    platform::instances::register();
     let parsed = parse(&args);
     // An assistant's harness runs marked; its MCP server is `mcp-proxy`, which
     // reaches only the window, and nothing else is its to run. A speed bump, not
@@ -529,15 +520,15 @@ fn main() {
         std::process::exit(2);
     }
     let result = match parsed {
-        Ok(Command::Gui { open }) => match one_window::claim(open.as_deref()) {
-            one_window::Claim::Window => {
+        Ok(Command::Gui { open }) => match platform::one_window::claim(open.as_deref()) {
+            platform::one_window::Claim::Window => {
                 run_gui(open).map_err(|e| format!("mastik gui failed: {e}"))
             }
-            one_window::Claim::Forwarded => {
+            platform::one_window::Claim::Forwarded => {
                 log::info!(target: "mastik", "handed to the running window: {open:?}");
                 Ok(())
             }
-            one_window::Claim::Unanswered => {
+            platform::one_window::Claim::Unanswered => {
                 let why = "Mastik is already running but did not answer. Close it and try again.";
                 rfd::MessageDialog::new()
                     .set_level(rfd::MessageLevel::Warning)
@@ -659,7 +650,7 @@ fn run_gui(open: Option<std::path::PathBuf>) -> eframe::Result<()> {
         renderer: eframe::Renderer::Wgpu,
         // The system's title bar off, or transparent on macOS, with the app
         // drawing what the host leaves to it (`chrome`).
-        viewport: chrome::Chrome::current().viewport(
+        viewport: platform::chrome::Chrome::current().viewport(
             eframe::egui::ViewportBuilder::default()
                 .with_inner_size([1200.0, 800.0])
                 .with_title("Mastik")
@@ -671,20 +662,20 @@ fn run_gui(open: Option<std::path::PathBuf>) -> eframe::Result<()> {
         ..Default::default()
     };
     #[cfg(target_os = "macos")]
-    open_event::install();
+    platform::open_event::install();
     eframe::run_native(
         "Mastik",
         options,
         Box::new(|cc| {
             // A quit becomes the window's close request, so unsaved work is asked about.
             #[cfg(target_os = "macos")]
-            quit::install(&cc.egui_ctx);
+            platform::quit::install(&cc.egui_ctx);
             // A launch by the OS's open event has queued its files by now, as AppKit
             // delivers it before the window is made, and so has a later launch that
             // came while the window was being made; the first opens as
             // `mastik <file>` does, and a frame takes the rest.
-            opens::wake_with(&cc.egui_ctx);
-            let open = open.or_else(opens::take_first);
+            platform::opens::wake_with(&cc.egui_ctx);
+            let open = open.or_else(platform::opens::take_first);
             Ok(Box::new(app::MastikApp::new(cc, open)))
         }),
     )

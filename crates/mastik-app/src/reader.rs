@@ -204,7 +204,7 @@ fn run(request: &Request) -> Result<Vec<u8>, Failure> {
     // left running by a closed card or a quit does not outlive the app. The job
     // ends the child when the guard drops, which is after it has answered. Off
     // Windows the child ends when its reading does; nothing ties it sooner.
-    let _tie = crate::kill_on_exit::tie(&child);
+    let _tie = crate::platform::kill_on_exit::tie(&child);
     let input = child.stdin.take().expect("piped");
     let mut output = child.stdout.take().expect("piped");
     // The child reads the whole request before it writes, but a child that dies

@@ -872,7 +872,7 @@ pub struct MastikApp {
     pub(crate) fonts: FontService,
     /// The background update check and the staged update it offers a restart for.
     /// Inert unless [`Self::new`] started it.
-    pub(crate) updater: crate::update::Updater,
+    pub(crate) updater: crate::platform::update::Updater,
     /// The OS spell checker on its worker thread. Off unless [`Self::new`] started it.
     pub(crate) spell: crate::spell::Speller,
     /// Family names rasterized in their own face, for the picker's rows.
@@ -1548,7 +1548,7 @@ impl MastikApp {
             FontService::new(&cc.egui_ctx, prefs.web_fonts),
             prefs,
         );
-        app.updater = crate::update::Updater::start(&cc.egui_ctx);
+        app.updater = crate::platform::update::Updater::start(&cc.egui_ctx);
         app.spell = crate::spell::Speller::system(&cc.egui_ctx);
         app.mcp = crate::mcp::window::start(&cc.egui_ctx);
         crate::assistant::at_launch(&app.prefs.assistant);
@@ -1870,7 +1870,7 @@ impl eframe::App for MastikApp {
     fn on_exit(&mut self) {
         // First: a launch from now on waits for this process to end rather than
         // handing its file to a window that will not open it.
-        crate::one_window::closing();
+        crate::platform::one_window::closing();
         // The tab in front; a parked one recorded its view as it was parked.
         if self.tabs.active.is_some() {
             self.remember_view();
@@ -1906,7 +1906,7 @@ impl eframe::App for MastikApp {
         self.drain_mcp();
         self.frame_body(ui, frame);
         #[cfg(target_os = "macos")]
-        crate::quit::set_unsaved(self.any_unsaved());
+        crate::platform::quit::set_unsaved(self.any_unsaved());
     }
 }
 
@@ -8752,7 +8752,7 @@ mod library_wiring_tests {
         crate::theme::install(&ctx);
         let root = temp_root("pill-gap");
         let mut app = app_at(&ctx, root.clone());
-        app.updater = crate::update::Updater::ready("9.9.9");
+        app.updater = crate::platform::update::Updater::ready("9.9.9");
         let mut editor = Vec::new();
         let mut library = Vec::new();
         for _ in 0..3 {

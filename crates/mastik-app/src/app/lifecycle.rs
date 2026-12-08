@@ -737,7 +737,7 @@ impl MastikApp {
     /// apply the update once it has, or say why not.
     pub(crate) fn restart_to_update(&mut self) {
         // The count is of processes, headless `mastik export` included.
-        if let crate::update::Restart::OthersOpen(n) = self.updater.restart() {
+        if let crate::platform::update::Restart::OthersOpen(n) = self.updater.restart() {
             let (count, them) = if n == 1 {
                 ("Another Mastik is", "it")
             } else {

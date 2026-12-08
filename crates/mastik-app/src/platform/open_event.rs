@@ -56,7 +56,7 @@ define_class!(
             if paths.is_empty() {
                 return;
             }
-            crate::opens::push(paths);
+            crate::platform::opens::push(paths);
         }
     }
 );

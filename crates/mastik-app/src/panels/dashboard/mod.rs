@@ -728,7 +728,7 @@ impl MastikApp {
                                 ));
                             }
                             ui.spacing_mut().item_spacing.x = 12.0;
-                            if crate::update::chip(ui, self.updater.state())
+                            if crate::platform::update::chip(ui, self.updater.state())
                                 && !self.dash.menu_was_up
                             {
                                 self.restart_to_update();
@@ -6137,7 +6137,7 @@ mod tests {
             crate::theme::install(&ctx);
             let (mut app, root) = app(&ctx, &format!("narrow-{width}-{staged}"));
             if staged {
-                app.updater = crate::update::Updater::ready("9.9.9");
+                app.updater = crate::platform::update::Updater::ready("9.9.9");
             }
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 820.0));
             let run = |app: &mut MastikApp, events: Vec<egui::Event>| {

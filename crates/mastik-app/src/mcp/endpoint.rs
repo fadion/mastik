@@ -29,7 +29,7 @@ pub(crate) struct Found {
 /// The folder holding discovery files and, off Windows, the sockets: beside the
 /// window's lock.
 pub(crate) fn run_dir() -> Option<PathBuf> {
-    Some(crate::one_window::window_dir()?.join("mcp"))
+    Some(crate::platform::one_window::window_dir()?.join("mcp"))
 }
 
 /// The tool definitions a host lists: the core set, or with `all` every tool of
@@ -224,7 +224,7 @@ fn make_private_dir(dir: &Path) -> std::io::Result<()> {
 /// The pipe's name: per user (the folder holds the profile) and per process.
 #[cfg(windows)]
 fn address(dir: &Path, pid: u32) -> PathBuf {
-    let user = crate::one_window::fnv1a(dir.as_os_str().as_encoded_bytes());
+    let user = crate::platform::one_window::fnv1a(dir.as_os_str().as_encoded_bytes());
     PathBuf::from(format!(r"\\.\pipe\Mastik-mcp-{user:016x}-{pid}"))
 }
 
@@ -240,19 +240,19 @@ fn address(dir: &Path, pid: u32) -> PathBuf {
 fn serve_at(addr: &Path, with: Accepted) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt as _;
     let name: Vec<u16> = addr.as_os_str().encode_wide().chain([0]).collect();
-    let first = crate::one_window::pipe_instance(&name, true)?;
+    let first = crate::platform::one_window::pipe_instance(&name, true)?;
     std::thread::Builder::new()
         .name("mcp-listen".into())
         .spawn(move || {
             let mut next = Some(first);
             while let Some(pipe) = next.take() {
-                if let Ok(pipe) = crate::one_window::connected(pipe)
+                if let Ok(pipe) = crate::platform::one_window::connected(pipe)
                     && let Some(pid) = this_users_client(&pipe)
                     && let Ok(read) = pipe.try_clone()
                 {
                     spawn_connection(Box::new(read), Box::new(pipe), Some(pid), with.clone());
                 }
-                match crate::one_window::pipe_instance(&name, false) {
+                match crate::platform::one_window::pipe_instance(&name, false) {
                     Ok(pipe) => next = Some(pipe),
                     Err(e) => log::warn!(target: "mastik", "mcp: pipe stopped: {e}"),
                 }
@@ -269,7 +269,7 @@ fn this_users_client(pipe: &std::fs::File) -> Option<u32> {
     let mut pid = 0u32;
     // SAFETY: `pipe` is a connected pipe handle for the whole call, `pid` writable.
     let ok = unsafe { GetNamedPipeClientProcessId(pipe.as_raw_handle() as _, &mut pid) } != 0;
-    (ok && crate::one_window::same_user(pid)).then_some(pid)
+    (ok && crate::platform::one_window::same_user(pid)).then_some(pid)
 }
 
 #[cfg(not(windows))]
@@ -416,7 +416,7 @@ pub(crate) fn connect(addr: &Path) -> std::io::Result<Stream> {
     let mut pid = 0u32;
     // SAFETY: `pipe` is an open pipe handle for the whole call, `pid` writable.
     if unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle() as _, &mut pid) } == 0
-        || !crate::one_window::same_user(pid)
+        || !crate::platform::one_window::same_user(pid)
     {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,

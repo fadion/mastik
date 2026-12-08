@@ -336,9 +336,9 @@ impl Updater {
     /// [`Self::restart_called_off`], and a later click asks again.
     ///
     /// **Refused while another Mastik is running** (§15 D970): the updater would
-    /// stop it too — see [`crate::instances`]. The caller says so.
+    /// stop it too — see [`crate::platform::instances`]. The caller says so.
     pub(crate) fn restart(&mut self) -> Restart {
-        self.restart_with(crate::instances::others)
+        self.restart_with(crate::platform::instances::others)
     }
 
     /// [`Self::restart`] with the count of other processes given, so a test
@@ -372,7 +372,7 @@ impl Updater {
     /// window opened since the click would be stopped as surely as one open
     /// at it, and then the update simply waits for the next restart.
     pub(crate) fn on_exit(&mut self) {
-        self.on_exit_with(crate::instances::others, |asset| {
+        self.on_exit_with(crate::platform::instances::others, |asset| {
             manager()
                 .and_then(|um| {
                     // `silent = false` so a failure is visible; `restart = true`

@@ -58,7 +58,7 @@ fn show_card<R>(
         // The card's rect, frame included, so the window's own controls laid over
         // the backdrop keep clear of it (`chrome::above_modal`).
         let rect = ui.min_rect().expand2(egui::vec2(CANVAS_CARD_PAD, 0.0));
-        crate::chrome::note_card(ui.ctx(), rect);
+        crate::platform::chrome::note_card(ui.ctx(), rect);
         out
     })
 }

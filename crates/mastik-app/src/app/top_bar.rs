@@ -180,7 +180,7 @@ impl MastikApp {
                         ui.spacing_mut().item_spacing.x = TOP_GAP;
 
                         self.settings_button(ui);
-                        if crate::update::chip(ui, self.updater.state()) {
+                        if crate::platform::update::chip(ui, self.updater.state()) {
                             self.finish_text_first();
                             self.restart_to_update();
                         }

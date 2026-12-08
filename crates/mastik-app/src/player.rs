@@ -1932,7 +1932,7 @@ impl crate::app::MastikApp {
     /// The detached window: the same body in a viewport of its own, wearing the
     /// app's title bar. Its keys are its own.
     fn player_window(&mut self, ctx: &egui::Context, p: &mut Playing) -> Option<BarAct> {
-        let chrome = crate::chrome::Chrome::current();
+        let chrome = crate::platform::chrome::Chrome::current();
         let title = format!("{} — Mastik", self.play_title(p));
         let mut builder = egui::ViewportBuilder::default()
             .with_title(title.clone())
@@ -1965,7 +1965,7 @@ impl crate::app::MastikApp {
                         full.min,
                         egui::vec2(full.width(), crate::app::TOP_BAR_H),
                     );
-                    crate::chrome::drag_strip(ui, head, true);
+                    crate::platform::chrome::drag_strip(ui, head, true);
                     ui.scope_builder(
                         egui::UiBuilder::new()
                             .max_rect(head.shrink2(egui::vec2(12.0, 0.0)))
@@ -1982,7 +1982,7 @@ impl crate::app::MastikApp {
                             }
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| crate::chrome::caption_buttons(ui, chrome, true),
+                                |ui| crate::platform::chrome::caption_buttons(ui, chrome, true),
                             );
                         },
                     );

@@ -112,9 +112,9 @@ impl MastikApp {
         self.page_delete_confirmation(ctx);
 
         // Both screens are the same window, and the updater reports to both bars.
-        crate::chrome::resize_zones(ctx, crate::chrome::Chrome::current());
+        crate::platform::chrome::resize_zones(ctx, crate::platform::chrome::Chrome::current());
         #[cfg(target_os = "macos")]
-        crate::traffic_lights::place(_frame);
+        crate::platform::traffic_lights::place(_frame);
         self.updater.poll();
 
         // Before the dashboard's early return, so a font installed while the library
@@ -134,7 +134,7 @@ impl MastikApp {
         // them back, as it does a drop. A later launch also brings the window
         // forward, modal or not.
         if self.os_opens {
-            if crate::opens::take_raise() {
+            if crate::platform::opens::take_raise() {
                 let ctx = ui.ctx();
                 if ctx.input(|i| i.viewport().minimized) == Some(true) {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
@@ -149,7 +149,7 @@ impl MastikApp {
                 ));
             }
             if !self.modal_is_up() {
-                for path in crate::opens::take() {
+                for path in crate::platform::opens::take() {
                     self.open_path(&path);
                 }
             }
@@ -168,7 +168,10 @@ impl MastikApp {
             self.cheatsheet_ui(ui.ctx());
             // Last of the library's frame, after every card (the editor's twin is at
             // the end of `end_frame`).
-            crate::chrome::above_modal(ui.ctx(), crate::chrome::Chrome::current());
+            crate::platform::chrome::above_modal(
+                ui.ctx(),
+                crate::platform::chrome::Chrome::current(),
+            );
             // Written here too, or the first editor frame would read a stale value.
             self.chrome_focus = ui.ctx().memory(|m| m.focused()).is_some();
             return false;
@@ -437,7 +440,7 @@ impl MastikApp {
             self.tabs.menu_was_up = false;
             // The tab strip is the title bar; this brings the window's buttons
             // back on hover at the top edge.
-            crate::chrome::focus_strip(ctx, crate::chrome::Chrome::current());
+            crate::platform::chrome::focus_strip(ctx, crate::platform::chrome::Chrome::current());
         }
 
         // Before the canvas, which reads the answer; the note was left by the
@@ -595,7 +598,7 @@ impl MastikApp {
 
         // Last, once every card and the bar are laid: a modal otherwise leaves no way
         // to move, resize or close the window.
-        crate::chrome::above_modal(ctx, crate::chrome::Chrome::current());
+        crate::platform::chrome::above_modal(ctx, crate::platform::chrome::Chrome::current());
 
         // After the `Tab` surrender, or the next `Escape` would think a field had the keyboard.
         self.chrome_focus = ctx.memory(|m| m.focused()).is_some();

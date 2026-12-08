@@ -1140,20 +1140,20 @@ impl MastikApp {
     }
 
     fn strip_body(&mut self, ui: &mut egui::Ui, act: bool, spent: bool) {
-        let chrome = crate::chrome::Chrome::current();
+        let chrome = crate::platform::chrome::Chrome::current();
         let strip = ui.max_rect();
         // What a left-button press may do this frame.
         let live = act && !spent && !self.tabs.menu_was_up;
         // Laid first, under everything that answers a press.
-        crate::chrome::drag_strip(ui, strip, live);
+        crate::platform::chrome::drag_strip(ui, strip, live);
         ui.scope_builder(
             egui::UiBuilder::new()
                 .max_rect(strip)
                 .layout(egui::Layout::right_to_left(egui::Align::Center)),
-            |ui| crate::chrome::caption_buttons(ui, chrome, live),
+            |ui| crate::platform::chrome::caption_buttons(ui, chrome, live),
         );
         let controls = if chrome.draws_own_controls() {
-            3.0 * crate::chrome::CONTROL_W
+            3.0 * crate::platform::chrome::CONTROL_W
         } else {
             0.0
         };
@@ -1657,7 +1657,7 @@ impl MastikApp {
         if !self.modal_is_up() {
             self.tab_placeholder(ui, !keys_read);
         }
-        crate::chrome::above_modal(&ctx, crate::chrome::Chrome::current());
+        crate::platform::chrome::above_modal(&ctx, crate::platform::chrome::Chrome::current());
         self.chrome_focus = ctx.memory(|m| m.focused()).is_some();
         true
     }
@@ -2769,7 +2769,7 @@ mod tests {
     /// Where the home tab starts: after the host's leading inset, which is the
     /// traffic lights' width on macOS.
     fn home_left() -> f32 {
-        crate::chrome::Chrome::current().leading_inset() + LEAD
+        crate::platform::chrome::Chrome::current().leading_inset() + LEAD
     }
 
     /// The centre of the `i`th document tab, and of its close box, in the

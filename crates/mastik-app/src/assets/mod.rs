@@ -636,7 +636,7 @@ impl Assets {
             let key = known.unwrap_or_else(|| {
                 service
                     .key_label
-                    .and_then(|_| crate::keychain::read_account(&service.account()))
+                    .and_then(|_| crate::platform::keychain::read_account(&service.account()))
             });
             let page = photos::request(service, &query, page, orientation, key.as_deref())
                 .and_then(|(url, auth)| {
@@ -724,7 +724,8 @@ impl Assets {
         self.reported.push(report.clone());
         let known = session_key(service, keys);
         self.run(Box::new(move || {
-            let key = known.unwrap_or_else(|| crate::keychain::read_account(&service.account()));
+            let key = known
+                .unwrap_or_else(|| crate::platform::keychain::read_account(&service.account()));
             let auth = key.map(|k| format!("Client-ID {}", k.trim()));
             let _ = get(&agent(), &report, auth.as_deref(), |_, _| {});
             Done::Reported
@@ -777,7 +778,7 @@ impl Assets {
             let key_text = known.unwrap_or_else(|| {
                 service
                     .key_label
-                    .and_then(|_| crate::keychain::read_account(&service.account()))
+                    .and_then(|_| crate::platform::keychain::read_account(&service.account()))
             });
             let page = photos::request(service, &key.1, 1, key.2, key_text.as_deref()).and_then(
                 |(url, auth)| {

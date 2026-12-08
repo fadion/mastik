@@ -1070,7 +1070,7 @@ pub fn keys(text: &str) -> std::borrow::Cow<'_, str> {
 /// Whether the keymap is a Mac's: the few chords macOS keeps for itself are
 /// bound elsewhere, and labels use its symbols.
 pub(crate) fn on_mac() -> bool {
-    crate::chrome::Host::current() == crate::chrome::Host::MacOs
+    crate::platform::chrome::Host::current() == crate::platform::chrome::Host::MacOs
 }
 
 /// *Replace text…*'s chord: `Ctrl+H`, but `Ctrl+Alt+F` (⌥⌘F) on macOS, whose

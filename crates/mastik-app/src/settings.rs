@@ -1011,12 +1011,12 @@ impl MastikApp {
             for (account, key) in changed {
                 match key.filter(|k| !k.is_empty()) {
                     Some(k) => {
-                        if let Err(e) = crate::keychain::store_account(&account, &k) {
+                        if let Err(e) = crate::platform::keychain::store_account(&account, &k) {
                             log::warn!(target: "mastik", "keeping {account}: {e}");
                             failed = Some(format!("The key was not kept: {e}"));
                         }
                     }
-                    None => crate::keychain::forget_account(&account),
+                    None => crate::platform::keychain::forget_account(&account),
                 }
             }
             KeysRead {
@@ -1337,7 +1337,9 @@ fn stored_keys() -> std::collections::BTreeMap<String, String> {
     crate::assets::photos::SERVICES
         .iter()
         .filter(|s| s.key_label.is_some())
-        .filter_map(|s| crate::keychain::read_account(&s.account()).map(|k| (s.key.to_string(), k)))
+        .filter_map(|s| {
+            crate::platform::keychain::read_account(&s.account()).map(|k| (s.key.to_string(), k))
+        })
         .collect()
 }
 

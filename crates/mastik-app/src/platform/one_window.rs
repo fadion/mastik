@@ -119,9 +119,9 @@ fn take(request: Request) -> bool {
         return false;
     }
     if let Some(path) = request.open {
-        crate::opens::push([path]);
+        crate::platform::opens::push([path]);
     }
-    crate::opens::raise();
+    crate::platform::opens::raise();
     true
 }
 

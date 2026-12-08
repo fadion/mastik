@@ -389,9 +389,9 @@ impl ImportCard {
                 written.lock().unwrap().push(ask.clone());
             }
             let now = match ask {
-                KeychainAsk::Store => crate::keychain::store(&token),
+                KeychainAsk::Store => crate::platform::keychain::store(&token),
                 KeychainAsk::Forget => {
-                    crate::keychain::forget();
+                    crate::platform::keychain::forget();
                     Ok(())
                 }
             };
@@ -709,7 +709,7 @@ impl MastikApp {
         card.token_job = Some(Job::spawn(
             "figma-token",
             &self.egui_ctx,
-            crate::keychain::read,
+            crate::platform::keychain::read,
         ));
         self.dash.import = Some(card);
     }
