@@ -1,6 +1,6 @@
-//! The app's fields, each kind in its own file: `value` holds the numeric value fields, their
-//! scrubbing, the bare `DragValue`, the slider and the limit rail; `code` the script editor's
-//! code field; `text` the field ground and rows, the text fields and the search box.
+//! The app's fields: `value` the numeric value fields, scrubbing, the bare `DragValue`, the
+//! slider and the limit rail; `code` the script editor's code field; `text` the field ground and
+//! rows, the text fields, the search box, inline edits, the edit frame and text drafts.
 
 use super::*;
 

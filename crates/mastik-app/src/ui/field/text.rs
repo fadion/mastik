@@ -1,5 +1,6 @@
-//! Text entry: the field ground and its rows, the typing edge, single- and multi-line text
-//! fields, glyph-led, noted, suggesting, refusable and secret fields, and the search box.
+//! Text entry: the field ground and its rows, the typing edge, the text fields of every kind,
+//! the search box, inline and label edits over a row, the edit frame, the hex entry, and the
+//! typed draft a text field keeps until it commits.
 
 use super::*;
 
@@ -1308,4 +1309,311 @@ pub fn field_clear(ui: &mut egui::Ui, field_h: f32) -> bool {
         },
     );
     resp.on_hover_text("Clear").clicked()
+}
+
+/// The inset of an [`inline_edit`]'s text from its rect's left edge; a caller
+/// places the rect this far left of where the label it replaces was drawn.
+pub const INLINE_EDIT_PAD_X: f32 = 6.0;
+
+/// A rename field laid over a list row or card (a document card, a version): the
+/// field ground filling `rect`, the row's own height rather than [`CONTROL_H`],
+/// text at [`CONTROL_PT`], and [`typing_edge`] while it holds focus.
+pub fn inline_edit(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    text: &mut String,
+    id: egui::Id,
+) -> egui::Response {
+    paint_inline_ground(ui, rect);
+    let resp = label_edit(ui, rect, text, id);
+    if resp.has_focus() {
+        typing_edge(ui, rect);
+    }
+    resp
+}
+
+/// An [`inline_edit`]'s ground over `rect`, for a field composed around its own
+/// entry. Under test it notes `rect`, which `control_audit` reads as a ground off
+/// the height scale by design (`inline_grounds`).
+pub fn paint_inline_ground(ui: &egui::Ui, rect: egui::Rect) {
+    ui.painter()
+        .rect_filled(rect, egui::CornerRadius::same(BUTTON_R), color::field());
+    #[cfg(test)]
+    ui.ctx().data_mut(|d| {
+        d.get_temp_mut_or_default::<Vec<egui::Rect>>(inline_grounds_id())
+            .push(rect);
+    });
+}
+
+#[cfg(test)]
+fn inline_grounds_id() -> egui::Id {
+    egui::Id::unique("ui-inline-grounds")
+}
+
+/// The rects [`paint_inline_ground`] painted since [`forget_inline_grounds`].
+#[cfg(test)]
+pub(crate) fn inline_grounds(ctx: &egui::Context) -> Vec<egui::Rect> {
+    ctx.data(|d| d.get_temp::<Vec<egui::Rect>>(inline_grounds_id()))
+        .unwrap_or_default()
+}
+
+/// Empty [`inline_grounds`]' list, before a frame whose grounds are read.
+#[cfg(test)]
+pub(crate) fn forget_inline_grounds(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove_temp::<Vec<egui::Rect>>(inline_grounds_id()));
+}
+
+/// [`inline_edit`] with no ground and no edge: the label itself turns editable
+/// where it was drawn, caret and selection only. For a name typed over in place
+/// in a tree (the layers' and pages' rows), where a field would cover the row.
+/// The label must be drawn at [`CONTROL_PT`] for the text not to move.
+pub fn label_edit(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    text: &mut String,
+    id: egui::Id,
+) -> egui::Response {
+    label_edit_set(ui, rect, text, id, CONTROL_PT, egui::Align::Min)
+}
+
+/// [`label_edit`] over a label drawn at `pt` and set to `align` inside the
+/// inset: a chart data cell, whose numbers stand against its right edge.
+pub fn label_edit_set(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    text: &mut String,
+    id: egui::Id,
+    pt: f32,
+    align: egui::Align,
+) -> egui::Response {
+    let font = egui::FontId::proportional(pt);
+    let frame = edit_frame(ui, &font, rect.height(), INLINE_EDIT_PAD_X);
+    ui.put(
+        rect,
+        frame
+            .on(egui::TextEdit::singleline(text))
+            .id(id)
+            .desired_width(rect.width() - INLINE_EDIT_PAD_X * 2.0)
+            .align(egui::Align2([align, egui::Align::Center]))
+            .font(font),
+    )
+}
+
+/// The frame a frameless `TextEdit` in a field row takes, for a row whose content
+/// is `h` tall, with `x` on either side for a row whose own inset is zero. The
+/// edit fills the row's height and its line sits on the row's centre, where the
+/// labels and glyphs beside it sit; the padding is the edit's, so a press
+/// anywhere on that height focuses it and the pointer is an I-beam there. With
+/// `Frame::NONE` the edit is one line tall and the bands above and below it are
+/// dead.
+pub fn edit_frame(ui: &egui::Ui, font: &egui::FontId, h: f32, x: f32) -> EditFrame {
+    let row = ui.fonts_mut(|f| f.row_height(font));
+    // Rounded down: a point over `h` would grow the row.
+    let y = ((h - row).max(0.0) / 2.0).floor() as i8;
+    EditFrame {
+        frame: egui::Frame::NONE.inner_margin(egui::Margin {
+            left: x as i8,
+            right: x as i8,
+            top: y,
+            bottom: y,
+        }),
+        h,
+    }
+}
+
+/// An [`edit_frame`]: whole-point padding, the same above and below the line, and
+/// the row height it was made for.
+///
+/// A line is not whole points, so the padding alone leaves the edit short of the
+/// row, and padding uneven by a point puts the line half a point off the row's
+/// centre. So the edit is always stretched over a box of the row's height, with
+/// its line centred in it: [`Self::show`] lays that box in a row, and
+/// [`Self::on`] is for an edit `put` or `place`d over a box already.
+#[derive(Clone, Copy, Debug)]
+pub struct EditFrame {
+    frame: egui::Frame,
+    h: f32,
+}
+
+impl EditFrame {
+    /// The inset before the text, for a row whose lead (a glyph, a prefix) is
+    /// part of the edit.
+    pub fn left(mut self, x: f32) -> Self {
+        self.frame.inner_margin.left = x as i8;
+        self
+    }
+
+    /// The inset after the text.
+    pub fn right(mut self, x: f32) -> Self {
+        self.frame.inner_margin.right = x as i8;
+        self
+    }
+
+    /// `edit` in this frame, its line centred in the box it is stretched over.
+    pub fn on<'t>(self, edit: egui::TextEdit<'t>) -> egui::TextEdit<'t> {
+        edit.frame(self.frame).align(egui::Align2::LEFT_CENTER)
+    }
+
+    /// A one-line edit of `text` in this frame: the entry a composed field row
+    /// lays inside the ground and typing edge it paints itself (a hex entry, a
+    /// glyph-led field, a field with toggles at its end).
+    pub fn single_line<'t>(self, text: &'t mut dyn egui::TextBuffer) -> egui::TextEdit<'t> {
+        self.on(egui::TextEdit::singleline(text))
+    }
+
+    /// `edit` in this frame, laid in `ui` over a box `w` wide (at most what is
+    /// left) and the row's height.
+    pub fn show(
+        self,
+        ui: &mut egui::Ui,
+        w: f32,
+        edit: egui::TextEdit<'_>,
+    ) -> egui::text_edit::TextEditOutput {
+        let size = egui::vec2(w.min(ui.available_width()), self.h);
+        let stretch = egui::Layout::centered_and_justified(egui::Direction::TopDown);
+        ui.allocate_ui_with_layout(size, stretch, |ui| {
+            self.on(edit).desired_width(size.x).show(ui)
+        })
+        .inner
+    }
+
+    /// [`Self::show`]'s response.
+    pub fn add(self, ui: &mut egui::Ui, w: f32, edit: egui::TextEdit<'_>) -> egui::Response {
+        self.show(ui, w, edit).response.response
+    }
+}
+
+/// A colour's typed entry inside a paint row the caller grounds: `w` wide
+/// ([`HEX_FIELD_W`] for a hex), the row `h` tall, cut at [`COLOUR_CHAR_LIMIT`].
+pub fn hex_edit(ui: &mut egui::Ui, w: f32, h: f32, text: &mut String) -> egui::Response {
+    let font = egui::FontId::proportional(CONTROL_PT);
+    let pad = edit_frame(ui, &font, h - FIELD_BORDER_H, 0.0);
+    let edit = pad
+        .single_line(text)
+        .char_limit(COLOUR_CHAR_LIMIT)
+        .font(font);
+    pad.add(ui, w, edit)
+}
+
+/// How many characters a colour field accepts: room for any CSS colour anyone
+/// pastes (`crate::colour_text`), since a field that refuses to hold one refuses
+/// the paste outright.
+pub const COLOUR_CHAR_LIMIT: usize = 64;
+
+/// Whether a text field's edit has ended and is meant to be kept: the frame it
+/// lost focus, unless `Escape` is what took the focus away.
+///
+/// egui does not revert a `TextEdit` on `Escape`; it hands back what was typed and
+/// surrenders focus, so `resp.lost_focus()` alone would apply the edit. It reads
+/// the key because `Escape` clears focus in `Memory::begin_pass`: only the frame
+/// `lost_focus()` fires still has the press. Numeric fields use
+/// `app::MastikApp::edit_valve` instead; this is a text field's share of that rule
+/// (`inspector::paint_hex_field_tests::escape_abandons_a_typed_hex_instead_of_committing_it`).
+pub fn defocus_commits(resp: &egui::Response) -> bool {
+    resp.lost_focus() && !resp.ctx.input(|i| i.key_pressed(egui::Key::Escape))
+}
+
+/// A text field's typed, uncommitted text, kept from pass to pass: the layer
+/// it is for (`key`), the text, and why a commit was refused, if one was. It
+/// lives only while its field is drawn: a field that stops being drawn (the
+/// selection moved on mid-typing) never reports losing focus, so a draft that
+/// missed a pass is gone rather than shown later as if saved. A refused one
+/// stays until it is fixed or `Escape` drops it.
+#[derive(Clone, Debug)]
+pub struct Draft<K, R = ()> {
+    pub key: K,
+    pub text: String,
+    pub refused: Option<R>,
+    seen: u64,
+}
+
+impl<K: PartialEq + Copy, R> Draft<K, R> {
+    /// A draft for `key` holding `text`, seen this pass.
+    pub fn new(ctx: &egui::Context, key: K, text: String) -> Self {
+        Self {
+            key,
+            text,
+            refused: None,
+            seen: ctx.cumulative_pass_nr(),
+        }
+    }
+
+    /// This draft with its commit refused for `why`.
+    pub fn refuse(self, why: R) -> Self {
+        Self {
+            refused: Some(why),
+            ..self
+        }
+    }
+
+    /// The draft in `slot` for `key` when it is still live, marked seen this
+    /// pass. Its field calls this every pass it is drawn; a draft that missed
+    /// one, refused aside, is dropped from `slot` whichever field asks.
+    pub fn live<'a>(
+        slot: &'a mut Option<Self>,
+        ctx: &egui::Context,
+        key: K,
+    ) -> Option<&'a mut Self> {
+        let pass = ctx.cumulative_pass_nr();
+        if slot
+            .as_ref()
+            .is_some_and(|d| d.refused.is_none() && d.seen + 1 < pass)
+        {
+            *slot = None;
+        }
+        match slot {
+            Some(d) if d.key == key => {
+                d.seen = pass;
+                Some(d)
+            }
+            _ => None,
+        }
+    }
+
+    /// The text field's side of a draft in `slot`, after the field `resp`
+    /// drew `text` for `key`: typing (or focusing with no draft held) keeps a
+    /// draft, and a committing defocus takes it out as the text to commit.
+    /// `Escape` drops it. A caller that refuses the text puts it back refused.
+    pub fn follow(
+        slot: &mut Option<Self>,
+        resp: &egui::Response,
+        key: K,
+        text: &str,
+    ) -> Option<String> {
+        let held = slot.as_ref().is_some_and(|d| d.key == key);
+        // Typing only keeps the draft; the commit is the defocus below.
+        // valve-gate-not-a-commit
+        if resp.changed() || (resp.gained_focus() && !held) {
+            *slot = Some(Self::new(&resp.ctx, key, text.to_owned()));
+        }
+        if !resp.lost_focus() {
+            return None;
+        }
+        // Taken before `defocus_commits`, so `Escape` drops it too.
+        let draft = slot.take().filter(|d| d.key == key)?;
+        defocus_commits(resp).then_some(draft.text)
+    }
+}
+
+/// Select the whole of a hex field the moment it takes focus, so typing replaces
+/// the colour (as `DragValue` does; a plain `TextEdit` drops a caret). Call with
+/// the field's own response: stored after the field has run, it takes effect next
+/// frame and overwrites the focusing click's caret.
+pub fn select_all_on_focus(ui: &egui::Ui, resp: &egui::Response, text: &str) {
+    if resp.gained_focus() {
+        select_all(ui, resp, text);
+    }
+}
+
+/// Select all of the text field `resp`'s `text` now — for a field given focus
+/// by code, which [`select_all_on_focus`] does not see gain it.
+pub fn select_all(ui: &egui::Ui, resp: &egui::Response, text: &str) {
+    let mut state = egui::TextEdit::load_state(ui.ctx(), resp.id).unwrap_or_default();
+    state
+        .cursor
+        .set_char_range(Some(egui::text::CCursorRange::two(
+            egui::text::CCursor::default(),
+            egui::text::CCursor::new(text.chars().count()),
+        )));
+    state.store(ui.ctx(), resp.id);
 }

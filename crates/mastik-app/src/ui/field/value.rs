@@ -2498,3 +2498,175 @@ mod slider_ink_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    /// Selected digits stay opaque in every helper that strips a `DragValue`'s chrome.
+    ///
+    /// `selection.stroke` is also the colour selected glyphs are repainted in, so a transparent `Stroke::NONE` hides them.
+    #[test]
+    fn selected_digits_are_never_painted_transparent() {
+        for what in ["value_field", "bare_drag_value", "badge_field"] {
+            let ctx = crate::theme::test_context();
+            crate::theme::install(&ctx);
+            let _ = ctx.run_ui(Default::default(), |_| {});
+
+            let mut v = 12345.0_f64;
+            let field = |ui: &mut egui::Ui, v: &mut f64| match what {
+                "bare_drag_value" => field_row(ui, egui::vec2(120.0, 28.0), |ui| {
+                    bare_drag_value(ui, v, |d| d.custom_formatter(number(2)))
+                }),
+                "badge_field" => badge_field(ui, "W", 120.0, v, Scrub::whole(0.5), |d| {
+                    d.custom_formatter(number(2))
+                }),
+                _ => value_field(
+                    ui,
+                    egui::vec2(120.0, 28.0),
+                    Prefix::Icon(icon::LINE_SEGMENT),
+                    v,
+                    Scrub::whole(0.5),
+                    |d| d.custom_formatter(number(2)),
+                ),
+            };
+
+            // A double-click puts a `DragValue` into keyboard editing.
+            let mut rect = egui::Rect::NOTHING;
+            let _ = ctx.run_ui(Default::default(), |ui| rect = field(ui, &mut v).rect);
+            let c = rect.center();
+            let click = |pressed| egui::Event::PointerButton {
+                pos: c,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let key = |k, modifiers| egui::Event::Key {
+                key: k,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            };
+            for evs in [
+                vec![egui::Event::PointerMoved(c), click(true), click(false)],
+                vec![click(true), click(false)],
+                // Home, then Shift+End: select everything.
+                vec![
+                    key(egui::Key::Home, egui::Modifiers::NONE),
+                    key(egui::Key::End, egui::Modifiers::SHIFT),
+                ],
+            ] {
+                let _ = ctx.run_ui(
+                    egui::RawInput {
+                        events: evs,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        field(ui, &mut v);
+                    },
+                );
+            }
+
+            let out = ctx.run_ui(Default::default(), |ui| {
+                field(ui, &mut v);
+            });
+            let digits = out
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == "12345" => Some(t.galley.clone()),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{what}: the field's digits were never painted"));
+            let row = &digits.rows[0].row;
+
+            // The selection fill is in this same mesh; without it the opaque-glyph check proves nothing.
+            let fill = ctx.style_of(egui::Theme::Dark).visuals.selection.bg_fill;
+            let selected = row
+                .visuals
+                .mesh
+                .vertices
+                .iter()
+                .any(|v| v.color == fill && fill.a() > 0);
+            assert!(
+                selected,
+                "{what}: nothing was selected, so this test proves nothing"
+            );
+
+            let glyphs = &row.visuals.mesh.vertices[row.visuals.glyph_vertex_range.clone()];
+            assert!(
+                glyphs.iter().any(|v| v.color.a() > 0),
+                "{what}: every selected glyph was painted transparent — the digits are \
+                 invisible behind the selection fill"
+            );
+        }
+    }
+
+    /// Every scrub field shows the two-way resize cursor over its digits, at either
+    /// end of its range too, where egui's `DragValue` would pick a one-way one.
+    ///
+    /// flip: `scrub_cursor` doing nothing → fails at the first case, with
+    /// `ResizeEast` at the bottom of the range.
+    #[test]
+    fn a_scrub_field_at_its_limit_shows_the_two_way_cursor() {
+        for what in ["value_field", "bare_drag_value", "badge_field"] {
+            for at in [0.0_f64, 100.0, 50.0] {
+                let ctx = crate::theme::test_context();
+                crate::theme::install(&ctx);
+                let _ = ctx.run_ui(Default::default(), |_| {});
+
+                let mut v = at;
+                let scrub = || Scrub::whole(0.5).range(0.0..=100.0);
+                let field = |ui: &mut egui::Ui, v: &mut f64| match what {
+                    "bare_drag_value" => field_row(ui, egui::vec2(120.0, 28.0), |ui| {
+                        bare_drag_value(ui, v, |d| d.range(0.0..=100.0).custom_formatter(number(0)))
+                    }),
+                    "badge_field" => badge_field(ui, "W", 120.0, v, scrub(), |d| {
+                        d.custom_formatter(number(0))
+                    }),
+                    _ => value_field(
+                        ui,
+                        egui::vec2(120.0, 28.0),
+                        Prefix::Icon(icon::LINE_SEGMENT),
+                        v,
+                        scrub(),
+                        |d| d.custom_formatter(number(0)),
+                    ),
+                };
+                let shown = format!("{at}");
+                let out = ctx.run_ui(Default::default(), |ui| {
+                    field(ui, &mut v);
+                });
+                let digits = out
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Text(t) if t.galley.text() == shown => {
+                            Some(egui::Rect::from_min_size(t.pos, t.galley.size()).center())
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("{what}: the digits {shown} were never painted"));
+                let mut icon = egui::CursorIcon::Default;
+                for _ in 0..3 {
+                    let raw = egui::RawInput {
+                        events: vec![egui::Event::PointerMoved(digits)],
+                        ..Default::default()
+                    };
+                    icon = ctx
+                        .run_ui(raw, |ui| {
+                            field(ui, &mut v);
+                        })
+                        .platform_output
+                        .cursor_icon;
+                }
+                assert_eq!(
+                    icon,
+                    egui::CursorIcon::ResizeHorizontal,
+                    "{what} at {at}: the two-way cursor over the digits"
+                );
+            }
+        }
+    }
+}
