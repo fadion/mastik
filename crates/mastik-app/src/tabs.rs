@@ -506,6 +506,24 @@ impl MastikApp {
     /// open popover, an edit buffered against its layers.
     fn leave_document(&mut self) {
         self.reset_transient_state();
+        self.leave_extra();
+        self.close_inspector_popovers();
+        self.drop_offset_card();
+        // Its refits are of this document's path; another may share the node id.
+        self.close_cleanup();
+        self.close_distort();
+        // The size preview's copy is of this document.
+        self.size_preview.drop_copy();
+        // Leap labels name this document's layers; another may share the ids.
+        self.forget_navigate_layers();
+        self.end_bar_session();
+        self.keep_videos_behind();
+    }
+
+    /// The fields a leave clears beyond [`Self::reset_transient_state`]'s: selection
+    /// scopes, menus and bars that name the document leaving. Before the closes in
+    /// [`Self::leave_document`], which may choose a tool and so read them.
+    fn leave_extra(&mut self) {
         self.entered_group = None;
         self.points.clear();
         // Its ids and revision are this document's.
@@ -516,27 +534,16 @@ impl MastikApp {
         self.layers.synced_selection.clear();
         self.layers.range_anchor = None;
         self.pending_picker = None;
-        self.close_inspector_popovers();
-        self.drop_offset_card();
-        // Its refits are of this document's path; another may share the node id.
-        self.close_cleanup();
-        self.close_distort();
         // A chart's data window, import box and pending read name this
         // document's charts; another may share the node ids.
         self.charts.data = None;
         self.charts.import = None;
         self.charts.read = None;
-        // The size preview's copy is of this document.
-        self.size_preview.drop_copy();
-        // Leap labels name this document's layers; another may share the ids.
-        // The bar's error and completions are of this document too.
-        self.forget_navigate_layers();
+        // The bar's error and completions are of this document.
         self.command_bar = None;
-        self.end_bar_session();
         self.open_menu = crate::app::TopMenu::None;
         self.context_menu = None;
         self.palette = None;
-        self.keep_videos_behind();
     }
 
     /// Tell the canvas's store which videos the parked tabs carry: the store is
