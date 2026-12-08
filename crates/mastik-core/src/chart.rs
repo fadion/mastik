@@ -9,9 +9,11 @@
 
 mod colours;
 mod generate;
+mod ground;
 mod preset;
 pub mod scale;
 mod settle;
+mod validate;
 
 pub(crate) use crate::data::free_among;
 pub use crate::data::read as table_io;
@@ -25,16 +27,21 @@ pub use generate::{
     Generated, Part, Refusal, category_order, generate, generate_on, palette,
     waterfall_step_categories, waterfall_steps,
 };
+use ground::{AUTO_AXIS, AUTO_GRID};
+pub use ground::{
+    Chrome, Ground, GroundFrom, chrome, dark_on, ground_of, ground_with, starting_ground,
+};
+pub(crate) use ground::{contrast, mix};
 pub use preset::{OUTLINE_WIDTH, Preset};
 pub(crate) use settle::part_actor;
 pub use settle::{settle, settle_all, settle_round, stale};
 pub use table_io::grouped;
+pub use validate::{ChartRule, PlacementRule, check};
 
 use crate::id::NodeId;
-use crate::node::{Node, NodeKind};
 use crate::op::Operation;
 use crate::variable::BrushSource;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 
 /// The most rows a table holds.
@@ -1338,253 +1345,6 @@ impl Default for ChartText {
     }
 }
 
-/// A chart's chrome colours for one ground.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Chrome {
-    /// The labels' ink.
-    pub ink: peniko::Color,
-    /// The axes' lines and ticks.
-    pub axis: peniko::Color,
-    /// The gridlines.
-    pub grid: peniko::Color,
-    /// The ground it is drawn for.
-    pub ground: peniko::Color,
-}
-
-/// The fixed chrome of *Light* or (`dark`) *Dark*: the ink as legible, the axes
-/// and gridlines as quiet, against that theme's standard ground.
-pub fn chrome(dark: bool) -> Chrome {
-    if dark {
-        Chrome {
-            ink: grey(0.72),
-            axis: grey(0.38),
-            grid: grey(0.22),
-            ground: peniko::Color::from_rgb8(0x18, 0x18, 0x1B),
-        }
-    } else {
-        Chrome {
-            ink: grey(0.35),
-            axis: grey(0.75),
-            grid: grey(0.9),
-            ground: peniko::Color::WHITE,
-        }
-    }
-}
-
-fn grey(l: f32) -> peniko::Color {
-    peniko::Color::new([l, l, l, 1.0])
-}
-
-/// The share of the ink over the ground an *Auto* chart's gridlines and axes
-/// are drawn in.
-const AUTO_GRID: f32 = 0.12;
-const AUTO_AXIS: f32 = 0.30;
-/// How much more contrast the dark theme's ink must win by before *Auto* picks
-/// it, so a mid grey reads the same each time rather than flipping per nudge.
-const AUTO_TIE: f64 = 0.25;
-
-/// `top` at `k` over `ground`, opaque.
-pub(crate) fn mix(ground: peniko::Color, top: peniko::Color, k: f32) -> peniko::Color {
-    let [gr, gg, gb, _] = ground.components;
-    let [tr, tg, tb, _] = top.components;
-    peniko::Color::new([
-        gr + (tr - gr) * k,
-        gg + (tg - gg) * k,
-        gb + (tb - gb) * k,
-        1.0,
-    ])
-}
-
-/// The WCAG contrast ratio between two colours, 1 to 21: [`crate::contrast::ratio`]
-/// with each channel clamped into sRGB first, since a chart's colours may be
-/// wide-gamut and its answer must stay in that range.
-pub(crate) fn contrast(a: peniko::Color, b: peniko::Color) -> f64 {
-    let srgb = |c| crate::contrast::rgb(c).map(|v| v.clamp(0.0, 1.0));
-    crate::contrast::ratio(srgb(a), srgb(b))
-}
-
-/// Whether *Auto* draws dark on `ground`: the dark theme's ink contrasts more
-/// with it than the light theme's, by more than [`AUTO_TIE`].
-pub fn dark_on(ground: peniko::Color) -> bool {
-    contrast(chrome(true).ink, ground) > contrast(chrome(false).ink, ground) + AUTO_TIE
-}
-
-/// Where a chart's ground was read ([`ground_of`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GroundFrom {
-    /// The chart frame's own fill.
-    Own,
-    /// The nearest painted ancestor frame.
-    Ancestor(NodeId),
-    /// The page.
-    Page,
-}
-
-/// The ground a chart is drawn on: what a hollow point fills with and what
-/// *Auto* reads.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Ground {
-    /// The chart frame's own fill as it is, binding included; anything else's
-    /// as its colour in the chart's modes, so the chart frame stays the only
-    /// user of the variables its parts draw.
-    pub brush: BrushSource,
-    /// The colour it draws, opaque.
-    pub colour: peniko::Color,
-    pub from: GroundFrom,
-    /// The colour each variable the chart binds draws at the chart, so the
-    /// generator can judge contrast without the document.
-    pub vars: Vec<(crate::VarId, peniko::Color)>,
-}
-
-impl Ground {
-    /// A ground of `colour` alone, for a chart drawn outside a document.
-    pub fn plain(colour: peniko::Color) -> Ground {
-        Ground {
-            brush: BrushSource::Literal(crate::Brush::Solid(colour)),
-            colour,
-            from: GroundFrom::Page,
-            vars: Vec::new(),
-        }
-    }
-}
-
-/// `top` composited over `under`, straight alpha.
-fn over(top: peniko::Color, under: peniko::Color) -> peniko::Color {
-    let [tr, tg, tb, ta] = top.components;
-    let [ur, ug, ub, ua] = under.components;
-    let a = ta + ua * (1.0 - ta);
-    if a <= 0.0 {
-        return peniko::Color::TRANSPARENT;
-    }
-    let ch = |t: f32, u: f32| (t * ta + u * ua * (1.0 - ta)) / a;
-    peniko::Color::new([ch(tr, ur), ch(tg, ug), ch(tb, ub), a])
-}
-
-/// The colour a node's visible fills make, each over the ones under it (a
-/// gradient read as its first stop, an image not at all); `None` when nothing
-/// is painted.
-fn painted(doc: &crate::Document, n: &Node) -> Option<peniko::Color> {
-    painted_by(doc, n.id, &n.paint.fills)
-}
-
-/// [`painted`] over `fills`, resolved at node `id`.
-fn painted_by(
-    doc: &crate::Document,
-    id: NodeId,
-    fills: &[crate::item::Keyed<crate::node::Fill>],
-) -> Option<peniko::Color> {
-    let mut colour: Option<peniko::Color> = None;
-    for f in fills.iter().filter(|f| f.visible) {
-        let c = match &*doc.resolve_brush(id, &f.brush) {
-            crate::Brush::Solid(c) => *c,
-            crate::Brush::Gradient(g) => match g.gradient.stops.first() {
-                Some(s) => s.color.to_alpha_color::<peniko::color::Srgb>(),
-                None => continue,
-            },
-            _ => continue,
-        };
-        colour = Some(colour.map_or(c, |under| over(c, under)));
-    }
-    colour.filter(|c| c.components[3] > 0.0)
-}
-
-/// The ground colour chart `id` would read ([`ground_of`]) with `fills` as its
-/// own: a picker's preview of the chart's background, so *Auto* turns with
-/// the drag rather than on release.
-pub fn ground_with(
-    doc: &crate::Document,
-    id: NodeId,
-    fills: &[crate::item::Keyed<crate::node::Fill>],
-) -> peniko::Color {
-    let under = match doc.get(id).and_then(|n| n.parent) {
-        Some(p) => ground_of(doc, p).colour,
-        None => ground_of(doc, id).colour,
-    };
-    painted_by(doc, id, fills)
-        .map_or(under, |c| over(c, under))
-        .with_alpha(1.0)
-}
-
-/// The fill a chart made under `parent` starts with: white on an unpainted
-/// canvas, none inside a painted frame, so a chart drawn on a card reads the
-/// card.
-pub fn starting_ground(doc: &crate::Document, parent: NodeId) -> Option<peniko::Color> {
-    if doc
-        .self_and_ancestors(parent)
-        .filter_map(|a| doc.get(a))
-        .any(|n| matches!(n.kind, NodeKind::Artboard { .. }) && painted(doc, n).is_some())
-    {
-        return None;
-    }
-    Some(peniko::Color::WHITE)
-}
-
-/// The ground chart `id` is drawn on: its own fills, else each ancestor frame's
-/// in turn (groups skipped), else the page's ground, a translucent layer laid
-/// over what is under it.
-pub fn ground_of(doc: &crate::Document, id: NodeId) -> Ground {
-    let page = doc
-        .page_of(id)
-        .and_then(|p| doc.page(p))
-        .and_then(|p| p.ground)
-        .unwrap_or(crate::DEFAULT_CANVAS_BACKGROUND)
-        .with_alpha(1.0);
-    let mut above: Option<peniko::Color> = None;
-    let mut from = GroundFrom::Page;
-    for n in doc.self_and_ancestors(id).filter_map(|a| doc.get(a)) {
-        if matches!(n.kind, NodeKind::Artboard { .. })
-            && let Some(c) = painted(doc, n)
-        {
-            if from == GroundFrom::Page {
-                from = if n.id == id {
-                    GroundFrom::Own
-                } else {
-                    GroundFrom::Ancestor(n.id)
-                };
-            }
-            above = Some(above.map_or(c, |a| over(a, c)));
-            if above.is_some_and(|a| a.components[3] >= 1.0) {
-                break;
-            }
-        }
-    }
-    let colour = above.map_or(page, |a| over(a, page)).with_alpha(1.0);
-    // The own fill passes as it is, binding included, while it alone makes the
-    // ground: one visible fill, opaque.
-    let own: Vec<&BrushSource> = doc
-        .get(id)
-        .map(|n| {
-            n.paint
-                .fills
-                .iter()
-                .filter(|f| f.visible)
-                .map(|f| &f.brush)
-                .collect()
-        })
-        .unwrap_or_default();
-    let opaque = |b: &BrushSource| matches!(&*doc.resolve_brush(id, b), crate::Brush::Solid(c) if c.components[3] >= 1.0);
-    let brush = match own.as_slice() {
-        [b] if from == GroundFrom::Own && opaque(b) => (*b).clone(),
-        _ => BrushSource::Literal(crate::Brush::Solid(colour)),
-    };
-    let mut vars: Vec<(crate::VarId, peniko::Color)> = Vec::new();
-    let chart = doc.get(id).and_then(|n| n.chart());
-    for b in chart.into_iter().flat_map(Chart::brushes).chain([&brush]) {
-        if let BrushSource::Bound { var, .. } = b
-            && !vars.iter().any(|(v, _)| v == var)
-            && let Some(crate::variable::Value::Color(c)) = doc.resolve_var(id, *var)
-        {
-            vars.push((*var, c));
-        }
-    }
-    Ground {
-        brush,
-        colour,
-        from,
-        vars,
-    }
-}
-
 fn solid(c: peniko::Color) -> BrushSource {
     BrushSource::Literal(crate::Brush::Solid(c))
 }
@@ -1603,37 +1363,6 @@ fn is_zero_u64(v: &u64) -> bool {
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
-}
-
-/// Why a description is refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum ChartRule {
-    #[error("a chart table holds at most {MAX_ROWS} rows and {MAX_COLUMNS} columns")]
-    TooLarge,
-    #[error("a chart cell holds at most {MAX_CELL_CHARS} characters")]
-    CellTooLong,
-    #[error("a chart table's rows must each hold one cell per column")]
-    RaggedRow,
-    #[error("a chart table's column ids must be unique")]
-    DuplicateColumn,
-    #[error("a chart's mapping or series names a column its table does not have")]
-    UnknownColumn,
-    #[error("a chart's series are mapped and styled once each")]
-    DuplicateSeries,
-    #[error("a chart option is out of range")]
-    BadOption,
-    #[error("a chart's parts name a node twice or a role twice")]
-    DuplicatePart,
-    #[error("a chart holds at most {MAX_REFERENCES} references, each with its own id")]
-    References,
-    #[error("a chart reference is out of range")]
-    BadReference,
-    #[error(
-        "a chart highlight names at most {MAX_ROWS} categories or series, each within {MAX_CELL_CHARS} characters"
-    )]
-    BadHighlight,
-    #[error("lollipops don't stack: make the chart grouped first")]
-    LollipopsStack,
 }
 
 impl Chart {
@@ -1667,114 +1396,6 @@ impl Chart {
 }
 
 impl Chart {
-    /// The highlight's names and the references in shape: names within the
-    /// cell limit, at most [`MAX_REFERENCES`] references with distinct ids,
-    /// every number finite and every width in range.
-    fn validate_annotations(&self) -> Result<(), ChartRule> {
-        let name = |s: &String| s.chars().count() <= MAX_CELL_CHARS;
-        let names = match &self.highlight.target {
-            Highlighted::None => true,
-            Highlighted::Categories(n) | Highlighted::Series(n) => {
-                n.len() <= MAX_ROWS && n.iter().all(name)
-            }
-        };
-        if !names {
-            return Err(ChartRule::BadHighlight);
-        }
-        if self.references.len() > MAX_REFERENCES {
-            return Err(ChartRule::References);
-        }
-        let mut ids = FxHashSet::default();
-        for r in &self.references {
-            if !ids.insert(r.id) {
-                return Err(ChartRule::References);
-            }
-            let at_ok = |a: &At| match a {
-                At::Value(v) => v.is_finite(),
-                At::Category(c) => name(c),
-                _ => true,
-            };
-            let ok = at_ok(&r.at)
-                && at_ok(&r.to)
-                && r.label.chars().count() <= MAX_TEXT_CHARS
-                && r.width.is_finite()
-                && (0.0..=64.0).contains(&r.width);
-            if !ok {
-                return Err(ChartRule::BadReference);
-            }
-        }
-        Ok(())
-    }
-}
-
-impl Chart {
-    /// Whether this description may be stored: the table's limits and shape, the
-    /// mapping naming columns the table has, every number finite and in range.
-    /// The same rule for an operation and the loader.
-    pub fn validate(&self) -> Result<(), ChartRule> {
-        let t = &self.table;
-        if t.rows.len() > MAX_ROWS || t.columns.len() > MAX_COLUMNS {
-            return Err(ChartRule::TooLarge);
-        }
-        let mut ids = FxHashSet::default();
-        for c in &t.columns {
-            if !ids.insert(c.id) {
-                return Err(ChartRule::DuplicateColumn);
-            }
-            if c.name.chars().count() > MAX_CELL_CHARS {
-                return Err(ChartRule::CellTooLong);
-            }
-        }
-        for r in &t.rows {
-            if r.len() != t.columns.len() {
-                return Err(ChartRule::RaggedRow);
-            }
-            if r.iter().any(|c| c.chars().count() > MAX_CELL_CHARS) {
-                return Err(ChartRule::CellTooLong);
-            }
-        }
-        if self.mapping.columns().any(|c| !ids.contains(&c)) {
-            return Err(ChartRule::UnknownColumn);
-        }
-        // A series is keyed by its column, so one mapped twice draws two parts
-        // under every key.
-        let mut mapped = FxHashSet::default();
-        if !self.mapping.series.iter().all(|c| mapped.insert(*c)) {
-            return Err(ChartRule::DuplicateSeries);
-        }
-        let mut styled = FxHashSet::default();
-        for s in &self.series {
-            if !ids.contains(&s.column) {
-                return Err(ChartRule::UnknownColumn);
-            }
-            if !styled.insert(s.column) {
-                return Err(ChartRule::DuplicateSeries);
-            }
-        }
-        let mut names = FxHashSet::default();
-        for n in &self.nodes {
-            if !names.insert(n.name.as_str()) || n.name.chars().count() > MAX_CELL_CHARS {
-                return Err(ChartRule::DuplicateSeries);
-            }
-        }
-        self.options.validate()?;
-        self.validate_annotations()?;
-        let mut keys = FxHashSet::default();
-        let mut nodes = FxHashSet::default();
-        for (k, id) in &self.parts {
-            if !keys.insert(*k) || !nodes.insert(*id) {
-                return Err(ChartRule::DuplicatePart);
-            }
-        }
-        if self
-            .generated
-            .is_some_and(|s| !s.iter().all(|v| v.is_finite() && *v >= 0.0))
-        {
-            return Err(ChartRule::BadOption);
-        }
-        Ok(())
-    }
-
     /// Every colour the description holds; an unset one holds none.
     pub fn brushes(&self) -> impl Iterator<Item = &BrushSource> + '_ {
         self.series
@@ -2386,169 +2007,6 @@ impl Options {
             .final_total
             .clone_from(&from.waterfall.final_total);
     }
-
-    /// Whether these options may be stored, on a chart or as a chart style's
-    /// value: every number finite and in range, every text and list within its
-    /// limit, and lollipops never stacked.
-    pub(crate) fn validate(&self) -> Result<(), ChartRule> {
-        let b = &self.bars;
-        if b.shape == BarShape::Lollipops && b.stacking != Stacking::Apart {
-            return Err(ChartRule::LollipopsStack);
-        }
-        let name = |s: &String| s.chars().count() <= MAX_CELL_CHARS;
-        let w = &self.waterfall;
-        let sizes = [b.stem, b.head]
-            .iter()
-            .all(|v| v.is_finite() && (0.0..=4096.0).contains(v));
-        let wnames = w.totals.len() <= MAX_ROWS
-            && w.totals.iter().all(name)
-            && w.final_total.as_ref().is_none_or(name);
-        let angle = self.radar.start_angle;
-        let fade = self.fade.to;
-        let radar = angle.is_finite()
-            && (-360.0..=360.0).contains(&angle)
-            && fade.is_finite()
-            && (0.0..=100.0).contains(&fade);
-        if !sizes || !wnames || !radar || self.palette_group.len() > MAX_PALETTE_GROUP {
-            return Err(ChartRule::BadOption);
-        }
-        let len = |v: f64, max: f64| v.is_finite() && (0.0..=max).contains(&v);
-        let unit = |v: f64| len(v, 1.0);
-        let pct = |v: f64| len(v, 100.0);
-        let px = |v: f64| len(v, crate::limits::GEOMETRY_LIMIT);
-        let size = |v: f64| len(v, 4096.0);
-        let text = |s: &str| s.chars().count() <= MAX_TEXT_CHARS;
-        let format = |f: &NumberFormat| {
-            f.decimals.is_none_or(|d| d <= 10) && text(&f.prefix) && text(&f.suffix)
-        };
-        let axis = |a: &Axis| {
-            text(&a.title)
-                && a.range
-                    .is_none_or(|(lo, hi)| (hi - lo).is_finite() && lo < hi)
-                && a.tick_count.is_none_or(|n| (1..=100).contains(&n))
-                && format(&a.format)
-                && a.line_width > 0.0
-                && size(a.line_width)
-                && a.grid.width > 0.0
-                && size(a.grid.width)
-        };
-        let role = |r: &RoleText| r.weight.is_none_or(|w| (1..=1000).contains(&w));
-        let b = &self.bars;
-        let l = &self.lines;
-        let s = &self.slices;
-        let p = &self.points;
-        let f = &self.flows;
-        let t = &self.text;
-        let ok = pct(b.group_gap)
-            && pct(b.bar_gap)
-            && px(b.radius)
-            && px(self.plot.radius)
-            && size(self.stroke.width)
-            && size(l.width)
-            && size(l.point_size)
-            && unit(l.area_opacity)
-            && pct(s.hole)
-            && len(s.pad_angle, 45.0)
-            && px(s.radius)
-            && s.start_angle.is_finite()
-            && (-360.0..=360.0).contains(&s.start_angle)
-            && s.group_below.is_none_or(pct)
-            && size(p.size)
-            && unit(p.opacity)
-            && size(p.max_size)
-            && size(f.node_width)
-            && size(f.node_gap)
-            && px(f.node_radius)
-            && unit(f.opacity)
-            && axis(&self.value_axis)
-            && axis(&self.category_axis)
-            && format(&self.values.format)
-            && text(&t.family)
-            && (1..=1000).contains(&t.weight)
-            && [&t.tick, &t.value, &t.legend, &t.title]
-                .into_iter()
-                .all(role)
-            && [t.tick_size, t.value_size, t.legend_size, t.title_size]
-                .iter()
-                .all(|v| *v > 0.0 && size(*v))
-            && px(self.padding)
-            && px(self.gap);
-        if ok {
-            Ok(())
-        } else {
-            Err(ChartRule::BadOption)
-        }
-    }
-}
-
-/// Why a chart may not sit where it is (`charts.md`, *Where a chart may sit*).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum PlacementRule {
-    #[error("is a chart on a layer that is not a frame")]
-    NotAFrame,
-    /// Inside a main component, an instance, a kit main, a boolean or a mask.
-    #[error("is a chart that can't be part of a component — flatten it first")]
-    InComponent,
-    #[error("is a chart that sets modes, width queries, guides or layout grids")]
-    FrameSettings,
-    /// A guide scoped to a frame the chart's regeneration writes and deletes.
-    #[error("is part of a chart, which holds no guides")]
-    GuideOnPart,
-}
-
-/// The chart rules over the whole document, after every transaction and on load:
-/// a chart is a frame, outside any main, instance, kit main, boolean or mask, and
-/// it sets no modes or width queries, holds no guides or layout grids and is not
-/// a component set; and no guide is scoped to one of its parts, which its
-/// regeneration deletes. Whole-document for `component::check`'s reason: moving a
-/// chart's ancestor into a main dirties the ancestor, not the chart.
-pub fn check(
-    nodes: &FxHashMap<NodeId, Node>,
-    vault: Option<NodeId>,
-    guide_owners: impl IntoIterator<Item = NodeId>,
-) -> Result<(), (NodeId, PlacementRule)> {
-    let charts: Vec<&Node> = nodes.values().filter(|n| n.chart.is_some()).collect();
-    if charts.is_empty() {
-        return Ok(());
-    }
-    let owners: FxHashSet<NodeId> = guide_owners.into_iter().collect();
-    for &o in &owners {
-        let mut at = nodes.get(&o).and_then(|n| n.parent);
-        while let Some(p) = at.and_then(|p| nodes.get(&p)) {
-            if p.chart.is_some() {
-                return Err((o, PlacementRule::GuideOnPart));
-            }
-            at = p.parent;
-        }
-    }
-    for n in charts {
-        if !matches!(n.kind, NodeKind::Artboard { .. }) {
-            return Err((n.id, PlacementRule::NotAFrame));
-        }
-        if !n.grids.is_empty()
-            || !n.modes.is_empty()
-            || !n.queries.is_empty()
-            || n.set.is_some()
-            || owners.contains(&n.id)
-        {
-            return Err((n.id, PlacementRule::FrameSettings));
-        }
-        let mut at = Some(n);
-        let mut first = true;
-        while let Some(m) = at {
-            let barred = m.component
-                || m.link.is_some()
-                || m.mask
-                || Some(m.id) == vault
-                || (!first && matches!(m.kind, NodeKind::Boolean { .. }));
-            if barred {
-                return Err((n.id, PlacementRule::InComponent));
-            }
-            first = false;
-            at = m.parent.and_then(|p| nodes.get(&p));
-        }
-    }
-    Ok(())
 }
 
 /// The chart frame `id` is a part of: its nearest strict ancestor carrying a
