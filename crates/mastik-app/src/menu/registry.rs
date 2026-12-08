@@ -1674,8 +1674,9 @@ impl Item {
     }
 
     /// The keymap's own verb for this row, where it has one: what its chord
-    /// resolves to. [`MastikApp::perform_menu_item`] dispatches it for the app verbs;
-    /// the menu rows have their own arms there, some door-dependent (*Paste here*).
+    /// resolves to. [`MastikApp::perform_menu_item`] dispatches it for every row
+    /// whose run is its chord; the rest have their own arms there, some
+    /// door-dependent (*Paste here*).
     /// The cheatsheet's test holds every chord on the sheet to this.
     pub fn action(self) -> Option<crate::input::Action> {
         use crate::input::Action;

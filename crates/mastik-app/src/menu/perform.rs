@@ -59,7 +59,6 @@ impl MastikApp {
                 }
             }
             Item::NewPage => self.add_page(),
-            Item::StepPage(next) => self.dispatch(ctx, Action::StepPage(next)),
             Item::GoToPage(page) => self.go_to_page(page),
             Item::MoveTo(page) => self.move_selection_to_page(page),
             // Submenus: each opens its rows beside it (`context_menu_ui`) and runs nothing.
@@ -70,16 +69,8 @@ impl MastikApp {
             | Item::AlignMenu
             | Item::BooleanMenu => {}
 
-            // --- straight to the keymap's own verb -------------------------
-            Item::Cut => self.dispatch(ctx, Action::Cut),
-            Item::Copy => self.dispatch(ctx, Action::Copy),
-            Item::Duplicate => self.dispatch(ctx, Action::Duplicate),
             // `Action::Delete` already resolves guide, point or layer selection.
-            Item::Delete | Item::DeleteGuide | Item::DeletePoints => {
-                self.dispatch(ctx, Action::Delete)
-            }
-            Item::Group => self.dispatch(ctx, Action::Group),
-            Item::Mask => self.dispatch(ctx, Action::Mask),
+            Item::DeleteGuide | Item::DeletePoints => self.dispatch(ctx, Action::Delete),
             // The target, not the selection: a right-click on an unselected path
             // must act on that path.
             Item::EvenOdd => {
@@ -91,11 +82,6 @@ impl MastikApp {
                     self.commit_edit(Transaction(vec![Operation::SetFillRule { id, rule }]));
                 }
             }
-            // The selection, not the hit, as *Group selection* does.
-            Item::FrameSelection => self.dispatch(ctx, Action::FrameSelection),
-            Item::AddLayout => self.dispatch(ctx, Action::AddLayout),
-            Item::CreateComponent => self.dispatch(ctx, Action::CreateComponent),
-            Item::DetachInstance => self.dispatch(ctx, Action::DetachInstance),
             // No chord, so no `Action`.
             Item::DuplicateAsComponent => self.duplicate_as_component(),
             Item::SelectAllInstances => self.select_all_instances(),
@@ -137,9 +123,6 @@ impl MastikApp {
             Item::ResetProperty => self.reset_selected_property(),
             Item::CombineAsVariants => self.combine_as_variants(),
             Item::AddVariant => self.add_variant(),
-            Item::Ungroup => self.dispatch(ctx, Action::Ungroup),
-            Item::Boolean(op) => self.dispatch(ctx, Action::Boolean(op)),
-            Item::Flatten => self.dispatch(ctx, Action::Flatten),
             Item::Divide => self.divide_selection(),
             Item::BlendShapes => self.open_blend(),
             Item::ApplyBrush => self.open_brush(),
@@ -176,21 +159,6 @@ impl MastikApp {
             }
             Item::PixelFit => self.pixel_fit(),
             Item::JoinPaths => self.join_layers(),
-            Item::Restack(mv) => self.dispatch(ctx, Action::Restack(mv)),
-            Item::Flip(axis) => self.dispatch(ctx, Action::Flip(axis)),
-            Item::ToggleHidden => self.dispatch(ctx, Action::ToggleHidden),
-            Item::ToggleLocked => self.dispatch(ctx, Action::ToggleLocked),
-            Item::Rename => self.dispatch(ctx, Action::Rename),
-            Item::BatchRename => self.dispatch(ctx, Action::BatchRename),
-            Item::CleanUp => self.dispatch(ctx, Action::CleanUp),
-            Item::RemoveUnusedImages => self.dispatch(ctx, Action::RemoveUnusedImages),
-            Item::FillContent => self.dispatch(ctx, Action::FillContent),
-            Item::FindText => self.dispatch(ctx, Action::FindText { replace: false }),
-            Item::ReplaceText => self.dispatch(ctx, Action::FindText { replace: true }),
-            Item::ZoomSelection => self.dispatch(ctx, Action::ZoomSelection),
-            Item::ZoomFit => self.dispatch(ctx, Action::ZoomFit),
-            Item::SelectAll => self.dispatch(ctx, Action::SelectAll),
-            Item::ViewSwitch(sw) => self.dispatch(ctx, Action::ToggleView(sw)),
             // No chord, so straight to the canvas verb rather than an `Action`.
             Item::SetSmooth(smooth) => self.set_point_smoothness(smooth),
             // The stored open position: `insert_point` needs a point on the ink and
@@ -210,11 +178,8 @@ impl MastikApp {
             }
             // The open position picks which of the two new ends stays selected.
             Item::SplitAtPoint => self.split_points(world),
-            Item::CopyProperties => self.dispatch(ctx, Action::CopyProperties),
-            Item::PasteProperties => self.dispatch(ctx, Action::PasteProperties),
             Item::CopyInteractions => self.copy_interactions(),
             Item::PasteInteractions => self.paste_interactions(),
-            Item::ExportAll => self.dispatch(ctx, Action::ExportAll),
             Item::CopyAsSvg => self.copy_as_svg(ctx),
             Item::CopyAsCss => self.copy_as_css(ctx),
             Item::CopyAsPng(scale) => self.copy_as_png(scale),
@@ -222,7 +187,6 @@ impl MastikApp {
             Item::ExportFrames => self.export_frames(),
             Item::ExportFramesAllPages => self.export_frames_all_pages(),
             Item::ExportFramesPdf => self.export_frames_pdf(),
-            Item::ReverseSubpaths => self.dispatch(ctx, Action::ReverseSubpaths),
 
             // --- the ones a keyboard cannot express ------------------------
             // Paste at the pointer (`MastikApp::paste_at`); the chord is deliberately
@@ -238,9 +202,6 @@ impl MastikApp {
                     None => self.dispatch(ctx, Action::Paste),
                 },
             },
-            // "In place" does not depend on where the menu was opened.
-            Item::PasteInPlace => self.dispatch(ctx, Action::PasteInPlace),
-            Item::PasteToReplace => self.dispatch(ctx, Action::PasteToReplace),
             // The same two steps as `double_click_pick`'s group arm; `Enter` is the
             // second door onto `enter_container`.
             Item::EnterGroup | Item::EnterBoolean => {
@@ -463,8 +424,44 @@ impl MastikApp {
                 }
             }
             Item::ShowCard(title) => self.reveal_card = Some(title),
-            // The app verbs: each is its chord's `Action`.
-            Item::Undo
+            // Straight to the keymap's own verb: the rows whose run is their chord's
+            // `Action`, then the app verbs.
+            Item::Cut
+            | Item::Copy
+            | Item::PasteInPlace
+            | Item::PasteToReplace
+            | Item::CopyProperties
+            | Item::PasteProperties
+            | Item::Duplicate
+            | Item::Delete
+            | Item::SelectAll
+            | Item::Group
+            | Item::Ungroup
+            | Item::FrameSelection
+            | Item::AddLayout
+            | Item::CreateComponent
+            | Item::DetachInstance
+            | Item::Mask
+            | Item::Boolean(_)
+            | Item::Flatten
+            | Item::ReverseSubpaths
+            | Item::Restack(_)
+            | Item::Flip(_)
+            | Item::ToggleHidden
+            | Item::ToggleLocked
+            | Item::Rename
+            | Item::BatchRename
+            | Item::CleanUp
+            | Item::RemoveUnusedImages
+            | Item::FillContent
+            | Item::FindText
+            | Item::ReplaceText
+            | Item::ZoomSelection
+            | Item::ZoomFit
+            | Item::ViewSwitch(_)
+            | Item::ExportAll
+            | Item::StepPage(_)
+            | Item::Undo
             | Item::Redo
             | Item::Save
             | Item::NewDocument
@@ -545,5 +542,32 @@ impl MastikApp {
             // `croppable_fill` answers an image fill, which is never bound.
             node.paint().fills.get(i)?.brush.literal()?.clone(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A row that runs its chord's `Action` names its undo step as the chord does:
+    /// `perform_menu_item` names the step from the row's spec, the keymap from
+    /// `Item::step_name`, and the two agree for every row with an action.
+    ///
+    /// flip: `Item::step_name` mapping `Action::Flatten` to `Item::Ungroup` →
+    /// fails at "Flatten".
+    #[test]
+    fn every_row_with_an_action_names_its_step_as_its_chord_does() {
+        let mut named = 0;
+        for &item in Item::ALL {
+            let Some(action) = item.action() else {
+                continue;
+            };
+            let spec = item.spec();
+            if let Some(step) = Item::step_name(action) {
+                assert_eq!(step, (spec.label, spec.glyph), "{}", spec.label);
+                named += 1;
+            }
+        }
+        assert!(named > 0, "no row with an action names a step at all");
     }
 }
