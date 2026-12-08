@@ -7,6 +7,35 @@ work is described in `architecture.md`. Refs are file + function name, never lin
 the code before picking an item up — an item's premise can go stale while its ask still reads
 true.
 
+## Next
+
+- **The ruler's cursor follows the press.** Under an open envelope or the selection's handles a
+  press goes to them (`canvas/owner.rs` `pointer_owner`, the press order), but the ruler's
+  cursor still shows ahead of them; the ruler's comment claiming it "takes the press from every
+  tool" is wrong. Ruled: the cursor gives way as the press does (the cursor says what a press
+  will do), and the comment says so. Pin it in `canvas/cursor_pick.rs`'s
+  `press_agreement_tests`.
+
+- **Five import-report rows move to the part they are about** (`foreign/mod.rs` `Row`
+  constants and the readers' rows; `Part` already has `Variables` and `Components`). Ruled:
+  Figma *Variables* (Enterprise plan) → Variables; Sketch *Picture overrides* → Components;
+  Figma *Turned pictures* and *Turned or skewed picture crops* → Pictures; Sketch *Style
+  overrides* → Components; Penpot *Library pages* → Components. `a_row_keeps_the_part_it_was_given`
+  pins the mechanism; add the new parts to the readers' report tests.
+
+- **The annotation draft is cleared with a document's other drafts.** `MastikApp::annotation_edit`
+  is a typing draft like the name, description and link drafts in `app/state.rs`
+  `DocTransient`, but `reset_transient_state` never clears it. Ruled: it joins `DocTransient`,
+  and `reset_tests` asserts it.
+
+- **components.md states who runs which passes.** *The commit door and pass order* says
+  `EditorSession`'s commit is "the only door that writes through" the component passes, but
+  `propagate::owed` has about ten callers (scripts, the player, list regeneration, push, import,
+  export). Ruled: the sentence says the commit door is the only one that runs the whole
+  `build::settle_edit`, the binding passes included, and that every other writer runs `owed`
+  alone. Still open: whether `run_script` and the player should run the binding passes too, so
+  a script writing over a bound field detaches it as the window does.
+
 ## Considerations
 
 Ideas worth weighing, not yet decided or scheduled.
