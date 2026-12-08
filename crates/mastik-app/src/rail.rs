@@ -424,8 +424,8 @@ fn paint_more_mark(ui: &egui::Ui, slot: egui::Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gesture::Drag;
     use crate::input::Action;
-    use crate::preview::Drag;
     use mastik_core::kurbo::{PathEl, Point};
 
     /// A headless app with one grouped slot drawn per frame, on a clock the test sets.

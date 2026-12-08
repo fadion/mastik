@@ -15,8 +15,8 @@
 //! world transform, so a rotated container's bands pick where they are drawn.
 
 use crate::app::MastikApp;
+use crate::gesture::Drag;
 use crate::overlays::paint::{paint_label, paint_pill};
-use crate::preview::Drag;
 use crate::theme::color;
 use mastik_core::container::{Display, LaidGrid};
 use mastik_core::kurbo::{Affine, Point, Rect, Vec2};
@@ -1244,7 +1244,7 @@ mod canvas_tests {
             true,
         );
         assert!(
-            matches!(app.drag, crate::preview::Drag::Marquee { .. }),
+            matches!(app.drag, crate::gesture::Drag::Marquee { .. }),
             "the press in an unselected row's padding starts a marquee"
         );
         let end = app.to_screen(Point::new(260.0, 60.0), RECT, 1.0);
@@ -1483,7 +1483,7 @@ mod canvas_tests {
             true,
         );
         assert!(
-            matches!(app.drag, crate::preview::Drag::Spacing { .. }),
+            matches!(app.drag, crate::gesture::Drag::Spacing { .. }),
             "the fixture: the padding band took the press"
         );
         let previewed = {
@@ -1654,7 +1654,7 @@ mod canvas_tests {
             true,
         );
         assert!(
-            matches!(app.drag, crate::preview::Drag::Spacing { .. }),
+            matches!(app.drag, crate::gesture::Drag::Spacing { .. }),
             "in flight"
         );
         assert!(app.cancel_gesture(&ctx), "the cancel took the drag");

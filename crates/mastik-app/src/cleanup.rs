@@ -9,8 +9,8 @@
 //! that button focused, so the wand and then `Enter` simplifies in one go.
 
 use crate::app::MastikApp;
+use crate::gesture::PointRef;
 use crate::job::Job;
-use crate::preview::PointRef;
 use crate::theme::{self, icon};
 use crate::tools;
 use crate::ui::{self, FieldButton, Prefix, Scrub, Suffix};

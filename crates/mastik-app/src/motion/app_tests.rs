@@ -1576,7 +1576,7 @@ fn the_scale_tool_at_the_playhead_keys_scale_alone() {
         &f.app.session.doc,
         &f.app.session.resolved,
         f.card,
-        crate::preview::Handle::BottomRight,
+        crate::gesture::Handle::BottomRight,
         mastik_core::kurbo::Point::new(170.0, 105.0),
         crate::tools::Resize {
             keep_ratio: false,

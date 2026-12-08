@@ -12,7 +12,7 @@
 
 use crate::app::MastikApp;
 use crate::cursor::{Bitmap, Pointer, axis_cursor};
-use crate::preview::{Drag, GuideDrag};
+use crate::gesture::{Drag, GuideDrag};
 use crate::theme::{self, color};
 use eframe::egui;
 use mastik_core::kurbo::{Affine, Point, Vec2};

@@ -3,7 +3,7 @@
 //! and while the panel is open a dashed outline on each attached layer.
 
 use crate::app::MastikApp;
-use crate::preview::Drag;
+use crate::gesture::Drag;
 use crate::theme::{self, color, icon};
 use mastik_core::NodeId;
 use mastik_core::kurbo::{Point, Rect};

@@ -137,6 +137,7 @@ mod shape_handles;
 mod system_health;
 // No blanket `dead_code` allow here: the plain build is the gate that catches an
 // unwired item. `store::versions` (test-only callers) carries its own allow.
+mod gesture;
 mod library;
 mod logging;
 mod machine_dir;
@@ -166,7 +167,6 @@ mod pixel_fit;
 mod player;
 mod prefs;
 mod present;
-mod preview;
 mod private;
 mod prototype_export;
 #[cfg(target_os = "macos")]

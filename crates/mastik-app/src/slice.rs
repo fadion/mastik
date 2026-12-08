@@ -142,7 +142,7 @@ impl MastikApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::preview::Drag;
+    use crate::gesture::Drag;
     use mastik_core::kurbo::{Affine, Size};
     use mastik_core::{Document, ExportFormat, ExportScale, Operation, Transaction};
 

@@ -1249,7 +1249,7 @@ mod tests {
     /// exactly"*.
     #[test]
     fn a_tool_write_on_a_mains_flex_item_follows_onto_its_copy_exactly() {
-        use crate::preview::Handle;
+        use crate::gesture::Handle;
         use mastik_core::container::{Display, Flex};
         let (mut s, a, copy) = main_and_instance(
             Some(Display::Flex(Flex::default())),

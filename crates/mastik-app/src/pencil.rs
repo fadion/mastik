@@ -11,7 +11,7 @@
 
 use crate::app::MastikApp;
 use crate::canvas::{PEN_STROKE_COLOR, PEN_STROKE_WIDTH};
-use crate::preview::{PenAnchor, PenEdit, PenSubpath};
+use crate::gesture::{PenAnchor, PenEdit, PenSubpath};
 use crate::theme::{color, icon};
 use crate::tools::{self, Tool};
 use eframe::egui;

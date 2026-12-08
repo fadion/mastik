@@ -21,13 +21,13 @@ use crate::cursor::{
     Badge, Bitmap, Pointer, Remaining, Turn, arrow, create_cursor, handle_cursor, node_arrow,
     resize_cursor, skew_cursor,
 };
-use crate::import::vector::{Decoded, PdfRead, SvgImport, root_op};
-use crate::input::Mode;
-use crate::measure::{self, Axis};
-use crate::preview::{
+use crate::gesture::{
     Drag, Handle, LineEnd, MarqueeMode, PenAnchor, PenEdit, PenState, PenSubpath, PointRef, Side,
     Target, TextSession,
 };
+use crate::import::vector::{Decoded, PdfRead, SvgImport, root_op};
+use crate::input::Mode;
+use crate::measure::{self, Axis};
 use crate::session::{EditInk, EditorSession, InkLog};
 use crate::snap;
 use crate::theme::{self, color, icon};
@@ -4647,7 +4647,7 @@ mod drop_label_tests {
 #[cfg(test)]
 mod autopan_tests {
     use super::*;
-    use crate::preview::Drag;
+    use crate::gesture::Drag;
 
     /// An 800x600 canvas at the window origin.
     const RECT: egui::Rect = egui::Rect {
@@ -4750,7 +4750,7 @@ mod autopan_tests {
         );
         assert!(
             !Drag::Rotate {
-                target: crate::preview::Target::Selection,
+                target: crate::gesture::Target::Selection,
                 pivot: mastik_core::kurbo::Point::ZERO,
                 start: 0.0,
                 turn: Affine::IDENTITY,
@@ -4770,7 +4770,7 @@ mod autopan_tests {
              (§15 D760)"
         );
         assert!(
-            !Drag::Guide(crate::preview::GuideDrag {
+            !Drag::Guide(crate::gesture::GuideDrag {
                 id: None,
                 axis: mastik_core::GuideAxis::Vertical,
                 position: 0.0,
@@ -5105,7 +5105,7 @@ mod headless_app_tests {
     fn shift_inverts_the_proportion_lock_rather_than_setting_it() {
         let ctx = crate::theme::test_context();
         let (mut app, a, _) = app_with_two_rects(&ctx);
-        let target = crate::preview::Target::Layer(a);
+        let target = crate::gesture::Target::Layer(a);
 
         for (locked, shift, want) in [
             (false, false, false),
@@ -5134,10 +5134,10 @@ mod headless_app_tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, b) = app_with_two_rects(&ctx);
         app.session.selection.set(vec![a, b]);
-        let opts = app.resize_opts(crate::preview::Target::Selection, false, false);
+        let opts = app.resize_opts(crate::gesture::Target::Selection, false, false);
         let tx = app.resize_tx(
-            crate::preview::Target::Selection,
-            crate::preview::Handle::BottomRight,
+            crate::gesture::Target::Selection,
+            crate::gesture::Handle::BottomRight,
             Point::new(600.0, 100.0),
             opts,
         );
@@ -9108,7 +9108,7 @@ mod flex_canvas_tests {
         let (mut app, ..) = app_with_a_row(ctx);
         app.choose_tool(Tool::Pen);
         let page = app.session.page;
-        app.pen = Some(crate::preview::PenState {
+        app.pen = Some(crate::gesture::PenState {
             parent: page,
             parent_world: Affine::IDENTITY,
             anchors: vec![
@@ -9464,7 +9464,7 @@ mod flex_canvas_tests {
         for step in 1..=10 {
             let p = app.to_screen(press + Vec2::new(2.0 * step as f64, 0.0), RECT, PPP);
             frame(&ctx, &mut app, vec![egui::Event::PointerMoved(p)]);
-            if let crate::preview::Drag::Move { anchor: at } = app.drag {
+            if let crate::gesture::Drag::Move { anchor: at } = app.drag {
                 anchor = Some(at);
                 break;
             }

@@ -4399,7 +4399,7 @@ mod tests {
             &s.app.session.doc,
             &s.app.session.resolved,
             s.a,
-            crate::preview::Handle::Top,
+            crate::gesture::Handle::Top,
             mastik_core::kurbo::Point::new(40.0, 110.0),
             crate::tools::Resize::default(),
         );
@@ -7102,14 +7102,14 @@ mod tests {
         let mut tx = resize(
             &s.app,
             s.a,
-            crate::preview::Handle::Right,
+            crate::gesture::Handle::Right,
             mastik_core::kurbo::Point::new(a.x0 + 50.0, a.center().y),
         );
         tx.0.extend(
             resize(
                 &s.app,
                 s.b,
-                crate::preview::Handle::Left,
+                crate::gesture::Handle::Left,
                 mastik_core::kurbo::Point::new(b.x1 - 50.0, b.center().y),
             )
             .0,

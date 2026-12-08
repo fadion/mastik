@@ -8,7 +8,7 @@ use super::paint::{self, PaintSlot};
 use super::proto_picture::{self as pic, Gesture};
 use super::{ClickAway, binding, component, dismissed_by_click, press_began_away};
 use crate::app::MastikApp;
-use crate::preview::Drag;
+use crate::gesture::Drag;
 use crate::theme::{self, color, icon};
 use crate::ui::{self, FieldButton, Prefix, Scrub, escaped, interacting};
 use eframe::egui;

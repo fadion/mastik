@@ -6,7 +6,7 @@
 //! its box; in the node tool an anchor inside the loop is (`mastik_core::inside_loop`).
 
 use crate::app::MastikApp;
-use crate::preview::Drag;
+use crate::gesture::Drag;
 use crate::theme::color;
 use eframe::egui;
 use mastik_core::kurbo::Point;

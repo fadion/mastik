@@ -250,7 +250,7 @@ mastik-app/src/
 ├─ machine_dir.rs   cache_dir()/mastik (MastikData on Windows)
 ├─ instances.rs     lock file per running Mastik
 ├─ app/             MastikApp: window layout, tool rail, Action dispatch (mod.rs); frame.rs the per-frame steps and key routing; top_bar.rs, status_bar.rs; clipboard.rs; verbs.rs; commit.rs the inspector's commit path; lifecycle.rs save, autosave, recovery
-├─ session.rs       EditorSession: Document, History, Resolved, IdSource, Selection, Camera, current page, save state, status. NO GPU
+├─ session/         EditorSession: Document, History, Resolved, IdSource, Selection, Camera, current page (mod.rs); selection.rs, display.rs, ink.rs, preview.rs, commit.rs, history.rs, save.rs, status.rs, starter.rs. NO GPU
 ├─ tabs.rs          document tabs: the strip, parking and unparking, opening and closing, the tab keys, next launch
 ├─ pages.rs         the Pages section and the page verbs (below)
 ├─ atomic.rs        write(): temp, sync_all, rename (every record the app keeps)
@@ -258,7 +258,7 @@ mastik-app/src/
 ├─ import.rs        files given by a drop or Place image: read on a worker, landed in their tab (app-image-editing.md)
 ├─ reader.rs        another tool's file and a placed PDF parsed in a child process, `mastik reader` (library.md)
 ├─ library/         the library folder: store, project, scan, recovery, cover, cache; disk.rs outside changes to an open file; history.rs undo kept between sessions (library.md)
-├─ kits/            kit chrome: the kit menu and tag, the library's kit index, the insert picker, publish and updates (kits.md)
+├─ kits/            kit chrome: the kit verbs and tag (the document menu is menu/doc_menu.rs), the library's kit index, the insert picker, publish and updates (kits.md)
 ├─ assets/          the assets browser: icon sets (sets.rs), photo services (photos.rs), the workers and cache (mod.rs), the panel and inserts (panel.rs) (app-canvas-chrome.md)
 ├─ keychain.rs      the system secret store: the Figma token, the photo services' keys
 ├─ canvas/          canvas input, paste and placement (mod.rs); overlay.rs the chrome drawn over the texture (`draw_canvas`, outlines, selection frame and handles, grids, size badge, drop indicator); drag.rs the Select tool's drag and its move, resize, skew, rotate and marquee; points.rs the node tool; text.rs the text session; render.rs CanvasRenderer (wgpu texture, the eyedropper's readback, the simulation's `seen` texture); pen.rs the pen gesture; crop.rs image editing's crop; pivot.rs the transform origin; frame_labels.rs frame name tags; pick.rs what a click picks; cursor_pick.rs the cursor choice; create.rs shape creation and its badge; snapping.rs what a drag snaps to
@@ -270,7 +270,7 @@ mastik-app/src/
 ├─ grid.rs          pixel grid (one-world-unit lattice)
 ├─ input.rs         Mode + Action: mode-aware keyboard routing
 ├─ measure.rs       the measure pill's padding; the geometry (Axis + Measure, Alt-hover measure and spacing-snap gaps) is mastik_core::measure, shared with the exported player's inspect mode
-├─ menu/            command registry: registry.rs (Item, Spec, Group), rows.rs (Row, Context, build), host.rs (opening, drawing), perform.rs (running a row); context menus, palette, cheatsheet (see context-menus.md)
+├─ menu/            command registry: registry.rs (Item, Spec, Group), rows.rs (Row, Context, build), host.rs (opening, drawing), perform.rs (running a row), doc_menu.rs (the document menu); context menus, palette, cheatsheet (see context-menus.md)
 ├─ minimap.rs       the minimap card at the canvas's bottom left (app-canvas-chrome.md)
 ├─ size_preview.rs  the size preview card in the minimap's corner; renders on a worker (app-canvas-chrome.md)
 ├─ path_bar.rs      the path bar beside the rail while points are edited or the pen or pencil is armed (app-pen-and-nodes.md); the warp bar and card in its place (tools.md)
@@ -298,7 +298,7 @@ mastik-app/src/
 ├─ loose_spacing.rs spacing handles on a loose selection in a row, column or grid: gaps dragged, layers reordered (layout.md)
 ├─ cheatsheet.rs    the shortcut cheatsheet (app-canvas-chrome.md)
 ├─ present.rs       present mode: top-level frames one at a time, page by page, fullscreen (app-canvas-chrome.md)
-├─ preview.rs       in-flight gesture state (Drag, PenState, PenEdit, TextSession) + PointSet
+├─ gesture.rs       in-flight gesture state (Drag, PenState, PenEdit, TextSession) + PointSet
 ├─ prefs.rs         Prefs in config_dir()/mastik/prefs.json (the window's geometry is eframe's, in window.ron beside it)
 ├─ rulers.rs        ruler bars + ruler guides
 ├─ settings.rs      Settings modal and the app's form-in-a-modal card (card_modal, modal_title, modal_footer, section, caption)

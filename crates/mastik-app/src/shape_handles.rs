@@ -17,7 +17,7 @@
 //! and the ratio dot sets Ratio. Shift snaps an angle to 15°.
 
 use crate::app::MastikApp;
-use crate::preview::Drag;
+use crate::gesture::Drag;
 use crate::theme::icon;
 use eframe::egui;
 use mastik_core::kurbo::{Affine, Point, RoundedRectRadii, Size, Vec2};

@@ -27,9 +27,9 @@
 //! for steps of 25%). A drag commits one *Pattern* step.
 
 use crate::app::MastikApp;
+use crate::gesture::Drag;
 use crate::input::Mode;
 use crate::panels::paint::{self, PaintKind, PaintSlot};
-use crate::preview::Drag;
 use crate::theme::{color, icon};
 use crate::ui::color_to_egui;
 use eframe::egui;

@@ -584,7 +584,7 @@ mod tests {
         assert_eq!(settle(&app.spell, content, &runs), vec![0..3]);
         let quad = editor.range_quads(0..3)[0];
         let local = Point::new((quad[0].x + quad[2].x) / 2.0, (quad[0].y + quad[2].y) / 2.0);
-        app.text = Some(crate::preview::TextSession {
+        app.text = Some(crate::gesture::TextSession {
             id,
             editor,
             original: (content.into(), Default::default(), Default::default()),

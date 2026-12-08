@@ -12,7 +12,7 @@
 //! of one parent that is not a flex or grid container, whose own bands rule there.
 
 use crate::app::MastikApp;
-use crate::preview::Drag;
+use crate::gesture::Drag;
 use crate::spacing::{BandKind, MIN_BAND_PX};
 use crate::theme::{color, icon};
 use eframe::egui;

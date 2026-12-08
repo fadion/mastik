@@ -16,10 +16,10 @@
 //! is one *Gradient* step through the picker's slot verbs, as a gradient drag is.
 
 use crate::app::MastikApp;
+use crate::gesture::Drag;
 use crate::gradient::{GUIDE_PICK_PX, HANDLE_R, PICK_PX};
 use crate::input::Mode;
 use crate::panels::paint::PaintSlot;
-use crate::preview::Drag;
 use crate::theme::{color, icon};
 use crate::ui::color_to_egui;
 use eframe::egui;

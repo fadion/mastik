@@ -67,7 +67,7 @@ impl MastikApp {
                 // A second finger may yet make this press a pinch's, which takes
                 // it back (`undo_pen_touch`); a commit cannot be, so it waits.
                 let commits = self.pen_press_commits(world, shift);
-                self.pen_touch = Some(crate::preview::PenTouch {
+                self.pen_touch = Some(crate::gesture::PenTouch {
                     anchors: self.pen.as_ref().map(|p| p.anchors.len()),
                     deferred: commits.then_some((world, shift)),
                 });
@@ -189,7 +189,7 @@ impl MastikApp {
                 }
             }
             (Some(side), _) => {
-                let mut run = [crate::preview::PenSubpath {
+                let mut run = [crate::gesture::PenSubpath {
                     anchors: std::mem::take(&mut pen.anchors),
                     closed: false,
                 }];

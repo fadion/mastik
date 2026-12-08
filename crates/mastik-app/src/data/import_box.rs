@@ -1579,12 +1579,12 @@ mod tests {
             },
             _stop: StopOnDrop(Arc::new(AtomicBool::new(false))),
         });
-        app.drag = crate::preview::Drag::Move {
+        app.drag = crate::gesture::Drag::Move {
             anchor: mastik_core::kurbo::Point::ZERO,
         };
         app.poll_chart_read();
         assert!(app.chart_read.is_some(), "held");
-        app.drag = crate::preview::Drag::None;
+        app.drag = crate::gesture::Drag::None;
         app.poll_chart_read();
         assert!(app.chart_read.is_none(), "landed once the drag ended");
         assert!(app.chart_data.is_some(), "the new chart's window opened");

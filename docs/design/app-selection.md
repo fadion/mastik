@@ -89,7 +89,7 @@ The canvas never selects a locked layer by a gesture that describes a **set**:
 
 ### The marquee and the lasso
 
-- **Modes.** The modifier held at the press decides what the marquee does (`preview::MarqueeMode`):
+- **Modes.** The modifier held at the press decides what the marquee does (`gesture::MarqueeMode`):
   none replaces the selection, `Shift` toggles what it covers, `Alt` removes it. Nothing at the
   pointer shows the mode (`non-goals.md`).
 - **`Ctrl`+drag starts a marquee over layers** (`begin_select_drag`): the press grabs nothing, so a

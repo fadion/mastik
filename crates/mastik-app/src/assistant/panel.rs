@@ -1712,7 +1712,7 @@ mod tests {
             parts.spans.clone(),
             parts.para_spans.clone(),
         );
-        app.text = Some(crate::preview::TextSession {
+        app.text = Some(crate::gesture::TextSession {
             id,
             editor: mastik_core::TextEdit::new("Hello there", parts),
             original,

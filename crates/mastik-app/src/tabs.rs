@@ -372,7 +372,7 @@ impl MastikApp {
             || self
                 .text
                 .as_ref()
-                .is_some_and(crate::preview::TextSession::changed)
+                .is_some_and(crate::gesture::TextSession::changed)
             || self.retouch_unsaved()
     }
 

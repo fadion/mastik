@@ -18,7 +18,7 @@ use super::paint::{self, PaintDrag, PaintKind, PaintList, PaintSlot};
 use super::picker::Picker;
 use crate::app::MastikApp;
 use crate::colour_text;
-use crate::preview::{Handle, PointRef, Side};
+use crate::gesture::{Handle, PointRef, Side};
 use crate::session::EditorSession;
 use crate::theme::{self, color, icon};
 use crate::tools;

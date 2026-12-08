@@ -8,7 +8,7 @@
 //! following its step) is noticed by [`MastikApp::notice_page_change`].
 
 use crate::app::MastikApp;
-use crate::preview::Drag;
+use crate::gesture::Drag;
 use crate::theme::{self, color, icon};
 use crate::ui::{self, IconButton, fold_head, icon_button_as};
 use eframe::egui;

@@ -7,12 +7,12 @@
 use crate::canvas::CanvasRenderer;
 use crate::cursor::Cursors;
 use crate::fonts::FontService;
+use crate::gesture::{Drag, PenState, PointSet, TextSession};
 pub(crate) use crate::import::picture::{
     ImageRefusal, LoadedImage, content_hash, image_format_of, read_picture, rgba_to_png,
 };
 use crate::input::{self, Action, Mode, Same, ViewSwitch};
 use crate::panels::{ImageCard, LayerDrag, PaintSlot, Picker};
-use crate::preview::{Drag, PenState, PointSet, TextSession};
 use crate::session::{EditorSession, StatusKind};
 use crate::theme::{self, color, icon};
 use crate::tools::Tool;
@@ -1124,7 +1124,7 @@ pub struct MastikApp {
     pub(crate) pinch_held: bool,
     /// What a touch press did to the pen, held until its release so a second
     /// finger landing first can take it back (`canvas::undo_pen_touch`).
-    pub(crate) pen_touch: Option<crate::preview::PenTouch>,
+    pub(crate) pen_touch: Option<crate::gesture::PenTouch>,
     /// Every value a gesture is holding while it runs ([`InFlight`]).
     pub(crate) in_flight: InFlight,
     /// The detached colour picker, when one is open.
@@ -7557,10 +7557,10 @@ mod library_wiring_tests {
         theirs.set_meta(meta);
         crate::library::store::write_document(&path, &theirs).unwrap();
 
-        app.pen = Some(crate::preview::PenState {
+        app.pen = Some(crate::gesture::PenState {
             parent: page,
             parent_world: mastik_core::kurbo::Affine::IDENTITY,
-            anchors: vec![crate::preview::PenAnchor::corner(
+            anchors: vec![crate::gesture::PenAnchor::corner(
                 mastik_core::kurbo::Point::ZERO,
             )],
             shaping: false,
@@ -11667,7 +11667,7 @@ mod undo_rewind_tests {
         );
 
         // `retain_valid` is a no-op here: `(0, 1)` is in range on the restored path.
-        let mut kept = crate::preview::PointSet::default();
+        let mut kept = crate::gesture::PointSet::default();
         kept.set_one(id, (0, 1));
         kept.retain_valid(&[3]);
         assert_eq!(
@@ -11734,20 +11734,20 @@ mod undo_rewind_tests {
 
     /// A `PenState` extending `id`, shaped as `canvas::pen_resume` shapes one;
     /// written out because `edited_subpaths` is private to `canvas`.
-    fn pen_resumed_on(id: NodeId) -> crate::preview::PenState {
-        let run = crate::preview::PenSubpath {
+    fn pen_resumed_on(id: NodeId) -> crate::gesture::PenState {
+        let run = crate::gesture::PenSubpath {
             anchors: vec![
-                crate::preview::PenAnchor::corner(Point::new(0.0, 0.0)),
-                crate::preview::PenAnchor::corner(Point::new(100.0, 100.0)),
+                crate::gesture::PenAnchor::corner(Point::new(0.0, 0.0)),
+                crate::gesture::PenAnchor::corner(Point::new(100.0, 100.0)),
             ],
             closed: false,
         };
-        crate::preview::PenState {
+        crate::gesture::PenState {
             parent: id,
             parent_world: mastik_core::kurbo::Affine::IDENTITY,
             anchors: run.anchors.clone(),
             shaping: false,
-            editing: Some(crate::preview::PenEdit {
+            editing: Some(crate::gesture::PenEdit {
                 id,
                 world: mastik_core::kurbo::Affine::IDENTITY,
                 subpaths: vec![run],

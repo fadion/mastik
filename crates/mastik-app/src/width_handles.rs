@@ -15,8 +15,8 @@
 //! one *Stroke* step, as every stroke-popover edit is.
 
 use crate::app::MastikApp;
+use crate::gesture::Drag;
 use crate::input::Mode;
-use crate::preview::Drag;
 use crate::theme::{color, icon};
 use eframe::egui;
 use mastik_core::kurbo::{Affine, Point, Vec2};

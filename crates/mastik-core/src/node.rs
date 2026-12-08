@@ -1122,7 +1122,7 @@ pub enum NodeKind {
     /// The radii are a parallel list indexed by [`crate::geometry::anchor_runs`]'
     /// order; entries past the end are zero, so an unrounded path carries none
     /// (invariant 9). An anchor's identity is its index (§15 D114), so the app
-    /// carries the radius on its anchor struct (`preview::PenAnchor::radius`) and
+    /// carries the radius on its anchor struct (`gesture::PenAnchor::radius`) and
     /// flattens to this list only at the model boundary. Resolved at read time by
     /// [`crate::geometry::local_path`], never baked. `corner_smoothing` is one
     /// value for the whole path, not one per anchor.

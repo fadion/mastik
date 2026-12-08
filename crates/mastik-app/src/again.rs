@@ -78,7 +78,7 @@ impl Again {
                         res,
                         &[id],
                         crate::tools::SelectionBox::upright(Rect::from_points(p, p + size)),
-                        crate::preview::Handle::BottomRight,
+                        crate::gesture::Handle::BottomRight,
                         p + size * s,
                         crate::tools::Resize {
                             keep_ratio: false,

@@ -930,11 +930,11 @@ mod align_card_tests {
         assert!(!app.visual_marks_shown(), "off with the toggle");
         app.align_visual = true;
         assert!(app.visual_marks_shown());
-        app.drag = crate::preview::Drag::Move {
+        app.drag = crate::gesture::Drag::Move {
             anchor: Point::new(0.0, 0.0),
         };
         assert!(!app.visual_marks_shown(), "hidden while dragging");
-        app.drag = crate::preview::Drag::None;
+        app.drag = crate::gesture::Drag::None;
         let (doc, res) = (&app.session.doc, &app.session.resolved);
         let nudge = build::move_by_world(doc, res, &[play], Vec2::new(4.0, 0.0)).unwrap();
         app.session.set_preview(&nudge);

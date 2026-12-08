@@ -17,7 +17,7 @@
 //! a new run drawn inside it mirrors across its own axes ([`MastikApp::mirror_frame`]).
 
 use crate::app::MastikApp;
-use crate::preview::{PenSubpath, PointRef};
+use crate::gesture::{PenSubpath, PointRef};
 use crate::theme::{color, icon};
 use crate::ui;
 use eframe::egui;
@@ -863,7 +863,7 @@ impl MastikApp {
                 Some(id) => {
                     self.pen_verb_press(id, centre, false, crate::canvas::PenVerb::NewSubpath);
                     if let Some(run) = self.pen.as_mut() {
-                        run.anchors = vec![crate::preview::PenAnchor::corner(centre)];
+                        run.anchors = vec![crate::gesture::PenAnchor::corner(centre)];
                     }
                 }
                 None => self.pen_press_exact(centre, false, Some(centre)),
@@ -922,7 +922,7 @@ impl MastikApp {
                 anchors: stroke
                     .samples()
                     .iter()
-                    .map(|p| crate::preview::PenAnchor::corner(*p))
+                    .map(|p| crate::gesture::PenAnchor::corner(*p))
                     .collect(),
                 closed: false,
             };
@@ -1120,7 +1120,7 @@ impl MastikApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::preview::PenAnchor;
+    use crate::gesture::PenAnchor;
     use mastik_core::kurbo::Vec2;
 
     fn run(points: &[(f64, f64)]) -> PenSubpath {
@@ -1364,7 +1364,7 @@ mod tests {
             copies: 5,
         };
         let page = app.session.page;
-        app.pen = Some(crate::preview::PenState {
+        app.pen = Some(crate::gesture::PenState {
             parent: page,
             parent_world: Affine::IDENTITY,
             anchors: [(100.0, 100.0), (112.0, 70.0), (100.5, 99.6)]
@@ -1481,7 +1481,7 @@ mod tests {
             ..Mirror::default()
         };
         let page = app.session.page;
-        app.pen = Some(crate::preview::PenState {
+        app.pen = Some(crate::gesture::PenState {
             parent: page,
             parent_world: Affine::IDENTITY,
             anchors: [(100.0, 10.0), (60.0, 50.0), (100.0, 90.0)]
@@ -1527,7 +1527,7 @@ mod tests {
             ..Mirror::default()
         };
         let page = app.session.page;
-        app.pen = Some(crate::preview::PenState {
+        app.pen = Some(crate::gesture::PenState {
             parent: page,
             parent_world: Affine::IDENTITY,
             anchors: [(100.0, 10.0), (60.0, 50.0), (100.0, 90.0)]
@@ -1751,14 +1751,14 @@ mod tests {
             anchors: Vec::new(),
             closed: false,
         });
-        app.pen = Some(crate::preview::PenState {
+        app.pen = Some(crate::gesture::PenState {
             parent: app.session.page,
             parent_world: Affine::IDENTITY,
             anchors: [(70.0, 40.0), (80.0, 60.0)]
                 .map(|(x, y)| PenAnchor::corner(Point::new(x, y)))
                 .to_vec(),
             shaping: false,
-            editing: Some(crate::preview::PenEdit {
+            editing: Some(crate::gesture::PenEdit {
                 id,
                 world,
                 subpaths,
@@ -1783,12 +1783,12 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, id) = mirrored_diamond(&ctx);
         let world = app.session.resolved.world_transform(id).unwrap();
-        app.pen = Some(crate::preview::PenState {
+        app.pen = Some(crate::gesture::PenState {
             parent: app.session.page,
             parent_world: Affine::IDENTITY,
             anchors: vec![PenAnchor::corner(Point::new(80.0, 30.0))],
             shaping: false,
-            editing: Some(crate::preview::PenEdit {
+            editing: Some(crate::gesture::PenEdit {
                 id,
                 world,
                 subpaths: vec![PenSubpath {
@@ -1913,7 +1913,7 @@ mod tests {
             at: None,
             ..Mirror::default()
         };
-        app.pen = Some(crate::preview::PenState {
+        app.pen = Some(crate::gesture::PenState {
             parent: a,
             parent_world: Affine::IDENTITY,
             anchors: [(350.0, 50.0), (60.0, 80.0)]
@@ -2219,7 +2219,7 @@ mod tests {
         crate::theme::install(&ctx);
         let mut app = mirroring_pen(&ctx);
         app.session.mirror.axes = Axes::Centre;
-        app.pen = Some(crate::preview::PenState {
+        app.pen = Some(crate::gesture::PenState {
             parent: app.session.page,
             parent_world: Affine::IDENTITY,
             anchors: [(100.0, -80.0), (130.0, -60.0)]
@@ -2278,7 +2278,7 @@ mod tests {
             at: None,
             ..Mirror::default()
         };
-        app.pen = Some(crate::preview::PenState {
+        app.pen = Some(crate::gesture::PenState {
             parent: a,
             parent_world: Affine::IDENTITY,
             anchors: [(350.0, 50.0), (60.0, 80.0)]
@@ -2298,14 +2298,14 @@ mod tests {
         // A new run the node tool's pen draws inside that path lands about the
         // frame its edit drew in, A, though its first anchor sits in B.
         let world = app.session.resolved.world_transform(id).unwrap();
-        app.pen = Some(crate::preview::PenState {
+        app.pen = Some(crate::gesture::PenState {
             parent: a,
             parent_world: Affine::IDENTITY,
             anchors: [(350.0, 120.0), (60.0, 150.0)]
                 .map(|(x, y)| PenAnchor::corner(Point::new(x, y)))
                 .to_vec(),
             shaping: false,
-            editing: Some(crate::preview::PenEdit {
+            editing: Some(crate::gesture::PenEdit {
                 id,
                 world,
                 subpaths: vec![PenSubpath {
@@ -2385,7 +2385,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = mirroring_pen(&ctx);
-        app.pen = Some(crate::preview::PenState {
+        app.pen = Some(crate::gesture::PenState {
             parent: app.session.page,
             parent_world: Affine::IDENTITY,
             anchors: [(20.0, 10.0), (60.0, 50.0)]
@@ -2505,7 +2505,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let mut app = mirroring_pen(&ctx);
         let page = app.session.page;
-        app.pen = Some(crate::preview::PenState {
+        app.pen = Some(crate::gesture::PenState {
             parent: page,
             parent_world: Affine::IDENTITY,
             anchors: [(20.0, 10.0), (60.0, 50.0)]
