@@ -332,7 +332,7 @@ offered only when every target qualifies, through `MastikApp::stroke_rule(scope,
 | ends | has an open end | `marker::applies` |
 
 **Mixed stroke unit** (`mixed_stroke_properties`), laid out by the same `inspector::paint_unit`: the
-position cells (`inspector::align_cells`, shared) light no cell, falling out of `Option<StrokeAlign>`; weight is *Mixed*, absolute, starting from
+position cells (`inspector::stroke::align_cells`, shared) light no cell, falling out of `Option<StrokeAlign>`; weight is *Mixed*, absolute, starting from
 0, written through `set_stroke_weight`; the dash, cap, join and ends popup and sides selector are present and
 `FieldButton::Disabled`, with tooltips.
 
@@ -360,8 +360,8 @@ guide colour, decorations and Group Colors pass `None`; a frame's fill is a real
 - **The options button** (`stroke_options_button`) is always `icon::SLIDERS_HORIZONTAL`, tipped *Dash, cap, join and ends*, lit while its popover is open.
 - **Drop targets.** `paint::Slots` records the spans actually laid out; drops resolve from those, never by dividing by a pitch.
 - **Live reorder.** `MastikApp::paint_order` runs before drawing and returns the indices in dropped order, so there is no insertion line. `inspector::carried_unit` lifts the carried entry into an `Order::Tooltip` layer and translates its shapes, layout untouched (§15 D59, D61). The stroke options popup closes when a drag starts. Helpers: `paint::PaintDrag`, `display_order`, `landing`, `reordered`, `reordered_index`, `removed_index`. The layers tree deliberately does not reuse them (§15 D306). The **Effects card's rows** reorder the same way by the same grip (`paint::EffectDrag`, `MastikApp::effect_order`, `finish_effect_drag`), but its stack is drawn in model order, first at the top, so it uses `forward_order` and `forward_landing`; the row's popover closes at the grab, a picker on a shadow's colour follows its effect, and the write goes to every agreeing subject (`write_effects`).
-- **Weight** scrubs in whole units (`ui::Scrub::whole(0.5)`) and types any number. `ui::MAX_STROKE_WIDTH` (10 000) caps weight, per-side widths and dash numbers; it is `mastik_core::node::MAX_STROKE_WIDTH`, the limit the model clamps a stroke to (invariant 8). It is the master: `inspector::set_stroke_weight` re-broadcasts to all four sides of a `Custom` set, zeroes included; named single sides are left alone.
-- **Valve.** Every scrubbable stroke number goes through `inspector::stroke_valve`; `strokes_tx` fans the write out and returns empty when nothing changed.
+- **Weight** scrubs in whole units (`ui::Scrub::whole(0.5)`) and types any number. `ui::MAX_STROKE_WIDTH` (10 000) caps weight, per-side widths and dash numbers; it is `mastik_core::node::MAX_STROKE_WIDTH`, the limit the model clamps a stroke to (invariant 8). It is the master: `inspector::stroke::set_stroke_weight` re-broadcasts to all four sides of a `Custom` set, zeroes included; named single sides are left alone.
+- **Valve.** Every scrubbable stroke number goes through `inspector::stroke::stroke_valve`; `strokes_tx` fans the write out and returns empty when nothing changed.
 
 **Sides selector:** rows in the card, not a popover, because it carries values beside the weight,
 two strokes would otherwise occlude each other, and the rows travel with a reorder.

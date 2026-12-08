@@ -75,7 +75,7 @@ pub mod color {
         card_border,
         /// The ground every hovered control paints (§15 D484): egui's stock widgets
         /// (`install_style_into`), `ui::icon_button_padded`, `ui::button_face` and
-        /// `inspector::template_cell` all use it, and they must agree or the hover
+        /// `inspector::frame::template_cell` all use it, and they must agree or the hover
         /// splits into two greys.
         hover,
         /// A ground a step above [`card`] — the insert picker's hover card, which

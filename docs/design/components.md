@@ -171,7 +171,7 @@ template's track list, a gradient's stops, a `Path`'s points, `corner_radii`, te
 3. One row changed in place (`slot_transaction`'s Selection arm, `build::edit_fill_at_all` /
    `edit_stroke_at_all`) moves no id.
 
-The appending `+` of grids and exports (`inspector::append_grid`, `export::append_exports`) mints its
+The appending `+` of grids and exports (`inspector::frame::append_grid`, `export::append_exports`) mints its
 row once for every subject, so a row added to a main and its instance together stays linked.
 
 **The per-item rule is the structural rule one level down**: items match by id; within a matched item
