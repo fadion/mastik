@@ -92,13 +92,11 @@ mod again;
 mod app;
 mod assets;
 mod assistant;
-mod batch_rename;
+mod boxes;
 mod canvas;
 mod cards;
 mod cheatsheet;
-mod clean_up_box;
 mod cli;
-mod colour_review;
 mod colour_text;
 mod command;
 mod contrast;
@@ -107,15 +105,12 @@ mod control_audit;
 mod cursor;
 mod data;
 mod export;
-mod fill_box;
-mod find;
 mod fonts;
 mod grid;
 mod import;
 mod infra;
 mod input;
 mod kits;
-mod system_health;
 // No blanket `dead_code` allow here: the plain build is the gate that catches an
 // unwired item. `store::versions` (test-only callers) carries its own allow.
 mod gesture;
@@ -157,6 +152,9 @@ mod ui;
 mod versions;
 mod view;
 mod vision;
+
+// Temporary: the old top-level paths of the modules moved into directories.
+pub(crate) use boxes::{batch_rename, clean_up_box, colour_review, fill_box, find, system_health};
 
 use cli::doc::{diff_files, parse_diff, parse_merge, run_merge};
 use cli::export::{EXPORT_USAGE, OneOff, parse_export, run_export, run_export_all};

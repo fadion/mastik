@@ -1197,11 +1197,11 @@ pub struct MastikApp {
     pub(crate) minimap: crate::minimap::Minimap,
     /// The size preview's pin, renders and textures (`size_preview.rs`).
     pub(crate) size_preview: crate::size_preview::SizePreview,
-    /// The batch rename box, while it is open (`batch_rename.rs`).
+    /// The batch rename box, while it is open (`boxes/batch_rename.rs`).
     pub(crate) batch_rename: Option<crate::batch_rename::BatchRename>,
-    /// The Clean up box, while it is open (`clean_up_box.rs`).
+    /// The Clean up box, while it is open (`boxes/clean_up_box.rs`).
     pub(crate) clean_up: Option<crate::clean_up_box::CleanUpBox>,
-    /// The Fill with content box, while it is open (`fill_box.rs`).
+    /// The Fill with content box, while it is open (`boxes/fill_box.rs`).
     pub(crate) fill_content: Option<crate::fill_box::FillBox>,
     /// The chart data window, the import box and the linked files (`crate::data`).
     pub(crate) charts: crate::data::ChartUi,
@@ -1212,9 +1212,9 @@ pub struct MastikApp {
     pub(crate) list_row_moved: Option<(NodeId, u32, String)>,
     /// The find and replace box, kept while closed so it reopens as it was left.
     pub(crate) find: crate::find::FindBox,
-    /// The Colour review card, where the dialog cards open (`colour_review.rs`).
+    /// The Colour review card, where the dialog cards open (`boxes/colour_review.rs`).
     pub(crate) colour_review: crate::colour_review::ColourReview,
-    /// The System health card, while it is open (`system_health.rs`).
+    /// The System health card, while it is open (`boxes/system_health.rs`).
     pub(crate) system_health: Option<crate::system_health::SystemHealth>,
     /// The whole document's coverage for the Tools menu's row, by revision.
     pub(crate) coverage_cache: std::cell::Cell<Option<(u64, Option<usize>)>>,

@@ -622,7 +622,7 @@ modal that opens closes the palette. App actions only; typed syntax belongs to t
 - **Not listed:** nudge, size step, point stepping, opacity digits, Escape and Enter, text chords
   outside a text session, `PasteRelease`.
 
-## Batch rename (`batch_rename.rs`)
+## Batch rename (`boxes/batch_rename.rs`)
 
 A box that renames many layers at once: the selection, the page or every page. The text rule is
 `mastik_core::rename`'s; `batch_rename::plan_into` picks, orders and numbers the layers.
@@ -737,7 +737,7 @@ worded for the scope that plan was made for (`Plan::scope`).
   text), template, from, step, pad and order are kept in `prefs.batch_rename` when a rename runs;
   the Layers header's search opens Find as plain text with both switches off.
 
-## Clean up (`clean_up_box.rs`, `mastik_core::clean_up`)
+## Clean up (`boxes/clean_up_box.rs`, `mastik_core::clean_up`)
 
 A box that takes away what a design no longer shows, in the selection, the page or every page, as
 one undo step. *Clean up* is also the path bar's card (`cards/cleanup.rs`, `app-pen-and-nodes.md`): the
@@ -832,7 +832,7 @@ a `Finding` with `kept: Some(Kept)` and its reason.
 - **Doors.** *Tools ▸ Clean up…* (first of the menu's last section) and the palette (`Item::CleanUp`, aliases
   *tidy*, *unused*, *hidden*, *empty*); `Action::CleanUp` has no chord.
 
-## Fill with content (`fill_box.rs`, `mastik_core::content_fill`)
+## Fill with content (`boxes/fill_box.rs`, `mastik_core::content_fill`)
 
 A box that fills the selection's text layers with realistic names, addresses, companies, text,
 numbers and dates, and its avatar shapes with a drawn picture, a different value per layer, as one
@@ -1185,7 +1185,7 @@ Open-source icons and stock photos, inserted with their credit (`Node::credit`, 
   inset, level with the head. The
   inspector's *Credit* card is in `inspector.md`.
 
-## Find and replace (`find.rs`)
+## Find and replace (`boxes/find.rs`)
 
 Find and replace in what text layers say; layer names are batch rename's. The rule is
 `mastik_core::find`, which shares batch rename's matcher (`rename::Rule`).
@@ -1255,7 +1255,7 @@ Find and replace in what text layers say; layer names are batch rename's. The ru
 - **Private mode** masks the layer and page names in the list. The text is the work, so it is
   searched and shown.
 
-## Colour review (`colour_review.rs`)
+## Colour review (`boxes/colour_review.rs`)
 
 Groups the near-identical colours of the selection or the document and merges a group into one
 colour, one undo step each. The rule is `mastik_core::color_review`.
@@ -1336,7 +1336,7 @@ colour, one undo step each. The rule is `mastik_core::color_review`.
 - **Keys.** `Escape` is a rung of `MastikApp::escape` below Find's: the caret menu, then the naming,
   then the card.
 
-## System health (`system_health.rs`, `mastik_export::review::health`)
+## System health (`boxes/system_health.rs`, `mastik_export::review::health`)
 
 A card reading how well the selection, the page or every page uses the design system: how much
 paint, type and spacing is bound to variables and styles, and what is left to tidy. **The card
