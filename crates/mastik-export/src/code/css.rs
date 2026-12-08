@@ -3,27 +3,11 @@
 //! A function here answers `None` when CSS has no exact form for its input; the
 //! walk then sends the layer to the next tier.
 
+pub(crate) use crate::css_motion::{color, px};
 use crate::svg::fmt;
 use mastik_core::kurbo::{Affine, Size, Vec2};
-use mastik_core::peniko::{Color, ColorStop, Extend, GradientKind};
+use mastik_core::peniko::{ColorStop, Extend, GradientKind};
 use mastik_core::{Brush, GradientBrush};
-
-/// `12px`, `0` for zero.
-pub(crate) fn px(v: f64) -> String {
-    let s = fmt(v);
-    if s == "0" { s } else { format!("{s}px") }
-}
-
-/// `#rrggbb`, or `#rrggbbaa` when not opaque, after multiplying in `alpha`.
-pub(crate) fn color(c: Color, alpha: f32) -> String {
-    let c = c.multiply_alpha(alpha.clamp(0.0, 1.0));
-    let rgba = c.to_rgba8();
-    if rgba.a == 255 {
-        format!("#{:02x}{:02x}{:02x}", rgba.r, rgba.g, rgba.b)
-    } else {
-        format!("#{:02x}{:02x}{:02x}{:02x}", rgba.r, rgba.g, rgba.b, rgba.a)
-    }
-}
 
 /// One `background` layer for a fill on a `size` box, or `None` when CSS cannot
 /// draw it exactly. A solid is a one-colour gradient, the form a layer of a
@@ -259,7 +243,7 @@ mod tests {
     use super::*;
     use mastik_core::kurbo::Point;
     use mastik_core::peniko::{
-        Gradient, LinearGradientPosition, RadialGradientPosition, SweepGradientPosition,
+        Color, Gradient, LinearGradientPosition, RadialGradientPosition, SweepGradientPosition,
     };
 
     fn two_stop(kind: GradientKind) -> GradientBrush {

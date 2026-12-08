@@ -352,9 +352,11 @@ PDF, PNG and a still SVG draw the stored design; tracks change none of their byt
 (`code_motion.rs`, `the_static_writers_draw_the_design`). Code export (HTML, React and Vue)
 plays each screen's timeline, and each instance's main's on the instance's clock, in CSS
 (`code::motion`, from `Walk::animate`); an animated SVG plays the same CSS inside the file
-(*Animated SVG* below).
+(*Animated SVG* below). What both writers share (which tracks play, the custom properties,
+keyframes, clocks and the stylesheet) is `css_motion`; `code::motion` keeps what only the walk
+needs (transform splits, variant transitions, the rules an element tree gives the sheet).
 
-- **Which tracks play** (`motion::scope`). A layer inside an instance on a screen plays the
+- **Which tracks play** (`css_motion::scope`). A layer inside an instance on a screen plays the
   timeline of the main the instance shows (`component::main_of`) on the instance's clock. Other
   tracks play on their nearest top-level frame (`query::is_page_frame`), and an instance root's
   `by_parent` tracks on the timeline around it; a root keyed by both plays both (*Two owners in
@@ -519,8 +521,8 @@ plays each screen's timeline, and each instance's main's on the instance's clock
 - **A clipping frame is `overflow: clip`, never `hidden`**: a hidden box is a scroll container,
   and a use's `view()` or `scroll(nearest)` follows the nearest one, so a clipping list inside a
   feed would hold every use at its first key.
-- **What a timeline follows** (`code::motion::Follows`, on each `Motion` and its `beside`;
-  `Follows::of`):
+- **What a timeline follows** (`css_motion::Follows`, on each `Motion` and its `beside`;
+  `Follows::of`, in `code::motion`):
 
   | Drive | `animation-timeline` | `animation-range` |
   | --- | --- | --- |
@@ -578,7 +580,7 @@ plays each screen's timeline, and each instance's main's on the instance's clock
   longhands, never the `animation` shorthand, so nothing resets the timeline after it; in a rule
   played by two owners, a longhand one leaves out takes its initial value in that owner's place
   in the list (`all_decls`).
-- **Only where the browser can** (`motion::sheet`): every rule whose motion or `beside` follows a
+- **Only where the browser can** (`css_motion::sheet`): every rule whose motion or `beside` follows a
   scroll sits inside `@supports (animation-timeline: scroll())`, the `timeline-scope` rules first,
   itself inside the reduced-motion wrap when that is on. Elsewhere the static rule draws the
   design.
@@ -606,11 +608,11 @@ CSS inside the file, so it moves with no script wherever it is shown, `<img>` in
 still. `svg::animates` says whether anything under a spec's subject moves.
 
 - **The CSS is code export's.** The `<style>`, inside CDATA (`@property`'s `syntax: '<length>'`
-  is markup to XML), is `code::motion::sheet(elements, wrap: true, inherit_all: true)`: the
-  registrations, the rules under the reduced-motion wrap (always on here), and code export's
-  keyframes, clock (`Reads::Fixed`) and property names. Every custom property is registered
-  `inherits: true`, since a layer's group sets them and the painted elements inside read them.
-  Which tracks play is `motion::scope`, as for code export, and a main's own timeline plays when
+  is markup to XML), is `css_motion::sheet(rules, wrap: true, inherit_all: true)`, one rule per
+  keyed layer's class: the registrations, the rules under the reduced-motion wrap (always on
+  here), and code export's keyframes, clock (`Reads::Fixed`) and property names. Every custom
+  property is registered `inherits: true`, since a layer's group sets them and the painted
+  elements inside read them. Which tracks play is `css_motion::scope`, as for code export, and a main's own timeline plays when
   the file is drawn from inside it.
 - **Each keyed layer is wrapped, outermost, in `<g class="m<id>" style="…">`**: outside its blend
   and filter wrappers, so the pose carries its shadow. The class, from the node id, names the

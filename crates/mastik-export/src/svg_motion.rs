@@ -3,7 +3,7 @@
 //! `<img>` included, with no script.
 //!
 //! The keyframes, the clock and the reduced-motion wrap are code export's
-//! (`code::motion`); this module only places them. Each keyed layer's
+//! (`css_motion`); this module only places them. Each keyed layer's
 //! markup is wrapped in a `<g>` of its own class, which runs its animations and
 //! carries its pose: the offsets, turn and scale as a CSS `transform` about its
 //! pivot, as `motion::compose` orders them, then its opacity and visibility.
@@ -13,9 +13,7 @@
 //! animation every property holds its design value, so at rest, and under
 //! reduced motion, the file draws the still picture.
 
-use crate::code::css;
-use crate::code::dom::Element;
-use crate::code::motion::{self as cm, Anim, Motion, Reads};
+use crate::css_motion::{self as cm, Anim, Motion, Reads, Rule};
 use crate::svg::fmt;
 use mastik_core::SvgStrokes as ExportStrokes;
 use mastik_core::kurbo::{Affine, Point};
@@ -74,7 +72,7 @@ pub(crate) fn plan(
 ) -> Plan {
     let mut out = Plan::default();
     let ids = mastik_core::build::subtree_nodes(doc, origins);
-    let mut elements: Vec<Element> = Vec::new();
+    let mut rules: Vec<Rule> = Vec::new();
     for id in &ids {
         let Some(node) = doc.get(*id) else { continue };
         if node.tracks().is_empty() {
@@ -183,12 +181,15 @@ pub(crate) fn plan(
                 [] => {}
             }
         }
-        let mut el = Element::new("g", layer.class.clone());
-        el.motion = Some(Box::new(motion));
-        elements.push(el);
+        rules.push(Rule {
+            selector: format!(".{}", layer.class),
+            name: layer.class.clone(),
+            motion: Some(motion),
+        });
         out.layers.insert(*id, layer);
     }
-    out.css = cm::sheet(&elements, true, true);
+    // Every layer here follows time, so no scroll timeline needs a scope.
+    out.css = cm::sheet(rules, Vec::new(), true, true);
     out
 }
 
@@ -319,7 +320,7 @@ impl Layer {
                     match (solid, named) {
                         (Some((i, c)), Some((_, v))) => {
                             self.paints.push((format!("fill-{i}"), v));
-                            self.values.push((v, css::color(c, 1.0)));
+                            self.values.push((v, cm::color(c, 1.0)));
                             Some(*v)
                         }
                         _ => None,
@@ -330,7 +331,7 @@ impl Layer {
                     match i.map(|i| (i, paint.strokes[i].brush.drawn())) {
                         Some((i, Brush::Solid(c))) => {
                             self.paints.push((format!("stroke-{i}"), cm::STROKE_COLOR));
-                            self.values.push((cm::STROKE_COLOR, css::color(*c, 1.0)));
+                            self.values.push((cm::STROKE_COLOR, cm::color(*c, 1.0)));
                             Some(cm::STROKE_COLOR)
                         }
                         _ => None,
@@ -342,7 +343,7 @@ impl Layer {
                         Some(i) => {
                             self.width = Some((i, cm::STROKE_WIDTH));
                             self.values
-                                .push((cm::STROKE_WIDTH, css::px(paint.strokes[i].width)));
+                                .push((cm::STROKE_WIDTH, cm::px(paint.strokes[i].width)));
                             Some(cm::STROKE_WIDTH)
                         }
                         None => None,
@@ -392,7 +393,7 @@ impl Layer {
                                         .color
                                         .to_alpha_color::<mastik_core::peniko::color::Srgb>();
                                     self.stops.push((format!("fill-{i}"), usize::from(stop), v));
-                                    self.values.push((v, css::color(c, 1.0)));
+                                    self.values.push((v, cm::color(c, 1.0)));
                                     Some(*v)
                                 }
                                 None => None,

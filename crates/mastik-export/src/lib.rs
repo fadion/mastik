@@ -30,6 +30,7 @@ pub mod clip_feed;
 pub mod code;
 pub mod context;
 pub mod contrast;
+mod css_motion;
 pub mod dtcg;
 pub mod dtcg_in;
 pub mod flow_map;
