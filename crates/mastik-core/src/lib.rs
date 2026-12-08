@@ -77,6 +77,7 @@ pub mod noise;
 pub mod oklch;
 pub mod op;
 pub mod page;
+pub mod paint;
 pub mod paint_box;
 mod path_run;
 pub mod pattern;
