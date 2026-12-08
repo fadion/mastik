@@ -129,7 +129,7 @@ impl MastikApp {
             // The document's own verbs, above the kit's.
             if item(ui, Item::VersionHistory).clicked() {
                 app.open_menu = TopMenu::None;
-                app.versions_open = true;
+                app.versions.open = true;
             }
             if item(ui, Item::SaveNamedVersion).clicked() {
                 app.open_menu = TopMenu::None;

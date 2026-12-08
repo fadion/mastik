@@ -1343,30 +1343,8 @@ pub struct MastikApp {
     pub(crate) kit_return: Option<(std::path::PathBuf, String)>,
     /// *Kits used…*, while it is open.
     pub(crate) kits_used_open: bool,
-    /// *Version history…*, while it is open (`versions.rs`).
-    pub(crate) versions_open: bool,
-    /// The card was opened by *Compare with version…*, so its compare buttons are
-    /// lit; cleared when it closes.
-    pub(crate) versions_compare: bool,
-    /// The canvas a compare draws the version through (`crate::compare`), made on
-    /// the first frame one is open and dropped on the first without.
-    pub(crate) then_canvas: Option<CanvasRenderer>,
-    /// The canvas the newer of two compared versions draws through, made and
-    /// dropped as `then_canvas` is.
-    pub(crate) now_canvas: Option<CanvasRenderer>,
-    /// The version history row Shift+clicked first, waiting for a second to be
-    /// compared with; cleared when the card closes.
-    pub(crate) versions_pick: Option<std::path::PathBuf>,
-    /// The version whose name the card is editing.
-    pub(crate) version_naming: Option<crate::versions::Naming>,
-    /// Each version's summary against the one before it, kept for the app's life
-    /// (`crate::version_diffs`).
-    pub(crate) version_diffs: crate::version_diffs::Diffs,
-    /// The card's row opened to its changes; cleared when the card closes.
-    pub(crate) version_opened: Option<crate::version_diffs::Later>,
-    /// The open document's versions as the card read them: once per opening, and
-    /// again after a pin or a name, not on every frame. `None` while it is closed.
-    pub(crate) version_list: Option<std::sync::Arc<Vec<crate::versions::Version>>>,
+    /// *Version history…* and the compare's canvases (`versions.rs`).
+    pub(crate) versions: crate::versions::VersionsUi,
     /// The kit *Make all local*'s confirmation is asking about.
     pub(crate) making_all_local: Option<String>,
     /// *Stop sharing as kit*'s confirmation: `Some(None)` asks about the open document,
@@ -2109,15 +2087,7 @@ impl MastikApp {
             making_local: None,
             kit_return: None,
             kits_used_open: false,
-            versions_open: false,
-            versions_compare: false,
-            then_canvas: None,
-            now_canvas: None,
-            versions_pick: None,
-            version_naming: None,
-            version_diffs: Default::default(),
-            version_opened: None,
-            version_list: None,
+            versions: Default::default(),
             making_all_local: None,
             unsharing_kit: None,
             context_menu: None,
@@ -2572,10 +2542,10 @@ impl MastikApp {
             }
             Action::MakeKit | Action::KitsUsed | Action::StopSharingKit => {}
             Action::ShowInLibrary => self.go_to_dashboard(),
-            Action::VersionHistory => self.versions_open = true,
+            Action::VersionHistory => self.versions.open = true,
             Action::CompareVersion => {
-                self.versions_open = true;
-                self.versions_compare = true;
+                self.versions.open = true;
+                self.versions.compare = true;
             }
             Action::SaveNamedVersion => self.save_named_version(),
             Action::ColourReview => self.open_colour_review(),
@@ -4323,7 +4293,7 @@ impl MastikApp {
             || self.pages.deleting.is_some()
             || self.making_local.is_some()
             || self.kits_used_open
-            || self.versions_open
+            || self.versions.open
             || self.making_all_local.is_some()
             || self.unsharing_kit.is_some()
             || self.cheatsheet.is_some()
@@ -7375,7 +7345,7 @@ mod library_wiring_tests {
         app.watch_disk_at(0.0, true);
         app.session.disk = stamp;
         app.watch_disk_at(1.0, false);
-        app.versions_open = true;
+        app.versions.open = true;
         assert!(app.modal_is_up(), "the fixture: a modal");
         app.watch_disk_at(2.0, true);
         assert_ne!(
@@ -7383,7 +7353,7 @@ mod library_wiring_tests {
             Some("Theirs"),
             "held off under the modal"
         );
-        app.versions_open = false;
+        app.versions.open = false;
         app.watch_disk_at(3.0, true);
         assert_eq!(
             app.session.doc.meta().name.as_deref(),

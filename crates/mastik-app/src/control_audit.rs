@@ -1091,7 +1091,7 @@ fn with_versions(app: &mut MastikApp, scratch: &std::path::Path) {
     assert!(app.save_file(true), "fixture: filed and pinned");
     assert!(app.pin_saved_version().is_some(), "fixture: a second pin");
     assert_eq!(app.document_versions().len(), 2, "fixture: two rows");
-    app.versions_open = true;
+    app.versions.open = true;
 }
 
 /// The centre of the text `label` painted in the inspector's column.

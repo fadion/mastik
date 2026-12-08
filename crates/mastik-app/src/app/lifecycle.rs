@@ -84,7 +84,7 @@ impl MastikApp {
         self.library.refresh();
         let entry = self.library.entry_at(&path).cloned()?;
         // A pin adds a version and may prune the oldest.
-        self.version_list = None;
+        self.versions.list = None;
         match crate::library::store::pin_version(&self.library.root, &entry) {
             Ok(pinned) => pinned,
             Err(e) => {
@@ -739,13 +739,13 @@ impl MastikApp {
         self.kit_return = None;
         self.making_local = None;
         self.kits_used_open = false;
-        self.versions_open = false;
-        self.versions_compare = false;
-        self.versions_pick = None;
-        self.version_opened = None;
-        self.version_diffs.stop();
+        self.versions.open = false;
+        self.versions.compare = false;
+        self.versions.pick = None;
+        self.versions.opened = None;
+        self.versions.diffs.stop();
         // Kept, as every way out of the name field but Escape keeps it.
-        if let Some(n) = self.version_naming.take() {
+        if let Some(n) = self.versions.naming.take() {
             self.commit_version_name(n);
         }
         self.making_all_local = None;

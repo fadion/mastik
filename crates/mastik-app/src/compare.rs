@@ -855,8 +855,8 @@ impl MastikApp {
     /// once no compare is open.
     pub(crate) fn compare_bar(&mut self, ctx: &egui::Context) {
         if self.session.compare.is_none() {
-            self.then_canvas = None;
-            self.now_canvas = None;
+            self.versions.then_canvas = None;
+            self.versions.now_canvas = None;
             return;
         }
         self.reveal_change();
@@ -1102,11 +1102,11 @@ impl MastikApp {
         };
         // Now over the open document's drawing only when it is not that.
         let now_clip = now_clip.filter(|_| two || away);
-        if then_clip.is_some() && self.then_canvas.is_none() {
-            self.then_canvas = self.canvas.another();
+        if then_clip.is_some() && self.versions.then_canvas.is_none() {
+            self.versions.then_canvas = self.canvas.another();
         }
-        if two && now_clip.is_some() && self.now_canvas.is_none() {
-            self.now_canvas = self.canvas.another();
+        if two && now_clip.is_some() && self.versions.now_canvas.is_none() {
+            self.versions.now_canvas = self.canvas.another();
         }
         let (camera, px) = (self.session.camera, self.canvas_px);
         let view = (&camera, px, page, rect);
@@ -1114,12 +1114,12 @@ impl MastikApp {
             if let Some(clip) = now_clip {
                 let clip = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
                 let doc = c.newer.as_ref().map(|n| (&n.doc, &n.res));
-                paint_version(&clip, self.now_canvas.as_mut(), c, doc, view);
+                paint_version(&clip, self.versions.now_canvas.as_mut(), c, doc, view);
             }
             if let Some(clip) = then_clip {
                 let clip = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
                 let doc = Some((&c.then, &c.then_res));
-                paint_version(&clip, self.then_canvas.as_mut(), c, doc, view);
+                paint_version(&clip, self.versions.then_canvas.as_mut(), c, doc, view);
             }
         }
         // The labels are the open document's, of its current page.
@@ -2654,12 +2654,12 @@ mod tests {
             f.app.compare_pick(&picks, 1, true).is_none(),
             "the first picks"
         );
-        assert_eq!(f.app.versions_pick.as_deref(), Some(f.version.as_path()));
+        assert_eq!(f.app.versions.pick.as_deref(), Some(f.version.as_path()));
         let (then, now) = f
             .app
             .compare_pick(&picks, 0, true)
             .expect("the second compares");
-        assert!(f.app.versions_pick.is_none());
+        assert!(f.app.versions.pick.is_none());
         f.app.compare_with(then, now);
         let c = f.app.session.compare.as_deref().expect("the compare opens");
         assert_eq!(

@@ -678,8 +678,8 @@ mod leak {
             c,
             &mut app,
             "version history",
-            |app, _| app.versions_open = true,
-            |app| app.versions_open = false,
+            |app, _| app.versions.open = true,
+            |app| app.versions.open = false,
         ));
         found.extend(surface(
             c,

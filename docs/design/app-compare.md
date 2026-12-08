@@ -11,7 +11,7 @@ matched by id, so a renamed or moved layer is one change.
   travels with its tab; `adopt_document` (open, restore) drops it. `Compare::pick` is the version,
   or the older of two; `Compare::newer`, when two are compared, is the newer, which stands for Now
   everywhere the open document would (`Compare::now_doc`): the diff, the boxes, the names, Now's
-  drawing. `MastikApp::then_canvas` and `now_canvas` are the versions' canvases, each made on first
+  drawing. `VersionsUi::then_canvas` and `now_canvas` are the versions' canvases, each made on first
   use and dropped on the first frame with no compare.
 - **Doors.** Each Version history row has one compare button, *Compare with now*
   (`versions::NOW_GLYPH`, the git-diff glyph), before the pencil and shown with the row's
@@ -20,14 +20,14 @@ matched by id, so a renamed or moved layer is one change.
   the pair its summary line describes; Now's opens the newest version against now. With
   Shift held it is the second of two (`MastikApp::compare_pick`): after a Shift+click on another
   row, or with another row's compare with now open, it compares the older of the two (the lower
-  row) with the newer; else it picks its row (`MastikApp::versions_pick`, tinted, its button lit,
+  row) with the newer; else it picks its row (`VersionsUi::pick`, tinted, its button lit,
   the status line asking for a second) and the card stays, a second Shift+click on the same row
   dropping the pick and closing the card dropping it too. The rows being compared are tinted when
   the card is opened again. *Compare with version…*
   (`Action::CompareVersion`, `menu::Item::CompareVersion`, a palette command only, since the
   Document menu's *Version history…* opens the same card; the
   palette row disabled outside the library with the version card's sentence) opens the card with
-  the compare buttons lit (`MastikApp::versions_compare`). A document unchanged since the version
+  the compare buttons lit (`VersionsUi::compare`). A document unchanged since the version
   opens no compare and says *Nothing has changed since this version* (two the same: *These
   versions are the same*). Opening leaves a compare already open, closes the find box, Colour
   review and a tokens review, ends a contrast check and a vision simulation, clears any
