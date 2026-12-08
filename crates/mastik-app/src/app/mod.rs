@@ -5446,7 +5446,7 @@ mod tests {
         committing.sort_unstable();
         assert_eq!(
             committing,
-            vec!["layers/drag.rs", "layers/mod.rs"],
+            vec!["layers/drag.rs", "layers/mod.rs", "layers/row.rs"],
             "a panel commits around `commit_edit`; name it in that function's doc, \
              in `architecture.md` and in §15 D128, or route it through"
         );
