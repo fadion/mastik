@@ -417,28 +417,7 @@ impl Node {
     /// Whether any field of this node reads a variable; what a variable's edit
     /// dirties (`Document::bound_nodes`).
     pub fn reads_variables(&self) -> bool {
-        self.paint.fills.iter().any(|f| f.brush.is_bound())
-            || self
-                .paint
-                .strokes
-                .iter()
-                .any(|s| s.brush.is_bound() || s.width_var.is_some())
-            || self.corner_vars.iter().any(Option::is_some)
-            || self.spacing_vars.iter().any(Option::is_some)
-            || self.flow_vars().iter().any(Option::is_some)
-            || self.visible_var.is_some()
-            || self.size_vars.iter().any(Option::is_some)
-            || self.text_vars.iter().any(Option::is_some)
-            || self.item.limit_vars.iter().any(Option::is_some)
-            || self.opacity_var.is_some()
-            || self
-                .effects
-                .iter()
-                .any(|e| e.vars.iter().any(Option::is_some))
-            || self
-                .chart
-                .as_ref()
-                .is_some_and(|c| c.brushes().any(|b| b.is_bound()))
+        crate::binding::bindings(self).next().is_some()
     }
     /// Refuse a node whose keyed lists (`props` included) repeat an item id
     /// within one list — `Document::apply`'s post-condition and the loader's

@@ -73,27 +73,10 @@ pub(crate) struct Kept {
     pub styles: FxHashSet<StyleId>,
 }
 
-/// Every variable id a node's own fields read.
+/// Every variable id a node reads: its bound places, a chart's colours
+/// included, so an update never drops a variable only a chart reads.
 pub(crate) fn node_vars(n: &Node) -> impl Iterator<Item = VarId> + '_ {
-    n.paint
-        .fills
-        .iter()
-        .filter_map(|f| f.brush.var())
-        .chain(n.paint.strokes.iter().filter_map(|s| s.brush.var()))
-        .chain(n.paint.strokes.iter().filter_map(|s| s.width_var))
-        .chain(
-            n.effects
-                .iter()
-                .flat_map(|e| e.vars.iter().flatten().copied()),
-        )
-        .chain(n.corner_vars.iter().flatten().copied())
-        .chain(n.spacing_vars.iter().flatten().copied())
-        .chain(n.flow_vars().into_iter().flatten())
-        .chain(n.size_vars.iter().flatten().copied())
-        .chain(n.text_vars.iter().flatten().copied())
-        .chain(n.item.limit_vars.iter().flatten().copied())
-        .chain(n.visible_var)
-        .chain(n.opacity_var)
+    crate::binding::bound_vars(n)
         // A prototype's: the variables its reactions read and set, and the one
         // an input binds.
         .chain(crate::prototype::refs(&n.reactions).0)

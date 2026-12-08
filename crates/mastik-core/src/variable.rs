@@ -1809,32 +1809,7 @@ impl Carried {
 pub fn carried(doc: &crate::Document, subtrees: &[Vec<crate::Node>]) -> Carried {
     let mut out = Carried::default();
     for n in subtrees.iter().flatten() {
-        let vars = n
-            .paint
-            .fills
-            .iter()
-            .filter_map(|f| f.brush.var())
-            .chain(n.paint.strokes.iter().filter_map(|s| s.brush.var()))
-            .chain(n.paint.strokes.iter().filter_map(|s| s.width_var))
-            .chain(
-                n.effects
-                    .iter()
-                    .flat_map(|e| e.vars.iter().flatten().copied()),
-            )
-            .chain(n.corner_vars.iter().flatten().copied())
-            .chain(n.spacing_vars.iter().flatten().copied())
-            .chain(n.flow_vars().into_iter().flatten())
-            .chain(n.size_vars.iter().flatten().copied())
-            .chain(n.text_vars.iter().flatten().copied())
-            .chain(n.item.limit_vars.iter().flatten().copied())
-            .chain(n.visible_var)
-            .chain(n.opacity_var)
-            .chain(
-                n.chart
-                    .iter()
-                    .flat_map(|c| c.brushes().filter_map(|b| b.var())),
-            );
-        for v in vars {
+        for v in crate::binding::bound_vars(n) {
             if out.vars.iter().any(|c| c.id == v) {
                 continue;
             }
@@ -2260,22 +2235,7 @@ pub fn users(doc: &crate::Document, var: VarId) -> Vec<NodeId> {
 
 /// Whether any field of `n` is bound to one of `vars`.
 fn reads(n: &crate::Node, vars: &[VarId]) -> bool {
-    let hit = |v: Option<VarId>| v.is_some_and(|v| vars.contains(&v));
-    n.paint.fills.iter().any(|f| hit(f.brush.var()))
-        || n.paint
-            .strokes
-            .iter()
-            .any(|s| hit(s.brush.var()) || hit(s.width_var))
-        || n.effects.iter().any(|e| e.vars.iter().any(|v| hit(*v)))
-        || n.item.limit_vars.iter().any(|v| hit(*v))
-        || n.corner_vars.iter().any(|v| hit(*v))
-        || n.spacing_vars.iter().any(|v| hit(*v))
-        || n.flow_vars().iter().any(|v| hit(*v))
-        || n.size_vars.iter().any(|v| hit(*v))
-        || n.text_vars.iter().any(|v| hit(*v))
-        || hit(n.visible_var)
-        || hit(n.opacity_var)
-        || n.chart().is_some_and(|c| c.brushes().any(|b| hit(b.var())))
+    crate::binding::bound_vars(n).any(|v| vars.contains(&v))
 }
 
 /// Whether `id` is a chart's part, whose bindings are its chart's description's
@@ -3843,27 +3803,7 @@ pub(crate) fn check<'a>(
     for n in nodes {
         if in_vault(n.id) {
             let own = |v: VarId| t.get(v).is_some_and(|v| v.origin.is_none());
-            let reads_own = n
-                .paint
-                .fills
-                .iter()
-                .filter_map(|f| f.brush.var())
-                .chain(n.paint.strokes.iter().filter_map(|s| s.brush.var()))
-                .chain(n.paint.strokes.iter().filter_map(|s| s.width_var))
-                .chain(
-                    n.effects
-                        .iter()
-                        .flat_map(|e| e.vars.iter().flatten().copied()),
-                )
-                .chain(n.corner_vars.iter().flatten().copied())
-                .chain(n.spacing_vars.iter().flatten().copied())
-                .chain(n.flow_vars().into_iter().flatten())
-                .chain(n.size_vars.iter().flatten().copied())
-                .chain(n.text_vars.iter().flatten().copied())
-                .chain(n.item.limit_vars.iter().flatten().copied())
-                .chain(n.visible_var)
-                .chain(n.opacity_var)
-                .any(own);
+            let reads_own = crate::binding::bound_vars(n).any(own);
             if reads_own || n.modes.iter().any(|m| t.mode(*m).is_some()) {
                 return Err(VarRule::InVault(n.id));
             }
@@ -4041,48 +3981,9 @@ pub fn query_mode(t: &Variables, q: &Breakpoints, width: f64) -> Option<ModeId> 
 
 /// The variables `n` binds in fields of family `f`.
 pub fn bound_in(n: &crate::Node, f: Field) -> impl Iterator<Item = VarId> + '_ {
-    let list: Vec<VarId> = match f {
-        // A chart's colours are fills, whatever its parts draw them as.
-        Field::Fill => n
-            .paint
-            .fills
-            .iter()
-            .filter_map(|x| x.brush.var())
-            .chain(
-                n.chart()
-                    .into_iter()
-                    .flat_map(|c| c.brushes().filter_map(|b| b.var())),
-            )
-            .collect(),
-        Field::Stroke => n
-            .paint
-            .strokes
-            .iter()
-            .filter_map(|x| x.brush.var())
-            .collect(),
-        Field::StrokeWidth => n.paint.strokes.iter().filter_map(|x| x.width_var).collect(),
-        Field::Effect => n
-            .effects
-            .iter()
-            .flat_map(|e| e.vars.iter().flatten().copied())
-            .collect(),
-        Field::Limits => n.item.limit_vars.iter().flatten().copied().collect(),
-        Field::Corner => n.corner_vars.iter().flatten().copied().collect(),
-        Field::Spacing => n.spacing_vars.iter().flatten().copied().collect(),
-        Field::FlexDirection => n.flow_vars()[0].into_iter().collect(),
-        Field::FlexWrap => n.flow_vars()[1].into_iter().collect(),
-        Field::Size => n.size_vars.iter().flatten().copied().collect(),
-        Field::Visible => n.visible_var.into_iter().collect(),
-        Field::Opacity => n.opacity_var.into_iter().collect(),
-        Field::Type | Field::Weight | Field::Content | Field::Family => n
-            .text_vars
-            .iter()
-            .enumerate()
-            .filter(|(k, _)| text_slot_field(*k) == f)
-            .filter_map(|(_, v)| *v)
-            .collect(),
-    };
-    list.into_iter()
+    crate::binding::bindings(n)
+        .filter(move |(p, _)| p.family() == f)
+        .map(|(_, v)| v)
 }
 
 // --- the variables browser's edits --------------------------------------------
