@@ -933,33 +933,6 @@ impl MastikApp {
             }
         }
     }
-
-    /// A folding section of a card (List, Prototype), headed by `ui::fold_rule`,
-    /// its fold kept by `key`; answers whether it is open.
-    pub(super) fn card_fold(&mut self, ui: &mut egui::Ui, key: &'static str, label: &str) -> bool {
-        self.card_fold_noted(ui, key, label, 0, None)
-    }
-
-    /// [`Self::card_fold`] whose head carries a count or a short note
-    /// (`ui::fold_rule_noted`).
-    pub(super) fn card_fold_noted(
-        &mut self,
-        ui: &mut egui::Ui,
-        key: &'static str,
-        label: &str,
-        count: usize,
-        note: Option<&str>,
-    ) -> bool {
-        let open = !self.collapsed_panels.contains(key);
-        if ui::fold_rule_noted(ui, label, open, count, note).clicked() {
-            if open {
-                self.collapsed_panels.insert(key);
-            } else {
-                self.collapsed_panels.remove(key);
-            }
-        }
-        open
-    }
 }
 
 #[cfg(test)]
