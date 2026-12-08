@@ -539,6 +539,29 @@ impl MastikApp {
                 .collect(),
         )
     }
+    /// Effect `index` of the first subject's stack, as shown, handed to `edit`
+    /// with the stack as it was, and written to every subject through
+    /// [`Self::write_effects`] when `edit` answers that it changed something.
+    fn edit_effect_at(
+        &mut self,
+        subjects: &[NodeId],
+        index: usize,
+        edit: impl FnOnce(&mut Self, &[Keyed<Effect>], &mut Keyed<Effect>) -> bool,
+    ) {
+        let Some(&id) = subjects.first() else {
+            return;
+        };
+        let Some(mut effects) = self.session.display_node(id).map(|n| n.effects().to_vec()) else {
+            return;
+        };
+        let before = effects.clone();
+        let Some(entry) = effects.get_mut(index) else {
+            return;
+        };
+        if edit(self, &before, entry) {
+            self.write_effects(subjects, effects);
+        }
+    }
     /// One of effect `index`'s numbers in the popover (`slot` an `EffectVars`
     /// place, `prefix` the field's word).
     ///
@@ -1641,57 +1664,48 @@ impl MastikApp {
         }
         // After the `Area`, whose closure holds `&mut self`.
         if let Some(mode) = shadow_blend {
-            let mut effects = match self.session.display_node(id) {
-                Some(n) => n.effects().to_vec(),
-                None => return,
-            };
-            let named = match effects.get_mut(index).map(|e| &mut e.kind) {
-                Some(EffectKind::DropShadow(s) | EffectKind::InnerShadow(s)) => {
-                    s.blend = mode;
-                    Some("Shadow blend")
-                }
-                Some(EffectKind::Noise(n)) => {
-                    n.blend = mode;
-                    Some("Noise blend")
-                }
-                _ => None,
-            };
-            if let Some(name) = named {
-                self.session
-                    .name_step(format!("{name} · {}", mode.label()), icon::INTERSECT_THREE);
-                self.write_effects(subjects, effects);
-            }
+            self.edit_effect_at(subjects, index, |app, _, entry| {
+                let named = match &mut entry.kind {
+                    EffectKind::DropShadow(s) | EffectKind::InnerShadow(s) => {
+                        s.blend = mode;
+                        "Shadow blend"
+                    }
+                    EffectKind::Noise(n) => {
+                        n.blend = mode;
+                        "Noise blend"
+                    }
+                    _ => return false,
+                };
+                app.session
+                    .name_step(format!("{named} · {}", mode.label()), icon::INTERSECT_THREE);
+                true
+            });
         }
         if let Some(on) = noise_multi {
-            let mut effects = match self.session.display_node(id) {
-                Some(n) => n.effects().to_vec(),
-                None => return,
-            };
-            if let Some(EffectKind::Noise(n)) = effects.get_mut(index).map(|e| &mut e.kind) {
+            self.edit_effect_at(subjects, index, |app, _, entry| {
+                let EffectKind::Noise(n) = &mut entry.kind else {
+                    return false;
+                };
                 n.multi = on;
                 let step = if on {
                     "Multicolour noise"
                 } else {
                     "Two-colour noise"
                 };
-                self.session.name_step(step, icon::GRAIN);
-                self.write_effects(subjects, effects);
-            }
+                app.session.name_step(step, icon::GRAIN);
+                true
+            });
         }
         if progressive.is_some() || ease.is_some() {
-            let mut effects = match self.session.display_node(id) {
-                Some(n) => n.effects().to_vec(),
-                None => return,
-            };
-            // What the row draws, its bound numbers read, so turning even keeps
-            // the end that draws larger.
-            let drawn = self
-                .session
-                .doc
-                .resolved_effects(id, &effects)
-                .get(index)
-                .map(|e| e.value.clone());
-            if let Some(entry) = effects.get_mut(index) {
+            self.edit_effect_at(subjects, index, |app, before, entry| {
+                // What the row draws, its bound numbers read, so turning even keeps
+                // the end that draws larger.
+                let drawn = app
+                    .session
+                    .doc
+                    .resolved_effects(id, before)
+                    .get(index)
+                    .map(|e| e.value.clone());
                 if let Some(on) = progressive {
                     let drawn = drawn.unwrap_or_else(|| entry.value.clone());
                     entry.value = entry.value.with_progressive(on, &drawn);
@@ -1701,8 +1715,8 @@ impl MastikApp {
                 {
                     r.ease = e;
                 }
-                self.write_effects(subjects, effects);
-            }
+                true
+            });
         }
         if let Some(kind) = retype {
             let mut effects = match self.session.display_node(id) {
