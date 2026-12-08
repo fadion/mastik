@@ -11,7 +11,7 @@
 //! model could hold and the renderer had to ignore.
 //!
 //! **One span carries one attribute**, the shape parley resolves styles in, so
-//! the layout call in `text.rs` is a translation rather than a reconciliation.
+//! the layout call in `text/shape.rs` is a translation rather than a reconciliation.
 //!
 //! ## The boundary rule
 //!
@@ -662,7 +662,7 @@ pub struct TextStyle {
     pub italic: bool,
     /// Explicit variable-axis settings, sorted by tag.
     ///
-    /// **`opsz`'s absence is its Auto mode**: with no entry, `text.rs` tracks the
+    /// **`opsz`'s absence is its Auto mode**: with no entry, `text/shape.rs` tracks the
     /// font size the way CSS `font-optical-sizing: auto` does; with one, the
     /// number is the user's. Neither parley nor fontique does this on its own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

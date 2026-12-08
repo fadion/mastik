@@ -31,8 +31,11 @@ mastik-core/src/
 │                  #   pivot_point / pivot_for — the one place a Pivot is resolved and chosen (§5.3)
 ├─ typography.rs   # the text attribute model (§5.4): Length, TextStyle, ParagraphStyle, BlockStyle,
 │                  #   one generic Spans<A> over CharAttr/ParaAttr, and the boundary rule
-├─ text.rs         # parley shaping/measurement + TextEdit (caret model); bundled fallback font;
-│                  #   font metadata (fvar axes, named instances, GSUB/GPOS features) via skrifa
+├─ text/           # mod.rs: TextLayout, YMap, layout/measure entry points, TextParts; fonts.rs:
+│                  #   the per-thread engine, bundled fallback font, font metadata (fvar axes, named
+│                  #   instances, GSUB/GPOS features) via skrifa; shape.rs: parley shaping and line
+│                  #   breaking; extract.rs: glyph runs, export lines, list markers; skip_ink.rs;
+│                  #   outline.rs: glyph outlines; rail.rs: type on a path; edit.rs: TextEdit (caret model)
 └─ io/
    ├─ mod.rs       # save/load entrypoints
    ├─ schema.rs    # versioned on-disk DTO + full tree-integrity verification
