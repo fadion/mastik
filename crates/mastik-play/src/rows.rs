@@ -12,6 +12,7 @@ use mastik_core::prototype::expr::{self, Ref, TableEnv, Unread};
 use mastik_core::prototype::{CellWrite, Expr, ExprError, RowEnd, Trigger, WhichRow};
 use mastik_core::variable::Value;
 use mastik_core::{ItemId, NodeId, Operation, Transaction, subtree_nodes};
+use std::collections::BTreeMap;
 
 /// One table in the state card's *Tables*: a table play wrote this run.
 #[derive(Clone, Debug, PartialEq)]
@@ -22,6 +23,28 @@ pub struct TableRow {
     pub rows: usize,
     /// How many the document's table has.
     pub in_file: usize,
+}
+
+/// What play did to the tables and lists this run: the rows it opened, the
+/// tables it wrote, and what keeps a held row path on its row.
+#[derive(Default)]
+pub(crate) struct Played {
+    /// The row play opened in each data set, opened again after a live edit:
+    /// the edit's own regeneration, or a re-clone, puts every list back on row 1.
+    pub(crate) opened: BTreeMap<DataSetId, usize>,
+    /// Each table play wrote this run, by a row action or a script, with the document's table as
+    /// it was then: the state card's *Tables*, and what a live edit compares
+    /// against to keep the played rows.
+    pub(crate) tables: BTreeMap<DataSetId, Table>,
+    /// How many lists play has made again: a row path made since none was
+    /// finds its layer still standing ([`Player::still`]).
+    pub(crate) remade: u64,
+    /// The rows *Add row* and *Delete row* moved while a row path was held,
+    /// each a table and its row inserted (`true`) or removed, so the path
+    /// follows its row ([`Player::hold_path`]).
+    pub(crate) row_shifts: Vec<(DataSetId, usize, bool)>,
+    /// How many row paths are held; the shifts are dropped when none is.
+    pub(crate) paths_held: usize,
 }
 
 impl Player {
@@ -48,7 +71,7 @@ impl Player {
         row: Option<(DataSetId, &[String])>,
         f: impl FnOnce(&TableEnv) -> T,
     ) -> T {
-        let opened = |d: DataSetId| self.opened.get(&d).copied().unwrap_or(0);
+        let opened = |d: DataSetId| self.played.opened.get(&d).copied().unwrap_or(0);
         f(&TableEnv {
             tables: self.doc.data_sets(),
             opened: &opened,
@@ -165,7 +188,7 @@ impl Player {
                 }
             }
             WhichRow::Opened => {
-                let row = self.opened.get(&set).copied().unwrap_or(0);
+                let row = self.played.opened.get(&set).copied().unwrap_or(0);
                 (len > 0).then(|| row.min(len - 1))
             }
             WhichRow::FirstWhere { when } => {
@@ -280,8 +303,8 @@ impl Player {
     /// Note row `at` of `set` inserted (`added`) or removed for the row paths
     /// held, before the write whose reactions may hold more.
     fn shift_rows(&mut self, set: DataSetId, at: usize, added: bool) {
-        if self.paths_held > 0 {
-            self.row_shifts.push((set, at, added));
+        if self.played.paths_held > 0 {
+            self.played.row_shifts.push((set, at, added));
         }
     }
 
@@ -329,7 +352,7 @@ impl Player {
         };
         let changed = self.doc.data_set(set).is_some_and(|d| d.table != table);
         self.write_table(set, table);
-        self.tables.remove(&set);
+        self.played.tables.remove(&set);
         changed
     }
 
@@ -339,7 +362,7 @@ impl Player {
         self.doc
             .data_sets()
             .iter()
-            .filter(|d| self.tables.contains_key(&d.id))
+            .filter(|d| self.played.tables.contains_key(&d.id))
             .map(|d| TableRow {
                 data: d.id,
                 name: d.name.clone(),
@@ -352,7 +375,8 @@ impl Player {
     /// The tables play changed, as the copy holds them, taken before a
     /// re-clone puts the document's back.
     pub(crate) fn played_tables(&self) -> Vec<(DataSetId, Table)> {
-        self.tables
+        self.played
+            .tables
             .keys()
             .filter_map(|id| Some((*id, self.doc.data_set(*id)?.table.clone())))
             .collect()
@@ -366,9 +390,9 @@ impl Player {
             let same = self
                 .base
                 .data_set(id)
-                .is_some_and(|b| self.tables.get(&id) == Some(&b.table));
+                .is_some_and(|b| self.played.tables.get(&id) == Some(&b.table));
             if !same {
-                self.tables.remove(&id);
+                self.played.tables.remove(&id);
                 continue;
             }
             if self.doc.data_set(id).is_some_and(|d| d.table != rows)
@@ -380,7 +404,7 @@ impl Player {
                 }]);
                 // A refusal leaves the document's rows, as a dropped table.
                 if self.commit(tx).is_err() {
-                    self.tables.remove(&id);
+                    self.played.tables.remove(&id);
                 }
             }
         }

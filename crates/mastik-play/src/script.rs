@@ -282,7 +282,8 @@ impl Player {
     ) {
         let asks = mastik_vm::header(source).is_ok_and(|h| !h.inputs.is_empty());
         if asks {
-            self.notices
+            self.outbox
+                .notices
                 .push(Notice::ScriptNeedsInput { name: name.into() });
             return;
         }
@@ -324,8 +325,8 @@ impl Player {
         let ok = run.is_ok();
         match run {
             Ok(out) => {
-                self.dirty.extend(dirty);
-                self.log.extend(out.printed);
+                self.outbox.dirty.extend(dirty);
+                self.outbox.log.extend(out.printed);
                 let _ = self.res.settle(&mut self.doc);
                 self.follow_tables(&tables);
             }
@@ -333,8 +334,8 @@ impl Player {
                 self.doc = doc;
                 self.res = res;
                 self.values = values;
-                self.log.push(format!("{name}: {e}"));
-                self.notices.push(Notice::Script {
+                self.outbox.log.push(format!("{name}: {e}"));
+                self.outbox.notices.push(Notice::Script {
                     name: name.into(),
                     message: e.to_string(),
                 });
@@ -379,8 +380,8 @@ impl Player {
         _source: &str,
         _undo: &mut Vec<Undo>,
     ) {
-        if !self.notices.contains(&Notice::ScriptsOff) {
-            self.notices.push(Notice::ScriptsOff);
+        if !self.outbox.notices.contains(&Notice::ScriptsOff) {
+            self.outbox.notices.push(Notice::ScriptsOff);
         }
     }
 }

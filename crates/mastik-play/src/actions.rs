@@ -17,7 +17,7 @@ use mastik_core::{
 /// Where a layer sits in a list's row, found again after the list is made
 /// again with new copies ([`Player::row_path`]). The row is the table's, not
 /// the drawn place, which a filter or a sort moves; an *Add row* or *Delete
-/// row* since moves it as well (`seen` onwards of [`Player::row_shifts`]).
+/// row* since moves it as well (`seen` onwards of [`crate::rows::Played::row_shifts`]).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct RowPath {
     list: NodeId,
@@ -70,8 +70,8 @@ impl Player {
         let mut scratch = Vec::new();
         let undo = undo.unwrap_or(&mut scratch);
         if self.depth >= MAX_DEPTH {
-            if !self.notices.contains(&Notice::Loop) {
-                self.notices.push(Notice::Loop);
+            if !self.outbox.notices.contains(&Notice::Loop) {
+                self.outbox.notices.push(Notice::Loop);
             }
             return;
         }
@@ -116,7 +116,7 @@ impl Player {
     /// *Add row* and *Delete row* note the rows they move.
     pub(crate) fn hold_path(&mut self, id: NodeId) -> Option<RowPath> {
         let path = self.row_path(id)?;
-        self.paths_held += 1;
+        self.played.paths_held += 1;
         Some(path)
     }
 
@@ -125,9 +125,9 @@ impl Player {
         if path.is_none() {
             return;
         }
-        self.paths_held -= 1;
-        if self.paths_held == 0 {
-            self.row_shifts.clear();
+        self.played.paths_held -= 1;
+        if self.played.paths_held == 0 {
+            self.played.row_shifts.clear();
         }
     }
 
@@ -147,8 +147,8 @@ impl Player {
                     set,
                     row,
                     steps,
-                    seen: self.row_shifts.len(),
-                    remade: self.remade,
+                    seen: self.played.row_shifts.len(),
+                    remade: self.played.remade,
                 });
             }
             let parent = self.doc.get(at)?.parent()?;
@@ -171,11 +171,11 @@ impl Player {
         let Some(p) = path else {
             return Some(id);
         };
-        if p.remade == self.remade && self.doc.get(id).is_some() {
+        if p.remade == self.played.remade && self.doc.get(id).is_some() {
             return Some(id);
         }
         let mut row = p.row;
-        for &(set, at, added) in self.row_shifts.get(p.seen..).unwrap_or_default() {
+        for &(set, at, added) in self.played.row_shifts.get(p.seen..).unwrap_or_default() {
             if set != p.set {
                 continue;
             }
@@ -410,7 +410,9 @@ impl Player {
             Action::OpenUrl { url } => {
                 let lower = url.trim().to_ascii_lowercase();
                 if lower.starts_with("http://") || lower.starts_with("https://") {
-                    self.requests.push(Request::OpenUrl(url.trim().to_owned()));
+                    self.outbox
+                        .requests
+                        .push(Request::OpenUrl(url.trim().to_owned()));
                 } else {
                     self.notice_once(
                         holder,
@@ -733,7 +735,7 @@ impl Player {
             self.anims.close(o.clone(), at, transition, self.now);
         }
         self.on_close(o.frame);
-        if self.focus.is_some_and(|f| self.frame_of(f).is_none()) {
+        if self.hand.focus.is_some_and(|f| self.frame_of(f).is_none()) {
             self.set_focus(None);
         }
         self.rehover();

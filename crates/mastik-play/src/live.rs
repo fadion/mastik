@@ -44,8 +44,8 @@ impl Player {
             Ok(out) => {
                 self.res.update(&self.doc, &out.dirty);
                 let settled = self.res.settle(&mut self.doc);
-                self.dirty.extend(out.dirty.0);
-                self.dirty.extend(settled.0);
+                self.outbox.dirty.extend(out.dirty.0);
+                self.outbox.dirty.extend(settled.0);
                 self.put_play_back();
             }
             Err(_) => self.reclone(),
@@ -109,7 +109,7 @@ impl Player {
     fn reclone(&mut self) {
         self.doc = self.base.clone();
         self.res = Resolved::settled(&mut self.doc);
-        self.dirty.extend(self.doc.node_ids());
+        self.outbox.dirty.extend(self.doc.node_ids());
         // Instances first, then values: the values' inputs may switch them again.
         let mut states: Vec<_> = self.states.iter().map(|(i, m)| (*i, *m)).collect();
         states.sort();
@@ -153,7 +153,9 @@ impl Player {
         let before = self.values.len();
         self.values.retain(|v, _| vars.get(*v).is_some());
         if self.values.len() != before {
-            self.notices.push(Notice::Fallback(Fallback::Variable));
+            self.outbox
+                .notices
+                .push(Notice::Fallback(Fallback::Variable));
         }
         self.apply_values();
         let open = self.overlays.len();
@@ -168,7 +170,9 @@ impl Player {
             self.on_close(frame);
         }
         if self.overlays.len() != open {
-            self.notices.push(Notice::Fallback(Fallback::Overlay));
+            self.outbox
+                .notices
+                .push(Notice::Fallback(Fallback::Overlay));
         }
         self.history.retain(|v| self.doc.get(v.frame).is_some());
         self.scroll.retain(|f, _| self.doc.get(*f).is_some());
@@ -181,10 +185,8 @@ impl Player {
         self.drops.retain(|(l, _)| follows(&self.doc, l));
         self.states.retain(|i, _| self.doc.get(*i).is_some());
         self.auto.retain(|i, _| self.doc.get(*i).is_some());
-        if self.focus_shown.is_some_and(|f| self.doc.get(f).is_none()) {
-            self.focus_shown = None;
-        }
-        if self.focus.is_some_and(|f| self.doc.get(f).is_none()) {
+        self.hand.retain_live(&self.doc);
+        if self.hand.focus.is_some_and(|f| self.doc.get(f).is_none()) {
             self.set_focus(None);
         }
         // A start the edit took away moves, so Restart and Record start from
@@ -214,7 +216,7 @@ impl Player {
                 self.fit_screen(to);
                 self.on_open(to);
             }
-            self.notices.push(Notice::Fallback(Fallback::Screen));
+            self.outbox.notices.push(Notice::Fallback(Fallback::Screen));
         }
         self.timers.retain(|t| self.doc.get(t.holder).is_some());
         self.rehover();

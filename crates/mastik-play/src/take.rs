@@ -34,7 +34,7 @@ impl Player {
         self.recording = Some(Recording {
             inputs: vec![
                 (now, Input::PlaySize(self.play_size)),
-                (now, Input::Touch(self.touch)),
+                (now, Input::Touch(self.hand.touch)),
                 (now, Input::ReduceMotion(self.timelines.reduce)),
                 (
                     now,

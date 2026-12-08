@@ -223,6 +223,36 @@ struct Hit {
     chain: Vec<NodeId>,
 }
 
+/// The pointer as play follows it: where it is, what it hovers and presses,
+/// a click held back for a double, the input holding focus, and the *while*
+/// reactions in force.
+#[derive(Default)]
+pub(crate) struct Pointer {
+    pub(crate) at: Option<Point>,
+    /// The layers under the pointer, deepest first.
+    pub(crate) hovered: Vec<NodeId>,
+    /// The pointer is a finger (`Input::Touch`), which hovers nothing.
+    pub(crate) touch: bool,
+    pub(crate) press: Option<Press>,
+    /// A click waiting to see whether it becomes a double click.
+    pub(crate) tap: Option<Tap>,
+    /// The input holding focus: a text being typed into, or an input instance
+    /// Tab reached. Set through `Player::set_focus` alone.
+    pub(crate) focus: Option<NodeId>,
+    /// The instance showing its *Focus* state for the focused input.
+    pub(crate) focus_shown: Option<NodeId>,
+    pub(crate) whiles: Vec<While>,
+}
+
+impl Pointer {
+    /// The instance showing *Focus* forgotten once `doc` no longer has it.
+    pub(crate) fn retain_live(&mut self, doc: &mastik_core::Document) {
+        if self.focus_shown.is_some_and(|f| doc.get(f).is_none()) {
+            self.focus_shown = None;
+        }
+    }
+}
+
 impl Player {
     /// Take one input. Answers whether the prototype used it, so a shell can
     /// hand an unused Escape back to the editor. A take being recorded records it.
@@ -239,7 +269,7 @@ impl Player {
             Input::PointerDown(p) => self.pointer_down(p),
             Input::PointerUp(p) => self.pointer_up(p),
             Input::PointerLeave => {
-                self.pointer = None;
+                self.hand.at = None;
                 self.rehover();
                 true
             }
@@ -260,7 +290,7 @@ impl Player {
             }
             Input::ResetTable(data) => self.reset_table(data),
             Input::Touch(on) => {
-                let was = std::mem::replace(&mut self.touch, on);
+                let was = std::mem::replace(&mut self.hand.touch, on);
                 if was != on {
                     self.rehover();
                 }
@@ -481,9 +511,9 @@ impl Player {
     // ── Pointer ──────────────────────────────────────────────────────────────
 
     fn pointer_move(&mut self, p: Point) -> bool {
-        self.pointer = Some(p);
+        self.hand.at = Some(p);
         let mut used = false;
-        if let Some(mut press) = self.press.take() {
+        if let Some(mut press) = self.hand.press.take() {
             if !press.dragging && (p - press.start).hypot() > DRAG_SLOP {
                 press.dragging = true;
                 press.long.clear();
@@ -533,14 +563,14 @@ impl Player {
                 used = true;
             }
             press.last = p;
-            self.press = Some(press);
+            self.hand.press = Some(press);
         }
         self.rehover();
         used
     }
 
     fn pointer_down(&mut self, p: Point) -> bool {
-        self.pointer = Some(p);
+        self.hand.at = Some(p);
         let hit = self.hit(p);
         if let (Some(i), true) = (hit.overlay, hit.chain.is_empty()) {
             // Outside the top overlay.
@@ -572,7 +602,7 @@ impl Player {
                 Some((id, r, self.now + f64::from(ms)))
             })
             .collect();
-        self.press = Some(Press {
+        self.hand.press = Some(Press {
             last: p,
             start: p,
             chain: chain.clone(),
@@ -595,25 +625,31 @@ impl Player {
         {
             used |= self.show_state(id, Interaction::Active);
         }
-        used || self.focus.is_some()
+        used || self.hand.focus.is_some()
     }
 
     fn pointer_up(&mut self, p: Point) -> bool {
-        self.pointer = Some(p);
-        let Some(press) = self.press.take() else {
+        self.hand.at = Some(p);
+        let Some(press) = self.hand.press.take() else {
             return false;
         };
         // As `rehover` ends a hover: handed over to a later while still going,
         // then put back newest first.
-        let ends: Vec<bool> = self.whiles.iter().map(|w| w.press).collect();
-        hand_over(&mut self.whiles, &ends, self.doc.variables());
-        let ended: Vec<_> = self.whiles.iter().filter(|w| w.press).cloned().collect();
-        self.whiles.retain(|w| !w.press);
+        let ends: Vec<bool> = self.hand.whiles.iter().map(|w| w.press).collect();
+        hand_over(&mut self.hand.whiles, &ends, self.doc.variables());
+        let ended: Vec<_> = self
+            .hand
+            .whiles
+            .iter()
+            .filter(|w| w.press)
+            .cloned()
+            .collect();
+        self.hand.whiles.retain(|w| !w.press);
         for w in ended.into_iter().rev() {
             self.undo(w.undo);
         }
         for id in press.chain.clone() {
-            let hover = self.focus_shown != Some(id) && self.hovered.contains(&id);
+            let hover = self.hand.focus_shown != Some(id) && self.hand.hovered.contains(&id);
             if self.auto.contains_key(&id) && !(hover && self.show_state(id, Interaction::Hover)) {
                 self.rest(id);
             }
@@ -659,7 +695,7 @@ impl Player {
             used = true;
         }
         used |= self.click(&press.chain);
-        if !used && self.focus.is_none() {
+        if !used && self.hand.focus.is_none() {
             self.flash = Some(self.now);
         }
         used
@@ -686,11 +722,12 @@ impl Player {
     /// Bring the hover state up to date with the pointer: layers it left end
     /// their hover, layers it entered start theirs.
     pub(crate) fn rehover(&mut self) {
-        let now = match self.pointer {
-            Some(p) if !self.touch => self.hit(p).chain,
+        let now = match self.hand.at {
+            Some(p) if !self.hand.touch => self.hit(p).chain,
             _ => Vec::new(),
         };
         let left: Vec<NodeId> = self
+            .hand
             .hovered
             .iter()
             .copied()
@@ -699,29 +736,34 @@ impl Player {
         let entered: Vec<NodeId> = now
             .iter()
             .copied()
-            .filter(|id| !self.hovered.contains(id))
+            .filter(|id| !self.hand.hovered.contains(id))
             .collect();
         // A *while hovering* ends once its layer is not under the pointer and
         // the pointer has left where the layer was when it began: what the
         // reaction did may have taken the layer from under a pointer still there.
-        let pointer = self.pointer.filter(|_| !self.touch);
+        let pointer = self.hand.at.filter(|_| !self.hand.touch);
         let over = |w: &While| {
             !w.press
                 && (now.contains(&w.node)
                     || w.area.zip(pointer).is_some_and(|(a, p)| a.contains(p)))
         };
-        let ends: Vec<bool> = self.whiles.iter().map(|w| !w.press && !over(w)).collect();
-        hand_over(&mut self.whiles, &ends, self.doc.variables());
+        let ends: Vec<bool> = self
+            .hand
+            .whiles
+            .iter()
+            .map(|w| !w.press && !over(w))
+            .collect();
+        hand_over(&mut self.hand.whiles, &ends, self.doc.variables());
         let mut ended = Vec::new();
         let mut kept = Vec::new();
-        for (w, end) in std::mem::take(&mut self.whiles).into_iter().zip(&ends) {
+        for (w, end) in std::mem::take(&mut self.hand.whiles).into_iter().zip(&ends) {
             match end {
                 true => ended.push(w),
                 false => kept.push(w),
             }
         }
-        self.whiles = kept;
-        self.hovered = now;
+        self.hand.whiles = kept;
+        self.hand.hovered = now;
         // Newest first, as one while's own writes are put back.
         for w in ended.into_iter().rev() {
             self.undo(w.undo);
@@ -739,7 +781,7 @@ impl Player {
             }
         }
         for id in entered {
-            if self.disabled(id) || !self.hovered.contains(&id) {
+            if self.disabled(id) || !self.hand.hovered.contains(&id) {
                 continue;
             }
             let reactions: Vec<_> = self
@@ -757,7 +799,7 @@ impl Player {
                         let area = self.screen_area(id);
                         let mut undo = Vec::new();
                         self.run_reaction(id, r.id, Some(&mut undo));
-                        self.whiles.push(While {
+                        self.hand.whiles.push(While {
                             node: id,
                             press: false,
                             undo,
@@ -767,8 +809,12 @@ impl Player {
                     _ => {}
                 }
             }
-            let pressed = self.press.as_ref().is_some_and(|p| p.chain.contains(&id));
-            let focused = self.focus_shown == Some(id);
+            let pressed = self
+                .hand
+                .press
+                .as_ref()
+                .is_some_and(|p| p.chain.contains(&id));
+            let focused = self.hand.focus_shown == Some(id);
             if !authored && !pressed && !focused && self.has_state(id, Interaction::Hover) {
                 self.show_state(id, Interaction::Hover);
             }
@@ -781,7 +827,7 @@ impl Player {
         if key == "Tab" {
             return self.tab(shift);
         }
-        if let Some(field) = self.focus.filter(|f| self.is_text_input(*f)) {
+        if let Some(field) = self.hand.focus.filter(|f| self.is_text_input(*f)) {
             match key {
                 "Escape" | "Enter" => self.set_focus(None),
                 "Backspace" => self.edit_text(field, |s| {
@@ -792,7 +838,7 @@ impl Player {
             }
             return true;
         }
-        if let Some(input) = self.focus {
+        if let Some(input) = self.hand.focus {
             match key {
                 "Escape" => {
                     self.set_focus(None);
@@ -826,7 +872,7 @@ impl Player {
     }
 
     fn text(&mut self, text: &str) -> bool {
-        let Some(field) = self.focus.filter(|f| self.is_text_input(*f)) else {
+        let Some(field) = self.hand.focus.filter(|f| self.is_text_input(*f)) else {
             return false;
         };
         let typed: String = text.chars().filter(|c| !c.is_control()).collect();
@@ -933,7 +979,7 @@ impl Player {
     fn click(&mut self, chain: &[NodeId]) -> bool {
         let either = |t: &Trigger| matches!(t, Trigger::Click | Trigger::DoubleClick);
         let target = self.picked(chain, &either).first().map(|(id, _)| *id);
-        if let Some(tap) = self.tap.take() {
+        if let Some(tap) = self.hand.tap.take() {
             if Some(tap.layer) == target && self.now - tap.at <= DOUBLE_MS {
                 return self.fire(&[tap.layer], &|t| *t == Trigger::DoubleClick);
             }
@@ -944,7 +990,7 @@ impl Player {
             return false;
         };
         if self.holder(&[target], &|t| *t == Trigger::DoubleClick) {
-            self.tap = Some(Tap {
+            self.hand.tap = Some(Tap {
                 layer: target,
                 at: self.now,
                 chain: chain.to_vec(),
@@ -957,8 +1003,9 @@ impl Player {
     /// When the next gesture waiting on time is due: a held click, or a long
     /// press.
     pub(crate) fn gesture_due(&self) -> Option<f64> {
-        let tap = self.tap.as_ref().map(|t| t.at + DOUBLE_MS);
+        let tap = self.hand.tap.as_ref().map(|t| t.at + DOUBLE_MS);
         let long = self
+            .hand
             .press
             .as_ref()
             .and_then(|p| p.long.iter().map(|l| l.2).min_by(f64::total_cmp));
@@ -968,11 +1015,11 @@ impl Player {
     /// Fire the gestures due by now: a held click whose second never came, and
     /// the long presses held long enough, which spend the press.
     pub(crate) fn fire_gestures(&mut self) {
-        if let Some(tap) = self.tap.take_if(|t| t.at + DOUBLE_MS <= self.now) {
+        if let Some(tap) = self.hand.tap.take_if(|t| t.at + DOUBLE_MS <= self.now) {
             self.fire(&tap.chain, &|t| *t == Trigger::Click);
         }
         let now = self.now;
-        let due: Vec<(NodeId, ItemId)> = match &mut self.press {
+        let due: Vec<(NodeId, ItemId)> = match &mut self.hand.press {
             Some(p) => {
                 let due = p
                     .long
@@ -988,7 +1035,7 @@ impl Player {
         if due.is_empty() {
             return;
         }
-        if let Some(p) = &mut self.press {
+        if let Some(p) = &mut self.hand.press {
             p.spent = true;
         }
         for (id, r) in due {
@@ -1073,7 +1120,7 @@ impl Player {
             for r in picked {
                 let mut undo = Vec::new();
                 self.run_reaction(id, r, Some(&mut undo));
-                self.whiles.push(While {
+                self.hand.whiles.push(While {
                     node: id,
                     press,
                     undo,
@@ -1146,7 +1193,7 @@ impl Player {
     /// Return `instance` from an interaction state to the main it rests on, or
     /// to its *Focus* state while it shows the focused input's.
     fn rest(&mut self, instance: NodeId) {
-        if self.focus_shown == Some(instance)
+        if self.hand.focus_shown == Some(instance)
             && self.show_state(instance, Interaction::FocusVisible)
         {
             return;
@@ -1162,18 +1209,18 @@ impl Player {
     /// focused input, or the input itself, shows its *Focus* state; the one
     /// that showed it before rests.
     pub(crate) fn set_focus(&mut self, to: Option<NodeId>) {
-        self.focus = to;
+        self.hand.focus = to;
         let holder = to.and_then(|f| self.focus_holder(f));
-        if holder == self.focus_shown {
+        if holder == self.hand.focus_shown {
             return;
         }
-        if let Some(old) = self.focus_shown.take() {
+        if let Some(old) = self.hand.focus_shown.take() {
             self.rest(old);
         }
         if let Some(h) = holder
             && self.show_state(h, Interaction::FocusVisible)
         {
-            self.focus_shown = Some(h);
+            self.hand.focus_shown = Some(h);
         }
     }
 
@@ -1192,7 +1239,10 @@ impl Player {
         if order.is_empty() {
             return false;
         }
-        let at = self.focus.and_then(|f| order.iter().position(|x| *x == f));
+        let at = self
+            .hand
+            .focus
+            .and_then(|f| order.iter().position(|x| *x == f));
         let n = order.len();
         let next = match (at, back) {
             (None, false) => 0,

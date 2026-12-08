@@ -2,7 +2,6 @@
 //! through.
 
 use crate::anim::Anims;
-use crate::input::{Press, Tap, While};
 use crate::take::Recording;
 use mastik_core::kurbo::{Affine, Point, Rect, Size, Vec2};
 use mastik_core::prototype::{self, FlowRef, OverlaySettings, Transition, Trigger};
@@ -268,13 +267,7 @@ pub struct Player {
     /// The modes *Set mode* gave each page or frame, one per collection it set
     /// and no other, given again after a live edit or a re-clone.
     pub(crate) modes: FxHashMap<NodeId, Vec<mastik_core::variable::ModeId>>,
-    /// The row play opened in each data set, opened again after a live edit:
-    /// the edit's own regeneration, or a re-clone, puts every list back on row 1.
-    pub(crate) opened: BTreeMap<mastik_core::list::DataSetId, usize>,
-    /// Each table play wrote this run, by a row action or a script, with the document's table as
-    /// it was then: the state card's *Tables*, and what a live edit compares
-    /// against to keep the played rows.
-    pub(crate) tables: BTreeMap<mastik_core::list::DataSetId, mastik_core::chart::Table>,
+    pub(crate) played: crate::rows::Played,
     /// The size each screen is laid out at in place of its own (a page's
     /// device, or the room under *Responsive*); `None` as drawn.
     pub(crate) play_size: Option<Size>,
@@ -286,20 +279,7 @@ pub struct Player {
     /// The layers with a scroll effect, found as play starts and after a live
     /// edit, so a frame's scene need not look for them.
     pub(crate) effects: Vec<NodeId>,
-    pub(crate) pointer: Option<Point>,
-    /// The layers under the pointer, deepest first.
-    pub(crate) hovered: Vec<NodeId>,
-    /// The pointer is a finger (`Input::Touch`), which hovers nothing.
-    pub(crate) touch: bool,
-    pub(crate) press: Option<Press>,
-    /// A click waiting to see whether it becomes a double click.
-    pub(crate) tap: Option<Tap>,
-    /// The input holding focus: a text being typed into, or an input instance
-    /// Tab reached. Set through `Player::set_focus` alone.
-    pub(crate) focus: Option<NodeId>,
-    /// The instance showing its *Focus* state for the focused input.
-    pub(crate) focus_shown: Option<NodeId>,
-    pub(crate) whiles: Vec<While>,
+    pub(crate) hand: crate::input::Pointer,
     pub(crate) timers: Vec<Timer>,
     /// Set while a timer's reaction runs: an *After* a frame it opens starts
     /// waits at least [`MIN_LOOP_MS`], so two screens navigating to each other
@@ -310,24 +290,22 @@ pub struct Player {
     pub(crate) anims: Anims,
     /// The keyframe timelines: each shown owner's clock, kept by id.
     pub(crate) timelines: crate::timeline::Timelines,
+    pub(crate) outbox: Outbox,
+    pub(crate) recording: Option<Recording>,
+    /// When a click on nothing last flashed the hints.
+    pub(crate) flash: Option<f64>,
+    pub(crate) depth: u32,
+}
+
+/// What play holds for the shell until it asks: notices, what scripts
+/// printed, requests, and the nodes whose drawing changed.
+#[derive(Default)]
+pub(crate) struct Outbox {
     pub(crate) notices: Vec<Notice>,
     pub(crate) noticed: FxHashSet<(NodeId, ItemId)>,
     pub(crate) log: Vec<String>,
     pub(crate) requests: Vec<Request>,
     pub(crate) dirty: FxHashSet<NodeId>,
-    pub(crate) recording: Option<Recording>,
-    /// When a click on nothing last flashed the hints.
-    pub(crate) flash: Option<f64>,
-    pub(crate) depth: u32,
-    /// How many lists play has made again: a row path made since none was
-    /// finds its layer still standing ([`Player::still`]).
-    pub(crate) remade: u64,
-    /// The rows *Add row* and *Delete row* moved while a row path was held,
-    /// each a table and its row inserted (`true`) or removed, so the path
-    /// follows its row ([`Player::hold_path`]).
-    pub(crate) row_shifts: Vec<(mastik_core::list::DataSetId, usize, bool)>,
-    /// How many row paths are held; the shifts are dropped when none is.
-    pub(crate) paths_held: usize,
 }
 
 impl Player {
@@ -357,36 +335,21 @@ impl Player {
             drops: Vec::new(),
             states: FxHashMap::default(),
             modes: FxHashMap::default(),
-            opened: BTreeMap::new(),
-            tables: BTreeMap::new(),
+            played: Default::default(),
             play_size: None,
             auto: FxHashMap::default(),
             inputs: Vec::new(),
             effects: Vec::new(),
-            pointer: None,
-            hovered: Vec::new(),
-            touch: false,
-            press: None,
-            tap: None,
-            focus: None,
-            focus_shown: None,
-            whiles: Vec::new(),
+            hand: Default::default(),
             timers: Vec::new(),
             timed: false,
             now: 0.0,
             anims: Anims::default(),
             timelines: Default::default(),
-            notices: Vec::new(),
-            noticed: FxHashSet::default(),
-            log: Vec::new(),
-            requests: Vec::new(),
-            dirty: FxHashSet::default(),
+            outbox: Default::default(),
             recording: None,
             flash: None,
             depth: 0,
-            remade: 0,
-            row_shifts: Vec::new(),
-            paths_held: 0,
         };
         p.prepare();
         // A flow's starting modes are set as *Set mode* sets them everywhere.
@@ -426,14 +389,14 @@ impl Player {
     /// longer resolves, which a live edit prevents unless no frame is left.
     pub(crate) fn restarted(&mut self) -> bool {
         let actor = self.ids.actor();
-        let (size, touch, reduce) = (self.play_size, self.touch, self.timelines.reduce);
+        let (size, touch, reduce) = (self.play_size, self.hand.touch, self.timelines.reduce);
         let Ok(fresh) = Player::new(&self.base, self.start, actor) else {
             return false;
         };
         *self = fresh;
         self.set_play_size(size);
         // The pointer is the same hand, and motion as reduced, after a restart.
-        self.touch = touch;
+        self.hand.touch = touch;
         self.timelines.reduce = reduce;
         true
     }
@@ -531,14 +494,17 @@ impl Player {
     /// keys are text, or an input instance, which Space and Enter flip. Escape
     /// leaves either; Tab and Shift+Tab move between the inputs.
     pub fn focused(&self) -> Option<NodeId> {
-        self.focus
+        self.hand.focus
     }
 
     /// Whether a drag is under way that nothing in the prototype took — no
     /// swipe, drag reaction, following layer or scrolling frame — so a shell
     /// scrolls its own stage with it, as a phone's finger expects.
     pub fn drag_left(&self) -> bool {
-        self.press.as_ref().is_some_and(|p| p.dragging && !p.taken)
+        self.hand
+            .press
+            .as_ref()
+            .is_some_and(|p| p.dragging && !p.taken)
     }
 
     /// Whether anything will change without input: a transition, a timer, the
@@ -594,23 +560,23 @@ impl Player {
 
     /// The notices raised since last asked, oldest first.
     pub fn take_notices(&mut self) -> Vec<Notice> {
-        std::mem::take(&mut self.notices)
+        std::mem::take(&mut self.outbox.notices)
     }
 
     /// What scripts printed and how they failed, oldest first.
     pub fn log(&self) -> &[String] {
-        &self.log
+        &self.outbox.log
     }
 
     /// The requests made since last asked.
     pub fn take_requests(&mut self) -> Vec<Request> {
-        std::mem::take(&mut self.requests)
+        std::mem::take(&mut self.outbox.requests)
     }
 
     /// Every node of the copy whose drawing changed since last asked: what the
     /// shell's renderer must redraw. A transition's patches are not in it.
     pub fn take_dirty(&mut self) -> Vec<NodeId> {
-        self.dirty.drain().collect()
+        self.outbox.dirty.drain().collect()
     }
 
     /// Advance play's clock by `ms`: due timers and gestures (a held click, a
@@ -775,13 +741,13 @@ impl Player {
         let charts = mastik_core::list::chart_follow_ops(&self.doc, &tx, &out.dirty);
         self.res.update(&self.doc, &out.dirty);
         let settled = self.res.settle(&mut self.doc);
-        self.dirty.extend(out.dirty.0);
-        self.dirty.extend(settled.0);
+        self.outbox.dirty.extend(out.dirty.0);
+        self.outbox.dirty.extend(settled.0);
         if !charts.is_empty()
             && let Ok(out) = self.doc.apply(&Transaction(charts))
         {
             self.res.update(&self.doc, &out.dirty);
-            self.dirty.extend(out.dirty.0);
+            self.outbox.dirty.extend(out.dirty.0);
         }
         self.follow_tables(&tables_written(&tx));
         Ok(())
@@ -800,7 +766,10 @@ impl Player {
         // live edit compares against to keep the played rows.
         for set in sets {
             if let Some(b) = self.base.data_set(*set) {
-                self.tables.entry(*set).or_insert_with(|| b.table.clone());
+                self.played
+                    .tables
+                    .entry(*set)
+                    .or_insert_with(|| b.table.clone());
             }
         }
         for &set in sets {
@@ -815,7 +784,7 @@ impl Player {
                 && let Ok(out) = self.doc.apply(&Transaction(charts))
             {
                 self.res.update(&self.doc, &out.dirty);
-                self.dirty.extend(out.dirty.0);
+                self.outbox.dirty.extend(out.dirty.0);
             }
             for l in mastik_core::verbs::readers(&self.doc, set).0 {
                 self.regenerate_list(l);
@@ -843,7 +812,7 @@ impl Player {
     /// row* made again on the copy to show it.
     pub(crate) fn open_data_row(&mut self, data: mastik_core::list::DataSetId, row: usize) {
         use mastik_core::list::{self, Rows};
-        self.opened.insert(data, row);
+        self.played.opened.insert(data, row);
         let targets: Vec<(NodeId, list::List)> = list::lists(&self.doc)
             .into_iter()
             .filter_map(|l| {
@@ -867,8 +836,13 @@ impl Player {
     /// List `l` made again on the copy from its description and data set.
     pub(crate) fn regenerate_list(&mut self, l: NodeId) {
         use mastik_core::list;
-        self.remade += 1;
-        let (doc, res, ids, dirty) = (&mut self.doc, &mut self.res, &mut self.ids, &mut self.dirty);
+        self.played.remade += 1;
+        let (doc, res, ids, dirty) = (
+            &mut self.doc,
+            &mut self.res,
+            &mut self.ids,
+            &mut self.outbox.dirty,
+        );
         // A regeneration the rules refuse leaves the list showing its last rows.
         let _ = list::regenerate(doc, l, ids, |doc, tx| {
             let out = doc.apply(&tx)?;
@@ -877,7 +851,7 @@ impl Player {
             Ok::<(), OpError>(())
         });
         let settled = self.res.settle(&mut self.doc);
-        self.dirty.extend(settled.0);
+        self.outbox.dirty.extend(settled.0);
         self.take_up_copies(l);
     }
 
@@ -951,8 +925,10 @@ impl Player {
     /// Each row play opened, opened again on the copy; a data set the copy no
     /// longer has is forgotten.
     pub(crate) fn reopen_rows(&mut self) {
-        self.opened.retain(|d, _| self.doc.data_set(*d).is_some());
-        let opened: Vec<_> = self.opened.iter().map(|(d, r)| (*d, *r)).collect();
+        self.played
+            .opened
+            .retain(|d, _| self.doc.data_set(*d).is_some());
+        let opened: Vec<_> = self.played.opened.iter().map(|(d, r)| (*d, *r)).collect();
         for (data, row) in opened {
             self.open_data_row(data, row);
         }
@@ -962,7 +938,7 @@ impl Player {
     pub(crate) fn apply_values(&mut self) {
         let dirty = self.doc.set_play_values(self.values.clone());
         self.res.update(&self.doc, &dirty);
-        self.dirty.extend(dirty.0);
+        self.outbox.dirty.extend(dirty.0);
     }
 
     /// What the copy needs before play: the inputs found, and each input text
@@ -1038,8 +1014,8 @@ impl Player {
 
     /// Say `notice` about `action` on `layer` once.
     pub(crate) fn notice_once(&mut self, layer: NodeId, action: ItemId, notice: Notice) {
-        if self.noticed.insert((layer, action)) {
-            self.notices.push(notice);
+        if self.outbox.noticed.insert((layer, action)) {
+            self.outbox.notices.push(notice);
         }
     }
 
