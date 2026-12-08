@@ -20,7 +20,7 @@ derived child has no stored id; a linked copy is an ordinary node, so every tool
 export and layout work on it unchanged.
 
 This reinterprets §15 D868: what instances share with layout is the **commit-time write-back** (the
-shape of `build::keep_insets` / `keep_flex_sizes` in `EditorSession::commit_inner`), not `Resolved`'s
+shape of `build::keep_insets` / `keep_flex_sizes` in the commit door's `build::settle_edit`), not `Resolved`'s
 derivation. Layout stays derived.
 
 Costs accepted: a copy's following fields are derived data stored in the document, bending §12's "no
@@ -98,7 +98,8 @@ difference *is* the override.
 
 ### Field propagation — `propagate::propagate`
 
-Runs last of the component passes in `commit_inner`. For each of the transaction's edits to a node
+Runs in `propagate::owed` after the swap, structure, link and variant passes (*The commit door and
+pass order*). For each of the transaction's edits to a node
 that has copies — the last edit per `shape_key`, against the value before the transaction — it walks
 copies at every depth through the reverse link map, each level compared against its own old value.
 
@@ -495,7 +496,12 @@ document holding components and bypasses it is a defect**: a field edit to a mai
 `Document::apply` without the pass leaves every copy at the old value, which the compare rule then
 reads, permanently, as an override. Nothing gates this.
 
-Order is one function, `propagate::owed`, called by `commit_inner` and the core test fixtures:
+The door's passes are one function in core, `build::settle_edit`, which `EditorSession::commit_inner`
+calls once its own steps (refusals, `style::edit_through`, the brush bake) are done: `keep_insets`,
+`keep_ratios`, `keep_flex_sizes`, `keep_area_names`, the binding passes (`styles-variables.md`,
+*The binding shapes*), `paint_box::keep_gradients`, then what the components owe. That last is one
+function too, `propagate::owed`, called by `settle_edit`, on its own by doors that skip the binding
+passes (`run_script`, the player) and by the core test fixtures:
 
 1. `style::settle` (a style edit written onto its users; a styled slot the edit wrote detaches), then
    `build::keep_size_bindings` again if it wrote a `SetDisplay`

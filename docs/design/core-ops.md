@@ -281,7 +281,7 @@ argument reading in `verbs/model.rs`.
   already holds add nothing and answer the same id.
 - **`run_script`** commits a list of `{ verb, args, as }` steps one by one, each with what the
   components owe it (`propagate::owed`, as an import commits), so instances follow their mains. The
-  commit door's binding passes before `owed` (`EditorSession::commit_inner`) are not run. A string
+  commit door's other passes (`build::settle_edit`, the binding passes among them) are not run. A string
   argument `"@label"` stands for the first thing an earlier step labelled `label` made (a node's
   wire form, or `add_image`'s id), and `"@page"` for the first page; labels belong to one script.
   A string starting `@@` is written with one `@` (`"@@home"` is the text *@home*). A step with a

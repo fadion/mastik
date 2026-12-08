@@ -3595,7 +3595,7 @@ mod tests {
     /// in both. A left-handle resize on the turned item writes a transform the door
     /// drops whole, so there the size is what follows.
     ///
-    /// flip: `commit_inner`'s `propagate` handed the transaction before `keep_insets`
+    /// flip: `settle_edit`'s `propagate` handed the transaction before `keep_insets`
     /// and `keep_flex_sizes` → fails at *"a rotate: the transform followed
     /// exactly"*.
     #[test]
@@ -3759,7 +3759,7 @@ mod tests {
     /// Through the session's own doors, a drag on a stretched ratio item's
     /// derived side previews and lands the same, the stretch let go: in a
     /// 300-wide stretching column a 2 : 1 rect dragged to 100 high is 200 × 100.
-    /// flip: `keep_ratios` after `keep_flex_sizes` in `EditorSession::commit_inner`
+    /// flip: `keep_ratios` after `keep_flex_sizes` in `build::settle_edit`
     /// → fails at "landed", the stretch held.
     #[test]
     fn a_derived_side_drag_previews_and_lands_through_the_session() {

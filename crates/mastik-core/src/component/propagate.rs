@@ -484,7 +484,7 @@ fn keep_copy_area_names(doc: &Document, tx: &mut Transaction, from: usize) {
 }
 
 /// Everything the components owe `tx`, appended to it in the order the passes
-/// must run: what `EditorSession::commit_inner` runs once its doors' rewrites
+/// must run: the last of `build::settle_edit`'s passes, once the door's rewrites
 /// (`build::keep_insets`, `build::keep_flex_sizes`) are done.
 ///
 /// **One function so the order is one fact.** The core tests that pin it —
