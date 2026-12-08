@@ -223,7 +223,7 @@ impl MastikApp {
             .filter_map(|id| Some((id.clone(), self.session.doc.image(&id)?.clone())))
             .collect();
         // Only this document can say what a binding draws.
-        let vars = mastik_core::variable::carried(&self.session.doc, &templates);
+        let vars = mastik_core::variable::carried_with_kits(&self.session.doc, &templates, &kits);
         // Nor what a live brush left behind draws. Minted from a copy of the
         // counter: a paste mints its own ids.
         let mut minter = mastik_core::IdSource::new(self.session.ids.actor());

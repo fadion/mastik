@@ -136,6 +136,16 @@ impl Carried {
 /// [`Carried`] for a copy of `subtrees`, taken from `doc` while the originals are
 /// in it.
 pub fn carried(doc: &crate::Document, subtrees: &[Vec<crate::Node>]) -> Carried {
+    carried_with_kits(doc, subtrees, &crate::kit::carried(doc, subtrees))
+}
+
+/// [`carried`] for a caller that already holds `kits`, the copy's kit mains
+/// (`kit::carried`), so the vault is walked once.
+pub fn carried_with_kits(
+    doc: &crate::Document,
+    subtrees: &[Vec<crate::Node>],
+    kits: &[Vec<crate::Node>],
+) -> Carried {
     let mut out = Carried::default();
     for n in subtrees.iter().flatten() {
         for v in crate::binding::bound_vars(n) {
@@ -181,8 +191,7 @@ pub fn carried(doc: &crate::Document, subtrees: &[Vec<crate::Node>]) -> Carried 
             }
         }
     }
-    let kits = crate::kit::carried(doc, subtrees);
-    out.tokens = crate::tokens::carried(doc, subtrees.iter().chain(&kits).flatten());
+    out.tokens = crate::tokens::carried(doc, subtrees.iter().chain(kits).flatten());
     out
 }
 
