@@ -266,6 +266,94 @@ impl MastikApp {
         }
     }
 
+    /// The list marker: a track of `None` plus the eight kinds, each drawn as it draws.
+    ///
+    /// Turning a marker on also opens a gutter for it, once: the marker is
+    /// right-aligned on the paragraph's start edge, so at `indent_start` 0 it draws
+    /// outside the box. The nesting level sits under the track, where there is a list.
+    pub(super) fn list_section(
+        &mut self,
+        ui: &mut egui::Ui,
+        subject: &TypeSubject,
+        shown: &ParagraphStyle,
+    ) {
+        let current = shown.marker;
+        let mixed = subject.para_mixed(ParaAttrKind::Marker);
+        let mut pick: Option<Option<ListMarker>> = None;
+        let mut nest: Option<(egui::Response, u8)> = None;
+        // The marker and its level; the gutter a pick opens is marked by Spacing & indent.
+        let mark = self.para_mark(
+            subject.id,
+            |p| (p.marker, p.level),
+            |p, (m, l)| {
+                p.marker = m;
+                p.level = l;
+            },
+            |(m, _)| m.map_or_else(|| "None".to_owned(), |m| m.label().to_owned()),
+        );
+        let (_, hit) = section_marked(ui, Spec::List, "List", mark.as_ref(), |ui| {
+            // `None`, then the eight markers as they draw; no cell lit when mixed.
+            let cell = |i: usize| i.checked_sub(1).map(|k| ListMarker::ALL[k]);
+            let lit = match mixed {
+                true => usize::MAX,
+                false => current.map_or(0, |m| {
+                    1 + ListMarker::ALL.iter().position(|x| *x == m).unwrap_or(0)
+                }),
+            };
+            if let Some(i) = ui::segmented_tipped(
+                ui,
+                MENU_INNER,
+                SEG_CELL_H,
+                ListMarker::ALL.len() + 1,
+                lit,
+                |_| true,
+                |i| cell(i).map_or("None", ListMarker::label),
+                |p, i, rect, on| match mixed && i == 0 {
+                    true => segment_mixed(p, rect),
+                    false => specimen::paint_marker_cell(p, rect, cell(i), on),
+                },
+            ) {
+                pick = Some(cell(i));
+            }
+            if mixed || current.is_some() {
+                let level_mixed = subject.para_mixed(ParaAttrKind::Level);
+                let mut level = f64::from(shown.level);
+                let resp = value_field(
+                    ui,
+                    egui::vec2(MENU_INNER, CELL),
+                    // A word: every "indent" glyph is taken by the section above.
+                    Prefix::Label("Level"),
+                    &mut level,
+                    Scrub::whole(0.05).range(0.0..=f64::from(MAX_LIST_LEVEL)),
+                    |d| mixed_text(d.max_decimals(0), level_mixed),
+                )
+                .on_hover_text("Nesting depth — each level steps in by one more start indent");
+                nest = Some((
+                    resp,
+                    level.round().clamp(0.0, f64::from(MAX_LIST_LEVEL)) as u8,
+                ));
+            }
+        });
+        if hit {
+            self.reset_marked(hit, &mark);
+            return;
+        }
+        // The frame the scrub ended on carries no new value and is the one the valve commits on.
+        if let Some((resp, level)) = nest.filter(|(r, l)| *l != shown.level || r.drag_stopped()) {
+            self.valve_paragraph(&resp, subject, ParaAttr::Level(level));
+        }
+        let Some(next) = pick else {
+            return;
+        };
+        // `para_ragged`: over a non-partial range `shown` reads the first paragraph,
+        // so picking the shown value must still write when another disagrees.
+        if !subject.para_ragged(ParaAttrKind::Marker) && current == next {
+            return;
+        }
+        let attrs = marker_attrs(next, shown.indent_start, subject.font_size());
+        self.apply_para_attrs(subject, attrs);
+    }
+
     // --- tab 3: Box -------------------------------------------------------
 
     /// Put `id`'s box into the panel's sizing cell `i` — auto width, auto height,
