@@ -1597,8 +1597,8 @@ runs (`pages` names each frame's page, index for index).
   (or `Alt`+wheel) or a trackpad or touchscreen pinch zooms in at the cursor (a touch pinch at its
   fingers' centre, and its first finger's release is no tap); the plain wheel and `Shift`+wheel
   then scroll.
-  The wheel and the pinch are read as the canvas reads them (`canvas::wheel_travel`,
-  `canvas::wheel_zoom_factor`, `canvas::pinch_zoom`), honouring Settings' *Invert zoom direction*
+  The wheel and the pinch are read as the canvas reads them (`view::wheel_travel`,
+  `view::wheel_zoom_factor`, `view::pinch_zoom`), honouring Settings' *Invert zoom direction*
   but not *Zoom with the scroll wheel* (`tools.md` *The wheel*).
   `hold_on_frame` holds the view on the frame, every frame so a resize refits: on each axis the
   frame stays centred while it is narrower than the screen, and once wider its edges stay outside

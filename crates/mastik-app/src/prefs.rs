@@ -421,11 +421,11 @@ impl Default for AssetPrefs {
 #[serde(default)]
 pub struct CanvasPrefs {
     /// A mouse wheel zooms the canvas at the cursor and `Ctrl`/`Alt`+wheel pans
-    /// (`canvas::wheel_travel`). Off: scroll-to-pan is the design-tool default,
+    /// (`view::wheel_travel`). Off: scroll-to-pan is the design-tool default,
     /// and a touchpad's two-finger scroll pans either way.
     pub wheel_zooms: bool,
     /// A mouse wheel turned up zooms out and down zooms in, on the canvas, the
-    /// minimap and in present mode (`canvas::Wheel`). A touchpad's pinch and the
+    /// minimap and in present mode (`view::Wheel`). A touchpad's pinch and the
     /// zoom chords keep their direction.
     pub invert_zoom: bool,
     /// Pan with the right mouse button held and dragged (`canvas::right_pan`). A

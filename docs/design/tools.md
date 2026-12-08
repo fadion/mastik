@@ -87,7 +87,7 @@ centre is over the canvas. It reads raw `MouseWheel` events, not egui's smoothed
 | trackpad pinch | zoom at the cursor |
 | touchscreen pinch | zoom about the fingers' centre and pan with them |
 
-- **A pinch is read three ways** (`canvas::pinch_zoom`): a macOS trackpad's as `Event::Zoom`, a
+- **A pinch is read three ways** (`view::pinch_zoom`): a macOS trackpad's as `Event::Zoom`, a
   Windows trackpad's as `Ctrl`+wheel (read by `wheel_travel`), a touchscreen's from
   `InputState::multi_touch` (`zoom_delta`, and `translation_delta` for the pan). Never
   `InputState::zoom_delta`, which folds in the `Ctrl`+wheel and would count it twice. Present mode
@@ -106,7 +106,7 @@ centre is over the canvas. It reads raw `MouseWheel` events, not egui's smoothed
   `present::tests::a_pinch_zooms_the_presentation_without_stepping` pin it.
 
 Settings' *Zoom with the scroll wheel* (`CanvasPrefs::wheel_zooms`, off by default) swaps the plain
-and `Ctrl`/`Alt` meanings for a mouse wheel only (`canvas::wheel_travel`): a notch zooms at the
+and `Ctrl`/`Alt` meanings for a mouse wheel only (`view::wheel_travel`): a notch zooms at the
 cursor and `Ctrl`/`Alt`+notch pans vertically; `Shift`+notch still pans sideways, and a touchpad's
 scroll and pinch keep the table's meanings. Only the canvas honours it; the minimap and present mode
 do not.
@@ -115,12 +115,12 @@ Settings' *Invert zoom direction* (`CanvasPrefs::invert_zoom`, off by default) t
 zoom around: wheel up zooms out, down zooms in. It turns whichever notch zooms (plain under *Zoom
 with the scroll wheel*, `Ctrl`/`Alt` otherwise) and nothing else: a touchpad's pinch, a macOS
 `Zoom` gesture, a touch pinch and the zoom chords keep their direction. Both preferences reach
-`wheel_travel` as one `canvas::Wheel { zooms, invert }`, built from `&CanvasPrefs` on the canvas;
+`wheel_travel` as one `view::Wheel { zooms, invert }`, built from `&CanvasPrefs` on the canvas;
 present mode passes `zooms: false` with the invert preference, and the minimap reads all its wheel
-travel as zoom through `canvas::wheel_zoom_only`, which takes the invert preference too.
+travel as zoom through `view::wheel_zoom_only`, which takes the invert preference too.
 `invert_zoom_turns_a_mouse_wheels_zoom_only` pins it.
 
-- **A mouse is told by its delta, not its unit** (`canvas::is_mouse_wheel`): a page delta, or a line
+- **A mouse is told by its delta, not its unit** (`view::is_mouse_wheel`): a page delta, or a line
   delta of whole lines. On Windows winit reports every wheel message as lines, a precision touchpad's
   scroll and pinch included, but a touchpad's come in fractions of a line and a notch is one.
   Points are never a mouse. Limit: a free-spinning wheel's fractional lines read as a touchpad and

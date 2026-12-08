@@ -2,9 +2,11 @@
 //!
 //! The camera is expressed in DEVICE PIXELS (matching the Vello render target),
 //! so the app multiplies egui point coordinates by `pixels_per_point` before
-//! calling in. All functions here are pure and unit-tested; the egui glue in
-//! `app.rs` only feeds them events.
+//! calling in. The camera's functions are pure and unit-tested; the egui glue in
+//! `app.rs` only feeds them events. Below them, the wheel and pinch readers turn
+//! this frame's input into the pan and zoom the canvas, minimap and present mode apply.
 
+use eframe::egui;
 use mastik_core::kurbo::{Point, Rect, Vec2};
 use mastik_render::Viewport;
 
@@ -111,6 +113,239 @@ impl Camera {
         let after = self.screen_to_world(anchor_px, pixel_size);
         self.center += before - after;
     }
+}
+
+/// This frame's wheel travel in points, as `(pan, zoom)`: `Ctrl` or `Alt` zooms,
+/// `Shift` pans sideways, a plain wheel pans. `page` is what one page of a
+/// page-unit wheel is worth. Shared by the canvas and present mode.
+///
+/// `wheel.zooms` swaps a mouse wheel's plain and `Ctrl`/`Alt` meanings
+/// ([`is_mouse_wheel`]); a touchpad's two-finger scroll and pinch keep theirs.
+/// `wheel.invert` turns a mouse wheel's zoom around, and a touchpad's pinch never.
+pub(crate) fn wheel_travel(ctx: &egui::Context, page: f32, wheel: Wheel) -> (egui::Vec2, f32) {
+    let (mut pan, mut zoom) = (egui::Vec2::ZERO, 0.0_f32);
+    for (d, modifiers, mouse) in wheel_events(ctx, page) {
+        // `x + y` when modified: the platform may have swapped the axis.
+        // `Alt` aliases `Ctrl` (`docs/shortcuts.md` §9).
+        let zoom_key = modifiers.command || modifiers.alt;
+        let turn = if mouse && wheel.invert { -1.0 } else { 1.0 };
+        if wheel.zooms && mouse && !modifiers.shift {
+            if zoom_key {
+                pan.y += d.x + d.y;
+            } else {
+                zoom += turn * (d.x + d.y);
+            }
+        } else if zoom_key {
+            zoom += turn * (d.x + d.y);
+        } else if modifiers.shift {
+            pan.x += d.x + d.y;
+        } else {
+            pan += d;
+        }
+    }
+    (pan, zoom)
+}
+
+/// This frame's wheel travel in points, all of it as zoom, on any axis and with any
+/// modifier: the minimap's wheel, which has nothing to pan. `invert` turns a
+/// mouse wheel's around, as in [`wheel_travel`].
+pub(crate) fn wheel_zoom_only(ctx: &egui::Context, page: f32, invert: bool) -> f32 {
+    wheel_events(ctx, page)
+        .into_iter()
+        .map(|(d, _, mouse)| {
+            if mouse && invert {
+                -(d.x + d.y)
+            } else {
+                d.x + d.y
+            }
+        })
+        .sum()
+}
+
+/// What the wheel does under the Settings modal's *Canvas* switches: whether a
+/// mouse wheel zooms rather than pans, and whether its zoom is turned around.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Wheel {
+    pub zooms: bool,
+    pub invert: bool,
+}
+
+impl From<&crate::prefs::CanvasPrefs> for Wheel {
+    fn from(c: &crate::prefs::CanvasPrefs) -> Self {
+        Self {
+            zooms: c.wheel_zooms,
+            invert: c.invert_zoom,
+        }
+    }
+}
+
+/// This frame's wheel events in points, each with its modifiers and whether it
+/// came from a mouse wheel ([`is_mouse_wheel`]). `page` is what one page of a
+/// page-unit wheel is worth.
+fn wheel_events(ctx: &egui::Context, page: f32) -> Vec<(egui::Vec2, egui::Modifiers, bool)> {
+    // Read before taking the input lock — `Context::options` takes its own.
+    let per_line = ctx.options(|o| o.input_options.line_scroll_speed).max(1.0);
+    ctx.input(|i| {
+        i.events
+            .iter()
+            .filter_map(|ev| match ev {
+                egui::Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                    ..
+                } => {
+                    let d = match unit {
+                        egui::MouseWheelUnit::Point => *delta,
+                        egui::MouseWheelUnit::Line => *delta * per_line,
+                        egui::MouseWheelUnit::Page => *delta * page,
+                    };
+                    Some((d, *modifiers, is_mouse_wheel(*unit, *delta)))
+                }
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+/// Whether a wheel event came from a mouse's notched wheel rather than a touchpad:
+/// a page delta, or a line delta of whole lines. Not the line unit alone: on
+/// Windows every wheel message, a precision touchpad's scroll and pinch included,
+/// arrives in lines, but a touchpad's come in fractions of one and a notch is one.
+/// A free-spinning wheel's fractional lines read as a touchpad and pan.
+pub(crate) fn is_mouse_wheel(unit: egui::MouseWheelUnit, delta: egui::Vec2) -> bool {
+    match unit {
+        egui::MouseWheelUnit::Point => false,
+        egui::MouseWheelUnit::Page => true,
+        egui::MouseWheelUnit::Line => {
+            delta != egui::Vec2::ZERO && delta.x.fract() == 0.0 && delta.y.fract() == 0.0
+        }
+    }
+}
+
+#[cfg(test)]
+mod wheel_tests {
+    use eframe::egui;
+
+    fn wheel(unit: egui::MouseWheelUnit, y: f32, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::MouseWheel {
+            unit,
+            delta: egui::vec2(0.0, y),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers,
+        }
+    }
+
+    fn travel(ev: egui::Event, wheel_zooms: bool) -> (egui::Vec2, f32) {
+        travel_with(
+            ev,
+            super::Wheel {
+                zooms: wheel_zooms,
+                invert: false,
+            },
+        )
+    }
+
+    fn travel_with(ev: egui::Event, wheel: super::Wheel) -> (egui::Vec2, f32) {
+        let ctx = crate::theme::test_context();
+        let mut out = (egui::Vec2::ZERO, 0.0);
+        let input = egui::RawInput {
+            events: vec![ev],
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(input, |ui| {
+            out = super::wheel_travel(ui.ctx(), 100.0, wheel);
+        });
+        out
+    }
+
+    /// *Invert zoom direction* turns a mouse wheel's zoom around, plain under
+    /// wheel-zoom and with `Ctrl` under scroll-to-pan, and leaves a touchpad's
+    /// pinch (fractional `Ctrl` lines) and its pan alone.
+    ///
+    /// flip: `wheel_travel` turning every event rather than a mouse wheel's →
+    /// fails at "a pinch keeps its direction".
+    #[test]
+    fn invert_zoom_turns_a_mouse_wheels_zoom_only() {
+        use egui::{Modifiers as M, MouseWheelUnit as U};
+        let inv = |zooms| super::Wheel {
+            zooms,
+            invert: true,
+        };
+        let (_, plain) = travel(wheel(U::Line, 1.0, M::NONE), true);
+        let (_, turned) = travel_with(wheel(U::Line, 1.0, M::NONE), inv(true));
+        assert!(
+            plain > 0.0 && turned == -plain,
+            "a notch zooms the other way"
+        );
+        let (_, turned) = travel_with(wheel(U::Line, 1.0, M::COMMAND), inv(false));
+        assert!(turned < 0.0, "Ctrl+notch under scroll-to-pan too");
+        let (_, pinch) = travel_with(wheel(U::Line, 0.3, M::COMMAND), inv(false));
+        assert!(pinch > 0.0, "a pinch keeps its direction");
+        let (pan, zoom) = travel_with(wheel(U::Line, 1.0, M::NONE), inv(false));
+        assert!(
+            zoom == 0.0 && pan.y > 0.0,
+            "and a plain notch still pans the same way"
+        );
+    }
+
+    /// With the preference on, a notch zooms and `Ctrl`+notch pans; a touchpad's
+    /// fractional lines and points pan, and its pinch (`Ctrl`, fractional) zooms.
+    ///
+    /// flip: `is_mouse_wheel` answering true for every line delta → fails at "a touchpad's fractional lines pan"
+    #[test]
+    fn the_wheel_zoom_preference_swaps_a_mouse_wheel_only() {
+        use egui::{Modifiers as M, MouseWheelUnit as U};
+        let (pan, zoom) = travel(wheel(U::Line, 1.0, M::NONE), false);
+        assert!(zoom == 0.0 && pan.y != 0.0, "off: a notch pans");
+        let (pan, zoom) = travel(wheel(U::Line, 1.0, M::NONE), true);
+        assert!(zoom > 0.0 && pan == egui::Vec2::ZERO, "on: a notch zooms");
+        let (pan, zoom) = travel(wheel(U::Line, -2.0, M::COMMAND), true);
+        assert!(zoom == 0.0 && pan.y < 0.0, "on: Ctrl+notch pans");
+        let (pan, zoom) = travel(wheel(U::Line, 0.25, M::NONE), true);
+        assert!(
+            zoom == 0.0 && pan.y > 0.0,
+            "a touchpad's fractional lines pan"
+        );
+        let (pan, zoom) = travel(wheel(U::Point, 12.0, M::NONE), true);
+        assert!(zoom == 0.0 && pan.y > 0.0, "points pan");
+        let (_, zoom) = travel(wheel(U::Line, 0.3, M::COMMAND), true);
+        assert!(zoom > 0.0, "a Windows pinch still zooms");
+        let (pan, zoom) = travel(wheel(U::Line, 1.0, M::SHIFT), true);
+        assert!(
+            zoom == 0.0 && pan.x != 0.0,
+            "Shift+notch still pans sideways"
+        );
+    }
+}
+
+/// The zoom factor for `zoom` points of [`wheel_travel`]: a 40pt wheel notch is
+/// about 7%, a third of egui's `scroll_zoom_speed`, so 100% to 30% takes ~18
+/// notches. Clamped: a trackpad can deliver a whole gesture in one frame.
+pub(crate) fn wheel_zoom_factor(zoom: f32) -> f64 {
+    (f64::from(zoom) / 600.0).exp().clamp(0.2, 5.0)
+}
+
+/// This frame's pinch as a zoom factor, `1.0` with none. macOS sends a trackpad
+/// pinch as a gesture, which egui hands on as `Event::Zoom`; a Windows trackpad
+/// sends `Ctrl`+wheel, which [`wheel_travel`] reads; a touchscreen sends touches,
+/// which egui measures in `multi_touch`. Not `InputState::zoom_delta`, which
+/// folds in the `Ctrl`+wheel and would count it twice. Clamped as
+/// [`wheel_zoom_factor`] is.
+pub(crate) fn pinch_zoom(ctx: &egui::Context) -> f64 {
+    ctx.input(|i| {
+        let touch = i.multi_touch().map_or(1.0, |t| f64::from(t.zoom_delta));
+        let gesture = i
+            .events
+            .iter()
+            .filter_map(|ev| match ev {
+                egui::Event::Zoom(f) => Some(f64::from(*f)),
+                _ => None,
+            })
+            .product::<f64>();
+        (gesture * touch).clamp(0.2, 5.0)
+    })
 }
 
 #[cfg(test)]

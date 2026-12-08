@@ -331,12 +331,12 @@ impl crate::app::MastikApp {
         };
         // Present mode keeps scroll-to-pan whatever the canvas does, and turns a
         // mouse wheel's zoom around with it.
-        let wheel = crate::canvas::Wheel {
+        let wheel = crate::view::Wheel {
             zooms: false,
             invert: self.prefs.canvas.invert_zoom,
         };
-        let (pan, zoom) = crate::canvas::wheel_travel(&ctx, rect.height(), wheel);
-        let factor = crate::canvas::wheel_zoom_factor(zoom) * crate::canvas::pinch_zoom(&ctx);
+        let (pan, zoom) = crate::view::wheel_travel(&ctx, rect.height(), wheel);
+        let factor = crate::view::wheel_zoom_factor(zoom) * crate::view::pinch_zoom(&ctx);
         let Some(p) = self.presenting.as_mut() else {
             return;
         };

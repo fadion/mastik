@@ -254,8 +254,8 @@ impl MastikApp {
             && self.minimap.drag.is_none()
         {
             let zoom =
-                crate::canvas::wheel_zoom_only(&ctx, map.height(), self.prefs.canvas.invert_zoom);
-            let factor = crate::canvas::wheel_zoom_factor(zoom) * crate::canvas::pinch_zoom(&ctx);
+                crate::view::wheel_zoom_only(&ctx, map.height(), self.prefs.canvas.invert_zoom);
+            let factor = crate::view::wheel_zoom_factor(zoom) * crate::view::pinch_zoom(&ctx);
             if factor != 1.0 {
                 let anchor = self
                     .session
