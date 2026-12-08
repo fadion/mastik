@@ -491,18 +491,23 @@ carries its item id is open (unverified). A change of the snapshot's shape owes 
 
 ### The commit door and pass order
 
-The passes live in `mastik-core`; `EditorSession`'s commit is the only door that writes through them
-(MCP's write tools and Command Mode commit through it too, invariant 10). **A door that edits a
-document holding components and bypasses it is a defect**: a field edit to a main reaching
-`Document::apply` without the pass leaves every copy at the old value, which the compare rule then
-reads, permanently, as an override. Nothing gates this.
+The passes live in `mastik-core`, in two layers. The whole of them is `build::settle_edit`:
+`keep_insets`, `keep_ratios`, `keep_flex_sizes`, `keep_area_names`, the binding passes
+(`styles-variables.md`, *The binding shapes*), `paint_box::keep_gradients`, then what the components
+owe. Two doors run it, the ones a person's or a script's edit comes through: `EditorSession`'s commit
+(`commit_inner`, once its own steps — refusals, `style::edit_through`, the brush bake — are done),
+which every editing door shares (the canvas and panels, MCP's write tools, Command Mode, `mastik run`,
+invariant 10); and a playing prototype's *Run script* (`mastik-play`'s script host), so a script
+writing over a bound field detaches it in play as it does in the window.
 
-The door's passes are one function in core, `build::settle_edit`, which `EditorSession::commit_inner`
-calls once its own steps (refusals, `style::edit_through`, the brush bake) are done: `keep_insets`,
-`keep_ratios`, `keep_flex_sizes`, `keep_area_names`, the binding passes (`styles-variables.md`,
-*The binding shapes*), `paint_box::keep_gradients`, then what the components owe. That last is one
-function too, `propagate::owed`, called by `settle_edit`, on its own by doors that skip the binding
-passes (`run_script`, the player) and by the core test fixtures:
+What the components owe is one function too, `propagate::owed`, called by `settle_edit` and alone by
+every other writer, whose edits are generated rather than typed over a binding: a list's
+regeneration, the import readers (`foreign::commit`) and the library import's trim (`take`), a held
+paste, `push::predicted`, the player's own writes, the agent context's examples, and core's JSON
+`verbs::run_script`, which only tests call. **A writer that edits a document holding components and
+runs neither is a defect**: a field edit to a main reaching `Document::apply` without the pass leaves
+every copy at the old value, which the compare rule then reads, permanently, as an override. Nothing
+gates this. `owed` runs, in order:
 
 1. `style::settle` (a style edit written onto its users; a styled slot the edit wrote detaches), then
    `build::keep_size_bindings` again if it wrote a `SetDisplay`

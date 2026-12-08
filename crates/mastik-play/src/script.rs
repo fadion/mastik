@@ -73,8 +73,11 @@ mod host {
             .map_err(|e| e.to_string())
         }
 
-        fn commit(&mut self, mut tx: Transaction) -> Result<(), String> {
-            mastik_core::propagate::owed(self.doc, &mut tx, self.ids);
+        /// Through the editor's own passes (`build::settle_edit`), so a script
+        /// does in play what it does in the window: a write over a bound field
+        /// detaches it, and a pinned layer's move becomes insets.
+        fn commit(&mut self, tx: Transaction) -> Result<(), String> {
+            let tx = mastik_core::build::settle_edit(self.doc, self.res, self.ids, tx).tx;
             let out = self.doc.apply(&tx).map_err(|e| e.to_string())?;
             self.res.update(self.doc, &out.dirty);
             self.dirty.extend(out.dirty.0);

@@ -7,16 +7,6 @@ work is described in `architecture.md`. Refs are file + function name, never lin
 the code before picking an item up — an item's premise can go stale while its ask still reads
 true.
 
-## Next
-
-- **components.md states who runs which passes.** *The commit door and pass order* says
-  `EditorSession`'s commit is "the only door that writes through" the component passes, but
-  `propagate::owed` has about ten callers (scripts, the player, list regeneration, push, import,
-  export). Ruled: the sentence says the commit door is the only one that runs the whole
-  `build::settle_edit`, the binding passes included, and that every other writer runs `owed`
-  alone. Still open: whether `run_script` and the player should run the binding passes too, so
-  a script writing over a bound field detaches it as the window does.
-
 ## Considerations
 
 Ideas worth weighing, not yet decided or scheduled.

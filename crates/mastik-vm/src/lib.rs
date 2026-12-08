@@ -59,8 +59,8 @@ pub trait Host {
         name: &str,
         args: &serde_json::Value,
     ) -> Result<mastik_core::verbs::Done, String>;
-    /// Commit `tx` now (the host propagates what components owe and applies); later
-    /// reads see it.
+    /// Commit `tx` now (the host runs the editor's passes over it, as
+    /// `build::settle_edit` does, and applies); later reads see it.
     fn commit(&mut self, tx: mastik_core::Transaction) -> Result<(), String>;
     /// The play state a playing prototype's *Run script* reaches as `play`;
     /// `None` anywhere else, where `play` raises.

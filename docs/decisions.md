@@ -57,6 +57,7 @@ Decided non-goals are in `docs/non-goals.md`.
 - **D491** A transaction that orphans a guide is refused. **D492** Unusable export specs are refused at the op and dropped on load.
 - **D439** A new container (group, frame, boolean, flatten, mask) takes the topmost member's z-slot, through one `container_slot`.
 - **D832** The insert door checks inserted subtrees for reachability and depth.
+- **An edit a person or a script makes runs the whole of `build::settle_edit`; a generated write runs only what the components owe** (`propagate::owed`). The session's commit and a playing prototype's *Run script* are the two whole doors, so one script does the same thing in the window and in play: a write over a bound field detaches it. Imports, list regeneration and the player's own writes generate their edits and never write over a binding (`components.md`, *The commit door and pass order*).
 - **D55** The pivot is baked by the gesture that reads it, never composed into a layer's world transform.
 - **A multi-selection's placed origin is session state**, held on `Selection` with the ids it was placed on, as the set's frame is: a set has no stored origin in the document and a selection is not saved. Placing it records no undo step.
 - **D5** The inspector shows X/Y and rotation in world space, projected back through `build::place_at_world`. W/H are geometry edits, not scale.

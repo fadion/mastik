@@ -2612,6 +2612,48 @@ fn a_script_runs_on_the_copy_and_a_failed_one_rolls_back() {
     );
 }
 
+/// A script in play writing over a bound field detaches it, as the same script
+/// does in the window, so the write shows.
+///
+/// flip: the play host's `commit` running `propagate::owed` alone → fails at
+/// "detached".
+#[cfg(feature = "scripts")]
+#[test]
+fn a_script_writing_over_a_binding_detaches_it() {
+    let (mut fx, a, _, button) = two_screens(Transition::INSTANT);
+    let fade = fx.var("fade", VarKind::Number, Cell::Number(1.0));
+    fx.apply(vec![Operation::SetOpacityVar {
+        id: button,
+        var: Some(fade),
+    }]);
+    let script = fx.ids.mint_script();
+    fx.apply(vec![
+        Operation::AddScript {
+            script: mastik_core::Script {
+                id: script,
+                name: "Dim".into(),
+                source: "Button.opacity = 0.25".into(),
+            },
+            index: 0,
+        },
+        Operation::SetReactions {
+            id: button,
+            reactions: vec![],
+        },
+    ]);
+    fx.on(button, Trigger::Click, vec![Action::RunScript { script }]);
+    let mut p = fx.play(a);
+    assert!(
+        p.doc.get(button).unwrap().opacity_var().is_some(),
+        "fixture: bound"
+    );
+    click(&mut p, 20.0, 20.0);
+    assert!(p.take_notices().is_empty(), "the script ran");
+    let node = p.doc.get(button).unwrap();
+    assert!(node.opacity_var().is_none(), "detached");
+    assert!((node.opacity() - 0.25).abs() < 1e-6, "the write kept");
+}
+
 /// A runaway script in play stops at a step count, never at a time, so every
 /// shell and a take's replay stop it at the same point.
 ///
