@@ -93,7 +93,6 @@ mod app;
 mod apply_brush;
 mod assets;
 mod assistant;
-mod atomic;
 mod batch_rename;
 mod blend;
 mod canvas;
@@ -122,7 +121,6 @@ mod grid;
 mod import;
 mod infra;
 mod input;
-mod job;
 mod kits;
 mod knife;
 mod lasso;
@@ -133,8 +131,6 @@ mod system_health;
 // unwired item. `store::versions` (test-only callers) carries its own allow.
 mod gesture;
 mod library;
-mod logging;
-mod machine_dir;
 mod mcp;
 mod measure;
 mod menu;
@@ -144,7 +140,6 @@ mod minimap;
 mod mirror;
 mod motion;
 mod navigate;
-mod net;
 mod overlays;
 mod pages;
 mod palette;
@@ -187,6 +182,9 @@ mod view;
 mod vision;
 mod warp;
 mod width_handles;
+
+// Temporary: the old top-level paths of the modules moved into directories.
+pub(crate) use infra::{atomic, job, logging, machine_dir, net};
 
 use cli::doc::{diff_files, parse_diff, parse_merge, run_merge};
 use cli::export::{EXPORT_USAGE, OneOff, parse_export, run_export, run_export_all};

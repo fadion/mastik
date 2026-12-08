@@ -239,14 +239,11 @@ mastik-app/src/
 ├─ versions.rs      Version history: the timeline of pinned copies, naming, restore and the compare doors
 ├─ version_diffs.rs what each version changed against the one before, worked out off the UI thread and cached
 ├─ compare.rs       compare with a version: the read-only mode, its marks, bar and changes card (app-compare.md)
-├─ logging.rs       config_dir()/mastik/mastik.log
-├─ machine_dir.rs   cache_dir()/mastik (MastikData on Windows)
+├─ infra/           plumbing no feature owns: atomic.rs write(), temp, sync_all, rename (every record the app keeps); job.rs Job, one computation on a worker thread, picked up by the frame loop when it lands; logging.rs config_dir()/mastik/mastik.log; machine_dir.rs cache_dir()/mastik (MastikData on Windows); net.rs the HTTP agent and its deadlines; fs.rs file-system rules the CLI and the app share
 ├─ app/             MastikApp: window layout, tool rail, Action dispatch (mod.rs); frame.rs the per-frame steps and key routing; top_bar.rs, status_bar.rs; clipboard.rs; verbs.rs; commit.rs the inspector's commit path; lifecycle.rs save, autosave, recovery
 ├─ session/         EditorSession: Document, History, Resolved, IdSource, Selection, Camera, current page (mod.rs); selection.rs, display.rs, ink.rs, preview.rs, commit.rs, history.rs, save.rs, status.rs, starter.rs. NO GPU
 ├─ tabs.rs          document tabs: the strip, parking and unparking, opening and closing, the tab keys, next launch
 ├─ pages.rs         the Pages section and the page verbs (below)
-├─ atomic.rs        write(): temp, sync_all, rename (every record the app keeps)
-├─ job.rs           Job: one computation on a worker thread, picked up by the frame loop when it lands
 ├─ import.rs        files given by a drop or Place image: read on a worker, landed in their tab (app-image-editing.md)
 ├─ reader.rs        another tool's file and a placed PDF parsed in a child process, `mastik reader` (library.md)
 ├─ library/         the library folder: store, project, scan, recovery, cover, cache; disk.rs outside changes to an open file; history.rs undo kept between sessions (library.md)

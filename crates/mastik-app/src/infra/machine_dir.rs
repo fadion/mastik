@@ -127,7 +127,7 @@ mod tests {
             "`{first}` is the Windows installer's root, which Setup and uninstall delete"
         );
 
-        let workflow = include_str!("../../../.github/workflows/release.yml");
+        let workflow = include_str!("../../../../.github/workflows/release.yml");
         let packs = workflow.matches("--packId ").count();
         assert!(packs > 0, "the Release workflow names no pack id");
         assert_eq!(
