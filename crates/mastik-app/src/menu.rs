@@ -1075,7 +1075,7 @@ impl Item {
                     BoolOp::Intersect => "Intersect",
                     BoolOp::Exclude => "Exclude",
                 },
-                crate::panels::layers::op_glyph(op),
+                crate::ui::op_glyph(op),
                 // Exclude's chord is read off its release, so not the table's.
                 (op == BoolOp::Exclude).then_some("Ctrl+Alt+X"),
                 Group::Structure,

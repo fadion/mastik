@@ -3940,7 +3940,7 @@ impl MastikApp {
     fn proto_identity(&mut self, ui: &mut egui::Ui, id: NodeId) {
         let doc = &self.session.doc;
         let Some(n) = doc.get(id) else { return };
-        let glyph = super::layers_icon(n).0;
+        let glyph = ui::node_icon(n).0;
         let title = name(doc, id);
         let note = match n.kind() {
             NodeKind::Artboard { size, .. } if screen_of(doc, id) == Some(id) => {

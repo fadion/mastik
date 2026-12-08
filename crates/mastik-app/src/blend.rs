@@ -285,7 +285,7 @@ impl MastikApp {
             .blend
             .spine
             .map(|s| crate::private::layer(&self.session.doc, s).into_owned());
-        let path_glyph = crate::panels::layers::kind_glyph(&mastik_core::NodeKind::Path {
+        let path_glyph = crate::ui::kind_glyph(&mastik_core::NodeKind::Path {
             path: Default::default(),
             corner_radii: Vec::new(),
             corner_smoothing: 0.0,

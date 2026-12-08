@@ -1004,7 +1004,7 @@ fn effect_blend_combo(
     picked
 }
 
-use super::op_glyph;
+use crate::ui::op_glyph;
 /// A name drawn in place of its field while private mode masks it
 /// (`crate::private`): the masked text, sensing a click so the caller can say
 /// why it does not edit.
@@ -1651,8 +1651,8 @@ impl MastikApp {
             .unwrap_or(Affine::IDENTITY)
             .as_coeffs();
         let glyph = match self.session.doc.get(id) {
-            Some(n) => super::layers_icon(n).0,
-            None => super::layers::kind_glyph(node.kind()).0,
+            Some(n) => ui::node_icon(n).0,
+            None => ui::kind_glyph(node.kind()).0,
         };
         let size0 = match node.kind() {
             NodeKind::Rect { size, .. }
@@ -2161,7 +2161,7 @@ impl MastikApp {
             ),
             Some(b) => (
                 crate::private::layer(doc, link.of).into_owned(),
-                super::layers::kind_glyph(b.kind()).0,
+                ui::kind_glyph(b.kind()).0,
                 doc.in_vault(link.of)
                     .then_some("The brush is a kit's own layer, so the strokes draw"),
             ),
@@ -2344,14 +2344,11 @@ impl MastikApp {
                 egui::ComboBox::from_id_salt("container-kind")
                     .icon(ui::combo_chevron)
                     .width(ui.available_width() - ui::CONTROL_H - BOOL_ROW_GAP)
-                    .selected_text(ui::glyph_and_text(
-                        super::layers::kind_glyph(&shown.1).0,
-                        shown.2,
-                    ))
+                    .selected_text(ui::glyph_and_text(ui::kind_glyph(&shown.1).0, shown.2))
                     .show_ui(ui, |ui| {
                         ui::menu_rows(ui);
                         for (frame, kind, label) in &kinds {
-                            let row = ui::glyph_and_text(super::layers::kind_glyph(kind).0, label);
+                            let row = ui::glyph_and_text(ui::kind_glyph(kind).0, label);
                             if ui.selectable_label(*frame == is_frame, row).clicked()
                                 && *frame != is_frame
                             {
@@ -16850,11 +16847,8 @@ mod mask_card_tests {
             shapes = pass(&mut app, vec![]);
         }
         let face = text(&shapes, "Group").expect("the dropdown is drawn");
-        let union = text(
-            &shapes,
-            crate::panels::layers::op_glyph(mastik_core::BoolOp::Union),
-        )
-        .expect("the boolean row is drawn");
+        let union = text(&shapes, crate::ui::op_glyph(mastik_core::BoolOp::Union))
+            .expect("the boolean row is drawn");
         assert!(
             face.top() > union.bottom(),
             "under the boolean row: the face at {face:?}, the row's glyph at {union:?}"

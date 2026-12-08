@@ -727,7 +727,7 @@ A chart has no title or caption of its own: a text layer next to it does that, a
   the size it is.
 - **The layers tree** shows a chart as one row with the chart glyph and no disclosure; its parts
   are not listed, matched by the layer search or the palette, and the row takes no drop. A
-  chart wears `CHART` wherever a layer's glyph is shown (`layers::node_glyph`). After a flatten
+  chart wears `CHART` wherever a layer's glyph is shown (`ui::node_glyph`). After a flatten
   the row is a frame and its tree opens.
 
 ### The Chart card

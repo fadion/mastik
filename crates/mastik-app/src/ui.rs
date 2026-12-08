@@ -16,6 +16,8 @@ mod dialog;
 pub use dialog::*;
 pub(crate) mod canvas_bar;
 pub(crate) mod card_row;
+mod glyphs;
+pub(crate) use glyphs::{GlyphInk, kind_glyph, node_glyph, node_icon, op_glyph};
 mod list_nav;
 pub(crate) use list_nav::{Nav, Step, navigate_index, pointer_moved, read_nav};
 

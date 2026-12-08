@@ -11,8 +11,8 @@
 //! back in parts as it goes.
 
 use crate::app::MastikApp;
-use crate::panels::layers::GlyphInk;
 use crate::theme::{self, color, icon};
+use crate::ui::GlyphInk;
 use crate::ui::{self, FieldButton, Prefix, Scrub};
 use eframe::egui;
 use mastik_core::kurbo;
@@ -189,7 +189,7 @@ impl Snapshot {
                     let Some(node) = doc.get(id) else { continue };
                     let selected = chosen.contains(&id);
                     if id != page {
-                        let (glyph, tint) = crate::panels::layers::node_glyph(node);
+                        let (glyph, tint) = crate::ui::node_glyph(node);
                         layers.push(Layer {
                             id,
                             name: node.name().to_string(),

@@ -308,7 +308,7 @@ impl MastikApp {
                             let name = crate::private::layer(doc, id).into_owned();
                             let glyph = doc
                                 .get(id)
-                                .map(|n| super::layers::kind_glyph(n.kind()).0)
+                                .map(|n| crate::ui::kind_glyph(n.kind()).0)
                                 .unwrap_or(icon::SQUARE);
                             let row = ui::MenuRow::new(glyph, &name)
                                 .selected(on)

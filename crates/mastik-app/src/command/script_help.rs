@@ -417,12 +417,8 @@ impl Help {
                 .rect_filled(word, 2.0, color::accent_a(WASH_ALPHA));
             let layer = h.layer.and_then(|id| doc.get(id).map(|n| (id, n)));
             self.lit_layer = layer.map(|(id, _)| id);
-            let layer_doc = layer.map(|(id, n)| {
-                (
-                    crate::panels::layers::node_glyph(n).0,
-                    layer_said(doc, res, page, id),
-                )
-            });
+            let layer_doc =
+                layer.map(|(id, n)| (crate::ui::node_glyph(n).0, layer_said(doc, res, page, id)));
             hover_card(&ctx, window.with("hover"), &h, layer_doc, word);
         }
 

@@ -1364,7 +1364,7 @@ impl MastikApp {
             .subject_ids
             .first()
             .and_then(|id| self.session.doc.get(*id))
-            .map(|n| crate::panels::layers::node_icon(n).0);
+            .map(|n| crate::ui::node_icon(n).0);
         let path = self.pick_path();
         let typed = self.pick_typed();
         let pick_hint = self.pick_hint();
@@ -2173,7 +2173,7 @@ fn complete_row(
     let p = ui.painter().clone();
     card_row::row_ground(&p, rect, lit, true);
     let glyph = match (row.section, layer) {
-        (_, Some(node)) => crate::panels::layers::node_icon(node).0,
+        (_, Some(node)) => crate::ui::node_icon(node).0,
         (S::Verbs, _) => icon::TERMINAL_WINDOW,
         (S::Properties | S::Names | S::Script | S::Luau, _) => icon::HASH,
         (S::Choices | S::Labels | S::Layers, None) => icon::CARET_RIGHT,

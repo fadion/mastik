@@ -65,10 +65,6 @@ pub(crate) use inspector::{
     thrown,
 };
 pub use layers::LayerDrag;
-/// The kind icon shared by the tree and the inspector header.
-pub(crate) use layers::node_icon as layers_icon;
-/// The boolean-operation glyph, shared by the tree and the inspector's dropdown.
-pub(crate) use layers::op_glyph;
 pub(crate) use layout::{GRID_CSS_FOLD, ITEM_LIMITS_FOLD};
 pub(crate) use paint::{CharSlot, PaintDrag, PaintSlot, image_of, map_image};
 pub(crate) use picker::Picker;

@@ -919,7 +919,7 @@ impl MastikApp {
             .take(cap)
             .filter_map(|id| {
                 let node = doc.get(id)?;
-                let (glyph, tint) = crate::panels::layers::node_icon(node);
+                let (glyph, tint) = crate::ui::node_icon(node);
                 let mut path = Vec::new();
                 for p in doc.ancestors(id).take_while(|p| *p != root) {
                     let parent = doc.get(p)?;
