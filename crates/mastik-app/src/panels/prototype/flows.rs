@@ -1,4 +1,5 @@
-//! The page's Flows card and play settings card: flows, their starting screen, modes and values, and the page's scaling and transition.
+//! The page's Flows card and play settings card: flows, their starting screen,
+//! modes and values, and the page's scaling and transition.
 
 use super::*;
 

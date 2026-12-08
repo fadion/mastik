@@ -1,4 +1,5 @@
-//! Expression fields: an expression's shown and stored text, the `{` completion list's rows and keys, and the field the List card borrows.
+//! Expression fields: an expression's shown and stored text, the `{` completion
+//! list's rows and keys, and the field the List card borrows.
 
 use super::*;
 

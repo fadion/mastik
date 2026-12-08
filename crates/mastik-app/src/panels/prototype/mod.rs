@@ -62,33 +62,18 @@ pub(crate) struct ProtoState {
     /// Where in a refused expression's typed text the fault is, for its field's
     /// underline.
     pub expr_fault: Option<(DraftKey, std::ops::Range<usize>)>,
-    /// The unselected layer wearing link dots, noted as the canvas draws so a
-    /// press next frame aims at the dots it saw (`note_link_hover`).
-    pub knob_hover: std::cell::Cell<Option<NodeId>>,
+    /// What the canvas drew last frame for a press to aim at.
+    pub hits: ConnectorCache,
     /// A manual overlay's X or Y held in its field, so the canvas ghost follows
     /// the scrub before it commits.
     pub held_at: Option<(ItemId, mastik_core::kurbo::Vec2)>,
     /// A snap point's X or Y held in its field, so its canvas ghost follows the
     /// scrub before it commits.
     pub held_point: Option<(ItemId, mastik_core::kurbo::Vec2)>,
-    /// The placed overlay's ghost as the canvas drew it last frame, in screen
-    /// space: what a press aims at, and what keeps a click on it from closing
-    /// the popover.
-    pub ghost_rect: std::cell::Cell<Option<egui::Rect>>,
-    /// Each connector as the canvas drew it last frame, in screen space, with
-    /// the action it draws: what a click on one aims at.
-    pub links_drawn: std::cell::RefCell<Vec<(ActionAt, Vec<egui::Pos2>)>>,
-    /// The connector under the pointer as the canvas drew it, whose layer the
-    /// hover outline rings (`link_hover`).
-    pub link_hot: std::cell::Cell<Option<ActionAt>>,
     /// The open popover was opened by a click on a connector. The canvas runs
     /// before the inspector, so the popover first draws on that click's frame,
     /// where the click would read as one away from it and close it.
     pub opened_on_canvas: bool,
-    /// The marks a drag can take (snap points' ghosts, scroll triggers'
-    /// lines) as the canvas drew them last frame, in screen space, topmost
-    /// last.
-    pub marks_drawn: std::cell::RefCell<Vec<(ProtoMark, egui::Rect)>>,
     /// The interactions *Copy interactions* took, with the tab they were copied
     /// in and what re-homing needs of the layer they came from, read then, as
     /// it may be gone by the paste: *Paste interactions* offers them on that
@@ -1482,7 +1467,7 @@ mod tests {
             None,
             "nothing to wear them"
         );
-        f.app.proto.knob_hover.set(Some(f.add));
+        f.app.proto.hits.knob_hover.set(Some(f.add));
         assert_eq!(
             f.app.link_knob_at(dots[0].1, rect, 1.0),
             Some((f.add, dots[0].0)),
@@ -1735,7 +1720,7 @@ mod tests {
             f.app.draw_prototype_links(ui, &painter, rect, 1.0);
         });
         let mid = {
-            let drawn = f.app.proto.links_drawn.borrow();
+            let drawn = f.app.proto.hits.links_drawn.borrow();
             assert_eq!(drawn.len(), 1, "fixture: one connector drawn");
             drawn[0].1[drawn[0].1.len() / 2]
         };
@@ -2148,7 +2133,7 @@ mod tests {
             f.app.draw_prototype_links(ui, &painter, rect, 1.0);
             tag = f.app.frame_label(ui, cart, rect, 1.0).map(|(r, _)| r);
         });
-        let drawn = f.app.proto.links_drawn.borrow();
+        let drawn = f.app.proto.hits.links_drawn.borrow();
         let pts = &drawn
             .iter()
             .find(|(at, _)| at.reaction == item(20))
@@ -3874,7 +3859,7 @@ mod tests {
         };
         count(&f.app);
         let mid = {
-            let drawn = f.app.proto.links_drawn.borrow();
+            let drawn = f.app.proto.hits.links_drawn.borrow();
             assert_eq!(drawn.len(), 1, "fixture: one connector drawn");
             drawn[0].1[drawn[0].1.len() / 2]
         };

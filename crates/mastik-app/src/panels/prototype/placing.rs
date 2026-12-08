@@ -1,4 +1,6 @@
-//! Placing an overlay and moving prototype marks on the canvas: the overlay ghost and its snap, the snap points' and scroll triggers' marks, and their drops.
+//! Placing an overlay and moving prototype marks on the canvas: the overlay
+//! ghost and its snap, the snap points' and scroll triggers' marks, and their
+//! drops.
 
 use super::*;
 
@@ -101,6 +103,7 @@ impl MastikApp {
         self.prototype_mode()
             && self
                 .proto
+                .hits
                 .ghost_rect
                 .get()
                 .is_some_and(|r| r.contains(screen))
@@ -176,7 +179,7 @@ impl MastikApp {
             let b = self.to_screen(mastik_core::kurbo::Point::new(r.x1, r.y1), rect, ppp);
             Some(egui::Rect::from_two_pos(a, b))
         });
-        self.proto.ghost_rect.set(shown);
+        self.proto.hits.ghost_rect.set(shown);
         let Some(r) = shown else { return };
         let hot = matches!(self.drag, Drag::OverlayAt { .. })
             || ui.ctx().pointer_hover_pos().is_some_and(|p| r.contains(p));
@@ -446,7 +449,7 @@ impl MastikApp {
             ui::canvas_pill(painter, tag_at, align, &words, color::BADGE);
             drawn.push((mark, band));
         }
-        *self.proto.marks_drawn.borrow_mut() = drawn;
+        *self.proto.hits.marks_drawn.borrow_mut() = drawn;
     }
 
     /// The mark a press at `screen` takes, as the canvas drew them last frame,
@@ -455,7 +458,7 @@ impl MastikApp {
         if !self.prototype_mode() {
             return None;
         }
-        let drawn = self.proto.marks_drawn.borrow();
+        let drawn = self.proto.hits.marks_drawn.borrow();
         let hit = drawn.iter().rev().find(|(_, r)| r.contains(screen));
         hit.map(|(m, _)| *m)
             .filter(|m| self.proto_mark_value(*m).is_some())

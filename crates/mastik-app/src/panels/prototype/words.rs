@@ -1,4 +1,5 @@
-//! The words prototype cards show: a trigger's, a transition's and an easing's labels, an action's target and leads, and a drag point's name.
+//! The words prototype cards show: a trigger's, a transition's and an easing's
+//! labels, an action's target and leads, and a drag point's name.
 
 use super::*;
 

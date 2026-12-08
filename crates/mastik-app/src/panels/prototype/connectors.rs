@@ -1,6 +1,29 @@
-//! The canvas's prototype connectors: the links and their world-quad geometry, painting connectors, knobs and flow chips, their hit tests, and dropping a link on a frame.
+//! The canvas's prototype connectors: the links and their world-quad geometry,
+//! painting connectors, knobs and flow chips, their hit tests, and dropping a
+//! link on a frame.
 
 use super::*;
+
+/// What the canvas drew last frame in prototype mode, in screen space, for a
+/// press this frame to aim at: the connectors, the link dots, the placed
+/// overlay's ghost and the marks a drag can take.
+#[derive(Default)]
+pub(crate) struct ConnectorCache {
+    /// The unselected layer wearing link dots, noted as the canvas draws so a
+    /// press next frame aims at the dots it saw (`note_link_hover`).
+    pub knob_hover: std::cell::Cell<Option<NodeId>>,
+    /// The placed overlay's ghost: what a press aims at, and what keeps a click
+    /// on it from closing the popover.
+    pub ghost_rect: std::cell::Cell<Option<egui::Rect>>,
+    /// Each connector, with the action it draws: what a click on one aims at.
+    pub links_drawn: std::cell::RefCell<Vec<(ActionAt, Vec<egui::Pos2>)>>,
+    /// The connector under the pointer, whose layer the hover outline rings
+    /// (`link_hover`).
+    pub link_hot: std::cell::Cell<Option<ActionAt>>,
+    /// The marks a drag can take (snap points' ghosts, scroll triggers' lines),
+    /// topmost last.
+    pub marks_drawn: std::cell::RefCell<Vec<(ProtoMark, egui::Rect)>>,
+}
 
 /// The connectors of one action list of reaction `reaction` on `holder`; a
 /// nested (`conditional`) list's are dotted.
@@ -483,7 +506,7 @@ impl MastikApp {
             return Vec::new();
         }
         let mut out: Vec<NodeId> = self.session.selection.single().into_iter().collect();
-        if let Some(id) = self.proto.knob_hover.get()
+        if let Some(id) = self.proto.hits.knob_hover.get()
             && !out.contains(&id)
             && self.session.doc.get(id).is_some()
         {
@@ -529,7 +552,7 @@ impl MastikApp {
         let next = live
             .then(|| {
                 let p = resp.hover_pos()?;
-                let kept = self.proto.knob_hover.get().filter(|id| {
+                let kept = self.proto.hits.knob_hover.get().filter(|id| {
                     !self.session.selection.contains(*id)
                         && self.selection_quad(*id, rect, ppp).is_some_and(|q| {
                             knob_dots(q)
@@ -540,7 +563,7 @@ impl MastikApp {
                 kept.or_else(|| self.hover_target(ui, rect, ppp, resp))
             })
             .flatten();
-        self.proto.knob_hover.set(next);
+        self.proto.hits.knob_hover.set(next);
     }
 
     /// The layer the hover outline rings in prototype mode: the one whose
@@ -551,10 +574,11 @@ impl MastikApp {
             return None;
         }
         self.proto
+            .hits
             .link_hot
             .get()
             .map(|a| a.node)
-            .or_else(|| self.proto.knob_hover.get())
+            .or_else(|| self.proto.hits.knob_hover.get())
     }
 
     /// Whether a connector under `screen` answers the pointer: with a selecting
@@ -580,6 +604,7 @@ impl MastikApp {
             return None;
         }
         self.proto
+            .hits
             .links_drawn
             .borrow()
             .iter()
@@ -649,10 +674,10 @@ impl MastikApp {
         ppp: f32,
     ) {
         if !self.prototype_mode() {
-            self.proto.ghost_rect.set(None);
-            self.proto.link_hot.set(None);
-            self.proto.links_drawn.borrow_mut().clear();
-            self.proto.marks_drawn.borrow_mut().clear();
+            self.proto.hits.ghost_rect.set(None);
+            self.proto.hits.link_hot.set(None);
+            self.proto.hits.links_drawn.borrow_mut().clear();
+            self.proto.hits.marks_drawn.borrow_mut().clear();
             return;
         }
         self.draw_proto_marks(ui, painter, rect, ppp);
@@ -767,8 +792,8 @@ impl MastikApp {
                 painter.circle(*a, KNOB_R, color::POINT, egui::Stroke::new(1.5, ink));
             }
         }
-        self.proto.link_hot.set(hot.map(|i| drawn[i].0.at));
-        *self.proto.links_drawn.borrow_mut() = drawn
+        self.proto.hits.link_hot.set(hot.map(|i| drawn[i].0.at));
+        *self.proto.hits.links_drawn.borrow_mut() = drawn
             .into_iter()
             .map(|(link, _, pts, _)| (link.at, pts))
             .collect();

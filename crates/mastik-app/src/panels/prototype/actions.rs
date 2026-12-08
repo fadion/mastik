@@ -1,4 +1,6 @@
-//! Prototype model helpers the cards and the canvas share: the action kinds, the keyed action lists and where a new action goes, backdrops, screens and their frames, mode collections, and a new action's first value and refusal.
+//! Prototype model helpers the cards and the canvas share: the action kinds, the
+//! keyed action lists and where a new action goes, backdrops, screens and their
+//! frames, mode collections, and a new action's first value and refusal.
 
 use super::*;
 

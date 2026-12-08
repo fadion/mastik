@@ -1,4 +1,5 @@
-//! The layer's Prototype card: its play settings, the dragging section with its snap points, and the scroll effect section.
+//! The layer's Prototype card: its play settings, the dragging section with its
+//! snap points, and the scroll effect section.
 
 use super::*;
 

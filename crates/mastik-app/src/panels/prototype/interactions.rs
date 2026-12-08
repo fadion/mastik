@@ -1,4 +1,6 @@
-//! The Interactions card: a layer's reactions, their triggers and action rows, each action's fields and popover, overlay fields, and copying and pasting interactions.
+//! The Interactions card: a layer's reactions, their triggers and action rows,
+//! each action's fields and popover, overlay fields, and copying and pasting
+//! interactions.
 
 use super::*;
 

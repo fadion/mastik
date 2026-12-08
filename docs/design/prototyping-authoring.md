@@ -515,7 +515,7 @@ dot's drag in `canvas/mod.rs` (`Drag::Link`).
   added; else the navigation joins that click, or makes one (*Add interaction*). The action's
   popover then opens (`ProtoState::open`), without picking its block. A click on a dot links
   nothing and says how to use it; a drop elsewhere says where to drop.
-- **Which unselected layer wears dots** is noted each frame in `ProtoState::knob_hover` by
+- **Which unselected layer wears dots** is noted each frame in `ConnectorCache::knob_hover` by
   `note_link_hover` (from `draw_canvas`): the hover target, or the layer that wore them last
   frame while the pointer is still on one of its dots, since they sit half outside it. The hover
   outline keeps ringing that layer meanwhile (`link_hover`). A press aims at the dots drawn last
@@ -528,7 +528,7 @@ dot's drag in `canvas/mod.rs` (`Drag::Link`).
   and opens the action's popover in its *Interactions* card (`open_link`), so the link is edited
   where it lives; it does not pan the canvas. Link dots and a placed overlay's ghost come first;
   a press-drag on a connector starts what it would start elsewhere. The connectors are hit as
-  drawn last frame (`ProtoState::links_drawn`).
+  drawn last frame (`ConnectorCache::links_drawn`).
 - **Placing an overlay** (`overlay_placing`): while an *Open overlay* or *Swap overlay* popover
   at *Manual* is open on a layer of this page, the frame it opens is drawn over the page at half
   strength (`PLACING_ALPHA`) at its place, a chrome ghost (`overlay_ghost`, installed by
@@ -559,7 +559,7 @@ dot's drag in `canvas/mod.rs` (`Drag::Link`).
   scroll from 0 and snaps to its frame's children's leading edges, Alt holding that off. Both
   are whole points; the release writes one *Move snap point* or *Change trigger* step
   (`drop_proto_mark`), and a cancel writes nothing. The marks are hit as drawn last frame
-  (`ProtoState::marks_drawn`); the card's fields still hold the numbers.
+  (`ConnectorCache::marks_drawn`); the card's fields still hold the numbers.
 - **Only the canvas's own pointer lights them.** Connectors, link dots and marks read the
   pointer through `canvas_pointer`, which gives none where another layer is on top (the player
   over the canvas, a menu), as `pointed_at` does for the hover outline.

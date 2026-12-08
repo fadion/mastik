@@ -1,4 +1,5 @@
-//! Transition and timing fields: the transition kinds, sides, directions and easings, the motion preview, and the spring presets the Key popover borrows.
+//! Transition and timing fields: the transition kinds, sides, directions and
+//! easings, the motion preview, and the spring presets the Key popover borrows.
 
 use super::*;
 
