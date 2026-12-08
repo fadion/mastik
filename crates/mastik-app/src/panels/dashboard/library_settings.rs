@@ -4,6 +4,8 @@
 use super::*;
 
 impl MastikApp {
+    // The `dashboard_*` preferences are written only by `apply_library_settings`.
+
     /// The library's own Settings — storage, and how the dashboard opens.
     ///
     /// A draft that applies on Save: a base folder plus *Move my files there* is an
