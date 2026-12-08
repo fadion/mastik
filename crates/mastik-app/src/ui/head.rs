@@ -1448,6 +1448,29 @@ pub fn block_eyebrow(ui: &mut egui::Ui, label: &str) -> egui::Response {
     ui.label(eyebrow_lit(label, lit))
 }
 
+/// The head of a popover with no control to lead it (*Export settings*, *Repeat
+/// around origin*): its name as an [`eyebrow`], the [`close_button`] against the
+/// right margin. Answers whether the × was pressed.
+pub fn popover_head(ui: &mut egui::Ui, title: &str) -> bool {
+    popover_head_glyph(ui, None, title)
+}
+
+/// [`popover_head`] led by `glyph` in `text::muted()` at [`CONTROL_GLYPH_PT`],
+/// for a popover that edits one kind of a family (an Interactions action).
+pub fn popover_head_glyph(ui: &mut egui::Ui, glyph: Option<&str>, title: &str) -> bool {
+    ui.horizontal(|ui| {
+        if let Some(g) = glyph {
+            ui.label(theme::icon_text(g, CONTROL_GLYPH_PT, theme::text::muted()));
+        }
+        ui.label(eyebrow(title));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            close_button(ui).clicked()
+        })
+        .inner
+    })
+    .inner
+}
+
 #[cfg(test)]
 mod block_eyebrow_tests {
     use super::*;
