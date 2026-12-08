@@ -106,7 +106,7 @@ keeps every key, Escape included (`Playing::take_keys` asks `text_edit_focused` 
   *Responsive*, a turn), the bar shows it in units, `874 × 402`, faint at
   `CAPTION_PT` before the turn button, for a second after the last change, then fading
   (`Playing::readout`). Not over the canvas, whose card never resizes and whose bar has no room.
-- **Play on a phone** (`phone.rs`): the bar's `PHONE` button, after Export, tipped *Play on a
+- **Play on a phone** (`phone/`): the bar's `PHONE` button, after Export, tipped *Play on a
   phone on this network*, starts sharing and opens its card in the side column, in the state
   card's place (the two never show together); while sharing it is lit and toggles the card, and
   the phones listening are counted after it in `ui::head_badge`. An Escape the prototype does
