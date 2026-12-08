@@ -61,7 +61,7 @@ coming (otherwise a failed download and a pending one look the same).
 The combo uses `CloseOnClickOutside` (egui's default closes on any click, which made the search field
 dismiss the list) and closes itself explicitly when a family row is picked. The same arrangement is
 used by `variants::swap_picker` (a combo with a search field) and two `Popup`s in
-`panels/variants.rs` (a variant value chip's menu holding its rename field, and the Properties card's
+`panels/variants/` (a variant value chip's menu holding its rename field, and the Properties card's
 `+` menu). Every other combo keeps the default.
 
 ### Applying a family

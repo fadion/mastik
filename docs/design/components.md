@@ -891,7 +891,7 @@ override. Kit mains not yet vendored are offered to a swap only (`kit::swap_offe
   document does not hold keeps the kit's id and is passed over. The nested copy's own *Swap* row
   and the *Main* row offer none.
 
-### Variants chrome — `panels/variants.rs`, `panels/component/`
+### Variants chrome — `panels/variants/`, `panels/component/`
 
 - **A set** gets a *Variants* card in the Component card's place (`MastikApp::set_body`): glyph and name
   via `component::name_line` with its instances' count as the select link; variant count in the title
