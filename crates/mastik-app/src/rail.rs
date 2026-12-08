@@ -51,7 +51,7 @@ pub(crate) enum Member {
     Pencil,
     ShapeBuilder,
     Knife,
-    /// One chart kind; the slot's last pick is `Rail::chart`, not this.
+    /// One chart kind; the slot's last pick is `ViewPrefs::rail_chart`, not this.
     Chart(ChartKind),
 }
 
@@ -173,19 +173,13 @@ pub(crate) struct Flyout {
     held: bool,
 }
 
-/// The grouped slots' state. The pointer slot remembers through the lasso switch.
-#[derive(Clone, Copy, Debug)]
+/// The grouped slots' open members' row. What each slot shows when none of its
+/// members is armed is `MastikApp::switches`' `rail_*` (the frame slot's slice, the
+/// line slot's member, the pen slot's pencil, the builder slot's knife, and the chart
+/// slot's kind, which [`Tool::Chart`] draws); the pointer slot remembers through the
+/// lasso switch.
+#[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Rail {
-    /// The frame slot shows the slice when neither is armed.
-    pub(crate) slice: bool,
-    /// The line slot's member when none of its three is armed.
-    pub(crate) line: Member,
-    /// The pen slot shows the pencil when neither is armed.
-    pub(crate) pencil: bool,
-    /// The builder slot shows the knife when neither is armed.
-    pub(crate) knife: bool,
-    /// The chart slot's kind: what it shows and what [`Tool::Chart`] draws.
-    pub(crate) chart: ChartKind,
     pub(crate) flyout: Option<Flyout>,
 }
 
@@ -193,31 +187,31 @@ impl MastikApp {
     /// The member a slot shows: the armed tool when it is one, else the last picked.
     pub(crate) fn rail_shown(&self, group: Group) -> Member {
         match group {
-            Group::Select if self.lasso => Member::Lasso,
+            Group::Select if self.switches.lasso => Member::Lasso,
             Group::Select => Member::Pointer,
             Group::Frame => match self.tool {
                 Tool::Frame => Member::Frame,
                 Tool::Slice => Member::Slice,
-                _ if self.rail.slice => Member::Slice,
+                _ if self.switches.rail_slice => Member::Slice,
                 _ => Member::Frame,
             },
             Group::Line => match self.tool {
                 Tool::Line => Member::Line,
                 Tool::Spiral => Member::Spiral,
                 Tool::Arc => Member::Arc,
-                _ => self.rail.line,
+                _ => self.switches.rail_line,
             },
             // The pen armed inside a node edit is the pen, whatever was last picked.
             Group::Pen if self.pen_bias || self.tool == Tool::Pen => Member::Pen,
-            Group::Pen if self.tool == Tool::Pencil || self.rail.pencil => Member::Pencil,
+            Group::Pen if self.tool == Tool::Pencil || self.switches.rail_pencil => Member::Pencil,
             Group::Pen => Member::Pen,
             Group::Builder => match self.tool {
                 Tool::ShapeBuilder => Member::ShapeBuilder,
                 Tool::Knife => Member::Knife,
-                _ if self.rail.knife => Member::Knife,
+                _ if self.switches.rail_knife => Member::Knife,
                 _ => Member::ShapeBuilder,
             },
-            Group::Chart => Member::Chart(self.rail.chart),
+            Group::Chart => Member::Chart(self.switches.rail_chart),
         }
     }
 
@@ -230,10 +224,10 @@ impl MastikApp {
     /// Whether the canvas is armed with `member`.
     fn rail_armed(&self, member: Member) -> bool {
         match member {
-            Member::Pointer => self.tool == Tool::Select && !self.lasso,
-            Member::Lasso => self.tool == Tool::Select && self.lasso,
+            Member::Pointer => self.tool == Tool::Select && !self.switches.lasso,
+            Member::Lasso => self.tool == Tool::Select && self.switches.lasso,
             Member::Pen => self.tool == Tool::Pen || self.pen_bias,
-            Member::Chart(kind) => self.tool == Tool::Chart && self.rail.chart == kind,
+            Member::Chart(kind) => self.tool == Tool::Chart && self.switches.rail_chart == kind,
             m => m.tool() == Some(self.tool),
         }
     }
@@ -247,13 +241,13 @@ impl MastikApp {
         let Some(tool) = member.tool() else {
             self.choose_tool(Tool::Select);
             let lasso = member == Member::Lasso;
-            if self.lasso != lasso {
+            if self.switches.lasso != lasso {
                 self.set_view_switch(ViewSwitch::Lasso, lasso);
             }
             return;
         };
         if let Member::Chart(kind) = member {
-            self.rail.chart = kind;
+            self.switches.rail_chart = kind;
         }
         self.choose_tool(tool);
     }
@@ -262,15 +256,15 @@ impl MastikApp {
     /// letter or the palette.
     pub(crate) fn remember_rail_pick(&mut self, tool: Tool) {
         match tool {
-            Tool::Frame => self.rail.slice = false,
-            Tool::Slice => self.rail.slice = true,
-            Tool::Line => self.rail.line = Member::Line,
-            Tool::Spiral => self.rail.line = Member::Spiral,
-            Tool::Arc => self.rail.line = Member::Arc,
-            Tool::Pen => self.rail.pencil = false,
-            Tool::Pencil => self.rail.pencil = true,
-            Tool::ShapeBuilder => self.rail.knife = false,
-            Tool::Knife => self.rail.knife = true,
+            Tool::Frame => self.switches.rail_slice = false,
+            Tool::Slice => self.switches.rail_slice = true,
+            Tool::Line => self.switches.rail_line = Member::Line,
+            Tool::Spiral => self.switches.rail_line = Member::Spiral,
+            Tool::Arc => self.switches.rail_line = Member::Arc,
+            Tool::Pen => self.switches.rail_pencil = false,
+            Tool::Pencil => self.switches.rail_pencil = true,
+            Tool::ShapeBuilder => self.switches.rail_knife = false,
+            Tool::Knife => self.switches.rail_knife = true,
             _ => {}
         }
     }
@@ -524,7 +518,10 @@ mod tests {
     fn a_held_press_opens_the_row_and_a_release_over_a_member_picks_it() {
         let mut rig = Rig::new(Group::Select);
         rig.app.choose_tool(Tool::Rect);
-        assert!(!rig.app.lasso, "the fixture starts on a box marquee");
+        assert!(
+            !rig.app.switches.lasso,
+            "the fixture starts on a box marquee"
+        );
         let at = rig.slot.center();
         rig.frame(1.0, vec![egui::Event::PointerMoved(at), press(at, true)]);
         rig.frame(1.0 + HOLD_S / 2.0, Vec::new());
@@ -553,7 +550,7 @@ mod tests {
         rig.frame(3.6, vec![egui::Event::PointerMoved(lasso)]);
         rig.frame(3.7, vec![press(lasso, false)]);
         assert_eq!(rig.app.tool, Tool::Select);
-        assert!(rig.app.lasso, "the release picked the lasso");
+        assert!(rig.app.switches.lasso, "the release picked the lasso");
         assert!(rig.app.rail.flyout.is_none());
         assert_eq!(rig.app.rail_shown(Group::Select), Member::Lasso);
     }
@@ -641,16 +638,16 @@ mod tests {
         rig.app
             .dispatch(&ctx, Action::ToggleView(ViewSwitch::Lasso));
         assert_eq!(rig.app.tool, Tool::Select, "`Q` arms Select");
-        assert!(rig.app.lasso);
+        assert!(rig.app.switches.lasso);
 
         rig.app.dispatch(&ctx, Action::ChooseTool(Tool::Select));
-        assert!(!rig.app.lasso, "`V` turns the lasso off");
+        assert!(!rig.app.switches.lasso, "`V` turns the lasso off");
 
         rig.app.tool = Tool::Node;
         rig.app
             .dispatch(&ctx, Action::ToggleView(ViewSwitch::Lasso));
         assert_eq!(rig.app.tool, Tool::Node, "the node tool keeps its marquee");
-        assert!(rig.app.lasso);
+        assert!(rig.app.switches.lasso);
     }
 
     /// The line slot holds three: its row opens with all three, `Shift+L` arms the

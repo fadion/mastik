@@ -6,8 +6,8 @@ scoped, copied, drawn and inspected, and the canvas's press-priority ladder. Sna
 
 ## 9.4 Rulers
 
-- Two 20pt bars, view state (`MastikApp::show_rulers`, on by default, `Shift+R`, *View ▸ Show
-  rulers*). Every reader asks `MastikApp::rulers_on()` (`show_rulers` alone; focus mode keeps the
+- Two 20pt bars, view state (`MastikApp::switches.rulers`, on by default, `Shift+R`, *View ▸ Show
+  rulers*). Every reader asks `MastikApp::rulers_on()` (`switches.rulers` alone; focus mode keeps the
   bars), so hit test and paint agree.
 - **Selection band**: a tinted `accent_900()` band spans the selection's world extent on each bar's
   axis, its two end coordinates in `accent_200()`, read through the preview layer. A tick number under a
@@ -32,7 +32,7 @@ scoped, copied, drawn and inspected, and the canvas's press-priority ladder. Sna
 
 | Switch | Chord | Predicate |
 | --- | --- | --- |
-| Show guides | `Ctrl+;` | `guides_on()` = `show_guides` (focus mode does **not** hide guides) |
+| Show guides | `Ctrl+;` | `guides_on()` = `switches.guides` (focus mode does **not** hide guides) |
 | Lock guides | `Ctrl+Alt+;` | `guides_pickable()` = `guides_on() && !lock_guides` |
 
 - `guide_lines()` is empty when guides are off (no snapping to invisible lines).

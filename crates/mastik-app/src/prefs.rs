@@ -51,23 +51,45 @@ pub struct ExportPreset {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ViewPrefs {
+    /// Whether the rulers are showing (Shift+R).
     pub rulers: bool,
+    /// Whether the guides are showing — *View ▸ Show guides*, `Ctrl+;`. Every reader goes
+    /// through `MastikApp::guides_on` so hit test and paint agree.
     pub guides: bool,
+    /// Whether the guides are locked — *View ▸ Lock guides*, `Ctrl+Alt+;`. A workspace
+    /// switch rather than per guide; locked means not selectable at all
+    /// (`MastikApp::guide_at`).
     pub lock_guides: bool,
+    /// The pixel grid's own switch — *View ▸ Show grid*. Necessary, not sufficient: the
+    /// grid also needs enough magnification (`grid::VISIBLE_AT_ZOOM`).
     pub grid: bool,
+    /// The layout grids' workspace switch — *View ▸ Show layout grid*: the outermost of
+    /// three gates (with each grid's eye and `shown_visible`). A drag snaps only to the
+    /// grids it shows (`layout_grid_lines`), so hiding them also stops that.
     pub layout_grids: bool,
+    /// *View ▸ Show layers*: whether the left pane is on screen.
     pub layers: bool,
+    /// *View ▸ Show history*: the History section at the layers pane's foot.
     pub history: bool,
+    /// *View ▸ Show minimap*: the map card at the canvas's bottom left. Focus mode keeps
+    /// it; present mode, which draws nothing but the page, hides it.
     pub minimap: bool,
     /// The size preview card, which takes the minimap's corner while it shows.
     pub size_preview: bool,
+    /// *View ▸ Show toolbar*: whether the tool rail is on screen.
     pub toolbar: bool,
+    /// *View ▸ Show messages*: whether the floating status bar reports what just
+    /// happened. With it off, a message is still written and read by nothing.
     pub status: bool,
+    /// The *Snap* menu's toggles, read only by `MastikApp::snapping`.
     pub snap_shapes: bool,
     pub snap_guides: bool,
     pub snap_grid: bool,
+    /// Text baselines: its own switch, since every line of copy in view is a candidate
+    /// and that is far more magnetism than the other three.
     pub snap_baselines: bool,
-    /// The marquee's shape: a lasso when on, a box when off.
+    /// The marquee's shape: a lasso when on, a box when off, for Select and the Node
+    /// tool alike (`crate::lasso`).
     pub lasso: bool,
     /// The ask-the-assistant button over the selection (*View ▸ Show ask
     /// assistant*).

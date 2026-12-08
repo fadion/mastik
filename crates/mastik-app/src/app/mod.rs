@@ -1121,15 +1121,9 @@ pub struct MastikApp {
     pub(crate) multi_transform_drag: Option<(crate::panels::MultiField, f64)>,
     /// The drawn canvas cursors, rasterized once (`cursor.rs`).
     pub(crate) cursors: Cursors,
-    /// Whether the rulers are showing (Shift+R). View state; on by default.
-    pub(crate) show_rulers: bool,
-    /// Whether the guides are showing — *View ▸ Show guides*, `Ctrl+;`. Every reader goes
-    /// through [`MastikApp::guides_on`] so hit test and paint agree.
-    pub(crate) show_guides: bool,
-    /// Whether the guides are locked — *View ▸ Lock guides*, `Ctrl+Alt+;`. A workspace
-    /// switch rather than per guide; locked means not selectable at all
-    /// ([`MastikApp::guide_at`]). Off by default.
-    pub(crate) lock_guides: bool,
+    /// The View and Snap menus' persisted switches and the tool rail's slots, as
+    /// `prefs.view` keeps them ([`Self::remember_view_switches`]).
+    pub(crate) switches: crate::prefs::ViewPrefs,
     /// The guides being edited from the inspector, as whole guides: the preview half of
     /// the valve for state the renderer never sees ([`MastikApp::shown_guide`]). A list,
     /// because an edit reaches every selected guide.
@@ -1247,14 +1241,6 @@ pub struct MastikApp {
     /// Where the secondary press that may open a menu landed (§0 R1): egui has forgotten
     /// the press by the time `secondary_clicked` fires on release.
     pub(crate) secondary_press: Option<egui::Pos2>,
-    /// The pixel grid's own switch — *View ▸ Show grid*. Necessary, not sufficient: the
-    /// grid also needs enough magnification (`grid::VISIBLE_AT_ZOOM`).
-    pub(crate) show_grid: bool,
-    /// The layout grids' workspace switch — *View ▸ Show layout grid*: the outermost of
-    /// three gates (with each grid's eye and `shown_visible`). A drag snaps only to the
-    /// grids it shows (`layout_grid_lines`), so hiding them also stops that. Kept in
-    /// `prefs.view`.
-    pub(crate) show_layout_grids: bool,
     /// *View ▸ Outline mode*: the artwork as hairlines (`RenderOverrides::set_outline`,
     /// installed by `draw_canvas`). Not a preference: a launch into it would look
     /// like a broken document.
@@ -1283,30 +1269,8 @@ pub struct MastikApp {
     /// that said so: the canvas holds it at its poster only while the card
     /// keeps saying it, so a card that goes mid-scrub cannot leave it stopped.
     pub(crate) poster_hold: Option<(ImageId, u64)>,
-    /// *View ▸ Show layers* and *Show toolbar*: whether the left pane and the tool rail
-    /// are on screen.
-    pub(crate) show_layers: bool,
-    /// *View ▸ Show history*: the History section at the layers pane's foot.
-    pub(crate) show_history: bool,
-    /// *View ▸ Show minimap*: the map card at the canvas's bottom left. Focus mode keeps
-    /// it; present mode, which draws nothing but the page, hides it.
-    pub(crate) show_minimap: bool,
     /// The minimap's drag and remembered shape (`minimap.rs`).
     pub(crate) minimap: crate::minimap::Minimap,
-    /// *View ▸ Panels ▸ Size preview*: the size card in the minimap's corner, which
-    /// hides the minimap while it shows. Focus mode keeps it; present mode hides it.
-    pub(crate) show_size_preview: bool,
-    /// *View ▸ Show ask assistant*: the ask button over the selection. An
-    /// attached layer's lit button shows either way.
-    pub(crate) show_ask: bool,
-    /// *View ▸ Show assistant scope*: the scope button beside a selected top-level
-    /// frame's ask button. The scoped frame's lit button shows either way.
-    pub(crate) show_scope: bool,
-    /// *View ▸ Show dimension badge*: the width × height pill under the selection.
-    pub(crate) show_size_badge: bool,
-    /// *View ▸ Show annotations*: every annotated layer's mark; off, only the
-    /// hovered or selected layer's.
-    pub(crate) show_annotations: bool,
     /// The size preview's pin, renders and textures (`size_preview.rs`).
     pub(crate) size_preview: crate::size_preview::SizePreview,
     /// *Tools ▸ Check contrast*, while it is on (`contrast.rs`). View state: a
@@ -1355,10 +1319,6 @@ pub struct MastikApp {
     /// The path edit's own mirror switch and the path it belongs to; another
     /// path's edit starts with it off (`MastikApp::mirror`).
     pub(crate) edit_mirror: Option<(NodeId, crate::mirror::Mirror)>,
-    pub(crate) show_toolbar: bool,
-    /// *View ▸ Show messages*: whether the floating status bar reports what just
-    /// happened. With it off, a message is still written and read by nothing.
-    pub(crate) show_status: bool,
     /// *View ▸ Focus mode*: the panels hidden while the canvas and its overlays keep
     /// working. Escape comes back. Overrides `Rulers`, `Layers` and `Toolbar` without
     /// changing them, so leaving restores the user's workspace.
@@ -1379,17 +1339,7 @@ pub struct MastikApp {
     /// is on, weighed once per revision and selection rather than each frame of the
     /// drag (`MastikApp::visual_snap_centres`).
     pub(crate) visual_snap: std::cell::RefCell<Option<crate::canvas::VisualMarks>>,
-    /// The four *Snap* menu toggles, read only by [`MastikApp::snapping`].
-    pub(crate) snap_shapes: bool,
-    pub(crate) snap_guides: bool,
-    pub(crate) snap_grid: bool,
-    /// Text baselines: its own switch, since every line of copy in view is a candidate
-    /// and that is far more magnetism than the other three. On by default.
-    pub(crate) snap_baselines: bool,
-    /// The marquee draws a loop rather than a box (`crate::lasso`), for Select and
-    /// the Node tool alike. Remembered with the view switches.
-    pub(crate) lasso: bool,
-    /// The tool rail's grouped slots: what each shows, and the open members' row.
+    /// The tool rail's open members' row; what each slot shows is in [`Self::switches`].
     pub(crate) rail: crate::rail::Rail,
 }
 
@@ -1920,8 +1870,6 @@ impl MastikApp {
             cards_shown: Vec::new(),
             cards_seen: std::collections::BTreeSet::new(),
             secondary_press: None,
-            show_grid: view.grid,
-            show_layout_grids: view.layout_grids,
             outline_view: false,
             peeking: false,
             peek_key: None,
@@ -1930,15 +1878,7 @@ impl MastikApp {
             pixel_preview: false,
             pause_animations: false,
             poster_hold: None,
-            show_layers: view.layers,
-            show_history: view.history,
-            show_minimap: view.minimap,
             minimap: Default::default(),
-            show_size_preview: view.size_preview,
-            show_ask: view.ask_assistant,
-            show_scope: view.assistant_scope,
-            show_size_badge: view.size_badge,
-            show_annotations: view.annotations,
             size_preview: Default::default(),
             contrast: None,
             vision: None,
@@ -1960,27 +1900,13 @@ impl MastikApp {
             mirror_open: false,
             mirror_grips: Default::default(),
             edit_mirror: None,
-            show_toolbar: view.toolbar,
-            show_status: view.status,
             focus: false,
             // Off: a marker on every selection would be permanent chrome.
             show_pivot: false,
             align_visual: false,
             visual_marks: None,
             visual_snap: Default::default(),
-            snap_shapes: view.snap_shapes,
-            snap_guides: view.snap_guides,
-            snap_grid: view.snap_grid,
-            snap_baselines: view.snap_baselines,
-            lasso: view.lasso,
-            rail: crate::rail::Rail {
-                slice: view.rail_slice,
-                line: view.rail_line,
-                pencil: view.rail_pencil,
-                knife: view.rail_knife,
-                chart: view.rail_chart,
-                flyout: None,
-            },
+            rail: crate::rail::Rail { flyout: None },
             clones: None,
             entered_group: None,
             gesture_cancelled: false,
@@ -2015,9 +1941,7 @@ impl MastikApp {
             char_hex: None,
             multi_transform_drag: None,
             cursors: Cursors::default(),
-            show_rulers: view.rulers,
-            show_guides: view.guides,
-            lock_guides: view.lock_guides,
+            switches: view,
             guide_previews: Vec::new(),
             var_cell_preview: None,
             // `MastikApp::open_at_launch` overrides it; headless tests start here.
@@ -2608,7 +2532,7 @@ impl MastikApp {
         let Some(name) = self.session.doc.get(*id).map(|n| n.name().to_string()) else {
             return;
         };
-        self.show_layers = true;
+        self.switches.layers = true;
         if self.prefs.layers_folded {
             self.prefs.layers_folded = false;
             self.prefs.save();
@@ -4122,35 +4046,8 @@ impl MastikApp {
     /// [`Self::set_view_switch`]: a guide pulled out of a ruler turns guides on, and a
     /// door shows the layers panel.
     fn remember_view_switches(&mut self) {
-        let now = crate::prefs::ViewPrefs {
-            rulers: self.show_rulers,
-            guides: self.show_guides,
-            lock_guides: self.lock_guides,
-            grid: self.show_grid,
-            layout_grids: self.show_layout_grids,
-            layers: self.show_layers,
-            history: self.show_history,
-            minimap: self.show_minimap,
-            size_preview: self.show_size_preview,
-            toolbar: self.show_toolbar,
-            status: self.show_status,
-            snap_shapes: self.snap_shapes,
-            snap_guides: self.snap_guides,
-            snap_grid: self.snap_grid,
-            snap_baselines: self.snap_baselines,
-            lasso: self.lasso,
-            ask_assistant: self.show_ask,
-            assistant_scope: self.show_scope,
-            size_badge: self.show_size_badge,
-            annotations: self.show_annotations,
-            rail_slice: self.rail.slice,
-            rail_line: self.rail.line,
-            rail_pencil: self.rail.pencil,
-            rail_knife: self.rail.knife,
-            rail_chart: self.rail.chart,
-        };
-        if now != self.prefs.view {
-            self.prefs.view = now;
+        if self.switches != self.prefs.view {
+            self.prefs.view = self.switches;
             self.prefs.save();
         }
     }
@@ -4158,30 +4055,30 @@ impl MastikApp {
     /// Read a workspace switch; the menus tick their rows from here.
     pub(crate) fn view_switch(&self, sw: ViewSwitch) -> bool {
         match sw {
-            ViewSwitch::Rulers => self.show_rulers,
-            ViewSwitch::Guides => self.show_guides,
-            ViewSwitch::GuideLock => self.lock_guides,
-            ViewSwitch::Grid => self.show_grid,
-            ViewSwitch::LayoutGrid => self.show_layout_grids,
+            ViewSwitch::Rulers => self.switches.rulers,
+            ViewSwitch::Guides => self.switches.guides,
+            ViewSwitch::GuideLock => self.switches.lock_guides,
+            ViewSwitch::Grid => self.switches.grid,
+            ViewSwitch::LayoutGrid => self.switches.layout_grids,
             ViewSwitch::Outline => self.outline_view,
             ViewSwitch::PixelPreview => self.pixel_preview,
             ViewSwitch::PauseAnimations => self.pause_animations,
-            ViewSwitch::Layers => self.show_layers,
-            ViewSwitch::History => self.show_history,
-            ViewSwitch::Minimap => self.show_minimap,
-            ViewSwitch::SizePreview => self.show_size_preview,
-            ViewSwitch::AskAssistant => self.show_ask,
-            ViewSwitch::AssistantScope => self.show_scope,
-            ViewSwitch::SizeBadge => self.show_size_badge,
-            ViewSwitch::Annotations => self.show_annotations,
-            ViewSwitch::Toolbar => self.show_toolbar,
-            ViewSwitch::StatusMessages => self.show_status,
+            ViewSwitch::Layers => self.switches.layers,
+            ViewSwitch::History => self.switches.history,
+            ViewSwitch::Minimap => self.switches.minimap,
+            ViewSwitch::SizePreview => self.switches.size_preview,
+            ViewSwitch::AskAssistant => self.switches.ask_assistant,
+            ViewSwitch::AssistantScope => self.switches.assistant_scope,
+            ViewSwitch::SizeBadge => self.switches.size_badge,
+            ViewSwitch::Annotations => self.switches.annotations,
+            ViewSwitch::Toolbar => self.switches.toolbar,
+            ViewSwitch::StatusMessages => self.switches.status,
             ViewSwitch::Focus => self.focus,
-            ViewSwitch::SnapShapes => self.snap_shapes,
-            ViewSwitch::SnapGuides => self.snap_guides,
-            ViewSwitch::SnapGrid => self.snap_grid,
-            ViewSwitch::SnapBaselines => self.snap_baselines,
-            ViewSwitch::Lasso => self.lasso,
+            ViewSwitch::SnapShapes => self.switches.snap_shapes,
+            ViewSwitch::SnapGuides => self.switches.snap_guides,
+            ViewSwitch::SnapGrid => self.switches.snap_grid,
+            ViewSwitch::SnapBaselines => self.switches.snap_baselines,
+            ViewSwitch::Lasso => self.switches.lasso,
             ViewSwitch::Private => self.prefs.private,
             ViewSwitch::AlignVisual => self.align_visual,
             ViewSwitch::Combs => self.combs_on(),
@@ -4193,14 +4090,14 @@ impl MastikApp {
     /// and focus mode report their own.
     pub(crate) fn set_view_switch(&mut self, sw: ViewSwitch, on: bool) {
         match sw {
-            ViewSwitch::Rulers => self.show_rulers = on,
-            ViewSwitch::Guides => self.show_guides = on,
+            ViewSwitch::Rulers => self.switches.rulers = on,
+            ViewSwitch::Guides => self.switches.guides = on,
             ViewSwitch::GuideLock => {
                 self.set_guides_locked(on);
                 return;
             }
-            ViewSwitch::Grid => self.show_grid = on,
-            ViewSwitch::LayoutGrid => self.show_layout_grids = on,
+            ViewSwitch::Grid => self.switches.grid = on,
+            ViewSwitch::LayoutGrid => self.switches.layout_grids = on,
             ViewSwitch::Outline => self.outline_view = on,
             ViewSwitch::PixelPreview => self.pixel_preview = on,
             ViewSwitch::PauseAnimations => {
@@ -4211,21 +4108,21 @@ impl MastikApp {
                     return;
                 }
             }
-            ViewSwitch::Layers => self.show_layers = on,
+            ViewSwitch::Layers => self.switches.layers = on,
             ViewSwitch::History => {
-                self.show_history = on;
+                self.switches.history = on;
                 // History lives in the layers pane, so showing it shows the pane.
-                self.show_layers |= on;
+                self.switches.layers |= on;
             }
-            ViewSwitch::Minimap => self.show_minimap = on,
-            ViewSwitch::SizePreview => self.show_size_preview = on,
-            ViewSwitch::AskAssistant => self.show_ask = on,
-            ViewSwitch::AssistantScope => self.show_scope = on,
-            ViewSwitch::SizeBadge => self.show_size_badge = on,
-            ViewSwitch::Annotations => self.show_annotations = on,
-            ViewSwitch::Toolbar => self.show_toolbar = on,
+            ViewSwitch::Minimap => self.switches.minimap = on,
+            ViewSwitch::SizePreview => self.switches.size_preview = on,
+            ViewSwitch::AskAssistant => self.switches.ask_assistant = on,
+            ViewSwitch::AssistantScope => self.switches.assistant_scope = on,
+            ViewSwitch::SizeBadge => self.switches.size_badge = on,
+            ViewSwitch::Annotations => self.switches.annotations = on,
+            ViewSwitch::Toolbar => self.switches.toolbar = on,
             ViewSwitch::StatusMessages => {
-                self.show_status = on;
+                self.switches.status = on;
                 // Off, the toast would go into the bar it just silenced.
                 if !on {
                     return;
@@ -4244,12 +4141,12 @@ impl MastikApp {
                 });
                 return;
             }
-            ViewSwitch::SnapShapes => self.snap_shapes = on,
-            ViewSwitch::SnapGuides => self.snap_guides = on,
-            ViewSwitch::SnapGrid => self.snap_grid = on,
-            ViewSwitch::SnapBaselines => self.snap_baselines = on,
+            ViewSwitch::SnapShapes => self.switches.snap_shapes = on,
+            ViewSwitch::SnapGuides => self.switches.snap_guides = on,
+            ViewSwitch::SnapGrid => self.switches.snap_grid = on,
+            ViewSwitch::SnapBaselines => self.switches.snap_baselines = on,
             ViewSwitch::Lasso => {
-                self.lasso = on;
+                self.switches.lasso = on;
                 // The marquee's shape is moot under a tool that draws no marquee.
                 if !matches!(self.tool, Tool::Select | Tool::Scale | Tool::Node) {
                     self.choose_tool(Tool::Select);
@@ -4318,7 +4215,7 @@ impl MastikApp {
     /// the guide selection (a locked guide is unselectable, so one left selected could
     /// never be picked up again) but never the user's layers.
     fn set_guides_locked(&mut self, on: bool) {
-        self.lock_guides = on;
+        self.switches.lock_guides = on;
         if on {
             self.session.selection.clear_guides();
         }
@@ -4461,7 +4358,7 @@ impl MastikApp {
     /// the rail, bottom-aligned with its own button; with the toolbar hidden, at
     /// the canvas's bottom-left.
     pub(crate) fn rail_popup_anchor(&self, button: egui::Rect) -> egui::Pos2 {
-        if button.is_finite() && self.show_toolbar {
+        if button.is_finite() && self.switches.toolbar {
             egui::pos2(button.right() + 8.0, button.bottom())
         } else {
             self.canvas_rect.left_bottom() + egui::vec2(8.0, -8.0)
@@ -4495,7 +4392,7 @@ impl MastikApp {
                 // sections above take the room it leaves, drawing nothing below it.
                 // Private mode hides it with the names its steps carry.
                 let private = crate::private::on();
-                let rest = match self.show_history && !private {
+                let rest = match self.switches.history && !private {
                     true => self.history_section(ui),
                     false => ui.max_rect(),
                 };
@@ -9633,11 +9530,11 @@ mod library_wiring_tests {
             "beside the menu, not over it"
         );
 
-        let before = app.show_minimap;
+        let before = app.switches.minimap;
         frame(&mut app, vec![egui::Event::PointerMoved(minimap)]);
         frame(&mut app, vec![press(minimap, true)]);
         frame(&mut app, vec![press(minimap, false)]);
-        assert_eq!(app.show_minimap, !before, "the click toggled the pane");
+        assert_eq!(app.switches.minimap, !before, "the click toggled the pane");
         assert_eq!(app.open_menu, TopMenu::View, "the menu stays open");
         let shapes = frame(&mut app, Vec::new());
         assert!(
@@ -9771,9 +9668,9 @@ mod library_wiring_tests {
         app.session.info("Reordered");
         assert_eq!(painted(&mut app), vec!["Reordered".to_string()]);
 
-        app.show_status = false;
+        app.switches.status = false;
         assert!(painted(&mut app).is_empty(), "the switch silences it");
-        app.show_status = true;
+        app.switches.status = true;
 
         let hold = crate::app::status_hold(app.session.status());
         app.session.status_mut().at =
@@ -13367,10 +13264,10 @@ mod view_prefs_tests {
         app.set_view_switch(ViewSwitch::SnapGrid, false);
         app.set_view_switch(ViewSwitch::Rulers, false);
         app.set_view_switch(ViewSwitch::Focus, true);
-        assert!(!app.show_minimap, "the minimap starts off");
+        assert!(!app.switches.minimap, "the minimap starts off");
         app.set_view_switch(ViewSwitch::Minimap, true);
         // A side door: pulling a guide out turns guides on without the switch.
-        app.show_guides = false;
+        app.switches.guides = false;
         let mut frame = eframe::Frame::_new_kittest();
         let _ = ctx.run_ui(Default::default(), |ui| {
             eframe::App::ui(&mut app, ui, &mut frame)
@@ -13383,9 +13280,12 @@ mod view_prefs_tests {
             FontService::inert(),
             app.prefs.clone(),
         );
-        assert!(!next.snap_grid && !next.show_rulers && !next.show_guides);
-        assert!(next.snap_shapes && next.show_layers, "the rest stay on");
-        assert!(next.show_minimap, "and the minimap stays on");
+        assert!(!next.switches.snap_grid && !next.switches.rulers && !next.switches.guides);
+        assert!(
+            next.switches.snap_shapes && next.switches.layers,
+            "the rest stay on"
+        );
+        assert!(next.switches.minimap, "and the minimap stays on");
         assert!(!next.focus, "a launch never opens in focus mode");
     }
 }

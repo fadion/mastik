@@ -553,7 +553,7 @@ mod tests {
         theme::install(ctx);
         let (mut app, card) = app_with_card(ctx);
         app.view = crate::app::View::Editor;
-        app.show_history = true;
+        app.switches.history = true;
         (app, card)
     }
 

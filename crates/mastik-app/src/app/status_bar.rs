@@ -86,7 +86,7 @@ impl MastikApp {
         let running = (!library).then(|| self.running_said()).flatten();
         let age = status.at.elapsed().as_secs_f32();
         let hold = status_hold(status).as_secs_f32();
-        let message = self.show_status && !status.text.is_empty() && age < hold;
+        let message = self.switches.status && !status.text.is_empty() && age < hold;
         if !moded && !message && exporting.is_none() && running.is_none() {
             return None;
         }

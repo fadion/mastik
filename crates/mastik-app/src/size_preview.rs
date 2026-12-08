@@ -246,7 +246,7 @@ impl MastikApp {
     /// How far right the status bar moves to clear the size preview: nothing while
     /// it is off.
     pub(crate) fn size_preview_clearance(&self) -> Option<f32> {
-        match (self.show_size_preview, self.size_preview.card) {
+        match (self.switches.size_preview, self.size_preview.card) {
             (true, Some(card)) if self.canvas_rect.is_positive() => Some(card.width() + GAP),
             (true, None) if self.canvas_rect.is_positive() => Some(MIN_INNER_W + PAD * 2.0 + GAP),
             _ => None,
@@ -406,7 +406,7 @@ impl MastikApp {
     /// is last frame's when this runs before the canvas, as the minimap is.
     pub(crate) fn size_preview_ui(&mut self, ctx: &egui::Context) {
         let canvas = self.canvas_rect;
-        if !self.show_size_preview || !canvas.is_positive() {
+        if !self.switches.size_preview || !canvas.is_positive() {
             self.size_preview.menu = false;
             self.size_preview.card = None;
             // What changes while hidden is not seen happen, so no heir is read
@@ -839,8 +839,8 @@ mod tests {
         let page = app.session.doc.first_page();
         let frame = app.session.doc.get(page).expect("the page").children()[0];
         app.session.selection.set_one(frame);
-        app.show_size_preview = true;
-        app.show_minimap = true;
+        app.switches.size_preview = true;
+        app.switches.minimap = true;
         pass(ctx, &mut app, Vec::new());
         settle(ctx, &mut app);
         (app, frame)
@@ -882,7 +882,7 @@ mod tests {
         );
         let card = app.size_preview.card.expect("the card is up");
         assert_eq!(app.minimap_clearance(), card.width() + GAP);
-        assert!(app.show_minimap, "hidden, not switched off");
+        assert!(app.switches.minimap, "hidden, not switched off");
     }
 
     /// With pixels on, a tile is exactly N pixels on a 2× display; off, it is the
@@ -909,10 +909,10 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_preview(&ctx);
         assert!(app.size_preview.taken.is_some(), "the fixture rendered");
-        app.show_size_preview = false;
+        app.switches.size_preview = false;
         pass(&ctx, &mut app, Vec::new());
         assert!(app.size_preview.taken.is_none(), "hidden");
-        app.show_size_preview = true;
+        app.switches.size_preview = true;
         let copy = (app.session.doc.clone(), app.session.resolved.clone());
         let stamp = [app.session.revision(), app.session.shaped()];
         app.size_preview.taken = Some((stamp, Arc::new(copy)));

@@ -705,7 +705,7 @@ impl MastikApp {
         ppp: f32,
         offset: egui::Vec2,
     ) {
-        if !self.snap_baselines {
+        if !self.switches.snap_baselines {
             return;
         }
         let stroke = egui::Stroke::new(1.0, color::SELECT_DIM);
@@ -927,7 +927,7 @@ impl MastikApp {
 
         // An outer gate, never a write to each `LayoutGrid::visible`, so turning
         // it back on restores every eye.
-        if !self.show_layout_grids {
+        if !self.switches.layout_grids {
             return;
         }
         for id in self.artboards() {
@@ -1984,7 +1984,7 @@ impl MastikApp {
                 let _ = self.draw_create_badge(ui, painter, rect, ppp, resp);
             } else if armed {
                 let _ = self.origin_fields(ui, rect, ppp);
-            } else if self.show_size_badge {
+            } else if self.switches.size_badge {
                 let _ = self.draw_size_badge(painter, rect, ppp, offset);
             }
         }

@@ -397,7 +397,7 @@ impl MastikApp {
                     mode: MarqueeMode::from_modifiers(shift, alt),
                     base: Box::new(self.session.selection.clone()),
                     points: Some(Box::new(self.points.clone())),
-                    lasso: self.lasso.then(|| vec![world]),
+                    lasso: self.switches.lasso.then(|| vec![world]),
                 };
             }
         }
@@ -743,7 +743,7 @@ impl MastikApp {
         // A mirrored path's images move too.
         let moving = self.with_mirrored_points(id, &self.subject_points(id));
         let mut s = self.point_snapping(&[id], Some((id, &moving)), want);
-        if self.snap_shapes
+        if self.switches.snap_shapes
             && let Some(at) = grabbed
             && let Some((_, subpaths)) = self.edited_subpaths(id)
         {

@@ -58,7 +58,7 @@ impl MastikApp {
     /// Whether the grid should be on screen: switched on, and magnified enough
     /// to be legible.
     pub(crate) fn grid_visible(&self) -> bool {
-        self.show_grid && self.session.camera.zoom >= VISIBLE_AT_ZOOM
+        self.switches.grid && self.session.camera.zoom >= VISIBLE_AT_ZOOM
     }
 
     /// Where the grid falls on the canvas texture drawn across `rect`, or `None`
@@ -228,7 +228,7 @@ mod tests {
     fn the_lattice_picks_the_pixels_the_snapped_lines_did() {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
-        app.show_grid = true;
+        app.switches.grid = true;
         let (mut compared, mut ties) = (0usize, 0usize);
         for zoom in [8.0, 8.5, 9.3, 12.0, 16.0, 23.7, 32.0, 47.25, 64.0] {
             for centre in [
@@ -242,7 +242,7 @@ mod tests {
                         for rulers in [false, true] {
                             app.session.camera.zoom = zoom;
                             app.session.camera.center = Point::new(centre.0, centre.1);
-                            app.show_rulers = rulers;
+                            app.switches.rulers = rulers;
                             let rect = egui::Rect::from_min_size(
                                 egui::pos2(left, top),
                                 egui::vec2(400.0, 300.0),
@@ -323,8 +323,8 @@ mod tests {
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
-        app.show_grid = true;
-        app.show_rulers = false;
+        app.switches.grid = true;
+        app.switches.rulers = false;
         app.session.camera.zoom = 16.0;
         assert!(app.prefs.canvas.grid_adaptive, "fixture: on by default");
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 300.0));
@@ -358,8 +358,8 @@ mod tests {
     fn the_egui_lines_draw_in_the_settings_ink() {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
-        app.show_grid = true;
-        app.show_rulers = false;
+        app.switches.grid = true;
+        app.switches.rulers = false;
         app.session.camera.zoom = 16.0;
         app.prefs.canvas.grid_adaptive = false;
         app.prefs.canvas.grid_ink = mastik_core::peniko::Color::from_rgba8(217, 70, 143, 128);
@@ -370,7 +370,7 @@ mod tests {
         );
     }
 
-    /// Both sides of the threshold are asserted, with `show_grid = false` at each: the
+    /// Both sides of the threshold are asserted, with `switches.grid = false` at each: the
     /// switch and the threshold are separate reasons to be off.
     ///
     /// flip: `>=` → `>` in `grid_visible` → fails at exactly 8.0; `&&` → `||` →
@@ -381,14 +381,14 @@ mod tests {
         let mut app = MastikApp::headless(&ctx);
         for (zoom, want) in [(7.99, false), (VISIBLE_AT_ZOOM, true), (8.01, true)] {
             app.session.camera.zoom = zoom;
-            app.show_grid = true;
+            app.switches.grid = true;
             assert_eq!(
                 app.grid_visible(),
                 want,
                 "at {zoom}× the grid should be {}",
                 if want { "on" } else { "off" }
             );
-            app.show_grid = false;
+            app.switches.grid = false;
             assert!(
                 !app.grid_visible(),
                 "at {zoom}×, switched off is off — the threshold is not the only reason"
@@ -405,12 +405,12 @@ mod tests {
     fn the_lattice_does_not_run_under_the_ruler_bars() {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
-        app.show_grid = true;
+        app.switches.grid = true;
         app.session.camera.zoom = 16.0;
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 300.0));
         let ppp = 1.0;
 
-        app.show_rulers = false;
+        app.switches.rulers = false;
         let without = grid_lines(&app, &ctx, rect, ppp);
         assert!(
             without.len() > 8,
@@ -418,7 +418,7 @@ mod tests {
             without.len()
         );
 
-        app.show_rulers = true;
+        app.switches.rulers = true;
         let with = grid_lines(&app, &ctx, rect, ppp);
         let vertical_left = |v: &[[egui::Pos2; 2]]| {
             v.iter()
@@ -456,8 +456,8 @@ mod tests {
     fn a_cell_is_one_world_unit_and_wide_enough_to_read_at_the_threshold() {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
-        app.show_grid = true;
-        app.show_rulers = false;
+        app.switches.grid = true;
+        app.switches.rulers = false;
         app.session.camera.zoom = VISIBLE_AT_ZOOM;
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 300.0));
         for ppp in [1.0f32, 1.25, 1.5, 2.0] {
@@ -494,8 +494,8 @@ mod tests {
     fn an_egui_grid_line_covers_one_whole_device_pixel() {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
-        app.show_grid = true;
-        app.show_rulers = false;
+        app.switches.grid = true;
+        app.switches.rulers = false;
         app.session.camera.zoom = 9.3;
         app.session.camera.center = Point::new(100.37, -40.81);
         for ppp in [1.0f32, 1.25, 1.5, 1.75, 2.0, 3.0] {

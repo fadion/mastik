@@ -9,7 +9,7 @@ impl MastikApp {
     /// A world point rounded to the pixel grid, when the grid is on, so a shape is
     /// born on whole pixels. Only the grid, not alignment snapping.
     pub(crate) fn pixel_point(&self, world: Point) -> Point {
-        if !self.snap_grid {
+        if !self.switches.snap_grid {
             return world;
         }
         Point::new(world.x.round(), world.y.round())
@@ -64,7 +64,7 @@ impl MastikApp {
         let angle = (d.y.atan2(d.x) / OCTANT).round() * OCTANT;
         let step = Vec2::new(angle.cos().round(), angle.sin().round());
         let mut t = d.dot(step) / step.dot(step);
-        if self.snap_grid {
+        if self.switches.snap_grid {
             t = t.round();
         }
         start + step * t
@@ -101,7 +101,7 @@ impl MastikApp {
     /// tangent and perpendicular snaps are drawn from there.
     fn line_end_snap(&self, id: NodeId, other: Point, world: Point) -> snap::PointSnap {
         let mut s = self.point_snapping(&[id], None, world);
-        if self.snap_shapes {
+        if self.switches.snap_shapes {
             s.outlines.from.push(other);
         }
         snap::snap_point(world, (true, true), &s)
@@ -300,7 +300,7 @@ impl MastikApp {
                 start,
                 corner,
                 mastik_core::chart::starting_ground(&self.session.doc, parent),
-                mastik_core::chart::Chart::sample(self.rail.chart),
+                mastik_core::chart::Chart::sample(self.switches.rail_chart),
             ),
             Tool::Slice => tools::create_slice(id, parent, index, parent_world, start, corner),
             Tool::Rect => {

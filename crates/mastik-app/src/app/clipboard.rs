@@ -401,7 +401,7 @@ impl MastikApp {
     /// Make `ids` the selection, honouring the guide lock: locked guides are
     /// unselectable (`MastikApp::guide_at`), so a fresh copy is not selected.
     pub(super) fn select_pasted_guides(&mut self, ids: Vec<GuideId>) {
-        if self.lock_guides {
+        if self.switches.lock_guides {
             return;
         }
         self.session.selection.clear();
@@ -1406,7 +1406,7 @@ mod guide_copy_tests {
 
         for locked in [true, false] {
             let mut app = MastikApp::headless(&ctx);
-            app.lock_guides = locked;
+            app.switches.lock_guides = locked;
             let mut ids = IdSource::new(0x6C0C);
             app.clipboard.guides = Some(
                 [40.0, 90.0, 150.0]

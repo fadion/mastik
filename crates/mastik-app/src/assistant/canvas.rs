@@ -125,7 +125,7 @@ impl MastikApp {
         }
         let ppp = ctx.pixels_per_point();
         let screen = ctx.input(|i| i.content_rect());
-        let unlit = (self.show_ask && !self.selection_attached())
+        let unlit = (self.switches.ask_assistant && !self.selection_attached())
             .then(|| self.selection_bounds())
             .flatten()
             .map(|b| self.ask_button_place(self.screen_rect(b, ppp), screen, ASK))
@@ -176,8 +176,8 @@ impl MastikApp {
         {
             out.push(b);
         }
-        if self.show_ask
-            && self.show_scope
+        if self.switches.ask_assistant
+            && self.switches.assistant_scope
             && let Some(id) = self.scope_candidate().filter(|id| Some(*id) != scoped)
             && let Some(b) = self.scope_button(id, false, ppp, screen, &out)
         {
@@ -398,7 +398,7 @@ pub(crate) mod tests {
 
         app.ask_button_clicked(AskKind::Ask);
         assert_eq!(app.assistant.chips.len(), 1, "a click attaches");
-        app.show_ask = false;
+        app.switches.ask_assistant = false;
         let shown = buttons(&ctx, &app);
         assert_eq!(
             shown.iter().map(|b| b.0.clone()).collect::<Vec<_>>(),
@@ -559,7 +559,7 @@ pub(crate) mod tests {
 
     /// *View ▸ Show assistant scope* off hides the unlit scope button and leaves
     /// the ask button.
-    /// flip: `ask_buttons` not reading `show_scope` → fails at "the switch hides it".
+    /// flip: `ask_buttons` not reading `switches.assistant_scope` → fails at "the switch hides it".
     #[test]
     fn the_scope_switch_hides_the_scope_button() {
         let ctx = crate::theme::test_context();

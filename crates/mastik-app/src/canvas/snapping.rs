@@ -12,7 +12,7 @@ impl MastikApp {
         let zoom = self.points_per_world();
         let view = self.session.camera.viewport(self.canvas_px).view;
         snap::Snapping {
-            targets: if self.snap_shapes {
+            targets: if self.switches.snap_shapes {
                 self.shape_targets(moving, view)
             } else {
                 Vec::new()
@@ -20,7 +20,7 @@ impl MastikApp {
             // A moved box's row and column, which only `snapped_move` knows.
             beyond: Vec::new(),
             outlines: snap::Outlines::default(),
-            guides: if self.snap_guides {
+            guides: if self.switches.snap_guides {
                 let mut lines = self.guide_lines();
                 let grids = self.layout_grid_lines(moving);
                 lines.x.extend(grids.x);
@@ -29,12 +29,12 @@ impl MastikApp {
             } else {
                 snap::GuideLines::default()
             },
-            baselines: if self.snap_baselines {
+            baselines: if self.switches.snap_baselines {
                 self.baseline_lines(moving, view)
             } else {
                 Vec::new()
             },
-            pixel: self.snap_grid,
+            pixel: self.switches.snap_grid,
             zoom,
             tolerance_px: f64::from(self.prefs.canvas.snap_px()),
             // The moved layers' centres, which only `snapped_move` knows.
@@ -120,7 +120,7 @@ impl MastikApp {
         near: Point,
     ) -> snap::Snapping {
         let mut s = self.snapping(moving);
-        if !self.snap_shapes {
+        if !self.switches.snap_shapes {
             return s;
         }
         // As far as a hint reaches, which is further than a snap.
@@ -201,7 +201,7 @@ impl MastikApp {
     /// snapping is axis-aligned.
     fn layout_grid_lines(&self, moving: &[NodeId]) -> snap::GuideLines {
         let mut out = snap::GuideLines::default();
-        if !self.show_layout_grids {
+        if !self.switches.layout_grids {
             return out;
         }
         let doc = &self.session.doc;
@@ -319,7 +319,7 @@ impl MastikApp {
             .into_iter()
             .map(|c| c - bounds.center())
             .collect();
-        if self.snap_shapes {
+        if self.switches.snap_shapes {
             // The rest of a row may be off-screen; a gap copied from it still counts.
             let view = self.session.camera.viewport(self.canvas_px).view;
             snapping.beyond = snap::beyond(

@@ -80,7 +80,7 @@ pub enum Tool {
     /// runs out. Arming it with nothing loaded opens the file dialog, so the rail button
     /// and `Ctrl+Shift+K` are the same action.
     Image,
-    /// Draws a chart of the kind the rail's Chart slot shows (`Rail::chart`): a
+    /// Draws a chart of the kind the rail's Chart slot shows (`ViewPrefs::rail_chart`): a
     /// box dragged out as a frame's, or [`CHART_CLICK_SIZE`] at a click, on the
     /// kind's sample table.
     Chart,

@@ -180,7 +180,7 @@ impl MastikApp {
         let remembered = &self.prefs.clean_up;
         let mut rules = Rules {
             skip_locked: remembered.skip_locked,
-            guides_locked: self.lock_guides,
+            guides_locked: self.switches.lock_guides,
             ..Rules::default()
         };
         for rule in Rule::ALL {
@@ -245,7 +245,7 @@ impl MastikApp {
         }
         // The view's guide lock can change under the box; the rules are part of
         // what a plan was made for, so this replans.
-        b.rules.guides_locked = self.lock_guides;
+        b.rules.guides_locked = self.switches.lock_guides;
         // A row clicked last frame on another page: its page is shown now.
         if let Some(id) = b.reveal
             && self.session.doc.page_of(id) == Some(self.session.page)
@@ -932,7 +932,7 @@ mod tests {
     }
 
     /// Guides locked with the box up are kept from then on, as at opening.
-    /// flip: `clean_up_ui` not reading `lock_guides` → fails at "kept as locked".
+    /// flip: `clean_up_ui` not reading `switches.lock_guides` → fails at "kept as locked".
     #[test]
     fn guides_locked_under_the_box_are_kept() {
         let (ctx, mut app) = app();
@@ -961,7 +961,7 @@ mod tests {
                 .find_map(|f| matches!(f.subject, Subject::Guide { .. }).then_some(f.kept))
         };
         assert_eq!(guide_kept(&app), Some(None), "fixture: the guide is taken");
-        app.lock_guides = true;
+        app.switches.lock_guides = true;
         pass(&ctx, &mut app, Vec::new());
         assert_eq!(
             guide_kept(&app),

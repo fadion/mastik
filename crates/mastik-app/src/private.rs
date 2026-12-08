@@ -193,7 +193,7 @@ mod leak {
         use mastik_core::variant::{PropKind, Property, VariantProp, VariantSet};
         let mut app = MastikApp::headless(ctx);
         app.view = View::Editor;
-        app.show_minimap = true;
+        app.switches.minimap = true;
         let page = app.session.page;
         let ids = &mut app.session.ids;
         let (frame, rect, text, main, copy, page2) = (

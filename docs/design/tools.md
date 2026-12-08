@@ -56,11 +56,10 @@ subject. The four filled shape tools keep a slot each while the rail has room fo
   (`rail_shown`), and carries a small `text::dim()` triangle in its bottom-right corner
   (`paint_more_mark`).
 - **Memory.** The Select slot's memory is the lasso switch itself (`app-selection.md`); Pointer
-  and Lasso arm Select with the switch off and on. The others remember through `Rail::slice`,
-  `Rail::line`, `Rail::pencil` and `Rail::knife`, set in `choose_tool` (`remember_rail_pick`)
-  however the tool was armed — slot, letter or palette — and kept in `prefs.view` (`rail_slice`,
-  `rail_line`, `rail_pencil`, `rail_knife`). The Chart slot's kind is `Rail::chart`
-  (`rail_chart`), set only by picking a member, since `J` and the palette's *Insert chart* arm
+  and Lasso arm Select with the switch off and on. The others remember through `MastikApp::switches`
+  (`rail_slice`, `rail_line`, `rail_pencil`, `rail_knife`), set in `choose_tool`
+  (`remember_rail_pick`) however the tool was armed — slot, letter or palette — and kept in
+  `prefs.view`. The Chart slot's kind is `switches.rail_chart`, set only by picking a member, since `J` and the palette's *Insert chart* arm
   the kind it already shows. The pen bias inside a node edit shows Pen.
 - **Gestures** (`rail_group`, `rail_flyout`). A click arms what the slot shows. A press held
   `HOLD_S` (0.45 s) or a right-click opens the members as a row of icon buttons beside the slot

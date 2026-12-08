@@ -218,7 +218,7 @@ impl MastikApp {
     /// Draw `bar` beside the rail, centred on its Pen button (with the rail hidden,
     /// on the canvas's edge), so it reads as that button's drawer.
     fn show_bar(&self, ctx: &egui::Context, bar: &[E]) -> Shown {
-        let centre_y = if self.show_toolbar && self.pen_button.is_finite() {
+        let centre_y = if self.switches.toolbar && self.pen_button.is_finite() {
             self.pen_button.center().y
         } else {
             self.canvas_rect.center().y

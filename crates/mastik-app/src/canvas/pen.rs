@@ -244,7 +244,7 @@ impl MastikApp {
         let own = editing.map(|e| (e.id, drawn.as_slice()));
         let mut s = self.point_snapping(&moving, own, world);
         // The run's own anchors so far: a new one lines up with them, or lands on one.
-        if self.snap_shapes
+        if self.switches.snap_shapes
             && let Some(pen) = &self.pen
         {
             // The anchor just placed is no target while the pointer still rests

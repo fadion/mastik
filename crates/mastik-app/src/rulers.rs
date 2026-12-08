@@ -308,7 +308,7 @@ impl MastikApp {
     ///
     /// Every reader goes through this, so the hit test and the paint agree.
     pub(crate) fn rulers_on(&self) -> bool {
-        self.show_rulers
+        self.switches.rulers
     }
 
     /// Which ruler bar a screen position is over, or `None` — including when the
@@ -327,7 +327,7 @@ impl MastikApp {
     /// the canvas keeps working, and guides, like the selection box, layout grids
     /// and ruler bars, belong to the canvas.
     pub(crate) fn guides_on(&self) -> bool {
-        self.show_guides
+        self.switches.guides
     }
 
     /// Whether a guide can be picked up at all: drawn, and not locked.
@@ -335,7 +335,7 @@ impl MastikApp {
     /// Locked means not selectable outright; hover, cursor, press, drag and
     /// discard all fall away from this one predicate.
     pub(crate) fn guides_pickable(&self) -> bool {
-        self.guides_on() && !self.lock_guides
+        self.guides_on() && !self.switches.lock_guides
     }
 
     /// A point in `owner`'s local space, from a world point. Identity for a page,
@@ -1088,8 +1088,8 @@ impl MastikApp {
         if let Some(axis) = self.ruler_at(p, rect) {
             // Hidden is re-shown on the press, so the line is visible while it is
             // being placed. A locked guide is already on screen.
-            if !self.show_guides {
-                self.show_guides = true;
+            if !self.switches.guides {
+                self.switches.guides = true;
                 self.session.info("Guides shown");
             }
             self.begin_guide_drag(None, axis, p, rect, ppp);
@@ -1397,7 +1397,7 @@ impl MastikApp {
                 {
                     // Not selected while locked: it would be selected but
                     // unselectable (`guide_at`).
-                    if !self.lock_guides {
+                    if !self.switches.lock_guides {
                         self.session.selection.set_guide(guide.id);
                     }
                 }
@@ -1428,7 +1428,7 @@ impl MastikApp {
                     .commit(Transaction(vec![Operation::AddGuide { guide }]))
                 {
                     // The copy becomes the selection, as for a layer's Alt-drag.
-                    if !self.lock_guides {
+                    if !self.switches.lock_guides {
                         self.session.selection.set_guide(guide.id);
                     }
                     self.session.info("Guide copied");
@@ -2392,7 +2392,7 @@ mod guide_grab_tests {
 
         // 1. An Alt-dragged copy dropped on the ruler leaves the original.
         let (mut app, id, rect, ppp) = app_with_guide(&ctx, GuideAxis::Vertical, 200.0);
-        app.show_rulers = true;
+        app.switches.rulers = true;
         let depth = app.session.history.undo_depth();
         let on_line = app.to_screen(Point::new(200.0, 100.0), rect, ppp);
         app.begin_guide_drag(Some(id), GuideAxis::Vertical, on_line, rect, ppp);
@@ -2412,7 +2412,7 @@ mod guide_grab_tests {
 
         // Control: the same gesture without Alt is a delete.
         let (mut app, id, rect, ppp) = app_with_guide(&ctx, GuideAxis::Vertical, 200.0);
-        app.show_rulers = true;
+        app.switches.rulers = true;
         let on_line = app.to_screen(Point::new(200.0, 100.0), rect, ppp);
         app.begin_guide_drag(Some(id), GuideAxis::Vertical, on_line, rect, ppp);
         app.update_guide_drag(egui::pos2(400.0, 300.0), rect, ppp, false);
@@ -2466,7 +2466,7 @@ mod guide_grab_tests {
 
         // 4. Pulled out of the ruler and put straight back: nothing happened.
         let (mut app, _, rect, ppp) = app_with_guide(&ctx, GuideAxis::Vertical, 200.0);
-        app.show_rulers = true;
+        app.switches.rulers = true;
         let before = app.session.doc.guides().len();
         let depth = app.session.history.undo_depth();
         app.begin_guide_drag(
@@ -2488,7 +2488,7 @@ mod guide_grab_tests {
 
         // Control: dropped on the canvas instead, it exists.
         let (mut app, _, rect, ppp) = app_with_guide(&ctx, GuideAxis::Vertical, 200.0);
-        app.show_rulers = true;
+        app.switches.rulers = true;
         let before = app.session.doc.guides().len();
         app.begin_guide_drag(
             None,
@@ -2508,7 +2508,7 @@ mod guide_grab_tests {
         // 5. An Alt-dragged guide dropped on the canvas is copied there, with its
         // colour, and the copy is the selection.
         let (mut app, id, rect, ppp) = app_with_guide(&ctx, GuideAxis::Vertical, 200.0);
-        app.show_rulers = true;
+        app.switches.rulers = true;
         let red = Some(mastik_core::peniko::Color::from_rgba8(255, 0, 0, 255));
         app.session
             .try_commit(Transaction(vec![Operation::SetGuideColor {
@@ -2516,7 +2516,7 @@ mod guide_grab_tests {
                 color: red,
             }]))
             .expect("colour the guide");
-        assert!(!app.lock_guides, "fixture: guides unlocked");
+        assert!(!app.switches.lock_guides, "fixture: guides unlocked");
         let before = app.session.doc.guides().len();
         let depth = app.session.history.undo_depth();
         let on_line = app.to_screen(Point::new(200.0, 100.0), rect, ppp);
@@ -2568,7 +2568,7 @@ mod guide_grab_tests {
         for (label, hide) in [(
             "View ▸ Hide guides",
             (|app: &mut MastikApp| {
-                app.show_guides = false;
+                app.switches.guides = false;
             }) as fn(&mut MastikApp),
         )] {
             let (mut app, id, _, _) = app_with_guide(&ctx, GuideAxis::Horizontal, 100.0);
@@ -2642,7 +2642,7 @@ mod guide_grab_tests {
         let down = mastik_core::kurbo::Vec2::new(0.0, 1.0);
         let (mut app, id, rect, _) = app_with_guide(&ctx, GuideAxis::Horizontal, 100.0);
         app.session.selection.set_guide(id);
-        app.show_rulers = true;
+        app.switches.rulers = true;
         app.focus = true;
 
         assert!(
@@ -2695,7 +2695,7 @@ mod guide_grab_tests {
 
         // Control: rulers on throughout; out and back onto the bar is a discard.
         let (mut app, id, rect, ppp) = app_with_guide(&ctx, GuideAxis::Vertical, 200.0);
-        app.show_rulers = true;
+        app.switches.rulers = true;
         let on_line = app.to_screen(Point::new(200.0, 100.0), rect, ppp);
         app.begin_guide_drag(Some(id), GuideAxis::Vertical, on_line, rect, ppp);
         app.update_guide_drag(egui::pos2(400.0, 300.0), rect, ppp, false);
@@ -2721,7 +2721,7 @@ mod guide_grab_tests {
             let ctx = crate::theme::test_context();
             let mut app = MastikApp::headless(&ctx);
             app.canvas_px = (800, 600);
-            app.show_rulers = true;
+            app.switches.rulers = true;
             let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
             let ppp = 1.0;
             let depth = app.session.history.undo_depth();
@@ -2739,7 +2739,7 @@ mod guide_grab_tests {
             (app, depth)
         };
 
-        let (app, depth) = pull(|a| a.show_rulers = false);
+        let (app, depth) = pull(|a| a.switches.rulers = false);
         assert!(
             !app.rulers_on(),
             "the fixture has to actually take the bars away, or this row is the \
@@ -2772,11 +2772,11 @@ mod guide_grab_tests {
         // 3. Rulers off at the press, on mid-drag: a bar appearing must not delete
         // a guide that never went near one.
         let (mut app, id, rect, ppp) = app_with_guide(&ctx, GuideAxis::Vertical, 200.0);
-        app.show_rulers = false;
+        app.switches.rulers = false;
         let on_line = app.to_screen(Point::new(200.0, 100.0), rect, ppp);
         app.begin_guide_drag(Some(id), GuideAxis::Vertical, on_line, rect, ppp);
         app.update_guide_drag(egui::pos2(400.0, 300.0), rect, ppp, false);
-        app.show_rulers = true;
+        app.switches.rulers = true;
         app.update_guide_drag(bar(rect), rect, ppp, false);
         app.finish_guide_drag();
         assert!(
@@ -2788,7 +2788,7 @@ mod guide_grab_tests {
         // 4. The announcement: taking the bars away must not latch `left_ruler`
         // without the pointer moving.
         let (mut app, _id, rect, ppp) = app_with_guide(&ctx, GuideAxis::Vertical, 200.0);
-        app.show_rulers = true;
+        app.switches.rulers = true;
         app.begin_guide_drag(None, GuideAxis::Vertical, bar(rect), rect, ppp);
         let announced = |app: &MastikApp| match &app.drag {
             Drag::Guide(d) => d.announces_discard(),
@@ -2800,7 +2800,7 @@ mod guide_grab_tests {
              announce yet — which is the whole of what `left_ruler` is for"
         );
         // The pointer does not move. Only the bars go.
-        app.show_rulers = false;
+        app.switches.rulers = false;
         app.update_guide_drag(bar(rect), rect, ppp, false);
         assert!(
             !announced(&app),

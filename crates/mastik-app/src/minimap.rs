@@ -150,7 +150,7 @@ impl MastikApp {
         if let Some(beside) = self.size_preview_clearance() {
             return beside;
         }
-        if self.show_minimap && self.canvas_rect.is_positive() {
+        if self.switches.minimap && self.canvas_rect.is_positive() {
             CARD_W + GAP
         } else {
             0.0
@@ -162,7 +162,7 @@ impl MastikApp {
     pub(crate) fn minimap_ui(&mut self, ctx: &egui::Context) {
         let canvas = self.canvas_rect;
         // Hidden, not switched off, while the size preview holds the corner.
-        if !self.show_minimap || self.show_size_preview || !canvas.is_positive() {
+        if !self.switches.minimap || self.switches.size_preview || !canvas.is_positive() {
             self.minimap.drag = None;
             return;
         }
@@ -568,7 +568,7 @@ mod tests {
             }
         ])));
         app.session.selection.set_one(far);
-        app.show_minimap = true;
+        app.switches.minimap = true;
         for _ in 0..3 {
             frame(ctx, &mut app, Vec::new());
         }
@@ -608,7 +608,7 @@ mod tests {
         assert_eq!(app.session.selection.ids(), &[far], "the selection stands");
         assert_eq!(app.session.revision(), revision, "no edit");
 
-        app.show_minimap = false;
+        app.switches.minimap = false;
         frame(&ctx, &mut app, Vec::new());
         frame(&ctx, &mut app, vec![button(p, true)]);
         frame(&ctx, &mut app, vec![button(p, false)]);
@@ -725,7 +725,7 @@ mod tests {
         app.minimap.seen = None;
         frame(&ctx, &mut app, Vec::new());
         assert!(app.minimap.seen.is_some(), "drawn in focus mode");
-        app.show_minimap = false;
+        app.switches.minimap = false;
         app.minimap.seen = None;
         frame(&ctx, &mut app, Vec::new());
         assert!(app.minimap.seen.is_none(), "not drawn when off");

@@ -28,8 +28,8 @@ Part of §9.4.
 - The size pill hangs under that box exactly as under a selection: one painter
   (`canvas::paint_size_pill`), one rounding (`canvas::size_label`), the box from `create_outline_box`
   (Line answers `None` and gets neither). The pill clears `HANDLE_PICK_PX`.
-- *View ▸ Show dimension badge* (`ViewSwitch::SizeBadge`, `MastikApp::show_size_badge`, kept in
-  `prefs::ViewPrefs::size_badge`; on by default, unbound) hides the selection's pill
+- *View ▸ Show dimension badge* (`ViewSwitch::SizeBadge`, `MastikApp::switches.size_badge`, a
+  `prefs::ViewPrefs`; on by default, unbound) hides the selection's pill
   (`canvas::draw_size_badge`) and the marks it carries, its padlock included. A shape being drawn
   keeps its create pill, and the origin fields still take the slot while the crosshair is armed.
 

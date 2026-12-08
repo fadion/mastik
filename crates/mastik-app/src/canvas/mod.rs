@@ -391,8 +391,8 @@ mod peek_tests {
     fn holding_backslash_hides_the_chrome_until_released() {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
-        app.show_grid = true;
-        app.show_rulers = false;
+        app.switches.grid = true;
+        app.switches.rulers = false;
         app.session.camera.zoom = 16.0;
         app.prefs.canvas.grid_adaptive = false;
         let ink = crate::ui::color_to_egui(app.prefs.canvas.grid_ink);
@@ -3336,7 +3336,7 @@ mod tests {
     fn the_chart_tool_clicks_a_chart_that_picks_whole() {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
-        app.rail.chart = mastik_core::chart::ChartKind::Pie;
+        app.switches.rail_chart = mastik_core::chart::ChartKind::Pie;
         app.choose_tool(Tool::Chart);
         app.click_create(Point::new(-5000.0, -5000.0), false);
         let [id] = *app.session.selection.ids() else {
@@ -3422,7 +3422,7 @@ mod tests {
     fn a_chart_on_the_page_is_one_layer_to_the_canvas() {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
-        app.rail.chart = mastik_core::chart::ChartKind::Column;
+        app.switches.rail_chart = mastik_core::chart::ChartKind::Column;
         app.choose_tool(Tool::Chart);
         app.click_create(Point::new(-5000.0, -5000.0), false);
         let [chart] = *app.session.selection.ids() else {
@@ -7680,7 +7680,7 @@ mod baseline_overlay_tests {
              box rather than at each baseline: {ys:?}"
         );
 
-        app.snap_baselines = false;
+        app.switches.snap_baselines = false;
         assert!(
             drawn(&app, &ctx).is_empty(),
             "the switch is off and the overlay drew anyway"
@@ -7803,7 +7803,7 @@ mod baseline_overlay_tests {
             !app.snapping(&[]).baselines.is_empty(),
             "the fixture: with the switch on, baselines reach `Snapping`"
         );
-        app.snap_baselines = false;
+        app.switches.snap_baselines = false;
         assert!(
             app.snapping(&[]).baselines.is_empty(),
             "the switch is off and baselines still reached the snap source, so a \
@@ -9454,8 +9454,8 @@ mod flex_canvas_tests {
         crate::theme::install(&ctx);
         let (mut app, _frame_id, a, _b) = app_with_a_row(&ctx);
         // Shape snapping would claim both axes first.
-        app.snap_shapes = false;
-        assert!(app.snap_grid, "the default this test is about");
+        app.switches.snap_shapes = false;
+        assert!(app.switches.snap_grid, "the default this test is about");
         let press = Point::new(40.0, 35.0);
         let start = app.to_screen(press, RECT, PPP);
         frame(&ctx, &mut app, vec![egui::Event::PointerMoved(start)]);
@@ -10524,8 +10524,8 @@ mod join_and_grid_snap_tests {
                 grids: mastik_core::keyed_by_position([grid]),
             },
         ])));
-        app.show_layout_grids = true;
-        app.snap_guides = true;
+        app.switches.layout_grids = true;
+        app.switches.snap_guides = true;
         let xs = app.snapping(&[]).guides.x;
         for x in [110.0, 190.0, 210.0, 290.0] {
             assert!(
@@ -10566,7 +10566,7 @@ mod join_and_grid_snap_tests {
                 "snaps to y {y}: {ys:?}"
             );
         }
-        app.show_layout_grids = false;
+        app.switches.layout_grids = false;
         assert!(app.snapping(&[]).guides.x.is_empty(), "not while hidden");
     }
 
@@ -10629,8 +10629,8 @@ mod join_and_grid_snap_tests {
         ])));
         let bind = mastik_core::build::bind_size_ops(&app.session.doc, frame, [Some(var), None]);
         assert!(app.session.commit(Transaction(bind)), "W bound");
-        app.show_layout_grids = true;
-        app.snap_guides = true;
+        app.switches.layout_grids = true;
+        app.switches.snap_guides = true;
         let xs = app.snapping(&[]).guides.x;
         // 300 wide: columns of 130 at 10 and 160.
         for x in [110.0, 240.0, 260.0, 390.0] {
@@ -11128,7 +11128,7 @@ mod point_snap_tests {
         let (at, marks) = app.pen_point(Point::new(101.5, 58.7), false);
         assert_eq!(at, Point::new(100.0, 60.0));
         assert_eq!(marks.point.map(|m| m.kind), Some(snap::PointKind::Anchor));
-        app.snap_shapes = false;
+        app.switches.snap_shapes = false;
         let (at, marks) = app.pen_point(Point::new(101.5, 58.7), false);
         assert!(marks.point.is_none());
         assert_eq!(at, Point::new(102.0, 59.0));

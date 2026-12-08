@@ -420,11 +420,11 @@ impl MastikApp {
                 return None;
             }
             self.top_bar(ui);
-            if self.show_layers {
+            if self.switches.layers {
                 self.layers_panel(ui);
             }
             // A compare has no tools to choose.
-            if self.show_toolbar && self.session.compare.is_none() {
+            if self.switches.toolbar && self.session.compare.is_none() {
                 self.tool_rail(ui);
             } else {
                 self.rail.flyout = None;

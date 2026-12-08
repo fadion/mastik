@@ -1350,7 +1350,7 @@ impl MastikApp {
                 if item == Item::Tool(Tool::Chart)
                     && let Some(kind) = chart_kind_asked(&query_words(&pal.query))
                 {
-                    self.rail.chart = kind;
+                    self.switches.rail_chart = kind;
                 }
                 // Closed first: the verb may open a dialog or a modal.
                 self.run_palette_item(ctx, item, target);
@@ -1798,23 +1798,31 @@ pub(crate) mod tests {
 
     /// Through real frames: *radar* then `Enter` arms the chart tool on Radar, and
     /// a plain *chart* keeps the rail's kind.
-    /// flip: `Run::Cmd` not setting `rail.chart` → fails at "radar arms Radar".
+    /// flip: `Run::Cmd` not setting `switches.rail_chart` → fails at "radar arms Radar".
     #[test]
     fn a_chart_alias_arms_its_kind() {
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
         let none = egui::Modifiers::NONE;
-        app.rail.chart = ChartKind::Pie;
+        app.switches.rail_chart = ChartKind::Pie;
         type_into_palette(&ctx, &mut app, "chart");
         pass(&ctx, &mut app, vec![key(egui::Key::Enter, none)], none);
         assert_eq!(app.tool, Tool::Chart, "fixture: Enter ran Insert chart");
-        assert_eq!(app.rail.chart, ChartKind::Pie, "chart keeps the kind");
+        assert_eq!(
+            app.switches.rail_chart,
+            ChartKind::Pie,
+            "chart keeps the kind"
+        );
         app.choose_tool(Tool::Select);
         type_into_palette(&ctx, &mut app, "radar");
         pass(&ctx, &mut app, vec![key(egui::Key::Enter, none)], none);
         assert_eq!(app.tool, Tool::Chart, "fixture: Enter ran Insert chart");
-        assert_eq!(app.rail.chart, ChartKind::Radar, "radar arms Radar");
+        assert_eq!(
+            app.switches.rail_chart,
+            ChartKind::Radar,
+            "radar arms Radar"
+        );
     }
 
     /// One frame of the whole app, with these events and modifiers held.
@@ -1882,10 +1890,10 @@ pub(crate) mod tests {
             app.palette.as_ref().map(|p| p.query.as_str()),
             Some("show rul")
         );
-        let before = app.show_rulers;
+        let before = app.switches.rulers;
         pass(&ctx, &mut app, vec![key(egui::Key::Enter, none)], none);
         assert!(app.palette.is_none(), "Enter closes the palette");
-        assert_ne!(app.show_rulers, before, "and runs Show rulers");
+        assert_ne!(app.switches.rulers, before, "and runs Show rulers");
         assert_eq!(
             app.prefs.palette_recent.first().map(String::as_str),
             Some("ViewSwitch(Rulers)")

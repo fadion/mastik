@@ -1950,7 +1950,7 @@ fn sweep_on(theme: Theme) {
     // grounds paint.
     let mut app = with_a_rect(&ctx);
     let found = opened(&ctx, &mut app, |_, a| {
-        a.show_size_preview = true;
+        a.switches.size_preview = true;
         a.prefs.size_preview.pixels = true;
         a.size_preview.pin_selection(a.session.selection.ids());
     });

@@ -217,7 +217,7 @@ impl MastikApp {
                     mode: MarqueeMode::from_modifiers(shift, ui.input(|i| i.modifiers.alt)),
                     base: Box::new(self.session.selection.clone()),
                     points: None,
-                    lasso: self.lasso.then(|| vec![grab_world]),
+                    lasso: self.switches.lasso.then(|| vec![grab_world]),
                 };
             }
         }
@@ -2067,7 +2067,7 @@ mod select_drag_tests {
         let (mut app, a, _) = app_with_two_rects(&ctx);
         app.canvas_px = (800, 600);
         app.session.camera.center -= Vec2::new(200.0, 200.0);
-        app.lasso = true;
+        app.switches.lasso = true;
         // Round a only, ending straight below the press: the box would have no width.
         let round_a = [
             Point::new(-20.0, -20.0),
@@ -2143,7 +2143,7 @@ mod select_drag_tests {
         assert!(app.cancel_gesture(&ctx));
         assert!(picked(&app).is_empty(), "a cancel puts the points back");
 
-        app.lasso = true;
+        app.switches.lasso = true;
         app.gesture_cancelled = false;
         // Round the two right-hand anchors, ending straight below the press.
         drag_through(

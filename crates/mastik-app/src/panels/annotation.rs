@@ -104,7 +104,7 @@ impl MastikApp {
                     )
                 }
             };
-            let shown = self.show_annotations
+            let shown = self.switches.annotations
                 || hovered == Some(id)
                 || self.session.selection.contains(id)
                 || pointer.is_some_and(|p| at.contains(p));
@@ -235,7 +235,7 @@ mod tests {
     /// A mark shows on the layer hovered or selected, and on every annotated
     /// layer only while *Show annotations* is on.
     ///
-    /// flip: `annotation_marks` ignoring `show_annotations` → fails at "every
+    /// flip: `annotation_marks` ignoring `switches.annotations` → fails at "every
     /// mark with the switch on".
     #[test]
     fn marks_show_on_hover_and_selection_unless_switched_on() {
@@ -252,7 +252,7 @@ mod tests {
         app.session.selection.set_one(frame);
         assert_eq!(ids(marks(&ctx, &app, None)), [frame], "the selected one");
         app.session.selection.clear();
-        app.show_annotations = true;
+        app.switches.annotations = true;
         assert_eq!(
             marks(&ctx, &app, None).len(),
             2,
@@ -317,7 +317,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, frame, rect) = fixture(&ctx);
-        app.show_annotations = true;
+        app.switches.annotations = true;
         let mut tag = None;
         let mut corner = None;
         let _ = ctx.run_ui(Default::default(), |ui| {
@@ -372,7 +372,7 @@ mod tests {
             crate::theme::icon::INTERACTION,
         );
         app.session.prototype_mode = true;
-        app.show_annotations = true;
+        app.switches.annotations = true;
         let mut tag = None;
         let _ = ctx.run_ui(Default::default(), |ui| {
             tag = app.frame_label(ui, frame, canvas(), 1.0).map(|(r, _)| r);

@@ -671,7 +671,7 @@ A chart has no title or caption of its own: a text layer next to it does that, a
 ### Making one
 
 - **The tool rail's Chart slot**, after Place image: a grouped slot (`rail::Group`) whose members
-  are the nine kinds, holding the last kind picked (`Rail::chart`, `prefs.view.rail_chart`). Key
+  are the nine kinds, holding the last kind picked (`switches.rail_chart`, `prefs.view.rail_chart`). Key
   `J`, the chart tool's letter in Illustrator; it arms the slot's shown member. Each member wears
   its kind's glyph.
 - **The gesture** is the frame tool's: drag a box with the create box and size pill, or click for
