@@ -1,0 +1,831 @@
+//! The tree walk: [`Builder`]'s recursion over the elements, the clip and mask
+//! wrappers, `<use>`, every shape element, and the paint, stroke and chrome a built
+//! node is given.
+
+use super::*;
+
+impl<'d, 'input> Builder<'_, 'd, 'input> {
+    pub(super) fn skip(&mut self, name: &str) {
+        if !self.skipped.iter().any(|s| s == name) {
+            self.skipped.push(name.to_string());
+        }
+    }
+
+    /// Report a feature read but not exactly: unlike [`Self::skip`], it is there and
+    /// slightly wrong.
+    pub(super) fn approximate(&mut self, name: &str) {
+        if !self.approximated.iter().any(|s| s == name) {
+            self.approximated.push(name.to_string());
+        }
+    }
+
+    /// Walk `el`'s element children into `parent`, in document order (this app's
+    /// bottom-to-top child order). The one choke point of the element recursion, so
+    /// the depth bound lives here.
+    pub(super) fn children(
+        &mut self,
+        el: roxmltree::Node<'d, 'input>,
+        parent: NodeId,
+        inherited: &Style,
+    ) {
+        if self.depth >= MAX_SVG_NESTING {
+            self.skip("deeply nested elements");
+            return;
+        }
+        self.depth += 1;
+        for child in el.children().filter(roxmltree::Node::is_element) {
+            self.node(child, parent, inherited);
+        }
+        self.depth -= 1;
+    }
+
+    /// One element wrapped in a group with its clip beneath it.
+    ///
+    /// A mask node clips the siblings above it, so a wrapper holding `[clip, content]`
+    /// is `clip-path`; the transform goes on both children, since `userSpaceOnUse`
+    /// includes the element's own. `<mask>` is [`MaskMode::Luminance`], or
+    /// [`MaskMode::Alpha`] under `mask-type: alpha`, as SVG's.
+    #[allow(clippy::too_many_arguments)]
+    fn masked(
+        &mut self,
+        el: roxmltree::Node<'d, 'input>,
+        def: roxmltree::Node<'d, 'input>,
+        mode: MaskMode,
+        attr: &str,
+        parent: NodeId,
+        inherited: &Style,
+        ignore: &[&str],
+    ) -> Option<NodeId> {
+        // A container clips itself rather than getting a wrapper (Figma's outermost
+        // `<g>` carries `clip-path`) — unless the other clip attribute is still to be
+        // consumed: two masks in one parent are two runs, so one would do nothing.
+        let other = if attr == "clip-path" {
+            "mask"
+        } else {
+            "clip-path"
+        };
+        let hoist = matches!(el.tag_name().name(), "g" | "a" | "svg")
+            && !(el.has_attribute(other) && !ignore.contains(&other));
+
+        let mut ig: Vec<&str> = ignore.to_vec();
+        ig.push(attr);
+
+        let index = self.index_in(parent);
+        let wrapper = if hoist {
+            // `CreateNode`'s index inserts, so the clip at 0 lands beneath its children.
+            self.node_ignoring(el, parent, inherited, &ig)?
+        } else {
+            let wrapper = self.ids.mint();
+            self.push(Operation::CreateNode {
+                id: wrapper,
+                parent,
+                index,
+                kind: NodeKind::Group,
+                transform: None,
+                name: element_name(el),
+            });
+            wrapper
+        };
+
+        // `objectBoundingBox` units are read as user space and reported: resolving
+        // them needs the referencing element's bounds, which do not exist yet.
+        let units = if attr == "clip-path" {
+            "clipPathUnits"
+        } else {
+            "maskContentUnits"
+        };
+        if def.attribute(units) == Some("objectBoundingBox") {
+            self.approximate(attr);
+        }
+
+        let clip = self.ids.mint();
+        self.push(Operation::CreateNode {
+            id: clip,
+            parent: wrapper,
+            index: 0,
+            kind: NodeKind::Group,
+            transform: (!hoist).then(|| element_transform(el)),
+            name: Some(if attr == "clip-path" { "Clip" } else { "Mask" }.to_string()),
+        });
+        self.push(Operation::SetMask {
+            id: clip,
+            mask: true,
+        });
+        // A `<mask>` reads its brightness unless its `mask-type` says alpha.
+        let mode = match mode {
+            MaskMode::Shape => MaskMode::Shape,
+            MaskMode::Alpha | MaskMode::Luminance => {
+                match property(def, "mask-type", &self.gradients.css).map(str::trim) {
+                    Some("alpha") => MaskMode::Alpha,
+                    _ => MaskMode::Luminance,
+                }
+            }
+        };
+        if mode != MaskMode::default() {
+            self.push(Operation::SetMaskMode { id: clip, mode });
+        }
+
+        // The clip's contents inherit from the def, not the element it clips (a
+        // `<mask>` conventionally carries `fill="white"` itself).
+        let seed = resolve(def, &Style::initial(), &self.gradients);
+        let was = self.in_clip;
+        self.in_clip = mode == MaskMode::Shape;
+        self.children(def, clip, &seed);
+        self.in_clip = was;
+
+        if !hoist {
+            self.node_ignoring(el, wrapper, inherited, &ig);
+        }
+        Some(wrapper)
+    }
+
+    /// The one way an operation joins the transaction, so [`Self::child_counts`]
+    /// cannot fall out of step with [`Self::ops`].
+    pub(super) fn push(&mut self, op: Operation) {
+        if let Operation::CreateNode { parent, .. } = &op {
+            *self.child_counts.entry(*parent).or_insert(0) += 1;
+            self.created += 1;
+        }
+        self.ops.push(op);
+    }
+
+    /// Whether the node budget is spent ([`MAX_SVG_NODES`]). Asked at the top of
+    /// [`Self::node_ignoring`], not at each push, so the last element built is whole.
+    fn out_of_budget(&mut self) -> bool {
+        if self.created >= MAX_SVG_NODES {
+            self.skip("too many elements");
+            return true;
+        }
+        false
+    }
+
+    /// The next child index under `parent`. Read before the `CreateNode` it indexes,
+    /// never after: [`Self::push`] bumps the count.
+    pub(super) fn index_in(&self, parent: NodeId) -> usize {
+        self.child_counts.get(&parent).copied().unwrap_or(0)
+    }
+
+    fn node(&mut self, el: roxmltree::Node<'d, 'input>, parent: NodeId, inherited: &Style) {
+        self.node_ignoring(el, parent, inherited, &[]);
+    }
+
+    /// [`Self::node`], with the clip attributes a wrapper has already consumed.
+    ///
+    /// `ignore` stops the recursion: [`Self::masked`] builds the element again inside
+    /// its wrapper and it still carries the attribute that sent it there.
+    fn node_ignoring(
+        &mut self,
+        el: roxmltree::Node<'d, 'input>,
+        parent: NodeId,
+        inherited: &Style,
+        ignore: &[&str],
+    ) -> Option<NodeId> {
+        if self.out_of_budget() {
+            return None;
+        }
+        let mut style = resolve(el, inherited, &self.gradients);
+        // Inside a `<clipPath>` the rule is `clip-rule`; applied here, not in `resolve`,
+        // because it depends on where the walk is.
+        if self.in_clip
+            && let Some(v) = property(el, "clip-rule", &self.gradients.css)
+        {
+            style.fill_rule = if v.trim() == "evenodd" {
+                FillRule::EvenOdd
+            } else {
+                FillRule::NonZero
+            };
+        }
+        // `clip-path` goes first: an element with both is clipped, then masked, one
+        // wrapper each. Read as properties, since `style="clip-path:url(#c)"` is legal.
+        for (attr, mode) in [
+            ("clip-path", MaskMode::Shape),
+            ("mask", MaskMode::Luminance),
+        ] {
+            if ignore.contains(&attr) {
+                continue;
+            }
+            // `none` is the initial value; reporting it as a dropped clip would be noise.
+            let Some(value) =
+                property(el, attr, &self.gradients.css).filter(|v| v.trim() != "none")
+            else {
+                continue;
+            };
+            if let Some(def) = self.gradients.clip(value) {
+                return self.masked(el, def, mode, attr, parent, inherited, ignore);
+            }
+            // SVG does not render an element with an unresolvable `clip-path`; drawing
+            // it unclipped is friendlier, so it is reported rather than obeyed.
+            self.skip(attr);
+        }
+        let index = self.index_in(parent);
+
+        match el.tag_name().name() {
+            // Containers. `<a>` is a group; its href is not held.
+            "g" | "a" | "svg" => {
+                let id = self.ids.mint();
+                self.push(Operation::CreateNode {
+                    id,
+                    parent,
+                    index,
+                    kind: NodeKind::Group,
+                    transform: Some(element_transform(el)),
+                    name: element_name(el),
+                });
+                self.chrome(el, id, style.current, None);
+                self.children(el, id, &style);
+                Some(id)
+            }
+            // Definitions are read by lookup, never walked: `<symbol>` is drawn only
+            // through a `<use>`. `clipPath` and `mask` are registered by id wherever they
+            // sit; the unknown-element arm would report a used clip as skipped.
+            "defs" | "title" | "desc" | "metadata" | "symbol" | "style" | "clipPath" | "mask" => {
+                None
+            }
+            // `<use>` is a deep copy: a group with the use's transform and `x`/`y`. A
+            // `width`/`height` on a `<symbol>` or `<svg>` target would set a viewport;
+            // it is ignored and reported.
+            "use" => {
+                let href = el
+                    .attribute("href")
+                    .or_else(|| el.attribute(("http://www.w3.org/1999/xlink", "href")));
+                let Some(target) = href.and_then(|h| self.gradients.element(h)) else {
+                    self.skip("use (unresolved)");
+                    return None;
+                };
+                // A depth cap is the cheap cycle check; nothing real nests 16 deep.
+                if self.use_depth >= 16 {
+                    self.skip("use (recursive)");
+                    return None;
+                }
+                if (el.has_attribute("width") || el.has_attribute("height"))
+                    && matches!(target.tag_name().name(), "symbol" | "svg")
+                {
+                    self.approximate("use (sized)");
+                }
+                let x = el.attribute("x").and_then(parse_len).unwrap_or(0.0);
+                let y = el.attribute("y").and_then(parse_len).unwrap_or(0.0);
+                let id = self.ids.mint();
+                self.push(Operation::CreateNode {
+                    id,
+                    parent,
+                    index,
+                    kind: NodeKind::Group,
+                    transform: Some(element_transform(el) * Affine::translate((x, y))),
+                    name: element_name(el),
+                });
+                self.chrome(el, id, style.current, None);
+                self.use_depth += 1;
+                // A `<symbol>` contributes its contents; anything else, itself.
+                if matches!(target.tag_name().name(), "symbol" | "svg") {
+                    let inner = resolve(target, &style, &self.gradients);
+                    self.children(target, id, &inner);
+                } else {
+                    self.node(target, id, &style);
+                }
+                self.use_depth -= 1;
+                Some(id)
+            }
+            "rect" => {
+                let (Some(w), Some(h)) = (
+                    el.attribute("width").and_then(parse_len),
+                    el.attribute("height").and_then(parse_len),
+                ) else {
+                    return None;
+                };
+                if w <= 0.0 || h <= 0.0 {
+                    return None;
+                }
+                let x = el.attribute("x").and_then(parse_len).unwrap_or(0.0);
+                let y = el.attribute("y").and_then(parse_len).unwrap_or(0.0);
+                // `rx`/`ry` default to each other, and each clamps to half its own side.
+                let rx = el.attribute("rx").and_then(parse_len);
+                let ry = el.attribute("ry").and_then(parse_len);
+                let (rx, ry) = match (rx, ry) {
+                    (Some(a), Some(b)) => (a, b),
+                    (Some(a), None) | (None, Some(a)) => (a, a),
+                    (None, None) => (0.0, 0.0),
+                };
+                let rx = rx.max(0.0).min(w * 0.5);
+                let ry = ry.max(0.0).min(h * 0.5);
+                let rect = kurbo::Rect::from_origin_size((x, y), Size::new(w, h));
+                Some(self.rounded_rect(el, parent, index, rect, (rx, ry), &style))
+            }
+            "circle" | "ellipse" => {
+                let (rx, ry) = if el.tag_name().name() == "circle" {
+                    let r = el.attribute("r").and_then(parse_len).unwrap_or(0.0);
+                    (r, r)
+                } else {
+                    (
+                        el.attribute("rx").and_then(parse_len).unwrap_or(0.0),
+                        el.attribute("ry").and_then(parse_len).unwrap_or(0.0),
+                    )
+                };
+                if rx <= 0.0 || ry <= 0.0 {
+                    return None;
+                }
+                let cx = el.attribute("cx").and_then(parse_len).unwrap_or(0.0);
+                let cy = el.attribute("cy").and_then(parse_len).unwrap_or(0.0);
+                Some(self.shape(
+                    el,
+                    parent,
+                    index,
+                    NodeKind::Ellipse {
+                        size: Size::new(rx * 2.0, ry * 2.0),
+                        arc: crate::node::EllipseArc::default(),
+                    },
+                    // Our ellipse is a box at the origin; SVG's is a centre and radii.
+                    Affine::translate((cx - rx, cy - ry)),
+                    &style,
+                ))
+            }
+            "line" => {
+                let x1 = el.attribute("x1").and_then(parse_len).unwrap_or(0.0);
+                let y1 = el.attribute("y1").and_then(parse_len).unwrap_or(0.0);
+                let x2 = el.attribute("x2").and_then(parse_len).unwrap_or(0.0);
+                let y2 = el.attribute("y2").and_then(parse_len).unwrap_or(0.0);
+                Some(self.shape(
+                    el,
+                    parent,
+                    index,
+                    NodeKind::Line {
+                        end: Point::new(x2 - x1, y2 - y1),
+                    },
+                    Affine::translate((x1, y1)),
+                    &style,
+                ))
+            }
+            // A point list is a `Path`: `NodeKind::Polygon` is a regular n-gon, which
+            // would regularize an arbitrary outline.
+            "polygon" | "polyline" => {
+                let pts = numbers(el.attribute("points").unwrap_or_default());
+                if pts.len() < 4 {
+                    return None;
+                }
+                let mut path = BezPath::new();
+                path.move_to(Point::new(pts[0], pts[1]));
+                for p in pts[2..].as_chunks::<2>().0 {
+                    path.line_to(Point::new(p[0], p[1]));
+                }
+                if el.tag_name().name() == "polygon" {
+                    path.close_path();
+                }
+                Some(self.shape(
+                    el,
+                    parent,
+                    index,
+                    NodeKind::Path {
+                        path,
+                        corner_radii: Vec::new(),
+                        corner_smoothing: 0.0,
+                        mirror: crate::symmetry::PathMirror::NONE,
+                    },
+                    Affine::IDENTITY,
+                    &style,
+                ))
+            }
+            // One text node per positioned run — see [`Builder::text`].
+            "text" => {
+                let made = self.text(el, parent, &style);
+                made.last().copied()
+            }
+            // A picture is a `Rect` with an image fill; there is no `NodeKind::Image`.
+            "image" => {
+                let (Some(w), Some(h)) = (
+                    el.attribute("width").and_then(parse_len),
+                    el.attribute("height").and_then(parse_len),
+                ) else {
+                    self.skip("image (no size)");
+                    return None;
+                };
+                let href = el
+                    .attribute("href")
+                    .or_else(|| el.attribute(("http://www.w3.org/1999/xlink", "href")))
+                    .unwrap_or_default();
+                let Some((bytes, format)) = data_uri(href) else {
+                    // An external reference is a skip, not a fetch: core does no I/O.
+                    self.skip("image (external)");
+                    return None;
+                };
+                let Some(sink) = self.images.as_deref_mut() else {
+                    self.skip("image");
+                    return None;
+                };
+                let Some((image, entry)) = sink.place(bytes, format) else {
+                    self.skip("image (undecodable)");
+                    return None;
+                };
+                // Once per picture: a second `AddImage` would invert into removing an
+                // entry still in use.
+                if !self.added.contains(&image) {
+                    self.added.push(image.clone());
+                    self.push(Operation::AddImage {
+                        id: image.clone(),
+                        entry,
+                    });
+                }
+                // `meet` is contain, `slice` cover; `none` is a stretch the model lacks.
+                let par = el
+                    .attribute("preserveAspectRatio")
+                    .unwrap_or("xMidYMid meet");
+                let fit = if par.contains("slice") {
+                    crate::image::ImageFit::Fill
+                } else {
+                    if par.trim().starts_with("none") {
+                        self.approximate("image (stretched)");
+                    }
+                    crate::image::ImageFit::Fit
+                };
+                let x = el.attribute("x").and_then(parse_len).unwrap_or(0.0);
+                let y = el.attribute("y").and_then(parse_len).unwrap_or(0.0);
+                let mut brush = crate::image::image_brush(image.clone());
+                if let crate::image::Brush::Image(b) = &mut brush {
+                    b.image.fit = fit;
+                }
+                let id = self.shape(
+                    el,
+                    parent,
+                    index,
+                    NodeKind::Rect {
+                        size: Size::new(w, h),
+                        corner_radii: kurbo::RoundedRectRadii::default(),
+                        corner_smoothing: 0.0,
+                    },
+                    Affine::translate((x, y)),
+                    // Painted below; `shape` takes fills from the style.
+                    &Style {
+                        fill: None,
+                        stroke: None,
+                        ..style.clone()
+                    },
+                );
+                self.push(Operation::SetFills {
+                    id,
+                    // A node just made, so the list is built whole.
+                    fills: crate::item::keyed_by_position([Fill {
+                        brush: brush.into(),
+                        visible: true,
+                    }]),
+                });
+                Some(id)
+            }
+            "path" => {
+                let d = el.attribute("d")?;
+                let Ok(path) = BezPath::from_svg(d) else {
+                    self.skip("path (bad d)");
+                    return None;
+                };
+                // kurbo accepts `1e999`; a non-finite coordinate makes the saved document
+                // unopenable and `Document::apply` refuse the transaction.
+                if !crate::node::path_is_finite(&path) {
+                    self.skip("path (a coordinate is not finite)");
+                    return None;
+                }
+                if path.is_empty() {
+                    return None;
+                }
+                Some(self.shape(
+                    el,
+                    parent,
+                    index,
+                    NodeKind::Path {
+                        path,
+                        corner_radii: Vec::new(),
+                        corner_smoothing: 0.0,
+                        mirror: crate::symmetry::PathMirror::NONE,
+                    },
+                    Affine::IDENTITY,
+                    &style,
+                ))
+            }
+            other => {
+                self.skip(other);
+                None
+            }
+        }
+    }
+
+    /// A `<rect>` with its two corner radii already clamped, as whichever of the
+    /// model's three shapes holds it *exactly*.
+    ///
+    /// SVG's rounded rect has an ellipse at each corner and ours a circle: `rx == ry`
+    /// is a [`NodeKind::Rect`], both radii at half their side an [`NodeKind::Ellipse`],
+    /// anything else a [`NodeKind::Path`], the only exact form.
+    fn rounded_rect(
+        &mut self,
+        el: roxmltree::Node<'_, 'input>,
+        parent: NodeId,
+        index: usize,
+        // The box in the element's own user space (`x`/`y` and `width`/`height`).
+        rect: kurbo::Rect,
+        (rx, ry): (f64, f64),
+        style: &Style,
+    ) -> NodeId {
+        let (x, y) = (rect.x0, rect.y0);
+        let size = rect.size();
+        let (w, h) = (size.width, size.height);
+        if (rx - ry).abs() < 1e-9 {
+            return self.shape(
+                el,
+                parent,
+                index,
+                NodeKind::Rect {
+                    size,
+                    corner_radii: kurbo::RoundedRectRadii::from_single_radius(rx),
+                    corner_smoothing: 0.0,
+                },
+                Affine::translate((x, y)),
+                style,
+            );
+        }
+        if rx >= w * 0.5 - 1e-9 && ry >= h * 0.5 - 1e-9 {
+            // Our ellipse is a box at the origin, and the rect's box is already it.
+            return self.shape(
+                el,
+                parent,
+                index,
+                NodeKind::Ellipse {
+                    size,
+                    arc: crate::node::EllipseArc::default(),
+                },
+                Affine::translate((x, y)),
+                style,
+            );
+        }
+        // The quarter-ellipse's cubic constant.
+        const K: f64 = 0.552_284_749_830_793_4;
+        let (cx, cy) = (rx * K, ry * K);
+        let mut path = BezPath::new();
+        path.move_to((rx, 0.0));
+        path.line_to((w - rx, 0.0));
+        path.curve_to((w - rx + cx, 0.0), (w, ry - cy), (w, ry));
+        path.line_to((w, h - ry));
+        path.curve_to((w, h - ry + cy), (w - rx + cx, h), (w - rx, h));
+        path.line_to((rx, h));
+        path.curve_to((rx - cx, h), (0.0, h - ry + cy), (0.0, h - ry));
+        path.line_to((0.0, ry));
+        path.curve_to((0.0, ry - cy), (rx - cx, 0.0), (rx, 0.0));
+        path.close_path();
+        self.shape(
+            el,
+            parent,
+            index,
+            NodeKind::Path {
+                path,
+                corner_radii: Vec::new(),
+                corner_smoothing: 0.0,
+                mirror: crate::symmetry::PathMirror::NONE,
+            },
+            Affine::translate((x, y)),
+            style,
+        )
+    }
+
+    /// Create one shape node and paint it, and hand back its id.
+    fn shape(
+        &mut self,
+        el: roxmltree::Node<'_, 'input>,
+        parent: NodeId,
+        index: usize,
+        kind: NodeKind,
+        local: Affine,
+        style: &Style,
+    ) -> NodeId {
+        let id = self.ids.mint();
+        // `rotate(45)` on a `<rect x="10">` turns about the user origin, not the corner.
+        let transform = element_transform(el) * local;
+        let bounds = crate::geometry::local_path(&kind)
+            .map(|p| kurbo::Shape::bounding_box(&p))
+            .unwrap_or_default();
+        self.push(Operation::CreateNode {
+            id,
+            parent,
+            index,
+            kind,
+            transform: Some(transform),
+            name: element_name(el),
+        });
+        self.shapes += 1;
+
+        // Paint: fills, strokes, then the fill rule.
+
+        let fills: Vec<Fill> = style
+            .fill
+            .as_ref()
+            .map(|p| Fill {
+                brush: p.brush(bounds, local, style.fill_opacity).into(),
+                visible: true,
+            })
+            .into_iter()
+            .collect();
+        if !fills.is_empty() {
+            self.push(Operation::SetFills {
+                id,
+                fills: crate::item::keyed_by_position(fills),
+            });
+        }
+        let strokes: Vec<Stroke> = style
+            .stroke
+            .as_ref()
+            .filter(|_| style.stroke_width > 0.0)
+            .map(|p| Stroke {
+                brush: p.brush(bounds, local, style.stroke_opacity).into(),
+                width: style.stroke_width,
+                width_var: None,
+                join: style.stroke_join,
+                cap: style.stroke_cap,
+                dashes: style.dashes.clone(),
+                dash_offset: style.dash_offset,
+                // The markup already holds fitted dashes; `dash_fit: true` would re-fit.
+                miter_limit: style.miter_limit,
+                dash_fit: false,
+                // SVG strokes are always centred.
+                align: StrokeAlign::Center,
+                sides: StrokeSides::All,
+                ..Default::default()
+            })
+            .into_iter()
+            .collect();
+        if !strokes.is_empty() {
+            self.push(Operation::SetStrokes {
+                id,
+                strokes: crate::item::keyed_by_position(strokes),
+            });
+        }
+        if style.fill_rule == FillRule::EvenOdd {
+            self.push(Operation::SetFillRule {
+                id,
+                rule: FillRule::EvenOdd,
+            });
+        }
+        self.chrome(el, id, style.current, None);
+        id
+    }
+
+    /// The two properties every element carries and neither inherits: its own
+    /// opacity, and whether it is drawn at all.
+    ///
+    /// `display="none"` becomes a hidden layer rather than nothing. `over` is the
+    /// `<text>` a positioned `<tspan>` hangs under: its properties compose with the
+    /// `<tspan>`'s (opacity multiplies, either `display` or `visibility` hides).
+    pub(super) fn chrome(
+        &mut self,
+        el: roxmltree::Node<'_, 'input>,
+        id: NodeId,
+        current: Color,
+        over: Option<roxmltree::Node<'_, 'input>>,
+    ) {
+        // Reads borrow `self.gradients`, writes `self.ops`: read both first.
+        let css = &self.gradients.css;
+        let prop = |name: &str| property(el, name, css);
+        let outer = |name: &str| {
+            over.filter(|o| *o != el)
+                .and_then(|o| property(o, name, css))
+        };
+        let hides = |v: Option<&str>, name: &str| match name {
+            "display" => v == Some("none"),
+            _ => v == Some("hidden"),
+        };
+        // A product (50% inside 50% is 25%), with `None` when stated on neither.
+        let opacity = match (
+            prop("opacity").and_then(parse_len),
+            outer("opacity").and_then(parse_len),
+        ) {
+            (None, None) => None,
+            (a, b) => Some(a.unwrap_or(1.0) * b.unwrap_or(1.0)),
+        };
+        let hidden = hides(prop("display"), "display")
+            || hides(prop("visibility"), "visibility")
+            || hides(outer("display"), "display")
+            || hides(outer("visibility"), "visibility");
+        // The run's own `filter` wins over the outer element's: the model holds one
+        // effect stack per node.
+        let filter = prop("filter").or_else(|| outer("filter")).map(|v| {
+            let read = self
+                .gradients
+                .filter(v)
+                .and_then(|def| effects_of(def, css, current));
+            (v, read)
+        });
+        // An inner `<tspan>`'s run takes the outer element's, as for `filter`.
+        let blend = prop("mix-blend-mode")
+            .or_else(|| outer("mix-blend-mode"))
+            .map(str::to_owned);
+        let isolate = [prop("isolation"), outer("isolation")]
+            .iter()
+            .any(|v| v.is_some_and(|v| v.trim() == "isolate"));
+        if let Some(o) = opacity
+            && o < 1.0
+        {
+            self.push(Operation::SetOpacity {
+                id,
+                opacity: o.clamp(0.0, 1.0) as f32,
+            });
+        }
+        if hidden {
+            self.push(Operation::SetVisible { id, visible: false });
+        }
+        match blend.map(|v| (crate::BlendMode::from_css(&v), v)) {
+            Some((Some(mode), _)) if mode != crate::BlendMode::Normal => {
+                self.push(Operation::SetBlend { id, blend: mode });
+            }
+            Some((None, v)) => self.approximate(&format!("mix-blend-mode {v} (drawn normal)")),
+            // Normal on a group isolates it; on anything else it is the default.
+            _ if isolate => self.push(Operation::SetBlend {
+                id,
+                blend: crate::BlendMode::Normal,
+            }),
+            _ => {}
+        }
+        match filter {
+            None => {}
+            // Effects composite on a container as on a shape, hence `chrome`, not `shape`.
+            Some((_, Some(read))) => {
+                if read.uneven {
+                    self.approximate("uneven feGaussianBlur (averaged)");
+                }
+                // An empty stack is a filter resolved to "unchanged" (a bare
+                // `<feOffset/>`); write nothing.
+                if !read.effects.is_empty() {
+                    self.push(Operation::SetEffects {
+                        id,
+                        effects: crate::item::keyed_by_position(read.effects),
+                    });
+                }
+            }
+            // A graph this cannot invert, a reference to nothing, or
+            // `objectBoundingBox` primitive units.
+            Some(_) => self.skip("filter"),
+        }
+    }
+}
+
+/// A length, in the one unit the model has.
+///
+/// Only `px` (or none) is read; reading `10mm` as `10` would be wrong by nearly 4x,
+/// so any other unit is refused and the attribute falls back to its default.
+pub(super) fn parse_len(v: &str) -> Option<f64> {
+    let v = v.trim();
+    let n = v.strip_suffix("px").unwrap_or(v);
+    n.trim().parse::<f64>().ok().filter(|f| f.is_finite())
+}
+
+/// The numbers in a whitespace- or comma-separated list.
+///
+/// Non-finite values are dropped, as in [`parse_len`]: `1e999` is infinity, which
+/// `Document::apply` refuses, failing the whole import. No finite substitute is right.
+pub(super) fn numbers(v: &str) -> Vec<f64> {
+    v.split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse::<f64>().ok())
+        .filter(|f| f.is_finite())
+        .collect()
+}
+
+pub(super) fn element_transform(el: roxmltree::Node<'_, '_>) -> Affine {
+    el.attribute("transform")
+        .map(parse_transform)
+        .unwrap_or(Affine::IDENTITY)
+}
+
+/// An SVG `transform` list, as one affine.
+///
+/// Composes left to right on the right (`translate(10) rotate(45)` rotates first, in
+/// the translated space); angles are degrees, unlike kurbo's radians.
+pub(super) fn parse_transform(v: &str) -> Affine {
+    let mut out = Affine::IDENTITY;
+    let mut rest = v;
+    while let Some(open) = rest.find('(') {
+        let name = rest[..open]
+            .trim_start_matches([',', ' ', '\t', '\n', '\r'])
+            .trim();
+        let Some(close) = rest[open..].find(')') else {
+            break;
+        };
+        let args = numbers(&rest[open + 1..open + close]);
+        rest = &rest[open + close + 1..];
+        let t = match (name, args.as_slice()) {
+            ("matrix", [a, b, c, d, e, f]) => Affine::new([*a, *b, *c, *d, *e, *f]),
+            ("translate", [x]) => Affine::translate((*x, 0.0)),
+            ("translate", [x, y]) => Affine::translate((*x, *y)),
+            ("scale", [s]) => Affine::scale(*s),
+            ("scale", [x, y]) => Affine::scale_non_uniform(*x, *y),
+            ("rotate", [a]) => Affine::rotate(a.to_radians()),
+            // Rotation about a point.
+            ("rotate", [a, cx, cy]) => {
+                Affine::translate((*cx, *cy))
+                    * Affine::rotate(a.to_radians())
+                    * Affine::translate((-*cx, -*cy))
+            }
+            ("skewX", [a]) => Affine::new([1.0, 0.0, a.to_radians().tan(), 1.0, 0.0, 0.0]),
+            ("skewY", [a]) => Affine::new([1.0, a.to_radians().tan(), 0.0, 1.0, 0.0, 0.0]),
+            _ => continue,
+        };
+        // A singular transform is dropped: `build::local_for_world` inverts the
+        // parent's world, and the `NaN` it yields makes an unopenable file.
+        if !crate::limits::affine_is_invertible(t) {
+            continue;
+        }
+        out *= t;
+    }
+    out
+}

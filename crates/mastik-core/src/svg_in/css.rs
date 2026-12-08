@@ -1,0 +1,450 @@
+//! Styles: one element's presentation properties through inline `style`, the
+//! document's `<style>` sheets and the attribute, and the inherited [`Style`] they
+//! resolve to.
+
+use super::*;
+
+/// One element's presentation property, read from an inline `style="…"`, then a
+/// `<style>` rule ([`Css`]), then the attribute: CSS's own order, and what makes an
+/// Illustrator export's `class="cls-1"` decide.
+pub(super) fn property<'a>(
+    el: roxmltree::Node<'a, '_>,
+    name: &str,
+    css: &Css<'a>,
+) -> Option<&'a str> {
+    // No `?` on the `style` attribute: it would return `None` for the whole property
+    // instead of falling through to the sheet and the attribute.
+    if let Some(style) = el.attribute("style")
+        && let Some(v) = declaration(style, name)
+    {
+        return Some(v);
+    }
+    css.declaration(el, name).or_else(|| el.attribute(name))
+}
+
+/// One `name: value` out of a `;`-separated declaration block, borrowed from the document.
+fn declaration<'a>(block: &'a str, name: &str) -> Option<&'a str> {
+    block.split(';').find_map(|decl| {
+        let (k, v) = decl.split_once(':')?;
+        // Stripped, not parsed: there is no important ordering here.
+        let v = v.trim();
+        let v = v
+            .strip_suffix("!important")
+            .map_or(v, |head| head.trim_end())
+            .trim_end_matches(|c: char| c.is_whitespace());
+        (k.trim() == name).then_some(v)
+    })
+}
+
+/// The document's `<style>` rules: a small cascade engine over compounds of type,
+/// class, id and `*`, joined by descendant and child combinators.
+///
+/// Selectors needing more than an ancestor walk (`+`, `~`, `:pseudo`, `[attr]`) or
+/// malformed ones are counted and ignored rather than half-matched: repairing
+/// `.a > > .b` into `.a > .b` would apply a wider rule than was written.
+#[derive(Default)]
+pub(super) struct Css<'a> {
+    /// In document order, which is the tiebreak when specificity ties.
+    pub(super) rules: Vec<(Sel<'a>, u32, &'a str)>,
+    /// Whether any selector was too complex to read, so the import can say so.
+    pub(super) complex: bool,
+}
+
+/// The simple selectors that must all match one element — `rect.a#b`, or `*`.
+/// `tag: None` is the universal selector, which adds no specificity.
+#[derive(Default)]
+struct Compound<'a> {
+    tag: Option<&'a str>,
+    classes: Vec<&'a str>,
+    id: Option<&'a str>,
+}
+
+impl Compound<'_> {
+    fn matches(&self, el: roxmltree::Node<'_, '_>) -> bool {
+        if let Some(t) = self.tag
+            && t != el.tag_name().name()
+        {
+            return false;
+        }
+        if let Some(i) = self.id
+            && el.attribute("id") != Some(i)
+        {
+            return false;
+        }
+        if self.classes.is_empty() {
+            return true;
+        }
+        let have: Vec<&str> = el
+            .attribute("class")
+            .map(|c| c.split_whitespace().collect())
+            .unwrap_or_default();
+        self.classes.iter().all(|c| have.contains(c))
+    }
+
+    /// `(ids, classes, types)`, CSS's three-part specificity for this compound.
+    fn specificity(&self) -> (u32, u32, u32) {
+        (
+            u32::from(self.id.is_some()),
+            self.classes.len() as u32,
+            u32::from(self.tag.is_some()),
+        )
+    }
+}
+
+/// How a compound is joined to the one on its right.
+enum Combinator {
+    /// `.a .b` — any ancestor.
+    Descendant,
+    /// `.a > .b` — the immediate parent.
+    Child,
+}
+
+/// A selector: the compound the element itself must match, and the chain of
+/// ancestors to its left, running right to left (`chain[0]` is next to the subject).
+pub(super) struct Sel<'a> {
+    subject: Compound<'a>,
+    chain: Vec<(Combinator, Compound<'a>)>,
+}
+
+impl Sel<'_> {
+    fn matches(&self, el: roxmltree::Node<'_, '_>) -> bool {
+        self.subject.matches(el) && match_chain(&self.chain, el)
+    }
+
+    /// Specificity as one number on a 100/10/1 scale; more than nine classes would carry.
+    fn specificity(&self) -> u32 {
+        let (mut i, mut c, mut t) = self.subject.specificity();
+        for (_, comp) in &self.chain {
+            let (ci, cc, ct) = comp.specificity();
+            i += ci;
+            c += cc;
+            t += ct;
+        }
+        i * 100 + c * 10 + t
+    }
+}
+
+/// Whether `el`'s ancestors satisfy `chain`. A descendant combinator must backtrack
+/// (`.a > .b .c` fails on the nearest `.b` while a `.b` further up has `.a` as its
+/// parent), but recursion is exponential on a tiny file. So this is subsequence
+/// matching as a table, `O(chain × depth)`: `g(i, j)` is "can `chain[i..]` be
+/// satisfied using ancestors from the `j`-th up".
+fn match_chain(chain: &[(Combinator, Compound<'_>)], el: roxmltree::Node<'_, '_>) -> bool {
+    if chain.is_empty() {
+        return true;
+    }
+    // Nearest ancestor first, so `path[0]` is the parent.
+    let mut path: Vec<roxmltree::Node<'_, '_>> = Vec::new();
+    let mut cur = el.parent_element();
+    while let Some(p) = cur {
+        path.push(p);
+        cur = p.parent_element();
+    }
+    let n = path.len();
+    // `row[j]` is `g(i + 1, j)`, seeded true: an empty remainder is always satisfied.
+    let mut row = vec![true; n + 1];
+    for (comb, comp) in chain.iter().rev() {
+        let mut next = vec![false; n + 1];
+        match comb {
+            Combinator::Child => {
+                for j in 0..n {
+                    next[j] = comp.matches(path[j]) && row[j + 1];
+                }
+            }
+            // Any ancestor at or above `j`, accumulated from the top down.
+            Combinator::Descendant => {
+                let mut acc = false;
+                for j in (0..n).rev() {
+                    acc = acc || (comp.matches(path[j]) && row[j + 1]);
+                    next[j] = acc;
+                }
+            }
+        }
+        row = next;
+    }
+    row[0]
+}
+
+impl<'a> Css<'a> {
+    /// The winning declaration for `name` on `el`, or `None` if no rule matches.
+    ///
+    /// The ancestor walk in `Sel::matches` is deliberately last, so most rules fail
+    /// the cheap tests first.
+    fn declaration(&self, el: roxmltree::Node<'_, '_>, name: &str) -> Option<&'a str> {
+        let mut best: Option<(u32, &'a str)> = None;
+        for (sel, spec, block) in &self.rules {
+            // `>=`: a later rule of equal specificity wins.
+            if best.is_none_or(|(s, _)| *spec >= s)
+                && let Some(v) = declaration(block, name)
+                && sel.matches(el)
+            {
+                best = Some((*spec, v));
+            }
+        }
+        best.map(|(_, v)| v)
+    }
+}
+
+/// One compound selector — `rect`, `.a`, `#b`, `*`, or any of those run together —
+/// or `None` if it holds anything this reader does not do.
+///
+/// An empty compound is `None`, not `*`: `.a > > .b` tokenizes to one.
+fn parse_compound(s: &str) -> Option<Compound<'_>> {
+    if s.is_empty() {
+        return None;
+    }
+    let name_ok = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+    };
+    let mut out = Compound::default();
+    // The leading run, before any `.` or `#`, is the element name.
+    let head_len = s.find(['.', '#']).unwrap_or(s.len());
+    let (head, mut rest) = s.split_at(head_len);
+    match head {
+        "" => {}
+        "*" => {}
+        t if name_ok(t) => out.tag = Some(t),
+        _ => return None,
+    }
+    while !rest.is_empty() {
+        let (kind, tail) = rest.split_at(1);
+        let len = tail.find(['.', '#']).unwrap_or(tail.len());
+        let (name, next) = tail.split_at(len);
+        if !name_ok(name) {
+            return None;
+        }
+        match kind {
+            "." => out.classes.push(name),
+            "#" if out.id.is_none() => out.id = Some(name),
+            // Two ids on one compound match nothing; reporting beats pretending.
+            _ => return None,
+        }
+        rest = next;
+    }
+    Some(out)
+}
+
+/// A whole selector: compounds joined by whitespace or `>`. `+`, `~`, `:pseudo` and
+/// `[attr]` come back `None` so the import reports them.
+pub(super) fn parse_selector(sel: &str) -> Option<Sel<'_>> {
+    if sel.contains(['+', '~', '[', ']', ':', '(', ')', ',']) {
+        return None;
+    }
+    // Whitespace is a descendant combinator unless a `>` is adjacent, so the
+    // combinator is decided when the next compound starts.
+    let mut parts: Vec<(Combinator, &str)> = Vec::new();
+    let mut pending = Combinator::Descendant;
+    let mut first: Option<&str> = None;
+    for token in sel.split_whitespace().flat_map(|w| {
+        // `a>b` has no spaces, so `>` splits within a word too; the empties a
+        // leading or trailing `>` produces are refused by `parse_compound`.
+        w.split_inclusive('>')
+    }) {
+        let (text, is_child) = match token.strip_suffix('>') {
+            Some(t) => (t, true),
+            None => (token, false),
+        };
+        if !text.is_empty() {
+            if first.is_none() {
+                first = Some(text);
+            } else {
+                parts.push((pending, text));
+            }
+            pending = Combinator::Descendant;
+        } else if !is_child && first.is_none() {
+            return None;
+        }
+        if is_child {
+            // A leading `>`, or two in a row, is not a selector.
+            first?;
+            if matches!(pending, Combinator::Child) {
+                return None;
+            }
+            pending = Combinator::Child;
+        }
+    }
+    // A trailing `>` leaves a combinator with no compound after it.
+    if matches!(pending, Combinator::Child) {
+        return None;
+    }
+    let subject_text = *parts.last().map(|(_, t)| t).unwrap_or(&first?);
+    let subject = parse_compound(subject_text)?;
+    // `chain` runs right to left: the compound left of the subject first.
+    let mut chain = Vec::new();
+    let lefts = first.into_iter().chain(parts.iter().map(|(_, t)| *t));
+    let combs = parts.iter().map(|(c, _)| c);
+    let texts: Vec<&str> = lefts.collect();
+    for (i, comb) in combs.enumerate().rev() {
+        let comb = match comb {
+            Combinator::Child => Combinator::Child,
+            Combinator::Descendant => Combinator::Descendant,
+        };
+        chain.push((comb, parse_compound(texts[i])?));
+    }
+    Some(Sel { subject, chain })
+}
+
+/// Split a stylesheet into rules, reporting whether anything was too complex to read.
+pub(super) fn parse_css(text: &str) -> (Vec<(Sel<'_>, u32, &str)>, bool) {
+    let mut rules = Vec::new();
+    let mut complex = false;
+    for chunk in text.split('}') {
+        let Some((sels, block)) = chunk.split_once('{') else {
+            continue;
+        };
+        // Dropped and reported: values are slices of the document, so stripping comments
+        // would need a copy.
+        if sels.contains("/*") || block.contains("/*") || block.contains("*/") {
+            complex = true;
+            continue;
+        }
+        for sel in sels.split(',') {
+            let sel = sel.trim();
+            if sel.is_empty() {
+                continue;
+            }
+            // The sheet's length is bounded; the rules already read still apply.
+            if rules.len() >= MAX_CSS_RULES {
+                complex = true;
+                break;
+            }
+            match parse_selector(sel) {
+                Some(s) => {
+                    let spec = s.specificity();
+                    rules.push((s, spec, block));
+                }
+                None => complex = true,
+            }
+        }
+    }
+    (rules, complex)
+}
+
+/// Every `<style>` element's full text content, keyed by [`roxmltree::Node::id`].
+///
+/// Owned and built by the caller, because the rules borrow it: a sheet interrupted by
+/// an XML comment is two text nodes with no single `&str` to point at.
+pub(super) fn style_sheets(
+    doc: &roxmltree::Document<'_>,
+) -> rustc_hash::FxHashMap<roxmltree::NodeId, String> {
+    doc.descendants()
+        .filter(roxmltree::Node::is_element)
+        .filter(|el| el.tag_name().name() == "style")
+        .map(|el| {
+            (
+                el.id(),
+                el.children()
+                    .filter(roxmltree::Node::is_text)
+                    .filter_map(|c| c.text())
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+/// One element's resolved style: the inherited properties, overridden by whatever
+/// this element states.
+pub(super) fn resolve(
+    el: roxmltree::Node<'_, '_>,
+    inherited: &Style,
+    gradients: &Gradients<'_, '_>,
+) -> Style {
+    let prop = |name: &str| property(el, name, &gradients.css);
+    let mut s = inherited.clone();
+    if let Some(v) = prop("color").and_then(parse_paint_color) {
+        s.current = v;
+    }
+    // `None` means unpainted, so a value peniko refuses (`var(--brand)`) must leave the
+    // inherited paint standing, as CSS drops an invalid declaration. A dead `url(#…)`
+    // is unpainted too, or an unresolvable image reference comes back opaque black.
+    let unpainted = |v: &str| {
+        let v = v.trim();
+        matches!(v, "none" | "transparent") || v.starts_with("url(")
+    };
+    if let Some(v) = prop("fill") {
+        match parse_paint(v, s.current, gradients) {
+            Some(p) => s.fill = Some(p),
+            None if unpainted(v) => s.fill = None,
+            None => gradients.unreadable_paint.set(true),
+        }
+    }
+    if let Some(v) = prop("stroke") {
+        match parse_paint(v, s.current, gradients) {
+            Some(p) => s.stroke = Some(p),
+            None if unpainted(v) => s.stroke = None,
+            None => gradients.unreadable_paint.set(true),
+        }
+    }
+    if let Some(v) = prop("stroke-width").and_then(parse_len) {
+        s.stroke_width = v.max(0.0);
+    }
+    if let Some(v) = prop("stroke-linecap") {
+        s.stroke_cap = match v {
+            "round" => kurbo::Cap::Round,
+            "square" => kurbo::Cap::Square,
+            _ => kurbo::Cap::Butt,
+        };
+    }
+    if let Some(v) = prop("stroke-linejoin") {
+        s.stroke_join = match v {
+            "round" => kurbo::Join::Round,
+            "bevel" => kurbo::Join::Bevel,
+            _ => kurbo::Join::Miter,
+        };
+    }
+    if let Some(v) = prop("stroke-dasharray") {
+        s.dashes = if v.trim() == "none" {
+            Vec::new()
+        } else {
+            numbers(v).into_iter().filter(|n| *n >= 0.0).collect()
+        };
+    }
+    if let Some(v) = prop("stroke-dashoffset").and_then(parse_len) {
+        s.dash_offset = v;
+    }
+    if let Some(v) = prop("stroke-miterlimit").and_then(parse_len) {
+        s.miter_limit = v.max(1.0);
+    }
+    if let Some(v) = prop("fill-rule") {
+        s.fill_rule = if v.trim() == "evenodd" {
+            FillRule::EvenOdd
+        } else {
+            FillRule::NonZero
+        };
+    }
+    if let Some(v) = prop("fill-opacity").and_then(parse_len) {
+        s.fill_opacity = v.clamp(0.0, 1.0) as f32;
+    }
+    if let Some(v) = prop("stroke-opacity").and_then(parse_len) {
+        s.stroke_opacity = v.clamp(0.0, 1.0) as f32;
+    }
+    if let Some(v) = prop("font-family") {
+        s.font_family = Some(v.to_string());
+    }
+    if let Some(v) = prop("font-size").and_then(parse_len)
+        && v > 0.0
+    {
+        s.font_size = v;
+    }
+    if let Some(w) = prop("font-weight").and_then(|v| match v.trim() {
+        "normal" => Some(400),
+        "bold" => Some(700),
+        // `bolder`/`lighter` are relative and rare in drawing-tool files.
+        n => n.parse::<u16>().ok(),
+    }) {
+        s.weight = w;
+    }
+    if let Some(v) = prop("font-style") {
+        s.italic = matches!(v.trim(), "italic" | "oblique");
+    }
+    if let Some(v) = prop("text-anchor") {
+        s.anchor = match v.trim() {
+            "middle" => Anchor::Middle,
+            "end" => Anchor::End,
+            _ => Anchor::Start,
+        };
+    }
+    s
+}

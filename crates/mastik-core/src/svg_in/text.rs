@@ -1,0 +1,378 @@
+//! `<text>`: a text element's runs and positioned `<tspan>`s as text nodes placed
+//! by their baseline, its `<textPath>` rail, and the font family it can have.
+
+use super::*;
+
+impl<'d, 'input> Builder<'_, 'd, 'input> {
+    /// A `<text>` element, as one text node per positioned run.
+    ///
+    /// A positioned `<tspan>` starts a new node (Illustrator: one per line); a bare one
+    /// is a style run, becoming character spans that [`Builder::text_node`] shifts for
+    /// its trim. Rejoining paragraphs is a decided non-goal. Any new `Style` field must
+    /// be compared below or it is lost silently.
+    pub(super) fn text(
+        &mut self,
+        el: roxmltree::Node<'d, 'input>,
+        parent: NodeId,
+        inherited: &Style,
+    ) -> Vec<NodeId> {
+        let mut made = Vec::new();
+        let mut pending = String::new();
+        let mut at = (
+            property(el, "x", &self.gradients.css)
+                .and_then(parse_len)
+                .unwrap_or(0.0),
+            property(el, "y", &self.gradients.css)
+                .and_then(parse_len)
+                .unwrap_or(0.0),
+        );
+        // Only the first `<textPath>` is read (a text node holds one rail).
+        let rail_el = el.children().find(|c| c.has_tag_name("textPath"));
+        if el.children().filter(|c| c.has_tag_name("textPath")).count() > 1 {
+            self.skip("text (second textPath on one element)");
+        }
+        // Illustrator's `<textPath>` carries its own `fill` and `font-*`.
+        let resolved = match rail_el {
+            Some(tp) => resolve(tp, inherited, &self.gradients),
+            None => inherited.clone(),
+        };
+        // `startOffset` is kept as a percentage only: a length would need the arc
+        // length `PathWarp` owns, so it is reported and dropped.
+        let rail_offset = rail_el
+            .and_then(|tp| tp.attribute("startOffset"))
+            .map(str::trim)
+            .and_then(|v| match v.strip_suffix('%') {
+                Some(p) => p.trim().parse::<f64>().ok().map(|n| n / 100.0),
+                None => {
+                    // `0` is `0%` in every unit there is, so it costs no report.
+                    let zero = v.parse::<f64>().is_ok_and(|n| n == 0.0);
+                    (!zero).then(|| {
+                        self.approximate("textPath (startOffset in user units)");
+                        0.0
+                    })
+                }
+            })
+            .unwrap_or(0.0);
+        let rail = rail_el.and_then(|tp| self.rail_of(tp));
+        let body = rail_el.unwrap_or(el);
+        let inherited = &resolved;
+        let mut run_style = inherited.clone();
+        let outer = element_transform(el);
+        // A positioned `<tspan>` supplies its run's id, opacity and font.
+        let mut run_el = el;
+        // The spans the finished node owes, as `(start, end)` into `pending`.
+        let mut spans: Vec<(usize, usize, crate::typography::CharAttr)> = Vec::new();
+
+        let mut pieces = Vec::new();
+        self.text_pieces(body, inherited, &mut pieces);
+
+        for piece in pieces {
+            let (text, child, s) = match piece {
+                TextPiece::Break(child, s) => {
+                    if let Some(id) = self.text_node(
+                        run_el,
+                        el,
+                        parent,
+                        &pending,
+                        at,
+                        &run_style,
+                        outer,
+                        &spans,
+                        rail.as_ref(),
+                        rail_offset,
+                    ) {
+                        made.push(id);
+                    }
+                    pending.clear();
+                    spans.clear();
+                    at = (
+                        child.attribute("x").and_then(parse_len).unwrap_or(at.0),
+                        child.attribute("y").and_then(parse_len).unwrap_or(at.1),
+                    );
+                    run_style = s;
+                    run_el = child;
+                    continue;
+                }
+                TextPiece::Run(text, child, s) => (text, child, s),
+            };
+            let start = pending.len();
+            push_collapsed(&mut pending, text);
+            // The run's own element needs no span; the gradient arm below would
+            // double-report a positioned `<tspan fill="url(#g)">` with `text_node`.
+            if child == run_el {
+                continue;
+            }
+            let end = pending.len();
+            match solid_fill(&s) {
+                Some(c) if ink(&s) != ink(&run_style) => {
+                    spans.push((start, end, CharAttr::Color(Some(c))));
+                }
+                // A gradient stated on the `<tspan>` itself, which a `CharAttr` cannot
+                // hold; one the run merely inherits is its own paint.
+                None if property(child, "fill", &self.gradients.css).is_some() => {
+                    self.approximate("text (per-run style)");
+                }
+                _ => {}
+            }
+            if s.stroke.is_some() != run_style.stroke.is_some() {
+                self.approximate("text (per-run style)");
+            }
+            // A value equal to the node's own is pushed anyway and dropped by
+            // `Spans::normalize`, so `"Foo, Arial"` against `"Arial"` cannot disagree.
+            if s.font_size != run_style.font_size {
+                spans.push((start, end, CharAttr::Size(s.font_size)));
+            }
+            if s.weight != run_style.weight {
+                spans.push((start, end, CharAttr::Weight(s.weight)));
+            }
+            if s.italic != run_style.italic {
+                spans.push((start, end, CharAttr::Italic(s.italic)));
+            }
+            if s.font_family != run_style.font_family
+                && let Some(list) = s.font_family.clone()
+                && let Some(f) = self.pick_family(&list)
+            {
+                spans.push((start, end, CharAttr::Family(f)));
+            }
+        }
+        if let Some(id) = self.text_node(
+            run_el,
+            el,
+            parent,
+            &pending,
+            at,
+            &run_style,
+            outer,
+            &spans,
+            rail.as_ref(),
+            rail_offset,
+        ) {
+            made.push(id);
+        }
+        made
+    }
+
+    /// A `<text>`'s content flattened into runs, at whatever depth the file states
+    /// them: one piece per text node, with the innermost element it came from and that
+    /// element's resolved [`Style`], so `<tspan>x<tspan>y</tspan>z</tspan>` is three
+    /// pieces and `z` reads the outer tspan's style.
+    fn text_pieces(
+        &self,
+        node: roxmltree::Node<'d, 'input>,
+        inherited: &Style,
+        out: &mut Vec<TextPiece<'d, 'input>>,
+    ) {
+        for child in node.children() {
+            if child.is_text() {
+                out.push(TextPiece::Run(
+                    child.text().unwrap_or_default(),
+                    node,
+                    inherited.clone(),
+                ));
+                continue;
+            }
+            if !child.has_tag_name("tspan") {
+                continue;
+            }
+            let s = resolve(child, inherited, &self.gradients);
+            if child.has_attribute("x") || child.has_attribute("y") {
+                out.push(TextPiece::Break(child, s.clone()));
+            }
+            self.text_pieces(child, &s, out);
+        }
+    }
+
+    /// The curve a `<textPath>` names, the inverse of `svg::collect_defs`. The target's
+    /// own `transform` is ignored, per SVG (unlike `<use>`), but reported. `None`, with
+    /// a report, for a missing `href`, an absent target or no usable `d`.
+    fn rail_of(&mut self, tp: roxmltree::Node<'d, 'input>) -> Option<BezPath> {
+        let Some(href) = tp
+            .attribute("href")
+            .or_else(|| tp.attribute(("http://www.w3.org/1999/xlink", "href")))
+        else {
+            self.skip("textPath (no href)");
+            return None;
+        };
+        let Some(target) = href
+            .trim()
+            .strip_prefix('#')
+            .and_then(|id| self.gradients.ids.get(id))
+            .copied()
+        else {
+            self.skip("textPath (href resolves to nothing)");
+            return None;
+        };
+        let Some(path) = target
+            .attribute("d")
+            .and_then(|d| BezPath::from_svg(d).ok())
+            // Finiteness too, as in the `"path"` arm: `apply` refuses an infinite one.
+            .filter(|p: &BezPath| !p.is_empty() && crate::node::path_is_finite(p))
+        else {
+            self.skip("textPath (target has no usable path)");
+            return None;
+        };
+        if target.has_attribute("transform") {
+            self.approximate("textPath (transform on the referenced path)");
+        }
+        Some(path)
+    }
+
+    /// The first family in a CSS `font-family` list that this machine actually has,
+    /// reporting a substitution when it has none of them.
+    ///
+    /// A `font-family` is a preference order, so the head is not taken regardless.
+    /// `None` means nothing was available and the substitution is already reported.
+    fn pick_family(&mut self, list: &str) -> Option<String> {
+        let found = list
+            .split(',')
+            .map(|f| f.trim().trim_matches(|c| c == '"' || c == '\''))
+            .find(|f| crate::text::is_family_available(f))
+            .map(str::to_string);
+        if found.is_none() {
+            self.approximate("text (font substituted)");
+        }
+        found
+    }
+
+    /// One text node holding `content`, with its first baseline at `at`.
+    ///
+    /// SVG places text by baseline and this model by box, so the text is laid out
+    /// headlessly to get the shaped ascent; `text-anchor` is folded into the placement.
+    /// `runs` are span ranges against the untrimmed `content`, which this trim shifts;
+    /// its front trim is structurally zero ([`push_collapsed`] emits no leading space).
+    // `clippy::duplicated_attributes` is silent on an item inside an `impl`, so a
+    // repeat of the attribute below is caught by `tests/all/duplicated_attributes.rs`.
+    #[allow(clippy::too_many_arguments)]
+    fn text_node(
+        &mut self,
+        el: roxmltree::Node<'d, 'input>,
+        text_el: roxmltree::Node<'d, 'input>,
+        parent: NodeId,
+        content: &str,
+        at: (f64, f64),
+        style: &Style,
+        outer: Affine,
+        runs: &[(usize, usize, CharAttr)],
+        rail: Option<&BezPath>,
+        rail_offset: f64,
+    ) -> Option<NodeId> {
+        // The same [`XML_SPACE`] set [`push_collapsed`] collapses; `lead` re-bases every
+        // span's byte range.
+        let lead = content.len() - content.trim_start_matches(XML_SPACE).len();
+        let content = content.trim_matches(XML_SPACE);
+        if content.is_empty() {
+            return None;
+        }
+        // Through the setters, not a struct literal: spans go through the same size and
+        // weight clamp, so a raw default could never equal an out-of-range span.
+        let mut ts = crate::typography::TextStyle::default()
+            .with(CharAttr::Size(style.font_size))
+            .with(CharAttr::Weight(style.weight))
+            .with(CharAttr::Italic(style.italic));
+        if let Some(list) = &style.font_family
+            && let Some(f) = self.pick_family(list)
+        {
+            ts.set(CharAttr::Family(f));
+        }
+        // Through the setter so `fill-opacity` is quantized to 1/255
+        // (`typography::canonical_color`); an `f32` 0.5 alpha could never coalesce.
+        if let Some(c) = solid_fill(style) {
+            ts.set(crate::typography::CharAttr::Color(Some(c)));
+        } else if style.fill.is_some() {
+            // `TextStyle::color` is a colour, so a gradient falls back to the default
+            // ink; reported here, the only place that sees a whole node's fill.
+            self.approximate("text (gradient fill)");
+        }
+
+        let mut spans = crate::typography::CharSpans::default();
+        for (start, end, attr) in runs {
+            let start = start.saturating_sub(lead).min(content.len());
+            let end = end.saturating_sub(lead).min(content.len());
+            if start < end {
+                spans.set(start..end, attr.clone(), &ts);
+            }
+        }
+        // A span covering every byte is a default: hoist it onto the node style, else
+        // this app's own output (font on a lone `<tspan>`) would carry a full-coverage
+        // span over a node saying otherwise.
+        let whole: Vec<CharAttr> = spans
+            .as_slice()
+            .iter()
+            .filter(|s| s.start == 0 && s.end == content.len())
+            .map(|s| s.attr.clone())
+            .collect();
+        for attr in whole {
+            let kind = attr.kind();
+            ts.set(attr);
+            spans.clear(0..content.len(), kind, &ts);
+        }
+        let para_spans = crate::typography::ParaSpans::default();
+        let mut paragraph = crate::typography::ParagraphStyle::default();
+        // On a rail the anchor becomes `align`: railed text has no `x` to shift from.
+        if rail.is_some() {
+            paragraph.align = match style.anchor {
+                Anchor::Middle => crate::typography::TextAlign::Center,
+                Anchor::End => crate::typography::TextAlign::End,
+                Anchor::Start => crate::typography::TextAlign::Start,
+            };
+        }
+        let block = crate::node::BlockStyle::default();
+        let sizing = crate::node::TextSizing::Auto;
+        let layout = crate::text::layout(crate::node::TextRef {
+            content,
+            style: &ts,
+            spans: &spans,
+            para_spans: &para_spans,
+            paragraph: &paragraph,
+            block: &block,
+            sizing: &sizing,
+            on_path: rail,
+            // Our writer writes a flip as a reversed rail; only SVG 2's `side="right"`
+            // would say otherwise.
+            on_path_flip: false,
+            on_path_offset: rail_offset,
+        });
+        // The first glyph's `y` is the baseline below the layout origin.
+        let ascent = layout
+            .runs
+            .first()
+            .and_then(|r| r.glyphs.first())
+            // 0.8 of the size is the fallback when the text shapes to no glyphs.
+            .map_or(ts.font_size * 0.8, |g| f64::from(g.y));
+        let shift = match style.anchor {
+            Anchor::Middle => layout.size.width * 0.5,
+            Anchor::End => layout.size.width,
+            Anchor::Start => 0.0,
+        };
+
+        let id = self.ids.mint();
+        self.push(Operation::CreateNode {
+            id,
+            parent,
+            index: self.index_in(parent),
+            kind: NodeKind::Text {
+                content: content.to_string(),
+                style: Box::new(ts),
+                spans,
+                para_spans,
+                paragraph,
+                block,
+                sizing,
+                on_path: rail.cloned().map(Box::new),
+                on_path_flip: false,
+                on_path_offset: rail_offset,
+            },
+            // The `<text>`'s transform (`outer`), not `el`'s: `el` may be a `<tspan>`. A
+            // rail places the node itself; the baseline shift would lift it off the curve.
+            transform: Some(if rail.is_some() {
+                outer
+            } else {
+                outer * Affine::translate((at.0 - shift - layout.origin.x, at.1 - ascent))
+            }),
+            name: element_name(el),
+        });
+        self.shapes += 1;
+        self.chrome(el, id, style.current, Some(text_el));
+        Some(id)
+    }
+}
