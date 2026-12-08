@@ -10932,7 +10932,7 @@ mod tests {
     /// widening the scan would self-match.
     #[test]
     fn only_the_layers_panel_commits_without_the_committer() {
-        let panels: [(&str, &str); 40] = [
+        let panels: [(&str, &str); 41] = [
             ("annotation.rs", include_str!("panels/annotation.rs")),
             ("binding.rs", include_str!("panels/binding.rs")),
             ("chart.rs", include_str!("panels/chart.rs")),
@@ -10967,6 +10967,7 @@ mod tests {
             ("layout.rs", include_str!("panels/layout.rs")),
             ("list.rs", include_str!("panels/list.rs")),
             ("motion_path.rs", include_str!("panels/motion_path.rs")),
+            ("overrides.rs", include_str!("panels/overrides.rs")),
             ("layout/flow.rs", include_str!("panels/layout/flow.rs")),
             ("layout/grid.rs", include_str!("panels/layout/grid.rs")),
             (
