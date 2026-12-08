@@ -86,10 +86,13 @@ impl MastikApp {
             // A live text session owns the cursor over its layer; `dragged()`
             // keeps it through a selection that overshoots the box.
             (egui::CursorIcon::Text, Some(Bitmap::IBeam))
-        } else if let Some(cursor) = pointer.and_then(|p| self.ruler_cursor(p, rect)) {
-            // Answered ahead of the envelope and the chrome, though the press goes
-            // to those first (`guide_input` yields to both): the bar's own claim
-            // is that it takes the press from every tool.
+        } else if let Some(cursor) = pointer
+            .filter(|_| owner == Owner::Guide || matches!(self.doc_now.drag, Drag::Guide(_)))
+            .and_then(|p| self.ruler_cursor(p, rect))
+        {
+            // Only where the guides own the press: a bar under an open envelope or
+            // the selection's handles gives them its press, so its cursor too. A
+            // guide in flight keeps its cursor whoever owns the pointer.
             cursor
         } else if let Some(s) = self.warp.as_ref().filter(|_| owner == Owner::Warp) {
             // An open envelope swallows every press but its handles' (`warp_input`),
@@ -771,6 +774,69 @@ mod press_agreement_tests {
                 "the sweep has to reach a {want} press: {drags:?}"
             );
         }
+    }
+
+    /// A selected box whose top side lies under the top ruler: where its handles
+    /// take the press the cursor is theirs, and off them the bar's.
+    /// flip: `canvas_pointer` asking `ruler_cursor` whoever owns the press → fails
+    /// at "the bar's cursor shows over a handle".
+    #[test]
+    fn handles_under_the_ruler_promise_the_handle() {
+        let ctx = crate::theme::test_context();
+        let mut app = app_with(&ctx, |ids, root| {
+            let r = ids.mint();
+            (
+                vec![rect_op(r, root, 0, 120.0, 80.0, Some((100.0, 8.0)))],
+                vec![r],
+            )
+        });
+        app.switches.rulers = true;
+        let mut on_handles = Vec::new();
+        for at in grid(&app, KRect::new(100.0, 8.0, 220.0, 20.0), 6.0, 2.0) {
+            let mut owner = None;
+            frame(&ctx, &mut app, at, |app, ui, resp| {
+                let handles = app.selection_handles(AREA, 1.0);
+                owner = Some(app.pointer_owner(ui, resp, AREA, 1.0, &handles));
+            });
+            let under_bar = app.ruler_at(at, AREA).is_some();
+            if under_bar && matches!(owner, Some(Owner::Handle(_))) {
+                on_handles.push(at);
+            }
+        }
+        assert!(
+            !on_handles.is_empty(),
+            "fixture: some of the box's handles lie under the bar"
+        );
+        // The sweep alone cannot tell: a bar that shadowed the handles at rest
+        // would shadow the resize in flight too, and the two would agree.
+        for &at in &on_handles {
+            let mut rest = None;
+            for _ in 0..2 {
+                frame(&ctx, &mut app, at, |app, ui, resp| {
+                    rest = app.canvas_pointer(ui, resp, AREA, 1.0);
+                });
+            }
+            assert!(
+                !matches!(rest, Some((_, Some(Bitmap::Guide(_))))),
+                "at {at:?} the bar's cursor shows over a handle"
+            );
+        }
+        let drags = sweep(&ctx, &mut app, on_handles);
+        assert!(
+            drags.contains(&"Resize"),
+            "the sweep has to reach a resize: {drags:?}"
+        );
+
+        // Along the bar clear of the box, the bar's own cursor still shows.
+        let bar = egui::pos2(500.0, 10.0);
+        let mut shown = None;
+        for _ in 0..2 {
+            frame(&ctx, &mut app, bar, |app, ui, resp| {
+                shown = app.canvas_pointer(ui, resp, AREA, 1.0);
+            });
+        }
+        assert_eq!(shown, app.ruler_cursor(bar, AREA), "the bar's cursor");
+        assert!(shown.is_some(), "fixture: the bar is under the pointer");
     }
 
     /// A selected flex row at (100, 100), 400 × 200, its three items 10 apart

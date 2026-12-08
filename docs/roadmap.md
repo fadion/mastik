@@ -9,13 +9,6 @@ true.
 
 ## Next
 
-- **The ruler's cursor follows the press.** Under an open envelope or the selection's handles a
-  press goes to them (`canvas/owner.rs` `pointer_owner`, the press order), but the ruler's
-  cursor still shows ahead of them; the ruler's comment claiming it "takes the press from every
-  tool" is wrong. Ruled: the cursor gives way as the press does (the cursor says what a press
-  will do), and the comment says so. Pin it in `canvas/cursor_pick.rs`'s
-  `press_agreement_tests`.
-
 - **Five import-report rows move to the part they are about** (`foreign/mod.rs` `Row`
   constants and the readers' rows; `Part` already has `Variables` and `Components`). Ruled:
   Figma *Variables* (Enterprise plan) → Variables; Sketch *Picture overrides* → Components;

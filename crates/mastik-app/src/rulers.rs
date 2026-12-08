@@ -1564,8 +1564,9 @@ impl MastikApp {
 
     /// The cursor over a ruler bar, or over a guide being dragged out of one.
     ///
-    /// Answered for every tool, since the ruler claims the press from every tool
-    /// ([`Self::guide_input`]).
+    /// The bar takes a press under every tool, but not from an open envelope or the
+    /// selection's handles ([`Self::guide_input`]); the canvas asks this only where
+    /// the guides own the press.
     ///
     /// A drag about to throw the guide away shows the bin cursor; `discarding` is
     /// computed once ([`Self::update_guide_drag`]), so the cursor cannot disagree

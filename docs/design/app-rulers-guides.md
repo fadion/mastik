@@ -109,6 +109,8 @@ scoped, copied, drawn and inspected, and the canvas's press-priority ladder. Sna
   of an existing guide shows `CopyGuide`. Dragging a guide back onto its ruler shows `Discard`, a bin
   (fallback `CursorIcon::NoDrop`), from `GuideDrag::announces_discard()` = `discarding &&
   left_ruler`, shared with the fade. A guide that has not yet left the bars never announces discard.
+  A bar under an open envelope or the selection's handles gives them its press (`pointer_owner`),
+  and its cursor with it: the cursor says what a press will do.
 
 ### Inspector cards for guides
 
