@@ -1187,57 +1187,17 @@ fn specified(doc: &Document, res: &Resolved, node: &Node) -> Option<Specified> {
     })
 }
 
-/// Every field of `node` bound to a variable, in `bind_variable`'s terms.
+/// Every field of `node` bound to a variable, in `bind_variable`'s terms. A
+/// chart's colours are left out: an agent binds them through the chart.
 pub fn bindings(node: &Node) -> Vec<BindingSummary> {
-    use mastik_core::build::BoundField as F;
-    use mastik_core::variable::{TEXT_CONTENT, TEXT_FAMILY};
-    let mut out = Vec::new();
-    let mut push = |field, var: Option<mastik_core::VarId>| {
-        if let Some(variable) = var {
-            out.push(BindingSummary { field, variable });
-        }
-    };
-    let paint = node.paint();
-    for (i, f) in paint.fills.iter().enumerate() {
-        push(F::Fill(i), f.brush.var());
-    }
-    for (i, s) in paint.strokes.iter().enumerate() {
-        push(F::Stroke(i), s.brush.var());
-        push(F::StrokeWidth(s.id), s.width_var);
-    }
-    for (k, v) in node.corner_vars().into_iter().enumerate() {
-        push(F::Corner(k), v);
-    }
-    for (k, v) in node.spacing_vars().into_iter().enumerate() {
-        push(F::Spacing(1 << k), v);
-    }
-    for (k, v) in node.flow_vars().into_iter().enumerate() {
-        push(F::Flow(k), v);
-    }
-    push(F::Visible, node.visible_var());
-    push(F::Opacity, node.opacity_var());
-    for (k, v) in node.size_vars().into_iter().enumerate() {
-        push(F::Size(k), v);
-    }
-    for (k, v) in node.text_vars().into_iter().enumerate() {
-        push(
-            match k {
-                TEXT_CONTENT => F::Content,
-                TEXT_FAMILY => F::Family,
-                _ => F::Type(k),
-            },
-            v,
-        );
-    }
-    for (k, v) in node.item().limit_vars.into_iter().enumerate() {
-        push(F::Limit(k), v);
-    }
-    for e in node.effects() {
-        for (k, v) in e.vars.into_iter().enumerate() {
-            push(F::Effect(e.id, k), v);
-        }
-    }
-    out
+    mastik_core::binding::bindings(node)
+        .filter_map(|(place, variable)| {
+            Some(BindingSummary {
+                field: place.bound_field()?,
+                variable,
+            })
+        })
+        .collect()
 }
 
 /// `node`'s part in a component, or `None` outside one. A layer added inside an

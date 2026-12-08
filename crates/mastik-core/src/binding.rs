@@ -6,6 +6,7 @@
 //! The write side (bind, detach, keep through an edit) is per field in
 //! `build::bind`, since each field has its own literal to write.
 
+use crate::build::BoundField;
 use crate::item::ItemId;
 use crate::node::Node;
 use crate::variable::{Field, VarId};
@@ -59,6 +60,29 @@ impl Place {
             Place::Visible => Field::Visible,
             Place::Opacity => Field::Opacity,
         }
+    }
+
+    /// The place in `bind_variable`'s terms, which an agent writes back; `None`
+    /// for a chart's colour, which is bound through the chart's description.
+    pub fn bound_field(self) -> Option<BoundField> {
+        use crate::variable::{TEXT_CONTENT, TEXT_FAMILY};
+        Some(match self {
+            Place::Fill(i) => BoundField::Fill(i),
+            Place::Stroke(i) => BoundField::Stroke(i),
+            Place::StrokeWidth(item) => BoundField::StrokeWidth(item),
+            Place::Effect(item, k) => BoundField::Effect(item, k),
+            Place::Limit(k) => BoundField::Limit(k),
+            Place::Corner(k) => BoundField::Corner(k),
+            Place::Spacing(k) => BoundField::Spacing(1 << k),
+            Place::Flow(k) => BoundField::Flow(k),
+            Place::Size(k) => BoundField::Size(k),
+            Place::Text(TEXT_CONTENT) => BoundField::Content,
+            Place::Text(TEXT_FAMILY) => BoundField::Family,
+            Place::Text(k) => BoundField::Type(k),
+            Place::Visible => BoundField::Visible,
+            Place::Opacity => BoundField::Opacity,
+            Place::Chart(_) => return None,
+        })
     }
 }
 
