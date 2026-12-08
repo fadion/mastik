@@ -1775,7 +1775,7 @@ mod tests {
     /// the worker"; `adopt_decoded` adopting only the first frame → the same.
     #[test]
     fn a_gif_inside_an_imported_file_lands_with_its_frames() {
-        use mastik_core::svg_in::ImageSink;
+        use mastik_core::image::ImageSink;
         let mut sink = Decoded::default();
         let (id, _) = sink
             .place(moving_gif(), mastik_core::ImageFormat::Gif)
@@ -1793,7 +1793,7 @@ mod tests {
     #[test]
     fn a_misdeclared_picture_is_stored_as_its_bytes_say_by_both_sinks() {
         use mastik_core::ImageFormat;
-        use mastik_core::svg_in::ImageSink;
+        use mastik_core::image::ImageSink;
         let png = mastik_export::png::encode_rgba8(&[255; 16], 2, 2);
         let (_, decoded) = Decoded::default()
             .place(png.clone(), ImageFormat::Jpeg)

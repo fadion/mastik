@@ -2,11 +2,11 @@
 //! paints, text, symbols with their overrides, swatches and shared styles, the
 //! report of what has no counterpart, and a result that saves and loads.
 
+use mastik_core::image::ImageSink;
 use mastik_core::image::{ImageEntry, ImageFormat, ImageId, ImageSource};
 use mastik_core::kurbo::{PathEl, Point};
 use mastik_core::peniko::Color;
 use mastik_core::sketch_in::{Archive, Read, font_face, read};
-use mastik_core::svg_in::ImageSink;
 use mastik_core::{BrushSource, Document, IdSource, NodeId, NodeKind, TextSizing};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;

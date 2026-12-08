@@ -25,6 +25,7 @@ use crate::effect::{Effect, EffectKind, Shadow};
 use crate::export::{ExportFormat, ExportScale, ExportSpec};
 use crate::foreign::{Archive, Names, Tally, Unmapped, arr, b_of, num, sniff, solid, str_of};
 use crate::id::{IdSource, NodeId};
+use crate::image::ImageSink;
 use crate::image::{GradientBrush, ImageFit, ImageId, image_brush};
 use crate::item::keyed_by_position;
 use crate::kurbo::{Affine, BezPath, Point, RoundedRectRadii, Size, Vec2};
@@ -32,7 +33,6 @@ use crate::node::{BlendMode, BoolOp, EllipseArc, Fill, FillRule, NodeKind, Strok
 use crate::op::{OpError, Operation};
 use crate::peniko::{self, Color};
 use crate::style::{Style, StyleId, StyleSlot, StyleValue};
-use crate::svg_in::ImageSink;
 use crate::typography::{
     CharAttr, CharSpans, Decoration, Length, ParaSpans, ParagraphStyle, TextAlign, TextCase,
     TextStyle,

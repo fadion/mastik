@@ -4,10 +4,10 @@
 use mastik_core::Brush;
 use mastik_core::container::{Display, Flex, LayoutItem};
 use mastik_core::foreign::Archive;
+use mastik_core::image::ImageSink;
 use mastik_core::kurbo::{Affine, Point, RoundedRectRadii, Size};
 use mastik_core::peniko::{Color, Gradient};
 use mastik_core::style::{Style, StyleValue};
-use mastik_core::svg_in::ImageSink;
 use mastik_core::variable::{Cell, Mode, Variable};
 use mastik_core::{
     BrushSource, CharAttr, CharSpans, Document, Fill, IdSource, ImageEntry, ImageFormat, ImageId,

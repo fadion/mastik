@@ -11,9 +11,9 @@
 
 use crate::build::{all_in_document_order, outermost};
 use crate::component::main_of;
+use crate::image::ImageSink;
 use crate::node::{NodeKind, TextRef, TextSizing};
 use crate::query::is_effectively_locked;
-use crate::svg_in::ImageSink;
 use crate::{Document, Fill, NodeId, Operation, Transaction, keyed_by_position};
 use kurbo::{BezPath, Circle, Rect, Shape};
 use peniko::Color;

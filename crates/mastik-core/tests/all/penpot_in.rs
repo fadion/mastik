@@ -3,11 +3,11 @@
 //! `shapeRef` with their overrides kept, and what has no counterpart reported.
 
 use mastik_core::foreign::Archive;
+use mastik_core::image::ImageSink;
 use mastik_core::image::{ImageEntry, ImageFit, ImageFormat, ImageId, ImageSource};
 use mastik_core::kurbo::{Affine, Cap};
 use mastik_core::peniko::{self, Color};
 use mastik_core::penpot_in::{Read, read};
-use mastik_core::svg_in::ImageSink;
 use mastik_core::{BrushSource, Document, IdSource, NodeId, NodeKind, TextSizing};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;

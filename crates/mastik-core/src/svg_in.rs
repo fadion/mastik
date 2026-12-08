@@ -101,44 +101,9 @@ pub struct Import {
     pub approximated: Vec<String>,
 }
 
-/// What the host does with the bytes an `<image>` carries.
-///
-/// A callback because core can do neither half: the pixel size needs decoding
-/// (`mastik-render`) and the id is a content hash from an app-only crate. `None` for
-/// bytes that will not decode skips the `<image>` rather than failing the import.
-pub trait ImageSink {
-    fn place(
-        &mut self,
-        bytes: Vec<u8>,
-        format: crate::image::ImageFormat,
-    ) -> Option<(crate::image::ImageId, crate::image::ImageEntry)>;
-
-    /// Filled paths rasterised into a `width`×`height` picture and placed as
-    /// [`Self::place`] places one: how *Fill with content* makes an avatar. `None`
-    /// by default, for a host with no renderer, which leaves the avatar out.
-    fn draw(
-        &mut self,
-        width: u32,
-        height: u32,
-        art: &[(kurbo::BezPath, peniko::Color)],
-    ) -> Option<(crate::image::ImageId, crate::image::ImageEntry)> {
-        let _ = (width, height, art);
-        None
-    }
-
-    /// The picture layer `id` rendered as it is drawn, crop and adjustments
-    /// included: what *Trace image* traces. `None` by default, for a host with
-    /// no renderer, which refuses the trace.
-    fn shoot(
-        &mut self,
-        doc: &crate::Document,
-        res: &crate::Resolved,
-        id: crate::NodeId,
-    ) -> Option<crate::trace::Shot> {
-        let _ = (doc, res, id);
-        None
-    }
-}
+/// The host's picture door, which an `<image>`'s bytes go through; it lives
+/// in [`crate::image`], and stays nameable here.
+pub use crate::image::ImageSink;
 
 /// The four characters XML (and CSS `white-space: normal`) calls whitespace.
 ///

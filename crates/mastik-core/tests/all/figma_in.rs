@@ -5,10 +5,10 @@
 
 use mastik_core::figma_in::{Read, file_key, read};
 use mastik_core::foreign::Archive;
+use mastik_core::image::ImageSink;
 use mastik_core::image::{ImageEntry, ImageFormat, ImageId, ImageSource};
 use mastik_core::kurbo::{Affine, Point};
 use mastik_core::peniko::{self, Color};
-use mastik_core::svg_in::ImageSink;
 use mastik_core::{
     BrushSource, Document, ExportFormat, ExportScale, ExportSpec, IdSource, NodeId, NodeKind,
     TextSizing,

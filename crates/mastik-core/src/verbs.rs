@@ -15,6 +15,7 @@ use crate::document::Document;
 use crate::effect::Effect;
 use crate::export::ExportSpec;
 use crate::id::{IdSource, NodeId};
+use crate::image::ImageSink;
 use crate::item::{Keyed, PastTheEnd, rekey_by_position};
 use crate::node::{
     BlendMode, BlockStyle, BoolOp, CharSpans, Fill, NodeKind, ParagraphStyle, Pivot, Stroke,
@@ -23,7 +24,6 @@ use crate::node::{
 use crate::op::{GeometryPatch, OpError, Operation, Transaction};
 use crate::resolve::Resolved;
 use crate::style::{StyleId, StyleSlot, StyleValue};
-use crate::svg_in::ImageSink;
 use crate::typography::{CharAttr, Length, ParaAttr};
 use crate::variable::{Cell, CollectionId, ModeId, VarId, VarKind};
 use crate::words::count_as as plural;

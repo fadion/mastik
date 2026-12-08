@@ -875,7 +875,7 @@ mod tests {
 
     struct Placed;
 
-    impl crate::svg_in::ImageSink for Placed {
+    impl crate::image::ImageSink for Placed {
         fn place(
             &mut self,
             bytes: Vec<u8>,

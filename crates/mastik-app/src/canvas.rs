@@ -2129,7 +2129,7 @@ pub(crate) enum SvgImport {
 /// The space between the frames a many-page PDF is laid out as, in world units.
 const PDF_PAGE_GAP: f64 = 40.0;
 
-/// The pictures inside imported SVG or PDF (`mastik_core::svg_in::ImageSink`),
+/// The pictures inside imported SVG or PDF (`mastik_core::image::ImageSink`),
 /// decoded where the import reads, for the decode cache once it lands
 /// ([`MastikApp::adopt_decoded`]), each under its `app::content_hash`. A GIF
 /// that moves has every frame decoded there too, not on the frame it lands in.
@@ -2142,7 +2142,7 @@ pub(crate) struct Decoded(
     )>,
 );
 
-impl mastik_core::svg_in::ImageSink for Decoded {
+impl mastik_core::image::ImageSink for Decoded {
     fn place(
         &mut self,
         bytes: Vec<u8>,

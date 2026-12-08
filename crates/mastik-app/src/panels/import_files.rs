@@ -619,7 +619,7 @@ impl mastik_core::foreign::Archive for Zip<'_> {
 /// as a placed one is; and a picture layer rendered for an agent's `trace_image`.
 pub(crate) struct Pictures;
 
-impl mastik_core::svg_in::ImageSink for Pictures {
+impl mastik_core::image::ImageSink for Pictures {
     fn place(
         &mut self,
         bytes: Vec<u8>,

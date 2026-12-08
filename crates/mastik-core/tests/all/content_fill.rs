@@ -6,9 +6,9 @@ use mastik_core::content_fill::{
     self as fill, AvatarStyle, GROUNDS, Kind, Options, Plan, Value, kind_from_name, kind_from_text,
     locale_for, locales,
 };
+use mastik_core::image::ImageSink;
 use mastik_core::kurbo::{Affine, BezPath, RoundedRectRadii, Size};
 use mastik_core::peniko::Color;
-use mastik_core::svg_in::ImageSink;
 use mastik_core::verbs::{self, Ctx};
 use mastik_core::{
     Document, IdSource, ImageEntry, ImageFormat, ImageId, ImageSource, NodeId, NodeKind, Operation,

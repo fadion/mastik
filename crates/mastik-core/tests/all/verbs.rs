@@ -2,9 +2,9 @@
 //! against its parameters before it runs, and a run of verbs edits a document as
 //! the canvas would.
 
+use mastik_core::image::ImageSink;
 use mastik_core::kurbo::{Affine, Size};
 use mastik_core::peniko::Color;
-use mastik_core::svg_in::ImageSink;
 use mastik_core::verbs::{self, Ctx, Done, Lent, ParamKind, VerbError};
 use mastik_core::{
     Brush, Document, Fill, Guide, GuideAxis, GuideId, IdSource, ImageEntry, ImageFormat, ImageId,

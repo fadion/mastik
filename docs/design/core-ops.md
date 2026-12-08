@@ -274,7 +274,7 @@ it created. A verb never commits; its caller does, as every edit is committed.
   every write tool is a verb of the same name or a session tool (`undo`, `redo`, `set_selection`).
 - **`add_image` takes the file's bytes in base64** and answers the picture's image id for a fill to
   name; it adds no layer. Core can neither hash nor decode, so the caller lends `Ctx::images`
-  (`svg_in::ImageSink`, as an import does); a caller without one is refused. Bytes the table
+  (`image::ImageSink`, as an import does); a caller without one is refused. Bytes the table
   already holds add nothing and answer the same id.
 - **`run_script`** commits a list of `{ verb, args, as }` steps one by one, each with what the
   components owe it (`propagate::owed`, as an import commits), so instances follow their mains. The
