@@ -5313,7 +5313,7 @@ impl MastikApp {
                 }
                 if dp.keep_files {
                     ui.add_space(8.0);
-                    settings::choice_row(
+                    ui::choice_row(
                         ui,
                         "Otherwise move them to",
                         "transfer-to",
@@ -5549,14 +5549,14 @@ impl MastikApp {
     /// The library's rows, below the theme: storage, how the dashboard opens, and
     /// what launch reopens. Shared by the dashboard's card and the editor Settings'
     /// *Library* tab, both `settings::SETTINGS_W` wide, and built from the editor
-    /// Settings' rows ([`settings::labelled_row`], [`settings::whole_row`],
-    /// [`settings::choice_row`]) so every control sits in its value column.
+    /// Settings' rows ([`ui::labelled_row`], [`ui::whole_row`],
+    /// [`ui::choice_row`]) so every control sits in its value column.
     pub(crate) fn library_rows(&self, ui: &mut egui::Ui, d: &mut LibrarySettings) -> LibraryRows {
         let resolved_now = self.library.root.display().to_string();
         let stranded = &self.stranded;
         let mut retry = false;
         let mut scrubbing = false;
-        let col = settings::PREF_CONTROL_W;
+        let col = ui::PREF_CONTROL_W;
         {
             ui::section(ui, "Storage");
             // The open button against the margin and the path beside it, inside the
@@ -5564,7 +5564,7 @@ impl MastikApp {
             // typed path is no folder.
             let open_dir = PathBuf::from(d.base_folder.trim());
             let can_open = !d.base_folder.trim().is_empty() && open_dir.is_dir();
-            settings::labelled_row(ui, "Base folder", |ui| {
+            ui::labelled_row(ui, "Base folder", |ui| {
                 if ui::field_button(
                     ui,
                     icon::FOLDER_OPEN,
@@ -5693,7 +5693,7 @@ impl MastikApp {
             }
 
             ui::section(ui, "Library");
-            settings::choice_row(
+            ui::choice_row(
                 ui,
                 "Default page on open",
                 "default-page",
@@ -5709,7 +5709,7 @@ impl MastikApp {
                 },
             );
             ui.add_space(ui::CARD_ROW_GAP);
-            settings::choice_row(
+            ui::choice_row(
                 ui,
                 "Default view on open",
                 "default-view",
@@ -5721,7 +5721,7 @@ impl MastikApp {
                 },
             );
             ui.add_space(ui::CARD_ROW_GAP);
-            settings::choice_row(
+            ui::choice_row(
                 ui,
                 "Default sort",
                 "default-sort",
@@ -6070,7 +6070,7 @@ pub(super) fn field_label(ui: &mut egui::Ui, text: &str) {
     ui.add_space(FIELD_LABEL_GAP);
 }
 
-/// A [`settings::whole_row`] holding a count — seconds of autosave, days of trash,
+/// A [`ui::whole_row`] holding a count — seconds of autosave, days of trash,
 /// undo steps — from 0, which means *off*, to `max`, at the usual scrub rate for a
 /// long range. Returns whether it is being scrubbed.
 fn whole_count(
@@ -6082,7 +6082,7 @@ fn whole_count(
     max: u64,
 ) -> bool {
     let mut v = *value as f64;
-    let scrubbing = settings::whole_row(ui, label, unit, tooltip, &mut v, (0.0, max as f64), 0.5);
+    let scrubbing = ui::whole_row(ui, label, unit, tooltip, &mut v, (0.0, max as f64), 0.5);
     *value = v as u64;
     scrubbing
 }

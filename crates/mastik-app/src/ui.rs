@@ -9161,8 +9161,8 @@ pub fn labelled_glyph_act<R>(
 /// A name on the left and its control on the right, one [`CONTROL_H`] row (the
 /// player's state card): the name at [`SWITCH_ROW_LABEL_PT`] in `ink`, cut with
 /// an ellipsis short of the controls and whole under the pointer; `controls`
-/// adds them right to left, first at the edge, [`CARD_COL_GAP`] apart. Settings'
-/// `labelled_row` is the same row with its label never cut.
+/// adds them right to left, first at the edge, [`CARD_COL_GAP`] apart.
+/// [`labelled_row`] is the same row with its label never cut.
 pub fn label_row<R>(
     ui: &mut egui::Ui,
     name: &str,

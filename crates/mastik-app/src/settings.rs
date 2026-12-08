@@ -33,8 +33,9 @@ use crate::prefs::{CanvasPrefs, Prefs, ThemePref};
 use crate::theme::{self, icon};
 use crate::ui::{
     self, CANVAS_CARD_FOOT_H, CANVAS_CARD_HEAD_H, CANVAS_CARD_PAD, CARD_COL_GAP, CARD_EDGE,
-    CARD_ROW_GAP, Decision, FOOTER_GAP, FieldButton, Prefix, Scrub, Suffix, TITLE_GAP, caption,
-    label_button_fit, modal_footer, modal_title, movable_card, section,
+    CARD_ROW_GAP, Decision, FOOTER_GAP, FieldButton, PREF_CONTROL_W, Prefix, SLOW_SCRUB, Scrub,
+    Suffix, TITLE_GAP, caption, choice_row, label_button_fit, labelled_row, labelled_row_busy,
+    modal_footer, modal_title, movable_card, section, whole_row,
 };
 
 /// The editor's Settings card: wide enough for six tab labels in their cells
@@ -52,9 +53,6 @@ const MIN_BODY_H: f32 = 200.0;
 /// set and service on runs past it and scrolls, rather than the card standing
 /// that tall over every other tab.
 const MAX_BODY_H: f32 = 520.0;
-/// The value column every labelled row's control fills (a dropdown, a colour row
-/// with its reset, a field), so their left and right edges line up down a tab.
-pub(crate) const PREF_CONTROL_W: f32 = 220.0;
 
 /// The Settings card's tabs, in the strip's order. Which one shows is the run's,
 /// not the form's: switching keeps every edit, and it is never saved.
@@ -1100,44 +1098,6 @@ fn pref_colour_of(canvas: &mut CanvasPrefs, which: PrefColour) -> &mut mastik_co
     }
 }
 
-/// A labelled whole number in the value column, `unit` after it: the guide
-/// thickness, the snap distance, the paste offset, the library's autosave, trash
-/// and undo history. Rounded and held to `lo..=hi` here as well as by the scrub,
-/// which settles a drag and leaves typing alone. `rate` is the scrub's units per
-/// point: [`SLOW_SCRUB`] for a short range set to the unit, [`ui::Scrub::whole`]'s
-/// usual 0.5 for a long one. Returns whether it is being scrubbed.
-pub(crate) fn whole_row(
-    ui: &mut egui::Ui,
-    label: &str,
-    unit: &'static str,
-    tooltip: &str,
-    value: &mut f64,
-    (lo, hi): (f64, f64),
-    rate: f64,
-) -> bool {
-    let dragging = labelled_row(ui, label, |ui| {
-        let (resp, _) = ui::value_field_suffixed(
-            ui,
-            egui::vec2(PREF_CONTROL_W, ui::CONTROL_H),
-            Prefix::Text(""),
-            Some(Suffix {
-                text: unit,
-                clickable: false,
-                tooltip: "",
-            }),
-            value,
-            Scrub::whole(rate).range(lo..=hi),
-            |d| d.custom_formatter(ui::number(0)),
-        );
-        resp.on_hover_text(tooltip).dragged()
-    });
-    *value = value.round().clamp(lo, hi);
-    dragging
-}
-
-/// A [`whole_row`]'s scrub rate for a short range set to the unit, as the nudge
-/// fields are: 20pt of travel a step rather than the usual 2.
-pub(crate) const SLOW_SCRUB: f64 = 0.1;
 
 /// The *Snap distance* row, into `canvas`. Returns whether it is being scrubbed.
 fn snap_row(ui: &mut egui::Ui, canvas: &mut CanvasPrefs) -> bool {
@@ -1363,45 +1323,6 @@ impl MastikApp {
     }
 }
 
-/// A row's label on the left, in a switch row's size and ink, and its controls on
-/// the right: `controls` adds them right to left, first at the edge.
-pub(crate) fn labelled_row<R>(
-    ui: &mut egui::Ui,
-    label: &str,
-    controls: impl FnOnce(&mut egui::Ui) -> R,
-) -> R {
-    labelled_row_busy(ui, label, false, controls)
-}
-
-/// [`labelled_row`] with the loading spinner after the label while `busy`.
-fn labelled_row_busy<R>(
-    ui: &mut egui::Ui,
-    label: &str,
-    busy: bool,
-    controls: impl FnOnce(&mut egui::Ui) -> R,
-) -> R {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = CARD_COL_GAP;
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().interact_size.y = ui::CONTROL_H;
-            let out = controls(ui);
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.label(
-                    egui::RichText::new(label)
-                        .size(LABEL_PT)
-                        .color(ui::switch_row_ink(ui.is_enabled())),
-                );
-                if busy {
-                    ui::spinner(ui, ui::SMALL_PT, theme::text::faint());
-                }
-            });
-            out
-        })
-        .inner
-    })
-    .inner
-}
-
 /// The keychain's answer about the photo services' keys.
 #[derive(Default)]
 pub(crate) struct KeysRead {
@@ -1437,34 +1358,6 @@ fn toggle_key(on: &mut Vec<String>, key: &str) {
         }
         None => on.push(key.to_string()),
     }
-}
-
-/// A labelled dropdown: the question on the left, a `width`-wide `ComboBox`
-/// against the right margin holding `options` (`ui.selectable_value` rows).
-/// Returns the closed combo's response, for a tooltip.
-pub(crate) fn choice_row(
-    ui: &mut egui::Ui,
-    label: &str,
-    id: &str,
-    width: f32,
-    selected: &str,
-    options: impl FnOnce(&mut egui::Ui),
-) -> egui::Response {
-    labelled_row(ui, label, |ui| {
-        ui.scope(|ui| {
-            ui::combo_height(ui);
-            egui::ComboBox::from_id_salt(id)
-                .icon(ui::combo_chevron)
-                .width(width)
-                .selected_text(ui::combo_text(selected))
-                .show_ui(ui, |ui| {
-                    ui::menu_rows(ui);
-                    options(ui);
-                })
-                .response
-        })
-        .inner
-    })
 }
 
 /// One of the two nudge distances: a [`ui::value_field`] with the word inside it

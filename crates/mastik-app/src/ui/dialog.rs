@@ -1,5 +1,6 @@
 //! The dialog kit: the card every modal and every card over the canvas is drawn
-//! on, its title row, section heads, captions and footer. Re-exported from
+//! on, its title row, section heads, captions, footer and its labelled rows (a
+//! name on the left, its control in the [`PREF_CONTROL_W`] column). Re-exported from
 //! [`crate::ui`], so a caller writes `ui::card_head`.
 
 use crate::theme::{self, color};
@@ -698,4 +699,116 @@ pub fn caption_in(ui: &mut egui::Ui, text: &str, ink: egui::Color32) {
 /// consequence worth naming (autosave off, the trash emptied on delete).
 pub fn warn_caption(ui: &mut egui::Ui, text: &str) {
     caption_in(ui, text, theme::color::warn());
+}
+
+/// The value column every labelled row's control fills (a dropdown, a colour row
+/// with its reset, a field), so their left and right edges line up down a tab.
+pub const PREF_CONTROL_W: f32 = 220.0;
+
+/// A [`whole_row`]'s scrub rate for a short range set to the unit, as the nudge
+/// fields are: 20pt of travel a step rather than the usual 2.
+pub const SLOW_SCRUB: f64 = 0.1;
+
+/// A row's label on the left, in a switch row's size and ink, and its controls on
+/// the right: `controls` adds them right to left, first at the edge.
+pub fn labelled_row<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    controls: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    labelled_row_busy(ui, label, false, controls)
+}
+
+/// [`labelled_row`] with the loading spinner after the label while `busy`.
+pub fn labelled_row_busy<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    busy: bool,
+    controls: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().interact_size.y = ui::CONTROL_H;
+            let out = controls(ui);
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                // A switch row's size, because half these rows *are* switch rows
+                // and a label beside one has to match it.
+                ui.label(
+                    egui::RichText::new(label)
+                        .size(ui::SWITCH_ROW_LABEL_PT)
+                        .color(ui::switch_row_ink(ui.is_enabled())),
+                );
+                if busy {
+                    ui::spinner(ui, ui::SMALL_PT, theme::text::faint());
+                }
+            });
+            out
+        })
+        .inner
+    })
+    .inner
+}
+
+/// A labelled dropdown: the question on the left, a `width`-wide `ComboBox`
+/// against the right margin holding `options` (`ui.selectable_value` rows).
+/// Returns the closed combo's response, for a tooltip.
+pub fn choice_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    id: &str,
+    width: f32,
+    selected: &str,
+    options: impl FnOnce(&mut egui::Ui),
+) -> egui::Response {
+    labelled_row(ui, label, |ui| {
+        ui.scope(|ui| {
+            ui::combo_height(ui);
+            egui::ComboBox::from_id_salt(id)
+                .icon(ui::combo_chevron)
+                .width(width)
+                .selected_text(ui::combo_text(selected))
+                .show_ui(ui, |ui| {
+                    ui::menu_rows(ui);
+                    options(ui);
+                })
+                .response
+        })
+        .inner
+    })
+}
+
+/// A labelled whole number in the value column, `unit` after it: the guide
+/// thickness, the snap distance, the paste offset, the library's autosave, trash
+/// and undo history. Rounded and held to `lo..=hi` here as well as by the scrub,
+/// which settles a drag and leaves typing alone. `rate` is the scrub's units per
+/// point: [`SLOW_SCRUB`] for a short range set to the unit, [`ui::Scrub::whole`]'s
+/// usual 0.5 for a long one. Returns whether it is being scrubbed.
+pub fn whole_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    unit: &'static str,
+    tooltip: &str,
+    value: &mut f64,
+    (lo, hi): (f64, f64),
+    rate: f64,
+) -> bool {
+    let dragging = labelled_row(ui, label, |ui| {
+        let (resp, _) = ui::value_field_suffixed(
+            ui,
+            egui::vec2(PREF_CONTROL_W, ui::CONTROL_H),
+            ui::Prefix::Text(""),
+            Some(ui::Suffix {
+                text: unit,
+                clickable: false,
+                tooltip: "",
+            }),
+            value,
+            ui::Scrub::whole(rate).range(lo..=hi),
+            |d| d.custom_formatter(ui::number(0)),
+        );
+        resp.on_hover_text(tooltip).dragged()
+    });
+    *value = value.round().clamp(lo, hi);
+    dragging
 }
