@@ -5,6 +5,8 @@
 //! drag or pen run is live. A tab closed first takes its imports with it, unsaid,
 //! stopping a video they prepare: a tab behind is never written to while it waits.
 
+pub(crate) mod figma;
+pub(crate) mod foreign;
 pub(crate) mod picture;
 pub(crate) mod vector;
 
@@ -501,7 +503,7 @@ fn picture(image: LoadedImage, pixels: mastik_core::peniko::ImageData) -> Read {
 fn read_one(file: Incoming, ids: &mut IdSource, parent: NodeId, preparing: &Preparing) -> Read {
     let name = file.name;
     // Another tool's document is a new library document, never layers in this one.
-    if crate::panels::import_files::Kind::of(std::path::Path::new(&name)).is_document() {
+    if foreign::Kind::of(std::path::Path::new(&name)).is_document() {
         return Read::Refused(format!(
             "{name} is a document: bring it in with Import files in the library"
         ));
@@ -1802,7 +1804,7 @@ mod tests {
             .place(png.clone(), ImageFormat::Jpeg)
             .expect("placed");
         assert_eq!(decoded.format, ImageFormat::Png, "Decoded");
-        let (_, pictures) = crate::panels::import_files::Pictures
+        let (_, pictures) = crate::import::foreign::Pictures
             .place(png, ImageFormat::Jpeg)
             .expect("placed");
         assert_eq!(pictures.format, ImageFormat::Png, "Pictures");

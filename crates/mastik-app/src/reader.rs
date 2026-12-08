@@ -7,7 +7,8 @@
 //! not the app. The child only parses: a Figma file is fetched by the app, so
 //! the token never reaches it.
 
-use crate::panels::import_files::{self, Kind, ReportRow};
+use crate::import::figma::read_figma_here;
+use crate::import::foreign::{Kind, Read, ReportRow, read_foreign_here};
 use mastik_core::foreign::Part;
 use mastik_export::pdf_in::{PdfImport, PdfInError, PdfPage};
 use serde::{Deserialize, Serialize};
@@ -78,7 +79,7 @@ impl Failure {
 }
 
 /// Read a Sketch, Penpot or fetched Figma file in a child process.
-pub(crate) fn foreign(request: Request) -> Result<import_files::Read, Failure> {
+pub(crate) fn foreign(request: Request) -> Result<Read, Failure> {
     let answer = run(&request)?;
     let (meta, doc) = split(&answer).ok_or_else(garbled)?;
     let meta: ForeignMeta = serde_json::from_slice(meta).map_err(|_| garbled())?;
@@ -303,7 +304,7 @@ pub(crate) fn serve() -> i32 {
 
 /// `request` read here, as the status byte and what follows it.
 fn answer(request: Request) -> Vec<u8> {
-    let foreign = |read: Result<import_files::Read, String>| match read {
+    let foreign = |read: Result<Read, String>| match read {
         Ok((doc, report, families, name)) => match mastik_core::io::save(&doc) {
             Ok(doc) => {
                 let meta = ForeignMeta {
@@ -321,9 +322,9 @@ fn answer(request: Request) -> Vec<u8> {
         Err(why) => refused(&why),
     };
     match request {
-        Request::Sketch(bytes) => foreign(import_files::read_foreign_here(Kind::Sketch, &bytes)),
-        Request::Penpot(bytes) => foreign(import_files::read_foreign_here(Kind::Penpot, &bytes)),
-        Request::Figma(files) => foreign(import_files::read_figma_here(files)),
+        Request::Sketch(bytes) => foreign(read_foreign_here(Kind::Sketch, &bytes)),
+        Request::Penpot(bytes) => foreign(read_foreign_here(Kind::Penpot, &bytes)),
+        Request::Figma(files) => foreign(read_figma_here(files)),
         Request::Pdf(bytes) => {
             let meta = match mastik_export::pdf_in::import(bytes) {
                 Ok(pdf) => PdfMeta::Read {

@@ -24,7 +24,7 @@ pub(super) fn write(
         .and_then(|m| m.remove("base_rev"))
         .filter(|v| !v.is_null());
     let done = {
-        let mut pictures = crate::panels::import_files::Pictures;
+        let mut pictures = crate::import::foreign::Pictures;
         let mut measurer = mastik_export::contrast::Measurer::default();
         let mut ctx = mastik_core::verbs::Ctx {
             doc: &s.doc,

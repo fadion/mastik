@@ -8,6 +8,8 @@
 //! cancelled while it is being made.
 
 use crate::app::MastikApp;
+use crate::import::figma::fetch_figma;
+use crate::import::foreign::{Kind, ReportRow, read_foreign};
 use crate::job::Job;
 use crate::library::{project, store};
 use crate::panels::dashboard::Nav;
@@ -32,67 +34,8 @@ const REPORT_MAX_H: f32 = 240.0;
 /// Between two groups of options.
 const GROUP_GAP: f32 = 14.0;
 
-/// What a chosen file is, by its extension.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
-    Mastik,
-    /// Sketch's own, which Lunacy saves too, read into a new document; the
-    /// file itself is never written to.
-    Sketch,
-    /// Penpot 2's export, read into a new document; the file itself is never
-    /// written to.
-    Penpot,
-    /// A Figma file read through Figma's API from a pasted link, never a file
-    /// on disk.
-    Figma,
-    /// Figma's own `.fig` binary, which Mastik does not read: the field sends the
-    /// user to the file's link instead.
-    Fig,
-    /// A PDF, an SVG or a picture: placed on a canvas, never imported.
-    Placed,
-    /// Anything else.
-    Other,
-}
-
+/// What the card shows for each [`Kind`] of file.
 impl Kind {
-    pub(crate) fn of(path: &Path) -> Self {
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(str::to_ascii_lowercase)
-            .unwrap_or_default();
-        match ext.as_str() {
-            crate::library::scan::DOCUMENT_EXT => Self::Mastik,
-            "sketch" => Self::Sketch,
-            "penpot" => Self::Penpot,
-            "fig" => Self::Fig,
-            "pdf" | "ai" | "svg" | "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif"
-            | "tiff" | "avif" => Self::Placed,
-            _ => Self::Other,
-        }
-    }
-
-    /// Whether the card imports this kind of file.
-    pub(crate) fn imports(self) -> bool {
-        matches!(self, Self::Mastik | Self::Sketch | Self::Penpot)
-    }
-
-    /// Whether this is a design tool's document, which a canvas refuses.
-    pub(crate) fn is_document(self) -> bool {
-        self.imports() || self == Self::Fig
-    }
-
-    /// What the message line calls a file of this kind.
-    fn noun(self) -> &'static str {
-        match self {
-            Self::Mastik => "Mastik document",
-            Self::Sketch => "Sketch document",
-            Self::Penpot => "Penpot file",
-            Self::Figma | Self::Fig => "Figma file",
-            Self::Placed | Self::Other => "File",
-        }
-    }
-
     /// The options' and the overview's words, in the tool's own terms.
     fn words(self) -> Words {
         match self {
@@ -354,14 +297,6 @@ impl Counts {
     }
 }
 
-/// One line of the overview's report: a thing that did not come in as it was.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ReportRow {
-    pub(crate) what: String,
-    pub(crate) count: String,
-    pub(crate) how: String,
-}
-
 /// The card's second step: what came in.
 pub(crate) struct Overview {
     pub(crate) title: String,
@@ -558,184 +493,6 @@ fn read_source(path: &Path) -> Result<Source, String> {
     })
 }
 
-/// The most another tool's zip may inflate to, all its entries together; its
-/// pictures are most of that.
-const ZIP_LIMIT: u64 = 2 << 30;
-
-/// The most one JSON entry may inflate to. Parsed into `serde_json::Value`,
-/// JSON takes up to some twenty times its bytes (a two-byte `0,` is a 32-byte
-/// value), so this, not [`ZIP_LIMIT`], bounds what a parse can ask for: about
-/// 3 GiB at most. A real `document.json` or page is tens of megabytes.
-const JSON_ENTRY_LIMIT: u64 = 128 << 20;
-
-/// The most all of a zip's JSON entries may inflate to together: a reader keeps
-/// every page it parsed until it builds, so sixteen entries each within
-/// [`JSON_ENTRY_LIMIT`] would otherwise ask for tens of gigabytes.
-const JSON_LIMIT: u64 = 256 << 20;
-
-/// Another tool's zip, for `mastik_core::foreign::Archive`, and how much of
-/// [`ZIP_LIMIT`] its entries have used.
-struct Zip<'a> {
-    zip: zip::ZipArchive<std::io::Cursor<&'a [u8]>>,
-    read: u64,
-    /// The most one `.json` entry may inflate to, [`JSON_ENTRY_LIMIT`].
-    json_limit: u64,
-    /// What is left of [`JSON_LIMIT`] for the `.json` entries still to read.
-    json_left: u64,
-}
-
-impl mastik_core::foreign::Archive for Zip<'_> {
-    fn names(&mut self) -> Vec<String> {
-        self.zip.file_names().map(str::to_owned).collect()
-    }
-
-    /// `None` for an entry that would pass the limit: whole or not at all, since a
-    /// cut entry would read as a broken one.
-    fn entry(&mut self, name: &str) -> Option<Vec<u8>> {
-        let entry = self.zip.by_name(name).ok()?;
-        let mut room = ZIP_LIMIT.saturating_sub(self.read);
-        let json = name.ends_with(".json");
-        if json {
-            room = room.min(self.json_limit).min(self.json_left);
-        }
-        if entry.size() > room {
-            return None;
-        }
-        let mut out = Vec::new();
-        std::io::Read::read_to_end(&mut std::io::Read::take(entry, room + 1), &mut out).ok()?;
-        // The declared size can lie; the bytes read cannot.
-        if out.len() as u64 > room {
-            return None;
-        }
-        self.read += out.len() as u64;
-        if json {
-            self.json_left -= out.len() as u64;
-        }
-        Some(out)
-    }
-}
-
-/// Pictures inside another tool's file, or a script's `add_image`, hashed and sized
-/// as a placed one is; and a picture layer rendered for an agent's `trace_image`.
-pub(crate) struct Pictures;
-
-impl mastik_core::image::ImageSink for Pictures {
-    fn place(
-        &mut self,
-        bytes: Vec<u8>,
-        format: mastik_core::ImageFormat,
-    ) -> Option<(mastik_core::ImageId, mastik_core::ImageEntry)> {
-        let (picture, _) =
-            crate::app::read_picture(bytes, Some(format.extension().to_owned()), None).ok()?;
-        Some((picture.id, picture.entry))
-    }
-
-    fn draw(
-        &mut self,
-        width: u32,
-        height: u32,
-        art: &[(mastik_core::kurbo::BezPath, mastik_core::peniko::Color)],
-    ) -> Option<(mastik_core::ImageId, mastik_core::ImageEntry)> {
-        let png = crate::import::vector::art_png(width, height, art)?;
-        self.place(png, mastik_core::ImageFormat::Png)
-    }
-
-    fn shoot(
-        &mut self,
-        doc: &mastik_core::Document,
-        res: &mastik_core::Resolved,
-        id: mastik_core::NodeId,
-    ) -> Option<mastik_core::trace::Shot> {
-        crate::trace::shoot(doc, res, id)
-    }
-}
-
-/// Another tool's file read into a document, with what did not map, the font
-/// families its text asks for, and the name the file gives itself.
-pub(crate) type Read = (
-    mastik_core::Document,
-    Vec<(Part, ReportRow)>,
-    Vec<(String, usize)>,
-    Option<String>,
-);
-
-/// Penpot's older binary export inflated, within [`ZIP_LIMIT`], and unpacked
-/// into the entries its zip export would hold.
-fn penpot_one(bytes: &[u8]) -> Result<mastik_core::penpot_v1::Entries, String> {
-    use mastik_core::penpot_v1;
-    if !penpot_v1::is_binfile(bytes) {
-        return Err(mastik_core::penpot_in::PenpotError::OldFormat.to_string());
-    }
-    let unreadable = |e: &dyn std::fmt::Display| format!("Could not be read: {e}");
-    let stream = ruzstd::decoding::StreamingDecoder::new(&bytes[penpot_v1::HEADER..])
-        .map_err(|e| unreadable(&e))?;
-    let mut body = Vec::new();
-    std::io::Read::read_to_end(&mut std::io::Read::take(stream, ZIP_LIMIT + 1), &mut body)
-        .map_err(|e| unreadable(&e))?;
-    if body.len() as u64 > ZIP_LIMIT {
-        return Err(unreadable(&"it unpacks to more than 2 GiB"));
-    }
-    penpot_v1::unpack(&body).map_err(|e| unreadable(&e))
-}
-
-/// Another tool's file read in a child process (`crate::reader`), so a file that
-/// crashes its reader costs the import and not the app.
-fn read_foreign(kind: Kind, bytes: &[u8]) -> Result<Read, String> {
-    let request = match kind {
-        Kind::Penpot => crate::reader::Request::Penpot(bytes.to_vec()),
-        _ => crate::reader::Request::Sketch(bytes.to_vec()),
-    };
-    crate::reader::foreign(request).map_err(crate::reader::Failure::message)
-}
-
-/// [`read_foreign`]'s work, in the reading child.
-pub(crate) fn read_foreign_here(kind: Kind, bytes: &[u8]) -> Result<Read, String> {
-    let mut archive: Box<dyn mastik_core::foreign::Archive> =
-        if kind == Kind::Penpot && mastik_core::penpot_in::is_old_format(bytes) {
-            Box::new(penpot_one(bytes)?)
-        } else {
-            let zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
-                .map_err(|_| format!("Not a {}: it does not open as one", kind.noun()))?;
-            Box::new(Zip {
-                zip,
-                read: 0,
-                json_limit: JSON_ENTRY_LIMIT,
-                json_left: JSON_LIMIT,
-            })
-        };
-    // A fresh stream, as a new document's: nothing else holds ids under it.
-    let actor = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(1, |d| d.as_nanos() as u64 | 1);
-    let mut ids = mastik_core::IdSource::new(actor);
-    let unreadable = |e: &dyn std::fmt::Display| format!("Could not be read: {e}");
-    let (doc, report, families, name) = match kind {
-        Kind::Penpot => {
-            let r = mastik_core::penpot_in::read(&mut *archive, &mut ids, &mut Pictures)
-                .map_err(|e| unreadable(&e))?;
-            (r.doc, r.report, r.families, Some(r.name))
-        }
-        _ => {
-            let r = mastik_core::sketch_in::read(&mut *archive, &mut ids, &mut Pictures)
-                .map_err(|e| unreadable(&e))?;
-            (r.doc, r.report, r.families, None)
-        }
-    };
-    let report = report
-        .into_iter()
-        .map(|u| {
-            let row = ReportRow {
-                what: u.what.to_owned(),
-                count: u.count,
-                how: u.how.to_owned(),
-            };
-            (u.part, row)
-        })
-        .collect();
-    let name = name.filter(|n| !n.trim().is_empty());
-    Ok((doc, report, families.into_iter().collect(), name))
-}
-
 /// A read that landed becomes the field's one document, its options set from it
 /// and the families it asks for that are not installed added to its report — on
 /// the frame, since the font list is the frame's.
@@ -769,114 +526,6 @@ fn adopt(
     };
 }
 
-/// Where Figma's REST API lives.
-const FIGMA_API: &str = "https://api.figma.com/v1";
-/// The most a fetched file and its pictures may weigh together.
-const FIGMA_LIMIT: u64 = 2 << 30;
-
-/// A fetched Figma file and its pictures, for `mastik_core::figma_in`.
-struct Fetched(std::collections::BTreeMap<String, Vec<u8>>);
-
-impl mastik_core::foreign::Archive for Fetched {
-    fn entry(&mut self, name: &str) -> Option<Vec<u8>> {
-        self.0.get(name).cloned()
-    }
-}
-
-/// Fetch the file at `key` with `token` and read it, on the worker: the file
-/// with its geometry, then the address of each picture it fills with, then the
-/// pictures. The token goes to Figma and nowhere else.
-fn fetch_figma(key: &str, token: &str) -> Result<Source, String> {
-    // No test reaches Figma: the read is tested through `read_figma`.
-    if cfg!(test) {
-        return Err("A test build does not reach Figma".into());
-    }
-    // A status is read here, since a 429's `Retry-After` says how long to wait.
-    let agent = crate::net::agent(crate::net::Deadlines::LONG, false);
-    let mut used = 0u64;
-    let mut get = |url: &str, with_token: bool| -> Result<Vec<u8>, String> {
-        let mut req = agent.get(url);
-        if with_token {
-            req = req.header("X-Figma-Token", token);
-        }
-        let mut resp = req.call().map_err(fetch_failed)?;
-        let status = resp.status().as_u16();
-        if !(200..300).contains(&status) {
-            let wait = resp
-                .headers()
-                .get("retry-after")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.trim().parse().ok());
-            return Err(status_failed(status, wait));
-        }
-        let bytes = resp
-            .body_mut()
-            .with_config()
-            .limit(FIGMA_LIMIT.saturating_sub(used))
-            .read_to_vec()
-            .map_err(|e| format!("Figma's answer did not arrive whole: {e}"))?;
-        used += bytes.len() as u64;
-        Ok(bytes)
-    };
-    let mut files = std::collections::BTreeMap::new();
-    files.insert(
-        "file.json".to_owned(),
-        get(&format!("{FIGMA_API}/files/{key}?geometry=paths"), true)?,
-    );
-    // Without the addresses the file still comes in, its pictures reported missing.
-    let addresses: serde_json::Value = get(&format!("{FIGMA_API}/files/{key}/images"), true)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default();
-    if let Some(images) = addresses
-        .get("meta")
-        .and_then(|m| m.get("images"))
-        .and_then(|i| i.as_object())
-    {
-        for (reference, url) in images {
-            // Pictures are served from storage that wants no token, and one that
-            // does not arrive is reported by the reader, not fatal here.
-            if let Some(url) = url.as_str()
-                && let Ok(bytes) = get(url, false)
-            {
-                files.insert(format!("images/{reference}"), bytes);
-            }
-        }
-    }
-    read_figma(files, used)
-}
-
-/// What a request that got no answer says: Figma not being reached.
-fn fetch_failed(e: ureq::Error) -> String {
-    match e {
-        ureq::Error::StatusCode(n) => status_failed(n, None),
-        e => format!("Figma could not be reached: {e}"),
-    }
-}
-
-/// What Figma's answer `status` says, by what it means; a 429 with how long its
-/// `Retry-After` (`wait`, in seconds) asks, since a plan's file-read limit can
-/// hold for days, and any other status as Figma's error.
-fn status_failed(status: u16, wait: Option<u64>) -> String {
-    match status {
-        401 => "Figma did not accept the token: check it was copied whole".to_owned(),
-        403 => "Figma refused the token: it needs read access to file content".to_owned(),
-        404 => "Figma has no file at that link that this token can open".to_owned(),
-        429 => {
-            let wait = match wait {
-                None | Some(0..=90) => "a minute".to_owned(),
-                Some(s @ 91..=5400) => format!("{} minutes", s.div_ceil(60)),
-                Some(s @ 5401..=259_200) => format!("{} hours", s.div_ceil(3600)),
-                Some(s) => format!("{} days", s.div_ceil(86_400)),
-            };
-            format!(
-                "Figma's limit on file reads for this account was reached: try Fetch again in {wait}"
-            )
-        }
-        n => format!("Figma answered with an error ({n}): try again later, or a smaller file"),
-    }
-}
-
 /// A fetched file, `bytes` long with its pictures, read into a document.
 fn read_figma(
     files: std::collections::BTreeMap<String, Vec<u8>>,
@@ -896,32 +545,6 @@ fn read_figma(
         missing_fonts: Vec::new(),
         doc: Arc::new(doc),
     })
-}
-
-/// [`read_figma`]'s work, in the reading child.
-pub(crate) fn read_figma_here(
-    files: std::collections::BTreeMap<String, Vec<u8>>,
-) -> Result<Read, String> {
-    let actor = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(1, |d| d.as_nanos() as u64 | 1);
-    let mut ids = mastik_core::IdSource::new(actor);
-    let read = mastik_core::figma_in::read(&mut Fetched(files), &mut ids, &mut Pictures)
-        .map_err(|e| format!("Could not be read: {e}"))?;
-    let report = read
-        .report
-        .into_iter()
-        .map(|u| {
-            let row = ReportRow {
-                what: u.what.to_owned(),
-                count: u.count,
-                how: u.how.to_owned(),
-            };
-            (u.part, row)
-        })
-        .collect();
-    let name = Some(read.name).filter(|n| !n.trim().is_empty());
-    Ok((read.doc, report, read.families.into_iter().collect(), name))
 }
 
 /// The name a document files under: its own, else its filename de-slugged as the
@@ -1123,7 +746,9 @@ impl MastikApp {
         let from = key.clone();
         card.fetch_error = None;
         card.field = Field::Fetching {
-            job: Job::spawn("figma-fetch", ctx, move || fetch_figma(&from, &token)),
+            job: Job::spawn("figma-fetch", ctx, move || {
+                fetch_figma(&from, &token).and_then(|(files, used)| read_figma(files, used))
+            }),
             url,
             key,
         };
@@ -3353,76 +2978,6 @@ mod tests {
         );
     }
 
-    /// Figma's answers are worded by what they mean: any status is Figma's own
-    /// error, not Figma being out of reach.
-    #[test]
-    fn a_status_from_figma_is_not_called_unreachable() {
-        let said = |n| fetch_failed(ureq::Error::StatusCode(n));
-        assert!(said(403).contains("read access"));
-        assert!(said(401).contains("did not accept"));
-        assert_eq!(
-            said(500),
-            "Figma answered with an error (500): try again later, or a smaller file"
-        );
-        assert!(fetch_failed(ureq::Error::ConnectionFailed).contains("could not be reached"));
-    }
-
-    /// A 429 says how long Figma asks to wait, read from `Retry-After`, since a
-    /// plan's limit can hold for days. flip: `status_failed` ignoring `wait` →
-    /// fails at the hours.
-    #[test]
-    fn a_rate_limit_says_how_long_to_wait() {
-        let waits = |s| status_failed(429, s);
-        assert!(waits(None).ends_with("in a minute"));
-        assert!(waits(Some(600)).ends_with("in 10 minutes"));
-        assert!(waits(Some(181_924)).ends_with("in 51 hours"));
-        assert!(waits(Some(400_000)).ends_with("in 5 days"));
-    }
-
-    /// A JSON entry past its own limit is not read, whatever room the archive
-    /// has left, since a parse costs many times its bytes; a picture is.
-    /// flip: drop the `.json` limit in `Zip::entry` → fails at the JSON entry.
-    #[test]
-    fn a_json_entry_past_its_limit_is_not_read() {
-        let bytes = mastik_export::plan::zip(&[
-            ("pages/P.json".into(), vec![b' '; 100]),
-            ("images/p.png".into(), vec![0; 100]),
-        ])
-        .unwrap();
-        let mut zip = Zip {
-            zip: zip::ZipArchive::new(std::io::Cursor::new(&bytes[..])).unwrap(),
-            read: 0,
-            json_limit: 64,
-            json_left: JSON_LIMIT,
-        };
-        use mastik_core::foreign::Archive as _;
-        assert_eq!(zip.entry("pages/P.json"), None);
-        assert_eq!(zip.entry("images/p.png").map(|b| b.len()), Some(100));
-    }
-
-    /// JSON entries each within their own limit are not read once together
-    /// they pass the file's. flip: leave `json_left` unspent in `Zip::entry` →
-    /// fails at the third page.
-    #[test]
-    fn json_entries_share_the_files_limit() {
-        let bytes = mastik_export::plan::zip(&[
-            ("pages/A.json".into(), vec![b' '; 100]),
-            ("pages/B.json".into(), vec![b' '; 100]),
-            ("pages/C.json".into(), vec![b' '; 100]),
-        ])
-        .unwrap();
-        let mut zip = Zip {
-            zip: zip::ZipArchive::new(std::io::Cursor::new(&bytes[..])).unwrap(),
-            read: 0,
-            json_limit: 100,
-            json_left: 250,
-        };
-        use mastik_core::foreign::Archive as _;
-        assert!(zip.entry("pages/A.json").is_some());
-        assert!(zip.entry("pages/B.json").is_some());
-        assert_eq!(zip.entry("pages/C.json"), None);
-    }
-
     /// A Penpot export is read in Penpot's words and filed under the name the
     /// file gives itself.
     #[test]
@@ -3477,40 +3032,6 @@ mod tests {
         assert_eq!(o.sub, "From export.penpot, which is unchanged");
         assert!(o.text().contains("1 board"), "{}", o.text());
         assert_eq!(listed(&f).len(), 1);
-    }
-
-    /// Penpot's binary export is inflated and unpacked before Penpot's reader
-    /// sees it: one whose stream holds no file reaches the reader and is
-    /// refused for having no pages, not for its format.
-    /// flip: inflate from the start of the file in `penpot_one` → fails at the
-    /// message.
-    #[test]
-    fn a_binary_penpot_export_is_inflated_for_the_reader() {
-        let label = [
-            &[0xef, 0xe3, 11][..],
-            b"clj/keyword",
-            &[2, 0xf7, 0xe3, 11],
-            b"v1/metadata",
-        ]
-        .concat();
-        let empty_map = [&[0xef, 0xe3, 7][..], b"clj/map", &[1, 0xe4]].concat();
-        let mut body = vec![4, 5];
-        body.extend((label.len() as u64).to_be_bytes());
-        body.extend(&label);
-        body.push(5);
-        body.extend((empty_map.len() as u64).to_be_bytes());
-        body.extend(&empty_map);
-        let mut file = vec![1];
-        file.extend(0x0B1A_8650_63A1_5FC5u64.to_be_bytes());
-        file.extend(1u64.to_be_bytes());
-        file.extend(ruzstd::encoding::compress_to_vec(
-            &body[..],
-            ruzstd::encoding::CompressionLevel::Fastest,
-        ));
-        let Err(why) = read_foreign(Kind::Penpot, &file) else {
-            panic!("a file of no pages reads");
-        };
-        assert_eq!(why, "Could not be read: the file has no pages");
     }
 
     /// A non-zip `.penpot` that is not the binary export Mastik reads either is
@@ -3683,18 +3204,5 @@ mod tests {
         f.app.settle_import();
         let card = f.app.dash.import.as_ref().unwrap();
         assert!(matches!(&card.field, Field::Refused { why, .. } if why.contains("Sketch")));
-    }
-
-    /// Files by extension: documents, files placed rather than imported, and the
-    /// rest.
-    #[test]
-    fn a_file_is_known_by_its_extension() {
-        assert_eq!(Kind::of(Path::new("a/B.MASTIK")), Kind::Mastik);
-        assert_eq!(Kind::of(Path::new("Site.sketch")), Kind::Sketch);
-        assert_eq!(Kind::of(Path::new("Kit.penpot")), Kind::Penpot);
-        assert_eq!(Kind::of(Path::new("poster.pdf")), Kind::Placed);
-        assert_eq!(Kind::of(Path::new("logo.ai")), Kind::Placed);
-        assert_eq!(Kind::of(Path::new("logo.svg")), Kind::Placed);
-        assert_eq!(Kind::of(Path::new("notes.txt")), Kind::Other);
     }
 }
