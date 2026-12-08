@@ -1148,15 +1148,15 @@ mod context_menu_rule_tests {
             "export_menu",
             probe_app(&ctx).0,
             &ctx,
-            &|a| a.export_menu = true,
-            &|a| a.export_menu,
+            &|a| a.export.menu = true,
+            &|a| a.export.menu,
         );
         case(
             "export_row_open",
             probe_app(&ctx).0,
             &ctx,
-            &|a| a.export_row_open = Some(0),
-            &|a| a.export_row_open.is_some(),
+            &|a| a.export.row_open = Some(0),
+            &|a| a.export.row_open.is_some(),
         );
 
         let mut app = probe_app(&ctx).0;

@@ -26,6 +26,45 @@ use mastik_export::{PlanOptions, PlannedFile};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+/// The Export panel's view state on [`MastikApp`]: what is open, typed, copied and
+/// previewed.
+#[derive(Default)]
+pub(crate) struct ExportUi {
+    /// The export spec whose settings block is showing. One at a time: two open blocks
+    /// would push the export button off the panel.
+    pub(crate) row_open: Option<usize>,
+    /// An icon row whose size cell was set to *Custom*: the selection, the row and
+    /// the sizes it held then. The pick changes no sizes, so it is view state; the
+    /// row reads *Custom* while the selection and row match, and points at its
+    /// settings until a size is ticked.
+    pub(crate) custom_sizes: Option<(Vec<NodeId>, usize, Vec<u32>)>,
+    /// Whether the Export panel's own menu — presets, copy/paste, the folder rule — is showing.
+    pub(crate) menu: bool,
+    /// The export settings *Copy export settings* is holding; apart from
+    /// [`MastikApp::property_clipboard`], so neither paste is lost to the other.
+    pub(crate) clipboard: Option<Vec<ExportSpec>>,
+    /// The Export panel's rendered preview and what it was built from; one slot.
+    pub(crate) preview: Option<ExportPreview>,
+    /// The table row, from 0, a *One file per row* preview draws; held to the
+    /// table's last row where it is read.
+    pub(crate) preview_row: usize,
+    /// The pictures a per-row preview last read from disk, keyed on its table,
+    /// the table's link and the row's unmapped cells.
+    pub(crate) row_read: Option<RowRead>,
+    /// How many solid colours an SVG row's `currentColor` would merge, and what that
+    /// was counted from: the settings card's warning, counted once per edit.
+    pub(crate) merged: Option<(PreviewKey, usize)>,
+    /// Whether a timeline moves anything an SVG row's subjects write, and what
+    /// an animated file of the one subject holds still, with what that was read
+    /// from: the *Motion* pair's state and note, read once per edit.
+    pub(crate) motion: Option<(MotionKey, bool, Vec<String>)>,
+    /// The export prefix being typed, and which spec it belongs to; buffered so typing
+    /// one name is one undo step.
+    pub(crate) prefix_text: Option<(usize, String)>,
+    /// The export suffix being typed; its own buffer, since both fields are on screen.
+    pub(crate) suffix_text: Option<(usize, String)>,
+}
+
 /// The scale cell of the export row (7pt pitch, 256pt card).
 ///
 /// A `ComboBox` spends 35pt beside its text and lays it out in `TextStyle::Button`,
@@ -497,7 +536,7 @@ impl MastikApp {
         // The other half of `export_buttons`' rule: a collapsed panel draws no body
         // at all, so nothing in it can put the popover away.
         if self.collapsed_panels.contains("Export") {
-            self.export_menu = false;
+            self.export.menu = false;
         }
         let shared = self.shared_exports_keyed(&subjects);
         // Closed when the layer exports nothing, as Fill and Stroke are; the `+` in
@@ -618,10 +657,10 @@ impl MastikApp {
                 next.remove(i);
                 // The open block and the buffers are keyed by index; drop them rather
                 // than point at whatever slid up (cf. `forget_stroke_chrome`).
-                app.export_row_open = None;
-                app.export_prefix_text = None;
-                app.export_suffix_text = None;
-                app.export_custom_sizes = None;
+                app.export.row_open = None;
+                app.export.prefix_text = None;
+                app.export.suffix_text = None;
+                app.export.custom_sizes = None;
                 changed = true;
             }
             if changed {
@@ -658,7 +697,7 @@ impl MastikApp {
         let (subject, spec) = match self.shared_exports(subjects) {
             // The row whose settings are open, else the first.
             Some(specs) if !specs.is_empty() => {
-                let i = self.export_row_open.unwrap_or(0).min(specs.len() - 1);
+                let i = self.export.row_open.unwrap_or(0).min(specs.len() - 1);
                 (*subject, specs[i].clone())
             }
             _ => return,
@@ -671,7 +710,7 @@ impl MastikApp {
         // Closing the section frees the texture.
         let open = !vector && !self.collapsed_panels.contains(PREVIEW);
         if !open {
-            self.export_preview = None;
+            self.export.preview = None;
         }
         if vector {
             let head = ui::disable_unless(ui, false, |ui| {
@@ -720,30 +759,32 @@ impl MastikApp {
             // A row per file steps through its table's rows.
             let stepping = self.preview_rows(&spec);
             if let Some((rows, _)) = &stepping {
-                self.export_preview_row = self.export_preview_row.min(rows - 1);
+                self.export.preview_row = self.export.preview_row.min(rows - 1);
             }
             let key = PreviewKey {
                 node: subject,
                 spec: spec.clone(),
                 revision: self.session.revision(),
-                row: stepping.as_ref().map(|_| self.export_preview_row),
+                row: stepping.as_ref().map(|_| self.export.preview_row),
             };
-            if let Some(p) = &mut self.export_preview {
+            if let Some(p) = &mut self.export.preview {
                 land_icons(ui.ctx(), p);
             }
-            let stale = self.export_preview.as_ref().map(|p| &p.key) != Some(&key);
+            let stale = self.export.preview.as_ref().map(|p| &p.key) != Some(&key);
             // One icon worker at a time: a newer key waits for the one in flight,
             // whose landing repaints, rather than leave it drawing for nobody.
             let in_flight = self
-                .export_preview
+                .export
+                .preview
                 .as_ref()
                 .is_some_and(|p| p.icons_job.is_some());
             if stale && !(key.spec.format.is_icon() && in_flight) {
-                self.export_preview = self.build_export_preview(ui.ctx(), key);
+                self.export.preview = self.build_export_preview(ui.ctx(), key);
             }
             // Another layer's tiles, while its worker finishes, are not this one's.
             let Some(preview) = self
-                .export_preview
+                .export
+                .preview
                 .as_ref()
                 .filter(|p| p.key.node == subject)
             else {
@@ -761,7 +802,7 @@ impl MastikApp {
                 p.image(tex.id(), at, crate::thumbs::FULL_UV, egui::Color32::WHITE);
             }
             if let Some((rows, marks)) = &stepping {
-                let row = self.export_preview_row;
+                let row = self.export.preview_row;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     let back = ui::icon_button(
@@ -797,10 +838,10 @@ impl MastikApp {
                     )
                     .on_hover_text("Next row");
                     if back.clicked() && row > 0 {
-                        self.export_preview_row = row - 1;
+                        self.export.preview_row = row - 1;
                     }
                     if next.clicked() && row + 1 < *rows {
-                        self.export_preview_row = row + 1;
+                        self.export.preview_row = row + 1;
                     }
                 });
             }
@@ -884,7 +925,7 @@ impl MastikApp {
             // Read once per row and link: a revision that leaves both as they
             // were reads nothing from disk again.
             let key = (p.table, link.clone(), unmapped.rows.clone());
-            let memo = &mut self.export_row_read;
+            let memo = &mut self.export.row_read;
             if memo.as_ref().is_none_or(|(k, _)| *k != key) {
                 let dir = std::path::Path::new(&link.path).parent();
                 let columns: Vec<_> = set.table.columns.iter().map(|c| c.id).collect();
@@ -942,7 +983,8 @@ impl MastikApp {
             // The same layer keeps its tiles until the new ones land, a revision
             // or a setting on, so the section does not empty and grow back.
             let (icons, summary) = self
-                .export_preview
+                .export
+                .preview
                 .as_mut()
                 .filter(|p| p.key.node == key.node)
                 .map(|p| (std::mem::take(&mut p.icons), std::mem::take(&mut p.summary)))
@@ -1091,10 +1133,11 @@ impl MastikApp {
             ui.cursor().min,
             egui::vec2(ui.available_width(), CELL),
         ));
-        let open = self.export_row_open == Some(index);
+        let open = self.export.row_open == Some(index);
         // The sizes this row held when *Custom* was picked, while that pick is its.
         let custom = self
-            .export_custom_sizes
+            .export
+            .custom_sizes
             .as_ref()
             .filter(|(sel, i, _)| {
                 spec.format.is_icon() && *i == index && sel == self.session.selection.ids()
@@ -1127,14 +1170,14 @@ impl MastikApp {
                         // The row's "how big" cell holds the size set instead.
                         match icon_set_cell(ui, index, spec, custom.is_some()) {
                             Some(SetPick::Sizes(sizes)) => {
-                                self.export_custom_sizes = None;
+                                self.export.custom_sizes = None;
                                 out.edited = Some(ExportSpec {
                                     sizes,
                                     ..spec.clone()
                                 });
                             }
                             Some(SetPick::Custom) => {
-                                self.export_custom_sizes = Some((
+                                self.export.custom_sizes = Some((
                                     self.session.selection.ids().to_vec(),
                                     index,
                                     spec.icon_sizes(),
@@ -1197,7 +1240,7 @@ impl MastikApp {
                         }
                         // A *Custom* pick was about the old format's sets.
                         if custom.is_some() {
-                            self.export_custom_sizes = None;
+                            self.export.custom_sizes = None;
                         }
                         out.edited = Some(ExportSpec { format, ..next });
                     }
@@ -1214,12 +1257,12 @@ impl MastikApp {
                     false => "Prefix, suffix, background and the rest",
                 });
                 if more.clicked() {
-                    self.export_row_open = (!open).then_some(index);
-                    self.export_prefix_text = None;
-                    self.export_suffix_text = None;
+                    self.export.row_open = (!open).then_some(index);
+                    self.export.prefix_text = None;
+                    self.export.suffix_text = None;
                     // The panel's two popovers are exclusive: they hang from the same
                     // card a few points apart, so both open would cover one another.
-                    self.export_menu = false;
+                    self.export.menu = false;
                 }
                 head = Some(more);
                 if let Some(state) = item {
@@ -1735,12 +1778,12 @@ impl MastikApp {
                 press_away,
             })
         {
-            self.export_row_open = None;
-            self.export_prefix_text = None;
-            self.export_suffix_text = None;
+            self.export.row_open = None;
+            self.export.prefix_text = None;
+            self.export.suffix_text = None;
         } else if ui::popover_escaped(&ctx) {
             // Closed after the body: its fields read the same press as given up.
-            self.export_row_open = None;
+            self.export.row_open = None;
         } else {
             ui::keep_popover_escape(&ctx);
         }
@@ -2200,7 +2243,7 @@ impl MastikApp {
             spec: spec.clone(),
             revision: self.session.revision(),
         };
-        if let Some((k, moves, held)) = &self.export_motion
+        if let Some((k, moves, held)) = &self.export.motion
             && *k == key
         {
             return (*moves, held.clone());
@@ -2216,7 +2259,7 @@ impl MastikApp {
             }
             _ => Vec::new(),
         };
-        self.export_motion = Some((key, moves, held.clone()));
+        self.export.motion = Some((key, moves, held.clone()));
         (moves, held)
     }
 
@@ -2229,7 +2272,7 @@ impl MastikApp {
             revision: self.session.revision(),
             row: None,
         };
-        if let Some((k, n)) = &self.export_merged
+        if let Some((k, n)) = &self.export.merged
             && *k == key
         {
             return *n;
@@ -2243,7 +2286,7 @@ impl MastikApp {
             None => (doc, res),
         };
         let n = mastik_export::svg::svg_spec(doc, res, node, spec).merged;
-        self.export_merged = Some((key, n));
+        self.export.merged = Some((key, n));
         n
     }
 
@@ -2347,8 +2390,8 @@ impl MastikApp {
         tip: &'static str,
     ) -> Option<String> {
         let buffer = match part {
-            NamePart::Prefix => &mut self.export_prefix_text,
-            NamePart::Suffix => &mut self.export_suffix_text,
+            NamePart::Prefix => &mut self.export.prefix_text,
+            NamePart::Suffix => &mut self.export.suffix_text,
         };
         let editing = matches!(buffer, Some((i, _)) if *i == index);
         let mut text = match buffer {
@@ -2365,15 +2408,15 @@ impl MastikApp {
             let (resp, _) = ui::text_field_glyph(ui, size, &mut text, field);
             if resp.gained_focus() || resp.changed() {
                 *match part {
-                    NamePart::Prefix => &mut self.export_prefix_text,
-                    NamePart::Suffix => &mut self.export_suffix_text,
+                    NamePart::Prefix => &mut self.export.prefix_text,
+                    NamePart::Suffix => &mut self.export.suffix_text,
                 } = Some((index, text.clone()));
             }
             // Committed on losing focus, not per keystroke (one undo step per name).
             if editing && resp.lost_focus() {
                 *match part {
-                    NamePart::Prefix => &mut self.export_prefix_text,
-                    NamePart::Suffix => &mut self.export_suffix_text,
+                    NamePart::Prefix => &mut self.export.prefix_text,
+                    NamePart::Suffix => &mut self.export.suffix_text,
                 } = None;
                 // `Escape` abandons the name (§15 D808, `crate::ui::defocus_commits`);
                 // the buffer goes either way.
@@ -2437,7 +2480,7 @@ impl MastikApp {
         if files.is_empty() {
             // The menu is drawn here, so it is closed here: otherwise it stays
             // flagged open with nothing on screen to dismiss it.
-            self.export_menu = false;
+            self.export.menu = false;
             return;
         }
         // No `add_space` before it: `ui::CARD_ROW_GAP` already separates a card's
@@ -2475,15 +2518,15 @@ impl MastikApp {
                 ui,
                 icon::DOTS_THREE,
                 CELL,
-                ui::FieldButton::on_if(self.export_menu),
+                ui::FieldButton::on_if(self.export.menu),
             )
             .on_hover_text("Presets, and what an export does");
             if more.clicked() {
-                self.export_menu = !self.export_menu;
+                self.export.menu = !self.export.menu;
                 // The other half of the exclusivity rule — see `export_row`.
-                self.export_row_open = None;
-                self.export_prefix_text = None;
-                self.export_suffix_text = None;
+                self.export.row_open = None;
+                self.export.prefix_text = None;
+                self.export.suffix_text = None;
             }
             head = Some(more);
         });
@@ -2517,7 +2560,7 @@ impl MastikApp {
     /// of one row and this holds verbs and preferences that belong to no row;
     /// eleven of them in the card would bury the button they sit under.
     fn export_menu_popup(&mut self, ui: &mut egui::Ui, head: &egui::Response, subjects: &[NodeId]) {
-        if !self.export_menu {
+        if !self.export.menu {
             return;
         }
         const MENU_W: f32 = crate::app::POPOVER_W;
@@ -2575,7 +2618,7 @@ impl MastikApp {
                     }) {
                         act = Some(MenuAct::Copy);
                     }
-                    let held = self.export_clipboard.clone();
+                    let held = self.export.clipboard.clone();
                     if ui::menu_action(
                         ui,
                         held.is_some(),
@@ -2693,7 +2736,7 @@ impl MastikApp {
             })
             || ui::popover_escaped(&ctx)
         {
-            self.export_menu = false;
+            self.export.menu = false;
         } else {
             ui::keep_popover_escape(&ctx);
         }
@@ -2719,12 +2762,12 @@ impl MastikApp {
             MenuAct::Copy => {
                 if let Some(specs) = current {
                     let n = specs.len();
-                    self.export_clipboard = Some(specs);
+                    self.export.clipboard = Some(specs);
                     self.session.info(format!("Copied {n} export settings"));
                 }
             }
             MenuAct::Paste => {
-                if let Some(specs) = self.export_clipboard.clone() {
+                if let Some(specs) = self.export.clipboard.clone() {
                     self.write_exports(subjects, &specs);
                 }
             }
@@ -5496,7 +5539,7 @@ mod code_export_tests {
             exports: mastik_core::keyed_by_position([spec]),
         }])));
         app.session.selection.set_one(frame);
-        app.export_row_open = Some(0);
+        app.export.row_open = Some(0);
         (app, frame)
     }
 
@@ -5541,7 +5584,7 @@ mod code_export_tests {
             assert!(app.in_flight.export_scrub.is_none(), "nothing held");
             assert_eq!(app.session.history.undo_depth(), steps, "nothing written");
             assert_eq!(
-                app.export_row_open,
+                app.export.row_open,
                 Some(0),
                 "the right-click closed nothing"
             );
@@ -5573,7 +5616,7 @@ mod code_export_tests {
             },
             true,
         );
-        assert_eq!(app.export_row_open, Some(0), "the Escape closed nothing");
+        assert_eq!(app.export.row_open, Some(0), "the Escape closed nothing");
         assert_eq!(precision_of(&app, frame), 2, "the precision is back");
         assert_eq!(app.session.history.undo_depth(), steps, "nothing written");
     }
@@ -5845,7 +5888,7 @@ mod code_export_tests {
         });
         assert!(app.session.commit(Transaction(ops)));
         app.session.selection.set_one(frame);
-        app.export_row_open = Some(0);
+        app.export.row_open = Some(0);
         app
     }
 
@@ -6152,14 +6195,14 @@ mod code_export_tests {
         let width = |rows: Vec<ExportSpec>, custom: bool| {
             let ctx = crate::theme::test_context();
             let (mut app, frame) = svg_settings_app(&ctx);
-            app.export_row_open = None;
+            app.export.row_open = None;
             app.collapsed_panels.remove(PREVIEW);
             assert!(app.session.commit(Transaction(vec![Operation::SetExports {
                 id: frame,
                 exports: mastik_core::keyed_by_position(rows.clone()),
             }])));
             if custom {
-                app.export_custom_sizes = Some((vec![frame], 0, rows[0].icon_sizes()));
+                app.export.custom_sizes = Some((vec![frame], 0, rows[0].icon_sizes()));
             }
             for _ in 0..10 {
                 crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
@@ -6202,7 +6245,8 @@ mod code_export_tests {
         // The tiles are drawn on a worker: wait for them to land.
         for _ in 0..400 {
             if app
-                .export_preview
+                .export
+                .preview
                 .as_ref()
                 .is_some_and(|p| p.icons_job.is_none())
             {
@@ -6229,7 +6273,7 @@ mod code_export_tests {
             text_at(&out, "Text").is_none(),
             "no text setting on an icon"
         );
-        let tiles = app.export_preview.as_ref().map(|p| p.icons.len());
+        let tiles = app.export.preview.as_ref().map(|p| p.icons.len());
         assert_eq!(tiles, Some(3), "a tile per favicon size");
         let chip = text_at(&out, "256").expect("the 256 chip");
         let button = |pressed| egui::Event::PointerButton {
@@ -6245,7 +6289,7 @@ mod code_export_tests {
             .value
             .icon_sizes();
         assert_eq!(now, [16, 32, 48, 256], "256 is ticked");
-        assert_eq!(app.export_row_open, Some(0), "the card stays open");
+        assert_eq!(app.export.row_open, Some(0), "the card stays open");
     }
 
     /// Run frames until the icon worker in flight lands.
@@ -6253,7 +6297,8 @@ mod code_export_tests {
         for _ in 0..400 {
             crate::repeat::tests::pass(ctx, app, Vec::new());
             if app
-                .export_preview
+                .export
+                .preview
                 .as_ref()
                 .is_some_and(|p| p.icons_job.is_none())
             {
@@ -6291,14 +6336,14 @@ mod code_export_tests {
         app.collapsed_panels.remove(PREVIEW);
         land(&ctx, &mut app);
         let preview = |app: &crate::app::MastikApp| {
-            let p = app.export_preview.as_ref().expect("a preview");
+            let p = app.export.preview.as_ref().expect("a preview");
             (p.key.revision, p.icons.len(), p.icons_job.is_some())
         };
         let (landed_at, tiles, _) = preview(&app);
         assert_eq!(tiles, 3, "the fixture's tiles");
 
         let (answer, held) = crate::job::Job::pending();
-        app.export_preview.as_mut().unwrap().icons_job = Some(held);
+        app.export.preview.as_mut().unwrap().icons_job = Some(held);
         for sizes in [vec![16, 32], vec![16], vec![16, 32, 48, 256]] {
             set(&mut app, sizes);
             crate::repeat::tests::pass(&ctx, &mut app, Vec::new());

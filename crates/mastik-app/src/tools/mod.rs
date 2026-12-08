@@ -74,7 +74,7 @@ pub enum Tool {
     Text,
     /// Picks a colour off the rendered canvas onto the selection
     /// (`crate::eyedropper`). One shot: a pick hands back to the tool it was
-    /// armed from (`MastikApp::dropper_return`), unless Shift held it.
+    /// armed from (`Dropper::returns_to`), unless Shift held it.
     Eyedropper,
     /// Places images the cursor is loaded with, one per click, and disarms itself when it
     /// runs out. Arming it with nothing loaded opens the file dialog, so the rail button

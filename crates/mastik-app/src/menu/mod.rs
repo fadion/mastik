@@ -65,8 +65,8 @@ mod tests {
         app.open_menu = crate::app::TopMenu::Zoom;
         app.stroke_menu = Some(0);
         app.effect_menu = Some((id(2), 0));
-        app.export_menu = true;
-        app.export_row_open = Some(0);
+        app.export.menu = true;
+        app.export.row_open = Some(0);
         app.stroke_dash_text = Some((0, "4 2".into()));
         app.proto.open = Some(crate::panels::prototype::ActionAt {
             node: id(3),
@@ -83,8 +83,8 @@ mod tests {
         assert!(app.stroke_menu.is_none());
         assert!(app.type_menu.is_none());
         assert!(app.effect_menu.is_none(), "the effects popover survived");
-        assert!(!app.export_menu, "the Export menu survived");
-        assert!(app.export_row_open.is_none(), "an Export row survived");
+        assert!(!app.export.menu, "the Export menu survived");
+        assert!(app.export.row_open.is_none(), "an Export row survived");
         assert!(app.stroke_dash_text.is_none(), "a dash draft survived");
         assert!(app.proto.open.is_none(), "an action popover survived");
         assert_eq!(

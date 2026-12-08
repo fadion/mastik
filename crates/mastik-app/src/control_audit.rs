@@ -1727,7 +1727,7 @@ fn sweep_on(theme: Theme) {
             exports: mastik_core::keyed_by_position([spec]),
         }])));
         a.collapsed_panels.remove("Export");
-        a.export_row_open = Some(0);
+        a.export.row_open = Some(0);
     });
     check("per-row export settings", app, found);
     // The player over the canvas: its floating bar, and the state card open
@@ -1943,7 +1943,7 @@ fn sweep_on(theme: Theme) {
             exports: mastik_core::keyed_by_position([ico]),
         }])));
         a.collapsed_panels.remove("Export");
-        a.export_row_open = Some(0);
+        a.export.row_open = Some(0);
     });
     check("icon export settings", app, found);
     // The size preview's head: the grounds, and pixels and the pin lit so their

@@ -933,26 +933,8 @@ pub struct MastikApp {
     /// How many videos *Place image* is still preparing the Image tool holds:
     /// drawing one marks where it lands once ready (`spot_pending_video`).
     pub(crate) pending_videos: usize,
-    /// The tool the eyedropper hands back to after a pick, `Escape` or a second `I`.
-    pub(crate) dropper_return: Tool,
-    /// An eyedropper click waiting for the sample under it (`crate::eyedropper`).
-    pub(crate) dropper_pick: Option<crate::eyedropper::PendingPick>,
-    /// Numbers each eyedropper click, so its sample key is its own (`SampleKey::pick`).
-    pub(crate) dropper_picks: u64,
-    /// The document's colours a pick snaps to, taken at a revision
-    /// (`MastikApp::dropper_snap`).
-    pub(crate) dropper_colours: Option<(u64, Vec<mastik_core::color_review::Swatch>)>,
-    /// Where the pointer is while an armed eyedropper hides it from egui
-    /// (`MastikApp::gate_dropper_input`).
-    pub(crate) dropper_pointer: Option<egui::Pos2>,
-    /// The window as it stood when the eyedropper armed: what every pick off the
-    /// canvas reads (`crate::eyedropper::Frozen`).
-    pub(crate) dropper_frozen: crate::eyedropper::Frozen,
-    /// Where the asked capture lands (`crate::eyedropper::ShotSlot`).
-    pub(crate) dropper_shot: crate::eyedropper::ShotSlot,
-    /// A press off the canvas while armed, which egui never saw; its release is the
-    /// pick (primary) or the way out (secondary).
-    pub(crate) dropper_press: Option<(egui::Pos2, egui::PointerButton)>,
+    /// The eyedropper's state (`crate::eyedropper`).
+    pub(crate) dropper: crate::eyedropper::Dropper,
     /// The text node currently being edited in-canvas.
     pub(crate) text: Option<TextSession>,
     /// Points selected inside a path, for the node tool — a third kind of subject,
@@ -1184,39 +1166,8 @@ pub struct MastikApp {
     pub(crate) settings: Option<crate::settings::Settings>,
     /// The Settings tab shown last this run, which the modal opens on.
     pub(crate) settings_tab: crate::settings::SettingsTab,
-    /// The export spec whose settings block is showing. One at a time: two open blocks
-    /// would push the export button off the panel.
-    pub(crate) export_row_open: Option<usize>,
-    /// An icon row whose size cell was set to *Custom*: the selection, the row and
-    /// the sizes it held then. The pick changes no sizes, so it is view state; the
-    /// row reads *Custom* while the selection and row match, and points at its
-    /// settings until a size is ticked.
-    pub(crate) export_custom_sizes: Option<(Vec<NodeId>, usize, Vec<u32>)>,
-    /// Whether the Export panel's own menu — presets, copy/paste, the folder rule — is showing.
-    pub(crate) export_menu: bool,
-    /// The export settings *Copy export settings* is holding; apart from
-    /// [`Self::property_clipboard`], so neither paste is lost to the other.
-    pub(crate) export_clipboard: Option<Vec<mastik_core::ExportSpec>>,
-    /// The Export panel's rendered preview and what it was built from; one slot.
-    pub(crate) export_preview: Option<crate::panels::ExportPreview>,
-    /// The table row, from 0, a *One file per row* preview draws; held to the
-    /// table's last row where it is read.
-    pub(crate) export_preview_row: usize,
-    /// The pictures a per-row preview last read from disk, keyed on its table,
-    /// the table's link and the row's unmapped cells.
-    pub(crate) export_row_read: Option<crate::panels::RowRead>,
-    /// How many solid colours an SVG row's `currentColor` would merge, and what that
-    /// was counted from: the settings card's warning, counted once per edit.
-    pub(crate) export_merged: Option<(crate::panels::PreviewKey, usize)>,
-    /// Whether a timeline moves anything an SVG row's subjects write, and what
-    /// an animated file of the one subject holds still, with what that was read
-    /// from: the *Motion* pair's state and note, read once per edit.
-    pub(crate) export_motion: Option<(crate::panels::MotionKey, bool, Vec<String>)>,
-    /// The export prefix being typed, and which spec it belongs to; buffered so typing
-    /// one name is one undo step.
-    pub(crate) export_prefix_text: Option<(usize, String)>,
-    /// The export suffix being typed; its own buffer, since both fields are on screen.
-    pub(crate) export_suffix_text: Option<(usize, String)>,
+    /// The Export panel's view state (`crate::panels::export`).
+    pub(crate) export: crate::panels::ExportUi,
     /// The custom dash list being typed, buffered verbatim: typing "5, 10" passes
     /// through `5`, a different real pattern, and each keystroke would be an undo step.
     pub(crate) stroke_dash_text: Option<(usize, String)>,
@@ -2037,14 +1988,7 @@ impl MastikApp {
             builder_cache: None,
             pending_images: Vec::new(),
             pending_videos: 0,
-            dropper_return: Tool::Select,
-            dropper_pick: None,
-            dropper_picks: 0,
-            dropper_colours: None,
-            dropper_pointer: None,
-            dropper_frozen: Default::default(),
-            dropper_shot: Default::default(),
-            dropper_press: None,
+            dropper: crate::eyedropper::Dropper::new(),
             text: None,
             points: PointSet::default(),
             trial_outline: None,
@@ -2278,17 +2222,7 @@ impl MastikApp {
             prefs,
             settings: None,
             settings_tab: Default::default(),
-            export_row_open: None,
-            export_custom_sizes: None,
-            export_menu: false,
-            export_clipboard: None,
-            export_preview: None,
-            export_preview_row: 0,
-            export_row_read: None,
-            export_merged: None,
-            export_motion: None,
-            export_prefix_text: None,
-            export_suffix_text: None,
+            export: Default::default(),
             stroke_dash_text: None,
             type_menu: None,
             feature_filter: String::new(),
@@ -3472,9 +3406,9 @@ impl MastikApp {
     pub(crate) fn choose_tool(&mut self, tool: Tool) {
         // `I` toggles the eyedropper, back to the tool it was armed from.
         let tool = match tool {
-            Tool::Eyedropper if self.tool == Tool::Eyedropper => self.dropper_return,
+            Tool::Eyedropper if self.tool == Tool::Eyedropper => self.dropper.returns_to,
             Tool::Eyedropper => {
-                self.dropper_return = self.tool;
+                self.dropper.returns_to = self.tool;
                 if let Some(p) = &mut self.picker {
                     p.picking = false;
                     p.preview = None;
@@ -3486,7 +3420,7 @@ impl MastikApp {
         self.remember_rail_pick(tool);
         // An open envelope is abandoned, as a drag in flight is below.
         self.close_warp();
-        self.dropper_pick = None;
+        self.dropper.pick = None;
         self.finish_text_first();
         // Abandons the drag in flight, its Alt copy and its preview — not `clear_preview`,
         // which would take a live text session's content too.
@@ -3507,7 +3441,7 @@ impl MastikApp {
         // A dragged mirror axis lasts while the pen or the pencil does; the
         // eyedropper hands back to the tool it was armed from, so it keeps it.
         let from = match self.tool {
-            Tool::Eyedropper => self.dropper_return,
+            Tool::Eyedropper => self.dropper.returns_to,
             t => t,
         };
         // A path edit's own switch ends with the edit (`path_bar`).
@@ -5075,8 +5009,8 @@ impl MastikApp {
             || self.stroke_menu.is_some()
             || self.effect_menu.is_some()
             || self.open_reference.is_some()
-            || self.export_menu
-            || self.export_row_open.is_some()
+            || self.export.menu
+            || self.export.row_open.is_some()
             || self.proto.open.is_some()
     }
 
@@ -5087,8 +5021,8 @@ impl MastikApp {
         self.stroke_dash_text = None;
         self.effect_menu = None;
         self.open_reference = None;
-        self.export_menu = false;
-        self.export_row_open = None;
+        self.export.menu = false;
+        self.export.row_open = None;
         self.proto.open = None;
     }
 
@@ -6893,8 +6827,8 @@ mod popover_lane_tests {
             ("effect_menu", |a| {
                 a.effect_menu = Some((mastik_core::IdSource::new(0xF0).mint(), 0));
             }),
-            ("export_menu", |a| a.export_menu = true),
-            ("export_row_open", |a| a.export_row_open = Some(0)),
+            ("export_menu", |a| a.export.menu = true),
+            ("export_row_open", |a| a.export.row_open = Some(0)),
         ];
         for (name, arm) in open {
             let mut app = MastikApp::headless(&ctx);

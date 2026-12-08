@@ -79,6 +79,47 @@ pub(crate) type Screen = (egui::Rect, f32);
 /// asked, so a capture from an earlier arming is not taken for this one.
 pub(crate) type ShotSlot = Arc<std::sync::Mutex<Option<(u64, Arc<egui::ColorImage>)>>>;
 
+/// The eyedropper's state on [`MastikApp`]: where it hands back to, the pick in
+/// flight and the window it reads.
+pub(crate) struct Dropper {
+    /// The tool the eyedropper hands back to after a pick, `Escape` or a second `I`.
+    pub(crate) returns_to: Tool,
+    /// An eyedropper click waiting for the sample under it.
+    pub(crate) pick: Option<PendingPick>,
+    /// Numbers each eyedropper click, so its sample key is its own (`SampleKey::pick`).
+    pub(crate) picks: u64,
+    /// The document's colours a pick snaps to, taken at a revision
+    /// (`MastikApp::dropper_snap`).
+    pub(crate) colours: Option<(u64, Vec<mastik_core::color_review::Swatch>)>,
+    /// Where the pointer is while an armed eyedropper hides it from egui
+    /// (`MastikApp::gate_dropper_input`).
+    pub(crate) pointer: Option<egui::Pos2>,
+    /// The window as it stood when the eyedropper armed: what every pick off the
+    /// canvas reads ([`Frozen`]).
+    pub(crate) frozen: Frozen,
+    /// Where the asked capture lands ([`ShotSlot`]).
+    pub(crate) shot: ShotSlot,
+    /// A press off the canvas while armed, which egui never saw; its release is the
+    /// pick (primary) or the way out (secondary).
+    pub(crate) press: Option<(egui::Pos2, egui::PointerButton)>,
+}
+
+impl Dropper {
+    /// Disarmed, handing back to Select.
+    pub(crate) fn new() -> Self {
+        Self {
+            returns_to: Tool::Select,
+            pick: None,
+            picks: 0,
+            colours: None,
+            pointer: None,
+            frozen: Frozen::default(),
+            shot: ShotSlot::default(),
+            press: None,
+        }
+    }
+}
+
 /// The loupe's cells, in points.
 const CELL: f32 = 8.0;
 /// The gap between the loupe and its hex chip.
@@ -92,15 +133,16 @@ impl MastikApp {
     pub(crate) fn dropper_snap(&mut self, [r, g, b]: [u8; 3]) -> Option<color_review::Swatch> {
         let rev = self.session.revision();
         if self
-            .dropper_colours
+            .dropper
+            .colours
             .as_ref()
             .is_none_or(|(at, _)| *at != rev)
         {
             let doc = &self.session.doc;
             let roots = color_review::roots(doc, None);
-            self.dropper_colours = Some((rev, color_review::census(doc, &roots)));
+            self.dropper.colours = Some((rev, color_review::census(doc, &roots)));
         }
-        let (_, census) = self.dropper_colours.as_ref()?;
+        let (_, census) = self.dropper.colours.as_ref()?;
         color_review::snap(census, Color::from_rgba8(r, g, b, 255)).cloned()
     }
 
@@ -127,16 +169,16 @@ impl MastikApp {
     /// button first, then the rail tool, which hands back to the tool it was armed
     /// from. False when neither was.
     pub(crate) fn disarm_dropper(&mut self) -> bool {
-        self.dropper_pick = None;
-        self.dropper_press = None;
-        self.dropper_frozen = Frozen::None;
+        self.dropper.pick = None;
+        self.dropper.press = None;
+        self.dropper.frozen = Frozen::None;
         if let Some(p) = self.picker.as_mut().filter(|p| p.picking) {
             p.picking = false;
             p.preview = None;
             return true;
         }
         if self.tool == Tool::Eyedropper {
-            self.tool = self.dropper_return;
+            self.tool = self.dropper.returns_to;
             return true;
         }
         false
@@ -145,7 +187,7 @@ impl MastikApp {
     /// While an eyedropper is armed, egui sees the pointer only over the canvas.
     /// Elsewhere it is told the pointer is gone and gets no press and no wheel,
     /// so no panel hovers, takes a click or scrolls, and the frozen window stays
-    /// true; [`MastikApp::dropper_pointer`] keeps the position for the loupe. A
+    /// true; [`Dropper::pointer`] keeps the position for the loupe. A
     /// click there is the dropper's own: a pick off the frozen window, or with
     /// the secondary button the way out. Run on the raw input, before egui.
     ///
@@ -154,24 +196,25 @@ impl MastikApp {
     /// is dropped, which is what spends the release of a swallowed press.
     pub(crate) fn gate_dropper_input(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         if self.dropper_armed().is_none() {
-            self.dropper_press = None;
-            self.dropper_frozen = Frozen::None;
+            self.dropper.press = None;
+            self.dropper.frozen = Frozen::None;
             // Disarmed with the pointer hidden: hand it back where it is, or the
             // panel under it would not hover until it moved.
-            if let Some(p) = self.dropper_pointer.take() {
+            if let Some(p) = self.dropper.pointer.take() {
                 raw.events.insert(0, egui::Event::PointerMoved(p));
             }
             return;
         }
         let shot = self
-            .dropper_shot
+            .dropper
+            .shot
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
-        if let Frozen::Asked(n, screen) = self.dropper_frozen
+        if let Frozen::Asked(n, screen) = self.dropper.frozen
             && let Some((_, image)) = shot.filter(|(pass, _)| *pass == n)
         {
-            self.dropper_frozen = Frozen::Ready(image, screen);
+            self.dropper.frozen = Frozen::Ready(image, screen);
         }
         let canvas = self.canvas_rect;
         // The panels all draw in the background layer, and the canvas is the one
@@ -181,9 +224,9 @@ impl MastikApp {
             _ => canvas.contains(p),
         };
         let modifiers = crate::input::modifiers_after(ctx.input(|i| i.modifiers), raw);
-        let (mut press, mut released) = (self.dropper_press, None);
+        let (mut press, mut released) = (self.dropper.press, None);
         let (mut down, latest) = ctx.input(|i| (i.pointer.any_down(), i.pointer.latest_pos()));
-        let mut hidden = self.dropper_pointer;
+        let mut hidden = self.dropper.pointer;
         // Armed with the pointer resting on a panel — `I`, or the rail's own
         // button: hide it now rather than at its first move. Its `PointerGone` goes
         // in after the pass below, which would read it as the pointer leaving.
@@ -232,11 +275,11 @@ impl MastikApp {
         if resting {
             raw.events.insert(0, egui::Event::PointerGone);
         }
-        self.dropper_pointer = hidden;
-        self.dropper_press = press;
+        self.dropper.pointer = hidden;
+        self.dropper.press = press;
         match released {
             Some((at, egui::PointerButton::Primary)) => {
-                self.dropper_pick = Some(PendingPick {
+                self.dropper.pick = Some(PendingPick {
                     at: PickAt::Window(at),
                     stroke: modifiers.alt,
                     stay: modifiers.shift,
@@ -267,10 +310,10 @@ impl MastikApp {
             return;
         };
         let m = ui.input(|i| i.modifiers);
-        self.dropper_picks += 1;
-        self.dropper_pick = Some(PendingPick {
+        self.dropper.picks += 1;
+        self.dropper.pick = Some(PendingPick {
             at: PickAt::Canvas(SampleKey {
-                pick: self.dropper_picks,
+                pick: self.dropper.picks,
                 ..self.sample_key(p, rect, ppp)
             }),
             stroke: m.alt,
@@ -390,7 +433,7 @@ impl MastikApp {
         // Still armed: the pick changed what the panels show, so the frozen
         // window is asked for again on the next frame, which draws the change.
         if self.dropper_armed().is_some() {
-            self.dropper_frozen = Frozen::None;
+            self.dropper.frozen = Frozen::None;
         }
     }
 
@@ -405,35 +448,35 @@ impl MastikApp {
         ppp: f32,
     ) -> bool {
         let Some(target) = self.dropper_armed() else {
-            self.dropper_pick = None;
-            self.dropper_frozen = Frozen::None;
+            self.dropper.pick = None;
+            self.dropper.frozen = Frozen::None;
             return false;
         };
         let ctx = ui.ctx().clone();
         let screen: Screen = (ctx.content_rect(), ctx.pixels_per_point());
-        if matches!(&self.dropper_frozen, Frozen::Asked(_, s) | Frozen::Ready(_, s) if *s != screen)
+        if matches!(&self.dropper.frozen, Frozen::Asked(_, s) | Frozen::Ready(_, s) if *s != screen)
         {
-            self.dropper_frozen = Frozen::None;
+            self.dropper.frozen = Frozen::None;
         }
         // This frame is the one captured, so it draws no loupe.
         let pass = ctx.cumulative_pass_nr();
-        let freezing = matches!(self.dropper_frozen, Frozen::None);
+        let freezing = matches!(self.dropper.frozen, Frozen::None);
         if freezing {
-            let (slot, repaint) = (self.dropper_shot.clone(), ctx.clone());
+            let (slot, repaint) = (self.dropper.shot.clone(), ctx.clone());
             ctx.request_screenshot(move |image| {
                 *slot
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((pass, image));
                 repaint.request_repaint();
             });
-            self.dropper_frozen = Frozen::Asked(pass, screen);
+            self.dropper.frozen = Frozen::Asked(pass, screen);
         }
-        let frozen = match &self.dropper_frozen {
+        let frozen = match &self.dropper.frozen {
             Frozen::Ready(image, (_, ppp)) => Some((image.clone(), *ppp)),
             _ => None,
         };
         // Off the canvas egui is told the pointer is gone (`gate_dropper_input`).
-        let pointer = ctx.pointer_hover_pos().or(self.dropper_pointer);
+        let pointer = ctx.pointer_hover_pos().or(self.dropper.pointer);
         let over_canvas = pointer
             .filter(|_| resp.hovered())
             .filter(|p| rect.contains(*p));
@@ -441,12 +484,13 @@ impl MastikApp {
         let backdrop = self.session.preview_ground();
         // Ask for frames until the capture lands, but not forever: a surface
         // format egui cannot capture never answers.
-        let mut busy = matches!(self.dropper_frozen, Frozen::Asked(at, _) if pass < at + 30);
+        let mut busy = matches!(self.dropper.frozen, Frozen::Asked(at, _) if pass < at + 30);
         self.reaim_pick(&camera);
         // The pick first: it is the sample that must land, and the hover is
         // usually the same pixel.
         let want = self
-            .dropper_pick
+            .dropper
+            .pick
             .and_then(|p| match p.at {
                 PickAt::Canvas(key) => Some(key),
                 PickAt::Window(_) => None,
@@ -456,7 +500,7 @@ impl MastikApp {
             let (doc, res, _) = self.session.render_inputs();
             busy |= self.canvas.request_sample(key, doc, res, &camera, backdrop);
         }
-        if let Some(pick) = self.dropper_pick {
+        if let Some(pick) = self.dropper.pick {
             let landed = match pick.at {
                 PickAt::Canvas(key) => self
                     .canvas
@@ -469,10 +513,10 @@ impl MastikApp {
             };
             match landed {
                 Some(Some(rgb)) => {
-                    self.dropper_pick = None;
+                    self.dropper.pick = None;
                     self.land_pick(&ctx, pick, rgb);
                 }
-                Some(None) => self.dropper_pick = None,
+                Some(None) => self.dropper.pick = None,
                 None => {}
             }
         }
@@ -558,7 +602,7 @@ impl MastikApp {
         let Some(PendingPick {
             at: PickAt::Canvas(key),
             ..
-        }) = &mut self.dropper_pick
+        }) = &mut self.dropper.pick
         else {
             return;
         };
@@ -574,7 +618,7 @@ impl MastikApp {
         let now = camera.world_to_screen(then.screen_to_world(at, key.size), size);
         let inside = |v: f64, max: u32| (0.0..max as f64).contains(&v);
         if !(inside(now.x, size.0) && inside(now.y, size.1)) {
-            self.dropper_pick = None;
+            self.dropper.pick = None;
             return;
         }
         key.at = (now.x.floor() as u32, now.y.floor() as u32);
@@ -1188,16 +1232,16 @@ mod tests {
             ],
         );
         assert_eq!(out, vec![egui::Event::PointerGone; 2]);
-        assert_eq!(app.dropper_pointer, Some(ON_INSPECTOR));
+        assert_eq!(app.dropper.pointer, Some(ON_INSPECTOR));
         assert_eq!(
-            app.dropper_pick.map(|p| p.at),
+            app.dropper.pick.map(|p| p.at),
             Some(PickAt::Window(ON_INSPECTOR)),
             "the last click is the dropper's"
         );
         assert!(app.disarm_dropper(), "fixture: disarmed");
         let out = gate(&ctx, &mut app, Vec::new());
         assert_eq!(out, vec![egui::Event::PointerMoved(ON_INSPECTOR)]);
-        assert_eq!(app.dropper_pointer, None);
+        assert_eq!(app.dropper.pointer, None);
     }
 
     /// **Over the canvas everything passes, and a press made on the canvas
@@ -1217,7 +1261,7 @@ mod tests {
             button(ON_LAYERS, false),
         ];
         assert_eq!(gate(&ctx, &mut app, events.clone()), events);
-        assert_eq!(app.dropper_pointer, None);
+        assert_eq!(app.dropper.pointer, None);
         let out = gate(
             &ctx,
             &mut app,
@@ -1229,7 +1273,7 @@ mod tests {
         );
         assert_eq!(out, vec![egui::Event::PointerGone], "the picker");
         assert_eq!(
-            app.dropper_pick.map(|p| p.at),
+            app.dropper.pick.map(|p| p.at),
             Some(PickAt::Window(ON_PICKER))
         );
     }
@@ -1288,11 +1332,11 @@ mod tests {
                 image.pixels_mut()[y * w + x] = egui::Color32::from_rgb(r, g, b);
             }
         }
-        *app.dropper_shot.lock().unwrap() = Some((pass, Arc::new(image)));
+        *app.dropper.shot.lock().unwrap() = Some((pass, Arc::new(image)));
     }
 
     fn asked(app: &MastikApp) -> u64 {
-        match app.dropper_frozen {
+        match app.dropper.frozen {
             Frozen::Asked(pass, _) => pass,
             _ => panic!("fixture: a capture is asked for"),
         }
@@ -1311,12 +1355,12 @@ mod tests {
         capture(&app, pass + 1);
         app_frame(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
         assert!(
-            matches!(app.dropper_frozen, Frozen::Asked(..)),
+            matches!(app.dropper.frozen, Frozen::Asked(..)),
             "a stale capture is not this one"
         );
         capture(&app, pass);
         app_frame(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
-        assert!(matches!(app.dropper_frozen, Frozen::Ready(..)));
+        assert!(matches!(app.dropper.frozen, Frozen::Ready(..)));
         app_click(
             &ctx,
             &mut app,
@@ -1331,7 +1375,7 @@ mod tests {
             "disarmed by the pick"
         );
         assert!(
-            matches!(app.dropper_frozen, Frozen::None),
+            matches!(app.dropper.frozen, Frozen::None),
             "disarming drops the frozen window"
         );
     }
@@ -1389,7 +1433,7 @@ mod tests {
         app.choose_tool(Tool::Eyedropper);
         app_frame(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
         assert!(
-            matches!(app.dropper_frozen, Frozen::Asked(..)),
+            matches!(app.dropper.frozen, Frozen::Asked(..)),
             "fixture: armed"
         );
         app.go_to_dashboard();
@@ -1399,7 +1443,7 @@ mod tests {
             button(ON_LAYERS, false),
         ];
         assert_eq!(gate(&ctx, &mut app, events.clone()), events);
-        assert_eq!(app.dropper_pick, None);
+        assert_eq!(app.dropper.pick, None);
         assert_eq!(app.tool, Tool::Hand, "handed back");
     }
 
@@ -1420,18 +1464,18 @@ mod tests {
             none,
         );
         app_frame(&ctx, &mut app, Vec::new(), none);
-        assert_eq!(app.dropper_pointer, None, "fixture: not armed yet");
+        assert_eq!(app.dropper.pointer, None, "fixture: not armed yet");
         app.choose_tool(Tool::Eyedropper);
         assert_eq!(
             gate(&ctx, &mut app, Vec::new()),
             vec![egui::Event::PointerGone]
         );
-        assert_eq!(app.dropper_pointer, Some(ON_LAYERS));
+        assert_eq!(app.dropper.pointer, Some(ON_LAYERS));
     }
 
     /// **A pick that stays armed asks for the window again**, since the panels
     /// now show what it wrote.
-    /// flip: `land_pick` not resetting `dropper_frozen` → fails at `Asked`.
+    /// flip: `land_pick` not resetting `dropper.frozen` → fails at `Asked`.
     #[test]
     fn a_shift_pick_refreezes_the_window() {
         let ctx = crate::theme::test_context();
@@ -1580,7 +1624,7 @@ mod tests {
         };
         // World 250 moves to screen 50; screen 250 now shows bare ground.
         app.session.camera.center.x += 200.0;
-        app.dropper_pick = Some(PendingPick {
+        app.dropper.pick = Some(PendingPick {
             at: PickAt::Canvas(key),
             stroke: false,
             stay: false,
