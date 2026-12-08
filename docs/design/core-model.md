@@ -16,7 +16,10 @@ mastik-core/src/
 ├─ guide.rs        # Guide, GuideId, GuideAxis — ruler guides; document state, not nodes (§5.5)
 ├─ layout.rs       # LayoutGrid, GridAxis, GridAlign, tracks() — a frame's columns and rows;
 │                  #   chrome over a node, never in the scene (§5.3b)
-├─ document.rs     # Document, private tree ops, apply(), remap_subtree, reserve_existing_ids
+├─ document/       # mod.rs: Document and its read API; modes.rs: variable and mode resolution;
+│                  #   apply.rs: apply() and its rollback; ops/: the operation handlers, a file per
+│                  #   table or node part; ids.rs: remap_subtree, reserve_existing_ids, minted_ids;
+│                  #   nodes.rs: the journaled node table
 ├─ op.rs           # Operation, Transaction, OpError, ApplyOutcome, DirtySet
 ├─ build/          # composite + bulk-property builders, world-space projection facade (§5.7a)
 ├─ naming.rs       # the names the app generates for layers, and their numbering (§5.7b)

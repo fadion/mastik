@@ -274,7 +274,7 @@ fn validation_rejects_structural_violations() {
 
     // What a frame still may not do is hang off a boolean — whose children are
     // operands, outlines rather than pages (§15 D876). The ancestor half of that
-    // rule is `document.rs`'s own tests'.
+    // rule is `document/apply.rs`'s own tests'.
     let boolean = ids.mint();
     doc.apply(&Transaction(vec![Operation::CreateNode {
         id: boolean,

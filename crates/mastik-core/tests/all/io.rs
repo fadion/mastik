@@ -3633,7 +3633,7 @@ fn no_operation_may_write_a_number_that_is_not_finite() {
     // driven from here.** Every field of `Node` is `pub(crate)`, so a test
     // outside the crate can only obtain a `Vec<Node>` from `capture_subtree`,
     // i.e. from a document that has already passed the guards above — the arm
-    // lives in `document.rs`'s own `mod tests` as
+    // lives in `document/apply.rs`'s own `mod tests` as
     // `insert_subtree_refuses_a_non_finite_pivot` (§15 D639).
     //
     // The control: the same operations with finite values are accepted, or the
@@ -4263,7 +4263,7 @@ fn find_text_node(doc: &Document, from: NodeId) -> Option<NodeId> {
 ///
 /// **The assertion is the round trip, not the refusal**, and that is the whole
 /// point of putting this test here rather than beside the guards in
-/// `document.rs`. The damage these payloads did was never at paste time: the
+/// `document/ops/`. The damage these payloads did was never at paste time: the
 /// node went in, the canvas drew, and the *next autosave* wrote a `.mastik` that
 /// `io::load` refused for the rest of time — with the user's in-memory session
 /// the only surviving copy. So each case asserts three things in order: the
