@@ -36,7 +36,6 @@ mod typography;
 pub(crate) mod variables;
 pub(crate) mod variants;
 
-mod chart_glyph;
 pub(crate) use chart::{
     ChartCardCache, mark_names as chart_mark_names, series_colour as chart_colour,
 };
