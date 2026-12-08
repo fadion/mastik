@@ -346,25 +346,25 @@ impl MastikApp {
         // The placed origin is measured on the drawn set the mirror acts on.
         let mut about = None;
         let tx = self.session.as_drawn(|doc, res| {
-            about = self.selection_pivot_world_in(doc, res);
+            about = self.session.selection_pivot_world_in(doc, res);
             match about {
                 Some(p) => build::flip_about(doc, res, &ids, axis, p),
                 None => build::flip(doc, res, &ids, axis),
             }
         });
-        let before = self.selection_turn_state();
+        let before = self.session.selection_turn_state();
         if !tx.0.is_empty() && self.commit_edit(tx) {
             if let Some(p) = about {
                 // Kept on the drawn box the origin was read from.
                 let mut drawn = None;
                 self.session.as_drawn(|doc, res| {
-                    drawn = self.selection_resize_box_in(doc, res);
+                    drawn = self.session.selection_resize_box_in(doc, res);
                     Transaction(Vec::new())
                 });
                 if let Some(b) = drawn {
-                    self.keep_selection_pivot_on(p, b);
+                    self.session.keep_selection_pivot_on(p, b);
                 }
-                self.note_selection_turn(before);
+                self.session.note_selection_turn(before);
             }
             self.session.info(match axis {
                 Axis::X => "Flipped horizontally",

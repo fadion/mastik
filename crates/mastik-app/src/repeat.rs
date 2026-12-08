@@ -303,6 +303,7 @@ impl MastikApp {
         match roots {
             [one] => mastik_core::pivot_world(doc, res, *one),
             _ => self
+                .session
                 .selection_pivot_world()
                 .or_else(|| repeat::centre(res, roots)),
         }

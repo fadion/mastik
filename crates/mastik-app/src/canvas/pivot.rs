@@ -431,7 +431,7 @@ const ORIGIN_FIELD_GAP: f32 = 5.0;
 /// Below this an axis has no extent for the origin fields to be a percentage *of*.
 ///
 /// The threshold `geometry::pivot_for` divides by, so both agree on degeneracy.
-pub(super) const ORIGIN_MIN_EXTENT: f64 = 1e-9;
+pub(crate) const ORIGIN_MIN_EXTENT: f64 = 1e-9;
 
 /// The transform origin as a percentage of the node's own box, per axis.
 ///
@@ -477,7 +477,7 @@ fn origin_fraction(x_pct: f64, y_pct: f64) -> Option<Vec2> {
 }
 
 /// The point the fraction `f` of `box_` names.
-pub(super) fn fraction_in(box_: KRect, f: Vec2) -> Point {
+pub(crate) fn fraction_in(box_: KRect, f: Vec2) -> Point {
     Point::new(box_.x0 + box_.width() * f.x, box_.y0 + box_.height() * f.y)
 }
 

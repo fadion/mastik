@@ -62,7 +62,8 @@ mod snapping;
 mod text;
 
 use crop::{crop_exit_layer, crop_handle_cursor};
-use pivot::{ORIGIN_MIN_EXTENT, fraction_in, origin_fields_layer};
+use pivot::origin_fields_layer;
+pub(crate) use pivot::{ORIGIN_MIN_EXTENT, fraction_in};
 pub use render::CanvasRenderer;
 pub(crate) use render::{LOUPE_SIDE, Sample, SampleKey};
 
@@ -10657,7 +10658,7 @@ mod select_drag_tests {
                 .unwrap()
         };
         let stays = |app: &MastikApp, why: &str| {
-            let p = app.selection_pivot_world().expect("still placed");
+            let p = app.session.selection_pivot_world().expect("still placed");
             assert!(
                 p.distance(Point::ZERO) < 1e-6,
                 "the origin stays put {why}: {p:?}"
@@ -10698,7 +10699,7 @@ mod select_drag_tests {
         let (mut app, a, b) = app_with_two_rects(&ctx);
         app.session.selection.set(vec![a, b]);
         app.session.selection.set_pivot(Some(Vec2::ZERO));
-        let at = |app: &MastikApp| app.selection_pivot_world().expect("still placed");
+        let at = |app: &MastikApp| app.session.selection_pivot_world().expect("still placed");
         assert!(
             at(&app).distance(Point::ZERO) < 1e-6,
             "placed: {:?}",

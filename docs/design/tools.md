@@ -338,7 +338,7 @@ Two or more layers get one box; dragging it transforms all of them.
 
 - **Shape.** A transform (`IDENTITY` at rest) plus an extent (`canvas::selection_frame_box`): the union of the members' geometry quads in the box's own axes, so it does not creep under rotation and on stroked members is half a stroke tighter than ink. A member with no box (an empty `Group`) is skipped (`selection_frame_extent`).
 - **Session orientation** lives on `Selection`, not in the document: composed on each commit, dropped when the selection changes, so the box does not snap upright the instant a turn ends. The set's placed origin is held beside it and dropped with it (*The transform origin*). A turn or flip files the frame and origin it found and left under its history step (`Selection::note_turn`), so undo and redo put them back, the canvas ring and skew as well as the inspector's quarter turns and flips; a History jump puts back what each step it crosses filed, in the order undoing or redoing them one at a time would.
-- **Resize** runs on the oriented box. `canvas::selection_resize_box` is the committed-tree twin of `selection_frame_box`; `edit::resize_selection` takes `edit::SelectionBox { frame, extent }` and works in frame space (`frame · S · frame⁻¹ · world`); `canvas::resize_axes` maps the handle through the same frame. `Handles` stores no extent; everything recomputes it from the committed tree, because scaling against a previewed box compounds every frame. `snapped_resize` excludes the whole selection from the snap targets.
+- **Resize** runs on the oriented box. `EditorSession::selection_resize_box` is the committed-tree twin of `selection_frame_box`; `edit::resize_selection` takes `edit::SelectionBox { frame, extent }` and works in frame space (`frame · S · frame⁻¹ · world`); `canvas::resize_axes` maps the handle through the same frame. `Handles` stores no extent; everything recomputes it from the committed tree, because scaling against a previewed box compounds every frame. `snapped_resize` excludes the whole selection from the snap targets.
 - **Typed doors** (`MastikApp::size_step`, `inspector::scale_tx`, the multi W/H fields) keep the upright union, which the panel reports.
 - **Target.** `preview::Target { Layer(NodeId), Selection }` travels on `Drag::Resize`, `Drag::Rotate`, `Drag::Skew` and `Handles.target`; `resize_tx`, `rotate_tx`, `skew_tx`, `keep_ratio`, `snapped_resize` and `resize_axes` dispatch on it, so a drag cannot change target midway.
 - **Style.** 1px `SELECT_DIM`, against each member's 1.2px `SELECT` outline; `COMPONENT_DIM` box and `COMPONENT` handles when every member is a main or instance (§5.3d).
@@ -672,7 +672,7 @@ origin or box centre for several.
 - **A set's placed origin:** `Drag::Rotate` (through `Handles::pivot`); off the committed tree
   through `selection_pivot_world`, `rotate_selection_quarter`, which then turns the set as one arrangement about it and composes the
   frame as the ring does; `MastikApp::flip`, through `build::flip_about`; *Repeat*'s ring. After a
-  quarter turn or a flip, `canvas::keep_selection_pivot` re-derives the fraction so the origin
+  quarter turn or a flip, `EditorSession::keep_selection_pivot` re-derives the fraction so the origin
   stays on the same world point: a mirror reverses the box about it. With none placed, quarter
   turns go per layer and a flip about the union centreline.
 - **Not readers:** the multi-selection card's rotation and skew fields and *Transform again* turn

@@ -24,6 +24,8 @@ use mastik_render::{NodeOverride, RenderOverrides};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+mod selection_frame;
+
 /// How long a run of same-verb edits stays open between two of them
 /// ([`EditorSession::commit_run`]).
 const RUN_WINDOW: Duration = Duration::from_millis(600);

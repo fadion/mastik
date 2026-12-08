@@ -560,12 +560,12 @@ impl MastikApp {
             } => {
                 let (tx, lean) = self.skew_tx(target, handle, press, world, shift);
                 self.session.name_step("Skew", icon::SKEW);
-                let before = self.selection_turn_state();
+                let before = self.session.selection_turn_state();
                 if self.session.commit(tx) && matches!(target, Target::Selection) {
                     // A set has no stored frame; keep its lean on the selection.
                     let was = self.session.selection.frame();
                     self.session.selection.set_frame(lean * was);
-                    self.note_selection_turn(before);
+                    self.session.note_selection_turn(before);
                 }
             }
             Drag::Rotate {
@@ -576,11 +576,11 @@ impl MastikApp {
             } => {
                 let (tx, turn) = self.rotate_tx(target, pivot, start, world, shift);
                 self.session.name_step("Rotate", icon::ROTATION);
-                let before = self.selection_turn_state();
+                let before = self.session.selection_turn_state();
                 if self.session.commit(tx) && matches!(target, Target::Selection) {
                     let was = self.session.selection.frame();
                     self.session.selection.set_frame(turn * was);
-                    self.note_selection_turn(before);
+                    self.session.note_selection_turn(before);
                 }
             }
             Drag::Create {
@@ -1278,7 +1278,7 @@ impl MastikApp {
                 // draws it, the moves carried back onto the committed layers.
                 return self.session.as_drawn(|doc, res| {
                     let roots = build::outermost(doc, self.session.selection.ids());
-                    match self.selection_resize_box_in(doc, res) {
+                    match self.session.selection_resize_box_in(doc, res) {
                         Some(sel) => {
                             tools::resize_selection(doc, res, &roots, sel, handle, world, opts)
                         }
