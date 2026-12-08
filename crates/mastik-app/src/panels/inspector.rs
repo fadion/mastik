@@ -13630,8 +13630,12 @@ impl MastikApp {
             }
             PaintSlot::Chart(super::paint::ChartColour::Muted) => ("Muted colour", icon::CHART),
             PaintSlot::Chart(super::paint::ChartColour::Stem) => ("Stem colour", icon::CHART),
-            PaintSlot::Chart(super::paint::ChartColour::Step(i)) => (
-                ["Increase colour", "Decrease colour", "Total colour"][usize::from(i).min(2)],
+            PaintSlot::Chart(super::paint::ChartColour::Step(step)) => (
+                match step {
+                    mastik_core::chart::Step::Increase => "Increase colour",
+                    mastik_core::chart::Step::Decrease => "Decrease colour",
+                    mastik_core::chart::Step::Total => "Total colour",
+                },
                 icon::CHART,
             ),
             PaintSlot::Chart(super::paint::ChartColour::BelowZero) => {
@@ -13640,10 +13644,9 @@ impl MastikApp {
             PaintSlot::Chart(super::paint::ChartColour::Reference(_)) => {
                 ("Reference colour", icon::CHART)
             }
-            PaintSlot::Chart(super::paint::ChartColour::Role(r)) => (
-                super::chart::ROLE_STEPS[usize::from(r).min(3)].1,
-                icon::CHART,
-            ),
+            PaintSlot::Chart(super::paint::ChartColour::Role(r)) => {
+                (super::chart::ROLE_STEPS[r as usize].1, icon::CHART)
+            }
             PaintSlot::Backdrop(_) => ("Overlay", icon::OVERLAY_OPEN),
         };
         self.session.name_step(label, glyph);

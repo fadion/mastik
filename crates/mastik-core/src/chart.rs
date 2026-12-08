@@ -15,9 +15,9 @@ mod settle;
 pub mod table_io;
 
 pub use colours::{
-    bound_variables, by_category, named_marks, place_fill, sankey_nodes, sankey_totals,
-    series_fill, series_fill_set, unset_starting, with_node_fill, with_palette, with_series_fill,
-    with_variables,
+    ColourSlot, TextRole, bound_variables, by_category, named_marks, place_fill, sankey_nodes,
+    sankey_totals, series_fill, series_fill_set, unset_starting, with_node_fill, with_palette,
+    with_series_fill, with_variables,
 };
 pub use generate::{
     Generated, Part, Refusal, category_order, generate, generate_on, palette,
@@ -2488,30 +2488,14 @@ impl Options {
 
     /// Every colour the options hold; an unset one holds none.
     pub fn brushes(&self) -> impl Iterator<Item = &BrushSource> + '_ {
-        [
-            &self.value_axis.colour,
-            &self.value_axis.grid.colour,
-            &self.category_axis.colour,
-            &self.category_axis.grid.colour,
-            &self.text.ink,
-            &self.plot.fill,
-            &self.stroke.colour,
-            &self.text.tick.ink,
-            &self.text.value.ink,
-            &self.text.legend.ink,
-            &self.text.title.ink,
-            &self.below_zero,
-            &self.bars.stem_colour,
-            &self.waterfall.increase,
-            &self.waterfall.decrease,
-            &self.waterfall.total,
-        ]
-        .into_iter()
-        .flatten()
-        .chain(&self.palette_group)
+        ColourSlot::OPTIONS
+            .into_iter()
+            .filter_map(|s| s.in_options(self)?.as_ref())
+            .chain(&self.palette_group)
     }
 
-    /// [`Self::brushes`], to rewrite in place.
+    /// [`Self::brushes`], to rewrite in place; its list is
+    /// [`ColourSlot::OPTIONS`]' order, which a test holds it to.
     pub fn brushes_mut(&mut self) -> impl Iterator<Item = &mut BrushSource> + '_ {
         [
             &mut self.value_axis.colour,

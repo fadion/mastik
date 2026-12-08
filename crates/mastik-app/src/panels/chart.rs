@@ -675,7 +675,7 @@ fn toggled(now: &chart::Highlighted, pick: Option<Result<String, String>>) -> ch
     }
 }
 
-/// Each label role in `ChartColour::Role`'s order: its row's name, and its undo
+/// Each label role in `TextRole::ALL`'s order: its row's name, and its undo
 /// steps for its colour and its weight.
 pub(super) const ROLE_STEPS: [(&str, &str, &str); 4] = [
     ("Tick labels", "Tick labels colour", "Tick labels weight"),
@@ -850,98 +850,12 @@ pub(crate) fn named_mark_noun(chart: &Chart) -> Option<(&'static str, &'static s
 /// The paint a chart slot draws in, bound or not: its own, else what it
 /// derives (the palette's, the theme's); `None` for an unset plot ground.
 pub(crate) fn fill_of(chart: &Chart, colour: ChartColour) -> Option<mastik_core::BrushSource> {
-    match colour {
-        ChartColour::Series(col) => chart::series_fill(chart, col),
-        ChartColour::Node(i) => Some(chart::named_marks(chart)?.into_iter().nth(i)?.1),
-        ChartColour::Ink => Some(chart.ink()),
-        ChartColour::Axis(value) => Some(chart.axis_colour(value)),
-        ChartColour::Grid(value) => Some(chart.grid_colour(value)),
-        ChartColour::Neutral => Some(chart.axis_colour(true)),
-        ChartColour::Track => Some(chart.grid_colour(true)),
-        ChartColour::Plot => chart.options.plot.fill.clone(),
-        // Unset under *Solid* it is the ground; under *Outline* each mark's own.
-        ChartColour::Stroke => match (&chart.options.stroke.colour, chart.options.stroke.style) {
-            (Some(c), _) => Some(c.clone()),
-            (None, chart::StrokeStyle::Solid) => Some(Brush::Solid(chart.chrome().ground).into()),
-            (None, chart::StrokeStyle::Outline) => None,
-        },
-        ChartColour::Role(r) => Some(role_of(chart, r).ink.clone().unwrap_or_else(|| chart.ink())),
-        ChartColour::Muted => Some(chart.muted()),
-        ChartColour::BelowZero => chart.options.below_zero.clone(),
-        ChartColour::Reference(id) => chart
-            .references
-            .iter()
-            .find(|r| r.id == id)
-            .map(|r| r.colour.clone()),
-        // Unset, each series' own: no one colour.
-        ChartColour::Stem => chart.options.bars.stem_colour.clone(),
-        ChartColour::Step(i) => {
-            let w = &chart.options.waterfall;
-            let (own, step) = step_slot(w, i);
-            Some(own.clone().unwrap_or_else(|| {
-                Brush::Solid(chart::Waterfall::starting(step, chart.drawn_dark())).into()
-            }))
-        }
-    }
-}
-
-/// A waterfall step colour's slot and kind, by [`ChartColour::Step`]'s number.
-fn step_slot(w: &chart::Waterfall, i: u8) -> (&Option<mastik_core::BrushSource>, chart::Step) {
-    match i {
-        0 => (&w.increase, chart::Step::Increase),
-        1 => (&w.decrease, chart::Step::Decrease),
-        _ => (&w.total, chart::Step::Total),
-    }
-}
-
-/// One kind of label's own type (`ChartText`'s roles), by [`ChartColour::Role`]'s
-/// number.
-fn role_of(chart: &Chart, r: u8) -> &chart::RoleText {
-    let t = &chart.options.text;
-    match r {
-        0 => &t.tick,
-        1 => &t.value,
-        2 => &t.legend,
-        _ => &t.title,
-    }
-}
-
-fn role_of_mut(chart: &mut Chart, r: u8) -> &mut chart::RoleText {
-    let t = &mut chart.options.text;
-    match r {
-        0 => &mut t.tick,
-        1 => &mut t.value,
-        2 => &mut t.legend,
-        _ => &mut t.title,
-    }
+    colour.fill(chart)
 }
 
 /// Whether a chart slot holds a colour of its own rather than one it derives.
 pub(crate) fn is_set(chart: &Chart, colour: ChartColour) -> bool {
-    let o = &chart.options;
-    match colour {
-        ChartColour::Series(col) => chart::series_fill_set(chart, col),
-        ChartColour::Node(i) => chart::named_marks(chart)
-            .and_then(|m| m.into_iter().nth(i))
-            .is_some_and(|(name, _)| {
-                chart
-                    .nodes
-                    .iter()
-                    .any(|s| s.name == name && s.fill.is_some())
-            }),
-        ChartColour::Ink => o.text.ink.is_some(),
-        ChartColour::Axis(true) | ChartColour::Neutral => o.value_axis.colour.is_some(),
-        ChartColour::Axis(false) => o.category_axis.colour.is_some(),
-        ChartColour::Grid(true) | ChartColour::Track => o.value_axis.grid.colour.is_some(),
-        ChartColour::Grid(false) => o.category_axis.grid.colour.is_some(),
-        ChartColour::Plot => o.plot.fill.is_some(),
-        ChartColour::Stroke => o.stroke.colour.is_some(),
-        ChartColour::Role(r) => role_of(chart, r).ink.is_some(),
-        ChartColour::Muted => chart.highlight.muted.is_some(),
-        ChartColour::BelowZero | ChartColour::Reference(_) => true,
-        ChartColour::Stem => o.bars.stem_colour.is_some(),
-        ChartColour::Step(i) => step_slot(&o.waterfall, i).0.is_some(),
-    }
+    colour.is_set(chart)
 }
 
 /// The colour a chart slot draws in on chart `id`, solid, a binding read in
@@ -998,72 +912,7 @@ pub(crate) fn with_paint(
     colour: ChartColour,
     fill: Option<mastik_core::BrushSource>,
 ) -> Chart {
-    match colour {
-        ChartColour::Series(col) => chart::with_series_fill(chart, col, fill),
-        ChartColour::Node(i) => {
-            match chart::named_marks(chart).and_then(|m| m.into_iter().nth(i)) {
-                Some((name, _)) => chart::with_node_fill(chart, &name, fill),
-                None => chart.clone(),
-            }
-        }
-        ChartColour::Role(r) => {
-            let mut next = chart.clone();
-            role_of_mut(&mut next, r).ink = fill;
-            next
-        }
-        ChartColour::Muted => {
-            let mut next = chart.clone();
-            next.highlight.muted = fill;
-            next
-        }
-        ChartColour::BelowZero => {
-            let mut next = chart.clone();
-            next.options.below_zero = fill;
-            next
-        }
-        ChartColour::Reference(id) => {
-            let mut next = chart.clone();
-            if let (Some(r), Some(f)) = (next.references.iter_mut().find(|r| r.id == id), fill) {
-                r.colour = f;
-            }
-            next
-        }
-        ChartColour::Stem => {
-            let mut next = chart.clone();
-            next.options.bars.stem_colour = fill;
-            next
-        }
-        ChartColour::Step(i) => {
-            let mut next = chart.clone();
-            let w = &mut next.options.waterfall;
-            *match i {
-                0 => &mut w.increase,
-                1 => &mut w.decrease,
-                _ => &mut w.total,
-            } = fill;
-            next
-        }
-        ChartColour::Ink
-        | ChartColour::Axis(_)
-        | ChartColour::Grid(_)
-        | ChartColour::Neutral
-        | ChartColour::Track
-        | ChartColour::Plot
-        | ChartColour::Stroke => {
-            let mut next = chart.clone();
-            let o = &mut next.options;
-            *match colour {
-                ChartColour::Axis(true) | ChartColour::Neutral => &mut o.value_axis.colour,
-                ChartColour::Axis(false) => &mut o.category_axis.colour,
-                ChartColour::Grid(true) | ChartColour::Track => &mut o.value_axis.grid.colour,
-                ChartColour::Grid(false) => &mut o.category_axis.grid.colour,
-                ChartColour::Plot => &mut o.plot.fill,
-                ChartColour::Stroke => &mut o.stroke.colour,
-                _ => &mut o.text.ink,
-            } = fill;
-            next
-        }
-    }
+    colour.with_paint(chart, fill)
 }
 
 /// Whether `chart`'s value axis (`value`) or category axis runs up the side:
@@ -3390,9 +3239,9 @@ impl MastikApp {
     /// category, the final total's name and the connectors.
     fn chart_step_rows(&mut self, ui: &mut egui::Ui, id: NodeId, chart: &Chart) {
         for (slot, name) in [
-            (ChartColour::Step(0), "Increase"),
-            (ChartColour::Step(1), "Decrease"),
-            (ChartColour::Step(2), "Total"),
+            (ChartColour::Step(chart::Step::Increase), "Increase"),
+            (ChartColour::Step(chart::Step::Decrease), "Decrease"),
+            (ChartColour::Step(chart::Step::Total), "Total"),
         ] {
             self.chart_slot_row(ui, id, chart, slot, name);
         }
@@ -5828,10 +5677,11 @@ impl MastikApp {
         }
         // Each kind of label's own ink and weight, the chart's while unset.
         ui::labelled(ui, "By role", |ui| {
-            for (r, (name, ..)) in ROLE_STEPS.into_iter().enumerate() {
-                let r = r as u8;
+            for (i, (r, (name, colour_step, weight_step))) in
+                chart::TextRole::ALL.into_iter().zip(ROLE_STEPS).enumerate()
+            {
                 let slot = ChartColour::Role(r);
-                let own = role_of(chart, r);
+                let own = r.of(&chart.options.text);
                 let half = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
                 let swatch =
                     colour_of(&self.session.doc, id, chart, slot).map_or(ui::Swatch::Mixed, |c| {
@@ -5868,7 +5718,7 @@ impl MastikApp {
                     );
                     ui.scope(|ui| {
                         ui::combo_height(ui);
-                        egui::ComboBox::from_id_salt(("chart-role-weight", id, r))
+                        egui::ComboBox::from_id_salt(("chart-role-weight", id, i))
                             .icon(ui::combo_chevron)
                             .width(ui.available_width())
                             .selected_text(ui::combo_text(&shown))
@@ -5891,13 +5741,13 @@ impl MastikApp {
                     });
                 });
                 if reset {
-                    self.chart_each(id, chart, ROLE_STEPS[usize::from(r)].1, |c| {
-                        role_of_mut(c, r).ink = None;
+                    self.chart_each(id, chart, colour_step, |c| {
+                        r.of_mut(&mut c.options.text).ink = None;
                     });
                 }
                 if let Some(w) = pick {
-                    self.chart_each(id, chart, ROLE_STEPS[usize::from(r)].2, |c| {
-                        role_of_mut(c, r).weight = w;
+                    self.chart_each(id, chart, weight_step, |c| {
+                        r.of_mut(&mut c.options.text).weight = w;
                     });
                 }
             }

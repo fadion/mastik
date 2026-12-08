@@ -378,42 +378,9 @@ pub enum PaintSlot {
     Backdrop(mastik_core::ItemId),
 }
 
-/// Which colour of a chart a [`PaintSlot::Chart`] edits.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ChartColour {
-    /// A series, by its column.
-    Series(mastik_core::chart::ColumnId),
-    /// A mark coloured by name (a Sankey node, a pie's slice, a grouped
-    /// scatter's group), by its place in `chart::named_marks`' order.
-    Node(usize),
-    /// The chart's labels' ink.
-    Ink,
-    /// An axis's line and ticks: the value axis when `true`, else the category axis.
-    Axis(bool),
-    /// An axis's gridlines, the value axis's when `true`.
-    Grid(bool),
-    /// A Sankey's *Neutral* flows, which draw in the value axis's colour.
-    Neutral,
-    /// A progress ring's track, which draws in the value gridlines' colour.
-    Track,
-    /// The plot's own background (`Options::plot`).
-    Plot,
-    /// The marks' stroke (`Options::stroke`).
-    Stroke,
-    /// One kind of label's ink (`ChartText`'s roles): tick labels, values,
-    /// the legend, axis titles, in that order.
-    Role(u8),
-    /// The colour a highlight's other marks draw in (`Highlight::muted`).
-    Muted,
-    /// The colour values under the baseline draw in (`Options::below_zero`).
-    BelowZero,
-    /// A reference's colour, by its id.
-    Reference(u32),
-    /// A lollipop chart's stems (`Bars::stem_colour`).
-    Stem,
-    /// A waterfall step's colour: increase, decrease, total.
-    Step(u8),
-}
+/// Which colour of a chart a [`PaintSlot::Chart`] edits: core's slot, which
+/// holds where each colour sits in the chart description.
+pub use mastik_core::chart::ColourSlot as ChartColour;
 
 /// Which Settings colour a [`PaintSlot::Pref`] edits (`prefs::CanvasPrefs`).
 ///

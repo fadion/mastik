@@ -3,7 +3,10 @@
 //! the palette's colour at its place. The Chart card's swatches and the picker
 //! read and write through these.
 
-use super::{Chart, ColumnId, NodeStyle, SeriesStyle, palette, parse_number};
+use super::{
+    Chart, ChartText, ColumnId, NodeStyle, Options, RoleText, SeriesStyle, Step, StrokeStyle,
+    palette, parse_number,
+};
 use crate::variable::BrushSource;
 
 fn literal(c: [u8; 3]) -> BrushSource {
@@ -339,6 +342,230 @@ pub fn bound_variables(chart: &Chart) -> Option<Vec<crate::VarId>> {
     vars.filter(|v| !v.is_empty())
 }
 
+/// One kind of label, each with its own weight and ink (`ChartText`'s roles).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TextRole {
+    /// Tick and category labels.
+    Tick,
+    /// Value labels, stack totals and a pie's labels.
+    Value,
+    /// The legend, line-end labels and a Sankey's node labels.
+    Legend,
+    /// Axis titles.
+    Title,
+}
+
+impl TextRole {
+    /// Every role, in the Text tab's order.
+    pub const ALL: [TextRole; 4] = [Self::Tick, Self::Value, Self::Legend, Self::Title];
+
+    /// This role's own type in `text`.
+    pub fn of(self, text: &ChartText) -> &RoleText {
+        match self {
+            Self::Tick => &text.tick,
+            Self::Value => &text.value,
+            Self::Legend => &text.legend,
+            Self::Title => &text.title,
+        }
+    }
+
+    /// [`Self::of`], to write.
+    pub fn of_mut(self, text: &mut ChartText) -> &mut RoleText {
+        match self {
+            Self::Tick => &mut text.tick,
+            Self::Value => &mut text.value,
+            Self::Legend => &mut text.legend,
+            Self::Title => &mut text.title,
+        }
+    }
+}
+
+/// Which colour of a chart a swatch, a binding or a write addresses: the one
+/// place each colour of a chart description sits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ColourSlot {
+    /// A series, by its column.
+    Series(ColumnId),
+    /// A mark coloured by name (a Sankey node, a pie's slice, a grouped
+    /// scatter's group), by its place in [`named_marks`]' order.
+    Node(usize),
+    /// The chart's labels' ink.
+    Ink,
+    /// An axis's line and ticks: the value axis when `true`, else the category axis.
+    Axis(bool),
+    /// An axis's gridlines, the value axis's when `true`.
+    Grid(bool),
+    /// A Sankey's *Neutral* flows, which draw in the value axis's colour.
+    Neutral,
+    /// A progress ring's track, which draws in the value gridlines' colour.
+    Track,
+    /// The plot's own background (`Options::plot`).
+    Plot,
+    /// The marks' stroke (`Options::stroke`).
+    Stroke,
+    /// One kind of label's ink.
+    Role(TextRole),
+    /// The colour a highlight's other marks draw in (`Highlight::muted`).
+    Muted,
+    /// The colour values under the baseline draw in (`Options::below_zero`).
+    BelowZero,
+    /// A reference's colour, by its id.
+    Reference(u32),
+    /// A lollipop chart's stems (`Bars::stem_colour`).
+    Stem,
+    /// A waterfall step's colour.
+    Step(Step),
+}
+
+impl ColourSlot {
+    /// Every slot `Options` holds, each once and in [`Options::brushes`]'
+    /// order (`Neutral` and `Track` share the value axis's and its grid's).
+    pub const OPTIONS: [ColourSlot; 16] = [
+        Self::Axis(true),
+        Self::Grid(true),
+        Self::Axis(false),
+        Self::Grid(false),
+        Self::Ink,
+        Self::Plot,
+        Self::Stroke,
+        Self::Role(TextRole::Tick),
+        Self::Role(TextRole::Value),
+        Self::Role(TextRole::Legend),
+        Self::Role(TextRole::Title),
+        Self::BelowZero,
+        Self::Stem,
+        Self::Step(Step::Increase),
+        Self::Step(Step::Decrease),
+        Self::Step(Step::Total),
+    ];
+
+    /// The field of `o` this slot is, when it is one of the options'.
+    pub fn in_options(self, o: &Options) -> Option<&Option<BrushSource>> {
+        Some(match self {
+            Self::Axis(true) | Self::Neutral => &o.value_axis.colour,
+            Self::Axis(false) => &o.category_axis.colour,
+            Self::Grid(true) | Self::Track => &o.value_axis.grid.colour,
+            Self::Grid(false) => &o.category_axis.grid.colour,
+            Self::Ink => &o.text.ink,
+            Self::Plot => &o.plot.fill,
+            Self::Stroke => &o.stroke.colour,
+            Self::Role(r) => &r.of(&o.text).ink,
+            Self::BelowZero => &o.below_zero,
+            Self::Stem => &o.bars.stem_colour,
+            Self::Step(Step::Increase) => &o.waterfall.increase,
+            Self::Step(Step::Decrease) => &o.waterfall.decrease,
+            Self::Step(Step::Total) => &o.waterfall.total,
+            Self::Series(_) | Self::Node(_) | Self::Muted | Self::Reference(_) => return None,
+        })
+    }
+
+    /// [`Self::in_options`], to write.
+    pub fn in_options_mut(self, o: &mut Options) -> Option<&mut Option<BrushSource>> {
+        Some(match self {
+            Self::Axis(true) | Self::Neutral => &mut o.value_axis.colour,
+            Self::Axis(false) => &mut o.category_axis.colour,
+            Self::Grid(true) | Self::Track => &mut o.value_axis.grid.colour,
+            Self::Grid(false) => &mut o.category_axis.grid.colour,
+            Self::Ink => &mut o.text.ink,
+            Self::Plot => &mut o.plot.fill,
+            Self::Stroke => &mut o.stroke.colour,
+            Self::Role(r) => &mut r.of_mut(&mut o.text).ink,
+            Self::BelowZero => &mut o.below_zero,
+            Self::Stem => &mut o.bars.stem_colour,
+            Self::Step(Step::Increase) => &mut o.waterfall.increase,
+            Self::Step(Step::Decrease) => &mut o.waterfall.decrease,
+            Self::Step(Step::Total) => &mut o.waterfall.total,
+            Self::Series(_) | Self::Node(_) | Self::Muted | Self::Reference(_) => return None,
+        })
+    }
+
+    /// The paint this slot draws in, bound or not: its own, else what it
+    /// derives (the palette's, the theme's); `None` for an unset plot ground,
+    /// an unset stroke under *Outline* (each mark's own), an unset stem or
+    /// below-zero colour (each series' own), or a slot `chart` does not have.
+    pub fn fill(self, chart: &Chart) -> Option<BrushSource> {
+        let o = &chart.options;
+        match self {
+            Self::Series(col) => series_fill(chart, col),
+            Self::Node(i) => Some(named_marks(chart)?.into_iter().nth(i)?.1),
+            Self::Ink => Some(chart.ink()),
+            Self::Axis(value) => Some(chart.axis_colour(value)),
+            Self::Grid(value) => Some(chart.grid_colour(value)),
+            Self::Neutral => Some(chart.axis_colour(true)),
+            Self::Track => Some(chart.grid_colour(true)),
+            Self::Stroke => match (&o.stroke.colour, o.stroke.style) {
+                (Some(c), _) => Some(c.clone()),
+                (None, StrokeStyle::Solid) => {
+                    Some(crate::Brush::Solid(chart.chrome().ground).into())
+                }
+                (None, StrokeStyle::Outline) => None,
+            },
+            Self::Role(r) => Some(r.of(&o.text).ink.clone().unwrap_or_else(|| chart.ink())),
+            Self::Muted => Some(chart.muted()),
+            Self::Reference(id) => chart
+                .references
+                .iter()
+                .find(|r| r.id == id)
+                .map(|r| r.colour.clone()),
+            Self::Step(step) => Some(self.in_options(o)?.clone().unwrap_or_else(|| {
+                crate::Brush::Solid(super::Waterfall::starting(step, chart.drawn_dark())).into()
+            })),
+            Self::Plot | Self::BelowZero | Self::Stem => self.in_options(o)?.clone(),
+        }
+    }
+
+    /// Whether this slot holds a colour of its own rather than one it derives.
+    /// A below-zero colour and a reference's always count as their own.
+    pub fn is_set(self, chart: &Chart) -> bool {
+        match self {
+            Self::Series(col) => series_fill_set(chart, col),
+            Self::Node(i) => named_marks(chart)
+                .and_then(|m| m.into_iter().nth(i))
+                .is_some_and(|(name, _)| {
+                    chart
+                        .nodes
+                        .iter()
+                        .any(|s| s.name == name && s.fill.is_some())
+                }),
+            Self::Muted => chart.highlight.muted.is_some(),
+            Self::BelowZero | Self::Reference(_) => true,
+            _ => self.in_options(&chart.options).is_some_and(|f| f.is_some()),
+        }
+    }
+
+    /// `chart` with this slot's paint set to `fill`; `None` puts it back to
+    /// what it derives (*From the theme*), or takes the plot ground away. A
+    /// reference keeps its colour on `None`, having none to derive.
+    pub fn with_paint(self, chart: &Chart, fill: Option<BrushSource>) -> Chart {
+        match self {
+            Self::Series(col) => return with_series_fill(chart, col, fill),
+            Self::Node(i) => {
+                return match named_marks(chart).and_then(|m| m.into_iter().nth(i)) {
+                    Some((name, _)) => with_node_fill(chart, &name, fill),
+                    None => chart.clone(),
+                };
+            }
+            _ => {}
+        }
+        let mut next = chart.clone();
+        match self {
+            Self::Muted => next.highlight.muted = fill,
+            Self::Reference(id) => {
+                if let (Some(r), Some(f)) = (next.references.iter_mut().find(|r| r.id == id), fill)
+                {
+                    r.colour = f;
+                }
+            }
+            _ => {
+                if let Some(slot) = self.in_options_mut(&mut next.options) {
+                    *slot = fill;
+                }
+            }
+        }
+        next
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -456,6 +683,28 @@ mod tests {
         );
         let back = with_palette(&bound, super::super::Palette::Mastik);
         assert_eq!(bound_variables(&back), None);
+    }
+
+    /// Each options slot written through `ColourSlot::with_paint` reads back as
+    /// set, and `Options::brushes` and `brushes_mut` yield exactly those
+    /// colours in `ColourSlot::OPTIONS`' order.
+    /// flip: `brushes_mut` dropping `stem_colour` → fails at "brushes_mut".
+    #[test]
+    fn every_options_slot_is_listed_once_by_both_walks() {
+        let mut chart = Chart::sample(ChartKind::Column);
+        let mut want = Vec::new();
+        for (i, slot) in ColourSlot::OPTIONS.into_iter().enumerate() {
+            let c = literal([i as u8, 7, 9]);
+            chart = slot.with_paint(&chart, Some(c.clone()));
+            assert!(slot.is_set(&chart), "{slot:?} set");
+            assert_eq!(slot.fill(&chart), Some(c.clone()), "{slot:?} reads back");
+            want.push(c);
+        }
+        let read: Vec<BrushSource> = chart.options.brushes().cloned().collect();
+        assert_eq!(read, want, "brushes");
+        let mut o = chart.options.clone();
+        let written: Vec<BrushSource> = o.brushes_mut().map(|b| b.clone()).collect();
+        assert_eq!(written, want, "brushes_mut");
     }
 
     /// A node's total is the larger of what flows in and what flows out.
