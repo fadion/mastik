@@ -7,6 +7,7 @@
 //! World-space projections that more than one caller needs (move, reparent, group)
 //! live in [`crate::build`].
 
+pub mod mirror;
 mod types;
 
 pub use types::{Handle, LineEnd, PenAnchor, PenSubpath, PointRef, Side};

@@ -11,7 +11,7 @@
 //! any write that leaves the path asymmetric drops it, and one that moves or
 //! scales it carries it along.
 
-use crate::edit::{PenAnchor, PenSubpath};
+use crate::edit::{PenAnchor, PenSubpath, PointRef};
 use crate::geometry::anchor_runs;
 use kurbo::{Affine, BezPath, PathSeg, Point, Vec2};
 use serde::{Deserialize, Serialize};
@@ -135,7 +135,7 @@ pub fn reflect(p: Point, vertical: bool, c: f64) -> Point {
 }
 
 /// The reflection across the vertical line `x = c` or the horizontal `y = c`.
-fn reflection(vertical: bool, c: f64) -> Affine {
+pub fn reflection(vertical: bool, c: f64) -> Affine {
     match vertical {
         true => Affine::new([-1.0, 0.0, 0.0, 1.0, 2.0 * c, 0.0]),
         false => Affine::new([1.0, 0.0, 0.0, -1.0, 0.0, 2.0 * c]),
@@ -629,15 +629,150 @@ fn radial_group(subs: &[PenSubpath], mirror: PathMirror) -> Vec<(Affine, bool)> 
     if kept(&path, &radii, mirror).copies != n {
         return Vec::new();
     }
-    let c = radial_centre(&path);
-    let step = std::f64::consts::TAU / f64::from(n);
-    let mut out: Vec<(Affine, bool)> = (1..n)
-        .map(|k| (turn_about(c, step * f64::from(k)), false))
+    self_maps(&path, &radii, mirror, radial_centre(&path))
+}
+
+/// The maps other than the identity that carry a symmetric path onto itself
+/// about `at` (its [`origin`]), each with whether it is its own inverse: the
+/// reflection across each axis it is mirrored on, or a centre's turns and, when
+/// each copy is mirrored, its reflections. Applied one after another over a
+/// growing set, they reach every image.
+pub fn self_maps(path: &BezPath, radii: &[f64], m: PathMirror, at: Point) -> Vec<(Affine, bool)> {
+    if !m.is_radial() {
+        return [(true, at.x, m.vertical), (false, at.y, m.horizontal)]
+            .into_iter()
+            .filter(|(_, _, on)| *on)
+            .map(|(vertical, c, _)| (reflection(vertical, c), true))
+            .collect();
+    }
+    let step = std::f64::consts::TAU / f64::from(m.copies);
+    let mut out: Vec<(Affine, bool)> = (1..m.copies)
+        .map(|k| (turn_about(at, step * f64::from(k)), false))
         .collect();
-    if mirror.reflect
-        && let Some(axis) = reflection_axis(&path, &radii)
+    if m.reflect
+        && let Some(axis) = reflection_axis(path, radii)
     {
-        out.extend((0..n).map(|k| (reflect_through(c, axis + step * f64::from(k) / 2.0), true)));
+        out.extend(
+            (0..m.copies).map(|k| (reflect_through(at, axis + step * f64::from(k) / 2.0), true)),
+        );
+    }
+    out
+}
+
+/// The tolerance two anchors of `path` count as one point within.
+fn point_tol(path: &BezPath) -> f64 {
+    let b = path.control_box();
+    1e-6 * (1.0 + b.width().max(b.height()))
+}
+
+/// Every anchor of `subs` as a point reference, in flat order.
+fn point_refs(subs: &[PenSubpath]) -> Vec<PointRef> {
+    subs.iter()
+        .enumerate()
+        .flat_map(|(s, sub)| (0..sub.anchors.len()).map(move |i| (s, i)))
+        .collect()
+}
+
+/// Where adding a point at `t` along the segment leaving `at` on a path
+/// symmetric by `mirror` about `origin` adds one, with that point's images, in
+/// the order to insert them: later anchors first, and on one segment the
+/// further point first, the nearer then measured along what is left. A segment
+/// that crosses an axis is its own image; a point near its middle goes in
+/// once, at the middle.
+pub fn insert_images(
+    path: &BezPath,
+    radii: &[f64],
+    mirror: PathMirror,
+    origin: Point,
+    at: PointRef,
+    t: f64,
+) -> Vec<(PointRef, f64)> {
+    use crate::edit::{pen_anchors, segment_ends};
+    let subs = pen_anchors(path, radii);
+    let refs = point_refs(&subs);
+    let flat = |r: PointRef| refs.iter().position(|x| *x == r);
+    let tol = point_tol(path);
+    // Within this of the middle, a point on a segment that is its own image is
+    // the one point there.
+    const MIDDLE: f64 = 0.02;
+    let mut segs: Vec<(PointRef, f64)> = vec![(at, t)];
+    for (map, involution) in self_maps(path, radii, mirror, origin) {
+        let pairs = partners_by(&subs, |p| map * p, involution, tol);
+        for (seg, t) in segs.clone() {
+            let Some((start, end)) = segment_ends(&subs, seg) else {
+                continue;
+            };
+            let image = |r: PointRef| flat(r).and_then(|k| pairs[k]).map(|(j, _)| refs[j]);
+            let (Some(p0), Some(p1)) = (image(start), image(end)) else {
+                continue;
+            };
+            let leaves = |from: PointRef, to: PointRef| {
+                segment_ends(&subs, from).is_some_and(|(_, e)| e == to)
+            };
+            let found = if leaves(p0, p1) {
+                Some((p0, t))
+            } else if leaves(p1, p0) {
+                Some((p1, 1.0 - t))
+            } else {
+                None
+            };
+            let Some((s2, t2)) = found else { continue };
+            if s2 == seg && (t - 0.5).abs() <= MIDDLE {
+                for x in &mut segs {
+                    if x.0 == seg {
+                        x.1 = 0.5;
+                    }
+                }
+                continue;
+            }
+            if !segs.iter().any(|(s, u)| *s == s2 && (u - t2).abs() <= 1e-9) {
+                segs.push((s2, t2));
+            }
+        }
+    }
+    // Later anchors first, so an insert does not renumber the ones still to go.
+    segs.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
+    segs.dedup_by(|a, b| a.0 == b.0 && (a.1 - b.1).abs() <= 1e-9);
+    // On one segment each nearer point is measured along the left part the
+    // previous insert left, which ends at that insert's parameter.
+    let mut prev: Option<(PointRef, f64)> = None;
+    segs.into_iter()
+        .map(|(seg, t)| {
+            let rel = match prev {
+                Some((s, u)) if s == seg && u > 0.0 => t / u,
+                _ => t,
+            };
+            prev = Some((seg, t));
+            (seg, rel)
+        })
+        .collect()
+}
+
+/// `points` on a path symmetric by `mirror` about `origin`, with the image of
+/// each: what deleting them takes, so the path stays symmetric.
+pub fn with_images(
+    path: &BezPath,
+    radii: &[f64],
+    mirror: PathMirror,
+    origin: Point,
+    points: &[PointRef],
+) -> Vec<PointRef> {
+    let mut out = points.to_vec();
+    let subs = crate::edit::pen_anchors(path, radii);
+    let refs = point_refs(&subs);
+    let tol = point_tol(path);
+    for (map, involution) in self_maps(path, radii, mirror, origin) {
+        let pairs = partners_by(&subs, |p| map * p, involution, tol);
+        for p in out.clone() {
+            let Some(k) = refs.iter().position(|r| *r == p) else {
+                continue;
+            };
+            if let Some((j, _)) = pairs[k]
+                && !out.contains(&refs[j])
+            {
+                out.push(refs[j]);
+            }
+        }
     }
     out
 }

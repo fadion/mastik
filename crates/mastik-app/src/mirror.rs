@@ -21,8 +21,9 @@ use crate::preview::{PenSubpath, PointRef};
 use crate::theme::{color, icon};
 use crate::ui;
 use eframe::egui;
-use mastik_core::kurbo::{Affine, BezPath, Point};
-use mastik_core::symmetry::{PathMirror, partners_by};
+use mastik_core::edit::mirror::Radial;
+use mastik_core::kurbo::{Affine, Point};
+use mastik_core::symmetry::PathMirror;
 use mastik_core::{NodeId, NodeKind, Operation, Transaction};
 
 /// The symmetry the pen and the pencil draw with: mirrored across one axis or
@@ -193,328 +194,37 @@ pub(crate) fn local_mirror(frame: &Frame, parent_world: Affine) -> (PathMirror, 
     (out, dropped)
 }
 
-/// The reflection across the vertical line `x = c` or the horizontal `y = c`.
-fn reflection(vertical: bool, c: f64) -> Affine {
-    match vertical {
-        true => Affine::new([-1.0, 0.0, 0.0, 1.0, 2.0 * c, 0.0]),
-        false => Affine::new([1.0, 0.0, 0.0, -1.0, 0.0, 2.0 * c]),
-    }
-}
-
-/// `drawn` and its mirror images across `axes` crossing at `at`, joined where an
-/// end lies within `tol` of an axis (pulled onto it exactly).
+/// `drawn` and its mirror images across `axes` crossing at `at`
+/// ([`mastik_core::edit::mirror::mirrored`]).
 pub(crate) fn mirrored(drawn: PenSubpath, axes: Axes, at: Point, tol: f64) -> Vec<PenSubpath> {
-    let mut subs = vec![drawn];
-    if axes.vertical() {
-        subs = subs
-            .into_iter()
-            .flat_map(|s| across(s, true, at.x, tol))
-            .collect();
-    }
-    if axes.horizontal() {
-        subs = subs
-            .into_iter()
-            .flat_map(|s| across(s, false, at.y, tol))
-            .collect();
-    }
-    subs
+    mastik_core::edit::mirror::mirrored(drawn, axes.vertical(), axes.horizontal(), at, tol)
 }
 
-/// One subpath mirrored across one axis, by the joining rule.
-fn across(mut s: PenSubpath, vertical: bool, c: f64, tol: f64) -> Vec<PenSubpath> {
-    let reflect = reflection(vertical, c);
-    let image = |s: &PenSubpath| {
-        let mut one = [s.clone()];
-        crate::tools::map_subpaths(&mut one, reflect);
-        let [m] = one;
-        m
-    };
-    let n = s.anchors.len();
-    // A reflection turns the winding, so a closed image runs backwards to wind
-    // with the run: opposite windings cancel a fill where the two overlap. One
-    // already its own image (Both axes after the vertical rule closed it) adds
-    // nothing but a coincident twin. Only an exact image counts, one to one with
-    // handles: `tol` is the snapping reach, and a run merely within it of its image
-    // is not symmetric, so it still takes the image.
-    if s.closed {
-        let mut m = image(&s);
-        let size = s
-            .anchors
-            .iter()
-            .map(|a| a.at.x.abs().max(a.at.y.abs()))
-            .fold(0.0, f64::max);
-        let exact = 1e-6 * (1.0 + size);
-        let near =
-            |u: mastik_core::kurbo::Vec2, v: mastik_core::kurbo::Vec2| (u - v).hypot() <= exact;
-        let mut used = vec![false; n];
-        let own = m.anchors.len() == n
-            && m.anchors.iter().all(|a| {
-                let twin = (0..n).find(|j| {
-                    let b = &s.anchors[*j];
-                    !used[*j]
-                        && (a.at - b.at).hypot() <= exact
-                        && ((near(a.out, b.out) && near(a.back, b.back))
-                            || (near(a.out, b.back) && near(a.back, b.out)))
-                });
-                twin.inspect(|j| used[*j] = true).is_some()
-            });
-        if own {
-            return vec![s];
-        }
-        m.reverse();
-        return vec![s, m];
-    }
-    if n < 2 {
-        let m = image(&s);
-        return vec![s, m];
-    }
-    let off = |p: Point| match vertical {
-        true => (p.x - c).abs(),
-        false => (p.y - c).abs(),
-    };
-    let onto = |p: Point| match vertical {
-        true => Point::new(c, p.y),
-        false => Point::new(p.x, c),
-    };
-    let start_on = off(s.anchors[0].at) <= tol;
-    let end_on = off(s.anchors[n - 1].at) <= tol;
-    if start_on {
-        s.anchors[0].at = onto(s.anchors[0].at);
-    }
-    if end_on {
-        s.anchors[n - 1].at = onto(s.anchors[n - 1].at);
-    }
-    // The image run backwards: from the end's image to the start's.
-    let mut back = image(&s);
-    back.reverse();
-    match (start_on, end_on) {
-        // Wound with the run as a closed image is, for a fill added later.
-        (false, false) => vec![s, back],
-        (_, true) => {
-            let mut anchors = s.anchors;
-            let b = back.anchors;
-            if let Some(last) = anchors.last_mut() {
-                last.out = b[0].out;
-            }
-            anchors.extend_from_slice(&b[1..]);
-            if start_on {
-                // The image of the start comes round onto the start: one anchor.
-                if let Some(tail) = anchors.pop() {
-                    anchors[0].back = tail.back;
-                }
-            }
-            vec![PenSubpath {
-                anchors,
-                closed: start_on,
-            }]
-        }
-        (true, false) => {
-            let mut anchors = back.anchors;
-            if let Some(last) = anchors.last_mut() {
-                last.out = s.anchors[0].out;
-            }
-            anchors.extend_from_slice(&s.anchors[1..]);
-            vec![PenSubpath {
-                anchors,
-                closed: false,
-            }]
-        }
-    }
-}
-
-/// The lines a centre's copies are cut along, as angles from it: one slice line
-/// per copy from `frame.phase`, and under `reflect` a mirror line halfway
-/// between each pair, the second of each pair returned.
+/// The lines a centre's copies are cut along (`Radial::slice_lines`).
 pub(crate) fn slice_lines(frame: &Frame) -> Vec<(f64, bool)> {
-    let n = frame.copies.max(mastik_core::symmetry::MIN_COPIES);
-    let step = std::f64::consts::TAU / f64::from(n);
-    let mut out: Vec<(f64, bool)> = (0..n)
-        .map(|k| (frame.phase + step * f64::from(k), false))
-        .collect();
-    if frame.reflect {
-        out.extend((0..n).map(|k| (frame.phase + step * (f64::from(k) + 0.5), true)));
-    }
-    out
+    frame.radial().slice_lines()
 }
 
-/// `p` pulled onto `frame`'s centre or one of its lines within `tol`, and what it
-/// landed on: `Some(true)` for the centre, `Some(false)` for a line.
+/// `p` pulled onto `frame`'s centre or one of its lines (`Radial::snap`).
 pub(crate) fn snap_radial(p: Point, frame: &Frame, tol: f64) -> (Point, Option<bool>) {
-    let c = frame.at;
-    if (p - c).hypot() <= tol {
-        return (c, Some(true));
-    }
-    for (angle, _) in slice_lines(frame) {
-        let d = mastik_core::kurbo::Vec2::new(angle.cos(), angle.sin());
-        let t = (p - c).dot(d);
-        if t > 0.0 && d.cross(p - c).abs() <= tol {
-            return (c + d * t, Some(false));
-        }
-    }
-    (p, None)
+    frame.radial().snap(p, tol)
 }
 
-/// `drawn` and its copies turned about `frame`'s centre, each mirrored too under
-/// `reflect` (across the line halfway through the first slice, then turned),
-/// an open run's ends within `tol` of the centre or a line pulled onto it. Copies
-/// whose ends meet are welded into one run, and a run whose ends meet closes, so
-/// a petal drawn from line to line closes and a ring drawn from slice to slice
-/// comes round whole.
-pub(crate) fn radial(mut drawn: PenSubpath, frame: &Frame, tol: f64) -> Vec<PenSubpath> {
-    use mastik_core::symmetry::{reflect_through, turn_about};
-    let c = frame.at;
-    let n = frame.copies.max(mastik_core::symmetry::MIN_COPIES);
-    let step = std::f64::consts::TAU / f64::from(n);
-    let len = drawn.anchors.len();
-    if !drawn.closed && len >= 2 {
-        for i in [0, len - 1] {
-            drawn.anchors[i].at = snap_radial(drawn.anchors[i].at, frame, tol).0;
-        }
-    }
-    let size = drawn
-        .anchors
-        .iter()
-        .map(|a| (a.at - c).hypot())
-        .fold(0.0, f64::max);
-    let exact = 1e-6 * (1.0 + size);
-    let carry = |s: &PenSubpath, map: Affine| {
-        let mut one = [s.clone()];
-        crate::tools::map_subpaths(&mut one, map);
-        let [m] = one;
-        m
-    };
-    let mut base = vec![drawn.clone()];
-    if frame.reflect {
-        // A reflection turns the winding, so the image runs backwards to wind
-        // with the run, as the mirror's does.
-        let mut image = carry(&drawn, reflect_through(c, frame.phase + step / 2.0));
-        image.reverse();
-        base.push(image);
-    }
-    let mut pieces: Vec<PenSubpath> = Vec::new();
-    for k in 0..n {
-        let turn = turn_about(c, step * f64::from(k));
-        for b in &base {
-            let piece = carry(b, turn);
-            // A closed run that is already its own copy comes once.
-            let twin = |q: &PenSubpath| {
-                q.closed
-                    && q.anchors.len() == piece.anchors.len()
-                    && piece
-                        .anchors
-                        .iter()
-                        .all(|a| q.anchors.iter().any(|b| (a.at - b.at).hypot() <= exact))
-            };
-            if !(piece.closed && pieces.iter().any(twin)) {
-                pieces.push(piece);
-            }
-        }
-    }
-    weld(pieces, exact)
+/// `drawn` and its copies turned about `frame`'s centre (`Radial::turned`).
+pub(crate) fn radial(drawn: PenSubpath, frame: &Frame, tol: f64) -> Vec<PenSubpath> {
+    frame.radial().turned(drawn, tol)
 }
 
-/// Open runs whose ends meet within `exact` joined into one, either way round,
-/// the join keeping the arriving handle of one and the leaving handle of the
-/// other. A run whose two ends meet is closed first, and again after each join,
-/// so petals that share the centre close one by one rather than chaining.
-fn weld(mut pieces: Vec<PenSubpath>, exact: f64) -> Vec<PenSubpath> {
-    let meet = |a: Point, b: Point| (a - b).hypot() <= exact;
-    let close = |s: &mut PenSubpath| {
-        let n = s.anchors.len();
-        if !s.closed && n > 2 && meet(s.anchors[0].at, s.anchors[n - 1].at) {
-            let tail = s.anchors.pop().expect("more than two");
-            s.anchors[0].back = tail.back;
-            s.closed = true;
+impl Frame {
+    /// The copies about the centre this frame draws with.
+    fn radial(&self) -> Radial {
+        Radial {
+            at: self.at,
+            copies: self.copies,
+            reflect: self.reflect,
+            phase: self.phase,
         }
-    };
-    pieces.iter_mut().for_each(close);
-    let first = |s: &PenSubpath| s.anchors.first().map(|a| a.at);
-    let last = |s: &PenSubpath| s.anchors.last().map(|a| a.at);
-    let join = |mut a: PenSubpath, b: PenSubpath| {
-        if let (Some(end), Some(start)) = (a.anchors.last_mut(), b.anchors.first()) {
-            end.out = start.out;
-        }
-        a.anchors.extend_from_slice(&b.anchors[1..]);
-        a
-    };
-    'again: loop {
-        for i in 0..pieces.len() {
-            for j in 0..pieces.len() {
-                let (a, b) = (&pieces[i], &pieces[j]);
-                if i == j || a.closed || b.closed || a.anchors.len() < 2 || b.anchors.len() < 2 {
-                    continue;
-                }
-                let (Some(a0), Some(a1), Some(b0), Some(b1)) =
-                    (first(a), last(a), first(b), last(b))
-                else {
-                    continue;
-                };
-                // Only where two ends meet: where more do (copies drawn from the
-                // centre), any pairing is a guess, and each copy closes on its own.
-                let ends_at = |p: Point| {
-                    pieces
-                        .iter()
-                        .filter(|s| !s.closed && s.anchors.len() >= 2)
-                        .flat_map(|s| [first(s), last(s)])
-                        .flatten()
-                        .filter(|q| meet(*q, p))
-                        .count()
-                };
-                let way = if meet(a1, b0) && ends_at(a1) == 2 {
-                    0
-                } else if meet(a1, b1) && ends_at(a1) == 2 {
-                    1
-                } else if meet(a0, b0) && ends_at(a0) == 2 {
-                    2
-                } else {
-                    continue;
-                };
-                let (hi, lo) = (i.max(j), i.min(j));
-                let one = pieces.remove(hi);
-                let other = pieces.remove(lo);
-                let (mut a, mut b) = if i > j { (one, other) } else { (other, one) };
-                match way {
-                    1 => b.reverse(),
-                    2 => a.reverse(),
-                    _ => {}
-                }
-                let mut joined = join(a, b);
-                close(&mut joined);
-                pieces.push(joined);
-                continue 'again;
-            }
-        }
-        break;
     }
-    pieces
-}
-
-/// The maps that carry a symmetric path onto itself, about `at` (its
-/// [`mastik_core::symmetry::origin`]), each with whether it is its own inverse:
-/// the reflection across each axis it is mirrored on, or a centre's turns and,
-/// when each copy is mirrored, its reflections. Applied one after another over a
-/// growing set, they reach every image.
-fn symmetry_maps(path: &BezPath, radii: &[f64], m: PathMirror, at: Point) -> Vec<(Affine, bool)> {
-    use mastik_core::symmetry::{reflect_through, reflection_axis, turn_about};
-    if !m.is_radial() {
-        return [(true, at.x, m.vertical), (false, at.y, m.horizontal)]
-            .into_iter()
-            .filter(|(_, _, on)| *on)
-            .map(|(vertical, c, _)| (reflection(vertical, c), true))
-            .collect();
-    }
-    let step = std::f64::consts::TAU / f64::from(m.copies);
-    let mut out: Vec<(Affine, bool)> = (1..m.copies)
-        .map(|k| (turn_about(at, step * f64::from(k)), false))
-        .collect();
-    if m.reflect
-        && let Some(axis) = reflection_axis(path, radii)
-    {
-        out.extend(
-            (0..m.copies).map(|k| (reflect_through(at, axis + step * f64::from(k) / 2.0), true)),
-        );
-    }
-    out
 }
 
 /// How near an axis, in screen pt, an end is taken as on it.
@@ -820,78 +530,15 @@ impl MastikApp {
         else {
             return vec![(at, t)];
         };
-        let subs = crate::tools::pen_anchors(path, corner_radii);
-        let refs: Vec<PointRef> = subs
-            .iter()
-            .enumerate()
-            .flat_map(|(s, sub)| (0..sub.anchors.len()).map(move |i| (s, i)))
-            .collect();
-        let flat = |r: PointRef| refs.iter().position(|x| *x == r);
-        let b = path.control_box();
-        let tol = 1e-6 * (1.0 + b.width().max(b.height()));
-        // Within this of the middle, a point on a segment that is its own image is
-        // the one point there.
-        const MIDDLE: f64 = 0.02;
-        let mut segs: Vec<(PointRef, f64)> = vec![(at, t)];
-        for (map, involution) in symmetry_maps(path, corner_radii, mirror, c) {
-            let pairs = partners_by(&subs, |p| map * p, involution, tol);
-            for (seg, t) in segs.clone() {
-                let Some((start, end)) = crate::tools::segment_ends(&subs, seg) else {
-                    continue;
-                };
-                let image = |r: PointRef| flat(r).and_then(|k| pairs[k]).map(|(j, _)| refs[j]);
-                let (Some(p0), Some(p1)) = (image(start), image(end)) else {
-                    continue;
-                };
-                let leaves = |from: PointRef, to: PointRef| {
-                    crate::tools::segment_ends(&subs, from).is_some_and(|(_, e)| e == to)
-                };
-                let found = if leaves(p0, p1) {
-                    Some((p0, t))
-                } else if leaves(p1, p0) {
-                    Some((p1, 1.0 - t))
-                } else {
-                    None
-                };
-                let Some((s2, t2)) = found else { continue };
-                if s2 == seg && (t - 0.5).abs() <= MIDDLE {
-                    for x in &mut segs {
-                        if x.0 == seg {
-                            x.1 = 0.5;
-                        }
-                    }
-                    continue;
-                }
-                if !segs.iter().any(|(s, u)| *s == s2 && (u - t2).abs() <= 1e-9) {
-                    segs.push((s2, t2));
-                }
-            }
-        }
-        // Later anchors first, so an insert does not renumber the ones still to go.
-        segs.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
-        segs.dedup_by(|a, b| a.0 == b.0 && (a.1 - b.1).abs() <= 1e-9);
-        // On one segment each nearer point is measured along the left part the
-        // previous insert left, which ends at that insert's parameter.
-        let mut prev: Option<(PointRef, f64)> = None;
-        segs.into_iter()
-            .map(|(seg, t)| {
-                let rel = match prev {
-                    Some((s, u)) if s == seg && u > 0.0 => t / u,
-                    _ => t,
-                };
-                prev = Some((seg, t));
-                (seg, rel)
-            })
-            .collect()
+        mastik_core::symmetry::insert_images(path, corner_radii, mirror, c, at, t)
     }
 
     /// The image of every point in `points` on `id` across the path's own axes,
     /// with the points themselves: what deleting them takes, so the path stays
     /// symmetric.
     pub(crate) fn with_mirrored_points(&self, id: NodeId, points: &[PointRef]) -> Vec<PointRef> {
-        let mut out = points.to_vec();
         let Some((mirror, at, _)) = self.path_mirror(id) else {
-            return out;
+            return points.to_vec();
         };
         let NodeKind::Path {
             path, corner_radii, ..
@@ -901,29 +548,9 @@ impl MastikApp {
             .used_kind(&self.session.doc, id)
             .expect("a mirrored path")
         else {
-            return out;
+            return points.to_vec();
         };
-        let subs = crate::tools::pen_anchors(path, corner_radii);
-        let refs: Vec<PointRef> = subs
-            .iter()
-            .enumerate()
-            .flat_map(|(s, sub)| (0..sub.anchors.len()).map(move |i| (s, i)))
-            .collect();
-        let tol = 1e-6 * (1.0 + path.control_box().width().max(path.control_box().height()));
-        for (map, involution) in symmetry_maps(path, corner_radii, mirror, at) {
-            let pairs = partners_by(&subs, |p| map * p, involution, tol);
-            for p in out.clone() {
-                let Some(k) = refs.iter().position(|r| *r == p) else {
-                    continue;
-                };
-                if let Some((j, _)) = pairs[k]
-                    && !out.contains(&refs[j])
-                {
-                    out.push(refs[j]);
-                }
-            }
-        }
-        out
+        mastik_core::symmetry::with_images(path, corner_radii, mirror, at, points)
     }
 
     /// The glyph the path bar's symmetry button wears: the mirror's, or a
