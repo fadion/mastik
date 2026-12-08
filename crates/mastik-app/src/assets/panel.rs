@@ -880,9 +880,9 @@ impl MastikApp {
         let svg = icon.svg(size, ICON_INK);
         let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
         let parent = ids.mint();
-        let mut images = crate::canvas::Decoded::default();
+        let mut images = crate::import::vector::Decoded::default();
         let Ok(mut out) =
-            crate::canvas::read_svg(&svg, &mut ids, parent, Some(&icon.name), &mut images)
+            crate::import::vector::read_svg(&svg, &mut ids, parent, Some(&icon.name), &mut images)
         else {
             self.session
                 .fail(format!("{} could not be read", icon.name));
@@ -900,7 +900,7 @@ impl MastikApp {
         });
         let at = at.unwrap_or_else(|| self.viewport_centre());
         match self.place_svg(out, Some(at), into) {
-            crate::canvas::SvgImport::Placed(_) => self
+            crate::import::vector::SvgImport::Placed(_) => self
                 .session
                 .info(format!("Placed {} · Ctrl+Z to undo", icon.name)),
             _ => self

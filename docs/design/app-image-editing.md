@@ -411,7 +411,7 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
 - **An import is read off the frame** (`start_reading`, a `crate::job::Job`), so a large PDF, SVG
   or picture never freezes the window. The worker reads the bytes, encodes a clipboard picture to PNG
   (`app::rgba_to_png`), decodes pictures (`app::read_picture`) and builds SVG and PDF layers
-  (`canvas::read_svg`, `canvas::read_pdf`) under a stand-in parent the landing replaces, minting ids
+  (`import::vector::read_svg`, `read_pdf`) under a stand-in parent the landing replaces, minting ids
   from an `IdSource` of its own (`session::random_actor`); the session's `IdSource` stays the
   frame's. It registers the document's faces (`Resolved::text_fonts`) first, since a worker's text
   engine holds only Inter and an SVG's text naming a family the document uses would read as
@@ -446,14 +446,14 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
 - `canvas::draw_drop_indicator` while files hover: outline round the target frame (`target_artboard`,
   or an inset canvas border), a pill naming the outcome, and the hover outline on a shape to be
   replaced.
-- SVG is never rasterized: a dropped or placed `.svg` (sniffed by its bytes, `app::looks_like_svg`)
-  is read by `svg_in::import` through `canvas::read_svg`, the reader a pasted SVG uses too: one
+- SVG is never rasterized: a dropped or placed `.svg` (sniffed by its bytes, `import::vector::looks_like_svg`)
+  is read by `svg_in::import` through `import::vector::read_svg`, the reader a pasted SVG uses too: one
   group named for the file's stem, centred on the drop point (cascaded `DROP_CASCADE` per file) or
   where a paste would land for the *Place image* dialog, which takes `.svg` and imports at once
   rather than loading the Image tool. Its report (*Imported “logo.svg” — 5 layers*) follows the
   pictures' in one status, and the drop selects both.
 - A PDF (its `%PDF-` header, `pdf_in::looks_like_pdf`) comes in by the same doors, the drop pill
-  saying *Import PDF* (`canvas::read_pdf`, placed by `place_pdf`). `read_pdf` has `pdf_in::import`
+  saying *Import PDF* (`import::vector::read_pdf`, placed by `place_pdf`). `read_pdf` has `pdf_in::import`
   (hayro) draw the pages as SVG in the reading child process (`reader::pdf`, `library.md`), so a
   PDF that crashes hayro costs the import, not the app; `svg_in` reads the pages back on the worker.
   A child that dies without answering is refused as a PDF that does not read is

@@ -636,7 +636,7 @@ impl mastik_core::image::ImageSink for Pictures {
         height: u32,
         art: &[(mastik_core::kurbo::BezPath, mastik_core::peniko::Color)],
     ) -> Option<(mastik_core::ImageId, mastik_core::ImageEntry)> {
-        let png = crate::canvas::art_png(width, height, art)?;
+        let png = crate::import::vector::art_png(width, height, art)?;
         self.place(png, mastik_core::ImageFormat::Png)
     }
 

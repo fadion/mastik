@@ -413,7 +413,7 @@ impl MastikApp {
             p.avatar_style = first.key().to_string();
         }
         self.prefs.save();
-        let mut pictures = crate::canvas::Decoded::default();
+        let mut pictures = crate::import::vector::Decoded::default();
         let mut tx = b.plan.transaction(
             &self.session.doc,
             &self.session.resolved,
@@ -2037,8 +2037,8 @@ mod tests {
             style,
         };
         let pixels = |style| {
-            let png =
-                crate::canvas::art_png(64, 64, &avatar(style).art(64.0, 64.0)).expect("drawn");
+            let png = crate::import::vector::art_png(64, 64, &avatar(style).art(64.0, 64.0))
+                .expect("drawn");
             let data = mastik_render::images::decode(&png, mastik_core::ImageFormat::Png)
                 .expect("decodes");
             data.data.data().to_vec()

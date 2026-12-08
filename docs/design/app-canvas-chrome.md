@@ -956,8 +956,8 @@ ImageSink>)` is the edit.
   shape's box (clamped to 8–2048 px) through `ImageSink::draw`, adds each image once and replaces the
   shape's fills with one image fill, dropping a photo's credit as a replace does
   (`credit::Replaced::Fills`). `draw` is a default method answering `None`; the app's
-  `canvas::Decoded` and `import_files::Pictures` draw with `mastik_render::rasterize_paths` and a PNG
-  encode (`canvas::art_png`). Without a sink that draws, avatars are left out.
+  `import::vector::Decoded` and `import_files::Pictures` draw with `mastik_render::rasterize_paths`
+  and a PNG encode (`import::vector::art_png`). Without a sink that draws, avatars are left out.
 - **Locales**, one file each in `mastik-core/assets/content/` (en-US, en-GB, de, fr, es, it, pt-BR,
   nl), `include_str!`'d uncompressed into `SOURCES`, whose order the locale list shows; each is
   named in English (*German*, *English (UK)*). A file holds `#` comments, `@key value` formats and

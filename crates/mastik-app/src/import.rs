@@ -5,8 +5,9 @@
 //! drag or pen run is live. A tab closed first takes its imports with it, unsaid,
 //! stopping a video they prepare: a tab behind is never written to while it waits.
 
+pub(crate) mod vector;
+
 use crate::app::{ImageRefusal, LoadedImage, MastikApp};
-use crate::canvas::{Decoded, PdfRead, SvgImport};
 use crate::job::Job;
 use crate::panels::PaintSlot;
 use crate::session::StatusKind;
@@ -15,6 +16,7 @@ use mastik_core::kurbo::{Point, Vec2};
 use mastik_core::{IdSource, NodeId};
 use std::path::PathBuf;
 use std::sync::Arc;
+use vector::{Decoded, PdfRead, SvgImport};
 
 /// A file given to an import: its name, and its bytes or where to read them.
 pub(crate) struct Incoming {
@@ -521,7 +523,7 @@ fn read_one(file: Incoming, ids: &mut IdSource, parent: NodeId, preparing: &Prep
     let mut images = Decoded::default();
     // Vector art becomes layers, never a rasterized picture.
     let (kind, outcome) = if mastik_export::pdf_in::looks_like_pdf(&bytes) {
-        let read = crate::canvas::read_pdf(bytes, ids, parent, &stem, &mut images);
+        let read = vector::read_pdf(bytes, ids, parent, &stem, &mut images);
         (
             "PDF",
             read.map(|read| Read::Pdf {
@@ -530,10 +532,10 @@ fn read_one(file: Incoming, ids: &mut IdSource, parent: NodeId, preparing: &Prep
                 images,
             }),
         )
-    } else if crate::app::looks_like_svg(&bytes) {
+    } else if vector::looks_like_svg(&bytes) {
         let read = String::from_utf8(bytes)
             .map_err(|_| SvgImport::Unreadable)
-            .and_then(|text| crate::canvas::read_svg(&text, ids, parent, Some(&stem), &mut images));
+            .and_then(|text| vector::read_svg(&text, ids, parent, Some(&stem), &mut images));
         (
             "SVG",
             read.map(|out| Read::Svg {
@@ -661,7 +663,7 @@ impl MastikApp {
         self.start_reading(ctx, said, Door::Paste { at }, move |ids, parent, _| {
             let mut images = Decoded::default();
             vec![
-                match crate::canvas::read_svg(&text, ids, parent, None, &mut images) {
+                match vector::read_svg(&text, ids, parent, None, &mut images) {
                     Ok(out) => Read::Svg {
                         name: String::new(),
                         out,

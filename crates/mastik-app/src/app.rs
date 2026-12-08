@@ -8324,14 +8324,6 @@ pub(crate) fn image_name(path: &std::path::Path) -> String {
         .unwrap_or_else(|| "Image".to_string())
 }
 
-/// Whether a byte run is SVG, sniffed from the bytes (a browser drop's name is not
-/// trustworthy). A byte adapter over `svg_in::looks_like_svg`, capped at 512 bytes and
-/// decoded lossily because the cap can split a multi-byte character.
-pub(crate) fn looks_like_svg(bytes: &[u8]) -> bool {
-    let head = &bytes[..bytes.len().min(512)];
-    mastik_core::svg_in::looks_like_svg(&String::from_utf8_lossy(head))
-}
-
 /// Why a byte run did not become a placeable picture: not a picture at all, or one
 /// Mastik will not draw (with `DecodeError`'s reason).
 #[derive(Debug)]
@@ -20937,7 +20929,7 @@ mod svg_sniff_tests {
     //! What a dropped or pasted byte run is, and what the app says when it is not
     //! a picture it can draw.
 
-    use super::{ImageRefusal, looks_like_svg, read_picture};
+    use super::{ImageRefusal, read_picture};
 
     /// A picture Mastik will not draw is not reported as one it could not read; the
     /// negative assertion matters, since a message saying both would pass the others.
@@ -20983,44 +20975,6 @@ mod svg_sniff_tests {
             panic!("twenty bytes of prose became a picture")
         };
         assert_eq!(plain.message("notes.txt"), "Could not read “notes.txt”");
-    }
-
-    /// The drop door (bytes) and the paste door (a string) give one answer per file.
-    /// The last two rows are this side's own 512-byte cap and lossy decode.
-    ///
-    /// flip: the old `text.starts_with("<svg") || (text.starts_with("<?xml") && text.contains("<svg"))` body over a giving-up `str::from_utf8` → fails at the first assertion
-    #[test]
-    fn the_drop_door_and_the_paste_door_agree_about_a_file() {
-        assert!(looks_like_svg(
-            br#"<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "">
-<svg/>"#
-        ));
-        assert!(looks_like_svg(
-            b"<!-- Generator: Adobe Illustrator -->\n<svg/>"
-        ));
-        assert!(looks_like_svg(b"<?xml version=\"1.0\"?>\n<svg/>"));
-        assert!(
-            !looks_like_svg(b"\xef\xbb\xbf<svg/>"),
-            "a BOM is still refused"
-        );
-        assert!(!looks_like_svg(b"\x89PNG\r\n\x1a\n"));
-        assert!(!looks_like_svg(b""));
-
-        // The cap truncates rather than refusing: a split multi-byte character does not
-        // make the file unreadable.
-        let mut long = b"<!--".to_vec();
-        long.extend(std::iter::repeat_n(b'x', 600));
-        long.extend_from_slice(b"--><svg/>");
-        assert!(
-            !looks_like_svg(&long),
-            "past the cap, and that is the cap's job"
-        );
-        let mut split = "<!-- é".repeat(90).into_bytes();
-        split.extend_from_slice(b"--><svg/>");
-        assert!(
-            !looks_like_svg(&split),
-            "no panic on a character cut in half"
-        );
     }
 }
 
