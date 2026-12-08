@@ -15,7 +15,7 @@ use mastik_core::kurbo::{Affine, BezPath, Point, Rect, RoundedRectRadii, Shape, 
 use mastik_core::peniko::{Color, Gradient};
 use mastik_core::{
     Document, Effect, EffectKind, Fill, GeometryPatch, IdSource, NodeId, NodeKind, Operation,
-    Resolved, Shadow, TextSizing, TextStyle, Transaction, build, keyed_by_position,
+    Resolved, Shadow, TextSizing, TextStyle, Transaction, build, item::keyed_by_position,
 };
 use mastik_render::scene::{self, ClipRule, ScenePainter, StrokePaint, TextRun};
 use mastik_render::{RenderOverrides, Viewport};

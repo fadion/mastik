@@ -707,7 +707,7 @@ mod tests {
     use mastik_core::kurbo::Size;
     use mastik_core::peniko::Color;
     use mastik_core::variant::{VariantProp, VariantSet};
-    use mastik_core::{Brush, Fill, IdSource, Keyed, Transaction, keyed_by_position};
+    use mastik_core::{Brush, Fill, IdSource, Keyed, Transaction, item::keyed_by_position};
 
     fn args(s: &[&str]) -> Vec<String> {
         s.iter().map(|a| a.to_string()).collect()

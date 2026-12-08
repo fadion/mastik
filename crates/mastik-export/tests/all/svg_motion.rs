@@ -8,7 +8,7 @@ use mastik_core::motion::{Ease, Key, Property, Timeline, Track, Value};
 use mastik_core::peniko::{Color, Gradient};
 use mastik_core::{
     Brush, Document, ExportFormat, ExportScale, ExportSpec, Fill, IdSource, ItemId, NodeId,
-    NodeKind, Operation, Resolved, SvgMotion, Transaction, keyed_by_position,
+    NodeKind, Operation, Resolved, SvgMotion, Transaction, item::keyed_by_position,
 };
 use mastik_export::svg::{animates, svg_spec};
 

@@ -5,7 +5,7 @@ use mastik_core::kurbo::{Affine, Rect, Size};
 use mastik_core::peniko::{Color, Gradient};
 use mastik_core::{
     Brush, Cell, Document, Fill, IdSource, Mode, NodeId, NodeKind, Operation, Resolved,
-    Transaction, VarKind, Variable, keyed_by_position,
+    Transaction, VarKind, Variable, item::keyed_by_position,
 };
 use mastik_render::{VelloCpuRenderer, Viewport};
 

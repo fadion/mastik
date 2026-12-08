@@ -24,7 +24,7 @@ use mastik_core::variant::{self, PropKind, PropValue};
 use mastik_core::{
     Brush, CharAttr, Document, Effect, EffectKind, Fill, GradientBrush, IdSource, NodeId, NodeKind,
     Operation, Resolved, Shadow, Stroke, StrokeAlign, StrokeSides, TextAlign, TextSizing,
-    TextStyle, Transaction, VerticalAlign, keyed_by_position,
+    TextStyle, Transaction, VerticalAlign, item::keyed_by_position,
 };
 use mastik_export::code::CodeExport;
 use mastik_export::code::fidelity::{

@@ -7,7 +7,7 @@ use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction, build,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 
 fn rect() -> NodeKind {

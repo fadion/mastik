@@ -433,7 +433,7 @@ impl Run<'_> {
         copies.get(&id).is_some_and(|cs| {
             cs.iter()
                 .filter_map(|c| self.sim.get(*c))
-                .any(|c| !crate::same_values(&c.paint().fills, fills))
+                .any(|c| !crate::item::same_values(&c.paint().fills, fills))
         })
     }
 

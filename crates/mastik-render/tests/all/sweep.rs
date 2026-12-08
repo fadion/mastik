@@ -3,7 +3,8 @@
 use mastik_core::kurbo::{Affine, Point, Rect, Size};
 use mastik_core::peniko::{Color, Gradient};
 use mastik_core::{
-    Brush, Document, Fill, IdSource, NodeKind, Operation, Resolved, Transaction, keyed_by_position,
+    Brush, Document, Fill, IdSource, NodeKind, Operation, Resolved, Transaction,
+    item::keyed_by_position,
 };
 use mastik_render::{ImageStore, VelloCpuRenderer, Viewport};
 

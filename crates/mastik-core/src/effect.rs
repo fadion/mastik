@@ -1528,7 +1528,7 @@ mod tests {
     /// different numbers — 28 summed, 18 unioned, 20.59 composed.
     #[test]
     fn two_layer_blurs_convolve_rather_than_summing_or_taking_the_larger() {
-        let stack = crate::keyed_by_position([
+        let stack = crate::item::keyed_by_position([
             Effect::new(EffectKind::layer_blur(12.0)),
             Effect::new(EffectKind::layer_blur(20.0 / 3.0)),
         ]);
@@ -1555,7 +1555,7 @@ mod tests {
             visible: false,
             ..Effect::new(EffectKind::background_blur(50.0))
         };
-        let stack = crate::keyed_by_position([
+        let stack = crate::item::keyed_by_position([
             Effect::new(EffectKind::background_blur(6.0)),
             Effect::new(EffectKind::background_blur(8.0)),
             Effect::new(EffectKind::background_blur(0.0)),
@@ -1565,7 +1565,7 @@ mod tests {
         assert!((r - 10.0).abs() < 1e-9, "√(36 + 64) is 10, got {r}");
         assert_eq!(stack_escape(&stack), Insets::ZERO);
         assert_eq!(
-            backdrop_radius(&crate::keyed_by_position([Effect::new(
+            backdrop_radius(&crate::item::keyed_by_position([Effect::new(
                 EffectKind::layer_blur(6.0)
             )])),
             None,
@@ -1582,7 +1582,7 @@ mod tests {
     /// `InnerShadow` control stays green.
     #[test]
     fn a_drop_shadow_over_a_layer_blur_reaches_past_both() {
-        let stack = crate::keyed_by_position([
+        let stack = crate::item::keyed_by_position([
             Effect::new(EffectKind::layer_blur(12.0)),
             Effect::new(EffectKind::DropShadow(Shadow {
                 offset: Vec2::new(0.0, 40.0),
@@ -1607,7 +1607,7 @@ mod tests {
 
         // Control: an inner shadow escapes nothing, so stage 1 is the whole answer;
         // a fold that grew every effect by stage 1 would fail here.
-        let inner = crate::keyed_by_position([
+        let inner = crate::item::keyed_by_position([
             Effect::new(EffectKind::layer_blur(12.0)),
             Effect::new(EffectKind::InnerShadow(Shadow {
                 offset: Vec2::new(0.0, 40.0),
@@ -1860,7 +1860,7 @@ mod tests {
             spread: 2.0,
             ..Shadow::default()
         };
-        let stack = crate::keyed_by_position([
+        let stack = crate::item::keyed_by_position([
             Effect::new(EffectKind::DropShadow(shadow)),
             Effect::new(EffectKind::layer_blur(2.0)),
             texture,
@@ -1889,14 +1889,15 @@ mod tests {
             radius: 4.0,
         });
         assert_eq!(sharpen.escape(), Insets::ZERO);
-        let stack = crate::keyed_by_position([Effect::new(EffectKind::layer_blur(2.0)), sharpen]);
+        let stack =
+            crate::item::keyed_by_position([Effect::new(EffectKind::layer_blur(2.0)), sharpen]);
         assert_eq!(stack_escape(&stack), Insets::uniform(reach(2.0)));
         assert_eq!(
             buffer_escape(&stack),
             Insets::uniform(reach(2.0) + reach(4.0)),
             "the buffer reads the sharpen's reach past the blurred layer's ink"
         );
-        let hidden = crate::keyed_by_position([Effect {
+        let hidden = crate::item::keyed_by_position([Effect {
             visible: false,
             ..Effect::new(EffectKind::Sharpen {
                 amount: 1.0,
@@ -1921,7 +1922,7 @@ mod tests {
             ..Default::default()
         };
         g.rim.width = 8.0;
-        let stack = crate::keyed_by_position([Effect::new(EffectKind::Glass(g))]);
+        let stack = crate::item::keyed_by_position([Effect::new(EffectKind::Glass(g))]);
         let read = buffer_escape(&stack);
         assert!(read.x0 >= reach(8.0) - 1e-9, "the rim: {read:?}");
     }
@@ -2039,10 +2040,10 @@ mod tests {
     #[test]
     fn a_glass_reads_past_its_outline_by_its_blur_and_its_depth() {
         let glass = Effect::new(EffectKind::Glass(Glass::default()));
-        let stack = crate::keyed_by_position([glass.clone()]);
+        let stack = crate::item::keyed_by_position([glass.clone()]);
         assert_eq!(backdrop_reach(&stack), Some(reach(16.0) + 12.0));
         assert_eq!(stack_escape(&stack), Insets::ZERO);
-        let both = crate::keyed_by_position([
+        let both = crate::item::keyed_by_position([
             Effect::new(EffectKind::background_blur(10.0)),
             glass.clone(),
         ]);
@@ -2050,7 +2051,7 @@ mod tests {
             backdrop_reach(&both),
             Some(reach(10.0) + reach(16.0) + 12.0)
         );
-        let hidden = crate::keyed_by_position([Effect {
+        let hidden = crate::item::keyed_by_position([Effect {
             visible: false,
             ..glass
         }]);
@@ -2178,7 +2179,7 @@ mod tests {
     fn a_ramp_reaches_by_its_stronger_end_and_downscales_by_its_weaker() {
         let e = Effect::new(progressive(0.0, 40.0));
         assert_eq!(e.escape(), Insets::uniform(reach(40.0)), "the escape");
-        let stack = crate::keyed_by_position([e]);
+        let stack = crate::item::keyed_by_position([e]);
         assert_eq!(stack_escape(&stack), Insets::uniform(reach(40.0)));
         assert_eq!(
             layer_blur_deviation(&stack),
@@ -2250,7 +2251,7 @@ mod tests {
     /// ends, and the damage reach is the larger end's.
     #[test]
     fn background_blurs_compose_onto_one_ramp() {
-        let stack = crate::keyed_by_position([
+        let stack = crate::item::keyed_by_position([
             Effect::new(EffectKind::background_blur(6.0)),
             Effect::new(EffectKind::BackgroundBlur {
                 radius: 8.0,

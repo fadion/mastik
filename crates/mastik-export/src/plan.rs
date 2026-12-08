@@ -874,7 +874,7 @@ mod tests {
             },
             Operation::SetFills {
                 id: frame,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: mastik_core::Brush::Solid(Color::from_rgba8(10, 20, 30, 255)).into(),
                     visible: true,
                 }]),
@@ -893,7 +893,7 @@ mod tests {
             },
             Operation::SetExports {
                 id: rect,
-                exports: mastik_core::keyed_by_position(exports),
+                exports: mastik_core::item::keyed_by_position(exports),
             },
         ]))
         .unwrap();

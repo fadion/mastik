@@ -1048,7 +1048,7 @@ mod def_count_tests {
                 ]);
             ops.push(Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: Brush::Gradient(g.into()).into(),
                     visible: true,
                 }]),

@@ -14,7 +14,7 @@ use mastik_core::noise::{Noise, Texture};
 use mastik_core::peniko::Color;
 use mastik_core::{
     BlendMode, Brush, Document, Fill, IdSource, Keyed, NodeId, NodeKind, Operation, Transaction,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 use mastik_play::{Player, Start};
 use mastik_render::{ImageStore, VelloCpuRenderer};

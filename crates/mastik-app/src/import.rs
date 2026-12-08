@@ -1528,7 +1528,7 @@ mod tests {
     fn replace_image_reads_its_file_off_the_frame() {
         use mastik_core::kurbo::{Affine, Size};
         use mastik_core::peniko::Color;
-        use mastik_core::{Fill, Operation, Transaction, keyed_by_position};
+        use mastik_core::{Fill, Operation, Transaction, item::keyed_by_position};
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let shape = app.session.ids.mint();

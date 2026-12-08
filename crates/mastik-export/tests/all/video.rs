@@ -5,7 +5,7 @@ use mastik_core::peniko::Color;
 use mastik_core::prototype::{Action, Reaction, Transition, Trigger};
 use mastik_core::{
     Brush, Document, Fill, IdSource, Keyed, NodeId, NodeKind, Operation, Transaction,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 use mastik_export::video::{
     Format, Options, VideoError, frame_count, frame_size, screen_size, video,

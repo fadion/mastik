@@ -10,7 +10,7 @@ use mastik_core::reset::{self, Kind};
 use mastik_core::variant::{self, PropKind, PropValue, VariantProp, VariantSet};
 use mastik_core::{
     Brush, Document, Fill, GeometryPatch, IdSource, Keyed, NodeId, NodeKind, OpError, Operation,
-    Placement, Transaction, io, keyed_by_position, swap,
+    Placement, Transaction, io, item::keyed_by_position, swap,
 };
 
 fn fills(r: u8) -> Vec<Keyed<Fill>> {

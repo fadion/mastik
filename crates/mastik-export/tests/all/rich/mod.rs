@@ -12,7 +12,7 @@ use mastik_core::variable::{Cell, Mode, Variable};
 use mastik_core::{
     BrushSource, CharAttr, CharSpans, Document, Fill, IdSource, ImageEntry, ImageFormat, ImageId,
     ImageSource, NodeId, NodeKind, Operation, Resolved, TextSizing, TextStyle, Transaction,
-    VarKind, build::Placement, keyed_by_position,
+    VarKind, build::Placement, item::keyed_by_position,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;

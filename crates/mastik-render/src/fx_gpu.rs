@@ -1474,7 +1474,7 @@ mod tests {
     /// `Coarsen` assertion.
     #[test]
     fn a_wide_background_blur_beside_a_glass_is_planned_coarse() {
-        let effects = mastik_core::keyed_by_position([
+        let effects = mastik_core::item::keyed_by_position([
             Effect::new(EffectKind::LayerBlur {
                 radius: 120.0,
                 ramp: None,

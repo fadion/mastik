@@ -8,7 +8,7 @@ use mastik_core::peniko::Color;
 use mastik_core::variant::{self, PropKind, PropValue};
 use mastik_core::{
     Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Resolved, TextSizing,
-    Transaction, keyed_by_position,
+    Transaction, item::keyed_by_position,
 };
 use mastik_export::code::{CodeExport, react::react_of, vue::vue_of};
 

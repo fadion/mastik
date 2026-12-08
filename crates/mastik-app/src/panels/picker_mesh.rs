@@ -301,7 +301,7 @@ mod tests {
     fn a_shared_rows_scrub_starts_from_the_committed_mesh() {
         use mastik_core::kurbo::Size;
         use mastik_core::peniko::Color;
-        use mastik_core::{Fill, NodeKind, Operation, Transaction, keyed_by_position};
+        use mastik_core::{Fill, NodeKind, Operation, Transaction, item::keyed_by_position};
         let ctx = crate::theme::test_context();
         let mut app = crate::app::MastikApp::headless(&ctx);
         let page = app.session.doc.first_page();

@@ -10,7 +10,7 @@ use mastik_core::{
     Brush, Cell, CharAttr, CharSpans, Document, Fill, GeometryPatch, Guide, GuideAxis, GuideId,
     IdSource, ImageEntry, ImageFormat, ImageId, ImageSource, Mode, ModeId, NodeId, NodeKind,
     Operation, TextSizing, TextStyle, Transaction, VarId, VarKind, Variable, image::image_brush,
-    io, keyed_by_position,
+    io, item::keyed_by_position,
 };
 
 /// A page holding a frame with two rects and a text, and the ids.

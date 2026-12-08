@@ -1631,7 +1631,7 @@ mod tests {
             },
             Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
                     visible: true,
                 }]),

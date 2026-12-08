@@ -1,7 +1,7 @@
 //! Snapshot projection: schema completeness, serde round-trip, determinism.
 
 use crate::{common, rich};
-use mastik_core::keyed_by_position;
+use mastik_core::item::keyed_by_position;
 use mastik_export::snapshot::{Geometry, PaintSummary, Snapshot, snapshot};
 
 /// The `moving` summary of the first fill of the layer named `name`.

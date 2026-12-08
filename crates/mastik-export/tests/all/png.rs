@@ -7,7 +7,7 @@ use mastik_core::kurbo::{Affine, Rect, RoundedRectRadii, Size};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Document, Fill, IdSource, ImageEntry, ImageFormat, ImageId, ImageSource, NodeId, NodeKind,
-    Operation, Resolved, StrokeAlign, Transaction, image::image_brush, keyed_by_position,
+    Operation, Resolved, StrokeAlign, Transaction, image::image_brush, item::keyed_by_position,
 };
 use mastik_export::png::png;
 use mastik_render::{VelloCpuRenderer, Viewport};

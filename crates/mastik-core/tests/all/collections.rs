@@ -10,7 +10,7 @@ use mastik_core::variable::{
 };
 use mastik_core::{
     BrushSource, Cell, Document, Fill, IdSource, Mode, ModeId, NodeId, NodeKind, OpError,
-    Operation, Transaction, Value, VarId, VarKind, Variable, keyed_by_position,
+    Operation, Transaction, Value, VarId, VarKind, Variable, item::keyed_by_position,
 };
 
 const WHITE: Color = Color::from_rgba8(255, 255, 255, 255);

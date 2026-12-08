@@ -12,7 +12,7 @@ use mastik_core::meta::{DocumentMeta, KitMark};
 use mastik_core::pattern::PatternPaint;
 use mastik_core::{
     Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Placement, Resolved, Stroke,
-    Transaction, keyed_by_position,
+    Transaction, item::keyed_by_position,
 };
 
 const KIT: &str = "5eed00000000000000000000000000a1";

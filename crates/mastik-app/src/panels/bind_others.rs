@@ -734,7 +734,7 @@ mod tests {
     use eframe::egui;
     use mastik_core::kurbo::{RoundedRectRadii, Size};
     use mastik_core::peniko::Color;
-    use mastik_core::{Fill, Stroke, keyed_by_position};
+    use mastik_core::{Fill, Stroke, item::keyed_by_position};
 
     const BLUE: Color = Color::from_rgba8(47, 111, 216, 255);
     const RED: Color = Color::from_rgba8(200, 30, 30, 255);

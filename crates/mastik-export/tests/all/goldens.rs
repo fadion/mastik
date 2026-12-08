@@ -24,7 +24,7 @@ use mastik_core::kurbo::{Affine, BezPath, Cap, Join, Point, RoundedRectRadii, Si
 use mastik_core::peniko::{Color, Gradient};
 use mastik_core::{
     BoolOp, Document, Fill, IdSource, NodeKind, Operation, Resolved, Stroke, StrokeAlign,
-    TextSizing, TextStyle, Transaction, keyed_by_position,
+    TextSizing, TextStyle, Transaction, item::keyed_by_position,
 };
 use mastik_export::snapshot::snapshot;
 use mastik_export::svg::svg;

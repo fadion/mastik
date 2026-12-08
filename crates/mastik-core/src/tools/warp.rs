@@ -1082,7 +1082,7 @@ mod tests {
     #[test]
     fn a_warp_bakes_a_group_into_paths() {
         use crate::kurbo::{Affine, Size};
-        use crate::{Brush, Fill, keyed_by_position};
+        use crate::{Brush, Fill, item::keyed_by_position};
         let mut ids = IdSource::new(3);
         let root = ids.mint();
         let mut doc = Document::new(root);

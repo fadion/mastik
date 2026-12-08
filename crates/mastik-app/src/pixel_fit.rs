@@ -87,7 +87,7 @@ mod tests {
     #[test]
     fn pixel_fit_fits_the_selection_in_one_step() {
         use mastik_core::kurbo::{BezPath, Size};
-        use mastik_core::{Brush, Stroke, keyed_by_position};
+        use mastik_core::{Brush, Stroke, item::keyed_by_position};
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);

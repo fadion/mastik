@@ -1249,7 +1249,7 @@ mod tests {
             });
             ops.push(Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: Brush::Solid(c).into(),
                     visible: true,
                 }]),
@@ -1360,7 +1360,7 @@ mod tests {
         });
         ops.push(Operation::SetStrokes {
             id: lined,
-            strokes: mastik_core::keyed_by_position([mastik_core::Stroke {
+            strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
                 brush: BrushSource::Bound { var, alpha: 1.0 },
                 width: 1.0,
                 ..Default::default()
@@ -1616,7 +1616,7 @@ mod tests {
             });
             ops.push(Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: Brush::Solid(c).into(),
                     visible: true,
                 }]),

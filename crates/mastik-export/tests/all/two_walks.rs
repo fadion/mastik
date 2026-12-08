@@ -19,7 +19,7 @@ use mastik_core::kurbo::{Affine, BezPath, Rect, Size};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 use mastik_render::scene::{ClipRule, ScenePainter, StrokePaint, TextRun};
 use mastik_render::{RenderOverrides, Viewport};

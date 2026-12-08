@@ -102,7 +102,7 @@ pub(super) fn starter_document() -> (Document, IdSource) {
 
     doc.apply(&Transaction(vec![
         // The frame's white ground is a fill like the two below it. New nodes, so
-        // lists built whole (`mastik_core::keyed_by_position`).
+        // lists built whole (`mastik_core::item::keyed_by_position`).
         Operation::SetFills {
             id: artboard,
             fills: keyed_by_position([Fill {

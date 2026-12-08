@@ -1131,9 +1131,9 @@ mod memo_tests {
         let mut resources = Resources::new();
         let mut painter =
             CpuPainter::new(&images, &mut ctx, None, Affine::IDENTITY, &mut resources);
-        let glass = mastik_core::keyed_by_position([Effect::new(mastik_core::EffectKind::Glass(
-            mastik_core::Glass::default(),
-        ))]);
+        let glass = mastik_core::item::keyed_by_position([Effect::new(
+            mastik_core::EffectKind::Glass(mastik_core::Glass::default()),
+        )]);
         let card = Rect::new(0.0, 0.0, 100.0, 100.0);
         painter.push_glass_layer(
             Affine::IDENTITY,
@@ -1151,7 +1151,7 @@ mod memo_tests {
             2 * top,
             "the glass buffer is double height"
         );
-        let shadow = mastik_core::keyed_by_position([Effect::new(
+        let shadow = mastik_core::item::keyed_by_position([Effect::new(
             mastik_core::EffectKind::DropShadow(mastik_core::effect::Shadow::default()),
         )]);
         let escape = mastik_core::effect::buffer_escape(&shadow);

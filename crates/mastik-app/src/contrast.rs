@@ -1799,7 +1799,7 @@ mod tests {
     }
 
     fn solid(r: u8, g: u8, b: u8) -> Vec<mastik_core::Keyed<Fill>> {
-        mastik_core::keyed_by_position([Fill {
+        mastik_core::item::keyed_by_position([Fill {
             brush: Brush::Solid(Color::from_rgba8(r, g, b, 255)).into(),
             visible: true,
         }])
@@ -2345,7 +2345,7 @@ mod tests {
         let mut f = fixture(&ctx);
         let bar = f.app.session.ids.mint();
         let shadow = |color| {
-            mastik_core::keyed_by_position([mastik_core::Effect {
+            mastik_core::item::keyed_by_position([mastik_core::Effect {
                 kind: mastik_core::EffectKind::DropShadow(mastik_core::Shadow {
                     offset: mastik_core::kurbo::Vec2::new(0.0, 30.0),
                     blur: 20.0,

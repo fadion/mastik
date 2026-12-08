@@ -130,7 +130,7 @@ fn render_peak(rows: usize, weight: usize) -> (usize, Vec<u8>) {
     });
     ops.push(Operation::SetExports {
         id: badge,
-        exports: mastik_core::keyed_by_position([ExportSpec {
+        exports: mastik_core::item::keyed_by_position([ExportSpec {
             per_row: Some(PerRow {
                 rows_as: RowsAs::Pages,
                 ..PerRow::new(table)

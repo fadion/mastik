@@ -11,7 +11,7 @@ use mastik_core::prototype::{
 };
 use mastik_core::{
     Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 use mastik_export::code::{CodeExport, Target};
 

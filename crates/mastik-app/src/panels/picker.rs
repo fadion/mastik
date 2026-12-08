@@ -2527,7 +2527,7 @@ mod tests {
             },
             Operation::SetFills {
                 id: a,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: Brush::Gradient(ramp.into()).into(),
                     visible: true,
                 }]),
@@ -2586,7 +2586,7 @@ mod tests {
             });
             ops.push(Operation::SetStrokes {
                 id,
-                strokes: mastik_core::keyed_by_position([Stroke::default()]),
+                strokes: mastik_core::item::keyed_by_position([Stroke::default()]),
             });
         }
         doc.apply(&Transaction(ops)).expect("build");
@@ -2779,7 +2779,7 @@ mod pointer_slot_tests {
         app.session
             .try_commit(Transaction(vec![Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: Brush::Solid(Color::WHITE).into(),
                     visible: true,
                 }]),
@@ -2947,7 +2947,7 @@ mod mixed_hex_tests {
         };
         let paint = |id, c: Color| Operation::SetFills {
             id,
-            fills: mastik_core::keyed_by_position([Fill {
+            fills: mastik_core::item::keyed_by_position([Fill {
                 brush: Brush::Solid(c).into(),
                 visible: true,
             }]),
@@ -3119,7 +3119,7 @@ mod mixed_hex_tests {
         let grey = Color::new([0.5, 0.5, 0.5, 1.0]);
         app.session.commit(Transaction(vec![Operation::SetFills {
             id: a,
-            fills: mastik_core::keyed_by_position([Fill {
+            fills: mastik_core::item::keyed_by_position([Fill {
                 brush: Brush::Solid(grey).into(),
                 visible: true,
             }]),
@@ -3300,7 +3300,7 @@ mod mixed_hex_tests {
         app.session
             .try_commit(Transaction(vec![Operation::SetFills {
                 id: b,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: Brush::Gradient(ramp.into()).into(),
                     visible: true,
                 }]),
@@ -3472,7 +3472,7 @@ mod mixed_hex_tests {
             app.prefs.colour_format = Format::Rgb.key().into();
             app.session.commit(Transaction(vec![Operation::SetFills {
                 id: a,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: Brush::Solid(Color::from_rgba8(r, 122, 26, 255)).into(),
                     visible: true,
                 }]),
@@ -3688,7 +3688,7 @@ mod radial_centre_tests {
             },
             Operation::SetFills {
                 id: a,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: brush.into(),
                     visible: true,
                 }]),
@@ -4145,11 +4145,17 @@ mod grid_orphan_tests {
             ),
             Operation::SetLayoutGrids {
                 id: a,
-                grids: mastik_core::keyed_by_position([grid(5, Color::new([1.0, 0.0, 0.0, 1.0]))]),
+                grids: mastik_core::item::keyed_by_position([grid(
+                    5,
+                    Color::new([1.0, 0.0, 0.0, 1.0]),
+                )]),
             },
             Operation::SetLayoutGrids {
                 id: b,
-                grids: mastik_core::keyed_by_position([grid(10, Color::new([0.0, 0.0, 1.0, 1.0]))]),
+                grids: mastik_core::item::keyed_by_position([grid(
+                    10,
+                    Color::new([0.0, 0.0, 1.0, 1.0]),
+                )]),
             },
         ]))
         .expect("build");
@@ -4306,7 +4312,7 @@ mod grid_orphan_tests {
             .doc
             .apply(&Transaction(vec![Operation::SetFills {
                 id: a,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: Brush::Solid(red).into(),
                     visible: true,
                 }]),
@@ -4810,7 +4816,7 @@ mod oklch_tests {
             },
             Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: Brush::Solid(Color::WHITE).into(),
                     visible: true,
                 }]),

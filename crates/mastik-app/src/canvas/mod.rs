@@ -7077,14 +7077,14 @@ mod headless_app_tests {
             .try_commit(Transaction(vec![
                 Operation::SetFills {
                     id: a,
-                    fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                    fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                         brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::WHITE).into(),
                         visible: true,
                     }]),
                 },
                 Operation::SetStrokes {
                     id: a,
-                    strokes: mastik_core::keyed_by_position([
+                    strokes: mastik_core::item::keyed_by_position([
                         mastik_core::Stroke {
                             width: 2.0,
                             ..Default::default()
@@ -7133,7 +7133,7 @@ mod headless_app_tests {
         app.session
             .try_commit(Transaction(vec![Operation::SetFills {
                 id: a,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::WHITE).into(),
                     visible: true,
                 }]),
@@ -8030,7 +8030,7 @@ mod locked_picture_tests {
             },
             Operation::SetFills {
                 id: rect,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: image_brush(mastik_core::ImageId("a-photo".into())).into(),
                     visible: true,
                 }]),
@@ -10539,7 +10539,7 @@ mod join_and_grid_snap_tests {
             },
             Operation::SetLayoutGrids {
                 id: frame,
-                grids: mastik_core::keyed_by_position([grid]),
+                grids: mastik_core::item::keyed_by_position([grid]),
             },
         ])));
         app.switches.layout_grids = true;
@@ -10574,7 +10574,7 @@ mod join_and_grid_snap_tests {
             },
             Operation::SetLayoutGrids {
                 id: turned,
-                grids: mastik_core::keyed_by_position([grid]),
+                grids: mastik_core::item::keyed_by_position([grid]),
             },
         ])));
         let ys = app.snapping(&[frame]).guides.y;
@@ -10621,7 +10621,7 @@ mod join_and_grid_snap_tests {
             },
             Operation::SetLayoutGrids {
                 id: frame,
-                grids: mastik_core::keyed_by_position([grid]),
+                grids: mastik_core::item::keyed_by_position([grid]),
             },
             Operation::AddMode {
                 collection: mastik_core::variable::CollectionId::FIRST,

@@ -224,7 +224,7 @@ pub fn buffer_box_within(
 mod tests {
     use super::*;
     use mastik_core::effect::{BlurRamp, Shadow, buffer_escape, deviation};
-    use mastik_core::keyed_by_position;
+    use mastik_core::item::keyed_by_position;
     use mastik_core::peniko::Color;
 
     /// The buffer shrinks by the factor the deviation overshoots by, so σ in

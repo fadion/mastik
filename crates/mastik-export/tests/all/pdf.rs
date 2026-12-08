@@ -4,7 +4,7 @@ use crate::common;
 use mastik_core::kurbo::Vec2;
 use mastik_core::{
     Effect, EffectKind, ExportText, FeatureSetting, Operation, Resolved, Shadow, Tag, TextStyle,
-    Transaction, keyed_by_position,
+    Transaction, item::keyed_by_position,
 };
 use mastik_export::pdf::{approximated, pdf_of, pdf_pages};
 

@@ -860,7 +860,7 @@ fn scratch(
     for id in &made {
         ops.push(Operation::SetFills {
             id: *id,
-            fills: mastik_core::keyed_by_position([fill.clone()]),
+            fills: mastik_core::item::keyed_by_position([fill.clone()]),
         });
     }
     // A scratch document of fresh nodes cannot refuse its own creation.

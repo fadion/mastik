@@ -10,7 +10,7 @@ use mastik_core::live_brush::{self, BrushLink};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Brush, Document, Fill, GeometryPatch, IdSource, NodeId, NodeKind, Operation, Resolved, Stroke,
-    Transaction, keyed_by_position,
+    Transaction, item::keyed_by_position,
 };
 
 const GREEN: Color = Color::from_rgb8(0x40, 0xa0, 0x60);

@@ -104,7 +104,7 @@ fn fixture(rows: &[[&str; 3]]) -> Fixture {
         },
         Operation::SetFills {
             id: photo,
-            fills: mastik_core::keyed_by_position([Fill {
+            fills: mastik_core::item::keyed_by_position([Fill {
                 brush: mastik_core::image::image_brush(mastik_core::ImageId("seal".into())).into(),
                 visible: true,
             }]),
@@ -150,7 +150,7 @@ fn set_exports(f: &mut Fixture, spec: ExportSpec) {
     f.doc
         .apply(&Transaction(vec![Operation::SetExports {
             id: f.frame,
-            exports: mastik_core::keyed_by_position([spec]),
+            exports: mastik_core::item::keyed_by_position([spec]),
         }]))
         .expect("the exports");
     f.res = Resolved::rebuild(&f.doc);

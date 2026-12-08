@@ -7,7 +7,7 @@ use mastik_core::live_brush::BrushLink;
 use mastik_core::peniko::Color;
 use mastik_core::{
     Brush, Document, Fill, IdSource, NodeKind, Operation, Resolved, Stroke, Transaction,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 
 /// The SVG of the brushed path alone carries the brush's green, drawn along it,

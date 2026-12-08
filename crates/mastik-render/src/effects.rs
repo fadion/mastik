@@ -1634,7 +1634,7 @@ fn rim_pixel(
 mod tests {
     use super::*;
     use mastik_core::effect::Shadow;
-    use mastik_core::keyed_by_position;
+    use mastik_core::item::keyed_by_position;
     use mastik_core::peniko::Color;
 
     fn solid(w: usize, h: usize, rgba: [u8; 4]) -> Vec<u8> {

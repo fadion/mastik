@@ -447,7 +447,7 @@ mod tests {
             },
             Operation::SetFills {
                 id: rect,
-                fills: crate::keyed_by_position([crate::Fill {
+                fills: crate::item::keyed_by_position([crate::Fill {
                     brush: Brush::Image(crate::ImageBrush {
                         image: old,
                         sampler: Default::default(),

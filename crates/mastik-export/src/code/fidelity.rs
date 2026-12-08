@@ -843,7 +843,7 @@ mod tests {
     use super::*;
     use mastik_core::kurbo::{Affine, Size};
     use mastik_core::peniko::Color;
-    use mastik_core::{Brush, Fill, IdSource, Operation, Transaction, keyed_by_position};
+    use mastik_core::{Brush, Fill, IdSource, Operation, Transaction, item::keyed_by_position};
 
     /// Two filled 40×40 rects, "Left" at x 0 and "Right" over it at x 30.
     fn two_rects() -> (Document, Resolved, [NodeId; 2]) {

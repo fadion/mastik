@@ -6,7 +6,7 @@ use mastik_core::pattern::{PatternLayout, PatternPaint};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 
 fn rect(w: f64, h: f64) -> NodeKind {

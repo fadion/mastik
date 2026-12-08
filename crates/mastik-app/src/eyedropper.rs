@@ -842,7 +842,7 @@ mod tests {
         };
         let paint = |id, c: Color| Operation::SetFills {
             id,
-            fills: mastik_core::keyed_by_position([Fill {
+            fills: mastik_core::item::keyed_by_position([Fill {
                 brush: Brush::Solid(c).into(),
                 visible: true,
             }]),
@@ -1098,7 +1098,7 @@ mod tests {
             .doc
             .apply(&Transaction(vec![Operation::SetFills {
                 id: b,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: Brush::Solid(Color::from_rgba8(0, 255, 0, 255)).into(),
                     visible: true,
                 }]),
@@ -1726,7 +1726,7 @@ mod tests {
             },
             Operation::SetFills {
                 id: b,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: mastik_core::BrushSource::Bound { var, alpha: 1.0 },
                     visible: true,
                 }]),
@@ -1786,7 +1786,7 @@ mod tests {
             },
             Operation::SetFills {
                 id: b,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: mastik_core::BrushSource::Bound { var, alpha: 1.0 },
                     visible: true,
                 }]),

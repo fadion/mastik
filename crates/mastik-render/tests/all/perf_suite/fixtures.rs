@@ -11,7 +11,7 @@ use mastik_core::peniko::Color;
 use mastik_core::{
     Document, Effect, EffectKind, Fill, IdSource, NodeId, NodeKind, Operation, Shadow, Stroke,
     TextSizing, TextStyle, Transaction, build::subtree_nodes, document::remap_subtree,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 use std::collections::HashMap;
 

@@ -6,7 +6,7 @@ use mastik_core::motion::read as timelines;
 use mastik_core::motion::{Drive, Ease, Key, Property, Repeat, Timeline, Track, Value};
 use mastik_core::prototype::Easing;
 use mastik_core::{
-    Document, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction, keyed_by_position,
+    Document, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction, item::keyed_by_position,
 };
 
 fn frame(id: NodeId, parent: NodeId, w: f64, at: (f64, f64), name: &str) -> Operation {

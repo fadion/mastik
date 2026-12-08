@@ -6,7 +6,8 @@ use mastik_core::kurbo::{Affine, BezPath, Size};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Brush, Document, ExportFormat, ExportScale, ExportSpec, Fill, IdSource, NodeId, NodeKind,
-    Operation, Resolved, Stroke, SvgColour, SvgStrokes, SvgView, Transaction, keyed_by_position,
+    Operation, Resolved, Stroke, SvgColour, SvgStrokes, SvgView, Transaction,
+    item::keyed_by_position,
 };
 use mastik_export::svg::svg_spec;
 

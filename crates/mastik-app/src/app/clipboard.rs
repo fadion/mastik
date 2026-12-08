@@ -1465,7 +1465,7 @@ mod copy_as_png_tests {
         .expect("build");
         doc.apply(&Transaction(vec![Operation::SetFills {
             id: rect,
-            fills: mastik_core::keyed_by_position([Fill {
+            fills: mastik_core::item::keyed_by_position([Fill {
                 brush: Brush::Solid(Color::from_rgba8(200, 40, 60, 255)).into(),
                 visible: true,
             }]),
@@ -1634,7 +1634,7 @@ mod paste_properties_report_tests {
     use mastik_core::style::{Style, StyleValue};
     use mastik_core::{
         BrushSource, Cell, Document, Fill, IdSource, Mode, NodeId, NodeKind, Operation, Stroke,
-        Transaction, VarId, VarKind, Variable, keyed_by_position,
+        Transaction, VarId, VarKind, Variable, item::keyed_by_position,
     };
 
     fn rect(id: NodeId, parent: NodeId) -> Operation {
@@ -1697,7 +1697,7 @@ mod paste_properties_report_tests {
             },
         };
         let stroke = |width_var| {
-            mastik_core::keyed_by_position([mastik_core::Stroke {
+            mastik_core::item::keyed_by_position([mastik_core::Stroke {
                 width: 2.0,
                 width_var,
                 ..Default::default()
@@ -2036,7 +2036,7 @@ mod clipboard_crossing_tests {
             },
             Operation::SetFills {
                 id: rect,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: image_brush(id.clone()).into(),
                     visible: true,
                 }]),

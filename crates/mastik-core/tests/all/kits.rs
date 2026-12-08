@@ -1759,7 +1759,7 @@ fn picture(
 /// picture"*.
 #[test]
 fn an_update_brings_the_pictures_it_introduces() {
-    use mastik_core::keyed_by_position;
+    use mastik_core::item::keyed_by_position;
     let mut k = kit();
     let (mut d, mut ids) = consumer();
     let inst = insert(&mut d, &mut ids, &k, k.icon);

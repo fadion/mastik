@@ -2043,7 +2043,7 @@ mod tests {
         let (mut engine, mut docs) = (Engine::default(), One::new());
         open(&mut engine, &mut docs, 1);
         let id = rect_at(&mut engine, &mut docs, "Stroked", 10.0, 10.0);
-        let strokes = mastik_core::keyed_by_position([mastik_core::Stroke {
+        let strokes = mastik_core::item::keyed_by_position([mastik_core::Stroke {
             width: 3.0,
             ..Default::default()
         }]);
@@ -2394,7 +2394,7 @@ mod tests {
     fn a_read_past_the_budget_is_refused_through_the_call() {
         let (mut engine, mut docs) = (Engine::default(), One::new());
         open(&mut engine, &mut docs, 1);
-        let fills = mastik_core::keyed_by_position([mastik_core::Fill {
+        let fills = mastik_core::item::keyed_by_position([mastik_core::Fill {
             brush: mastik_core::peniko::Color::from_rgba8(1, 2, 3, 255).into(),
             visible: true,
         }]);

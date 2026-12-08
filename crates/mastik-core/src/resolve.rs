@@ -2374,7 +2374,7 @@ mod measurable_bounds_tests {
         );
         doc.apply(&Transaction(vec![Operation::SetEffects {
             id: node,
-            effects: crate::keyed_by_position([crate::effect::Effect::new(
+            effects: crate::item::keyed_by_position([crate::effect::Effect::new(
                 crate::effect::EffectKind::layer_blur(10.0),
             )]),
         }]))
@@ -2408,7 +2408,7 @@ mod measurable_bounds_tests {
         );
         doc.apply(&Transaction(vec![Operation::SetEffects {
             id: plain,
-            effects: crate::keyed_by_position([crate::effect::Effect::new(
+            effects: crate::item::keyed_by_position([crate::effect::Effect::new(
                 crate::effect::EffectKind::layer_blur(10.0),
             )]),
         }]))
@@ -2435,7 +2435,7 @@ mod measurable_bounds_tests {
     #[test]
     fn a_blur_whose_square_overflows_still_reports_the_ink_it_covers() {
         let blur = |radius| {
-            crate::keyed_by_position([crate::effect::Effect::new(
+            crate::item::keyed_by_position([crate::effect::Effect::new(
                 crate::effect::EffectKind::layer_blur(radius),
             )])
         };

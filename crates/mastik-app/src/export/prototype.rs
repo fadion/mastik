@@ -396,7 +396,7 @@ mod tests {
             },
             Operation::SetFills {
                 id: rect,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: mastik_core::image::image_brush(old.clone()).into(),
                     visible: true,
                 }]),

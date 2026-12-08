@@ -1282,7 +1282,7 @@ mod canvas_tests {
             },
             Operation::SetFills {
                 id: rect,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: brush.into(),
                     visible: true,
                 }]),
@@ -1736,7 +1736,7 @@ mod canvas_tests {
         app.doc_now.picker = None;
         app.session.commit(Transaction(vec![Operation::SetEffects {
             id,
-            effects: mastik_core::keyed_by_position([Effect::new(
+            effects: mastik_core::item::keyed_by_position([Effect::new(
                 mastik_core::EffectKind::BackgroundBlur {
                     radius: 24.0,
                     ramp: Some(mastik_core::BlurRamp::down(0.0)),
@@ -1777,7 +1777,7 @@ mod canvas_tests {
         app.doc_now.picker = None;
         app.session.commit(Transaction(vec![Operation::SetEffects {
             id,
-            effects: mastik_core::keyed_by_position([Effect::new(
+            effects: mastik_core::item::keyed_by_position([Effect::new(
                 mastik_core::EffectKind::BackgroundBlur {
                     radius: 24.0,
                     ramp: Some(mastik_core::BlurRamp::down(0.0)),
@@ -1828,7 +1828,7 @@ mod canvas_tests {
         app.doc_now.picker = None;
         app.session.commit(Transaction(vec![Operation::SetEffects {
             id,
-            effects: mastik_core::keyed_by_position([Effect::new(
+            effects: mastik_core::item::keyed_by_position([Effect::new(
                 mastik_core::EffectKind::DropShadow(mastik_core::Shadow {
                     offset: Vec2::new(10.0, 20.0),
                     ..Default::default()
@@ -1889,7 +1889,7 @@ mod canvas_tests {
         let (mut app, id) = app_with_a_shadow(&ctx);
         app.session.commit(Transaction(vec![Operation::SetEffects {
             id,
-            effects: mastik_core::keyed_by_position([Effect::new(
+            effects: mastik_core::item::keyed_by_position([Effect::new(
                 mastik_core::EffectKind::DropShadow(mastik_core::Shadow {
                     offset: Vec2::new(4.5, 0.5),
                     ..Default::default()
@@ -1943,7 +1943,7 @@ mod canvas_tests {
         let (mut app, id) = app_with_a_shadow(&ctx);
         app.session.commit(Transaction(vec![Operation::SetEffects {
             id,
-            effects: mastik_core::keyed_by_position([Effect::new(
+            effects: mastik_core::item::keyed_by_position([Effect::new(
                 mastik_core::EffectKind::DropShadow(mastik_core::Shadow {
                     offset: Vec2::new(9_995.0, 0.0),
                     ..Default::default()
@@ -2057,7 +2057,7 @@ mod canvas_tests {
             },
             Operation::SetFills {
                 id: rect,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: Brush::Pattern(mastik_core::pattern::PatternPaint::new(source)).into(),
                     visible: true,
                 }]),

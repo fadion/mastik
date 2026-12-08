@@ -732,7 +732,7 @@ pub fn scratch(
     to: crate::kurbo::Affine,
 ) -> Option<(crate::Document, crate::NodeId)> {
     use crate::node::NodeKind;
-    use crate::{Brush, Fill, Operation, keyed_by_position};
+    use crate::{Brush, Fill, Operation, item::keyed_by_position};
     let root = ids.mint();
     let mut scratch = crate::Document::new(root);
     let page = scratch.first_page();

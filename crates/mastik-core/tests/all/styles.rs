@@ -662,7 +662,7 @@ fn an_effects_style_binding_a_number_its_kind_lacks_is_refused() {
             style: Style {
                 id,
                 name: "Soft".into(),
-                value: StyleValue::Effects(mastik_core::keyed_by_position([blur])),
+                value: StyleValue::Effects(mastik_core::item::keyed_by_position([blur])),
                 origin: None,
                 forked: None,
                 description: String::new(),

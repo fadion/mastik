@@ -456,7 +456,7 @@ mod tests {
             },
             Operation::SetFills {
                 id: photo,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: mastik_core::image::image_brush(mastik_core::ImageId("seal".into()))
                         .into(),
                     visible: true,
@@ -474,7 +474,7 @@ mod tests {
             },
             Operation::SetExports {
                 id: frame,
-                exports: mastik_core::keyed_by_position([1.0, 2.0].map(|scale| ExportSpec {
+                exports: mastik_core::item::keyed_by_position([1.0, 2.0].map(|scale| ExportSpec {
                     per_row: Some(PerRow::new(table)),
                     ..ExportSpec::new(ExportFormat::Png, ExportScale::Times(scale))
                 })),

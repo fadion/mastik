@@ -561,7 +561,7 @@ mod tests {
             color: mastik_core::peniko::Color::BLACK,
             blend: BlendMode::Normal,
         }));
-        let stack = mastik_core::keyed_by_position([dim, shadow]);
+        let stack = mastik_core::item::keyed_by_position([dim, shadow]);
         let cut = detail_effects(std::borrow::Cow::Owned(stack), Affine::scale(0.2));
         assert_eq!(cut.len(), 1, "the 0.8 px shadow is cut");
         assert!(

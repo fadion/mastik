@@ -15,7 +15,7 @@ use mastik_core::pattern::users;
 use mastik_core::peniko::Color;
 use mastik_core::{
     Brush, Document, Effect, EffectKind, Fill, IdSource, NodeKind, Operation, Resolved, Shadow,
-    Stroke, Transaction, keyed_by_position,
+    Stroke, Transaction, item::keyed_by_position,
 };
 use mastik_render::gpu::{Region, copy_regions, copy_shifted};
 use mastik_render::{ImageStore, RenderOverrides, VelloGpuRenderer, Viewport};

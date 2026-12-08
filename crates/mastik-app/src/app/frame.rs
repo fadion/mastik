@@ -1020,20 +1020,20 @@ mod context_menu_rule_tests {
             .try_commit(Transaction(vec![
                 Operation::SetStrokes {
                     id,
-                    strokes: mastik_core::keyed_by_position([Stroke {
+                    strokes: mastik_core::item::keyed_by_position([Stroke {
                         width: 2.0,
                         ..Default::default()
                     }]),
                 },
                 Operation::SetEffects {
                     id,
-                    effects: mastik_core::keyed_by_position([mastik_core::Effect::new(
+                    effects: mastik_core::item::keyed_by_position([mastik_core::Effect::new(
                         mastik_core::EffectKind::DropShadow(Default::default()),
                     )]),
                 },
                 Operation::SetExports {
                     id,
-                    exports: mastik_core::keyed_by_position([mastik_core::ExportSpec::new(
+                    exports: mastik_core::item::keyed_by_position([mastik_core::ExportSpec::new(
                         mastik_core::ExportFormat::Png,
                         mastik_core::ExportScale::Times(1.0),
                     )]),
@@ -1369,7 +1369,7 @@ mod context_menu_rule_tests {
             },
             Operation::SetStrokes {
                 id,
-                strokes: mastik_core::keyed_by_position([Stroke {
+                strokes: mastik_core::item::keyed_by_position([Stroke {
                     width: 2.0,
                     ..Default::default()
                 }]),

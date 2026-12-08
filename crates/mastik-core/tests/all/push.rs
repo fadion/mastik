@@ -11,7 +11,7 @@ use mastik_core::reset;
 use mastik_core::variant::{PropKind, Property};
 use mastik_core::{
     Document, Fill, IdSource, Keyed, NodeId, NodeKind, Operation, Placement, TextSizing, TextStyle,
-    Transaction, io, keyed_by_position, swap,
+    Transaction, io, item::keyed_by_position, swap,
 };
 
 fn solid(r: u8) -> Brush {

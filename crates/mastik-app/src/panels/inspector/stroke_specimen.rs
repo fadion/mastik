@@ -282,11 +282,11 @@ fn draw(
         node(line, 1),
         Operation::SetStrokes {
             id: ghost,
-            strokes: mastik_core::keyed_by_position([dotted]),
+            strokes: mastik_core::item::keyed_by_position([dotted]),
         },
         Operation::SetStrokes {
             id: line,
-            strokes: mastik_core::keyed_by_position([inked]),
+            strokes: mastik_core::item::keyed_by_position([inked]),
         },
     ]);
     if doc.apply(&tx).is_err() {
@@ -556,7 +556,7 @@ mod popover_tests {
             },
             Operation::SetStrokes {
                 id,
-                strokes: mastik_core::keyed_by_position([stroke]),
+                strokes: mastik_core::item::keyed_by_position([stroke]),
             },
         ]))
         .expect("a stroked layer");

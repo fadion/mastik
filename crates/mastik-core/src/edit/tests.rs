@@ -169,21 +169,21 @@ fn repoint_image_moves_every_layer_onto_the_new_picture() {
     }
     ops.push(Operation::SetFills {
         id: a,
-        fills: crate::keyed_by_position([Fill {
+        fills: crate::item::keyed_by_position([Fill {
             brush: framed.into(),
             visible: true,
         }]),
     });
     ops.push(Operation::SetFills {
         id: b,
-        fills: crate::keyed_by_position([Fill {
+        fills: crate::item::keyed_by_position([Fill {
             brush: image_brush(other.clone()).into(),
             visible: true,
         }]),
     });
     ops.push(Operation::SetStrokes {
         id: b,
-        strokes: crate::keyed_by_position([Stroke {
+        strokes: crate::item::keyed_by_position([Stroke {
             brush: image_brush(old.clone()).into(),
             ..Stroke::default()
         }]),
@@ -248,7 +248,7 @@ fn repoint_image_leaves_a_kits_style_alone() {
     let mut doc = Document::new(ids.mint());
     let (old, new) = (crate::ImageId("old".into()), crate::ImageId("new".into()));
     let fills = || {
-        StyleValue::Fills(crate::keyed_by_position([crate::Fill {
+        StyleValue::Fills(crate::item::keyed_by_position([crate::Fill {
             brush: crate::image::image_brush(old.clone()).into(),
             visible: true,
         }]))
@@ -418,7 +418,7 @@ fn the_cropped_fill_is_the_first_visible_image() {
         visible: true,
     };
     let paint = |fills: Vec<Fill>| Paint {
-        fills: crate::keyed_by_position(fills),
+        fills: crate::item::keyed_by_position(fills),
         strokes: Vec::new(),
     };
     assert_eq!(
@@ -4089,7 +4089,7 @@ fn artboard_with_a_decorated_rect() -> (Document, Resolved, NodeId) {
         },
         Operation::SetStrokes {
             id: rect,
-            strokes: crate::keyed_by_position([Stroke {
+            strokes: crate::item::keyed_by_position([Stroke {
                 width: 2.0,
                 dashes: vec![0.0, 6.0],
                 dash_offset: 3.0,
@@ -4439,7 +4439,7 @@ fn a_frame_in_a_scaled_group_takes_its_contents_with_it_and_a_resize_does_not() 
             },
             Operation::SetStrokes {
                 id: rect,
-                strokes: crate::keyed_by_position([Stroke {
+                strokes: crate::item::keyed_by_position([Stroke {
                     width: 2.0,
                     ..Default::default()
                 }]),

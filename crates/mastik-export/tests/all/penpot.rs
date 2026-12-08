@@ -525,11 +525,11 @@ fn an_export_by_width_goes_out_as_a_multiplier_and_is_reported() {
         .apply(&mastik_core::Transaction(vec![
             mastik_core::Operation::SetExports {
                 id: screen,
-                exports: mastik_core::keyed_by_position([spec]),
+                exports: mastik_core::item::keyed_by_position([spec]),
             },
             mastik_core::Operation::SetEffects {
                 id: screen,
-                effects: mastik_core::keyed_by_position([shadow]),
+                effects: mastik_core::item::keyed_by_position([shadow]),
             },
         ]))
         .expect("set the screen's export and shadow");
@@ -566,7 +566,7 @@ fn a_progressive_blur_goes_out_even_at_its_larger_radius() {
         .apply(&mastik_core::Transaction(vec![
             mastik_core::Operation::SetEffects {
                 id: avatar,
-                effects: mastik_core::keyed_by_position([mastik_core::Effect::new(
+                effects: mastik_core::item::keyed_by_position([mastik_core::Effect::new(
                     mastik_core::EffectKind::BackgroundBlur {
                         radius: 4.0,
                         ramp: Some(mastik_core::BlurRamp::down(24.0)),
@@ -688,7 +688,7 @@ fn a_glass_goes_out_as_its_background_blur_and_is_reported() {
         .apply(&mastik_core::Transaction(vec![
             mastik_core::Operation::SetEffects {
                 id: glow,
-                effects: mastik_core::keyed_by_position([mastik_core::Effect::new(
+                effects: mastik_core::item::keyed_by_position([mastik_core::Effect::new(
                     mastik_core::EffectKind::Glass(mastik_core::Glass::default()),
                 )]),
             },
@@ -724,7 +724,7 @@ fn a_texture_is_left_out_and_reported() {
         .apply(&mastik_core::Transaction(vec![
             mastik_core::Operation::SetEffects {
                 id: glow,
-                effects: mastik_core::keyed_by_position([mastik_core::Effect::new(
+                effects: mastik_core::item::keyed_by_position([mastik_core::Effect::new(
                     mastik_core::EffectKind::Texture(mastik_core::noise::Texture::default()),
                 )]),
             },

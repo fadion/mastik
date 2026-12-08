@@ -459,7 +459,7 @@ impl MastikApp {
             .filter_map(|id| self.session.display_node(*id));
         let first = nodes.next()?.effects().to_vec();
         nodes
-            .all(|n| mastik_core::same_values(n.effects(), &first))
+            .all(|n| mastik_core::item::same_values(n.effects(), &first))
             .then_some(first)
     }
     /// Write one stack to every subject, as a single undo step.
@@ -1918,7 +1918,9 @@ mod effects_panel_tests {
                 app.session
                     .try_commit(Transaction(vec![Operation::SetEffects {
                         id,
-                        effects: mastik_core::keyed_by_position(kinds.into_iter().map(Effect::new)),
+                        effects: mastik_core::item::keyed_by_position(
+                            kinds.into_iter().map(Effect::new),
+                        ),
                     }]))
                     .expect("effects to draw");
             }
@@ -2588,7 +2590,7 @@ mod effects_panel_tests {
             .session
             .try_commit(Transaction(vec![Operation::SetFills {
                 id: card.id,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: red.clone().into(),
                     visible: true,
                 }]),
@@ -2958,7 +2960,7 @@ mod effects_multi_tests {
                 if !kinds.is_empty() {
                     doc.apply(&Transaction(vec![Operation::SetEffects {
                         id,
-                        effects: mastik_core::keyed_by_position(
+                        effects: mastik_core::item::keyed_by_position(
                             kinds.iter().cloned().map(Effect::new),
                         ),
                     }]))
@@ -3303,7 +3305,7 @@ mod effect_reorder_tests {
             },
             Operation::SetEffects {
                 id,
-                effects: mastik_core::keyed_by_position(
+                effects: mastik_core::item::keyed_by_position(
                     kinds[..3].iter().cloned().map(Effect::new),
                 ),
             },

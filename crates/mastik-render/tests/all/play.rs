@@ -8,7 +8,8 @@ use mastik_core::prototype::{
     Action, Direction, Easing, Reaction, Timing, Transition, TransitionKind, Trigger,
 };
 use mastik_core::{
-    Document, Fill, IdSource, Keyed, NodeId, NodeKind, Operation, Transaction, keyed_by_position,
+    Document, Fill, IdSource, Keyed, NodeId, NodeKind, Operation, Transaction,
+    item::keyed_by_position,
 };
 use mastik_play::{Input, Player, Start};
 use mastik_render::{ImageStore, VelloCpuRenderer};

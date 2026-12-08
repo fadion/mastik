@@ -18,7 +18,7 @@ use mastik_core::peniko::Color;
 use mastik_core::text::TextLayout;
 use mastik_core::{
     DirtySet, Document, Fill, GuideId, History, IdSource, Node, NodeId, NodeKind, OpError,
-    Operation, Paint, Pivot, Resolved, Transaction, geometry, keyed_by_position,
+    Operation, Paint, Pivot, Resolved, Transaction, geometry, item::keyed_by_position,
 };
 use mastik_render::{NodeOverride, RenderOverrides};
 use std::path::PathBuf;

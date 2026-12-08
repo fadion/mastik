@@ -620,7 +620,7 @@ mod tests {
     use super::*;
     use mastik_core::kurbo::{Affine, Size};
     use mastik_core::peniko::Color;
-    use mastik_core::{Brush, Fill, NodeKind, Operation, Transaction, keyed_by_position};
+    use mastik_core::{Brush, Fill, NodeKind, Operation, Transaction, item::keyed_by_position};
 
     /// A rectangle on the current page, painted red when `painted`, else drawing nothing.
     fn rect(app: &mut MastikApp, painted: bool) -> NodeId {

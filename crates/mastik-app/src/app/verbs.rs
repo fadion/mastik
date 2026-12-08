@@ -1976,7 +1976,7 @@ mod select_same_tests {
             let colour = if i == 2 { blue } else { red };
             ops.push(Operation::SetFills {
                 id: *id,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: mastik_core::Brush::Solid(colour).into(),
                     visible: true,
                 }]),

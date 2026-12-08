@@ -10,7 +10,7 @@ use mastik_core::variable::CollectionId;
 use mastik_core::{
     BrushSource, Cell, Document, Fill, IdSource, Mode, ModeId, NodeId, NodeKind, OpError,
     Operation, Placement, Resolved, Transaction, Value, VarId, VarKind, Variable,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 
 const WHITE: Color = Color::from_rgba8(255, 255, 255, 255);
@@ -1800,7 +1800,7 @@ fn incremental_update_equals_rebuild_over_random_variable_ops() {
                 // A stroke whose width is bound — its ink is the width's.
                 13 => Transaction(vec![Operation::SetStrokes {
                     id: rect,
-                    strokes: mastik_core::keyed_by_position([mastik_core::Stroke {
+                    strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
                         width: 0.0,
                         width_var: Some(number),
                         ..Default::default()
@@ -1814,7 +1814,7 @@ fn incremental_update_equals_rebuild_over_random_variable_ops() {
                     e.vars[mastik_core::EFFECT_BLUR] = Some(number);
                     Transaction(vec![Operation::SetEffects {
                         id: rect,
-                        effects: mastik_core::keyed_by_position([e]),
+                        effects: mastik_core::item::keyed_by_position([e]),
                     }])
                 }
                 // A variable rewritten whole, as a kit update writes one.

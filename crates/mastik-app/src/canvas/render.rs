@@ -1381,7 +1381,7 @@ mod redraw_tests {
         };
         let fill = |id, rgb: [u8; 3]| Operation::SetFills {
             id,
-            fills: mastik_core::keyed_by_position([mastik_core::Fill {
+            fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                 brush: mastik_core::Brush::Solid(Color::from_rgba8(rgb[0], rgb[1], rgb[2], 255))
                     .into(),
                 visible: true,
@@ -1459,7 +1459,7 @@ mod redraw_tests {
         session
             .try_commit(Transaction(vec![Operation::SetFills {
                 id: c,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: mastik_core::Brush::Pattern(mastik_core::pattern::PatternPaint::new(b))
                         .into(),
                     visible: true,
@@ -1624,7 +1624,7 @@ mod redraw_tests {
         };
         let solid = |id, rgb: [u8; 3]| Operation::SetFills {
             id,
-            fills: mastik_core::keyed_by_position([mastik_core::Fill {
+            fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                 brush: mastik_core::Brush::Solid(Color::from_rgba8(rgb[0], rgb[1], rgb[2], 255))
                     .into(),
                 visible: true,
@@ -1675,7 +1675,7 @@ mod redraw_tests {
             },
             Operation::SetFills {
                 id: bar,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: mastik_core::Brush::Solid(Color::from_rgba8(220, 20, 20, 255)).into(),
                     visible: true,
                 }]),
@@ -1690,7 +1690,7 @@ mod redraw_tests {
             },
             Operation::SetEffects {
                 id: glass,
-                effects: mastik_core::keyed_by_position([mastik_core::Effect::new(
+                effects: mastik_core::item::keyed_by_position([mastik_core::Effect::new(
                     mastik_core::EffectKind::background_blur(10.0),
                 )]),
             },
@@ -1735,7 +1735,7 @@ mod redraw_tests {
             },
             Operation::SetStrokes {
                 id: star,
-                strokes: mastik_core::keyed_by_position([mastik_core::Stroke {
+                strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
                     width: 10.0,
                     ..Default::default()
                 }]),
@@ -1752,7 +1752,7 @@ mod redraw_tests {
             id,
             transform: Affine::translate((x, y)),
         };
-        let shadow = mastik_core::keyed_by_position([mastik_core::Effect {
+        let shadow = mastik_core::item::keyed_by_position([mastik_core::Effect {
             kind: mastik_core::EffectKind::DropShadow(mastik_core::Shadow {
                 offset: Vec2::new(0.0, 12.0),
                 blur: 10.0,
@@ -1776,7 +1776,7 @@ mod redraw_tests {
                 "a recolour",
                 commit(vec![Operation::SetFills {
                     id: c,
-                    fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                    fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                         brush: mastik_core::Brush::Solid(Color::from_rgba8(250, 200, 0, 255))
                             .into(),
                         visible: true,
@@ -1844,7 +1844,7 @@ mod redraw_tests {
                     },
                     Operation::SetFills {
                         id: fresh,
-                        fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                        fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                             brush: mastik_core::Brush::Solid(Color::BLACK).into(),
                             visible: true,
                         }]),
@@ -1904,7 +1904,7 @@ mod redraw_tests {
                     },
                     Operation::SetFills {
                         id: fresh,
-                        fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                        fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                             brush: mastik_core::BrushSource::Bound {
                                 var: tint,
                                 alpha: 1.0,

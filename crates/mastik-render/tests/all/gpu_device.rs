@@ -17,7 +17,7 @@ use mastik_core::Brush;
 use mastik_core::kurbo::{Rect, RoundedRectRadii, Size};
 use mastik_core::peniko::Color;
 use mastik_core::{
-    Document, Fill, IdSource, NodeKind, Operation, Resolved, Transaction, keyed_by_position,
+    Document, Fill, IdSource, NodeKind, Operation, Resolved, Transaction, item::keyed_by_position,
 };
 use mastik_render::{RenderOverrides, VelloGpuRenderer, Viewport};
 

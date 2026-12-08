@@ -642,7 +642,7 @@ mod leak {
                 app.session
                     .try_commit(Transaction(vec![Operation::SetExports {
                         id: rect,
-                        exports: mastik_core::keyed_by_position([png]),
+                        exports: mastik_core::item::keyed_by_position([png]),
                     }]))
                     .expect("an export on the rect");
                 // Folded while the layer exported nothing, the card stays so

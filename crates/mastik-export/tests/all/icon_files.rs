@@ -6,7 +6,7 @@ use mastik_core::kurbo::{Affine, Size};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Brush, Document, ExportBackground, ExportFormat, ExportScale, ExportSpec, Fill, IdSource,
-    NodeId, NodeKind, Operation, Resolved, Transaction, keyed_by_position,
+    NodeId, NodeKind, Operation, Resolved, Transaction, item::keyed_by_position,
 };
 use mastik_export::icon;
 

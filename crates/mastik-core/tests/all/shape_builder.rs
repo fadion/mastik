@@ -8,7 +8,7 @@ use mastik_core::peniko::Color;
 use mastik_core::shape_builder::{self, Arrangement, Refusal};
 use mastik_core::{
     Brush, Document, Fill, History, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 
 const BLUE: Color = Color::from_rgb8(0x6d, 0x8c, 0xd9);

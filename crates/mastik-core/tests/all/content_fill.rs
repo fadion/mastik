@@ -1167,7 +1167,7 @@ fn an_avatar_over_a_credited_photo_drops_the_credit() {
         },
         Operation::SetFills {
             id: shape,
-            fills: mastik_core::keyed_by_position([mastik_core::Fill {
+            fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                 brush: mastik_core::image::image_brush(photo).into(),
                 visible: true,
             }]),
@@ -1262,7 +1262,7 @@ fn hidden_bound_and_locked_layers_are_passed_over() {
         },
         Operation::SetFills {
             id: pictured,
-            fills: mastik_core::keyed_by_position([mastik_core::Fill {
+            fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                 brush: mastik_core::image::image_brush(photo).into(),
                 visible: true,
             }]),

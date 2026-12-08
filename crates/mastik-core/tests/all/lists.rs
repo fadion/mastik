@@ -873,7 +873,7 @@ fn renaming_a_variant_property_keeps_a_per_row_pick_on_it() {
         per_row: Some(per_row),
         ..ExportSpec::new(Default::default(), Default::default())
     };
-    let exports = mastik_core::keyed_by_position([spec]);
+    let exports = mastik_core::item::keyed_by_position([spec]);
     let tx = Transaction(vec![Operation::SetExports { id: frame, exports }]);
     commit(&mut h, &mut doc, &mut ids, tx);
     let picks = |doc: &Document| {

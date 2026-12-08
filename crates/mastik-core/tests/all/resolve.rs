@@ -6,7 +6,7 @@ use mastik_core::kurbo::{Affine, Point, Rect, RoundedRectRadii, Size};
 use mastik_core::{
     Document, Effect, EffectKind, GeometryPatch, History, IdSource, NodeId, NodeKind, Operation,
     Resolved, Shadow, TextSizing, TextStyle, Transaction, hit_test, is_effectively_locked,
-    keyed_by_position, nodes_in_view,
+    item::keyed_by_position, nodes_in_view,
 };
 
 fn rect(w: f64, h: f64) -> NodeKind {

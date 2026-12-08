@@ -608,14 +608,14 @@ fn with_a_rect(ctx: &egui::Context) -> MastikApp {
             },
             Operation::SetStrokes {
                 id,
-                strokes: mastik_core::keyed_by_position([mastik_core::Stroke {
+                strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
                     width: 2.0,
                     ..Default::default()
                 }]),
             },
             Operation::SetEffects {
                 id,
-                effects: mastik_core::keyed_by_position([mastik_core::Effect::new(
+                effects: mastik_core::item::keyed_by_position([mastik_core::Effect::new(
                     mastik_core::EffectKind::DropShadow(Default::default()),
                 )]),
             },
@@ -648,7 +648,7 @@ fn with_a_line(ctx: &egui::Context) -> MastikApp {
             },
             Operation::SetStrokes {
                 id,
-                strokes: mastik_core::keyed_by_position([mastik_core::Stroke {
+                strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
                     width: 2.0,
                     end: mastik_core::Marker::Arrow,
                     ..Default::default()
@@ -1725,7 +1725,7 @@ fn sweep_on(theme: Theme) {
         };
         assert!(a.session.commit(Transaction(vec![Operation::SetExports {
             id,
-            exports: mastik_core::keyed_by_position([spec]),
+            exports: mastik_core::item::keyed_by_position([spec]),
         }])));
         a.collapsed_panels.remove(&FoldKey::Card(Card::Export));
         a.popovers.export_row = Some(0);
@@ -1824,7 +1824,7 @@ fn sweep_on(theme: Theme) {
         app.session
             .try_commit(Transaction(vec![Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: mastik_core::image::image_brush(mastik_core::ImageId("a-photo".into()))
                         .into(),
                     visible: true,
@@ -1942,7 +1942,7 @@ fn sweep_on(theme: Theme) {
         );
         assert!(a.session.commit(Transaction(vec![Operation::SetExports {
             id,
-            exports: mastik_core::keyed_by_position([ico]),
+            exports: mastik_core::item::keyed_by_position([ico]),
         }])));
         a.collapsed_panels.remove(&FoldKey::Card(Card::Export));
         a.popovers.export_row = Some(0);
@@ -2018,7 +2018,7 @@ fn sweep_on(theme: Theme) {
         // A colour a hair from the rect's fill, so a group shows unfolded.
         let id = a.session.selection.ids()[0];
         let fill = |r, g, b| {
-            mastik_core::keyed_by_position([mastik_core::Fill {
+            mastik_core::item::keyed_by_position([mastik_core::Fill {
                 brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgb8(r, g, b))
                     .into(),
                 visible: true,
@@ -2260,7 +2260,7 @@ fn sweep_on(theme: Theme) {
         let id = a.session.doc.get(page).unwrap().children()[0];
         assert!(a.session.commit(Transaction(vec![Operation::SetFills {
             id,
-            fills: mastik_core::keyed_by_position([mastik_core::Fill {
+            fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                 brush: mastik_core::image::image_brush(mastik_core::ImageId("audit".into())).into(),
                 visible: true,
             }]),
@@ -2289,7 +2289,7 @@ fn sweep_on(theme: Theme) {
             },
             Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: mastik_core::image::image_brush(picture.clone()).into(),
                     visible: true,
                 }]),
@@ -2341,7 +2341,7 @@ fn sweep_on(theme: Theme) {
         let first = a.session.doc.first_page();
         let box_id = a.session.doc.get(first).unwrap().children()[0];
         let twin = a.session.ids.mint();
-        let fill = mastik_core::keyed_by_position([mastik_core::Fill {
+        let fill = mastik_core::item::keyed_by_position([mastik_core::Fill {
             brush: mastik_core::peniko::Color::from_rgba8(47, 111, 216, 255).into(),
             visible: true,
         }]);
@@ -2388,7 +2388,7 @@ fn sweep_on(theme: Theme) {
         a.session
             .try_commit(Transaction(vec![Operation::SetFills {
                 id: box_id,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: mastik_core::peniko::Color::from_rgba8(47, 111, 216, 255).into(),
                     visible: true,
                 }]),
@@ -2547,7 +2547,7 @@ fn sweep_on(theme: Theme) {
         app.session
             .try_commit(Transaction(vec![Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: brush.into(),
                     visible: true,
                 }]),

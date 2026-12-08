@@ -6,7 +6,7 @@ use mastik_core::peniko::Color;
 use mastik_core::style::{Style, StyleValue};
 use mastik_core::{
     Cell, Effect, EffectKind, IdSource, Mode, ModeId, Operation, Transaction, VarId, VarKind,
-    Variable, keyed_by_position,
+    Variable, item::keyed_by_position,
 };
 use mastik_export::dtcg::{EXTENSION, tokens};
 use serde_json::Value;

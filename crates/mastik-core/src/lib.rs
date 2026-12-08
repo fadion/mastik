@@ -146,7 +146,7 @@ pub use image::{
     ImageBrush, ImageEntry, ImageFit, ImageFormat, ImageId, ImageOrient, ImageRef, ImageSource,
     LUMINANCE, Levels, Missing, OrientOp, TONE_STEPS,
 };
-pub use item::{ItemId, Keyed, keyed_by_position, same_values};
+pub use item::{ItemId, Keyed};
 pub use marker::{Marker, Markers};
 pub use meta::DocumentMeta;
 pub use node::{

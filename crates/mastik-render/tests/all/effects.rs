@@ -11,7 +11,7 @@ use mastik_core::kurbo::{Affine, Rect, Size, Vec2};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Brush, Document, Effect, EffectKind, Fill, Filters, IdSource, NodeKind, Operation, Resolved,
-    Shadow, Transaction, keyed_by_position,
+    Shadow, Transaction, item::keyed_by_position,
 };
 use mastik_render::{ImageStore, VelloCpuRenderer, Viewport};
 

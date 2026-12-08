@@ -11,7 +11,7 @@ use mastik_core::variant::{
 };
 use mastik_core::{
     Brush, Document, Fill, IdSource, Keyed, NodeId, NodeKind, OpError, Operation, Placement,
-    Resolved, TextSizing, TextStyle, Transaction, io, keyed_by_position,
+    Resolved, TextSizing, TextStyle, Transaction, io, item::keyed_by_position,
 };
 
 fn solid(r: u8) -> Brush {

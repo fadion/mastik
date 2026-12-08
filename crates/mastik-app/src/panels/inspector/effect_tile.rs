@@ -681,7 +681,7 @@ fn rect_ops(
         },
         Operation::SetFills {
             id,
-            fills: mastik_core::keyed_by_position([Fill {
+            fills: mastik_core::item::keyed_by_position([Fill {
                 brush: Brush::Solid(c).into(),
                 visible: true,
             }]),
@@ -2026,7 +2026,7 @@ mod tests {
         };
         let id = card(&mut app, vec![blur]);
         // A see-through fill, as picking the kind gives.
-        let fills = mastik_core::keyed_by_position([Fill {
+        let fills = mastik_core::item::keyed_by_position([Fill {
             brush: Brush::Solid(Color::from_rgba8(255, 255, 255, 60)).into(),
             visible: true,
         }]);

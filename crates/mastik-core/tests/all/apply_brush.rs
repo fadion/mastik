@@ -8,7 +8,7 @@ use mastik_core::kurbo::{Affine, BezPath, Size};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 
 const GREEN: Color = Color::from_rgb8(0x40, 0xa0, 0x60);

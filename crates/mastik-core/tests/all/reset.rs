@@ -9,7 +9,7 @@ use mastik_core::peniko::Color;
 use mastik_core::reset::{self, Drift, ItemState};
 use mastik_core::{
     Document, Fill, IdSource, Keyed, NodeId, NodeKind, Operation, Placement, TextSizing, TextStyle,
-    Transaction, keyed_by_position,
+    Transaction, item::keyed_by_position,
 };
 
 fn solid(r: u8) -> Brush {

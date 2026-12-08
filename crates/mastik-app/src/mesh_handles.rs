@@ -725,7 +725,7 @@ mod canvas_tests {
             },
             Operation::SetFills {
                 id: rect,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: Brush::Mesh(m).into(),
                     visible: true,
                 }]),

@@ -4,7 +4,7 @@
 use mastik_core::kurbo::{Point, Shape};
 use mastik_core::{
     Document, IdSource, Marker, NodeId, NodeKind, Operation, Resolved, Stroke, Transaction,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 
 /// The stroke's width; at 100% an arrow is three widths long and three across.

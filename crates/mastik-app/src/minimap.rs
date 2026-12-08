@@ -750,7 +750,7 @@ mod tests {
     /// 400 × 200 rect, and a second red rect at x 1200 that overhangs the frame.
     fn app_with_sections(ctx: &egui::Context) -> (MastikApp, NodeId, NodeId, NodeId) {
         use mastik_core::kurbo::{Affine, Size};
-        use mastik_core::{Brush, Fill, Operation, Transaction, keyed_by_position};
+        use mastik_core::{Brush, Fill, Operation, Transaction, item::keyed_by_position};
         let mut app = MastikApp::headless(ctx);
         let page = app.session.doc.first_page();
         let ids = &mut app.session.ids;

@@ -29,7 +29,7 @@ use crate::image::ImageSink;
 use crate::node::{NodeKind, TextRef, TextSizing};
 use crate::query::is_effectively_locked;
 use crate::seed::{Rng, fnv1a};
-use crate::{Document, Fill, NodeId, Operation, Transaction, keyed_by_position};
+use crate::{Document, Fill, NodeId, Operation, Transaction, item::keyed_by_position};
 use kurbo::{BezPath, Circle, Rect, Shape};
 use peniko::Color;
 use regex::Regex;

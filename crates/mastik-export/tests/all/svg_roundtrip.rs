@@ -18,7 +18,7 @@ use mastik_core::kurbo::{Affine, Point, Rect, Size};
 use mastik_core::peniko::Color;
 use mastik_core::{
     BoolOp, Document, FillRule, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 use mastik_export::svg::svg_of;
 

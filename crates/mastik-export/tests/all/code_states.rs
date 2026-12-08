@@ -9,7 +9,7 @@ use mastik_core::peniko::Color;
 use mastik_core::variant::{self, RootElement, VariantProp, VariantSet};
 use mastik_core::{
     Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Placement, Resolved, TextSizing,
-    Transaction, keyed_by_position,
+    Transaction, item::keyed_by_position,
 };
 use mastik_export::code::{CodeExport, Target};
 

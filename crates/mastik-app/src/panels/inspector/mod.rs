@@ -5520,7 +5520,7 @@ mod frame_fill_tests {
         if !fills.is_empty() {
             doc.apply(&Transaction(vec![Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position(fills),
+                fills: mastik_core::item::keyed_by_position(fills),
             }]))
             .expect("the fixture node's paint");
         }
@@ -5541,7 +5541,7 @@ mod frame_fill_tests {
                 },
                 Operation::SetFills {
                     id: child,
-                    fills: mastik_core::keyed_by_position(inside),
+                    fills: mastik_core::item::keyed_by_position(inside),
                 },
             ]))
             .expect("the child");
@@ -5743,7 +5743,7 @@ mod frame_fill_tests {
         let red = mastik_core::peniko::Color::from_rgb8(0xEB, 0x6E, 0x5A);
         let blue = mastik_core::peniko::Color::from_rgb8(0x3C, 0x78, 0xDC);
         let solid = |c| {
-            mastik_core::keyed_by_position([Fill {
+            mastik_core::item::keyed_by_position([Fill {
                 brush: Brush::Solid(c).into(),
                 visible: true,
             }])
@@ -5836,7 +5836,7 @@ mod frame_fill_tests {
         let red = mastik_core::peniko::Color::from_rgb8(0xEB, 0x6E, 0x5A);
         let blue = mastik_core::peniko::Color::from_rgb8(0x3C, 0x78, 0xDC);
         let solid = |c| {
-            mastik_core::keyed_by_position([Fill {
+            mastik_core::item::keyed_by_position([Fill {
                 brush: Brush::Solid(c).into(),
                 visible: true,
             }])
@@ -5936,7 +5936,7 @@ mod scale_row_tests {
                 if stroke {
                     doc.apply(&Transaction(vec![Operation::SetStrokes {
                         id,
-                        strokes: mastik_core::keyed_by_position([Stroke {
+                        strokes: mastik_core::item::keyed_by_position([Stroke {
                             width: 2.0,
                             ..Default::default()
                         }]),
@@ -6794,7 +6794,7 @@ mod several_layer_binding_tests {
                 },
                 Operation::SetFills {
                     id,
-                    fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                    fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                         brush: mastik_core::BrushSource::Bound {
                             var: brand,
                             alpha: 1.0,
@@ -7037,7 +7037,7 @@ mod fill_row_door_tests {
         .expect("build");
         doc.apply(&Transaction(vec![Operation::SetFills {
             id: rect,
-            fills: mastik_core::keyed_by_position(fills),
+            fills: mastik_core::item::keyed_by_position(fills),
         }]))
         .expect("paint");
         (doc, rect)
@@ -8044,7 +8044,7 @@ mod rhythm_tests {
             },
             Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgb8(
                         200, 90, 60,
                     ))
@@ -8054,7 +8054,7 @@ mod rhythm_tests {
             },
             Operation::SetStrokes {
                 id,
-                strokes: mastik_core::keyed_by_position([mastik_core::Stroke {
+                strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
                     width: 2.0,
                     sides: mastik_core::StrokeSides::Custom {
                         top: 1.0,
@@ -8264,7 +8264,7 @@ mod rhythm_tests {
             },
             Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: super::paint::new_solid().into(),
                     visible: true,
                 }]),
@@ -8276,7 +8276,7 @@ mod rhythm_tests {
             app.session
                 .try_commit(Transaction(vec![Operation::SetLayoutGrids {
                     id,
-                    grids: mastik_core::keyed_by_position((0..n).map(|i| {
+                    grids: mastik_core::item::keyed_by_position((0..n).map(|i| {
                         LayoutGrid::new(match i % 2 {
                             0 => GridAxis::Columns,
                             _ => GridAxis::Rows,
@@ -8334,7 +8334,7 @@ mod rhythm_tests {
                 app.session
                     .try_commit(Transaction(vec![Operation::SetLayoutGrids {
                         id: *id,
-                        grids: mastik_core::keyed_by_position(grids.clone()),
+                        grids: mastik_core::item::keyed_by_position(grids.clone()),
                     }]))
                     .expect("grids to draw");
             }
@@ -8769,7 +8769,7 @@ mod rhythm_tests {
                 app.session
                     .try_commit(Transaction(vec![Operation::SetLayoutGrids {
                         id,
-                        grids: mastik_core::keyed_by_position(grids),
+                        grids: mastik_core::item::keyed_by_position(grids),
                     }]))
                     .expect("grids to draw");
             }
@@ -8833,7 +8833,7 @@ mod rhythm_tests {
             let mut doc = app.session.doc.clone();
             doc.apply(&Transaction(vec![Operation::SetLayoutGrids {
                 id,
-                grids: mastik_core::keyed_by_position([grid]),
+                grids: mastik_core::item::keyed_by_position([grid]),
             }]))
             .expect("the grid to draw");
             app.session.adopt_document(doc, None);
@@ -8945,7 +8945,7 @@ mod mixed_opacity_tests {
         };
         let paint = |id, alpha: f32| Operation::SetFills {
             id,
-            fills: mastik_core::keyed_by_position([Fill {
+            fills: mastik_core::item::keyed_by_position([Fill {
                 brush: Brush::Solid(Color::new([1.0, 0.0, 0.0, alpha])).into(),
                 visible: true,
             }]),
@@ -9148,7 +9148,7 @@ mod paint_hex_field_tests {
             },
             Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     // Off the 8-bit lattice, the only kind of colour quantisation shows on.
                     brush: Brush::Solid(mastik_core::peniko::Color::new([0.5, 0.25, 0.125, 1.0]))
                         .into(),
@@ -9658,7 +9658,7 @@ mod shipped_shared_readout_tests {
                 .zip(each)
                 .map(|(id, fills)| Operation::SetFills {
                     id: *id,
-                    fills: mastik_core::keyed_by_position(fills),
+                    fills: mastik_core::item::keyed_by_position(fills),
                 })
                 .collect();
             app.session.doc.apply(&Transaction(ops)).expect("paint");
@@ -9700,11 +9700,11 @@ mod shipped_shared_readout_tests {
             .apply(&Transaction(vec![
                 Operation::SetStrokes {
                     id: ids[0],
-                    strokes: mastik_core::keyed_by_position([four.clone()]),
+                    strokes: mastik_core::item::keyed_by_position([four.clone()]),
                 },
                 Operation::SetStrokes {
                     id: ids[1],
-                    strokes: mastik_core::keyed_by_position([four.clone()]),
+                    strokes: mastik_core::item::keyed_by_position([four.clone()]),
                 },
             ]))
             .expect("stroke both");
@@ -9779,7 +9779,7 @@ mod subject_tests {
             },
             Operation::SetFills {
                 id: rect,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgb8(
                         200, 90, 60,
                     ))
@@ -10262,9 +10262,11 @@ mod paint_write_tests {
             },
             Operation::SetStrokes {
                 id,
-                strokes: mastik_core::keyed_by_position((0..n).map(|i| mastik_core::Stroke {
-                    width: i as f64 + 1.0,
-                    ..Default::default()
+                strokes: mastik_core::item::keyed_by_position((0..n).map(|i| {
+                    mastik_core::Stroke {
+                        width: i as f64 + 1.0,
+                        ..Default::default()
+                    }
                 })),
             },
         ]))
@@ -10423,7 +10425,7 @@ mod paint_write_tests {
         let [e0, e1] = two(s);
         let [g0, g1] = two(s);
         let [x0, x1] = two(s);
-        use mastik_core::keyed_by_position as pos;
+        use mastik_core::item::keyed_by_position as pos;
         assert!(app.session.commit(Transaction(vec![
             Operation::SetFills {
                 id: m,
@@ -10763,7 +10765,7 @@ mod paint_write_tests {
         };
         let stroked = |id, align| Operation::SetStrokes {
             id,
-            strokes: mastik_core::keyed_by_position([Stroke {
+            strokes: mastik_core::item::keyed_by_position([Stroke {
                 width: 2.0,
                 align,
                 ..Default::default()
@@ -11033,11 +11035,11 @@ mod paint_write_tests {
                 rect(b),
                 Operation::SetFills {
                     id: a,
-                    fills: mastik_core::keyed_by_position(a_fills),
+                    fills: mastik_core::item::keyed_by_position(a_fills),
                 },
                 Operation::SetFills {
                     id: b,
-                    fills: mastik_core::keyed_by_position(b_fills),
+                    fills: mastik_core::item::keyed_by_position(b_fills),
                 },
             ]))
             .expect("two rects");
@@ -11110,7 +11112,7 @@ mod paint_write_tests {
         };
         let paint = |id, c| Operation::SetFills {
             id,
-            fills: mastik_core::keyed_by_position([Fill {
+            fills: mastik_core::item::keyed_by_position([Fill {
                 brush: Brush::Solid(c).into(),
                 visible: true,
             }]),
@@ -11177,7 +11179,7 @@ mod paint_write_tests {
         app.session.selection.set(vec![a, b]);
 
         let red = mastik_core::peniko::Color::from_rgb8(220, 30, 30);
-        let one_fill = mastik_core::keyed_by_position([Fill {
+        let one_fill = mastik_core::item::keyed_by_position([Fill {
             brush: Brush::Solid(red).into(),
             visible: true,
         }]);
@@ -11199,7 +11201,7 @@ mod paint_write_tests {
 
         app.write_strokes(
             PaintScope::Selection,
-            mastik_core::keyed_by_position([mastik_core::Stroke {
+            mastik_core::item::keyed_by_position([mastik_core::Stroke {
                 width: 3.0,
                 ..Default::default()
             }]),
@@ -11247,7 +11249,7 @@ mod paint_write_tests {
             },
             Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: Brush::Solid(red).into(),
                     visible: true,
                 }]),
@@ -11306,11 +11308,11 @@ mod paint_write_tests {
             rect(b),
             Operation::SetEffects {
                 id: a,
-                effects: mastik_core::keyed_by_position([shadow(red)]),
+                effects: mastik_core::item::keyed_by_position([shadow(red)]),
             },
             Operation::SetEffects {
                 id: b,
-                effects: mastik_core::keyed_by_position([
+                effects: mastik_core::item::keyed_by_position([
                     shadow(green),
                     mastik_core::Effect::new(mastik_core::EffectKind::layer_blur(12.0)),
                 ]),
@@ -11360,7 +11362,7 @@ mod paint_write_tests {
 
         app.session.commit(Transaction(vec![Operation::SetEffects {
             id: a,
-            effects: mastik_core::keyed_by_position([mastik_core::Effect::new(
+            effects: mastik_core::item::keyed_by_position([mastik_core::Effect::new(
                 mastik_core::EffectKind::layer_blur(4.0),
             )]),
         }]));
@@ -11409,11 +11411,11 @@ mod mixed_spread_tests {
             rect(b),
             Operation::SetFills {
                 id: a,
-                fills: mastik_core::keyed_by_position(a_fills),
+                fills: mastik_core::item::keyed_by_position(a_fills),
             },
             Operation::SetFills {
                 id: b,
-                fills: mastik_core::keyed_by_position(b_fills),
+                fills: mastik_core::item::keyed_by_position(b_fills),
             },
         ]))
         .expect("two rects");
@@ -11554,7 +11556,7 @@ mod mixed_spread_tests {
             });
             ops.push(Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: mastik_core::image::image_brush(image.clone()).into(),
                     visible: true,
                 }]),
@@ -11872,7 +11874,7 @@ mod slot_decision_tests {
             },
             Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: paint::map_image(&mastik_core::image::image_brush(image.clone()), |r| {
                         *r = picture.clone()
                     })
@@ -12007,7 +12009,7 @@ mod slot_decision_tests {
         let red = mastik_core::peniko::Color::from_rgb8(220, 30, 30);
         app.session.commit(Transaction(vec![Operation::SetEffects {
             id,
-            effects: mastik_core::keyed_by_position([
+            effects: mastik_core::item::keyed_by_position([
                 Effect::new(EffectKind::DropShadow(mastik_core::Shadow {
                     color: red,
                     ..Default::default()
@@ -13022,7 +13024,7 @@ mod image_card_tests {
             },
             Operation::SetFills {
                 id: rect,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: mastik_core::image::image_brush(mastik_core::ImageId("a-photo".into()))
                         .into(),
                     visible: true,

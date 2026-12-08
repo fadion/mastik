@@ -3192,7 +3192,7 @@ fn an_undo_putting_back_a_refused_value_reaches_the_player() {
     fx.doc
         .apply_restoring(&Transaction(vec![Operation::SetEffects {
             id: blurred,
-            effects: mastik_core::keyed_by_position([mastik_core::Effect::new(
+            effects: mastik_core::item::keyed_by_position([mastik_core::Effect::new(
                 mastik_core::EffectKind::layer_blur(past),
             )]),
         }]))

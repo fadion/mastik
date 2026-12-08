@@ -18,7 +18,7 @@ use mastik_core::peniko::{Color, ColorStop, Gradient, GradientKind, SweepGradien
 use mastik_core::{
     Brush, Effect, EffectKind, Fill, GeometryPatch, GradientBrush, ImageBrush, ImageEntry,
     ImageFormat, ImageId, ImageRef, ImageSource, NodeKind, Operation, Resolved, Shadow,
-    Transaction, keyed_by_position,
+    Transaction, item::keyed_by_position,
 };
 use mastik_export::svg::{svg_of, svg_of_reported};
 

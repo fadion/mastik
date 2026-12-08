@@ -5384,7 +5384,7 @@ mod image_edit_lock_tests {
         .expect("build");
         doc.apply(&Transaction(vec![Operation::SetFills {
             id: rect,
-            fills: mastik_core::keyed_by_position([Fill {
+            fills: mastik_core::item::keyed_by_position([Fill {
                 brush: image_brush(mastik_core::ImageId("a-photo".into())).into(),
                 visible: true,
             }]),
@@ -5625,7 +5625,7 @@ mod image_edit_lock_tests {
         .expect("build");
         doc.apply(&Transaction(vec![Operation::SetFills {
             id: child,
-            fills: mastik_core::keyed_by_position([Fill {
+            fills: mastik_core::item::keyed_by_position([Fill {
                 brush: image_brush(mastik_core::ImageId("a-photo".into())).into(),
                 visible: true,
             }]),
@@ -6230,7 +6230,7 @@ mod image_drop_tests {
         use mastik_core::style::{Style, StyleValue};
         use mastik_core::{
             BrushSource, Cell, Fill, Mode, NodeKind, Operation, Transaction, VarKind, Variable,
-            keyed_by_position, peniko::Color,
+            item::keyed_by_position, peniko::Color,
         };
         let ctx = crate::theme::test_context();
         let mut app = app_with_an_empty_document(&ctx);
@@ -10370,7 +10370,9 @@ mod library_wiring_tests {
     fn pdf_of_pages(sizes: &[(f64, f64)]) -> Vec<u8> {
         use mastik_core::kurbo::Size;
         use mastik_core::peniko::Color;
-        use mastik_core::{Fill, IdSource, NodeKind, Operation, Transaction, keyed_by_position};
+        use mastik_core::{
+            Fill, IdSource, NodeKind, Operation, Transaction, item::keyed_by_position,
+        };
         let mut ids = IdSource::new(0x9DF);
         let root = ids.mint();
         let mut doc = mastik_core::Document::new(root);
@@ -10544,7 +10546,7 @@ mod library_wiring_tests {
     fn a_picture_dropped_with_an_svg_does_not_replace_the_selected_fill() {
         use mastik_core::kurbo::{Affine, Point, Size};
         use mastik_core::peniko::Color;
-        use mastik_core::{Brush, Fill, NodeKind, Operation, Transaction, keyed_by_position};
+        use mastik_core::{Brush, Fill, NodeKind, Operation, Transaction, item::keyed_by_position};
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let root_dir = temp_root("drop-mixed-replace");
@@ -12201,7 +12203,7 @@ mod component_verb_tests {
             frame(source, 200.0),
             Operation::SetFills {
                 id: tiled,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: mastik_core::Brush::Pattern(mastik_core::pattern::PatternPaint::new(
                         source,
                     ))

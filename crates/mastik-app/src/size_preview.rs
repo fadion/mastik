@@ -960,7 +960,7 @@ mod tests {
     #[test]
     fn a_layer_in_a_hidden_group_is_drawn() {
         use mastik_core::kurbo::{Affine, Size};
-        use mastik_core::{Brush, Fill, IdSource, NodeKind, keyed_by_position};
+        use mastik_core::{Brush, Fill, IdSource, NodeKind, item::keyed_by_position};
         let mut ids = IdSource::new(0x5A0);
         let root = ids.mint();
         let mut doc = Document::new(root);
@@ -1026,7 +1026,7 @@ mod tests {
     #[test]
     fn a_frame_drops_the_fill_its_exports_leave_out() {
         use mastik_core::kurbo::{Affine, Size};
-        use mastik_core::{Brush, Fill, IdSource, NodeKind, keyed_by_position};
+        use mastik_core::{Brush, Fill, IdSource, NodeKind, item::keyed_by_position};
         for hidden in [true, false] {
             let mut ids = IdSource::new(0x5A1);
             let root = ids.mint();

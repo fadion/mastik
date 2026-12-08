@@ -6,7 +6,7 @@ use mastik_core::peniko::Color;
 use mastik_core::style::{self, StyleId, StyleSlot, StyleValue};
 use mastik_core::{
     Brush, Credit, CreditKind, Document, Fill, History, IdSource, NodeId, NodeKind, OpError,
-    Operation, Resolved, Transaction, build, io, keyed_by_position,
+    Operation, Resolved, Transaction, build, io, item::keyed_by_position,
 };
 
 fn rect() -> NodeKind {

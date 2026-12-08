@@ -1443,7 +1443,7 @@ mod tests {
     /// flip: `coarse` without its `LayerBlur` arm → fails at "progressive".
     #[test]
     fn a_progressive_layer_blur_past_the_budget_is_coarse() {
-        use mastik_core::{BlurRamp, Effect, EffectKind, keyed_by_position};
+        use mastik_core::{BlurRamp, Effect, EffectKind, item::keyed_by_position};
         let blur =
             |radius, ramp| keyed_by_position([Effect::new(EffectKind::LayerBlur { radius, ramp })]);
         let progressive = blur(0.0, Some(BlurRamp::down(200.0)));

@@ -1254,7 +1254,7 @@ fn page_wide_edits_leave_a_charts_parts_to_it() {
         create(swatch, page, rect()),
         Operation::SetFills {
             id: swatch,
-            fills: mastik_core::keyed_by_position([mastik_core::Fill {
+            fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                 brush: mastik_core::Brush::Solid(ink).into(),
                 visible: true,
             }]),

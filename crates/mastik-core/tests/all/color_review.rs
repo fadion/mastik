@@ -9,7 +9,7 @@ use mastik_core::variable::{Cell, Mode, Value, VarId, VarKind, Variable};
 use mastik_core::{
     Brush, BrushSource, CharAttr, Document, Effect, EffectKind, Fill, GradientBrush, History,
     IdSource, NodeId, NodeKind, Operation, Shadow, Span, Spans, TextStyle, Transaction,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 
 const A: Color = Color::from_rgb8(0x6D, 0x8C, 0xD9);

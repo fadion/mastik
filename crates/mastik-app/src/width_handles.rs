@@ -694,7 +694,7 @@ mod tests {
             },
             Operation::SetStrokes {
                 id: line,
-                strokes: mastik_core::keyed_by_position([Stroke {
+                strokes: mastik_core::item::keyed_by_position([Stroke {
                     width: 20.0,
                     profile: Some(Preset::TaperBoth.profile()),
                     ..Stroke::default()
@@ -939,7 +939,7 @@ mod tests {
             },
             Operation::SetStrokes {
                 id: rect,
-                strokes: mastik_core::keyed_by_position([Stroke {
+                strokes: mastik_core::item::keyed_by_position([Stroke {
                     width: 10.0,
                     align,
                     profile: Some(WidthProfile {

@@ -631,7 +631,7 @@ fn slot_key(slot: PaintSlot) -> String {
 mod tests {
     use super::*;
     use mastik_core::kurbo::{Size, Vec2};
-    use mastik_core::{Fill, NodeKind, Operation, Transaction, keyed_by_position};
+    use mastik_core::{Fill, NodeKind, Operation, Transaction, item::keyed_by_position};
 
     /// A 1 × 300 bar's tile is drawn at least `MIN_TILE_PT` across, and few
     /// enough to draw; an ordinary square still fits two rows.

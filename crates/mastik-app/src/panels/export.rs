@@ -414,7 +414,7 @@ impl MastikApp {
         let mut nodes = subjects.iter().filter_map(|id| self.session.doc.get(*id));
         let first = nodes.next()?.exports().to_vec();
         nodes
-            .all(|n| mastik_core::same_values(n.exports(), &first))
+            .all(|n| mastik_core::item::same_values(n.exports(), &first))
             .then_some(first)
     }
 
@@ -4266,7 +4266,7 @@ mod tests {
             });
             ops.push(mastik_core::Operation::SetFills {
                 id: frame,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: mastik_core::Brush::Solid(ground).into(),
                     visible: true,
                 }]),
@@ -4792,7 +4792,7 @@ mod export_all_scope_tests {
         let mut app = crate::app::MastikApp::headless(&ctx);
         let parent = app.session.doc.first_page();
         let (group, inner) = (app.session.ids.mint(), app.session.ids.mint());
-        let png = mastik_core::keyed_by_position([ExportSpec::new(
+        let png = mastik_core::item::keyed_by_position([ExportSpec::new(
             ExportFormat::Png,
             ExportScale::Times(1.0),
         )]);
@@ -4859,7 +4859,7 @@ mod export_all_scope_tests {
         let mut app = crate::app::MastikApp::headless(&ctx);
         let parent = app.session.doc.first_page();
         let slice = app.session.ids.mint();
-        let png = mastik_core::keyed_by_position([ExportSpec::new(
+        let png = mastik_core::item::keyed_by_position([ExportSpec::new(
             ExportFormat::Png,
             ExportScale::Times(1.0),
         )]);
@@ -4901,7 +4901,7 @@ mod export_all_scope_tests {
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let parent = app.session.doc.first_page();
-        let png = mastik_core::keyed_by_position([ExportSpec::new(
+        let png = mastik_core::item::keyed_by_position([ExportSpec::new(
             ExportFormat::Png,
             ExportScale::Times(1.0),
         )]);
@@ -4968,7 +4968,7 @@ mod export_all_scope_tests {
             },
             mastik_core::Operation::SetExports {
                 id: ids[2],
-                exports: mastik_core::keyed_by_position([ExportSpec::new(
+                exports: mastik_core::item::keyed_by_position([ExportSpec::new(
                     ExportFormat::Svg,
                     ExportScale::Times(1.0),
                 )]),
@@ -5101,7 +5101,7 @@ mod export_all_scope_tests {
         let mut app = crate::app::MastikApp::headless(&ctx);
         let parent = app.session.doc.first_page();
         let (rect, empty) = (app.session.ids.mint(), app.session.ids.mint());
-        let png = mastik_core::keyed_by_position([ExportSpec::new(
+        let png = mastik_core::item::keyed_by_position([ExportSpec::new(
             ExportFormat::Png,
             ExportScale::Times(1.0),
         )]);
@@ -5209,7 +5209,7 @@ mod export_all_scope_tests {
             },
             mastik_core::Operation::SetExports {
                 id: rect,
-                exports: mastik_core::keyed_by_position([ExportSpec::new(
+                exports: mastik_core::item::keyed_by_position([ExportSpec::new(
                     ExportFormat::Png,
                     ExportScale::Times(1.0),
                 )]),
@@ -5294,7 +5294,7 @@ mod export_all_scope_tests {
             },
             mastik_core::Operation::SetExports {
                 id: rect,
-                exports: mastik_core::keyed_by_position([ExportSpec::new(
+                exports: mastik_core::item::keyed_by_position([ExportSpec::new(
                     ExportFormat::Png,
                     ExportScale::Times(1.0),
                 )]),
@@ -5355,7 +5355,7 @@ mod export_all_scope_tests {
             },
             mastik_core::Operation::SetExports {
                 id: rect,
-                exports: mastik_core::keyed_by_position([ExportSpec::new(
+                exports: mastik_core::item::keyed_by_position([ExportSpec::new(
                     ExportFormat::Svg,
                     ExportScale::Times(1.0),
                 )]),
@@ -5529,7 +5529,7 @@ mod code_export_tests {
         let spec = ExportSpec::new(ExportFormat::Svg, ExportScale::Times(1.0));
         assert!(app.session.commit(Transaction(vec![Operation::SetExports {
             id: frame,
-            exports: mastik_core::keyed_by_position([spec]),
+            exports: mastik_core::item::keyed_by_position([spec]),
         }])));
         app.session.selection.set_one(frame);
         app.popovers.export_row = Some(0);
@@ -5666,7 +5666,7 @@ mod code_export_tests {
         };
         ops.push(Operation::SetExports {
             id: set,
-            exports: mastik_core::keyed_by_position([spec.clone()]),
+            exports: mastik_core::item::keyed_by_position([spec.clone()]),
         });
         assert!(app.session.commit(Transaction(ops)));
         let paths: Vec<String> = app
@@ -5804,7 +5804,7 @@ mod code_export_tests {
             },
             Operation::SetFills {
                 id: photo,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush:
                         mastik_core::image::image_brush(mastik_core::ImageId("seal".into())).into(),
                     visible: true,
@@ -5882,7 +5882,7 @@ mod code_export_tests {
         };
         ops.push(Operation::SetExports {
             id: frame,
-            exports: mastik_core::keyed_by_position([spec]),
+            exports: mastik_core::item::keyed_by_position([spec]),
         });
         assert!(app.session.commit(Transaction(ops)));
         app.session.selection.set_one(frame);
@@ -6197,7 +6197,7 @@ mod code_export_tests {
             app.collapsed_panels.remove(&PREVIEW);
             assert!(app.session.commit(Transaction(vec![Operation::SetExports {
                 id: frame,
-                exports: mastik_core::keyed_by_position(rows.clone()),
+                exports: mastik_core::item::keyed_by_position(rows.clone()),
             }])));
             if custom {
                 app.export.custom_sizes = Some((vec![frame], 0, rows[0].icon_sizes()));
@@ -6233,7 +6233,7 @@ mod code_export_tests {
         let ico = ExportSpec::new(ExportFormat::Ico, ExportScale::Times(1.0));
         assert!(app.session.commit(Transaction(vec![Operation::SetExports {
             id: frame,
-            exports: mastik_core::keyed_by_position([ico]),
+            exports: mastik_core::item::keyed_by_position([ico]),
         }])));
         app.collapsed_panels.remove(&PREVIEW);
         let mut out = crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
@@ -6327,7 +6327,7 @@ mod code_export_tests {
             };
             assert!(app.session.commit(Transaction(vec![Operation::SetExports {
                 id: frame,
-                exports: mastik_core::keyed_by_position([spec]),
+                exports: mastik_core::item::keyed_by_position([spec]),
             }])));
         };
         set(&mut app, vec![16, 32, 48]);
@@ -6378,7 +6378,7 @@ mod code_export_tests {
         let (frame, dot) = (app.session.ids.mint(), app.session.ids.mint());
         let fill = |id, brush| Operation::SetFills {
             id,
-            fills: mastik_core::keyed_by_position(
+            fills: mastik_core::item::keyed_by_position(
                 Option::<mastik_core::Brush>::into_iter(brush).map(|b| mastik_core::Fill {
                     brush: b.into(),
                     visible: true,

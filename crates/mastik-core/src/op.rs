@@ -2485,7 +2485,7 @@ mod changes_nothing_tests {
                 },
                 Operation::SetFills {
                     id: a,
-                    fills: crate::keyed_by_position([Fill {
+                    fills: crate::item::keyed_by_position([Fill {
                         brush: Brush::Solid(peniko::Color::BLACK).into(),
                         visible: true,
                     }]),
@@ -2498,7 +2498,7 @@ mod changes_nothing_tests {
                 },
                 Operation::SetEffects {
                     id: a,
-                    effects: crate::keyed_by_position([Effect::new(
+                    effects: crate::item::keyed_by_position([Effect::new(
                         crate::effect::EffectKind::layer_blur(2.0),
                     )]),
                 },
@@ -2510,7 +2510,7 @@ mod changes_nothing_tests {
                 },
                 Operation::SetExports {
                     id: a,
-                    exports: crate::keyed_by_position([ExportSpec::new(
+                    exports: crate::item::keyed_by_position([ExportSpec::new(
                         crate::export::ExportFormat::Png,
                         crate::export::ExportScale::Times(1.0),
                     )]),
@@ -2523,9 +2523,11 @@ mod changes_nothing_tests {
                 },
                 Operation::SetLayoutGrids {
                     id: frame,
-                    grids: crate::keyed_by_position([crate::container::grid::LayoutGrid::new(
-                        crate::container::grid::GridAxis::Columns,
-                    )]),
+                    grids: crate::item::keyed_by_position([
+                        crate::container::grid::LayoutGrid::new(
+                            crate::container::grid::GridAxis::Columns,
+                        ),
+                    ]),
                 },
             ),
             (

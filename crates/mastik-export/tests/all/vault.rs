@@ -11,7 +11,8 @@ use mastik_core::kurbo::{RoundedRectRadii, Size};
 use mastik_core::meta::{DocumentMeta, KitMark};
 use mastik_core::peniko::Color;
 use mastik_core::{
-    Brush, Document, Fill, IdSource, NodeKind, Operation, Resolved, Transaction, keyed_by_position,
+    Brush, Document, Fill, IdSource, NodeKind, Operation, Resolved, Transaction,
+    item::keyed_by_position,
 };
 
 const KIT: &str = "5eed00000000000000000000000000e1";

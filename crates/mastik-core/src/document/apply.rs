@@ -1174,9 +1174,9 @@ mod tests {
         let mut ids = IdSource::new(0xEF);
         let g = ids.mint();
         let mut n = group(g, None, vec![]);
-        n.effects = crate::keyed_by_position([crate::Effect::new(crate::EffectKind::layer_blur(
-            f64::INFINITY,
-        ))]);
+        n.effects = crate::item::keyed_by_position([crate::Effect::new(
+            crate::EffectKind::layer_blur(f64::INFINITY),
+        )]);
         assert!(matches!(
             insert(&mut doc, vec![n], ab),
             Err(OpError::NonFinite)
@@ -1191,10 +1191,12 @@ mod tests {
     #[test]
     fn a_blur_past_the_cap_is_refused_at_both_doors() {
         let blur = |radius| {
-            crate::keyed_by_position([crate::Effect::new(crate::EffectKind::layer_blur(radius))])
+            crate::item::keyed_by_position([crate::Effect::new(crate::EffectKind::layer_blur(
+                radius,
+            ))])
         };
         let shadow = |b| {
-            crate::keyed_by_position([crate::Effect::new(crate::EffectKind::DropShadow(
+            crate::item::keyed_by_position([crate::Effect::new(crate::EffectKind::DropShadow(
                 crate::Shadow {
                     blur: b,
                     ..crate::Shadow::default()
@@ -1420,7 +1422,7 @@ mod tests {
                 corner_smoothing: 0.0,
             },
         );
-        n.paint.strokes = crate::keyed_by_position([Stroke {
+        n.paint.strokes = crate::item::keyed_by_position([Stroke {
             width: v,
             dashes: vec![v, 2.0],
             ..Stroke::default()
@@ -1821,7 +1823,7 @@ mod tests {
             (
                 "fill",
                 Paint {
-                    fills: crate::keyed_by_position([Fill {
+                    fills: crate::item::keyed_by_position([Fill {
                         brush: crate::Brush::Solid(bad).into(),
                         visible: true,
                     }]),
@@ -1831,7 +1833,7 @@ mod tests {
             (
                 "stroke brush",
                 Paint {
-                    strokes: crate::keyed_by_position([Stroke {
+                    strokes: crate::item::keyed_by_position([Stroke {
                         brush: crate::Brush::Solid(bad).into(),
                         ..Stroke::default()
                     }]),
@@ -1841,7 +1843,7 @@ mod tests {
             (
                 "stroke width",
                 Paint {
-                    strokes: crate::keyed_by_position([Stroke {
+                    strokes: crate::item::keyed_by_position([Stroke {
                         width: f64::INFINITY,
                         ..Stroke::default()
                     }]),
@@ -1851,7 +1853,7 @@ mod tests {
             (
                 "dash length",
                 Paint {
-                    strokes: crate::keyed_by_position([Stroke {
+                    strokes: crate::item::keyed_by_position([Stroke {
                         dashes: vec![4.0, f64::NAN],
                         ..Stroke::default()
                     }]),
@@ -1866,7 +1868,7 @@ mod tests {
                 // be caught by the finiteness half, not the range half pinned here.
                 "gradient opacity",
                 Paint {
-                    fills: crate::keyed_by_position([Fill {
+                    fills: crate::item::keyed_by_position([Fill {
                         brush: crate::Brush::Gradient({
                             let mut g =
                                 crate::image::GradientBrush::from(peniko::Gradient::default());

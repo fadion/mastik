@@ -1462,11 +1462,11 @@ mod missing_picture_tests {
         doc.apply(&Transaction(vec![
             Operation::SetFills {
                 id: rect,
-                fills: mastik_core::keyed_by_position(fills),
+                fills: mastik_core::item::keyed_by_position(fills),
             },
             Operation::SetStrokes {
                 id: rect,
-                strokes: mastik_core::keyed_by_position(strokes),
+                strokes: mastik_core::item::keyed_by_position(strokes),
             },
         ]))
         .expect("paint it");

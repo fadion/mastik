@@ -1552,7 +1552,7 @@ mod tests {
     /// the ratio (about 95×).
     #[test]
     fn a_measure_flattens_a_tight_stroke_as_the_screen_does() {
-        use mastik_core::{IdSource, Operation, Stroke, Transaction, keyed_by_position};
+        use mastik_core::{IdSource, Operation, Stroke, Transaction, item::keyed_by_position};
         let elements = |shadowed: bool| {
             let mut ids = IdSource::new(0x7157);
             let root = ids.mint();
@@ -1650,7 +1650,7 @@ mod tests {
     /// Groups nested `depth` deep on a page, each casting a drop shadow blended
     /// by `blend`, with ten filled rects in the innermost; and the outermost.
     fn shadowed_nest(depth: usize, blend: BlendMode) -> (Document, NodeId) {
-        use mastik_core::{IdSource, Operation, Transaction, keyed_by_position};
+        use mastik_core::{IdSource, Operation, Transaction, item::keyed_by_position};
         let mut ids = IdSource::new(0x5EED);
         let root = ids.mint();
         let mut doc = Document::new(root);

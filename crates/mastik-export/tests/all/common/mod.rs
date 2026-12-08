@@ -13,7 +13,7 @@ use mastik_core::kurbo::{Affine, BezPath, Point, RoundedRectRadii, Size};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Document, Fill, IdSource, NodeId, NodeKind, Operation, Resolved, Stroke, StrokeAlign,
-    TextSizing, TextStyle, Transaction, keyed_by_position,
+    TextSizing, TextStyle, Transaction, item::keyed_by_position,
 };
 
 pub struct Fixture {

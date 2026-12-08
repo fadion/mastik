@@ -6,7 +6,7 @@ use mastik_core::peniko::Color;
 use mastik_core::variable::{CollectionId, KitMode, KitModes, VarOrigin};
 use mastik_core::{
     BrushSource, Cell, Document, Fill, IdSource, Mode, ModeId, NodeId, NodeKind, Operation,
-    Resolved, Transaction, Value, VarId, VarKind, Variable, io, keyed_by_position,
+    Resolved, Transaction, Value, VarId, VarKind, Variable, io, item::keyed_by_position,
 };
 use std::collections::BTreeMap;
 

@@ -209,7 +209,7 @@ pub(crate) fn read_pdf(
         });
         read.ops.push(Operation::SetFills {
             id: frame,
-            fills: mastik_core::keyed_by_position([mastik_core::Fill {
+            fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                 brush: mastik_core::Brush::Solid(Color::WHITE).into(),
                 visible: true,
             }]),

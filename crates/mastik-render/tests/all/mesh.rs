@@ -9,7 +9,7 @@ use mastik_core::mesh::MeshGradient;
 use mastik_core::peniko::Color;
 use mastik_core::{
     Brush, Document, Fill, IdSource, NodeKind, Operation, Resolved, Stroke, Transaction,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 use mastik_render::{ImageStore, RenderOverrides, VelloCpuRenderer, VelloGpuRenderer, Viewport};
 

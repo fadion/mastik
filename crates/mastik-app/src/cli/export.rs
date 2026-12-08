@@ -1351,7 +1351,7 @@ mod tests {
             },
             Operation::SetFills {
                 id: ab,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgba8(
                         10, 20, 30, 255,
                     ))
@@ -1464,7 +1464,7 @@ mod tests {
         };
         let black = |id| Operation::SetFills {
             id,
-            fills: mastik_core::keyed_by_position([mastik_core::Fill {
+            fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                 brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
                 visible: true,
             }]),
@@ -1595,7 +1595,7 @@ mod tests {
             let (frame, dot) = (ids.mint(), ids.mint());
             let fill = |id, color| Operation::SetFills {
                 id,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: mastik_core::Brush::Solid(color).into(),
                     visible: true,
                 }]),
@@ -1685,7 +1685,7 @@ mod tests {
             },
             Operation::SetFills {
                 id: ab,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgba8(
                         10, 20, 30, 255,
                     ))
@@ -1909,7 +1909,7 @@ mod tests {
             },
             Operation::SetExports {
                 id: rect,
-                exports: mastik_core::keyed_by_position([
+                exports: mastik_core::item::keyed_by_position([
                     ExportSpec::new(Fmt::Png, ExportScale::Times(1.0)),
                     ExportSpec::new(Fmt::Png, ExportScale::Times(2.0)),
                     ExportSpec::new(Fmt::Svg, ExportScale::Times(1.0)),
@@ -2034,7 +2034,7 @@ mod tests {
             },
             Operation::SetExports {
                 id: empty,
-                exports: mastik_core::keyed_by_position([ExportSpec::new(
+                exports: mastik_core::item::keyed_by_position([ExportSpec::new(
                     Fmt::Png,
                     ExportScale::Times(1.0),
                 )]),
@@ -2185,7 +2185,7 @@ mod tests {
                 },
                 Operation::SetFills {
                     id: photo,
-                    fills: mastik_core::keyed_by_position([Fill {
+                    fills: mastik_core::item::keyed_by_position([Fill {
                         brush: mastik_core::image::image_brush(mastik_core::ImageId("seal".into()))
                             .into(),
                         visible: true,
@@ -2208,9 +2208,11 @@ mod tests {
                 },
                 Operation::SetExports {
                     id: frame,
-                    exports: mastik_core::keyed_by_position([1.0, 2.0].map(|scale| ExportSpec {
-                        per_row: Some(PerRow::new(table)),
-                        ..ExportSpec::new(Fmt::Png, ExportScale::Times(scale))
+                    exports: mastik_core::item::keyed_by_position([1.0, 2.0].map(|scale| {
+                        ExportSpec {
+                            per_row: Some(PerRow::new(table)),
+                            ..ExportSpec::new(Fmt::Png, ExportScale::Times(scale))
+                        }
                     })),
                 },
             ]))

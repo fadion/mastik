@@ -999,7 +999,7 @@ impl MastikApp {
         let mut nodes = subjects.iter().filter_map(|id| self.session.doc.get(*id));
         let first = nodes.next()?.grids().to_vec();
         nodes
-            .all(|n| mastik_core::same_values(n.grids(), &first))
+            .all(|n| mastik_core::item::same_values(n.grids(), &first))
             .then_some(first)
     }
 

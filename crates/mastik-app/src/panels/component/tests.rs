@@ -768,7 +768,7 @@ fn a_track_row_carries_its_fields_override() {
 #[test]
 fn an_item_track_row_carries_its_items_override() {
     use mastik_core::motion::Property;
-    use mastik_core::{Stroke, keyed_by_position};
+    use mastik_core::{Stroke, item::keyed_by_position};
     let ctx = crate::theme::test_context();
     let mut f = fixture(&ctx);
     let stroke = |w: f64| Stroke {
@@ -943,7 +943,7 @@ fn resetting_a_copys_photo_fill_takes_its_credit() {
         required: true,
         inserted: "2026-11-08".into(),
     };
-    let fills = mastik_core::keyed_by_position([mastik_core::Fill {
+    let fills = mastik_core::item::keyed_by_position([mastik_core::Fill {
         brush: mastik_core::image::image_brush(mastik_core::ImageId("sha:p".into())).into(),
         visible: true,
     }]);
@@ -992,7 +992,7 @@ fn resetting_a_replaced_copy_fill_brings_the_mains_credit_back() {
         inserted: "2026-11-08".into(),
     };
     let image = |sha: &str| {
-        mastik_core::keyed_by_position([mastik_core::Fill {
+        mastik_core::item::keyed_by_position([mastik_core::Fill {
             brush: mastik_core::image::image_brush(mastik_core::ImageId(sha.into())).into(),
             visible: true,
         }])
@@ -1325,7 +1325,7 @@ fn the_shared_radius_marks_an_override_in_the_selections_subtree() {
 /// one.
 #[test]
 fn an_emptied_list_still_draws_its_ghost_rows() {
-    use mastik_core::{ExportSpec, Fill, keyed_by_position};
+    use mastik_core::{ExportSpec, Fill, item::keyed_by_position};
     let ctx = crate::theme::test_context();
     let mut f = fixture(&ctx);
     let r = f.app.session.doc.get(f.m).unwrap().children()[0];
@@ -1389,7 +1389,7 @@ fn an_emptied_list_still_draws_its_ghost_rows() {
 /// whole list back as the main has it.
 #[test]
 fn a_fill_list_marks_restores_and_resets_item_by_item() {
-    use mastik_core::{Fill, Keyed, keyed_by_position};
+    use mastik_core::{Fill, Keyed, item::keyed_by_position};
     let ctx = crate::theme::test_context();
     let mut f = fixture(&ctx);
     let r = f.app.session.doc.get(f.m).unwrap().children()[0];
@@ -1485,7 +1485,7 @@ fn a_fill_list_marks_restores_and_resets_item_by_item() {
 /// whole stack back.
 #[test]
 fn an_effect_stack_restores_and_resets_item_by_item() {
-    use mastik_core::{Effect, EffectKind, keyed_by_position};
+    use mastik_core::{Effect, EffectKind, item::keyed_by_position};
     let ctx = crate::theme::test_context();
     let mut f = fixture(&ctx);
     let r = f.app.session.doc.get(f.m).unwrap().children()[0];
@@ -1585,7 +1585,7 @@ fn row_reset(app: &mut MastikApp, ctx: &egui::Context, row: egui::Rect) -> Optio
 /// writing nothing fails *"that item alone"*.
 #[test]
 fn a_stroke_list_restores_and_resets_item_by_item() {
-    use mastik_core::{Keyed, Stroke, keyed_by_position};
+    use mastik_core::{Keyed, Stroke, item::keyed_by_position};
     let ctx = crate::theme::test_context();
     let mut f = fixture(&ctx);
     let r = f.app.session.doc.get(f.m).unwrap().children()[0];
@@ -1644,7 +1644,7 @@ fn a_stroke_list_restores_and_resets_item_by_item() {
 /// the restore handed `reset_item` fails *"the main's list"*.
 #[test]
 fn a_layout_grid_list_restores_and_resets_item_by_item() {
-    use mastik_core::{GridAxis, Keyed, LayoutGrid, keyed_by_position};
+    use mastik_core::{GridAxis, Keyed, LayoutGrid, item::keyed_by_position};
     let ctx = crate::theme::test_context();
     let mut f = fixture(&ctx);
     let grid = |count| LayoutGrid {
@@ -1696,7 +1696,7 @@ fn a_layout_grid_list_restores_and_resets_item_by_item() {
 /// `reset_item(src, &specs, …)` fails *"the main's list"*.
 #[test]
 fn an_export_list_restores_and_resets_item_by_item() {
-    use mastik_core::{ExportFormat, ExportScale, ExportSpec, Keyed, keyed_by_position};
+    use mastik_core::{ExportFormat, ExportScale, ExportSpec, Keyed, item::keyed_by_position};
     let ctx = crate::theme::test_context();
     let mut f = fixture(&ctx);
     let r = f.app.session.doc.get(f.m).unwrap().children()[0];

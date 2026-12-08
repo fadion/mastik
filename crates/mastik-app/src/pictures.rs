@@ -996,7 +996,7 @@ mod tests {
             },
             Operation::SetFills {
                 id: rect,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: brush.into(),
                     visible: true,
                 }]),
@@ -1256,7 +1256,7 @@ mod tests {
             },
             Operation::SetFills {
                 id: big,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: image_brush(old.clone()).into(),
                     visible: true,
                 }]),
@@ -1271,7 +1271,7 @@ mod tests {
             },
             Operation::SetStrokes {
                 id: stroked,
-                strokes: mastik_core::keyed_by_position([mastik_core::Stroke {
+                strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
                     brush: image_brush(old.clone()).into(),
                     ..Default::default()
                 }]),
@@ -1366,7 +1366,7 @@ mod tests {
             corner_smoothing: 0.0,
         };
         let fill = |brush: mastik_core::Brush| {
-            mastik_core::keyed_by_position([Fill {
+            mastik_core::item::keyed_by_position([Fill {
                 brush: brush.into(),
                 visible: true,
             }])
@@ -1382,7 +1382,7 @@ mod tests {
             },
             Operation::SetStrokes {
                 id: stroked,
-                strokes: mastik_core::keyed_by_position([mastik_core::Stroke {
+                strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
                     brush: image_brush(old.clone()).into(),
                     ..Default::default()
                 }]),
@@ -1612,7 +1612,7 @@ mod tests {
                 },
                 Operation::SetFills {
                     id,
-                    fills: mastik_core::keyed_by_position([Fill {
+                    fills: mastik_core::item::keyed_by_position([Fill {
                         brush: image_brush(placed.clone()).into(),
                         visible: true,
                     }]),

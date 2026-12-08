@@ -2546,7 +2546,7 @@ mod tests {
     use mastik_core::kurbo::{RoundedRectRadii, Size};
     use mastik_core::peniko::Color;
     use mastik_core::variable::Mode;
-    use mastik_core::{BrushSource, Fill, NodeKind, keyed_by_position};
+    use mastik_core::{BrushSource, Fill, NodeKind, item::keyed_by_position};
 
     const RED: Color = Color::from_rgba8(200, 30, 30, 255);
 

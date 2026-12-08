@@ -8,7 +8,7 @@ use mastik_core::kurbo::{Affine, Point, RoundedRectRadii, Shape, Size, Vec2};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 
 const BLUE: Color = Color::from_rgb8(0x60, 0x80, 0xd0);

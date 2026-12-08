@@ -661,7 +661,9 @@ mod tests {
     use mastik_core::meta::{DocumentMeta, KitMark};
     use mastik_core::peniko::Color;
     use mastik_core::variable::Mode;
-    use mastik_core::{BrushSource, Fill, IdSource, NodeKind, Transaction, keyed_by_position};
+    use mastik_core::{
+        BrushSource, Fill, IdSource, NodeKind, Transaction, item::keyed_by_position,
+    };
 
     const KIT: &str = "5eed00000000000000000000000000b2";
     const WHITE: Color = Color::from_rgba8(255, 255, 255, 255);

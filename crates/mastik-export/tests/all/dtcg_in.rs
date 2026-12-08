@@ -6,7 +6,7 @@ use mastik_core::peniko::Color;
 use mastik_core::style::{Style, StyleValue};
 use mastik_core::{
     Cell, Document, Effect, EffectKind, IdSource, Mode, ModeId, Operation, Transaction, VarId,
-    VarKind, Variable, keyed_by_position,
+    VarKind, Variable, item::keyed_by_position,
 };
 use mastik_export::dtcg::tokens;
 use mastik_export::dtcg_in::{Change, File, Review, parse, review};

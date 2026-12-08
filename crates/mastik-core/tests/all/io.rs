@@ -10,7 +10,7 @@ use mastik_core::{
     Document, DocumentMeta, Effect, EffectKind, Fill, Filters, GradientBrush, Guide, GuideAxis,
     GuideId, History, IdSource, ImageEntry, ImageFormat, ImageId, ImageSource, NodeId, NodeKind,
     OpError, Operation, Pivot, Shadow, Stroke, StrokeAlign, Transaction, image::image_brush,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 
 /// Build a document exercising every node kind and several fields.

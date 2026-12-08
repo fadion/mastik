@@ -18,7 +18,7 @@ use mastik_core::variable::{KitModes, VarRule};
 use mastik_core::{
     Brush, BrushSource, Cell, Document, EFFECT_BLUR, Effect, EffectKind, Fill, IdSource, Mode,
     ModeId, NodeId, NodeKind, OpError, Operation, Placement, Shadow, Stroke, Transaction, VarId,
-    VarKind, Variable, io, keyed_by_position,
+    VarKind, Variable, io, item::keyed_by_position,
 };
 
 const L_ID: &str = "5eed0000000000000000000000000011";

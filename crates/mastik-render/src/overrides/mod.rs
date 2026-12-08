@@ -541,8 +541,8 @@ impl RenderOverrides {
                     let mut g =
                         GhostNode::leaf(ids.mint(), p.transform, p.kind.clone(), shaped(&p.kind));
                     g.paint = Paint {
-                        fills: mastik_core::keyed_by_position(p.fills.clone()),
-                        strokes: mastik_core::keyed_by_position(p.strokes.clone()),
+                        fills: mastik_core::item::keyed_by_position(p.fills.clone()),
+                        strokes: mastik_core::item::keyed_by_position(p.strokes.clone()),
                     };
                     g.opacity = p.opacity;
                     g.children = under(parts, Some(p.key), ids);

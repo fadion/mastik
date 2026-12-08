@@ -618,7 +618,7 @@ mod tests {
     }
 
     fn solid(c: Color) -> Vec<crate::Keyed<Fill>> {
-        crate::keyed_by_position([Fill {
+        crate::item::keyed_by_position([Fill {
             brush: Brush::Solid(c).into(),
             visible: true,
         }])
@@ -839,7 +839,7 @@ mod tests {
         let (_, _, fg) = light_and_dark(&mut doc, &mut ids);
         let grey = Color::from_rgba8(170, 170, 170, 255);
         grey_run(&mut doc, title, grey);
-        let hidden = crate::keyed_by_position([Fill {
+        let hidden = crate::item::keyed_by_position([Fill {
             brush: Brush::Solid(Color::from_rgba8(255, 0, 0, 255)).into(),
             visible: false,
         }]);
@@ -891,7 +891,7 @@ mod tests {
             },
             Operation::SetStrokes {
                 id: check_box,
-                strokes: crate::keyed_by_position([crate::Stroke {
+                strokes: crate::item::keyed_by_position([crate::Stroke {
                     brush: Brush::Solid(faint).into(),
                     ..Default::default()
                 }]),

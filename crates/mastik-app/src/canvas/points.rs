@@ -1476,7 +1476,7 @@ mod locked_path_verb_tests {
         app.session
             .try_commit(Transaction(vec![Operation::SetStrokes {
                 id,
-                strokes: mastik_core::keyed_by_position([mastik_core::Stroke {
+                strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
                     end: Marker::Arrow,
                     ..Default::default()
                 }]),
@@ -1506,7 +1506,7 @@ mod locked_path_verb_tests {
         app.session
             .try_commit(Transaction(vec![Operation::SetStrokes {
                 id,
-                strokes: mastik_core::keyed_by_position([mastik_core::Stroke {
+                strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
                     profile: Some(Preset::TaperStart.profile()),
                     ..Default::default()
                 }]),

@@ -2443,7 +2443,7 @@ mod stroke_card_geometry_tests {
             app.session
                 .try_commit(Transaction(vec![Operation::SetStrokes {
                     id,
-                    strokes: mastik_core::keyed_by_position((0..n).map(|i| Stroke {
+                    strokes: mastik_core::item::keyed_by_position((0..n).map(|i| Stroke {
                         width: 1.0 + i as f64,
                         ..Default::default()
                     })),

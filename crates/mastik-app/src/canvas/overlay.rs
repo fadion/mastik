@@ -2647,7 +2647,7 @@ mod layout_grid_tests {
             },
             Operation::SetLayoutGrids {
                 id: frame,
-                grids: mastik_core::keyed_by_position(grids),
+                grids: mastik_core::item::keyed_by_position(grids),
             },
         ]))
         .expect("build the fixture");

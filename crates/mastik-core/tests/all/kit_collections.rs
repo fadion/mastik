@@ -9,7 +9,7 @@ use mastik_core::peniko::Color;
 use mastik_core::variable::{self, Collection, CollectionId};
 use mastik_core::{
     Brush, BrushSource, Cell, Document, Fill, IdSource, Mode, ModeId, NodeId, NodeKind, Operation,
-    Transaction, Value, VarId, VarKind, Variable, keyed_by_position,
+    Transaction, Value, VarId, VarKind, Variable, item::keyed_by_position,
 };
 
 const L_ID: &str = "5eed0000000000000000000000000022";

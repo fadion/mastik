@@ -10,7 +10,7 @@ use mastik_core::kurbo::{Affine, Rect, RoundedRectRadii, Size, Vec2};
 use mastik_core::peniko::Color;
 use mastik_core::{
     BoolOp, Document, Effect, EffectKind, Fill, Filters, IdSource, MaskMode, NodeId, NodeKind,
-    Operation, Resolved, Shadow, StrokeAlign, Transaction, keyed_by_position,
+    Operation, Resolved, Shadow, StrokeAlign, Transaction, item::keyed_by_position,
 };
 use mastik_render::scene::{self, ClipRule, ScenePainter, StrokePaint, TextRun};
 use mastik_render::{RenderOverrides, Viewport};

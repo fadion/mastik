@@ -1827,7 +1827,7 @@ mod tests {
     use super::*;
     use crate::panels::mode_rows::{mode_rows, node_is_main, width_inherits};
     use mastik_core::kurbo::{RoundedRectRadii, Size};
-    use mastik_core::{BrushSource, Fill, NodeKind, keyed_by_position};
+    use mastik_core::{BrushSource, Fill, NodeKind, item::keyed_by_position};
 
     fn app() -> (egui::Context, MastikApp) {
         let ctx = crate::theme::test_context();

@@ -13,7 +13,7 @@ use mastik_core::kurbo::{Affine, Rect, RoundedRectRadii, Size};
 use mastik_core::peniko::Color;
 use mastik_core::{
     BoolOp, Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 use mastik_render::{ImageStore, VelloCpuRenderer, Viewport};
 

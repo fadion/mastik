@@ -1704,7 +1704,7 @@ mod select_drag_tests {
             },
             Operation::SetFills {
                 id: play,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
                     visible: true,
                 }]),
@@ -1909,7 +1909,7 @@ mod select_drag_tests {
         let fill = |app: &mut MastikApp, rgb| {
             assert!(app.session.commit(Transaction(vec![Operation::SetFills {
                 id: a,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                     brush: mastik_core::Brush::Solid(Color::from_rgb8(rgb, 0, 0)).into(),
                     visible: true,
                 }]),

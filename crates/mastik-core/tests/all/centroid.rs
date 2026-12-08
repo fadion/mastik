@@ -10,7 +10,7 @@ use mastik_core::kurbo::{Affine, BezPath, Point, Size};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Brush, Document, Fill, IdSource, NodeId, NodeKind, Operation, Resolved, Stroke, Transaction,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 
 /// What to set on a new node, given its id.

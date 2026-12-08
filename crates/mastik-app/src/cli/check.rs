@@ -576,7 +576,7 @@ mod tests {
         let (frame, text) = (ids.mint(), ids.mint());
         let mut doc = mastik_core::Document::new(root);
         let fill = |v: u8| {
-            mastik_core::keyed_by_position([Fill {
+            mastik_core::item::keyed_by_position([Fill {
                 brush: Brush::Solid(mastik_core::peniko::Color::from_rgba8(v, v, v, 255)).into(),
                 visible: true,
             }])

@@ -604,7 +604,7 @@ mod tests {
             },
             Operation::SetFills {
                 id: rect,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: Brush::Solid(Color::from_rgba8(255, 0, 0, 255)).into(),
                     visible: true,
                 }]),
@@ -666,7 +666,7 @@ mod tests {
             },
             Operation::SetFills {
                 id: rect,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: Brush::Solid(Color::from_rgba8(0, 0, 255, 255)).into(),
                     visible: true,
                 }]),

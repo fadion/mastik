@@ -31,7 +31,7 @@ use crate::kurbo::{
 use crate::peniko::Color;
 use crate::{
     Document, Fill, GeometryPatch, ImageEntry, ImageId, NodeId, NodeKind, Operation, Resolved,
-    Stroke, TextSizing, Transaction, geometry, keyed_by_position,
+    Stroke, TextSizing, Transaction, geometry, item::keyed_by_position,
 };
 
 /// What a handle drag changes — the whole difference between Select and Scale.

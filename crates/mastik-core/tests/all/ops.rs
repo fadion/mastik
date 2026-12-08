@@ -8,7 +8,8 @@ use mastik_core::peniko::Color;
 use mastik_core::{
     Document, Effect, EffectKind, Fill, GeometryPatch, Guide, GuideAxis, GuideId, History,
     IdSource, ImageEntry, ImageFormat, ImageId, ImageSource, NodeId, NodeKind, OpError, Operation,
-    Stroke, StrokeAlign, TextSizing, TextStyle, Transaction, image::image_brush, keyed_by_position,
+    Stroke, StrokeAlign, TextSizing, TextStyle, Transaction, image::image_brush,
+    item::keyed_by_position,
 };
 
 fn artboard() -> NodeKind {

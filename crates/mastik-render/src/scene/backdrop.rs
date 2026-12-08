@@ -285,7 +285,7 @@ fn backdrop_chain(effects: &[mastik_core::Keyed<Effect>]) -> Vec<mastik_core::Ke
         }
     }
     flush(&mut run, &mut out);
-    mastik_core::keyed_by_position(out)
+    mastik_core::item::keyed_by_position(out)
 }
 
 /// Each visible glass's rim of `effects` over what the layer drew, inside
@@ -310,9 +310,9 @@ pub(super) fn paint_rims<P: ScenePainter>(
         // reads, so the edge's antialiasing is not cut.
         let pad = mastik_core::effect::reach(g.rim.width) + 1.0;
         let local = shape.path.bounding_box().inflate(pad, pad);
-        let one = mastik_core::keyed_by_position([Effect::new(mastik_core::EffectKind::Glass(
-            g.clone(),
-        ))]);
+        let one = mastik_core::item::keyed_by_position([Effect::new(
+            mastik_core::EffectKind::Glass(g.clone()),
+        )]);
         painter.push_glass_layer(
             shape.at,
             local,
@@ -374,7 +374,10 @@ mod tests {
             ramp: Some(mastik_core::BlurRamp::down(20.0)),
         });
         let glass = Effect::new(EffectKind::Glass(mastik_core::Glass::default()));
-        let chain = backdrop_chain(&mastik_core::keyed_by_position([ramped.clone(), glass]));
+        let chain = backdrop_chain(&mastik_core::item::keyed_by_position([
+            ramped.clone(),
+            glass,
+        ]));
         assert_eq!(
             chain[0].kind,
             EffectKind::LayerBlur {
@@ -383,7 +386,7 @@ mod tests {
             },
             "even"
         );
-        let alone = backdrop_chain(&mastik_core::keyed_by_position([ramped]));
+        let alone = backdrop_chain(&mastik_core::item::keyed_by_position([ramped]));
         assert!(alone[0].kind.is_progressive(), "{:?}", alone[0].kind);
     }
 }

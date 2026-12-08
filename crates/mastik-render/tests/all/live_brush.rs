@@ -8,7 +8,7 @@ use mastik_core::live_brush::BrushLink;
 use mastik_core::peniko::Color;
 use mastik_core::{
     Document, Fill, IdSource, NodeId, NodeKind, Operation, Resolved, Stroke, Transaction,
-    keyed_by_position,
+    item::keyed_by_position,
 };
 use mastik_render::scene::{self, ClipRule, ScenePainter, StrokePaint, TextRun};
 use mastik_render::{RenderOverrides, Viewport};

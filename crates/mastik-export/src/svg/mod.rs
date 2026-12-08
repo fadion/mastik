@@ -2492,7 +2492,7 @@ mod credit_tests {
 mod spiral_tests {
     use super::*;
     use mastik_core::kurbo::{PathEl, Size};
-    use mastik_core::{IdSource, Operation, Transaction, keyed_by_position};
+    use mastik_core::{IdSource, Operation, Transaction, item::keyed_by_position};
 
     /// A spiral and its id, stroked `width` wide, filled when `filled`.
     fn spiral(width: f64, filled: bool) -> (Document, Resolved, NodeId) {

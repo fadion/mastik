@@ -106,7 +106,7 @@ fn export_all_leaves_out_a_hidden_slice_only() {
     for id in [rect, slice] {
         ops.push(Operation::SetExports {
             id,
-            exports: mastik_core::keyed_by_position([png.clone()]),
+            exports: mastik_core::item::keyed_by_position([png.clone()]),
         });
         ops.push(Operation::SetVisible { id, visible: true });
     }

@@ -13,7 +13,7 @@ use mastik_core::kurbo::{Affine, BezPath, Cap, Join, RoundedRectRadii, Size};
 use mastik_core::peniko::{Color, Gradient};
 use mastik_core::{
     Document, Fill, History, IdSource, Keyed, NodeId, NodeKind, Operation, Stroke, StrokeAlign,
-    Transaction, build, keyed_by_position,
+    Transaction, build, item::keyed_by_position,
 };
 
 const RED: Color = Color::from_rgb8(0xEB, 0x6E, 0x5A);

@@ -438,7 +438,7 @@ fn a_progressive_blur_goes_out_even_at_its_larger_radius() {
         .apply(&mastik_core::Transaction(vec![
             mastik_core::Operation::SetEffects {
                 id: avatar,
-                effects: mastik_core::keyed_by_position([mastik_core::Effect::new(
+                effects: mastik_core::item::keyed_by_position([mastik_core::Effect::new(
                     mastik_core::EffectKind::LayerBlur {
                         radius: 4.0,
                         ramp: Some(mastik_core::BlurRamp::down(24.0)),
@@ -474,7 +474,7 @@ fn an_override_through_a_plain_nested_copy_resolves() {
     use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
     use mastik_core::{
         Document, Fill, Operation, Resolved, TextSizing, TextStyle, Transaction, build::Placement,
-        keyed_by_position, peniko::Color,
+        item::keyed_by_position, peniko::Color,
     };
     let mut ids = IdSource::new(0x5E);
     let root = ids.mint();
@@ -658,7 +658,7 @@ fn export_settings_read_back_as_they_were() {
         .apply(&mastik_core::Transaction(vec![
             mastik_core::Operation::SetExports {
                 id: screen,
-                exports: mastik_core::keyed_by_position(rows.clone()),
+                exports: mastik_core::item::keyed_by_position(rows.clone()),
             },
         ]))
         .expect("set the screen's exports");
@@ -809,7 +809,7 @@ fn a_glass_goes_out_as_its_background_blur_and_is_reported() {
         .apply(&mastik_core::Transaction(vec![
             mastik_core::Operation::SetEffects {
                 id: glow,
-                effects: mastik_core::keyed_by_position([mastik_core::Effect::new(
+                effects: mastik_core::item::keyed_by_position([mastik_core::Effect::new(
                     mastik_core::EffectKind::Glass(mastik_core::Glass::default()),
                 )]),
             },
@@ -846,7 +846,7 @@ fn a_texture_is_left_out_and_reported() {
         .apply(&mastik_core::Transaction(vec![
             mastik_core::Operation::SetEffects {
                 id: glow,
-                effects: mastik_core::keyed_by_position([mastik_core::Effect::new(
+                effects: mastik_core::item::keyed_by_position([mastik_core::Effect::new(
                     mastik_core::EffectKind::Texture(mastik_core::noise::Texture::default()),
                 )]),
             },

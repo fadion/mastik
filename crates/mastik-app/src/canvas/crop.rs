@@ -263,7 +263,7 @@ impl MastikApp {
                         corner_smoothing: 0.0,
                     },
                     paint: mastik_core::Paint {
-                        fills: mastik_core::keyed_by_position([mastik_core::Fill {
+                        fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
                             brush: mastik_core::Brush::Image(image).into(),
                             visible: true,
                         }]),
@@ -773,7 +773,7 @@ mod crop_click_tests {
             },
             Operation::SetFills {
                 id: rect,
-                fills: mastik_core::keyed_by_position([Fill {
+                fills: mastik_core::item::keyed_by_position([Fill {
                     brush: image_brush(image).into(),
                     visible: true,
                 }]),

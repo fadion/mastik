@@ -454,7 +454,7 @@ mod tests {
     fn a_script_leaves_the_open_style_edit_alone() {
         use mastik_core::peniko::Color;
         use mastik_core::style::{Style, StyleValue};
-        use mastik_core::{Fill, keyed_by_position};
+        use mastik_core::{Fill, item::keyed_by_position};
         let (mut app, ids) = with_rects(1);
         let style: mastik_core::style::StyleId = app.session.ids.mint_style();
         let red = keyed_by_position([Fill {

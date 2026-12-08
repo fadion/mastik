@@ -310,7 +310,7 @@ mod tests {
             },
             Operation::SetFills {
                 id,
-                fills: crate::keyed_by_position([Fill {
+                fills: crate::item::keyed_by_position([Fill {
                     brush: brush.into(),
                     visible: true,
                 }]),

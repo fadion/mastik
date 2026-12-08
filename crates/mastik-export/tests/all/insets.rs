@@ -26,7 +26,7 @@ use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Brush, Document, Fill, GeometryPatch, IdSource, Insets, LengthPct, NodeId, NodeKind, Operation,
-    Resolved, TextSizing, TextStyle, Transaction, keyed_by_position,
+    Resolved, TextSizing, TextStyle, Transaction, item::keyed_by_position,
 };
 use mastik_render::Viewport;
 

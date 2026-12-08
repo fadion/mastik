@@ -9,7 +9,7 @@ use mastik_core::item::values;
 use mastik_core::kurbo::{Affine, Point, RoundedRectRadii, Size, Vec2};
 use mastik_core::{
     Document, History, IdSource, NodeId, NodeKind, OpError, Operation, Resolved, Transaction,
-    build, keyed_by_position,
+    build, item::keyed_by_position,
 };
 
 fn rect(w: f64, h: f64) -> NodeKind {

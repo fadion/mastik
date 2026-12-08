@@ -3,7 +3,7 @@
 use crate::{common, rich};
 use mastik_core::kurbo::Vec2;
 use mastik_core::{
-    Effect, EffectKind, Filters, Operation, Resolved, Shadow, Transaction, keyed_by_position,
+    Effect, EffectKind, Filters, Operation, Resolved, Shadow, Transaction, item::keyed_by_position,
 };
 use mastik_export::svg::{svg, svg_of};
 

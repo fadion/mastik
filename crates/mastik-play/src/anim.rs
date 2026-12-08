@@ -1184,8 +1184,8 @@ mod tests {
     /// start radius.
     #[test]
     fn an_even_blur_eases_into_a_ramp() {
-        let a = mastik_core::keyed_by_position([Effect::new(EffectKind::layer_blur(10.0))]);
-        let b = mastik_core::keyed_by_position([Effect::new(EffectKind::LayerBlur {
+        let a = mastik_core::item::keyed_by_position([Effect::new(EffectKind::layer_blur(10.0))]);
+        let b = mastik_core::item::keyed_by_position([Effect::new(EffectKind::LayerBlur {
             radius: 20.0,
             ramp: Some(mastik_core::BlurRamp::down(0.0)),
         })]);
@@ -1353,7 +1353,7 @@ mod tests {
         };
         b.rim.angle = 45.0;
         let stack = |g: &mastik_core::Glass| {
-            mastik_core::keyed_by_position([Effect::new(EffectKind::Glass(g.clone()))])
+            mastik_core::item::keyed_by_position([Effect::new(EffectKind::Glass(g.clone()))])
         };
         let mid = lerp_effects(&stack(&a), &stack(&b), 0.5).expect("two glasses move");
         let EffectKind::Glass(g) = &mid[0].kind else {

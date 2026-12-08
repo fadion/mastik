@@ -14,7 +14,7 @@ use crate::ADAPTER;
 use mastik_core::effect::{Effect, EffectKind, Filters, Shadow};
 use mastik_core::kurbo::{Affine, Vec2};
 use mastik_core::peniko::Color;
-use mastik_core::{Keyed, keyed_by_position};
+use mastik_core::{Keyed, item::keyed_by_position};
 use mastik_render::effects::{self, Surface};
 use mastik_render::fx_gpu::{self, FxPipelines, Slice};
 

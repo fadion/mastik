@@ -736,7 +736,7 @@ fn paint_as(doc: &Document, id: NodeId, colour: Color) -> Vec<Operation> {
         }
         // No visible fill draws black; the probe stands in for it.
         if !fills.iter().any(|f| f.visible) {
-            fills = mastik_core::keyed_by_position([mastik_core::Fill {
+            fills = mastik_core::item::keyed_by_position([mastik_core::Fill {
                 brush: brush(),
                 visible: true,
             }]);
