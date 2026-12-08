@@ -1918,3 +1918,76 @@ fn paint_summary(doc: &Document, brush: &Brush) -> PaintSummary {
         Brush::Mesh(m) => PaintSummary::Mesh { opacity: m.opacity },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mastik_core::op::GeometryPatch;
+
+    /// The override words the snapshot publishes, one per kind of reset: they
+    /// are spelled from `Operation`'s variant names, so renaming one changes the
+    /// public snapshot, and this list is what says so.
+    /// flip: `override_field` dropping the `Set` strip → fails at "name".
+    #[test]
+    fn an_overrides_field_reads_as_published() {
+        use mastik_core::Operation as Op;
+        let id = mastik_core::IdSource::new(1).mint();
+        let geo = |geometry| Op::SetGeometry { id, geometry };
+        let cases = [
+            (
+                Op::SetName {
+                    id,
+                    name: String::new(),
+                },
+                "name",
+            ),
+            (Op::SetVisible { id, visible: true }, "visible"),
+            (
+                Op::SetFills {
+                    id,
+                    fills: Vec::new(),
+                },
+                "fills",
+            ),
+            (
+                Op::SetStrokes {
+                    id,
+                    strokes: Vec::new(),
+                },
+                "strokes",
+            ),
+            (Op::SetOpacity { id, opacity: 1.0 }, "opacity"),
+            (
+                Op::SetTracks {
+                    id,
+                    tracks: Vec::new(),
+                },
+                "tracks",
+            ),
+            (Op::SetSwap { id, swap: None }, "swap"),
+            (Op::SetPivot { id, pivot: None }, "pivot"),
+            (
+                Op::SetLayoutItem {
+                    id,
+                    item: Default::default(),
+                },
+                "layout_item",
+            ),
+            (
+                geo(GeometryPatch::Size(mastik_core::kurbo::Size::new(1.0, 1.0))),
+                "geometry.size",
+            ),
+            (
+                geo(GeometryPatch::CornerRadius(1.0)),
+                "geometry.corner_radius",
+            ),
+            (
+                geo(GeometryPatch::TextPathFlip(true)),
+                "geometry.text_path_flip",
+            ),
+        ];
+        for (op, word) in cases {
+            assert_eq!(override_field(&op).as_deref(), Some(word), "{word}");
+        }
+    }
+}

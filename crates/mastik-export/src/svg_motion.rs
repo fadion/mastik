@@ -388,7 +388,7 @@ impl Layer {
                     match ramp {
                         Some((i, g)) if stop_drawn(g, usize::from(stop)) => {
                             // Numbered across both owners' calls, as the fills are.
-                            match STOP_PROPS.get(self.stops.len()) {
+                            match cm::STOP_PROPS.get(self.stops.len()) {
                                 Some(v) => {
                                     let c = g.gradient.stops[usize::from(stop)]
                                         .color
@@ -583,18 +583,6 @@ impl Layer {
     }
 }
 
-/// The custom properties stop colour tracks animate, as code export names them.
-const STOP_PROPS: [&str; 8] = [
-    "--m-stop-color",
-    "--m-stop-color-2",
-    "--m-stop-color-3",
-    "--m-stop-color-4",
-    "--m-stop-color-5",
-    "--m-stop-color-6",
-    "--m-stop-color-7",
-    "--m-stop-color-8",
-];
-
 /// Whether stop `stop` of `g` is written as its own `<stop>`: a ramp mixed
 /// in sRGB, which the file writes stop for stop, and no sweep, which is
 /// written as wedges.
@@ -672,47 +660,10 @@ fn visibility_within(
     own: &Keyed<Track>,
     main_side: bool,
 ) -> (Option<Track>, Vec<NodeId>, Option<NodeId>) {
-    let doc = ctx.doc;
-    let scope = cm::scope(doc, ctx.node, ctx.shown);
-    let late = mastik_core::list::stagger_of(doc, ctx.node.id());
-    let mut folded: Vec<&Track> = vec![&own.value];
-    let mut nodes = Vec::new();
-    let mut apart = None;
-    let mut at = ctx.node.parent().filter(|p| ctx.ids.contains(p));
-    while let Some(n) = at.and_then(|a| doc.get(a)) {
-        if n.tracks().iter().any(|t| t.property == Property::Visible) {
-            let theirs = cm::scope(doc, n, ctx.shown);
-            // The instance root whose clock the layer plays on keys that clock
-            // on its main's side, the stagger already on it; what the root
-            // takes from the timeline around it plays apart.
-            let clock_root = scope.screen == Some(n.id());
-            let beside = clock_root && theirs.screen != Some(n.id());
-            let same = !main_side
-                && (clock_root
-                    || (theirs.screen == scope.screen
-                        && theirs.main == scope.main
-                        && mastik_core::list::stagger_of(doc, n.id()) == late));
-            let tracks = if beside { &theirs.own } else { &theirs.tracks };
-            if beside
-                && theirs
-                    .tracks
-                    .iter()
-                    .any(|t| t.property == Property::Visible)
-            {
-                apart.get_or_insert(n.id());
-            }
-            match tracks.iter().find(|t| t.property == Property::Visible) {
-                Some(t) if same => {
-                    folded.push(&t.value);
-                    nodes.push(n.id());
-                }
-                _ => {
-                    apart.get_or_insert(n.id());
-                }
-            }
-        }
-        at = n.parent().filter(|p| ctx.ids.contains(p));
-    }
+    let (folded, nodes, apart) =
+        cm::visibility_fold(ctx.doc, ctx.node, ctx.shown, &own.value, main_side, |p| {
+            ctx.ids.contains(&p)
+        });
     (
         (folded.len() > 1).then(|| cm::all_shown(&folded)),
         nodes,

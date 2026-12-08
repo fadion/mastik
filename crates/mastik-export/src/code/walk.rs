@@ -1713,39 +1713,8 @@ impl Walk<'_> {
         let Some(own) = scope.tracks.iter().find(|t| t.property == P::Visible) else {
             return (None, Vec::new(), None);
         };
-        let late = mastik_core::list::stagger_of(doc, node.id());
-        let mut folded: Vec<&mastik_core::motion::Track> = vec![&own.value];
-        let mut nodes = Vec::new();
-        let mut apart = None;
-        let mut at = node.parent().and_then(|p| doc.get(p));
-        while let Some(n) = at {
-            if n.tracks().iter().any(|t| t.property == P::Visible) {
-                let theirs = motion::scope(doc, n, self.shown);
-                // The instance root whose clock `node` plays on keys that clock
-                // on its main's side, the stagger already on it; what the root
-                // takes from the timeline around it plays apart.
-                let clock_root = scope.screen == Some(n.id());
-                let beside = clock_root && theirs.screen != Some(n.id());
-                let same = clock_root
-                    || (theirs.screen == scope.screen
-                        && theirs.main == scope.main
-                        && mastik_core::list::stagger_of(doc, n.id()) == late);
-                let tracks = if beside { &theirs.own } else { &theirs.tracks };
-                if beside && theirs.tracks.iter().any(|t| t.property == P::Visible) {
-                    apart.get_or_insert(n.id());
-                }
-                match tracks.iter().find(|t| t.property == P::Visible) {
-                    Some(t) if same => {
-                        folded.push(&t.value);
-                        nodes.push(n.id());
-                    }
-                    _ => {
-                        apart.get_or_insert(n.id());
-                    }
-                }
-            }
-            at = n.parent().and_then(|p| doc.get(p));
-        }
+        let (folded, nodes, apart) =
+            motion::visibility_fold(doc, node, self.shown, &own.value, false, |_| true);
         (Some(motion::all_shown(&folded)), nodes, apart)
     }
 

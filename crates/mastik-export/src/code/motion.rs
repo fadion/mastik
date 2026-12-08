@@ -45,8 +45,8 @@ const COLOR_PROPS: [&str; 8] = [
 ];
 
 /// The custom properties a layer's gradient stop colour tracks animate, one per
-/// track, in track order.
-const STOP_PROPS: [&str; 8] = [
+/// track, in track order; the animated SVG names them the same.
+pub(crate) const STOP_PROPS: [&str; 8] = [
     "--m-stop-color",
     "--m-stop-color-2",
     "--m-stop-color-3",
@@ -902,6 +902,64 @@ fn overshoots(ease: &Ease, gap: f64, bounds: Option<(f64, f64)>) -> bool {
         let p = segment_progress(ease, gap * f64::from(i) / 64.0, gap);
         p < lo - 1e-9 || p > hi + 1e-9
     })
+}
+
+/// What layer `node`'s own visibility track `own` folds with, since CSS and
+/// SVG both draw a visible element inside a hidden one: the tracks to fold,
+/// `own` first, from every ancestor `within` admits that plays on the same
+/// timeline at the same delay; the ancestors folded in; and the nearest one
+/// keying visibility on another clock, which cannot be folded. Under
+/// `main_side` (a root's track on its main's side, its own clock) no ancestor
+/// shares the clock. Code export and the animated SVG both fold through this.
+pub(crate) fn visibility_fold<'a>(
+    doc: &'a Document,
+    node: &'a Node,
+    shown: Option<NodeId>,
+    own: &'a Track,
+    main_side: bool,
+    within: impl Fn(NodeId) -> bool,
+) -> (Vec<&'a Track>, Vec<NodeId>, Option<NodeId>) {
+    let scope = scope(doc, node, shown);
+    let late = mastik_core::list::stagger_of(doc, node.id());
+    let mut folded: Vec<&Track> = vec![own];
+    let mut nodes = Vec::new();
+    let mut apart = None;
+    let mut at = node.parent().filter(|p| within(*p));
+    while let Some(n) = at.and_then(|a| doc.get(a)) {
+        if n.tracks().iter().any(|t| t.property == Property::Visible) {
+            let theirs = self::scope(doc, n, shown);
+            // The instance root whose clock the layer plays on keys that clock
+            // on its main's side, the stagger already on it; what the root
+            // takes from the timeline around it plays apart.
+            let clock_root = scope.screen == Some(n.id());
+            let beside = clock_root && theirs.screen != Some(n.id());
+            let same = !main_side
+                && (clock_root
+                    || (theirs.screen == scope.screen
+                        && theirs.main == scope.main
+                        && mastik_core::list::stagger_of(doc, n.id()) == late));
+            let tracks = if beside { &theirs.own } else { &theirs.tracks };
+            if beside
+                && theirs
+                    .tracks
+                    .iter()
+                    .any(|t| t.property == Property::Visible)
+            {
+                apart.get_or_insert(n.id());
+            }
+            match tracks.iter().find(|t| t.property == Property::Visible) {
+                Some(t) if same => {
+                    folded.push(&t.value);
+                    nodes.push(n.id());
+                }
+                _ => {
+                    apart.get_or_insert(n.id());
+                }
+            }
+        }
+        at = n.parent().filter(|p| within(*p));
+    }
+    (folded, nodes, apart)
 }
 
 /// Visibility tracks on one timeline folded into one, shown only while every
