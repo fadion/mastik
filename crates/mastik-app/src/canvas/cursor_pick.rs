@@ -16,25 +16,39 @@ impl MastikApp {
         rect: egui::Rect,
         ppp: f32,
     ) {
+        let Some((icon, bitmap)) = self.canvas_pointer(ui, resp, rect, ppp) else {
+            return;
+        };
+        let ctx = ui.ctx();
+        ctx.set_cursor_icon(icon);
+        ctx.set_cursor_image(bitmap.and_then(|b| self.cursors.image(ctx, b)));
+    }
+
+    /// The cursor [`Self::canvas_cursor`] shows, or `None` where the canvas claims
+    /// none (off the canvas with no gesture holding it).
+    pub(super) fn canvas_pointer(
+        &self,
+        ui: &egui::Ui,
+        resp: &egui::Response,
+        rect: egui::Rect,
+        ppp: f32,
+    ) -> Option<Pointer> {
         let ctx = ui.ctx();
         // A mirror axis's pill, which covers the canvas, and its drag wherever it goes.
         let grip = ctx.pointer_hover_pos().filter(|_| resp.contains_pointer());
         if let Some(grip) = self.mirror_grip(grip) {
             // An axis pill wears the drawn resize cursor every other canvas
             // handle does.
-            let (icon, bitmap) = match grip {
+            return Some(match grip {
                 crate::mirror::Grip::Axis(true) => resize_cursor(egui::vec2(1.0, 0.0)),
                 crate::mirror::Grip::Axis(false) => resize_cursor(egui::vec2(0.0, 1.0)),
                 crate::mirror::Grip::Centre => (egui::CursorIcon::Move, None),
-            };
-            ctx.set_cursor_icon(icon);
-            ctx.set_cursor_image(bitmap.and_then(|b| self.cursors.image(ctx, b)));
-            return;
+            });
         }
         // `hovered` goes false once a drag leaves the widget.
         let on_canvas = resp.hovered() || resp.dragged();
         if !on_canvas {
-            return;
+            return None;
         }
 
         let space = space_down(ui);
@@ -48,7 +62,7 @@ impl MastikApp {
         let pointer = resp.hover_pos().or(resp.interact_pointer_pos());
         let world = pointer.map(|p| self.to_world(p, rect, ppp));
         let mods = ui.input(|i| i.modifiers);
-        let (icon, bitmap) = if self.peeking {
+        let pointer_shown = if self.peeking {
             // A peek takes no press, so the cursor promises none.
             arrow(None)
         } else if panning || middle {
@@ -214,8 +228,7 @@ impl MastikApp {
                 Tool::Hand => (egui::CursorIcon::Default, None),
             }
         };
-        ctx.set_cursor_icon(icon);
-        ctx.set_cursor_image(bitmap.and_then(|b| self.cursors.image(ctx, b)));
+        Some(pointer_shown)
     }
 
     /// The tool's arrow at rest, or `badge` in place of the tool's own: on the
@@ -504,5 +517,309 @@ impl MastikApp {
         let out = self.to_screen(box_handle_at(box_, handle), rect, ppp)
             - self.to_screen(box_.center(), rect, ppp);
         Some(resize_cursor(out))
+    }
+}
+
+#[cfg(test)]
+mod press_agreement_tests {
+    //! The cursor at rest promises what a press there does: the Select cursor
+    //! shown before a press is the one the gesture the press starts shows.
+
+    use super::*;
+    use mastik_core::kurbo::Size;
+
+    const AREA: egui::Rect =
+        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 600.0));
+
+    /// One frame with the pointer at `at`, running `f` against a canvas-wide probe.
+    fn frame(
+        ctx: &egui::Context,
+        app: &mut MastikApp,
+        at: egui::Pos2,
+        f: impl FnOnce(&mut MastikApp, &egui::Ui, &egui::Response),
+    ) {
+        let mut f = Some(f);
+        let input = egui::RawInput {
+            screen_rect: Some(AREA),
+            events: vec![egui::Event::PointerMoved(at)],
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(input, |ui| {
+            let resp = ui.interact(
+                AREA,
+                egui::Id::unique("press-agreement-probe"),
+                egui::Sense::click_and_drag(),
+            );
+            if let Some(f) = f.take() {
+                f(app, ui, &resp);
+            }
+        });
+    }
+
+    /// The cursor resting at `at`, the cursor once a press there began its gesture,
+    /// and that gesture.
+    fn rest_then_pressed(
+        ctx: &egui::Context,
+        app: &mut MastikApp,
+        at: egui::Pos2,
+    ) -> (Option<Pointer>, Option<Pointer>, Drag) {
+        app.doc_now.drag = Drag::None;
+        let mut rest = None;
+        for _ in 0..2 {
+            frame(ctx, app, at, |app, ui, resp| {
+                rest = app.canvas_pointer(ui, resp, AREA, 1.0);
+            });
+        }
+        frame(ctx, app, at, |app, ui, _| {
+            let handles = app.selection_handles(AREA, 1.0);
+            app.begin_select_drag(ui, at, AREA, 1.0, &handles, false);
+        });
+        let mut pressed = None;
+        frame(ctx, app, at, |app, ui, resp| {
+            pressed = app.canvas_pointer(ui, resp, AREA, 1.0);
+        });
+        let drag = std::mem::replace(&mut app.doc_now.drag, Drag::None);
+        (rest, pressed, drag)
+    }
+
+    /// A pointer with a held hand read as the open one and a turn's facing dropped:
+    /// a gesture's cursor grips what the resting cursor offered, and a rotation
+    /// faces the pointer rather than the corner.
+    fn promise(p: Option<Pointer>) -> Option<Pointer> {
+        p.map(|(icon, bitmap)| {
+            let icon = match icon {
+                egui::CursorIcon::Grabbing => egui::CursorIcon::Grab,
+                other => other,
+            };
+            let bitmap = bitmap.map(|b| match b {
+                Bitmap::Rotate(_) => Bitmap::Rotate(Turn::default()),
+                other => other,
+            });
+            (icon, bitmap)
+        })
+    }
+
+    /// Sweep `points` and assert the resting cursor at each is the pressed one;
+    /// returns the gestures the presses started, for the caller to check the
+    /// fixture reached the kinds it is about.
+    fn sweep(
+        ctx: &egui::Context,
+        app: &mut MastikApp,
+        points: impl IntoIterator<Item = egui::Pos2>,
+    ) -> Vec<&'static str> {
+        let mut drags = Vec::new();
+        for at in points {
+            let (rest, pressed, drag) = rest_then_pressed(ctx, app, at);
+            let drag = kind(&drag);
+            assert_eq!(
+                promise(rest),
+                promise(pressed),
+                "at {at:?} the cursor promised {rest:?}, but the press started {drag}, \
+                 whose cursor is {pressed:?}"
+            );
+            drags.push(drag);
+        }
+        drags
+    }
+
+    /// The gesture a press started, by name.
+    fn kind(drag: &Drag) -> &'static str {
+        match drag {
+            Drag::None => "None",
+            Drag::Resize { .. } => "Resize",
+            Drag::Rotate { .. } => "Rotate",
+            Drag::Skew { .. } => "Skew",
+            Drag::Move { .. } => "Move",
+            Drag::Marquee { .. } => "Marquee",
+            Drag::LineEnd { .. } => "LineEnd",
+            Drag::RailOffset { .. } => "RailOffset",
+            Drag::ShapeHandle { .. } => "ShapeHandle",
+            Drag::Spacing { .. } => "Spacing",
+            Drag::LooseGap { .. } | Drag::LooseReorder { .. } => "Loose",
+            _ => "other",
+        }
+    }
+
+    /// A headless app on the document `build` makes under the page, with what it
+    /// names selected.
+    fn app_with(
+        ctx: &egui::Context,
+        build: impl FnOnce(&mut mastik_core::IdSource, NodeId) -> (Vec<Operation>, Vec<NodeId>),
+    ) -> MastikApp {
+        crate::theme::install(ctx);
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = mastik_core::IdSource::new(1);
+        let root = ids.mint();
+        let (ops, selected) = build(&mut ids, root);
+        let mut doc = Document::new(root);
+        doc.apply(&Transaction(ops)).expect("the fixture builds");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set(selected);
+        app.canvas_px = (800, 600);
+        app
+    }
+
+    /// Screen points on a grid `step` apart over `world`'s box grown by `pad` points.
+    fn grid(app: &MastikApp, world: KRect, pad: f32, step: f32) -> Vec<egui::Pos2> {
+        let a = app.to_screen(Point::new(world.x0, world.y0), AREA, 1.0) - egui::vec2(pad, pad);
+        let b = app.to_screen(Point::new(world.x1, world.y1), AREA, 1.0) + egui::vec2(pad, pad);
+        let mut out = Vec::new();
+        let mut y = a.y;
+        while y <= b.y {
+            let mut x = a.x;
+            while x <= b.x {
+                out.push(egui::pos2(x, y));
+                x += step;
+            }
+            y += step;
+        }
+        out
+    }
+
+    fn rect_op(
+        id: NodeId,
+        parent: NodeId,
+        index: usize,
+        w: f64,
+        h: f64,
+        at: Option<(f64, f64)>,
+    ) -> Operation {
+        Operation::CreateNode {
+            id,
+            parent,
+            index,
+            kind: NodeKind::Rect {
+                size: Size::new(w, h),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: at.map(Affine::translate),
+            name: None,
+        }
+    }
+
+    /// A selected rectangle's corner, sides, rotate bands, inside and the canvas
+    /// round it: each cursor is the one its press's gesture shows.
+    /// flip: `select_cursor` arming a skew without Ctrl → fails at a side point.
+    #[test]
+    fn a_selected_boxs_cursor_is_what_its_press_grabs() {
+        let ctx = crate::theme::test_context();
+        let mut app = app_with(&ctx, |ids, root| {
+            let r = ids.mint();
+            (
+                vec![rect_op(r, root, 0, 120.0, 80.0, Some((100.0, 100.0)))],
+                vec![r],
+            )
+        });
+        let corner = KRect::new(100.0, 100.0, 130.0, 130.0);
+        let points = grid(&app, corner, 24.0, 3.0);
+        let drags = sweep(&ctx, &mut app, points);
+        for want in ["Resize", "Rotate", "Move", "Marquee"] {
+            assert!(
+                drags.contains(&want),
+                "the sweep has to reach a {want} press, or it is about something else: {drags:?}"
+            );
+        }
+    }
+
+    /// A lone line's ends and body: the end grips, the body moves.
+    /// flip: `select_cursor` without its line-end arm → fails at the endpoint.
+    #[test]
+    fn a_lone_lines_cursor_is_what_its_press_grabs() {
+        let ctx = crate::theme::test_context();
+        let mut app = app_with(&ctx, |ids, root| {
+            let line = ids.mint();
+            (
+                vec![Operation::CreateNode {
+                    id: line,
+                    parent: root,
+                    index: 0,
+                    kind: NodeKind::Line {
+                        end: Point::new(200.0, 0.0),
+                    },
+                    transform: Some(Affine::translate((100.0, 100.0))),
+                    name: None,
+                }],
+                vec![line],
+            )
+        });
+        let (_, start, _) = app.line_ends(AREA, 1.0).expect("its endpoints are drawn");
+        let points: Vec<_> = (-4..=30)
+            .map(|k| egui::pos2(start.x + k as f32 * 3.0, start.y))
+            .collect();
+        let drags = sweep(&ctx, &mut app, points);
+        for want in ["LineEnd", "Move", "Marquee"] {
+            assert!(
+                drags.contains(&want),
+                "the sweep has to reach a {want} press: {drags:?}"
+            );
+        }
+    }
+
+    /// A row of three, laid out with gaps and padding: across its gap line the
+    /// bands, the items and the padding each promise their own press.
+    /// flip: `select_cursor` without its `spacing_at` arm → fails at the first band point.
+    #[test]
+    fn a_rows_bands_promise_their_press() {
+        let ctx = crate::theme::test_context();
+        let mut app = app_with(&ctx, row);
+        let points: Vec<_> = (0..=60)
+            .map(|k| app.to_screen(Point::new(100.0 + f64::from(k) * 5.0, 135.0), AREA, 1.0))
+            .collect();
+        let drags = sweep(&ctx, &mut app, points);
+        assert!(
+            drags.contains(&"Spacing"),
+            "the sweep has to reach a band: {drags:?}"
+        );
+    }
+
+    /// Round the row's corner, where its padding bands meet its box handles, each
+    /// point's cursor is the press's.
+    /// flip: `spacing_at` with no edge margin, so a band reaches under the
+    /// handles → fails at the corner.
+    #[test]
+    fn a_handle_over_a_band_promises_the_handle() {
+        let ctx = crate::theme::test_context();
+        let mut app = app_with(&ctx, row);
+        let points = grid(&app, KRect::new(100.0, 100.0, 130.0, 130.0), 6.0, 2.0);
+        let drags = sweep(&ctx, &mut app, points);
+        for want in ["Resize", "Spacing"] {
+            assert!(
+                drags.contains(&want),
+                "the sweep has to reach a {want} press: {drags:?}"
+            );
+        }
+    }
+
+    /// A selected flex row at (100, 100), 400 × 200, its three items 10 apart
+    /// inside 20 of padding.
+    fn row(ids: &mut mastik_core::IdSource, root: NodeId) -> (Vec<Operation>, Vec<NodeId>) {
+        let row = ids.mint();
+        let mut ops = vec![Operation::CreateNode {
+            id: row,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(400.0, 200.0),
+                corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((100.0, 100.0))),
+            name: None,
+        }];
+        for i in 0..3 {
+            ops.push(rect_op(ids.mint(), row, i, 40.0, 30.0, None));
+        }
+        ops.push(Operation::SetDisplay {
+            id: row,
+            display: Some(mastik_core::container::Display::Flex(
+                mastik_core::container::Flex {
+                    column_gap: 10.0,
+                    padding: [20.0; 4],
+                    ..Default::default()
+                },
+            )),
+        });
+        (ops, vec![row])
     }
 }
