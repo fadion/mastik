@@ -40,8 +40,8 @@ use std::collections::BTreeMap;
 
 pub use crate::foreign::{Archive, Part, Unmapped};
 use crate::foreign::{
-    EXPORT_FORMATS, EXPORT_NAMES, Names, PICTURES_UNREAD, Row, Tally, UNKNOWN_LAYERS, arr, b_of,
-    num, sniff, solid, str_of, utf16_to_bytes,
+    EXPORT_FORMATS, EXPORT_NAMES, Names, PICTURES_UNREAD, Row, Tally, UNKNOWN_LAYERS, arr, arr_at,
+    at, b_of, num, num_at, sniff, solid, str_at, str_of, utf16_to_bytes,
 };
 
 /// A Sketch file read into a document.
@@ -449,7 +449,7 @@ impl Builder<'_> {
         let master_box = (str_of(parent_layer, "_class") == "symbolMaster")
             .then(|| Frame::of(parent_layer).size());
         for layer in arr(parent_layer, "layers") {
-            if masking && b(layer, "shouldBreakMaskChain") {
+            if masking && b_of(layer, "shouldBreakMaskChain") {
                 self.count(
                     Row {
                         what: "Mask chains broken early",
@@ -460,7 +460,7 @@ impl Builder<'_> {
                     1,
                 );
             }
-            masking |= b(layer, "hasClippingMask");
+            masking |= b_of(layer, "hasClippingMask");
             if self.layer(layer, parent, at, master) {
                 at += 1;
                 if let Some(size) = master_box {
@@ -470,7 +470,7 @@ impl Builder<'_> {
                 // Mastik's mask paints nothing, so a copy just above it carries
                 // the paint, clipped to the same outline. An alpha mask's paint
                 // is the mask itself.
-                if b(layer, "hasClippingMask") && paints(layer) && !alpha_mask(layer) {
+                if b_of(layer, "hasClippingMask") && paints(layer) && !alpha_mask(layer) {
                     let mut ink = layer.clone();
                     ink["hasClippingMask"] = false.into();
                     ink["do_objectID"] = format!("{}/paint", str_of(layer, "do_objectID")).into();
@@ -537,7 +537,7 @@ impl Builder<'_> {
     /// Count what a layer carries that has no counterpart: smart layout. A
     /// layer's prototype link is read with it (`Builder::layer`).
     fn notes(&mut self, layer: &Value) {
-        if str_in(layer, &["groupLayout", "_class"]) == "MSImmutableInferredGroupLayout" {
+        if str_at(layer, &["groupLayout", "_class"]) == "MSImmutableInferredGroupLayout" {
             self.count(
                 Row {
                     what: "Smart layout",
@@ -571,10 +571,11 @@ impl Builder<'_> {
                     // A master's background shows in its instances only when
                     // it says so; Mastik's main and copies look alike, so the
                     // instances decide.
-                    (b(layer, "hasBackgroundColor") && b(layer, "includeBackgroundColorInInstance"))
-                        .then(|| layer.get("backgroundColor").map(color))
-                        .flatten()
-                } else if b(layer, "hasBackgroundColor") {
+                    (b_of(layer, "hasBackgroundColor")
+                        && b_of(layer, "includeBackgroundColorInInstance"))
+                    .then(|| layer.get("backgroundColor").map(color))
+                    .flatten()
+                } else if b_of(layer, "hasBackgroundColor") {
                     layer.get("backgroundColor").map(color)
                 } else {
                     // Sketch draws an artboard without a background white.
@@ -617,7 +618,7 @@ impl Builder<'_> {
             }
             "bitmap" => {
                 self.create(id, parent, index, frame.rect(), frame.placement(), layer);
-                let reference = str_in(layer, &["image", "_ref"]).to_owned();
+                let reference = str_at(layer, &["image", "_ref"]).to_owned();
                 match self.picture(&reference) {
                     Some(image) => self.push(Operation::SetFills {
                         id,
@@ -818,10 +819,10 @@ impl Builder<'_> {
         if layer.get("isVisible").and_then(Value::as_bool) == Some(false) {
             self.push(Operation::SetVisible { id, visible: false });
         }
-        if b(layer, "isLocked") {
+        if b_of(layer, "isLocked") {
             self.push(Operation::SetLocked { id, locked: true });
         }
-        if b(layer, "hasClippingMask") {
+        if b_of(layer, "hasClippingMask") {
             self.push(Operation::SetMask { id, mask: true });
             if alpha_mask(layer) {
                 self.push(Operation::SetMaskMode {
@@ -840,7 +841,7 @@ impl Builder<'_> {
     /// Mastik cannot write is counted and left out.
     fn exports(&mut self, id: NodeId, layer: &Value) {
         let mut exports = Vec::new();
-        for f in arr_in(layer, &["exportOptions", "exportFormats"]) {
+        for f in arr_at(layer, &["exportOptions", "exportFormats"]) {
             let format = match str_of(f, "fileFormat").to_ascii_lowercase().as_str() {
                 "png" => ExportFormat::Png,
                 "jpg" | "jpeg" => ExportFormat::Jpeg,
@@ -993,7 +994,7 @@ impl Builder<'_> {
                 let brush = self.brush(f, size)?;
                 Some(Fill {
                     brush,
-                    visible: b(f, "isEnabled"),
+                    visible: b_of(f, "isEnabled"),
                 })
             })
             .collect()
@@ -1064,7 +1065,7 @@ impl Builder<'_> {
                     marker_size: 1.0,
                     profile: None,
                     trim: crate::node::Trim::FULL,
-                    visible: b(s, "isEnabled"),
+                    visible: b_of(s, "isEnabled"),
                 })
             })
             .collect()
@@ -1081,13 +1082,13 @@ impl Builder<'_> {
         };
         for s in arr(style, "shadows") {
             out.push(Effect {
-                visible: b(s, "isEnabled"),
+                visible: b_of(s, "isEnabled"),
                 ..Effect::new(EffectKind::DropShadow(shadow(s)))
             });
         }
         for s in arr(style, "innerShadows") {
             out.push(Effect {
-                visible: b(s, "isEnabled"),
+                visible: b_of(s, "isEnabled"),
                 ..Effect::new(EffectKind::InnerShadow(shadow(s)))
             });
         }
@@ -1131,7 +1132,7 @@ impl Builder<'_> {
             }
             1 => Some(gradient(f.get("gradient")?, size, alpha).into()),
             4 | 5 => {
-                let reference = str_in(f, &["image", "_ref"]).to_owned();
+                let reference = str_at(f, &["image", "_ref"]).to_owned();
                 let Some(id) = self.picture(&reference) else {
                     self.count(PICTURES_UNREAD, 1);
                     return None;
@@ -1207,7 +1208,7 @@ impl Builder<'_> {
         let attributed = archived.as_ref().or(layer.get("attributedString"));
         let content = attributed.map_or("", |a| str_of(a, "string")).to_owned();
         let runs = attributed.map(|a| arr(a, "attributes")).unwrap_or_default();
-        let fallback = str_in_value(layer, &["style", "textStyle", "encodedAttributes"])
+        let fallback = at(layer, &["style", "textStyle", "encodedAttributes"])
             .map(|e| crate::keyed_archive::encoded_attributes(e, &mut self.archived));
         let first = runs
             .first()
@@ -1244,7 +1245,7 @@ impl Builder<'_> {
             spans.set(range, CharAttr::Color(c), &default);
         }
         let paragraph = ParagraphStyle {
-            align: match num_in(&first, &["paragraphStyle", "alignment"]) as i64 {
+            align: match num_at(&first, &["paragraphStyle", "alignment"]) as i64 {
                 1 => TextAlign::End,
                 2 => TextAlign::Center,
                 3 => TextAlign::Justify,
@@ -1259,7 +1260,7 @@ impl Builder<'_> {
             _ => TextSizing::Auto,
         };
         let block = BlockStyle {
-            vertical_align: match num_in(layer, &["style", "textStyle", "verticalAlignment"]) as i64
+            vertical_align: match num_at(layer, &["style", "textStyle", "verticalAlignment"]) as i64
             {
                 1 => VerticalAlign::Middle,
                 2 => VerticalAlign::Bottom,
@@ -1680,8 +1681,8 @@ impl Frame {
             w: g("width").max(0.0),
             h: g("height").max(0.0),
             rotation: num(layer, "rotation"),
-            flip_x: b(layer, "isFlippedHorizontal"),
-            flip_y: b(layer, "isFlippedVertical"),
+            flip_x: b_of(layer, "isFlippedHorizontal"),
+            flip_y: b_of(layer, "isFlippedVertical"),
         }
     }
 
@@ -1736,7 +1737,7 @@ fn shape_kind(class: &str, layer: &Value, size: Size) -> NodeKind {
     // Older files (Sketch 47's, for one) keep the points in a nested `path`.
     let outline = layer.get("path").filter(|_| layer.get("points").is_none());
     let points = arr(outline.unwrap_or(layer), "points");
-    let closed = b(outline.unwrap_or(layer), "isClosed");
+    let closed = b_of(outline.unwrap_or(layer), "isClosed");
     match class {
         "oval" => NodeKind::Ellipse {
             size,
@@ -1792,8 +1793,8 @@ fn is_box(points: &[Value]) -> bool {
             let straight = |k: &str| (pt(str_of(p, k)) - at).hypot() < 1e-6;
             (at.x - x).abs() < 1e-6
                 && (at.y - y).abs() < 1e-6
-                && (straight("curveFrom") || !b(p, "hasCurveFrom"))
-                && (straight("curveTo") || !b(p, "hasCurveTo"))
+                && (straight("curveFrom") || !b_of(p, "hasCurveFrom"))
+                && (straight("curveTo") || !b_of(p, "hasCurveTo"))
         })
 }
 
@@ -1967,14 +1968,6 @@ fn pt(s: &str) -> Point {
     Point::new(it.next().unwrap_or(0.0), it.next().unwrap_or(0.0))
 }
 
-fn num_in(v: &Value, path: &[&str]) -> f64 {
-    str_in_value(v, path).and_then(Value::as_f64).unwrap_or(0.0)
-}
-
-fn b(v: &Value, k: &str) -> bool {
-    b_of(v, k)
-}
-
 /// Whether every layer below `layer`, through nested groups, resizes by its
 /// share of the box — no constraint, or 63 with nothing pinned — as a Mastik
 /// pinned group lays its contents. True for a layer with none.
@@ -2037,7 +2030,7 @@ fn insets_of(layer: &Value, outer: Size) -> Option<Insets> {
 /// Whether a layer has a fill or border turned on.
 fn paints(layer: &Value) -> bool {
     ["fills", "borders"].iter().any(|k| {
-        arr_in(layer, &["style", k])
+        arr_at(layer, &["style", k])
             .iter()
             .any(|p| b_of(p, "isEnabled"))
     })
@@ -2047,20 +2040,6 @@ fn paints(layer: &Value) -> bool {
 /// rather than by its outline.
 fn alpha_mask(layer: &Value) -> bool {
     num(layer, "clippingMaskMode") as i64 == 1
-}
-
-fn str_in<'a>(v: &'a Value, path: &[&str]) -> &'a str {
-    str_in_value(v, path).and_then(Value::as_str).unwrap_or("")
-}
-
-fn str_in_value<'a>(v: &'a Value, path: &[&str]) -> Option<&'a Value> {
-    path.iter().try_fold(v, |v, k| v.get(k))
-}
-
-fn arr_in<'a>(v: &'a Value, path: &[&str]) -> &'a [Value] {
-    str_in_value(v, path)
-        .and_then(Value::as_array)
-        .map_or(&[], Vec::as_slice)
 }
 
 #[cfg(test)]

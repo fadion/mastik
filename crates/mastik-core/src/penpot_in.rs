@@ -25,7 +25,7 @@ use crate::effect::{Effect, EffectKind, Shadow};
 use crate::export::{ExportFormat, ExportScale, ExportSpec};
 use crate::foreign::{
     Archive, EXPORT_FORMATS, EXPORT_NAMES, MAIN_MISSING, MAIN_UNMATCHED, Names, PICTURES_UNREAD,
-    Part, Row, Tally, UNKNOWN_LAYERS, Unmapped, arr, b_of, num, sniff, solid, str_of,
+    Part, Row, Tally, UNKNOWN_LAYERS, Unmapped, arr, b_of, either_str, num, sniff, solid, str_of,
 };
 use crate::id::{IdSource, NodeId};
 use crate::image::ImageSink;
@@ -607,7 +607,7 @@ impl Builder<'_> {
             if let Some(leaf) = first
                 && let Some((style, typed)) =
                     self.typographies
-                        .get(get(leaf, "typographyRefId", "typography-ref-id"))
+                        .get(either_str(leaf, "typographyRefId", "typography-ref-id"))
                 && *typed == crate::style::type_part(&leaf_style(leaf))
             {
                 let style = *style;
@@ -967,7 +967,7 @@ impl Builder<'_> {
                 text.push('\n');
             }
             if p == 0 {
-                align = match get(paragraph, "textAlign", "text-align") {
+                align = match either_str(paragraph, "textAlign", "text-align") {
                     "center" => TextAlign::Center,
                     "right" => TextAlign::End,
                     "justify" => TextAlign::Justify,
@@ -1022,7 +1022,7 @@ impl Builder<'_> {
                 ..ParagraphStyle::default()
             },
             block: BlockStyle {
-                vertical_align: match get(&content, "verticalAlign", "vertical-align") {
+                vertical_align: match either_str(&content, "verticalAlign", "vertical-align") {
                     "center" => VerticalAlign::Middle,
                     "bottom" => VerticalAlign::Bottom,
                     _ => VerticalAlign::Top,
@@ -1341,14 +1341,6 @@ fn num_or(v: &Value, k: &str, default: f64) -> f64 {
     }
 }
 
-/// A key as Penpot writes it, camel-cased or not.
-fn get<'a>(v: &'a Value, camel: &str, kebab: &str) -> &'a str {
-    v.get(camel)
-        .or_else(|| v.get(kebab))
-        .and_then(Value::as_str)
-        .unwrap_or("")
-}
-
 fn num_kv(v: &Value, camel: &str, kebab: &str, default: f64) -> f64 {
     if v.get(camel).is_some() {
         num_or(v, camel, default)
@@ -1382,22 +1374,22 @@ fn line_height(v: &Value) -> Option<Length> {
 
 /// The character style a text leaf (or a typography) describes.
 fn leaf_style(v: &Value) -> TextStyle {
-    let family = match get(v, "fontFamily", "font-family") {
+    let family = match either_str(v, "fontFamily", "font-family") {
         "" | "sourcesanspro" => "Source Sans Pro".to_owned(),
         f => f.to_owned(),
     };
     let weight = num_kv(v, "fontWeight", "font-weight", 400.0) as u16;
-    let decoration = get(v, "textDecoration", "text-decoration");
+    let decoration = either_str(v, "textDecoration", "text-decoration");
     crate::foreign::canonical_style(TextStyle {
         font_family: family,
         font_size: num_kv(v, "fontSize", "font-size", 14.0),
         weight: weight.clamp(1, 1000),
-        italic: get(v, "fontStyle", "font-style") == "italic",
+        italic: either_str(v, "fontStyle", "font-style") == "italic",
         letter_spacing: Length::Px(num_kv(v, "letterSpacing", "letter-spacing", 0.0)),
         line_height: line_height(v),
         underline: (decoration == "underline").then(Decoration::default),
         strikethrough: (decoration == "line-through").then(Decoration::default),
-        case: match get(v, "textTransform", "text-transform") {
+        case: match either_str(v, "textTransform", "text-transform") {
             "uppercase" => TextCase::Upper,
             "lowercase" => TextCase::Lower,
             "capitalize" => TextCase::Title,

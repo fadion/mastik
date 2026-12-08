@@ -723,7 +723,7 @@ impl Builder<'_> {
             ) {
                 self.push(Operation::SetFillStyle { id, style: Some(s) });
             }
-            if str_in(n, "fillGeometry").is_some_and(|g| str_of(g, "windingRule") == "EVENODD") {
+            if first_of(n, "fillGeometry").is_some_and(|g| str_of(g, "windingRule") == "EVENODD") {
                 self.push(Operation::SetFillRule {
                     id,
                     rule: FillRule::EvenOdd,
@@ -1472,7 +1472,8 @@ fn source_within(id: &str, root: &str) -> Option<String> {
     })
 }
 
-fn str_in<'a>(n: &'a Value, k: &str) -> Option<&'a Value> {
+/// The first element of `n`'s array `k`.
+fn first_of<'a>(n: &'a Value, k: &str) -> Option<&'a Value> {
     arr(n, k).first()
 }
 

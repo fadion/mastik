@@ -1,7 +1,7 @@
 //! What the readers of other tools' files share (`sketch_in`, `penpot_in`,
 //! `figma_in`, `prototype_in`): where entries come from, how what did not map
-//! is counted, each row naming its part, and the handful of JSON readings they
-//! need.
+//! is counted, each row naming its part, and the JSON readings they need — by
+//! key, by path, and by Penpot's two spellings of a key.
 
 use crate::image::ImageFormat;
 use crate::node::Fill;
@@ -248,6 +248,37 @@ pub(crate) fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
     v.get(k)
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice)
+}
+
+/// The value at `path`, one key per level down.
+pub(crate) fn at<'a>(v: &'a Value, path: &[&str]) -> Option<&'a Value> {
+    path.iter().try_fold(v, |v, k| v.get(k))
+}
+
+pub(crate) fn num_at(v: &Value, path: &[&str]) -> f64 {
+    at(v, path).and_then(Value::as_f64).unwrap_or(0.0)
+}
+
+pub(crate) fn str_at<'a>(v: &'a Value, path: &[&str]) -> &'a str {
+    at(v, path).and_then(Value::as_str).unwrap_or("")
+}
+
+pub(crate) fn arr_at<'a>(v: &'a Value, path: &[&str]) -> &'a [Value] {
+    at(v, path)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// The value under `camel`, else under `kebab`: Penpot writes a key either way.
+pub(crate) fn either<'a>(v: &'a Value, camel: &str, kebab: &str) -> Option<&'a Value> {
+    v.get(camel).or_else(|| v.get(kebab))
+}
+
+/// [`either`]'s value as a string, empty when it is none.
+pub(crate) fn either_str<'a>(v: &'a Value, camel: &str, kebab: &str) -> &'a str {
+    either(v, camel, kebab)
+        .and_then(Value::as_str)
+        .unwrap_or("")
 }
 
 #[cfg(test)]

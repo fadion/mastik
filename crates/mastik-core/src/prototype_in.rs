@@ -7,7 +7,7 @@
 //! own ids, then [`reaction_ops`] turns them into `SetReactions` ops through
 //! the reader's map of ids, a target it did not bring in counted and dropped.
 
-use crate::foreign::{Part, Row, Tally, arr, num, str_of};
+use crate::foreign::{Part, Row, Tally, arr, either, either_str, num, str_of};
 use crate::id::{IdSource, NodeId};
 use crate::item::Keyed;
 use crate::op::Operation;
@@ -359,23 +359,16 @@ fn figma_curve(e: Option<&Value>) -> Option<Timing> {
 
 // ── Penpot ──────────────────────────────────────────────────────────────────
 
-/// `v`'s field `k`, written in camelCase or kebab-case.
-fn either<'a>(v: &'a Value, camel: &str, kebab: &str) -> Option<&'a Value> {
-    v.get(camel).or_else(|| v.get(kebab))
-}
-
-fn either_str<'a>(v: &'a Value, camel: &str, kebab: &str) -> &'a str {
-    either(v, camel, kebab)
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim_start_matches(':')
+/// A Penpot keyword field (`:click` or `click`), without its colon.
+fn keyword<'a>(v: &'a Value, camel: &str, kebab: &str) -> &'a str {
+    either_str(v, camel, kebab).trim_start_matches(':')
 }
 
 /// A Penpot shape's `interactions`. What does not map is counted.
 pub(crate) fn penpot(shape: &Value, tally: &mut Tally) -> Vec<Link> {
     let mut out = Vec::new();
     for i in arr(shape, "interactions") {
-        let trigger = match either_str(i, "eventType", "event-type") {
+        let trigger = match keyword(i, "eventType", "event-type") {
             "click" => Trigger::Click,
             "mouse-press" => Trigger::Press,
             "mouse-over" => Trigger::HoverWhile,
@@ -395,7 +388,7 @@ pub(crate) fn penpot(shape: &Value, tally: &mut Tally) -> Vec<Link> {
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         };
-        let step = match either_str(i, "actionType", "action-type") {
+        let step = match keyword(i, "actionType", "action-type") {
             "navigate" => to().map(|d| Step::Navigate(d, t)),
             "open-overlay" | "toggle-overlay" => to().map(|d| Step::Overlay(d, t)),
             "close-overlay" => Some(Step::Close(t)),
@@ -419,7 +412,7 @@ fn penpot_transition(a: Option<&Value>) -> Transition {
         return Transition::INSTANT;
     };
     let kind = match (
-        either_str(a, "animationType", "animation-type"),
+        keyword(a, "animationType", "animation-type"),
         str_of(a, "way").trim_start_matches(':'),
     ) {
         ("dissolve", _) => TransitionKind::Dissolve,
