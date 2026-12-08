@@ -484,7 +484,7 @@ fn photos(
 /// Whether `place_asset` with `args` waits on a download: its icon set still
 /// loading, or its photo not yet downloaded, which this asks for. Asked before
 /// the call reads the document, so a call that waits reports nothing as seen.
-/// A call that will be refused does not wait, nor download; [`place`] says why.
+/// A call that will be refused does not wait, nor download; [`place()`] says why.
 pub(super) fn waits(docs: &mut impl Documents, path: Option<&Path>, args: &Value) -> bool {
     let asset = args.get("asset").and_then(Value::as_str).map(parse);
     if let Some(Ok(Asset::Photo { .. })) = asset

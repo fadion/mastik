@@ -8395,7 +8395,7 @@ impl MastikApp {
         }
     }
 
-    /// Commit layers [`read_svg`] built as one undo step, under `into` or else the
+    /// Commit layers [`crate::import::vector::read_svg`] built as one undo step, under `into` or else the
     /// parent [`Self::paste_placement`] picks for `at`, centred where it puts it,
     /// and select them. Placed by laying the import out alone, on a scratch page that
     /// stands in for the parent, and correcting the root's transform by its bounds'
@@ -8466,7 +8466,7 @@ impl MastikApp {
         SvgImport::Placed(msg)
     }
 
-    /// Commit the frames [`read_pdf`] built as one undo step, on the page in a row
+    /// Commit the frames [`crate::import::vector::read_pdf`] built as one undo step, on the page in a row
     /// centred where a paste would land, and select them.
     pub(crate) fn place_pdf(&mut self, read: PdfRead, at: Option<Point>) -> SvgImport {
         let PdfRead {

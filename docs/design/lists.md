@@ -124,7 +124,7 @@ list's description as it drops a misplaced one.
   row (`list::unmatched_pictures`, *Fill*, below).
 - **The app reads the files** (`list_data::read_pictures_in`): only a plain relative path beside
   the data file (no absolute path, no `..`; `\` reads as `/`), and only when the joined path passes
-  `tokens_import::local_path`, since the folder comes from the document's own link and a stat
+  `data::link::local_path`, since the folder comes from the document's own link and a stat
   under `\\host\share` sends the user's credentials there. One gate, `list_data::beside_path`,
   serves the read and the List card's notes. Only in the rows the set's lists can draw
   (`list_data::drawn_rows`: each list's shown rows after its filter and sort, every row once one

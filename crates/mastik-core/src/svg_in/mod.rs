@@ -351,8 +351,9 @@ fn markup_depth(fragment: &str) -> usize {
 impl std::error::Error for SvgError {}
 
 /// A cheap, non-allocating "is this worth parsing", asked of every clipboard string:
-/// does it start (after any prolog) with `<svg` or `<!DOCTYPE svg`. `app::looks_like_svg`
-/// is only the byte-to-`str` adapter, so paste and drop share this answer.
+/// does it start (after any prolog) with `<svg` or `<!DOCTYPE svg`. The app's
+/// `import::vector::looks_like_svg` is only the byte-to-`str` adapter, so paste and
+/// drop share this answer.
 pub fn looks_like_svg(s: &str) -> bool {
     let head = before_root(s);
     head.starts_with("<svg") || head.starts_with("<!DOCTYPE svg")
