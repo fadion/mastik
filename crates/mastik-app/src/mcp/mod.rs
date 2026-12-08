@@ -218,102 +218,13 @@ impl Engine {
                 .map_or(1, |d| d.as_millis() as u64 * 1000);
         }
         let next = self.proposed + 1;
-        let conn = self.client(&call);
         if call.tool == "use_document" {
-            let Some(wanted) = call.args.get("document").and_then(Value::as_str) else {
-                return Output::error("`use_document` needs `document`");
-            };
-            return match docs.open(wanted) {
-                Ok(path) => {
-                    // A group's steps are one document's history.
-                    if conn.document.as_deref() != Some(path.as_path())
-                        && let Some(g) = conn.group.take()
-                    {
-                        group::close(docs, g);
-                    }
-                    let Some(session) = docs.session(&path) else {
-                        return Output::error(format!("{} did not open", path.display()));
-                    };
-                    let snap = snapshot_of(session);
-                    let rev = session.revision();
-                    // The document already in use keeps what this client was
-                    // shown, so `since`, `base_rev` and `changed` carry across a
-                    // reconnect. The proxy's own restore reports no `changed`,
-                    // leaving it for the agent's next call.
-                    let mut changed = None;
-                    if conn.document.as_deref() == Some(path.as_path()) {
-                        if call.args.get("restore") != Some(&json!(true)) {
-                            changed = catch_up(conn, session);
-                        }
-                    } else {
-                        conn.document = Some(path.clone());
-                        conn.shown.clear();
-                        let top = session.history.current();
-                        let tables = revisions::tables_of(session);
-                        remember(conn, rev, layers_of(session), Vec::new(), top, tables);
-                    }
-                    let pages: Vec<Value> = snap
-                        .pages
-                        .iter()
-                        .map(|p| json!({ "id": p.id, "name": p.name }))
-                        .collect();
-                    let mut answer = json!({
-                        "rev": rev,
-                        "document": path.display().to_string(),
-                        "pages": pages,
-                        "layers": snap.nodes.len(),
-                    });
-                    if let Some(c) = changed {
-                        answer["changed"] = c;
-                    }
-                    Output::json(answer)
-                }
-                Err(why) => Output::error(why),
-            };
+            return use_document(self.client(&call), docs, &call);
         }
-        if call.tool == "list_fonts" {
-            return Output::json(fonts(docs, &call.args));
+        if let Some(out) = self.session_tool(docs, &call) {
+            return out;
         }
-        if call.tool == "describe_tools" {
-            // `handle` wrote a granted chat's key onto its call.
-            let level = self
-                .grants
-                .resolve(call.key.as_deref(), None)
-                .and_then(|(_, level)| level);
-            return Output::json(describe_tools(&call.args, level));
-        }
-        if kits::WITHOUT_DOCUMENT.contains(&call.tool.as_str()) {
-            let answer = kits::without_document(docs, &call)
-                .and_then(|v| read_fits(&call.tool, Answer::Json(v)));
-            return match answer {
-                Ok(Answer::Json(v)) => Output::json(v),
-                Ok(_) => Output::error("an answer that is not JSON"),
-                Err(why) => Output::error(why),
-            };
-        }
-        if call.tool == "search_assets" {
-            let own = conn
-                .document
-                .clone()
-                .and_then(|p| docs.session(&p).and_then(|s| s.doc.meta().id.clone()));
-            return match assets::search(docs, &call.args, own.as_deref()) {
-                Ok(assets::Step::Done(a)) => output_of(Ok(a)),
-                Ok(assets::Step::Wait) => {
-                    self.waiting = true;
-                    Output::error("waiting on a download")
-                }
-                Err(why) => Output::error(why),
-            };
-        }
-        if call.tool == "place_asset" {
-            if let Some(id) = call.args.get("pending").and_then(Value::as_str) {
-                return self.pending_answer(id);
-            }
-            if assets::waits(docs, conn.document.clone().as_deref(), &call.args) {
-                self.waiting = true;
-                return Output::error("waiting on a download");
-            }
-        }
+        let conn = self.client(&call);
         let Some(path) = conn.document.clone() else {
             return Output::error(
                 "No document yet: call `use_document` with the file the person named.",
@@ -323,58 +234,14 @@ impl Engine {
             "get_view" => docs.canvas(&path),
             _ => None,
         };
-        // Core cannot see the host's fonts: a family nobody can set text in would
-        // draw every replaced layer in a fallback. Written in the host's spelling,
-        // whether the call is `replace_font` or one step of a batch or proposal.
-        let fonts_checked = match call.tool.as_str() {
-            "replace_font" => host_font(docs, &mut call.args),
-            "batch" | "propose_edit" => {
-                // A batch's steps name their `tool`, a proposal's calls their
-                // `verb` or `tool`.
-                let list = match call.tool == "batch" {
-                    true => "steps",
-                    false => "calls",
-                };
-                let steps = call.args.get_mut(list).and_then(Value::as_array_mut);
-                steps
-                    .into_iter()
-                    .flatten()
-                    .try_for_each(|step| match propose::call_name(step) {
-                        Some("replace_font") => match step.get_mut("args") {
-                            Some(args) => host_font(docs, args),
-                            None => Ok(()),
-                        },
-                        _ => Ok(()),
-                    })
+        let held = match ready_arguments(docs, &path, &mut call) {
+            Ok(Some(held)) => held,
+            Ok(None) => {
+                self.waiting = true;
+                return Output::error("waiting on a download");
             }
-            _ => Ok(()),
+            Err(why) => return Output::error(why),
         };
-        if let Err(why) = fonts_checked {
-            return Output::error(why);
-        }
-        // A proposal's placements are made ready first, each photo downloaded,
-        // so the proposal holds them and applying it reaches no network.
-        let mut held = Vec::new();
-        if call.tool == "propose_edit" {
-            for (n, args) in placements(&call.args) {
-                let ready = match assets::waits(docs, Some(&path), &args) {
-                    true => Ok(assets::Holding::Wait),
-                    false => assets::hold(docs, &path, &args),
-                };
-                match ready {
-                    Ok(assets::Holding::Ready(h)) => held.push(*h),
-                    Ok(assets::Holding::Wait) => {
-                        self.waiting = true;
-                        return Output::error("waiting on a download");
-                    }
-                    Err(why) => {
-                        return Output::error(format!(
-                            "call {n} (`place_asset`): {why}. Nothing was proposed."
-                        ));
-                    }
-                }
-            }
-        }
         if mastik_mcp::schema::class(&call.tool) != mastik_mcp::schema::Class::Read {
             docs.before_write(&path);
         }
@@ -423,45 +290,9 @@ impl Engine {
         } else if actions::TOOLS.contains(&call.tool.as_str()) {
             actions::run(docs, &path, &call)
         } else if EXPORTS.contains(&call.tool.as_str()) {
-            // Checked now, packed on a worker, answered when it is done: packing
-            // the player would hold the window's frame for seconds.
-            match conn.exports.iter().position(|e| e.call.is(&call)) {
-                Some(i) => match conn.exports[i].done.try_recv() {
-                    Ok(answer) => {
-                        conn.exports.remove(i);
-                        answer
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => {
-                        wait = true;
-                        Ok(Answer::Json(Value::Null))
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        conn.exports.remove(i);
-                        Err("The export stopped before it finished".into())
-                    }
-                },
-                None => match reads::export_work(&call.tool, session) {
-                    Some(Ok(work)) => {
-                        let (send, done) = std::sync::mpsc::channel();
-                        std::thread::Builder::new()
-                            .name("mastik-mcp-export".into())
-                            .spawn(move || {
-                                let _ = send.send(work());
-                            })
-                            .map_err(|e| format!("The export could not start: {e}"))
-                            .map(|_| {
-                                conn.exports.push(Exporting {
-                                    call: call.again(),
-                                    done,
-                                });
-                                wait = true;
-                                Answer::Json(Value::Null)
-                            })
-                    }
-                    Some(Err(why)) => Err(why),
-                    None => Err(format!("`{}` is no export", call.tool)),
-                },
-            }
+            let (answer, waits) = export_answer(conn, session, &call);
+            wait = waits;
+            answer
         } else if call.tool == "get_view" {
             Ok(Answer::Json(view(session, canvas)))
         } else if call.tool == "group_steps" {
@@ -474,65 +305,16 @@ impl Engine {
         } else {
             run(conn, session, &call)
         };
-        let answer = answer.and_then(|a| read_fits(&call.tool, a));
-        let Some(session) = docs.session(&path) else {
-            return Output::error(format!("{} closed during the call", path.display()));
+        let before = Before {
+            rev: before,
+            changed,
+            mark,
+            held_redo,
         };
-        session.mcp_agent = None;
-        // A refused `batch` or `set` takes back the steps it made, and leaves the
-        // revision where it was, so no client sees a change that is not there.
-        // Only these two: they change the document through the history alone,
-        // which is what `rewind` checks.
-        if answer.is_err() && matches!(call.tool.as_str(), "batch" | "set") {
-            session.rewind(&mark);
-        }
-        if let Some(redo) = held_redo
-            && (answer.is_err() || session.revision() == before)
-        {
-            session.history.restore_redo(redo);
-        }
-        let after = session.revision();
-        let mut output = output_of(answer);
-        if after != before {
-            // The call's own edit is not news to the caller; an undo's or redo's
-            // layers are, since it did not choose them.
-            let now = layers_of(session);
-            let own =
-                last_layers(conn).map(|(then, from)| delta(then, &now).to_json(&now, then, from));
-            let tables = revisions::tables_of(session);
-            remember(
-                conn,
-                after,
-                now,
-                Vec::new(),
-                session.history.current(),
-                tables,
-            );
-            if matches!(call.tool.as_str(), "undo" | "redo")
-                && let (Some(own), Some(Value::Object(map))) = (own, output.structured.as_mut())
-            {
-                map.insert("layers".into(), own);
-            }
-            if let Err(why) = docs.committed(&path) {
-                // A host that dropped its copy rather than write it (`serve`,
-                // finding the file changed outside) holds the edit nowhere.
-                if docs.session(&path).is_none() {
-                    return Output::error(why);
-                }
-                let line = format!("The edit is made but not written to the file: {why}");
-                match output.structured.as_mut() {
-                    Some(Value::Object(map)) => {
-                        map.insert("unsaved".into(), json!(line));
-                    }
-                    _ => output.content.push(Content::Text(line)),
-                }
-            }
-        }
-        // A joined history is written where a tab behind or `serve` keeps it.
-        if call.tool == "group_steps" && !output.is_error {
-            let _ = docs.committed(&path);
-        }
-        stamp(&mut output, after, changed);
+        let output = match after_call(conn, docs, &path, &call, before, answer) {
+            Ok(output) => output,
+            Err(out) => return out,
+        };
         if let Some(p) = proposed {
             self.proposed = p.id;
             self.proposals.push_back(p);
@@ -545,6 +327,317 @@ impl Engine {
         }
         output
     }
+
+    /// The tools answered without a document: `list_fonts`, `describe_tools`,
+    /// the kit tools that read only the library, `search_assets`, and
+    /// `place_asset` with `pending` or waiting on its download. `None` for the
+    /// rest, which need the client's document.
+    fn session_tool(&mut self, docs: &mut impl Documents, call: &Call) -> Option<Output> {
+        if call.tool == "list_fonts" {
+            return Some(Output::json(fonts(docs, &call.args)));
+        }
+        if call.tool == "describe_tools" {
+            // `handle` wrote a granted chat's key onto its call.
+            let level = self
+                .grants
+                .resolve(call.key.as_deref(), None)
+                .and_then(|(_, level)| level);
+            return Some(Output::json(describe_tools(&call.args, level)));
+        }
+        if kits::WITHOUT_DOCUMENT.contains(&call.tool.as_str()) {
+            let answer = kits::without_document(docs, call)
+                .and_then(|v| read_fits(&call.tool, Answer::Json(v)));
+            return Some(match answer {
+                Ok(Answer::Json(v)) => Output::json(v),
+                Ok(_) => Output::error("an answer that is not JSON"),
+                Err(why) => Output::error(why),
+            });
+        }
+        let document = self
+            .clients
+            .get(&who(call))
+            .and_then(|c| c.document.clone());
+        if call.tool == "search_assets" {
+            let own = document
+                .clone()
+                .and_then(|p| docs.session(&p).and_then(|s| s.doc.meta().id.clone()));
+            return Some(match assets::search(docs, &call.args, own.as_deref()) {
+                Ok(assets::Step::Done(a)) => output_of(Ok(a)),
+                Ok(assets::Step::Wait) => {
+                    self.waiting = true;
+                    Output::error("waiting on a download")
+                }
+                Err(why) => Output::error(why),
+            });
+        }
+        if call.tool == "place_asset" {
+            if let Some(id) = call.args.get("pending").and_then(Value::as_str) {
+                return Some(self.pending_answer(id));
+            }
+            if assets::waits(docs, document.as_deref(), &call.args) {
+                self.waiting = true;
+                return Some(Output::error("waiting on a download"));
+            }
+        }
+        None
+    }
+}
+
+/// `use_document`: open the document the call names and make it the client's,
+/// answering its pages and size; the document already in use catches up what
+/// changed since the client last looked.
+fn use_document(conn: &mut Connection, docs: &mut impl Documents, call: &Call) -> Output {
+    let Some(wanted) = call.args.get("document").and_then(Value::as_str) else {
+        return Output::error("`use_document` needs `document`");
+    };
+    match docs.open(wanted) {
+        Ok(path) => {
+            // A group's steps are one document's history.
+            if conn.document.as_deref() != Some(path.as_path())
+                && let Some(g) = conn.group.take()
+            {
+                group::close(docs, g);
+            }
+            let Some(session) = docs.session(&path) else {
+                return Output::error(format!("{} did not open", path.display()));
+            };
+            let snap = snapshot_of(session);
+            let rev = session.revision();
+            // The document already in use keeps what this client was
+            // shown, so `since`, `base_rev` and `changed` carry across a
+            // reconnect. The proxy's own restore reports no `changed`,
+            // leaving it for the agent's next call.
+            let mut changed = None;
+            if conn.document.as_deref() == Some(path.as_path()) {
+                if call.args.get("restore") != Some(&json!(true)) {
+                    changed = catch_up(conn, session);
+                }
+            } else {
+                conn.document = Some(path.clone());
+                conn.shown.clear();
+                let top = session.history.current();
+                let tables = revisions::tables_of(session);
+                remember(conn, rev, layers_of(session), Vec::new(), top, tables);
+            }
+            let pages: Vec<Value> = snap
+                .pages
+                .iter()
+                .map(|p| json!({ "id": p.id, "name": p.name }))
+                .collect();
+            let mut answer = json!({
+                "rev": rev,
+                "document": path.display().to_string(),
+                "pages": pages,
+                "layers": snap.nodes.len(),
+            });
+            if let Some(c) = changed {
+                answer["changed"] = c;
+            }
+            Output::json(answer)
+        }
+        Err(why) => Output::error(why),
+    }
+}
+
+/// Make `call`'s arguments ready to run against the document at `path`: a
+/// replaced font written as the host spells it, and a proposal's placements
+/// held. `Ok(None)` while a placement waits on its download.
+fn ready_arguments(
+    docs: &mut impl Documents,
+    path: &Path,
+    call: &mut Call,
+) -> Result<Option<Vec<assets::Held>>, String> {
+    // Core cannot see the host's fonts: a family nobody can set text in would
+    // draw every replaced layer in a fallback. Written in the host's spelling,
+    // whether the call is `replace_font` or one step of a batch or proposal.
+    match call.tool.as_str() {
+        "replace_font" => host_font(docs, &mut call.args),
+        "batch" | "propose_edit" => {
+            // A batch's steps name their `tool`, a proposal's calls their
+            // `verb` or `tool`.
+            let list = match call.tool == "batch" {
+                true => "steps",
+                false => "calls",
+            };
+            let steps = call.args.get_mut(list).and_then(Value::as_array_mut);
+            steps
+                .into_iter()
+                .flatten()
+                .try_for_each(|step| match propose::call_name(step) {
+                    Some("replace_font") => match step.get_mut("args") {
+                        Some(args) => host_font(docs, args),
+                        None => Ok(()),
+                    },
+                    _ => Ok(()),
+                })
+        }
+        _ => Ok(()),
+    }?;
+    // A proposal's placements are made ready first, each photo downloaded,
+    // so the proposal holds them and applying it reaches no network.
+    let mut held = Vec::new();
+    if call.tool == "propose_edit" {
+        for (n, args) in placements(&call.args) {
+            let ready = match assets::waits(docs, Some(path), &args) {
+                true => Ok(assets::Holding::Wait),
+                false => assets::hold(docs, path, &args),
+            };
+            match ready {
+                Ok(assets::Holding::Ready(h)) => held.push(*h),
+                Ok(assets::Holding::Wait) => return Ok(None),
+                Err(why) => {
+                    return Err(format!(
+                        "call {n} (`place_asset`): {why}. Nothing was proposed."
+                    ));
+                }
+            }
+        }
+    }
+    Ok(Some(held))
+}
+
+/// One of [`EXPORTS`]: checked now, packed on a worker, answered when it is
+/// done, since packing the player would hold the window's frame for seconds.
+/// Answers the export, and whether the call waits for its worker.
+fn export_answer(
+    conn: &mut Connection,
+    session: &EditorSession,
+    call: &Call,
+) -> (Result<Answer, String>, bool) {
+    let mut wait = false;
+    let answer = match conn.exports.iter().position(|e| e.call.is(call)) {
+        Some(i) => match conn.exports[i].done.try_recv() {
+            Ok(answer) => {
+                conn.exports.remove(i);
+                answer
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                wait = true;
+                Ok(Answer::Json(Value::Null))
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                conn.exports.remove(i);
+                Err("The export stopped before it finished".into())
+            }
+        },
+        None => match reads::export_work(&call.tool, session) {
+            Some(Ok(work)) => {
+                let (send, done) = std::sync::mpsc::channel();
+                std::thread::Builder::new()
+                    .name("mastik-mcp-export".into())
+                    .spawn(move || {
+                        let _ = send.send(work());
+                    })
+                    .map_err(|e| format!("The export could not start: {e}"))
+                    .map(|_| {
+                        conn.exports.push(Exporting {
+                            call: call.again(),
+                            done,
+                        });
+                        wait = true;
+                        Answer::Json(Value::Null)
+                    })
+            }
+            Some(Err(why)) => Err(why),
+            None => Err(format!("`{}` is no export", call.tool)),
+        },
+    };
+    (answer, wait)
+}
+
+/// What a call's bookkeeping needs from before the call ran.
+struct Before {
+    /// The document's revision.
+    rev: u64,
+    /// What moved since the client last looked, reported with the answer.
+    changed: Option<Value>,
+    /// Where a refused `batch` or `set` rewinds to.
+    mark: crate::session::Mark,
+    /// The person's redo, set aside while a `batch` or `set` runs.
+    held_redo: Option<mastik_core::RedoStack>,
+}
+
+/// Settle a call that ran on the document at `path`: its answer within the
+/// read budget, a refused write taken back, the person's redo given back,
+/// what the client was shown remembered, the document committed, and the
+/// answer stamped with the revision. `Err` is the whole answer when the
+/// document is gone.
+fn after_call(
+    conn: &mut Connection,
+    docs: &mut impl Documents,
+    path: &Path,
+    call: &Call,
+    before: Before,
+    answer: Result<Answer, String>,
+) -> Result<Output, Output> {
+    let Before {
+        rev: before,
+        changed,
+        mark,
+        held_redo,
+    } = before;
+    let answer = answer.and_then(|a| read_fits(&call.tool, a));
+    let Some(session) = docs.session(path) else {
+        return Err(Output::error(format!(
+            "{} closed during the call",
+            path.display()
+        )));
+    };
+    session.mcp_agent = None;
+    // A refused `batch` or `set` takes back the steps it made, and leaves the
+    // revision where it was, so no client sees a change that is not there.
+    // Only these two: they change the document through the history alone,
+    // which is what `rewind` checks.
+    if answer.is_err() && matches!(call.tool.as_str(), "batch" | "set") {
+        session.rewind(&mark);
+    }
+    if let Some(redo) = held_redo
+        && (answer.is_err() || session.revision() == before)
+    {
+        session.history.restore_redo(redo);
+    }
+    let after = session.revision();
+    let mut output = output_of(answer);
+    if after != before {
+        // The call's own edit is not news to the caller; an undo's or redo's
+        // layers are, since it did not choose them.
+        let now = layers_of(session);
+        let own = last_layers(conn).map(|(then, from)| delta(then, &now).to_json(&now, then, from));
+        let tables = revisions::tables_of(session);
+        remember(
+            conn,
+            after,
+            now,
+            Vec::new(),
+            session.history.current(),
+            tables,
+        );
+        if matches!(call.tool.as_str(), "undo" | "redo")
+            && let (Some(own), Some(Value::Object(map))) = (own, output.structured.as_mut())
+        {
+            map.insert("layers".into(), own);
+        }
+        if let Err(why) = docs.committed(path) {
+            // A host that dropped its copy rather than write it (`serve`,
+            // finding the file changed outside) holds the edit nowhere.
+            if docs.session(path).is_none() {
+                return Err(Output::error(why));
+            }
+            let line = format!("The edit is made but not written to the file: {why}");
+            match output.structured.as_mut() {
+                Some(Value::Object(map)) => {
+                    map.insert("unsaved".into(), json!(line));
+                }
+                _ => output.content.push(Content::Text(line)),
+            }
+        }
+    }
+    // A joined history is written where a tab behind or `serve` keeps it.
+    if call.tool == "group_steps" && !output.is_error {
+        let _ = docs.committed(path);
+    }
+    stamp(&mut output, after, changed);
+    Ok(output)
 }
 
 /// A handler's answer as the client is sent it.
