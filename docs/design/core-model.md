@@ -36,6 +36,12 @@ mastik-core/src/
 │                  #   instances, GSUB/GPOS features) via skrifa; shape.rs: parley shaping and line
 │                  #   breaking; extract.rs: glyph runs, export lines, list markers; skip_ink.rs;
 │                  #   outline.rs: glyph outlines; rail.rs: type on a path; edit.rs: TextEdit (caret model)
+├─ tools/          # the editing tools' algorithms, one file per tool, re-exported at the root:
+│                  #   apply_brush, blend, centroid, clean_up, distort, fit, knife, live_brush,
+│                  #   measure, pixel_fit, presets, repeat, shape_builder, symmetry, trace, warp
+├─ review/         # contrast.rs and color_review.rs, re-exported at the root
+├─ json_tree.rs    # a serde struct read as a JSON tree: the walk the component passes and the
+│                  #   chart's carried edit share (absence a value; a changed variant whole)
 └─ io/
    ├─ mod.rs       # save/load entrypoints
    ├─ schema.rs    # versioned on-disk DTO + full tree-integrity verification
