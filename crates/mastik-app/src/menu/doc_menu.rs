@@ -118,7 +118,7 @@ impl MastikApp {
         let anchor = egui::pos2(head.rect.left(), head.rect.bottom() + crate::ui::MENU_GAP);
         let shared = self.shared_kit().is_some();
         let publishable = self.kit_changes().is_some_and(|c| c.any());
-        let uses_kits = self.uses_kits();
+        let uses_kits = self.verb_refusal(Item::KitsUsed).is_none();
         // Labels and glyphs from the registry the palette reads too.
         let item = |ui: &mut egui::Ui, item: Item| {
             let spec = item.spec();

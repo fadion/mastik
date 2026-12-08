@@ -2266,10 +2266,19 @@ impl MastikApp {
             Action::ExportTokens => self.export_tokens_action(),
             Action::UnlinkTokens => self.unlink_tokens(),
             Action::PublishKit => self.open_publish(),
-            // The Document menu's own guards, so a palette row asks the same questions.
-            Action::MakeKit if self.shared_kit().is_none() => self.make_kit(),
-            Action::KitsUsed if self.uses_kits() => self.kits.used_open = true,
-            Action::StopSharingKit if self.shared_kit().is_some() => {
+            // The refusals the Document menu and the palette read, so a chord asks
+            // the same questions.
+            Action::MakeKit if self.verb_refusal(crate::menu::Item::MakeKit).is_none() => {
+                self.make_kit()
+            }
+            Action::KitsUsed if self.verb_refusal(crate::menu::Item::KitsUsed).is_none() => {
+                self.kits.used_open = true
+            }
+            Action::StopSharingKit
+                if self
+                    .verb_refusal(crate::menu::Item::StopSharingKit)
+                    .is_none() =>
+            {
                 self.kits.unsharing_kit = Some(None);
             }
             Action::IconPack => {

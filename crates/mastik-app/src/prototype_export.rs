@@ -21,6 +21,9 @@ use mastik_core::{Document, ImageId, Operation, Transaction};
 use mastik_export::prototype::{Breakdown, Hold, HoldWhy};
 use mastik_export::video::Format;
 
+/// Why *Export prototype…* and *Export flow map…* are dimmed in the palette.
+pub(crate) const NO_FLOWS: &str = "Add a flow in prototype mode first";
+
 /// The card's width.
 const W: f32 = 380.0;
 /// The preview's height in the Video output.

@@ -21,9 +21,6 @@ use mastik_core::repeat::Way;
 use mastik_core::{NodeId, build};
 use std::ops::Range;
 
-/// Why *Export prototype…* and *Export flow map…* are dimmed in the palette.
-const NO_FLOWS: &str = "Add a flow in prototype mode first";
-
 /// The card's width.
 const W: f32 = 560.0;
 /// The layer rows the mixed list shows before offering the rest behind `Tab`.
@@ -717,35 +714,25 @@ impl MastikApp {
         );
         push(&mut out, Cmd::verb(Item::PublishKit, pal.publish_why));
         // The Document menu's rows, each refused where the menu would not offer it.
-        let shared = self.shared_kit().is_some();
-        push(
-            &mut out,
-            Cmd::verb(Item::MakeKit, shared.then_some(crate::kits::ALREADY_A_KIT)),
-        );
-        let mut icons = Cmd::verb(Item::IconPack, (!shared).then_some(crate::kits::NOT_A_KIT));
-        icons.checked = Some(self.shared_kit().is_some_and(|k| k.icons));
-        push(&mut out, icons);
-        push(
-            &mut out,
-            Cmd::verb(
-                Item::StopSharingKit,
-                (!shared).then_some(crate::kits::NOT_A_KIT),
-            ),
-        );
-        push(
-            &mut out,
-            Cmd::verb(
-                Item::KitsUsed,
-                (!self.uses_kits()).then_some("This document uses no kit"),
-            ),
-        );
+        for item in [
+            Item::MakeKit,
+            Item::IconPack,
+            Item::StopSharingKit,
+            Item::KitsUsed,
+        ] {
+            let mut cmd = Cmd::verb(item, self.verb_refusal(item));
+            if item == Item::IconPack {
+                cmd.checked = Some(self.shared_kit().is_some_and(|k| k.icons));
+            }
+            push(&mut out, cmd);
+        }
         push(&mut out, Cmd::verb(Item::ShowInLibrary, None));
         push(&mut out, Cmd::verb(Item::VersionHistory, None));
         push(
             &mut out,
             Cmd::verb(
                 Item::CompareVersion,
-                (!self.in_library()).then_some(crate::versions::NOT_IN_LIBRARY),
+                self.verb_refusal(Item::CompareVersion),
             ),
         );
         push(&mut out, Cmd::verb(Item::SaveNamedVersion, None));
@@ -801,15 +788,9 @@ impl MastikApp {
         for f in crate::export::document::EditableFormat::ALL {
             push(&mut out, Cmd::verb(Item::ExportEditable(f), None));
         }
-        let no_flows = crate::export::prototype::every_flow(&self.session.doc).is_empty();
-        push(
-            &mut out,
-            Cmd::verb(Item::ExportPrototype, no_flows.then_some(NO_FLOWS)),
-        );
-        push(
-            &mut out,
-            Cmd::verb(Item::ExportFlowMap, no_flows.then_some(NO_FLOWS)),
-        );
+        for item in [Item::ExportPrototype, Item::ExportFlowMap] {
+            push(&mut out, Cmd::verb(item, self.verb_refusal(item)));
+        }
         for item in [
             Item::Save,
             Item::NewDocument,
@@ -824,23 +805,9 @@ impl MastikApp {
         ] {
             push(&mut out, Cmd::verb(item, None));
         }
-        // As `dispatch` decides: either plays another page's flow from a page
-        // with no frames.
-        let doc = &self.session.doc;
-        let no_present = !crate::player::has_flows(doc) && self.presentable().is_empty();
-        let no_play =
-            crate::player::start_for(doc, self.session.page, self.selected_frame()).is_none();
-        push(
-            &mut out,
-            Cmd::verb(
-                Item::Present,
-                no_present.then_some(crate::present::NO_FRAMES),
-            ),
-        );
-        push(
-            &mut out,
-            Cmd::verb(Item::Play, no_play.then_some("No frames to play")),
-        );
+        for item in [Item::Present, Item::Play] {
+            push(&mut out, Cmd::verb(item, self.verb_refusal(item)));
+        }
         let mut contrast = Cmd::verb(Item::CheckContrast, None);
         if self.contrast.is_some() {
             contrast.label = crate::contrast::STOP_CONTRAST.into();

@@ -29,6 +29,7 @@ use crate::input::ViewSwitch;
 mod doc_menu;
 mod host;
 mod perform;
+mod refusal;
 mod registry;
 mod rows;
 

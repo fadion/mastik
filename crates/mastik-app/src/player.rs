@@ -16,6 +16,9 @@ use mastik_core::prototype::{Action, FlowRef, Scaling};
 use mastik_core::{Document, NodeId, Value, VarKind};
 use mastik_play::{Input, Notice, Player, Request, Scene, Start, Take};
 
+/// Why *Play prototype* is dimmed in the palette: [`start_for`] finds nothing.
+pub(crate) const NO_FRAMES_TO_PLAY: &str = "No frames to play";
+
 /// Where the player shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Place {

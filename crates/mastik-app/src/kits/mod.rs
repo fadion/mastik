@@ -476,6 +476,9 @@ pub(crate) const NOT_A_KIT: &str = "This document is not a kit";
 /// Why *Make this a kit* does not apply to a kit already sharing.
 pub(crate) const ALREADY_A_KIT: &str = "This document is already a kit";
 
+/// Why *Kits used…* does not apply, and what its card says when empty.
+pub(crate) const USES_NO_KIT: &str = "This document uses no kit";
+
 /// The status line after `name` is made a kit.
 pub(crate) fn made_kit_said(name: &str) -> String {
     format!("{name} is a kit — nothing is shared until you publish it")

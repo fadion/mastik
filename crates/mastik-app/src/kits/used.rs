@@ -160,7 +160,7 @@ impl MastikApp {
             }
             crate::ui::title_gap(ui);
             if used.is_empty() {
-                crate::ui::empty_note(ui, "This document uses no kit");
+                crate::ui::empty_note(ui, super::USES_NO_KIT);
             }
             for u in &used {
                 ui.horizontal(|ui| {
