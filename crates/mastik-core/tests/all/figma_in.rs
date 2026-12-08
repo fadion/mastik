@@ -743,6 +743,54 @@ fn an_image_paints_crop_and_tile_scale_come_over() {
     assert_eq!(rows, ["Turned or skewed picture crops"]);
 }
 
+/// The rows about a picture's framing are about the pictures, and the row about
+/// bound variables is about the variables, so an import leaving either part out
+/// drops its row.
+/// flip: the *Turned pictures* row filed under `Part::Layers` → fails at the rows.
+#[test]
+fn picture_and_variable_rows_name_their_part() {
+    use mastik_core::foreign::Part;
+    let png = b"\x89PNG\r\n\x1a\nrest".to_vec();
+    let picture = |id: &str, paint: Value| {
+        let mut p = json!({ "type": "IMAGE", "imageRef": "abc" });
+        if let (Some(p), Some(e)) = (p.as_object_mut(), paint.as_object()) {
+            p.extend(e.clone());
+        }
+        node(
+            id,
+            "RECTANGLE",
+            (0.0, 0.0, 10.0, 10.0),
+            json!({ "fills": [p] }),
+        )
+    };
+    let turned = picture("T", json!({ "scaleMode": "FIT", "rotation": 90 }));
+    let skewed = picture(
+        "S",
+        json!({ "scaleMode": "STRETCH", "imageTransform": [[0, 1, 0], [-1, 0, 1]] }),
+    );
+    let bound = node(
+        "B",
+        "RECTANGLE",
+        (0.0, 0.0, 10.0, 10.0),
+        json!({ "boundVariables": { "width": { "type": "VARIABLE_ALIAS", "id": "V:1" } } }),
+    );
+    let r = import(fetched(
+        vec![turned, skewed, bound],
+        json!({}),
+        &[("abc", png)],
+    ));
+    let mut rows: Vec<(&str, Part)> = r.report.iter().map(|u| (u.what, u.part)).collect();
+    rows.sort_by_key(|(what, _)| *what);
+    assert_eq!(
+        rows,
+        [
+            ("Turned or skewed picture crops", Part::Pictures),
+            ("Turned pictures", Part::Pictures),
+            ("Variables", Part::Variables),
+        ]
+    );
+}
+
 /// Export settings come over with their format, scale and suffix; a suffix that
 /// only repeats the scale's marker is left for Mastik to derive.
 #[test]

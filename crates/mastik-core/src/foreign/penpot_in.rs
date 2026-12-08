@@ -330,7 +330,7 @@ impl Builder<'_> {
                     what: "Library pages",
                     unit: "",
                     how: "Brought in after the file's own, for their components",
-                    part: Part::Layers,
+                    part: Part::Components,
                 },
                 pages.len(),
             );

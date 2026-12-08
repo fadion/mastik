@@ -9,13 +9,6 @@ true.
 
 ## Next
 
-- **Five import-report rows move to the part they are about** (`foreign/mod.rs` `Row`
-  constants and the readers' rows; `Part` already has `Variables` and `Components`). Ruled:
-  Figma *Variables* (Enterprise plan) → Variables; Sketch *Picture overrides* → Components;
-  Figma *Turned pictures* and *Turned or skewed picture crops* → Pictures; Sketch *Style
-  overrides* → Components; Penpot *Library pages* → Components. `a_row_keeps_the_part_it_was_given`
-  pins the mechanism; add the new parts to the readers' report tests.
-
 - **components.md states who runs which passes.** *The commit door and pass order* says
   `EditorSession`'s commit is "the only door that writes through" the component passes, but
   `propagate::owed` has about ten callers (scripts, the player, list regeneration, push, import,

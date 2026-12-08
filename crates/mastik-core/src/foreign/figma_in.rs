@@ -564,7 +564,7 @@ impl Builder<'_> {
                     what: "Variables",
                     unit: "layers",
                     how: "Need Figma's Enterprise plan to be read: the values they show were kept",
-                    part: Part::Layers,
+                    part: Part::Variables,
                 },
                 1,
             );
@@ -858,7 +858,7 @@ impl Builder<'_> {
                     what: "Turned pictures",
                     unit: "",
                     how: "Drawn unturned",
-                    part: Part::Layers,
+                    part: Part::Pictures,
                 },
                 1,
             );
@@ -885,7 +885,7 @@ impl Builder<'_> {
                             what: "Turned or skewed picture crops",
                             unit: "",
                             how: "Shown filling their shape",
-                            part: Part::Layers,
+                            part: Part::Pictures,
                         },
                         1,
                     );

@@ -759,3 +759,37 @@ fn a_left_out_shape_counts_its_interactions() {
         .collect();
     assert!(rows.contains(&("Prototype interactions", "1")), "{rows:?}");
 }
+
+/// A library exported beside the file has its pages brought in, and the row
+/// saying so is about the components they hold.
+/// flip: the *Library pages* row filed under `Part::Layers` → fails at the part.
+#[test]
+fn library_pages_are_reported_under_components() {
+    const LIB: &str = "lib";
+    let mut lib_root = shape(ROOT, "frame", ROOT, (0.0, 0.0, 0.01, 0.01));
+    lib_root["shapes"] = json!([]);
+    let extra = [
+        (
+            "manifest.json",
+            json!({ "type": "penpot/export-files", "version": 1,
+                    "files": [{ "id": FILE, "name": "Brand kit" }, { "id": LIB, "name": "Library" }],
+                    "relations": [[FILE, LIB]] }),
+        ),
+        ("files/lib.json", json!({ "id": LIB, "name": "Library" })),
+        (
+            "files/lib/pages/lp.json",
+            json!({ "id": "lp", "name": "Parts", "index": 0 }),
+        ),
+        (
+            "files/lib/pages/lp/00000000-0000-0000-0000-000000000000.json",
+            lib_root,
+        ),
+    ];
+    let r = import(export(&[], vec![], &extra));
+    let rows: Vec<(&str, mastik_core::foreign::Part)> =
+        r.report.iter().map(|u| (u.what, u.part)).collect();
+    assert_eq!(
+        rows,
+        [("Library pages", mastik_core::foreign::Part::Components)]
+    );
+}

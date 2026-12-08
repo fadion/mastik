@@ -322,6 +322,41 @@ fn a_symbol_instance_is_a_linked_copy_with_its_overrides() {
     assert_eq!(doc.get(page).unwrap().children().len(), 2, "no placeholder");
 }
 
+/// An instance's picture and style overrides, left out, are reported as about
+/// the components, so an import leaving those out drops their rows.
+/// flip: the *Style overrides* row filed under `Part::Layers` → fails at the rows.
+#[test]
+fn picture_and_style_overrides_are_reported_under_components() {
+    use mastik_core::sketch_in::Part;
+    let master = json!({
+        "_class": "symbolMaster", "do_objectID": "M", "name": "Card", "isVisible": true,
+        "symbolID": "SYM", "frame": frame(0.0, 0.0, 120.0, 30.0),
+        "layers": [text("L", "Label", json!([run(0, 5, "Inter-Regular", 14.0, color(0.0, 0.0, 0.0))]), 0)],
+    });
+    let instance = json!({
+        "_class": "symbolInstance", "do_objectID": "I", "name": "Promo", "isVisible": true,
+        "symbolID": "SYM", "frame": frame(300.0, 40.0, 120.0, 30.0),
+        "overrideValues": [
+            { "overrideName": "L_image", "value": {} },
+            { "overrideName": "L_layerStyle", "value": "S1" },
+        ],
+    });
+    let r = import(sketch(
+        &[("P", "Page", json!([master, instance]))],
+        json!({}),
+        &[],
+    ));
+    let mut rows: Vec<(&str, Part)> = r.report.iter().map(|u| (u.what, u.part)).collect();
+    rows.sort_by_key(|(what, _)| *what);
+    assert_eq!(
+        rows,
+        [
+            ("Picture overrides", Part::Components),
+            ("Style overrides", Part::Components),
+        ]
+    );
+}
+
 /// A symbol whose master holds another symbol's instance comes in carrying the
 /// nested instance. Flipping the placement order in `place_instances` does not
 /// fail this: the commit's propagation also carries the inner instance into an
