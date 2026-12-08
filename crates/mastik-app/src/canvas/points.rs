@@ -70,7 +70,13 @@ impl MastikApp {
         self.rewrite_points(id, world, &base, subpaths)
     }
 
-    pub(super) fn node_input(&mut self, ui: &egui::Ui, resp: &egui::Response, rect: egui::Rect, ppp: f32) {
+    pub(super) fn node_input(
+        &mut self,
+        ui: &egui::Ui,
+        resp: &egui::Response,
+        rect: egui::Rect,
+        ppp: f32,
+    ) {
         let (pressed, released, shift, alt, ctrl) = ui.input(|i| {
             (
                 i.pointer.primary_pressed(),

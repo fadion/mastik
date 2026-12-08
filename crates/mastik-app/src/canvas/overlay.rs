@@ -321,7 +321,13 @@ impl MastikApp {
     /// label into the line at the caret, the selection untouched: a line's
     /// argument by pointing. The press then sits out to its release, so it
     /// neither selects nor starts the `Alt` duplicate-drag.
-    pub(super) fn bar_alt_click(&mut self, ui: &egui::Ui, resp: &egui::Response, rect: egui::Rect, ppp: f32) {
+    pub(super) fn bar_alt_click(
+        &mut self,
+        ui: &egui::Ui,
+        resp: &egui::Response,
+        rect: egui::Rect,
+        ppp: f32,
+    ) {
         if self.command_bar.is_none()
             || self.picking()
             || self.mode != Mode::Normal
@@ -1420,7 +1426,11 @@ impl MastikApp {
 
     /// The two ends of the selected line, in screen space — the chrome and the grab
     /// targets that replace a box for this one kind ([`lone_line`] says which).
-    pub(super) fn line_ends(&self, rect: egui::Rect, ppp: f32) -> Option<(NodeId, egui::Pos2, egui::Pos2)> {
+    pub(super) fn line_ends(
+        &self,
+        rect: egui::Rect,
+        ppp: f32,
+    ) -> Option<(NodeId, egui::Pos2, egui::Pos2)> {
         // The gradient's handles stand in for the line's, as for the box's.
         if self.gradient_handles_up() {
             return None;
@@ -1446,7 +1456,12 @@ impl MastikApp {
     }
 
     /// Whether `screen` is grabbing that handle.
-    pub(super) fn grab_rail_handle(&self, screen: egui::Pos2, rect: egui::Rect, ppp: f32) -> Option<NodeId> {
+    pub(super) fn grab_rail_handle(
+        &self,
+        screen: egui::Pos2,
+        rect: egui::Rect,
+        ppp: f32,
+    ) -> Option<NodeId> {
         // Refused on a locked selection, as the box handles are, and under the
         // gradient's handles.
         if self.selection_locked() || self.gradient_handles_up() {
@@ -1494,7 +1509,12 @@ impl MastikApp {
 
     /// Which end of the selected line `screen` is grabbing, if either; the nearer
     /// wins on a short line.
-    pub(super) fn grab_line_end(&self, screen: egui::Pos2, rect: egui::Rect, ppp: f32) -> Option<LineEnd> {
+    pub(super) fn grab_line_end(
+        &self,
+        screen: egui::Pos2,
+        rect: egui::Rect,
+        ppp: f32,
+    ) -> Option<LineEnd> {
         // A line's endpoints are its handles: refused on a locked selection.
         if self.selection_locked() {
             return None;
