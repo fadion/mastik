@@ -894,19 +894,19 @@ mod leak {
             &mut app,
             "insert picker",
             &|app, _| app.toggle_kit_picker(),
-            &|app| app.kit_picker = None,
+            &|app| app.kits.picker = None,
         );
         one(
             &mut app,
             "kits used",
-            &|app, _| app.kits_used_open = true,
-            &|app| app.kits_used_open = false,
+            &|app, _| app.kits.used_open = true,
+            &|app| app.kits.used_open = false,
         );
         one(
             &mut app,
             "make local",
-            &|app, _| app.making_local = Some(top),
-            &|app| app.making_local = None,
+            &|app, _| app.kits.making_local = Some(top),
+            &|app| app.kits.making_local = None,
         );
         // The kit publishes again: the update pill's popover names the kit, and
         // its one kit's table opens on the components, named as layers are.
@@ -946,7 +946,7 @@ mod leak {
             }]))
             .expect("a change to publish");
         one(&mut app, "publish", &|app, _| app.open_publish(), &|app| {
-            app.publishing = None
+            app.kits.publishing = None
         });
         let _ = std::fs::remove_dir_all(&root);
         assert!(

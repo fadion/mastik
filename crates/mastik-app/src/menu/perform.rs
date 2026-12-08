@@ -108,7 +108,7 @@ impl MastikApp {
                     .and_then(|m| self.kit_line(m));
                 if let Some(k) = line {
                     if item == Item::MakeLocal {
-                        self.making_local = Some(k.top);
+                        self.kits.making_local = Some(k.top);
                     } else {
                         self.accept_kit_updates(Some(&k.kit));
                     }

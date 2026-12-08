@@ -744,7 +744,7 @@ impl MastikApp {
                 }
                 self.accept_kit_updates(Some(&kit));
             }
-            Some(Act::MakeLocal(top)) => self.making_local = Some(top),
+            Some(Act::MakeLocal(top)) => self.kits.making_local = Some(top),
         }
     }
 }

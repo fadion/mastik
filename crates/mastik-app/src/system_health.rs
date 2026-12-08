@@ -762,9 +762,9 @@ mod tests {
         assert!(app.colour_review.open, "fixture: Colour review is open");
         assert!(!app.colour_review.selection, "every page");
 
-        app.kit_review.off.insert(gone);
+        app.kits.review.off.insert(gone);
         app.open_row(&mut c, Row::Kits);
-        assert!(app.kit_review.off.is_empty(), "ticked afresh");
+        assert!(app.kits.review.off.is_empty(), "ticked afresh");
     }
 
     /// On a pinned *Selection*, *Review* opens Colour review on the roots the

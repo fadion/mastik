@@ -393,7 +393,7 @@ impl MastikApp {
     /// field does not hold the keyboard — inside it the chord is a capital *I* —
     /// which is why `Escape` and the button are the ways out §5.3e names.
     pub(crate) fn toggle_kit_picker(&mut self) {
-        self.kit_picker = match self.kit_picker {
+        self.kits.picker = match self.kits.picker {
             Some(_) => None,
             None => {
                 // The variables browser and the assets browser share the place.
@@ -423,7 +423,7 @@ impl MastikApp {
         // **Before the closed picker's return**: a picker closed while the
         // placement builds has no tile to dim, and the click it took still places.
         self.poll_kit_place();
-        let closed = self.kit_picker.is_none();
+        let closed = self.kits.picker.is_none();
         if closed {
             return;
         }
@@ -446,16 +446,16 @@ impl MastikApp {
             .collect();
         let rev = self.session.revision();
         let zoom = self.session.camera.zoom;
-        let anchor = self.rail_popup_anchor(self.kit_button);
+        let anchor = self.rail_popup_anchor(self.kits.button);
 
-        let picker = self.kit_picker.as_mut().expect("checked above");
+        let picker = self.kits.picker.as_mut().expect("checked above");
         picker.local.pass(ctx, &self.session.doc, rev, &tops);
         for item in &mut local {
             if let Source::Local(id) = item.source {
                 item.tile = picker.local.tiles.get(&id).cloned();
             }
         }
-        let busy = self.kit_placing.as_ref().map(|p| p.key.clone());
+        let busy = self.kits.placing.as_ref().map(|p| p.key.clone());
         // Set by `cancel_gesture` on the right-click's press, cleared once no
         // button is down (§15 D1033).
         let cancelled = self.gesture_cancelled;
@@ -550,7 +550,7 @@ impl MastikApp {
 
         let ppp = ctx.pixels_per_point();
         let canvas = self.canvas_rect;
-        if let Some(p) = self.kit_picker.as_mut() {
+        if let Some(p) = self.kits.picker.as_mut() {
             p.panel = Some(panel);
             match &dragging {
                 Some(item) => {
@@ -587,7 +587,7 @@ impl MastikApp {
 
         match act {
             Some(Act::Toggle(id)) => {
-                if let Some(p) = self.kit_picker.as_mut()
+                if let Some(p) = self.kits.picker.as_mut()
                     && !p.open.remove(&id)
                 {
                     p.open.insert(id);
@@ -601,7 +601,7 @@ impl MastikApp {
             }
             Some(Act::OpenDocs(url)) => crate::panels::open_doc_link(ctx, &url),
             Some(Act::OpenLibrary) => {
-                self.kit_picker = None;
+                self.kits.picker = None;
                 self.go_to_dashboard();
                 self.dash.go_to(crate::panels::dashboard::Nav::Kits);
             }
@@ -823,7 +823,7 @@ impl MastikApp {
     /// the document changed meanwhile (tests only).
     #[cfg(test)]
     pub(crate) fn settle_kit_place(&mut self) {
-        while let Some(pl) = self.kit_placing.take() {
+        while let Some(pl) = self.kits.placing.take() {
             let built = pl.job.wait().unwrap_or_else(|| Err(STOPPED.to_string()));
             self.land_kit_place(pl.source, pl.centre, pl.dropped, pl.size, pl.rev, built);
         }
@@ -887,7 +887,7 @@ impl MastikApp {
     /// ([`Self::start_kit_place`]) while its tile shows dimmed. One at a time: a
     /// second ask while one builds is dropped, as a second click on a busy button is.
     fn ask_place(&mut self, source: Source, at: Option<egui::Pos2>) {
-        if self.kit_placing.is_none() {
+        if self.kits.placing.is_none() {
             let ppp = self.egui_ctx.pixels_per_point();
             let point = at.unwrap_or(self.canvas_rect.center());
             let centre = self.to_world(point, self.canvas_rect, ppp);
@@ -905,7 +905,7 @@ impl MastikApp {
         dropped: bool,
         size: f64,
     ) {
-        if self.kit_placing.is_none() {
+        if self.kits.placing.is_none() {
             self.start_kit_place(source, centre, dropped, Some(size));
         }
     }
@@ -934,7 +934,7 @@ impl MastikApp {
             let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
             build_placement(&doc, &mut ids, &built, parent, Some(centre), size)
         });
-        self.kit_placing = Some(Placing {
+        self.kits.placing = Some(Placing {
             key: key_of(&source),
             source,
             centre,
@@ -952,13 +952,13 @@ impl MastikApp {
         if self.gesture_live() || self.modal_is_up() {
             return;
         }
-        let Some(pl) = &self.kit_placing else { return };
+        let Some(pl) = &self.kits.placing else { return };
         let built = match pl.job.poll() {
             Ok(None) => return,
             Ok(Some(built)) => built,
             Err(()) => Err(STOPPED.to_string()),
         };
-        let Some(pl) = self.kit_placing.take() else {
+        let Some(pl) = self.kits.placing.take() else {
             return;
         };
         self.land_kit_place(pl.source, pl.centre, pl.dropped, pl.size, pl.rev, built);
@@ -1885,21 +1885,21 @@ pub(crate) mod tests {
     /// Hold the placement being built until the returned sender is sent to, so a
     /// test can draw frames while it builds however fast the worker is.
     fn hold_placement(app: &mut MastikApp, ctx: &egui::Context) -> mpsc::Sender<()> {
-        let mut pl = app.kit_placing.take().expect("a placement building");
+        let mut pl = app.kits.placing.take().expect("a placement building");
         let (tx, rx) = mpsc::channel();
         let real = pl.job;
         pl.job = crate::job::Job::spawn("held", ctx, move || {
             let _ = rx.recv();
             real.wait().unwrap_or_else(|| Err(STOPPED.to_string()))
         });
-        app.kit_placing = Some(pl);
+        app.kits.placing = Some(pl);
         tx
     }
 
     /// Wait for the placement's worker and leave its answer for the next frame
     /// to land.
     fn finish_building(app: &mut MastikApp) {
-        let pl = app.kit_placing.as_mut().expect("a placement building");
+        let pl = app.kits.placing.as_mut().expect("a placement building");
         let built = std::mem::replace(&mut pl.job, crate::job::Job::done(Err(String::new())))
             .wait()
             .unwrap_or_else(|| Err(STOPPED.to_string()));
@@ -2397,15 +2397,18 @@ pub(crate) mod tests {
             input
         };
         let _ = ctx.run_ui(escape(), |_| app.kit_picker_ui(&ctx));
-        assert!(app.kit_picker.is_some(), "the picker does not read the key");
+        assert!(
+            app.kits.picker.is_some(),
+            "the picker does not read the key"
+        );
         ctx.memory_mut(|m| m.request_focus(field));
         let _ = ctx.run_ui(Default::default(), |_| app.kit_picker_ui(&ctx));
         assert!(ctx.memory(|m| m.has_focus(field)), "the fixture: focused");
         let _ = ctx.run_ui(escape(), |_| app.kit_picker_ui(&ctx));
         let _ = ctx.run_ui(Default::default(), |_| app.kit_picker_ui(&ctx));
-        assert!(app.kit_picker.is_some(), "not with the field focused");
+        assert!(app.kits.picker.is_some(), "not with the field focused");
         app.escape(&ctx);
-        assert!(app.kit_picker.is_none(), "the ladder closes it");
+        assert!(app.kits.picker.is_none(), "the ladder closes it");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2442,7 +2445,7 @@ pub(crate) mod tests {
 
         let source = kit_source(&mut app, &id, badge);
         app.place_from_picker(&ctx, source);
-        app.kit_picker = None;
+        app.kits.picker = None;
         app.toggle_kit_picker();
         let text = painted(&mut app);
         for want in ["Atlas", "v4 · 2", "Forms", "Button", "Badge"] {
@@ -2533,14 +2536,14 @@ pub(crate) mod tests {
         frame_with(&mut app, vec![]);
         frame_with(&mut app, vec![]);
         assert!(
-            app.kit_placing.is_none() && app.session.selection.single().is_none(),
+            app.kits.placing.is_none() && app.session.selection.single().is_none(),
             "let go over the panel, nothing placed"
         );
 
         let to = egui::pos2(600.0, 300.0);
         drag(&mut app, tile, to);
         assert!(
-            app.session.selection.single().is_none() && app.kit_placing.is_some(),
+            app.session.selection.single().is_none() && app.kits.placing.is_some(),
             "built off the frame, not on the release"
         );
         app.settle_kit_place();
@@ -2559,7 +2562,7 @@ pub(crate) mod tests {
         frame_with(&mut app, vec![egui::Event::PointerMoved(open)]);
         frame_with(&mut app, vec![press(open, true)]);
         frame_with(&mut app, vec![press(open, false)]);
-        assert!(app.kit_picker.is_none(), "the picker closes");
+        assert!(app.kits.picker.is_none(), "the picker closes");
         assert!(app.view == crate::app::View::Dashboard);
         assert_eq!(app.dash.nav, crate::panels::dashboard::Nav::Kits);
         let _ = std::fs::remove_dir_all(&root);
@@ -2855,7 +2858,7 @@ pub(crate) mod tests {
             run(&mut app, vec![egui::Event::PointerMoved(at)]);
         }
         assert!(
-            app.kit_picker.as_ref().unwrap().dragging(),
+            app.kits.picker.as_ref().unwrap().dragging(),
             "the fixture: a component is being carried"
         );
         // Press and release in one frame — a click under ~16 ms, which clears
@@ -2868,7 +2871,7 @@ pub(crate) mod tests {
             ],
         );
         assert!(
-            !app.kit_picker.as_ref().unwrap().dragging(),
+            !app.kits.picker.as_ref().unwrap().dragging(),
             "the picture goes on the right-click"
         );
         // The right-click spends itself on the cancel, opening no canvas menu
@@ -2887,7 +2890,7 @@ pub(crate) mod tests {
             run(&mut app, vec![]);
         }
         assert!(
-            app.session.selection.single().is_none() && app.kit_placing.is_none(),
+            app.session.selection.single().is_none() && app.kits.placing.is_none(),
             "the release places nothing"
         );
         assert!(!app.gesture_cancelled, "and the next drag starts fresh");
@@ -2909,7 +2912,7 @@ pub(crate) mod tests {
         app.toggle_kit_picker();
         let source = kit_source(&mut app, &id, badge);
         app.ask_place(source, None);
-        app.kit_picker = None;
+        app.kits.picker = None;
         finish_building(&mut app);
         let _ = ctx.run_ui(Default::default(), |_| app.kit_picker_ui(&ctx));
         let inst = app
@@ -2918,7 +2921,7 @@ pub(crate) mod tests {
             .single()
             .expect("the click still places");
         assert!(app.session.doc.get(inst).unwrap().link().is_some());
-        assert!(app.kit_placing.is_none());
+        assert!(app.kits.placing.is_none());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -3015,7 +3018,7 @@ pub(crate) mod tests {
         }
         app.kit_shelf.settle();
         run(&mut app, vec![]);
-        app.kit_picker.as_mut().unwrap().local.settle(&ctx);
+        app.kits.picker.as_mut().unwrap().local.settle(&ctx);
         let shapes = run(&mut app, vec![]);
         assert!(
             text_at(&shapes, "This document").is_some(),
@@ -3023,7 +3026,8 @@ pub(crate) mod tests {
         );
         assert!(text_at(&shapes, "Mine").is_some(), "with its main");
         assert!(
-            app.kit_picker
+            app.kits
+                .picker
                 .as_ref()
                 .unwrap()
                 .local
@@ -3032,7 +3036,7 @@ pub(crate) mod tests {
             "and its picture"
         );
 
-        app.kit_picker.as_mut().unwrap().query = "badge".into();
+        app.kits.picker.as_mut().unwrap().query = "badge".into();
         run(&mut app, vec![]);
         let shapes = run(&mut app, vec![]);
         let row = text_at(&shapes, "Badge").expect("the result");
@@ -3049,7 +3053,8 @@ pub(crate) mod tests {
             let at = row + (to - row) * (k as f32 / 4.0);
             run(&mut app, vec![egui::Event::PointerMoved(at)]);
         }
-        app.kit_picker
+        app.kits
+            .picker
             .as_mut()
             .unwrap()
             .ghost
@@ -3075,7 +3080,7 @@ pub(crate) mod tests {
         // A zoom mid-drag renders it again, the old picture standing meanwhile
         // (§15 D1035).
         fn ghost_of(app: &MastikApp) -> &Ghost {
-            app.kit_picker.as_ref().unwrap().ghost.as_ref().unwrap()
+            app.kits.picker.as_ref().unwrap().ghost.as_ref().unwrap()
         }
         let first = ghost_of(&app).picture.as_ref().unwrap().0.id();
         app.session.camera.zoom = 3.0;
@@ -3084,7 +3089,8 @@ pub(crate) mod tests {
             ghost_of(&app).rx.is_some() && ghost_of(&app).picture.is_some(),
             "a re-render asked, the old picture kept meanwhile"
         );
-        app.kit_picker
+        app.kits
+            .picker
             .as_mut()
             .unwrap()
             .ghost
@@ -3166,7 +3172,7 @@ pub(crate) mod tests {
         let root = temp_root("height");
         let (id, _, _) = file_kit(&root);
         let mut app = app_on(&ctx, root.clone());
-        app.kit_button = egui::Rect::from_min_size(egui::pos2(4.0, 560.0), egui::vec2(32.0, 32.0));
+        app.kits.button = egui::Rect::from_min_size(egui::pos2(4.0, 560.0), egui::vec2(32.0, 32.0));
         let input = || egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -3193,9 +3199,9 @@ pub(crate) mod tests {
             (closed.min - want.min).length() < 0.5 && (closed.max - want.max).length() < 0.5,
             "a closed kit: {closed:?} against {want:?}"
         );
-        app.kit_picker.as_mut().unwrap().open.insert(id);
+        app.kits.picker.as_mut().unwrap().open.insert(id);
         assert_eq!(rect(&mut app), closed, "the kit open");
-        app.kit_picker.as_mut().unwrap().query = "zzz".into();
+        app.kits.picker.as_mut().unwrap().query = "zzz".into();
         assert_eq!(rect(&mut app), closed, "a search matching nothing");
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -3219,7 +3225,7 @@ pub(crate) mod tests {
         app.toggle_kit_picker();
         let _ = ctx.run_ui(Default::default(), |_| app.kit_picker_ui(&ctx));
         app.kit_shelf.settle();
-        app.kit_picker.as_mut().unwrap().query = "primary".into();
+        app.kits.picker.as_mut().unwrap().query = "primary".into();
         let out = ctx.run_ui(Default::default(), |_| app.kit_picker_ui(&ctx));
         let _ = out;
         let out = ctx.run_ui(Default::default(), |_| app.kit_picker_ui(&ctx));
@@ -3257,7 +3263,7 @@ pub(crate) mod tests {
             let _ = ctx.run_ui(Default::default(), |_| app.kit_picker_ui(&ctx));
         }
         assert!(
-            app.kit_placing.is_none(),
+            app.kits.placing.is_none(),
             "not the picker's Enter: nothing queued"
         );
         assert_eq!(app.session.doc, before, "not the picker's Enter");
@@ -3766,7 +3772,7 @@ pub(crate) mod tests {
             opened,
             vec!["https://design.kestrel.app/buttons".to_string()]
         );
-        assert!(app.kit_placing.is_none(), "nothing placed");
+        assert!(app.kits.placing.is_none(), "nothing placed");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -3798,7 +3804,7 @@ pub(crate) mod tests {
         app.toggle_kit_picker();
         let _ = ctx.run_ui(Default::default(), |_| app.kit_picker_ui(&ctx));
         app.kit_shelf.settle();
-        app.kit_picker.as_mut().unwrap().query = "b".into();
+        app.kits.picker.as_mut().unwrap().query = "b".into();
         let out = ctx.run_ui(Default::default(), |_| app.kit_picker_ui(&ctx));
         let _ = out;
         let out = ctx.run_ui(Default::default(), |_| app.kit_picker_ui(&ctx));
@@ -3895,7 +3901,7 @@ pub(crate) mod tests {
             "Badge",
             "the first ask places"
         );
-        assert!(app.kit_placing.is_none(), "and nothing waits after it");
+        assert!(app.kits.placing.is_none(), "and nothing waits after it");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -4021,7 +4027,7 @@ pub(crate) mod tests {
         frame_with(&mut app, vec![egui::Event::PointerMoved(at)]);
         frame_with(&mut app, vec![press(true)]);
         frame_with(&mut app, vec![press(false)]);
-        assert!(app.kit_picker.is_none(), "the picker closes");
+        assert!(app.kits.picker.is_none(), "the picker closes");
         assert_eq!(app.dash.nav, Nav::Kits);
         assert_eq!(app.dash.search_page, None, "leaves the results page");
         assert_eq!(app.dash.search, None);

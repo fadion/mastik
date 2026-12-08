@@ -24,6 +24,64 @@ use crate::theme::{self, color, icon};
 use eframe::egui;
 use mastik_core::meta::KitMark;
 
+/// The kit chrome's state on [`MastikApp`]: the insert picker, the update and
+/// publish popovers, and the kit dialogs' questions.
+pub(crate) struct KitUi {
+    /// The floating insert picker, while it is open.
+    pub(crate) picker: Option<picker::Picker>,
+    /// A picker placement waiting one painted frame; here, not on the picker, so closing
+    /// it in the wait keeps the click.
+    pub(crate) placing: Option<picker::Placing>,
+    /// The update popover's summary, kept against the document revision and waiting kits'
+    /// versions it was read at (a dry run, too dear for every frame). `None` inside when
+    /// the dry run failed.
+    pub(crate) summary: Option<(summary::Key, Option<summary::Summary>)>,
+    /// The update popover's review: its unticked components, its opened kits.
+    pub(crate) review: updates::KitReview,
+    /// When the kits this document uses were last looked at on disk (`kits::updates`).
+    pub(crate) watch: updates::KitWatch,
+    /// The *Stop sharing* dialog's count of the documents using the kit (`kits::users`).
+    pub(crate) users: Option<users::KitUsers>,
+    /// Where the rail's insert button was drawn last frame; the picker hangs beside it.
+    /// `NOTHING` until the rail has drawn.
+    pub(crate) button: egui::Rect,
+    /// The publish popover's draft, while it is open.
+    pub(crate) publishing: Option<publish::PublishDraft>,
+    /// This kit's changes since its last publish, with the session revision and mark
+    /// version they were counted at (`MastikApp::kit_changes`).
+    pub(crate) changes: Option<(u64, u32, mastik_core::kit::Changes)>,
+    /// The vendored main *Make local*'s confirmation is asking about.
+    pub(crate) making_local: Option<mastik_core::NodeId>,
+    /// *Kits used…*, while it is open.
+    pub(crate) used_open: bool,
+    /// The kit *Make all local*'s confirmation is asking about.
+    pub(crate) making_all_local: Option<String>,
+    /// *Stop sharing as kit*'s confirmation: `Some(None)` asks about the open document,
+    /// `Some(Some(path))` about a library file from its card.
+    pub(crate) unsharing_kit: Option<Option<std::path::PathBuf>>,
+}
+
+impl KitUi {
+    /// Nothing open, the insert button not yet drawn.
+    pub(crate) fn new() -> Self {
+        Self {
+            picker: None,
+            placing: None,
+            summary: None,
+            review: Default::default(),
+            watch: Default::default(),
+            users: None,
+            button: egui::Rect::NOTHING,
+            publishing: None,
+            changes: None,
+            making_local: None,
+            used_open: false,
+            making_all_local: None,
+            unsharing_kit: None,
+        }
+    }
+}
+
 /// *Make this a kit*'s tooltip, in the menu and the palette alike.
 pub(crate) const MAKE_KIT_TIP: &str = "Other documents can use its components once you publish it";
 
@@ -262,8 +320,8 @@ impl MastikApp {
     /// closes, so each opening counts afresh; until it arrives the first line
     /// says it is checking ([`users::CHECKING`]).
     pub(crate) fn stop_sharing_dialog(&mut self, ctx: &egui::Context) {
-        let Some(target) = self.unsharing_kit.clone() else {
-            self.kit_users = None;
+        let Some(target) = self.kits.unsharing_kit.clone() else {
+            self.kits.users = None;
             return;
         };
         // The document menu's, or a card's for the file the editor holds — but
@@ -289,7 +347,7 @@ impl MastikApp {
                 })
         };
         let Some((name, version)) = found else {
-            self.unsharing_kit = None;
+            self.kits.unsharing_kit = None;
             return;
         };
         let kit_id = if here {
@@ -301,7 +359,7 @@ impl MastikApp {
                 .and_then(|e| e.meta.id.clone())
         };
         if let Some(id) = kit_id
-            && self.kit_users.as_ref().is_none_or(|u| u.kit != id)
+            && self.kits.users.as_ref().is_none_or(|u| u.kit != id)
         {
             // From the editor the library is as last scanned, and nothing
             // rescans a kit's own window, so without this a consumer filed since
@@ -319,14 +377,15 @@ impl MastikApp {
                 .filter(|e| e.meta.id.as_deref() != Some(id.as_str()))
                 .map(|e| e.path.clone())
                 .collect();
-            self.kit_users = Some(users::KitUsers::start(id, paths));
+            self.kits.users = Some(users::KitUsers::start(id, paths));
         }
-        if self.kit_users.as_mut().is_some_and(|u| u.pass()) {
+        if self.kits.users.as_mut().is_some_and(|u| u.pass()) {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
-        let count = self.kit_users.as_ref().and_then(|u| u.count);
+        let count = self.kits.users.as_ref().and_then(|u| u.count);
         let counting = self
-            .kit_users
+            .kits
+            .users
             .as_ref()
             .is_some_and(users::KitUsers::counting);
         let mut decision: Option<bool> = None;
@@ -364,17 +423,17 @@ impl MastikApp {
         }
         match decision {
             Some(true) => {
-                self.unsharing_kit = None;
+                self.kits.unsharing_kit = None;
                 match target {
                     Some(path) => self.set_kit_at(&path, false),
                     None => self.stop_sharing_kit(),
                 }
             }
-            Some(false) => self.unsharing_kit = None,
+            Some(false) => self.kits.unsharing_kit = None,
             None => {}
         }
-        if self.unsharing_kit.is_none() {
-            self.kit_users = None;
+        if self.kits.unsharing_kit.is_none() {
+            self.kits.users = None;
         }
     }
 }

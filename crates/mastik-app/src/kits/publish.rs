@@ -38,14 +38,14 @@ impl MastikApp {
     pub(crate) fn kit_changes(&mut self) -> Option<Changes> {
         let version = self.shared_kit()?.version;
         let rev = self.session.revision();
-        if let Some((r, v, c)) = &self.kit_changes
+        if let Some((r, v, c)) = &self.kits.changes
             && *r == rev
             && *v == version
         {
             return Some(c.clone());
         }
         let c = mastik_core::kit::changes(&self.session.doc);
-        self.kit_changes = Some((rev, version, c.clone()));
+        self.kits.changes = Some((rev, version, c.clone()));
         Some(c)
     }
 
@@ -147,7 +147,7 @@ impl MastikApp {
                 color::accent_100(),
             );
         }
-        let open = self.publishing.is_some();
+        let open = self.kits.publishing.is_some();
         let resp = match open {
             true => resp,
             false => resp.on_hover_text(tip),
@@ -166,7 +166,7 @@ impl MastikApp {
 
     /// Close the publish popover, its note let go.
     fn close_publish(&mut self) {
-        self.publishing = None;
+        self.kits.publishing = None;
         if self.open_menu == TopMenu::Publish {
             self.open_menu = TopMenu::None;
         }
@@ -194,7 +194,9 @@ impl MastikApp {
                 .info(format!("Nothing to publish · no changes since v{version}"));
             return;
         }
-        self.publishing.get_or_insert_with(PublishDraft::default);
+        self.kits
+            .publishing
+            .get_or_insert_with(PublishDraft::default);
         self.open_menu = TopMenu::Publish;
     }
 
@@ -207,10 +209,10 @@ impl MastikApp {
         // Let go last frame, or the slot taken by another top-bar menu: the
         // note goes a frame after the `Escape` that closed it, so that press is
         // not also read as leaving focus mode (`modal_is_up`).
-        if self.publishing.is_some() && self.open_menu != TopMenu::Publish {
-            self.publishing = None;
+        if self.kits.publishing.is_some() && self.open_menu != TopMenu::Publish {
+            self.kits.publishing = None;
         }
-        if self.publishing.is_none() {
+        if self.kits.publishing.is_none() {
             if self.open_menu == TopMenu::Publish {
                 self.open_menu = TopMenu::None;
             }
@@ -325,7 +327,7 @@ impl MastikApp {
             });
             ui.add_space(6.0);
             // The placeholder says the note is optional; the eyebrow names it.
-            if let Some(draft) = app.publishing.as_mut() {
+            if let Some(draft) = app.kits.publishing.as_mut() {
                 ui::labelled(ui, "Note", |ui| {
                     ui::text_field(
                         ui,
@@ -353,7 +355,12 @@ impl MastikApp {
         });
         match decision {
             Some(true) => {
-                let note = self.publishing.take().map(|d| d.note).unwrap_or_default();
+                let note = self
+                    .kits
+                    .publishing
+                    .take()
+                    .map(|d| d.note)
+                    .unwrap_or_default();
                 self.close_publish();
                 self.publish_now(note);
             }
@@ -734,7 +741,7 @@ mod tests {
         );
 
         app.open_publish();
-        assert!(app.publishing.is_some(), "the popover opens");
+        assert!(app.kits.publishing.is_some(), "the popover opens");
         let text = painted(&ctx, &mut app);
         for want in [
             "Publish Atlas for the first time",
@@ -744,7 +751,7 @@ mod tests {
             assert!(text.contains(&want.to_string()), "{want}: {text:?}");
         }
 
-        app.publishing = None;
+        app.kits.publishing = None;
         app.publish_now("First cut".into());
         let mark = app.session.doc.meta().kit.clone().unwrap();
         assert_eq!((mark.version, mark.note.as_deref()), (1, Some("First cut")));
@@ -764,7 +771,7 @@ mod tests {
 
         assert_eq!(app.kit_changes().unwrap().count(), 0);
         app.open_publish();
-        assert!(app.publishing.is_none(), "nothing to publish");
+        assert!(app.kits.publishing.is_none(), "nothing to publish");
         assert!(app.session.status().text.contains("no changes since v1"));
 
         assert!(app.session.commit(Transaction(vec![Operation::SetOpacity {
@@ -871,7 +878,7 @@ mod tests {
         assert!(app.shared_kit().is_some(), "Stop sharing is refused");
         app.open_publish();
         assert!(
-            app.publishing.is_none(),
+            app.kits.publishing.is_none(),
             "the publish popover does not open"
         );
         app.publish_now("Then".into());
@@ -996,16 +1003,19 @@ mod tests {
         };
         let outside = egui::pos2(5.0, 5.0);
         app.open_publish();
-        assert!(app.publishing.is_some(), "the fixture opens it");
+        assert!(app.kits.publishing.is_some(), "the fixture opens it");
         let _ = ctx.run_ui(click(outside), |_| app.publish_popover(&ctx));
         let _ = ctx.run_ui(Default::default(), |_| app.publish_popover(&ctx));
         assert!(
-            app.publishing.is_some() && app.open_menu == TopMenu::Publish,
+            app.kits.publishing.is_some() && app.open_menu == TopMenu::Publish,
             "the opening click"
         );
         let _ = ctx.run_ui(click(outside), |_| app.publish_popover(&ctx));
         let _ = ctx.run_ui(Default::default(), |_| app.publish_popover(&ctx));
-        assert!(app.publishing.is_none(), "a later click outside lets it go");
+        assert!(
+            app.kits.publishing.is_none(),
+            "a later click outside lets it go"
+        );
     }
 
     /// A kit whose only change is a script says so, and a publish of components

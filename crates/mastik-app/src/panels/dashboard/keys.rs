@@ -77,7 +77,7 @@ impl MastikApp {
             && self.dash.import.is_none()
             && self.library_settings.is_none()
             && self.rename_entry.is_none()
-            && self.unsharing_kit.is_none()
+            && self.kits.unsharing_kit.is_none()
             && self.cheatsheet.is_none()
             && self.tabs.menu.is_none()
     }

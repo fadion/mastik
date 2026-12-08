@@ -180,7 +180,7 @@ impl MastikApp {
             // when the document vendors from any kit.
             if uses_kits && item(ui, Item::KitsUsed).clicked() {
                 app.open_menu = TopMenu::None;
-                app.kits_used_open = true;
+                app.kits.used_open = true;
             }
             if shared {
                 let on = app.shared_kit().is_some_and(|k| k.icons);
@@ -196,7 +196,7 @@ impl MastikApp {
                 // Asks first, as the card's row does — so an ellipsis, as on
                 // this menu's other dialog rows.
                 if item(ui, Item::StopSharingKit).clicked() {
-                    app.unsharing_kit = Some(None);
+                    app.kits.unsharing_kit = Some(None);
                     app.open_menu = TopMenu::None;
                 }
             } else if item(ui, Item::MakeKit)

@@ -237,7 +237,7 @@ impl MastikApp {
         self.asset_panel = match self.asset_panel {
             Some(_) => None,
             None => {
-                self.kit_picker = None;
+                self.kits.picker = None;
                 self.var_browser = None;
                 self.assistant.open = false;
                 // Whether a keyed service has its key, for the panel's empty state.
@@ -2045,7 +2045,7 @@ mod tests {
         let mut app = MastikApp::headless(&ctx);
         app.toggle_kit_picker();
         app.toggle_assets();
-        assert!(app.asset_panel.is_some() && app.kit_picker.is_none());
+        assert!(app.asset_panel.is_some() && app.kits.picker.is_none());
         app.toggle_var_browser();
         assert!(app.asset_panel.is_none() && app.var_browser.is_some());
         app.toggle_assets();

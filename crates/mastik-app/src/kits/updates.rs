@@ -155,12 +155,12 @@ impl MastikApp {
     /// [`Self::watch_kits`] at the clock reading `now`, answering how long until
     /// the next look — `None` when there is nothing to watch.
     pub(crate) fn watch_kits_at(&mut self, now: f64, focused: bool) -> Option<f64> {
-        let regained = self.kit_watch.cadence.regained(focused);
+        let regained = self.kits.watch.cadence.regained(focused);
         let used = self.used_kit_ids();
         if used.is_empty() {
             return None;
         }
-        if let Some(wait) = self.kit_watch.cadence.wait(now, regained) {
+        if let Some(wait) = self.kits.watch.cadence.wait(now, regained) {
             return Some(wait);
         }
         let own = self.session.doc.meta().id.clone();
@@ -351,7 +351,7 @@ impl MastikApp {
                 self.kit_shelf.ask(&w.kit);
             }
             if !open {
-                self.kit_review = KitReview::default();
+                self.kits.review = KitReview::default();
             }
             self.toggle_menu(TopMenu::KitUpdates);
         }
@@ -387,7 +387,8 @@ impl MastikApp {
         // A publish read while the popover is open can change the rows: what
         // is unticked is only ever a row on show.
         if summary.is_some() {
-            self.kit_review
+            self.kits
+                .review
                 .off
                 .retain(|t| rows.iter().any(|r| r.0 == *t));
         }
@@ -404,7 +405,7 @@ impl MastikApp {
         let total = rows.len();
         let taken = rows
             .iter()
-            .filter(|r| !self.kit_review.off.contains(&r.0))
+            .filter(|r| !self.kits.review.off.contains(&r.0))
             .count();
         let list_max = ui::popover_list_max(&ctx, anchor.y, POP_CHROME_H, LIST_MAX_H);
         let pad = ui::POPOVER_PAD;
@@ -427,7 +428,7 @@ impl MastikApp {
                     .color(theme::text::strong()),
                 );
                 ui.add_space(4.0);
-                let off = app.kit_review.off.clone();
+                let off = app.kits.review.off.clone();
                 let row_of = |t: NodeId| rows.iter().find(|r| r.0 == t);
                 let name = |t: NodeId| row_of(t).map(|r| r.1.clone());
                 // An unticked row whose update needs another unticked one says so.
@@ -464,7 +465,7 @@ impl MastikApp {
                             held: w.held,
                             version: w.kit.version,
                         };
-                        let opened = app.kit_review.is_open(&w.kit.id, n);
+                        let opened = app.kits.review.is_open(&w.kit.id, n);
                         match waiting_row(ui, w, part, opened, &review) {
                             Some(RowClick::Fold) => clicked = Some((w.kit.id.clone(), None)),
                             Some(RowClick::Review(a)) => {
@@ -476,15 +477,15 @@ impl MastikApp {
                 });
                 match clicked {
                     Some((kit, None)) => {
-                        let was = app.kit_review.is_open(&kit, n);
-                        app.kit_review.open.insert(kit, !was);
+                        let was = app.kits.review.is_open(&kit, n);
+                        app.kits.review.open.insert(kit, !was);
                     }
                     Some((_, Some(super::summary::ReviewAct::Toggle(t)))) => {
-                        app.kit_review.toggle(t, &needs);
-                        app.kit_review.menu = None;
+                        app.kits.review.toggle(t, &needs);
+                        app.kits.review.menu = None;
                     }
                     Some((_, Some(super::summary::ReviewAct::Menu(t, at)))) => {
-                        app.kit_review.menu = Some((t, at));
+                        app.kits.review.menu = Some((t, at));
                     }
                     None => {}
                 }
@@ -493,14 +494,14 @@ impl MastikApp {
                 let instances: usize = match summary {
                     Some(_) => rows
                         .iter()
-                        .filter(|r| !app.kit_review.off.contains(&r.0))
+                        .filter(|r| !app.kits.review.off.contains(&r.0))
                         .map(|r| r.3)
                         .sum(),
                     None => waiting.iter().map(|w| w.instances).sum(),
                 };
                 ui.add_space(4.0);
                 // The layers the kits' removals detach keep their values.
-                if let Some((n, one)) = summary.as_ref().map(|s| s.detaching(&app.kit_review.off))
+                if let Some((n, one)) = summary.as_ref().map(|s| s.detaching(&app.kits.review.off))
                     && n > 0
                 {
                     let layers = ui::count(n, "layer");
@@ -548,7 +549,7 @@ impl MastikApp {
                     }
                     Some(_) => {
                         app.open_menu = TopMenu::None;
-                        let held: Vec<NodeId> = app.kit_review.off.iter().copied().collect();
+                        let held: Vec<NodeId> = app.kits.review.off.iter().copied().collect();
                         app.accept_kit_updates_holding(None, &held);
                     }
                     None => {}
@@ -561,11 +562,11 @@ impl MastikApp {
     /// A review row's menu (right-click on a component): *Select all instances*,
     /// which closes the popover for the canvas, and *Go to main in ‹kit›*.
     fn component_menu(&mut self, ctx: &egui::Context) {
-        let Some((top, at)) = self.kit_review.menu else {
+        let Some((top, at)) = self.kits.review.menu else {
             return;
         };
         if self.open_menu != TopMenu::KitUpdates {
-            self.kit_review.menu = None;
+            self.kits.review.menu = None;
             return;
         }
         let doc = &self.session.doc;
@@ -573,7 +574,7 @@ impl MastikApp {
             Some(n) if n.set().is_some() => mastik_core::variant::variants(doc, top),
             Some(_) => vec![top],
             None => {
-                self.kit_review.menu = None;
+                self.kits.review.menu = None;
                 return;
             }
         };
@@ -624,12 +625,12 @@ impl MastikApp {
             .rect;
         match act {
             Some(0) => {
-                self.kit_review.menu = None;
+                self.kits.review.menu = None;
                 self.open_menu = TopMenu::None;
                 self.select_font_users(instances);
             }
             Some(_) => {
-                self.kit_review.menu = None;
+                self.kits.review.menu = None;
                 self.open_menu = TopMenu::None;
                 self.go_to_kit_main_of(top);
             }
@@ -641,7 +642,7 @@ impl MastikApp {
                 // The press that opened it is no press away from it.
                 let opening = ctx.input(|i| i.pointer.secondary_clicked());
                 if (away && !opening) || ui::popup_escaped(ctx) {
-                    self.kit_review.menu = None;
+                    self.kits.review.menu = None;
                 } else {
                     ui::keep_escape(ctx);
                 }
@@ -659,7 +660,7 @@ impl MastikApp {
         for w in &self.kits_waiting(false) {
             self.kit_shelf.ask(&w.kit);
         }
-        self.kit_review = KitReview::default();
+        self.kits.review = KitReview::default();
         self.toggle_menu(TopMenu::KitUpdates);
     }
 
@@ -675,7 +676,7 @@ impl MastikApp {
                 .map(|w| (w.kit.id.clone(), w.kit.version))
                 .collect(),
         );
-        if let Some((k, s)) = &self.kit_summary
+        if let Some((k, s)) = &self.kits.summary
             && *k == key
         {
             return s.clone();
@@ -698,7 +699,7 @@ impl MastikApp {
         let s = mastik_core::kit::update_all(&self.session.doc, &mut self.session.ids, page, &args)
             .ok()
             .map(|u| super::summary::summary(&self.session.doc, &u));
-        self.kit_summary = Some((key, s.clone()));
+        self.kits.summary = Some((key, s.clone()));
         s
     }
 
@@ -736,7 +737,8 @@ impl MastikApp {
         self.finish_text_first();
         // The review's rows, read off the summary it was drawn from.
         let parts: Vec<super::summary::KitSummary> = self
-            .kit_summary
+            .kits
+            .summary
             .as_ref()
             .and_then(|(_, s)| s.as_ref())
             .map(|s| s.kits.clone())
@@ -1595,8 +1597,8 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(rows.len(), 2, "{rows:?}");
         let pill_top = rows.iter().find(|r| r.1 == "Pill").unwrap().0;
-        app.kit_review.toggle(pill_top, &summary.needs);
-        let held: Vec<NodeId> = app.kit_review.off.iter().copied().collect();
+        app.kits.review.toggle(pill_top, &summary.needs);
+        let held: Vec<NodeId> = app.kits.review.off.iter().copied().collect();
         assert_eq!(held, [pill_top]);
         app.accept_kit_updates_holding(None, &held);
 
@@ -1903,7 +1905,7 @@ pub(crate) mod tests {
         app.library.refresh();
         assert_eq!(app.kits_used()[0].status(), "v5 waiting");
 
-        app.kits_used_open = true;
+        app.kits.used_open = true;
         let mut painted = Vec::new();
         for _ in 0..2 {
             painted = ctx
@@ -2446,7 +2448,7 @@ pub(crate) mod tests {
                 |_| app.make_all_local_dialog(&ctx),
             )
         };
-        app.making_all_local = Some(kit.clone());
+        app.kits.making_all_local = Some(kit.clone());
         run(&mut app, vec![]);
         let out = run(&mut app, vec![]);
         let at = out
@@ -2468,7 +2470,7 @@ pub(crate) mod tests {
         run(&mut app, vec![egui::Event::PointerMoved(at)]);
         run(&mut app, vec![press(true)]);
         run(&mut app, vec![press(false)]);
-        assert!(app.making_all_local.is_none(), "the dialog closed");
+        assert!(app.kits.making_all_local.is_none(), "the dialog closed");
 
         let doc = &app.session.doc;
         for t in &tops {
@@ -2629,7 +2631,7 @@ pub(crate) mod tests {
         let label = typing_into(&mut app, badge);
 
         app.open_publish();
-        assert!(app.publishing.is_some(), "the dialog opened");
+        assert!(app.kits.publishing.is_some(), "the dialog opened");
         app.publish_now("Words".into());
         let published = app.session.doc.published().expect("published");
         assert_eq!(

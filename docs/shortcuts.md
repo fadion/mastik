@@ -592,7 +592,7 @@ or edit (`escape_styles`) → an armed eyedropper (`disarm_dropper`: a picker's 
 rail tool, which hands back to the tool it was armed from) → a Pattern face's wait for its source
 (`cancel_pattern_pick`) → the picked mesh points (`clear_mesh_points`) → the detached colour
 picker → the
-insert picker (`kit_picker`) or the assets browser (`asset_panel`) → the
+insert picker (`kits.picker`) or the assets browser (`asset_panel`) → the
 variables browser (inner rungs first) → a text session → the find box → batch rename → the
 Clean up box → the Fill with content box → colour review (its own
 inner rungs first) → the Credits card (`credits_open`) → the Repeat card → the Blend shapes card's wait for a path (`cancel_blend_pick`) → the Blend shapes card → the Apply brush card's wait for a shape (`cancel_brush_pick`) → the Apply brush card → an open warp envelope → the path bar's mirror flyout → a compare →

@@ -207,7 +207,7 @@ impl MastikApp {
             if fonts.touches(&self.document_families()) {
                 self.session.fonts_changed();
                 // The picker's pictures were laid out in the fallback too.
-                if let Some(p) = self.kit_picker.as_mut() {
+                if let Some(p) = self.kits.picker.as_mut() {
                     p.fonts_changed();
                 }
             }

@@ -472,7 +472,7 @@ impl MastikApp {
         self.var_browser = match self.var_browser {
             Some(_) => None,
             None => {
-                self.kit_picker = None;
+                self.kits.picker = None;
                 self.asset_panel = None;
                 self.assistant.open = false;
                 // Loaded at the open, not on the first frame, so nothing done
@@ -1894,9 +1894,9 @@ mod tests {
         app.toggle_var_browser();
         assert!(app.var_browser.is_some());
         app.toggle_kit_picker();
-        assert!(app.var_browser.is_none() && app.kit_picker.is_some());
+        assert!(app.var_browser.is_none() && app.kits.picker.is_some());
         app.toggle_var_browser();
-        assert!(app.var_browser.is_some() && app.kit_picker.is_none());
+        assert!(app.var_browser.is_some() && app.kits.picker.is_none());
     }
 
     /// A cell takes a colour — its alpha too, a colour variable carrying its own

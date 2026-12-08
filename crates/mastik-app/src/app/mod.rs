@@ -1216,8 +1216,8 @@ pub struct MastikApp {
     /// What is typed in the zoom dropdown's field while it has focus; `None` otherwise,
     /// when the field shows the live zoom.
     zoom_entry: Option<String>,
-    /// The floating insert picker, while it is open.
-    pub(crate) kit_picker: Option<crate::kits::picker::Picker>,
+    /// The kit chrome: the insert picker, the kit popovers and dialogs (`crate::kits`).
+    pub(crate) kits: crate::kits::KitUi,
     /// The assets browser's providers: icon sets, photo searches, their pictures.
     pub(crate) assets: crate::assets::Assets,
     /// Whether the Credits card is open (`panels::credit`).
@@ -1243,32 +1243,13 @@ pub struct MastikApp {
     /// `families::families_in_use` at a revision, for the *Missing fonts* card,
     /// which would otherwise walk the document every frame.
     pub(crate) font_uses: Option<(u64, mastik_core::families::FamilyUses)>,
-    /// A picker placement waiting one painted frame; here, not on the picker, so closing
-    /// it in the wait keeps the click.
-    pub(crate) kit_placing: Option<crate::kits::picker::Placing>,
     /// The library's kits' published states and tile pictures, loaded off the frame
     /// (`kits::index`).
     pub(crate) kit_shelf: crate::kits::index::KitShelf,
-    /// The update popover's summary, kept against the document revision and waiting kits'
-    /// versions it was read at (a dry run, too dear for every frame). `None` inside when
-    /// the dry run failed.
-    pub(crate) kit_summary: Option<(
-        crate::kits::summary::Key,
-        Option<crate::kits::summary::Summary>,
-    )>,
-    /// The update popover's review: its unticked components, its opened kits.
-    pub(crate) kit_review: crate::kits::updates::KitReview,
-    /// When the kits this document uses were last looked at on disk (`kits::updates`).
-    pub(crate) kit_watch: crate::kits::updates::KitWatch,
     /// When the open document's file was last looked at ([`Self::watch_disk`]).
     pub(crate) disk_watch: crate::library::disk::Watch,
     /// When the linked `tokens.json` was last looked at (`tokens_import.rs`).
     pub(crate) tokens_watch: crate::tokens_import::TokensWatch,
-    /// The *Stop sharing* dialog's count of the documents using the kit (`kits::users`).
-    pub(crate) kit_users: Option<crate::kits::users::KitUsers>,
-    /// Where the rail's insert button was drawn last frame; the picker hangs beside it.
-    /// `NOTHING` until the rail has drawn.
-    pub(crate) kit_button: egui::Rect,
     /// Where the rail's Pen button was drawn last frame; the path bar centres on it.
     pub(crate) pen_button: egui::Rect,
     /// The path bar's Offset card, while it is open (`crate::path_bar`).
@@ -1331,25 +1312,11 @@ pub struct MastikApp {
     pub(crate) style_naming: Option<crate::panels::styles::StyleNaming>,
     /// The style slots whose capsule is opened over its greyed rows — per slot, not per layer.
     pub(crate) style_open: HashSet<mastik_core::style::StyleSlot>,
-    /// The publish popover's draft, while it is open.
-    pub(crate) publishing: Option<crate::kits::publish::PublishDraft>,
-    /// This kit's changes since its last publish, with the session revision and mark
-    /// version they were counted at (`MastikApp::kit_changes`).
-    pub(crate) kit_changes: Option<(u64, u32, mastik_core::kit::Changes)>,
-    /// The vendored main *Make local*'s confirmation is asking about.
-    pub(crate) making_local: Option<NodeId>,
     /// The document *Go to main in the kit* came from, and its name — the kit's top bar
     /// links back to it until the user leaves the kit.
     pub(crate) kit_return: Option<(std::path::PathBuf, String)>,
-    /// *Kits used…*, while it is open.
-    pub(crate) kits_used_open: bool,
     /// *Version history…* and the compare's canvases (`versions.rs`).
     pub(crate) versions: crate::versions::VersionsUi,
-    /// The kit *Make all local*'s confirmation is asking about.
-    pub(crate) making_all_local: Option<String>,
-    /// *Stop sharing as kit*'s confirmation: `Some(None)` asks about the open document,
-    /// `Some(Some(path))` about a library file from its card.
-    pub(crate) unsharing_kit: Option<Option<std::path::PathBuf>>,
     /// The one open context menu (`docs/context-menus.md` §0 R4); one slot, so opening
     /// the next closes the last.
     pub(crate) context_menu: Option<ContextMenu>,
@@ -1545,7 +1512,7 @@ pub enum TopMenu {
     Document,
     /// The kit update notice's popover.
     KitUpdates,
-    /// A kit's publish popover, under *Publish N* (`MastikApp::publishing`
+    /// A kit's publish popover, under *Publish N* (`KitUi::publishing`
     /// holds its note).
     Publish,
 }
@@ -2035,7 +2002,7 @@ impl MastikApp {
             blend_preview: None,
             open_menu: TopMenu::None,
             zoom_entry: None,
-            kit_picker: None,
+            kits: crate::kits::KitUi::new(),
             assets: Default::default(),
             credits_open: false,
             asset_panel: None,
@@ -2046,15 +2013,9 @@ impl MastikApp {
             asset_keys_job: None,
             bound_fonts_at: None,
             font_uses: None,
-            kit_placing: None,
             kit_shelf: Default::default(),
-            kit_summary: None,
-            kit_review: Default::default(),
-            kit_watch: Default::default(),
             disk_watch: Default::default(),
             tokens_watch: Default::default(),
-            kit_users: None,
-            kit_button: egui::Rect::NOTHING,
             pen_button: egui::Rect::NOTHING,
             offset_card: None,
             combs: Default::default(),
@@ -2082,14 +2043,8 @@ impl MastikApp {
             style_picker: None,
             style_naming: None,
             style_open: HashSet::new(),
-            publishing: None,
-            kit_changes: None,
-            making_local: None,
             kit_return: None,
-            kits_used_open: false,
             versions: Default::default(),
-            making_all_local: None,
-            unsharing_kit: None,
             context_menu: None,
             palette: None,
             command_bar: None,
@@ -2531,9 +2486,9 @@ impl MastikApp {
             Action::PublishKit => self.open_publish(),
             // The Document menu's own guards, so a palette row asks the same questions.
             Action::MakeKit if self.shared_kit().is_none() => self.make_kit(),
-            Action::KitsUsed if self.uses_kits() => self.kits_used_open = true,
+            Action::KitsUsed if self.uses_kits() => self.kits.used_open = true,
             Action::StopSharingKit if self.shared_kit().is_some() => {
-                self.unsharing_kit = Some(None);
+                self.kits.unsharing_kit = Some(None);
             }
             Action::IconPack => {
                 if let Some(on) = self.shared_kit().map(|k| k.icons) {
@@ -2982,7 +2937,7 @@ impl MastikApp {
             || (self.session.has_gesture_preview() && !standing)
             || self.in_flight.any()
             // A component carried out of the insert picker: its drag is egui's too.
-            || self.kit_picker.as_ref().is_some_and(|p| p.dragging())
+            || self.kits.picker.as_ref().is_some_and(|p| p.dragging())
             || self.asset_panel.as_ref().is_some_and(|p| p.dragging());
         // A pencil stroke in flight is dropped and records nothing; so is a shape
         // builder drag, a knife's cut, and a retouch dab being painted. The press
@@ -3048,7 +3003,7 @@ impl MastikApp {
         self.in_flight.action_drag = None;
         self.in_flight.flow_drag = None;
         // `gesture_cancelled` stops the release placing it.
-        if let Some(p) = self.kit_picker.as_mut() {
+        if let Some(p) = self.kits.picker.as_mut() {
             p.cancel_drag();
         }
         if let Some(p) = self.asset_panel.as_mut() {
@@ -3197,7 +3152,7 @@ impl MastikApp {
         } else if self.clear_mesh_points() {
             // The mesh's picked points, above the picker that edits them.
         } else if self.picker.take().is_some() {
-        } else if self.kit_picker.take().is_some()
+        } else if self.kits.picker.take().is_some()
             || self.asset_panel.take().is_some()
             || std::mem::take(&mut self.assistant.open)
         {
@@ -4275,7 +4230,7 @@ impl MastikApp {
     /// Not `edited_image` (a canvas mode), and not `ctx.egui_wants_keyboard_input()`,
     /// which is false for a modal with buttons and no text field.
     pub(crate) fn modal_is_up(&self) -> bool {
-        self.publishing.is_some() || self.dialog_is_up()
+        self.kits.publishing.is_some() || self.dialog_is_up()
     }
 
     /// [`Self::modal_is_up`] but for the publish popover: the modals that stand over
@@ -4291,11 +4246,11 @@ impl MastikApp {
             || !self.recovery.pending.is_empty()
             || self.deleting_value.is_some()
             || self.pages.deleting.is_some()
-            || self.making_local.is_some()
-            || self.kits_used_open
+            || self.kits.making_local.is_some()
+            || self.kits.used_open
             || self.versions.open
-            || self.making_all_local.is_some()
-            || self.unsharing_kit.is_some()
+            || self.kits.making_all_local.is_some()
+            || self.kits.unsharing_kit.is_some()
             || self.cheatsheet.is_some()
             || self.tokens_import.is_some()
             || self.chart_import.is_some()
@@ -4615,10 +4570,10 @@ impl MastikApp {
                         self.toggle_assistant();
                     }
                     // The insert picker's toggle, directly above it.
-                    let open = self.kit_picker.is_some();
+                    let open = self.kits.picker.is_some();
                     let resp = icon_button_as(ui, icon::HEXAGON, IconButton::Rail, open, true)
                         .on_hover_text(crate::input::keys("Insert components (Shift+I)"));
-                    self.kit_button = resp.rect;
+                    self.kits.button = resp.rect;
                     if resp.clicked() {
                         self.toggle_kit_picker();
                     }
@@ -11390,7 +11345,7 @@ mod library_wiring_tests {
         );
         let _ = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut frame));
         assert!(
-            app.publishing.is_some(),
+            app.kits.publishing.is_some(),
             "fixture: the chord opened the card"
         );
 
@@ -11401,7 +11356,10 @@ mod library_wiring_tests {
         );
         whole_frame(&ctx, &mut app, vec![escape()]);
         whole_frame(&ctx, &mut app, Vec::new());
-        assert!(app.publishing.is_none(), "the first Escape closed the card");
+        assert!(
+            app.kits.publishing.is_none(),
+            "the first Escape closed the card"
+        );
         whole_frame(&ctx, &mut app, vec![escape()]);
         assert!(!app.focus, "and the second left focus mode");
         let _ = std::fs::remove_dir_all(&root);

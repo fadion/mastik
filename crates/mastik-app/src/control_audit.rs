@@ -2794,7 +2794,7 @@ fn sweep_on(theme: Theme) {
         a.make_kit();
         a.open_publish();
     });
-    assert!(app.publishing.is_some(), "the publish popover opened");
+    assert!(app.kits.publishing.is_some(), "the publish popover opened");
     let at_rest = audit("kit publish", &found, disabled_alpha(&ctx), &mut faults);
     let hovered = hover(&ctx, &mut app, "kit publish", &found, &mut faults);
     assert!(

@@ -561,7 +561,7 @@ impl MastikApp {
             // These open a card, so they set state instead of becoming an act.
             Act::MoveTo(path, None) => self.dash.moving = Some(path),
             Act::Trash(path) if !trashed => self.dash.deleting = Some(path),
-            Act::SetKit(path, false) => self.unsharing_kit = Some(Some(path)),
+            Act::SetKit(path, false) => self.kits.unsharing_kit = Some(Some(path)),
             other => return Some(other),
         }
         None

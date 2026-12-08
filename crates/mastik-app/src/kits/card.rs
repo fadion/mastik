@@ -165,7 +165,7 @@ impl MastikApp {
     /// *Make Button local?*: reveal the vendored main as the document's own,
     /// every instance and override as it was, undoable.
     pub(crate) fn make_local_dialog(&mut self, ctx: &egui::Context) {
-        let Some(top) = self.making_local else {
+        let Some(top) = self.kits.making_local else {
             return;
         };
         let doc = &self.session.doc;
@@ -173,7 +173,7 @@ impl MastikApp {
             .get(top)
             .map(|_| crate::private::layer(doc, top).into_owned())
         else {
-            self.making_local = None;
+            self.kits.making_local = None;
             return;
         };
         let kit = self
@@ -228,10 +228,10 @@ impl MastikApp {
         }
         match decision {
             Some(true) => {
-                self.making_local = None;
+                self.kits.making_local = None;
                 self.make_local_now(&[top]);
             }
-            Some(false) => self.making_local = None,
+            Some(false) => self.kits.making_local = None,
             None => {}
         }
     }

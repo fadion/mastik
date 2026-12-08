@@ -749,7 +749,7 @@ impl MastikApp {
             self.session.info(crate::private::DECLINE_ASK);
             return;
         }
-        self.kit_picker = None;
+        self.kits.picker = None;
         self.var_browser = None;
         self.asset_panel = None;
         self.assistant.open = true;

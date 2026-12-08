@@ -603,7 +603,7 @@ enum Act {
     SetArchived(String, bool),
     ToggleStar(String),
     /// *Make a kit* (`true`) or *Stop sharing as kit* (`false`) on a file; the
-    /// second asks first, so the menu sets `MastikApp::unsharing_kit` instead.
+    /// second asks first, so the menu sets `KitUi::unsharing_kit` instead.
     SetKit(PathBuf, bool),
     /// *Show in Icons tab* (`true`) or *Hide from Icons tab* on a kit's file.
     SetIconPack(PathBuf, bool),
@@ -6258,7 +6258,7 @@ mod tests {
                 .is_none(),
             "the row opens the confirmation rather than acting"
         );
-        assert_eq!(app.unsharing_kit, Some(Some(atlas.clone())));
+        assert_eq!(app.kits.unsharing_kit, Some(Some(atlas.clone())));
         let text = galleys(&mut app, &ctx);
         assert!(
             text.iter()
@@ -6270,7 +6270,7 @@ mod tests {
             Some(true),
             "asking changed nothing"
         );
-        app.unsharing_kit = None;
+        app.kits.unsharing_kit = None;
         app.set_kit_at(&atlas, false);
         assert_eq!(mark_in(&atlas).map(|k| k.sharing), Some(false), "stopped");
         assert_eq!(
@@ -6488,7 +6488,7 @@ mod tests {
         store::file_document(&root, None, "Landing", &mut other).unwrap();
         assert_eq!(app.library.entries.len(), 1, "fixture: not scanned yet");
 
-        app.unsharing_kit = Some(None);
+        app.kits.unsharing_kit = Some(None);
         let _ = ctx.run_ui(Default::default(), |_| app.stop_sharing_dialog(&ctx));
         assert_eq!(
             app.library.entries.len(),

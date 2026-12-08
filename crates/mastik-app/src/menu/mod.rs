@@ -3182,8 +3182,8 @@ mod kit_rows_tests {
             door: Door::Canvas,
         };
         app.perform_menu_item(&ctx, Item::MakeLocal, target, None);
-        assert_eq!(app.making_local, vault_set, "the set, not the variant");
-        app.making_local = None;
+        assert_eq!(app.kits.making_local, vault_set, "the set, not the variant");
+        app.kits.making_local = None;
 
         app.perform_menu_item(&ctx, Item::GoToMain, target, None);
         assert_eq!(

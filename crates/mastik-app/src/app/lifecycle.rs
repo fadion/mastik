@@ -721,12 +721,12 @@ impl MastikApp {
         self.layer_drag = None;
         self.pages = Default::default();
         self.picker = None;
-        self.kit_picker = None;
+        self.kits.picker = None;
         self.asset_panel = None;
         self.credits_open = false;
         // A photo asked for in the document left behind is not placed in this one.
         self.assets.drop_fetch();
-        self.kit_placing = None;
+        self.kits.placing = None;
         self.var_browser = None;
         self.var_complete = None;
         self.var_retype = None;
@@ -737,8 +737,8 @@ impl MastikApp {
         self.style_naming = None;
         // *Go to main in the kit* sets it again after the open that cleared it.
         self.kit_return = None;
-        self.making_local = None;
-        self.kits_used_open = false;
+        self.kits.making_local = None;
+        self.kits.used_open = false;
         self.versions.open = false;
         self.versions.compare = false;
         self.versions.pick = None;
@@ -748,8 +748,8 @@ impl MastikApp {
         if let Some(n) = self.versions.naming.take() {
             self.commit_version_name(n);
         }
-        self.making_all_local = None;
-        self.unsharing_kit = None;
+        self.kits.making_all_local = None;
+        self.kits.unsharing_kit = None;
         self.paint_hex = None;
         self.guide_previews.clear();
         self.var_cell_preview = None;
