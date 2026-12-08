@@ -23,6 +23,7 @@ pub(crate) mod layers;
 mod layout;
 mod list;
 pub(crate) use list::{list_targets, picture_words};
+mod mode_rows;
 mod motion_path;
 mod overrides;
 pub(crate) mod paint;
