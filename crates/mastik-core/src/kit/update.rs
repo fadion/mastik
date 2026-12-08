@@ -314,7 +314,7 @@ fn sync_kit<'a>(
         },
         src.node_map().values(),
         Some(kit),
-        &keep,
+        keep,
     )?;
     for op in tokens.ops.iter().cloned() {
         b.push(op)?;

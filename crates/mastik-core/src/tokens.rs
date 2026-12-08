@@ -1098,7 +1098,7 @@ fn removals(p: &mut Planning<'_, '_>, plan: &mut Plan) {
         // good (`Incomplete`). Found by D1066's style test, not by a reading.
         let dropped = &plan.removed_styles;
         ops.extend(
-            crate::variable::remove_and_scope_ops(doc, gone, &scoped)
+            crate::variable::remove_and_scope_ops(doc, gone, scoped)
                 .into_iter()
                 .filter(|op| !follows(op, &same))
                 .filter(

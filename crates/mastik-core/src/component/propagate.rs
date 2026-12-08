@@ -866,8 +866,7 @@ impl<'a> Structure<'a> {
             .iter()
             .filter_map(|c| Some((*c, after_nodes.get(c)?.parent?)))
             .filter(|(c, np)| {
-                main_of_node(doc, *c).is_some()
-                    && main_of_node(doc, *c) == main_of_node(&after, *np)
+                main_of_node(doc, *c).is_some() && main_of_node(doc, *c) == main_of_node(after, *np)
             })
             .collect();
         self.lost = lost;
@@ -896,7 +895,7 @@ impl<'a> Structure<'a> {
                 continue; // deleted: it gained nothing
             };
             let b: FxHashSet<NodeId> = before[p].children.iter().copied().collect();
-            let main = main_of_node(&after, *p);
+            let main = main_of_node(after, *p);
             let gained: Vec<NodeId> = after_p
                 .children
                 .iter()
@@ -1200,7 +1199,7 @@ impl<'a> Structure<'a> {
                 // refused the whole transaction, `NoSuchNode`.
                 if deleted.contains(&c)
                     || !after_nodes.contains_key(&c)
-                    || !untouched(doc, c, gone, &moved_out)
+                    || !untouched(doc, c, gone, moved_out)
                 {
                     continue;
                 }
