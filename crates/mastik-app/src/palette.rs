@@ -1916,7 +1916,8 @@ pub(crate) mod tests {
         let mut app = MastikApp::headless(&ctx);
         let id = add_rect(&mut app);
         app.session.selection.set_one(id);
-        app.collapsed_panels.insert("Transform");
+        app.collapsed_panels
+            .insert(crate::panels::FoldKey::Card(crate::panels::Card::Transform));
         let none = egui::Modifiers::NONE;
         for _ in 0..3 {
             pass(&ctx, &mut app, Vec::new(), none);
@@ -1940,7 +1941,9 @@ pub(crate) mod tests {
             pass(&ctx, &mut app, Vec::new(), none);
         }
         assert!(
-            !app.collapsed_panels.contains("Transform"),
+            !app.collapsed_panels.contains(&crate::panels::FoldKey::Card(
+                crate::panels::Card::Transform
+            )),
             "the card opened"
         );
         let focused = ctx.memory(|m| m.focused());

@@ -11,6 +11,7 @@ mod verbs;
 pub(super) use adjustments::{AmountRow, image_amount_row};
 pub(crate) use settings::{CropAspect, CropShape};
 
+use super::FoldKey;
 use super::inspector::FRAMING_NOT_KEYABLE;
 use super::paint::{self, PaintSlot};
 use crate::app::MastikApp;
@@ -58,18 +59,22 @@ impl ImageCard {
 }
 
 /// Each adjustment section's fold, as `collapsed_panels` remembers it.
-pub(crate) fn image_fold_key(section: mastik_core::AdjustSection) -> &'static str {
-    match section {
+pub(crate) fn image_fold_key(section: mastik_core::AdjustSection) -> FoldKey {
+    FoldKey::Other(match section {
         mastik_core::AdjustSection::Light => "Image light",
         mastik_core::AdjustSection::Colour => "Image colour",
         mastik_core::AdjustSection::Balance => "Image balance",
         mastik_core::AdjustSection::Looks => "Image looks",
-    }
+    })
 }
 
 /// The adjustment folds a new session opens shut: Light is what a photograph
 /// needs most often.
-pub(crate) const IMAGE_FOLDED: [&str; 3] = ["Image colour", "Image balance", "Image looks"];
+pub(crate) const IMAGE_FOLDED: [FoldKey; 3] = [
+    FoldKey::Other("Image colour"),
+    FoldKey::Other("Image balance"),
+    FoldKey::Other("Image looks"),
+];
 
 /// Where the image card remembers the Settings tab's body height, which every
 /// tab's body keeps so the card never changes height. Kept per kind, still or
@@ -694,13 +699,13 @@ impl MastikApp {
                             .show(ui, |ui| {
                                 for section in mastik_core::AdjustSection::ALL {
                                     let key = image_fold_key(section);
-                                    let open = !self.collapsed_panels.contains(key);
+                                    let open = !self.collapsed_panels.contains(&key);
                                     let moved = section.moved(&img.adjust);
                                     if ui::fold_rule(ui, section.title(), open, moved).clicked() {
                                         if open {
                                             self.collapsed_panels.insert(key);
                                         } else {
-                                            self.collapsed_panels.remove(key);
+                                            self.collapsed_panels.remove(&key);
                                         }
                                     }
                                     if !open {

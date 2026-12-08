@@ -161,7 +161,7 @@ impl MastikApp {
             };
             let mut touch = None;
             let mut pinned_hover = false;
-            if frame && app.card_fold(ui, "Prototype scrolling", "Scrolling") {
+            if frame && app.card_fold(ui, FoldKey::Other("Prototype scrolling"), "Scrolling") {
                 let names: Vec<String> = pinned.iter().map(|(_, n, _)| n.clone()).collect();
                 let drawn = pic::ScrollPicture {
                     axis: play.scroll,
@@ -300,7 +300,9 @@ impl MastikApp {
                     });
                 }
             }
-            if parent.is_some() && app.card_fold(ui, "Prototype pin", "In a scrolling frame") {
+            if parent.is_some()
+                && app.card_fold(ui, FoldKey::Other("Prototype pin"), "In a scrolling frame")
+            {
                 let cur = [Pin::Scrolls, Pin::Fixed, Pin::Sticky]
                     .iter()
                     .position(|p| *p == play.pin)
@@ -336,7 +338,7 @@ impl MastikApp {
                     touch = Some(Touched::Drag(p));
                 }
             }
-            if (text || instance) && app.card_fold(ui, "Prototype input", "Input") {
+            if (text || instance) && app.card_fold(ui, FoldKey::Other("Prototype input"), "Input") {
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
                     let kind = if text {
@@ -436,7 +438,7 @@ impl MastikApp {
         lit: Option<pic::DragPart>,
         next: &mut Option<(LayerPlay, &'static str)>,
     ) -> Option<pic::DragPart> {
-        if !self.card_fold(ui, "Prototype dragging", "Dragging") {
+        if !self.card_fold(ui, FoldKey::Other("Prototype dragging"), "Dragging") {
             return None;
         }
         let mut touch = None;
@@ -648,7 +650,11 @@ impl MastikApp {
         w: f32,
         next: &mut Option<(LayerPlay, &'static str)>,
     ) {
-        if !self.card_fold(ui, "Prototype scroll effect", "With the scroll") {
+        if !self.card_fold(
+            ui,
+            FoldKey::Other("Prototype scroll effect"),
+            "With the scroll",
+        ) {
             return;
         }
         let doc = &self.session.doc;

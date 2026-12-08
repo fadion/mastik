@@ -1,5 +1,6 @@
 //! Which inspector card a thing belongs to: the identity that overrides, folds,
-//! the palette's *Show ‹card›* rows and the header key by, apart from its title.
+//! the palette's *Show ‹card›* rows and the header key by, apart from its title;
+//! and the key a fold is remembered by.
 
 use mastik_core::style::StyleSlot;
 
@@ -97,6 +98,21 @@ impl Ord for Card {
 impl PartialOrd for Card {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
+    }
+}
+
+/// What `MastikApp::collapsed_panels` remembers a fold by: a whole card, or a
+/// fold inside one (a card's section, an image adjustment, the Export preview),
+/// which keeps a name of its own so [`Card`] stays the closed list of cards.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum FoldKey {
+    Card(Card),
+    Other(&'static str),
+}
+
+impl From<Card> for FoldKey {
+    fn from(card: Card) -> Self {
+        FoldKey::Card(card)
     }
 }
 

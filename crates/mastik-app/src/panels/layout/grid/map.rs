@@ -73,7 +73,7 @@ const SPREAD_TIPS: [&str; 5] = [
 
 /// The fold the template lines live in, closed by default (`MastikApp`'s
 /// `collapsed_panels` starts with it).
-pub(crate) const CSS_FOLD: &str = "Grid CSS";
+pub(crate) const CSS_FOLD: crate::panels::FoldKey = crate::panels::FoldKey::Other("Grid CSS");
 
 /// The most tracks a side the map draws: past it the cells are too narrow to see,
 /// and the *As CSS* fold opens by itself.

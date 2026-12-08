@@ -631,12 +631,12 @@ impl MastikApp {
         ui::labelled(ui, "Padding", |ui| {
             self.padding_rows(ui, subjects, laid, full)
         });
-        let open = forced || !self.collapsed_panels.contains(CSS_FOLD);
+        let open = forced || !self.collapsed_panels.contains(&CSS_FOLD);
         if ui::fold_rule(ui, "As CSS", open, 0).clicked() && !forced {
             if open {
                 self.collapsed_panels.insert(CSS_FOLD);
             } else {
-                self.collapsed_panels.remove(CSS_FOLD);
+                self.collapsed_panels.remove(&CSS_FOLD);
             }
         }
         if open {

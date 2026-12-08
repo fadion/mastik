@@ -2,6 +2,7 @@
 //! data set, which rows it draws, which column fills which property of its
 //! template, and *Detach list*.
 
+use super::{Card, FoldKey};
 use crate::app::MastikApp;
 use crate::data::import_box::{LinkState, file_name};
 use crate::theme::{self, color, icon};
@@ -140,7 +141,7 @@ impl MastikApp {
         let Some(now) = self.session.doc.get(id).and_then(|n| n.list()).cloned() else {
             return;
         };
-        self.panel(ui, super::Card::List, None, |app, ui| {
+        self.panel(ui, Card::List, None, |app, ui| {
             ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
             app.list_data_rows(ui, id, &now);
             app.list_rows_rows(ui, id, &now);
@@ -292,7 +293,7 @@ impl MastikApp {
     /// *Rows*: every row, the first few, one fixed row, or the row opened in
     /// play.
     fn list_rows_rows(&mut self, ui: &mut egui::Ui, id: NodeId, now: &List) {
-        if !self.card_fold(ui, "List rows", "Rows") {
+        if !self.card_fold(ui, FoldKey::Other("List rows"), "Rows") {
             return;
         }
         let at = match now.rows {
@@ -575,7 +576,7 @@ impl MastikApp {
     /// test word and a value. Dimmed under a one-row mode.
     fn list_filter_rows(&mut self, ui: &mut egui::Ui, id: NodeId, now: &List) {
         let count = now.filter.tests.len();
-        if !self.card_fold_noted(ui, "List filter", "Filter", count, None) {
+        if !self.card_fold_noted(ui, FoldKey::Other("List filter"), "Filter", count, None) {
             return;
         }
         let one = now.rows.is_one_row();
@@ -745,7 +746,7 @@ impl MastikApp {
             .first()
             .and_then(|k| columns.iter().find(|(c, _)| *c == k.column))
             .map(|(_, n)| n.clone());
-        if !self.card_fold_noted(ui, "List sort", "Sort", 0, note.as_deref()) {
+        if !self.card_fold_noted(ui, FoldKey::Other("List sort"), "Sort", 0, note.as_deref()) {
             return;
         }
         let one = now.rows.is_one_row();
@@ -851,7 +852,7 @@ impl MastikApp {
         } else {
             format!("Fill \u{b7} {owner}")
         };
-        if !self.card_fold(ui, "List fill", &title) {
+        if !self.card_fold(ui, FoldKey::Other("List fill"), &title) {
             return;
         }
         if targets.is_empty() {

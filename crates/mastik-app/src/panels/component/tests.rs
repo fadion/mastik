@@ -2,6 +2,7 @@
 //! and property rows, and what an idle frame reads.
 
 use super::*;
+use crate::panels::FoldKey;
 use mastik_core::kurbo::Size;
 use mastik_core::{Document, IdSource, NodeKind, Operation, Placement, Transaction};
 
@@ -1508,7 +1509,7 @@ fn an_effect_stack_restores_and_resets_item_by_item() {
                 effects: vec![hidden, own.clone()],
             }]))
     );
-    f.app.collapsed_panels.remove("Effects");
+    f.app.collapsed_panels.remove(&FoldKey::Card(Card::Effects));
     f.app.session.selection.set_one(f.ir);
     let effects_of = |app: &MastikApp| app.session.doc.get(f.ir).unwrap().effects().to_vec();
     let click = |app: &mut MastikApp, at: egui::Pos2| click(app, &ctx, at);
@@ -1610,7 +1611,7 @@ fn a_stroke_list_restores_and_resets_item_by_item() {
                 strokes: vec![main[0].map(|_| stroke(9)), own.clone()],
             }]))
     );
-    f.app.collapsed_panels.remove("Stroke");
+    f.app.collapsed_panels.remove(&FoldKey::Card(Card::Stroke));
     f.app.session.selection.set_one(f.ir);
     let click = |app: &mut MastikApp, at: egui::Pos2| click(app, &ctx, at);
     let painted = texts(&settle(&mut f.app, &ctx));
@@ -1667,7 +1668,9 @@ fn a_layout_grid_list_restores_and_resets_item_by_item() {
                 grids: vec![main[0].map(|_| grid(5)), own],
             }]))
     );
-    f.app.collapsed_panels.remove("Layout grid");
+    f.app
+        .collapsed_panels
+        .remove(&FoldKey::Card(Card::LayoutGrid));
     f.app.session.selection.set_one(f.i);
     let click = |app: &mut MastikApp, at: egui::Pos2| click(app, &ctx, at);
     let painted = texts(&settle(&mut f.app, &ctx));
@@ -1715,7 +1718,7 @@ fn an_export_list_restores_and_resets_item_by_item() {
                 exports: vec![main[0].map(|_| spec(ExportFormat::Svg, 3.0)), own.clone()],
             }]))
     );
-    f.app.collapsed_panels.remove("Export");
+    f.app.collapsed_panels.remove(&FoldKey::Card(Card::Export));
     f.app.session.selection.set_one(f.ir);
     let click = |app: &mut MastikApp, at: egui::Pos2| click(app, &ctx, at);
     let painted = texts(&settle(&mut f.app, &ctx));
@@ -2459,7 +2462,9 @@ fn a_collapsed_card_counts_but_offers_no_reset() {
                 opacity: 0.5,
             }]))
     );
-    f.app.collapsed_panels.insert("Appearance");
+    f.app
+        .collapsed_panels
+        .insert(FoldKey::Card(Card::Appearance));
     f.app.session.selection.set_one(f.ir);
     let out = settle(&mut f.app, &ctx);
     let painted = texts(&out);
@@ -2534,7 +2539,9 @@ fn a_card_header_counts_and_resets_its_overrides() {
     click(&mut f.app, &ctx, at);
     assert_eq!(f.app.session.doc.get(f.ir).unwrap().opacity(), 1.0);
     assert!(
-        !f.app.collapsed_panels.contains("Appearance"),
+        !f.app
+            .collapsed_panels
+            .contains(&FoldKey::Card(Card::Appearance)),
         "still open: the reset is the press, not the toggle"
     );
 }
@@ -4388,7 +4395,9 @@ fn the_properties_card_adds_from_its_header_menu() {
     let mut n = nested_fixture(&ctx);
     let painted = open_props_menu(&mut n.app, &ctx, n.button);
     assert!(
-        n.app.collapsed_panels.contains("Properties"),
+        n.app
+            .collapsed_panels
+            .contains(&FoldKey::Card(Card::Properties)),
         "collapsed while empty"
     );
     assert_eq!(menu_row_named(&painted, "Boolean").1, ["visibility"]);
@@ -4406,7 +4415,9 @@ fn the_properties_card_adds_from_its_header_menu() {
     assert!(props[0].bound.is_empty(), "bound to nothing");
     settle(&mut n.app, &ctx);
     assert!(
-        !n.app.collapsed_panels.contains("Properties"),
+        !n.app
+            .collapsed_panels
+            .contains(&FoldKey::Card(Card::Properties)),
         "opened by the add"
     );
     // Combined into a set, the card is the set's, and a set is no lone main.
@@ -4552,7 +4563,9 @@ fn a_property_bound_from_inside_the_main_opens_its_card() {
     let mut n = nested_fixture(&ctx);
     settled(&mut n.app, &ctx, n.button);
     assert!(
-        n.app.collapsed_panels.contains("Properties"),
+        n.app
+            .collapsed_panels
+            .contains(&FoldKey::Card(Card::Properties)),
         "collapsed while empty"
     );
     settled(&mut n.app, &ctx, n.slot);
@@ -4569,7 +4582,9 @@ fn a_property_bound_from_inside_the_main_opens_its_card() {
     settle(&mut n.app, &ctx);
     settled(&mut n.app, &ctx, n.button);
     assert!(
-        !n.app.collapsed_panels.contains("Properties"),
+        !n.app
+            .collapsed_panels
+            .contains(&FoldKey::Card(Card::Properties)),
         "open over the property bound from inside"
     );
 }

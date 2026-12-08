@@ -1621,7 +1621,8 @@ mod tests {
             let mut app = MastikApp::headless(&ctx);
             let id = card(&mut app, kinds);
             app.session.selection.set_one(id);
-            app.collapsed_panels.remove("Effects");
+            app.collapsed_panels
+                .remove(&crate::panels::FoldKey::Card(crate::panels::Card::Effects));
             app.effect_menu = Some((id, 0));
             let mut pop = Self {
                 ctx,

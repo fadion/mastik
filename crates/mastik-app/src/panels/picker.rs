@@ -523,7 +523,7 @@ impl MastikApp {
                     || self.image_tab != super::ImageCard::Adjustments
                     || self
                         .collapsed_panels
-                        .contains(super::image_fold_key(mastik_core::AdjustSection::Looks))
+                        .contains(&super::image_fold_key(mastik_core::AdjustSection::Looks))
             }
             // A variable's cell belongs to the browser, not to the selection: it
             // goes when the browser, the variable or its mode does.

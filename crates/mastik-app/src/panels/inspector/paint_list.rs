@@ -454,7 +454,7 @@ impl MastikApp {
         sync_paint_collapse(
             &mut self.collapsed_panels,
             &mut self.paint_auto_collapsed,
-            card.title(),
+            card,
             empty,
             fresh,
         );
@@ -484,7 +484,7 @@ impl MastikApp {
         open_paint_panel(
             &mut self.collapsed_panels,
             &mut self.paint_auto_collapsed,
-            card.title(),
+            card,
         );
     }
     /// What the Stroke panel is showing for a scope: the layer's own list, the one

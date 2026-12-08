@@ -9,8 +9,8 @@
 //! `build::place_at_world`. W/H stay geometry edits (§5.6).
 //!
 //! Each section is its own collapsible floating card; collapse state is keyed
-//! by panel title and survives selection changes.
-use super::card::Card;
+//! by its [`Card`] and survives selection changes.
+use super::card::{Card, FoldKey};
 #[cfg(test)]
 use super::image::{CropAspect, CropShape, IMAGE_CARD_GAP};
 use super::layout::SizeMode;
@@ -477,37 +477,37 @@ fn first_field(ui: &egui::Ui, card: egui::Rect) -> Option<egui::Id> {
 /// [`MastikApp::sync_paint_collapse`]'s rule, over the two sets it is about — a
 /// free function so a test can drive it.
 fn sync_paint_collapse(
-    collapsed: &mut std::collections::HashSet<&'static str>,
-    auto: &mut std::collections::HashSet<&'static str>,
-    title: &'static str,
+    collapsed: &mut std::collections::HashSet<FoldKey>,
+    auto: &mut std::collections::HashSet<Card>,
+    card: Card,
     empty: bool,
     fresh: bool,
 ) {
     // The transition rule below only ever closes, so a new subject needs the resting state outright.
     if fresh {
         if empty {
-            collapsed.insert(title);
-            auto.insert(title);
+            collapsed.insert(card.into());
+            auto.insert(card);
         } else {
-            collapsed.remove(title);
-            auto.remove(title);
+            collapsed.remove(&card.into());
+            auto.remove(&card);
         }
         return;
     }
     if !empty {
-        auto.remove(title);
-    } else if auto.insert(title) {
-        collapsed.insert(title);
+        auto.remove(&card);
+    } else if auto.insert(card) {
+        collapsed.insert(card.into());
     }
 }
 /// [`MastikApp::open_paint_panel`]'s rule, for the reason above.
 fn open_paint_panel(
-    collapsed: &mut std::collections::HashSet<&'static str>,
-    auto: &mut std::collections::HashSet<&'static str>,
-    title: &'static str,
+    collapsed: &mut std::collections::HashSet<FoldKey>,
+    auto: &mut std::collections::HashSet<Card>,
+    card: Card,
 ) {
-    collapsed.remove(title);
-    auto.remove(title);
+    collapsed.remove(&card.into());
+    auto.remove(&card);
 }
 /// Lay out a paint entry that is **two rows** — a stroke's colour over its
 /// properties — so that the pair reads as one entry and two entries read as two.
@@ -3084,10 +3084,10 @@ impl MastikApp {
             open_paint_panel(
                 &mut self.collapsed_panels,
                 &mut self.paint_auto_collapsed,
-                title,
+                card,
             );
         }
-        let open = !self.collapsed_panels.contains(title);
+        let open = !self.collapsed_panels.contains(&FoldKey::Card(card));
         let (count, resets) = self
             .card_override(card)
             .map(|(n, ops)| (n, ops.to_vec()))
@@ -3146,9 +3146,9 @@ impl MastikApp {
         }
         if clicks.toggled {
             if open {
-                self.collapsed_panels.insert(title);
+                self.collapsed_panels.insert(FoldKey::Card(card));
             } else {
-                self.collapsed_panels.remove(title);
+                self.collapsed_panels.remove(&FoldKey::Card(card));
             }
         }
         if clicks.reset {
@@ -3306,39 +3306,42 @@ mod collapse_tests {
     /// this has already auto-collapsed.
     #[derive(Default)]
     struct Panels {
-        collapsed: HashSet<&'static str>,
-        auto: HashSet<&'static str>,
+        collapsed: HashSet<FoldKey>,
+        auto: HashSet<Card>,
     }
     impl Panels {
         /// A frame with the same subject as the last one.
-        fn sync(&mut self, title: &'static str, empty: bool) {
-            sync_paint_collapse(&mut self.collapsed, &mut self.auto, title, empty, false);
+        fn sync(&mut self, card: Card, empty: bool) {
+            sync_paint_collapse(&mut self.collapsed, &mut self.auto, card, empty, false);
         }
         /// The first frame after the selection moved.
-        fn select(&mut self, title: &'static str, empty: bool) {
-            sync_paint_collapse(&mut self.collapsed, &mut self.auto, title, empty, true);
+        fn select(&mut self, card: Card, empty: bool) {
+            sync_paint_collapse(&mut self.collapsed, &mut self.auto, card, empty, true);
         }
-        fn add(&mut self, title: &'static str) {
-            open_paint_panel(&mut self.collapsed, &mut self.auto, title);
+        fn add(&mut self, card: Card) {
+            open_paint_panel(&mut self.collapsed, &mut self.auto, card);
         }
         /// What `panel` reads to decide whether to draw a body.
-        fn open(&self, title: &str) -> bool {
-            !self.collapsed.contains(title)
+        fn open(&self, card: Card) -> bool {
+            !self.collapsed.contains(&FoldKey::Card(card))
         }
     }
     /// An empty paint panel collapses once, stays collapsed, and can still be expanded by hand.
     #[test]
     fn an_empty_paint_panel_collapses_once_and_then_obeys_the_user() {
         let mut p = Panels::default();
-        p.sync("Stroke", true);
-        assert!(!p.open("Stroke"), "an empty panel should start collapsed");
-        p.sync("Stroke", true);
-        assert!(!p.open("Stroke"), "and stay collapsed on its own");
-        p.collapsed.remove("Stroke");
+        p.sync(Card::Stroke, true);
+        assert!(
+            !p.open(Card::Stroke),
+            "an empty panel should start collapsed"
+        );
+        p.sync(Card::Stroke, true);
+        assert!(!p.open(Card::Stroke), "and stay collapsed on its own");
+        p.collapsed.remove(&FoldKey::Card(Card::Stroke));
         for _ in 0..3 {
-            p.sync("Stroke", true);
+            p.sync(Card::Stroke, true);
             assert!(
-                p.open("Stroke"),
+                p.open(Card::Stroke),
                 "the auto-collapse fought the user's own toggle"
             );
         }
@@ -3347,44 +3350,50 @@ mod collapse_tests {
     #[test]
     fn adding_a_paint_opens_the_panel_and_emptying_it_rearms_the_collapse() {
         let mut p = Panels::default();
-        p.sync("Fill", true);
-        assert!(!p.open("Fill"));
-        p.add("Fill");
-        assert!(p.open("Fill"), "`+` must put the new paint on screen");
-        p.sync("Fill", false);
-        assert!(p.open("Fill"), "a panel with paint in it must stay open");
-        p.sync("Fill", true);
-        assert!(!p.open("Fill"), "emptying it should collapse it again");
+        p.sync(Card::Fill, true);
+        assert!(!p.open(Card::Fill));
+        p.add(Card::Fill);
+        assert!(p.open(Card::Fill), "`+` must put the new paint on screen");
+        p.sync(Card::Fill, false);
+        assert!(
+            p.open(Card::Fill),
+            "a panel with paint in it must stay open"
+        );
+        p.sync(Card::Fill, true);
+        assert!(!p.open(Card::Fill), "emptying it should collapse it again");
     }
     /// `+` opens a panel the user had collapsed while it had paint in it.
     #[test]
     fn adding_a_paint_opens_a_panel_the_user_had_collapsed() {
         let mut p = Panels::default();
-        p.sync("Fill", false);
-        p.collapsed.insert("Fill");
-        p.add("Fill");
-        assert!(p.open("Fill"));
+        p.sync(Card::Fill, false);
+        p.collapsed.insert(Card::Fill.into());
+        p.add(Card::Fill);
+        assert!(p.open(Card::Fill));
     }
     /// The two panels are independent — collapsing Stroke must not touch Fill.
     #[test]
     fn the_two_paint_panels_collapse_independently() {
         let mut p = Panels::default();
-        p.sync("Fill", false);
-        p.sync("Stroke", true);
-        assert!(p.open("Fill"), "Fill has paint and should be open");
-        assert!(!p.open("Stroke"), "Stroke is empty and should be closed");
+        p.sync(Card::Fill, false);
+        p.sync(Card::Stroke, true);
+        assert!(p.open(Card::Fill), "Fill has paint and should be open");
+        assert!(
+            !p.open(Card::Stroke),
+            "Stroke is empty and should be closed"
+        );
     }
     /// Walking from a painted layer to an unpainted one and back reopens the panel.
     #[test]
     fn selecting_a_painted_layer_reopens_a_panel_an_empty_one_closed() {
         let mut p = Panels::default();
-        p.select("Fill", false);
-        assert!(p.open("Fill"), "a layer with a fill starts open");
-        p.select("Fill", true);
-        assert!(!p.open("Fill"), "a layer with no fill closes it");
-        p.select("Fill", false);
+        p.select(Card::Fill, false);
+        assert!(p.open(Card::Fill), "a layer with a fill starts open");
+        p.select(Card::Fill, true);
+        assert!(!p.open(Card::Fill), "a layer with no fill closes it");
+        p.select(Card::Fill, false);
         assert!(
-            p.open("Fill"),
+            p.open(Card::Fill),
             "back on a painted layer the panel must open again"
         );
     }
@@ -3392,14 +3401,14 @@ mod collapse_tests {
     #[test]
     fn a_hand_collapse_survives_every_frame_of_the_selection_that_earned_it() {
         let mut p = Panels::default();
-        p.select("Stroke", false);
-        p.collapsed.insert("Stroke");
+        p.select(Card::Stroke, false);
+        p.collapsed.insert(Card::Stroke.into());
         for _ in 0..3 {
-            p.sync("Stroke", false);
-            assert!(!p.open("Stroke"), "re-reading the room fought the user");
+            p.sync(Card::Stroke, false);
+            assert!(!p.open(Card::Stroke), "re-reading the room fought the user");
         }
-        p.select("Stroke", false);
-        assert!(p.open("Stroke"));
+        p.select(Card::Stroke, false);
+        assert!(p.open(Card::Stroke));
     }
 }
 #[cfg(test)]
@@ -8359,7 +8368,9 @@ mod rhythm_tests {
             }
             app.open_paint_panel(Card::LayoutGrid);
         }
-        let collapsed = app.collapsed_panels.contains("Layout grid");
+        let collapsed = app
+            .collapsed_panels
+            .contains(&FoldKey::Card(Card::LayoutGrid));
         (said, collapsed)
     }
 
@@ -8385,13 +8396,14 @@ mod rhythm_tests {
             !said.iter().any(|t| t == "No layout grid"),
             "a closed card drew its body: {said:?}"
         );
-        app.collapsed_panels.remove("Layout grid");
+        app.collapsed_panels
+            .remove(&FoldKey::Card(Card::LayoutGrid));
         let (said, _) = grid_panel_pass(&ctx, &mut app, false);
         assert!(
             said.iter().any(|t| t == "No layout grid"),
             "the opened empty card said {said:?}"
         );
-        app.collapsed_panels.insert("Layout grid");
+        app.collapsed_panels.insert(FoldKey::Card(Card::LayoutGrid));
 
         let (_, collapsed) = grid_panel_pass(&ctx, &mut app, true);
         assert!(!collapsed, "the + left the panel shut");
@@ -8609,7 +8621,8 @@ mod rhythm_tests {
         let lit = |size: Size| {
             let mut app = MastikApp::headless(&ctx);
             // Opened by hand: the panel starts closed.
-            app.collapsed_panels.remove("Frame templates");
+            app.collapsed_panels
+                .remove(&FoldKey::Card(Card::FrameTemplates));
             let id = frame_with_grids(&mut app, 0);
             app.session
                 .try_commit(Transaction(vec![Operation::SetGeometry {
@@ -8748,7 +8761,8 @@ mod rhythm_tests {
             }
             for _ in 0..4 {
                 // Held open by hand: `sync_paint_collapse` shuts an empty panel, which would skew the baseline.
-                app.collapsed_panels.remove("Layout grid");
+                app.collapsed_panels
+                    .remove(&FoldKey::Card(Card::LayoutGrid));
                 let _ = ctx.run_ui(input.clone(), |ui| {
                     ui.set_max_width(PANE);
                     app.inspector_layout_grids(ui);
@@ -8818,7 +8832,8 @@ mod rhythm_tests {
             let depth0 = app.session.history.undo_depth();
             let mut drawn = 0;
             for _ in 0..3 {
-                app.collapsed_panels.remove("Layout grid");
+                app.collapsed_panels
+                    .remove(&FoldKey::Card(Card::LayoutGrid));
                 let _ = ctx.run_ui(input.clone(), |ui| {
                     ui.set_max_width(PANE);
                     app.inspector_layout_grids(ui);

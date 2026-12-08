@@ -10,6 +10,7 @@
 //! and the dialogs that choose where they land. That division is what lets
 //! `mastik export --all` produce the same files with no window.
 
+use super::{Card, FoldKey};
 use crate::app::MastikApp;
 use crate::export::document::{EditableFormat, write_code, write_editable, write_prototype};
 use crate::export::run::{
@@ -102,11 +103,8 @@ const ROW_UNIT_GAP: f32 = 6.0;
 /// An export's two halves sit closer than one export sits to the next, or the size
 /// line reads as belonging to the row below it.
 const _: () = assert!(ROW_LINE_GAP < ROW_UNIT_GAP);
-/// The collapse key the Preview section shares with the panel list.
-///
-/// `collapsed_panels` is keyed by title, but the section now lives inside the Export
-/// card, so the key is named for the two places that read it.
-const PREVIEW: &str = "Preview";
+/// The Export card's Preview section's fold, which a new session opens shut.
+pub(crate) const PREVIEW: FoldKey = FoldKey::Other("Preview");
 /// The clear space round the previewed image inside its checkerboard.
 const PREVIEW_INSET: f32 = 10.0;
 
@@ -535,7 +533,7 @@ impl MastikApp {
         }
         // The other half of `export_buttons`' rule: a collapsed panel draws no body
         // at all, so nothing in it can put the popover away.
-        if self.collapsed_panels.contains("Export") {
+        if self.collapsed_panels.contains(&FoldKey::Card(Card::Export)) {
             self.export.menu = false;
         }
         let shared = self.shared_exports_keyed(&subjects);
@@ -548,7 +546,7 @@ impl MastikApp {
             _ => false,
         };
         self.sync_paint_collapse(
-            super::Card::Export,
+            Card::Export,
             shared.as_ref().is_some_and(Vec::is_empty) && !ghosts,
             fresh,
         );
@@ -564,7 +562,7 @@ impl MastikApp {
             },
         ));
         // Read before the body, which may edit the list under it.
-        let add = self.panel(ui, super::Card::Export, action, |app, ui| {
+        let add = self.panel(ui, Card::Export, action, |app, ui| {
             let Some(specs) = shared.clone() else {
                 app.export_mixed_row(ui);
                 app.export_buttons(ui, &subjects);
@@ -680,7 +678,7 @@ impl MastikApp {
             }
             // The panel may be shut (it is, on a layer with no exports); a `+` that
             // adds an unseen row does nothing.
-            self.open_paint_panel(super::Card::Export);
+            self.open_paint_panel(Card::Export);
         }
     }
 
@@ -708,7 +706,7 @@ impl MastikApp {
         // out only while it shows.
         let vector = !has_pixels(spec.format);
         // Closing the section frees the texture.
-        let open = !vector && !self.collapsed_panels.contains(PREVIEW);
+        let open = !vector && !self.collapsed_panels.contains(&PREVIEW);
         if !open {
             self.export.preview = None;
         }
@@ -750,7 +748,7 @@ impl MastikApp {
             if ui::section_head(ui, "Preview", open, None, true).toggled {
                 match open {
                     true => self.collapsed_panels.insert(PREVIEW),
-                    false => self.collapsed_panels.remove(PREVIEW),
+                    false => self.collapsed_panels.remove(&PREVIEW),
                 };
             }
             if !open {
@@ -1969,7 +1967,7 @@ impl MastikApp {
         let count = filled.iter().flatten().count();
         if !self.card_fold_noted(
             ui,
-            "Export fill",
+            FoldKey::Other("Export fill"),
             &format!("Fill \u{b7} {layer}"),
             count,
             None,
@@ -6196,7 +6194,7 @@ mod code_export_tests {
             let ctx = crate::theme::test_context();
             let (mut app, frame) = svg_settings_app(&ctx);
             app.export.row_open = None;
-            app.collapsed_panels.remove(PREVIEW);
+            app.collapsed_panels.remove(&PREVIEW);
             assert!(app.session.commit(Transaction(vec![Operation::SetExports {
                 id: frame,
                 exports: mastik_core::keyed_by_position(rows.clone()),
@@ -6237,7 +6235,7 @@ mod code_export_tests {
             id: frame,
             exports: mastik_core::keyed_by_position([ico]),
         }])));
-        app.collapsed_panels.remove(PREVIEW);
+        app.collapsed_panels.remove(&PREVIEW);
         let mut out = crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
         for _ in 0..10 {
             out = crate::repeat::tests::pass(&ctx, &mut app, Vec::new());
@@ -6333,7 +6331,7 @@ mod code_export_tests {
             }])));
         };
         set(&mut app, vec![16, 32, 48]);
-        app.collapsed_panels.remove(PREVIEW);
+        app.collapsed_panels.remove(&PREVIEW);
         land(&ctx, &mut app);
         let preview = |app: &crate::app::MastikApp| {
             let p = app.export.preview.as_ref().expect("a preview");

@@ -989,8 +989,8 @@ pub struct MastikApp {
     /// in world units, so a cancel can put the view back. A running total rather than a
     /// camera snapshot, so a deliberate zoom or pan mid-drag survives.
     pub(crate) autopan_total: Vec2,
-    /// Inspector panels the user has collapsed, keyed by title.
-    pub(crate) collapsed_panels: HashSet<&'static str>,
+    /// Inspector cards and folds the user has collapsed.
+    pub(crate) collapsed_panels: HashSet<crate::panels::FoldKey>,
     /// The Chart card's open tab, app-wide: every chart opens on it, and one
     /// whose kind lacks it shows Data.
     pub(crate) chart_tab: ChartTab,
@@ -1058,7 +1058,7 @@ pub struct MastikApp {
     pub(crate) scale_pct: f64,
     /// Paint panels already auto-collapsed for being empty. Acting only on the
     /// transition into empty leaves the user's own toggle the last word.
-    pub(crate) paint_auto_collapsed: HashSet<&'static str>,
+    pub(crate) paint_auto_collapsed: HashSet<crate::panels::Card>,
     /// The selection each self-collapsing panel last set its open state from, keyed by
     /// title (Fill and Stroke share `"Fill"`); see `MastikApp::subject_changed`. One entry
     /// per caller, because asking consumes the edge.
@@ -1806,9 +1806,9 @@ impl MastikApp {
             autopan_total: Vec2::ZERO,
             // Preview starts closed because opening it renders and encodes the artwork.
             collapsed_panels: [
-                "Effects",
-                "Preview",
-                "Frame templates",
+                crate::panels::FoldKey::Card(crate::panels::Card::Effects),
+                crate::panels::EXPORT_PREVIEW_FOLD,
+                crate::panels::FoldKey::Card(crate::panels::Card::FrameTemplates),
                 crate::panels::GRID_CSS_FOLD,
                 crate::panels::ITEM_LIMITS_FOLD,
             ]

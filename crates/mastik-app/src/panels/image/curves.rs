@@ -1157,7 +1157,7 @@ mod card_tests {
             "Adjustments, every fold shut: {shut} against Settings' {settings}"
         );
         for key in crate::panels::IMAGE_FOLDED {
-            app.collapsed_panels.remove(key);
+            app.collapsed_panels.remove(&key);
         }
         let open = card_h(&mut app, &ctx, rect, ImageCard::Adjustments);
         assert!(
@@ -1241,11 +1241,15 @@ mod card_tests {
     fn the_balance_fold_draws_its_tones_and_rows() {
         let ctx = crate::theme::test_context();
         let (mut app, rect) = editing(&ctx);
-        app.collapsed_panels.remove(crate::panels::image_fold_key(
+        app.collapsed_panels.remove(&crate::panels::image_fold_key(
             mastik_core::AdjustSection::Balance,
         ));
-        for key in ["Image light", "Image colour"] {
-            app.collapsed_panels.insert(key);
+        for section in [
+            mastik_core::AdjustSection::Light,
+            mastik_core::AdjustSection::Colour,
+        ] {
+            app.collapsed_panels
+                .insert(crate::panels::image_fold_key(section));
         }
         card_h(&mut app, &ctx, rect, ImageCard::Adjustments);
         let out = frame(&mut app, &ctx, Vec::new());

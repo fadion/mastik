@@ -8,7 +8,7 @@ mod annotation;
 pub(crate) mod bind_others;
 pub(crate) mod binding;
 mod card;
-pub(crate) use card::Card;
+pub(crate) use card::{Card, FoldKey};
 mod chart;
 mod chart_picture;
 mod clock;
@@ -48,7 +48,7 @@ pub(crate) use component::{ITEM_SLOT_W, item_slot_menu_tipped};
 /// A main's documentation link: the card's edit buffer, the link a main shows,
 /// and the one door that opens it.
 pub(crate) use component::{doc_link_of, open_doc_link};
-pub(crate) use export::{ExportAll, ExportNumber, ExportUi};
+pub(crate) use export::{ExportAll, ExportNumber, ExportUi, PREVIEW as EXPORT_PREVIEW_FOLD};
 /// What an SVG export could not say exactly, worded once for every surface that
 /// reports it — the export card and *Copy as SVG* (§15 D780).
 pub(crate) use export::{exportable_layers_of, fidelity_clauses};
@@ -89,7 +89,7 @@ impl crate::app::MastikApp {
     pub(super) fn card_fold(
         &mut self,
         ui: &mut eframe::egui::Ui,
-        key: &'static str,
+        key: FoldKey,
         label: &str,
     ) -> bool {
         self.card_fold_noted(ui, key, label, 0, None)
@@ -100,17 +100,17 @@ impl crate::app::MastikApp {
     pub(super) fn card_fold_noted(
         &mut self,
         ui: &mut eframe::egui::Ui,
-        key: &'static str,
+        key: FoldKey,
         label: &str,
         count: usize,
         note: Option<&str>,
     ) -> bool {
-        let open = !self.collapsed_panels.contains(key);
+        let open = !self.collapsed_panels.contains(&key);
         if crate::ui::fold_rule_noted(ui, label, open, count, note).clicked() {
             if open {
                 self.collapsed_panels.insert(key);
             } else {
-                self.collapsed_panels.remove(key);
+                self.collapsed_panels.remove(&key);
             }
         }
         open

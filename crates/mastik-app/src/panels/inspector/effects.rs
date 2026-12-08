@@ -2771,19 +2771,27 @@ mod effects_panel_tests {
     fn the_card_follows_the_subject_open_and_shut() {
         let mut card = Card::new(vec![EffectKind::DropShadow(Default::default())]);
         assert!(
-            !card.app.collapsed_panels.contains("Effects"),
+            !card
+                .app
+                .collapsed_panels
+                .contains(&FoldKey::Card(crate::panels::Card::Effects)),
             "a layer with a shadow shows it"
         );
         let plain = card.plain;
         card.select(plain);
         assert!(
-            card.app.collapsed_panels.contains("Effects"),
+            card.app
+                .collapsed_panels
+                .contains(&FoldKey::Card(crate::panels::Card::Effects)),
             "a layer with none does not"
         );
         let id = card.id;
         card.select(id);
         assert!(
-            !card.app.collapsed_panels.contains("Effects"),
+            !card
+                .app
+                .collapsed_panels
+                .contains(&FoldKey::Card(crate::panels::Card::Effects)),
             "and back again — the transition rule alone leaves this one shut"
         );
     }
@@ -2841,7 +2849,9 @@ mod effects_panel_tests {
     fn the_header_plus_adds_a_shadow_and_brings_up_its_numbers() {
         let mut card = Card::new(Vec::new());
         assert!(
-            card.app.collapsed_panels.contains("Effects"),
+            card.app
+                .collapsed_panels
+                .contains(&FoldKey::Card(crate::panels::Card::Effects)),
             "an empty stack rests shut"
         );
         let x = COLUMN - ui::CARD_MARGIN_X - ui::HEAD_MORE_W - ui::HEAD_ACTION_W * 0.5;
@@ -2850,7 +2860,12 @@ mod effects_panel_tests {
         assert_eq!(now.len(), 1);
         assert!(matches!(now[0].kind, EffectKind::DropShadow(_)));
         assert!(now[0].visible);
-        assert!(!card.app.collapsed_panels.contains("Effects"));
+        assert!(
+            !card
+                .app
+                .collapsed_panels
+                .contains(&FoldKey::Card(crate::panels::Card::Effects))
+        );
         assert_eq!(card.app.effect_menu, Some((card.id, 0)));
     }
 
@@ -2936,7 +2951,8 @@ mod effects_multi_tests {
             }
             app.session.adopt_document(doc, None);
             app.session.selection.set(ids.clone());
-            app.collapsed_panels.remove("Effects");
+            app.collapsed_panels
+                .remove(&FoldKey::Card(crate::panels::Card::Effects));
             let mut card = Self {
                 ctx,
                 app,
@@ -3019,7 +3035,9 @@ mod effects_multi_tests {
     fn adding_over_an_agreeing_empty_selection_reaches_every_layer() {
         let mut card = Card::new(vec![Vec::new(), Vec::new(), Vec::new()]);
         assert!(
-            card.app.collapsed_panels.contains("Effects"),
+            card.app
+                .collapsed_panels
+                .contains(&FoldKey::Card(crate::panels::Card::Effects)),
             "three layers agreeing on nothing rest shut"
         );
         assert!(!card.says("No effects"), "so the body is not drawn at all");
@@ -3036,7 +3054,10 @@ mod effects_multi_tests {
             "three layers, one undo step"
         );
         assert!(
-            !card.app.collapsed_panels.contains("Effects"),
+            !card
+                .app
+                .collapsed_panels
+                .contains(&FoldKey::Card(crate::panels::Card::Effects)),
             "and the `+` opened the card it added into"
         );
         assert!(card.says("Drop shadow"), "so the new row is on screen");
@@ -3105,7 +3126,12 @@ mod effects_multi_tests {
     #[test]
     fn the_card_opens_itself_over_a_disagreement() {
         let mut card = Card::new(vec![vec![drop_shadow()], Vec::new()]);
-        assert!(!card.app.collapsed_panels.contains("Effects"));
+        assert!(
+            !card
+                .app
+                .collapsed_panels
+                .contains(&FoldKey::Card(crate::panels::Card::Effects))
+        );
         let ids = card.ids.clone();
         card.app
             .session
@@ -3118,7 +3144,9 @@ mod effects_multi_tests {
         card.app.synced_selection.remove("Effects");
         card.settle();
         assert!(
-            card.app.collapsed_panels.contains("Effects"),
+            card.app
+                .collapsed_panels
+                .contains(&FoldKey::Card(crate::panels::Card::Effects)),
             "agreeing on nothing shuts it again"
         );
     }

@@ -647,7 +647,8 @@ mod leak {
                     .expect("an export on the rect");
                 // Folded while the layer exported nothing, the card stays so
                 // until the selection changes.
-                app.collapsed_panels.remove("Export");
+                app.collapsed_panels
+                    .remove(&crate::panels::FoldKey::Card(crate::panels::Card::Export));
             },
             |app| {
                 app.session

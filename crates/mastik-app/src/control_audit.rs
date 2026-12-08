@@ -4,6 +4,7 @@
 //! see — a hand-painted ground is checked like a primitive's.
 
 use crate::app::MastikApp;
+use crate::panels::{Card, FoldKey};
 use crate::theme::color::{self, Theme};
 use crate::ui;
 use eframe::egui;
@@ -1726,7 +1727,7 @@ fn sweep_on(theme: Theme) {
             id,
             exports: mastik_core::keyed_by_position([spec]),
         }])));
-        a.collapsed_panels.remove("Export");
+        a.collapsed_panels.remove(&FoldKey::Card(Card::Export));
         a.export.row_open = Some(0);
     });
     check("per-row export settings", app, found);
@@ -1830,7 +1831,7 @@ fn sweep_on(theme: Theme) {
             }]))
             .expect("a picture fill");
         for key in crate::panels::IMAGE_FOLDED {
-            app.collapsed_panels.remove(key);
+            app.collapsed_panels.remove(&key);
         }
         let found = opened(&ctx, &mut app, |_, a| {
             a.image_tab = tab;
@@ -1942,7 +1943,7 @@ fn sweep_on(theme: Theme) {
             id,
             exports: mastik_core::keyed_by_position([ico]),
         }])));
-        a.collapsed_panels.remove("Export");
+        a.collapsed_panels.remove(&FoldKey::Card(Card::Export));
         a.export.row_open = Some(0);
     });
     check("icon export settings", app, found);
@@ -2485,7 +2486,8 @@ fn sweep_on(theme: Theme) {
         let frame = app.session.selection.ids()[0];
         let child = app.session.doc.get(frame).unwrap().children()[0];
         app.session.selection.set_one(child);
-        app.collapsed_panels.remove(crate::panels::ITEM_LIMITS_FOLD);
+        app.collapsed_panels
+            .remove(&crate::panels::ITEM_LIMITS_FOLD);
         let found = inspector(&ctx, &mut app);
         // The floor counts the whole column, so the card's own reach is shown
         // apart: a limit field swept on the *Min width* row of the open fold.

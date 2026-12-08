@@ -6,7 +6,7 @@
 use super::inspector::{FRAME_PRESETS, carried_unit, identity_card, identity_glyph};
 use super::paint::{self, PaintSlot};
 use super::proto_picture::{self as pic, Gesture};
-use super::{Card, ClickAway, binding, component, dismissed_by_click, press_began_away};
+use super::{Card, ClickAway, FoldKey, binding, component, dismissed_by_click, press_began_away};
 use crate::app::MastikApp;
 use crate::gesture::Drag;
 use crate::theme::{self, color, icon};
@@ -4607,7 +4607,7 @@ mod tests {
             "Prototype scroll effect",
             "Prototype dragging",
         ] {
-            f.app.collapsed_panels.insert(k);
+            f.app.collapsed_panels.insert(FoldKey::Other(k));
         }
         let mut out = draw(&mut f.app, &ctx);
         for _ in 0..3 {

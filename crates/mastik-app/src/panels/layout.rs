@@ -56,7 +56,7 @@ mod grid;
 pub(crate) use grid::CSS_FOLD as GRID_CSS_FOLD;
 
 /// The Item card's *Min / max* fold, in `collapsed_panels`: shut by default.
-pub(crate) const ITEM_LIMITS_FOLD: &str = "Item limits";
+pub(crate) const ITEM_LIMITS_FOLD: super::FoldKey = super::FoldKey::Other("Item limits");
 
 /// Flex's alignment as a picture that is its own control — the flow well and the
 /// rows under it — in place of three dropdowns.
@@ -3801,7 +3801,7 @@ mod tests {
         // The limits' disclosure open, and uneven padding (opens the side fields).
         s.app
             .collapsed_panels
-            .remove(crate::panels::ITEM_LIMITS_FOLD);
+            .remove(&crate::panels::ITEM_LIMITS_FOLD);
         let tx = s
             .app
             .flex_tx(&[s.frame], |f| f.padding = [4.0, 8.0, 12.0, 16.0]);
@@ -4772,7 +4772,7 @@ mod tests {
 
     /// The grid Container card with its *As CSS* fold open.
     fn open_css(p: &mut Panel) {
-        p.app.collapsed_panels.remove(crate::panels::GRID_CSS_FOLD);
+        p.app.collapsed_panels.remove(&crate::panels::GRID_CSS_FOLD);
     }
 
     /// The track map's grid on screen, read off what the card painted: the
@@ -6164,7 +6164,7 @@ mod tests {
         let mut p = Panel::new(s.app, MastikApp::inspector_item);
         p.app
             .collapsed_panels
-            .remove(crate::panels::ITEM_LIMITS_FOLD);
+            .remove(&crate::panels::ITEM_LIMITS_FOLD);
         p.app.session.selection.set(vec![a]);
         let shapes = p.shapes();
         let nows: Vec<(String, bool)> = shapes
@@ -6210,7 +6210,7 @@ mod tests {
         let mut p = Panel::new(s.app, MastikApp::inspector_item);
         p.app
             .collapsed_panels
-            .remove(crate::panels::ITEM_LIMITS_FOLD);
+            .remove(&crate::panels::ITEM_LIMITS_FOLD);
         p.app.session.selection.set(vec![a]);
         let shapes = p.shapes();
         let held = shapes.iter().any(|cs| match &cs.shape {
@@ -6761,7 +6761,7 @@ mod tests {
         let mut p = Panel::new(p.app, MastikApp::inspector_item);
         p.app
             .collapsed_panels
-            .remove(crate::panels::ITEM_LIMITS_FOLD);
+            .remove(&crate::panels::ITEM_LIMITS_FOLD);
         p.app.session.selection.set(vec![a]);
         let reach = card_reach(&mut p);
         assert!(reach <= 284.5, "the Item card fits: {reach}");
