@@ -2,9 +2,9 @@
 
 The text layer's Type card, its typography popup (Character / Paragraph / Box tabs), where character
 and paragraph writes land, and the custom controls the panel is built from: the unit chip, the
-slider and the switch row. Code: `panels/typography.rs`.
+slider and the switch row. Code: `panels/typography/`.
 
-## 9.4 v1 tools — The Type panel and the typography popup (`panels/typography.rs`)
+## 9.4 v1 tools — The Type panel and the typography popup (`panels/typography/`)
 
 ### Layout
 

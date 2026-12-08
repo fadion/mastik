@@ -1,6 +1,6 @@
 # Font picker
 
-The Type panel's family picker (`fonts/preview.rs`, `panels/typography.rs`): how each row previews its
+The Type panel's family picker (`fonts/preview.rs`, `panels/typography/`): how each row previews its
 own family, how the list stays fast, and what applying a family clears. Part of §9.4 (v1 tools).
 
 ## 9.4 The font picker
