@@ -183,7 +183,7 @@ fn a_shadow_turns_and_mirrors_with_its_layer() {
 /// A noise after a heavy layer blur is grain drawn on the blurred layer, so over
 /// the blur's flat middle it draws what the noise alone draws: the buffer is
 /// not downscaled for it.
-/// flip: `effect::buffer_downscale` without its noise-after-blur check → fails
+/// flip: `budget::buffer_downscale` without its noise-after-blur check → fails
 /// at the comparison.
 #[test]
 fn a_noise_after_a_heavy_blur_keeps_its_grain() {
@@ -201,7 +201,8 @@ fn a_noise_after_a_heavy_blur_keeps_its_grain() {
     };
     let blur = Effect::new(EffectKind::layer_blur(100.0));
     assert!(
-        mastik_core::effect::buffer_downscale(&keyed_by_position([blur.clone()]), (1.0, 1.0)) > 1.0,
+        mastik_render::budget::buffer_downscale(&keyed_by_position([blur.clone()]), (1.0, 1.0))
+            > 1.0,
         "the blur alone earns a downscale"
     );
     // The view is 250 units inside every edge, past the blur's reach.
@@ -209,7 +210,7 @@ fn a_noise_after_a_heavy_blur_keeps_its_grain() {
     let (alone, _) = render_placed(rect(), place, vec![noise()], 100);
     let (after, _) = render_placed(rect(), place, vec![blur, noise()], 100);
     // Colour only: a layer covering the view gets no room past it
-    // (`effect::buffer_box_within`'s budget), so the blur fades its alpha towards
+    // (`budget::buffer_box_within`'s budget), so the blur fades its alpha towards
     // the view's edge while its colour stays the flat white the grain is laid on.
     let worst = alone
         .as_chunks::<4>()

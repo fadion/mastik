@@ -41,7 +41,7 @@ struct GpuScenePainter<'a> {
     /// The enclosing target's pixel box — the clamp an effect layer's buffer gets.
     limit: Rect,
     /// The **page's** pixel count, which no single effect buffer may exceed
-    /// (`effect::buffer_box_within`); unlike `limit` it does not follow the stack.
+    /// (`budget::buffer_box_within`); unlike `limit` it does not follow the stack.
     budget: f64,
     /// Decoded images by id. vello takes the pixels inline, so resolving one is an
     /// `Arc` clone.
@@ -67,7 +67,7 @@ struct FxFrame {
     /// **Buffer** pixels per document unit along each axis — device pixels divided
     /// by [`Self::downscale`].
     scale: (f64, f64),
-    /// Device pixels per buffer pixel (`effect::buffer_downscale`); `1.0` unless
+    /// Device pixels per buffer pixel (`budget::buffer_downscale`); `1.0` unless
     /// the layer is heavily blurred.
     downscale: f64,
     /// How many *ordinary* layers are open inside this one; it tells
@@ -206,7 +206,7 @@ fn layer_shape<'a>(
 /// Whether an effect buffer of `effects` at device `scale`, downscaled by `k`, is
 /// filtered on a grid coarser than its pixels: a downscaled buffer, or a shadow,
 /// a sharpen, a blur rung or a glass blurred over blocks
-/// (`effect::shadow_downscale`). That grid is anchored at the
+/// (`budget::shadow_downscale`). That grid is anchored at the
 /// buffer's corner, so a buffer cut by the target sits on a grid that moves with
 /// the target.
 fn coarse(effects: &[mastik_core::Keyed<mastik_core::Effect>], scale: (f64, f64), k: f64) -> bool {
@@ -215,19 +215,19 @@ fn coarse(effects: &[mastik_core::Keyed<mastik_core::Effect>], scale: (f64, f64)
         || effects.iter().filter(|e| e.visible).any(|e| match &e.kind {
             EffectKind::DropShadow(s) | EffectKind::InnerShadow(s) => {
                 let (sx, sy) = crate::effects::device_sigma(s.blur, scale.0 / k, scale.1 / k);
-                mastik_core::effect::shadow_downscale(f64::from(sx.max(sy))) > 1
+                crate::budget::shadow_downscale(f64::from(sx.max(sy))) > 1
             }
             // `effects::sharpen` blurs its copy on the same coarse grid.
             EffectKind::Sharpen { radius, .. } => {
                 let (sx, sy) = crate::effects::device_sigma(*radius, scale.0 / k, scale.1 / k);
-                mastik_core::effect::shadow_downscale(f64::from(sx.max(sy))) > 1
+                crate::budget::shadow_downscale(f64::from(sx.max(sy))) > 1
             }
             // A progressive blur's rungs (`effects::blur_rung`) and a glass's even
             // backdrop blur (`effects::blur_budgeted`) are blurred that way past the
             // budget; an even layer blur's downscale keeps it under.
             EffectKind::LayerBlur { .. } => e.kind.larger_layer_blur().is_some_and(|r| {
                 let (sx, sy) = crate::effects::device_sigma(r, scale.0 / k, scale.1 / k);
-                mastik_core::effect::shadow_downscale(f64::from(sx.max(sy))) > 1
+                crate::budget::shadow_downscale(f64::from(sx.max(sy))) > 1
             }),
             // `effects::run_glass` blurs the backdrop and the outline that way too.
             EffectKind::Glass(g) => [
@@ -238,7 +238,7 @@ fn coarse(effects: &[mastik_core::Keyed<mastik_core::Effect>], scale: (f64, f64)
             .into_iter()
             .any(|r| {
                 let (sx, sy) = crate::effects::device_sigma(r, scale.0 / k, scale.1 / k);
-                mastik_core::effect::shadow_downscale(f64::from(sx.max(sy))) > 1
+                crate::budget::shadow_downscale(f64::from(sx.max(sy))) > 1
             }),
             _ => false,
         })
@@ -563,10 +563,10 @@ impl GpuScenePainter<'_> {
         let escape = mastik_core::effect::buffer_escape(effects);
         let linear = self.base * transform;
         let clipped =
-            mastik_core::effect::buffer_box_within(device, self.limit, escape, linear, self.budget);
+            crate::budget::buffer_box_within(device, self.limit, escape, linear, self.budget);
         let (x0, y0) = (clipped.x0.floor(), clipped.y0.floor());
         // **The buffer is not always at device resolution** (§15 D395): a heavily
-        // blurred layer is rasterized coarse (`effect::buffer_downscale`, as in
+        // blurred layer is rasterized coarse (`budget::buffer_downscale`, as in
         // `CpuPainter::push_effect_layer`) and scaled back up, which bounds the
         // convolution as someone zooms in.
         //
@@ -582,7 +582,7 @@ impl GpuScenePainter<'_> {
         };
         let h = if glass.is_some() { 2 * top } else { top };
         if !self.pinned {
-            let whole = mastik_core::effect::buffer_box(device, self.limit, escape, linear);
+            let whole = crate::budget::buffer_box(device, self.limit, escape, linear);
             self.pinned =
                 clipped != whole || k != wanted || (whole != device && coarse(effects, scale, k));
         }
@@ -871,7 +871,7 @@ struct Chunk {
 /// most the page's area stay inside a load the page itself survives.
 ///
 /// A single layer over budget still gets a chunk to itself: only a `LayerBlur`
-/// may buy a coarser buffer (`effect::buffer_downscale`).
+/// may buy a coarser buffer (`budget::buffer_downscale`).
 fn pack(sizes: &[(u32, u32)], limit: u32, budget: u64) -> Vec<Chunk> {
     debug_assert!(
         sizes.iter().all(|s| s.0 <= limit && s.1 <= limit),
@@ -1447,7 +1447,7 @@ mod tests {
         let blur =
             |radius, ramp| keyed_by_position([Effect::new(EffectKind::LayerBlur { radius, ramp })]);
         let progressive = blur(0.0, Some(BlurRamp::down(200.0)));
-        let k = mastik_core::effect::buffer_downscale(&progressive, (1.0, 1.0));
+        let k = crate::budget::buffer_downscale(&progressive, (1.0, 1.0));
         assert_eq!(k, 1.0, "the sharp end keeps the buffer at full detail");
         assert!(super::coarse(&progressive, (1.0, 1.0), k), "progressive");
 
@@ -1457,7 +1457,7 @@ mod tests {
             "a ramp under the budget is fine"
         );
         let even = blur(200.0, None);
-        let k = mastik_core::effect::buffer_downscale(&even, (1.0, 1.0));
+        let k = crate::budget::buffer_downscale(&even, (1.0, 1.0));
         assert!(k > 1.0, "an even blur is downscaled");
         let even_coarse = super::coarse(&even, (1.0, 1.0), k);
         assert!(even_coarse, "and its downscale alone pins it");

@@ -390,7 +390,7 @@ struct FxFrame {
     /// blur radius into a kernel and an offset into pixels. Device pixels divided
     /// by [`Self::downscale`].
     scale: (f64, f64),
-    /// How many device pixels one buffer pixel covers (`effect::buffer_downscale`);
+    /// How many device pixels one buffer pixel covers (`budget::buffer_downscale`);
     /// `1.0` unless the layer is heavily blurred.
     downscale: f64,
     /// A buffer pixel's corner → the layer's own space, where noise lives.
@@ -954,9 +954,9 @@ impl CpuPainter<'_> {
         // so clipping at the target's edge would cast a shadow from the visible
         // sliver of a half-scrolled layer (§15 D342).
         // The same budget the GPU backend holds a buffer to
-        // (`effect::buffer_box_within`, §15 D402), so the two backends cannot
+        // (`budget::buffer_box_within`, §15 D402), so the two backends cannot
         // choose different buffer boxes for one drawing.
-        let clipped = mastik_core::effect::buffer_box_within(
+        let clipped = crate::budget::buffer_box_within(
             device,
             limit,
             mastik_core::effect::buffer_escape(effects),
@@ -974,7 +974,7 @@ impl CpuPainter<'_> {
             (m[2] * m[2] + m[3] * m[3]).sqrt(),
         );
 
-        // The buffer is not always at device resolution (`effect::buffer_downscale`),
+        // The buffer is not always at device resolution (`budget::buffer_downscale`),
         // and `GpuScenePainter::push_effect_layer` must choose identically or the
         // backends blur by different amounts (§15 D395). Both go through
         // `crate::effects::effect_buffer` rather than hand-kept copies; a layer past

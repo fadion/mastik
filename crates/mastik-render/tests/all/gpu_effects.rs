@@ -522,7 +522,7 @@ fn banner(effects: Vec<Effect>) -> (Document, Resolved) {
 /// A layer whose effect buffer needs more than the texture limit still draws
 /// (§15 D744).
 ///
-/// The fixture must be wide and thin: `effect::grow_to_escape` grows nothing on
+/// The fixture must be wide and thin: `budget::grow_to_escape` grows nothing on
 /// the side a large offset points at, and `buffer_box_within` trims a big square
 /// layer by area long before a side reaches 8192. A 1600 × 12 banner at 6× yields
 /// a 9672 × 144 buffer, 1480 past the limit and inside the area budget.
@@ -934,7 +934,7 @@ fn a_hidden_shadow_draws_nothing_extra() {
 }
 
 /// The canvas half of `effects::a_layer_scrolled_off_the_top_still_casts_into_view`
-/// (§15 D342). Both backends reach `effect::buffer_box` through their own
+/// (§15 D342). Both backends reach `budget::buffer_box` through their own
 /// `push_effect_layer`, so a fix applied to one only would pass there and fail here.
 #[test]
 #[ignore = "requires a GPU adapter"]
@@ -2308,7 +2308,7 @@ fn both_backends_draw_the_same_coarse_background_blur_beside_a_glass() {
     let radius = 120.0;
     let sigma = mastik_core::effect::deviation(radius);
     assert!(
-        mastik_core::effect::shadow_downscale(sigma) > 1,
+        mastik_render::budget::shadow_downscale(sigma) > 1,
         "the fixture's blur runs on a coarse grid"
     );
     let (mut doc, _) = glass(true, 1.0);

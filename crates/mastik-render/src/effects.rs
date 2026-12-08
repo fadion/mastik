@@ -112,7 +112,7 @@ pub fn matrix_colour(
 /// `ceil(3σ)`, matching `mastik_core::effect::BLUR_CUTOFF` and `vello_common`'s
 /// `bounds_expansion`; the only place that turns it into an integer.
 ///
-/// **Capped at `mastik_core::effect::MAX_KERNEL_RADIUS`, and both backends' blurs
+/// **Capped at `crate::budget::MAX_KERNEL_RADIUS`, and both backends' blurs
 /// go through here**, so one guard bounds [`kernel`]'s allocation and `coarsen`'s
 /// walk on both (a `stdDeviation="1e30"` import would otherwise panic or hang).
 /// `NaN` and the infinities come out as `0` and the cap respectively.
@@ -121,7 +121,7 @@ pub fn kernel_radius(sigma: f32) -> usize {
         return 0;
     }
     let r = (f64::from(sigma) * mastik_core::effect::BLUR_CUTOFF).ceil();
-    r.min(mastik_core::effect::MAX_KERNEL_RADIUS as f64) as usize
+    r.min(crate::budget::MAX_KERNEL_RADIUS as f64) as usize
 }
 
 /// A normalized 1-D gaussian of the given deviation, `2 * radius + 1` long.
@@ -208,7 +208,7 @@ pub const MAX_EFFECT_BUFFER_SIDE: u32 = 8192;
 /// the downscale that got it there.
 ///
 /// `extent` is the layer's device-space box after
-/// `mastik_core::effect::buffer_box_within` has clipped it, and `k` is
+/// `crate::budget::buffer_box_within` has clipped it, and `k` is
 /// `buffer_downscale`'s answer for the stack. Both backends call this so the
 /// arithmetic exists once (§15 D395).
 ///
@@ -330,7 +330,7 @@ fn split(v: f32, n: usize) -> (usize, f32) {
 /// back bilinearly.
 ///
 /// `sigma_x`/`sigma_y` are the **coarse** deviations, already divided by the `k`
-/// the caller chose (`mastik_core::effect::shadow_downscale`). This pins a shadow's
+/// the caller chose (`crate::budget::shadow_downscale`). This pins a shadow's
 /// cost: the convolution runs over `w·h/k²` pixels with a kernel that no longer
 /// grows (§15 D403).
 pub fn blur_coarse(s: &mut Surface<'_>, sigma_x: f32, sigma_y: f32, k: usize) {
@@ -454,12 +454,12 @@ const THREADED_COST: usize = 1 << 22;
 /// pixel and rings alike in the three writers. `fx.wgsl`'s `sharpen` repeats it.
 ///
 /// The blurred copy is only subtracted, so past the budget it is taken on a
-/// coarse grid as a shadow's silhouette is (`effect::shadow_downscale`), which
+/// coarse grid as a shadow's silhouette is (`budget::shadow_downscale`), which
 /// bounds the cost at any zoom; the GPU makes the same choice.
 pub fn sharpen(s: &mut Surface<'_>, amount: f32, sigma_x: f32, sigma_y: f32) {
     let mut blurred = s.px.to_vec();
     let mut b = Surface::new(&mut blurred, s.w, s.h);
-    let k = mastik_core::effect::shadow_downscale(f64::from(sigma_x.max(sigma_y))) as usize;
+    let k = crate::budget::shadow_downscale(f64::from(sigma_x.max(sigma_y))) as usize;
     if k > 1 {
         blur_coarse(&mut b, sigma_x / k as f32, sigma_y / k as f32, k);
     } else {
@@ -609,13 +609,13 @@ pub fn progressive_blur(s: &mut Surface<'_>, plan: &RampPlan) {
 }
 
 /// One rung of a progressive blur: a blur at `sigma`, on a coarse grid past the
-/// budget as a sharpen's copy is (`effect::shadow_downscale`), which bounds each
+/// budget as a sharpen's copy is (`budget::shadow_downscale`), which bounds each
 /// rung's cost at any zoom.
 fn blur_rung(s: &mut Surface<'_>, (sx, sy): (f32, f32)) {
     if sx <= 0.0 && sy <= 0.0 {
         return;
     }
-    let k = mastik_core::effect::shadow_downscale(f64::from(sx.max(sy))) as usize;
+    let k = crate::budget::shadow_downscale(f64::from(sx.max(sy))) as usize;
     if k > 1 {
         blur_coarse(s, sx / k as f32, sy / k as f32, k);
     } else {
@@ -1067,7 +1067,7 @@ fn shadow_layer(
         let (sx, sy) = device_sigma(sh.blur, scale.0, scale.1);
         // The silhouette may be resampled where the layer's buffer may not be
         // (§15 D403): `shadow_downscale` is the only bound on a shadow's kernel.
-        let k = mastik_core::effect::shadow_downscale(sx.max(sy) as f64) as usize;
+        let k = crate::budget::shadow_downscale(sx.max(sy) as f64) as usize;
         if k > 1 {
             blur_coarse_channels(
                 &mut surface,
@@ -1242,7 +1242,7 @@ pub enum GlassPart {
 pub fn fx_downscale(effects: &[mastik_core::Keyed<Effect>], scale: (f64, f64), glass: bool) -> f64 {
     match glass {
         true => 1.0,
-        false => mastik_core::effect::buffer_downscale(effects, scale),
+        false => crate::budget::buffer_downscale(effects, scale),
     }
 }
 
@@ -1331,11 +1331,11 @@ pub fn run_glass(
 }
 
 /// A blur of `s` at `radius` (in a blur's units), resampled past the budget as a
-/// shadow's silhouette is ([`mastik_core::effect::shadow_downscale`]); the GPU
+/// shadow's silhouette is ([`crate::budget::shadow_downscale`]); the GPU
 /// makes the same choice.
 fn blur_budgeted(s: &mut Surface<'_>, radius: f64, scale: (f64, f64), channels: Channels) {
     let (sx, sy) = device_sigma(radius, scale.0, scale.1);
-    let k = mastik_core::effect::shadow_downscale(f64::from(sx.max(sy))) as usize;
+    let k = crate::budget::shadow_downscale(f64::from(sx.max(sy))) as usize;
     if k > 1 {
         blur_coarse_channels(s, sx / k as f32, sy / k as f32, k, channels);
     } else {
@@ -2173,10 +2173,7 @@ mod tests {
     fn a_coarse_shadow_blur_is_the_same_picture_as_the_exact_one() {
         let (w, h) = (240, 240);
         let (sigma, k) = (60.0f32, 3usize);
-        assert_eq!(
-            mastik_core::effect::shadow_downscale(sigma as f64),
-            k as u32
-        );
+        assert_eq!(crate::budget::shadow_downscale(sigma as f64), k as u32);
 
         let mut exact = disc(w, h, 40.0);
         blur(&mut Surface::new(&mut exact, w, h), sigma, sigma);
@@ -2204,10 +2201,10 @@ mod tests {
     /// The deadband: a shadow under twice the budget is blurred exactly as authored.
     #[test]
     fn a_shadow_under_twice_the_budget_is_not_resampled_at_all() {
-        assert_eq!(mastik_core::effect::shadow_downscale(47.0), 1);
-        assert_eq!(mastik_core::effect::shadow_downscale(48.0), 2);
+        assert_eq!(crate::budget::shadow_downscale(47.0), 1);
+        assert_eq!(crate::budget::shadow_downscale(48.0), 2);
         // `ceil`, so the coarse σ lands under the budget: `round` would give 4.
-        assert_eq!(mastik_core::effect::shadow_downscale(100.0), 5);
+        assert_eq!(crate::budget::shadow_downscale(100.0), 5);
     }
 
     /// A resample does not move the shadow: a half-block error in `upsample`'s
@@ -2275,7 +2272,7 @@ mod tests {
         for sigma in [1e6f32, 1e12, 1e30, f32::MAX, f32::INFINITY] {
             let k = kernel(sigma);
             assert!(
-                k.len() <= 2 * mastik_core::effect::MAX_KERNEL_RADIUS + 1,
+                k.len() <= 2 * crate::budget::MAX_KERNEL_RADIUS + 1,
                 "sigma {sigma}: {} taps",
                 k.len()
             );
@@ -2290,7 +2287,7 @@ mod tests {
         assert_eq!(kernel_radius(f32::NEG_INFINITY), 0);
 
         // The block factor is bounded, and an infinite sigma gets the cap, not `1`.
-        use mastik_core::effect::{MAX_SHADOW_BLOCK, shadow_downscale};
+        use crate::budget::{MAX_SHADOW_BLOCK, shadow_downscale};
         for sigma in [1e6f64, 1.03e11, 2e11, 1e30] {
             assert!(
                 shadow_downscale(sigma) <= MAX_SHADOW_BLOCK,

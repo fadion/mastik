@@ -462,7 +462,7 @@ fn a_sharpen_matches_the_reference() {
 fn a_resampled_sharpen_matches_the_reference() {
     let sigma = effects::device_sigma(100.0, SCALE.0, SCALE.1).0;
     assert!(
-        mastik_core::effect::shadow_downscale(f64::from(sigma)) > 1,
+        mastik_render::budget::shadow_downscale(f64::from(sigma)) > 1,
         "the fixture must reach the coarse grid"
     );
     check_on(
@@ -657,7 +657,7 @@ fn a_drop_shadow_matches_the_reference() {
 fn a_resampled_drop_shadow_matches_the_reference() {
     let sigma = mastik_core::effect::deviation(120.0);
     assert_eq!(
-        mastik_core::effect::shadow_downscale(sigma),
+        mastik_render::budget::shadow_downscale(sigma),
         3,
         "the fixture must actually take the coarse path"
     );
@@ -716,7 +716,7 @@ fn a_deeply_resampled_shadow_costs_the_buffer_and_not_the_block() {
     // block factor a 250-unit blur reaches at 256× zoom — inside what the panel
     // and the view both permit.
     let blur = 64_032.0;
-    let k = mastik_core::effect::shadow_downscale(mastik_core::effect::deviation(blur));
+    let k = mastik_render::budget::shadow_downscale(mastik_core::effect::deviation(blur));
     assert_eq!(k, 1334, "the fixture must reach the block factor it names");
     assert!(
         k > W.max(H),

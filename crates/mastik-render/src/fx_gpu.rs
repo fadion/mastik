@@ -1021,7 +1021,7 @@ impl Runner<'_> {
                     run.slot(Pass::Copy, cur, cur, O0, Params::default());
                     let (sx, sy) = effects::device_sigma(*radius, scale.0, scale.1);
                     // `effects::sharpen`'s choice of grid.
-                    let k = mastik_core::effect::shadow_downscale(f64::from(sx.max(sy)));
+                    let k = crate::budget::shadow_downscale(f64::from(sx.max(sy)));
                     if k > 1 {
                         run.blur_coarse(&mut cur, &mut alt, sx / k as f32, sy / k as f32, k);
                     } else {
@@ -1141,7 +1141,7 @@ impl Runner<'_> {
                 let (sx, sy) = effects::device_sigma(sh.blur, scale.0, scale.1);
                 // The same choice `effects::shadow_layer` makes, so the backends
                 // resample on the same grid or not at all.
-                let k = mastik_core::effect::shadow_downscale(sx.max(sy) as f64);
+                let k = crate::budget::shadow_downscale(sx.max(sy) as f64);
                 if k > 1 {
                     run.blur_coarse(&mut s, &mut s_alt, sx / k as f32, sy / k as f32, k);
                 } else {
@@ -1312,7 +1312,7 @@ impl Runner<'_> {
     /// `effects::blur_budgeted`: a blur of `radius`, over blocks past the budget.
     fn blur_budgeted(&mut self, cur: &mut usize, alt: &mut usize, radius: f64, scale: (f64, f64)) {
         let (sx, sy) = effects::device_sigma(radius, scale.0, scale.1);
-        let k = mastik_core::effect::shadow_downscale(f64::from(sx.max(sy)));
+        let k = crate::budget::shadow_downscale(f64::from(sx.max(sy)));
         if k > 1 {
             self.blur_coarse(cur, alt, sx / k as f32, sy / k as f32, k);
         } else {
@@ -1378,7 +1378,7 @@ impl Runner<'_> {
         if sx <= 0.0 && sy <= 0.0 {
             return;
         }
-        let k = mastik_core::effect::shadow_downscale(f64::from(sx.max(sy)));
+        let k = crate::budget::shadow_downscale(f64::from(sx.max(sy)));
         if k > 1 {
             self.blur_coarse(cur, alt, sx / k as f32, sy / k as f32, k);
         } else {
