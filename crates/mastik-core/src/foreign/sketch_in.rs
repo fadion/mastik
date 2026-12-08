@@ -38,21 +38,11 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-pub use crate::foreign::{Archive, Part, Unmapped};
+pub use crate::foreign::{Archive, Part, Read, Unmapped};
 use crate::foreign::{
     EXPORT_FORMATS, EXPORT_NAMES, Names, PICTURES_UNREAD, Row, Tally, UNKNOWN_LAYERS, arr, arr_at,
     at, b_of, land_picture, num, num_at, solid, str_at, str_of, utf16_to_bytes,
 };
-
-/// A Sketch file read into a document.
-pub struct Read {
-    pub doc: Document,
-    /// What did not come in as it was, one row per kind, in a stable order.
-    pub report: Vec<Unmapped>,
-    /// Every font family the text asks for, with how many runs ask for it, so the
-    /// caller can say which are not installed.
-    pub families: BTreeMap<String, usize>,
-}
 
 /// Why a file could not be read at all.
 #[derive(Debug, thiserror::Error)]
@@ -192,6 +182,7 @@ pub fn read(
     } = b;
     Ok(Read {
         doc,
+        name: String::new(),
         report: tally.into_report(),
         families,
     })

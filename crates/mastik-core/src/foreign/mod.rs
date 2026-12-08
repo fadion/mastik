@@ -50,6 +50,19 @@ pub enum Part {
     Variables,
 }
 
+/// Another tool's file read into a document.
+pub struct Read {
+    pub doc: crate::Document,
+    /// The file's own name, which the copy is filed under; empty for a Sketch
+    /// file, which does not carry one.
+    pub name: String,
+    /// What did not come in as it was, one row per kind, in a stable order.
+    pub report: Vec<Unmapped>,
+    /// Every font family the text asks for, with how many runs ask for it, so the
+    /// caller can say which are not installed.
+    pub families: BTreeMap<String, usize>,
+}
+
 /// One kind of report row: what it counts, in `unit` (a plural, or empty),
 /// `how` it came in, and the part it is about.
 #[derive(Clone, Copy, Debug)]

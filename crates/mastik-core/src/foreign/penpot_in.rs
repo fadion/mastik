@@ -23,10 +23,10 @@
 use crate::document::Document;
 use crate::effect::{Effect, EffectKind, Shadow};
 use crate::export::{ExportFormat, ExportScale, ExportSpec};
+pub use crate::foreign::Read;
 use crate::foreign::{
     Archive, EXPORT_FORMATS, EXPORT_NAMES, MAIN_MISSING, MAIN_UNMATCHED, Names, PICTURES_UNREAD,
-    Part, Row, Tally, UNKNOWN_LAYERS, Unmapped, arr, b_of, either_str, land_picture, num, solid,
-    str_of,
+    Part, Row, Tally, UNKNOWN_LAYERS, arr, b_of, either_str, land_picture, num, solid, str_of,
 };
 use crate::id::{IdSource, NodeId};
 use crate::image::ImageSink;
@@ -46,17 +46,6 @@ use crate::{BlockStyle, TextSizing, VerticalAlign};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
 use std::collections::BTreeMap;
-
-/// A Penpot file read into a document.
-pub struct Read {
-    pub doc: Document,
-    /// The file's own name, which the copy is filed under.
-    pub name: String,
-    /// What did not come in as it was, one row per kind, in a stable order.
-    pub report: Vec<Unmapped>,
-    /// Every font family the text asks for, with how many runs ask for it.
-    pub families: BTreeMap<String, usize>,
-}
 
 /// Why a file could not be read at all.
 #[derive(Debug, thiserror::Error)]
