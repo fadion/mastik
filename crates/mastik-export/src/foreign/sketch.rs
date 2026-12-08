@@ -17,8 +17,8 @@
 //! copy is a symbol instance carrying its text overrides; one that differs from
 //! its main in anything else is written as plain layers.
 
-use crate::foreign_out::{Pictures, Sink, Still, text_box};
-use crate::stable_id::uuid as stable_uuid;
+use crate::foreign::out::{Pictures, Sink, Still, text_box};
+use crate::foreign::stable_id::uuid as stable_uuid;
 use mastik_core::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Size, Vec2};
 use mastik_core::peniko::{Color, Extend, GradientKind};
 use mastik_core::{
@@ -223,7 +223,7 @@ impl Writer<'_> {
 
     /// Sketch draws this differently. Deduplicated by wording.
     fn approximate(&mut self, what: &str) {
-        crate::foreign_out::approximate(&mut self.approximated, what);
+        crate::foreign::out::approximate(&mut self.approximated, what);
     }
 
     /// Colour variables as swatches, in the default mode, and text styles as

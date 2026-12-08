@@ -20,8 +20,8 @@
 //! Ids are UUIDs derived from the node ids, so the same document writes the same
 //! file; Penpot gives everything fresh ids when it imports.
 
-use crate::foreign_out::{Pictures, Sink, Still, text_box};
-use crate::stable_id::uuid;
+use crate::foreign::out::{Pictures, Sink, Still, text_box};
+use crate::foreign::stable_id::uuid;
 use mastik_core::container::{AlignContent, AlignItems, Dimension, Display, JustifyContent};
 use mastik_core::kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
 use mastik_core::peniko::{Color, Extend, GradientKind};
@@ -214,7 +214,7 @@ impl Writer<'_> {
 
     /// Penpot draws this differently. Deduplicated by wording.
     fn approximate(&mut self, what: &str) {
-        crate::foreign_out::approximate(&mut self.approximated, what);
+        crate::foreign::out::approximate(&mut self.approximated, what);
     }
 
     /// Colour variables as library colours, in the default mode, and text styles
