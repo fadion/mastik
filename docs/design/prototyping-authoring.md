@@ -3,7 +3,7 @@
 Where a prototype is made: prototype mode's inspector cards, the connectors and the link dots on
 the canvas, an instance's interactions, kit publishing, and what agents read and write. The saved
 model it edits is `prototyping-model.md`; the player is `play.md`. Code:
-`crates/mastik-app/src/panels/prototype.rs`, its pictures in `panels/proto_picture.rs`, a link
+`crates/mastik-app/src/panels/prototype/`, its pictures in `panels/proto_picture.rs`, a link
 dot's drag in `canvas/mod.rs` (`Drag::Link`).
 
 ## Prototype mode

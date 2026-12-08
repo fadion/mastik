@@ -1702,7 +1702,7 @@ mod prefix_tests {
     /// No `Prefix::Text` outside this file holds a lowercase letter: a word is a
     /// `Prefix::Label`, drawn at the unit's size. `ui/field/value.rs` itself is
     /// skipped, as its tests drive a long word through `Text` on purpose.
-    /// flip: `Prefix::Text("Delay")` back in `prototype.rs` → fails at "is a word".
+    /// flip: `Prefix::Text("Delay")` back in `prototype/interactions.rs` → fails at "is a word".
     #[test]
     fn a_word_prefix_is_a_label() {
         fn scan(dir: &std::path::Path, bad: &mut Vec<String>) {
