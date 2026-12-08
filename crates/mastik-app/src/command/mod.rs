@@ -1047,7 +1047,7 @@ impl MastikApp {
         let pills = &line.pills;
         // Docked at the foot always: a card that jumps away from the selection
         // pulls the eye with it, and the canvas under it pans to reveal.
-        let list_h = list_height(&list, self.session.command_log.entries().len());
+        let list_h = list_height(list, self.session.command_log.entries().len());
         let height = list_h + HEAD_H + 1.0 + FIELD_H + 1.0 + FOOTER_H;
         // Placed from the height worked out above rather than anchored: an anchor
         // reads last frame's size, so a growing list would push the foot down a
@@ -1079,7 +1079,7 @@ impl MastikApp {
         let pick_hint = self.pick_hint();
         let mut focus_click: Option<bool> = None;
         let parsed = mastik_vm::desugar(bar.text.trim());
-        let ai_footer = ai_line.then(|| self.bar_ai_footer(&bar));
+        let ai_footer = ai_line.then(|| self.bar_ai_footer(bar));
         // A run the bar started, in flight: the seconds it has taken.
         let running = self.session.script_run.as_ref().and_then(|r| {
             matches!(
