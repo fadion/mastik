@@ -15,6 +15,7 @@
 //! `dirs::config_dir()/mastik`.
 
 use crate::input::NudgeStep;
+use crate::vision::ConditionWords;
 use mastik_core::ExportSpec;
 use mastik_core::peniko::Color;
 use serde::{Deserialize, Serialize};

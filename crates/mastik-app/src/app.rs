@@ -14,6 +14,7 @@ use crate::session::{EditorSession, StatusKind};
 use crate::theme::{self, color, icon};
 use crate::tools::Tool;
 use crate::ui::{EdgeDwell, IconButton, icon_button_as, panel_frame};
+use crate::vision::ConditionWords;
 use eframe::egui;
 use mastik_core::kurbo::{Point, Rect, Vec2};
 use mastik_core::{

@@ -68,53 +68,6 @@ impl Condition {
         Condition::Yellowing,
     ];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Condition::Protanopia => "Protanopia",
-            Condition::Deuteranopia => "Deuteranopia",
-            Condition::Tritanopia => "Tritanopia",
-            Condition::Achromatopsia => "Achromatopsia",
-            Condition::Blur => "Blurred vision",
-            Condition::ContrastLoss => "Contrast loss",
-            Condition::Ghosting => "Ghosting",
-            Condition::Yellowing => "Yellowing",
-        }
-    }
-
-    /// What it is, in a few plain words.
-    pub fn gloss(self) -> &'static str {
-        match self {
-            Condition::Protanopia => "Red-blind",
-            Condition::Deuteranopia => "Green-blind",
-            Condition::Tritanopia => "Blue-blind",
-            Condition::Achromatopsia => "No colour",
-            Condition::Blur => "Out of focus",
-            Condition::ContrastLoss => "Faded",
-            Condition::Ghosting => "Double image",
-            Condition::Yellowing => "Ageing lens",
-        }
-    }
-
-    /// The key a preference stores it under. The deficiencies keep the keys
-    /// they were stored under before the sight conditions joined them.
-    pub fn key(self) -> &'static str {
-        match self {
-            Condition::Protanopia => "protanopia",
-            Condition::Deuteranopia => "deuteranopia",
-            Condition::Tritanopia => "tritanopia",
-            Condition::Achromatopsia => "achromatopsia",
-            Condition::Blur => "blur",
-            Condition::ContrastLoss => "contrast-loss",
-            Condition::Ghosting => "ghosting",
-            Condition::Yellowing => "yellowing",
-        }
-    }
-
-    /// The condition a preference names, if any.
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|c| c.key() == key)
-    }
-
     /// One of the four colour-vision deficiencies, rather than a loss of sight.
     pub fn is_colour(self) -> bool {
         matches!(
@@ -1010,14 +963,6 @@ mod tests {
             "vision.wgsl's weights are not {WEIGHT_VECS} vectors"
         );
         assert_eq!(Params::empty([0; 4]).bytes().len() as u64, PARAMS_BYTES);
-    }
-
-    #[test]
-    fn a_preference_key_names_its_condition() {
-        for c in Condition::ALL {
-            assert_eq!(Condition::from_key(c.key()), Some(c));
-        }
-        assert_eq!(Condition::from_key("nonsense"), None);
     }
 
     /// An sRGB colour in CIELAB (D65), for a colour difference.

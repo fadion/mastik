@@ -26,6 +26,66 @@ const SLIDER_W: f32 = 88.0;
 /// The condition menu's width: room for *Blurred vision · Out of focus*.
 const MENU_W: f32 = 240.0;
 
+/// A condition's words in the menu and the key a preference stores it under.
+pub(crate) trait ConditionWords: Sized {
+    fn label(self) -> &'static str;
+
+    /// What it is, in a few plain words.
+    fn gloss(self) -> &'static str;
+
+    /// The key a preference stores it under. The deficiencies keep the keys
+    /// they were stored under before the sight conditions joined them.
+    fn key(self) -> &'static str;
+
+    /// The condition a preference names, if any.
+    fn from_key(key: &str) -> Option<Self>;
+}
+
+impl ConditionWords for Condition {
+    fn label(self) -> &'static str {
+        match self {
+            Condition::Protanopia => "Protanopia",
+            Condition::Deuteranopia => "Deuteranopia",
+            Condition::Tritanopia => "Tritanopia",
+            Condition::Achromatopsia => "Achromatopsia",
+            Condition::Blur => "Blurred vision",
+            Condition::ContrastLoss => "Contrast loss",
+            Condition::Ghosting => "Ghosting",
+            Condition::Yellowing => "Yellowing",
+        }
+    }
+
+    fn gloss(self) -> &'static str {
+        match self {
+            Condition::Protanopia => "Red-blind",
+            Condition::Deuteranopia => "Green-blind",
+            Condition::Tritanopia => "Blue-blind",
+            Condition::Achromatopsia => "No colour",
+            Condition::Blur => "Out of focus",
+            Condition::ContrastLoss => "Faded",
+            Condition::Ghosting => "Double image",
+            Condition::Yellowing => "Ageing lens",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Condition::Protanopia => "protanopia",
+            Condition::Deuteranopia => "deuteranopia",
+            Condition::Tritanopia => "tritanopia",
+            Condition::Achromatopsia => "achromatopsia",
+            Condition::Blur => "blur",
+            Condition::ContrastLoss => "contrast-loss",
+            Condition::Ghosting => "ghosting",
+            Condition::Yellowing => "yellowing",
+        }
+    }
+
+    fn from_key(key: &str) -> Option<Self> {
+        Condition::ALL.into_iter().find(|c| c.key() == key)
+    }
+}
+
 /// The mode while it is on (`MastikApp::vision`).
 pub(crate) struct Vision {
     /// The page it started on; another page takes the frame in view there.
@@ -377,6 +437,14 @@ mod tests {
     use super::*;
     use mastik_core::kurbo::{Affine, Size};
     use mastik_core::{Document, NodeKind, Operation, Transaction};
+
+    #[test]
+    fn a_preference_key_names_its_condition() {
+        for c in Condition::ALL {
+            assert_eq!(Condition::from_key(c.key()), Some(c));
+        }
+        assert_eq!(Condition::from_key("nonsense"), None);
+    }
 
     /// A page with two frames far apart, a rect in the first.
     fn fixture(ctx: &egui::Context) -> (MastikApp, NodeId, NodeId, NodeId) {
