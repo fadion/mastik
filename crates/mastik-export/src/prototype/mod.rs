@@ -9,6 +9,11 @@
 //!   writes it: the parts in one gzip stream, base64'd once into the page and
 //!   unpacked there by `DecompressionStream`, the wasm instantiated from those
 //!   bytes, so the file runs from `file://`.
+//!
+//! [`flow_map`] is the prototype's other export, its flows drawn and written out
+//! as a PDF for review.
+
+pub mod flow_map;
 
 use mastik_core::prototype::{FlowRef, PlayExport};
 use mastik_core::take::{Keep, take};

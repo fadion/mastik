@@ -3,7 +3,7 @@
 How a prototype becomes one HTML file a client opens with a double-click: the browser build of
 the player, the trim to the chosen flows, the fonts, the packing, and the page playing. The app's export
 card is `prototyping-player.md`.
-Code: `crates/mastik-web` (the page's player), `mastik-export/src/prototype.rs` (the packer and
+Code: `crates/mastik-web` (the page's player), `mastik-export/src/prototype/mod.rs` (the packer and
 the page's script), `mastik export --prototype` (the CLI), `export_prototype` (the MCP tool).
 
 ## The browser build
