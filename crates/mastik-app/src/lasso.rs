@@ -2,8 +2,8 @@
 //!
 //! It is a shape for the marquee, not a tool: it starts wherever a marquee would,
 //! takes the same candidates and modifiers, and selects as it goes. A layer is
-//! taken when its shape touches the loop's area (`mastik_core::touches_loop`), not
-//! its box; in the node tool an anchor inside the loop is (`mastik_core::inside_loop`).
+//! taken when its shape touches the loop's area (`mastik_core::query::touches_loop`), not
+//! its box; in the node tool an anchor inside the loop is (`mastik_core::query::inside_loop`).
 
 use crate::app::MastikApp;
 use crate::gesture::Drag;

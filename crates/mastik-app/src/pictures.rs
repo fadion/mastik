@@ -142,7 +142,7 @@ impl MastikApp {
                 shows = true;
                 let (Some(e), Some(frame), Some(world)) = (
                     entry.as_ref(),
-                    mastik_core::local_box(doc, res, n),
+                    mastik_core::query::local_box(doc, res, n),
                     res.world_transform(n),
                 ) else {
                     continue;
@@ -1032,7 +1032,7 @@ mod tests {
         let (mut app, rect, old) = app_with(&ctx, mastik_core::ImageFit::Crop, right);
         let frame = {
             let s = &app.session;
-            mastik_core::local_box(&s.doc, &s.resolved, rect).expect("a box")
+            mastik_core::query::local_box(&s.doc, &s.resolved, rect).expect("a box")
         };
         let before = shown(&app, rect).framing(frame, 4, 2).transform;
         app.apply_crop(rect, 0);

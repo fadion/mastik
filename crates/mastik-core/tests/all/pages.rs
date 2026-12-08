@@ -6,7 +6,7 @@ use mastik_core::kurbo::{Affine, Point, RoundedRectRadii, Size};
 use mastik_core::peniko::Color;
 use mastik_core::{
     Document, Guide, GuideAxis, GuideId, IdSource, NodeId, NodeKind, OpError, Operation, Placement,
-    Resolved, Transaction, hit_test, io,
+    Resolved, Transaction, io, query::hit_test,
 };
 
 fn frame() -> NodeKind {
@@ -235,7 +235,7 @@ fn an_entry_by_entry_index_update_follows_layers_across_pages() {
     let mut res = Resolved::rebuild(&doc);
     let plane = mastik_core::kurbo::Rect::new(-1e9, -1e9, 1e9, 1e9);
     let query = |res: &Resolved, page| {
-        let mut v = mastik_core::nodes_in_view(res, page, plane);
+        let mut v = mastik_core::query::nodes_in_view(res, page, plane);
         v.sort();
         v
     };

@@ -2652,27 +2652,27 @@ mod used_geometry_tests {
         );
 
         assert!(
-            crate::hit_test(&res, doc, doc.first_page(), Point::new(250.0, 30.0), 0.0)
+            crate::query::hit_test(&res, doc, doc.first_page(), Point::new(250.0, 30.0), 0.0)
                 .contains(&f.rect),
             "a click at x 250 lands on the stretched rect"
         );
         assert!(
-            crate::hit_test(&res, doc, doc.first_page(), Point::new(7.0, 7.0), 0.0)
+            crate::query::hit_test(&res, doc, doc.first_page(), Point::new(7.0, 7.0), 0.0)
                 .contains(&f.rect),
             "and at (7, 7), which is outside the rect the document holds"
         );
         assert_eq!(
-            crate::outline_at(&res, doc, doc.first_page(), Point::new(295.0, 30.0), 1.0),
+            crate::query::outline_at(&res, doc, doc.first_page(), Point::new(295.0, 30.0), 1.0),
             Some(f.rect),
             "the outline a rail can be picked from is the used one"
         );
 
         assert_eq!(
-            crate::local_box(doc, &res, f.rect),
+            crate::query::local_box(doc, &res, f.rect),
             Some(Rect::new(0.0, 0.0, 290.0, 50.0))
         );
         assert_eq!(
-            crate::local_box(doc, &res, f.group),
+            crate::query::local_box(doc, &res, f.group),
             Some(Rect::new(30.0, 0.0, 50.0, 20.0)),
             "a group's box unions its children through their used locals"
         );

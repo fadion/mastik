@@ -731,7 +731,7 @@ impl MastikApp {
                     // topmost visible picture is the mode's subject, and a lock makes
                     // `begin_image_edit` refuse.
                     let picture = !unknown && paint::kind_of(brush) == PaintKind::Image;
-                    let locked_layer = mastik_core::is_effectively_locked(&self.session.doc, id);
+                    let locked_layer = mastik_core::query::is_effectively_locked(&self.session.doc, id);
                     let door = picture
                         && !locked_layer
                         && row_edits_the_mode_s_picture(&self.session.doc, id, slot);

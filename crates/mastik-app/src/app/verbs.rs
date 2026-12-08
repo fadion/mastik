@@ -390,7 +390,7 @@ impl MastikApp {
     pub(crate) fn may_select_in_bulk(&self, id: NodeId) -> bool {
         // A slice is picked on its own (`crate::slice`), never swept up with the
         // art; a chart's part never, as a chart selects whole.
-        !mastik_core::is_effectively_locked(&self.session.doc, id)
+        !mastik_core::query::is_effectively_locked(&self.session.doc, id)
             && mastik_core::chart::owner(&self.session.doc, id).is_none()
             && !self
                 .session
@@ -478,7 +478,7 @@ impl MastikApp {
         let tx = match roots.as_slice() {
             [id] => {
                 let Some(local) =
-                    mastik_core::local_box(&self.session.doc, &self.session.resolved, *id)
+                    mastik_core::query::local_box(&self.session.doc, &self.session.resolved, *id)
                 else {
                     return;
                 };

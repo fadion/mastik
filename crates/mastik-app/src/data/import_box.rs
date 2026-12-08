@@ -927,7 +927,8 @@ impl MastikApp {
     /// first ([`Self::drop_chart_data`]); the canvas's ring asks the same.
     pub(crate) fn list_drop_target(&self, p: mastik_core::kurbo::Point) -> Option<NodeId> {
         let doc = &self.session.doc;
-        let hits = mastik_core::hit_test(&self.session.resolved, doc, self.session.page, p, 0.0);
+        let hits =
+            mastik_core::query::hit_test(&self.session.resolved, doc, self.session.page, p, 0.0);
         if hits
             .iter()
             .any(|id| doc.get(*id).is_some_and(|n| n.chart().is_some()))
@@ -955,7 +956,7 @@ impl MastikApp {
             return false;
         };
         let target = at.and_then(|p| {
-            mastik_core::hit_test(
+            mastik_core::query::hit_test(
                 &self.session.resolved,
                 &self.session.doc,
                 self.session.page,

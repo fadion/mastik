@@ -870,7 +870,7 @@ impl MastikApp {
             if id != page
                 && takes(node)
                 && under
-                && !mastik_core::is_effectively_locked(doc, id)
+                && !mastik_core::query::is_effectively_locked(doc, id)
                 && !refused(id)
             {
                 hit = Some(id);
@@ -1082,7 +1082,7 @@ fn scaled_to(doc: &Document, tx: &Transaction, instance: NodeId, size: f64) -> T
         return Transaction::default();
     }
     let res = mastik_core::Resolved::rebuild(&scratch);
-    let Some(now) = mastik_core::local_box(&scratch, &res, instance) else {
+    let Some(now) = mastik_core::query::local_box(&scratch, &res, instance) else {
         return Transaction::default();
     };
     let long = now.width().max(now.height());

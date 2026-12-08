@@ -264,7 +264,7 @@ impl MastikApp {
             .ids()
             .iter()
             .copied()
-            .filter(|id| !mastik_core::is_effectively_locked(doc, *id))
+            .filter(|id| !mastik_core::query::is_effectively_locked(doc, *id))
             .collect();
         match open.iter().all(|id| fillable(doc, *id)) {
             true => open,
@@ -2185,7 +2185,8 @@ mod tests {
         };
         let node = app.session.doc.get(inst).unwrap();
         assert!(node.link().is_some(), "an instance of the kit's main");
-        let b = mastik_core::local_box(&app.session.doc, &app.session.resolved, inst).unwrap();
+        let b =
+            mastik_core::query::local_box(&app.session.doc, &app.session.resolved, inst).unwrap();
         // *Badge* is 24 × 30: its height is the longer side.
         assert!(
             (b.height() - 48.0).abs() < 1e-6 && (b.width() - 38.4).abs() < 1e-6,

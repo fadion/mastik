@@ -51,14 +51,14 @@ fn a_click_on_the_head_hits_the_line() {
     let (doc, _, page, id) = line(Marker::Arrow);
     let res = Resolved::rebuild(&doc);
     assert_eq!(
-        mastik_core::hit_test(&res, &doc, page, wing, 0.0),
+        mastik_core::query::hit_test(&res, &doc, page, wing, 0.0),
         vec![id],
         "the wing"
     );
     let (doc, _, page, _) = line(Marker::None);
     let res = Resolved::rebuild(&doc);
     assert!(
-        mastik_core::hit_test(&res, &doc, page, wing, 0.0).is_empty(),
+        mastik_core::query::hit_test(&res, &doc, page, wing, 0.0).is_empty(),
         "an unmarked line is not that wide"
     );
 }

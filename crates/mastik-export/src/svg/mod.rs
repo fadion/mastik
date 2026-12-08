@@ -627,7 +627,7 @@ fn emit_failed_boolean(
     id: NodeId,
     pad: &str,
 ) -> bool {
-    let Some(area) = mastik_core::boolean_placeholder(doc, res, id) else {
+    let Some(area) = mastik_core::query::boolean_placeholder(doc, res, id) else {
         return false;
     };
     let Some(m) = mastik_core::image::missing_placeholder(area) else {

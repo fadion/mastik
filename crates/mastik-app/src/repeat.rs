@@ -290,7 +290,7 @@ impl MastikApp {
     fn repeat_pivot(&self, roots: &[NodeId]) -> Option<Point> {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         match roots {
-            [one] => mastik_core::pivot_world(doc, res, *one),
+            [one] => mastik_core::query::pivot_world(doc, res, *one),
             _ => self
                 .session
                 .selection_pivot_world()

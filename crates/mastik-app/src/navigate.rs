@@ -516,7 +516,9 @@ impl MastikApp {
         let doc = &self.session.doc;
         if let Some(g) = self.entered_group.filter(|g| doc.contains(*g)) {
             // The chain is outermost first: its last is the rung just above.
-            self.entered_group = mastik_core::group_chain(doc, g, None).last().copied();
+            self.entered_group = mastik_core::query::group_chain(doc, g, None)
+                .last()
+                .copied();
             self.session.selection.set_one(g);
             return;
         }
@@ -606,7 +608,9 @@ impl MastikApp {
                 .unwrap_or_default()
                 .into_iter()
                 // What a click could reach, as the hit test admits it.
-                .filter(|id| shown(doc, *id) && !mastik_core::is_effectively_locked(doc, *id))
+                .filter(|id| {
+                    shown(doc, *id) && !mastik_core::query::is_effectively_locked(doc, *id)
+                })
                 .filter(|id| {
                     self.session
                         .preview_world_bounds(*id)
@@ -735,7 +739,7 @@ impl MastikApp {
             y += step;
         }
         points.extend(
-            mastik_core::nodes_in_view(&self.session.resolved, self.session.page, view)
+            mastik_core::query::nodes_in_view(&self.session.resolved, self.session.page, view)
                 .into_iter()
                 .filter_map(|id| self.session.preview_world_bounds(id))
                 .map(|b| b.center())
@@ -748,11 +752,11 @@ impl MastikApp {
                 continue;
             };
             let picked = match within {
-                Some(g) if leaf == g || !mastik_core::is_within(doc, leaf, g) => continue,
-                Some(g) => mastik_core::group_chain(doc, leaf, Some(g))
+                Some(g) if leaf == g || !mastik_core::query::is_within(doc, leaf, g) => continue,
+                Some(g) => mastik_core::query::group_chain(doc, leaf, Some(g))
                     .first()
                     .copied(),
-                None => mastik_core::group_chain(doc, leaf, self.entered_group)
+                None => mastik_core::query::group_chain(doc, leaf, self.entered_group)
                     .first()
                     .copied(),
             };
@@ -985,16 +989,19 @@ impl MastikApp {
             let doc = &self.session.doc;
             let scope = self.nav_scope();
             let view = self.session.camera.viewport(self.canvas_px).view;
-            ids = mastik_core::nodes_in_view(&self.session.resolved, self.session.page, view)
-                .into_iter()
-                .filter(|id| *id != scope && mastik_core::is_within(doc, *id, scope))
-                .filter(|id| shown(doc, *id) && !mastik_core::is_effectively_locked(doc, *id))
-                .filter(|id| {
-                    crate::private::layer(doc, *id)
-                        .to_lowercase()
-                        .contains(&text)
-                })
-                .collect();
+            ids =
+                mastik_core::query::nodes_in_view(&self.session.resolved, self.session.page, view)
+                    .into_iter()
+                    .filter(|id| *id != scope && mastik_core::query::is_within(doc, *id, scope))
+                    .filter(|id| {
+                        shown(doc, *id) && !mastik_core::query::is_effectively_locked(doc, *id)
+                    })
+                    .filter(|id| {
+                        crate::private::layer(doc, *id)
+                            .to_lowercase()
+                            .contains(&text)
+                    })
+                    .collect();
             ids = self.reading_sort(ids);
             ids.truncate(LABELS_MAX);
         }

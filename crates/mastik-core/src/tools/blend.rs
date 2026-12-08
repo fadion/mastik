@@ -135,7 +135,7 @@ pub fn spine_in(doc: &Document, selection: &[NodeId]) -> Option<NodeId> {
 /// that draws.
 fn movable(doc: &Document, id: NodeId) -> Result<&crate::Node, Refusal> {
     let node = doc.get(id).ok_or(Refusal::Count)?;
-    if crate::is_effectively_locked(doc, id) {
+    if crate::query::is_effectively_locked(doc, id) {
         return Err(Refusal::Locked);
     }
     let e = crate::query::enclosure(doc, id);

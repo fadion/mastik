@@ -704,7 +704,7 @@ pub fn with_key(track: &Track, ms: u32, value: Value) -> Track {
 
 /// The pivot `id` turns about, in its own space.
 pub fn pivot_of(doc: &Document, res: &Resolved, id: NodeId) -> Point {
-    let local = crate::local_box(doc, res, id).unwrap_or(kurbo::Rect::ZERO);
+    let local = crate::query::local_box(doc, res, id).unwrap_or(kurbo::Rect::ZERO);
     let pivot = doc.get(id).and_then(|n| n.pivot());
     crate::geometry::pivot_point(pivot, local)
 }

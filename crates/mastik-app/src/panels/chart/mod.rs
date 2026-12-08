@@ -260,7 +260,7 @@ pub(crate) fn mark_names(
         return (None, None);
     };
     let Some(key) =
-        mastik_core::chart_part_at(&app.session.resolved, doc, app.session.page, id, world)
+        mastik_core::query::chart_part_at(&app.session.resolved, doc, app.session.page, id, world)
     else {
         return (None, None);
     };

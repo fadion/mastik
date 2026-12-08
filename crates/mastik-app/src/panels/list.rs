@@ -1079,7 +1079,7 @@ mod tests {
 
         let res = &app.session.resolved;
         let at = res.world_bounds(copies[1]).unwrap().center();
-        let hits = mastik_core::hit_test(res, &app.session.doc, app.session.page, at, 0.0);
+        let hits = mastik_core::query::hit_test(res, &app.session.doc, app.session.page, at, 0.0);
         assert_eq!(hits.first(), Some(&l), "a copy is hit as its list");
 
         app.undo();

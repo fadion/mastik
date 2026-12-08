@@ -800,7 +800,7 @@ impl MastikApp {
             if let Some(nested) = self
                 .frame_covering_except(landed, id)
                 .filter(|d| *d != p)
-                .filter(|d| mastik_core::is_within(doc, *d, p))
+                .filter(|d| mastik_core::query::is_within(doc, *d, p))
             {
                 return Some(nested);
             }
@@ -819,7 +819,7 @@ impl MastikApp {
                 let inside: Vec<(NodeId, KRect)> = i
                     .boxes
                     .iter()
-                    .filter(|(f, _)| mastik_core::is_within(doc, *f, fence))
+                    .filter(|(f, _)| mastik_core::query::is_within(doc, *f, fence))
                     .filter(|(f, _)| !within_moving(doc, *f, &moving))
                     .copied()
                     .collect();
@@ -847,7 +847,7 @@ impl MastikApp {
     pub(super) fn pointer_in(&self, id: NodeId, at: Point) -> bool {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         let (Some(local), Some(world)) = (
-            mastik_core::local_box(doc, res, id),
+            mastik_core::query::local_box(doc, res, id),
             res.world_transform(id),
         ) else {
             return false;
@@ -863,7 +863,7 @@ impl MastikApp {
     pub(super) fn box_meets(&self, id: NodeId, r: KRect) -> bool {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         let (Some(local), Some(world)) = (
-            mastik_core::local_box(doc, res, id),
+            mastik_core::query::local_box(doc, res, id),
             res.world_transform(id),
         ) else {
             return false;
@@ -1309,7 +1309,7 @@ impl MastikApp {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         let drag = tools::SideDrag { press, at: world };
         match target {
-            Target::Layer(id) => match mastik_core::local_box(doc, res, id) {
+            Target::Layer(id) => match mastik_core::query::local_box(doc, res, id) {
                 Some(local) => (
                     tools::skew_to_handle(doc, res, id, local, handle, drag, snap_to_steps),
                     Affine::IDENTITY,
@@ -1409,7 +1409,7 @@ impl MastikApp {
             }
             // What a clipping frame hides is not there to take: the layer's
             // bounds are cut to the clip first.
-            let clip = mastik_core::clip_box(doc, res, child);
+            let clip = mastik_core::query::clip_box(doc, res, child);
             let shown_bounds = res.world_bounds(child).and_then(|b| match clip {
                 Some(c) if overlaps(b, c) => Some(b.intersect(c)),
                 Some(_) => None,
@@ -1423,7 +1423,7 @@ impl MastikApp {
                         Some(r.map_or(KRect::from_points(p, p), |r| r.union_pt(p)))
                     });
                     shown_bounds.zip(reach).is_some_and(|(b, r)| overlaps(b, r))
-                        && mastik_core::touches_loop(res, doc, child, trail, flatness)
+                        && mastik_core::query::touches_loop(res, doc, child, trail, flatness)
                 }
                 None => shown_bounds.is_some_and(|b| overlaps(b, area)),
             };
@@ -1476,9 +1476,10 @@ impl MastikApp {
                 !crate::app::is_chart(doc, f) && doc.shown(f) && self.may_select_in_bulk(f)
             })
             .filter(|&f| {
-                let (Some(w), Some(b)) =
-                    (res.world_transform(f), mastik_core::local_box(doc, res, f))
-                else {
+                let (Some(w), Some(b)) = (
+                    res.world_transform(f),
+                    mastik_core::query::local_box(doc, res, f),
+                ) else {
                     return false;
                 };
                 let corners = [
@@ -1489,7 +1490,7 @@ impl MastikApp {
                 ]
                 .map(|c| w * c);
                 corners.iter().all(|&c| match lasso {
-                    Some(trail) => mastik_core::inside_loop(trail, c),
+                    Some(trail) => mastik_core::query::inside_loop(trail, c),
                     None => c.x >= area.x0 && c.x <= area.x1 && c.y >= area.y0 && c.y <= area.y1,
                 })
             })
@@ -2752,7 +2753,7 @@ mod marquee_selectability_tests {
         let ctx = crate::theme::test_context();
         for clip in [true, false] {
             let (mut app, _, _, b) = board_and_two(&ctx, clip);
-            let hits = mastik_core::hit_test(
+            let hits = mastik_core::query::hit_test(
                 &app.session.resolved,
                 &app.session.doc,
                 app.session.page,

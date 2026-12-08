@@ -81,10 +81,10 @@ impl EditorSession {
     /// The node's own box in its **local** space, including any live gesture.
     ///
     /// The selection outline and handles are drawn from this, so they follow the
-    /// shape's own rectangle under rotation (`mastik_core::local_box`).
+    /// shape's own rectangle under rotation (`mastik_core::query::local_box`).
     pub fn preview_local_box(&self, id: NodeId) -> Option<Rect> {
         if self.overrides.is_empty() {
-            return mastik_core::local_box(&self.doc, &self.resolved, id);
+            return mastik_core::query::local_box(&self.doc, &self.resolved, id);
         }
         let display = self.display_node(id)?;
         if let Some(b) = geometry::local_bounds(display.kind(), self.preview_text_layout(id)) {
@@ -121,7 +121,7 @@ impl EditorSession {
     ///
     /// The pivot is carried in `pivot_preview` but the **box** it may be a fraction
     /// of goes through the overrides, so this is not simply
-    /// `mastik_core::pivot_world`. Both halves are previewed, for different
+    /// `mastik_core::query::pivot_world`. Both halves are previewed, for different
     /// gestures: a resize moves the box, the inspector's origin fields move the
     /// pivot. The canvas marker drag paints from the live pointer (`draw_pivot`).
     pub fn preview_pivot(&self, id: NodeId) -> Option<Point> {

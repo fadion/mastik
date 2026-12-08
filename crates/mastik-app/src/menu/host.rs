@@ -651,7 +651,7 @@ impl MastikApp {
             // Asked of the parent so this node's own flag is not folded in twice.
             locked_by_ancestor: node
                 .parent()
-                .is_some_and(|p| mastik_core::is_effectively_locked(&self.session.doc, p)),
+                .is_some_and(|p| mastik_core::query::is_effectively_locked(&self.session.doc, p)),
             clips: node.clip(),
             chart: node.chart().map(|c| ChartLink {
                 linked: self.chart_link_state(id).is_some(),

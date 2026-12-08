@@ -16,7 +16,7 @@ impl MastikApp {
         };
         // The funnel every reader passes through: several doors arm the tool
         // without a lock check.
-        if mastik_core::is_effectively_locked(&self.session.doc, id) {
+        if mastik_core::query::is_effectively_locked(&self.session.doc, id) {
             return None;
         }
         matches!(
@@ -427,7 +427,7 @@ impl MastikApp {
             origin.y.max(end.y),
         );
         let inside = |p: Point| match lasso {
-            Some(trail) => mastik_core::inside_loop(trail, p),
+            Some(trail) => mastik_core::query::inside_loop(trail, p),
             None => area.contains(p),
         };
         if mode == MarqueeMode::Replace {
@@ -1005,7 +1005,7 @@ impl MastikApp {
         let doc = &self.session.doc;
         if [keep, other]
             .iter()
-            .any(|id| mastik_core::is_effectively_locked(doc, *id))
+            .any(|id| mastik_core::query::is_effectively_locked(doc, *id))
         {
             return Err("One of these paths is locked");
         }
@@ -1215,7 +1215,7 @@ impl MastikApp {
                 return None;
             };
             // The lock check `edited_path` carries; `is_path` is a kind predicate.
-            if mastik_core::is_effectively_locked(&self.session.doc, id) {
+            if mastik_core::query::is_effectively_locked(&self.session.doc, id) {
                 return None;
             }
             self.is_path(id).then_some(id)

@@ -147,7 +147,9 @@ impl MastikApp {
         let [id] = *self.session.selection.ids() else {
             return None;
         };
-        if mastik_core::is_effectively_locked(&self.session.doc, id) || !self.shown_visible(id) {
+        if mastik_core::query::is_effectively_locked(&self.session.doc, id)
+            || !self.shown_visible(id)
+        {
             return None;
         }
         let (kind, world) = kind_world(id)?;

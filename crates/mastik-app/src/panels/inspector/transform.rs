@@ -361,7 +361,7 @@ impl MastikApp {
         }
         let mut ops = Vec::new();
         for id in build::outermost(doc, self.session.selection.ids()) {
-            let Some(pivot) = mastik_core::pivot_world(doc, res, id) else {
+            let Some(pivot) = mastik_core::query::pivot_world(doc, res, id) else {
                 continue;
             };
             ops.extend(tools::rotate_node(doc, res, id, pivot, angle).0);
@@ -1602,7 +1602,7 @@ impl MastikApp {
     /// committed tree like `tools::rotate_node`'s world transform.
     fn rotate_quarter(&mut self, id: NodeId, angle: f64) {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
-        let Some(pivot) = mastik_core::pivot_world(doc, res, id) else {
+        let Some(pivot) = mastik_core::query::pivot_world(doc, res, id) else {
             return;
         };
         let tx = tools::rotate_node(doc, res, id, pivot, angle);

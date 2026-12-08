@@ -432,7 +432,7 @@ impl MastikApp {
     /// can: the reasons the other pixel actions give for a missing picture, a
     /// locked layer, a moving one and a rewrite still on its worker.
     pub(crate) fn retouch_refusal(&self, id: NodeId, fill: usize) -> Option<&'static str> {
-        if mastik_core::is_effectively_locked(&self.session.doc, id) {
+        if mastik_core::query::is_effectively_locked(&self.session.doc, id) {
             return Some("This layer is locked");
         }
         let node = self.session.doc.get(id)?;

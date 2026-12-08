@@ -531,7 +531,7 @@ impl MastikApp {
         let ids = self.session.selection.ids();
         // A locked container offers no band, selected as hovered (§15 D323).
         let selected = match ids {
-            [id] if !mastik_core::is_effectively_locked(&self.session.doc, *id) => Some(*id),
+            [id] if !mastik_core::query::is_effectively_locked(&self.session.doc, *id) => Some(*id),
             _ => None,
         };
         // A container that is one of several selected keeps D1078's rule, no
@@ -652,13 +652,18 @@ impl MastikApp {
     /// `None`, so a pointer over an item never lights its container.
     fn spacing_hover(&self, world: Point) -> Option<NodeId> {
         let doc = &self.session.doc;
-        let top =
-            *mastik_core::hit_test(&self.session.resolved, doc, self.session.page, world, 0.0)
-                .first()?;
+        let top = *mastik_core::query::hit_test(
+            &self.session.resolved,
+            doc,
+            self.session.page,
+            world,
+            0.0,
+        )
+        .first()?;
         let laid = doc.resolved_display(top).is_some() && !crate::app::is_chart(doc, top);
-        let free = mastik_core::group_chain(doc, top, self.entered_group).is_empty()
+        let free = mastik_core::query::group_chain(doc, top, self.entered_group).is_empty()
             && mastik_core::component::instance_root(doc, top).is_none()
-            && !mastik_core::is_effectively_locked(doc, top);
+            && !mastik_core::query::is_effectively_locked(doc, top);
         (laid && free).then_some(top)
     }
 

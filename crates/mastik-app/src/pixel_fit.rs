@@ -161,7 +161,7 @@ mod tests {
 
         let res = &app.session.resolved;
         let world = |id| {
-            let local = mastik_core::local_box(&app.session.doc, res, id).expect("a box");
+            let local = mastik_core::query::local_box(&app.session.doc, res, id).expect("a box");
             res.world_transform(id)
                 .expect("placed")
                 .transform_rect_bbox(local)

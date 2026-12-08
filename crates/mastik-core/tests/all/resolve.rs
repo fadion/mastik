@@ -5,8 +5,9 @@ use mastik_core::kurbo::Vec2;
 use mastik_core::kurbo::{Affine, Point, Rect, RoundedRectRadii, Size};
 use mastik_core::{
     Document, Effect, EffectKind, GeometryPatch, History, IdSource, NodeId, NodeKind, Operation,
-    Resolved, Shadow, TextSizing, TextStyle, Transaction, hit_test, is_effectively_locked,
-    item::keyed_by_position, nodes_in_view,
+    Resolved, Shadow, TextSizing, TextStyle, Transaction,
+    item::keyed_by_position,
+    query::{hit_test, is_effectively_locked, nodes_in_view},
 };
 
 fn rect(w: f64, h: f64) -> NodeKind {
@@ -657,7 +658,7 @@ fn assert_resolved_matches_rebuild(doc: &Document, live: &Resolved, seed: u64) {
     // its old box answers a cell the rebuilt one does not.
     for page in doc.page_ids() {
         let query = |res: &Resolved, area: Rect| {
-            let mut ids = mastik_core::nodes_in_view(res, page, area);
+            let mut ids = mastik_core::query::nodes_in_view(res, page, area);
             ids.sort();
             ids
         };
@@ -2296,7 +2297,7 @@ fn a_booleans_local_box_is_its_result_not_its_operands() {
     let (doc, _, b, _, _) = boolean_pair(mastik_core::BoolOp::Subtract);
     let res = Resolved::rebuild(&doc);
 
-    let boxed = mastik_core::local_box(&doc, &res, b).expect("a boolean has a box");
+    let boxed = mastik_core::query::local_box(&doc, &res, b).expect("a boolean has a box");
     assert!(
         (boxed.width() - 50.0).abs() < 0.5,
         "the result is 50 wide, not the operands' 150: {boxed:?}"
@@ -2307,7 +2308,7 @@ fn a_booleans_local_box_is_its_result_not_its_operands() {
     // accidentally measuring something else.
     let (doc, _, b, _, _) = boolean_pair(mastik_core::BoolOp::Union);
     let res = Resolved::rebuild(&doc);
-    let boxed = mastik_core::local_box(&doc, &res, b).unwrap();
+    let boxed = mastik_core::query::local_box(&doc, &res, b).unwrap();
     assert!((boxed.width() - 150.0).abs() < 0.5, "{boxed:?}");
 }
 
@@ -2414,7 +2415,7 @@ fn a_picking_allowance_widens_every_kind_by_a_bounded_band() {
         Affine::translate((0.0, 200.0)),
     );
     let res = Resolved::rebuild(&doc);
-    let b = mastik_core::local_box(&doc, &res, words).expect("the text has a box");
+    let b = mastik_core::query::local_box(&doc, &res, words).expect("the text has a box");
     let just_outside = Point::new(b.x1 + 3.0, b.y0 + 200.0 + b.height() / 2.0);
     let well_outside = Point::new(b.x1 + 9.0, b.y0 + 200.0 + b.height() / 2.0);
     assert!(
@@ -2488,7 +2489,7 @@ fn a_booleans_box_corner_is_not_its_transforms_origin() {
         (0.0, 0.0),
         "the container has no transform of its own — this is the number that used to be shown"
     );
-    let local = mastik_core::local_box(&doc, &res, node).expect("a derived box");
+    let local = mastik_core::query::local_box(&doc, &res, node).expect("a derived box");
     let corner = world * Point::new(local.x0, local.y0);
     assert_eq!(
         (corner.x, corner.y),
@@ -2498,7 +2499,7 @@ fn a_booleans_box_corner_is_not_its_transforms_origin() {
 
     // A rect is the case that made the old reading look correct: for anything with an
     // authored size the box starts at the local origin, so the two agree exactly.
-    let rect_local = mastik_core::local_box(&doc, &res, a).expect("a box");
+    let rect_local = mastik_core::query::local_box(&doc, &res, a).expect("a box");
     assert_eq!((rect_local.x0, rect_local.y0), (0.0, 0.0));
     let _ = res.world_transform(a).unwrap();
 }
@@ -2768,7 +2769,7 @@ fn a_mask_bounds_its_container_and_not_the_layer_it_masks() {
         "and the masked layer keeps its own box, which is what a drag moves"
     );
     assert_eq!(
-        mastik_core::local_box(&doc, &res, group),
+        mastik_core::query::local_box(&doc, &res, group),
         Some(Rect::new(0.0, 0.0, 50.0, 50.0)),
         "the local box agrees, or the handles would be drawn off the outline"
     );
@@ -2860,7 +2861,7 @@ fn a_mask_larger_than_what_it_passes_lends_its_container_nothing() {
         "and so is the ink the walk culls on"
     );
     assert_eq!(
-        mastik_core::local_box(&doc, &res, group),
+        mastik_core::query::local_box(&doc, &res, group),
         Some(small),
         "and the local box, or the handles are drawn round emptiness"
     );
@@ -2899,7 +2900,7 @@ fn a_mask_larger_than_what_it_passes_lends_its_container_nothing() {
         "a group whose only child is a mask draws nothing and measures nothing"
     );
     assert_eq!(
-        mastik_core::local_box(&doc, &res, group),
+        mastik_core::query::local_box(&doc, &res, group),
         None,
         "and the local box says the same, or the handles disagree with the outline"
     );
@@ -3107,7 +3108,7 @@ fn a_mask_group_that_masks_internally_still_clips_with_its_whole_union() {
          subtree on"
     );
     assert_eq!(
-        mastik_core::local_box(&doc, &res, g),
+        mastik_core::query::local_box(&doc, &res, g),
         Some(whole),
         "and the local box, which is where the handles and the snap are drawn from"
     );
@@ -3216,7 +3217,7 @@ fn an_inverted_mask_is_hit_through_outside_it_and_bounds_its_container_by_the_ru
     );
     assert_eq!(inc.ink_bounds(group), Some(big), "its ink too");
     assert_eq!(
-        mastik_core::local_box(&doc, &res, group),
+        mastik_core::query::local_box(&doc, &res, group),
         Some(big),
         "and the local box"
     );
@@ -3258,7 +3259,7 @@ fn a_text_mask_clips_to_its_glyphs_rather_than_to_its_box() {
         .expect("a text layer masks with its glyph outlines");
     assert!(!path.is_empty(), "and they are actually in it");
     let ink = mastik_core::kurbo::Shape::bounding_box(&path);
-    let box_ = mastik_core::local_box(&doc, &res, t).expect("the text layer has a box");
+    let box_ = mastik_core::query::local_box(&doc, &res, t).expect("the text layer has a box");
     assert!(
         ink.height() < box_.height(),
         "glyph ink sits inside the line box it was laid out in: {ink:?} vs {box_:?}"
@@ -3767,7 +3768,7 @@ fn a_shadow_moves_the_ink_box_up_the_tree_and_leaves_the_editing_box_alone() {
 /// plants an ordinary text node, and only clicking its edge writes along it.
 #[test]
 fn outline_at_finds_an_edge_where_hit_test_finds_an_interior() {
-    use mastik_core::{NodeKind, outline_at};
+    use mastik_core::{NodeKind, query::outline_at};
 
     let mut ids = IdSource::new(9);
     let root = ids.mint();
@@ -3878,7 +3879,7 @@ fn outline_at_finds_an_edge_where_hit_test_finds_an_interior() {
 ///   which fixture answers which.
 #[test]
 fn a_many_segment_outline_answers_the_same_with_the_segment_reject() {
-    use mastik_core::outline_at;
+    use mastik_core::query::outline_at;
 
     let mut ids = IdSource::new(0x5E6);
     let root = ids.mint();
@@ -3989,7 +3990,7 @@ fn a_many_segment_outline_answers_the_same_with_the_segment_reject() {
 /// the right edge asks one.
 #[test]
 fn a_mask_is_not_a_rail_and_neither_is_ink_it_has_clipped_away() {
-    use mastik_core::{TextParts, build, outline_at};
+    use mastik_core::{TextParts, build, query::outline_at};
 
     let (mut doc, group, mask, masked) = mask_fixture();
     doc.apply(&Transaction(vec![Operation::SetMask {

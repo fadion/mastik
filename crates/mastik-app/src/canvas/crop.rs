@@ -14,7 +14,7 @@ impl MastikApp {
             return None;
         };
         // The layers panel can lock a picture while the mode is armed.
-        if mastik_core::is_effectively_locked(&self.session.doc, id) {
+        if mastik_core::query::is_effectively_locked(&self.session.doc, id) {
             return None;
         }
         let i = tools::croppable_fill(self.session.doc.get(id)?.paint())?;

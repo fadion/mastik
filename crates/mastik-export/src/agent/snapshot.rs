@@ -1056,7 +1056,7 @@ fn node_snapshot(
         mask_mode: node.mask().then(|| node.mask_mode().label().to_string()),
         mask_inverted: node.mask() && node.mask_inverted(),
         pivot: node.pivot().map(|p| {
-            let local = mastik_core::local_box(doc, res, id).unwrap_or_default();
+            let local = mastik_core::query::local_box(doc, res, id).unwrap_or_default();
             let at = mastik_core::geometry::pivot_point(Some(p), local);
             [at.x, at.y].map(round4)
         }),

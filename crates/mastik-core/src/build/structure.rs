@@ -412,7 +412,7 @@ pub fn frame(
     let union = ordered
         .iter()
         .filter_map(|id| {
-            let local = crate::local_box(doc, res, *id)?;
+            let local = crate::query::local_box(doc, res, *id)?;
             Some(crate::geometry::transform_rect(
                 res.used_local(doc, *id)?,
                 local,
@@ -505,7 +505,7 @@ pub fn convert_container(
         if !doc.frame_may_sit_under(parent) {
             return Err(OpError::ArtboardPlacement);
         }
-        let union = crate::local_box(doc, res, id).ok_or(OpError::EmptyGeometry)?;
+        let union = crate::query::local_box(doc, res, id).ok_or(OpError::EmptyGeometry)?;
         let origin = union.origin().to_vec2();
         let kind = NodeKind::Artboard {
             size: kurbo::Size::new(union.width().max(1.0), union.height().max(1.0)),
@@ -523,7 +523,8 @@ pub fn convert_container(
     // A set pivot stays where it is drawn: a point in the old box, moved into the
     // new container's space and expressed as the new kind keeps one.
     let pivot = node.pivot().and_then(|old| {
-        let at = shift * crate::geometry::pivot_point(Some(old), crate::local_box(doc, res, id)?);
+        let at =
+            shift * crate::geometry::pivot_point(Some(old), crate::query::local_box(doc, res, id)?);
         let size = match &kind {
             NodeKind::Artboard { size, .. } => *size,
             _ => kurbo::Size::ZERO,
@@ -1011,7 +1012,7 @@ pub fn flex_from_placement(doc: &Document, res: &Resolved, id: NodeId) -> Option
         .iter()
         .filter(|c| crate::container::in_flow(&view, **c))
         .filter_map(|c| {
-            let bx = crate::local_box(doc, res, *c)?;
+            let bx = crate::query::local_box(doc, res, *c)?;
             let at = crate::container::slot_of(res.used_local(doc, *c)?, bx);
             Some((*c, kurbo::Rect::from_origin_size(at, bx.size())))
         })

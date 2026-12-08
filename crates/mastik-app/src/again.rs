@@ -57,7 +57,7 @@ impl Again {
         }
         let mut ops = Vec::new();
         for &id in roots {
-            let Some(p) = mastik_core::pivot_world(doc, res, id) else {
+            let Some(p) = mastik_core::query::pivot_world(doc, res, id) else {
                 continue;
             };
             let about =
@@ -241,7 +241,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, frame, tick) = crate::repeat::tests::tick_app(&ctx);
         let (doc, res) = (&app.session.doc, &app.session.resolved);
-        let p = mastik_core::pivot_world(doc, res, tick).unwrap();
+        let p = mastik_core::query::pivot_world(doc, res, tick).unwrap();
         let tx = crate::tools::rotate_node(doc, res, tick, p, 15f64.to_radians());
         app.session.name_step("Rotate", "");
         assert!(app.session.commit(tx));

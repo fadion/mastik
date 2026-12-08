@@ -59,7 +59,7 @@ pub(crate) fn fillable(doc: &mastik_core::Document, id: NodeId) -> bool {
                     | NodeKind::Arc { .. }
             )
     }) && !in_icon
-        && !mastik_core::is_effectively_locked(doc, id)
+        && !mastik_core::query::is_effectively_locked(doc, id)
 }
 
 /// The transaction giving `id` `image` as its fill, framed to fill the layer:

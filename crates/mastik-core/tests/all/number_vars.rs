@@ -353,7 +353,7 @@ fn a_bound_stroke_width_draws_and_measures_at_its_number() {
     let res = mastik_core::Resolved::rebuild(&f.doc);
     let b = res.world_bounds(f.rect).unwrap();
     assert_eq!(b.width(), 80.0, "the bounds reach the bound width");
-    let hit = mastik_core::hit_test(
+    let hit = mastik_core::query::hit_test(
         &res,
         &f.doc,
         f.doc.first_page(),

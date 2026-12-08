@@ -377,7 +377,7 @@ fn resized(doc: &Document, res: &Resolved, id: NodeId, tx: &Transaction) -> Opti
         } if *i == id => Some(*s),
         _ => None,
     })?;
-    let old = mastik_core::local_box(doc, res, id)?;
+    let old = mastik_core::query::local_box(doc, res, id)?;
     let new = Rect::from_origin_size(old.origin(), size);
     ((new.width() - old.width()).abs() + (new.height() - old.height()).abs() > 1e-9)
         .then_some((old, new))

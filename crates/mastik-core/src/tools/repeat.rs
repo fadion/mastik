@@ -242,7 +242,7 @@ pub fn refusal(doc: &Document, roots: &[NodeId], way: Way) -> Option<Refusal> {
     }
     if roots
         .iter()
-        .any(|id| crate::is_effectively_locked(doc, *id))
+        .any(|id| crate::query::is_effectively_locked(doc, *id))
     {
         return Some(Refusal::LockedGroup);
     }

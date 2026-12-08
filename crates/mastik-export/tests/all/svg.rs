@@ -3528,7 +3528,7 @@ fn a_boolean_the_arithmetic_gave_up_on_exports_as_the_placeholder() {
     );
 
     let out = svg(&doc, &res, doc.first_page(), None);
-    let area = mastik_core::boolean_placeholder(&doc, &res, b).expect("a box to draw in");
+    let area = mastik_core::query::boolean_placeholder(&doc, &res, b).expect("a box to draw in");
     assert!(
         (area.x0 + 10.0).abs() < 1.0 && (area.x1 - 410.0).abs() < 1.0,
         "the operands' union, which is the only extent left: {area:?}"

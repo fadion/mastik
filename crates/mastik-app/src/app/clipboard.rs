@@ -868,7 +868,7 @@ impl MastikApp {
         if !matches!(
             doc.get(frame).map(|n| n.kind()),
             Some(NodeKind::Artboard { .. })
-        ) || mastik_core::is_effectively_locked(doc, frame)
+        ) || mastik_core::query::is_effectively_locked(doc, frame)
             || is_chart(doc, frame)
         {
             return false;
@@ -1216,7 +1216,7 @@ impl MastikApp {
         let doc = &self.session.doc;
         let targets: Vec<NodeId> = build::outermost(doc, self.session.selection.ids())
             .into_iter()
-            .filter(|id| !mastik_core::is_effectively_locked(doc, *id))
+            .filter(|id| !mastik_core::query::is_effectively_locked(doc, *id))
             .collect();
         let mut placements = Vec::new();
         for target in &targets {

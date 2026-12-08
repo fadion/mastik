@@ -148,7 +148,7 @@ fn byte_under(out: &egui::text_edit::TextEditOutput, text: &str, pos: egui::Pos2
 fn layer_said(doc: &Document, res: &Resolved, page: NodeId, id: NodeId) -> String {
     let kind = doc.get(id).map_or("Layer", |n| n.kind().default_name());
     let page_name = doc.get(page).map_or("", |p| p.name());
-    let size = mastik_core::local_box(doc, res, id)
+    let size = mastik_core::query::local_box(doc, res, id)
         .map(|b| format!(", {} × {}", dimension(b.width()), dimension(b.height())))
         .unwrap_or_default();
     format!("{kind} on {page_name}{size} · outlined on the canvas")

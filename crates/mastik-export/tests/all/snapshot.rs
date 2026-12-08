@@ -667,7 +667,7 @@ fn the_snapshot_reads_a_ramp_as_its_angle() {
 ///
 /// **It is also the only field in `node_snapshot` that *derives* rather than
 /// projects.** The others read the node; this one measures
-/// `mastik_core::local_box` and resolves the model's fraction-or-point enum
+/// `mastik_core::query::local_box` and resolves the model's fraction-or-point enum
 /// against it through `geometry::pivot_point`, which is what the field's own doc
 /// promises (*"reported as the resolved point rather than as the model's
 /// fraction-or-point enum"*). So the two `Pivot` variants have to be asserted

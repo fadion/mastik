@@ -135,7 +135,7 @@ impl MastikApp {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         let view = self.session.camera.viewport(self.canvas_px).view;
         let mut taken = 0;
-        for id in mastik_core::nodes_in_view(res, self.session.page, view) {
+        for id in mastik_core::query::nodes_in_view(res, self.session.page, view) {
             if moving.contains(&id) || snap::is_inside_any(doc, id, moving) || !doc.shown(id) {
                 continue;
             }
@@ -258,7 +258,8 @@ impl MastikApp {
     /// a drag. Rotated or skewed text is excluded: snapping is axis-aligned.
     pub(super) fn baseline_lines(&self, moving: &[NodeId], view: KRect) -> Vec<f64> {
         let mut out = Vec::new();
-        for id in mastik_core::nodes_in_view(&self.session.resolved, self.session.page, view) {
+        for id in mastik_core::query::nodes_in_view(&self.session.resolved, self.session.page, view)
+        {
             // As `snap::targets`: a group must not snap to its own text.
             if moving.contains(&id) || crate::snap::is_inside_any(&self.session.doc, id, moving) {
                 continue;

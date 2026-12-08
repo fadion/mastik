@@ -121,7 +121,7 @@ fn an_arc_resized_by_its_box_follows_the_drag() {
     }]))
     .expect("an arc");
     let res = Resolved::rebuild(&doc);
-    let local = crate::local_box(&doc, &res, arc).expect("a box");
+    let local = crate::query::local_box(&doc, &res, arc).expect("a box");
     let was = res.world_bounds(arc).expect("placed");
     for (handle, pointer) in [
         (Handle::Top, Point::new(70.0, was.y1 - 2.0 * was.height())),

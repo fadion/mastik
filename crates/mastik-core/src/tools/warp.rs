@@ -506,7 +506,7 @@ pub fn subjects(doc: &Document, selection: &[NodeId]) -> Result<Vec<NodeId>, Ref
     }
     let mut leaves = Vec::new();
     for id in members {
-        if crate::is_effectively_locked(doc, id) {
+        if crate::query::is_effectively_locked(doc, id) {
             return Err(Refusal::Locked);
         }
         // Not a boolean: Warp opens booleans on purpose.

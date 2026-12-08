@@ -58,7 +58,7 @@ impl EditorSession {
         let frame = self.selection.frame();
         let extent = self.selection_frame_extent(frame, |id| {
             Some((
-                mastik_core::local_box(doc, res, id)?,
+                mastik_core::query::local_box(doc, res, id)?,
                 res.world_transform(id)?,
             ))
         })?;

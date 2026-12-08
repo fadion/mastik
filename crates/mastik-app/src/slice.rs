@@ -47,7 +47,7 @@ impl MastikApp {
     /// Whether `world` lies in slice `id`'s box, shown and unlocked.
     fn slice_holds(&self, id: NodeId, world: Point) -> bool {
         let doc = &self.session.doc;
-        if !doc.shown_through(id) || mastik_core::is_effectively_locked(doc, id) {
+        if !doc.shown_through(id) || mastik_core::query::is_effectively_locked(doc, id) {
             return false;
         }
         let (Some(world_t), Some(NodeKind::Slice { size })) = (

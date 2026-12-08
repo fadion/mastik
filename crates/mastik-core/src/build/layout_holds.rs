@@ -554,7 +554,7 @@ fn flow_index(
         .filter(|i| container::in_flow(&view, others[*i]))
         .filter_map(|i| {
             let s = others[i];
-            let bx = crate::local_box(doc, res, s)
+            let bx = crate::query::local_box(doc, res, s)
                 .zip(res.used_local(doc, s))
                 .map(|(b, t)| crate::geometry::transform_rect(t, b))?;
             let (main, cross) = if row {

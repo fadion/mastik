@@ -133,7 +133,7 @@ impl MastikApp {
     /// into the edit that extends it. Asked by the press and the hover ring.
     pub(crate) fn pencil_extend_target(&self, world: Point) -> Option<PenEdit> {
         let id = self.session.selection.single()?;
-        if mastik_core::is_effectively_locked(&self.session.doc, id) {
+        if mastik_core::query::is_effectively_locked(&self.session.doc, id) {
             return None;
         }
         self.pen_resume_target_in(world, Some(id))

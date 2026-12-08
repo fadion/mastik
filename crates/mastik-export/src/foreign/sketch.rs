@@ -338,7 +338,7 @@ impl Writer<'_> {
         let world = res.world_transform(main)?;
         let local = match res.used_kind_of(node) {
             NodeKind::Artboard { size, .. } => Rect::from_origin_size(Point::ZERO, *size),
-            _ => mastik_core::local_box(doc, res, main)?,
+            _ => mastik_core::query::local_box(doc, res, main)?,
         };
         let inner = Affine::translate(-local.origin().to_vec2()) * world.inverse();
         Some((local.size(), inner))
@@ -668,7 +668,7 @@ impl Writer<'_> {
     /// The box `id` draws in, in the container `space` maps the page into.
     fn extent(&self, id: NodeId, space: Affine) -> Option<Rect> {
         let (doc, res) = (self.doc, self.res);
-        let local = mastik_core::local_box(doc, res, id)?;
+        let local = mastik_core::query::local_box(doc, res, id)?;
         let world = space * res.world_transform(id)?;
         Some(world.transform_rect_bbox(local))
     }
@@ -906,7 +906,7 @@ impl Writer<'_> {
         let (doc, res) = (self.doc, self.res);
         let local = match res.used_kind_of(node) {
             NodeKind::Artboard { size, .. } => Rect::from_origin_size(Point::ZERO, *size),
-            _ => mastik_core::local_box(doc, res, id)?,
+            _ => mastik_core::query::local_box(doc, res, id)?,
         };
         let world = space * res.world_transform(id)? * Affine::translate(local.origin().to_vec2());
         let p = place(world, local.size());

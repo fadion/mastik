@@ -262,7 +262,7 @@ pub(super) fn collect_defs(
     let effects = doc.resolved_effects(id, node.effects());
     let ramped = effects.iter().any(|e| e.kind.ramp().is_some());
     let effects = match ramped
-        .then(|| mastik_core::local_box(doc, res, id))
+        .then(|| mastik_core::query::local_box(doc, res, id))
         .flatten()
     {
         Some(b) => mastik_core::effect::ramps_on_box(effects, b),

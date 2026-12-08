@@ -209,7 +209,7 @@ pub fn side_shear(
 
 /// Skew a single node by dragging `handle`, in the node's own frame.
 ///
-/// `box_` is the node's local box ([`crate::local_box`]). The shear is in the
+/// `box_` is the node's local box ([`crate::query::local_box`]). The shear is in the
 /// node's own space, so `new_local = old_local · shear` and a container's contents
 /// follow; the split afterwards keeps any extent change in the geometry.
 pub fn skew_to_handle(

@@ -131,7 +131,7 @@ fn frame_box(doc: &Document, res: &Resolved, id: NodeId) -> Option<Rect> {
 /// `id`'s own box in world space, its stroke left out, as `set`'s `at` places it
 /// and `get_outline` reads it; its world box when it has no own box.
 pub fn own_box(doc: &Document, res: &Resolved, id: NodeId) -> Option<Rect> {
-    mastik_core::local_box(doc, res, id)
+    mastik_core::query::local_box(doc, res, id)
         .and_then(|b| {
             let w = res.world_transform(id)?;
             Some(mastik_core::geometry::transform_rect(w, b))
@@ -938,7 +938,7 @@ fn outline(doc: &Document, res: &Resolved, id: NodeId, b: Rect) -> [Point; 4] {
         return rect_corners(b);
     }
     match (
-        mastik_core::local_box(doc, res, id),
+        mastik_core::query::local_box(doc, res, id),
         res.world_transform(id),
     ) {
         (Some(own), Some(w)) => rect_corners(own).map(|p| w * p),

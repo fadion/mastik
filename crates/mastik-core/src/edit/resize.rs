@@ -372,7 +372,7 @@ pub fn resize_layer(
     if resizable_size(node.kind()).is_some() {
         return resize_to_handle(doc, res, id, handle, pointer_world, opts);
     }
-    let Some(local) = crate::local_box(doc, res, id) else {
+    let Some(local) = crate::query::local_box(doc, res, id) else {
         return Transaction::default();
     };
     // `resize_group` would scale a laid-out group's children instead of setting its box.
@@ -416,7 +416,7 @@ pub fn paired_size(now: Size, want: Size, drove_x: bool) -> Size {
 ///
 /// A synthesized bottom-right handle drag through [`resize_layer`].
 pub fn resize_box_to(doc: &Document, res: &Resolved, id: NodeId, want: Size) -> Transaction {
-    let Some(local) = crate::local_box(doc, res, id) else {
+    let Some(local) = crate::query::local_box(doc, res, id) else {
         return Transaction::default();
     };
     let Some(world) = res.world_transform(id) else {

@@ -426,7 +426,7 @@ impl MastikApp {
     /// own top-level layer covers, on screen.
     ///
     /// A frame covers its box (a box stands in for a rotated one). Any other layer
-    /// covers what it paints ([`mastik_core::paints_at`]), [`carve`]d out cell by
+    /// covers what it paints ([`mastik_core::query::paints_at`]), [`carve`]d out cell by
     /// cell, read through its gesture in flight so a dragged layer covers where
     /// it is drawn. `paints_at` reads the committed shapes, so while a gesture
     /// draws a layer near the tag otherwise than moved — reshaped, restacked,
@@ -505,7 +505,7 @@ impl MastikApp {
             let world = self.to_world(p, rect, ppp);
             shapes
                 .iter()
-                .any(|(id, back)| mastik_core::paints_at(res, doc, *id, *back * world))
+                .any(|(id, back)| mastik_core::query::paints_at(res, doc, *id, *back * world))
         })
     }
 
@@ -2038,13 +2038,13 @@ mod frame_menu_door_tests {
         assert_eq!(app.pick_leaf(middle(inst)), Some(inst));
         let child = app.session.doc.get(inst).unwrap().children()[0];
         assert_eq!(
-            mastik_core::group_chain(&app.session.doc, child, None),
+            mastik_core::query::group_chain(&app.session.doc, child, None),
             vec![inst],
             "a click on its child resolves to the instance"
         );
         let main_child = app.session.doc.get(main).unwrap().children()[0];
         assert!(
-            mastik_core::group_chain(&app.session.doc, main_child, None).is_empty(),
+            mastik_core::query::group_chain(&app.session.doc, main_child, None).is_empty(),
             "a main's child stays directly clickable"
         );
     }

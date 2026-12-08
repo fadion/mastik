@@ -16,7 +16,7 @@ use mastik_core::kurbo::{Affine, Point, RoundedRectRadii, Size};
 use mastik_core::motion::{Drive, Pose, Property, Repeat, Start, Timeline, Track, Value, compose};
 use mastik_core::op::{GeometryPatch, Operation};
 use mastik_core::prototype::ScrollAxis;
-use mastik_core::{Effect, Keyed, NodeId, Paint, geometry, keying, local_box};
+use mastik_core::{Effect, Keyed, NodeId, Paint, geometry, keying, query::local_box};
 use rustc_hash::FxHashMap;
 use std::borrow::Cow;
 

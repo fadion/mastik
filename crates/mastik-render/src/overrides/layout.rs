@@ -217,7 +217,7 @@ impl RenderOverrides {
             None => {
                 let kind = placed.kind.clone().or_else(|| self.current_kind(doc, id))?;
                 mastik_core::geometry::local_bounds(&kind, None)
-                    .or_else(|| mastik_core::local_box(doc, res, id))?
+                    .or_else(|| mastik_core::query::local_box(doc, res, id))?
             }
         };
         // The container where this preview draws it: a reorder that resizes a hugging

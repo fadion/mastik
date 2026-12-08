@@ -11565,8 +11565,8 @@ mod mixed_spread_tests {
         doc.apply(&Transaction(ops)).expect("two pictures");
         app.session.adopt_document(doc, None);
         let size_and_centre = |app: &MastikApp, id| {
-            let b =
-                mastik_core::local_box(&app.session.doc, &app.session.resolved, id).expect("a box");
+            let b = mastik_core::query::local_box(&app.session.doc, &app.session.resolved, id)
+                .expect("a box");
             let w = app.session.resolved.world_transform(id).expect("placed");
             (b.size(), w * b.center())
         };
@@ -11625,7 +11625,7 @@ mod mixed_spread_tests {
         // centre, in Crop, with the picture where Fill drew it.
         let drawn = |app: &MastikApp| {
             let n = app.session.doc.get(cut).expect("the layer");
-            let b = mastik_core::local_box(&app.session.doc, &app.session.resolved, cut)
+            let b = mastik_core::query::local_box(&app.session.doc, &app.session.resolved, cut)
                 .expect("a box");
             let mastik_core::Brush::Image(img) = n.paint().fills[0].brush.literal().expect("lit")
             else {
@@ -11920,7 +11920,8 @@ mod slot_decision_tests {
             Some(&placed),
             "framing reset, adjustments kept"
         );
-        let b = mastik_core::local_box(&app.session.doc, &app.session.resolved, id).expect("a box");
+        let b = mastik_core::query::local_box(&app.session.doc, &app.session.resolved, id)
+            .expect("a box");
         let w = app.session.resolved.world_transform(id).expect("placed");
         let world = w.transform_rect_bbox(b);
         assert!(

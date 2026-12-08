@@ -3,7 +3,8 @@
 
 use mastik_core::kurbo::{Affine, Rect, Size};
 use mastik_core::{
-    Document, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction, build, hit_test, io,
+    Document, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction, build, io,
+    query::hit_test,
 };
 
 /// A page holding a group of a 100×100 rect at the origin and a 100×100 slice at
@@ -86,7 +87,7 @@ fn a_slice_lends_its_group_no_bounds() {
         "it still has its own"
     );
     assert_eq!(
-        mastik_core::local_box(&doc, &res, group),
+        mastik_core::query::local_box(&doc, &res, group),
         Some(Rect::new(0.0, 0.0, 100.0, 100.0)),
         "nor to the local box the handles are drawn on"
     );

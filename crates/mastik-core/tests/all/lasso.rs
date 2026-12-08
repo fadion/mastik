@@ -3,7 +3,7 @@
 
 use mastik_core::kurbo::{Affine, Point, Size};
 use mastik_core::{
-    Document, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction, touches_loop,
+    Document, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction, query::touches_loop,
 };
 
 /// A page holding a diagonal line from (40, 30) to (260, 210), a 50×50 square at

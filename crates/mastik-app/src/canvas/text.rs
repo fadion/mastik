@@ -100,7 +100,7 @@ impl MastikApp {
             return;
         };
         // A lock refuses, its group's included; the menu row and `Enter` both arrive here.
-        if mastik_core::is_effectively_locked(&self.session.doc, id) {
+        if mastik_core::query::is_effectively_locked(&self.session.doc, id) {
             self.session
                 .info("This layer is locked — unlock it to edit the text");
             return;

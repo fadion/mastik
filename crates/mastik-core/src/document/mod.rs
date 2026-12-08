@@ -268,7 +268,7 @@ impl Document {
     /// does (through the spatial index), so this arm keeps a mask pasted into a
     /// boolean from making part of it unclickable while changing nothing it draws.
     ///
-    /// The one production caller is [`crate::hit_test`], through `masked_away`.
+    /// The one production caller is [`crate::query::hit_test`], through `masked_away`.
     /// The other readers (`scene::paint_node`, the SVG writer's child loop, the
     /// bounds passes in `resolve`) walk the child list in order and carry the
     /// current mask forward; **fix a disagreement by correcting the forward

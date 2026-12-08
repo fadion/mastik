@@ -2919,7 +2919,10 @@ impl MastikApp {
         let doc = &self.session.doc;
         let ids = self.session.selection.ids();
         if !doc.contains(g)
-            || (!ids.is_empty() && !ids.iter().any(|id| mastik_core::is_within(doc, *id, g)))
+            || (!ids.is_empty()
+                && !ids
+                    .iter()
+                    .any(|id| mastik_core::query::is_within(doc, *id, g)))
         {
             self.entered_group = None;
         }
@@ -2931,7 +2934,7 @@ impl MastikApp {
         self.entered_group = Some(id);
         let inside = at
             .and_then(|p| self.pick_leaf(p))
-            .filter(|leaf| mastik_core::is_within(&self.session.doc, *leaf, id))
+            .filter(|leaf| mastik_core::query::is_within(&self.session.doc, *leaf, id))
             .or_else(|| {
                 self.session
                     .doc
@@ -3427,7 +3430,7 @@ impl MastikApp {
     /// expects. The one funnel for every door. A lock refuses here, in the mode rather
     /// than at a door, since a crop is a resize; a locked group locks its picture.
     pub(crate) fn begin_image_edit(&mut self, id: NodeId) {
-        if mastik_core::is_effectively_locked(&self.session.doc, id) {
+        if mastik_core::query::is_effectively_locked(&self.session.doc, id) {
             self.session
                 .info("This layer is locked — unlock it to edit the picture");
             return;
@@ -12424,7 +12427,7 @@ mod component_verb_tests {
         assert_eq!(app.entered_group, Some(i), "the fixture: entered");
         app.go_to_main();
         let on_main = app.session.selection.single().expect("the main's layer");
-        assert!(mastik_core::is_within(&app.session.doc, on_main, m));
+        assert!(mastik_core::query::is_within(&app.session.doc, on_main, m));
         app.leave_a_scope_the_selection_left();
         assert_eq!(app.entered_group, None, "the scope is left");
         app.entered_group = Some(i);

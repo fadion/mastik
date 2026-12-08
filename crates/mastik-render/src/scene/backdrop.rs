@@ -47,7 +47,7 @@ pub(super) fn ramp_box(
     painted: &Painted<'_>,
 ) -> Option<Rect> {
     geometry::local_bounds(painted.kind, painted.text)
-        .or_else(|| mastik_core::local_box(doc, res, id))
+        .or_else(|| mastik_core::query::local_box(doc, res, id))
 }
 
 /// A closed outline and the transform it is drawn under.

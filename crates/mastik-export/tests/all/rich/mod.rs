@@ -894,7 +894,7 @@ pub fn named(doc: &Document, name: &str) -> NodeId {
 pub fn same_place(f: &Fixture, back: &Document, name: &str) {
     let res = Resolved::rebuild(back);
     let corners = |doc: &Document, res: &Resolved, id: NodeId| {
-        let b = mastik_core::local_box(doc, res, id).expect("a box");
+        let b = mastik_core::query::local_box(doc, res, id).expect("a box");
         let m = res.world_transform(id).expect("placed");
         [(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1)].map(|(x, y)| m * Point::new(x, y))
     };

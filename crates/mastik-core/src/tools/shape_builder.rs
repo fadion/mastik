@@ -70,7 +70,7 @@ fn part(doc: &Document, id: NodeId) -> Part {
     };
     // A mask paints nothing, and a face cut from it would paint its fill and stop
     // clipping the layers above it.
-    if crate::is_effectively_locked(doc, id)
+    if crate::query::is_effectively_locked(doc, id)
         || !doc.shown_through(id)
         || node.mask()
         || node.paint().image_fill().is_some()

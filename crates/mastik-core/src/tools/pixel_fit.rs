@@ -316,7 +316,7 @@ fn fit_layer(place: &Place, id: NodeId, ops: &mut Vec<Operation>, fitted: &mut F
         | NodeKind::Polygon { .. }
         | NodeKind::Star { .. }
         | NodeKind::Spiral { .. } => {
-            let Some(local) = crate::local_box(doc, res, id) else {
+            let Some(local) = crate::query::local_box(doc, res, id) else {
                 return;
             };
             let was = world.transform_rect_bbox(local);

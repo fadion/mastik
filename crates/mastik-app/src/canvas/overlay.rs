@@ -1167,7 +1167,7 @@ impl MastikApp {
                     .session
                     .preview_local_box(id)
                     .zip(self.session.preview_world_transform(id)),
-                false => mastik_core::local_box(doc, res, id).zip(res.world_transform(id)),
+                false => mastik_core::query::local_box(doc, res, id).zip(res.world_transform(id)),
             };
             let Some((bx, world)) = placed else {
                 continue;
@@ -1402,7 +1402,7 @@ impl MastikApp {
     ) -> Option<[egui::Pos2; 4]> {
         let local = match preview {
             true => self.session.preview_local_box(id)?,
-            false => mastik_core::local_box(&self.session.doc, &self.session.resolved, id)?,
+            false => mastik_core::query::local_box(&self.session.doc, &self.session.resolved, id)?,
         };
         let world = match preview {
             true => self.session.preview_world_transform(id)?,
@@ -1616,7 +1616,7 @@ impl MastikApp {
             .selection
             .ids()
             .iter()
-            .any(|id| mastik_core::is_effectively_locked(doc, *id))
+            .any(|id| mastik_core::query::is_effectively_locked(doc, *id))
     }
 
     pub(super) fn draw_canvas(
@@ -3905,8 +3905,8 @@ mod boolean_outline_tests {
              {bend:?}, and traced {pts:?}"
         );
 
-        let rb =
-            mastik_core::local_box(&app.session.doc, &app.session.resolved, a1).expect("a box");
+        let rb = mastik_core::query::local_box(&app.session.doc, &app.session.resolved, a1)
+            .expect("a box");
         let (rlo, rhi) = (corner(rb.x0, rb.y0), corner(rb.x1, rb.y1));
         let (rgot, rshapes, _) = traced(&app, &ctx, a1);
         assert!(

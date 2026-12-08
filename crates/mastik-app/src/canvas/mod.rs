@@ -42,7 +42,7 @@ use mastik_core::peniko::Color;
 use mastik_core::text::TextParts;
 use mastik_core::{
     CharSpans, Document, NodeId, NodeKind, Operation, ParaSpans, Pivot, Resolved, TextEdit,
-    TextRef, Transaction, build, geometry, hit_test,
+    TextRef, Transaction, build, geometry, query::hit_test,
 };
 use mastik_render::gpu::Region;
 use mastik_render::{RenderOverrides, VelloGpuRenderer};
@@ -1681,7 +1681,7 @@ impl MastikApp {
         // A click outside the entered group ends the isolation before the chain
         // is built.
         if let Some(g) = self.entered_group
-            && !mastik_core::is_within(&self.session.doc, leaf, g)
+            && !mastik_core::query::is_within(&self.session.doc, leaf, g)
         {
             self.entered_group = None;
         }
@@ -1691,7 +1691,7 @@ impl MastikApp {
         // `pick_preview`, which must see the old scope.
         if ui.input(|i| i.modifiers.ctrl || i.modifiers.command)
             && let Some(outermost) =
-                mastik_core::group_chain(&self.session.doc, leaf, self.entered_group).first()
+                mastik_core::query::group_chain(&self.session.doc, leaf, self.entered_group).first()
         {
             self.entered_group = Some(*outermost);
         }
@@ -1701,7 +1701,7 @@ impl MastikApp {
     /// [`Self::pick_for_click`] without the side effect, for the hover outline.
     fn pick_preview(&self, leaf: NodeId, ui: &egui::Ui) -> NodeId {
         let (ctrl, alt) = ui.input(|i| (i.modifiers.ctrl || i.modifiers.command, i.modifiers.alt));
-        let chain = mastik_core::group_chain(&self.session.doc, leaf, self.entered_group);
+        let chain = mastik_core::query::group_chain(&self.session.doc, leaf, self.entered_group);
         pick_from_chain(ctrl, alt, &chain, leaf)
     }
 
@@ -1735,12 +1735,12 @@ impl MastikApp {
             self.session.selection.set_one(tpl);
             return;
         }
-        let chain = mastik_core::group_chain(&self.session.doc, leaf, self.entered_group);
+        let chain = mastik_core::query::group_chain(&self.session.doc, leaf, self.entered_group);
         // A chart reached opens its data at the cell behind the clicked mark.
         if chain.is_empty()
             && let Some(chart) = self.session.doc.get(leaf).and_then(|n| n.chart())
         {
-            let key = mastik_core::chart_part_at(
+            let key = mastik_core::query::chart_part_at(
                 &self.session.resolved,
                 &self.session.doc,
                 self.session.page,
@@ -1817,7 +1817,7 @@ impl MastikApp {
         if !pointed {
             return false;
         }
-        if mastik_core::is_effectively_locked(&self.session.doc, id) {
+        if mastik_core::query::is_effectively_locked(&self.session.doc, id) {
             self.session
                 .info("This layer is locked — unlock it to edit its points");
             return true;
@@ -2051,7 +2051,7 @@ impl MastikApp {
             return None;
         };
         // `edited_image`'s lock guard never runs for a drop or paste.
-        if mastik_core::is_effectively_locked(&self.session.doc, id) {
+        if mastik_core::query::is_effectively_locked(&self.session.doc, id) {
             return None;
         }
         if let Some(p) = world {
@@ -2843,7 +2843,7 @@ pub(crate) fn size_badge_marks(doc: &mastik_core::Document, ids: &[NodeId]) -> V
     let mut marks = Vec::new();
     if ids
         .iter()
-        .any(|id| mastik_core::is_effectively_locked(doc, *id))
+        .any(|id| mastik_core::query::is_effectively_locked(doc, *id))
     {
         marks.push(icon::LOCK_SIMPLE_FILL);
     }
@@ -8075,7 +8075,7 @@ mod locked_picture_tests {
             locked: true,
         }]));
         assert!(
-            mastik_core::is_effectively_locked(&app.session.doc, rect),
+            mastik_core::query::is_effectively_locked(&app.session.doc, rect),
             "fixture: the lock is on"
         );
         assert_eq!(

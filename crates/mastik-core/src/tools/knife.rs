@@ -373,7 +373,7 @@ fn subjects(
                 .fold(kurbo::Rect::from_points(*first, *first), |r, p| {
                     r.union_pt(*p)
                 });
-            crate::nodes_in_view(res, page, reach)
+            crate::query::nodes_in_view(res, page, reach)
         }
         false => crate::build::outermost(doc, selection),
     };

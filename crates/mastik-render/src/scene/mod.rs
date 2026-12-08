@@ -1122,7 +1122,7 @@ fn paint_node_pass<P: ScenePainter>(
         // drag would draw the placeholder over the last committed operand positions.
         placeholder: match ov.boolean_path(id) {
             Some(_) => None,
-            None => mastik_core::boolean_placeholder(doc, res, id),
+            None => mastik_core::query::boolean_placeholder(doc, res, id),
         },
         detail: ov.level_of_detail().then(|| stretch(base * world)),
         stroke_device: strokes_snap(kind, ov, id).then(|| (base * world, edges)),

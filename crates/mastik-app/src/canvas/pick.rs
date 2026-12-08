@@ -22,7 +22,7 @@ impl MastikApp {
         let hits = self.hits_at(world);
         match self.leaf_of(&hits) {
             Some(leaf) => {
-                let chain = mastik_core::group_chain(&self.session.doc, leaf, None);
+                let chain = mastik_core::query::group_chain(&self.session.doc, leaf, None);
                 Some(pick_from_chain(false, false, &chain, leaf))
             }
             None => hits
@@ -144,7 +144,7 @@ impl MastikApp {
             // `Selection::set_one` filters nothing; only the name tag takes a locked frame.
             self.is_occupied_frame(*id)
                 && self.shown_visible(*id)
-                && !mastik_core::is_effectively_locked(&self.session.doc, *id)
+                && !mastik_core::query::is_effectively_locked(&self.session.doc, *id)
                 && self.session.resolved.world_bounds(*id).is_some_and(|b| {
                     b.inflate(slop, slop).contains(world)
                         && !b.inflate(-slop, -slop).contains(world)

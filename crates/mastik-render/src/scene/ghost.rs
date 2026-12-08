@@ -4,7 +4,7 @@
 use super::*;
 
 /// The box a ghost's progressive blur is laid on, in its own space: [`ramp_box`]'s
-/// answer for a node `Resolved` has never seen, in `mastik_core::local_box`'s
+/// answer for a node `Resolved` has never seen, in `mastik_core::query::local_box`'s
 /// order. Its geometry's box, a laid group's frame, a boolean's outline's, or the
 /// union of its children's with slices and masks left out and each run a mask
 /// clips cut to the mask's box (an inverted mask cuts nothing).

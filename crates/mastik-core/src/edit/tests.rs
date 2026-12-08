@@ -373,7 +373,7 @@ fn a_shape_rounding_past_the_room_stays_inside_it() {
 #[test]
 fn reshape_box_lands_the_box_where_it_was_asked() {
     let (doc, res, rect) = artboard_with_rect();
-    let frame = crate::local_box(&doc, &res, rect).expect("a box");
+    let frame = crate::query::local_box(&doc, &res, rect).expect("a box");
     let world = res.world_transform(rect).expect("a transform");
     let c = frame.center();
     for to in [
@@ -384,7 +384,7 @@ fn reshape_box_lands_the_box_where_it_was_asked() {
         let mut after = doc.clone();
         after.apply(&tx).expect("the reshape applies");
         let res_after = Resolved::rebuild(&after);
-        let local = crate::local_box(&after, &res_after, rect).expect("a box after");
+        let local = crate::query::local_box(&after, &res_after, rect).expect("a box after");
         let got = res_after
             .world_transform(rect)
             .expect("a transform after")
@@ -440,7 +440,7 @@ fn the_cropped_fill_is_the_first_visible_image() {
 #[test]
 fn a_crop_resize_writes_the_very_box_its_crop_was_computed_against() {
     let (doc, res, rect) = artboard_with_rect();
-    let frame = crate::local_box(&doc, &res, rect).expect("a box");
+    let frame = crate::query::local_box(&doc, &res, rect).expect("a box");
     let world = res.world_transform(rect).expect("a transform");
     let limit = frame.inflate(200.0, 200.0);
 
@@ -469,7 +469,7 @@ fn a_crop_resize_writes_the_very_box_its_crop_was_computed_against() {
         let mut after = doc.clone();
         after.apply(&tx).expect("the resize applies");
         let res_after = Resolved::rebuild(&after);
-        let local = crate::local_box(&after, &res_after, rect).expect("a box after");
+        let local = crate::query::local_box(&after, &res_after, rect).expect("a box after");
         let world_after = res_after.world_transform(rect).expect("a transform after");
         let want = world.transform_rect_bbox(next);
         let got = world_after.transform_rect_bbox(local);
@@ -490,7 +490,7 @@ fn a_crop_resize_writes_the_very_box_its_crop_was_computed_against() {
 #[test]
 fn a_crop_drag_leaves_the_photograph_exactly_where_it_was() {
     let (doc, res, rect) = artboard_with_rect();
-    let frame = crate::local_box(&doc, &res, rect).expect("a box");
+    let frame = crate::query::local_box(&doc, &res, rect).expect("a box");
     let world = res.world_transform(rect).expect("a transform");
     let (w, h) = (400u32, 300u32);
     let img = crate::ImageRef {
@@ -530,7 +530,7 @@ fn a_crop_drag_leaves_the_photograph_exactly_where_it_was() {
         let mut after = doc.clone();
         after.apply(&tx).expect("the resize applies");
         let res_after = Resolved::rebuild(&after);
-        let frame_after = crate::local_box(&after, &res_after, rect).expect("a box after");
+        let frame_after = crate::query::local_box(&after, &res_after, rect).expect("a box after");
         let world_after = res_after.world_transform(rect).expect("a transform after");
         let got = world_after * after_img.framing(frame_after, w, h).transform;
 
@@ -637,7 +637,7 @@ fn group_with_text(sizing: TextSizing) -> (Document, Resolved, NodeId, NodeId) {
 /// to double the box on both axes.
 fn double_group(sizing: TextSizing) -> TextSizing {
     let (mut doc, res, group, text) = group_with_text(sizing);
-    let local = crate::local_box(&doc, &res, group).unwrap();
+    let local = crate::query::local_box(&doc, &res, group).unwrap();
     doc.apply(&resize_group(
         &doc,
         &res,
@@ -723,14 +723,14 @@ fn group_of_two_rects() -> (Document, Resolved, NodeId) {
 #[test]
 fn typing_a_width_on_a_group_resizes_it_from_its_own_top_left() {
     let (mut doc, res, group) = group_of_two_rects();
-    let before = crate::local_box(&doc, &res, group).unwrap();
+    let before = crate::query::local_box(&doc, &res, group).unwrap();
     assert!(
         (before.width() - 150.0).abs() < 1e-9 && (before.height() - 75.0).abs() < 1e-9,
         "the fixture's group measured {before:?} rather than 150 × 75"
     );
     doc.apply(&resize_box_to(&doc, &res, group, Size::new(300.0, 150.0)))
         .unwrap();
-    let after = crate::local_box(&doc, &Resolved::rebuild(&doc), group).unwrap();
+    let after = crate::query::local_box(&doc, &Resolved::rebuild(&doc), group).unwrap();
     assert!(
         (after.width() - 300.0).abs() < 1e-6 && (after.height() - 150.0).abs() < 1e-6,
         "asked for 300 × 150 and the group measured {after:?}"
@@ -749,7 +749,7 @@ fn typing_a_width_on_a_group_resizes_it_from_its_own_top_left() {
 #[test]
 fn dragging_an_auto_labels_left_edge_holds_its_right_edge() {
     let (mut doc, res, _group, text) = group_with_text(TextSizing::Auto);
-    let measured = crate::local_box(&doc, &res, text).unwrap();
+    let measured = crate::query::local_box(&doc, &res, text).unwrap();
     let right = 10.0 + measured.width();
     let tx = resize_to_handle(
         &doc,
@@ -796,7 +796,7 @@ fn dragging_the_top_of_a_trimmed_label_holds_the_bottom_the_handles_drew() {
     }]))
     .unwrap();
     let res = Resolved::rebuild(&doc);
-    let drawn = crate::local_box(&doc, &res, text).unwrap();
+    let drawn = crate::query::local_box(&doc, &res, text).unwrap();
     assert!(
         drawn.min_y() > 0.1,
         "cap-to-baseline trim must inset the box from the origin: {drawn:?}"
@@ -817,7 +817,7 @@ fn dragging_the_top_of_a_trimmed_label_holds_the_bottom_the_handles_drew() {
         panic!("a top drag authors the height");
     };
     let res = Resolved::rebuild(&doc);
-    let after = crate::local_box(&doc, &res, text).unwrap();
+    let after = crate::query::local_box(&doc, &res, text).unwrap();
     let world = res.world_transform(text).unwrap();
     let far = world * Point::new(0.0, after.max_y());
     assert!(
@@ -963,7 +963,7 @@ fn a_rect_flips_past_its_anchor_exactly_as_a_path_does() {
             after.apply(&tx).expect("applies");
             let ra = Resolved::rebuild(&after);
             let world = ra.world_transform(id).expect("a transform");
-            let local = crate::local_box(&after, &ra, id).expect("a box");
+            let local = crate::query::local_box(&after, &ra, id).expect("a box");
             let ink: BezPath = crate::kurbo::Shape::to_path(&local, 0.01);
             let world_box = crate::kurbo::Shape::bounding_box(&(world * ink));
             let mirror = Basis::of(world).orientation.mirror;
@@ -1075,7 +1075,7 @@ fn dragging_a_handle_past_the_opposite_corner_flips_a_path() {
     }]))
     .expect("a path");
     let res = Resolved::rebuild(&doc);
-    let local = crate::local_box(&doc, &res, path).expect("a box");
+    let local = crate::query::local_box(&doc, &res, path).expect("a box");
 
     let tx = resize_geometry(
         &doc,
@@ -1277,7 +1277,7 @@ fn a_lone_line_and_path_scale_from_a_handle() {
     let res = Resolved::rebuild(&doc);
     let opts = Resize::default();
 
-    let local = crate::local_box(&doc, &res, line).expect("a line has a box");
+    let local = crate::query::local_box(&doc, &res, line).expect("a line has a box");
     let tx = resize_geometry(
         &doc,
         &res,
@@ -1298,7 +1298,7 @@ fn a_lone_line_and_path_scale_from_a_handle() {
         "the endpoint follows the handle: {end:?}"
     );
 
-    let local = crate::local_box(&doc, &res, path).expect("a path has a box");
+    let local = crate::query::local_box(&doc, &res, path).expect("a path has a box");
     assert_eq!(
         (local.x0, local.x1),
         (10.0, 30.0),
@@ -1393,7 +1393,7 @@ fn resizing_a_group_scales_its_children_and_their_spacing() {
     ]))
     .unwrap();
     let res = Resolved::rebuild(&doc);
-    let local = crate::local_box(&doc, &res, g).unwrap();
+    let local = crate::query::local_box(&doc, &res, g).unwrap();
     assert_eq!((local.width(), local.height()), (100.0, 20.0));
 
     doc.apply(&resize_group(
@@ -1422,7 +1422,7 @@ fn resizing_a_group_scales_its_children_and_their_spacing() {
             "child at {origin:?}, want x {want_x}"
         );
     }
-    let after = crate::local_box(&doc, &res, g).unwrap();
+    let after = crate::query::local_box(&doc, &res, g).unwrap();
     assert!((after.width() - 200.0).abs() < 1e-9, "{after:?}");
 }
 
@@ -1470,7 +1470,7 @@ fn resizing_a_group_leaves_the_groups_own_transform_alone() {
     .unwrap();
     let res = Resolved::rebuild(&doc);
     let before = doc.get(g).unwrap().transform().as_coeffs();
-    let local = crate::local_box(&doc, &res, g).unwrap();
+    let local = crate::query::local_box(&doc, &res, g).unwrap();
 
     doc.apply(&resize_group(
         &doc,
@@ -1664,7 +1664,7 @@ fn alt_and_shift_on_a_side_handle_centre_the_followed_axis_for_a_path_too() {
     .expect("a path");
     let res = Resolved::rebuild(&doc);
 
-    let before = crate::local_box(&doc, &res, path).expect("a box");
+    let before = crate::query::local_box(&doc, &res, path).expect("a box");
     assert_eq!(before, Rect::new(0.0, 0.0, 100.0, 50.0));
 
     let tx = resize_layer(
@@ -1818,7 +1818,7 @@ fn resizing_auto_text_from_a_corner_converts_it_to_a_fixed_box() {
 #[test]
 fn dragging_a_side_of_auto_text_gives_auto_height() {
     let (doc, res, t) = artboard_with_text(TextSizing::Auto);
-    let ink = crate::local_box(&doc, &res, t).unwrap().width();
+    let ink = crate::query::local_box(&doc, &res, t).unwrap().width();
     for (handle, p, wanted) in [
         (Handle::Right, Point::new(80.0, 40.0), 80.0),
         (Handle::Left, Point::new(-30.0, 40.0), ink + 30.0),
@@ -1887,7 +1887,7 @@ fn dragging_railed_text_scales_its_rail() {
     }]))
     .unwrap();
     let res = Resolved::rebuild(&doc);
-    let before = crate::local_box(&doc, &res, t).expect("a railed box");
+    let before = crate::query::local_box(&doc, &res, t).expect("a railed box");
     let rail_before = rail_box(&doc, t);
     assert!(
         before.width() > 1.0,
@@ -1908,7 +1908,7 @@ fn dragging_railed_text_scales_its_rail() {
     );
     doc.apply(&tx).unwrap();
     let res = Resolved::rebuild(&doc);
-    let after = crate::local_box(&doc, &res, t).expect("a railed box");
+    let after = crate::query::local_box(&doc, &res, t).expect("a railed box");
     let rail_after = rail_box(&doc, t);
 
     assert!(
@@ -1961,7 +1961,7 @@ fn every_handle_holds_its_own_corner_on_a_rail() {
         }]))
         .unwrap();
         let res = Resolved::rebuild(&doc);
-        let before = crate::local_box(&doc, &res, t).expect("a railed box");
+        let before = crate::query::local_box(&doc, &res, t).expect("a railed box");
 
         let (w, h) = (before.width() * 0.25, before.height() * 0.25);
         let (hx, hy) = handle.anchored(before.width(), before.height());
@@ -1988,7 +1988,7 @@ fn every_handle_holds_its_own_corner_on_a_rail() {
         );
         doc.apply(&tx).unwrap();
         let res = Resolved::rebuild(&doc);
-        let after = crate::local_box(&doc, &res, t).expect("a railed box");
+        let after = crate::query::local_box(&doc, &res, t).expect("a railed box");
 
         // The fixture must have shrunk, or "did not move" is vacuous.
         assert!(
@@ -2032,7 +2032,7 @@ fn the_scale_tool_on_a_rail_holds_the_corner_the_select_tool_holds() {
 
     let run = |scaling: Scaling| {
         let (mut doc, res, t) = railed();
-        let before = crate::local_box(&doc, &res, t).expect("a railed box");
+        let before = crate::query::local_box(&doc, &res, t).expect("a railed box");
         let target = Point::new(
             before.x0 + before.width() * 2.0,
             before.y0 + before.height() * 2.0,
@@ -2050,7 +2050,7 @@ fn the_scale_tool_on_a_rail_holds_the_corner_the_select_tool_holds() {
         );
         doc.apply(&tx).unwrap();
         let res = Resolved::rebuild(&doc);
-        let after = crate::local_box(&doc, &res, t).expect("a railed box");
+        let after = crate::query::local_box(&doc, &res, t).expect("a railed box");
         (before, after)
     };
 
@@ -2124,9 +2124,9 @@ fn resizing_a_group_carries_a_railed_text_with_it() {
     .expect("group a railed text with a rect");
 
     let res = Resolved::rebuild(&doc);
-    let g0 = crate::local_box(&doc, &res, group).expect("the group has a box");
-    let t0 = crate::local_box(&doc, &res, t).expect("the text has a box");
-    let r0 = crate::local_box(&doc, &res, rect).expect("the rect has a box");
+    let g0 = crate::query::local_box(&doc, &res, group).expect("the group has a box");
+    let t0 = crate::query::local_box(&doc, &res, t).expect("the text has a box");
+    let r0 = crate::query::local_box(&doc, &res, rect).expect("the rect has a box");
 
     let world = res.world_transform(group).expect("world");
     let target = world * Point::new(g0.x0 + g0.width() * 2.0, g0.y0 + g0.height() * 2.0);
@@ -2141,8 +2141,8 @@ fn resizing_a_group_carries_a_railed_text_with_it() {
     );
     doc.apply(&tx).expect("the group resize applies");
     let res = Resolved::rebuild(&doc);
-    let t1 = crate::local_box(&doc, &res, t).expect("still a box");
-    let r1 = crate::local_box(&doc, &res, rect).expect("still a box");
+    let t1 = crate::query::local_box(&doc, &res, t).expect("still a box");
+    let r1 = crate::query::local_box(&doc, &res, rect).expect("still a box");
 
     assert!(
         (r1.width() - r0.width() * 2.0).abs() < 0.5,
@@ -4195,7 +4195,7 @@ fn scaling_a_path_takes_its_anchor_radii() {
         }]))
         .expect("a path");
         let res = Resolved::rebuild(&doc);
-        let local = crate::local_box(&doc, &res, path).expect("a box");
+        let local = crate::query::local_box(&doc, &res, path).expect("a box");
         let tx = resize_geometry(
             &doc,
             &res,
@@ -4358,7 +4358,7 @@ fn scaling_a_group_scales_its_childrens_strokes_too() {
     }]))
     .unwrap();
     let res = Resolved::rebuild(&doc);
-    let local = crate::local_box(&doc, &res, group).expect("group box");
+    let local = crate::query::local_box(&doc, &res, group).expect("group box");
 
     doc.apply(&resize_group(
         &doc,
@@ -4447,7 +4447,7 @@ fn a_frame_in_a_scaled_group_takes_its_contents_with_it_and_a_resize_does_not() 
         ]))
         .expect("a frame may sit in a group");
         let res = Resolved::rebuild(&doc);
-        let local = crate::local_box(&doc, &res, group).expect("group box");
+        let local = crate::query::local_box(&doc, &res, group).expect("group box");
         assert_eq!(local, Rect::new(0.0, 0.0, 100.0, 50.0), "the fixture");
 
         doc.apply(&resize_group(
@@ -4676,7 +4676,7 @@ fn a_pinned_child_of_a_flex_group_scaled_with_it_stays_pinned_to_the_scaled_box(
 #[test]
 fn scaling_auto_sized_text_moves_its_type_size_but_not_its_sizing_mode() {
     let (mut doc, res, group, text) = group_with_auto_text();
-    let local = crate::local_box(&doc, &res, group).expect("group box");
+    let local = crate::query::local_box(&doc, &res, group).expect("group box");
     doc.apply(&resize_group(
         &doc,
         &res,
@@ -4743,7 +4743,7 @@ fn scaling_a_text_keeps_its_bound_size() {
         crate::build::bind_text_ops(&doc, text, crate::variable::text_vars_at(TEXT_SIZE, var));
     doc.apply(&Transaction(bind)).unwrap();
     let res = Resolved::rebuild(&doc);
-    let local = crate::local_box(&doc, &res, group).expect("group box");
+    let local = crate::query::local_box(&doc, &res, group).expect("group box");
     let tx = resize_group(
         &doc,
         &res,

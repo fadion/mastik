@@ -1637,7 +1637,7 @@ pub fn local_bounds(kind: &NodeKind, text: Option<&TextLayout>) -> Option<Rect> 
 /// The point a node's transforms pivot about, in the node's own local space.
 ///
 /// `local` is the node's geometry box — [`local_bounds`] for a shape, the union
-/// of its children for a container ([`crate::local_box`]). An unset pivot is that
+/// of its children for a container ([`crate::query::local_box`]). An unset pivot is that
 /// box's centre.
 pub fn pivot_point(pivot: Option<Pivot>, local: Rect) -> Point {
     match pivot {

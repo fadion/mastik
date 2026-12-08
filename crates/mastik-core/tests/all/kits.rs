@@ -12,8 +12,8 @@ use mastik_core::kurbo::{Affine, Point, RoundedRectRadii, Size};
 use mastik_core::meta::{DocumentMeta, KitMark};
 use mastik_core::variant::{VariantProp, VariantSet};
 use mastik_core::{
-    Document, IdSource, NodeId, NodeKind, OpError, Operation, Placement, Resolved, Transaction,
-    hit_test, io,
+    Document, IdSource, NodeId, NodeKind, OpError, Operation, Placement, Resolved, Transaction, io,
+    query::hit_test,
 };
 
 const L_ID: &str = "5eed0000000000000000000000000001";

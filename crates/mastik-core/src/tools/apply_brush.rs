@@ -264,7 +264,7 @@ pub fn path_refusal(doc: &Document, res: &Resolved, path: NodeId, bake: bool) ->
     if !outlined(node.kind()) {
         return Some(Refusal::Count);
     }
-    if crate::is_effectively_locked(doc, path) {
+    if crate::query::is_effectively_locked(doc, path) {
         return Some(Refusal::Locked);
     }
     let e = crate::query::enclosure(doc, path);

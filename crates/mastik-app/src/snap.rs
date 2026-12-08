@@ -1109,7 +1109,7 @@ fn nearest_of(moving: &[f64], target: [f64; 3]) -> f64 {
 /// Only the gesture's own subtree is excluded: its bounds move with the pointer,
 /// so a match is guaranteed and means nothing. The container chain stays, so a
 /// shape snaps to the edges of its own frame (groups are not in the spatial index,
-/// see [`mastik_core::nodes_in_view`]; an artboard's rect is its declared size).
+/// see [`mastik_core::query::nodes_in_view`]; an artboard's rect is its declared size).
 pub fn targets(
     doc: &Document,
     res: &Resolved,
@@ -1119,7 +1119,7 @@ pub fn targets(
     limit: usize,
 ) -> Vec<Rect> {
     let mut out = Vec::new();
-    for id in mastik_core::nodes_in_view(res, page, view) {
+    for id in mastik_core::query::nodes_in_view(res, page, view) {
         if moving.contains(&id) || is_inside_any(doc, id, moving) {
             continue;
         }
@@ -1154,11 +1154,12 @@ pub fn beyond(
     const FAR: f64 = 1e12;
     let row = Rect::new(-FAR, around.min_y(), FAR, around.max_y());
     let column = Rect::new(around.min_x(), -FAR, around.max_x(), FAR);
-    let in_view: std::collections::HashSet<NodeId> = mastik_core::nodes_in_view(res, page, view)
-        .into_iter()
-        .collect();
-    let mut ids = mastik_core::nodes_in_view(res, page, row);
-    ids.extend(mastik_core::nodes_in_view(res, page, column));
+    let in_view: std::collections::HashSet<NodeId> =
+        mastik_core::query::nodes_in_view(res, page, view)
+            .into_iter()
+            .collect();
+    let mut ids = mastik_core::query::nodes_in_view(res, page, row);
+    ids.extend(mastik_core::query::nodes_in_view(res, page, column));
     ids.sort_unstable();
     ids.dedup();
     let mut out: Vec<Rect> = ids

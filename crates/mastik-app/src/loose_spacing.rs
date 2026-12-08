@@ -105,7 +105,7 @@ impl MastikApp {
         for id in &ids {
             let node = doc.get(*id)?;
             if node.parent() != Some(parent)
-                || mastik_core::is_effectively_locked(doc, *id)
+                || mastik_core::query::is_effectively_locked(doc, *id)
                 || !self.shown_visible(*id)
             {
                 return None;

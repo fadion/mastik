@@ -131,7 +131,7 @@ pub fn crop_shaped(frame: Rect, limit: Rect, aspect: f64) -> Option<Rect> {
 pub fn reshape_box(doc: &Document, res: &Resolved, id: NodeId, to: Rect) -> Transaction {
     let (Some(node), Some(from), Some(world)) = (
         doc.get(id),
-        crate::local_box(doc, res, id),
+        crate::query::local_box(doc, res, id),
         res.world_transform(id),
     ) else {
         return Transaction::default();
