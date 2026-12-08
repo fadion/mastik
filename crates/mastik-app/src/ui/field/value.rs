@@ -1,0 +1,2087 @@
+use super::*;
+
+/// How far a value field's number travels per point of pointer movement,
+/// as a multiple of the rate the field asks for.
+///
+/// The one number to turn when scrubbing feels wrong.
+pub const SCRUB_SCALE: f64 = 0.5;
+
+/// A field's drag speed: the rate it asks for, at the current [`SCRUB_SCALE`].
+pub fn scrub(base: f64) -> f64 {
+    base * SCRUB_SCALE
+}
+
+/// The largest magnitude any [`Scrub`] field reaches, typed or dragged: the
+/// document's own geometry limit, so a field never offers a number the model
+/// would clamp.
+pub const FIELD_LIMIT: f64 = mastik_core::build::GEOMETRY_LIMIT;
+
+/// How a [`value_field`] behaves under the hand.
+///
+/// The speed and the rounding rule travel together: [`value_field`] needs the
+/// speed for a drag on the prefix and the rule to round the result.
+#[derive(Clone, Debug)]
+pub struct Scrub {
+    speed: f64,
+    /// Decimal places a drag settles to. Typing is never rounded. Stated rather
+    /// than inferred so a `DragValue`'s own drag and the prefix strip's agree.
+    decimals: u32,
+    range: std::ops::RangeInclusive<f64>,
+}
+
+impl Scrub {
+    /// Whole units under the hand, any number within [`FIELD_LIMIT`] from the
+    /// keyboard.
+    ///
+    /// The default for anything in the document's own units. Rounding is keyed on
+    /// the drag, never on focus, which would round a typed 1.5 away on blur.
+    pub fn whole(base: f64) -> Self {
+        Self {
+            speed: scrub(base),
+            decimals: 0,
+            range: -FIELD_LIMIT..=FIELD_LIMIT,
+        }
+    }
+
+    /// `decimals` places under the hand, for numbers where a fraction is the point
+    /// (a line-height multiplier). Typing is still unrestricted.
+    pub fn fine(base: f64, decimals: u32) -> Self {
+        Self {
+            decimals,
+            ..Self::whole(base)
+        }
+    }
+
+    /// Clamp the value to `range`, both while dragging and when typed, and never
+    /// past [`FIELD_LIMIT`] (`0..=f64::MAX` means "not negative").
+    ///
+    /// An inverted range is swapped, as `DragValue` does, because `f64::clamp`
+    /// panics on `min > max`. A NaN bound falls back to the field limit, since
+    /// `f64::min` would pin the field to one number.
+    pub fn range(mut self, range: std::ops::RangeInclusive<f64>) -> Self {
+        let (a, b) = (*range.start(), *range.end());
+        let limit = |v: f64| v.clamp(-FIELD_LIMIT, FIELD_LIMIT);
+        self.range = if a.is_nan() || b.is_nan() {
+            -FIELD_LIMIT..=FIELD_LIMIT
+        } else {
+            limit(a.min(b))..=limit(a.max(b))
+        };
+        self
+    }
+
+    /// `v` as this rule would leave it after a drag.
+    fn settle(&self, v: f64) -> f64 {
+        let scale = 10_f64.powi(self.decimals as i32);
+        ((v * scale).round() / scale).clamp(*self.range.start(), *self.range.end())
+    }
+}
+
+/// Format a field's number at most `decimals` places, trailing zeros trimmed, so
+/// `160` stays `160` while `411.672736…` reads `411.67`. For
+/// `DragValue::custom_formatter`: it would otherwise derive its precision from the
+/// drag speed, fifteen places on a cursor wrap's zero-speed pass.
+pub fn number(decimals: usize) -> impl Fn(f64, std::ops::RangeInclusive<usize>) -> String {
+    move |v, _| {
+        let s = format!("{v:.decimals$}");
+        let Some(trimmed) = s.contains('.').then(|| {
+            let t = s.trim_end_matches('0');
+            t.strip_suffix('.').unwrap_or(t)
+        }) else {
+            return s;
+        };
+        // A value rounded to zero from below formats as `-0`.
+        match trimmed {
+            "-0" => "0".to_owned(),
+            t => t.to_owned(),
+        }
+    }
+}
+
+// --- infinite scrub (cursor wrapping) --------------------------------------
+
+/// How close to the window's edge the pointer gets before a scrub wraps it to the
+/// other side: wide enough that a fast hand cannot clear it between two frames.
+pub(in crate::ui) const WRAP_EDGE: f32 = 24.0;
+
+/// How many passes a requested teleport is waited for before giving up.
+///
+/// A platform that refuses `set_cursor_position` reports nothing back, so without
+/// a deadline one unanswered request would block every later wrap.
+pub(in crate::ui) const WRAP_GIVE_UP: u64 = 20;
+
+/// Where the state for [`wrap_scrub`] lives. One slot, because only one field can be
+/// dragged at a time.
+fn wrap_id() -> egui::Id {
+    egui::Id::unique("scrub-wrap")
+}
+
+/// A teleport that has been asked for and not yet seen to land.
+#[derive(Clone, Copy)]
+struct Wrap {
+    /// The pass it was requested on, for [`WRAP_GIVE_UP`].
+    asked_on: u64,
+    /// How far the pointer was asked to jump, in points along x.
+    distance: f32,
+}
+
+/// The teleport in flight, if one has been asked for.
+fn wrap_pending(ctx: &egui::Context) -> Option<Wrap> {
+    ctx.data(|d| d.get_temp(wrap_id()))
+}
+
+/// Whether this pass's pointer delta is a teleport landing rather than the hand moving.
+///
+/// A teleport is one enormous flick of `drag_delta`, spent on a zero speed
+/// ([`scrub_speed_for`]). Recognised by size, not timing: the OS posts the move
+/// several passes late.
+fn wrap_landed(ctx: &egui::Context, pending: Wrap) -> bool {
+    let dx = ctx.input(|i| i.pointer.delta().x);
+    dx.abs() >= pending.distance * 0.5
+}
+
+/// [`scrub_speed_for`] as a bare number, for the prefix strip. A pure read:
+/// clearing the pending wrap is left to [`wrap_scrub`].
+fn scrub_speed_for_value(ctx: &egui::Context, speed: f64) -> f64 {
+    match wrap_pending(ctx) {
+        Some(p) if wrap_landed(ctx, p) => 0.0,
+        _ => speed,
+    }
+}
+
+/// The `DragValue` with its speed zeroed on the pass a teleport landed on.
+pub(in crate::ui) fn scrub_speed_for<'a>(
+    ctx: &egui::Context,
+    value: egui::DragValue<'a>,
+) -> egui::DragValue<'a> {
+    match wrap_pending(ctx) {
+        Some(p) if wrap_landed(ctx, p) => {
+            // Zero rather than skipping the widget, so the gesture survives.
+            value.speed(0.0)
+        }
+        _ => value,
+    }
+}
+
+/// Puts the two-way resize cursor back over a scrubbed `DragValue` that is not
+/// being typed into. egui picks a one-way cursor at either end of the range,
+/// which macOS draws as a single arrow (Windows draws both alike), so a field at
+/// its limit would point differently from its own prefix strip.
+pub(in crate::ui) fn scrub_cursor(resp: &egui::Response) {
+    if !resp.ctx.memory(|m| m.has_focus(resp.id)) && (resp.hovered() || resp.dragged()) {
+        resp.ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+    }
+}
+
+/// Apply a prefix strip's drag to `value`, as `DragValue` does its own: the
+/// unrounded value carries across the gesture and only what is shown is settled.
+///
+/// Settling each pass's delta on its own would drop a slow field's slivers: at
+/// 0.05 a point, a hand moving under ten points a frame never reaches a whole unit.
+fn scrub_strip(ctx: &egui::Context, strip: &egui::Response, scrub: &Scrub, value: &mut f64) {
+    let id = strip.id.with("precise");
+    // Only while it still settles to the shown value, so a value changed from
+    // elsewhere mid-gesture restarts the count from what is there.
+    let carried = match strip.drag_started() {
+        true => None,
+        false => ctx
+            .data(|d| d.get_temp::<f64>(id))
+            .filter(|p| scrub.settle(*p) == *value),
+    };
+    let speed = scrub_speed_for_value(ctx, scrub.speed);
+    // Clamped, so travel past a bound is not owed back before the value moves.
+    let precise = (carried.unwrap_or(*value) + f64::from(strip.drag_delta().x) * speed)
+        .clamp(*scrub.range.start(), *scrub.range.end());
+    ctx.data_mut(|d| d.insert_temp(id, precise));
+    *value = scrub.settle(precise);
+}
+
+/// Teleport the pointer to the far side of the window if a live scrub has run it into
+/// an edge, so the drag can carry on indefinitely.
+///
+/// The x axis only, though `DragValue` also scrubs vertically: a field near the
+/// window's top would start every drag inside the trigger and teleport at once.
+pub(in crate::ui) fn wrap_scrub(ctx: &egui::Context) {
+    let pass = ctx.cumulative_pass_nr();
+    // A request in flight blocks new ones, or the wrap would bounce between edges.
+    if let Some(p) = wrap_pending(ctx) {
+        if !wrap_landed(ctx, p) && pass <= p.asked_on + WRAP_GIVE_UP {
+            return; // still waiting
+        }
+        ctx.data_mut(|d| d.remove::<Wrap>(wrap_id()));
+    }
+    let Some(p) = ctx.input(|i| i.pointer.latest_pos()) else {
+        return;
+    };
+    // The viewport, not `content_rect`: a cursor position is window-relative.
+    let screen = ctx.viewport_rect();
+    // Land one band inside the opposite trigger band so it does not wrap back.
+    let inset = WRAP_EDGE * 2.0;
+    // A window too narrow for two bands and a gap has nowhere to wrap to.
+    if screen.width() < inset * 3.0 {
+        return;
+    }
+    let x = if p.x <= screen.left() + WRAP_EDGE {
+        screen.right() - inset
+    } else if p.x >= screen.right() - WRAP_EDGE {
+        screen.left() + inset
+    } else {
+        return;
+    };
+    let to = egui::pos2(x, p.y);
+    ctx.send_viewport_cmd(egui::ViewportCommand::CursorPosition(to));
+    // Read before the `data_mut`, never inside it: nested context accessors deadlock.
+    let pending = Wrap {
+        asked_on: pass,
+        distance: (to.x - p.x).abs(),
+    };
+    ctx.data_mut(|d| d.insert_temp(wrap_id(), pending));
+    // The teleport arrives as an event, which wakes egui only if a repaint is asked for.
+    ctx.request_repaint();
+}
+
+/// What a [`value_field`] puts in front of its number.
+///
+/// A word (`X`, `LH`) or an icon glyph, both in the same 38%-of-text grey. One
+/// enum so a call site cannot pick the wrong size or grey.
+#[derive(Clone, Copy)]
+pub enum Prefix {
+    /// A symbol or an abbreviation in capitals — `X`, `W`, `LH`, `#` — at
+    /// [`PREFIX_PT`]. Nothing with a lowercase letter: that is a word, a `Label`.
+    Text(&'static str),
+    /// An icon glyph.
+    Icon(&'static str),
+    /// A word — `Amount`, `Delay`, `flex-grow` — at the unit's size rather than
+    /// [`PREFIX_PT`], so a whole word does not take the number's width.
+    Label(&'static str),
+}
+
+/// Type size of a [`Prefix::Text`].
+///
+/// 13: at 10.5 a capital inks 8pt tall against an icon
+/// glyph's 11; 13 inks 10pt, and matching fully would out-shout the value.
+pub(in crate::ui) const PREFIX_PT: f32 = 13.0;
+/// Type size of a [`Prefix::Icon`].
+pub(in crate::ui) const PREFIX_ICON_PT: f32 = 15.0;
+/// Space between a prefix and the number it labels.
+pub(in crate::ui) const PREFIX_GAP: f32 = GLYPH_TEXT_GAP;
+/// How far past its own text a clickable [`Suffix`]'s hit box reaches on each side.
+const SUFFIX_HIT_PAD: f32 = 4.0;
+/// Type size of the unit itself, smaller than [`PREFIX_PT`] on purpose: it sits
+/// alone at the far end of a field and must not compete with the number.
+pub(in crate::ui) const SUFFIX_PT: f32 = SMALL_PT;
+/// How far the chip hangs past the field's content box into its own padding, so
+/// the chip finishes inside the hairline and belongs to the field.
+const SUFFIX_BLEED: f32 = 4.0;
+/// The room a unit leaves its number before it is cut short with an ellipsis:
+/// four digits at the field's type size.
+const UNIT_DIGITS_MIN: f32 = 28.0;
+
+/// The width a field reserves for its prefix's run `lead` and the gap after it;
+/// none for a bare field (`Prefix::Text("")`), whose number then sits as far in
+/// as it does from the right. Rounded so the reserved space and the paint point
+/// are one number.
+fn prefix_inset(lead: &egui::Galley) -> f32 {
+    match lead.size().x > 0.0 {
+        true => (lead.size().x + PREFIX_GAP).round(),
+        false => 0.0,
+    }
+}
+
+/// [`value_field`]'s prefix strip for a field drawn in another face (a bound
+/// field's chip, its retype buffer, the *Mixed* capsule), reserved as
+/// [`value_field`] reserves it, with the row's item spacing zeroed after it.
+/// Senses nothing; answers the strip and the prefix's run for the caller to paint,
+/// through [`paint_prefix`] at rest.
+pub fn prefix_strip(
+    ui: &mut egui::Ui,
+    prefix: Prefix,
+) -> (egui::Rect, std::sync::Arc<egui::Galley>) {
+    let lead = prefix.galley(ui);
+    let inset = prefix_inset(&lead);
+    let (strip, _) = ui.allocate_exact_size(
+        egui::vec2(inset, CONTROL_H - FIELD_BORDER_H),
+        egui::Sense::hover(),
+    );
+    ui.spacing_mut().item_spacing.x = 0.0;
+    (strip, lead)
+}
+
+/// A [`prefix_strip`]'s prefix in `ink`, where [`value_field`] paints its own:
+/// at the strip's left, centred down it.
+pub fn paint_prefix(
+    painter: &egui::Painter,
+    strip: egui::Rect,
+    lead: std::sync::Arc<egui::Galley>,
+    ink: egui::Color32,
+) -> egui::Pos2 {
+    let at = egui::pos2(strip.left(), prefix_top(&lead, strip.center().y));
+    painter.galley(at, lead, ink);
+    at
+}
+
+/// The top of a prefix's run, centred down a field whose middle is `centre_y`.
+/// Every icon is drawn centred in its em box, so no glyph needs its own nudge.
+fn prefix_top(lead: &egui::Galley, centre_y: f32) -> f32 {
+    centre_y - lead.size().y / 2.0
+}
+
+impl Prefix {
+    /// The prefix as styled text: the 38% grey, with size and family per variant.
+    fn rich_text(self) -> egui::RichText {
+        match self {
+            Prefix::Text(t) => egui::RichText::new(t)
+                .size(PREFIX_PT)
+                .color(theme::text::faint()),
+            Prefix::Icon(g) => theme::icon_text(g, PREFIX_ICON_PT, theme::text::faint()),
+            Prefix::Label(t) => egui::RichText::new(t)
+                .size(SUFFIX_PT)
+                .color(theme::text::faint()),
+        }
+    }
+
+    /// The prefix as a laid-out run, so [`value_field`] can reserve its width
+    /// before the number and paint it back afterwards.
+    fn galley(self, ui: &egui::Ui) -> std::sync::Arc<egui::Galley> {
+        egui::WidgetText::from(self.rich_text()).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        )
+    }
+}
+
+/// A numeric field with a dimmed prefix: a 28pt recessed row holding
+/// a small label or glyph and the value beside it. The prefix is painted by hand
+/// because `DragValue::prefix` renders it in the number's colour and font.
+///
+/// The whole row scrubs, the prefix included: the strip is outside the
+/// `DragValue`'s box, so a second claimant senses the drag there, which is why
+/// this function owns the number (`&mut`, [`Scrub`]). Focus is drawn on the row,
+/// since a focused `TextEdit` frames itself, nesting a box in a box.
+pub fn value_field<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    prefix: Prefix,
+    value: &mut N,
+    scrub: Scrub,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> egui::Response {
+    value_field_suffixed(ui, size, prefix, None, value, scrub, build).0
+}
+
+/// A unit written at the right-hand end of a value field, in the prefix's grey.
+///
+/// Its own widget, not `DragValue::suffix`, which sits in the number's text run
+/// and can be neither dimmed nor clicked.
+#[derive(Clone, Copy)]
+pub struct Suffix<'a> {
+    pub text: &'a str,
+    /// Whether clicking it means something. A clickable suffix gets a hover
+    /// tooltip and lights under the pointer; an inert one is a label.
+    pub clickable: bool,
+    pub tooltip: &'a str,
+}
+
+/// [`value_field`] with a unit at the right-hand end.
+///
+/// The second return value is whether the suffix was clicked. That converts the
+/// value rather than editing it, so a caller commits it directly, not through the
+/// drag valve.
+pub fn value_field_suffixed<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    prefix: Prefix,
+    suffix: Option<Suffix<'_>>,
+    value: &mut N,
+    scrub: Scrub,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> (egui::Response, bool) {
+    let (resp, unit) = value_field_unit(ui, size, prefix, suffix, value, scrub, build);
+    (resp, unit.is_some_and(|u| u.clicked()))
+}
+
+/// [`value_field_suffixed`], handing back the clickable unit's own response rather
+/// than whether it was clicked — `None` when there is no unit or it is inert.
+///
+/// For a caller that opens something from the unit: a popup anchored on the
+/// field's response would open at the far end of the field.
+pub fn value_field_unit<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    prefix: Prefix,
+    suffix: Option<Suffix<'_>>,
+    value: &mut N,
+    scrub: Scrub,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> (egui::Response, Option<egui::Response>) {
+    let (resp, unit, _) =
+        value_field_unit_marked(ui, size, prefix, suffix, None, value, scrub, build);
+    (resp, unit)
+}
+
+/// [`value_field_unit`] with an override mark ([`FieldMark`]), or without one when
+/// `mark` is `None`; the third return value is whether the mark's ↺ was clicked.
+#[allow(clippy::too_many_arguments)]
+pub fn value_field_unit_marked<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    prefix: Prefix,
+    suffix: Option<Suffix<'_>>,
+    mark: Option<FieldMark<'_>>,
+    value: &mut N,
+    scrub: Scrub,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> (egui::Response, Option<egui::Response>, bool) {
+    let mut v = value.to_f64();
+    let (resp, unit, act) = value_field_f64_marked(
+        ui, size, prefix, suffix, None, mark, None, &mut v, scrub, build,
+    );
+    let reset = act.reset;
+    // Only on a real change, so an `f32` field keeps no round-trip error.
+    if v != value.to_f64() {
+        *value = N::from_f64(v);
+    }
+    (resp, unit, reset)
+}
+
+/// A field's key state in Motion mode, drawn at the field's far end in place of a
+/// `px` unit ([`KEY_TAKES_UNIT`]) and hidden while the number is typed into. The
+/// prefix keeps its label, its scrub and an override's ↺. On a keyable field the
+/// unit is inert, a label: what it would open is not for Motion mode.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum KeyMark<'a> {
+    /// Keyable, with no track: a hollow diamond on hover.
+    Free,
+    /// Keyed: the field washed in the accent and its diamond always shown, filled
+    /// while a key sits at the playhead.
+    Keyed { at_key: bool },
+    /// Not keyable: no diamond, and the prefix's tooltip says why.
+    Refused(&'a str),
+}
+
+/// What a [`value_field_keyed`]'s prefix and key were asked to do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SlotAct {
+    /// The override's ↺: its click, or the right-click menu's reset.
+    pub reset: bool,
+    /// The key: add one at the playhead, or remove the one there.
+    pub key: bool,
+}
+
+/// The unit a keyable field's key takes the place of in Motion mode: `px`, which
+/// a length has unless it says otherwise, so the number reads the same without
+/// it. Any other unit stays, beside the key.
+pub const KEY_TAKES_UNIT: &str = "px";
+
+/// Width of a value field's key button: the timeline row's key's, so the two
+/// diamonds match.
+const KEY_SLOT_W: f32 = 18.0;
+
+/// A field's key diamond, from its centre to each point: the timeline row's.
+const KEY_R: f32 = 4.0;
+
+/// Draws `f` with every control under it refusing a key for `why`, while `why`
+/// is given (Motion mode, over a card no track can reach): a value field shows
+/// [`KeyMark::Refused`], and a dropdown, segmented row, button or switch adds
+/// *Not keyable: …* under its own tooltip. `None` draws `f` as it is.
+pub fn refusing<R>(
+    ui: &mut egui::Ui,
+    why: Option<&'static str>,
+    f: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let Some(why) = why else {
+        return f(ui);
+    };
+    let id = refused_id();
+    let before = refused(ui);
+    ui.ctx().data_mut(|d| d.insert_temp(id, Some(why)));
+    let out = f(ui);
+    ui.ctx().data_mut(|d| d.insert_temp(id, before));
+    out
+}
+
+/// The refusal [`refusing`] holds while its controls draw.
+pub fn refused(ui: &egui::Ui) -> Option<&'static str> {
+    ui.ctx()
+        .data(|d| d.get_temp::<Option<&'static str>>(refused_id()))
+        .flatten()
+}
+
+fn refused_id() -> egui::Id {
+    egui::Id::unique("ui-refused-key")
+}
+
+/// `resp` with *Not keyable: …* under its tooltip inside [`refusing`]: the
+/// primitives' own, and a hand-drawn control's that no primitive fits (the
+/// gradient's stop handles).
+pub fn refuse_tip(ui: &egui::Ui, resp: egui::Response) -> egui::Response {
+    match refused(ui) {
+        Some(why) => resp.on_hover_text(format!("Not keyable: {why}")),
+        None => resp,
+    }
+}
+
+/// [`value_field_unit_marked`] with a key state ([`KeyMark`]) as well as an
+/// override mark, for a field that may be keyed in Motion mode.
+#[allow(clippy::too_many_arguments)]
+pub fn value_field_keyed<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    prefix: Prefix,
+    suffix: Option<Suffix<'_>>,
+    key: Option<KeyMark<'_>>,
+    mark: Option<FieldMark<'_>>,
+    value: &mut N,
+    scrub: Scrub,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> (egui::Response, SlotAct) {
+    let mut v = value.to_f64();
+    let (resp, _, act) = value_field_f64_marked(
+        ui, size, prefix, suffix, None, mark, key, &mut v, scrub, build,
+    );
+    if v != value.to_f64() {
+        *value = N::from_f64(v);
+    }
+    (resp, act)
+}
+
+/// [`value_field_keyed`] handing back the clickable unit's own response too, as
+/// [`value_field_unit`] does: a size field whose unit opens its modes.
+#[allow(clippy::too_many_arguments)]
+pub fn value_field_unit_keyed<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    prefix: Prefix,
+    suffix: Option<Suffix<'_>>,
+    key: Option<KeyMark<'_>>,
+    mark: Option<FieldMark<'_>>,
+    value: &mut N,
+    scrub: Scrub,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> (egui::Response, Option<egui::Response>, SlotAct) {
+    let mut v = value.to_f64();
+    let (resp, unit, act) = value_field_f64_marked(
+        ui, size, prefix, suffix, None, mark, key, &mut v, scrub, build,
+    );
+    if v != value.to_f64() {
+        *value = N::from_f64(v);
+    }
+    (resp, unit, act)
+}
+
+/// A diamond `r` from its centre to each point, filled or drawn as a 1-pt line.
+pub fn diamond(p: &egui::Painter, at: egui::Pos2, r: f32, filled: bool, ink: egui::Color32) {
+    let pts = vec![
+        at + egui::vec2(0.0, -r),
+        at + egui::vec2(r, 0.0),
+        at + egui::vec2(0.0, r),
+        at + egui::vec2(-r, 0.0),
+    ];
+    match filled {
+        true => p.add(egui::Shape::convex_polygon(pts, ink, egui::Stroke::NONE)),
+        false => p.add(egui::Shape::closed_line(pts, egui::Stroke::new(1.0, ink))),
+    };
+}
+
+/// The alpha of the accent a [`value_field_metered`] bar is painted in: 16%, a
+/// wash because the bar sits under the field's label and value.
+const METER_ALPHA: u8 = 41;
+
+/// Width of the tick marking a metered field's zero, in points: a hairline so a
+/// neutral value, which draws no bar, does not read as an empty box.
+const METER_TICK_W: f32 = 1.0;
+
+/// The accent wash a metered field's bar and its zero tick share.
+fn meter_wash() -> egui::Color32 {
+    egui::Color32::from_rgba_unmultiplied(
+        color::accent_400().r(),
+        color::accent_400().g(),
+        color::accent_400().b(),
+        METER_ALPHA,
+    )
+}
+
+/// What a [`value_field_metered`] bar measures.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Meter {
+    /// An offset either way from a neutral middle, `-1..=1`: negative fills left
+    /// of the centre, positive right, and a hairline marks zero.
+    Signed(f32),
+    /// An amount with no opposite, `0..=1`, filling from the left edge across the
+    /// whole field, as an opacity does: no half of the field is dead.
+    Amount(f32),
+}
+
+/// A [`value_field`] with a bar painted across its ground, for the image
+/// adjustments and the Filters effect ([`Meter`] says from where it grows). The
+/// bar sits between the ground and the content (a bar drawn after the text would
+/// tint it); the value is right-aligned so it does not read as a bar label.
+pub fn value_field_metered(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    prefix: Prefix,
+    meter: Meter,
+    value: &mut f64,
+    scrub: Scrub,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> egui::Response {
+    value_field_f64(
+        ui,
+        size,
+        prefix,
+        None,
+        Some(meter),
+        None,
+        value,
+        scrub,
+        build,
+    )
+    .0
+}
+
+/// A read-only [`value_field_metered`]: the field's ground and hairline, the
+/// accent wash filled from the left to `share`'s part of its whole, `label` on
+/// the left, `counts` faint and the percentage, rounded down, right-aligned after
+/// it. `width` wide and [`CONTROL_H`] tall; hovered as a button is, and
+/// clickable, for a caller that selects what the meter counts. A whole of zero
+/// draws no wash and a dash.
+pub fn meter_readout(
+    ui: &mut egui::Ui,
+    width: f32,
+    label: &str,
+    counts: &str,
+    share: (usize, usize),
+) -> egui::Response {
+    let (part, whole) = share;
+    let share = (whole > 0).then(|| (part.min(whole), whole));
+    /// The percentage's column, room for "100%" at [`CONTROL_PT`].
+    const PERCENT_W: f32 = 34.0;
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, CONTROL_H), egui::Sense::click());
+    let p = ui.painter();
+    let round = egui::CornerRadius::same(BUTTON_R);
+    let ground = match resp.hovered() {
+        true => color::hover(),
+        false => color::field(),
+    };
+    p.rect_filled(rect, round, ground);
+    if let Some((part, whole)) = share.filter(|(part, _)| *part > 0) {
+        let f = part as f32 / whole as f32;
+        let bar = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * f, rect.height()));
+        let corner = egui::CornerRadius {
+            nw: 5,
+            sw: 5,
+            ne: if f >= 1.0 { 5 } else { 0 },
+            se: if f >= 1.0 { 5 } else { 0 },
+        };
+        p.rect_filled(bar, corner, meter_wash());
+    }
+    p.rect_stroke(
+        rect,
+        round,
+        egui::Stroke::new(1.0, color::field_border()),
+        egui::StrokeKind::Inside,
+    );
+    let y = rect.center().y;
+    let font = egui::FontId::proportional(CONTROL_PT);
+    p.text(
+        egui::pos2(rect.left() + FIELD_PAD_X, y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        font.clone(),
+        theme::text::muted(),
+    );
+    let right = rect.right() - FIELD_PAD_X;
+    let percent = share.map_or("–".to_string(), |(part, whole)| {
+        format!("{}%", part * 100 / whole)
+    });
+    p.text(
+        egui::pos2(right, y),
+        egui::Align2::RIGHT_CENTER,
+        percent,
+        font.clone(),
+        color::text(),
+    );
+    p.text(
+        egui::pos2(right - PERCENT_W - FIELD_PAD_X, y),
+        egui::Align2::RIGHT_CENTER,
+        counts,
+        egui::FontId::proportional(CAPTION_PT),
+        theme::text::faint(),
+    );
+    resp
+}
+
+/// An overridden field's mark: the label at full brightness with a 4-pt dot beside
+/// it, and with the pointer on the field the label's slot turns into ↺, whose
+/// click is the reset. `tip` is the hover text naming the main's value.
+#[derive(Clone, Copy)]
+pub struct FieldMark<'a> {
+    pub tip: &'a str,
+}
+
+/// [`value_field`] with an override mark, or without one when `mark` is `None`.
+/// The second return value is whether the ↺ was clicked.
+///
+/// The ↺ is the prefix strip's own press: a click with no drag on the label slot.
+pub fn value_field_marked(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    prefix: Prefix,
+    mark: Option<FieldMark<'_>>,
+    value: &mut f64,
+    scrub: Scrub,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> (egui::Response, bool) {
+    let (resp, _, act) = value_field_f64_marked(
+        ui, size, prefix, None, None, mark, None, value, scrub, build,
+    );
+    (resp, act.reset)
+}
+
+/// Height of a [`badge_field`], the size badge's own pill height.
+pub const BADGE_FIELD_H: f32 = 20.0;
+/// Type size inside a badge pill, and the gap between its label and its value.
+pub const BADGE_PT: f32 = CAPTION_PT;
+const BADGE_FIELD_GAP: f32 = 5.0;
+/// Padding inside a badge pill, matching `canvas::draw_size_badge`'s.
+const BADGE_FIELD_PAD_X: f32 = 7.0;
+/// How much of the badge's ink the label carries, a multiplier rather than a
+/// second colour.
+const BADGE_LABEL_ALPHA: f32 = 0.7;
+
+/// Everything in a [`badge_field`] that is not the number: the padding either side,
+/// the label, and the gap between label and value.
+pub fn badge_field_chrome_w(ctx: &egui::Context, label: &str) -> f32 {
+    let label_w = ctx.fonts_mut(|f| {
+        f.layout_no_wrap(
+            label.to_string(),
+            egui::FontId::proportional(BADGE_PT),
+            egui::Color32::WHITE,
+        )
+        .size()
+        .x
+    });
+    BADGE_FIELD_PAD_X * 2.0 + label_w + BADGE_FIELD_GAP
+}
+
+/// A numeric field drawn as a canvas badge: the size badge's pill, with a dimmed
+/// one-letter label and a value that scrubs, types and takes arithmetic. Upright
+/// where the badge follows the shape's angle (an egui widget cannot be rotated).
+/// `width` is the whole pill's and the caller's, not shrink-wrapped, so a pill
+/// does not slide out from under the pointer mid-drag.
+pub fn badge_field(
+    ui: &mut egui::Ui,
+    label: &str,
+    width: f32,
+    value: &mut f64,
+    scrub: Scrub,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> egui::Response {
+    let lead = egui::WidgetText::from(
+        egui::RichText::new(label)
+            .size(BADGE_PT)
+            .color(theme::color::BADGE_INK.gamma_multiply(BADGE_LABEL_ALPHA)),
+    )
+    .into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Body,
+    );
+    let size = egui::vec2(width, BADGE_FIELD_H);
+    // Sensed as nothing: the two claimants below own every press (see `icon_button_padded`).
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::empty());
+    ui.painter()
+        .rect_filled(rect, egui::CornerRadius::same(4), theme::color::BADGE);
+
+    let chrome = badge_field_chrome_w(ui.ctx(), label);
+    let strip = egui::Rect::from_min_size(
+        rect.min + egui::vec2(BADGE_FIELD_PAD_X, 0.0),
+        egui::vec2(
+            chrome - BADGE_FIELD_PAD_X * 2.0 - BADGE_FIELD_GAP,
+            rect.height(),
+        ),
+    );
+    let lead_resp = ui
+        .interact(
+            strip,
+            ui.auto_id_with("badge-label-scrub"),
+            // Not `click_and_drag()`, which is `FOCUSABLE` and adds a dead tab stop.
+            egui::Sense::CLICK | egui::Sense::DRAG,
+        )
+        .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+    let before = *value;
+    let mut nudged = false;
+    if lead_resp.dragged() {
+        scrub_strip(ui.ctx(), &lead_resp, &scrub, value);
+        nudged = true;
+        wrap_scrub(ui.ctx());
+    }
+
+    let number = egui::Rect::from_min_max(
+        egui::pos2(strip.right() + BADGE_FIELD_GAP, rect.top()),
+        egui::pos2(rect.right() - BADGE_FIELD_PAD_X, rect.bottom()),
+    );
+    let mut resp = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(number), |ui| {
+            // The pill is the ground, so the `DragValue`'s own faces go.
+            strip_drag_value_chrome(ui);
+            // Dark ink on a light pill; the panel's text colour would be unreadable.
+            ui.visuals_mut().override_text_color = Some(theme::color::BADGE_INK);
+            ui.spacing_mut().button_padding = egui::Vec2::ZERO;
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.spacing_mut().interact_size = number.size();
+            // `add_sized`'s own child, made here so the number's id is known
+            // before it runs: typed text is held as in `value_field`.
+            let layout = egui::Layout::centered_and_justified(ui.layout().main_dir());
+            let mut boxed = ui.new_child(egui::UiBuilder::new().max_rect(number).layout(layout));
+            let id = boxed.next_auto_id();
+            let read = *value;
+            let held = hold_typed(boxed.ctx(), id, value);
+            let dv = build(
+                egui::DragValue::new(&mut *value)
+                    .speed(scrub.speed)
+                    .range(scrub.range.clone())
+                    // As in `value_field_f64`: egui would otherwise rewrite a stored
+                    // out-of-range value every frame.
+                    .clamp_existing_to_range(false)
+                    .custom_parser(crate::expr::eval),
+            );
+            let resp = boxed.add(scrub_speed_for(boxed.ctx(), dv));
+            keep_typed(boxed.ctx(), id, read, held, value);
+            ui.advance_cursor_after_rect(number);
+            resp
+        })
+        .inner;
+    scrub_cursor(&resp);
+    if resp.dragged() {
+        wrap_scrub(ui.ctx());
+    }
+    if resp.dragged() || resp.drag_stopped() {
+        let settled = scrub.settle(*value);
+        if settled != *value {
+            *value = settled;
+        }
+    }
+    // Painted after the value, so a selection block cannot land on the label.
+    ui.painter().galley(
+        egui::pos2(strip.left(), prefix_top(&lead, rect.center().y)),
+        lead,
+        theme::color::BADGE_INK,
+    );
+    resp = resp.union(lead_resp);
+    if nudged || *value != before {
+        resp.mark_changed();
+    }
+    resp
+}
+
+#[allow(clippy::too_many_arguments)]
+fn value_field_f64(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    prefix: Prefix,
+    suffix: Option<Suffix<'_>>,
+    meter: Option<Meter>,
+    mark: Option<FieldMark<'_>>,
+    value: &mut f64,
+    scrub: Scrub,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> (egui::Response, Option<egui::Response>) {
+    let (resp, unit, _) = value_field_f64_marked(
+        ui, size, prefix, suffix, meter, mark, None, value, scrub, build,
+    );
+    (resp, unit)
+}
+
+/// [`value_field_f64`], also answering what a marked field's ↺ ([`FieldMark`])
+/// and a keyable field's key ([`KeyMark`]) were asked to do.
+#[allow(clippy::too_many_arguments)]
+fn value_field_f64_marked(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    prefix: Prefix,
+    suffix: Option<Suffix<'_>>,
+    meter: Option<Meter>,
+    mark: Option<FieldMark<'_>>,
+    key: Option<KeyMark<'_>>,
+    value: &mut f64,
+    scrub: Scrub,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> (egui::Response, Option<egui::Response>, SlotAct) {
+    let mut act = SlotAct::default();
+    let key = key.or_else(|| refused(ui).map(KeyMark::Refused));
+    let slot_key = key.filter(|k| !matches!(k, KeyMark::Refused(_)));
+    let scope = ui.scope(|ui| {
+        field_row(ui, size, |ui| {
+            // Two flat slots rather than one `Shape::Vec`, which would hide the bar
+            // from `meter_tests`. The tick is first so the bar paints over it.
+            let meter_slots = meter.map(|_| {
+                (
+                    ui.painter().add(egui::Shape::Noop),
+                    ui.painter().add(egui::Shape::Noop),
+                )
+            });
+            let lead = prefix.galley(ui);
+            let inset = prefix_inset(&lead);
+
+            strip_drag_value_chrome(ui);
+            // The height is the content box: the hairline is already counted.
+            let full = ui.available_width();
+            let inner_h = size.y - FIELD_BORDER_H;
+            // The prefix's width is reserved by advancing the cursor, not padding:
+            // `button_padding` applies to both sides, which left dead space on the
+            // right and let the resting face grow the field and the inspector.
+            //
+            // Not a `DragValue::prefix` atom: atoms are laid out by the resting
+            // `Button` only, so the glyph would vanish on focus
+            // (`focusing_a_value_field_outlines_the_row_and_leaves_the_value_put`).
+            // The unit's strip at the far end is reserved the same way.
+            let strip_id = ui.auto_id_with("prefix-scrub");
+            let key_id = strip_id.with("key");
+            // Last frame's: whether the number is typed into is known only once it
+            // is laid out, and the key must give its room back before then.
+            let typing_id = strip_id.with("typing");
+            let was_typing = ui.data(|d| d.get_temp::<bool>(typing_id)).unwrap_or(false);
+            let key_focus = ui.memory(|m| m.has_focus(key_id));
+            let row_rect = egui::Rect::from_min_size(
+                ui.cursor().min - egui::vec2(FIELD_PAD_X, 0.0),
+                egui::vec2(full + FIELD_PAD_X * 2.0, inner_h),
+            );
+            let over = key_focus || ui.rect_contains_pointer(row_rect);
+            let animated = matches!(slot_key, Some(KeyMark::Keyed { .. }));
+            let key_shown = slot_key.is_some() && !was_typing && (over || animated);
+            let key_w = match key_shown {
+                true => KEY_SLOT_W,
+                false => 0.0,
+            };
+            let suffix = suffix.filter(|s| !(key_shown && s.text == KEY_TAKES_UNIT));
+            let trail = suffix.map(|s| {
+                // `PLACEHOLDER` defers the colour to paint time; an unset colour
+                // becomes the style's white. Cut to the room the digits leave: a
+                // long unit made the number's box negative, and egui panics on that.
+                let room =
+                    (full - inset - UNIT_DIGITS_MIN - PREFIX_GAP + SUFFIX_BLEED - key_w).max(0.0);
+                let galley = egui::WidgetText::from(
+                    egui::RichText::new(s.text)
+                        .size(SUFFIX_PT)
+                        .color(egui::Color32::PLACEHOLDER),
+                )
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Truncate),
+                    room,
+                    egui::TextStyle::Body,
+                );
+                (s, galley)
+            });
+            // The unit and the key side by side, hanging `SUFFIX_BLEED` into the
+            // field's padding as the unit alone does.
+            let ink_w = trail.as_ref().map_or(0.0, |(_, g)| g.size().x) + key_w;
+            let trail_w = match ink_w > 0.0 {
+                true => (ink_w - SUFFIX_BLEED + PREFIX_GAP).round(),
+                false => 0.0,
+            };
+
+            ui.spacing_mut().button_padding.x = 0.0;
+            // Every gap here is measured by hand, so egui adds none.
+            ui.spacing_mut().item_spacing.x = 0.0;
+            // Floored: a field narrower than its own prefix would ask for a negative box.
+            let digits_w = (full - inset - trail_w).max(0.0);
+            ui.spacing_mut().interact_size = egui::vec2(digits_w, inner_h);
+
+            // Sensed before the number is laid out, so its drag is already in the
+            // value and the digits do not trail by a frame. Its own id, not the
+            // `DragValue`'s (an id clash); `auto_id_with`, not `id().with`, because
+            // `Ui::scope_id` is shared by two fields in one `horizontal`
+            // (`a_row_of_value_fields_has_no_id_clash`).
+            let strip = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(inset, inner_h));
+            if let (Some((tick_slot, slot)), Some(meter)) = (meter_slots, meter) {
+                // The ink box: the content width plus both paddings, inside the border.
+                let ink = egui::Rect::from_min_size(
+                    ui.cursor().min - egui::vec2(FIELD_PAD_X, 0.0),
+                    egui::vec2(full + FIELD_PAD_X * 2.0, inner_h),
+                );
+                // Where the bar starts, and the fraction of the field each side it
+                // reaches: a signed bar from the middle over half the width, an
+                // amount from the left edge over all of it.
+                let (zero, reach, frac) = match meter {
+                    Meter::Signed(f) => (ink.center().x, ink.width() / 2.0, f.clamp(-1.0, 1.0)),
+                    Meter::Amount(f) => (ink.left(), ink.width(), f.clamp(0.0, 1.0)),
+                };
+                let tip = zero + reach * frac;
+                let bar = egui::Rect::from_min_max(
+                    egui::pos2(zero.min(tip), ink.top()),
+                    egui::pos2(zero.max(tip), ink.bottom()),
+                );
+                // A pair of corners rounds only when the bar reaches that end: an
+                // amount always touches the left edge.
+                let r = 5;
+                let end = |touching: bool| match touching {
+                    true => r,
+                    false => 0,
+                };
+                let west = match meter {
+                    Meter::Signed(_) => frac <= -1.0,
+                    Meter::Amount(_) => frac > 0.0,
+                };
+                let corner = egui::CornerRadius {
+                    nw: end(west),
+                    sw: end(west),
+                    ne: end(frac >= 1.0),
+                    se: end(frac >= 1.0),
+                };
+                // The zero tick, under the bar so it does not cut a line through
+                // it; an amount's zero is the field's own left edge.
+                if matches!(meter, Meter::Signed(_)) {
+                    ui.painter().set(
+                        tick_slot,
+                        egui::epaint::RectShape::filled(
+                            egui::Rect::from_min_size(
+                                egui::pos2(zero - METER_TICK_W / 2.0, ink.top()),
+                                egui::vec2(METER_TICK_W, ink.height()),
+                            ),
+                            egui::CornerRadius::ZERO,
+                            meter_wash(),
+                        ),
+                    );
+                }
+                ui.painter().set(
+                    slot,
+                    egui::epaint::RectShape::filled(bar, corner, meter_wash()),
+                );
+            }
+            // A scrub strip is no tab stop (the number is); a marked field's ↺ is
+            // one, ahead of the number, so the keyboard can reset it too. It stays
+            // one while focused, or the reset would drop the focus with the mark.
+            let keyboard = ui.memory(|m| m.has_focus(strip_id));
+            let pressable = mark.is_some();
+            let lead_resp = ui.interact(
+                strip,
+                strip_id,
+                match pressable || keyboard {
+                    true => egui::Sense::CLICK | egui::Sense::DRAG | egui::Sense::FOCUSABLE,
+                    false => egui::Sense::CLICK | egui::Sense::DRAG,
+                },
+            );
+            // The plain arrow while the slot is a ↺, unless dragging.
+            let cursor = match pressable {
+                true if !lead_resp.dragged() => egui::CursorIcon::Default,
+                _ => egui::CursorIcon::ResizeHorizontal,
+            };
+            let lead_resp = lead_resp.on_hover_cursor(cursor);
+            let lead_resp = match (mark, key) {
+                (Some(m), _) => {
+                    if lead_resp.clicked() || mark_menu(&lead_resp) {
+                        act.reset = true;
+                    }
+                    lead_resp.on_hover_text(m.tip)
+                }
+                (None, Some(KeyMark::Refused(why))) => {
+                    lead_resp.on_hover_text(format!("Not keyable: {why}"))
+                }
+                _ => lead_resp,
+            };
+            let mut nudged = false;
+            if lead_resp.dragged() {
+                scrub_strip(ui.ctx(), &lead_resp, &scrub, value);
+                nudged = true;
+                wrap_scrub(ui.ctx());
+            }
+
+            // `left_to_right` would centre the number; it sits beside the prefix, or
+            // at the far end in a metered field.
+            let main = match meter.is_some() {
+                true => egui::Align::Max,
+                false => egui::Align::Min,
+            };
+            ui.add_space(inset);
+            // A number longer than its box never widens the field: egui grows a
+            // `DragValue` to its text, which pushed the inspector's columns off
+            // screen. At rest it is cut at the box, its press too (egui senses a
+            // widget only inside its clip rect); while typed into it may run past,
+            // so the caret stays in sight. Either way the row advances by the box.
+            let digits = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(digits_w, inner_h));
+            let mut boxed =
+                ui.new_child(egui::UiBuilder::new().max_rect(digits).layout(
+                    egui::Layout::left_to_right(egui::Align::Center).with_main_align(main),
+                ));
+            let number_id = boxed.next_auto_id();
+            let before = *value;
+            let held = hold_typed(ui.ctx(), number_id, value);
+            let dv = build(
+                egui::DragValue::new(value)
+                    .speed(scrub.speed)
+                    .range(scrub.range.clone())
+                    // The range bounds what a gesture can reach, not what the document
+                    // holds: egui's default rewrites a stored out-of-range value every
+                    // frame and `mark_changed` below would report a user edit.
+                    .clamp_existing_to_range(false)
+                    // Set before `build`, so a caller's own parser wins.
+                    .custom_parser(typed_parser(ui.ctx(), number_id)),
+            );
+            let dv = scrub_speed_for(ui.ctx(), dv);
+            let typing = boxed.memory(|m| m.has_focus(number_id))
+                && egui::TextEdit::load_state(boxed.ctx(), number_id).is_some();
+            if typing != was_typing {
+                ui.data_mut(|d| d.insert_temp(typing_id, typing));
+                ui.ctx().request_repaint();
+            }
+            if !typing {
+                boxed.shrink_clip_rect(digits);
+            }
+            let mut resp = boxed.add(dv);
+            keep_typed(ui.ctx(), number_id, before, held, value);
+            scrub_cursor(&resp);
+            ui.advance_cursor_after_rect(digits);
+            if resp.dragged() {
+                wrap_scrub(ui.ctx());
+            }
+            // `settle` also re-clamps, since a rounded value can step outside a bound.
+            if resp.dragged() || resp.drag_stopped() {
+                let settled = scrub.settle(*value);
+                if settled != *value {
+                    *value = settled;
+                }
+            }
+            // Read before the union, which answers for both.
+            let reset_focused = lead_resp.has_focus();
+            resp = resp.union(lead_resp);
+            if nudged || *value != before {
+                resp.mark_changed();
+            }
+            // Painted after the value, so a selection block cannot land on the label.
+            let at = egui::pos2(strip.left(), prefix_top(&lead, resp.rect.center().y));
+            if animated {
+                // The tint: the whole field, under its hairline.
+                ui.painter()
+                    .rect_filled(row_rect, 5, theme::color::accent_a(18));
+            }
+            match mark {
+                None => {
+                    ui.painter().galley(at, lead, theme::text::faint());
+                }
+                // The box, not the number's rect, which a long number runs past.
+                Some(_) if reset_focused || ui.rect_contains_pointer(strip.union(digits)) => {
+                    ui.painter().text(
+                        strip.left_center() + egui::vec2(lead.size().x / 2.0, 0.0),
+                        egui::Align2::CENTER_CENTER,
+                        icon::ARROW_COUNTER_CLOCKWISE,
+                        theme::icon_font(12.0),
+                        theme::text::strong(),
+                    );
+                }
+                Some(_) => {
+                    let w = lead.size().x;
+                    ui.painter().galley(at, lead, theme::text::strong());
+                    override_dot(ui.painter(), at + egui::vec2(w + 1.5, 3.0));
+                }
+            }
+
+            if trail_w > 0.0 {
+                // Allocated, not just painted into: `field_frame` shrink-wraps.
+                ui.allocate_exact_size(egui::vec2(trail_w, inner_h), egui::Sense::empty());
+            }
+            let band = egui::Rect::from_min_max(
+                egui::pos2(row_rect.left(), resp.rect.top()),
+                egui::pos2(
+                    full_rect_right(ui) + SUFFIX_BLEED,
+                    resp.rect.top() + inner_h,
+                ),
+            );
+            if let Some(k) = slot_key.filter(|_| key_shown) {
+                act.key = key_slot(ui, band, k, key_id);
+            }
+
+            let mut unit = None;
+            if let Some((s, galley)) = trail {
+                // Text that lights up, not a chip (`%` and `px` do not fill a box
+                // alike); it hangs `SUFFIX_BLEED` into the field's padding, or sits
+                // left of the key.
+                let text_right = band.right() - key_w;
+                let hit_rect = egui::Rect::from_min_max(
+                    egui::pos2(text_right - galley.size().x - SUFFIX_HIT_PAD, band.top()),
+                    egui::pos2(text_right + SUFFIX_HIT_PAD, band.bottom()),
+                );
+                let mut ink = theme::text::faint();
+                if s.clickable && slot_key.is_none() {
+                    // Sensed before it is painted, so the ink is this frame's answer;
+                    // wide, since two characters are small to aim at. A tab stop after
+                    // the number: some units (a size's Fixed, Hug, Fill) have no other way in.
+                    let hit = ui.interact(
+                        hit_rect,
+                        ui.auto_id_with("unit-suffix"),
+                        egui::Sense::click(),
+                    );
+                    let hit = if s.tooltip.is_empty() {
+                        hit
+                    } else {
+                        hit.on_hover_text(s.tooltip)
+                    };
+                    if hit.is_pointer_button_down_on() {
+                        ink = color::text();
+                    } else if hit.hovered() {
+                        ink = theme::text::strong();
+                    }
+                    unit = Some(hit);
+                }
+                let at = egui::pos2(
+                    text_right - galley.size().x,
+                    band.center().y - galley.size().y / 2.0,
+                );
+                ui.painter().galley(at, galley, ink);
+            }
+            (resp, unit)
+        })
+    });
+
+    // The row paints the typing edge (`framed_row`): the number's focus only, as a
+    // focused ↺ is keyboard focus, which the ring shows.
+    let (resp, unit) = scope.inner;
+    (resp, unit, act)
+}
+
+/// The right edge of the content box the unit sits against; `ui.cursor()` has
+/// already advanced past the number.
+fn full_rect_right(ui: &egui::Ui) -> f32 {
+    ui.max_rect().right()
+}
+
+/// A value field's key at the right end of `band`, answering whether it was clicked.
+fn key_slot(ui: &mut egui::Ui, band: egui::Rect, k: KeyMark<'_>, key_id: egui::Id) -> bool {
+    let rect =
+        egui::Rect::from_min_max(egui::pos2(band.right() - KEY_SLOT_W, band.top()), band.max);
+    let at_key = matches!(k, KeyMark::Keyed { at_key: true, .. });
+    let hit = ui
+        .interact(rect, key_id, egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::Default)
+        .on_hover_text(match at_key {
+            true => "Remove the key at the playhead",
+            false => "Add a key at the playhead",
+        });
+    // The timeline row's inks, so a field's key and its row's look alike.
+    let ink = match (hit.hovered() || hit.has_focus(), k) {
+        (true, _) => theme::text::strong(),
+        (false, KeyMark::Keyed { .. }) => color::accent_200(),
+        (false, _) => theme::text::faint(),
+    };
+    diamond(ui.painter(), rect.center(), KEY_R, at_key, ink);
+    hit.clicked()
+}
+
+#[cfg(test)]
+mod refusing_tests {
+    use super::{refused, refusing};
+
+    /// `refusing` holds its reason for the controls it draws and puts back the
+    /// one around it after, so a refused card inside another keeps each its own.
+    ///
+    /// flip: `refusing` leaving its reason set after `f` → fails at "the outer one
+    /// back".
+    #[test]
+    fn refusing_holds_its_reason_only_while_it_draws() {
+        let ctx = crate::theme::test_context();
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            assert_eq!(refused(ui), None);
+            refusing(ui, Some("outer"), |ui| {
+                assert_eq!(refused(ui), Some("outer"));
+                refusing(ui, Some("inner"), |ui| {
+                    assert_eq!(refused(ui), Some("inner"))
+                });
+                assert_eq!(refused(ui), Some("outer"), "the outer one back");
+                refusing(ui, None, |ui| assert_eq!(refused(ui), Some("outer")));
+            });
+            assert_eq!(refused(ui), None, "gone after");
+        });
+    }
+}
+
+#[cfg(test)]
+mod prefix_tests {
+    use super::*;
+
+    /// No `Prefix::Text` outside this file holds a lowercase letter: a word is a
+    /// `Prefix::Label`, drawn at the unit's size. `ui/field/value.rs` itself is
+    /// skipped, as its tests drive a long word through `Text` on purpose.
+    /// flip: `Prefix::Text("Delay")` back in `prototype.rs` → fails at "is a word".
+    #[test]
+    fn a_word_prefix_is_a_label() {
+        fn scan(dir: &std::path::Path, bad: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).expect("src reads") {
+                let path = entry.expect("entry").path();
+                if path.is_dir() {
+                    scan(&path, bad);
+                    continue;
+                }
+                if path.extension().is_none_or(|e| e != "rs") || path.ends_with("ui/field/value.rs")
+                {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).expect("source reads");
+                for (n, line) in text.lines().enumerate() {
+                    let mut rest = line;
+                    while let Some(at) = rest.find("Prefix::Text(\"") {
+                        rest = &rest[at + "Prefix::Text(\"".len()..];
+                        let word = rest.split('"').next().unwrap_or_default();
+                        if word.chars().any(char::is_lowercase) {
+                            bad.push(format!("{}:{} {word}", path.display(), n + 1));
+                        }
+                    }
+                }
+            }
+        }
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut bad = Vec::new();
+        scan(&src, &mut bad);
+        assert!(bad.is_empty(), "is a word, so a Prefix::Label: {bad:#?}");
+    }
+
+    /// The rows a one-glyph run inks, top and bottom, in points within the run,
+    /// read from the font atlas rather than the glyph's padded quad.
+    fn ink_rows(ctx: &egui::Context, lead: &egui::Galley) -> (f32, f32) {
+        let img = ctx.fonts(|f| f.image());
+        let w = img.width();
+        let row = &lead.rows[0];
+        let vs = &row.visuals.mesh.vertices;
+        let fold = |f: fn(&egui::epaint::Vertex) -> f32| {
+            vs.iter()
+                .map(f)
+                .fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v)))
+        };
+        let (p0, p1) = fold(|v| v.pos.y);
+        let (u0, u1) = fold(|v| v.uv.x);
+        let (v0, v1) = fold(|v| v.uv.y);
+        let (sx, sy) = if v1 <= 1.0 {
+            (img.width() as f32, img.height() as f32)
+        } else {
+            (1.0, 1.0)
+        };
+        let (tx0, tx1) = ((u0 * sx) as usize, (u1 * sx) as usize);
+        let (ty0, ty1) = ((v0 * sy) as usize, (v1 * sy) as usize);
+        let inked: Vec<usize> = (ty0..ty1)
+            .filter(|y| (tx0..tx1).any(|x| img.pixels()[y * w + x].a() > 40))
+            .collect();
+        let k = (p1 - p0) / (ty1 - ty0) as f32;
+        let top = row.pos.y + p0 + (inked[0] - ty0) as f32 * k;
+        let bottom = row.pos.y + p0 + (inked[inked.len() - 1] + 1 - ty0) as f32 * k;
+        (top, bottom)
+    }
+
+    /// At 100% a round prefix glyph inks centred on the same line as the square
+    /// prefix glyphs, with no nudge of its own.
+    ///
+    /// flip: a one-pixel lift for `SQUIRCLE` in `prefix_top` → fails at the squircle's
+    /// centre assertion.
+    #[test]
+    fn a_round_prefix_sits_level_with_the_others() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let mut centres = Vec::new();
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            for g in [icon::CORNERS_OUT, icon::ROTATE_RIGHT, icon::SQUIRCLE] {
+                let lead = Prefix::Icon(g).galley(ui);
+                let top = prefix_top(&lead, 14.0).round();
+                let (ink_top, ink_bottom) = ink_rows(ui.ctx(), &lead);
+                centres.push(top + (ink_top + ink_bottom) / 2.0);
+            }
+        });
+        assert!(
+            (centres[0] - centres[1]).abs() <= 0.5,
+            "fixture: the square glyphs agree: {centres:?}"
+        );
+        assert!(
+            (centres[2] - centres[0]).abs() <= 0.5,
+            "the squircle's ink centre: {centres:?}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod scrub_tests {
+    use super::*;
+    use crate::theme::icon;
+
+    /// Drags `dx` horizontally from the prefix or the digits and returns the resulting value.
+    fn drag(scrub: Scrub, start_in_prefix: bool, dx: f32) -> f64 {
+        drag_in_steps(scrub, start_in_prefix, dx, 1)
+    }
+
+    /// `drag`, with the travel split over `steps` passes, as a slow hand delivers it.
+    fn drag_in_steps(scrub: Scrub, start_in_prefix: bool, dx: f32, steps: u32) -> f64 {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let mut v = 100.0_f64;
+        let mut field = |ctx: &egui::Context, events: Vec<egui::Event>| {
+            let out = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    value_field(
+                        ui,
+                        egui::vec2(120.0, 28.0),
+                        Prefix::Icon(icon::LINE_SEGMENT),
+                        &mut v,
+                        scrub.clone(),
+                        |d| d.custom_formatter(number(2)),
+                    );
+                },
+            );
+            // The painted ground, not the response rect: that shrinks if the prefix strip stops sensing.
+            out.shapes
+                .iter()
+                .find_map(|c| match &c.shape {
+                    egui::Shape::Rect(r) if (r.rect.height() - 28.0).abs() < 0.51 => Some(r.rect),
+                    _ => None,
+                })
+                .expect("the field paints its ground")
+        };
+        field(&ctx, Vec::new());
+        let rect = field(&ctx, Vec::new());
+        let from = if start_in_prefix {
+            egui::pos2(rect.left() + FIELD_PAD_X + 4.0, rect.center().y)
+        } else {
+            rect.center()
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let to = egui::pos2(from.x + dx, from.y);
+        field(
+            &ctx,
+            vec![egui::Event::PointerMoved(from), button(from, true)],
+        );
+        for step in 1..=steps {
+            let at = egui::pos2(from.x + dx * step as f32 / steps as f32, from.y);
+            field(&ctx, vec![egui::Event::PointerMoved(at)]);
+        }
+        field(&ctx, vec![button(to, false)]);
+        v
+    }
+
+    /// A scrub starting on the prefix strip lands where one starting on the digits does; the two are different arithmetic paths.
+    #[test]
+    fn a_scrub_starting_on_the_prefix_moves_the_value_the_same_way() {
+        // 37px is not a whole number of steps.
+        for scrub in [Scrub::whole(0.5), Scrub::whole(0.25), Scrub::fine(0.02, 2)] {
+            let digits = drag(scrub.clone(), false, 37.0);
+            let prefix = drag(scrub.clone(), true, 37.0);
+            assert_ne!(digits, 100.0, "{scrub:?}: the digits did not scrub at all");
+            assert_eq!(
+                digits, prefix,
+                "{scrub:?}: dragging the prefix landed somewhere else than dragging \
+                 the number"
+            );
+        }
+    }
+
+    /// A slow hand on a slow field's prefix moves the value as far as on its digits, though no single pass makes a whole unit.
+    #[test]
+    fn a_slow_scrub_on_the_prefix_keeps_its_fraction_between_passes() {
+        // 0.05 a point: 2pt a pass is a tenth of a unit, 80pt is four units.
+        let scrub = Scrub::whole(0.1);
+        let digits = drag_in_steps(scrub.clone(), false, 80.0, 40);
+        let prefix = drag_in_steps(scrub.clone(), true, 80.0, 40);
+        assert_eq!(
+            digits, 104.0,
+            "the digits are the reference and moved {digits}"
+        );
+        assert_eq!(prefix, digits, "the prefix strip dropped its slivers");
+    }
+
+    /// Scrubbing a `Scrub::whole` field lands on whole units, while a fine field keeps its fraction.
+    #[test]
+    fn scrubbing_a_whole_field_never_lands_on_a_fraction() {
+        for dx in [7.0_f32, 13.0, 37.0, -23.0, 101.0] {
+            for start_in_prefix in [false, true] {
+                let got = drag(Scrub::whole(0.5), start_in_prefix, dx);
+                assert_eq!(
+                    got,
+                    got.round(),
+                    "a {dx}px drag (prefix: {start_in_prefix}) left {got}"
+                );
+            }
+        }
+        let fine = drag(Scrub::fine(0.02, 2), false, 37.0);
+        assert_ne!(fine, fine.round(), "a fine field lost its fraction: {fine}");
+    }
+
+    /// `Scrub::settle` rounds a drag to whole units and clamps after rounding; typing is never rounded.
+    #[test]
+    fn a_whole_field_still_accepts_a_typed_fraction() {
+        let scrub = Scrub::whole(0.5);
+        assert_eq!(scrub.settle(109.25), 109.0, "a drag settles");
+        let bounded = Scrub::whole(0.5).range(0.0..=100.0);
+        assert_eq!(bounded.settle(150.0), 100.0);
+        assert_eq!(bounded.settle(-5.0), 0.0);
+        let fractional = Scrub::whole(0.5).range(0.0..=99.4);
+        assert_eq!(fractional.settle(99.4), 99.0);
+    }
+
+    /// Two fields in one row share no widget id, asserted through egui's clash overlay.
+    #[test]
+    fn a_row_of_value_fields_has_no_id_clash() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        // Set, not read: egui defaults this to `cfg!(debug_assertions)`.
+        ctx.options_mut(|o| o.warn_on_id_clash = true);
+        assert!(
+            ctx.options(|o| o.warn_on_id_clash),
+            "the clash warning is off, so this test cannot fail"
+        );
+
+        let mut a = 80.0_f64;
+        let mut b = 80.0_f64;
+        let out = ctx.run_ui(Default::default(), |ui| {
+            ui.set_max_width(300.0);
+            ui.horizontal(|ui| {
+                for (p, v) in [(Prefix::Text("X"), &mut a), (Prefix::Text("Y"), &mut b)] {
+                    value_field(ui, egui::vec2(120.0, 28.0), p, v, Scrub::whole(0.5), |d| {
+                        d.custom_formatter(number(2))
+                    });
+                }
+            });
+        });
+
+        let complaints: Vec<String> = out
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text().contains("use of widget") => {
+                    Some(t.galley.text().to_string())
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(
+            complaints.is_empty(),
+            "egui reported an id clash between two fields in one row: {complaints:?}"
+        );
+    }
+
+    /// Each field's prefix strip scrubs only its own number.
+    #[test]
+    fn each_fields_prefix_scrubs_only_its_own_number() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+
+        let (mut a, mut b) = (80.0_f64, 80.0_f64);
+        let run = |events: Vec<egui::Event>, a: &mut f64, b: &mut f64| {
+            let out = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.set_max_width(300.0);
+                    ui.horizontal(|ui| {
+                        for (p, v) in [(Prefix::Text("X"), &mut *a), (Prefix::Text("Y"), &mut *b)] {
+                            value_field(
+                                ui,
+                                egui::vec2(120.0, 28.0),
+                                p,
+                                v,
+                                Scrub::whole(0.5),
+                                |d| d.custom_formatter(number(2)),
+                            );
+                        }
+                    });
+                },
+            );
+            out.shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::Rect(r) if (r.rect.height() - 28.0).abs() < 0.51 => Some(r.rect),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        run(Vec::new(), &mut a, &mut b);
+        let grounds = run(Vec::new(), &mut a, &mut b);
+        assert_eq!(grounds.len(), 2, "expected two field grounds: {grounds:?}");
+
+        // The second field's prefix, so a mis-wired strip moves the first field.
+        let from = egui::pos2(grounds[1].left() + FIELD_PAD_X + 4.0, grounds[1].center().y);
+        let to = egui::pos2(from.x + 40.0, from.y);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        run(
+            vec![egui::Event::PointerMoved(from), button(from, true)],
+            &mut a,
+            &mut b,
+        );
+        run(vec![egui::Event::PointerMoved(to)], &mut a, &mut b);
+        run(vec![button(to, false)], &mut a, &mut b);
+
+        assert_eq!(a, 80.0, "the first field moved when the second was dragged");
+        assert!(b > 80.0, "the second field's prefix did not scrub it: {b}");
+    }
+
+    /// A fine field keeps the tenths of the star's 38.2% ratio under a drag, where a whole field destroys them.
+    #[test]
+    fn a_fine_field_keeps_the_tenths_a_whole_one_destroys() {
+        /// Drags 8px right from `start` and collects the distinct values passed through.
+        fn sweep(scrub: Scrub, start: f64) -> Vec<f64> {
+            let ctx = crate::theme::test_context();
+            theme::install(&ctx);
+            let _ = ctx.run_ui(Default::default(), |_| {});
+            let mut v = start;
+            let mut seen = Vec::new();
+            let run = |events: Vec<egui::Event>, v: &mut f64| {
+                let out = ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        value_field(
+                            ui,
+                            egui::vec2(120.0, 28.0),
+                            Prefix::Icon(crate::theme::icon::ANGLE),
+                            v,
+                            scrub.clone(),
+                            |d| d.suffix("%").max_decimals(1),
+                        );
+                    },
+                );
+                out.shapes.iter().find_map(|c| match &c.shape {
+                    egui::Shape::Rect(r) if (r.rect.height() - 28.0).abs() < 0.51 => Some(r.rect),
+                    _ => None,
+                })
+            };
+            run(Vec::new(), &mut v);
+            let rect = run(Vec::new(), &mut v).expect("the field paints its ground");
+            let from = rect.center();
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            run(
+                vec![egui::Event::PointerMoved(from), button(from, true)],
+                &mut v,
+            );
+            for px in 1..=8 {
+                run(
+                    vec![egui::Event::PointerMoved(egui::pos2(
+                        from.x + px as f32,
+                        from.y,
+                    ))],
+                    &mut v,
+                );
+                if seen.last() != Some(&v) {
+                    seen.push(v);
+                }
+            }
+            seen
+        }
+
+        // The inner-ratio field: every step stays on a tenth and the golden section survives.
+        let fine = sweep(Scrub::fine(0.25, 1).range(5.0..=100.0), 38.2);
+        for v in &fine {
+            assert!(
+                ((v * 10.0).round() - v * 10.0).abs() < 1e-9,
+                "a tenths field produced {v}: {fine:?}"
+            );
+        }
+        assert!(
+            fine.iter().any(|v| (v - 38.2).abs() < 1e-9),
+            "the golden section did not survive the start of the drag: {fine:?}"
+        );
+
+        // The first entry is the value before egui's drag threshold, so assert on what follows.
+        let whole = sweep(Scrub::whole(0.25).range(5.0..=100.0), 38.2);
+        let after: Vec<f64> = whole.iter().copied().skip(1).collect();
+        assert!(!after.is_empty(), "the whole field never moved: {whole:?}");
+        assert!(
+            after.iter().all(|v| *v == v.round()),
+            "a whole field produced a fraction: {whole:?}"
+        );
+        assert!(
+            !after.iter().any(|v| (v - 38.2).abs() < 1e-9),
+            "the whole rule was supposed to lose the golden section: {whole:?}"
+        );
+        assert_ne!(fine, whole, "the two rules are indistinguishable here");
+    }
+
+    /// An inverted `Scrub` range is swapped (as egui does) rather than panicking in `f64::clamp`; a NaN bound falls back to the field limit.
+    ///
+    /// A document-derived bound (an image fill's Crop scale) can invert.
+    ///
+    /// flip: restoring `self.range = range` → the first assertion panics inside `f64::clamp`.
+    #[test]
+    fn an_inverted_scrub_range_is_put_the_right_way_round_rather_than_fatal() {
+        let inverted = Scrub::fine(0.5, 2).range(12_000.0..=10_000.0);
+        assert_eq!(
+            inverted.settle(0.0),
+            10_000.0,
+            "the floor is the smaller of the two, not the one written first"
+        );
+        assert_eq!(
+            inverted.settle(13_000.0),
+            12_000.0,
+            "and the ceiling is the larger"
+        );
+        assert_eq!(
+            inverted.settle(11_000.0),
+            11_000.0,
+            "so the interval between them is what the range means"
+        );
+        // Swapping a `NaN` bound would pin the field to one number.
+        let nanny = Scrub::fine(0.5, 2).range(f64::NAN..=10_000.0);
+        assert_eq!(
+            nanny.settle(99_999.0),
+            99_999.0,
+            "the field limit, not a pinned bound"
+        );
+
+        assert_eq!(
+            Scrub::fine(0.5, 2).range(0.0..=10_000.0).settle(12_000.0),
+            10_000.0
+        );
+
+        let landed = drag(Scrub::fine(0.5, 2).range(12_000.0..=10_000.0), false, 24.0);
+        assert!(
+            landed.is_finite(),
+            "a drag on a field with an inverted range must return a number: {landed}"
+        );
+        let on_prefix = drag(Scrub::fine(0.5, 2).range(12_000.0..=10_000.0), true, 24.0);
+        assert!(
+            on_prefix.is_finite(),
+            "and so must one started on the prefix strip, which is the other door \
+             into `settle`: {on_prefix}"
+        );
+    }
+
+    /// Every `Scrub` stops at `FIELD_LIMIT`, an open-ended range included.
+    /// flip: `Scrub::range` without its `limit` → fails at "no ceiling past the limit".
+    #[test]
+    fn a_scrub_never_reaches_past_the_field_limit() {
+        assert_eq!(Scrub::whole(0.5).settle(1e50), FIELD_LIMIT, "the default");
+        assert_eq!(
+            Scrub::whole(0.5).range(0.0..=f64::MAX).settle(1e50),
+            FIELD_LIMIT,
+            "no ceiling past the limit"
+        );
+        assert_eq!(
+            Scrub::whole(0.5).range(0.0..=f64::MAX).settle(-5.0),
+            0.0,
+            "the caller's floor kept"
+        );
+    }
+}
+
+#[cfg(test)]
+mod meter_tests {
+    use super::*;
+
+    /// One painted `value_field_metered` with a signed meter as its ground, zero
+    /// tick and bar rects, from `.shapes`.
+    ///
+    /// The tick and bar share a colour and are taken in paint order (the tick first).
+    fn parts(frac: f32) -> (egui::Rect, egui::Rect, egui::Rect) {
+        let (ground, wash) = painted(Meter::Signed(frac));
+        assert_eq!(
+            wash.len(),
+            2,
+            "a metered field paints a tick and a bar, in that order"
+        );
+        (ground, wash[0], wash[1])
+    }
+
+    /// One painted `value_field_metered` as its ground and its wash rects, in paint order.
+    fn painted(meter: Meter) -> (egui::Rect, Vec<egui::Rect>) {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let mut value = 40.0_f64;
+        let out = ctx.run_ui(Default::default(), |ui| {
+            value_field_metered(
+                ui,
+                egui::vec2(180.0, 26.0),
+                Prefix::Text("Contrast"),
+                meter,
+                &mut value,
+                Scrub::whole(0.25).range(-100.0..=100.0),
+                |d| d,
+            );
+        });
+        let rects = |want: egui::Color32| -> Vec<egui::Rect> {
+            out.shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::Rect(r) if r.fill == want => Some(r.rect),
+                    _ => None,
+                })
+                .collect()
+        };
+        (
+            rects(color::field())
+                .first()
+                .copied()
+                .expect("the field paints a ground"),
+            rects(meter_wash()),
+        )
+    }
+
+    /// An amount has no tick and fills from the left edge: half at 0.5, the whole
+    /// ink at 1, nothing at 0.
+    /// flip: `Meter::Amount` measured from the middle as a signed bar is → fails at
+    /// "starts at the left edge".
+    #[test]
+    fn an_amount_fills_from_the_left_edge_across_the_whole_field() {
+        let (ground, wash) = painted(Meter::Amount(0.5));
+        let ink = ground.shrink(FIELD_BORDER_H / 2.0);
+        assert_eq!(wash.len(), 1, "an amount paints its bar and no zero tick");
+        let bar = wash[0];
+        assert!(
+            (bar.left() - ink.left()).abs() < 0.51,
+            "the bar starts at the left edge: {bar:?} in {ink:?}"
+        );
+        assert!(
+            (bar.width() - ink.width() / 2.0).abs() < 0.51,
+            "half an amount fills half the field: {} of {}",
+            bar.width(),
+            ink.width()
+        );
+        let (_, full) = painted(Meter::Amount(1.0));
+        assert!(
+            (full[0].width() - ink.width()).abs() < 0.51,
+            "all of it at 1"
+        );
+        let (_, empty) = painted(Meter::Amount(0.0));
+        assert_eq!(empty[0].width(), 0.0, "nothing at 0");
+    }
+
+    /// The bar grows from the middle and the two signs mirror (one sign alone also fits a left-anchored bar).
+    #[test]
+    fn the_meter_grows_from_the_middle_and_mirrors_across_it() {
+        let (ground, _, plus) = parts(0.5);
+        let (_, _, minus) = parts(-0.5);
+        // Inside the hairline: the bar clears half of `FIELD_BORDER_H` at each edge.
+        let ink = ground.shrink(FIELD_BORDER_H / 2.0);
+        let mid = ink.center().x;
+
+        assert!(
+            ground.contains_rect(plus) && ground.contains_rect(minus),
+            "a bar escaped its field: +{plus:?} −{minus:?} in ground {ground:?}"
+        );
+        assert!(
+            (plus.left() - mid).abs() < 0.51 && (minus.right() - mid).abs() < 0.51,
+            "the bars must meet at the field's middle ({mid}): + starts at {} and \
+             − ends at {}",
+            plus.left(),
+            minus.right()
+        );
+        // Half the travel is a quarter of the field.
+        for (name, bar) in [("+0.5", plus), ("-0.5", minus)] {
+            assert!(
+                (bar.width() - ink.width() * 0.25).abs() < 0.51,
+                "a bar at {name} is {} wide where a quarter of the field is {}",
+                bar.width(),
+                ink.width() * 0.25
+            );
+            assert!(
+                (bar.height() - ink.height()).abs() < 0.51,
+                "the {name} bar is {} tall in {} of field ink",
+                bar.height(),
+                ink.height()
+            );
+        }
+    }
+
+    /// A metered field's value is right-aligned (past the field's middle); a plain field's sits by its prefix.
+    #[test]
+    fn a_metered_fields_value_sits_at_the_far_end_where_a_plain_ones_sits_by_its_label() {
+        fn digits_x(metered: bool) -> (f32, egui::Rect) {
+            let ctx = crate::theme::test_context();
+            theme::install(&ctx);
+            let _ = ctx.run_ui(Default::default(), |_| {});
+            let mut value = 40.0_f64;
+            let mut field = egui::Rect::ZERO;
+            let out = ctx.run_ui(Default::default(), |ui| {
+                let size = egui::vec2(180.0, 26.0);
+                field = match metered {
+                    true => value_field_metered(
+                        ui,
+                        size,
+                        Prefix::Text("Contrast"),
+                        Meter::Signed(0.4),
+                        &mut value,
+                        Scrub::whole(0.25).range(-100.0..=100.0),
+                        |d| d,
+                    ),
+                    false => value_field(
+                        ui,
+                        size,
+                        Prefix::Text("Contrast"),
+                        &mut value,
+                        Scrub::whole(0.25).range(-100.0..=100.0),
+                        |d| d,
+                    ),
+                }
+                .rect;
+            });
+            // The number is the rightmost text; the prefix is laid out first.
+            let x = out
+                .shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::Text(t) => Some(t.pos.x),
+                    _ => None,
+                })
+                .fold(f32::NEG_INFINITY, f32::max);
+            (x, field)
+        }
+
+        let (metered, field) = digits_x(true);
+        let (plain, _) = digits_x(false);
+        assert!(
+            metered > plain,
+            "the metered field's number is at {metered} and the plain one's at \
+             {plain} — the metered one has to be further right"
+        );
+        assert!(
+            metered > field.center().x,
+            "the metered number sits at {metered}, left of the field's middle at {}",
+            field.center().x
+        );
+    }
+
+    /// Zero paints no bar and either extreme fills half the field.
+    #[test]
+    fn the_meter_is_empty_at_zero_and_fills_one_half_at_each_extreme() {
+        let (_, _, empty) = parts(0.0);
+        assert_eq!(
+            empty.width(),
+            0.0,
+            "an unadjusted row must draw no bar — only its zero tick"
+        );
+
+        for (name, frac) in [("+1", 1.0_f32), ("-1", -1.0)] {
+            let (ground, _, full) = parts(frac);
+            let ink = ground.shrink(FIELD_BORDER_H / 2.0);
+            assert!(
+                (full.width() - ink.width() / 2.0).abs() < 0.51,
+                "a bar at {name} is {} wide where half the field's ink is {}",
+                full.width(),
+                ink.width() / 2.0
+            );
+            assert!(
+                ground.contains_rect(full),
+                "the {name} bar ran outside its field: {full:?} in {ground:?}"
+            );
+        }
+    }
+
+    /// The zero tick is a hairline at the field's middle at every value, nonzero included, stopping short of the border.
+    #[test]
+    fn the_zero_tick_is_a_hairline_at_the_middle_whatever_the_value() {
+        for (name, frac) in [("0", 0.0_f32), ("+0.4", 0.4), ("-1", -1.0)] {
+            let (ground, tick, _) = parts(frac);
+            let ink = ground.shrink(FIELD_BORDER_H / 2.0);
+            assert!(
+                (tick.width() - METER_TICK_W).abs() < 0.01,
+                "the tick at {name} is {} wide, not the hairline it has to be",
+                tick.width()
+            );
+            assert!(
+                (tick.center().x - ink.center().x).abs() < 0.51,
+                "the tick at {name} sits at {} where the field's middle is {}",
+                tick.center().x,
+                ink.center().x
+            );
+            assert!(
+                (tick.height() - ink.height()).abs() < 0.51,
+                "the tick at {name} is {} tall in {} of ink",
+                tick.height(),
+                ink.height()
+            );
+            assert!(
+                tick.top() > ground.top() && tick.bottom() < ground.bottom(),
+                "the tick at {name} touches the field's border: {tick:?} in {ground:?}"
+            );
+        }
+    }
+
+    /// Each pair of bar corners rounds only when the bar reaches that end, for both signs.
+    #[test]
+    fn a_bars_corners_are_square_except_where_it_meets_an_edge() {
+        let corners = |frac: f32| {
+            let ctx = crate::theme::test_context();
+            theme::install(&ctx);
+            let _ = ctx.run_ui(Default::default(), |_| {});
+            let mut value = 40.0_f64;
+            let out = ctx.run_ui(Default::default(), |ui| {
+                value_field_metered(
+                    ui,
+                    egui::vec2(180.0, 26.0),
+                    Prefix::Text("Contrast"),
+                    Meter::Signed(frac),
+                    &mut value,
+                    Scrub::whole(0.25).range(-100.0..=100.0),
+                    |d| d,
+                );
+            });
+            // The second wash rect is the bar; the first is the square zero tick.
+            let washes: Vec<egui::CornerRadius> = out
+                .shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::Rect(r) if r.fill == meter_wash() => Some(r.corner_radius),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(washes.len(), 2, "a tick and a bar");
+            washes[1]
+        };
+
+        for (name, frac) in [("+0.5", 0.5_f32), ("-0.5", -0.5)] {
+            let part = corners(frac);
+            assert_eq!(
+                (part.nw, part.sw, part.ne, part.se),
+                (0, 0, 0, 0),
+                "the {name} bar touches neither edge, so every corner is square — \
+                 a rounded one is a capsule floating in the field"
+            );
+        }
+
+        let right = corners(1.0);
+        assert_eq!(
+            (right.ne, right.se),
+            (5, 5),
+            "at +1 the bar meets the field's right corners and must follow them"
+        );
+        assert_eq!(
+            (right.nw, right.sw),
+            (0, 0),
+            "and its left end is still in the middle of the field"
+        );
+
+        let left = corners(-1.0);
+        assert_eq!(
+            (left.nw, left.sw),
+            (5, 5),
+            "at −1 it meets the left corners — the pair the old left-anchored bar \
+             rounded unconditionally"
+        );
+        assert_eq!(
+            (left.ne, left.se),
+            (0, 0),
+            "and its right end is the middle"
+        );
+    }
+}
