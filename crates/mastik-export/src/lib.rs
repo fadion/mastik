@@ -25,9 +25,8 @@
 #![deny(rustdoc::broken_intra_doc_links, rustdoc::invalid_html_tags)]
 #![allow(rustdoc::private_intra_doc_links)]
 
+pub mod agent;
 pub mod code;
-pub mod context;
-pub mod contrast;
 mod css_motion;
 pub mod flow_map;
 pub mod foreign;
@@ -36,13 +35,12 @@ pub mod pdf;
 pub mod plan;
 pub mod prototype;
 pub mod raster;
-pub mod review;
-pub mod snapshot;
 pub mod stand_in;
 pub mod svg;
 mod svg_motion;
 pub mod tokens;
 
+pub use agent::{context, contrast, review, snapshot};
 pub use code::motion_blocker;
 pub use foreign::{pdf_in, penpot, sketch};
 pub use media::{clip, clip_feed, video};
