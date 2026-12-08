@@ -994,60 +994,13 @@ fn value_field_f64_marked(
             // `Ui::scope_id` is shared by two fields in one `horizontal`
             // (`a_row_of_value_fields_has_no_id_clash`).
             let strip = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(inset, inner_h));
-            if let (Some((tick_slot, slot)), Some(meter)) = (meter_slots, meter) {
+            if let (Some(slots), Some(meter)) = (meter_slots, meter) {
                 // The ink box: the content width plus both paddings, inside the border.
                 let ink = egui::Rect::from_min_size(
                     ui.cursor().min - egui::vec2(FIELD_PAD_X, 0.0),
                     egui::vec2(full + FIELD_PAD_X * 2.0, inner_h),
                 );
-                // Where the bar starts, and the fraction of the field each side it
-                // reaches: a signed bar from the middle over half the width, an
-                // amount from the left edge over all of it.
-                let (zero, reach, frac) = match meter {
-                    Meter::Signed(f) => (ink.center().x, ink.width() / 2.0, f.clamp(-1.0, 1.0)),
-                    Meter::Amount(f) => (ink.left(), ink.width(), f.clamp(0.0, 1.0)),
-                };
-                let tip = zero + reach * frac;
-                let bar = egui::Rect::from_min_max(
-                    egui::pos2(zero.min(tip), ink.top()),
-                    egui::pos2(zero.max(tip), ink.bottom()),
-                );
-                // A pair of corners rounds only when the bar reaches that end: an
-                // amount always touches the left edge.
-                let r = 5;
-                let end = |touching: bool| match touching {
-                    true => r,
-                    false => 0,
-                };
-                let west = match meter {
-                    Meter::Signed(_) => frac <= -1.0,
-                    Meter::Amount(_) => frac > 0.0,
-                };
-                let corner = egui::CornerRadius {
-                    nw: end(west),
-                    sw: end(west),
-                    ne: end(frac >= 1.0),
-                    se: end(frac >= 1.0),
-                };
-                // The zero tick, under the bar so it does not cut a line through
-                // it; an amount's zero is the field's own left edge.
-                if matches!(meter, Meter::Signed(_)) {
-                    ui.painter().set(
-                        tick_slot,
-                        egui::epaint::RectShape::filled(
-                            egui::Rect::from_min_size(
-                                egui::pos2(zero - METER_TICK_W / 2.0, ink.top()),
-                                egui::vec2(METER_TICK_W, ink.height()),
-                            ),
-                            egui::CornerRadius::ZERO,
-                            meter_wash(),
-                        ),
-                    );
-                }
-                ui.painter().set(
-                    slot,
-                    egui::epaint::RectShape::filled(bar, corner, meter_wash()),
-                );
+                paint_meter(ui.painter(), ink, meter, slots);
             }
             // A scrub strip is no tab stop (the number is); a marked field's ↺ is
             // one, ahead of the number, so the keyboard can reset it too. It stays
@@ -1155,26 +1108,9 @@ fn value_field_f64_marked(
                 ui.painter()
                     .rect_filled(row_rect, 5, theme::color::accent_a(18));
             }
-            match mark {
-                None => {
-                    ui.painter().galley(at, lead, theme::text::faint());
-                }
-                // The box, not the number's rect, which a long number runs past.
-                Some(_) if reset_focused || ui.rect_contains_pointer(strip.union(digits)) => {
-                    ui.painter().text(
-                        strip.left_center() + egui::vec2(lead.size().x / 2.0, 0.0),
-                        egui::Align2::CENTER_CENTER,
-                        icon::ARROW_COUNTER_CLOCKWISE,
-                        theme::icon_font(12.0),
-                        theme::text::strong(),
-                    );
-                }
-                Some(_) => {
-                    let w = lead.size().x;
-                    ui.painter().galley(at, lead, theme::text::strong());
-                    override_dot(ui.painter(), at + egui::vec2(w + 1.5, 3.0));
-                }
-            }
+            // The box, not the number's rect, which a long number runs past.
+            let reset_shown = reset_focused || ui.rect_contains_pointer(strip.union(digits));
+            paint_lead(ui.painter(), at, strip, lead, mark.is_some(), reset_shown);
 
             if trail_w > 0.0 {
                 // Allocated, not just painted into: `field_frame` shrink-wraps.
@@ -1191,44 +1127,10 @@ fn value_field_f64_marked(
                 act.key = key_slot(ui, band, k, key_id);
             }
 
-            let mut unit = None;
-            if let Some((s, galley)) = trail {
-                // Text that lights up, not a chip (`%` and `px` do not fill a box
-                // alike); it hangs `SUFFIX_BLEED` into the field's padding, or sits
-                // left of the key.
-                let text_right = band.right() - key_w;
-                let hit_rect = egui::Rect::from_min_max(
-                    egui::pos2(text_right - galley.size().x - SUFFIX_HIT_PAD, band.top()),
-                    egui::pos2(text_right + SUFFIX_HIT_PAD, band.bottom()),
-                );
-                let mut ink = theme::text::faint();
-                if s.clickable && slot_key.is_none() {
-                    // Sensed before it is painted, so the ink is this frame's answer;
-                    // wide, since two characters are small to aim at. A tab stop after
-                    // the number: some units (a size's Fixed, Hug, Fill) have no other way in.
-                    let hit = ui.interact(
-                        hit_rect,
-                        ui.auto_id_with("unit-suffix"),
-                        egui::Sense::click(),
-                    );
-                    let hit = if s.tooltip.is_empty() {
-                        hit
-                    } else {
-                        hit.on_hover_text(s.tooltip)
-                    };
-                    if hit.is_pointer_button_down_on() {
-                        ink = color::text();
-                    } else if hit.hovered() {
-                        ink = theme::text::strong();
-                    }
-                    unit = Some(hit);
-                }
-                let at = egui::pos2(
-                    text_right - galley.size().x,
-                    band.center().y - galley.size().y / 2.0,
-                );
-                ui.painter().galley(at, galley, ink);
-            }
+            let unit = trail.and_then(|(s, galley)| {
+                let pressable = s.clickable && slot_key.is_none();
+                unit_suffix(ui, band.right() - key_w, band, s, galley, pressable)
+            });
             (resp, unit)
         })
     });
@@ -1237,6 +1139,144 @@ fn value_field_f64_marked(
     // focused ↺ is keyboard focus, which the ring shows.
     let (resp, unit) = scope.inner;
     (resp, unit, act)
+}
+
+/// Paints `meter`'s bar across `ink`, the field's content box with both paddings,
+/// into `slots` (the zero tick's, then the bar's), reserved under the content so
+/// the bar does not tint the text and paints over the tick.
+fn paint_meter(
+    p: &egui::Painter,
+    ink: egui::Rect,
+    meter: Meter,
+    (tick_slot, slot): (egui::layers::ShapeIdx, egui::layers::ShapeIdx),
+) {
+    // Where the bar starts, and the fraction of the field each side it
+    // reaches: a signed bar from the middle over half the width, an
+    // amount from the left edge over all of it.
+    let (zero, reach, frac) = match meter {
+        Meter::Signed(f) => (ink.center().x, ink.width() / 2.0, f.clamp(-1.0, 1.0)),
+        Meter::Amount(f) => (ink.left(), ink.width(), f.clamp(0.0, 1.0)),
+    };
+    let tip = zero + reach * frac;
+    let bar = egui::Rect::from_min_max(
+        egui::pos2(zero.min(tip), ink.top()),
+        egui::pos2(zero.max(tip), ink.bottom()),
+    );
+    // A pair of corners rounds only when the bar reaches that end: an
+    // amount always touches the left edge.
+    let r = 5;
+    let end = |touching: bool| match touching {
+        true => r,
+        false => 0,
+    };
+    let west = match meter {
+        Meter::Signed(_) => frac <= -1.0,
+        Meter::Amount(_) => frac > 0.0,
+    };
+    let corner = egui::CornerRadius {
+        nw: end(west),
+        sw: end(west),
+        ne: end(frac >= 1.0),
+        se: end(frac >= 1.0),
+    };
+    // The zero tick, under the bar so it does not cut a line through
+    // it; an amount's zero is the field's own left edge.
+    if matches!(meter, Meter::Signed(_)) {
+        p.set(
+            tick_slot,
+            egui::epaint::RectShape::filled(
+                egui::Rect::from_min_size(
+                    egui::pos2(zero - METER_TICK_W / 2.0, ink.top()),
+                    egui::vec2(METER_TICK_W, ink.height()),
+                ),
+                egui::CornerRadius::ZERO,
+                meter_wash(),
+            ),
+        );
+    }
+    p.set(
+        slot,
+        egui::epaint::RectShape::filled(bar, corner, meter_wash()),
+    );
+}
+
+/// Paints a value field's label `lead` at `at` in its `strip`: faint on a plain
+/// field; on a marked one, strong with the override dot, or the ↺ in its place
+/// when `reset_shown`.
+fn paint_lead(
+    p: &egui::Painter,
+    at: egui::Pos2,
+    strip: egui::Rect,
+    lead: std::sync::Arc<egui::Galley>,
+    marked: bool,
+    reset_shown: bool,
+) {
+    match (marked, reset_shown) {
+        (false, _) => {
+            p.galley(at, lead, theme::text::faint());
+        }
+        (true, true) => {
+            p.text(
+                strip.left_center() + egui::vec2(lead.size().x / 2.0, 0.0),
+                egui::Align2::CENTER_CENTER,
+                icon::ARROW_COUNTER_CLOCKWISE,
+                theme::icon_font(12.0),
+                theme::text::strong(),
+            );
+        }
+        (true, false) => {
+            let w = lead.size().x;
+            p.galley(at, lead, theme::text::strong());
+            override_dot(p, at + egui::vec2(w + 1.5, 3.0));
+        }
+    }
+}
+
+/// A value field's unit, ending at `text_right` in `band` and centred in it, and
+/// its response when `pressable`. Text that lights up, not a chip (`%` and `px` do
+/// not fill a box alike); it hangs `SUFFIX_BLEED` into the field's padding, or sits
+/// left of the key.
+fn unit_suffix(
+    ui: &mut egui::Ui,
+    text_right: f32,
+    band: egui::Rect,
+    s: Suffix<'_>,
+    galley: std::sync::Arc<egui::Galley>,
+    pressable: bool,
+) -> Option<egui::Response> {
+    let hit_rect = egui::Rect::from_min_max(
+        egui::pos2(text_right - galley.size().x - SUFFIX_HIT_PAD, band.top()),
+        egui::pos2(text_right + SUFFIX_HIT_PAD, band.bottom()),
+    );
+    let mut ink = theme::text::faint();
+    let mut unit = None;
+    if pressable {
+        // Sensed before it is painted, so the ink is this frame's answer;
+        // wide, since two characters are small to aim at. A tab stop after
+        // the number: some units (a size's Fixed, Hug, Fill) have no other way in.
+        let hit = ui.interact(
+            hit_rect,
+            ui.auto_id_with("unit-suffix"),
+            egui::Sense::click(),
+        );
+        let hit = if s.tooltip.is_empty() {
+            hit
+        } else {
+            hit.on_hover_text(s.tooltip)
+        };
+        if hit.is_pointer_button_down_on() {
+            ink = color::text();
+        } else if hit.hovered() {
+            ink = theme::text::strong();
+        }
+        unit = Some(hit);
+    }
+    let at = egui::pos2(
+        text_right - galley.size().x,
+        band.center().y - galley.size().y / 2.0,
+    );
+    ui.painter().galley(at, galley, ink);
+    unit
 }
 
 /// The right edge of the content box the unit sits against; `ui.cursor()` has
