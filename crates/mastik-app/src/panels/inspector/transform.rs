@@ -446,7 +446,10 @@ impl MastikApp {
                     app.flip(axis);
                 }
             }
-            let state = match (app.repeat_refusal(), app.repeat.open) {
+            let state = match (
+                app.repeat_refusal(),
+                app.lane_is(crate::app::LaneCard::Repeat),
+            ) {
                 (Some(_), _) => ui::FieldButton::Disabled,
                 (None, true) => ui::FieldButton::On,
                 (None, false) => ui::FieldButton::Off,
@@ -458,7 +461,7 @@ impl MastikApp {
                 .clicked()
                 && state != ui::FieldButton::Disabled
             {
-                match app.repeat.open {
+                match app.lane_is(crate::app::LaneCard::Repeat) {
                     true => app.close_repeat(),
                     false => app.open_repeat(),
                 }

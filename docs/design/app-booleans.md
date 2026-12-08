@@ -731,5 +731,5 @@ the balanced fold; per-operand caching is not to be built. Pixel tests live in
   brush, or an ancestor moving it, dirties neither layer, so dropping either of the last two leaves
   stale ink.
 - `cancel_gesture` must not take the Blend card's standing preview for a gesture
-  (`blend_preview_standing`, beside `repeat_preview_standing`), or a right-click on the canvas
+  (`MastikApp::preview_standing`, true while a card holds the lane and no drag is live), or a right-click on the canvas
   cancels it instead of opening the menu.

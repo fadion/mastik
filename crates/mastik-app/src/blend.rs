@@ -2,7 +2,7 @@
 //! the inspector's lane that makes the steps between two shapes (`mastik_core::blend`),
 //! previewed live and committed as one *Blend shapes* step.
 
-use crate::app::MastikApp;
+use crate::app::{LaneCard, MastikApp};
 use crate::theme::icon;
 use crate::ui::{self, FieldButton, Prefix, Scrub};
 use eframe::egui;
@@ -13,9 +13,9 @@ use mastik_core::{IdSource, NodeId, Transaction};
 /// The card's width: a popover's.
 const W: f32 = crate::app::POPOVER_W;
 
-/// The card's settings, kept closed so it reopens on the blend last made.
+/// The card's settings, kept closed so it reopens on the blend last made. It is
+/// open while it holds the lane (`LaneCard::Blend`).
 pub(crate) struct BlendCard {
-    pub(crate) open: bool,
     steps: f64,
     paint: bool,
     /// Which of the nine places the outlines pair up from (`canvas::NINE_POINTS`).
@@ -35,7 +35,6 @@ pub(crate) struct BlendCard {
 impl Default for BlendCard {
     fn default() -> Self {
         Self {
-            open: false,
             steps: 5.0,
             paint: true,
             start: 0,
@@ -71,9 +70,9 @@ impl BlendCard {
         }
     }
 
-    /// The path the open card shows dashed on the canvas, if it follows one.
-    pub(crate) fn shown_spine(&self) -> Option<NodeId> {
-        self.spine.filter(|_| self.open)
+    /// The path the card shows dashed on the canvas while `open`, if it follows one.
+    pub(crate) fn shown_spine(&self, open: bool) -> Option<NodeId> {
+        self.spine.filter(|_| open)
     }
 }
 
@@ -111,12 +110,7 @@ impl MastikApp {
         if let Some(why) = self.blend_refusal() {
             return self.session.info(why);
         }
-        // One card in the popover lane at a time.
-        self.close_inspector_popovers();
-        self.close_repeat();
-        self.close_brush();
-        self.close_warp();
-        self.blend.open = true;
+        self.open_lane(LaneCard::Blend);
         self.blend.picking = false;
         self.blend.spine = blend::spine_in(&self.session.doc, self.session.selection.ids());
         self.blend.built = None;
@@ -124,8 +118,8 @@ impl MastikApp {
 
     /// Close the card and take its steps off the canvas.
     pub(crate) fn close_blend(&mut self) {
-        if self.blend.open {
-            self.blend.open = false;
+        if self.lane_is(LaneCard::Blend) {
+            self.leave_lane(LaneCard::Blend);
             self.blend.picking = false;
             self.blend.built = None;
             self.session.clear_gesture_preview();
@@ -134,7 +128,7 @@ impl MastikApp {
 
     /// Whether the canvas waits for a click on a path for the card to follow.
     pub(crate) fn blend_picking(&self) -> bool {
-        self.blend.open && self.blend.picking
+        self.lane_is(LaneCard::Blend) && self.blend.picking
     }
 
     /// Stop waiting for a path, the card as it was. Answers whether it was waiting.
@@ -166,11 +160,6 @@ impl MastikApp {
             self.blend.picking = false;
             self.session.info("");
         }
-    }
-
-    /// Whether the gesture preview is the card's steps rather than a gesture.
-    pub(crate) fn blend_preview_standing(&self) -> bool {
-        self.blend.open && self.doc_now.drag.is_none()
     }
 
     /// Build the preview again when what it shows changed, and keep it up between
@@ -247,7 +236,7 @@ impl MastikApp {
             ),
             None => format!("Blended in {steps}"),
         });
-        self.blend.open = false;
+        self.leave_lane(LaneCard::Blend);
         self.blend.picking = false;
         self.blend.built = None;
     }
@@ -263,7 +252,7 @@ impl MastikApp {
     /// Draw the card when it is open, keep its preview up, and act on this
     /// frame's clicks.
     pub(crate) fn blend_ui(&mut self, ctx: &egui::Context) {
-        if !self.blend.open {
+        if !self.lane_is(LaneCard::Blend) {
             return;
         }
         if self.blend_refusal().is_some() {
@@ -494,7 +483,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, circle, square) = two_shapes(&ctx);
         app.open_blend();
-        assert!(app.blend.open);
+        assert!(app.lane_is(LaneCard::Blend));
         app.refresh_blend_preview();
         assert!(app.session.has_gesture_preview(), "the steps preview");
         app.commit_blend();
@@ -543,7 +532,10 @@ mod tests {
                 },
             );
             assert_eq!(app.blend.steps, before, "the steps are back ({outside})");
-            assert!(app.blend.open, "the right-click closed nothing");
+            assert!(
+                app.lane_is(LaneCard::Blend),
+                "the right-click closed nothing"
+            );
             let card = ctx.memory(|m| m.area_rect(id)).expect("the card");
             let transform = app.transform_card.expect("the Transform card drawn");
             assert_eq!(card.top(), transform.top(), "level with the Transform card");
@@ -557,7 +549,7 @@ mod tests {
         let (mut app, circle, _) = two_shapes(&ctx);
         app.session.selection.set_one(circle);
         app.open_blend();
-        assert!(!app.blend.open);
+        assert!(!app.lane_is(LaneCard::Blend));
         assert_eq!(
             app.session.status().text,
             "Blend shapes needs two shapes, and a path to follow if you like"
@@ -599,7 +591,7 @@ mod tests {
         let (mut app, circle, square, spine) = with_spine(&ctx);
         app.session.selection.set(vec![circle, square, spine]);
         app.open_blend();
-        assert!(app.blend.open);
+        assert!(app.lane_is(LaneCard::Blend));
         assert_eq!(app.blend.spine, Some(spine), "the spine is chosen");
         app.commit_blend();
         let group = app.session.selection.single().expect("the group");
@@ -640,7 +632,7 @@ mod tests {
         app.blend.picking = true;
         app.escape(&ctx);
         assert!(
-            !app.blend_picking() && app.blend.open,
+            !app.blend_picking() && app.lane_is(LaneCard::Blend),
             "the wait called off, card open"
         );
         assert_eq!(app.blend.spine, Some(spine), "the path kept");
@@ -724,7 +716,7 @@ mod tests {
         }])));
         app.session.selection.set(vec![circle, line]);
         app.open_blend();
-        assert!(!app.blend.open, "no card");
+        assert!(!app.lane_is(LaneCard::Blend), "no card");
         assert_eq!(app.session.status().text, blend::Refusal::Parts.says());
     }
 

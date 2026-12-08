@@ -4,7 +4,7 @@
 //! (`mastik_core::apply_brush`), previewed live and committed as one *Apply
 //! brush* step. *Edit brush…* reopens it on brushed layers.
 
-use crate::app::MastikApp;
+use crate::app::{LaneCard, MastikApp};
 use crate::ui::{self, FieldButton, Prefix, Scrub};
 use eframe::egui;
 use mastik_core::apply_brush::{self, ApplyBrush, Art, Mode, Refusal, Scatter, Stretch, Turn};
@@ -117,10 +117,10 @@ fn mixed_or(
     }
 }
 
-/// The card's settings, kept closed so it reopens on the brush last applied.
+/// The card's settings, kept closed so it reopens on the brush last applied. It is
+/// open while it holds the lane (`LaneCard::Brush`).
 #[derive(Default)]
 pub(crate) struct BrushCard {
-    pub(crate) open: bool,
     /// The path the brush runs along and the shape it is made of, taken from the
     /// selection when the card opens; the brush may be picked on the canvas.
     path: Option<NodeId>,
@@ -262,9 +262,9 @@ impl BrushCard {
         }
     }
 
-    /// The path the open card shows dashed on the canvas.
-    pub(crate) fn shown_path(&self) -> Option<NodeId> {
-        self.path.filter(|_| self.open)
+    /// The path the card shows dashed on the canvas while `open`.
+    pub(crate) fn shown_path(&self, open: bool) -> Option<NodeId> {
+        self.path.filter(|_| open)
     }
 }
 
@@ -380,13 +380,8 @@ impl MastikApp {
                 Err(_) => return self.session.info(NEEDS),
             },
         };
-        // One card in the popover lane at a time.
-        self.close_inspector_popovers();
-        self.close_repeat();
-        self.close_blend();
-        self.close_warp();
+        self.open_lane(LaneCard::Brush);
         let card = &mut self.brush;
-        card.open = true;
         card.picking = false;
         card.editing.clear();
         card.mixed = Mixed::default();
@@ -420,12 +415,8 @@ impl MastikApp {
             .filter_map(|id| doc.get(*id)?.brush())
             .collect();
         let modes: Vec<Mode> = links.iter().map(|l| l.mode).collect();
-        self.close_inspector_popovers();
-        self.close_repeat();
-        self.close_blend();
-        self.close_warp();
+        self.open_lane(LaneCard::Brush);
         let card = &mut self.brush;
-        card.open = true;
         card.picking = false;
         card.path = layers.first().copied();
         card.brush = Some(link.of);
@@ -548,8 +539,8 @@ impl MastikApp {
 
     /// Close the card and take its preview off the canvas.
     pub(crate) fn close_brush(&mut self) {
-        if self.brush.open {
-            self.brush.open = false;
+        if self.lane_is(LaneCard::Brush) {
+            self.leave_lane(LaneCard::Brush);
             self.brush.picking = false;
             self.brush.built = None;
             self.brush.editing.clear();
@@ -559,7 +550,7 @@ impl MastikApp {
 
     /// Whether the canvas waits for a click on a shape for the card's brush.
     pub(crate) fn brush_picking(&self) -> bool {
-        self.brush.open && self.brush.picking
+        self.lane_is(LaneCard::Brush) && self.brush.picking
     }
 
     /// Stop waiting for a shape, the card as it was. Answers whether it was waiting.
@@ -638,11 +629,6 @@ impl MastikApp {
             Some(r) => self.session.info(r.says()),
             None => (self.brush.path, self.brush.brush) = (Some(brush), Some(path)),
         }
-    }
-
-    /// Whether the gesture preview is the card's result rather than a gesture.
-    pub(crate) fn brush_preview_standing(&self) -> bool {
-        self.brush.open && self.doc_now.drag.is_none()
     }
 
     /// Build the preview again when what it shows changed, and keep it up between
@@ -738,7 +724,7 @@ impl MastikApp {
                 ui::count_as(copies, "copy", "copies")
             ),
         });
-        self.brush.open = false;
+        self.leave_lane(LaneCard::Brush);
         self.brush.picking = false;
         self.brush.built = None;
     }
@@ -764,7 +750,7 @@ impl MastikApp {
             };
             self.session.name_step(step, item.spec().glyph);
         }
-        self.brush.open = false;
+        self.leave_lane(LaneCard::Brush);
         self.brush.picking = false;
         self.brush.built = None;
         if !self.commit_edit(tx) {
@@ -790,7 +776,7 @@ impl MastikApp {
     /// Draw the card when it is open, keep its preview up, and act on this
     /// frame's clicks.
     pub(crate) fn brush_ui(&mut self, ctx: &egui::Context) {
-        if !self.brush.open {
+        if !self.lane_is(LaneCard::Brush) {
             return;
         }
         if let Some(r) = self.card_refusal() {
@@ -1181,7 +1167,7 @@ mod tests {
         let (mut app, path, leaf) = path_and_leaf(&ctx);
         app.open_brush();
         app.brush.bake = true;
-        assert!(app.brush.open);
+        assert!(app.lane_is(LaneCard::Brush));
         app.refresh_brush_preview();
         assert!(app.session.has_gesture_preview(), "the result previews");
         app.commit_brush();
@@ -1256,7 +1242,7 @@ mod tests {
         let revision = app.session.revision();
         app.open_brush();
         assert!(
-            app.brush.open && app.brush.brush.is_none(),
+            app.lane_is(LaneCard::Brush) && app.brush.brush.is_none(),
             "the card opens"
         );
         app.refresh_brush_preview();
@@ -1298,7 +1284,7 @@ mod tests {
         app.session.selection.set(vec![path, leaf, third]);
         assert_eq!(app.brush_refusal(), Some(NEEDS));
         app.open_brush();
-        assert!(!app.brush.open);
+        assert!(!app.lane_is(LaneCard::Brush));
     }
 
     /// *Pick a shape…* waits for a click on the canvas: the path is refused by
@@ -1340,11 +1326,14 @@ mod tests {
         app.brush.picking = true;
         app.escape(&ctx);
         assert!(
-            !app.brush_picking() && app.brush.open,
+            !app.brush_picking() && app.lane_is(LaneCard::Brush),
             "the wait called off, card open"
         );
         app.escape(&ctx);
-        assert!(!app.brush.open, "the next press closes the card");
+        assert!(
+            !app.lane_is(LaneCard::Brush),
+            "the next press closes the card"
+        );
     }
 
     /// While *Pick a shape…* waits, the status line keeps saying how to get out
@@ -1426,7 +1415,10 @@ mod tests {
             },
         );
         assert_eq!(app.brush.numbers, before, "the width is back");
-        assert!(app.brush.open, "the right-click closed nothing");
+        assert!(
+            app.lane_is(LaneCard::Brush),
+            "the right-click closed nothing"
+        );
         let card = ctx.memory(|m| m.area_rect(id)).expect("the card");
         let transform = app.transform_card.expect("the Transform card drawn");
         assert_eq!(card.top(), transform.top(), "level with the Transform card");
@@ -1494,7 +1486,7 @@ mod tests {
         app.brush.scatter = false;
         app.brush.numbers.seed = 1.0;
         app.open_edit_brush();
-        assert!(app.brush.open && !app.brush.editing.is_empty());
+        assert!(app.lane_is(LaneCard::Brush) && !app.brush.editing.is_empty());
         assert!(app.brush.scatter, "the layer's mode, not the card's last");
         assert_eq!(app.brush.numbers.seed, 5.0, "the layer's seed");
         app.brush.numbers.seed = 9.0;

@@ -29,6 +29,8 @@ use std::collections::HashSet;
 mod clipboard;
 mod commit;
 mod frame;
+mod lane;
+pub(crate) use lane::LaneCard;
 mod lifecycle;
 mod modals;
 pub(crate) use modals::Modals;
@@ -1213,6 +1215,8 @@ pub struct MastikApp {
     pub(crate) system_health: Option<crate::system_health::SystemHealth>,
     /// The whole document's coverage for the Tools menu's row, by revision.
     pub(crate) coverage_cache: std::cell::Cell<Option<(u64, Option<usize>)>>,
+    /// The card holding the popover lane, one at a time (`MastikApp::open_lane`).
+    pub(crate) lane: Option<LaneCard>,
     /// The Repeat card (`crate::repeat`).
     pub(crate) repeat: crate::repeat::RepeatCard,
     /// *Blend shapes…*'s card (`crate::blend`).
@@ -1776,6 +1780,7 @@ impl MastikApp {
             colour_review: Default::default(),
             system_health: None,
             coverage_cache: Default::default(),
+            lane: None,
             repeat: Default::default(),
             blend: Default::default(),
             brush: Default::default(),
@@ -2210,10 +2215,10 @@ impl MastikApp {
             Action::SelectMatching => self.select_matching(),
             Action::SelectInverse => self.select_inverse(),
             // The pen reads Enter itself in `pen_input`.
-            Action::Enter if self.repeat.open => self.commit_repeat(),
-            Action::Enter if self.blend.open => self.commit_blend(),
-            Action::Enter if self.brush.open => self.commit_brush(),
-            Action::Enter if self.warp.is_some() => self.commit_warp(),
+            Action::Enter if self.lane_is(LaneCard::Repeat) => self.commit_repeat(),
+            Action::Enter if self.lane_is(LaneCard::Blend) => self.commit_blend(),
+            Action::Enter if self.lane_is(LaneCard::Brush) => self.commit_brush(),
+            Action::Enter if self.lane_is(LaneCard::Warp) => self.commit_warp(),
             Action::Enter if self.doc_now.pen.is_some() => {}
             Action::Enter => self.enter_action(),
             Action::Escape => self.escape(ctx),
@@ -2586,16 +2591,9 @@ impl MastikApp {
         // `dragged_id` blinks (egui clears it on any button's release), so the gesture
         // preview and `InFlight` are read too; both are absent when nothing is in
         // flight, which keeps this a no-op for the right-click that removes a gradient stop.
-        // The Repeat and Blend cards' previews and the warp envelope's stand on the
-        // gesture preview while no drag is live; they are no gesture, and a
-        // right-click must still open its menu.
-        let standing = self.repeat_preview_standing()
-            || self.blend_preview_standing()
-            || self.brush_preview_standing()
-            || self.warp_preview_standing()
-            || self.cleanup_preview_standing()
-            || self.distort_preview_standing()
-            || self.retouch_preview_standing();
+        // A card's preview stands on the gesture preview while no drag is live; it
+        // is no gesture, and a right-click must still open its menu.
+        let standing = self.preview_standing();
         let field = ctx.dragged_id().is_some()
             || (self.session.has_gesture_preview() && !standing)
             || self.in_flight.any()
@@ -2852,17 +2850,17 @@ impl MastikApp {
         } else if self.system_health.take().is_some() {
         } else if self.doc_now.credits_open {
             self.doc_now.credits_open = false;
-        } else if self.repeat.open {
+        } else if self.lane_is(LaneCard::Repeat) {
             self.close_repeat();
         } else if self.cancel_blend_pick() {
             // Back to the card, which the next press closes.
-        } else if self.blend.open {
+        } else if self.lane_is(LaneCard::Blend) {
             self.close_blend();
         } else if self.cancel_brush_pick() {
             // Back to the card, which the next press closes.
-        } else if self.brush.open {
+        } else if self.lane_is(LaneCard::Brush) {
             self.close_brush();
-        } else if self.warp.is_some() {
+        } else if self.lane_is(LaneCard::Warp) {
             self.close_warp();
         } else if self.mirror_open {
             // The path bar's mirror flyout, above the pen it was opened over.
@@ -4582,9 +4580,10 @@ impl MastikApp {
     /// The image-editing card is asked for by its mode being on.
     fn a_popover_is_open(&self) -> bool {
         self.inspector_popover_open()
-            || self.repeat.open
-            || self.blend.open
-            || self.brush.open
+            || matches!(
+                self.lane,
+                Some(LaneCard::Repeat | LaneCard::Blend | LaneCard::Brush)
+            )
             || self.edited_image().is_some()
     }
 

@@ -1842,7 +1842,7 @@ impl MastikApp {
             mastik_core::apply_brush::Mode::Art(_) => "Art",
             mastik_core::apply_brush::Mode::Scatter(_) => "Scatter",
         };
-        let editing = self.brush.open && self.brush.editing.contains(&id);
+        let editing = self.lane_is(crate::app::LaneCard::Brush) && self.brush.editing.contains(&id);
         let (mut open, mut remove, mut toggle) = (false, false, false);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;

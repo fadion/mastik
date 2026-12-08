@@ -2142,7 +2142,10 @@ fn sweep_on(theme: Theme) {
             a.open_brush();
             a.brush.scatter = scatter;
         });
-        assert!(app.brush.open, "fixture: the card opened ({name})");
+        assert!(
+            app.lane_is(crate::app::LaneCard::Brush),
+            "fixture: the card opened ({name})"
+        );
         check(name, app, found);
     }
     // *Warp…* on the box with a preset picked: the bend card's field and segments.

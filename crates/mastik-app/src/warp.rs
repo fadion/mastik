@@ -7,7 +7,7 @@
 //! under the envelope. Its bar takes the path bar's place (`crate::path_bar`).
 //! `Enter` commits and `Escape` cancels, as in point editing.
 
-use crate::app::MastikApp;
+use crate::app::{LaneCard, MastikApp};
 use crate::canvas::HANDLE_PICK_PX;
 use eframe::egui;
 use mastik_core::kurbo::{Point, Rect, Vec2};
@@ -115,10 +115,7 @@ impl MastikApp {
         if !self.tool.selects() {
             self.choose_tool(crate::tools::Tool::Select);
         }
-        self.close_inspector_popovers();
-        self.close_repeat();
-        self.close_blend();
-        self.close_brush();
+        self.open_lane(LaneCard::Warp);
         self.warp = Some(WarpSession {
             selection,
             revision: self.session.revision(),
@@ -138,20 +135,17 @@ impl MastikApp {
 
     /// Close the envelope and leave the layers as they were.
     pub(crate) fn close_warp(&mut self) {
+        self.leave_lane(LaneCard::Warp);
         if self.warp.take().is_some() {
             self.session.clear_gesture_preview();
         }
-    }
-
-    /// Whether the gesture preview is the envelope's rather than a gesture.
-    pub(crate) fn warp_preview_standing(&self) -> bool {
-        self.warp.is_some() && self.doc_now.drag.is_none()
     }
 
     /// Bake the envelope into the layers, one *Warp* step. An envelope that moves
     /// nothing closes with no step.
     pub(crate) fn commit_warp(&mut self) {
         let Some(s) = self.warp.take() else { return };
+        self.leave_lane(LaneCard::Warp);
         self.session.clear_gesture_preview();
         let w = s.warp();
         if w.is_identity() {

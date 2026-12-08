@@ -6,7 +6,7 @@
 //! Not a modal: the pivot stays draggable while the card is up, because the pivot
 //! decides a ring, and the preview is built again when it moves.
 
-use crate::app::MastikApp;
+use crate::app::{LaneCard, MastikApp};
 use crate::theme::{self, color, icon};
 use crate::ui::{self, FieldButton, Prefix, Scrub};
 use eframe::egui;
@@ -41,9 +41,9 @@ pub(crate) fn way_glyph(way: Way) -> &'static str {
 }
 
 /// The card's settings, kept closed rather than dropped so it reopens on the way
-/// and the numbers last used.
+/// and the numbers last used. It is open while it holds the lane
+/// (`LaneCard::Repeat`).
 pub(crate) struct RepeatCard {
-    pub(crate) open: bool,
     /// The way the strip has lit.
     pub(crate) way: Way,
     /// *Fixed angle* rather than *Full turn*.
@@ -76,7 +76,6 @@ pub(crate) struct RepeatCard {
 impl Default for RepeatCard {
     fn default() -> Self {
         Self {
-            open: false,
             way: Way::Around,
             fixed: false,
             count: 12.0,
@@ -225,17 +224,12 @@ impl MastikApp {
         if let Some(why) = self.repeat_refusal_for(way) {
             return self.session.info(why);
         }
-        // One card in the popover lane at a time.
-        self.close_inspector_popovers();
-        self.close_blend();
-        self.close_brush();
-        self.close_warp();
+        let was_open = self.lane_is(LaneCard::Repeat);
+        self.open_lane(LaneCard::Repeat);
         if self.repeat.gaps.is_none() {
             let roots = build::outermost(&self.session.doc, self.session.selection.ids());
             self.repeat.gaps = Some(repeat::starting_gap(&self.session.doc, &roots));
         }
-        let was_open = self.repeat.open;
-        self.repeat.open = true;
         self.set_repeat_way(way);
         if !was_open {
             self.repeat.built = None;
@@ -255,14 +249,9 @@ impl MastikApp {
         }
     }
 
-    /// Whether the gesture preview is the card's ring rather than a gesture.
-    pub(crate) fn repeat_preview_standing(&self) -> bool {
-        self.repeat.open && self.doc_now.drag.is_none()
-    }
-
     /// Close the card and take its copies off the canvas.
     pub(crate) fn close_repeat(&mut self) {
-        if self.repeat.open {
+        if self.lane_is(LaneCard::Repeat) {
             self.leave_repeat();
             self.session.clear_gesture_preview();
         }
@@ -271,7 +260,7 @@ impl MastikApp {
     /// The card's way out, closed or committed: the pivot's handle goes back
     /// down if the card brought it up.
     fn leave_repeat(&mut self) {
-        self.repeat.open = false;
+        self.leave_lane(LaneCard::Repeat);
         self.repeat.built = None;
         if std::mem::take(&mut self.repeat.raised_pivot) {
             self.show_pivot = false;
@@ -444,7 +433,8 @@ impl MastikApp {
     /// the spacing handles' strong band with its value beside it.
     pub(crate) fn draw_repeat_gaps(&self, painter: &egui::Painter, rect: egui::Rect, ppp: f32) {
         let card = &self.repeat;
-        if !card.open || card.way == Way::Around || card.marking == [false; 2] {
+        if !self.lane_is(LaneCard::Repeat) || card.way == Way::Around || card.marking == [false; 2]
+        {
             return;
         }
         let roots = build::outermost(&self.session.doc, self.session.selection.ids());
@@ -485,7 +475,7 @@ impl MastikApp {
     /// Draw the card when it is open, keep its preview up, and act on this
     /// frame's clicks.
     pub(crate) fn repeat_ui(&mut self, ctx: &egui::Context) {
-        if !self.repeat.open {
+        if !self.lane_is(LaneCard::Repeat) {
             return;
         }
         // The selection went, or became one the card cannot take: a way the
@@ -923,7 +913,7 @@ pub(crate) mod tests {
         let (mut app, frame, tick) = tick_app(&ctx);
         let was = world(&app, tick);
         app.open_repeat();
-        assert!(app.repeat.open, "the card opened");
+        assert!(app.lane_is(LaneCard::Repeat), "the card opened");
         app.commit_repeat();
 
         let group = app
@@ -952,7 +942,7 @@ pub(crate) mod tests {
             app.session.status().text,
             "Made 11 copies around the origin"
         );
-        assert!(!app.repeat.open, "the card closed");
+        assert!(!app.lane_is(LaneCard::Repeat), "the card closed");
 
         app.undo();
         let doc = &app.session.doc;
@@ -1054,7 +1044,7 @@ pub(crate) mod tests {
         assert!(app.session.has_gesture_preview(), "the copies preview");
         assert_eq!(app.session.ids.next_seq(), next);
         app.escape(&ctx);
-        assert!(!app.repeat.open);
+        assert!(!app.lane_is(LaneCard::Repeat));
         assert!(!app.session.has_gesture_preview());
     }
 
@@ -1181,7 +1171,7 @@ pub(crate) mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, _, tick) = tick_app(&ctx);
         app.dispatch(&ctx, crate::input::Action::Repeat(Way::Grid));
-        assert!(app.repeat.open && app.repeat.way == Way::Grid);
+        assert!(app.lane_is(LaneCard::Repeat) && app.repeat.way == Way::Grid);
         app.repeat.cols = 4.0;
         app.repeat.rows = 3.0;
         app.repeat.gaps = Some([10.0, 20.0]);
@@ -1587,7 +1577,10 @@ pub(crate) mod tests {
                 },
             );
             assert_eq!(app.repeat.count, before, "the count is back ({outside})");
-            assert!(app.repeat.open, "the right-click closed nothing");
+            assert!(
+                app.lane_is(LaneCard::Repeat),
+                "the right-click closed nothing"
+            );
             let card = ctx.memory(|m| m.area_rect(id)).expect("the card");
             let transform = app.transform_card.expect("the Transform card drawn");
             assert_eq!(card.top(), transform.top(), "level with the Transform card");
@@ -1624,7 +1617,7 @@ pub(crate) mod tests {
             },
             true,
         );
-        assert!(app.repeat.open, "the Escape closed nothing");
+        assert!(app.lane_is(LaneCard::Repeat), "the Escape closed nothing");
         assert_eq!(app.repeat.count, before, "the count is back");
         assert!(app.in_flight.repeat_scrub.is_none(), "nothing held");
     }

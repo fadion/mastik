@@ -131,7 +131,9 @@ impl MastikApp {
         ppp: f32,
         resp: &egui::Response,
     ) {
-        if let Some(id) = self.blend.shown_spine()
+        if let Some(id) = self
+            .blend
+            .shown_spine(self.lane_is(crate::app::LaneCard::Blend))
             && let Some(path) = self.session.resolved.local_path(&self.session.doc, id)
             && let Some(world) = self.session.preview_world_transform(id)
         {
@@ -246,7 +248,9 @@ impl MastikApp {
         ppp: f32,
         resp: &egui::Response,
     ) {
-        if let Some(id) = self.brush.shown_path()
+        if let Some(id) = self
+            .brush
+            .shown_path(self.lane_is(crate::app::LaneCard::Brush))
             && let Some(path) = self.session.resolved.local_path(&self.session.doc, id)
             && let Some(world) = self.session.preview_world_transform(id)
         {
