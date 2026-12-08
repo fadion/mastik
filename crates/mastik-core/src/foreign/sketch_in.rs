@@ -6,7 +6,8 @@
 //! entries through [`Archive`] and pictures through [`ImageSink`], so core stays
 //! free of an archive reader and a decoder. Lunacy saves the same format.
 //!
-//! The document is built in two passes, each through [`Document::apply`]. The
+//! The document is built in two passes, each through
+//! [`Document::apply`](crate::Document::apply). The
 //! first writes every page, layer, style and variable, with an empty group in the
 //! place of each symbol instance. The second replaces those groups with instances
 //! of their masters, the masters holding no placeholder going first, so a symbol
@@ -17,7 +18,6 @@
 //! as `svg_in` reports are.
 
 use crate::container::{AutoMargins, Insets, LengthPct};
-use crate::document::Document;
 use crate::effect::{Effect, EffectKind, Shadow};
 use crate::export::{ExportFormat, ExportScale, ExportSpec};
 use crate::id::{IdSource, NodeId};
@@ -36,12 +36,11 @@ use crate::variable::{BrushSource, Cell, Mode, VarId, VarKind, Variable};
 use crate::{BlockStyle, TextSizing, VerticalAlign};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
-use std::collections::BTreeMap;
 
 pub use crate::foreign::{Archive, Part, Read, Unmapped};
 use crate::foreign::{
-    EXPORT_FORMATS, EXPORT_NAMES, Names, PICTURES_UNREAD, Row, Tally, UNKNOWN_LAYERS, arr, arr_at,
-    at, b_of, land_picture, num, num_at, solid, str_at, str_of, utf16_to_bytes,
+    EXPORT_FORMATS, EXPORT_NAMES, Names, PICTURES_UNREAD, Row, Session, UNKNOWN_LAYERS, arr,
+    arr_at, at, b_of, num, num_at, solid, str_at, str_of, utf16_to_bytes,
 };
 
 /// Why a file could not be read at all.
@@ -83,11 +82,7 @@ pub fn read(
     }
     let first = ids.mint();
     let mut b = Builder {
-        doc: Document::new(first),
-        ids,
-        archive,
-        images,
-        ops: Vec::new(),
+        session: Session::new(first, ids, archive, images),
         layers: FxHashMap::default(),
         masters: FxHashMap::default(),
         pending: Vec::new(),
@@ -95,16 +90,13 @@ pub fn read(
         swatches: FxHashMap::default(),
         layer_styles: FxHashMap::default(),
         text_styles: FxHashMap::default(),
-        pictures: FxHashMap::default(),
-        tally: Tally::default(),
         names: Names::default(),
-        families: BTreeMap::new(),
         archived: crate::foreign::keyed_archive::Budget::default(),
         flows: Vec::new(),
         overlays: FxHashSet::default(),
     };
     if lost > 0 {
-        b.count(
+        b.session.count(
             Row {
                 what: "Pages missing from the file",
                 unit: "",
@@ -118,7 +110,7 @@ pub fn read(
     b.shared_styles(&document);
     let mut homes = Vec::new();
     for (i, page) in pages.iter().enumerate() {
-        let id = if i == 0 { first } else { b.ids.mint() };
+        let id = if i == 0 { first } else { b.session.ids.mint() };
         b.page(page, id, i);
         // An artboard marked as a prototype's start is a flow of its own.
         let starts: Vec<(String, String)> = arr(page, "layers")
@@ -139,10 +131,10 @@ pub fn read(
         .filter_map(|f| f.get("symbolMaster").cloned())
         .collect();
     if !foreign.is_empty() {
-        let id = b.ids.mint();
+        let id = b.session.ids.mint();
         let page = serde_json::json!({ "name": "Library symbols", "layers": foreign });
         b.page(&page, id, pages.len());
-        b.count(
+        b.session.count(
             Row {
                 what: "Library symbols",
                 unit: "",
@@ -152,8 +144,8 @@ pub fn read(
             foreign.len(),
         );
     }
-    let ops = std::mem::take(&mut b.ops);
-    b.commit(ops)?;
+    let ops = std::mem::take(&mut b.session.ops);
+    b.session.commit(ops)?;
     b.place_instances()?;
     // Once every layer is made and every instance placed, so a link to a later
     // artboard finds it and one on an instance lands on the instance itself.
@@ -161,31 +153,31 @@ pub fn read(
         std::mem::take(&mut b.flows)
             .into_iter()
             .filter_map(|(sid, flow)| {
-                let id = *b.layers.get(&sid).filter(|id| b.doc.get(**id).is_some())?;
+                let id = *b
+                    .layers
+                    .get(&sid)
+                    .filter(|id| b.session.doc.get(**id).is_some())?;
                 let link =
                     crate::foreign::prototype_in::sketch(&flow, &|to| b.overlays.contains(to))?;
                 Some((id, vec![link]))
             })
             .collect();
-    let mut ops = crate::foreign::prototype_in::reaction_ops(links, &b.layers, b.ids, &mut b.tally);
+    let mut ops = crate::foreign::prototype_in::reaction_ops(
+        links,
+        &b.layers,
+        b.session.ids,
+        &mut b.session.tally,
+    );
     for (page, starts) in homes {
         ops.extend(crate::foreign::prototype_in::flow_op(
-            page, &starts, &b.layers, b.ids,
+            page,
+            &starts,
+            &b.layers,
+            b.session.ids,
         ));
     }
-    b.commit(ops)?;
-    let Builder {
-        doc,
-        tally,
-        families,
-        ..
-    } = b;
-    Ok(Read {
-        doc,
-        name: String::new(),
-        report: tally.into_report(),
-        families,
-    })
+    b.session.commit(ops)?;
+    Ok(b.session.into_read(String::new()))
 }
 
 /// How many nodes placed symbols may add to the document. Each instance
@@ -226,11 +218,7 @@ struct LayerStyle {
 }
 
 struct Builder<'a> {
-    doc: Document,
-    ids: &'a mut IdSource,
-    archive: &'a mut dyn Archive,
-    images: &'a mut dyn ImageSink,
-    ops: Vec<Operation>,
+    session: Session<'a>,
     /// Sketch object id → the node made for it, for overrides.
     layers: FxHashMap<String, NodeId>,
     /// Symbol id → its master's node.
@@ -241,12 +229,8 @@ struct Builder<'a> {
     swatches: FxHashMap<String, VarId>,
     layer_styles: FxHashMap<String, LayerStyle>,
     text_styles: FxHashMap<String, (StyleId, TextStyle)>,
-    /// Picture reference → its id, `None` for one that would not read.
-    pictures: FxHashMap<String, Option<ImageId>>,
-    tally: Tally,
     /// Style names by slot; `None` holds the colour variables'.
     names: Names<Option<StyleSlot>>,
-    families: BTreeMap<String, usize>,
     /// What reading the file's archived text may still cost.
     archived: crate::foreign::keyed_archive::Budget,
     /// Each layer's prototype `flow` by its Sketch id, made a reaction once
@@ -257,19 +241,6 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
-    fn count(&mut self, row: Row, n: usize) {
-        self.tally.count(row, n);
-    }
-
-    fn push(&mut self, op: Operation) {
-        self.ops.push(op);
-    }
-
-    /// Apply `ops` with what the editor's commit owes them.
-    fn commit(&mut self, ops: Vec<Operation>) -> Result<(), OpError> {
-        crate::foreign::commit(&mut self.doc, self.ids, ops)
-    }
-
     /// Colour swatches become colour variables, in one mode.
     fn swatches(&mut self, document: &Value) {
         let swatches = document
@@ -279,8 +250,8 @@ impl Builder<'_> {
         if swatches.is_empty() {
             return;
         }
-        let mode = self.ids.mint_mode();
-        self.push(Operation::AddMode {
+        let mode = self.session.ids.mint_mode();
+        self.session.push(Operation::AddMode {
             collection: crate::variable::CollectionId::FIRST,
             mode: Mode {
                 id: mode,
@@ -293,13 +264,13 @@ impl Builder<'_> {
             let Some(value) = s.get("value") else {
                 continue;
             };
-            let var = self.ids.mint_var();
+            let var = self.session.ids.mint_var();
             self.swatches
                 .insert(str_of(s, "do_objectID").to_owned(), var);
-            let name = self
-                .names
-                .unique(None, str_of(s, "name"), "Colour", &mut self.tally);
-            self.push(Operation::AddVariable {
+            let name =
+                self.names
+                    .unique(None, str_of(s, "name"), "Colour", &mut self.session.tally);
+            self.session.push(Operation::AddVariable {
                 var: Variable {
                     id: var,
                     name,
@@ -340,7 +311,7 @@ impl Builder<'_> {
             let mut out = LayerStyle::default();
             let fills = self.fills(value, size);
             if !fills.is_empty() {
-                let id = self.ids.mint_style();
+                let id = self.session.ids.mint_style();
                 self.add_style(
                     id,
                     &name,
@@ -350,7 +321,7 @@ impl Builder<'_> {
             }
             let strokes = self.strokes(value, size);
             if !strokes.is_empty() {
-                let id = self.ids.mint_style();
+                let id = self.session.ids.mint_style();
                 self.add_style(
                     id,
                     &name,
@@ -360,7 +331,7 @@ impl Builder<'_> {
             }
             let effects = self.effects(value);
             if !effects.is_empty() {
-                let id = self.ids.mint_style();
+                let id = self.session.ids.mint_style();
                 self.add_style(
                     id,
                     &name,
@@ -382,7 +353,7 @@ impl Builder<'_> {
             let attrs =
                 crate::foreign::keyed_archive::encoded_attributes(attrs, &mut self.archived);
             let ts = crate::style::type_part(&self.text_style(&attrs));
-            let id = self.ids.mint_style();
+            let id = self.session.ids.mint_style();
             self.add_style(
                 id,
                 str_of(s, "name"),
@@ -396,8 +367,8 @@ impl Builder<'_> {
     fn add_style(&mut self, id: StyleId, name: &str, value: StyleValue) {
         let name = self
             .names
-            .unique(Some(value.slot()), name, "Style", &mut self.tally);
-        self.push(Operation::AddStyle {
+            .unique(Some(value.slot()), name, "Style", &mut self.session.tally);
+        self.session.push(Operation::AddStyle {
             style: Style {
                 id,
                 name,
@@ -413,12 +384,12 @@ impl Builder<'_> {
     fn page(&mut self, page: &Value, id: NodeId, index: usize) {
         let name = str_of(page, "name");
         if index == 0 {
-            self.push(Operation::SetName {
+            self.session.push(Operation::SetName {
                 id,
                 name: name.to_owned(),
             });
         } else {
-            self.push(Operation::AddPage {
+            self.session.push(Operation::AddPage {
                 id,
                 index,
                 name: name.to_owned(),
@@ -444,7 +415,7 @@ impl Builder<'_> {
             .then(|| Frame::of(parent_layer).size());
         for layer in arr(parent_layer, "layers") {
             if masking && b_of(layer, "shouldBreakMaskChain") {
-                self.count(
+                self.session.count(
                     Row {
                         what: "Mask chains broken early",
                         unit: "layers",
@@ -494,7 +465,7 @@ impl Builder<'_> {
             return;
         };
         if !scales_with_its_box(layer) {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Resizing inside groups",
                     unit: "groups",
@@ -508,7 +479,7 @@ impl Builder<'_> {
         if class == "symbolInstance" {
             self.pins.insert(sid.to_owned(), insets);
         } else if let Some(&id) = self.layers.get(sid) {
-            self.push(Operation::SetInsets { id, insets });
+            self.session.push(Operation::SetInsets { id, insets });
         }
     }
 
@@ -516,7 +487,7 @@ impl Builder<'_> {
     /// which no layer of its own carries.
     fn unlinked(&mut self, shape: &Value) {
         if shape.get("flow").is_some() {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Prototype links",
                     unit: "",
@@ -532,7 +503,7 @@ impl Builder<'_> {
     /// layer's prototype link is read with it (`Builder::layer`).
     fn notes(&mut self, layer: &Value) {
         if str_at(layer, &["groupLayout", "_class"]) == "MSImmutableInferredGroupLayout" {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Smart layout",
                     unit: "groups",
@@ -550,7 +521,7 @@ impl Builder<'_> {
         let class = str_of(layer, "_class");
         let frame = Frame::of(layer);
         self.notes(layer);
-        let id = self.ids.mint();
+        let id = self.session.ids.mint();
         let made = match class {
             "artboard" | "symbolMaster" => {
                 self.create(
@@ -576,15 +547,15 @@ impl Builder<'_> {
                     Some(Color::WHITE)
                 };
                 if let Some(c) = fill {
-                    self.push(Operation::SetFills {
+                    self.session.push(Operation::SetFills {
                         id,
                         fills: keyed_by_position([solid(c)]),
                     });
                 }
-                self.push(Operation::SetClip { id, clip: true });
+                self.session.push(Operation::SetClip { id, clip: true });
                 let symbol = (class == "symbolMaster").then(|| str_of(layer, "symbolID"));
                 if let Some(symbol) = symbol {
-                    self.push(Operation::SetComponent {
+                    self.session.push(Operation::SetComponent {
                         id,
                         component: true,
                     });
@@ -614,14 +585,14 @@ impl Builder<'_> {
                 self.create(id, parent, index, frame.rect(), frame.placement(), layer);
                 let reference = str_at(layer, &["image", "_ref"]).to_owned();
                 match self.picture(&reference) {
-                    Some(image) => self.push(Operation::SetFills {
+                    Some(image) => self.session.push(Operation::SetFills {
                         id,
                         fills: keyed_by_position([Fill {
                             brush: image_brush(image).into(),
                             visible: true,
                         }]),
                     }),
-                    None => self.count(PICTURES_UNREAD, 1),
+                    None => self.session.count(PICTURES_UNREAD, 1),
                 }
                 self.style(id, layer, frame.size(), false);
                 true
@@ -659,7 +630,7 @@ impl Builder<'_> {
                 true
             }
             _ => {
-                self.count(UNKNOWN_LAYERS, 1);
+                self.session.count(UNKNOWN_LAYERS, 1);
                 false
             }
         };
@@ -702,7 +673,7 @@ impl Builder<'_> {
             let mut at = 0;
             for s in shapes {
                 if is_shape(s) {
-                    let child = self.ids.mint();
+                    let child = self.session.ids.mint();
                     let f = Frame::of(s);
                     self.notes(s);
                     self.unlinked(s);
@@ -714,7 +685,7 @@ impl Builder<'_> {
                 }
                 at += 1;
             }
-            self.count(
+            self.session.count(
                 Row {
                     what: "Shape groups holding other layers",
                     unit: "groups",
@@ -757,7 +728,7 @@ impl Builder<'_> {
             _ => BoolOp::Union,
         };
         if ops.windows(2).any(|w| w[0] != w[1]) {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Mixed boolean operations",
                     unit: "shapes",
@@ -778,12 +749,12 @@ impl Builder<'_> {
         self.style(id, layer, frame.size(), true);
         for (i, s) in shapes.iter().enumerate() {
             if str_of(s, "_class") == "shapeGroup" {
-                let child = self.ids.mint();
+                let child = self.session.ids.mint();
                 self.shape_group(child, id, i, s, master);
             } else if is_shape(s) {
                 self.notes(s);
                 self.unlinked(s);
-                let child = self.ids.mint();
+                let child = self.session.ids.mint();
                 let f = Frame::of(s);
                 let kind = shape_kind(str_of(s, "_class"), s, f.size());
                 self.create(child, id, i, kind, f.placement(), s);
@@ -802,7 +773,7 @@ impl Builder<'_> {
         transform: Affine,
         layer: &Value,
     ) {
-        self.push(Operation::CreateNode {
+        self.session.push(Operation::CreateNode {
             id,
             parent,
             index,
@@ -811,15 +782,16 @@ impl Builder<'_> {
             name: Some(str_of(layer, "name").to_owned()),
         });
         if layer.get("isVisible").and_then(Value::as_bool) == Some(false) {
-            self.push(Operation::SetVisible { id, visible: false });
+            self.session
+                .push(Operation::SetVisible { id, visible: false });
         }
         if b_of(layer, "isLocked") {
-            self.push(Operation::SetLocked { id, locked: true });
+            self.session.push(Operation::SetLocked { id, locked: true });
         }
         if b_of(layer, "hasClippingMask") {
-            self.push(Operation::SetMask { id, mask: true });
+            self.session.push(Operation::SetMask { id, mask: true });
             if alpha_mask(layer) {
-                self.push(Operation::SetMaskMode {
+                self.session.push(Operation::SetMaskMode {
                     id,
                     mode: crate::node::MaskMode::Alpha,
                 });
@@ -843,7 +815,7 @@ impl Builder<'_> {
                 "svg" => ExportFormat::Svg,
                 "pdf" => ExportFormat::Pdf,
                 _ => {
-                    self.count(EXPORT_FORMATS, 1);
+                    self.session.count(EXPORT_FORMATS, 1);
                     continue;
                 }
             };
@@ -867,16 +839,11 @@ impl Builder<'_> {
                 false => name,
             };
             if spec.take_foreign_suffix(suffix) {
-                self.count(EXPORT_NAMES, 1);
+                self.session.count(EXPORT_NAMES, 1);
             }
             exports.push(spec);
         }
-        if !exports.is_empty() {
-            self.push(Operation::SetExports {
-                id,
-                exports: keyed_by_position(exports),
-            });
-        }
+        self.session.push_exports(id, exports);
     }
 
     /// A layer's style onto `id`: opacity, blend, and — for a shape — its fills,
@@ -888,14 +855,14 @@ impl Builder<'_> {
         let context = style.get("contextSettings");
         let opacity = context.map_or(1.0, |c| num(c, "opacity"));
         if opacity < 1.0 {
-            self.push(Operation::SetOpacity {
+            self.session.push(Operation::SetOpacity {
                 id,
                 opacity: opacity as f32,
             });
         }
         let blend = context.map_or(0, |c| num(c, "blendMode") as i64);
         if blend != 0 {
-            self.push(Operation::SetBlend {
+            self.session.push(Operation::SetBlend {
                 id,
                 blend: blend_mode(blend),
             });
@@ -909,7 +876,7 @@ impl Builder<'_> {
             .and_then(|s| s.effects.clone());
         let effects = self.effects(style);
         if !effects.is_empty() {
-            self.push(Operation::SetEffects {
+            self.session.push(Operation::SetEffects {
                 id,
                 effects: keyed_by_position(effects.clone()),
             });
@@ -917,7 +884,8 @@ impl Builder<'_> {
         if let Some((s, value)) = effect_style
             && value == effects
         {
-            self.push(Operation::SetEffectsStyle { id, style: Some(s) });
+            self.session
+                .push(Operation::SetEffectsStyle { id, style: Some(s) });
         }
     }
 
@@ -933,7 +901,7 @@ impl Builder<'_> {
             .unwrap_or_default();
         let fills = self.fills(style, size);
         if !fills.is_empty() {
-            self.push(Operation::SetFills {
+            self.session.push(Operation::SetFills {
                 id,
                 fills: keyed_by_position(fills.clone()),
             });
@@ -941,11 +909,12 @@ impl Builder<'_> {
         if let Some((s, value)) = fill_style
             && value == fills
         {
-            self.push(Operation::SetFillStyle { id, style: Some(s) });
+            self.session
+                .push(Operation::SetFillStyle { id, style: Some(s) });
         }
         let strokes = self.strokes(style, size);
         if !strokes.is_empty() {
-            self.push(Operation::SetStrokes {
+            self.session.push(Operation::SetStrokes {
                 id,
                 strokes: keyed_by_position(strokes.clone()),
             });
@@ -953,10 +922,11 @@ impl Builder<'_> {
         if let Some((s, value)) = stroke_style
             && value == strokes
         {
-            self.push(Operation::SetStrokeStyle { id, style: Some(s) });
+            self.session
+                .push(Operation::SetStrokeStyle { id, style: Some(s) });
         }
         if num(style, "windingRule") as i64 == 1 && !fills.is_empty() {
-            self.push(Operation::SetFillRule {
+            self.session.push(Operation::SetFillRule {
                 id,
                 rule: FillRule::EvenOdd,
             });
@@ -1023,7 +993,7 @@ impl Builder<'_> {
         let [start, end] = codes.map(Self::marker);
         // Once a layer, and only where a border draws them.
         if codes.iter().any(|c| matches!(c, 4 | 6)) && !arr(style, "borders").is_empty() {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Open circle and square line ends",
                     unit: "layers",
@@ -1092,7 +1062,7 @@ impl Builder<'_> {
                 0 => out.push(Effect::new(EffectKind::layer_blur(radius))),
                 3 => out.push(Effect::new(EffectKind::background_blur(radius))),
                 _ => {
-                    self.count(
+                    self.session.count(
                         Row {
                             what: "Motion and zoom blur",
                             unit: "layers",
@@ -1128,7 +1098,7 @@ impl Builder<'_> {
             4 | 5 => {
                 let reference = str_at(f, &["image", "_ref"]).to_owned();
                 let Some(id) = self.picture(&reference) else {
-                    self.count(PICTURES_UNREAD, 1);
+                    self.session.count(PICTURES_UNREAD, 1);
                     return None;
                 };
                 let mut brush = image_brush(id);
@@ -1147,19 +1117,11 @@ impl Builder<'_> {
 
     /// The picture at `reference`, read once.
     fn picture(&mut self, reference: &str) -> Option<ImageId> {
-        if reference.is_empty() {
-            return None;
-        }
-        if let Some(known) = self.pictures.get(reference) {
-            return known.clone();
-        }
-        let id = self
-            .archive
-            .entry(reference)
-            .or_else(|| self.archive.entry(&format!("{reference}.png")))
-            .and_then(|bytes| land_picture(&self.doc, self.images, &mut self.ops, bytes));
-        self.pictures.insert(reference.to_owned(), id.clone());
-        id
+        self.session.picture(reference, |archive| {
+            archive
+                .entry(reference)
+                .or_else(|| archive.entry(&format!("{reference}.png")))
+        })
     }
 
     /// A text layer: its runs as the node's default and spans, its box as Sketch
@@ -1176,7 +1138,7 @@ impl Builder<'_> {
                 )
             });
         if matches!(archived, Some(None)) {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Texts in Sketch's older format",
                     unit: "",
@@ -1210,7 +1172,11 @@ impl Builder<'_> {
             let len = num(run, "length") as usize;
             let range = bytes(start)..bytes(start + len);
             let style = self.text_style(attrs);
-            *self.families.entry(style.font_family.clone()).or_default() += 1;
+            *self
+                .session
+                .families
+                .entry(style.font_family.clone())
+                .or_default() += 1;
             for attr in [
                 CharAttr::Family(style.font_family.clone()),
                 CharAttr::Size(style.font_size),
@@ -1269,7 +1235,7 @@ impl Builder<'_> {
             frame.placement(),
             layer,
         );
-        self.push(Operation::SetFills {
+        self.session.push(Operation::SetFills {
             id,
             fills: keyed_by_position([solid(ink)]),
         });
@@ -1277,7 +1243,7 @@ impl Builder<'_> {
         if let Some((style, typed)) = self.text_styles.get(str_of(layer, "sharedStyleID"))
             && *typed == crate::style::type_part(&default)
         {
-            self.push(Operation::SetTypeStyle {
+            self.session.push(Operation::SetTypeStyle {
                 id,
                 style: Some(*style),
             });
@@ -1316,7 +1282,7 @@ impl Builder<'_> {
         // three transactions whatever their number: each commit costs in
         // proportion to the whole document, so one per instance made a kit of
         // thousands take minutes.
-        let literal = self.doc.len();
+        let literal = self.session.doc.len();
         loop {
             let waiting: rustc_hash::FxHashSet<String> = self
                 .pending
@@ -1335,7 +1301,7 @@ impl Builder<'_> {
         }
         let left = self.pending.len();
         if left > 0 {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Symbols that contain themselves",
                     unit: "instances",
@@ -1353,7 +1319,7 @@ impl Builder<'_> {
     /// are counted and stay empty groups. The file's own layers are bounded by
     /// its size, so only the copies, which can double, are budgeted.
     fn within_budget(&mut self, ready: Vec<Pending>, literal: usize) -> Vec<Pending> {
-        let mut total = self.doc.len().saturating_sub(literal);
+        let mut total = self.session.doc.len().saturating_sub(literal);
         let mut sizes: FxHashMap<String, usize> = FxHashMap::default();
         let mut kept = Vec::with_capacity(ready.len());
         let mut over = 0;
@@ -1361,7 +1327,7 @@ impl Builder<'_> {
             let size = match (sizes.get(&p.symbol), self.masters.get(&p.symbol)) {
                 (Some(&n), _) => n,
                 (None, Some(&main)) => {
-                    let n = crate::build::subtree_nodes(&self.doc, &[main]).len();
+                    let n = crate::build::subtree_nodes(&self.session.doc, &[main]).len();
                     sizes.insert(p.symbol.clone(), n);
                     n
                 }
@@ -1376,7 +1342,7 @@ impl Builder<'_> {
             }
         }
         if over > 0 {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Symbols too large to place",
                     unit: "instances",
@@ -1409,20 +1375,20 @@ impl Builder<'_> {
                 .iter()
                 .map(|(_, p)| Operation::DeleteNode { id: p.placeholder }),
         );
-        self.commit(ops)?;
+        self.session.commit(ops)?;
         for (root, p) in &placed {
             let frame = Frame::of(&p.layer);
             self.layers.insert(p.sketch_id.clone(), *root);
             self.style(*root, &p.layer, frame.size(), false);
             self.exports(*root, &p.layer);
         }
-        let ops = std::mem::take(&mut self.ops);
-        self.commit(ops)?;
+        let ops = std::mem::take(&mut self.session.ops);
+        self.session.commit(ops)?;
         let mut ops = Vec::new();
         for (root, p) in &placed {
             self.overrides(*root, &p.layer, &mut ops);
         }
-        self.commit(ops)?;
+        self.session.commit(ops)?;
         Ok(())
     }
 
@@ -1435,7 +1401,7 @@ impl Builder<'_> {
         ops: &mut Vec<Operation>,
     ) -> Option<NodeId> {
         let Some(&main) = self.masters.get(&p.symbol) else {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Missing symbols",
                     unit: "instances",
@@ -1447,7 +1413,7 @@ impl Builder<'_> {
             return None;
         };
         let unplaced = |b: &mut Self| {
-            b.count(
+            b.session.count(
                 Row {
                     what: "Symbols that could not be placed",
                     unit: "instances",
@@ -1458,13 +1424,14 @@ impl Builder<'_> {
             );
         };
         let (Some(holder), Some(template)) = (
-            self.doc.get(p.placeholder).and_then(|n| n.parent()),
-            self.doc.capture_subtree(main),
+            self.session.doc.get(p.placeholder).and_then(|n| n.parent()),
+            self.session.doc.capture_subtree(main),
         ) else {
             unplaced(self);
             return None;
         };
         let Some(base) = self
+            .session
             .doc
             .get(holder)
             .and_then(|n| n.children().iter().position(|c| *c == p.placeholder))
@@ -1475,8 +1442,8 @@ impl Builder<'_> {
         let done = added.entry(holder).or_default();
         let index = base + done.iter().filter(|i| **i <= base).count();
         let (tx, made) = crate::build::insert_subtrees(
-            &self.doc,
-            self.ids,
+            &self.session.doc,
+            self.session.ids,
             &[crate::build::Placement {
                 nodes: template,
                 parent: holder,
@@ -1502,7 +1469,7 @@ impl Builder<'_> {
         if let Some(&insets) = self.pins.get(&p.sketch_id) {
             ops.push(Operation::SetInsets { id: root, insets });
         }
-        let master_size = match self.doc.get(main).map(|n| n.kind()) {
+        let master_size = match self.session.doc.get(main).map(|n| n.kind()) {
             Some(NodeKind::Artboard { size, .. }) => *size,
             _ => frame.size(),
         };
@@ -1511,7 +1478,7 @@ impl Builder<'_> {
                 id: root,
                 geometry: crate::GeometryPatch::Size(frame.size()),
             });
-            self.count(
+            self.session.count(
                 Row {
                     what: "Resized symbols",
                     unit: "instances",
@@ -1522,7 +1489,7 @@ impl Builder<'_> {
             );
         }
         // The placeholder's own flags, written again on the copy.
-        if let Some(n) = self.doc.get(p.placeholder) {
+        if let Some(n) = self.session.doc.get(p.placeholder) {
             if !n.visible() {
                 ops.push(Operation::SetVisible {
                     id: root,
@@ -1536,7 +1503,7 @@ impl Builder<'_> {
                 });
             }
             if n.mask() {
-                self.count(
+                self.session.count(
                     Row {
                         what: "Masking symbols",
                         unit: "instances",
@@ -1573,7 +1540,7 @@ impl Builder<'_> {
                         para_spans: ParaSpans::default(),
                     });
                 }
-                "symbolID" => self.count(
+                "symbolID" => self.session.count(
                     Row {
                         what: "Symbol swaps",
                         unit: "",
@@ -1582,7 +1549,7 @@ impl Builder<'_> {
                     },
                     1,
                 ),
-                "image" => self.count(
+                "image" => self.session.count(
                     Row {
                         what: "Picture overrides",
                         unit: "",
@@ -1591,7 +1558,7 @@ impl Builder<'_> {
                     },
                     1,
                 ),
-                "layerStyle" | "textStyle" => self.count(
+                "layerStyle" | "textStyle" => self.session.count(
                     Row {
                         what: "Style overrides",
                         unit: "",
@@ -1600,7 +1567,7 @@ impl Builder<'_> {
                     },
                     1,
                 ),
-                _ => self.count(
+                _ => self.session.count(
                     Row {
                         what: "Other overrides",
                         unit: "",
@@ -1621,7 +1588,7 @@ impl Builder<'_> {
         let mut at = root;
         for step in path.split('/') {
             let source = *self.layers.get(step)?;
-            at = crate::build::subtree_nodes(&self.doc, &[at])
+            at = crate::build::subtree_nodes(&self.session.doc, &[at])
                 .into_iter()
                 .skip(1)
                 .find(|&n| self.copies(n, source))?;
@@ -1631,12 +1598,12 @@ impl Builder<'_> {
 
     /// Whether `n`'s chain of links passes through `source`.
     fn copies(&self, n: NodeId, source: NodeId) -> bool {
-        let mut link = self.doc.get(n).and_then(|n| n.link());
+        let mut link = self.session.doc.get(n).and_then(|n| n.link());
         while let Some(l) = link {
             if l == source {
                 return true;
             }
-            link = self.doc.get(l).and_then(|n| n.link());
+            link = self.session.doc.get(l).and_then(|n| n.link());
         }
         false
     }
@@ -2028,6 +1995,7 @@ fn alpha_mask(layer: &Value) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::collections::BTreeMap;
 
     struct Files(BTreeMap<String, Vec<u8>>);
 

@@ -241,6 +241,100 @@ pub(crate) fn commit(
     doc.apply(&tx).map(|_| ())
 }
 
+/// What every reader builds with: the document, where ids, entries and pictures
+/// come from, the ops not yet applied, and what the report and the font check
+/// are counted into. A reader's builder holds one beside its own maps.
+pub(crate) struct Session<'a> {
+    pub(crate) doc: crate::Document,
+    pub(crate) ids: &'a mut crate::IdSource,
+    pub(crate) archive: &'a mut dyn Archive,
+    pub(crate) images: &'a mut dyn crate::image::ImageSink,
+    pub(crate) ops: Vec<crate::Operation>,
+    /// Picture key → its id, `None` for one that would not read.
+    pub(crate) pictures: rustc_hash::FxHashMap<String, Option<crate::image::ImageId>>,
+    pub(crate) tally: Tally,
+    pub(crate) families: BTreeMap<String, usize>,
+}
+
+impl<'a> Session<'a> {
+    /// A session building a new document whose first page is `first`.
+    pub(crate) fn new(
+        first: crate::NodeId,
+        ids: &'a mut crate::IdSource,
+        archive: &'a mut dyn Archive,
+        images: &'a mut dyn crate::image::ImageSink,
+    ) -> Self {
+        Self {
+            doc: crate::Document::new(first),
+            ids,
+            archive,
+            images,
+            ops: Vec::new(),
+            pictures: Default::default(),
+            tally: Tally::default(),
+            families: BTreeMap::new(),
+        }
+    }
+
+    pub(crate) fn push(&mut self, op: crate::Operation) {
+        self.ops.push(op);
+    }
+
+    pub(crate) fn count(&mut self, row: Row, n: usize) {
+        self.tally.count(row, n);
+    }
+
+    /// Apply `ops` with what the editor's commit owes them.
+    pub(crate) fn commit(&mut self, ops: Vec<crate::Operation>) -> Result<(), crate::OpError> {
+        commit(&mut self.doc, self.ids, ops)
+    }
+
+    /// The picture under `key`, read once: `bytes` finds it in the archive the
+    /// first time the key is asked for, and its answer is kept. `None` for an
+    /// empty key.
+    pub(crate) fn picture(
+        &mut self,
+        key: &str,
+        bytes: impl FnOnce(&mut dyn Archive) -> Option<Vec<u8>>,
+    ) -> Option<crate::image::ImageId> {
+        if key.is_empty() {
+            return None;
+        }
+        if let Some(known) = self.pictures.get(key) {
+            return known.clone();
+        }
+        let id = bytes(&mut *self.archive)
+            .and_then(|bytes| land_picture(&self.doc, self.images, &mut self.ops, bytes));
+        self.pictures.insert(key.to_owned(), id.clone());
+        id
+    }
+
+    /// A layer's export settings onto `id`, unless it has none.
+    pub(crate) fn push_exports(
+        &mut self,
+        id: crate::NodeId,
+        exports: Vec<crate::export::ExportSpec>,
+    ) {
+        if !exports.is_empty() {
+            self.push(crate::Operation::SetExports {
+                id,
+                exports: crate::item::keyed_by_position(exports),
+            });
+        }
+    }
+
+    /// The finished document, with `name` (empty when the file has none) and
+    /// what the session counted.
+    pub(crate) fn into_read(self, name: String) -> Read {
+        Read {
+            doc: self.doc,
+            name,
+            report: self.tally.into_report(),
+            families: self.families,
+        }
+    }
+}
+
 /// A map from a UTF-16 offset, which Sketch's runs and Figma's overrides count
 /// in, to a byte offset into `s`.
 pub(crate) fn utf16_to_bytes(s: &str) -> impl Fn(usize) -> usize + use<> {

@@ -26,7 +26,7 @@ use crate::export::{ExportFormat, ExportScale, ExportSpec};
 pub use crate::foreign::Read;
 use crate::foreign::{
     Archive, EXPORT_FORMATS, EXPORT_NAMES, MAIN_MISSING, MAIN_UNMATCHED, Names, PICTURES_UNREAD,
-    Part, Row, Tally, UNKNOWN_LAYERS, arr, b_of, either_str, land_picture, num, solid, str_of,
+    Part, Row, Session, UNKNOWN_LAYERS, arr, b_of, either_str, num, solid, str_of,
 };
 use crate::id::{IdSource, NodeId};
 use crate::image::ImageSink;
@@ -119,20 +119,13 @@ pub fn read(
     let names = archive.names();
     let first = ids.mint();
     let mut b = Builder {
-        doc: Document::new(first),
-        ids,
-        archive,
-        images,
+        session: Session::new(first, ids, archive, images),
         names,
-        ops: Vec::new(),
         shapes: FxHashMap::default(),
         nodes: FxHashMap::default(),
         colours: FxHashMap::default(),
         typographies: FxHashMap::default(),
-        pictures: FxHashMap::default(),
-        tally: Tally::default(),
         taken: Names::default(),
-        families: BTreeMap::new(),
         pages: 0,
         first,
         links: Vec::new(),
@@ -140,7 +133,7 @@ pub fn read(
     };
     let left = files.iter().filter(|(id, _)| !read.contains(id)).count();
     if left > 0 {
-        b.tally.count(
+        b.session.tally.count(
             Row {
                 what: "Other files in the export",
                 unit: "",
@@ -165,29 +158,24 @@ pub fn read(
     }
     // Once every shape is made, so a link to a later board finds it.
     let links = std::mem::take(&mut b.links);
-    let reactions =
-        crate::foreign::prototype_in::reaction_ops(links, &b.nodes, b.ids, &mut b.tally);
-    b.ops.extend(reactions);
+    let reactions = crate::foreign::prototype_in::reaction_ops(
+        links,
+        &b.nodes,
+        b.session.ids,
+        &mut b.session.tally,
+    );
+    b.session.ops.extend(reactions);
     for (page, starts) in std::mem::take(&mut b.flows) {
-        if let Some(op) = crate::foreign::prototype_in::flow_op(page, &starts, &b.nodes, b.ids) {
-            b.ops.push(op);
+        if let Some(op) =
+            crate::foreign::prototype_in::flow_op(page, &starts, &b.nodes, b.session.ids)
+        {
+            b.session.ops.push(op);
         }
     }
-    let ops = std::mem::take(&mut b.ops);
-    b.commit(ops)?;
+    let ops = std::mem::take(&mut b.session.ops);
+    b.session.commit(ops)?;
     b.components()?;
-    let Builder {
-        doc,
-        tally,
-        families,
-        ..
-    } = b;
-    Ok(Read {
-        doc,
-        name,
-        report: tally.into_report(),
-        families,
-    })
+    Ok(b.session.into_read(name))
 }
 
 fn json(archive: &mut dyn Archive, name: &str) -> Result<Option<Value>, PenpotError> {
@@ -198,13 +186,9 @@ fn json(archive: &mut dyn Archive, name: &str) -> Result<Option<Value>, PenpotEr
 }
 
 struct Builder<'a> {
-    doc: Document,
-    ids: &'a mut IdSource,
-    archive: &'a mut dyn Archive,
-    images: &'a mut dyn ImageSink,
+    session: Session<'a>,
     /// Every entry in the archive, for the folders the manifest does not list.
     names: Vec<String>,
-    ops: Vec<Operation>,
     /// Penpot shape id → the shape, for the second pass.
     shapes: FxHashMap<String, Value>,
     /// Penpot shape id → the node made for it.
@@ -212,11 +196,8 @@ struct Builder<'a> {
     /// Library colour id → its variable and the opacity its value carries.
     colours: FxHashMap<String, (VarId, f32)>,
     typographies: FxHashMap<String, (StyleId, TextStyle)>,
-    pictures: FxHashMap<String, Option<ImageId>>,
-    tally: Tally,
     /// Style names given out, by slot; `None` holds the colour variables'.
     taken: Names<Option<StyleSlot>>,
-    families: BTreeMap<String, usize>,
     /// How many pages have been written.
     pages: usize,
     /// The document's own first page, which the first Penpot page becomes.
@@ -228,22 +209,10 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
-    fn push(&mut self, op: Operation) {
-        self.ops.push(op);
-    }
-
-    fn count(&mut self, row: Row, n: usize) {
-        self.tally.count(row, n);
-    }
-
     /// The links of `shape`, which the import leaves out, counted.
     fn links_left_out(&mut self, shape: &Value) {
-        let links = crate::foreign::prototype_in::penpot(shape, &mut self.tally);
-        crate::foreign::prototype_in::left_out(links, &mut self.tally);
-    }
-
-    fn commit(&mut self, ops: Vec<Operation>) -> Result<(), OpError> {
-        crate::foreign::commit(&mut self.doc, self.ids, ops)
+        let links = crate::foreign::prototype_in::penpot(shape, &mut self.session.tally);
+        crate::foreign::prototype_in::left_out(links, &mut self.session.tally);
     }
 
     /// The entries under `dir/`, sorted.
@@ -266,10 +235,10 @@ impl Builder<'_> {
         let mut types = Vec::new();
         for file in files {
             for name in self.listed(&format!("files/{file}/colors/")) {
-                colours.extend(json(self.archive, &name)?);
+                colours.extend(json(self.session.archive, &name)?);
             }
             for name in self.listed(&format!("files/{file}/typographies/")) {
-                types.extend(json(self.archive, &name)?);
+                types.extend(json(self.session.archive, &name)?);
             }
         }
         let solid_colours: Vec<&Value> = colours
@@ -277,7 +246,7 @@ impl Builder<'_> {
             .filter(|c| c.get("color").and_then(Value::as_str).is_some())
             .collect();
         if solid_colours.len() < colours.len() {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Gradient and picture colours",
                     unit: "",
@@ -288,8 +257,8 @@ impl Builder<'_> {
             );
         }
         if !solid_colours.is_empty() {
-            let mode = self.ids.mint_mode();
-            self.push(Operation::AddMode {
+            let mode = self.session.ids.mint_mode();
+            self.session.push(Operation::AddMode {
                 collection: crate::variable::CollectionId::FIRST,
                 mode: Mode {
                     id: mode,
@@ -299,14 +268,14 @@ impl Builder<'_> {
                 cells: vec![],
             });
             for c in solid_colours {
-                let var = self.ids.mint_var();
+                let var = self.session.ids.mint_var();
                 let colour = hex(str_of(c, "color"), opacity(c, "opacity"));
                 self.colours
                     .insert(str_of(c, "id").to_owned(), (var, opacity(c, "opacity")));
-                let name = self
-                    .taken
-                    .unique(None, &asset_name(c), "Colour", &mut self.tally);
-                self.ops.push(Operation::AddVariable {
+                let name =
+                    self.taken
+                        .unique(None, &asset_name(c), "Colour", &mut self.session.tally);
+                self.session.ops.push(Operation::AddVariable {
                     var: Variable {
                         id: var,
                         name,
@@ -322,14 +291,14 @@ impl Builder<'_> {
         }
         for t in &types {
             let ts = crate::style::type_part(&leaf_style(t));
-            let id = self.ids.mint_style();
+            let id = self.session.ids.mint_style();
             let name = self.taken.unique(
                 Some(StyleSlot::Text),
                 &asset_name(t),
                 "Style",
-                &mut self.tally,
+                &mut self.session.tally,
             );
-            self.push(Operation::AddStyle {
+            self.session.push(Operation::AddStyle {
                 style: Style {
                     id,
                     name,
@@ -350,13 +319,13 @@ impl Builder<'_> {
     fn file(&mut self, file: &str, library: Option<&str>) -> Result<(), PenpotError> {
         let mut pages = Vec::new();
         for name in self.listed(&format!("files/{file}/pages/")) {
-            if let Some(page) = json(self.archive, &name)? {
+            if let Some(page) = json(self.session.archive, &name)? {
                 pages.push(page);
             }
         }
         pages.sort_by_key(|p| num(p, "index") as i64);
         if library.is_some() && !pages.is_empty() {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Library pages",
                     unit: "",
@@ -370,7 +339,7 @@ impl Builder<'_> {
             let pid = str_of(&page, "id").to_owned();
             let dir = format!("files/{file}/pages/{pid}/");
             for name in self.listed(&dir) {
-                if let Some(shape) = json(self.archive, &name)? {
+                if let Some(shape) = json(self.session.archive, &name)? {
                     self.shapes.insert(str_of(&shape, "id").to_owned(), shape);
                 }
             }
@@ -383,12 +352,12 @@ impl Builder<'_> {
             let id = if self.pages == 0 {
                 self.first
             } else {
-                self.ids.mint()
+                self.session.ids.mint()
             };
             if self.pages == 0 {
-                self.push(Operation::SetName { id, name });
+                self.session.push(Operation::SetName { id, name });
             } else {
-                self.push(Operation::AddPage {
+                self.session.push(Operation::AddPage {
                     id,
                     index: self.pages,
                     name,
@@ -425,7 +394,7 @@ impl Builder<'_> {
         depth: usize,
     ) -> bool {
         if self.nodes.contains_key(sid) {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Layers listed inside themselves or twice",
                     unit: "",
@@ -440,7 +409,7 @@ impl Builder<'_> {
             return false;
         };
         if depth > MAX_NESTING {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Layers nested too deeply",
                     unit: "",
@@ -454,7 +423,7 @@ impl Builder<'_> {
         }
         let kind = str_of(&shape, "type");
         if matches!(str_of(&shape, "layout"), "flex" | "grid") {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Flex and grid layout",
                     unit: "boards",
@@ -464,7 +433,7 @@ impl Builder<'_> {
                 1,
             );
         }
-        let id = self.ids.mint();
+        let id = self.session.ids.mint();
         let size = box_size(&shape);
         let mut ink = None;
         let (node_kind, world) = match kind {
@@ -519,7 +488,7 @@ impl Builder<'_> {
             "path" => {
                 let world = corner_world(&shape);
                 let Some(path) = path_of(&shape, world) else {
-                    self.count(
+                    self.session.count(
                         Row {
                             what: "Paths that could not be read",
                             unit: "",
@@ -542,7 +511,7 @@ impl Builder<'_> {
                 )
             }
             "svg-raw" => {
-                self.count(
+                self.session.count(
                     Row {
                         what: "SVG layers",
                         unit: "",
@@ -555,12 +524,12 @@ impl Builder<'_> {
                 return false;
             }
             _ => {
-                self.count(UNKNOWN_LAYERS, 1);
+                self.session.count(UNKNOWN_LAYERS, 1);
                 self.links_left_out(&shape);
                 return false;
             }
         };
-        self.push(Operation::CreateNode {
+        self.session.push(Operation::CreateNode {
             id,
             parent,
             index,
@@ -569,18 +538,19 @@ impl Builder<'_> {
             name: Some(str_of(&shape, "name").to_owned()),
         });
         self.nodes.insert(sid.to_owned(), id);
-        let links = crate::foreign::prototype_in::penpot(&shape, &mut self.tally);
+        let links = crate::foreign::prototype_in::penpot(&shape, &mut self.session.tally);
         if !links.is_empty() {
             self.links.push((id, links));
         }
         if b_of(&shape, "hidden") {
-            self.push(Operation::SetVisible { id, visible: false });
+            self.session
+                .push(Operation::SetVisible { id, visible: false });
         }
         if b_of(&shape, "blocked") {
-            self.push(Operation::SetLocked { id, locked: true });
+            self.session.push(Operation::SetLocked { id, locked: true });
         }
         if kind == "frame" {
-            self.push(Operation::SetClip {
+            self.session.push(Operation::SetClip {
                 id,
                 clip: !b_of(&shape, "showContent"),
             });
@@ -588,7 +558,7 @@ impl Builder<'_> {
         self.style(id, &shape, kind, size);
         self.exports(id, &shape);
         if let Some(c) = ink {
-            self.push(Operation::SetFills {
+            self.session.push(Operation::SetFills {
                 id,
                 fills: keyed_by_position([solid(c)]),
             });
@@ -602,7 +572,7 @@ impl Builder<'_> {
                 && *typed == crate::style::type_part(&leaf_style(leaf))
             {
                 let style = *style;
-                self.push(Operation::SetTypeStyle {
+                self.session.push(Operation::SetTypeStyle {
                     id,
                     style: Some(style),
                 });
@@ -612,14 +582,14 @@ impl Builder<'_> {
             let media = shape.get("metadata").map(|m| str_of(m, "id").to_owned());
             match media.and_then(|m| self.picture(&m)) {
                 // Penpot stretches an image layer's picture onto its box.
-                Some(image) => self.push(Operation::SetFills {
+                Some(image) => self.session.push(Operation::SetFills {
                     id,
                     fills: keyed_by_position([Fill {
                         brush: fitted_brush(image, ImageFit::Crop).into(),
                         visible: true,
                     }]),
                 }),
-                None => self.count(PICTURES_UNREAD, 1),
+                None => self.session.count(PICTURES_UNREAD, 1),
             }
         }
         let children = child_ids(&shape);
@@ -632,7 +602,7 @@ impl Builder<'_> {
             && b_of(&shape, "maskedGroup")
             && let Some(&mask) = children.first().and_then(|c| self.nodes.get(c))
         {
-            self.push(Operation::SetMask {
+            self.session.push(Operation::SetMask {
                 id: mask,
                 mask: true,
             });
@@ -654,7 +624,7 @@ impl Builder<'_> {
                 "svg" => ExportFormat::Svg,
                 "pdf" => ExportFormat::Pdf,
                 _ => {
-                    self.count(EXPORT_FORMATS, 1);
+                    self.session.count(EXPORT_FORMATS, 1);
                     continue;
                 }
             };
@@ -664,16 +634,11 @@ impl Builder<'_> {
             };
             let mut spec = ExportSpec::new(format, scale);
             if spec.take_foreign_suffix(str_of(e, "suffix")) {
-                self.count(EXPORT_NAMES, 1);
+                self.session.count(EXPORT_NAMES, 1);
             }
             exports.push(spec);
         }
-        if !exports.is_empty() {
-            self.push(Operation::SetExports {
-                id,
-                exports: keyed_by_position(exports),
-            });
-        }
+        self.session.push_exports(id, exports);
     }
 
     /// A shape's paints, effects, opacity and blend onto `id`. A text's colour
@@ -681,14 +646,14 @@ impl Builder<'_> {
     fn style(&mut self, id: NodeId, shape: &Value, kind: &str, size: Size) {
         let o = num_or(shape, "opacity", 1.0);
         if o < 1.0 {
-            self.push(Operation::SetOpacity {
+            self.session.push(Operation::SetOpacity {
                 id,
                 opacity: o as f32,
             });
         }
         let blend = blend_mode(str_of(shape, "blendMode"));
         if blend != BlendMode::Normal {
-            self.push(Operation::SetBlend { id, blend });
+            self.session.push(Operation::SetBlend { id, blend });
         }
         // Penpot lists paints topmost first; Mastik paints in list order.
         if kind != "text" && kind != "image" {
@@ -703,7 +668,7 @@ impl Builder<'_> {
                 })
                 .collect();
             if !fills.is_empty() {
-                self.push(Operation::SetFills {
+                self.session.push(Operation::SetFills {
                     id,
                     fills: keyed_by_position(fills),
                 });
@@ -734,7 +699,7 @@ impl Builder<'_> {
                 if [str_of(s, "strokeCapStart"), str_of(s, "strokeCapEnd")]
                     .contains(&"diamond-marker")
                 {
-                    self.count(
+                    self.session.count(
                         Row {
                             what: "Diamond line ends",
                             unit: "strokes",
@@ -749,7 +714,7 @@ impl Builder<'_> {
                 } else if !(plain("strokeCapStart") || marked("strokeCapStart"))
                     || !(plain("strokeCapEnd") || marked("strokeCapEnd"))
                 {
-                    self.count(
+                    self.session.count(
                         Row {
                             what: "Unknown caps",
                             unit: "strokes",
@@ -800,7 +765,7 @@ impl Builder<'_> {
             })
             .collect();
         if !strokes.is_empty() {
-            self.push(Operation::SetStrokes {
+            self.session.push(Operation::SetStrokes {
                 id,
                 strokes: keyed_by_position(strokes),
             });
@@ -811,7 +776,7 @@ impl Builder<'_> {
             .and_then(Value::as_str)
             == Some("evenodd")
         {
-            self.push(Operation::SetFillRule {
+            self.session.push(Operation::SetFillRule {
                 id,
                 rule: FillRule::EvenOdd,
             });
@@ -856,7 +821,7 @@ impl Builder<'_> {
             });
         }
         if !effects.is_empty() {
-            self.push(Operation::SetEffects {
+            self.session.push(Operation::SetEffects {
                 id,
                 effects: keyed_by_position(effects),
             });
@@ -875,7 +840,7 @@ impl Builder<'_> {
         }
         if let Some(img) = f.get(format!("{key}Image")).filter(|i| i.is_object()) {
             let Some(id) = self.picture(str_of(img, "id")) else {
-                self.count(PICTURES_UNREAD, 1);
+                self.session.count(PICTURES_UNREAD, 1);
                 return None;
             };
             let fit = if b_of(img, "keepAspectRatio") {
@@ -906,30 +871,22 @@ impl Builder<'_> {
     /// The picture a media id names, read once: through the file's media entry
     /// to its stored object, or the object itself.
     fn picture(&mut self, media: &str) -> Option<ImageId> {
-        if media.is_empty() {
-            return None;
-        }
-        if let Some(known) = self.pictures.get(media) {
-            return known.clone();
-        }
-        let object = self
-            .names
-            .iter()
-            .find(|n| n.contains("/media/") && n.ends_with(&format!("{media}.json")))
-            .cloned()
-            .and_then(|n| self.archive.entry(&n))
-            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            .map(|m| str_of(&m, "mediaId").to_owned())
-            .unwrap_or_else(|| media.to_owned());
-        let id = self
-            .names
-            .iter()
-            .find(|n| n.starts_with(&format!("objects/{object}.")) && !n.ends_with(".json"))
-            .cloned()
-            .and_then(|n| self.archive.entry(&n))
-            .and_then(|bytes| land_picture(&self.doc, self.images, &mut self.ops, bytes));
-        self.pictures.insert(media.to_owned(), id.clone());
-        id
+        let names = &self.names;
+        self.session.picture(media, |archive| {
+            let object = names
+                .iter()
+                .find(|n| n.contains("/media/") && n.ends_with(&format!("{media}.json")))
+                .cloned()
+                .and_then(|n| archive.entry(&n))
+                .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                .map(|m| str_of(&m, "mediaId").to_owned())
+                .unwrap_or_else(|| media.to_owned());
+            names
+                .iter()
+                .find(|n| n.starts_with(&format!("objects/{object}.")) && !n.ends_with(".json"))
+                .cloned()
+                .and_then(|n| archive.entry(&n))
+        })
     }
 
     /// A text shape's node and the ink its first run draws in: its paragraphs
@@ -959,7 +916,11 @@ impl Builder<'_> {
                 if style.line_height.is_none() {
                     style.set(CharAttr::LineHeight(line_height(paragraph)));
                 }
-                *self.families.entry(style.font_family.clone()).or_default() += 1;
+                *self
+                    .session
+                    .families
+                    .entry(style.font_family.clone())
+                    .or_default() += 1;
                 let colour = arr(leaf, "fills").first().and_then(|f| {
                     f.get("fillColor")
                         .and_then(Value::as_str)
@@ -1037,13 +998,13 @@ impl Builder<'_> {
         let nested: Vec<NodeId> = mains
             .iter()
             .copied()
-            .filter(|&m| inside(&self.doc, m, &mains))
+            .filter(|&m| inside(&self.session.doc, m, &mains))
             .collect();
         for m in &nested {
             mains.remove(m);
         }
         if !nested.is_empty() {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Main components inside other components",
                     unit: "",
@@ -1055,7 +1016,7 @@ impl Builder<'_> {
         }
         for &m in &mains {
             if matches!(
-                self.doc.get(m).map(|n| n.kind()),
+                self.session.doc.get(m).map(|n| n.kind()),
                 Some(NodeKind::Artboard { .. } | NodeKind::Group)
             ) {
                 ops.push(Operation::SetComponent {
@@ -1102,17 +1063,17 @@ impl Builder<'_> {
             .filter(|r| !instances.contains_key(*r))
             .count();
         if unlinked > 0 {
-            self.count(MAIN_MISSING, unlinked);
+            self.session.count(MAIN_MISSING, unlinked);
         }
         // Linked as a whole or not at all: a rule the commit refuses is a whole
         // instance kept plain, not a failed import.
-        if self.commit(ops.clone()).is_err() {
+        if self.session.commit(ops.clone()).is_err() {
             let unmade: Vec<Operation> = ops
                 .into_iter()
                 .filter(|op| matches!(op, Operation::SetComponent { .. }))
                 .collect();
-            self.commit(unmade)?;
-            self.count(MAIN_UNMATCHED, linked);
+            self.session.commit(unmade)?;
+            self.session.count(MAIN_UNMATCHED, linked);
         }
         Ok(())
     }

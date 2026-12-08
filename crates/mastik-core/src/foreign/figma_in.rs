@@ -13,13 +13,12 @@
 //! node of the component it copies; that is Mastik's link. An instance whose every
 //! node finds its source is linked whole; any other is kept as plain layers.
 
-use crate::document::Document;
 use crate::effect::{Effect, EffectKind, Shadow};
 use crate::export::{ExportFormat, ExportScale, ExportSpec};
 pub use crate::foreign::Read;
 use crate::foreign::{
-    Archive, EXPORT_FORMATS, EXPORT_NAMES, MAIN_MISSING, MAIN_UNMATCHED, Names, Part, Row, Tally,
-    arr, b_of, land_picture, num, str_of, utf16_to_bytes,
+    Archive, EXPORT_FORMATS, EXPORT_NAMES, MAIN_MISSING, MAIN_UNMATCHED, Names, Part, Row, Session,
+    arr, b_of, num, str_of, utf16_to_bytes,
 };
 use crate::id::{IdSource, NodeId};
 use crate::image::ImageSink;
@@ -38,7 +37,6 @@ use crate::variable::BrushSource;
 use crate::{BlockStyle, TextSizing, VerticalAlign};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
-use std::collections::BTreeMap;
 
 /// Why a fetched file could not be read at all.
 #[derive(Debug, thiserror::Error)]
@@ -96,11 +94,7 @@ pub fn read(
     }
     let first = ids.mint();
     let mut b = Builder {
-        doc: Document::new(first),
-        ids,
-        archive,
-        images,
-        ops: Vec::new(),
+        session: Session::new(first, ids, archive, images),
         nodes: FxHashMap::default(),
         mains: FxHashSet::default(),
         instances: Vec::new(),
@@ -116,21 +110,18 @@ pub fn read(
             })
             .unwrap_or_default(),
         styles: FxHashMap::default(),
-        pictures: FxHashMap::default(),
-        tally: Tally::default(),
         taken: Names::default(),
-        families: BTreeMap::new(),
         pending_type: None,
         links: Vec::new(),
     };
     let mut flows = Vec::new();
     for (i, page) in pages.iter().enumerate() {
-        let id = if i == 0 { first } else { b.ids.mint() };
+        let id = if i == 0 { first } else { b.session.ids.mint() };
         let name = str_of(page, "name").to_owned();
         if i == 0 {
-            b.push(Operation::SetName { id, name });
+            b.session.push(Operation::SetName { id, name });
         } else {
-            b.push(Operation::AddPage {
+            b.session.push(Operation::AddPage {
                 id,
                 index: i,
                 name,
@@ -142,7 +133,7 @@ pub fn read(
             });
         }
         if let Some(bg) = page.get("backgroundColor") {
-            b.push(Operation::SetPageGround {
+            b.session.push(Operation::SetPageGround {
                 id,
                 ground: Some(colour(bg).with_alpha(1.0)),
             });
@@ -158,29 +149,24 @@ pub fn read(
     }
     // Once every node is made, so a link to a later frame finds it.
     let links = std::mem::take(&mut b.links);
-    let reactions =
-        crate::foreign::prototype_in::reaction_ops(links, &b.nodes, b.ids, &mut b.tally);
-    b.ops.extend(reactions);
+    let reactions = crate::foreign::prototype_in::reaction_ops(
+        links,
+        &b.nodes,
+        b.session.ids,
+        &mut b.session.tally,
+    );
+    b.session.ops.extend(reactions);
     for (page, starts) in flows {
-        if let Some(op) = crate::foreign::prototype_in::flow_op(page, &starts, &b.nodes, b.ids) {
-            b.ops.push(op);
+        if let Some(op) =
+            crate::foreign::prototype_in::flow_op(page, &starts, &b.nodes, b.session.ids)
+        {
+            b.session.ops.push(op);
         }
     }
-    let ops = std::mem::take(&mut b.ops);
-    b.commit(ops)?;
+    let ops = std::mem::take(&mut b.session.ops);
+    b.session.commit(ops)?;
     b.components()?;
-    let Builder {
-        doc,
-        tally,
-        families,
-        ..
-    } = b;
-    Ok(Read {
-        doc,
-        name: str_of(&file, "name").to_owned(),
-        report: tally.into_report(),
-        families,
-    })
+    Ok(b.session.into_read(str_of(&file, "name").to_owned()))
 }
 
 /// An instance: its root's node and Figma id, the component it shows, and each
@@ -205,11 +191,7 @@ enum Made {
 }
 
 struct Builder<'a> {
-    doc: Document,
-    ids: &'a mut IdSource,
-    archive: &'a mut dyn Archive,
-    images: &'a mut dyn ImageSink,
-    ops: Vec<Operation>,
+    session: Session<'a>,
     /// Figma node id → the node made for it.
     nodes: FxHashMap<String, NodeId>,
     mains: FxHashSet<String>,
@@ -222,11 +204,8 @@ struct Builder<'a> {
     parts: FxHashMap<NodeId, [NodeId; 2]>,
     style_names: FxHashMap<String, String>,
     styles: FxHashMap<String, Made>,
-    pictures: FxHashMap<String, Option<ImageId>>,
-    tally: Tally,
     /// Style names given out, by slot.
     taken: Names<StyleSlot>,
-    families: BTreeMap<String, usize>,
     /// The text style the text node about to be made is bound to, found while
     /// its kind was read and written once the node exists.
     pending_type: Option<StyleId>,
@@ -235,18 +214,6 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
-    fn push(&mut self, op: Operation) {
-        self.ops.push(op);
-    }
-
-    fn count(&mut self, row: Row, n: usize) {
-        self.tally.count(row, n);
-    }
-
-    fn commit(&mut self, ops: Vec<Operation>) -> Result<(), OpError> {
-        crate::foreign::commit(&mut self.doc, self.ids, ops)
-    }
-
     /// One node and what it holds. `parent_world` is the place on the page of the
     /// node it hangs under, and `inst` the innermost instance it sits in, by index.
     fn node(
@@ -261,7 +228,7 @@ impl Builder<'_> {
         self.notes(n);
         let size = size_of(n);
         let world = world_of(n, parent_world);
-        let id = self.ids.mint();
+        let id = self.session.ids.mint();
         let made = match kind {
             "FRAME" | "COMPONENT" | "COMPONENT_SET" | "INSTANCE" | "SECTION" => {
                 NodeKind::Artboard {
@@ -313,7 +280,7 @@ impl Builder<'_> {
                         },
                         // Else its stroke outlined, drawn as a shape.
                         (None, Some(path)) => {
-                            self.count(
+                            self.session.count(
                                 Row {
                                     what: "Open paths",
                                     unit: "",
@@ -325,7 +292,7 @@ impl Builder<'_> {
                             return self.outlined(n, path, parent, index, world, parent_world);
                         }
                         (None, None) => {
-                            self.count(
+                            self.session.count(
                                 Row {
                                     what: "Shapes without geometry",
                                     unit: "",
@@ -343,7 +310,7 @@ impl Builder<'_> {
             "TEXT" => self.text(n),
             "SLICE" => NodeKind::Slice { size },
             _ => {
-                self.count(
+                self.session.count(
                     Row {
                         what: "Layers of a kind Mastik does not have",
                         unit: "",
@@ -356,7 +323,7 @@ impl Builder<'_> {
                 return;
             }
         };
-        self.push(Operation::CreateNode {
+        self.session.push(Operation::CreateNode {
             id,
             parent,
             index,
@@ -370,7 +337,7 @@ impl Builder<'_> {
         self.flags(id, n, kind);
         self.paint(id, n, kind, size);
         if let Some(style) = self.pending_type.take() {
-            self.push(Operation::SetTypeStyle {
+            self.session.push(Operation::SetTypeStyle {
                 id,
                 style: Some(style),
             });
@@ -379,7 +346,7 @@ impl Builder<'_> {
             "COMPONENT" => {
                 self.mains.insert(fid.clone());
             }
-            "COMPONENT_SET" => self.count(
+            "COMPONENT_SET" => self.session.count(
                 Row {
                     what: "Variant sets",
                     unit: "",
@@ -421,7 +388,7 @@ impl Builder<'_> {
 
     /// Node `n`'s prototype links, kept for layer `id` until every layer is made.
     fn read_links(&mut self, id: NodeId, n: &Value) {
-        let links = crate::foreign::prototype_in::figma(n, &mut self.tally);
+        let links = crate::foreign::prototype_in::figma(n, &mut self.session.tally);
         if !links.is_empty() {
             self.links.push((id, links));
         }
@@ -429,8 +396,8 @@ impl Builder<'_> {
 
     /// The links of node `n`, which the import leaves out, counted.
     fn links_left_out(&mut self, n: &Value) {
-        let links = crate::foreign::prototype_in::figma(n, &mut self.tally);
-        crate::foreign::prototype_in::left_out(links, &mut self.tally);
+        let links = crate::foreign::prototype_in::figma(n, &mut self.session.tally);
+        crate::foreign::prototype_in::left_out(links, &mut self.session.tally);
     }
 
     /// An open path drawn as its outlined stroke, the stroke's paints as fills.
@@ -443,8 +410,8 @@ impl Builder<'_> {
         world: Affine,
         parent_world: Affine,
     ) {
-        let id = self.ids.mint();
-        self.push(Operation::CreateNode {
+        let id = self.session.ids.mint();
+        self.session.push(Operation::CreateNode {
             id,
             parent,
             index,
@@ -463,14 +430,14 @@ impl Builder<'_> {
         let size = size_of(n);
         let fills = self.paints(arr(n, "strokes"), size);
         if !fills.is_empty() {
-            self.push(Operation::SetFills {
+            self.session.push(Operation::SetFills {
                 id,
                 fills: keyed_by_position(fills),
             });
         }
         let effects = self.effects(n);
         if !effects.is_empty() {
-            self.push(Operation::SetEffects {
+            self.session.push(Operation::SetEffects {
                 id,
                 effects: keyed_by_position(effects),
             });
@@ -492,7 +459,7 @@ impl Builder<'_> {
         world: Affine,
         parent_world: Affine,
     ) {
-        self.count(
+        self.session.count(
             Row {
                 what: "Filled open paths",
                 unit: "",
@@ -508,8 +475,12 @@ impl Builder<'_> {
             corner_smoothing: 0.0,
             mirror: crate::symmetry::PathMirror::NONE,
         };
-        let (id, f, s) = (self.ids.mint(), self.ids.mint(), self.ids.mint());
-        self.push(Operation::CreateNode {
+        let (id, f, s) = (
+            self.session.ids.mint(),
+            self.session.ids.mint(),
+            self.session.ids.mint(),
+        );
+        self.session.push(Operation::CreateNode {
             id,
             parent,
             index,
@@ -520,7 +491,7 @@ impl Builder<'_> {
         self.nodes.insert(str_of(n, "id").to_owned(), id);
         self.read_links(id, n);
         self.flags(id, n, "GROUP");
-        self.push(Operation::CreateNode {
+        self.session.push(Operation::CreateNode {
             id: f,
             parent: id,
             index: 0,
@@ -535,7 +506,7 @@ impl Builder<'_> {
         let Some(stroke) = line.or(outline) else {
             return;
         };
-        self.push(Operation::CreateNode {
+        self.session.push(Operation::CreateNode {
             id: s,
             parent: id,
             index: 1,
@@ -553,7 +524,7 @@ impl Builder<'_> {
         } else {
             let fills = self.paints(arr(n, "strokes"), size);
             if !fills.is_empty() {
-                self.push(Operation::SetFills {
+                self.session.push(Operation::SetFills {
                     id: s,
                     fills: keyed_by_position(fills),
                 });
@@ -571,7 +542,7 @@ impl Builder<'_> {
     /// Count what a node carries that has no counterpart.
     fn notes(&mut self, n: &Value) {
         if matches!(str_of(n, "layoutMode"), "HORIZONTAL" | "VERTICAL" | "GRID") {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Auto layout",
                     unit: "frames",
@@ -588,7 +559,7 @@ impl Builder<'_> {
                 .is_some_and(|m| !m.is_empty())
         };
         if bound(n) || arr(n, "fills").iter().chain(arr(n, "strokes")).any(bound) {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Variables",
                     unit: "layers",
@@ -603,10 +574,11 @@ impl Builder<'_> {
     /// Visibility, lock, mask, clipping, opacity, blend and export settings.
     fn flags(&mut self, id: NodeId, n: &Value, kind: &str) {
         if n.get("visible").and_then(Value::as_bool) == Some(false) {
-            self.push(Operation::SetVisible { id, visible: false });
+            self.session
+                .push(Operation::SetVisible { id, visible: false });
         }
         if b_of(n, "locked") {
-            self.push(Operation::SetLocked { id, locked: true });
+            self.session.push(Operation::SetLocked { id, locked: true });
         }
         let frame = matches!(
             kind,
@@ -614,7 +586,7 @@ impl Builder<'_> {
         );
         if b_of(n, "isMask") {
             if frame {
-                self.count(
+                self.session.count(
                     Row {
                         what: "Frames used as masks",
                         unit: "",
@@ -624,7 +596,7 @@ impl Builder<'_> {
                     1,
                 );
             } else {
-                self.push(Operation::SetMask { id, mask: true });
+                self.session.push(Operation::SetMask { id, mask: true });
                 // `VECTOR`, an outline mask, is the default mode.
                 let mode = match str_of(n, "maskType") {
                     "ALPHA" => Some(crate::node::MaskMode::Alpha),
@@ -632,25 +604,25 @@ impl Builder<'_> {
                     _ => None,
                 };
                 if let Some(mode) = mode {
-                    self.push(Operation::SetMaskMode { id, mode });
+                    self.session.push(Operation::SetMaskMode { id, mode });
                 }
             }
         }
         if frame {
-            self.push(Operation::SetClip {
+            self.session.push(Operation::SetClip {
                 id,
                 clip: kind != "SECTION" && b_of(n, "clipsContent"),
             });
         }
         let opacity = n.get("opacity").and_then(Value::as_f64).unwrap_or(1.0);
         if opacity < 1.0 {
-            self.push(Operation::SetOpacity {
+            self.session.push(Operation::SetOpacity {
                 id,
                 opacity: opacity as f32,
             });
         }
         if let Some(blend) = blend_mode(str_of(n, "blendMode")) {
-            self.push(Operation::SetBlend { id, blend });
+            self.session.push(Operation::SetBlend { id, blend });
         }
         self.exports(id, n);
     }
@@ -667,7 +639,7 @@ impl Builder<'_> {
                 "SVG" => ExportFormat::Svg,
                 "PDF" => ExportFormat::Pdf,
                 _ => {
-                    self.count(EXPORT_FORMATS, 1);
+                    self.session.count(EXPORT_FORMATS, 1);
                     continue;
                 }
             };
@@ -681,16 +653,11 @@ impl Builder<'_> {
             };
             let mut spec = ExportSpec::new(format, scale);
             if spec.take_foreign_suffix(str_of(e, "suffix")) {
-                self.count(EXPORT_NAMES, 1);
+                self.session.count(EXPORT_NAMES, 1);
             }
             exports.push(spec);
         }
-        if !exports.is_empty() {
-            self.push(Operation::SetExports {
-                id,
-                exports: keyed_by_position(exports),
-            });
-        }
+        self.session.push_exports(id, exports);
     }
 
     /// Fills, strokes and effects, bound to the node's styles where it still
@@ -701,7 +668,7 @@ impl Builder<'_> {
         if kind != "LINE" && !(vector && arr(n, "fillGeometry").is_empty()) {
             let fills = self.paints(arr(n, "fills"), size);
             if !fills.is_empty() {
-                self.push(Operation::SetFills {
+                self.session.push(Operation::SetFills {
                     id,
                     fills: keyed_by_position(fills.clone()),
                 });
@@ -712,10 +679,11 @@ impl Builder<'_> {
                 || StyleValue::Fills(keyed_by_position(fills.clone())),
                 |m| matches!(m, Made::Fills(_, v) if *v == fills),
             ) {
-                self.push(Operation::SetFillStyle { id, style: Some(s) });
+                self.session
+                    .push(Operation::SetFillStyle { id, style: Some(s) });
             }
             if first_of(n, "fillGeometry").is_some_and(|g| str_of(g, "windingRule") == "EVENODD") {
-                self.push(Operation::SetFillRule {
+                self.session.push(Operation::SetFillRule {
                     id,
                     rule: FillRule::EvenOdd,
                 });
@@ -723,7 +691,7 @@ impl Builder<'_> {
         }
         let strokes = self.strokes(n, size);
         if !strokes.is_empty() {
-            self.push(Operation::SetStrokes {
+            self.session.push(Operation::SetStrokes {
                 id,
                 strokes: keyed_by_position(strokes.clone()),
             });
@@ -734,11 +702,12 @@ impl Builder<'_> {
             || StyleValue::Strokes(keyed_by_position(strokes.clone())),
             |m| matches!(m, Made::Strokes(_, v) if *v == strokes),
         ) {
-            self.push(Operation::SetStrokeStyle { id, style: Some(s) });
+            self.session
+                .push(Operation::SetStrokeStyle { id, style: Some(s) });
         }
         let effects = self.effects(n);
         if !effects.is_empty() {
-            self.push(Operation::SetEffects {
+            self.session.push(Operation::SetEffects {
                 id,
                 effects: keyed_by_position(effects.clone()),
             });
@@ -749,7 +718,8 @@ impl Builder<'_> {
             || StyleValue::Effects(keyed_by_position(effects.clone())),
             |m| matches!(m, Made::Effects(_, v) if *v == effects),
         ) {
-            self.push(Operation::SetEffectsStyle { id, style: Some(s) });
+            self.session
+                .push(Operation::SetEffectsStyle { id, style: Some(s) });
         }
     }
 
@@ -771,7 +741,7 @@ impl Builder<'_> {
         if let Some(made) = self.styles.get(&sid) {
             return matches(made).then(|| made_id(made));
         }
-        let id = self.ids.mint_style();
+        let id = self.session.ids.mint_style();
         let value = value();
         let made = match &value {
             StyleValue::Fills(v) => Made::Fills(id, v.iter().map(|k| k.value.clone()).collect()),
@@ -787,8 +757,8 @@ impl Builder<'_> {
         let named = self.style_names.get(&sid).unwrap_or(&sid);
         let name = self
             .taken
-            .unique(value.slot(), named, "Style", &mut self.tally);
-        self.push(Operation::AddStyle {
+            .unique(value.slot(), named, "Style", &mut self.session.tally);
+        self.session.push(Operation::AddStyle {
             style: Style {
                 id,
                 name,
@@ -829,7 +799,7 @@ impl Builder<'_> {
             ),
             "GRADIENT_LINEAR" | "GRADIENT_RADIAL" | "GRADIENT_ANGULAR" | "GRADIENT_DIAMOND" => {
                 if kind == "GRADIENT_DIAMOND" {
-                    self.count(
+                    self.session.count(
                         Row {
                             what: "Diamond gradients",
                             unit: "",
@@ -843,7 +813,7 @@ impl Builder<'_> {
             }
             "IMAGE" => {
                 let Some(image) = self.picture(str_of(p, "imageRef")) else {
-                    self.count(
+                    self.session.count(
                         Row {
                             what: "Pictures",
                             unit: "",
@@ -862,7 +832,7 @@ impl Builder<'_> {
                 Some(brush.into())
             }
             _ => {
-                self.count(
+                self.session.count(
                     Row {
                         what: "Video and emoji fills",
                         unit: "",
@@ -883,7 +853,7 @@ impl Builder<'_> {
     fn framing(&mut self, p: &Value) -> (ImageFit, crate::kurbo::Rect, f64) {
         let whole = crate::image::whole_crop();
         if num(p, "rotation") % 360.0 != 0.0 {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Turned pictures",
                     unit: "",
@@ -910,7 +880,7 @@ impl Builder<'_> {
                         .map(|v| v.unwrap_or(f64::NAN));
                 let crop = crate::kurbo::Rect::new(e, f, e + a, f + d);
                 if b != 0.0 || c != 0.0 || !(a > 0.0 && d > 0.0) || !crop.is_finite() {
-                    self.count(
+                    self.session.count(
                         Row {
                             what: "Turned or skewed picture crops",
                             unit: "",
@@ -928,18 +898,9 @@ impl Builder<'_> {
     }
 
     fn picture(&mut self, reference: &str) -> Option<ImageId> {
-        if reference.is_empty() {
-            return None;
-        }
-        if let Some(known) = self.pictures.get(reference) {
-            return known.clone();
-        }
-        let id = self
-            .archive
-            .entry(&format!("images/{reference}"))
-            .and_then(|bytes| land_picture(&self.doc, self.images, &mut self.ops, bytes));
-        self.pictures.insert(reference.to_owned(), id.clone());
-        id
+        self.session.picture(reference, |archive| {
+            archive.entry(&format!("images/{reference}"))
+        })
     }
 
     /// The marker an arrow or marker `strokeCap` draws. The REST API gives one cap
@@ -951,7 +912,7 @@ impl Builder<'_> {
             "TRIANGLE_ARROW" | "TRIANGLE_FILLED" => Marker::Arrow,
             "CIRCLE_FILLED" => Marker::Circle,
             "DIAMOND_FILLED" => {
-                self.count(
+                self.session.count(
                     Row {
                         what: "Diamond line ends",
                         unit: "layers",
@@ -965,7 +926,7 @@ impl Builder<'_> {
             _ => return None,
         };
         // The file says one cap, not which end wears it.
-        self.count(
+        self.session.count(
             Row {
                 what: "Arrow caps",
                 unit: "layers",
@@ -982,7 +943,7 @@ impl Builder<'_> {
         if n.get("individualStrokeWeights")
             .is_some_and(Value::is_object)
         {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Per-side stroke weights",
                     unit: "",
@@ -999,7 +960,7 @@ impl Builder<'_> {
             "" | "NONE" | "LINE_ARROW" | "TRIANGLE_ARROW" | "TRIANGLE_FILLED" | "CIRCLE_FILLED"
             | "DIAMOND_FILLED" => crate::kurbo::Cap::Butt,
             _ => {
-                self.count(
+                self.session.count(
                     Row {
                         what: "Washi tape caps",
                         unit: "strokes",
@@ -1139,7 +1100,7 @@ impl Builder<'_> {
                     )
                 }
                 _ => {
-                    self.count(
+                    self.session.count(
                         Row {
                             what: "Effects Mastik does not have",
                             unit: "",
@@ -1187,7 +1148,11 @@ impl Builder<'_> {
         for (start, end, key) in runs {
             let over = table.and_then(|t| t.get(key.to_string()));
             let style = over.map_or_else(|| default.clone(), |o| type_style(o, &default));
-            *self.families.entry(style.font_family.clone()).or_default() += 1;
+            *self
+                .session
+                .families
+                .entry(style.font_family.clone())
+                .or_default() += 1;
             let range = bytes(start)..bytes(end);
             for attr in [
                 CharAttr::Family(style.font_family.clone()),
@@ -1362,10 +1327,10 @@ impl Builder<'_> {
             }
         }
         if missing > 0 {
-            self.count(MAIN_MISSING, missing);
+            self.session.count(MAIN_MISSING, missing);
         }
         if unmatched > 0 {
-            self.count(
+            self.session.count(
                 Row {
                     what: "Instances whose layers are not their main's",
                     unit: "",
@@ -1377,13 +1342,13 @@ impl Builder<'_> {
         }
         // Linked as a whole or not at all: a rule the commit refuses is instances
         // kept plain, not a failed import.
-        if self.commit(ops.clone()).is_err() {
+        if self.session.commit(ops.clone()).is_err() {
             let mains: Vec<Operation> = ops
                 .into_iter()
                 .filter(|op| matches!(op, Operation::SetComponent { .. }))
                 .collect();
-            self.commit(mains)?;
-            self.count(MAIN_UNMATCHED, linked);
+            self.session.commit(mains)?;
+            self.session.count(MAIN_UNMATCHED, linked);
         }
         Ok(())
     }
