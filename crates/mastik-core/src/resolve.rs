@@ -196,41 +196,74 @@ struct UsedView<'a> {
     shaper: &'a std::cell::RefCell<Shaper>,
 }
 
-impl crate::container::LayoutView for UsedView<'_> {
+/// A [`DocView`] that answers the four measuring questions its own way: the
+/// pinned-child box from used geometry, and text through a memo. Its facts are
+/// the document's, forwarded once by the blanket `LayoutView` impl below.
+trait Measures {
+    fn doc(&self) -> &Document;
+    /// [`LayoutView::parent_box`](crate::container::LayoutView::parent_box).
+    fn used_parent_box(&self, id: NodeId) -> Option<kurbo::Size>;
+    /// [`LayoutView::measured`](crate::container::LayoutView::measured).
+    fn measure(&self, id: NodeId, kind: &NodeKind) -> Option<Rect>;
+    /// [`LayoutView::content_widths`](crate::container::LayoutView::content_widths).
+    fn widths(&self, id: NodeId, kind: &NodeKind) -> Option<(f64, f64)>;
+    /// [`LayoutView::first_baseline`](crate::container::LayoutView::first_baseline).
+    fn baseline(&self, id: NodeId, kind: &NodeKind) -> Option<f64>;
+}
+
+impl<T: Measures> crate::container::LayoutView for T {
     fn parent(&self, id: NodeId) -> Option<NodeId> {
-        DocView(self.doc).parent(id)
+        DocView(self.doc()).parent(id)
     }
     fn children(&self, id: NodeId) -> Vec<NodeId> {
-        DocView(self.doc).children(id)
+        DocView(self.doc()).children(id)
     }
     fn kind(&self, id: NodeId) -> Option<NodeKind> {
-        DocView(self.doc).kind(id)
+        DocView(self.doc()).kind(id)
     }
     fn display(&self, id: NodeId) -> Option<std::borrow::Cow<'_, crate::container::Display>> {
-        self.doc.resolved_display(id)
+        self.doc().resolved_display(id)
     }
     fn item(&self, id: NodeId) -> crate::container::LayoutItem {
-        DocView(self.doc).item(id)
+        DocView(self.doc()).item(id)
     }
     fn insets(&self, id: NodeId) -> crate::container::Insets {
-        DocView(self.doc).insets(id)
+        DocView(self.doc()).insets(id)
     }
     fn visible(&self, id: NodeId) -> bool {
-        DocView(self.doc).visible(id)
+        DocView(self.doc()).visible(id)
     }
     fn mask(&self, id: NodeId) -> bool {
-        DocView(self.doc).mask(id)
+        DocView(self.doc()).mask(id)
     }
     fn local(&self, id: NodeId) -> Affine {
-        DocView(self.doc).local(id)
+        DocView(self.doc()).local(id)
     }
     fn contained(&self, id: NodeId) -> bool {
-        DocView(self.doc).contained(id)
+        DocView(self.doc()).contained(id)
     }
     fn parent_box(&self, id: NodeId) -> Option<kurbo::Size> {
-        frame_box(self.used, self.doc.get(self.doc.get(id)?.parent()?)?)
+        self.used_parent_box(id)
     }
     fn measured(&self, id: NodeId, kind: &NodeKind) -> Option<Rect> {
+        self.measure(id, kind)
+    }
+    fn content_widths(&self, id: NodeId, kind: &NodeKind) -> Option<(f64, f64)> {
+        self.widths(id, kind)
+    }
+    fn first_baseline(&self, id: NodeId, kind: &NodeKind) -> Option<f64> {
+        self.baseline(id, kind)
+    }
+}
+
+impl Measures for UsedView<'_> {
+    fn doc(&self) -> &Document {
+        self.doc
+    }
+    fn used_parent_box(&self, id: NodeId) -> Option<kurbo::Size> {
+        frame_box(self.used, self.doc.get(self.doc.get(id)?.parent()?)?)
+    }
+    fn measure(&self, id: NodeId, kind: &NodeKind) -> Option<Rect> {
         let Some(key) = sizing_key(kind) else {
             return geometry::local_bounds(kind, None);
         };
@@ -249,7 +282,7 @@ impl crate::container::LayoutView for UsedView<'_> {
             .push((key, b));
         b
     }
-    fn content_widths(&self, id: NodeId, kind: &NodeKind) -> Option<(f64, f64)> {
+    fn widths(&self, id: NodeId, kind: &NodeKind) -> Option<(f64, f64)> {
         if let Some(w) = self.memo.borrow().get(&id).and_then(|m| m.widths) {
             return w;
         }
@@ -257,7 +290,7 @@ impl crate::container::LayoutView for UsedView<'_> {
         self.memo.borrow_mut().entry(id).or_default().widths = Some(w);
         w
     }
-    fn first_baseline(&self, id: NodeId, kind: &NodeKind) -> Option<f64> {
+    fn baseline(&self, id: NodeId, kind: &NodeKind) -> Option<f64> {
         let key = sizing_key(kind)?;
         if let Some(memo) = self.memo.borrow().get(&id)
             && let Some((_, b)) = memo.baselines.iter().find(|(k, _)| *k == key)
@@ -286,53 +319,26 @@ pub(crate) struct CommittedView<'a> {
     pub(crate) res: &'a Resolved,
 }
 
-impl crate::container::LayoutView for CommittedView<'_> {
-    fn parent(&self, id: NodeId) -> Option<NodeId> {
-        DocView(self.doc).parent(id)
+impl Measures for CommittedView<'_> {
+    fn doc(&self) -> &Document {
+        self.doc
     }
-    fn children(&self, id: NodeId) -> Vec<NodeId> {
-        DocView(self.doc).children(id)
-    }
-    fn kind(&self, id: NodeId) -> Option<NodeKind> {
-        DocView(self.doc).kind(id)
-    }
-    fn display(&self, id: NodeId) -> Option<std::borrow::Cow<'_, crate::container::Display>> {
-        self.doc.resolved_display(id)
-    }
-    fn item(&self, id: NodeId) -> crate::container::LayoutItem {
-        DocView(self.doc).item(id)
-    }
-    fn insets(&self, id: NodeId) -> crate::container::Insets {
-        DocView(self.doc).insets(id)
-    }
-    fn visible(&self, id: NodeId) -> bool {
-        DocView(self.doc).visible(id)
-    }
-    fn mask(&self, id: NodeId) -> bool {
-        DocView(self.doc).mask(id)
-    }
-    fn local(&self, id: NodeId) -> Affine {
-        DocView(self.doc).local(id)
-    }
-    fn contained(&self, id: NodeId) -> bool {
-        DocView(self.doc).contained(id)
-    }
-    fn parent_box(&self, id: NodeId) -> Option<kurbo::Size> {
+    fn used_parent_box(&self, id: NodeId) -> Option<kurbo::Size> {
         frame_box(&self.res.used, self.doc.get(self.doc.get(id)?.parent()?)?)
     }
-    fn measured(&self, id: NodeId, kind: &NodeKind) -> Option<Rect> {
+    fn measure(&self, id: NodeId, kind: &NodeKind) -> Option<Rect> {
         match self.res.remembered_text_box(id, kind) {
             Some(b) => b,
             None => geometry::local_bounds(kind, None),
         }
     }
-    fn content_widths(&self, id: NodeId, kind: &NodeKind) -> Option<(f64, f64)> {
+    fn widths(&self, id: NodeId, kind: &NodeKind) -> Option<(f64, f64)> {
         match self.res.remembered_text_widths(id) {
             Some(w) => w,
             None => crate::node::TextRef::of(kind).map(text::content_widths),
         }
     }
-    fn first_baseline(&self, id: NodeId, kind: &NodeKind) -> Option<f64> {
+    fn baseline(&self, id: NodeId, kind: &NodeKind) -> Option<f64> {
         if let Some(b) = self.res.remembered_text_baseline(id, kind) {
             return b;
         }
