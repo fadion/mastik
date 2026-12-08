@@ -28,7 +28,7 @@ fn guide_hover() -> egui::Color32 {
 
 /// A dashed run of tree guide, and what it is saying.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct GuideSeg {
+pub(super) struct GuideSeg {
     from: egui::Pos2,
     to: egui::Pos2,
     ink: GuideInk,
@@ -136,7 +136,11 @@ fn trunks_below(rows: &[TreeRow]) -> Vec<u64> {
 ///
 /// Only the rows in `emit` get runs — the ones in view; the rest of `rows` is read
 /// for the trunks and paths that cross them.
-fn tree_guide_segments(rows: &[TreeRow], gap: f32, emit: std::ops::Range<usize>) -> Vec<GuideSeg> {
+pub(super) fn tree_guide_segments(
+    rows: &[TreeRow],
+    gap: f32,
+    emit: std::ops::Range<usize>,
+) -> Vec<GuideSeg> {
     let below = trunks_below(rows);
     let parents = guide_parents(rows);
     // A hovered row that is itself selected has no hover path.
