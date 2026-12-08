@@ -548,7 +548,7 @@ pub enum ViewSwitch {
     /// frame's lit button shows either way.
     AssistantScope,
     /// `Alt+C` — curvature combs on the path whose points are edited
-    /// (`crate::combs`), also the path bar's button. A preference, so it survives
+    /// (`crate::overlays::combs`), also the path bar's button. A preference, so it survives
     /// a restart; on no menu, as the lasso is not.
     Combs,
     /// The width × height pill under the selection (`canvas::draw_size_badge`), on by

@@ -601,7 +601,7 @@ impl MastikApp {
             crate::overlays::paint::paint_dot_handle(
                 painter,
                 at,
-                crate::shape_handles::DOT_R,
+                crate::overlays::shape_handles::DOT_R,
                 held == Some(k),
             );
         }

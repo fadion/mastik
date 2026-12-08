@@ -1106,8 +1106,8 @@ pub struct MastikApp {
     pub(crate) pen_button: egui::Rect,
     /// The path bar's Offset card, while it is open (`crate::path_bar`).
     pub(crate) offset_card: Option<crate::path_bar::OffsetCard>,
-    /// The curvature combs' card and Fixed scale (`crate::combs`).
-    pub(crate) combs: crate::combs::CombState,
+    /// The curvature combs' card and Fixed scale (`crate::overlays::combs`).
+    pub(crate) combs: crate::overlays::combs::CombState,
     /// The path bar's Clean up card, while it is open (`crate::cards::cleanup`).
     pub(crate) cleanup: Option<crate::cards::cleanup::CleanupCard>,
     /// The Clean up card's numbers, kept while it is closed.

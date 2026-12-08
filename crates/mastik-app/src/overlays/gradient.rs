@@ -233,8 +233,8 @@ impl MastikApp {
         Some((id, index, effect.value.clone()))
     }
 
-    /// Whether gradient, mesh (`crate::mesh_handles`), ramp, shadow or width
-    /// handles (`crate::width_handles`) are on the canvas, which the selection's
+    /// Whether gradient, mesh (`crate::overlays::mesh_handles`), ramp, shadow or width
+    /// handles (`crate::overlays::width_handles`) are on the canvas, which the selection's
     /// own handles step aside for.
     pub(crate) fn gradient_handles_up(&self) -> bool {
         self.edited_gradient().is_some()

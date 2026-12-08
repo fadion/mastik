@@ -1,5 +1,5 @@
 //! The colour picker's Mesh face: the line counts and the mixing, the points
-//! picked on the canvas (`crate::mesh_handles`) in the stop bar's place, and the
+//! picked on the canvas (`crate::overlays::mesh_handles`) in the stop bar's place, and the
 //! plane, hue and value row below, which edit every picked point at once.
 
 use super::paint::PaintSlot;

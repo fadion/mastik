@@ -899,7 +899,7 @@ impl MastikApp {
 
     /// The stroke popover's Width group: one row of five silhouettes, *Even* and
     /// the four presets, and under a profile how to edit it on the canvas
-    /// (`crate::width_handles`). A profile a handle has moved off every preset is
+    /// (`crate::overlays::width_handles`). A profile a handle has moved off every preset is
     /// *Custom*: no cell is lit and the note says so. Dimmed, with its reason, on a
     /// stroke laid side by side, which draws even.
     fn stroke_popover_width(

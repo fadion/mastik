@@ -13,7 +13,7 @@
 
 use crate::app::MastikApp;
 use crate::gesture::Drag;
-use crate::spacing::{BandKind, MIN_BAND_PX};
+use crate::overlays::spacing::{BandKind, MIN_BAND_PX};
 use crate::theme::{color, icon};
 use eframe::egui;
 use mastik_core::build::{self, Arrangement, Axis};
@@ -22,7 +22,7 @@ use mastik_core::{NodeId, Transaction};
 
 /// The centre dot's radius, and how near it a press must land, in screen points:
 /// the shape handles' dot and reach, so every such dot matches.
-const DOT_R: f32 = crate::shape_handles::DOT_R;
+const DOT_R: f32 = crate::overlays::shape_handles::DOT_R;
 const DOT_PICK_PX: f32 = 8.0;
 
 /// A loose selection read as a run: its layers, their world boxes in the same
@@ -157,7 +157,8 @@ impl MastikApp {
         let ppw = self.points_per_world();
         for (i, b) in run.boxes.iter().enumerate() {
             let centre = self.to_screen(b.center(), rect, ppp);
-            let big = b.width().min(b.height()) * ppw >= crate::shape_handles::MIN_SIDE_PX;
+            let big =
+                b.width().min(b.height()) * ppw >= crate::overlays::shape_handles::MIN_SIDE_PX;
             if !alt && big && b.contains(world) && centre.distance(screen) <= DOT_PICK_PX {
                 return Some(Grab::Dot(i));
             }
@@ -217,7 +218,8 @@ impl MastikApp {
         let n = run.ids.len();
         match self.doc_now.drag {
             Drag::LooseGap { axis, press, base } => {
-                let value = crate::spacing::dragged_value(kind(axis), base, world - press, shift);
+                let value =
+                    crate::overlays::spacing::dragged_value(kind(axis), base, world - press, shift);
                 let anchor = run.anchor(self.session.selection.key());
                 let moves = build::respaced(&run.arr, axis, anchor, value);
                 Some((
@@ -350,7 +352,8 @@ impl MastikApp {
                     }
                 }
                 let shift = painter.ctx().input(|i| i.modifiers.shift);
-                let value = crate::spacing::dragged_value(kind(axis), base, world - press, shift);
+                let value =
+                    crate::overlays::spacing::dragged_value(kind(axis), base, world - press, shift);
                 let n = crate::ui::number(0)(value, 0..=0);
                 crate::overlays::paint::paint_label(
                     painter,

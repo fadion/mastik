@@ -189,7 +189,7 @@ enum Verb {
     Offset,
     Distort,
     PixelFit,
-    /// Curvature combs (`crate::combs`), whose card hangs beside it.
+    /// Curvature combs (`crate::overlays::combs`), whose card hangs beside it.
     Combs,
     /// The pen's and the pencil's mirror switch, which opens its flyout.
     Mirror,

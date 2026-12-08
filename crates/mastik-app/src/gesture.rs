@@ -108,21 +108,21 @@ pub enum Drag {
     /// is read each frame. A carried copy of the press-time offset could drift.
     RailOffset { id: NodeId },
     /// Dragging a handle or a stop of the gradient the picker is editing
-    /// (`crate::gradient`). Each frame re-derives from `from`, the brush as drawn at
+    /// (`crate::overlays::gradient`). Each frame re-derives from `from`, the brush as drawn at
     /// the press, so the preview cannot compound.
     Gradient {
         id: NodeId,
         slot: crate::panels::paint::PaintSlot,
-        grab: crate::gradient::Grab,
+        grab: crate::overlays::gradient::Grab,
         from: Box<mastik_core::Brush>,
     },
     /// Dragging a point or a handle of the mesh the picker is editing
-    /// (`crate::mesh_handles`). Each frame re-derives from `from`, the mesh as
+    /// (`crate::overlays::mesh_handles`). Each frame re-derives from `from`, the mesh as
     /// drawn at the press, and `press`, the press in world space.
     Mesh {
         id: NodeId,
         slot: crate::panels::paint::PaintSlot,
-        grab: crate::mesh_handles::Grab,
+        grab: crate::overlays::mesh_handles::Grab,
         from: Box<mastik_core::mesh::MeshGradient>,
         press: Point,
     },
@@ -130,23 +130,23 @@ pub enum Drag {
     /// points inside it.
     MeshPick { origin: Point },
     /// Dragging a canvas handle of effect `index` of `id` whose popover is open
-    /// (`crate::gradient`): a progressive blur's ramp end or a shadow's offset.
+    /// (`crate::overlays::gradient`): a progressive blur's ramp end or a shadow's offset.
     /// Each frame re-derives from `from`, the effect as stored at the press, and
     /// `press`, where it landed in the world.
     EffectHandle {
         id: NodeId,
         index: usize,
-        grab: crate::gradient::Grab,
+        grab: crate::overlays::gradient::Grab,
         from: Box<mastik_core::Effect>,
         press: Point,
     },
     /// Dragging a width handle of stroke `index` of `id`, a profiled stroke whose
-    /// popover is open (`crate::width_handles`). Each frame re-derives from
+    /// popover is open (`crate::overlays::width_handles`). Each frame re-derives from
     /// `from`, the stroke as stored at the press.
     WidthPoint {
         id: NodeId,
         index: usize,
-        grab: crate::width_handles::Grab,
+        grab: crate::overlays::width_handles::Grab,
         from: Box<mastik_core::Stroke>,
     },
     /// Dragging a laid container's gap or padding band: `band` is what was
@@ -155,12 +155,12 @@ pub enum Drag {
     /// Each frame previews one `SetDisplay` and the release commits it.
     Spacing {
         id: NodeId,
-        band: crate::spacing::BandKind,
+        band: crate::overlays::spacing::BandKind,
         anchor: Point,
         base: f64,
     },
     /// Dragging the gaps of a loose selection's row, column or grid along `axis`
-    /// (`crate::loose_spacing`): `press` in world space, `base` the gap there.
+    /// (`crate::overlays::loose_spacing`): `press` in world space, `base` the gap there.
     /// Each frame previews the moves and the release commits them.
     LooseGap {
         axis: mastik_core::build::Axis,
@@ -170,14 +170,14 @@ pub enum Drag {
     /// Dragging member `id` of a loose selection's run through its slots by its
     /// centre dot, from world `press`.
     LooseReorder { id: NodeId, press: Point },
-    /// Dragging a shape-parameter dot of layer `id` (`crate::shape_handles`): a
+    /// Dragging a shape-parameter dot of layer `id` (`crate::overlays::shape_handles`): a
     /// corner's radius or an ellipse's arc. `press` is the press in the layer's
     /// local space, `alt` whether one corner alone is dragged, and `last` the
     /// previous frame's unwrapped sweep, so a sweep stops at 0 and 360 rather than
     /// wrapping, until the pointer comes back the way it went.
     ShapeHandle {
         id: NodeId,
-        grab: crate::shape_handles::Grab,
+        grab: crate::overlays::shape_handles::Grab,
         press: Point,
         alt: bool,
         last: f64,

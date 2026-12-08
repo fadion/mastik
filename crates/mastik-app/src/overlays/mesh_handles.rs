@@ -1,6 +1,6 @@
 //! The mesh gradient's points and lines on the canvas.
 //!
-//! **The open picker is the mode**, as for a gradient (`crate::gradient`): while it
+//! **The open picker is the mode**, as for a gradient (`crate::overlays::gradient`): while it
 //! edits a mesh fill or stroke of the one selected layer under a selecting tool,
 //! the canvas draws the mesh's lines along its patch edges and a handle at every
 //! point, and the selection box steps aside (`MastikApp::gradient_handles_up`).
@@ -17,8 +17,8 @@
 
 use crate::app::MastikApp;
 use crate::gesture::Drag;
-use crate::gradient::{GUIDE_PICK_PX, HANDLE_R, PICK_PX};
 use crate::input::Mode;
+use crate::overlays::gradient::{GUIDE_PICK_PX, HANDLE_R, PICK_PX};
 use crate::panels::paint::PaintSlot;
 use crate::theme::{color, icon};
 use crate::ui::color_to_egui;

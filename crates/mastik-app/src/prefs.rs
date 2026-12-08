@@ -349,7 +349,7 @@ impl Default for CleanUpPrefs {
     }
 }
 
-/// The curvature combs (`crate::combs`): a way of working a person keeps, so the
+/// The curvature combs (`crate::overlays::combs`): a way of working a person keeps, so the
 /// switch is a preference rather than a View mode.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -366,7 +366,7 @@ impl Default for CombPrefs {
         Self {
             on: false,
             fixed: false,
-            teeth: crate::combs::TEETH_DEFAULT,
+            teeth: crate::overlays::combs::TEETH_DEFAULT,
         }
     }
 }

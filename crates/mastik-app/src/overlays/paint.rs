@@ -1,7 +1,7 @@
 //! The canvas's label and handle painters: the readout pill beside the pointer,
 //! the pill along a spacing band, the round handle, and the measure pill's air.
 
-use crate::spacing::BandKind;
+use crate::overlays::spacing::BandKind;
 use crate::theme::color;
 use eframe::egui;
 

@@ -489,7 +489,7 @@ impl MastikApp {
                     {
                         let cut = self.band_drag_cut(&tx);
                         let label = match band {
-                            crate::spacing::BandKind::Padding(_) => "Padding",
+                            crate::overlays::spacing::BandKind::Padding(_) => "Padding",
                             _ => "Gap",
                         };
                         self.session
@@ -2367,7 +2367,7 @@ mod zero_travel_release_tests {
                 Box::new(|| app_with_a_laid_frame(&ctx)),
                 Box::new(|id: NodeId| Drag::Spacing {
                     id,
-                    band: crate::spacing::BandKind::ColumnGap,
+                    band: crate::overlays::spacing::BandKind::ColumnGap,
                     anchor: Point::new(65.0, 35.0),
                     base: 10.0,
                 }),

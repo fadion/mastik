@@ -38,7 +38,7 @@ pub struct Picker {
     pub node: NodeId,
     pub slot: PaintSlot,
     /// Which gradient stop the colour controls are editing — the canvas handles'
-    /// too (`crate::gradient`).
+    /// too (`crate::overlays::gradient`).
     pub(crate) stop: usize,
     /// The HSV the picker last wrote, and the 8-bit colour it produced.
     ///
@@ -106,7 +106,7 @@ pub struct Picker {
     /// pattern is to tile (`MastikApp::pattern_pick_at`).
     pub(crate) pattern_pick: bool,
     /// The mesh points picked on the canvas, by index, which the colour
-    /// controls edit (`crate::mesh_handles`).
+    /// controls edit (`crate::overlays::mesh_handles`).
     pub(crate) mesh_points: Vec<usize>,
 }
 impl Picker {

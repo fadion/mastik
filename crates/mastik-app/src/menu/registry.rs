@@ -40,7 +40,7 @@ pub enum Target {
     /// A flow's chip on the canvas in prototype mode: play it or export it.
     Flow(mastik_core::prototype::FlowRef),
     /// Point `point` of the mesh in `slot` of layer `id`, while the picker edits
-    /// it on the canvas (`crate::mesh_handles`): remove its row or its column.
+    /// it on the canvas (`crate::overlays::mesh_handles`): remove its row or its column.
     MeshPoint {
         id: NodeId,
         slot: crate::panels::paint::PaintSlot,

@@ -6,7 +6,7 @@
 //! split, and a reseed. A row's thumbnail is the effect on a fixed chip.
 
 use crate::app::MastikApp;
-use crate::gradient;
+use crate::overlays::gradient;
 use crate::theme::{color, icon};
 use crate::ui;
 use eframe::egui;

@@ -491,7 +491,7 @@ fn flow_menu() -> Vec<Row> {
 fn mesh_point_menu(cx: &Context<'_>) -> Vec<Row> {
     let (rows, cols) = cx.mesh_lines.unwrap_or((0, 0));
     let least = *mastik_core::mesh::LINES.start();
-    let why = crate::mesh_handles::MESH_LINES_REFUSED;
+    let why = crate::overlays::mesh_handles::MESH_LINES_REFUSED;
     vec![
         Row::new(Item::RemoveMeshRow).dim_if(rows <= least, why),
         Row::new(Item::RemoveMeshColumn).dim_if(cols <= least, why),

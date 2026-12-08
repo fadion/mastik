@@ -51,12 +51,12 @@ pub(super) enum Chrome {
     Mesh,
     Width,
     SetPlus,
-    Shape(crate::shape_handles::Grab),
+    Shape(crate::overlays::shape_handles::Grab),
     LineEnd,
     Rail,
     Box(Armed),
-    Spacing(NodeId, crate::spacing::BandKind),
-    Loose(crate::loose_spacing::Grab),
+    Spacing(NodeId, crate::overlays::spacing::BandKind),
+    Loose(crate::overlays::loose_spacing::Grab),
 }
 
 impl MastikApp {
