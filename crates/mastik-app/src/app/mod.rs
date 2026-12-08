@@ -2016,7 +2016,7 @@ impl MastikApp {
     ///
     /// - [`PointSet`] holds `(subpath, anchor)` indices that can stay in range and name
     ///   a different anchor, so only clearing is safe.
-    /// - [`PenState`] snapshots the subpaths; finishing would resurrect undone geometry.
+    /// - [`crate::gesture::PenState`] snapshots the subpaths; finishing would resurrect undone geometry.
     /// - [`ClipState::cut_move`] is parked when undone below its `depth`, restored by a
     ///   redo with no commit between, dropped once a commit branches.
     pub(crate) fn document_rewound(&mut self) {
