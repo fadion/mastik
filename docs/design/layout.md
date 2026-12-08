@@ -2,9 +2,9 @@
 
 Covers §5.3b (layout grids, chrome drawn over a frame) and §5.3c (container layout: CSS flexbox, CSS grid and absolute insets, with used geometry derived from specified values). Components (§5.3d) and kits (§5.3e) are in their own files.
 
-"Grid" names two unrelated things. §5.3b's *layout grids* are chrome (`mastik-core/src/layout.rs`). §5.3c's *grid* is the CSS grid container that places children (`mastik-core/src/container.rs`).
+"Grid" names two unrelated things. §5.3b's *layout grids* are chrome (`mastik-core/src/container/grid.rs`, re-exported at the crate root as `layout`). §5.3c's *grid* is the CSS grid container that places children (`mastik-core/src/container/`).
 
-## 5.3b Layout grids (`layout.rs`)
+## 5.3b Layout grids (`container/grid.rs`, `crate::layout`)
 
 Columns or rows drawn over a frame. Not CSS grid.
 
@@ -71,7 +71,7 @@ In a box (a frame, or a group with `display`), a child's authored `top/right/bot
 
 **A plain group pinned in a box scales its contents**, and so does a boolean, whose outline is drawn from its operands (`container::placed_by_contents`). Its box is its children's union as specified (`container::atomic_box`), placed by its insets like any layer's (`container::place_group`). Pinned on both edges it stretches, and every child, at any depth through plain groups and booleans, keeps its share of the group's box: its specified box read as percentages of the union and laid in the stretched one (`container::Stretch`, `place_in_stretch`), each stretching as a pinned layer of its kind does, so a path's points scale and its stroke keeps its width. That is how an icon's art follows its frame whatever groups it was drawn in. A change inside re-places from the outermost pinned group (`resolve::stretch_root`). An edit to a layer inside a stretched group is read back through the group's current map (`build::keep_stretched`, ahead of `keep_insets`): the layer is written in the group's specified space, and each group above it up to the pinned one is placed again so its new union lands where the old map puts it, the pinned group by new insets, so nothing already drawn moves. An edit that changes a group's union without moving a layer — a layer deleted, hidden, masked, retyped, made, pasted, or dragged in or out — places the group again the same way, and a layer dragged in is read through the groups it lands in. On an axis the group is squeezed to nothing, an edited layer keeps its stored place there, as the map back has no share to read. A frame or a group with a layout of its own inside a stretched group keeps its share of the box like any sibling, its share taken from the size its own pass gave it (`container::root_in_stretch`); a laid group's box is that size at its origin, and its share becomes its box. A root its share draws at another size has its items laid again at that size (`container::relaid_at_share`, from `resolve::place_node`), as the browser re-lays a flex or grid container at its new width; its own laid entry keeps the first size, which the share is read from. The preview re-places the same way, the root and its items together (`RenderOverrides::place_stretched_root`).
 
-`container.rs` holds the arithmetic: `LengthPct` (`Px`, or `Percent` stored as typed, horizontal against width, vertical against height), `AutoMargins`, `Insets`, and `place`/`inverse` (CSS's absolute-positioning rule for one axis and its reverse). `Node::insets` is saved as an additive `NodeDto` field skipped when unset; `Operation::SetInsets` writes the whole set with no kind or parent gate.
+`container/insets.rs` holds the arithmetic: `LengthPct` (`Px`, or `Percent` stored as typed, horizontal against width, vertical against height), `AutoMargins`, `Insets`, and `place`/`inverse` (CSS's absolute-positioning rule for one axis and its reverse). `Node::insets` is saved as an additive `NodeDto` field skipped when unset; `Operation::SetInsets` writes the whole set with no kind or parent gate.
 
 Rulings:
 

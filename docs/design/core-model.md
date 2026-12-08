@@ -14,8 +14,9 @@ mastik-core/src/
 ├─ effect.rs       # Effect, EffectKind, Shadow, Filters — the effect stack and its escape (§5.3a)
 ├─ page.rs         # Page { id, ground, draft, flows, play }, free_name; add, duplicate, delete — the page edits (§5.5)
 ├─ guide.rs        # Guide, GuideId, GuideAxis — ruler guides; document state, not nodes (§5.5)
-├─ layout.rs       # LayoutGrid, GridAxis, GridAlign, tracks() — a frame's columns and rows;
-│                  #   chrome over a node, never in the scene (§5.3b)
+├─ container/      # the container layout (§5.3c): insets.rs, model.rs, css.rs, engine.rs; and
+│                  #   grid.rs, re-exported as `layout`: LayoutGrid, GridAxis, GridAlign, tracks() —
+│                  #   a frame's columns and rows, chrome over a node, never in the scene (§5.3b)
 ├─ document/       # mod.rs: Document and its read API; modes.rs: variable and mode resolution;
 │                  #   apply.rs: apply() and its rollback; ops/: the operation handlers, a file per
 │                  #   table or node part; ids.rs: remap_subtree, reserve_existing_ids, minted_ids;

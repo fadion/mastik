@@ -60,7 +60,8 @@ mod keyed_archive;
 pub mod keying;
 pub mod kit;
 pub mod knife;
-pub mod layout;
+/// Layout grids, kept in `container/grid.rs` beside the container layout.
+pub use container::grid as layout;
 pub mod limits;
 pub mod list;
 pub mod live_brush;
