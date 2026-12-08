@@ -2775,7 +2775,7 @@ mod dim_tests {
     #[test]
     fn unavailable_and_switched_off_are_different_greys() {
         const OFF_HIDDEN_ROW: u8 = 95; // HIDDEN_OPACITY (0.6) over muted()
-        const OFF_LAYER_ROW: u8 = 102; // layers.rs, absolute
+        const OFF_LAYER_ROW: u8 = 102; // layers/, absolute
         const MARGIN: i32 = 15;
 
         let ctx = crate::theme::test_context();

@@ -5410,7 +5410,7 @@ mod tests {
         );
     }
 
-    /// `layers.rs` is the only panel that commits for itself. The `self.session.` receiver
+    /// `layers/` is the only panel that commits for itself. The `self.session.` receiver
     /// separates production code from fixtures; this file is outside `panels/`, so
     /// widening the scan would self-match.
     #[test]
@@ -5436,16 +5436,17 @@ mod tests {
         let mut panels = Vec::new();
         panel_files(&dir, "", &mut panels);
         assert!(panels.len() > 50, "the scan found the panels");
-        let committing: Vec<&str> = panels
+        let mut committing: Vec<&str> = panels
             .iter()
             .filter(|(_, src)| {
                 src.contains("self.session.commit(") || src.contains("self.session.try_commit(")
             })
             .map(|(name, _)| name.as_str())
             .collect();
+        committing.sort_unstable();
         assert_eq!(
             committing,
-            vec!["layers.rs"],
+            vec!["layers/mod.rs"],
             "a panel commits around `commit_edit`; name it in that function's doc, \
              in `architecture.md` and in §15 D128, or route it through"
         );

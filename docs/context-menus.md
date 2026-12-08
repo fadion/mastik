@@ -2,7 +2,7 @@
 
 The menus as built, with the conditions that shape them. A peer of `shortcuts.md`. The code is
 `crates/mastik-app/src/menu.rs` (registry, builders), `canvas::canvas_context_menu`,
-`panels/layers.rs` and `pages.rs` (the doors), `panels/binding.rs` (the inspector field menu, §6.7)
+`panels/layers/` and `pages.rs` (the doors), `panels/binding.rs` (the inspector field menu, §6.7)
 and `command/editor/mod.rs` (the script menu, §6.10).
 
 **One registry, two doors.** Every row is an `Item` whose label, glyph, accelerator and group live
