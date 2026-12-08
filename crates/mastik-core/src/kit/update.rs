@@ -132,6 +132,31 @@ fn push_new<T: PartialEq + Copy>(to: &mut Vec<T>, from: &[T]) {
     }
 }
 
+/// What an update leaves as it is ([`update_holding`]): the held tops, every
+/// node in them, and the variables and styles they read.
+struct Held<'h> {
+    tops: &'h FxHashSet<NodeId>,
+    nodes: FxHashSet<NodeId>,
+    keep: crate::tokens::Kept,
+}
+
+/// What [`update_in_order`]'s passes report, gathered into its [`Update`].
+#[derive(Default)]
+struct Tally {
+    updated: Vec<NodeId>,
+    made_local: Vec<NodeId>,
+    changed: Vec<NodeId>,
+    removed: Vec<NodeId>,
+    vars_changed: Vec<crate::variable::VarId>,
+    vars_removed: Vec<crate::variable::VarId>,
+    styles_changed: Vec<crate::style::StyleId>,
+    styles_removed: Vec<crate::style::StyleId>,
+    named_over: (Vec<crate::variable::VarId>, Vec<crate::style::StyleId>),
+    /// Each variant lifted out of its set, with the set: the two are held or
+    /// taken together ([`Update::needs`]).
+    lifted: Vec<(NodeId, NodeId)>,
+}
+
 /// [`update_all`] for `kits` in the order given.
 fn update_in_order(
     doc: &Document,
@@ -186,252 +211,303 @@ fn update_in_order(
         keep_out: held.iter().copied().filter(|t| doc.in_vault(*t)).collect(),
         tokens: Default::default(),
     };
-    let mut updated = Vec::new();
-    let mut made_local = Vec::new();
-    let (mut changed, mut removed) = (Vec::new(), Vec::new());
-    let (mut vars_changed, mut vars_removed) = (Vec::new(), Vec::new());
-    let (mut styles_changed, mut styles_removed) = (Vec::new(), Vec::new());
-    let mut named_over = (Vec::new(), Vec::new());
-    // Each variant lifted out of its set, with the set: the two are held or
-    // taken together ([`Update::needs`]).
-    let mut lifted: Vec<(NodeId, NodeId)> = Vec::new();
-    for (at, &(kit, version, published)) in kits.iter().enumerate() {
-        (b.kit, b.version, b.published, b.at) = (kit, version, published, at);
-        let src = published.document();
-        // 🚨 **A main the kit removed forks what it reads before the kit's
-        // tables are rewritten** (§15 D1066): a variable only that main read is
-        // one the new publish no longer carries, so the plan below removes it and
-        // detaches its users — the main among them — and `make_local` at the end
-        // would find only one mode's literals, the outcome D1066 rules out. A top
-        // whose kit node the publish no longer holds at all is made local for
-        // certain; the moved ones classified below fork there, by `make_local`,
-        // as before.
-        let gone: Vec<Node> = b
-            .scratch
-            .vault()
-            .and_then(|v| b.scratch.get(v))
-            .map(|v| v.children.clone())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|t| !held.contains(t))
-            .filter(|t| {
-                b.scratch
-                    .get(*t)
-                    .and_then(|n| n.origin.as_ref())
-                    .is_some_and(|o| o.kit == kit && src.get(o.node).is_none())
-            })
-            .flat_map(|t| b.scratch.capture_subtree(t).unwrap_or_default())
-            .collect();
-        if !gone.is_empty() {
-            let fork = crate::tokens::fork(&b.scratch, ids, &gone);
-            let mut ops = fork.ops.clone();
-            for n in &gone {
-                ops.extend(fork.rebind_ops(n, n.link.and_then(|l| b.scratch.get(l))));
-            }
-            for op in ops {
-                b.push(op)?;
-            }
+    let h = Held {
+        tops: held,
+        nodes: in_held,
+        keep,
+    };
+    let mut tally = Tally::default();
+    for (at, &entry) in kits.iter().enumerate() {
+        sync_kit(&mut b, ids, doc, &h, at, entry, &mut tally)?;
+    }
+    point_later(&mut b, kits, &mut tally.changed)?;
+    point_later_reactions(&mut b, kits, &mut tally.changed)?;
+    let needs = needs_of(&b, &tally.changed, std::mem::take(&mut tally.lifted));
+    let ops = close(&mut b, ids, page, &tally.made_local, kits)?;
+    Ok(Update {
+        tx: Transaction(ops),
+        updated: tally.updated,
+        made_local: tally.made_local,
+        changed: tally.changed,
+        removed: tally.removed,
+        vars_changed: tally.vars_changed,
+        vars_removed: tally.vars_removed,
+        styles_changed: tally.styles_changed,
+        styles_removed: tally.styles_removed,
+        named_over: tally.named_over,
+        needs,
+    })
+}
+
+/// [`update_in_order`]'s pass for one kit, the `at`-th accepted: its tables
+/// planned, its tops classified, synced or made local, what a sync dropped
+/// deleted, and frames set to a mode it removed reset.
+fn sync_kit<'a>(
+    b: &mut Builder<'a>,
+    ids: &mut IdSource,
+    doc: &Document,
+    h: &Held<'_>,
+    at: usize,
+    (kit, version, published): (&'a str, u32, &'a Published),
+    tally: &mut Tally,
+) -> Result<(), KitError> {
+    let (held, in_held, keep) = (h.tops, &h.nodes, &h.keep);
+    let Tally {
+        updated,
+        made_local,
+        changed,
+        removed,
+        vars_changed,
+        vars_removed,
+        styles_changed,
+        styles_removed,
+        named_over,
+        lifted,
+    } = tally;
+    (b.kit, b.version, b.published, b.at) = (kit, version, published, at);
+    let src = published.document();
+    // 🚨 **A main the kit removed forks what it reads before the kit's
+    // tables are rewritten** (§15 D1066): a variable only that main read is
+    // one the new publish no longer carries, so the plan below removes it and
+    // detaches its users — the main among them — and `make_local` at the end
+    // would find only one mode's literals, the outcome D1066 rules out. A top
+    // whose kit node the publish no longer holds at all is made local for
+    // certain; the moved ones classified below fork there, by `make_local`,
+    // as before.
+    let gone: Vec<Node> = b
+        .scratch
+        .vault()
+        .and_then(|v| b.scratch.get(v))
+        .map(|v| v.children.clone())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|t| !held.contains(t))
+        .filter(|t| {
+            b.scratch
+                .get(*t)
+                .and_then(|n| n.origin.as_ref())
+                .is_some_and(|o| o.kit == kit && src.get(o.node).is_none())
+        })
+        .flat_map(|t| b.scratch.capture_subtree(t).unwrap_or_default())
+        .collect();
+    if !gone.is_empty() {
+        let fork = crate::tokens::fork(&b.scratch, ids, &gone);
+        let mut ops = fork.ops.clone();
+        for n in &gone {
+            ops.extend(fork.rebind_ops(n, n.link.and_then(|l| b.scratch.get(l))));
         }
-        // The kit's variables and styles first (§15 D1064): every one this
-        // document holds rewritten to the publish, what it no longer has
-        // detached and removed, what it newly reads added — so each main's sync
-        // below writes bindings that already have somewhere to land.
-        let tokens = crate::tokens::plan(
-            &b.scratch,
-            ids,
-            &crate::tokens::Source {
-                vars: src.variables(),
-                styles: src.styles(),
-                kit: Some((kit, version, published.name())),
-            },
-            src.node_map().values(),
-            Some(kit),
-            &keep,
-        )?;
-        for op in tokens.ops.iter().cloned() {
+        for op in ops {
             b.push(op)?;
         }
-        // Once each: one kit's plan can add a variable another kit's sync
-        // then rewrites, and the summary lists one row per entry.
-        push_new(&mut vars_changed, &tokens.changed_vars);
-        push_new(&mut vars_removed, &tokens.removed_vars);
-        push_new(&mut styles_changed, &tokens.changed_styles);
-        push_new(&mut styles_removed, &tokens.removed_styles);
-        push_new(&mut named_over.0, &tokens.named_over_vars);
-        push_new(&mut named_over.1, &tokens.named_over_styles);
-        b.tokens = tokens;
-        let mut tops: Vec<NodeId> = b
-            .scratch
-            .vault()
-            .and_then(|v| b.scratch.get(v))
-            .map(|v| v.children.clone())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|t| !held.contains(t))
-            .filter(|t| {
-                b.scratch
-                    .get(*t)
-                    .and_then(|n| n.origin.as_ref())
-                    .is_some_and(|o| o.kit == kit)
-            })
-            .collect();
-        // 🚨 **A main the kit moved between a set and the top level is moved
-        // here, never deleted and vendored again** (§15 D1022). Otherwise a
-        // variant taken out of its set leaves its set's sync deleting the copy —
-        // every instance of it cut loose, the toast saying overrides were kept —
-        // and a lone main combined into a set is made local, though still
-        // published, its instances no longer following it.
-        //
-        // A published top held below the vault's top level — the variant taken
-        // out — is lifted to it, and synced as a top.
-        if let Some(v) = b.scratch.vault() {
-            for &p in published.tops() {
-                if let Some(h) = b.here(p)
-                    && !in_held.contains(&h)
-                    && b.scratch.get(h).and_then(|n| n.parent) != Some(v)
-                {
-                    if let Some(set) = top_of(&b.scratch, h) {
-                        lifted.push((h, set));
-                    }
-                    let index = b.scratch.get(v).map_or(0, |n| n.children.len());
-                    b.push(Operation::Reparent {
-                        id: h,
-                        new_parent: v,
-                        index,
-                    })?;
-                    tops.push(h);
-                }
-            }
-        }
-        // A vault top the kit put inside another top — the main combined into a
-        // set — waits for that top's sync, which moves it in ([`Builder::sync`]
-        // finds a child anywhere in the vault); a top the document does not hold
-        // yet is begun as an empty shell for the sync to fill.
-        let mut moving: FxHashSet<NodeId> = FxHashSet::default();
-        for t in tops.clone() {
-            let Some(x) = b
-                .scratch
-                .get(t)
+    }
+    // The kit's variables and styles first (§15 D1064): every one this
+    // document holds rewritten to the publish, what it no longer has
+    // detached and removed, what it newly reads added — so each main's sync
+    // below writes bindings that already have somewhere to land.
+    let tokens = crate::tokens::plan(
+        &b.scratch,
+        ids,
+        &crate::tokens::Source {
+            vars: src.variables(),
+            styles: src.styles(),
+            kit: Some((kit, version, published.name())),
+        },
+        src.node_map().values(),
+        Some(kit),
+        &keep,
+    )?;
+    for op in tokens.ops.iter().cloned() {
+        b.push(op)?;
+    }
+    // Once each: one kit's plan can add a variable another kit's sync
+    // then rewrites, and the summary lists one row per entry.
+    push_new(vars_changed, &tokens.changed_vars);
+    push_new(vars_removed, &tokens.removed_vars);
+    push_new(styles_changed, &tokens.changed_styles);
+    push_new(styles_removed, &tokens.removed_styles);
+    push_new(&mut named_over.0, &tokens.named_over_vars);
+    push_new(&mut named_over.1, &tokens.named_over_styles);
+    b.tokens = tokens;
+    let mut tops: Vec<NodeId> = b
+        .scratch
+        .vault()
+        .and_then(|v| b.scratch.get(v))
+        .map(|v| v.children.clone())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|t| !held.contains(t))
+        .filter(|t| {
+            b.scratch
+                .get(*t)
                 .and_then(|n| n.origin.as_ref())
-                .map(|o| o.node)
-            else {
-                continue;
-            };
-            if src.get(x).is_none() || src.in_vault(x) {
-                continue;
-            }
-            if let Some(s) = top_of(src, x).filter(|s| *s != x) {
-                moving.insert(t);
-                if b.here(s).is_none() {
-                    let vault = b.scratch.vault().ok_or(KitError::Incomplete(s))?;
-                    let end = b.scratch.get(vault).map_or(0, |v| v.children.len());
-                    let shell = b.insert_shell(ids, vault, end, s)?;
-                    tops.push(shell);
-                }
-            }
-        }
-        // Every top classified before any is synced: a main the kit removed is
-        // made local **whole** — kept as a copy where used — so no sync may move a
-        // layer out of it, as one that ran first would (§15 D1024: a layer the kit
-        // moved from a removed main into another would be taken out of the local
-        // copy, and its instances lose it).
-        let mut syncing: Vec<(NodeId, NodeId)> = Vec::new();
-        for t in tops {
-            if moving.contains(&t) {
-                continue;
-            }
-            let Some(x) = b
-                .scratch
-                .get(t)
-                .and_then(|n| n.origin.as_ref())
-                .map(|o| o.node)
-            else {
-                continue;
-            };
-            let still = src.get(x).is_some() && top_of(src, x) == Some(x) && !src.in_vault(x);
-            if still {
-                syncing.push((t, x));
-            } else {
-                made_local.push(t);
-                b.keep_out.push(t);
-            }
-        }
-        for (t, x) in syncing {
-            let from = b.ops.len();
-            b.vendor_reached(ids, x)?;
-            b.sync(ids, t, x)?;
-            updated.push(t);
-            if b.ops[from..]
-                .iter()
-                .any(|op| !matches!(op, Operation::SetOrigin { .. }))
+                .is_some_and(|o| o.kit == kit)
+        })
+        .collect();
+    // 🚨 **A main the kit moved between a set and the top level is moved
+    // here, never deleted and vendored again** (§15 D1022). Otherwise a
+    // variant taken out of its set leaves its set's sync deleting the copy —
+    // every instance of it cut loose, the toast saying overrides were kept —
+    // and a lone main combined into a set is made local, though still
+    // published, its instances no longer following it.
+    //
+    // A published top held below the vault's top level — the variant taken
+    // out — is lifted to it, and synced as a top.
+    if let Some(v) = b.scratch.vault() {
+        for &p in published.tops() {
+            if let Some(h) = b.here(p)
+                && !in_held.contains(&h)
+                && b.scratch.get(h).and_then(|n| n.parent) != Some(v)
             {
-                changed.push(t);
-            }
-        }
-        // What a sync dropped and no other sync moved away is gone from the
-        // publish; what was moved is where its new parent's sync put it.
-        // A held node stays where it is: a variant the kit lifted out of a set
-        // the user takes is the set's no longer, but is not removed.
-        for (n, from) in std::mem::take(&mut b.dropped) {
-            if in_held.contains(&n) {
-                continue;
-            }
-            if b.scratch.get(n).and_then(|n| n.parent) == Some(from) {
-                if b.scratch.get(n).is_some_and(|n| n.component) {
-                    removed.push(n);
-                } else if let Some(t) = top_of(&b.scratch, from)
-                    && !changed.contains(&t)
-                {
-                    // A deleted layer is a change of the main that held it,
-                    // though it falls outside every top's sync (the record's
-                    // reading of `3b9cfc3`: a main losing its last layer was
-                    // counted unchanged, and the toast said nothing changed).
-                    changed.push(t);
+                if let Some(set) = top_of(&b.scratch, h) {
+                    lifted.push((h, set));
                 }
-                b.push(Operation::DeleteNode { id: n })?;
+                let index = b.scratch.get(v).map_or(0, |n| n.children.len());
+                b.push(Operation::Reparent {
+                    id: h,
+                    new_parent: v,
+                    index,
+                })?;
+                tops.push(h);
             }
-        }
-        // A frame of the document's set to a mode the kit removed reads the
-        // mapping again (§15 D1064): an instance whose main set it, and kept it
-        // as an override. 🚨 **Not a copy that set it as its main did** — the
-        // main is rewritten by its sync and the commit's follow carries that;
-        // this write would be read as the user's and keep the copy off its main
-        // (the removal's follow filter's shape). The main must still be there
-        // for the follow to come from — a variant this update deletes takes its
-        // copies off it, and the commit detaches them on the mode this reset is
-        // for — and must have set the copy's mode before the update.
-        let follows = |n: &Node| {
-            let before = doc.get(n.id).map(|x| x.modes.clone());
-            let main = n
-                .link
-                .filter(|l| b.scratch.contains(*l))
-                .and_then(|l| doc.get(l))
-                .map(|s| s.modes.clone());
-            !b.scratch.in_vault(n.id) && main.is_some() && main == before
-        };
-        let mut stale: Vec<(NodeId, Vec<crate::variable::ModeId>)> = b
-            .scratch
-            .node_map()
-            .values()
-            .filter(|n| n.modes.iter().any(|m| !b.scratch.variables().has_mode(*m)))
-            .filter(|n| !follows(n))
-            .map(|n| {
-                let kept = n
-                    .modes
-                    .iter()
-                    .copied()
-                    .filter(|m| b.scratch.variables().has_mode(*m))
-                    .collect();
-                (n.id, kept)
-            })
-            .collect();
-        stale.sort();
-        for (id, modes) in stale {
-            b.push(Operation::SetModes { id, modes })?;
         }
     }
-    // The references a sync could not point yet, now that every main of every
-    // kit accepted is synced (§15 D1022).
+    // A vault top the kit put inside another top — the main combined into a
+    // set — waits for that top's sync, which moves it in ([`Builder::sync`]
+    // finds a child anywhere in the vault); a top the document does not hold
+    // yet is begun as an empty shell for the sync to fill.
+    let mut moving: FxHashSet<NodeId> = FxHashSet::default();
+    for t in tops.clone() {
+        let Some(x) = b
+            .scratch
+            .get(t)
+            .and_then(|n| n.origin.as_ref())
+            .map(|o| o.node)
+        else {
+            continue;
+        };
+        if src.get(x).is_none() || src.in_vault(x) {
+            continue;
+        }
+        if let Some(s) = top_of(src, x).filter(|s| *s != x) {
+            moving.insert(t);
+            if b.here(s).is_none() {
+                let vault = b.scratch.vault().ok_or(KitError::Incomplete(s))?;
+                let end = b.scratch.get(vault).map_or(0, |v| v.children.len());
+                let shell = b.insert_shell(ids, vault, end, s)?;
+                tops.push(shell);
+            }
+        }
+    }
+    // Every top classified before any is synced: a main the kit removed is
+    // made local **whole** — kept as a copy where used — so no sync may move a
+    // layer out of it, as one that ran first would (§15 D1024: a layer the kit
+    // moved from a removed main into another would be taken out of the local
+    // copy, and its instances lose it).
+    let mut syncing: Vec<(NodeId, NodeId)> = Vec::new();
+    for t in tops {
+        if moving.contains(&t) {
+            continue;
+        }
+        let Some(x) = b
+            .scratch
+            .get(t)
+            .and_then(|n| n.origin.as_ref())
+            .map(|o| o.node)
+        else {
+            continue;
+        };
+        let still = src.get(x).is_some() && top_of(src, x) == Some(x) && !src.in_vault(x);
+        if still {
+            syncing.push((t, x));
+        } else {
+            made_local.push(t);
+            b.keep_out.push(t);
+        }
+    }
+    for (t, x) in syncing {
+        let from = b.ops.len();
+        b.vendor_reached(ids, x)?;
+        b.sync(ids, t, x)?;
+        updated.push(t);
+        if b.ops[from..]
+            .iter()
+            .any(|op| !matches!(op, Operation::SetOrigin { .. }))
+        {
+            changed.push(t);
+        }
+    }
+    // What a sync dropped and no other sync moved away is gone from the
+    // publish; what was moved is where its new parent's sync put it.
+    // A held node stays where it is: a variant the kit lifted out of a set
+    // the user takes is the set's no longer, but is not removed.
+    for (n, from) in std::mem::take(&mut b.dropped) {
+        if in_held.contains(&n) {
+            continue;
+        }
+        if b.scratch.get(n).and_then(|n| n.parent) == Some(from) {
+            if b.scratch.get(n).is_some_and(|n| n.component) {
+                removed.push(n);
+            } else if let Some(t) = top_of(&b.scratch, from)
+                && !changed.contains(&t)
+            {
+                // A deleted layer is a change of the main that held it,
+                // though it falls outside every top's sync (the record's
+                // reading of `3b9cfc3`: a main losing its last layer was
+                // counted unchanged, and the toast said nothing changed).
+                changed.push(t);
+            }
+            b.push(Operation::DeleteNode { id: n })?;
+        }
+    }
+    // A frame of the document's set to a mode the kit removed reads the
+    // mapping again (§15 D1064): an instance whose main set it, and kept it
+    // as an override. 🚨 **Not a copy that set it as its main did** — the
+    // main is rewritten by its sync and the commit's follow carries that;
+    // this write would be read as the user's and keep the copy off its main
+    // (the removal's follow filter's shape). The main must still be there
+    // for the follow to come from — a variant this update deletes takes its
+    // copies off it, and the commit detaches them on the mode this reset is
+    // for — and must have set the copy's mode before the update.
+    let follows = |n: &Node| {
+        let before = doc.get(n.id).map(|x| x.modes.clone());
+        let main = n
+            .link
+            .filter(|l| b.scratch.contains(*l))
+            .and_then(|l| doc.get(l))
+            .map(|s| s.modes.clone());
+        !b.scratch.in_vault(n.id) && main.is_some() && main == before
+    };
+    let mut stale: Vec<(NodeId, Vec<crate::variable::ModeId>)> = b
+        .scratch
+        .node_map()
+        .values()
+        .filter(|n| n.modes.iter().any(|m| !b.scratch.variables().has_mode(*m)))
+        .filter(|n| !follows(n))
+        .map(|n| {
+            let kept = n
+                .modes
+                .iter()
+                .copied()
+                .filter(|m| b.scratch.variables().has_mode(*m))
+                .collect();
+            (n.id, kept)
+        })
+        .collect();
+    stale.sort();
+    for (id, modes) in stale {
+        b.push(Operation::SetModes { id, modes })?;
+    }
+    Ok(())
+}
+
+/// [`update_in_order`]'s first pass after the syncs: the references a sync
+/// could not point yet, now that every main of every kit accepted is synced
+/// (§15 D1022).
+fn point_later<'a>(
+    b: &mut Builder<'a>,
+    kits: &[(&'a str, u32, &'a Published)],
+    changed: &mut Vec<NodeId>,
+) -> Result<(), KitError> {
     for (d, x, at) in std::mem::take(&mut b.later) {
         let (kit, version, published) = kits[at];
         (b.kit, b.version, b.published, b.at) = (kit, version, published, at);
@@ -461,6 +537,16 @@ fn update_in_order(
             changed.push(t);
         }
     }
+    Ok(())
+}
+
+/// [`update_in_order`]'s second pass: the reactions, tracks and drives a sync
+/// could not point yet, pointed once every sync is done.
+fn point_later_reactions<'a>(
+    b: &mut Builder<'a>,
+    kits: &[(&'a str, u32, &'a Published)],
+    changed: &mut Vec<NodeId>,
+) -> Result<(), KitError> {
     for (d, _, at) in std::mem::take(&mut b.later_reactions) {
         let (kit, version, published) = kits[at];
         (b.kit, b.version, b.published, b.at) = (kit, version, published, at);
@@ -489,9 +575,18 @@ fn update_in_order(
             changed.push(t);
         }
     }
-    // What each changed top reaches of another, read off the synced scratch.
+    Ok(())
+}
+
+/// [`update_in_order`]'s third pass: what each changed top reaches of another,
+/// read off the synced scratch ([`Update::needs`]).
+fn needs_of(
+    b: &Builder<'_>,
+    changed: &[NodeId],
+    lifted: Vec<(NodeId, NodeId)>,
+) -> Vec<(NodeId, NodeId)> {
     let mut needs: Vec<(NodeId, NodeId)> = Vec::new();
-    for &t in &changed {
+    for &t in changed {
         let nodes = b.scratch.capture_subtree(t).unwrap_or_default();
         for r in refs_out(&nodes) {
             if let Some(u) = top_of(&b.scratch, r)
@@ -514,7 +609,20 @@ fn update_in_order(
             }
         }
     }
-    for op in make_local(&b.scratch, ids, page, &made_local).0 {
+    needs
+}
+
+/// [`update_in_order`]'s last pass: the mains the kits no longer publish made
+/// local, and the pictures the update brings put first. Answers every op of
+/// the update.
+fn close<'a>(
+    b: &mut Builder<'a>,
+    ids: &mut IdSource,
+    page: NodeId,
+    made_local: &[NodeId],
+    kits: &[(&'a str, u32, &'a Published)],
+) -> Result<Vec<Operation>, KitError> {
+    for op in make_local(&b.scratch, ids, page, made_local).0 {
         b.push(op)?;
     }
     // 🚨 **The pictures the update brings, first in the transaction.** Only
@@ -537,19 +645,7 @@ fn update_in_order(
     }
     let mut ops = crate::build::missing_image_ops(&b.scratch, &images);
     ops.append(&mut b.ops);
-    Ok(Update {
-        tx: Transaction(ops),
-        updated,
-        made_local,
-        changed,
-        removed,
-        vars_changed,
-        vars_removed,
-        styles_changed,
-        styles_removed,
-        named_over,
-        needs,
-    })
+    Ok(ops)
 }
 
 /// ***Make local*** (§5.3e; §15 D1011 (3), D1016): reveal each of
