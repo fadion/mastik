@@ -4,7 +4,7 @@
 //! [`crate::ui`], so a caller writes `ui::card_head`.
 
 use crate::theme::{self, color};
-use crate::ui::{self, FieldButton};
+use crate::ui::{self, *};
 use eframe::egui;
 
 /// Width of a settings-shaped card, border and padding included: the library's
@@ -811,4 +811,185 @@ pub fn whole_row(
     });
     *value = value.round().clamp(lo, hi);
     dragging
+}
+
+/// The place every dialog card over the canvas opens — batch rename, tokens
+/// import, Colour review and the other tool cards: centred across [`card_lane`]
+/// (or else `canvas`), at [`dialog_top`], then `moved` by [`card_drag`]. The
+/// command palette, which a person keeps working past, hangs from
+/// [`canvas_popup_area`] instead.
+pub fn canvas_dialog_area(
+    ctx: &egui::Context,
+    id: egui::Id,
+    canvas: egui::Rect,
+    moved: egui::Vec2,
+) -> egui::Area {
+    let screen = ctx.content_rect();
+    let x = card_lane(ctx).unwrap_or(canvas).center().x;
+    egui::Modal::default_area(id).anchor(
+        egui::Align2::CENTER_TOP,
+        egui::vec2(x - screen.center().x, dialog_top(ctx, id)) + moved,
+    )
+}
+
+/// How far below the window's top the dialog `card` stands: centred on the
+/// window's height by the height it opened at, then kept, so a card whose rows
+/// fold or unfold stays under the pointer. Lifted only as far as a card grown
+/// past the window's foot needs. A card not shown last pass starts over.
+pub fn dialog_top(ctx: &egui::Context, card: egui::Id) -> f32 {
+    let pass = ctx.cumulative_pass_nr();
+    let screen = ctx.content_rect();
+    let shown = ctx.memory(|m| m.area_rect(card)).map(|r| r.height());
+    let opened_h = ctx.data_mut(|d| {
+        let e = d.get_temp_mut_or_insert_with(card.with("dialog-top"), || DialogTop {
+            h: None,
+            opened: pass,
+            pass,
+        });
+        if e.pass + 1 < pass {
+            *e = DialogTop {
+                h: None,
+                opened: pass,
+                pass,
+            };
+        }
+        // The opening pass measures the last opening's card; the next, this one's.
+        if e.h.is_none() && pass > e.opened {
+            e.h = shown;
+        }
+        e.pass = pass;
+        e.h
+    });
+    let now = shown.unwrap_or(0.0);
+    let top = (screen.height() - opened_h.unwrap_or(now)) / 2.0;
+    top.min(screen.height() - now - SCREEN_MARGIN)
+        .max(SCREEN_MARGIN)
+}
+
+/// [`dialog_top`]'s memory of one card: the height it opened at, and the
+/// passes it opened and was last shown in.
+#[derive(Clone, Copy)]
+struct DialogTop {
+    h: Option<f32>,
+    opened: u64,
+    pass: u64,
+}
+
+/// Where this frame's cards centre across: the canvas up to the inspector's
+/// cards in the editor, `None` elsewhere. Written by `MastikApp::ui` before
+/// any card is shown.
+pub fn set_card_lane(ctx: &egui::Context, lane: Option<egui::Rect>) {
+    ctx.data_mut(|d| match lane {
+        Some(l) => {
+            d.insert_temp(card_lane_id(), l);
+        }
+        None => d.remove::<egui::Rect>(card_lane_id()),
+    });
+}
+
+/// The rect [`set_card_lane`] wrote this frame, if any.
+pub fn card_lane(ctx: &egui::Context) -> Option<egui::Rect> {
+    ctx.data(|d| d.get_temp::<egui::Rect>(card_lane_id()))
+}
+
+fn card_lane_id() -> egui::Id {
+    egui::Id::unique("card-lane")
+}
+
+/// How far a movable card has been dragged from where it opens, how far it was
+/// when last placed, and the pass it was last shown in.
+#[derive(Clone, Copy)]
+struct CardDrag {
+    moved: egui::Vec2,
+    placed: egui::Vec2,
+    pass: u64,
+}
+
+fn card_drag_id(card: egui::Id) -> egui::Id {
+    card.with("card-drag")
+}
+
+/// Makes the card whose area is `card` movable by its title row this pass
+/// ([`card_drag_handle`]) and answers how far it has been dragged, cut so the
+/// card stays [`SCREEN_MARGIN`] inside the window. A card not shown last pass
+/// starts over, so a closed card reopens where it opens.
+pub fn card_drag(ctx: &egui::Context, card: egui::Id) -> egui::Vec2 {
+    let pass = ctx.cumulative_pass_nr();
+    let shown = ctx.memory(|m| m.area_rect(card));
+    let bound = ctx.content_rect().shrink(SCREEN_MARGIN);
+    ctx.data_mut(|d| {
+        let e = d.get_temp_mut_or_insert_with(card_drag_id(card), || CardDrag {
+            moved: egui::Vec2::ZERO,
+            placed: egui::Vec2::ZERO,
+            pass,
+        });
+        if e.pass + 1 < pass {
+            e.moved = egui::Vec2::ZERO;
+        } else if let Some(shown) = shown {
+            // Measured on last pass's card, placed `e.placed` from where it opens.
+            let opens = shown.translate(-e.placed);
+            e.moved = keep_inside(opens, e.moved, bound);
+        }
+        e.placed = e.moved;
+        e.pass = pass;
+        e.moved
+    })
+}
+
+/// The title row `rect` of a card: drags the card when [`card_drag`] made it
+/// movable this pass; otherwise nothing. Call it before the row's own
+/// controls, which keep their clicks over the drag.
+pub fn card_drag_handle(ui: &egui::Ui, rect: egui::Rect) {
+    let ctx = ui.ctx();
+    let card = ui.layer_id().id;
+    let key = card_drag_id(card);
+    let pass = ctx.cumulative_pass_nr();
+    let movable = ctx
+        .data(|d| d.get_temp::<CardDrag>(key))
+        .is_some_and(|e| e.pass == pass);
+    if !movable {
+        return;
+    }
+    // No cursor of its own: the row keeps the arrow, as a window's title bar does.
+    let resp = ui.interact(rect, key, egui::Sense::drag());
+    let delta = resp.drag_delta();
+    if delta == egui::Vec2::ZERO {
+        return;
+    }
+    ctx.data_mut(|d| {
+        if let Some(mut e) = d.get_temp::<CardDrag>(key) {
+            e.moved += delta;
+            d.insert_temp(key, e);
+        }
+    });
+}
+
+/// `delta` cut so `rect` moved by it stays inside `bound`. On an axis where
+/// `rect` already lies past an edge it may move only back inward.
+fn keep_inside(rect: egui::Rect, delta: egui::Vec2, bound: egui::Rect) -> egui::Vec2 {
+    let axis = |lo: f32, hi: f32, min: f32, max: f32, d: f32| {
+        d.clamp((min - lo).min(0.0), (max - hi).max(0.0))
+    };
+    egui::vec2(
+        axis(
+            rect.left(),
+            rect.right(),
+            bound.left(),
+            bound.right(),
+            delta.x,
+        ),
+        axis(
+            rect.top(),
+            rect.bottom(),
+            bound.top(),
+            bound.bottom(),
+            delta.y,
+        ),
+    )
+}
+
+/// The most height a [`canvas_dialog_area`]'s card may take: the canvas's
+/// height short of [`CANVAS_POPUP_TOP`] at either end.
+pub fn canvas_popup_room(canvas: egui::Rect) -> f32 {
+    (canvas.height() - 2.0 * CANVAS_POPUP_TOP).max(160.0)
 }
