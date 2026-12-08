@@ -35,6 +35,7 @@ pub mod container;
 pub mod content_fill;
 pub mod contrast;
 pub mod credit;
+pub mod data;
 pub mod diff;
 pub mod distort;
 pub mod document;

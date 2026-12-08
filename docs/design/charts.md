@@ -1216,7 +1216,7 @@ window the name opens for typing, the next thing to write.
   path, which a set's link cannot name, so it is refused: *Cannot import ‹name›: the chart reads a
   data table; import into it from Edit data…*. Such a chart's file is watched through its set
   (`lists.md`, *Watching*).
-- **The readers** are core's (`chart::table_io`), each holding the table's limits and noting what
+- **The readers** are core's (`data::read`), each holding the table's limits and noting what
   it cut, and naming no more columns or rows than a table holds, so a small file of many keys or
   one long line never builds a cell for each. **CSV** (RFC 4180): the delimiter is detected among
   comma, semicolon and tab, counted outside quotes as the reader reads them (a quote opens only at

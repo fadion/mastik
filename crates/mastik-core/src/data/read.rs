@@ -3,7 +3,8 @@
 //! and JSON as an array of objects. Each reader holds the table's limits and
 //! says what it left out.
 
-use super::{Column, ColumnId, MAX_CELL_CHARS, MAX_COLUMNS, MAX_ROWS, Table, parse_number};
+use super::{Column, ColumnId, Table, parse_number};
+use crate::chart::{MAX_CELL_CHARS, MAX_COLUMNS, MAX_ROWS};
 
 /// A table as read, with a note for each thing left out of it.
 #[derive(Clone, Debug, PartialEq)]

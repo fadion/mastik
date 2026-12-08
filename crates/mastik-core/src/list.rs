@@ -9,97 +9,20 @@
 //! redo never meet a copy a later regeneration replaced; in play, on the
 //! player's copy. A load draws the copies as saved.
 
-use crate::chart::{ColumnId, DataLink, MAX_CELL_CHARS, MAX_COLUMNS, MAX_ROWS, Table};
+use crate::chart::{ColumnId, MAX_CELL_CHARS, MAX_COLUMNS, MAX_ROWS, Table};
+pub use crate::data::{DataSet, DataSetId, charts_over};
 use crate::document::Document;
 use crate::id::{IdSource, NodeId};
 use crate::item::ItemId;
 use crate::op::{DirtySet, Operation, Transaction};
 use crate::variant::{PropKind, PropValue};
 use rustc_hash::FxHashSet;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 
 /// The most rows a list draws, the template's included: each is an instance.
 pub const MAX_DRAWN: usize = 200;
 /// The longest a data set's name may be.
 pub const MAX_NAME_CHARS: usize = 256;
-
-/// A data set's identity in its document.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct DataSetId(pub NodeId);
-
-impl std::fmt::Debug for DataSetId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "data set {:?}", self.0)
-    }
-}
-
-/// Written as the node id's wire form, `"<actor-hex>:<seq>"`.
-impl Serialize for DataSetId {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(&self.0.to_wire())
-    }
-}
-
-impl<'de> Deserialize<'de> for DataSetId {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(d)?;
-        NodeId::from_wire(&s)
-            .map(DataSetId)
-            .ok_or_else(|| serde::de::Error::custom(format!("bad id {s:?}")))
-    }
-}
-
-impl IdSource {
-    /// A fresh [`DataSetId`].
-    pub fn mint_data_set(&mut self) -> DataSetId {
-        DataSetId(self.mint())
-    }
-}
-
-/// One table the document's lists read: its name, its rows, and the file it was
-/// read from while linked.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DataSet {
-    pub id: DataSetId,
-    pub name: String,
-    pub table: Table,
-    /// The file the table was read from, while linked. Never carried by a copy.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<DataLink>,
-    /// The pictures the table's cells name: a cell's text (a path beside the
-    /// data file) and the picture read from it into the document, filled where
-    /// the file is read, since core reads no files. An image property's column
-    /// fills from it, or from a cell naming a picture's id.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pictures: Vec<(String, crate::ImageId)>,
-}
-
-impl DataSet {
-    /// The picture `cell` names: one read for that cell's text, else the
-    /// document's picture of that id.
-    pub fn picture(&self, doc: &Document, cell: &str) -> Option<crate::ImageId> {
-        let cell = cell.trim();
-        if let Some((_, id)) = self.pictures.iter().find(|(c, _)| c == cell) {
-            return Some(id.clone());
-        }
-        let id = crate::ImageId(cell.to_string());
-        doc.image(&id).is_some().then_some(id)
-    }
-
-    /// The image columns: each with a cell naming a picture ([`Self::picture`]).
-    pub fn image_columns(&self, doc: &Document) -> Vec<ColumnId> {
-        self.table
-            .columns
-            .iter()
-            .filter(|c| {
-                self.table
-                    .cells(c.id)
-                    .any(|cell| self.picture(doc, cell).is_some())
-            })
-            .map(|c| c.id)
-            .collect()
-    }
-}
 
 /// Why a data set or a list may not be stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1679,18 +1602,6 @@ fn property_ops<'a>(
         });
     }
     ops
-}
-
-/// The charts reading data set `set`, in id order.
-pub fn charts_over(doc: &Document, set: DataSetId) -> Vec<NodeId> {
-    let mut out: Vec<NodeId> = doc
-        .node_map()
-        .values()
-        .filter(|n| n.chart().is_some_and(|c| c.data == Some(set)))
-        .map(|n| n.id)
-        .collect();
-    out.sort();
-    out
 }
 
 /// The lists reading data set `set`, in id order.
