@@ -3746,7 +3746,7 @@ pub(crate) struct CloneChain {
     step: Vec2,
 }
 
-// --- file IO and close handling -------------------------------------------
+// --- placing pictures and fonts -------------------------------------------
 
 impl MastikApp {
     /// Pick image files and import them off the frame (`crate::import`): pictures load
