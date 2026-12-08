@@ -467,24 +467,7 @@ impl MastikApp {
             .and_then(|id| self.session.display_node(*id))
             .map(|n| n.effects().to_vec())
             .unwrap_or_default();
-        let session = &mut self.session;
-        let tx = Transaction(
-            subjects
-                .iter()
-                .map(|id| {
-                    let own = session.doc.get(*id).map(|n| n.effects()).unwrap_or(&[]);
-                    Operation::SetEffects {
-                        id: *id,
-                        effects: mastik_core::item::retarget(
-                            &anchor,
-                            own,
-                            &effects,
-                            &mut session.ids,
-                        ),
-                    }
-                })
-                .collect(),
-        );
+        let tx = self.effects_tx(subjects, &anchor, &effects, |_, _| {});
         if !tx.0.is_empty() {
             if !self.session.has_step_name() {
                 self.session
