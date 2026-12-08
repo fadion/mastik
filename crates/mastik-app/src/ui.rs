@@ -15,6 +15,7 @@ use eframe::egui;
 mod dialog;
 pub use dialog::*;
 pub(crate) mod canvas_bar;
+pub(crate) mod card_row;
 mod list_nav;
 pub(crate) use list_nav::{Nav, Step, navigate_index, pointer_moved, read_nav};
 

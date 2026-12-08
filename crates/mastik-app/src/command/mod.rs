@@ -18,7 +18,7 @@ pub(crate) mod suggest;
 use crate::app::MastikApp;
 use crate::assistant::{Asked, BarReply};
 use crate::mcp::access::Level;
-use crate::palette::{
+use crate::ui::card_row::{
     self, FIELD_H, FOOTER_H, FOOTER_INSET, FooterLine, PAD, ROW_GAP, ROW_H, SECTION_H,
 };
 use crate::theme::{self, color, icon};
@@ -1402,7 +1402,7 @@ impl MastikApp {
                         let log = &self.session.command_log;
                         let first = log.entries().len().saturating_sub(LOG_ROWS);
                         list_frame(ui, list_h, |ui| {
-                            palette::section_label(ui, "Log");
+                            card_row::section_label(ui, "Log");
                             for e in log.entries().skip(first) {
                                 let resp = log_row(ui, e, picks(bar.picked, e));
                                 if resp.clicked() {
@@ -1759,7 +1759,7 @@ fn completion_rows<'a>(
     let mut section = None;
     for (i, row) in rows.iter().take(LIST_ROWS).enumerate() {
         if section != Some(row.section) {
-            palette::section_label(ui, section_title(row.section));
+            card_row::section_label(ui, section_title(row.section));
             section = Some(row.section);
         }
         let resp = complete_row(ui, layer_of(i), row, i == lit);
@@ -2049,11 +2049,11 @@ fn field(
 
 /// A caption in the footer's place: the error, and *Tab fixes it* when it can.
 fn error_line(ui: &mut egui::Ui, e: &mastik_vm::VmError) {
-    palette::footer_line(
+    card_row::footer_line(
         ui,
         FooterLine {
             glyph: Some((icon::WARNING, color::error())),
-            left: (&e.message, palette::caption_font(), color::error()),
+            left: (&e.message, card_row::caption_font(), color::error()),
             right: e
                 .fix
                 .is_some()
@@ -2082,9 +2082,9 @@ enum Mark {
 fn footer_marked(ui: &mut egui::Ui, left: &str, code: bool, right: &str, mark: Mark) {
     let face = match code {
         true => egui::FontId::monospace(crate::ui::CAPTION_PT),
-        false => palette::caption_font(),
+        false => card_row::caption_font(),
     };
-    palette::footer_line(
+    card_row::footer_line(
         ui,
         FooterLine {
             glyph: (mark == Mark::Waiting).then(|| (icon::SPARKLE, color::warn())),
@@ -2108,7 +2108,7 @@ fn log_row(ui: &mut egui::Ui, e: &log::Entry, picked: bool) -> egui::Response {
         egui::Sense::click(),
     );
     let p = ui.painter().clone();
-    palette::row_ground(&p, rect, picked, true);
+    card_row::row_ground(&p, rect, picked, true);
     let glyph = match &e.source {
         log::Source::Bar => icon::TERMINAL_WINDOW,
         log::Source::Ai => icon::SPARKLE,
@@ -2116,7 +2116,7 @@ fn log_row(ui: &mut egui::Ui, e: &log::Entry, picked: bool) -> egui::Response {
         log::Source::Edit { glyph, .. } if !glyph.is_empty() => glyph.as_ref(),
         log::Source::Edit { .. } => icon::CURSOR,
     };
-    palette::row_glyph(&p, rect, glyph, theme::text::dim());
+    card_row::row_glyph(&p, rect, glyph, theme::text::dim());
     let side = match &e.source {
         log::Source::Edit { label, .. } => label.clone(),
         log::Source::Script(_) => format!("Script · {}", e.result),
@@ -2131,8 +2131,8 @@ fn log_row(ui: &mut egui::Ui, e: &log::Entry, picked: bool) -> egui::Response {
         (Some(line), _) => (line.as_str(), theme::text::dim()),
         (None, _) => ("— no command yet —", theme::text::faint()),
     };
-    let job = palette::lit_label(text, &[], row_mono(), ink, ink);
-    palette::row_texts(&p, rect, rect.right() - 8.0, job, Some((&side, side_ink)));
+    let job = card_row::lit_label(text, &[], row_mono(), ink, ink);
+    card_row::row_texts(&p, rect, rect.right() - 8.0, job, Some((&side, side_ink)));
     resp
 }
 
@@ -2140,20 +2140,20 @@ fn log_row(ui: &mut egui::Ui, e: &log::Entry, picked: bool) -> egui::Response {
 /// the monospace face, a sentence in the rows' own, its note faint as the
 /// log's results are.
 fn reply_rows(ui: &mut egui::Ui, row: &ReplyRow) {
-    palette::section_label(ui, row.label);
+    card_row::section_label(ui, row.label);
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), ROW_H),
         egui::Sense::hover(),
     );
     // The sparkle every `/ai` row wears, in the log's glyph ink.
-    palette::row_glyph(ui.painter(), rect, icon::SPARKLE, theme::text::dim());
+    card_row::row_glyph(ui.painter(), rect, icon::SPARKLE, theme::text::dim());
     let font = match row.mono {
         true => row_mono(),
-        false => palette::row_font(),
+        false => card_row::row_font(),
     };
-    let job = palette::lit_label(&row.line, &[], font, color::text(), color::text());
+    let job = card_row::lit_label(&row.line, &[], font, color::text(), color::text());
     let note = row.note.as_deref().map(|n| (n, theme::text::faint()));
-    palette::row_texts(ui.painter(), rect, rect.right() - 8.0, job, note);
+    card_row::row_texts(ui.painter(), rect, rect.right() - 8.0, job, note);
 }
 
 /// One completion row: its glyph, the insert with the matched letters lit, and
@@ -2171,7 +2171,7 @@ fn complete_row(
         egui::Sense::click(),
     );
     let p = ui.painter().clone();
-    palette::row_ground(&p, rect, lit, true);
+    card_row::row_ground(&p, rect, lit, true);
     let glyph = match (row.section, layer) {
         (_, Some(node)) => crate::panels::layers::node_icon(node).0,
         (S::Verbs, _) => icon::TERMINAL_WINDOW,
@@ -2182,20 +2182,20 @@ fn complete_row(
         true => color::accent_200(),
         false => theme::text::dim(),
     };
-    palette::row_glyph(&p, rect, glyph, glyph_ink);
+    card_row::row_glyph(&p, rect, glyph, glyph_ink);
     let base = match (row.dim, lit) {
         (true, _) => theme::text::faint(),
         (false, true) => color::text(),
         (false, false) => theme::text::strong(),
     };
-    let job = palette::lit_label(
+    let job = card_row::lit_label(
         &row.label,
         &row.matched,
         row_mono(),
         base,
         color::accent_300(),
     );
-    palette::row_texts(
+    card_row::row_texts(
         &p,
         rect,
         rect.right() - 8.0,

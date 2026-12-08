@@ -364,7 +364,7 @@ fn reason_job(reason: &index::Reason, font: egui::FontId, max_w: f32) -> egui::t
     let dim = egui::TextFormat::simple(font.clone(), theme::text::dim());
     let mut job = egui::text::LayoutJob::default();
     job.append(&format!("{}: ", reason.kind.word()), 0.0, dim);
-    let words = crate::palette::lit_label(
+    let words = crate::ui::card_row::lit_label(
         &reason.text,
         &reason.hit.lit,
         font,
@@ -415,7 +415,7 @@ fn search_row_texts(
         right -= 12.0;
     }
     let left = row.left() + ui::MENU_LABEL_X;
-    let mut job = crate::palette::lit_label(
+    let mut job = crate::ui::card_row::lit_label(
         label,
         lit,
         egui::FontId::proportional(ui::CONTROL_PT),

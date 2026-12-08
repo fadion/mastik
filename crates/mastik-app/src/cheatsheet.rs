@@ -29,7 +29,7 @@ const SECTION_GAP: f32 = 18.0;
 const COLUMN_GAP: f32 = 32.0;
 const FILTER_W: f32 = 280.0;
 /// The palette's, so the two footers read alike.
-const FOOTER_H: f32 = crate::palette::FOOTER_H;
+const FOOTER_H: f32 = crate::ui::card_row::FOOTER_H;
 
 /// Which screen the sheet was opened from; that screen's section comes first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -418,11 +418,11 @@ fn layer_chip(g: &Ground) -> bool {
         && [Color32::TRANSPARENT, color::accent_300()].contains(&g.stroke.color)
 }
 
-/// The lit row of a keyboard list in the palette's family (`palette::row_ground`):
+/// The lit row of a keyboard list in the palette's family (`card_row::row_ground`):
 /// a palette row's height on the palette's highlight wash, with no hairline.
 fn palette_row(g: &Ground) -> bool {
-    (g.rect.height() - crate::palette::ROW_H).abs() <= SLOP
-        && g.fill == crate::palette::highlight_fill()
+    (g.rect.height() - crate::ui::card_row::ROW_H).abs() <= SLOP
+        && g.fill == crate::ui::card_row::highlight_fill()
         && g.stroke.width == 0.0
 }
 
@@ -459,7 +459,7 @@ const EXEMPT: &[Exempt] = &[
     Exempt {
         what: "palette row",
         why: "the palette, the command bar's completion and the script editor's share \
-              `palette::row_ground`: a keyboard list whose one ground is the lit row's \
+              `card_row::row_ground`: a keyboard list whose one ground is the lit row's \
               accent wash, which the arrows or a moving pointer move, not a hover state",
         is: palette_row,
     },

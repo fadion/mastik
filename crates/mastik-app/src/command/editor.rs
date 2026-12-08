@@ -2324,7 +2324,7 @@ fn source_list(
                         if items.is_empty() {
                             continue;
                         }
-                        crate::palette::section_label(ui, &title);
+                        crate::ui::card_row::section_label(ui, &title);
                         for (which, name, note, glyph) in items {
                             let lit = s.current.as_ref() == Some(&which);
                             let renaming = lit && s.renaming.is_some();
@@ -2395,7 +2395,7 @@ fn row_rename(ui: &mut egui::Ui, s: &mut Scripts, row: egui::Rect, act: &mut Opt
     let id = egui::Id::unique("script-rename");
     let field = egui::Rect::from_min_max(
         egui::pos2(
-            row.left() + crate::palette::ROW_LABEL_X - ui::INLINE_EDIT_PAD_X,
+            row.left() + crate::ui::card_row::ROW_LABEL_X - ui::INLINE_EDIT_PAD_X,
             row.top() + 3.0,
         ),
         egui::pos2(row.right() - 6.0, row.bottom() - 3.0),
@@ -2457,10 +2457,10 @@ fn list_row(ui: &mut egui::Ui, glyph: &str, name: &str, note: &str, lit: bool) -
     );
     let p = ui.painter();
     ui::list_row_ground(p, rect, lit, resp.hovered());
-    crate::palette::row_glyph(p, rect, glyph, theme::text::dim());
+    crate::ui::card_row::row_glyph(p, rect, glyph, theme::text::dim());
     let font = egui::FontId::proportional(ui::CONTROL_PT);
-    let label = crate::palette::lit_label(name, &[], font, color::text(), color::text());
-    let cut = crate::palette::row_texts_note_kept(
+    let label = crate::ui::card_row::lit_label(name, &[], font, color::text(), color::text());
+    let cut = crate::ui::card_row::row_texts_note_kept(
         p,
         rect,
         rect.right() - 8.0,
@@ -3109,7 +3109,7 @@ fn suggest_list(
     if !code_view.intersects(word) {
         return (None, None);
     }
-    let frame = ui::menu_frame(crate::palette::PAD);
+    let frame = ui::menu_frame(crate::ui::card_row::PAD);
     let inner = egui::vec2(SUGGEST_W, super::completion_height(&c.rows));
     let size = inner + frame.total_margin().sum();
     let at = ui::dropdown_place(ctx, word, size, ui::PopupGap::Menu);
@@ -3121,7 +3121,7 @@ fn suggest_list(
             frame
                 .show(ui, |ui| {
                     ui.set_width(inner.x);
-                    ui.spacing_mut().item_spacing = egui::vec2(0.0, crate::palette::ROW_GAP);
+                    ui.spacing_mut().item_spacing = egui::vec2(0.0, crate::ui::card_row::ROW_GAP);
                     let layer_of = |i: usize| {
                         offer
                             .layers
@@ -3991,7 +3991,7 @@ mod tests {
 
     /// A long name is cut so the row's note keeps its place, and the rename
     /// field hides the note with the name.
-    /// flip: `list_row` drawing with `palette::row_texts` (the note cut first)
+    /// flip: `list_row` drawing with `card_row::row_texts` (the note cut first)
     /// → fails at "the note stays".
     #[test]
     fn a_long_name_keeps_the_rows_note_and_rename_hides_it() {

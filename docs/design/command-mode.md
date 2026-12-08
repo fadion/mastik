@@ -452,7 +452,7 @@ lives, its problem counts, the find and ⋯ toggles and *Run*), the code pane an
 listing the last runs under timed rules, errors in the error ink. The list's rows are list rows (`MENU_ROW_H`,
 `ui::list_row_ground`) in the palette's row layout, except that a row's note (*2 inputs*) keeps its
 room and a long name is cut instead, shown whole in the row's tooltip
-(`palette::row_texts_note_kept`); with no script open the pane is a
+(`card_row::row_texts_note_kept`); with no script open the pane is a
 `ui::empty_state`. The body is laid out in fixed rects, so the window keeps the size it is given.
 `Ctrl+Enter` runs, or puts the caret on the syntax error that holds the run. The loupe in the head
 toggles find (`FieldButton::On` while it is open), as `Ctrl+F` from the code pane opens it. **Find
