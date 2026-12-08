@@ -176,10 +176,11 @@ pub fn read(
     }
     // Once every shape is made, so a link to a later board finds it.
     let links = std::mem::take(&mut b.links);
-    let reactions = crate::prototype_in::reaction_ops(links, &b.nodes, b.ids, &mut b.tally);
+    let reactions =
+        crate::foreign::prototype_in::reaction_ops(links, &b.nodes, b.ids, &mut b.tally);
     b.ops.extend(reactions);
     for (page, starts) in std::mem::take(&mut b.flows) {
-        if let Some(op) = crate::prototype_in::flow_op(page, &starts, &b.nodes, b.ids) {
+        if let Some(op) = crate::foreign::prototype_in::flow_op(page, &starts, &b.nodes, b.ids) {
             b.ops.push(op);
         }
     }
@@ -232,7 +233,7 @@ struct Builder<'a> {
     /// The document's own first page, which the first Penpot page becomes.
     first: NodeId,
     /// Each shape's prototype links, made reactions once every shape is made.
-    links: Vec<(NodeId, Vec<crate::prototype_in::Link>)>,
+    links: Vec<(NodeId, Vec<crate::foreign::prototype_in::Link>)>,
     /// Each page's flows, by name and start shape.
     flows: Vec<(NodeId, Vec<(String, String)>)>,
 }
@@ -248,8 +249,8 @@ impl Builder<'_> {
 
     /// The links of `shape`, which the import leaves out, counted.
     fn links_left_out(&mut self, shape: &Value) {
-        let links = crate::prototype_in::penpot(shape, &mut self.tally);
-        crate::prototype_in::left_out(links, &mut self.tally);
+        let links = crate::foreign::prototype_in::penpot(shape, &mut self.tally);
+        crate::foreign::prototype_in::left_out(links, &mut self.tally);
     }
 
     fn commit(&mut self, ops: Vec<Operation>) -> Result<(), OpError> {
@@ -411,7 +412,7 @@ impl Builder<'_> {
             }
             self.pages += 1;
             self.flows
-                .push((id, crate::prototype_in::penpot_flows(&page)));
+                .push((id, crate::foreign::prototype_in::penpot_flows(&page)));
             if let Some(root) = root {
                 let mut placed = 0;
                 for child in &child_ids(&root) {
@@ -579,7 +580,7 @@ impl Builder<'_> {
             name: Some(str_of(&shape, "name").to_owned()),
         });
         self.nodes.insert(sid.to_owned(), id);
-        let links = crate::prototype_in::penpot(&shape, &mut self.tally);
+        let links = crate::foreign::prototype_in::penpot(&shape, &mut self.tally);
         if !links.is_empty() {
             self.links.push((id, links));
         }

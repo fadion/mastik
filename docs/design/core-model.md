@@ -42,6 +42,9 @@ mastik-core/src/
 ├─ review/         # contrast.rs and color_review.rs, re-exported at the root
 ├─ paint/          # brush.rs, and color_matrix, oklch, pattern, noise, mesh, paint_box, each
 │                  #   re-exported at the root; text/ likewise holds families and fallback_fonts
+├─ foreign/        # mod.rs: what the readers of other tools' files share; sketch_in, figma_in,
+│                  #   penpot_in, penpot_v1, each re-exported at the root; prototype_in.rs and
+│                  #   keyed_archive.rs, private to the readers
 ├─ json_tree.rs    # a serde struct read as a JSON tree: the walk the component passes and the
 │                  #   chart's carried edit share (absence a value; a changed variant whole)
 └─ io/

@@ -109,7 +109,7 @@ pub fn read(
         tally: Tally::default(),
         names: Names::default(),
         families: BTreeMap::new(),
-        archived: crate::keyed_archive::Budget::default(),
+        archived: crate::foreign::keyed_archive::Budget::default(),
         flows: Vec::new(),
         overlays: FxHashSet::default(),
     };
@@ -167,17 +167,19 @@ pub fn read(
     b.place_instances()?;
     // Once every layer is made and every instance placed, so a link to a later
     // artboard finds it and one on an instance lands on the instance itself.
-    let links: Vec<(NodeId, Vec<crate::prototype_in::Link>)> = std::mem::take(&mut b.flows)
-        .into_iter()
-        .filter_map(|(sid, flow)| {
-            let id = *b.layers.get(&sid).filter(|id| b.doc.get(**id).is_some())?;
-            let link = crate::prototype_in::sketch(&flow, &|to| b.overlays.contains(to))?;
-            Some((id, vec![link]))
-        })
-        .collect();
-    let mut ops = crate::prototype_in::reaction_ops(links, &b.layers, b.ids, &mut b.tally);
+    let links: Vec<(NodeId, Vec<crate::foreign::prototype_in::Link>)> =
+        std::mem::take(&mut b.flows)
+            .into_iter()
+            .filter_map(|(sid, flow)| {
+                let id = *b.layers.get(&sid).filter(|id| b.doc.get(**id).is_some())?;
+                let link =
+                    crate::foreign::prototype_in::sketch(&flow, &|to| b.overlays.contains(to))?;
+                Some((id, vec![link]))
+            })
+            .collect();
+    let mut ops = crate::foreign::prototype_in::reaction_ops(links, &b.layers, b.ids, &mut b.tally);
     for (page, starts) in homes {
-        ops.extend(crate::prototype_in::flow_op(
+        ops.extend(crate::foreign::prototype_in::flow_op(
             page, &starts, &b.layers, b.ids,
         ));
     }
@@ -255,7 +257,7 @@ struct Builder<'a> {
     names: Names<Option<StyleSlot>>,
     families: BTreeMap<String, usize>,
     /// What reading the file's archived text may still cost.
-    archived: crate::keyed_archive::Budget,
+    archived: crate::foreign::keyed_archive::Budget,
     /// Each layer's prototype `flow` by its Sketch id, made a reaction once
     /// every layer is made and every instance placed.
     flows: Vec<(String, Value)>,
@@ -386,7 +388,8 @@ impl Builder<'_> {
             else {
                 continue;
             };
-            let attrs = crate::keyed_archive::encoded_attributes(attrs, &mut self.archived);
+            let attrs =
+                crate::foreign::keyed_archive::encoded_attributes(attrs, &mut self.archived);
             let ts = crate::style::type_part(&self.text_style(&attrs));
             let id = self.ids.mint_style();
             self.add_style(
@@ -1176,7 +1179,10 @@ impl Builder<'_> {
             .get("attributedString")
             .and_then(|a| a.get("archivedAttributedString"))
             .map(|a| {
-                crate::keyed_archive::attributed_string(str_of(a, "_archive"), &mut self.archived)
+                crate::foreign::keyed_archive::attributed_string(
+                    str_of(a, "_archive"),
+                    &mut self.archived,
+                )
             });
         if matches!(archived, Some(None)) {
             self.count(
@@ -1194,7 +1200,7 @@ impl Builder<'_> {
         let content = attributed.map_or("", |a| str_of(a, "string")).to_owned();
         let runs = attributed.map(|a| arr(a, "attributes")).unwrap_or_default();
         let fallback = at(layer, &["style", "textStyle", "encodedAttributes"])
-            .map(|e| crate::keyed_archive::encoded_attributes(e, &mut self.archived));
+            .map(|e| crate::foreign::keyed_archive::encoded_attributes(e, &mut self.archived));
         let first = runs
             .first()
             .and_then(|r| r.get("attributes"))

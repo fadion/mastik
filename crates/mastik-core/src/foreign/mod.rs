@@ -3,6 +3,13 @@
 //! is counted, each row naming its part, and the JSON readings they need — by
 //! key, by path, and by Penpot's two spellings of a key.
 
+pub mod figma_in;
+mod keyed_archive;
+pub mod penpot_in;
+pub mod penpot_v1;
+mod prototype_in;
+pub mod sketch_in;
+
 use crate::image::ImageFormat;
 use crate::node::Fill;
 use crate::peniko::Color;

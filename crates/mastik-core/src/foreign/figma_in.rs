@@ -168,10 +168,11 @@ pub fn read(
     }
     // Once every node is made, so a link to a later frame finds it.
     let links = std::mem::take(&mut b.links);
-    let reactions = crate::prototype_in::reaction_ops(links, &b.nodes, b.ids, &mut b.tally);
+    let reactions =
+        crate::foreign::prototype_in::reaction_ops(links, &b.nodes, b.ids, &mut b.tally);
     b.ops.extend(reactions);
     for (page, starts) in flows {
-        if let Some(op) = crate::prototype_in::flow_op(page, &starts, &b.nodes, b.ids) {
+        if let Some(op) = crate::foreign::prototype_in::flow_op(page, &starts, &b.nodes, b.ids) {
             b.ops.push(op);
         }
     }
@@ -240,7 +241,7 @@ struct Builder<'a> {
     /// its kind was read and written once the node exists.
     pending_type: Option<StyleId>,
     /// Each node's prototype links, made reactions once every node is made.
-    links: Vec<(NodeId, Vec<crate::prototype_in::Link>)>,
+    links: Vec<(NodeId, Vec<crate::foreign::prototype_in::Link>)>,
 }
 
 impl Builder<'_> {
@@ -430,7 +431,7 @@ impl Builder<'_> {
 
     /// Node `n`'s prototype links, kept for layer `id` until every layer is made.
     fn read_links(&mut self, id: NodeId, n: &Value) {
-        let links = crate::prototype_in::figma(n, &mut self.tally);
+        let links = crate::foreign::prototype_in::figma(n, &mut self.tally);
         if !links.is_empty() {
             self.links.push((id, links));
         }
@@ -438,8 +439,8 @@ impl Builder<'_> {
 
     /// The links of node `n`, which the import leaves out, counted.
     fn links_left_out(&mut self, n: &Value) {
-        let links = crate::prototype_in::figma(n, &mut self.tally);
-        crate::prototype_in::left_out(links, &mut self.tally);
+        let links = crate::foreign::prototype_in::figma(n, &mut self.tally);
+        crate::foreign::prototype_in::left_out(links, &mut self.tally);
     }
 
     /// An open path drawn as its outlined stroke, the stroke's paints as fills.
