@@ -1618,6 +1618,20 @@ impl MastikApp {
         ppp: f32,
         resp: &egui::Response,
     ) {
+        let grid_shaded = self.render_artwork(ui, painter, rect, ppp, resp);
+        self.paint_overlays(ui, painter, rect, ppp, resp, grid_shaded);
+    }
+
+    /// The page through the renderer onto the canvas, and the eyedropper's read of
+    /// it. Answers whether the adaptive grid was shaded into the texture.
+    fn render_artwork(
+        &mut self,
+        ui: &mut egui::Ui,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        ppp: f32,
+        resp: &egui::Response,
+    ) -> bool {
         // The mode's own artwork, re-installed every frame, downstream of every way
         // the state can change; before `render_inputs` takes the borrow.
         let ghost = self.image_ghost().or_else(|| self.overlay_ghost());
@@ -1706,7 +1720,21 @@ impl MastikApp {
         if self.dropper_frame(ui, resp, rect, ppp) {
             ui.ctx().request_repaint();
         }
+        grid_shaded
+    }
 
+    /// The chrome over the artwork, in paint order: a peek's rulers or a compare's
+    /// own chrome alone, else grids, labels, hover, the selection's chrome, the
+    /// gesture in flight, the text caret and the rulers over everything.
+    fn paint_overlays(
+        &mut self,
+        ui: &mut egui::Ui,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        ppp: f32,
+        resp: &egui::Response,
+        grid_shaded: bool,
+    ) {
         // A peek shows the artwork and the ruler bars, which frame it, and nothing
         // drawn over it.
         if self.peeking {
@@ -1756,6 +1784,77 @@ impl MastikApp {
         self.draw_frame_drop_outline(ui, painter, rect, ppp, resp);
         self.draw_flex_landing(ui, painter, rect, ppp, resp);
 
+        self.paint_selection_chrome(ui, painter, rect, ppp, resp);
+
+        // Outside the `chrome` guard: the chrome is hidden for that whole mode.
+        let _ = self.crop_exit_pill(ui, rect, ppp);
+
+        // Over the selection chrome, so no hairline crosses the number.
+        self.draw_measures(ui, painter, rect, ppp, resp);
+
+        // The bar's leap labels, over everything a layer wears.
+        let pointed = self
+            .command_bar
+            .as_ref()
+            .and_then(|_| self.pointed_at(ui, rect, ppp, resp));
+        self.draw_line_references(painter, rect, ppp);
+        self.draw_leap_labels(painter, rect, ppp, pointed);
+
+        self.paint_gesture_ink(ui, painter, rect, ppp, resp);
+
+        self.draw_pencil(painter, rect, ppp, resp);
+        self.mirror_chrome(ui, painter, rect, ppp);
+        if self.tool == Tool::ShapeBuilder {
+            self.draw_builder(painter, rect, ppp, resp);
+        }
+        self.draw_knife(painter, rect, ppp);
+
+        // Under the points and handles, which are what a press takes.
+        self.draw_combs(painter, rect, ppp);
+        self.draw_points(painter, rect, ppp, resp);
+
+        // Image editing's crop window; not inside `draw_points`, which returns
+        // unless the node tool has a path.
+        // Retouching hides the crop's handles; the brush takes their place.
+        match self.retouch.is_some() {
+            true => self.draw_retouch_brush(painter, rect, ppp, resp),
+            false => self.draw_crop_box(painter, rect, ppp),
+        }
+
+        self.draw_gradient_handles(painter, rect, ppp);
+        let pointer = resp
+            .interact_pointer_pos()
+            .map(|p| self.to_world(p, rect, ppp));
+        self.draw_mesh_handles(painter, rect, ppp, pointer);
+        self.draw_width_handles(painter, rect, ppp);
+
+        // Find and replace's matches, under the edited text's own highlight.
+        self.paint_find_marks(painter, rect, ppp);
+
+        self.paint_text_caret(ui, painter, rect, ppp);
+
+        self.draw_drop_indicator(ui, painter, rect, ppp);
+        self.draw_preparing(ui, painter, rect, ppp, resp);
+
+        // Over everything.
+        self.draw_rulers_and_guides(painter, rect, ppp, resp.hover_pos());
+
+        if resp.dragged() {
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// The selection's chrome: the Alt-drag's original, the members' boxes and a
+    /// lone line's ends, the text's line boxes and rails, the handles, the key
+    /// layer, the prototype's links, the set's `+`, the pivot and the one readout.
+    fn paint_selection_chrome(
+        &mut self,
+        ui: &mut egui::Ui,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        ppp: f32,
+        resp: &egui::Response,
+    ) {
         // During an Alt-drag, a dim outline of the original under the ghost copy.
         if self.alt_clone.is_some() {
             let staying = egui::Stroke::new(1.0, color::SELECT_DIM);
@@ -1888,21 +1987,19 @@ impl MastikApp {
                 let _ = self.draw_size_badge(painter, rect, ppp, offset);
             }
         }
+    }
 
-        // Outside the `chrome` guard: the chrome is hidden for that whole mode.
-        let _ = self.crop_exit_pill(ui, rect, ppp);
-
-        // Over the selection chrome, so no hairline crosses the number.
-        self.draw_measures(ui, painter, rect, ppp, resp);
-
-        // The bar's leap labels, over everything a layer wears.
-        let pointed = self
-            .command_bar
-            .as_ref()
-            .and_then(|_| self.pointed_at(ui, rect, ppp, resp));
-        self.draw_line_references(painter, rect, ppp);
-        self.draw_leap_labels(painter, rect, ppp, pointed);
-
+    /// The gesture in flight: its snap guides, gaps and targets, the points the
+    /// Clean up and Distort cards would change, a create's outline, the marquee or
+    /// lasso, the pen's run, and an open end the next press would resume.
+    fn paint_gesture_ink(
+        &self,
+        ui: &egui::Ui,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        ppp: f32,
+        resp: &egui::Response,
+    ) {
         // Snap lines for the live gesture; the pen's come from the hover position,
         // from before its first anchor too.
         let pen_hover = self.pen.is_some() || self.tool == Tool::Pen;
@@ -2152,36 +2249,17 @@ impl MastikApp {
                 egui::Stroke::new(SNAP_RING_STROKE_PX, color::SELECT),
             );
         }
+    }
 
-        self.draw_pencil(painter, rect, ppp, resp);
-        self.mirror_chrome(ui, painter, rect, ppp);
-        if self.tool == Tool::ShapeBuilder {
-            self.draw_builder(painter, rect, ppp, resp);
-        }
-        self.draw_knife(painter, rect, ppp);
-
-        // Under the points and handles, which are what a press takes.
-        self.draw_combs(painter, rect, ppp);
-        self.draw_points(painter, rect, ppp, resp);
-
-        // Image editing's crop window; not inside `draw_points`, which returns
-        // unless the node tool has a path.
-        // Retouching hides the crop's handles; the brush takes their place.
-        match self.retouch.is_some() {
-            true => self.draw_retouch_brush(painter, rect, ppp, resp),
-            false => self.draw_crop_box(painter, rect, ppp),
-        }
-
-        self.draw_gradient_handles(painter, rect, ppp);
-        let pointer = resp
-            .interact_pointer_pos()
-            .map(|p| self.to_world(p, rect, ppp));
-        self.draw_mesh_handles(painter, rect, ppp, pointer);
-        self.draw_width_handles(painter, rect, ppp);
-
-        // Find and replace's matches, under the edited text's own highlight.
-        self.paint_find_marks(painter, rect, ppp);
-
+    /// The text session's selection highlight, misspellings and blinking caret, and
+    /// the repaint at the caret's next blink.
+    fn paint_text_caret(
+        &mut self,
+        ui: &egui::Ui,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        ppp: f32,
+    ) {
         // Text caret and selection highlight. The phase is asked unconditionally:
         // `CaretBlink` notices a caret move by being asked.
         let (now, focused) = ui.input(|i| (i.time, i.focused));
@@ -2226,16 +2304,6 @@ impl MastikApp {
         if let Some((_, Some(after))) = caret {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs_f64(after));
-        }
-
-        self.draw_drop_indicator(ui, painter, rect, ppp);
-        self.draw_preparing(ui, painter, rect, ppp, resp);
-
-        // Over everything.
-        self.draw_rulers_and_guides(painter, rect, ppp, resp.hover_pos());
-
-        if resp.dragged() {
-            ui.ctx().request_repaint();
         }
     }
 
