@@ -534,8 +534,8 @@ mod tests {
     /// other file".
     #[test]
     fn the_glyph_fallback_stays_within_the_family() {
-        let inter = include_bytes!("../../mastik-core/assets/fonts/Inter-Variable.ttf");
-        let emoji = include_bytes!("../../mastik-app/assets/fonts/NotoEmoji.ttf");
+        let inter = include_bytes!("../../../mastik-core/assets/fonts/Inter-Variable.ttf");
+        let emoji = include_bytes!("../../../mastik-app/assets/fonts/NotoEmoji.ttf");
         let mut db = Database::new();
         db.load_font_source(Source::Binary(Arc::new(inter.to_vec())));
         let base = db.faces().next().expect("Inter").id;

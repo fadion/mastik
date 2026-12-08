@@ -602,7 +602,7 @@ needs (transform splits, variant transitions, the rules an element tree gives th
 
 An SVG whose spec asks `ExportSpec::motion: SvgMotion::Animated` plays its layers' timelines in
 CSS inside the file, so it moves with no script wherever it is shown, `<img>` included
-(`svg_motion.rs`, which plans what the file plays). Only `svg::svg_spec` and the CLI's
+(`svg/motion.rs`, which plans what the file plays). Only `svg::svg_spec` and the CLI's
 `svg::svg_moving` animate; *Copy as SVG*, the PDF's SVG and code export's inline pictures stay
 still. `svg::animates` says whether anything under a spec's subject moves.
 
@@ -1221,7 +1221,7 @@ Motion card (`motion/path.rs`, `motion_path_card`, from `inspector_ui`).
   as the layer's; with the path checked first, a turned layer's `Turned` would never show and the
   card would offer picks that `set_path` drops. No test pins the order.
 - **An animated SVG's group transform keeps four places whatever the file's precision**
-  (`svg_motion::exact`). The pivot and the design turn are undone inside the same transform, so
+  (`svg::motion::exact`). The pivot and the design turn are undone inside the same transform, so
   rounding them to the file's precision leaves the pose off its pivot. The composition is pinned
   by `the_group_transform_is_the_composed_pose`; the places are not, since that test never goes
   through a file's precision.

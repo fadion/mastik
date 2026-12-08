@@ -12,9 +12,13 @@
 //! with its own fonts; line breaks and baselines are ours, from
 //! `text::export_lines`. Asked for outlines ([`svg_with`]), text is instead the
 //! glyph outlines the canvas draws, which no viewer can re-shape.
+//!
+//! [`mod@pdf`] is this SVG converted; `motion` plans what an animated SVG plays.
 
 mod defs;
 mod filter;
+mod motion;
+pub mod pdf;
 mod spell;
 mod text;
 
@@ -327,7 +331,7 @@ fn svg_framed(
                 true => SvgStrokes::Outline,
                 false => SvgStrokes::Keep,
             };
-            crate::svg_motion::plan(doc, res, origins, style.current_color, strokes)
+            crate::svg::motion::plan(doc, res, origins, style.current_color, strokes)
         }
         false => Default::default(),
     };
@@ -405,7 +409,7 @@ pub fn animates(doc: &Document, res: &Resolved, node: NodeId) -> bool {
         Some((_, origins)) => origins,
         None => vec![node],
     };
-    crate::svg_motion::plan(doc, res, &origins, false, SvgStrokes::Keep).moves()
+    crate::svg::motion::plan(doc, res, &origins, false, SvgStrokes::Keep).moves()
 }
 
 /// The `outer` an origin is emitted under — its parent's world transform (identity
@@ -468,7 +472,7 @@ struct Defs {
     /// Not a def: the strokes whose trim is a dash pattern ([`svg_at_zero`]).
     trims: Vec<(NodeId, usize)>,
     /// Not a def: what an animated file plays, empty in a still one.
-    motion: crate::svg_motion::Plan,
+    motion: crate::svg::motion::Plan,
     /// The solid colours `currentColor` stood in for, which [`Export::merged`]
     /// counts. A cell because every emitter holds the defs shared.
     merged: std::cell::RefCell<std::collections::BTreeSet<[u8; 3]>>,

@@ -15,7 +15,7 @@ impl Defs {
 
     /// What a timeline plays on `node`, outside a pattern's tiles, which are
     /// drawn still.
-    pub(super) fn moving(&self, node: NodeId) -> Option<&crate::svg_motion::Layer> {
+    pub(super) fn moving(&self, node: NodeId) -> Option<&crate::svg::motion::Layer> {
         self.motion
             .layer(node)
             .filter(|_| self.fx_scope.borrow().is_empty())

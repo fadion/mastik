@@ -30,13 +30,11 @@ pub mod code;
 mod css_motion;
 pub mod foreign;
 pub mod media;
-pub mod pdf;
 pub mod plan;
 pub mod prototype;
 pub mod raster;
 pub mod stand_in;
 pub mod svg;
-mod svg_motion;
 pub mod tokens;
 
 pub use agent::{context, contrast, review, snapshot};
@@ -48,6 +46,7 @@ pub use prototype::flow_map;
 pub use raster::{icon, jpeg, png, webp};
 pub use snapshot::{Snapshot, snapshot};
 pub use stand_in::{mesh, pattern};
+pub use svg::pdf;
 pub use tokens::{dtcg, dtcg_in};
 
 use mastik_core::kurbo::Rect;
