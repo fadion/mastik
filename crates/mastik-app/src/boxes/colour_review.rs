@@ -1152,8 +1152,8 @@ fn naming(
     let mut typed = name.clone();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-        let cancel_w = crate::find::button_w(ui, "Cancel");
-        let create_w = crate::find::button_w(ui, "Create and merge");
+        let cancel_w = crate::boxes::find::button_w(ui, "Cancel");
+        let create_w = crate::boxes::find::button_w(ui, "Create and merge");
         let w = ui.available_width() - cancel_w - create_w - 14.0;
         let resp = ui
             .push_id(NAME_ID, |ui| {

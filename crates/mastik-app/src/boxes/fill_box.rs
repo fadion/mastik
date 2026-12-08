@@ -8,8 +8,8 @@
 //! commits the fill as one undo step.
 
 use crate::app::MastikApp;
-use crate::batch_rename::row;
-use crate::clean_up_box::layer_name;
+use crate::boxes::batch_rename::row;
+use crate::boxes::clean_up_box::layer_name;
 use crate::theme::{self, color, icon};
 use crate::ui::{self, CARD_ROW_GAP, FieldButton, MenuRow};
 use eframe::egui;

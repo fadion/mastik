@@ -285,7 +285,7 @@ impl VisionPrefs {
     }
 }
 
-/// What the batch rename box last renamed with (`crate::batch_rename`), for the
+/// What the batch rename box last renamed with (`crate::boxes::batch_rename`), for the
 /// next time it opens.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -324,7 +324,7 @@ impl Default for BatchRenamePrefs {
     }
 }
 
-/// The Clean up box's switches (`crate::clean_up_box`), kept when a clean-up runs:
+/// The Clean up box's switches (`crate::boxes::clean_up_box`), kept when a clean-up runs:
 /// which rules to run is a habit, not a fact about one file.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -371,7 +371,7 @@ impl Default for CombPrefs {
     }
 }
 
-/// The Fill with content box's choices (`crate::fill_box`), kept when a fill runs:
+/// The Fill with content box's choices (`crate::boxes::fill_box`), kept when a fill runs:
 /// the locale is what a text without a Language of its own opens on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -762,7 +762,7 @@ pub struct Prefs {
     pub assets: AssetPrefs,
     /// Settings ▸ Assistant, and the panel's width.
     pub assistant: crate::assistant::AssistantPrefs,
-    /// Colour review's threshold (`crate::colour_review`), kept across documents:
+    /// Colour review's threshold (`crate::boxes::colour_review`), kept across documents:
     /// how near counts as near is a habit, not a fact about one file.
     pub colour_review: mastik_core::color_review::Threshold,
     /// For each document script this machine has shown before its first run, the

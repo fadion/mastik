@@ -544,7 +544,7 @@ mod leak {
             |app, _| {
                 app.open_find(true);
                 app.find.find = "Hello".into();
-                app.find.scope = crate::find::In::All;
+                app.find.scope = crate::boxes::find::In::All;
             },
             |app| app.close_find(),
         ));

@@ -8,7 +8,7 @@
 //! the scope, a switch, the page, the document or the selection changes.
 
 use crate::app::MastikApp;
-use crate::batch_rename::{Scope, row, row_lines, scope_segments};
+use crate::boxes::batch_rename::{Scope, row, row_lines, scope_segments};
 use crate::theme::{self, color, icon};
 use crate::ui::{self, CARD_ROW_GAP, FieldButton};
 use eframe::egui;

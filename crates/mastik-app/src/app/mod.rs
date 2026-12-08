@@ -1198,11 +1198,11 @@ pub struct MastikApp {
     /// The size preview's pin, renders and textures (`size_preview.rs`).
     pub(crate) size_preview: crate::size_preview::SizePreview,
     /// The batch rename box, while it is open (`boxes/batch_rename.rs`).
-    pub(crate) batch_rename: Option<crate::batch_rename::BatchRename>,
+    pub(crate) batch_rename: Option<crate::boxes::batch_rename::BatchRename>,
     /// The Clean up box, while it is open (`boxes/clean_up_box.rs`).
-    pub(crate) clean_up: Option<crate::clean_up_box::CleanUpBox>,
+    pub(crate) clean_up: Option<crate::boxes::clean_up_box::CleanUpBox>,
     /// The Fill with content box, while it is open (`boxes/fill_box.rs`).
-    pub(crate) fill_content: Option<crate::fill_box::FillBox>,
+    pub(crate) fill_content: Option<crate::boxes::fill_box::FillBox>,
     /// The chart data window, the import box and the linked files (`crate::data`).
     pub(crate) charts: crate::data::ChartUi,
     /// A *Row* list whose row a table edit deleting rows moved onto another
@@ -1211,11 +1211,11 @@ pub struct MastikApp {
     /// the history moves.
     pub(crate) list_row_moved: Option<(NodeId, u32, String)>,
     /// The find and replace box, kept while closed so it reopens as it was left.
-    pub(crate) find: crate::find::FindBox,
+    pub(crate) find: crate::boxes::find::FindBox,
     /// The Colour review card, where the dialog cards open (`boxes/colour_review.rs`).
-    pub(crate) colour_review: crate::colour_review::ColourReview,
+    pub(crate) colour_review: crate::boxes::colour_review::ColourReview,
     /// The System health card, while it is open (`boxes/system_health.rs`).
-    pub(crate) system_health: Option<crate::system_health::SystemHealth>,
+    pub(crate) system_health: Option<crate::boxes::system_health::SystemHealth>,
     /// The whole document's coverage for the Tools menu's row, by revision.
     pub(crate) coverage_cache: std::cell::Cell<Option<(u64, Option<usize>)>>,
     /// The card holding the popover lane, one at a time (`MastikApp::open_lane`).

@@ -153,9 +153,6 @@ mod versions;
 mod view;
 mod vision;
 
-// Temporary: the old top-level paths of the modules moved into directories.
-pub(crate) use boxes::{batch_rename, clean_up_box, colour_review, fill_box, find, system_health};
-
 use cli::doc::{diff_files, parse_diff, parse_merge, run_merge};
 use cli::export::{EXPORT_USAGE, OneOff, parse_export, run_export, run_export_all};
 use cli::tokens::{TOKENS_USAGE, parse_tokens, run_tokens_export, run_tokens_import};

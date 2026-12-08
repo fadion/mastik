@@ -298,19 +298,19 @@ pub enum Action {
     /// *Save named version…*: save, pin a version and ask for its name.
     SaveNamedVersion,
     /// *Colour review…*, unbound: the card that merges near-identical colours
-    /// (`crate::colour_review`).
+    /// (`crate::boxes::colour_review`).
     ColourReview,
     /// *System health…*, unbound: the card counting how much of the file is bound
-    /// to its system and what is left to tidy (`crate::system_health`).
+    /// to its system and what is left to tidy (`crate::boxes::system_health`).
     SystemHealth,
     /// *Clean up…*, unbound: the box that takes away what draws nothing
-    /// (`crate::clean_up_box`).
+    /// (`crate::boxes::clean_up_box`).
     CleanUp,
     /// *Remove unused pictures*, unbound: takes every picture nothing draws out of
     /// the document's table, one undo step (`io::unused_images`).
     RemoveUnusedImages,
     /// *Fill with content…*, unbound: the box that fills text layers with
-    /// realistic values (`crate::fill_box`).
+    /// realistic values (`crate::boxes::fill_box`).
     FillContent,
     /// A quarter turn of the selection, each layer about its own origin; `true` is
     /// clockwise. Unbound, as the Transform card's buttons are.

@@ -11,7 +11,7 @@
 //! the document or the selection changes, as Clean up plans again.
 
 use crate::app::MastikApp;
-use crate::batch_rename::{Scope, scope_segments};
+use crate::boxes::batch_rename::{Scope, scope_segments};
 use crate::theme::{self, color, icon};
 use crate::ui::{self, FieldButton};
 use eframe::egui;

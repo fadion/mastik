@@ -8,7 +8,7 @@
 //! the zoom kept — and never selects it.
 
 use crate::app::MastikApp;
-use crate::batch_rename::scope_segments;
+use crate::boxes::batch_rename::scope_segments;
 use crate::theme::{self, color, icon};
 use crate::ui::{self, FieldButton};
 use eframe::egui;

@@ -381,7 +381,7 @@ pub(super) fn find_row(ui: &mut egui::Ui, s: &mut Scripts, head: egui::Rect) {
     let mut step: Option<isize> = (enter && in_field).then_some(if shift { -1 } else { 1 });
     let mut close = false;
     let size = egui::vec2(
-        FIND_W + crate::find::STEP_BUTTONS_W + 2.0 * (ui::MENU_PAD + ui::MENU_BORDER),
+        FIND_W + crate::boxes::find::STEP_BUTTONS_W + 2.0 * (ui::MENU_PAD + ui::MENU_BORDER),
         ui::CONTROL_H + 2.0 * (ui::MENU_PAD + ui::MENU_BORDER),
     );
     let at = head.right_bottom() + egui::vec2(-HEAD_INSET - size.x, ui::MENU_GAP);
@@ -422,8 +422,8 @@ pub(super) fn find_row(ui: &mut egui::Ui, s: &mut Scripts, head: egui::Rect) {
                     if escape && resp.lost_focus() {
                         close = true;
                     }
-                    use crate::find::StepButton;
-                    match crate::find::step_buttons(ui, n > 0) {
+                    use crate::boxes::find::StepButton;
+                    match crate::boxes::find::step_buttons(ui, n > 0) {
                         Some(StepButton::Step(by)) => step = Some(by),
                         Some(StepButton::Close) => close = true,
                         None => {}

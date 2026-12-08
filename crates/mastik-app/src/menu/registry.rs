@@ -552,7 +552,7 @@ pub enum Item {
     SaveNamedVersion,
     ColourReview,
     /// *System health…*: the card reading how well the file uses its system
-    /// (`crate::system_health`).
+    /// (`crate::boxes::system_health`).
     SystemHealth,
     /// A quarter turn of each selected layer about its own origin, as the Transform
     /// card's buttons do; `true` is clockwise.
