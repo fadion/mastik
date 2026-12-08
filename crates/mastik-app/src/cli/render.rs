@@ -145,8 +145,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Render, String> {
 /// `export --all` does, and a row that cannot be applied fails the whole run
 /// before anything is rendered.
 pub(crate) fn run(r: &Render) -> Result<(), String> {
-    let bytes = std::fs::read(&r.file).map_err(|e| format!("cannot read {}: {e}", r.file))?;
-    let doc = mastik_core::io::load(&bytes).map_err(|e| format!("cannot load {}: {e}", r.file))?;
+    let doc = super::load_document(&r.file)?;
     let mut session = EditorSession::new();
     session.adopt_document(doc, None);
     let spec = ExportSpec::new(r.format, r.scale);

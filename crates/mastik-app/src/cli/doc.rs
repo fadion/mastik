@@ -1,6 +1,7 @@
 //! `mastik diff` and `mastik merge` — two documents compared, or three merged,
 //! as git's diff and merge drivers use them.
 
+use super::load_document;
 use crate::{Command, DIFF_USAGE, MERGE_USAGE, atomic};
 
 pub(crate) fn parse_diff(args: &[String]) -> Result<Command, String> {
@@ -85,11 +86,7 @@ pub(crate) fn run_merge(
 /// `mastik diff`'s output and whether the documents differ. The text says nothing
 /// when they do not, as `diff` does; the JSON is written either way.
 pub(crate) fn diff_files(a: &str, b: &str, json: bool) -> Result<(String, bool), String> {
-    let load = |file: &str| {
-        let bytes = std::fs::read(file).map_err(|e| format!("cannot read {file}: {e}"))?;
-        mastik_core::io::load(&bytes).map_err(|e| format!("cannot load {file}: {e}"))
-    };
-    let d = mastik_core::diff::diff(&load(a)?, &load(b)?);
+    let d = mastik_core::diff::diff(&load_document(a)?, &load_document(b)?);
     let report = if json {
         serde_json::to_string_pretty(&d).map_err(|e| format!("cannot serialize the diff: {e}"))?
             + "\n"

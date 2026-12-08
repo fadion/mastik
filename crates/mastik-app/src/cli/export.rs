@@ -1,7 +1,7 @@
 //! `mastik export` — one page or some of its layers in one format, or the
 //! document's own export settings run headlessly (`--all`).
 
-use super::{chosen_layers, chosen_page, size_flag};
+use super::{chosen_layers, chosen_page, load_document, size_flag};
 use crate::infra::fs::same_file;
 use crate::{Command, export, mcp, ui};
 use mastik_core::{ExportScale, ExportText};
@@ -459,8 +459,7 @@ pub(crate) fn run_export(e: &OneOff) -> Result<(), String> {
     use mastik_core::Resolved;
 
     let (file, format, scale, text) = (e.file.as_str(), e.format, e.scale, e.text);
-    let bytes = std::fs::read(file).map_err(|e| format!("cannot read {file}: {e}"))?;
-    let mut doc = mastik_core::io::load(&bytes).map_err(|e| format!("cannot load {file}: {e}"))?;
+    let mut doc = load_document(file)?;
     let res = Resolved::settled(&mut doc);
     let layers = chosen_layers(&doc, &e.layers, e.page.as_deref())?;
     // The layers' page when they are asked for, so `--page` is only a scope.
@@ -730,8 +729,7 @@ fn export_all(
 ) -> Result<String, String> {
     use mastik_core::Resolved;
 
-    let bytes = std::fs::read(file).map_err(|e| format!("cannot read {file}: {e}"))?;
-    let mut doc = mastik_core::io::load(&bytes).map_err(|e| format!("cannot load {file}: {e}"))?;
+    let mut doc = load_document(file)?;
     let res = Resolved::settled(&mut doc);
 
     // Every layer carrying settings, in document order — the same set and the same

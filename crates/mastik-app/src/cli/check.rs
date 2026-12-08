@@ -207,8 +207,7 @@ fn with_file(file: &str, passed: bool, report: Value) -> Value {
 /// Check one document. `index` keeps `check code`'s kept folders apart when one
 /// run checks several. Every refusal names the file, once.
 fn one(what: &What, file: &str, page: Option<&str>, index: usize) -> Result<Outcome, String> {
-    let bytes = std::fs::read(file).map_err(|e| format!("cannot read {file}: {e}"))?;
-    let doc = mastik_core::io::load(&bytes).map_err(|e| format!("cannot load {file}: {e}"))?;
+    let doc = super::load_document(file)?;
     match what {
         What::Contrast(options) => contrast(&doc, page, *options),
         What::Code => code(doc, page, index),

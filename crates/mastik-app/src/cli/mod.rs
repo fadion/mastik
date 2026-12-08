@@ -1,7 +1,9 @@
 //! The command line's subcommands, one module each; `main.rs` parses the first
 //! argument and hands the rest to the module that owns the command. Here: what
-//! several subcommands share, the page and layers asked for and a size flag.
+//! several subcommands share: the document read, the page and layers asked for
+//! and a size flag.
 
+mod args;
 pub(crate) mod check;
 pub(crate) mod doc;
 pub(crate) mod export;
@@ -12,6 +14,13 @@ pub(crate) mod run;
 pub(crate) mod tokens;
 
 use mastik_core::ExportScale;
+
+/// The document `file` holds, or the refusal naming the file: unreadable, or
+/// not a document.
+fn load_document(file: &str) -> Result<mastik_core::Document, String> {
+    let bytes = std::fs::read(file).map_err(|e| format!("cannot read {file}: {e}"))?;
+    mastik_core::io::load(&bytes).map_err(|e| format!("cannot load {file}: {e}"))
+}
 
 /// The value of `--scale`, `--width` or `--height`, shared by `export` and
 /// `render`. Zero and negative are refused here, not left to `factor`'s floor,

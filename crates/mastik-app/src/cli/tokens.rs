@@ -1,6 +1,8 @@
 //! `mastik tokens` — a document's variables and styles out as DTCG `tokens.json`,
 //! or a `tokens.json` applied to a document once.
 
+use super::args::Args;
+use super::load_document;
 use crate::infra::fs::same_file;
 use crate::{Command, atomic, data, session, tokens_import};
 
@@ -17,21 +19,17 @@ pub(crate) fn parse_tokens(args: &[String]) -> Result<Command, String> {
         _ => return Err(USAGE.to_string()),
     }
     let (mut file, mut mode, mut out) = (None, None, None);
-    let mut i = 1;
-    while i < args.len() {
-        match args[i].as_str() {
+    let mut a = Args::new(&args[1..], USAGE);
+    while let Some(arg) = a.next() {
+        match arg {
             flag @ ("--mode" | "-o" | "--out") => {
-                i += 1;
-                let value = args.get(i).filter(|v| !v.starts_with('-'));
-                let value = value.ok_or_else(|| format!("{flag} wants a value\n{USAGE}"))?;
+                let value = a.value(flag)?;
                 match flag {
-                    "--mode" => mode = Some(value.clone()),
-                    _ => out = Some(value.clone()),
+                    "--mode" => mode = Some(value),
+                    _ => out = Some(value),
                 }
             }
-            other if other.starts_with('-') => {
-                return Err(format!("unknown option {other}\n{USAGE}"));
-            }
+            other if other.starts_with('-') => return Err(a.unknown(other)),
             other if file.is_some() => {
                 return Err(format!(
                     "tokens export takes one document; got a second, {other}\n{USAGE}"
@@ -39,7 +37,6 @@ pub(crate) fn parse_tokens(args: &[String]) -> Result<Command, String> {
             }
             other => file = Some(other.to_string()),
         }
-        i += 1;
     }
     Ok(Command::TokensExport {
         file: file.ok_or_else(|| USAGE.to_string())?,
@@ -51,25 +48,20 @@ pub(crate) fn parse_tokens(args: &[String]) -> Result<Command, String> {
 /// `mastik tokens import`'s arguments, after `import`.
 fn parse_tokens_import(args: &[String], usage: &str) -> Result<Command, String> {
     let (mut files, mut collection, mut removals, mut out) = (Vec::new(), None, false, None);
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
+    let mut a = Args::new(args, usage);
+    while let Some(arg) = a.next() {
+        match arg {
             "--removals" => removals = true,
             flag @ ("--collection" | "-o" | "--out") => {
-                i += 1;
-                let value = args.get(i).filter(|v| !v.starts_with('-'));
-                let value = value.ok_or_else(|| format!("{flag} wants a value\n{usage}"))?;
+                let value = a.value(flag)?;
                 match flag {
-                    "--collection" => collection = Some(value.clone()),
-                    _ => out = Some(value.clone()),
+                    "--collection" => collection = Some(value),
+                    _ => out = Some(value),
                 }
             }
-            other if other.starts_with('-') => {
-                return Err(format!("unknown option {other}\n{usage}"));
-            }
+            other if other.starts_with('-') => return Err(a.unknown(other)),
             other => files.push(other.to_string()),
         }
-        i += 1;
     }
     match <[String; 2]>::try_from(files) {
         Ok([file, tokens]) => Ok(Command::TokensImport {
@@ -165,8 +157,7 @@ pub(crate) fn run_tokens_export(
             "refusing to write the tokens over {file}, the document they are read from"
         ));
     }
-    let bytes = std::fs::read(file).map_err(|e| format!("cannot read {file}: {e}"))?;
-    let doc = mastik_core::io::load(&bytes).map_err(|e| format!("cannot load {file}: {e}"))?;
+    let doc = load_document(file)?;
     let modes: Vec<&mastik_core::Mode> = doc.variables().modes().collect();
     let mode = match mode {
         None => None,

@@ -7,6 +7,7 @@
 //! atomically over itself. A *Later* told in the app is a person's, on one
 //! machine, and does not hold the command back.
 
+use super::args::Args;
 use crate::kits::updates::{Accepted, not_accepted_words, prepare_accept, real_name};
 use crate::library::state::Library;
 use crate::session::EditorSession;
@@ -42,17 +43,12 @@ pub(crate) fn parse(args: &[String]) -> Result<Update, String> {
         page: None,
         dry_run: false,
     };
-    let mut i = 1;
-    while i < args.len() {
-        match args[i].as_str() {
+    let mut a = Args::new(&args[1..], USAGE);
+    while let Some(arg) = a.next() {
+        match arg {
             "--dry-run" => update.dry_run = true,
             flag @ ("--kit" | "--library" | "--page") => {
-                i += 1;
-                let value = args
-                    .get(i)
-                    .filter(|v| !v.starts_with('-'))
-                    .ok_or_else(|| format!("{flag} wants a value\n{USAGE}"))?
-                    .clone();
+                let value = a.value(flag)?;
                 let slot = match flag {
                     "--kit" => &mut update.kit,
                     "--library" => &mut update.library,
@@ -62,12 +58,9 @@ pub(crate) fn parse(args: &[String]) -> Result<Update, String> {
                     return Err(format!("{flag} once\n{USAGE}"));
                 }
             }
-            other if other.starts_with('-') => {
-                return Err(format!("unknown option {other}\n{USAGE}"));
-            }
+            other if other.starts_with('-') => return Err(a.unknown(other)),
             other => update.files.push(other.to_string()),
         }
-        i += 1;
     }
     if update.files.is_empty() {
         return Err(USAGE.to_string());

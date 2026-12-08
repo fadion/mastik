@@ -2,6 +2,7 @@
 //! `get_outline`, `design_context`, `get_prototype`, `get_motion` and the `list_*` reads, answered by the MCP's
 //! own code (`mcp::run_offline`) without its answer budget.
 
+use super::args::Args;
 use crate::session::EditorSession;
 use serde_json::{Value, json};
 
@@ -51,9 +52,8 @@ pub(crate) fn parse(args: &[String]) -> Result<Inspect, String> {
         layer: None,
         args: serde_json::Map::new(),
     };
-    let mut i = 2;
-    while i < args.len() {
-        let flag = args[i].as_str();
+    let mut a = Args::new(&args[2..], USAGE);
+    while let Some(flag) = a.next() {
         let takes = match flag {
             "--page" | "--layer" => on_page,
             "--depth" | "--limit" => tool == "get_outline",
@@ -64,20 +64,15 @@ pub(crate) fn parse(args: &[String]) -> Result<Inspect, String> {
         if !takes {
             return Err(format!("{read} takes no {flag}\n{USAGE}"));
         }
-        i += 1;
-        let value = args
-            .get(i)
-            .filter(|v| !v.starts_with('-'))
-            .ok_or_else(|| format!("{flag} wants a value\n{USAGE}"))?
-            .clone();
         match flag {
-            "--page" => inspect.page = Some(value),
-            "--layer" => inspect.layer = Some(value),
+            "--page" => inspect.page = Some(a.value(flag)?),
+            "--layer" => inspect.layer = Some(a.value(flag)?),
             "--query" => {
-                inspect.args.insert("query".into(), json!(value));
+                inspect.args.insert("query".into(), json!(a.value(flag)?));
             }
             "--at" => {
-                let times = value
+                let times = a
+                    .value(flag)?
                     .split(',')
                     .map(|t| t.trim().parse::<u32>())
                     .collect::<Result<Vec<_>, _>>()
@@ -85,13 +80,10 @@ pub(crate) fn parse(args: &[String]) -> Result<Inspect, String> {
                 inspect.args.insert("at".into(), json!(times));
             }
             _ => {
-                let n: u64 = value
-                    .parse()
-                    .map_err(|_| format!("{flag} wants a whole number\n{USAGE}"))?;
+                let n: u64 = a.number(flag)?;
                 inspect.args.insert(flag[2..].into(), json!(n));
             }
         }
-        i += 1;
     }
     Ok(inspect)
 }
@@ -99,8 +91,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Inspect, String> {
 /// The read's answer, pretty-printed.
 pub(crate) fn run(inspect: &Inspect) -> Result<String, String> {
     let file = &inspect.file;
-    let bytes = std::fs::read(file).map_err(|e| format!("cannot read {file}: {e}"))?;
-    let doc = mastik_core::io::load(&bytes).map_err(|e| format!("cannot load {file}: {e}"))?;
+    let doc = super::load_document(file)?;
     let mut s = EditorSession::new();
     s.adopt_document(doc, None);
     s.page = super::chosen_page(&s.doc, inspect.page.as_deref())?;

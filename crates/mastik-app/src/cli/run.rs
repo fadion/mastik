@@ -111,10 +111,7 @@ pub(crate) fn run(run: &Run) -> Result<(Vec<String>, String), String> {
     let text = std::fs::read_to_string(script).map_err(|e| format!("cannot read {script}: {e}"))?;
     let mut s = EditorSession::new();
     let doc = match &run.input {
-        Some(file) => {
-            let bytes = std::fs::read(file).map_err(|e| format!("cannot read {file}: {e}"))?;
-            mastik_core::io::load(&bytes).map_err(|e| format!("cannot load {file}: {e}"))?
-        }
+        Some(file) => super::load_document(file)?,
         None => mastik_core::Document::new(s.ids.mint()),
     };
     s.adopt_document(doc, None);
