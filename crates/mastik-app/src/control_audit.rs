@@ -1767,16 +1767,16 @@ fn sweep_on(theme: Theme) {
         assert!(app.session.commit(Transaction(ops)));
     }
     let found = opened(&ctx, &mut app, |ctx, a| {
-        a.play(ctx, crate::player::Place::Over, false);
+        a.play(ctx, crate::modes::player::Place::Over, false);
         a.playing.as_mut().expect("fixture: playing").card = true;
     });
     check("player bar and state card", app, found);
     // The phone sharing card, serving on loopback.
     let mut app = with_auto_layout(&ctx);
     let found = opened(&ctx, &mut app, |ctx, a| {
-        a.play(ctx, crate::player::Place::Over, false);
+        a.play(ctx, crate::modes::player::Place::Over, false);
         let frame = a.session.selection.ids()[0];
-        let sharing = crate::phone::Sharing::start_with(
+        let sharing = crate::modes::phone::Sharing::start_with(
             ctx,
             &a.session.doc,
             mastik_export::prototype::Opening::Frame(frame),

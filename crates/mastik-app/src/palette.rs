@@ -805,12 +805,12 @@ impl MastikApp {
         }
         let mut contrast = Cmd::verb(Item::CheckContrast, None);
         if self.doc_now.contrast.is_some() {
-            contrast.label = crate::contrast::STOP_CONTRAST.into();
+            contrast.label = crate::modes::contrast::STOP_CONTRAST.into();
         }
         push(&mut out, contrast);
         let mut vision = Cmd::verb(Item::SimulateVision, None);
         if self.doc_now.vision.is_some() {
-            vision.label = crate::vision::STOP_VISION.into();
+            vision.label = crate::modes::vision::STOP_VISION.into();
         }
         push(&mut out, vision);
         push(&mut out, Cmd::verb(Item::Navigate, None));

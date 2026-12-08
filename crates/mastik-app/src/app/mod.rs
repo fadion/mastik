@@ -12,12 +12,12 @@ pub(crate) use crate::import::picture::{
     ImageRefusal, LoadedImage, content_hash, image_format_of, read_picture, rgba_to_png,
 };
 use crate::input::{self, Action, Mode, Same, ViewSwitch};
+use crate::modes::vision::ConditionWords;
 use crate::panels::{ImageCard, PaintSlot};
 use crate::session::{EditorSession, StatusKind};
 use crate::theme::{self, color, icon};
 use crate::tools::Tool;
 use crate::ui::{EdgeDwell, IconButton, icon_button_as, panel_frame};
-use crate::vision::ConditionWords;
 use eframe::egui;
 use mastik_core::kurbo::{Point, Rect, Vec2};
 use mastik_core::{
@@ -290,7 +290,7 @@ pub(crate) struct InFlight {
     /// began, likewise.
     pub(crate) retouch_scrub: Option<(f32, f32)>,
     /// The vision bar's condition and its severity as it was when the slider was
-    /// pressed, likewise (`crate::vision`).
+    /// pressed, likewise (`crate::modes::vision`).
     pub(crate) vision_scrub: Option<(mastik_render::vision::Condition, f32)>,
     /// A Fill or Stroke row being dragged up or down its list.
     pub(crate) paint_drag: Option<crate::panels::PaintDrag>,
@@ -863,9 +863,9 @@ pub struct MastikApp {
     window_focused: bool,
     /// A presentation in progress (`modes/present.rs`). While it is, `ui` draws nothing
     /// but the frame and reads no key but its own.
-    pub(crate) presenting: Option<crate::present::Presenting>,
+    pub(crate) presenting: Option<crate::modes::present::Presenting>,
     /// A prototype being played (`modes/player.rs`), wherever it shows.
-    pub(crate) playing: Option<Box<crate::player::Playing>>,
+    pub(crate) playing: Option<Box<crate::modes::player::Playing>>,
     /// In-progress annotation edit in the identity card; commits once, on defocus.
     pub(crate) annotation_edit: Option<crate::ui::Draft<NodeId>>,
     /// System and web fonts, loaded into core on demand.
@@ -2122,11 +2122,11 @@ impl MastikApp {
             Action::ExportAll => self.export_all(crate::panels::ExportAll::Asking),
             // Present mode and *Play* are one act: with a flow to play, present
             // mode is the player filling the window.
-            Action::Present => match crate::player::has_flows(&self.session.doc) {
-                true => self.play(ctx, crate::player::Place::Fullscreen, true),
+            Action::Present => match crate::modes::player::has_flows(&self.session.doc) {
+                true => self.play(ctx, crate::modes::player::Place::Fullscreen, true),
                 false => self.start_presenting(ctx),
             },
-            Action::Play => self.play(ctx, crate::player::Place::Over, false),
+            Action::Play => self.play(ctx, crate::modes::player::Place::Over, false),
             Action::CheckContrast => self.toggle_contrast(),
             Action::SimulateVision => self.toggle_vision(),
             Action::ExportCode(target) => self.export_code(target),
@@ -9231,7 +9231,10 @@ mod library_wiring_tests {
     #[test]
     fn the_tools_menu_is_sized_for_its_stop_labels() {
         let rows = super::ToolsRow::measured();
-        for stop in [crate::contrast::STOP_CONTRAST, crate::vision::STOP_VISION] {
+        for stop in [
+            crate::modes::contrast::STOP_CONTRAST,
+            crate::modes::vision::STOP_VISION,
+        ] {
             assert!(rows.iter().any(|(l, _)| *l == stop), "{stop} is measured");
         }
     }
@@ -9340,7 +9343,7 @@ mod library_wiring_tests {
         frame(&mut app, Vec::new());
         let shapes = frame(&mut app, Vec::new());
         assert!(
-            text(&shapes, crate::contrast::STOP_CONTRAST).is_some(),
+            text(&shapes, crate::modes::contrast::STOP_CONTRAST).is_some(),
             "the row says it stops the check"
         );
     }

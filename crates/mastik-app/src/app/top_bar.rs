@@ -42,8 +42,8 @@ impl ToolsRow {
             .iter()
             .map(|r| (r.label(), r.accel()))
             .chain([
-                (crate::contrast::STOP_CONTRAST, None),
-                (crate::vision::STOP_VISION, None),
+                (crate::modes::contrast::STOP_CONTRAST, None),
+                (crate::modes::vision::STOP_VISION, None),
                 // The size it would free sits in the chord's slot.
                 (ToolsRow::RemoveUnusedImages.label(), Some("999.9 MB")),
                 // The document's coverage sits there too.
@@ -658,10 +658,10 @@ impl MastikApp {
             // A check that is on is named by what the click does, as the palette names it.
             let label = match row {
                 ToolsRow::CheckContrast if self.doc_now.contrast.is_some() => {
-                    crate::contrast::STOP_CONTRAST
+                    crate::modes::contrast::STOP_CONTRAST
                 }
                 ToolsRow::SimulateVision if self.doc_now.vision.is_some() => {
-                    crate::vision::STOP_VISION
+                    crate::modes::vision::STOP_VISION
                 }
                 _ => row.label(),
             };

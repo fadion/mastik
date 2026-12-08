@@ -15,7 +15,7 @@
 //! `dirs::config_dir()/mastik`.
 
 use crate::input::NudgeStep;
-use crate::vision::ConditionWords;
+use crate::modes::vision::ConditionWords;
 use mastik_core::ExportSpec;
 use mastik_core::peniko::Color;
 use serde::{Deserialize, Serialize};
@@ -150,7 +150,7 @@ impl Default for ViewPrefs {
     }
 }
 
-/// The contrast check's level menu, as last set (`crate::contrast`). The mode
+/// The contrast check's level menu, as last set (`crate::modes::contrast`). The mode
 /// itself is view state and never stored.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -226,7 +226,7 @@ impl Default for SizePreviewPrefs {
 }
 
 /// The vision simulation's condition as last chosen and each condition's own
-/// severity (`crate::vision`). The mode itself is view state and never stored.
+/// severity (`crate::modes::vision`). The mode itself is view state and never stored.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(from = "VisionStored")]
 pub struct VisionPrefs {

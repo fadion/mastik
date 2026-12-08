@@ -107,7 +107,7 @@ pub(crate) fn player_folders(
 pub(crate) fn player_build(doc: &mastik_core::Document) -> Result<(Vec<u8>, String), String> {
     const WASM: &str = "mastik_web_bg.wasm";
     const GLUE: &str = "mastik_web.js";
-    let scripts = !crate::player::scripts_played(doc).is_empty();
+    let scripts = !crate::modes::player::scripts_played(doc).is_empty();
     let mut dirs: Vec<std::path::PathBuf> = Vec::new();
     if let Some(dir) = std::env::var_os("MASTIK_PLAYER_DIR") {
         dirs.push(dir.into());

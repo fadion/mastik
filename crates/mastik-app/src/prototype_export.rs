@@ -220,7 +220,7 @@ fn size_meter(ui: &mut egui::Ui, b: &Breakdown) {
 }
 
 /// A take's row words: what played and when, then its length and clicks.
-pub(crate) fn take_words(t: &crate::player::TakeRec) -> (String, String) {
+pub(crate) fn take_words(t: &crate::modes::player::TakeRec) -> (String, String) {
     let when = format!("{}, {}", t.name(), crate::library::clock::time_label(t.at));
     let clicks = match t.clicks() {
         1 => "1 click".to_string(),
@@ -228,7 +228,7 @@ pub(crate) fn take_words(t: &crate::player::TakeRec) -> (String, String) {
     };
     (
         when,
-        format!("{} · {clicks}", crate::player::clock(t.take.length)),
+        format!("{} · {clicks}", crate::modes::player::clock(t.take.length)),
     )
 }
 
@@ -285,7 +285,7 @@ impl MastikApp {
             Item::Play => self.play_at(
                 ctx,
                 mastik_play::Start::Flow(flow),
-                crate::player::Place::Over,
+                crate::modes::player::Place::Over,
                 false,
             ),
             Item::ExportPrototype => {
@@ -321,7 +321,7 @@ impl MastikApp {
         if card.output == Output::Html && !all.is_empty() {
             self.measure_export(ctx, &mut card, revision);
         }
-        let takes: Vec<crate::player::TakeRec> = self.front_takes().to_vec();
+        let takes: Vec<crate::modes::player::TakeRec> = self.front_takes().to_vec();
         if card.output == Output::Video
             && let Some(t) = takes.get(card.video.take)
         {
@@ -653,7 +653,7 @@ impl MastikApp {
         &mut self,
         ctx: &egui::Context,
         card: &mut ExportCard,
-        t: &crate::player::TakeRec,
+        t: &crate::modes::player::TakeRec,
     ) {
         if card
             .screen
@@ -758,7 +758,7 @@ impl MastikApp {
 fn video_body(
     ui: &mut egui::Ui,
     card: &mut ExportCard,
-    takes: &[crate::player::TakeRec],
+    takes: &[crate::modes::player::TakeRec],
     note: &mut String,
     why_not: &mut Option<String>,
 ) {

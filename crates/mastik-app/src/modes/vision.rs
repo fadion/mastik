@@ -14,7 +14,7 @@ use mastik_core::kurbo::Rect;
 use mastik_render::vision::{Condition, Effect, MIN_SEVERITY};
 
 use crate::app::MastikApp;
-use crate::contrast::top_level;
+use crate::modes::contrast::top_level;
 use crate::theme::{self, color, icon};
 use crate::ui::canvas_bar::{BAR_H, bar_frame, bar_scope_button, cell, separator};
 

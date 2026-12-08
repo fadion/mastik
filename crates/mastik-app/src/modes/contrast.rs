@@ -298,7 +298,7 @@ impl MastikApp {
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(id, _)| id)
             .or_else(|| {
-                crate::present::reading_order(frames.clone())
+                crate::modes::present::reading_order(frames.clone())
                     .first()
                     .copied()
             })
@@ -1286,7 +1286,7 @@ pub(crate) fn subjects_in_scope(
         .iter()
         .map(|(t, _)| (*t, res.world_bounds(*t).unwrap_or_default()))
         .collect();
-    crate::present::reading_order(tops)
+    crate::modes::present::reading_order(tops)
         .into_iter()
         .flat_map(|t| {
             let members = groups
@@ -1294,7 +1294,7 @@ pub(crate) fn subjects_in_scope(
                 .find(|(g, _)| *g == t)
                 .map(|(_, m)| m.clone())
                 .unwrap_or_default();
-            crate::present::reading_order(members)
+            crate::modes::present::reading_order(members)
         })
         .collect()
 }

@@ -28,11 +28,14 @@ impl MastikApp {
             }
             // `dispatch` plays a flow when the document has one, from any page,
             // and presents the page's frames when it has none.
-            Item::Present => (!crate::player::has_flows(doc) && self.presentable().is_empty())
-                .then_some(crate::present::NO_FRAMES),
-            Item::Play => crate::player::start_for(doc, self.session.page, self.selected_frame())
-                .is_none()
-                .then_some(crate::player::NO_FRAMES_TO_PLAY),
+            Item::Present => (!crate::modes::player::has_flows(doc)
+                && self.presentable().is_empty())
+            .then_some(crate::modes::present::NO_FRAMES),
+            Item::Play => {
+                crate::modes::player::start_for(doc, self.session.page, self.selected_frame())
+                    .is_none()
+                    .then_some(crate::modes::player::NO_FRAMES_TO_PLAY)
+            }
             _ => None,
         }
     }

@@ -304,7 +304,7 @@ pub struct CanvasRenderer {
     frame: u64,
     /// The frame and the simulation `seen` holds, so a repaint that changed
     /// neither (a caret blink, a hover) does not run the pass again.
-    seen_from: Option<(u64, crate::vision::Seen)>,
+    seen_from: Option<(u64, crate::modes::vision::Seen)>,
     /// How many times `Self::seen_through` has run the pass, or would have
     /// headless.
     #[cfg(test)]
@@ -629,7 +629,7 @@ impl CanvasRenderer {
     pub(crate) fn seen_through(
         &mut self,
         drawn: egui::TextureId,
-        vision: Option<crate::vision::Seen>,
+        vision: Option<crate::modes::vision::Seen>,
     ) -> egui::TextureId {
         let Some(seen_as) = vision else {
             self.seen_from = None;
@@ -1521,12 +1521,12 @@ mod redraw_tests {
             zoom: 1.0,
         };
         let px = (400, 300);
-        let blur = crate::vision::Seen {
+        let blur = crate::modes::vision::Seen {
             effect: mastik_render::vision::Effect::Blur { sigma: 1.0 },
             scale: 1.0,
             region: [0, 0, 400, 300],
         };
-        let stronger = crate::vision::Seen {
+        let stronger = crate::modes::vision::Seen {
             effect: mastik_render::vision::Effect::Blur { sigma: 2.0 },
             ..blur
         };

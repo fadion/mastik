@@ -230,7 +230,7 @@ impl Sharing {
         });
         (self.wasm, self.glue, self.fonts) = (wasm.into(), glue.into(), fonts);
         self.building = None;
-        self.scripts = !crate::player::scripts_played(doc).is_empty();
+        self.scripts = !crate::modes::player::scripts_played(doc).is_empty();
         self.stale_page = false;
         self.started = Some(Instant::now());
         Ok(share)
@@ -279,7 +279,7 @@ impl Sharing {
             return;
         }
         self.owed = None;
-        if !self.scripts && !crate::player::scripts_played(doc).is_empty() {
+        if !self.scripts && !crate::modes::player::scripts_played(doc).is_empty() {
             // Looked up once: a scripts player that isn't built falls back to
             // the plain one, which is no reason for a new page.
             self.scripts = true;
@@ -954,7 +954,7 @@ mod tests {
         ]))
         .expect("a script run on click");
         assert!(
-            !crate::player::scripts_played(&doc).is_empty(),
+            !crate::modes::player::scripts_played(&doc).is_empty(),
             "fixture: the script is run"
         );
         s.changed(10.0);

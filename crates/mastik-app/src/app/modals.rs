@@ -13,7 +13,7 @@ pub(crate) struct Modals {
     /// The Settings modal's staged edits (`crate::settings`); `Some` is the modal open.
     pub(crate) settings: Option<crate::settings::Settings>,
     /// Play asked for, held while its scripts are shown first.
-    pub(crate) play_disclosure: Option<crate::player::Owed>,
+    pub(crate) play_disclosure: Option<crate::modes::player::Owed>,
     /// The prototype's export card, while open (`prototype_export.rs`).
     pub(crate) proto_export: Option<crate::prototype_export::ExportCard>,
     /// Set when the window manager asked to close and there are unsaved edits.

@@ -75,10 +75,10 @@ pub(crate) struct DocTransient {
     pub(crate) kit_return: Option<(std::path::PathBuf, String)>,
     /// *Tools ▸ Check contrast*, while it is on (`modes/contrast.rs`). View state: a
     /// document opens with it off.
-    pub(crate) contrast: Option<crate::contrast::Contrast>,
+    pub(crate) contrast: Option<crate::modes::contrast::Contrast>,
     /// *Tools ▸ Simulate vision*, while it is on (`modes/vision.rs`). View
     /// state, as the contrast check is.
-    pub(crate) vision: Option<crate::vision::Vision>,
+    pub(crate) vision: Option<crate::modes::vision::Vision>,
 }
 
 #[cfg(test)]

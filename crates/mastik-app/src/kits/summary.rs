@@ -679,7 +679,7 @@ mod tests {
         let words = |b| crate::panels::binding::bool_word(b).to_string();
         for b in [true, false] {
             assert_eq!(value_text(&Value::Boolean(b)), Some(words(b)), "kit review");
-            let card = crate::player::value_words(&Value::Boolean(b));
+            let card = crate::modes::player::value_words(&Value::Boolean(b));
             assert_eq!(card, words(b), "state card");
         }
         assert_eq!(words(true), "True");

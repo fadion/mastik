@@ -198,7 +198,7 @@ pub(crate) struct Playing {
     /// for the bar's size readout.
     resized_at: Option<f64>,
     /// *Play on a phone*, while asked for: it stops with the player.
-    pub(crate) sharing: Option<crate::phone::Sharing>,
+    pub(crate) sharing: Option<crate::modes::phone::Sharing>,
     /// egui's clock when the pointer last moved over a player filling a screen,
     /// for its floating bar.
     stirred_at: f64,
@@ -243,7 +243,7 @@ pub(crate) fn start_for(doc: &Document, page: NodeId, frame: Option<NodeId>) -> 
             .filter_map(|id| Some((*id, doc_bounds(doc, *id)?)))
             .collect()
     });
-    if let Some(f) = crate::present::reading_order(frames).first() {
+    if let Some(f) = crate::modes::present::reading_order(frames).first() {
         return Some(Start::Frame(*f));
     }
     doc.pages().iter().find_map(|p| first_flow(p.id))
@@ -1117,7 +1117,7 @@ fn state_rows(ui: &mut egui::Ui, p: &mut Playing) {
             _ => {
                 ui::label_row(ui, &row.name, ink, |ui| {
                     ui.label(
-                        egui::RichText::new(crate::player::value_words(&row.value))
+                        egui::RichText::new(crate::modes::player::value_words(&row.value))
                             .size(ui::SMALL_PT)
                             .color(theme::text::muted()),
                     );
@@ -1832,9 +1832,9 @@ impl crate::app::MastikApp {
                 |ui| match p.sharing.as_ref().filter(|s| s.open) {
                     Some(s) => {
                         card_act = s.card(ui, p.player.document()).map(|a| match a {
-                            crate::phone::CardAct::Retry => BarAct::ShareRetry,
-                            crate::phone::CardAct::Stop => BarAct::ShareStop,
-                            crate::phone::CardAct::Copied => BarAct::ShareCopied,
+                            crate::modes::phone::CardAct::Retry => BarAct::ShareRetry,
+                            crate::modes::phone::CardAct::Stop => BarAct::ShareStop,
+                            crate::modes::phone::CardAct::Copied => BarAct::ShareCopied,
                         });
                     }
                     None => {
@@ -2058,7 +2058,8 @@ impl crate::app::MastikApp {
                     (BarAct::ShareRetry, Some(s)) => s.retry(ctx, doc),
                     (_, Some(s)) => s.open = !s.open,
                     (_, None) => {
-                        p.sharing = Some(crate::phone::Sharing::start(ctx, doc, p.opening()));
+                        p.sharing =
+                            Some(crate::modes::phone::Sharing::start(ctx, doc, p.opening()));
                     }
                 }
                 if p.sharing.as_ref().is_some_and(|s| s.open) {
@@ -3062,7 +3063,7 @@ mod tests {
         whole_frame(&ctx, &mut app, Vec::new());
         let p = app.playing.as_mut().expect("playing");
         let opening = p.opening();
-        p.sharing = Some(crate::phone::Sharing::start_with(
+        p.sharing = Some(crate::modes::phone::Sharing::start_with(
             &ctx,
             &app.session.doc,
             opening,

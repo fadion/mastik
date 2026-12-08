@@ -257,14 +257,14 @@ impl MastikApp {
             && self
                 .playing
                 .as_ref()
-                .is_some_and(|p| p.place == crate::player::Place::Fullscreen)
+                .is_some_and(|p| p.place == crate::modes::player::Place::Fullscreen)
         {
-            self.place_player(ctx, crate::player::Place::Over);
+            self.place_player(ctx, crate::modes::player::Place::Over);
         }
         if self
             .playing
             .as_ref()
-            .is_some_and(|p| p.place == crate::player::Place::Fullscreen)
+            .is_some_and(|p| p.place == crate::modes::player::Place::Fullscreen)
         {
             self.rail.flyout = None;
             self.disk_results();
