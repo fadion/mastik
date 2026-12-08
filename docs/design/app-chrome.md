@@ -261,7 +261,7 @@ mastik-app/src/
 ├─ kits/            kit chrome: the kit menu and tag, the library's kit index, the insert picker, publish and updates (kits.md)
 ├─ assets/          the assets browser: icon sets (sets.rs), photo services (photos.rs), the workers and cache (mod.rs), the panel and inserts (panel.rs) (app-canvas-chrome.md)
 ├─ keychain.rs      the system secret store: the Figma token, the photo services' keys
-├─ canvas.rs        CanvasRenderer (wgpu texture, the eyedropper's readback, the simulation's `seen` texture) + canvas interaction and overlays
+├─ canvas/          canvas interaction and overlays (mod.rs); render.rs CanvasRenderer (wgpu texture, the eyedropper's readback, the simulation's `seen` texture); pen.rs the pen gesture; crop.rs image editing's crop; pivot.rs the transform origin; frame_labels.rs frame name tags
 ├─ cursor.rs        the canvas cursors, drawn and rasterized (tools.md)
 ├─ eyedropper.rs    the eyedropper: arming, the frozen window, the pending pick, the write, the loupe (§9.4)
 ├─ gradient.rs      the edited gradient's canvas handles: marks, press, click, right-click, drag, drawing (§9.4)
@@ -315,7 +315,7 @@ mastik-app/src/
 └─ theme.rs         Nocturne tokens, dark and light palettes, as egui Style/Visuals/fonts
 ```
 
-`EditorSession` holds no GPU state on purpose: it is unit-testable without a device, `mastik serve` (§8.2) needs the same state without a window, and §8.3's op queue plugs in there. `canvas.rs` borrows `session.render_inputs()` and owns everything device-shaped.
+`EditorSession` holds no GPU state on purpose: it is unit-testable without a device, `mastik serve` (§8.2) needs the same state without a window, and §8.3's op queue plugs in there. `canvas/` borrows `session.render_inputs()` and owns everything device-shaped.
 
 ### Panels and the inspector
 

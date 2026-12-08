@@ -302,7 +302,7 @@ const SLICE_BOX: &str = "A slice exports its whole box";
 /// What a vector export could not say exactly, as a clause to hang off a message —
 /// `None` when the file is the document (§15 D780).
 ///
-/// The same two-clause shape as the SVG paste message in `canvas.rs`, sorted because
+/// The same two-clause shape as the SVG paste message in `canvas/mod.rs`, sorted because
 /// the order features are met is an accident of the document. Two clauses, not one:
 /// *approximated* means the drawing differs, *round-trip* means the drawing is right
 /// but re-opening the file gives a different document. A PDF has only the first.

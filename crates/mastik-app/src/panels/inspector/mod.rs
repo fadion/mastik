@@ -10653,7 +10653,7 @@ fn line_end_for_length(start: Point, end: Point, length: f64) -> Option<Point> {
     (current > 1e-9 && length.is_finite() && length > 0.0).then(|| start + v * (length / current))
 }
 
-// The transform origin's numbers live in `canvas.rs`, beside the marker they read.
+// The transform origin's numbers live in `canvas/pivot.rs`, beside the marker they read.
 mod stroke_specimen;
 /// The card row's position cells, left to right, with their tooltips: the band
 /// inside the outline, across it, outside it.
@@ -14251,7 +14251,7 @@ mod frame_fill_tests {
     }
 }
 
-// The origin row's tests live in `canvas.rs` (`origin_field_tests`, `origin_pill_tests`).
+// The origin row's tests live in `canvas/pivot.rs` (`origin_field_tests`, `origin_pill_tests`).
 
 #[cfg(test)]
 mod scale_row_tests {

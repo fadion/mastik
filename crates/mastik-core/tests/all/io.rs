@@ -2604,7 +2604,7 @@ fn a_mask_on_a_frame_does_not_survive_being_loaded() {
 ///
 /// 🚨 **Dropping the loader's normalization would be a live bug**, on the premise
 /// that *"the readers keep asking the kind"*. They do not. `scene`'s and
-/// `canvas.rs`'s `bounds_cover_subtree` are `node.children().is_empty() ||
+/// `canvas/mod.rs`'s `bounds_cover_subtree` are `node.children().is_empty() ||
 /// node.clip() || matches!(kind, Group | Root | Boolean)` — **not** kind-gated on
 /// the `clip` term — so a group arriving with the flag live would have its
 /// children culled against its own bounds. `menu.rs`'s `clips:` row is the same

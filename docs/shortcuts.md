@@ -451,7 +451,7 @@ the centre · `Alt` **draw** about the press point · `Ctrl`+side-drag skew · `
 skew snap · `Ctrl`+click deep select · `Alt`+`Shift`+click key layer · `Ctrl`/`Alt`+wheel zoom (a mouse's
 plain and `Ctrl`/`Alt` wheel swap under Settings' *Zoom with the scroll wheel*, and its zoom turns
 around under *Invert zoom direction*) · trackpad or touchscreen pinch zoom (a touchscreen pinch also pans the canvas) · `Shift`+wheel horizontal scroll · `Shift` pen constrain · `Ctrl` pen/node curvature · `Alt` hover
-measure (`measure.rs`; the overlay is in `canvas.rs`) · middle-mouse pan in **both** modes (Space
+measure (`measure.rs`; the overlay is in `canvas/mod.rs`) · middle-mouse pan in **both** modes (Space
 is not the alias in a text session, where it is a character) · right-button drag pan in both modes
 under Settings' *Right-click to pan* (a right-click still opens the menu) · `Alt`+click eyedropper onto the
 top stroke · `Shift`+click eyedropper stays armed · `Ctrl`+click eyedropper takes the raw pixel,

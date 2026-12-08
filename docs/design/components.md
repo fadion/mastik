@@ -3,7 +3,7 @@
 Main components, instances as linked copies, overrides found by comparison, structural and field
 propagation, resets, variants and component properties, instance swap, nested properties, and the
 chrome that shows them. Code: `mastik-core/src/{component,propagate,reset,variant,swap,item}.rs`,
-`mastik-app`'s `panels/{component,variants}.rs`, `canvas.rs`, `layers`.
+`mastik-app`'s `panels/{component,variants}.rs`, `canvas/`, `layers`.
 
 ## 5.3d Components and overrides
 

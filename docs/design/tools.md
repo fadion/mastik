@@ -417,7 +417,7 @@ chrome hides, and the box handles, a lone line's ends and the rail handle do not
 
 **The same mode for a mesh**: `MastikApp::edited_mesh` answers on the gradient's terms when the
 picker shows the Mesh face for a `Fill(i)` or `Stroke(i)`, and `gradient_handles_up` counts it. Its
-hooks sit beside the gradient's in `canvas.rs` (claim, press, click, right-click, cursor, draw), with
+hooks sit beside the gradient's in `canvas/mod.rs` (claim, press, click, right-click, cursor, draw), with
 `Drag::Mesh` and `Drag::MeshPick` of its own. Which points are picked is picker state
 (`Picker::mesh_points`, `app-dataflow.md`, *The Mesh face*).
 
@@ -661,7 +661,7 @@ is armed over a layer or a set, sharing `badge_placement`; a shape being drawn t
 - **Degenerate axes** (no extent) are dimmed with a reason, per axis. A lone line is offered the fields.
 - **Scrubbing** a layer's goes through `EditorSession`'s `pivot_preview` field and the valve, because the overrides cannot carry a pivot. A set's edit places the session's origin as it is typed or scrubbed, with no valve and no preview.
 - **Widgets.** The first live egui widgets on the canvas: `ui::badge_field` is the badge pill with `value_field`'s plumbing (`Scrub`, `expr::eval`). They stay upright.
-- **Shielding.** Their own `egui::Area` shields the canvas beneath (§15 D252, pinned by the `overlay_claim` test module in `canvas.rs`); `wheel_input` names their layer through `origin_fields_layer`, keyed on the selection's ids, and takes the wheel back.
+- **Shielding.** Their own `egui::Area` shields the canvas beneath (§15 D252, pinned by the `overlay_claim` test module in `canvas/mod.rs`); `wheel_input` names their layer through `origin_fields_layer`, keyed on the selection's ids, and takes the wheel back.
 
 **What reads the pivot.** `Handles::pivot` is the node's origin for one selection, the set's placed
 origin or box centre for several.

@@ -6,7 +6,7 @@
 //! can run it without a window, and MCP handlers (§8.3) can submit transactions
 //! through [`EditorSession::commit`], the path the UI uses.
 //!
-//! Rendering lives in `canvas.rs`, which borrows `render_inputs()`.
+//! Rendering lives in `canvas/render.rs`, which borrows `render_inputs()`.
 
 use crate::view::Camera;
 use mastik_core::Brush;
