@@ -1416,7 +1416,7 @@ impl MastikApp {
         if !panning_armed
             && matches!(self.drag, Drag::None)
             && self.pen.as_ref().is_none_or(|p| !p.shaping)
-            && self.pencil.is_none()
+            && self.doc_now.pencil.is_none()
             && self
                 .mirror_grip(
                     ui.ctx()
@@ -1454,14 +1454,14 @@ impl MastikApp {
         // A stroke in flight keeps the pencil's input under Space too, or its
         // release would go unseen and the trail follow the hover.
         if self.tool == Tool::Pencil
-            && (self.pencil.is_some() || !panning_armed && !matches!(self.drag, Drag::Pan))
+            && (self.doc_now.pencil.is_some() || !panning_armed && !matches!(self.drag, Drag::Pan))
         {
             self.pencil_input(ui, resp, rect, ppp);
             return;
         }
         // The shape builder's drag, routed the same way.
         if self.tool == Tool::ShapeBuilder
-            && (self.builder.is_some() || !panning_armed && !matches!(self.drag, Drag::Pan))
+            && (self.doc_now.builder.is_some() || !panning_armed && !matches!(self.drag, Drag::Pan))
         {
             self.builder_input(ui, resp, rect, ppp);
             return;
@@ -8197,7 +8197,7 @@ mod tool_switch_drops_the_drag_tests {
              chrome that has already come back"
         );
         assert!(
-            app.alt_clone.is_none(),
+            app.doc_now.alt_clone.is_none(),
             "nor the copy an Alt-drag was carrying: finish_drag clears that on its \
              no-pointer arm and at the end of Drag::Move, and a Drag::None with a \
              pointer position reaches neither, so a stale one is what the next \

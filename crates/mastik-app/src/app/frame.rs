@@ -826,10 +826,13 @@ mod context_menu_rule_tests {
                 vec![egui::Event::PointerMoved(empty.lerp(over_g1, t))],
             );
         }
-        assert!(app.pencil.is_some(), "fixture: a stroke is in flight");
+        assert!(
+            app.doc_now.pencil.is_some(),
+            "fixture: a stroke is in flight"
+        );
         whole_frame(&ctx, &mut app, vec![secondary(over_g1, true)]);
         whole_frame(&ctx, &mut app, vec![secondary(over_g1, false)]);
-        assert!(app.pencil.is_none(), "the stroke was dropped");
+        assert!(app.doc_now.pencil.is_none(), "the stroke was dropped");
         assert!(
             app.context_menu.is_none(),
             "the dropping click opens no menu"

@@ -398,6 +398,7 @@ impl MastikApp {
     /// [`EditorSession::display_node`]: crate::session::EditorSession::display_node
     pub(crate) fn shown_guide(&self, guide: &Guide) -> Guide {
         let mut out = self
+            .doc_now
             .guide_previews
             .iter()
             .find(|g| g.id == guide.id)

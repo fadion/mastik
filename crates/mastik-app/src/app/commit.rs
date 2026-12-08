@@ -144,8 +144,8 @@ impl MastikApp {
             self.preview_backdrop(&tx);
             self.preview_var_cell(&tx);
         } else if was_engaged {
-            self.guide_previews.clear();
-            self.var_cell_preview = None;
+            self.doc_now.guide_previews.clear();
+            self.doc_now.var_cell_preview = None;
             self.in_flight.grid_paint = None;
             self.in_flight.backdrop_paint = None;
             // `Escape` abandons the edit (egui does not revert a `DragValue` on it).
@@ -173,6 +173,7 @@ impl MastikApp {
             };
             // Build on the pending guide so several ops in one transaction compose.
             let pending = self
+                .doc_now
                 .guide_previews
                 .iter()
                 .find(|g| g.id == id)
@@ -190,15 +191,15 @@ impl MastikApp {
                 }
                 _ => {}
             }
-            match self.guide_previews.iter_mut().find(|g| g.id == id) {
+            match self.doc_now.guide_previews.iter_mut().find(|g| g.id == id) {
                 Some(slot) => *slot = guide,
-                None => self.guide_previews.push(guide),
+                None => self.doc_now.guide_previews.push(guide),
             }
         }
     }
 
     /// The variables-table half of [`EditorSession::set_preview`]: a picker drag's colour
-    /// for a variable's cell, held in [`Self::var_cell_preview`]; the canvas keeps the
+    /// for a variable's cell, held in [`DocTransient::var_cell_preview`]; the canvas keeps the
     /// committed colour until release.
     ///
     /// [`EditorSession::set_preview`]: crate::session::EditorSession::set_preview
@@ -210,7 +211,7 @@ impl MastikApp {
                 cell: mastik_core::Cell::Color(c),
             } = op
             {
-                self.var_cell_preview = Some((*id, *mode, *c));
+                self.doc_now.var_cell_preview = Some((*id, *mode, *c));
             }
         }
     }

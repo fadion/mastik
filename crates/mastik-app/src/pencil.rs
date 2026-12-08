@@ -97,7 +97,7 @@ impl MastikApp {
         {
             self.pencil_press(self.to_world(p, rect, ppp));
         }
-        if self.pencil.is_some()
+        if self.doc_now.pencil.is_some()
             && let Some(p) = at
         {
             // Every move the OS reported this frame, not only the last: a fast
@@ -119,7 +119,7 @@ impl MastikApp {
         if extend.is_none() {
             self.pin_mirror_axes(start);
         }
-        self.pencil = Some(PencilStroke {
+        self.doc_now.pencil = Some(PencilStroke {
             parent,
             parent_world,
             samples: vec![start],
@@ -143,7 +143,7 @@ impl MastikApp {
     /// straight from where Shift went down, in eighths of a turn.
     fn pencil_sample(&mut self, world: Point, shift: bool) {
         let ppw = self.points_per_world();
-        let Some(s) = self.pencil.as_ref() else {
+        let Some(s) = self.doc_now.pencil.as_ref() else {
             return;
         };
         let last = s.samples.len() - 1;
@@ -152,7 +152,7 @@ impl MastikApp {
             (false, _) => None,
         };
         let aim = from.map(|f| self.axial_corner(s.samples[f], world));
-        let Some(s) = self.pencil.as_mut() else {
+        let Some(s) = self.doc_now.pencil.as_mut() else {
             return;
         };
         match (s.straight_from, from) {
@@ -181,7 +181,7 @@ impl MastikApp {
     /// Fit the trail and commit it as one step: *Add path* for a new path, *Edit
     /// path* for the grabbed one extended, as the pen names them. The tool stays on and the path is selected.
     pub(crate) fn finish_pencil(&mut self) {
-        let Some(mut stroke) = self.pencil.take() else {
+        let Some(mut stroke) = self.doc_now.pencil.take() else {
             return;
         };
         let ppw = self.points_per_world();
@@ -232,7 +232,7 @@ impl MastikApp {
                         self.session.info(crate::mirror::SAVED_PLAIN);
                     }
                 }
-                self.pencil_last = Some((id, style));
+                self.doc_now.pencil_last = Some((id, style));
                 (id, tx, "Add path")
             }
             Some(mut edit) => {
@@ -264,7 +264,7 @@ impl MastikApp {
     /// width as it stands now, so a width changed on it carries to the next; the
     /// pen's before any. Round caps and joins, as a hand-drawn line has.
     fn pencil_style(&self) -> Stroke {
-        let base = match &self.pencil_last {
+        let base = match &self.doc_now.pencil_last {
             Some((id, kept)) => self
                 .session
                 .doc
@@ -301,7 +301,7 @@ impl MastikApp {
                 egui::Stroke::new(crate::canvas::SNAP_RING_STROKE_PX, color::SELECT),
             );
         };
-        let Some(stroke) = &self.pencil else {
+        let Some(stroke) = &self.doc_now.pencil else {
             if self.tool == Tool::Pencil
                 && let Some(p) = resp.hover_pos()
                 && let Some(end) = self
@@ -435,10 +435,10 @@ mod tests {
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>"#;
         app.start_paste_svg(&ctx, svg.to_string(), None);
         app.settle_imports();
-        assert!(app.pencil.is_some(), "the stroke kept");
+        assert!(app.doc_now.pencil.is_some(), "the stroke kept");
         assert_eq!(app.tool, Tool::Pencil);
         assert!(!app.imports.is_empty(), "the import waits");
-        app.pencil = None;
+        app.doc_now.pencil = None;
         app.poll_imports();
         assert!(app.imports.is_empty(), "and lands after");
     }
@@ -479,7 +479,10 @@ mod tests {
             egui::Shape::Path(p) => p.points.len() > 2 && p.points.iter().any(|q| q.x > image_x),
             _ => false,
         });
-        assert!(app.pencil.is_some(), "the stroke is still in flight");
+        assert!(
+            app.doc_now.pencil.is_some(),
+            "the stroke is still in flight"
+        );
         assert!(drawn, "the image draws");
     }
 
@@ -668,12 +671,12 @@ mod tests {
         let start = at(&app, 50.0);
         canvas_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(start)]);
         canvas_frame(&ctx, &mut app, vec![primary(start, true)]);
-        assert!(app.pencil.is_some(), "fixture: a stroke began");
+        assert!(app.doc_now.pencil.is_some(), "fixture: a stroke began");
         let moves = (1..=4)
             .map(|i| egui::Event::PointerMoved(at(&app, 50.0 + 10.0 * f64::from(i))))
             .collect();
         canvas_frame(&ctx, &mut app, moves);
-        let samples = app.pencil.as_ref().map_or(0, |s| s.samples.len());
+        let samples = app.doc_now.pencil.as_ref().map_or(0, |s| s.samples.len());
         assert!(samples >= 5, "a sample per move: {samples}");
 
         let before = app.session.history.done().len();
@@ -681,7 +684,7 @@ mod tests {
         let end = at(&app, 90.0);
         canvas_frame(&ctx, &mut app, vec![primary(end, false)]);
         canvas_frame(&ctx, &mut app, vec![space(false)]);
-        assert!(app.pencil.is_none(), "committed under Space");
+        assert!(app.doc_now.pencil.is_none(), "committed under Space");
         assert_eq!(app.session.history.done().len(), before + 1);
     }
 

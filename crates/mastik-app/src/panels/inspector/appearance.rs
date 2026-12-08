@@ -858,8 +858,8 @@ impl MastikApp {
             Some(NodeKind::Spiral { .. } | NodeKind::Arc { .. })
         );
         self.appearance_panel(ui, &[id], |app, ui| {
-            let per_corner = app.per_corner_radius.contains(&id);
-            let smoothing = app.corner_smoothing_open.contains(&id);
+            let per_corner = app.doc_now.per_corner_radius.contains(&id);
+            let smoothing = app.doc_now.corner_smoothing_open.contains(&id);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                 // Opacity always; radius and its two toggles on a frame or rect,
@@ -1067,9 +1067,15 @@ impl MastikApp {
     /// field. One disclosure at a time: opening either closes the other.
     pub(crate) fn toggle_corner_disclosure(&mut self, id: NodeId, smoothing: bool) {
         let (this, other) = if smoothing {
-            (&mut self.corner_smoothing_open, &mut self.per_corner_radius)
+            (
+                &mut self.doc_now.corner_smoothing_open,
+                &mut self.doc_now.per_corner_radius,
+            )
         } else {
-            (&mut self.per_corner_radius, &mut self.corner_smoothing_open)
+            (
+                &mut self.doc_now.per_corner_radius,
+                &mut self.doc_now.corner_smoothing_open,
+            )
         };
         if !this.remove(&id) {
             this.insert(id);

@@ -247,9 +247,9 @@ impl MastikApp {
             self.library.local.save();
         }
         self.drag = Drag::None;
-        self.alt_clone = None;
+        self.doc_now.alt_clone = None;
         self.pen = None;
-        self.pencil = None;
+        self.doc_now.pencil = None;
         self.points.clear();
         // The inspector drafts stay: the held pass draws the old card once more,
         // which commits them to their own layer, and a draft not drawn is gone.
@@ -258,7 +258,7 @@ impl MastikApp {
         self.layers.range_anchor = None;
         self.entered_group = None;
         self.picker = None;
-        self.guide_previews.clear();
+        self.doc_now.guide_previews.clear();
         if self.session.take_first_visit() {
             match self.document_bounds() {
                 Some(b) => self.zoom_to(Some(b)),

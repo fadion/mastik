@@ -32,6 +32,7 @@ mod frame;
 mod lifecycle;
 mod state;
 mod status_bar;
+pub(crate) use state::DocTransient;
 mod top_bar;
 mod verbs;
 
@@ -813,8 +814,8 @@ pub struct MastikApp {
     pub(crate) navigate: crate::navigate::Navigate,
     pub(crate) tool: Tool,
     pub(crate) drag: Drag,
-    /// The copy an Alt-drag is carrying, prepared once when Alt went down.
-    pub(crate) alt_clone: Option<crate::canvas::AltClone>,
+    /// What names the document in front and goes when it leaves ([`DocTransient`]).
+    pub(crate) doc_now: DocTransient,
     /// The in-app clipboards and their system-clipboard receipt (`app::clipboard`).
     pub(crate) clipboard: ClipState,
     /// Which of the app's two screens is showing, the library or the editor:
@@ -866,18 +867,8 @@ pub struct MastikApp {
     pub(crate) play_disclosure: Option<crate::player::Owed>,
     /// The prototype's export card, while open (`prototype_export.rs`).
     pub(crate) proto_export: Option<crate::prototype_export::ExportCard>,
-    /// In-progress name edit on a card head; commits once, on defocus.
-    pub(crate) name_edit: Option<crate::ui::Draft<NodeId>>,
-    /// In-progress description edit on a component card; commits once, on defocus.
-    pub(crate) desc_edit: Option<crate::ui::Draft<NodeId>>,
     /// In-progress annotation edit in the identity card; commits once, on defocus.
     pub(crate) annotation_edit: Option<crate::ui::Draft<NodeId>>,
-    /// In-progress documentation link edit on a component card, kept past a
-    /// refused commit.
-    pub(crate) link_edit: Option<crate::ui::Draft<NodeId, mastik_core::LinkRefusal>>,
-    /// In-progress link address edit on the identity card, kept past a refused
-    /// commit.
-    pub(crate) href_edit: Option<crate::ui::Draft<NodeId>>,
     /// System and web fonts, loaded into core on demand.
     pub(crate) fonts: FontService,
     /// The background update check and the staged update it offers a restart for.
@@ -899,17 +890,8 @@ pub struct MastikApp {
     /// `Tool::Node` and only what a canvas press means changes (`canvas::pen_verb`).
     /// Read only through [`Self::pen_scope`], which confines it to the edited path.
     pub(crate) pen_bias: bool,
-    /// The pencil stroke being dragged, or `None`.
-    pub(crate) pencil: Option<crate::pencil::PencilStroke>,
-    /// The last pencil path drawn this session and the stroke it was drawn with,
-    /// which the next one takes (`crate::pencil`).
-    pub(crate) pencil_last: Option<(NodeId, mastik_core::Stroke)>,
-    /// The shape builder's drag in flight, or `None` (`crate::shape_builder`).
-    pub(crate) builder: Option<crate::shape_builder::BuilderDrag>,
     /// The knife's cut while it is drawn (`crate::knife`).
     pub(crate) knife: Option<crate::knife::KnifeDrag>,
-    /// The faces the shape builder last found, and for which selection and revision.
-    pub(crate) builder_cache: Option<crate::shape_builder::Faces>,
     /// Images picked but not yet placed: what a loaded cursor holds (`Tool::Image`).
     /// Placed front-first; the tool hands back to Select when it empties. Already
     /// decoded, so nothing here can fail to place.
@@ -1017,11 +999,6 @@ pub struct MastikApp {
     /// This frame's field resets of each selected linked layer, which a field's own
     /// mark reads its source's value from (`MastikApp::sub_mark`).
     pub(crate) field_overrides: Vec<(NodeId, Vec<Operation>)>,
-    /// Rects whose Appearance panel shows the four per-corner radius fields; view state.
-    pub(crate) per_corner_radius: HashSet<NodeId>,
-    /// Rects whose Appearance panel shows the corner smoothing field; view state. Never
-    /// shares a rect with `per_corner_radius`: opening either closes the other.
-    pub(crate) corner_smoothing_open: HashSet<NodeId>,
     /// The mode the Appearance header's blend menu is previewing, while the
     /// pointer is on one of its rows.
     pub(crate) blend_preview: Option<mastik_core::BlendMode>,
@@ -1050,9 +1027,6 @@ pub struct MastikApp {
     /// A picker the `+` on a Fill or Stroke header asked for, parked until the new row
     /// is laid out; [`Self::paint_row`] claims it next frame with the row's anchor.
     pub(crate) pending_picker: Option<(NodeId, PaintSlot)>,
-    /// A paint row's hex field mid-edit, so a colour can be typed or pasted without
-    /// being reparsed and recommitted on every keystroke.
-    pub(crate) paint_hex: Option<(NodeId, crate::panels::PaintSlot, String)>,
     /// What the Transform card's Scale field shows, as a percentage. A verb with a live
     /// readout, not a property: scale is not stored (`Resize` writes geometry), so the
     /// field applies against the committed box and returns to 100 when the valve closes.
@@ -1125,18 +1099,6 @@ pub struct MastikApp {
     /// The View and Snap menus' persisted switches and the tool rail's slots, as
     /// `prefs.view` keeps them ([`Self::remember_view_switches`]).
     pub(crate) switches: crate::prefs::ViewPrefs,
-    /// The guides being edited from the inspector, as whole guides: the preview half of
-    /// the valve for state the renderer never sees ([`MastikApp::shown_guide`]). A list,
-    /// because an edit reaches every selected guide.
-    pub(crate) guide_previews: Vec<Guide>,
-    /// The colour a picker drag is previewing for a variable's cell, and which cell:
-    /// [`Self::guide_previews`]' twin for the table. Dropped by the picker whenever no
-    /// button is held, so it cannot outlive its gesture.
-    pub(crate) var_cell_preview: Option<(
-        mastik_core::VarId,
-        mastik_core::ModeId,
-        mastik_core::peniko::Color,
-    )>,
     /// Which of the top bar's dropdowns is open, if any; one field so two menus
     /// can never overlap.
     pub(crate) open_menu: TopMenu,
@@ -1147,10 +1109,6 @@ pub struct MastikApp {
     pub(crate) kits: crate::kits::KitUi,
     /// The assets browser's providers: icon sets, photo searches, their pictures.
     pub(crate) assets: crate::assets::Assets,
-    /// Whether the Credits card is open (`panels::credit`).
-    pub(crate) credits_open: bool,
-    /// The floating assets browser, while it is open.
-    pub(crate) asset_panel: Option<crate::assets::panel::Panel>,
     /// The rail's assets button as last drawn, which the panel hangs beside.
     pub(crate) asset_button: egui::Rect,
     /// The assistant: its thread, its session and its panel
@@ -1210,9 +1168,6 @@ pub struct MastikApp {
     /// The styles and variables chrome: the browser, the binding menus, the style
     /// slot cards (`crate::panels::variables`).
     pub(crate) vars: crate::panels::variables::VarUi,
-    /// The document *Go to main in the kit* came from, and its name — the kit's top bar
-    /// links back to it until the user leaves the kit.
-    pub(crate) kit_return: Option<(std::path::PathBuf, String)>,
     /// *Version history…* and the compare's canvases (`versions.rs`).
     pub(crate) versions: crate::versions::VersionsUi,
     /// The one open context menu (`docs/context-menus.md` §0 R4); one slot, so opening
@@ -1274,12 +1229,6 @@ pub struct MastikApp {
     pub(crate) minimap: crate::minimap::Minimap,
     /// The size preview's pin, renders and textures (`size_preview.rs`).
     pub(crate) size_preview: crate::size_preview::SizePreview,
-    /// *Tools ▸ Check contrast*, while it is on (`contrast.rs`). View state: a
-    /// document opens with it off.
-    pub(crate) contrast: Option<crate::contrast::Contrast>,
-    /// *Tools ▸ Simulate vision*, while it is on (`vision.rs`). View
-    /// state, as the contrast check is.
-    pub(crate) vision: Option<crate::vision::Vision>,
     /// The batch rename box, while it is open (`batch_rename.rs`).
     pub(crate) batch_rename: Option<crate::batch_rename::BatchRename>,
     /// The Clean up box, while it is open (`clean_up_box.rs`).
@@ -1754,13 +1703,9 @@ impl MastikApp {
             navigate: Default::default(),
             tool: Tool::Select,
             drag: Drag::None,
-            alt_clone: None,
+            doc_now: DocTransient::default(),
             clipboard: Default::default(),
-            name_edit: None,
-            desc_edit: None,
             annotation_edit: None,
-            link_edit: None,
-            href_edit: None,
             fonts,
             updater: Default::default(),
             spell: crate::spell::Speller::off(),
@@ -1769,11 +1714,7 @@ impl MastikApp {
             font_filter: String::new(),
             pen: None,
             pen_bias: false,
-            pencil: None,
-            pencil_last: None,
-            builder: None,
             knife: None,
-            builder_cache: None,
             pending_images: Vec::new(),
             pending_videos: 0,
             dropper: crate::eyedropper::Dropper::new(),
@@ -1824,15 +1765,11 @@ impl MastikApp {
             caches: crate::panels::DriftCaches::new(),
             card_overrides: Vec::new(),
             field_overrides: Vec::new(),
-            per_corner_radius: HashSet::new(),
-            corner_smoothing_open: HashSet::new(),
             blend_preview: None,
             open_menu: TopMenu::None,
             zoom_entry: None,
             kits: crate::kits::KitUi::new(),
             assets: Default::default(),
-            credits_open: false,
-            asset_panel: None,
             asset_button: egui::Rect::NOTHING,
             assistant: Default::default(),
             assistant_button: egui::Rect::NOTHING,
@@ -1858,7 +1795,6 @@ impl MastikApp {
             egui_ctx: ctx.clone(),
             mcp: None,
             vars: crate::panels::variables::VarUi::new(),
-            kit_return: None,
             versions: Default::default(),
             context_menu: None,
             palette: None,
@@ -1881,8 +1817,6 @@ impl MastikApp {
             poster_hold: None,
             minimap: Default::default(),
             size_preview: Default::default(),
-            contrast: None,
-            vision: None,
             batch_rename: None,
             clean_up: None,
             fill_content: None,
@@ -1917,7 +1851,6 @@ impl MastikApp {
             picker: None,
             key_colour: None,
             pending_picker: None,
-            paint_hex: None,
             scale_pct: 100.0,
             paint_auto_collapsed: HashSet::new(),
             synced_selection: Default::default(),
@@ -1943,8 +1876,6 @@ impl MastikApp {
             multi_transform_drag: None,
             cursors: Cursors::default(),
             switches: view,
-            guide_previews: Vec::new(),
-            var_cell_preview: None,
             // `MastikApp::open_at_launch` overrides it; headless tests start here.
             view: View::Editor,
             library,
@@ -2114,8 +2045,8 @@ impl MastikApp {
         // The row the note names is back where it was, or moved again.
         self.list_row_moved = None;
         self.pen = None;
-        self.pencil = None;
-        self.builder = None;
+        self.doc_now.pencil = None;
+        self.doc_now.builder = None;
         self.close_fix();
         // A picker on a slot a style has just landed on closes, or its next write would
         // cut the style again (unless the style itself is being edited).
@@ -2260,7 +2191,7 @@ impl MastikApp {
             Action::Assistant => self.toggle_assistant(),
             Action::AskAssistant => self.ask_assistant(),
             Action::ScopeAssistant => self.toggle_assistant_scope(),
-            Action::Credits if self.has_credits() => self.credits_open = true,
+            Action::Credits if self.has_credits() => self.doc_now.credits_open = true,
             Action::Credits => {}
             Action::VariablesBrowser => self.toggle_var_browser(),
             Action::ImportTokens => self.import_tokens_action(),
@@ -2730,12 +2661,12 @@ impl MastikApp {
             || self.in_flight.any()
             // A component carried out of the insert picker: its drag is egui's too.
             || self.kits.picker.as_ref().is_some_and(|p| p.dragging())
-            || self.asset_panel.as_ref().is_some_and(|p| p.dragging());
+            || self.doc_now.asset_panel.as_ref().is_some_and(|p| p.dragging());
         // A pencil stroke in flight is dropped and records nothing; so is a shape
         // builder drag, a knife's cut, and a retouch dab being painted. The press
         // that dropped one is spent, so its release opens no menu.
-        if self.pencil.take().is_some()
-            || self.builder.take().is_some()
+        if self.doc_now.pencil.take().is_some()
+            || self.doc_now.builder.take().is_some()
             || self.knife.take().is_some()
             || self.cancel_dab()
         {
@@ -2785,8 +2716,8 @@ impl MastikApp {
             _ => {}
         }
         // Guide and variable-cell previews live outside `RenderOverrides`.
-        self.guide_previews.clear();
-        self.var_cell_preview = None;
+        self.doc_now.guide_previews.clear();
+        self.doc_now.var_cell_preview = None;
         self.layers.drag = None;
         self.pages.cancel_drag();
         self.in_flight.paint_drag = None;
@@ -2798,11 +2729,11 @@ impl MastikApp {
         if let Some(p) = self.kits.picker.as_mut() {
             p.cancel_drag();
         }
-        if let Some(p) = self.asset_panel.as_mut() {
+        if let Some(p) = self.doc_now.asset_panel.as_mut() {
             p.cancel_drag();
         }
         // A stale one would be what the next Alt-drag silently inserts.
-        self.alt_clone = None;
+        self.doc_now.alt_clone = None;
         // Only autopan's own scrolling is undone.
         self.session.camera.center -= std::mem::take(&mut self.autopan_total);
         // Not `clear_preview`, which would also hide a live text session's uncommitted content.
@@ -2945,7 +2876,7 @@ impl MastikApp {
             // The mesh's picked points, above the picker that edits them.
         } else if self.picker.take().is_some() {
         } else if self.kits.picker.take().is_some()
-            || self.asset_panel.take().is_some()
+            || self.doc_now.asset_panel.take().is_some()
             || std::mem::take(&mut self.assistant.open)
         {
             // A rung of its own so one press closes one thing.
@@ -2969,8 +2900,8 @@ impl MastikApp {
             // Its open menu or the name being typed goes first, the card next press.
             self.colour_review.escape();
         } else if self.system_health.take().is_some() {
-        } else if self.credits_open {
-            self.credits_open = false;
+        } else if self.doc_now.credits_open {
+            self.doc_now.credits_open = false;
         } else if self.repeat.open {
             self.close_repeat();
         } else if self.cancel_blend_pick() {
@@ -3142,7 +3073,7 @@ impl MastikApp {
         // Abandons the drag in flight, its Alt copy and its preview — not `clear_preview`,
         // which would take a live text session's content too.
         self.drag = Drag::None;
-        self.alt_clone = None;
+        self.doc_now.alt_clone = None;
         self.session.clear_gesture_preview();
         if tool == Tool::Pen && self.edited_path().is_some() {
             if !self.pen_bias {
@@ -3170,7 +3101,7 @@ impl MastikApp {
         if tool != Tool::Pen {
             self.pen = None;
         }
-        self.pencil = None;
+        self.doc_now.pencil = None;
         // The bias belongs to one edit, so it cannot outlive the tool that holds it.
         self.pen_bias = false;
         if tool != Tool::Node {
@@ -3185,7 +3116,7 @@ impl MastikApp {
         if tool.drags_a_box() {
             self.session.selection.clear();
         }
-        self.builder = None;
+        self.doc_now.builder = None;
         self.knife = None;
         let arming = self.tool != tool;
         self.tool = tool;
@@ -4206,7 +4137,7 @@ impl MastikApp {
     fn follow_private(&mut self, on: bool) {
         crate::private::set(on);
         if on {
-            self.name_edit = None;
+            self.doc_now.name_edit = None;
             self.batch_rename = None;
             self.layers.renaming_layer = None;
             self.layers.filter = None;
@@ -4352,7 +4283,7 @@ impl MastikApp {
                     }
                     // The assets browser's, at the top of the foot; it shares the
                     // picker's place.
-                    let open = self.asset_panel.is_some();
+                    let open = self.doc_now.asset_panel.is_some();
                     let resp = icon_button_as(ui, icon::ASSETS, IconButton::Rail, open, true)
                         .on_hover_text("Assets");
                     self.asset_button = resp.rect;
@@ -6597,7 +6528,7 @@ mod library_wiring_tests {
     }
 
     /// Opening a document drops the per-corner and smoothing disclosures, whose `NodeId`s
-    /// belong to the document being left. flip: remove `self.per_corner_radius.clear()` from `reset_transient_state` →
+    /// belong to the document being left. flip: remove `self.doc_now.per_corner_radius.clear()` from `reset_transient_state` →
     /// fails at the emptiness assertion
     #[test]
     fn opening_a_document_drops_the_previous_ones_corner_disclosures() {
@@ -6606,9 +6537,11 @@ mod library_wiring_tests {
         let mut app = app_at(&ctx, root.clone());
 
         let id = app.session.ids.mint();
-        app.per_corner_radius.insert(id);
-        app.corner_smoothing_open.insert(app.session.ids.mint());
-        assert_eq!(app.per_corner_radius.len(), 1, "fixture");
+        app.doc_now.per_corner_radius.insert(id);
+        app.doc_now
+            .corner_smoothing_open
+            .insert(app.session.ids.mint());
+        assert_eq!(app.doc_now.per_corner_radius.len(), 1, "fixture");
 
         let other = mastik_core::Document::new(app.session.ids.mint());
         let path = root.join("next.mastik");
@@ -6616,14 +6549,14 @@ mod library_wiring_tests {
         app.open_path(&path);
 
         assert!(
-            app.per_corner_radius.is_empty(),
+            app.doc_now.per_corner_radius.is_empty(),
             "the disclosure set still holds {:?} from the document just left",
-            app.per_corner_radius
+            app.doc_now.per_corner_radius
         );
         assert!(
-            app.corner_smoothing_open.is_empty(),
+            app.doc_now.corner_smoothing_open.is_empty(),
             "the smoothing disclosure still holds {:?}",
-            app.corner_smoothing_open
+            app.doc_now.corner_smoothing_open
         );
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -7186,21 +7119,21 @@ mod library_wiring_tests {
         app.watch_disk_at(0.0, true);
         assert!(!theirs(&app), "an open picker holds it off");
         app.picker = None;
-        app.paint_hex = Some((page, crate::panels::PaintSlot::Fill(0), "6D8".into()));
+        app.doc_now.paint_hex = Some((page, crate::panels::PaintSlot::Fill(0), "6D8".into()));
         let field = egui::Id::unique("hex-field");
         ctx.memory_mut(|m| m.request_focus(field));
         app.watch_disk_at(1.0, true);
         assert!(!theirs(&app), "a hex being typed holds it off");
-        assert!(app.paint_hex.is_some(), "the typed hex is kept");
+        assert!(app.doc_now.paint_hex.is_some(), "the typed hex is kept");
         ctx.memory_mut(|m| m.surrender_focus(field));
-        app.kit_return = Some((root.join("doc.mastik"), "Doc".into()));
+        app.doc_now.kit_return = Some((root.join("doc.mastik"), "Doc".into()));
         app.watch_disk_at(2.0, true);
         assert!(
             theirs(&app),
             "a buffer without the keyboard does not hold it off"
         );
         assert_eq!(
-            app.kit_return.as_ref().map(|r| r.1.as_str()),
+            app.doc_now.kit_return.as_ref().map(|r| r.1.as_str()),
             Some("Doc"),
             "the way back stays"
         );
@@ -9472,7 +9405,7 @@ mod library_wiring_tests {
         frame(&mut app, vec![egui::Event::PointerMoved(contrast)]);
         frame(&mut app, vec![press(true)]);
         frame(&mut app, vec![press(false)]);
-        assert!(app.contrast.is_some(), "the pick acts");
+        assert!(app.doc_now.contrast.is_some(), "the pick acts");
         assert_eq!(app.open_menu, TopMenu::None, "and closes the menu");
 
         // On, the row is named by what a click now does, as the palette's is.

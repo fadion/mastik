@@ -1845,11 +1845,17 @@ pub(crate) mod tests {
         );
         assert_eq!(app.session.selection.ids(), &[badge], "its main selected");
         assert_eq!(
-            app.kit_return.as_ref().map(|(p, n)| (p.clone(), n.clone())),
+            app.doc_now
+                .kit_return
+                .as_ref()
+                .map(|(p, n)| (p.clone(), n.clone())),
             Some((consumer_path.clone(), "Landing".to_string()))
         );
         app.open_path(&consumer_path);
-        assert!(app.kit_return.is_none(), "leaving the kit ends the link");
+        assert!(
+            app.doc_now.kit_return.is_none(),
+            "leaving the kit ends the link"
+        );
 
         // Make local.
         let main = app.session.doc.get(inst).unwrap().link().unwrap();

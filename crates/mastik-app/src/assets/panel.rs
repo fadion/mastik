@@ -234,7 +234,7 @@ impl MastikApp {
     /// Open the panel with its search taking the keyboard, or close it. Closes the
     /// insert picker and the styles browser, which share its place.
     pub(crate) fn toggle_assets(&mut self) {
-        self.asset_panel = match self.asset_panel {
+        self.doc_now.asset_panel = match self.doc_now.asset_panel {
             Some(_) => None,
             None => {
                 self.kits.picker = None;
@@ -288,7 +288,7 @@ impl MastikApp {
 
     /// Draw the panel, when it is open, and do what it asked.
     pub(crate) fn assets_ui(&mut self, ctx: &egui::Context) {
-        if self.asset_panel.is_none() {
+        if self.doc_now.asset_panel.is_none() {
             return;
         }
         let prefs = self.prefs.assets.clone();
@@ -400,7 +400,7 @@ impl MastikApp {
             search: None,
         };
 
-        let panel = self.asset_panel.as_mut().expect("checked above");
+        let panel = self.doc_now.asset_panel.as_mut().expect("checked above");
         // The icon results, worked out again only when what they answer changed.
         let hits_key = HitsKey {
             query: panel.query.trim().to_lowercase(),
@@ -494,7 +494,11 @@ impl MastikApp {
 
         // Searches, after the frame: a later page joins the shown one.
         if let Some((q, svc, o)) = search {
-            let page = self.asset_panel.as_ref().map_or(1, |p| p.page.max(1));
+            let page = self
+                .doc_now
+                .asset_panel
+                .as_ref()
+                .map_or(1, |p| p.page.max(1));
             self.assets
                 .search_photos(svc, &q, page, o, self.asset_keys.as_ref());
         }
@@ -505,7 +509,7 @@ impl MastikApp {
 
         // The carried tile follows the pointer; over the canvas the drop adds.
         let canvas = self.canvas_rect;
-        if let Some(p) = self.asset_panel.as_mut() {
+        if let Some(p) = self.doc_now.asset_panel.as_mut() {
             p.rect = Some(rect);
             p.dragging = dragging.clone();
             let resting = hovered.as_ref().filter(|_| dragging.is_none());
@@ -533,12 +537,12 @@ impl MastikApp {
             Some(Act::Tab(photos)) => {
                 self.prefs.assets.photos_tab = photos;
                 self.assets.prefs_dirty = true;
-                if let Some(p) = self.asset_panel.as_mut() {
+                if let Some(p) = self.doc_now.asset_panel.as_mut() {
                     p.focus = true;
                 }
             }
             Some(Act::Settings) => {
-                self.asset_panel = None;
+                self.doc_now.asset_panel = None;
                 self.toggle_settings(ctx, Some(crate::settings::SettingsTab::Assets));
             }
             Some(Act::RetrySets) => {
@@ -549,7 +553,7 @@ impl MastikApp {
                 self.kit_shelf.refresh(&on_packs);
             }
             Some(Act::RetryPhotos) => {
-                if let Some(p) = self.asset_panel.as_mut() {
+                if let Some(p) = self.doc_now.asset_panel.as_mut() {
                     p.searched = None;
                     p.typed_at = None;
                 }
@@ -2045,13 +2049,13 @@ mod tests {
         let mut app = MastikApp::headless(&ctx);
         app.toggle_kit_picker();
         app.toggle_assets();
-        assert!(app.asset_panel.is_some() && app.kits.picker.is_none());
+        assert!(app.doc_now.asset_panel.is_some() && app.kits.picker.is_none());
         app.toggle_var_browser();
-        assert!(app.asset_panel.is_none() && app.vars.browser.is_some());
+        assert!(app.doc_now.asset_panel.is_none() && app.vars.browser.is_some());
         app.toggle_assets();
         assert!(app.vars.browser.is_none());
         app.escape(&ctx);
-        assert!(app.asset_panel.is_none(), "the ladder closes it");
+        assert!(app.doc_now.asset_panel.is_none(), "the ladder closes it");
     }
 
     /// With no set switched on, the Icons tab says how to switch one on, and
@@ -2230,6 +2234,7 @@ mod tests {
                 .collect();
         }
         let rect = app
+            .doc_now
             .asset_panel
             .as_ref()
             .and_then(|p| p.rect)

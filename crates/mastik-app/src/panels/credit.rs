@@ -159,7 +159,7 @@ impl MastikApp {
     /// set's one sentence, a click selecting the layers a line credits; *Copy all*
     /// puts the list on the clipboard.
     pub(crate) fn credits_ui(&mut self, ctx: &egui::Context) {
-        if !self.credits_open {
+        if !self.doc_now.credits_open {
             return;
         }
         let listed = self.listed_credits();
@@ -264,7 +264,7 @@ impl MastikApp {
             self.select_credited(ids);
         }
         if close {
-            self.credits_open = false;
+            self.doc_now.credits_open = false;
         }
     }
 
@@ -353,7 +353,7 @@ mod tests {
         ]));
         app.canvas_rect =
             egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1200.0, 800.0));
-        app.credits_open = true;
+        app.doc_now.credits_open = true;
         let mut texts = Vec::new();
         for _ in 0..2 {
             let out = ctx.run_ui(

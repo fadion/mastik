@@ -665,7 +665,7 @@ mod leak {
             &mut app,
             "contrast check",
             |app, _| app.toggle_contrast(),
-            |app| app.contrast = None,
+            |app| app.doc_now.contrast = None,
         ));
         // So does the vision simulation's.
         found.extend(surface(
@@ -673,7 +673,7 @@ mod leak {
             &mut app,
             "vision simulation",
             |app, _| app.toggle_vision(),
-            |app| app.vision = None,
+            |app| app.doc_now.vision = None,
         ));
         found.extend(surface(
             c,

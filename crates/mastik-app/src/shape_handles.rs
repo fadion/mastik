@@ -287,8 +287,8 @@ impl MastikApp {
         };
         let alt = alt && matches!(what, Grab::Corner(_));
         if alt {
-            self.per_corner_radius.insert(s.id);
-            self.corner_smoothing_open.remove(&s.id);
+            self.doc_now.per_corner_radius.insert(s.id);
+            self.doc_now.corner_smoothing_open.remove(&s.id);
         }
         self.drag = Drag::ShapeHandle {
             id: s.id,
@@ -626,7 +626,10 @@ mod tests {
             egui::Modifiers::ALT,
         );
         assert_eq!(radii(&app, id), [36.0, 20.0, 20.0, 20.0]);
-        assert!(app.per_corner_radius.contains(&id), "the disclosure opens");
+        assert!(
+            app.doc_now.per_corner_radius.contains(&id),
+            "the disclosure opens"
+        );
     }
 
     /// The radius stops at half the shorter side.

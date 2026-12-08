@@ -2437,7 +2437,10 @@ fn sweep_on(theme: Theme) {
     // empty state's button.
     let mut app = with_a_rect(&ctx);
     let found = opened(&ctx, &mut app, |_, a| a.toggle_assets());
-    assert!(app.asset_panel.is_some(), "the assets browser opened");
+    assert!(
+        app.doc_now.asset_panel.is_some(),
+        "the assets browser opened"
+    );
     check("assets browser", app, found);
     // The icons tab with a set ready: its set and variant dropdowns and the
     // size field.
@@ -2643,7 +2646,7 @@ fn sweep_on(theme: Theme) {
             },
         ])));
     }
-    let found = opened(&ctx, &mut app, |_, a| a.credits_open = true);
+    let found = opened(&ctx, &mut app, |_, a| a.doc_now.credits_open = true);
     assert!(app.has_credits(), "the fixture: a credit the card lists");
     // Two grounds at rest, the footer's *Close* and *Copy all*: its rows are
     // links, so audited directly rather than against the list's floor of three.

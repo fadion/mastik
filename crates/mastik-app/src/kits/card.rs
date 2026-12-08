@@ -96,13 +96,13 @@ impl MastikApp {
             // On the main's own page, which the kit need not have opened on.
             self.select_main(origin.node);
         }
-        self.kit_return = back;
+        self.doc_now.kit_return = back;
     }
 
     /// The kit's link back to the document that opened it (D1011 (7)): *← name*,
     /// until the user leaves the kit.
     pub(crate) fn kit_back_link(&mut self, ui: &mut egui::Ui) {
-        let Some((path, name)) = self.kit_return.clone() else {
+        let Some((path, name)) = self.doc_now.kit_return.clone() else {
             return;
         };
         let name = crate::private::document(&name, 0);

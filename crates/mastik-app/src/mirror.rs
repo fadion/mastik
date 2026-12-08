@@ -346,7 +346,7 @@ impl MastikApp {
 
     /// Where the run being drawn began, pen or pencil.
     fn drawing_from(&self) -> Option<Point> {
-        match (&self.pen, &self.pencil) {
+        match (&self.pen, &self.doc_now.pencil) {
             (Some(p), _) if p.editing.as_ref().is_none_or(|e| e.minted) => {
                 p.anchors.first().map(|a| a.at)
             }
@@ -601,7 +601,7 @@ impl MastikApp {
         self.pen
             .as_ref()
             .is_some_and(|p| p.editing.as_ref().is_some_and(|e| !e.minted))
-            || self.pencil.as_ref().is_some_and(|s| s.extends())
+            || self.doc_now.pencil.as_ref().is_some_and(|s| s.extends())
     }
 
     /// Paint the axes and their grab pills while the pen or the pencil is armed and
@@ -915,7 +915,7 @@ impl MastikApp {
         }
         // And the pencil's: its trail as the mirror makes it, joined where it will
         // join, in the trail's own line at 45%. The fit happens on release.
-        if let Some(stroke) = self.pencil.as_ref().filter(|s| !s.extends())
+        if let Some(stroke) = self.doc_now.pencil.as_ref().filter(|s| !s.extends())
             && stroke.samples().len() >= 2
         {
             let drawn = PenSubpath {

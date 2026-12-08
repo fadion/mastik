@@ -754,7 +754,7 @@ impl MastikApp {
                         }
                     }
                     let key = super::super::binding::FieldKey::Paint { id, slot };
-                    let typing = matches!(&self.paint_hex, Some((n, s, _)) if *n == id && *s == slot)
+                    let typing = matches!(&self.doc_now.paint_hex, Some((n, s, _)) if *n == id && *s == slot)
                         || self.vars.retype.as_ref().is_some_and(|r| r.key == key);
                     // Every layer bound, not all to one: the *Mixed* capsule.
                     let mixed_vars = self.field_mixed_vars(key).filter(|_| !typing);
@@ -983,11 +983,11 @@ impl MastikApp {
             .filter(|r| r.key == key && r.focus)
         {
             rt.focus = false;
-            self.paint_hex = Some((id, slot, rt.text.clone()));
+            self.doc_now.paint_hex = Some((id, slot, rt.text.clone()));
         }
         let bound = self.field_var(key);
-        let editing = matches!(&self.paint_hex, Some((n, s, _)) if *n == id && *s == slot);
-        let mut text = match &self.paint_hex {
+        let editing = matches!(&self.doc_now.paint_hex, Some((n, s, _)) if *n == id && *s == slot);
+        let mut text = match &self.doc_now.paint_hex {
             Some((_, _, buf)) if editing => buf.clone(),
             _ if mixed => "Mixed".to_string(),
             _ => hex_of(current),
@@ -1036,7 +1036,7 @@ impl MastikApp {
             ui::select_all_on_focus(ui, &resp, &text);
         }
         if resp.gained_focus() || resp.changed() {
-            self.paint_hex = Some((id, slot, text.clone()));
+            self.doc_now.paint_hex = Some((id, slot, text.clone()));
         }
         // `Enter` on a refused `--` goes back through the retype buffer, which
         // refocuses it, since a single-line `TextEdit` drops focus.
@@ -1060,7 +1060,7 @@ impl MastikApp {
         }
         // On every way out, `Escape` included; falling back to `hex_of` strips a typed `#`.
         if resp.lost_focus() && !refused_enter {
-            self.paint_hex = None;
+            self.doc_now.paint_hex = None;
         }
         // Not valved: `6D8` is a real colour on the way to `6D8CD9`.
         if ui::defocus_commits(&resp) {
@@ -1139,9 +1139,9 @@ impl MastikApp {
             }
             None => {}
         }
-        if let Some((node, slot, buf)) = self.paint_hex.take() {
+        if let Some((node, slot, buf)) = self.doc_now.paint_hex.take() {
             // A buffer hanging off another node is not in this list at all.
-            self.paint_hex = if node == anchor {
+            self.doc_now.paint_hex = if node == anchor {
                 moved(slot).map(|slot| (node, slot, buf))
             } else {
                 Some((node, slot, buf))

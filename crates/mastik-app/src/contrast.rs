@@ -55,7 +55,7 @@ const CARD_W: f32 = 270.0;
 /// The most colour variables the fix card lists.
 const MAX_VARS: usize = 6;
 
-/// The mode while it is on (`MastikApp::contrast`).
+/// The mode while it is on (`DocTransient::contrast`).
 pub(crate) struct Contrast {
     /// The page being checked; switching pages starts over on the new one.
     page: NodeId,
@@ -220,13 +220,13 @@ impl MastikApp {
     /// *Tools ▸ Check contrast*: start the mode over the selection, or the page when
     /// nothing is selected, ending a vision simulation; or end it.
     pub(crate) fn toggle_contrast(&mut self) {
-        if self.contrast.is_some() {
+        if self.doc_now.contrast.is_some() {
             self.end_contrast();
             return;
         }
-        self.vision = None;
+        self.doc_now.vision = None;
         let (scope, scope_name) = self.contrast_target();
-        self.contrast = Some(Contrast::new(
+        self.doc_now.contrast = Some(Contrast::new(
             self.session.page,
             scope,
             scope_name,
@@ -311,14 +311,14 @@ impl MastikApp {
         if self.palette.is_some() || self.modal_is_up() || ctx.egui_wants_keyboard_input() {
             return;
         }
-        if let Some(card) = self.contrast.as_mut().and_then(|c| c.fix.as_mut()) {
+        if let Some(card) = self.doc_now.contrast.as_mut().and_then(|c| c.fix.as_mut()) {
             card.enter |= ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
         }
     }
 
     /// End the mode, taking back any preview its card left on the canvas.
     pub(crate) fn end_contrast(&mut self) {
-        if let Some(c) = self.contrast.take()
+        if let Some(c) = self.doc_now.contrast.take()
             && c.fix.is_some_and(|f| f.previewing.is_some())
         {
             self.session.clear_gesture_preview();
@@ -329,7 +329,7 @@ impl MastikApp {
     /// edit could have changed, and send it off once the document sits still. Runs
     /// before the canvas.
     pub(crate) fn contrast_tick(&mut self, ctx: &egui::Context) {
-        let Some(mut c) = self.contrast.take() else {
+        let Some(mut c) = self.doc_now.contrast.take() else {
             return;
         };
         let now = ctx.input(|i| i.time);
@@ -393,7 +393,7 @@ impl MastikApp {
             // What is left queued is no longer a subject.
             if ids.is_empty() {
                 c.queue.clear();
-                self.contrast = Some(c);
+                self.doc_now.contrast = Some(c);
                 return;
             }
             let (page, options, revision) = (c.page, c.options, self.session.revision());
@@ -418,7 +418,7 @@ impl MastikApp {
         } else if !c.queue.is_empty() {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(SETTLE));
         }
-        self.contrast = Some(c);
+        self.doc_now.contrast = Some(c);
     }
 
     /// The document changed (or this is the first look): find the subjects again
@@ -496,7 +496,9 @@ impl MastikApp {
     /// too small on screen for its badges gets one summary, a click on which
     /// zooms to the frame.
     pub(crate) fn contrast_badges(&mut self, ui: &mut egui::Ui) {
-        let Some(c) = &self.contrast else { return };
+        let Some(c) = &self.doc_now.contrast else {
+            return;
+        };
         let canvas = self.canvas_rect;
         let level = c.options.level;
         let show_passing = self.prefs.contrast.show_passing;
@@ -679,7 +681,7 @@ impl MastikApp {
             ui.ctx().request_repaint();
         }
         #[cfg(test)]
-        if let Some(c) = &mut self.contrast {
+        if let Some(c) = &mut self.doc_now.contrast {
             c.badges_seen = seen;
         }
         if let Some(world) = zoom {
@@ -714,13 +716,15 @@ impl MastikApp {
 
     /// Open the fix card on `id`'s failure, its rows worked out now.
     fn open_fix(&mut self, id: NodeId, anchor: egui::Pos2) {
-        let Some(c) = &self.contrast else { return };
+        let Some(c) = &self.doc_now.contrast else {
+            return;
+        };
         let Some(Mark::Measured(f)) = c.marks.get(&id) else {
             return;
         };
         let card = fix_card(&self.session.doc, id, f.clone(), c.options.level, anchor);
         self.close_fix();
-        if let Some(c) = &mut self.contrast {
+        if let Some(c) = &mut self.doc_now.contrast {
             c.fix = Some(card);
         }
     }
@@ -728,7 +732,7 @@ impl MastikApp {
     /// Close the fix card, taking back its preview. An undo or redo closes it too:
     /// its rows and preview were worked out on the document before.
     pub(crate) fn close_fix(&mut self) {
-        if let Some(c) = &mut self.contrast
+        if let Some(c) = &mut self.doc_now.contrast
             && let Some(f) = c.fix.take()
             && f.previewing.is_some()
         {
@@ -739,7 +743,9 @@ impl MastikApp {
     /// Step to the next failure (or the previous): select it, and move the camera
     /// only when it is off screen.
     pub(crate) fn contrast_step(&mut self, forward: bool) {
-        let Some(c) = &mut self.contrast else { return };
+        let Some(c) = &mut self.doc_now.contrast else {
+            return;
+        };
         let fails = c.failures();
         if fails.is_empty() {
             return;
@@ -771,7 +777,7 @@ impl MastikApp {
     /// The bar, the level menu and the fix card: floating chrome over the canvas,
     /// drawn after it.
     pub(crate) fn contrast_chrome(&mut self, ctx: &egui::Context) {
-        if self.contrast.is_none() || !self.canvas_rect.is_positive() {
+        if self.doc_now.contrast.is_none() || !self.canvas_rect.is_positive() {
             return;
         }
         self.contrast_bar(ctx);
@@ -780,7 +786,9 @@ impl MastikApp {
     }
 
     fn contrast_bar(&mut self, ctx: &egui::Context) {
-        let Some(c) = &self.contrast else { return };
+        let Some(c) = &self.doc_now.contrast else {
+            return;
+        };
         let level = c.options.level;
         let fails = c.failures();
         let measured = c.measured();
@@ -967,7 +975,7 @@ impl MastikApp {
             Some(BarAct::Close) => self.end_contrast(),
             Some(BarAct::Step(forward)) => self.contrast_step(forward),
             Some(BarAct::LevelMenu(at)) => {
-                if let Some(c) = &mut self.contrast {
+                if let Some(c) = &mut self.doc_now.contrast {
                     c.level_menu = !c.level_menu;
                     c.menu_at = at;
                     c.menu_opening = c.level_menu;
@@ -976,7 +984,7 @@ impl MastikApp {
             Some(BarAct::Retarget) => {
                 self.close_fix();
                 let (scope, name) = self.contrast_target();
-                if let Some(c) = &mut self.contrast {
+                if let Some(c) = &mut self.doc_now.contrast {
                     *c = Contrast::new(c.page, scope, name, c.options);
                 }
             }
@@ -985,6 +993,7 @@ impl MastikApp {
 
     fn contrast_level_menu(&mut self, ctx: &egui::Context) {
         let Some(head) = self
+            .doc_now
             .contrast
             .as_ref()
             .filter(|c| c.level_menu)
@@ -1038,7 +1047,7 @@ impl MastikApp {
         }
         let away = ctx.input(|i| i.pointer.any_click()) && !menu.contains_pointer();
         let escape = crate::ui::popup_escaped(ctx);
-        if let Some(c) = &mut self.contrast {
+        if let Some(c) = &mut self.doc_now.contrast {
             // The level head's own click opened the menu; it is not a click away.
             if (away && !c.menu_opening) || escape {
                 c.level_menu = false;
@@ -1050,7 +1059,9 @@ impl MastikApp {
     }
 
     fn contrast_fix_card(&mut self, ctx: &egui::Context) {
-        let Some(c) = &self.contrast else { return };
+        let Some(c) = &self.doc_now.contrast else {
+            return;
+        };
         let level = c.options.level;
         let Some(card) = &c.fix else { return };
         // A remeasure redoes the rows; a layer that now passes or went away closes it.
@@ -1067,11 +1078,13 @@ impl MastikApp {
             let mut card = fix_card(&self.session.doc, id, f, level, anchor);
             card.previewing = previewing;
             card.opening = false;
-            if let Some(c) = &mut self.contrast {
+            if let Some(c) = &mut self.doc_now.contrast {
                 c.fix = Some(card);
             }
         }
-        let Some(c) = &self.contrast else { return };
+        let Some(c) = &self.doc_now.contrast else {
+            return;
+        };
         let Some(card) = &c.fix else { return };
         let doc = &self.session.doc;
         let id = card.id;
@@ -1153,7 +1166,7 @@ impl MastikApp {
         let clicked_away =
             ctx.input(|i| i.pointer.any_click() && !resp.contains_pointer() && !opening);
         let mut enter = false;
-        if let Some(card) = self.contrast.as_mut().and_then(|c| c.fix.as_mut()) {
+        if let Some(card) = self.doc_now.contrast.as_mut().and_then(|c| c.fix.as_mut()) {
             card.opening = false;
             enter = std::mem::take(&mut card.enter);
         }
@@ -1176,7 +1189,9 @@ impl MastikApp {
 
     /// Preview `fix` on the canvas while its row is hovered; none takes it back.
     fn preview_fix(&mut self, id: NodeId, f: &Finding, level: Level, fix: Option<Fix>) {
-        let Some(c) = &mut self.contrast else { return };
+        let Some(c) = &mut self.doc_now.contrast else {
+            return;
+        };
         let Some(card) = &mut c.fix else { return };
         if card.previewing == fix {
             return;
@@ -1766,7 +1781,9 @@ mod tests {
     fn settle(ctx: &egui::Context, app: &mut MastikApp) {
         for _ in 0..40 {
             frame(ctx, app, Vec::new());
-            let Some(c) = &mut app.contrast else { return };
+            let Some(c) = &mut app.doc_now.contrast else {
+                return;
+            };
             if let Some(run) = c.job.take() {
                 let (report, prepared) = run.job.wait().expect("the worker answers");
                 c.prepared = Some((run.revision, prepared));
@@ -1880,7 +1897,7 @@ mod tests {
     }
 
     fn passes(app: &MastikApp, id: NodeId) -> Option<bool> {
-        match app.contrast.as_ref()?.marks.get(&id)? {
+        match app.doc_now.contrast.as_ref()?.marks.get(&id)? {
             Mark::Measured(f) => Some(f.passes()),
             Mark::Skipped(_) | Mark::Nothing => None,
         }
@@ -1896,7 +1913,8 @@ mod tests {
         let mut f = fixture(&ctx);
         f.app.toggle_contrast();
         frame(&ctx, &mut f.app, Vec::new());
-        let measuring = |app: &MastikApp| app.contrast.as_ref().unwrap().measuring.is_some();
+        let measuring =
+            |app: &MastikApp| app.doc_now.contrast.as_ref().unwrap().measuring.is_some();
         assert!(measuring(&f.app), "the first look is a run");
         settle(&ctx, &mut f.app);
         assert!(!measuring(&f.app), "the run ends once all is measured");
@@ -1906,7 +1924,13 @@ mod tests {
         }])));
         frame(&ctx, &mut f.app, Vec::new());
         assert!(
-            f.app.contrast.as_ref().unwrap().stale.contains(&f.grey),
+            f.app
+                .doc_now
+                .contrast
+                .as_ref()
+                .unwrap()
+                .stale
+                .contains(&f.grey),
             "fixture: the caption waits on a remeasure"
         );
         assert!(!measuring(&f.app), "an edit's remeasure is not a run");
@@ -1925,7 +1949,7 @@ mod tests {
         let revision = f.app.session.revision();
         f.app.dispatch(&ctx, crate::input::Action::CheckContrast);
         settle(&ctx, &mut f.app);
-        let c = f.app.contrast.as_ref().expect("on");
+        let c = f.app.doc_now.contrast.as_ref().expect("on");
         assert_eq!(c.scope, [f.card]);
         assert_eq!(c.subjects, [f.black, f.grey], "reading order");
         assert_eq!(c.failures(), [f.grey]);
@@ -1934,7 +1958,7 @@ mod tests {
         assert_eq!(passes(&f.app, f.black), Some(true));
         assert_eq!(f.app.session.revision(), revision, "no edit");
         f.app.dispatch(&ctx, crate::input::Action::CheckContrast);
-        assert!(f.app.contrast.is_none(), "the same action ends it");
+        assert!(f.app.doc_now.contrast.is_none(), "the same action ends it");
     }
 
     /// The selection the mode starts with is its scope, and selecting something
@@ -1946,12 +1970,15 @@ mod tests {
         f.app.session.selection.set_one(f.card);
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
-        let c = f.app.contrast.as_ref().unwrap();
+        let c = f.app.doc_now.contrast.as_ref().unwrap();
         assert_eq!(c.subjects, [f.black, f.grey]);
         assert_eq!(c.scope_name.as_deref(), Some("Card"));
         f.app.session.selection.set_one(f.other);
         settle(&ctx, &mut f.app);
-        assert_eq!(f.app.contrast.as_ref().unwrap().subjects, [f.black, f.grey]);
+        assert_eq!(
+            f.app.doc_now.contrast.as_ref().unwrap().subjects,
+            [f.black, f.grey]
+        );
     }
 
     /// A selection across frames is cut to its first layer's frame, and with
@@ -1996,7 +2023,7 @@ mod tests {
             fills: solid(40, 40, 40),
         }])));
         frame(&ctx, &mut f.app, Vec::new());
-        let c = f.app.contrast.as_ref().unwrap();
+        let c = f.app.doc_now.contrast.as_ref().unwrap();
         assert!(
             c.stale.contains(&f.grey),
             "the caption waits on a remeasure"
@@ -2053,7 +2080,11 @@ mod tests {
         };
         let on = drawn(&mut f.app);
         assert!(
-            f.app.contrast.as_ref().is_some_and(|c| c.fix.is_some()),
+            f.app
+                .doc_now
+                .contrast
+                .as_ref()
+                .is_some_and(|c| c.fix.is_some()),
             "the card is open"
         );
         assert!(
@@ -2079,7 +2110,15 @@ mod tests {
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
         f.app.open_fix(f.grey, egui::pos2(400.0, 100.0));
-        let card = f.app.contrast.as_ref().unwrap().fix.as_ref().expect("open");
+        let card = f
+            .app
+            .doc_now
+            .contrast
+            .as_ref()
+            .unwrap()
+            .fix
+            .as_ref()
+            .expect("open");
         let colour = card.nearest.expect("a darker grey passes");
         let finding = card.finding.clone();
         let depth = f.app.session.history.undo_depth();
@@ -2087,7 +2126,7 @@ mod tests {
             .apply_fix(f.grey, &finding, Level::Aa, Fix::Colour(colour));
         assert_eq!(f.app.session.history.undo_depth(), depth + 1);
         assert!(
-            f.app.contrast.as_ref().unwrap().fix.is_none(),
+            f.app.doc_now.contrast.as_ref().unwrap().fix.is_none(),
             "the card closes"
         );
         settle(&ctx, &mut f.app);
@@ -2111,6 +2150,7 @@ mod tests {
         settle(&ctx, &mut f.app);
         let (_, r) = *f
             .app
+            .doc_now
             .contrast
             .as_ref()
             .unwrap()
@@ -2123,7 +2163,7 @@ mod tests {
         frame(&ctx, &mut f.app, vec![egui::Event::PointerMoved(p)]);
         frame(&ctx, &mut f.app, vec![button(p, true)]);
         frame(&ctx, &mut f.app, vec![button(p, false)]);
-        let c = f.app.contrast.as_ref().unwrap();
+        let c = f.app.doc_now.contrast.as_ref().unwrap();
         assert_eq!(
             c.fix.as_ref().map(|f| f.id),
             Some(f.grey),
@@ -2233,14 +2273,22 @@ mod tests {
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
         f.app.open_fix(f.grey, egui::pos2(400.0, 100.0));
-        let card = f.app.contrast.as_ref().unwrap().fix.as_ref().expect("open");
+        let card = f
+            .app
+            .doc_now
+            .contrast
+            .as_ref()
+            .unwrap()
+            .fix
+            .as_ref()
+            .expect("open");
         let (finding, colour) = (card.finding.clone(), card.nearest.expect("a fix"));
         f.app
             .preview_fix(f.grey, &finding, Level::Aa, Some(Fix::Colour(colour)));
         assert!(f.app.session.has_gesture_preview(), "fixture: previewing");
         f.app.undo();
         assert!(
-            f.app.contrast.as_ref().unwrap().fix.is_none(),
+            f.app.doc_now.contrast.as_ref().unwrap().fix.is_none(),
             "the card closes"
         );
         assert!(!f.app.session.has_gesture_preview(), "its preview is gone");
@@ -2274,7 +2322,15 @@ mod tests {
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
         f.app.open_fix(f.grey, egui::pos2(400.0, 100.0));
-        let card = f.app.contrast.as_ref().unwrap().fix.as_ref().expect("open");
+        let card = f
+            .app
+            .doc_now
+            .contrast
+            .as_ref()
+            .unwrap()
+            .fix
+            .as_ref()
+            .expect("open");
         assert_eq!(card.nearest_notes, ["Detaches ink/faint"]);
     }
 
@@ -2345,7 +2401,13 @@ mod tests {
         );
         frame(&ctx, &mut f.app, Vec::new());
         assert!(
-            f.app.contrast.as_ref().unwrap().stale.contains(&f.grey),
+            f.app
+                .doc_now
+                .contrast
+                .as_ref()
+                .unwrap()
+                .stale
+                .contains(&f.grey),
             "queued"
         );
     }
@@ -2380,7 +2442,7 @@ mod tests {
         ])));
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
-        let c = f.app.contrast.as_ref().unwrap();
+        let c = f.app.doc_now.contrast.as_ref().unwrap();
         assert!(
             !matches!(
                 c.marks.get(&f.grey),
@@ -2393,7 +2455,7 @@ mod tests {
             fills: solid(20, 20, 20),
         }])));
         frame(&ctx, &mut f.app, Vec::new());
-        let c = f.app.contrast.as_ref().unwrap();
+        let c = f.app.doc_now.contrast.as_ref().unwrap();
         assert!(
             !c.queue.contains(&f.grey) && !c.stale.contains(&f.grey),
             "not queued again"
@@ -2412,7 +2474,7 @@ mod tests {
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
         let prepared = |app: &MastikApp| {
-            let (at, p) = app.contrast.as_ref()?.prepared.as_ref()?;
+            let (at, p) = app.doc_now.contrast.as_ref()?.prepared.as_ref()?;
             Some((*at, Arc::clone(p)))
         };
         let (at, first) = prepared(&f.app).expect("prepared");
@@ -2442,7 +2504,7 @@ mod tests {
             &std::env::temp_dir().join("mastik-contrast-open.mastik"),
             Document::new(page),
         );
-        assert!(f.app.contrast.is_none());
+        assert!(f.app.doc_now.contrast.is_none());
     }
 
     /// A crowded badge moves down at most its reach, then is dropped.
@@ -2486,7 +2548,7 @@ mod tests {
         );
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
-        let c = f.app.contrast.as_ref().unwrap();
+        let c = f.app.doc_now.contrast.as_ref().unwrap();
         assert_eq!(
             c.subjects,
             [f.black, f.grey],
@@ -2515,7 +2577,7 @@ mod tests {
         f.app
             .zoom_to(Some(Rect::new(-3000.0, -3000.0, 3300.0, 3200.0)));
         frame(&ctx, &mut f.app, Vec::new());
-        let seen = |app: &MastikApp| app.contrast.as_ref().unwrap().badges_seen.clone();
+        let seen = |app: &MastikApp| app.doc_now.contrast.as_ref().unwrap().badges_seen.clone();
         let far = seen(&f.app);
         let (_, r) = *far
             .iter()
@@ -2566,7 +2628,7 @@ mod tests {
             at(40.0) < canvas.bottom() && at(120.0) > canvas.bottom(),
             "fixture: the edge cuts the card"
         );
-        let seen = f.app.contrast.as_ref().unwrap().badges_seen.clone();
+        let seen = f.app.doc_now.contrast.as_ref().unwrap().badges_seen.clone();
         assert!(
             seen.iter().any(|(id, _)| *id == f.card),
             "the cut-off failure is summarised: {seen:?}"
@@ -2601,7 +2663,7 @@ mod tests {
             at(0.0) < canvas.top() && at(120.0) > canvas.top(),
             "fixture: the edge cuts the card"
         );
-        let seen = f.app.contrast.as_ref().unwrap().badges_seen.clone();
+        let seen = f.app.doc_now.contrast.as_ref().unwrap().badges_seen.clone();
         let summary = seen.iter().find(|(id, _)| *id == f.card);
         assert!(
             summary.is_some_and(|(_, r)| canvas.contains_rect(*r)),

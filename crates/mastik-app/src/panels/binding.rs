@@ -3920,14 +3920,14 @@ mod tests {
             hex_frame(&mut app, vec![]);
         }
         assert!(
-            matches!(&app.paint_hex, Some((_, _, t)) if t == typed),
+            matches!(&app.doc_now.paint_hex, Some((_, _, t)) if t == typed),
             "the hex buffer is kept"
         );
         assert!(app.vars.complete.is_some(), "and the list stays up");
         assert_eq!(fill0(&app, rect), BrushSource::from(RED.with_alpha(0.5)));
 
         let radius = FieldKey::Radius { id: rect };
-        app.paint_hex = None;
+        app.doc_now.paint_hex = None;
         app.vars.complete = None;
         app.vars.retype = Some(Retype {
             key: radius,

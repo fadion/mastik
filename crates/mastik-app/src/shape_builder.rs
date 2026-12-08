@@ -77,6 +77,7 @@ impl MastikApp {
         let revision = self.session.revision();
         let selection = self.session.selection.ids();
         let stale = self
+            .doc_now
             .builder_cache
             .as_ref()
             .is_none_or(|c| c.revision != revision || c.selection != selection);
@@ -86,13 +87,18 @@ impl MastikApp {
                 &self.session.resolved,
                 selection,
             );
-            self.builder_cache = Some(Faces {
+            self.doc_now.builder_cache = Some(Faces {
                 revision,
                 selection: selection.to_vec(),
                 found,
             });
         }
-        &self.builder_cache.as_ref().expect("filled above").found
+        &self
+            .doc_now
+            .builder_cache
+            .as_ref()
+            .expect("filled above")
+            .found
     }
 
     /// Whether the rail's Shape builder button takes a click: the selection holds
@@ -109,7 +115,7 @@ impl MastikApp {
 
     /// The faces as last found, for drawing, which cannot find them.
     fn cached_faces(&self) -> Option<&Arrangement> {
-        self.builder_cache.as_ref()?.found.as_ref().ok()
+        self.doc_now.builder_cache.as_ref()?.found.as_ref().ok()
     }
 
     /// Said when the tool is armed: the two gestures, or why there is nothing to
@@ -154,7 +160,7 @@ impl MastikApp {
             self.builder_press(self.to_world(p, rect, ppp), alt);
         }
         // On the press's own frame the moves came before it, so they are not trail.
-        if self.builder.is_some() && !pressed {
+        if self.doc_now.builder.is_some() && !pressed {
             if let Some(p) = at {
                 let world: Vec<Point> = moves
                     .into_iter()
@@ -179,7 +185,7 @@ impl MastikApp {
         if self.builder_faces().is_err() {
             return self.builder_armed();
         }
-        self.builder = Some(BuilderDrag {
+        self.doc_now.builder = Some(BuilderDrag {
             trail: Vec::new(),
             picked: Vec::new(),
             outline: None,
@@ -191,18 +197,18 @@ impl MastikApp {
     /// The drag carried through `world`'s points in turn, and the status line told
     /// what a release would do whenever that changes: `removes` is Alt held now.
     pub(crate) fn builder_drag_to(&mut self, world: &[Point], removes: bool) {
-        let before = self.builder.as_ref().map(|d| d.picked.len());
+        let before = self.doc_now.builder.as_ref().map(|d| d.picked.len());
         for p in world {
             self.builder_sample(*p);
         }
-        let Some(drag) = self.builder.as_ref() else {
+        let Some(drag) = self.doc_now.builder.as_ref() else {
             return;
         };
         let n = drag.picked.len();
         if Some(n) != before {
             self.builder_regather();
         }
-        let Some(drag) = self.builder.as_mut() else {
+        let Some(drag) = self.doc_now.builder.as_mut() else {
             return;
         };
         if n > 0 && drag.said != Some((n, removes)) {
@@ -220,7 +226,7 @@ impl MastikApp {
         let Some(arr) = self.cached_faces() else {
             return;
         };
-        let Some(drag) = self.builder.as_ref() else {
+        let Some(drag) = self.doc_now.builder.as_ref() else {
             return;
         };
         let from = drag.trail.last().copied().unwrap_or(world);
@@ -230,7 +236,7 @@ impl MastikApp {
             .chain(drag.trail.is_empty().then_some(world))
             .filter_map(|p| arr.region_at(p))
             .collect();
-        let Some(drag) = self.builder.as_mut() else {
+        let Some(drag) = self.doc_now.builder.as_mut() else {
             return;
         };
         for face in met {
@@ -246,7 +252,7 @@ impl MastikApp {
         let Some(arr) = self.cached_faces() else {
             return;
         };
-        let Some(drag) = self.builder.as_ref() else {
+        let Some(drag) = self.doc_now.builder.as_ref() else {
             return;
         };
         let faces: Vec<BezPath> = drag
@@ -255,7 +261,7 @@ impl MastikApp {
             .filter_map(|i| arr.regions.get(*i).map(|r| r.path.clone()))
             .collect();
         let outline = mastik_core::evaluate_boolean(mastik_core::BoolOp::Union, &faces);
-        if let Some(drag) = self.builder.as_mut() {
+        if let Some(drag) = self.doc_now.builder.as_mut() {
             drag.outline = outline;
         }
     }
@@ -264,7 +270,7 @@ impl MastikApp {
     /// cut out of every shape over them, as one step, *Shape builder*. What the
     /// edit left is selected.
     pub(crate) fn finish_builder(&mut self, remove: bool) {
-        let Some(drag) = self.builder.take() else {
+        let Some(drag) = self.doc_now.builder.take() else {
             return;
         };
         if drag.picked.is_empty() {
@@ -300,7 +306,7 @@ impl MastikApp {
             return;
         }
         // The faces were the old document's; they are found again next frame.
-        self.builder_cache = None;
+        self.doc_now.builder_cache = None;
         let kept: Vec<NodeId> = built.merged.into_iter().chain(built.kept).collect();
         self.session.selection.set(kept);
         let n = regions(drag.picked.len());
@@ -340,7 +346,7 @@ impl MastikApp {
                 })
                 .collect()
         };
-        let Some(drag) = &self.builder else {
+        let Some(drag) = &self.doc_now.builder else {
             if let Some(p) = resp.hover_pos()
                 && let Some(face) = arr.region_at(self.to_world(p, rect, ppp))
             {
@@ -642,7 +648,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, _, _) = app_with_circles(&ctx, 1);
         app.builder_press(Point::new(211.0, 140.0), false);
-        assert!(app.builder.is_none());
+        assert!(app.doc_now.builder.is_none());
         assert_eq!(app.session.status_mut().text, NEEDS);
     }
 

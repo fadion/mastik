@@ -985,7 +985,7 @@ impl MastikApp {
     /// How far the chrome moves to sit on the Alt-drag copy (which will be
     /// selected on release), in screen points. Zero when no copy is in flight.
     fn alt_clone_offset(&self, rect: egui::Rect, ppp: f32) -> egui::Vec2 {
-        let Some(clone) = &self.alt_clone else {
+        let Some(clone) = &self.doc_now.alt_clone else {
             return egui::Vec2::ZERO;
         };
         let origin = self.to_screen(Point::ZERO, rect, ppp);
@@ -1857,7 +1857,7 @@ impl MastikApp {
         resp: &egui::Response,
     ) {
         // During an Alt-drag, a dim outline of the original under the ghost copy.
-        if self.alt_clone.is_some() {
+        if self.doc_now.alt_clone.is_some() {
             let staying = egui::Stroke::new(1.0, color::SELECT_DIM);
             for id in self.session.selection.ids() {
                 if let Some(quad) = self.committed_quad(*id, rect, ppp) {
@@ -3022,7 +3022,7 @@ mod grid_track_tests {
         assert_eq!(moving.len(), 4, "its container's, while it moves");
 
         // An Alt-drag carries a copy 50 right.
-        app.alt_clone = Some(AltClone {
+        app.doc_now.alt_clone = Some(AltClone {
             copies: Vec::new(),
             delta: Vec2::new(50.0, 0.0),
         });

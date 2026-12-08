@@ -282,7 +282,7 @@ impl MastikApp {
                 // first, since whether the originals are snap targets hangs on it.
                 self.sync_alt_clone(alt);
                 let (delta, _) = self.snapped_move(raw, shift);
-                match &mut self.alt_clone {
+                match &mut self.doc_now.alt_clone {
                     Some(clone) => {
                         clone.delta = delta;
                         let tx = self.clone_tx(delta);
@@ -416,7 +416,7 @@ impl MastikApp {
         // Only a cancel unwinds the auto-scroll.
         self.autopan_total = Vec2::ZERO;
         let Some(world) = world else {
-            self.alt_clone = None;
+            self.doc_now.alt_clone = None;
             self.session.clear_preview();
             return;
         };
@@ -429,12 +429,12 @@ impl MastikApp {
                     // Built with the drag back in place: whether an in-flow item
                     // leaves its layout is read off the drag's pointer (`move_pointer`).
                     self.drag = Drag::Move { anchor };
-                    let built = match &self.alt_clone {
+                    let built = match &self.doc_now.alt_clone {
                         Some(_) => self.clone_tx(delta),
                         None => self.move_tx(delta),
                     };
                     self.drag = Drag::None;
-                    match &self.alt_clone {
+                    match &self.doc_now.alt_clone {
                         Some(clone) => {
                             let roots: Vec<NodeId> = clone.copies.iter().map(|c| c.root).collect();
                             let tx = built;
@@ -456,7 +456,7 @@ impl MastikApp {
                         }
                     }
                 }
-                self.alt_clone = None;
+                self.doc_now.alt_clone = None;
             }
             Drag::Resize { target, handle } => {
                 let (at, _) = self.snapped_resize(target, handle, world);
@@ -648,10 +648,10 @@ impl MastikApp {
     /// [`Self::clone_tx`] — each preview frame and the commit — is the same copy (§6.2).
     pub(super) fn sync_alt_clone(&mut self, alt: bool) {
         if !alt {
-            self.alt_clone = None;
+            self.doc_now.alt_clone = None;
             return;
         }
-        if self.alt_clone.is_some() {
+        if self.doc_now.alt_clone.is_some() {
             return;
         }
         let doc = &self.session.doc;
@@ -683,7 +683,7 @@ impl MastikApp {
                 instance,
             });
         }
-        self.alt_clone = (!copies.is_empty()).then_some(AltClone {
+        self.doc_now.alt_clone = (!copies.is_empty()).then_some(AltClone {
             copies,
             delta: Vec2::ZERO,
         });
@@ -694,7 +694,7 @@ impl MastikApp {
     /// just above its original among its siblings, appended otherwise; the ghost
     /// previews in the same slot (`render::Ghost::index`).
     pub(super) fn clone_tx(&self, delta: Vec2) -> Transaction {
-        let Some(clone) = &self.alt_clone else {
+        let Some(clone) = &self.doc_now.alt_clone else {
             return Transaction::default();
         };
         let res = &self.session.resolved;
@@ -1094,6 +1094,7 @@ impl MastikApp {
     /// of a main lands an instance of it, which is asked as one.
     fn holds(&self, f: NodeId, moved: NodeId) -> bool {
         let instance_copy = self
+            .doc_now
             .alt_clone
             .as_ref()
             .is_some_and(|c| c.copies.iter().any(|k| k.source == moved && k.instance));
@@ -1166,7 +1167,7 @@ impl MastikApp {
     /// [`within_moving`] needs one walk up per candidate frame.
     fn moving_with(&self, id: NodeId) -> std::collections::HashSet<NodeId> {
         let mut moving = std::collections::HashSet::from([id]);
-        if self.alt_clone.is_none() {
+        if self.doc_now.alt_clone.is_none() {
             moving.extend(build::outermost(
                 &self.session.doc,
                 self.session.selection.ids(),

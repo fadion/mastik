@@ -657,10 +657,12 @@ impl MastikApp {
             };
             // A check that is on is named by what the click does, as the palette names it.
             let label = match row {
-                ToolsRow::CheckContrast if self.contrast.is_some() => {
+                ToolsRow::CheckContrast if self.doc_now.contrast.is_some() => {
                     crate::contrast::STOP_CONTRAST
                 }
-                ToolsRow::SimulateVision if self.vision.is_some() => crate::vision::STOP_VISION,
+                ToolsRow::SimulateVision if self.doc_now.vision.is_some() => {
+                    crate::vision::STOP_VISION
+                }
                 _ => row.label(),
             };
             let style = crate::ui::MenuRow::new("", label)

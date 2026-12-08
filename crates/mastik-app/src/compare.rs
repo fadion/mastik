@@ -679,7 +679,7 @@ impl MastikApp {
         self.colour_review.open = false;
         self.tokens_import = None;
         self.end_contrast();
-        self.vision = None;
+        self.doc_now.vision = None;
         self.session.clear_gesture_preview();
         let selection = (
             self.session.page,

@@ -538,12 +538,12 @@ impl MastikApp {
         };
         // A cell's previewed colour lives only while a button is held, so a
         // cancelled press cannot leave the picker reading a colour the table never
-        // took (`MastikApp::var_cell_preview`). **Not on the release frame**: the
+        // took (`DocTransient::var_cell_preview`). **Not on the release frame**: the
         // valve commits inside this frame's body, after `slot_brush` has read, so
         // dropping it here would draw the old colour for a frame. The valve's
         // release clears it itself.
         if !ctx.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
-            self.var_cell_preview = None;
+            self.doc_now.var_cell_preview = None;
         }
         let Some(brush) = self.slot_brush(node, slot).filter(|_| !orphaned) else {
             self.picker = None;

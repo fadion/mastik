@@ -809,12 +809,12 @@ impl MastikApp {
             push(&mut out, Cmd::verb(item, self.verb_refusal(item)));
         }
         let mut contrast = Cmd::verb(Item::CheckContrast, None);
-        if self.contrast.is_some() {
+        if self.doc_now.contrast.is_some() {
             contrast.label = crate::contrast::STOP_CONTRAST.into();
         }
         push(&mut out, contrast);
         let mut vision = Cmd::verb(Item::SimulateVision, None);
-        if self.vision.is_some() {
+        if self.doc_now.vision.is_some() {
             vision.label = crate::vision::STOP_VISION.into();
         }
         push(&mut out, vision);

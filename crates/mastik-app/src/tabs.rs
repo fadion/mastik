@@ -465,7 +465,7 @@ impl MastikApp {
             recovery_last: self.recovery.last.take(),
             last_autosave: self.last_autosave,
             collapsed: std::mem::take(&mut self.layers.collapsed),
-            kit_return: self.kit_return.take(),
+            kit_return: self.doc_now.kit_return.take(),
         };
         if let Some(tab) = self.tabs.get_mut(id) {
             tab.body = Body::Parked(Box::new(parked));
@@ -495,7 +495,7 @@ impl MastikApp {
         self.last_autosave = p.last_autosave;
         // After `leave_document`, which empties both.
         self.layers.collapsed = p.collapsed;
-        self.kit_return = p.kit_return;
+        self.doc_now.kit_return = p.kit_return;
         self.pages = crate::pages::PagesState::showing(self.session.page);
         self.tabs.active = Some(id);
         true
@@ -703,10 +703,10 @@ impl MastikApp {
             // return are the same file's and stay.
             Some(id) if self.tabs.active == Some(id) => {
                 let collapsed = std::mem::take(&mut self.layers.collapsed);
-                let kit_return = self.kit_return.take();
+                let kit_return = self.doc_now.kit_return.take();
                 self.leave_document();
                 self.layers.collapsed = collapsed;
-                self.kit_return = kit_return;
+                self.doc_now.kit_return = kit_return;
                 id
             }
             Some(id) => {

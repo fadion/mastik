@@ -685,7 +685,7 @@ impl MastikApp {
     /// document from before a landing when it ends, or loses its stroke to the tool
     /// change a landing makes, so work that lands waits for it.
     pub(crate) fn gesture_live(&self) -> bool {
-        !self.drag.is_none() || self.pen.is_some() || self.pencil.is_some()
+        !self.drag.is_none() || self.pen.is_some() || self.doc_now.pencil.is_some()
     }
 
     /// Run `work` on a worker for the tab in front, the status saying `said`

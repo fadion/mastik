@@ -87,7 +87,7 @@ impl ConditionWords for Condition {
     }
 }
 
-/// The mode while it is on (`MastikApp::vision`).
+/// The mode while it is on (`DocTransient::vision`).
 pub(crate) struct Vision {
     /// The page it started on; another page takes the frame in view there.
     page: NodeId,
@@ -115,12 +115,12 @@ impl MastikApp {
     /// *Tools ▸ Simulate vision*: start the mode on the selection's
     /// frame, or the frame in view, ending the contrast check; or end it.
     pub(crate) fn toggle_vision(&mut self) {
-        if self.vision.is_some() {
-            self.vision = None;
+        if self.doc_now.vision.is_some() {
+            self.doc_now.vision = None;
             return;
         }
         self.end_contrast();
-        self.vision = Some(Vision {
+        self.doc_now.vision = Some(Vision {
             page: self.session.page,
             frame: self.vision_target(),
             menu: false,
@@ -160,14 +160,14 @@ impl MastikApp {
         let doc = &self.session.doc;
         // A frame deleted or undone away is retargeted as a page switch is.
         let stale = |v: &Vision| v.page != page || v.frame.is_some_and(|f| doc.get(f).is_none());
-        if self.vision.as_ref().is_some_and(stale) {
+        if self.doc_now.vision.as_ref().is_some_and(stale) {
             let frame = self.vision_target();
-            if let Some(v) = &mut self.vision {
+            if let Some(v) = &mut self.doc_now.vision {
                 v.page = page;
                 v.frame = frame;
             }
         }
-        let v = self.vision.as_ref()?;
+        let v = self.doc_now.vision.as_ref()?;
         let condition = self.prefs.vision.condition();
         let effect = condition.effect(self.prefs.vision.severity(condition));
         // `zoom` is device px to the world unit, which is the design px.
@@ -192,7 +192,7 @@ impl MastikApp {
 
     /// The bar and its menu: floating chrome over the canvas, drawn after it.
     pub(crate) fn vision_chrome(&mut self, ctx: &egui::Context) {
-        if self.vision.is_none() || !self.canvas_rect.is_positive() {
+        if self.doc_now.vision.is_none() || !self.canvas_rect.is_positive() {
             return;
         }
         self.vision_bar(ctx);
@@ -200,7 +200,9 @@ impl MastikApp {
     }
 
     fn vision_bar(&mut self, ctx: &egui::Context) {
-        let Some(v) = &self.vision else { return };
+        let Some(v) = &self.doc_now.vision else {
+            return;
+        };
         let condition = self.prefs.vision.condition();
         let mut severity = f64::from(self.prefs.vision.severity(condition));
         let from = severity as f32;
@@ -304,7 +306,7 @@ impl MastikApp {
             });
         match act {
             None => {}
-            Some(Act::Close) => self.vision = None,
+            Some(Act::Close) => self.doc_now.vision = None,
             Some(Act::Severity { from, pressed }) => {
                 // What a right-click puts back while the press lasts
                 // (`MastikApp::cancel_gesture`).
@@ -324,7 +326,7 @@ impl MastikApp {
                 ctx.request_repaint();
             }
             Some(Act::Menu(at)) => {
-                if let Some(v) = &mut self.vision {
+                if let Some(v) = &mut self.doc_now.vision {
                     v.menu = !v.menu;
                     v.menu_at = at;
                     v.menu_opening = v.menu;
@@ -332,7 +334,7 @@ impl MastikApp {
             }
             Some(Act::Retarget) => {
                 let frame = self.vision_target();
-                if let Some(v) = &mut self.vision {
+                if let Some(v) = &mut self.doc_now.vision {
                     v.frame = frame;
                 }
             }
@@ -340,7 +342,13 @@ impl MastikApp {
     }
 
     fn vision_menu(&mut self, ctx: &egui::Context) {
-        let Some(head) = self.vision.as_ref().filter(|v| v.menu).map(|v| v.menu_at) else {
+        let Some(head) = self
+            .doc_now
+            .vision
+            .as_ref()
+            .filter(|v| v.menu)
+            .map(|v| v.menu_at)
+        else {
             return;
         };
         let at = head + egui::vec2(0.0, crate::ui::MENU_GAP);
@@ -373,7 +381,7 @@ impl MastikApp {
         }
         let away = ctx.input(|i| i.pointer.any_click()) && !menu.contains_pointer();
         let escape = crate::ui::popup_escaped(ctx);
-        if let Some(v) = &mut self.vision {
+        if let Some(v) = &mut self.doc_now.vision {
             if chosen.is_some() || (away && !v.menu_opening) || escape {
                 v.menu = false;
             } else {
@@ -386,7 +394,7 @@ impl MastikApp {
     /// The frame a simulation shows, for tests.
     #[cfg(test)]
     pub(crate) fn vision_frame(&self) -> Option<Option<NodeId>> {
-        self.vision.as_ref().map(|v| v.frame)
+        self.doc_now.vision.as_ref().map(|v| v.frame)
     }
 }
 
@@ -502,23 +510,23 @@ mod tests {
         let (mut app, near, far, dot) = fixture(&ctx);
         app.session.selection.set_one(dot);
         app.toggle_contrast();
-        assert!(app.contrast.is_some());
+        assert!(app.doc_now.contrast.is_some());
         app.toggle_vision();
-        assert!(app.contrast.is_none(), "ends the check");
+        assert!(app.doc_now.contrast.is_none(), "ends the check");
         assert_eq!(
             app.vision_frame(),
             Some(Some(near)),
             "the selection's frame"
         );
         app.toggle_contrast();
-        assert!(app.vision.is_none(), "the check ends it");
+        assert!(app.doc_now.vision.is_none(), "the check ends it");
         app.toggle_contrast();
         app.session.selection.clear();
         app.zoom_to(Some(Rect::new(1980.0, -20.0, 2320.0, 220.0)));
         app.toggle_vision();
         assert_eq!(app.vision_frame(), Some(Some(far)), "the frame in view");
         app.toggle_vision();
-        assert!(app.vision.is_none());
+        assert!(app.doc_now.vision.is_none());
     }
 
     /// The region is the frame's device pixels; on a page with no frame it is
@@ -545,7 +553,7 @@ mod tests {
             "inside the canvas"
         );
         assert!(x1 > x0 && y1 > y0, "covers the frame");
-        if let Some(v) = &mut app.vision {
+        if let Some(v) = &mut app.doc_now.vision {
             v.frame = None;
         }
         assert_eq!(region(&mut app).map(|s| s.region), Some([0, 0, 800, 600]));
@@ -637,7 +645,7 @@ mod tests {
         run(&mut app, vec![egui::Event::PointerMoved(p)]);
         run(&mut app, vec![press(true)]);
         run(&mut app, vec![press(false)]);
-        let v = app.vision.as_ref().expect("the mode is on");
+        let v = app.doc_now.vision.as_ref().expect("the mode is on");
         assert!(v.menu, "fixture: the press landed on the head");
         let head = v.menu_at;
         for _ in 0..3 {

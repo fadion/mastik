@@ -142,7 +142,7 @@ impl MastikApp {
                     crate::ui::MenuRow::new(Item::Credits.spec().glyph, Item::Credits.spec().label);
                 if crate::ui::menu_row(ui, row, H).clicked() {
                     app.open_menu = TopMenu::None;
-                    app.credits_open = true;
+                    app.doc_now.credits_open = true;
                 }
             }
             // *Export ▸*, the document's own exports, lit while its list is open.

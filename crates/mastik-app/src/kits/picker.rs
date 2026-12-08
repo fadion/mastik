@@ -398,7 +398,7 @@ impl MastikApp {
             None => {
                 // The variables browser and the assets browser share the place.
                 self.vars.browser = None;
-                self.asset_panel = None;
+                self.doc_now.asset_panel = None;
                 self.assistant.open = false;
                 // A rescan reads each file's first 4 KB, so a kit published since
                 // the last one — in this window or synced in — is seen at once

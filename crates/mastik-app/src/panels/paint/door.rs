@@ -28,7 +28,7 @@ impl MastikApp {
                 return Some(Brush::Solid(self.session.preview_ground()));
             }
             PaintSlot::VarCell(var, mode) => {
-                if let Some((v, m, c)) = self.var_cell_preview
+                if let Some((v, m, c)) = self.doc_now.var_cell_preview
                     && (v, m) == (var, mode)
                 {
                     return Some(Brush::Solid(c));
@@ -685,7 +685,7 @@ impl MastikApp {
         {
             p.slot = to;
         }
-        if let Some((_, slot, _)) = &mut self.paint_hex
+        if let Some((_, slot, _)) = &mut self.doc_now.paint_hex
             && *slot == from
         {
             *slot = to;
@@ -698,7 +698,7 @@ impl MastikApp {
         {
             p.slot = PaintSlot::GroupColor(to);
         }
-        if let Some((_, slot, _)) = &mut self.paint_hex
+        if let Some((_, slot, _)) = &mut self.doc_now.paint_hex
             && *slot == PaintSlot::GroupColor(from)
         {
             *slot = PaintSlot::GroupColor(to);

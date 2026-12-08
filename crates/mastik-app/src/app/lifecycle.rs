@@ -692,38 +692,26 @@ impl MastikApp {
     }
 
     pub(crate) fn reset_transient_state(&mut self) {
+        // A document opens with the contrast check and the simulation off.
+        self.doc_now = DocTransient::default();
         self.drag = Drag::None;
         // Fields holding the old document's ids are cleared by hand; one this list misses
         // dangles rather than collides (`NodeId` carries a random per-session actor).
-        self.alt_clone = None;
-        // A document opens with the contrast check and the simulation off.
-        self.contrast = None;
-        self.vision = None;
         // Skips name the old document's colours.
         self.colour_review.forget_skips();
         self.pen = None;
-        self.pencil = None;
-        self.pencil_last = None;
-        self.builder = None;
-        self.builder_cache = None;
         // Their previews are of the document leaving.
         self.close_repeat();
         self.close_blend();
         self.close_brush();
         self.text = None;
         self.mode = Mode::Normal;
-        self.name_edit = None;
-        self.desc_edit = None;
-        self.link_edit = None;
-        self.href_edit = None;
         self.layers.collapsed.clear();
         self.layers.filter = None;
         self.layers.drag = None;
         self.pages = Default::default();
         self.picker = None;
         self.kits.picker = None;
-        self.asset_panel = None;
-        self.credits_open = false;
         // A photo asked for in the document left behind is not placed in this one.
         self.assets.drop_fetch();
         self.kits.placing = None;
@@ -735,8 +723,6 @@ impl MastikApp {
         self.vars.style_menu = None;
         self.vars.style_picker = None;
         self.vars.style_naming = None;
-        // *Go to main in the kit* sets it again after the open that cleared it.
-        self.kit_return = None;
         self.kits.making_local = None;
         self.kits.used_open = false;
         self.versions.open = false;
@@ -750,11 +736,6 @@ impl MastikApp {
         }
         self.kits.making_all_local = None;
         self.kits.unsharing_kit = None;
-        self.paint_hex = None;
-        self.guide_previews.clear();
-        self.var_cell_preview = None;
-        self.per_corner_radius.clear();
-        self.corner_smoothing_open.clear();
     }
 
     /// The update chip's click, from either screen's bar: ask the window to close and
@@ -980,14 +961,14 @@ impl MastikApp {
             || self.text.is_some()
             || !matches!(self.drag, Drag::None)
             || self.pen.is_some()
-            || self.pencil.is_some()
+            || self.doc_now.pencil.is_some()
             || self.picker.is_some()
-            || self.name_edit.is_some()
-            || self.desc_edit.is_some()
-            || self.link_edit.is_some()
-            || self.href_edit.is_some()
+            || self.doc_now.name_edit.is_some()
+            || self.doc_now.desc_edit.is_some()
+            || self.doc_now.link_edit.is_some()
+            || self.doc_now.href_edit.is_some()
             || self.layers.renaming_layer.is_some()
-            || ((self.paint_hex.is_some() || self.vars.style_naming.is_some()) && typing())
+            || ((self.doc_now.paint_hex.is_some() || self.vars.style_naming.is_some()) && typing())
     }
 
     /// The watch's reload of a clean document whose file changed: [`Self::read_again`],
@@ -997,9 +978,9 @@ impl MastikApp {
         self.remember_view();
         let selected = self.session.selection.ids().to_vec();
         let collapsed = self.layers.collapsed.clone();
-        let kit_return = self.kit_return.clone();
+        let kit_return = self.doc_now.kit_return.clone();
         self.read_again()?;
-        self.kit_return = kit_return;
+        self.doc_now.kit_return = kit_return;
         let doc = &self.session.doc;
         let page = self.session.page;
         let kept: Vec<NodeId> = selected

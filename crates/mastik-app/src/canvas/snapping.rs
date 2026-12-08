@@ -309,7 +309,7 @@ impl MastikApp {
         };
         // An Alt-drag leaves the originals where they are, so they are targets like
         // any other layer: a copy dragged past its original takes the row's gap.
-        let moving = match self.alt_clone {
+        let moving = match self.doc_now.alt_clone {
             Some(_) => Vec::new(),
             None => self.session.selection.ids().to_vec(),
         };

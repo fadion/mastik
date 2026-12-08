@@ -188,7 +188,7 @@ impl MastikApp {
                             // will never grab; zoomed out, the dragged layer's own
                             // handles sit under the pointer the whole way. Alt makes
                             // the move a copy at any point in it.
-                            Drag::Move { .. } => match self.alt_clone.is_some() {
+                            Drag::Move { .. } => match self.doc_now.alt_clone.is_some() {
                                 true => arrow(Some(Badge::Duplicate)),
                                 false => self.rest_cursor(None),
                             },

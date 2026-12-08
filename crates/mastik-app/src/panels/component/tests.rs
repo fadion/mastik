@@ -350,7 +350,10 @@ fn a_mains_link_is_typed_on_its_card_and_shown_on_its_instances() {
     click(&mut f.app, &ctx, field(&out, "file:///C:/b.pdf"));
     frame(&mut f.app, &ctx, vec![key(egui::Key::Escape)]);
     let out = settle(&mut f.app, &ctx);
-    assert!(f.app.link_edit.is_none(), "Escape dropped the refused text");
+    assert!(
+        f.app.doc_now.link_edit.is_none(),
+        "Escape dropped the refused text"
+    );
     let out = type_in(&mut f.app, field(&out, "Add a link"), "design.kestrel.app");
     assert_eq!(
         f.app.session.doc.get(f.m).unwrap().doc_link(),

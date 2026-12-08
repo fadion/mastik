@@ -529,7 +529,7 @@ impl MastikApp {
             Some(_) => None,
             None => {
                 self.kits.picker = None;
-                self.asset_panel = None;
+                self.doc_now.asset_panel = None;
                 self.assistant.open = false;
                 // Loaded at the open, not on the first frame, so nothing done
                 // before that frame is overwritten by the load (§15 D1054).
@@ -668,7 +668,7 @@ impl MastikApp {
             b.collapsed = self.vars.collapsed.get(&root).cloned().unwrap_or_default();
             b.root = Some(root);
         }
-        let pending = self.var_cell_preview;
+        let pending = self.doc_now.var_cell_preview;
         let shown = self.shown_collection();
         // The kits with an update waiting, for their headers' *v8 → v9*.
         let waiting: Vec<(String, u32, u32)> = self

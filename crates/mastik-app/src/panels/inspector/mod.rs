@@ -1626,7 +1626,7 @@ impl MastikApp {
         let radius0 = self.corner_radius_of(id, scope.as_deref());
         let marks = self.appearance_marks(id);
         self.panel(ui, Card::Appearance, None, |app, ui| {
-            let smoothing = app.corner_smoothing_open.contains(&id);
+            let smoothing = app.doc_now.corner_smoothing_open.contains(&id);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                 let fw =
@@ -1678,7 +1678,7 @@ impl MastikApp {
     /// and renamed once on defocus as the undo step `step`. An empty name is not
     /// taken.
     fn head_name_field(&mut self, ui: &mut egui::Ui, id: NodeId, name0: &str, step: &str) {
-        let mut name = ui::Draft::live(&mut self.name_edit, ui.ctx(), id)
+        let mut name = ui::Draft::live(&mut self.doc_now.name_edit, ui.ctx(), id)
             .map_or_else(|| name0.to_string(), |d| d.text.clone());
         #[expect(
             clippy::disallowed_methods,
@@ -1694,7 +1694,7 @@ impl MastikApp {
         if resp.has_focus() {
             ui::typing_edge(ui, resp.rect.expand2(HEAD_NAME_EDGE));
         }
-        if let Some(typed) = ui::Draft::follow(&mut self.name_edit, &resp, id, &name) {
+        if let Some(typed) = ui::Draft::follow(&mut self.doc_now.name_edit, &resp, id, &name) {
             let name = typed.trim().to_string();
             if !name.is_empty() && name != name0 {
                 self.session.name_step(step, icon::CURSOR_TEXT);
@@ -2157,7 +2157,7 @@ impl MastikApp {
             .map(|n| n.href().to_string())
             .unwrap_or_default();
         let private = crate::private::on();
-        let (mut text, refused) = match ui::Draft::live(&mut self.href_edit, ui.ctx(), id) {
+        let (mut text, refused) = match ui::Draft::live(&mut self.doc_now.href_edit, ui.ctx(), id) {
             Some(d) => (d.text.clone(), d.refused.is_some()),
             None => (saved.clone(), false),
         };
@@ -2169,7 +2169,7 @@ impl MastikApp {
             false => "https://, /path or #id",
         };
         let mut commit = None;
-        let draft = &mut self.href_edit;
+        let draft = &mut self.doc_now.href_edit;
         ui.horizontal(|ui| {
             ui::disable_unless(ui, enabled, |ui| {
                 let w = ui.available_width();
@@ -3689,21 +3689,25 @@ mod polish_tests {
         let mut app = MastikApp::headless(&ctx);
         let id = mastik_core::IdSource::new(0x6D3).mint();
         app.toggle_corner_disclosure(id, true);
-        assert!(app.corner_smoothing_open.contains(&id), "fixture");
+        assert!(app.doc_now.corner_smoothing_open.contains(&id), "fixture");
         app.toggle_corner_disclosure(id, false);
-        assert!(app.per_corner_radius.contains(&id), "per-corner opens");
         assert!(
-            !app.corner_smoothing_open.contains(&id),
+            app.doc_now.per_corner_radius.contains(&id),
+            "per-corner opens"
+        );
+        assert!(
+            !app.doc_now.corner_smoothing_open.contains(&id),
             "per-corner closes smoothing"
         );
         app.toggle_corner_disclosure(id, true);
         assert!(
-            !app.per_corner_radius.contains(&id),
+            !app.doc_now.per_corner_radius.contains(&id),
             "smoothing closes per-corner"
         );
         app.toggle_corner_disclosure(id, true);
         assert!(
-            !app.corner_smoothing_open.contains(&id) && !app.per_corner_radius.contains(&id),
+            !app.doc_now.corner_smoothing_open.contains(&id)
+                && !app.doc_now.per_corner_radius.contains(&id),
             "a second click closes its own and opens nothing"
         );
     }
@@ -4333,7 +4337,7 @@ mod mask_card_tests {
                 .collect::<Vec<_>>()
         };
         texts(&mut app);
-        app.href_edit = Some(crate::ui::Draft::new(&ctx, frame, "/typed".into()));
+        app.doc_now.href_edit = Some(crate::ui::Draft::new(&ctx, frame, "/typed".into()));
         let drawn = texts(&mut app);
         assert!(
             drawn.iter().any(|s| s == "/typed"),
@@ -4348,7 +4352,7 @@ mod mask_card_tests {
             !drawn.iter().any(|s| s == "/typed"),
             "the stale draft: {drawn:?}"
         );
-        assert!(app.href_edit.is_none(), "and it is gone");
+        assert!(app.doc_now.href_edit.is_none(), "and it is gone");
     }
 
     /// Private mode masks a link's address as it does a documentation link.
@@ -4499,7 +4503,10 @@ mod mask_card_tests {
         }
         pass(&mut app, vec![egui::Event::Text("/pricing".into())]);
         assert!(
-            app.href_edit.as_ref().is_some_and(|d| d.text == "/pricing"),
+            app.doc_now
+                .href_edit
+                .as_ref()
+                .is_some_and(|d| d.text == "/pricing"),
             "the fixture: typed into the address"
         );
         // The Pages row's click, earlier in the frame than the inspector.
@@ -9175,7 +9182,7 @@ mod paint_hex_field_tests {
             );
         }
         assert!(
-            app.paint_hex.is_some(),
+            app.doc_now.paint_hex.is_some(),
             "the click has to reach the field, or this drives nothing"
         );
         if let Some(t) = typed {
@@ -9202,7 +9209,7 @@ mod paint_hex_field_tests {
         (
             paint::stops_of(brush)[0].1.components,
             app.session.history.undo_depth(),
-            app.paint_hex.is_some(),
+            app.doc_now.paint_hex.is_some(),
         )
     }
 
@@ -10617,7 +10624,7 @@ mod paint_write_tests {
 
         let (mut app, id) = striped(&ctx, 3);
         app.picker = Some(Picker::new(id, PaintSlot::Stroke(0), egui::Pos2::ZERO));
-        app.paint_hex = Some((id, PaintSlot::Stroke(0), "ff0000".into()));
+        app.doc_now.paint_hex = Some((id, PaintSlot::Stroke(0), "ff0000".into()));
         app.stroke_menu = Some(0);
         app.stroke_sides_open = vec![0, 2];
         app.stroke_dash_text = Some((0, "4 2".into()));
@@ -10633,7 +10640,7 @@ mod paint_write_tests {
             "the picker follows its stroke rather than staying on the index"
         );
         assert_eq!(
-            app.paint_hex.as_ref().map(|(_, s, _)| *s),
+            app.doc_now.paint_hex.as_ref().map(|(_, s, _)| *s),
             Some(PaintSlot::Stroke(2)),
             "and so does the hex buffer being typed into"
         );
@@ -10651,7 +10658,7 @@ mod paint_write_tests {
 
         let (mut app, id) = striped(&ctx, 3);
         app.picker = Some(Picker::new(id, PaintSlot::Stroke(1), egui::Pos2::ZERO));
-        app.paint_hex = Some((id, PaintSlot::Stroke(1), "ff0000".into()));
+        app.doc_now.paint_hex = Some((id, PaintSlot::Stroke(1), "ff0000".into()));
         app.stroke_menu = Some(1);
         app.stroke_sides_open = vec![0, 1, 2];
         app.stroke_dash_text = Some((1, "4 2".into()));
@@ -10665,7 +10672,10 @@ mod paint_write_tests {
             app.picker.is_none(),
             "the picker on the paint that went is dropped, not left aiming at its neighbour"
         );
-        assert!(app.paint_hex.is_none(), "and the hex buffer with it");
+        assert!(
+            app.doc_now.paint_hex.is_none(),
+            "and the hex buffer with it"
+        );
         assert_eq!(app.stroke_menu, None, "and the popup");
         assert_eq!(
             app.stroke_sides_open,
@@ -10704,7 +10714,7 @@ mod paint_write_tests {
             PaintSlot::Stroke(0),
             egui::Pos2::ZERO,
         ));
-        app.paint_hex = Some((elsewhere, PaintSlot::Stroke(0), "00ff00".into()));
+        app.doc_now.paint_hex = Some((elsewhere, PaintSlot::Stroke(0), "00ff00".into()));
         app.remap_paint_indices(id, PaintList::Stroke, |i| match i {
             0 => Some(2),
             _ => Some(0),
@@ -10715,7 +10725,7 @@ mod paint_write_tests {
             "the other layer's picker is not this list's business"
         );
         assert_eq!(
-            app.paint_hex.as_ref().map(|(n, s, _)| (*n, *s)),
+            app.doc_now.paint_hex.as_ref().map(|(n, s, _)| (*n, *s)),
             Some((elsewhere, PaintSlot::Stroke(0))),
             "nor is the other layer's hex buffer"
         );

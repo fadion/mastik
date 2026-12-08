@@ -751,7 +751,7 @@ impl MastikApp {
         }
         self.kits.picker = None;
         self.vars.browser = None;
-        self.asset_panel = None;
+        self.doc_now.asset_panel = None;
         self.assistant.open = true;
         self.assistant.unseen = false;
         self.assistant.focus = true;
@@ -1889,7 +1889,7 @@ mod tests {
     fn asking_attaches_the_selection_once_and_shares_the_place() {
         let ctx = crate::theme::test_context();
         let (mut app, id) = app_with_card(&ctx);
-        app.asset_panel = Some(Default::default());
+        app.doc_now.asset_panel = Some(Default::default());
         app.ask_assistant();
         app.ask_assistant();
         assert_eq!(app.assistant.chips.len(), 1);
@@ -1897,7 +1897,7 @@ mod tests {
         assert_eq!(app.assistant.chips[0].name, "Card");
         assert!(app.assistant.open && app.assistant.focus);
         assert!(
-            app.asset_panel.is_none(),
+            app.doc_now.asset_panel.is_none(),
             "the assets panel shares its place"
         );
         assert!(app.selection_attached(), "the ask buttons are lit");
