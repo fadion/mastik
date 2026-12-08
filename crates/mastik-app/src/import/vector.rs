@@ -38,7 +38,7 @@ pub(crate) fn looks_like_svg(bytes: &[u8]) -> bool {
 /// The pictures inside imported SVG or PDF (`mastik_core::image::ImageSink`),
 /// decoded where the import reads, for the decode cache once it lands
 /// ([`crate::app::MastikApp::adopt_decoded`]), each under its
-/// [`crate::app::content_hash`]. A GIF that moves has every frame decoded there
+/// [`super::picture::content_hash`]. A GIF that moves has every frame decoded there
 /// too, not on the frame it lands in.
 #[derive(Default)]
 pub(crate) struct Decoded(
@@ -55,10 +55,10 @@ impl mastik_core::image::ImageSink for Decoded {
         bytes: Vec<u8>,
         format: mastik_core::ImageFormat,
     ) -> Option<(mastik_core::ImageId, mastik_core::ImageEntry)> {
-        // The bytes decide the format, as `app::read_picture` does for `Pictures`:
+        // The bytes decide the format, as `picture::read_picture` does for `Pictures`:
         // the file's declared one answers only when the magic number says nothing.
-        let format = crate::app::image_format_of(Some(format.extension()), &bytes)?;
-        let id = crate::app::content_hash(&bytes);
+        let format = super::picture::image_format_of(Some(format.extension()), &bytes)?;
+        let id = super::picture::content_hash(&bytes);
         // The decode both proves the file drawable and supplies its size.
         let (w, h) = match self.0.iter().find(|(held, ..)| *held == id) {
             Some((_, data, _)) => (data.width, data.height),

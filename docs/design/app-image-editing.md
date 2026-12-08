@@ -410,7 +410,7 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
   (`styles-variables.md`, *Design tokens*), read on the frame since a tokens file is small.
 - **An import is read off the frame** (`start_reading`, a `crate::job::Job`), so a large PDF, SVG
   or picture never freezes the window. The worker reads the bytes, encodes a clipboard picture to PNG
-  (`app::rgba_to_png`), decodes pictures (`app::read_picture`) and builds SVG and PDF layers
+  (`import::picture::rgba_to_png`), decodes pictures (`read_picture`) and builds SVG and PDF layers
   (`import::vector::read_svg`, `read_pdf`) under a stand-in parent the landing replaces, minting ids
   from an `IdSource` of its own (`session::random_actor`); the session's `IdSource` stays the
   frame's. It registers the document's faces (`Resolved::text_fonts`) first, since a worker's text

@@ -129,7 +129,7 @@ list's description as it drops a misplaced one.
   serves the read and the List card's notes. Only in the rows the set's lists can draw
   (`list_data::drawn_rows`: each list's shown rows after its filter and sort, every row once one
   is *Opened*, the first `MAX_DRAWN` for a table no list reads yet), each file
-  up to `tokens_import::MAX_READ`, decoded by `app::read_picture`. A cell already naming a
+  up to `tokens_import::MAX_READ`, decoded by `import::picture::read_picture`. A cell already naming a
   document picture's id is not read, and each cell is tried once per read however many rows name
   it. Each new picture's `AddImage` lands in the same step as the map. Reads happen whenever a
   list comes to read a linked table (`list_data::read_set_pictures`): the import box's *Make

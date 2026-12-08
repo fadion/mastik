@@ -5,6 +5,7 @@
 //! drag or pen run is live. A tab closed first takes its imports with it, unsaid,
 //! stopping a video they prepare: a tab behind is never written to while it waits.
 
+pub(crate) mod picture;
 pub(crate) mod vector;
 
 use crate::app::{ImageRefusal, LoadedImage, MastikApp};
