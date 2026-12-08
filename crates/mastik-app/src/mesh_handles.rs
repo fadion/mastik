@@ -255,7 +255,7 @@ impl MastikApp {
         ppp: f32,
     ) -> Option<crate::cursor::Pointer> {
         if matches!(self.drag, Drag::Mesh { .. }) {
-            return Some(crate::canvas::handle_cursor(true));
+            return Some(crate::cursor::handle_cursor(true));
         }
         let m = self.mesh_marks(rect, ppp)?;
         let at = screen?;
@@ -263,9 +263,9 @@ impl MastikApp {
             return None;
         }
         if m.grab_at(at).is_some() {
-            return Some(crate::canvas::handle_cursor(false));
+            return Some(crate::cursor::handle_cursor(false));
         }
-        m.on_line(at).map(|_| crate::canvas::arrow(None))
+        m.on_line(at).map(|_| crate::cursor::arrow(None))
     }
 
     /// Pick point `i`: alone, or with `add` added to the picked ones (or dropped

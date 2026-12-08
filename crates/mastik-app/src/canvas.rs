@@ -15,7 +15,12 @@
 //! so they never go near the renderer or the model.
 
 use crate::app::{LoadedImage, MastikApp};
-use crate::cursor::{Badge, Bitmap, Pointer, Remaining, Turn};
+#[cfg(test)]
+use crate::cursor::resize_icon;
+use crate::cursor::{
+    Badge, Bitmap, Pointer, Remaining, Turn, arrow, create_cursor, handle_cursor, node_arrow,
+    resize_cursor, skew_cursor,
+};
 use crate::input::Mode;
 use crate::measure::{self, Axis};
 use crate::preview::{
@@ -13603,71 +13608,12 @@ fn rest_cursor(tool: Tool) -> Pointer {
     }
 }
 
-/// The Select arrow, with the stock arrow as its fallback.
-pub(crate) fn arrow(badge: Option<Badge>) -> Pointer {
-    (egui::CursorIcon::Default, Some(Bitmap::Arrow(badge)))
-}
-
-/// The node tool's arrow.
-fn node_arrow(badge: Option<Badge>) -> Pointer {
-    (egui::CursorIcon::Default, Some(Bitmap::Node(badge)))
-}
-
-/// The create tools' crosshair; with Alt held the drag grows from its centre.
-fn create_cursor(alt: bool) -> Pointer {
-    let drawn = match alt {
-        true => Bitmap::FromCentre,
-        false => Bitmap::Crosshair,
-    };
-    (egui::CursorIcon::Crosshair, Some(drawn))
-}
-
-/// A handle's dot under the pointer, or being dragged: the arrow with a dot,
-/// never a hand, since hands mean panning.
-pub(crate) fn handle_cursor(dragging: bool) -> Pointer {
-    let icon = match dragging {
-        true => egui::CursorIcon::Grabbing,
-        false => egui::CursorIcon::Grab,
-    };
-    (icon, Some(Bitmap::Arrow(Some(Badge::Dot))))
-}
-
-/// The resize cursor for a handle facing `out` **on screen**, drawn at that
-/// angle in 15° steps.
-pub(crate) fn resize_cursor(out: egui::Vec2) -> Pointer {
-    (resize_icon(out), Some(Bitmap::Resize(Turn::toward(out))))
-}
-
 /// The resize cursor for crop handle `h` on a layer drawn through `world`, at
 /// the angle the handle faces once the layer's rotation is applied.
 fn crop_handle_cursor(world: Affine, h: Handle) -> Pointer {
     let (ox, oy) = h.outward();
     let d = (world * Point::new(ox, oy)) - (world * Point::ZERO);
     resize_cursor(egui::vec2(d.x as f32, d.y as f32))
-}
-
-/// The skew cursor along a side running `along` on screen.
-fn skew_cursor(along: egui::Vec2) -> Pointer {
-    (resize_icon(along), Some(Bitmap::Skew(Turn::toward(along))))
-}
-
-/// The stock resize cursor for a handle facing `out` **on screen**.
-///
-/// Snapped to the nearest eighth of a turn; the direction is the handle turned
-/// through the node's rotation ([`Handles::screen_direction`]).
-pub(crate) fn resize_icon(out: egui::Vec2) -> egui::CursorIcon {
-    if out.length_sq() < f32::EPSILON {
-        return egui::CursorIcon::Default;
-    }
-    // Eighths of a turn from east, clockwise (screen y points down); opposite
-    // handles share a cursor.
-    let octant = (out.y.atan2(out.x) / (std::f32::consts::TAU / 8.0)).round() as i32;
-    match octant.rem_euclid(4) {
-        0 => egui::CursorIcon::ResizeHorizontal,
-        1 => egui::CursorIcon::ResizeNwSe,
-        2 => egui::CursorIcon::ResizeVertical,
-        _ => egui::CursorIcon::ResizeNeSw,
-    }
 }
 
 /// The angle a badge's label is laid at: along its edge, turned end-for-end if

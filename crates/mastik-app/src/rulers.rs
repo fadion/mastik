@@ -11,7 +11,7 @@
 //! labels clear [`MIN_LABEL_PX`].
 
 use crate::app::MastikApp;
-use crate::cursor::{Axis, Bitmap, Pointer};
+use crate::cursor::{Bitmap, Pointer, axis_cursor};
 use crate::preview::{Drag, GuideDrag};
 use crate::theme::{self, color};
 use eframe::egui;
@@ -1013,21 +1013,6 @@ impl MastikApp {
         }
         None
     }
-}
-
-/// The cursor for dragging a guide of this axis: a horizontal line moves up and
-/// down, a vertical one side to side. `copying` badges it with the copy the
-/// drop leaves behind.
-fn axis_cursor(axis: GuideAxis, copying: bool) -> Pointer {
-    let (icon, line) = match axis {
-        GuideAxis::Horizontal => (egui::CursorIcon::ResizeVertical, Axis::Horizontal),
-        GuideAxis::Vertical => (egui::CursorIcon::ResizeHorizontal, Axis::Vertical),
-    };
-    let drawn = match copying {
-        true => Bitmap::CopyGuide(line),
-        false => Bitmap::Guide(line),
-    };
-    (icon, Some(drawn))
 }
 
 /// Type on a guide chip: the badge's near-black ink, since the chrome's

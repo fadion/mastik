@@ -1019,14 +1019,14 @@ impl MastikApp {
         // The drawn cursors, as the canvas's handles wear them: `canvas_cursor` ran
         // first and set a drawn arrow, which a stock icon alone would sit under.
         let (icon, bitmap) = if dragging || on_handle {
-            crate::canvas::resize_cursor(egui::vec2(1.0, 0.0))
+            crate::cursor::resize_cursor(egui::vec2(1.0, 0.0))
         } else if resp.dragged() {
             (
                 egui::CursorIcon::Grabbing,
                 Some(crate::cursor::Bitmap::Panning),
             )
         } else {
-            crate::canvas::arrow(None)
+            crate::cursor::arrow(None)
         };
         if resp.hovered() || resp.dragged() {
             let ctx = ui.ctx();

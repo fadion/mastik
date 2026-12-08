@@ -438,8 +438,8 @@ impl MastikApp {
     /// The cursor over a dot, or while dragging one.
     pub(crate) fn shape_handle_cursor(&self, grab: Option<Grab>) -> Option<crate::cursor::Pointer> {
         match (&self.drag, grab) {
-            (Drag::ShapeHandle { .. }, _) => Some(crate::canvas::handle_cursor(true)),
-            (_, Some(_)) => Some(crate::canvas::handle_cursor(false)),
+            (Drag::ShapeHandle { .. }, _) => Some(crate::cursor::handle_cursor(true)),
+            (_, Some(_)) => Some(crate::cursor::handle_cursor(false)),
             _ => None,
         }
     }

@@ -309,7 +309,7 @@ impl MastikApp {
         ppp: f32,
     ) -> Option<crate::cursor::Pointer> {
         if matches!(self.drag, Drag::WidthPoint { .. }) {
-            return Some(crate::canvas::handle_cursor(true));
+            return Some(crate::cursor::handle_cursor(true));
         }
         let m = self.width_marks(rect, ppp)?;
         let at = screen?;
@@ -317,10 +317,10 @@ impl MastikApp {
             return None;
         }
         if m.grab_at(at).is_some() {
-            return Some(crate::canvas::handle_cursor(false));
+            return Some(crate::cursor::handle_cursor(false));
         }
         self.width_path_at(&m, at, rect, ppp)
-            .map(|_| crate::canvas::arrow(None))
+            .map(|_| crate::cursor::arrow(None))
     }
 
     /// Start a drag on the width handle under `grab`. False when the press is

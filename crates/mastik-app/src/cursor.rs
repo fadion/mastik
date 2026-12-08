@@ -179,6 +179,80 @@ pub enum Bitmap {
     Panning,
 }
 
+/// The Select arrow, with the stock arrow as its fallback.
+pub(crate) fn arrow(badge: Option<Badge>) -> Pointer {
+    (egui::CursorIcon::Default, Some(Bitmap::Arrow(badge)))
+}
+
+/// The node tool's arrow.
+pub(crate) fn node_arrow(badge: Option<Badge>) -> Pointer {
+    (egui::CursorIcon::Default, Some(Bitmap::Node(badge)))
+}
+
+/// The create tools' crosshair; with Alt held the drag grows from its centre.
+pub(crate) fn create_cursor(alt: bool) -> Pointer {
+    let drawn = match alt {
+        true => Bitmap::FromCentre,
+        false => Bitmap::Crosshair,
+    };
+    (egui::CursorIcon::Crosshair, Some(drawn))
+}
+
+/// A handle's dot under the pointer, or being dragged: the arrow with a dot,
+/// never a hand, since hands mean panning.
+pub(crate) fn handle_cursor(dragging: bool) -> Pointer {
+    let icon = match dragging {
+        true => egui::CursorIcon::Grabbing,
+        false => egui::CursorIcon::Grab,
+    };
+    (icon, Some(Bitmap::Arrow(Some(Badge::Dot))))
+}
+
+/// The resize cursor for a handle facing `out` **on screen**, drawn at that
+/// angle in 15° steps.
+pub(crate) fn resize_cursor(out: egui::Vec2) -> Pointer {
+    (resize_icon(out), Some(Bitmap::Resize(Turn::toward(out))))
+}
+
+/// The skew cursor along a side running `along` on screen.
+pub(crate) fn skew_cursor(along: egui::Vec2) -> Pointer {
+    (resize_icon(along), Some(Bitmap::Skew(Turn::toward(along))))
+}
+
+/// The stock resize cursor for a handle facing `out` **on screen**.
+///
+/// Snapped to the nearest eighth of a turn; the direction is the handle turned
+/// through the node's rotation (`Handles::screen_direction`).
+pub(crate) fn resize_icon(out: egui::Vec2) -> egui::CursorIcon {
+    if out.length_sq() < f32::EPSILON {
+        return egui::CursorIcon::Default;
+    }
+    // Eighths of a turn from east, clockwise (screen y points down); opposite
+    // handles share a cursor.
+    let octant = (out.y.atan2(out.x) / (std::f32::consts::TAU / 8.0)).round() as i32;
+    match octant.rem_euclid(4) {
+        0 => egui::CursorIcon::ResizeHorizontal,
+        1 => egui::CursorIcon::ResizeNwSe,
+        2 => egui::CursorIcon::ResizeVertical,
+        _ => egui::CursorIcon::ResizeNeSw,
+    }
+}
+
+/// The cursor for dragging a guide of this axis: a horizontal line moves up and
+/// down, a vertical one side to side. `copying` badges it with the copy the
+/// drop leaves behind.
+pub(crate) fn axis_cursor(axis: mastik_core::GuideAxis, copying: bool) -> Pointer {
+    let (icon, line) = match axis {
+        mastik_core::GuideAxis::Horizontal => (egui::CursorIcon::ResizeVertical, Axis::Horizontal),
+        mastik_core::GuideAxis::Vertical => (egui::CursorIcon::ResizeHorizontal, Axis::Vertical),
+    };
+    let drawn = match copying {
+        true => Bitmap::CopyGuide(line),
+        false => Bitmap::Guide(line),
+    };
+    (icon, Some(drawn))
+}
+
 impl Bitmap {
     /// The bitmap's drawings, in paint order, with where the pointer aims in the
     /// 32-unit box. A resize and skew of opposite headings share one drawing.

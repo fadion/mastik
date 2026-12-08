@@ -904,14 +904,14 @@ impl MastikApp {
     /// the drag moves.
     pub(crate) fn spacing_cursor(&self, id: NodeId, band: BandKind) -> crate::cursor::Pointer {
         let Some(w) = self.session.preview_world_transform(id) else {
-            return crate::canvas::arrow(None);
+            return crate::cursor::arrow(None);
         };
         let c = w.as_coeffs();
         let (x, y) = match band.horizontal() {
             true => (c[0], c[1]),
             false => (c[2], c[3]),
         };
-        crate::canvas::resize_cursor(egui::vec2(x as f32, y as f32))
+        crate::cursor::resize_cursor(egui::vec2(x as f32, y as f32))
     }
 
     /// The derived-space hatch: where a gap lays out wider than it stores, the stored part
