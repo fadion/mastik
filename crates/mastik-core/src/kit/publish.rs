@@ -503,7 +503,7 @@ fn top_visibility_frozen(doc: &Document, captured: &mut [Node]) {
 }
 
 /// The variables and styles a frozen kit carries (§15 D1064): **what its nodes
-/// read**, closed over styles and aliases (`crate::tokens::reached`) — the kit's
+/// read**, closed over styles and aliases (`crate::kit_tokens::reached`) — the kit's
 /// own and the third kits' it vendored, those with their origins and their kits'
 /// modes — and the kit's whole mode list, which are the kit's modes downstream.
 /// No mapping travels: the per-kit mapping is each consumer's own (D1038 (b)).
@@ -516,7 +516,7 @@ fn frozen_tables<'a>(
 ) -> (crate::variable::Variables, crate::style::Styles) {
     let nodes: Vec<&Node> = nodes.into_iter().collect();
     let t = doc.variables();
-    let (vs, ss) = crate::tokens::reached(t, doc.styles(), nodes.iter().copied());
+    let (vs, ss) = crate::kit_tokens::reached(t, doc.styles(), nodes.iter().copied());
     // The modes the nodes are set to and the modes their reactions set.
     let modes: Vec<crate::variable::ModeId> = nodes
         .iter()

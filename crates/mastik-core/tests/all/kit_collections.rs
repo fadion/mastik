@@ -295,7 +295,7 @@ fn a_renamed_or_copied_mode_keeps_a_second_kit_collections_column() {
 /// scopes `radius` to corners and republishes; the update commits, the width
 /// detached to what it drew.
 ///
-/// flip: `tokens::plan` leaving `scoped` empty → fails at "the update
+/// flip: `kit_tokens::plan` leaving `scoped` empty → fails at "the update
 /// commits", the commit refusing `OutOfScope`.
 #[test]
 fn an_update_narrowing_a_scope_detaches_the_consumers_binding() {

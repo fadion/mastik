@@ -2885,7 +2885,7 @@ fn unused_variables_keep_a_style_and_an_alias_read() {
         primary.value.vars().contains(&named("Brand")),
         "the style reads Brand"
     );
-    let unused = mastik_core::tokens::unused_variables(&doc);
+    let unused = mastik_core::kit_tokens::unused_variables(&doc);
     assert!(
         !unused.contains(&named("Brand")),
         "a style's read: {unused:?}"

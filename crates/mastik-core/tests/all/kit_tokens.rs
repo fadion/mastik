@@ -414,7 +414,7 @@ fn a_second_insert_reuses_the_held_variables() {
 /// 🚨 **The plain instance follows its main rather than detaching**: a removal
 /// that detached every user, the instance among them, would have the commit read
 /// that write as an override, so the instance would keep red where its main
-/// turned white. Flip, run: `tokens::plan`'s removal without its
+/// turned white. Flip, run: `kit_tokens::plan`'s removal without its
 /// follow filter fails at *"the instance follows its main"*, red.
 #[test]
 fn an_update_rewrites_the_kits_variables_and_removes_what_it_dropped() {
@@ -511,7 +511,7 @@ fn an_update_rewrites_the_kits_variables_and_removes_what_it_dropped() {
 /// `brand` no longer travels. Holding Icon back takes Badge alone and keeps
 /// `brand`, which Icon's dot still reads; the full update removes it.
 ///
-/// flip: `update_in_order` passing an empty `Kept` to `tokens::plan` → fails
+/// flip: `update_in_order` passing an empty `Kept` to `kit_tokens::plan` → fails
 /// at "kept for Icon".
 #[test]
 fn a_removed_variable_stays_while_a_held_main_reads_it() {
@@ -588,7 +588,7 @@ fn a_removed_variable_stays_while_a_held_main_reads_it() {
 /// `accent`, so `brand` no longer travels. Holding Icon keeps `brand`, which
 /// must hold a cell in *Dusk* too, or the table refuses the whole update.
 ///
-/// flip: `tokens::plan` skipping the kept variables' cell fill → fails at "a
+/// flip: `kit_tokens::plan` skipping the kept variables' cell fill → fails at "a
 /// partial update commits", `MissingCell`.
 #[test]
 fn a_kept_variable_takes_a_cell_in_a_mode_the_publish_adds() {
@@ -1138,7 +1138,7 @@ fn a_third_kits_version_alone_is_no_change_to_publish() {
 /// of L in L and a second `brand`, which would make every bound field of the
 /// paste an override.
 ///
-/// Flip, run: `tokens::plan`'s `own` taken as `None` fails at *"no copy of its
+/// Flip, run: `kit_tokens::plan`'s `own` taken as `None` fails at *"no copy of its
 /// own variables"*, three variables where two were.
 #[test]
 fn a_kit_instance_pasted_back_into_its_kit_reads_its_own_variables() {
@@ -1522,7 +1522,7 @@ fn make_local_in_a_document_without_modes_takes_the_kits() {
 /// Night*; by name, B would now read its *Day*. The default is pinned to B's
 /// first instead.
 ///
-/// Flip, run: the pinning loop in `tokens::fork` dropped fails at *"B still
+/// Flip, run: the pinning loop in `kit_tokens::fork` dropped fails at *"B still
 /// reads its first mode"*, white.
 #[test]
 fn adopting_a_kits_modes_leaves_another_kit_reading_its_first() {
@@ -1602,7 +1602,7 @@ fn adopting_a_kits_modes_leaves_another_kit_reading_its_first() {
 /// carries that main — still the kit's — so a fork written over it would read
 /// as an override of the kit's *Icon*. *Badge*'s own fill is forked.
 ///
-/// Flip, run: `tokens::own` answering its binding whatever the source holds
+/// Flip, run: `kit_tokens::own` answering its binding whatever the source holds
 /// fails at *"the nested Dot keeps the kit's brand"*.
 #[test]
 fn make_local_leaves_a_nested_kit_instance_the_kits() {
@@ -1715,7 +1715,7 @@ fn make_local_matches_a_drifted_copys_fills_by_item() {
 ///
 /// *Badge* is styled too, by *Tagged*, which reads `tag` and goes with it: the
 /// style is forked and the instance stays styled by the fork (reading (e)).
-/// Flip, run: the style filter's fork arm in `tokens::plan` dropped fails at
+/// Flip, run: the style filter's fork arm in `kit_tokens::plan` dropped fails at
 /// *"the instance follows onto the style's fork"*, `None`. And the variables'
 /// removal no longer skipping a `SetStyleValue` on a style the same update
 /// removes fails in `accept` (`Incomplete`) — every update dropping a style
@@ -2406,7 +2406,7 @@ fn a_documents_own_stroke_and_effects_styles_detach_a_removed_kit_number() {
 /// page; in D its vault copy is set to D's held *Night* of the kit's. Made
 /// local, the main keeps that mode and is the one frame reported.
 ///
-/// Flip, run: `tokens::fork` reporting a frame on one of the **document's own**
+/// Flip, run: `kit_tokens::fork` reporting a frame on one of the **document's own**
 /// modes (`t.mode(m)` for `t.kit_mode_of(m)`) fails at *"the main is
 /// reported"*, an empty list.
 #[test]
@@ -2445,7 +2445,7 @@ fn make_local_reports_a_frame_set_to_a_kits_mode() {
 /// forked style's fill reads *Atlas/brand* — not D's held copy of the kit's —
 /// and the main and its instance are styled by it and bound to it.
 ///
-/// Flips, run: `tokens::fork` writing the forked style's value unmapped
+/// Flips, run: `kit_tokens::fork` writing the forked style's value unmapped
 /// (`style.value.clone()` for `remap.remap_value(&style.value)`) fails at *"the
 /// forked style reads the forked variable"*, D's held `brand` (and
 /// `a_main_the_kit_removes_forks_a_variable_only_it_read` at *"Badge reads a

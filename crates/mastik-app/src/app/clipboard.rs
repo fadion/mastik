@@ -986,7 +986,7 @@ impl MastikApp {
         placements: &[build::Placement],
         images: &[(mastik_core::ImageId, mastik_core::ImageEntry)],
         kits: &[Vec<Node>],
-        tokens: &mastik_core::tokens::Tokens,
+        tokens: &mastik_core::kit_tokens::Tokens,
     ) -> bool {
         let doc = &self.session.doc;
         let under_a_component = placements.iter().any(|p| {
@@ -1058,7 +1058,7 @@ impl MastikApp {
         offset: Vec2,
         images: &[(mastik_core::ImageId, mastik_core::ImageEntry)],
         kits: &[Vec<Node>],
-        tokens: &mastik_core::tokens::Tokens,
+        tokens: &mastik_core::kit_tokens::Tokens,
         baked_brushes: &[String],
     ) {
         if placements.is_empty() {

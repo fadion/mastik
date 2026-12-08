@@ -72,8 +72,8 @@ struct CarriedDto {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     styles: Vec<crate::style::CarriedStyle>,
     /// The kits' variables and styles the copy reads (§15 D1064).
-    #[serde(default, skip_serializing_if = "crate::tokens::Tokens::is_empty")]
-    tokens: crate::tokens::Tokens,
+    #[serde(default, skip_serializing_if = "crate::kit_tokens::Tokens::is_empty")]
+    tokens: crate::kit_tokens::Tokens,
 }
 
 impl CarriedDto {

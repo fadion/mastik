@@ -137,7 +137,7 @@ fn push_new<T: PartialEq + Copy>(to: &mut Vec<T>, from: &[T]) {
 struct Held<'h> {
     tops: &'h FxHashSet<NodeId>,
     nodes: FxHashSet<NodeId>,
-    keep: crate::tokens::Kept,
+    keep: crate::kit_tokens::Kept,
 }
 
 /// What [`update_in_order`]'s passes report, gathered into its [`Update`].
@@ -175,8 +175,8 @@ fn update_in_order(
     let in_held: FxHashSet<NodeId> = held_nodes.iter().map(|n| n.id).collect();
     let keep = {
         let (vars, styles) =
-            crate::tokens::reached(doc.variables(), doc.styles(), held_nodes.iter());
-        crate::tokens::Kept {
+            crate::kit_tokens::reached(doc.variables(), doc.styles(), held_nodes.iter());
+        crate::kit_tokens::Kept {
             vars: vars.into_iter().collect(),
             styles: styles.into_iter().collect(),
         }
@@ -291,7 +291,7 @@ fn sync_kit<'a>(
         .flat_map(|t| b.scratch.capture_subtree(t).unwrap_or_default())
         .collect();
     if !gone.is_empty() {
-        let fork = crate::tokens::fork(&b.scratch, ids, &gone);
+        let fork = crate::kit_tokens::fork(&b.scratch, ids, &gone);
         let mut ops = fork.ops.clone();
         for n in &gone {
             ops.extend(fork.rebind_ops(n, n.link.and_then(|l| b.scratch.get(l))));
@@ -304,10 +304,10 @@ fn sync_kit<'a>(
     // document holds rewritten to the publish, what it no longer has
     // detached and removed, what it newly reads added — so each main's sync
     // below writes bindings that already have somewhere to land.
-    let tokens = crate::tokens::plan(
+    let tokens = crate::kit_tokens::plan(
         &b.scratch,
         ids,
-        &crate::tokens::Source {
+        &crate::kit_tokens::Source {
             vars: src.variables(),
             styles: src.styles(),
             kit: Some((kit, version, published.name())),
@@ -674,7 +674,7 @@ fn close<'a>(
 /// D1066): a main that no longer follows its kit
 /// would otherwise go on reading the kit's variables — rewritten by every
 /// update while another of the kit's mains is held, orphaned once none is.
-/// The document gains its own copies (`crate::tokens::fork`), every mode's
+/// The document gains its own copies (`crate::kit_tokens::fork`), every mode's
 /// value kept, and the revealed nodes' own bindings point at them; a nested
 /// kit instance's bindings stay the kit's.
 pub fn make_local(
@@ -788,7 +788,7 @@ pub fn make_local_report(
         .iter()
         .flat_map(|m| doc.capture_subtree(*m).unwrap_or_default())
         .collect();
-    let fork = crate::tokens::fork(doc, ids, &shown);
+    let fork = crate::kit_tokens::fork(doc, ids, &shown);
     ops.extend(fork.ops.iter().cloned());
     for n in &shown {
         ops.extend(fork.rebind_ops(n, n.link.and_then(|l| doc.get(l))));
@@ -852,7 +852,7 @@ struct Builder<'a> {
     keep_out: Vec<NodeId>,
     /// Where the current kit's variables, modes and styles landed in the scratch
     /// (§15 D1064) — every published node a sync writes is pointed through it.
-    tokens: crate::tokens::Plan,
+    tokens: crate::kit_tokens::Plan,
 }
 
 impl Builder<'_> {

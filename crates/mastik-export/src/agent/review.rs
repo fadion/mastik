@@ -1440,7 +1440,7 @@ pub fn health(scope: &Scope<'_>, step: f64) -> Health {
     if h.picture_bytes > HEAVY_PICTURES_BYTES {
         h.heavy_pictures = Tidy::of(heavy_pictures(scope));
     }
-    h.unused_variables = mastik_core::tokens::unused_variables(doc);
+    h.unused_variables = mastik_core::kit_tokens::unused_variables(doc);
     h.unused_styles = mastik_core::style::unused(doc);
     h.checked = scope.own().count();
     let mut pages: Vec<NodeId> = scope.own().filter_map(|id| doc.page_of(id)).collect();

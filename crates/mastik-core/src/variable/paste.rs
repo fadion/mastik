@@ -118,9 +118,9 @@ pub struct Carried {
     /// already hold its style's values, so no twin is needed to detach one.
     pub styles: Vec<crate::style::CarriedStyle>,
     /// The kits' variables and styles the copy reads, whole — its layers' and
-    /// the vault mains' it carries (§15 D1064, `crate::tokens::carried`) — which
+    /// the vault mains' it carries (§15 D1064, `crate::kit_tokens::carried`) — which
     /// a paste into a document holding none of them vendors with the mains.
-    pub tokens: crate::tokens::Tokens,
+    pub tokens: crate::kit_tokens::Tokens,
 }
 
 impl Carried {
@@ -191,7 +191,7 @@ pub fn carried_with_kits(
             }
         }
     }
-    out.tokens = crate::tokens::carried(doc, subtrees.iter().chain(kits).flatten());
+    out.tokens = crate::kit_tokens::carried(doc, subtrees.iter().chain(kits).flatten());
     out
 }
 
@@ -243,7 +243,7 @@ pub fn land(doc: &crate::Document, carried: &Carried, nodes: Vec<crate::Node>) -
     // would make every one an override.
     //
     // 🚨 **Into the kit itself, the kit's own variable or nothing** (D1023's
-    // own-kit arm, `crate::tokens::plan`'s): a carried variable of `doc`'s own
+    // own-kit arm, `crate::kit_tokens::plan`'s): a carried variable of `doc`'s own
     // kit lands on the original, and one the kit has since deleted detaches
     // here, by D1038's rule — kept for the plan, it would have nothing to be
     // pointed at and the commit would refuse the paste.

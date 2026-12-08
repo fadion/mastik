@@ -211,7 +211,7 @@ fn default_column(doc: &Document, km: &KitModes) -> Option<mastik_core::ModeId> 
 
 /// The layers outside the vault a removal of `bound` detaches: every user
 /// except a copy bound alike to its source, which follows its main instead
-/// (`tokens::plan`'s *"except a copy that reads it only where its main
+/// (`kit_tokens::plan`'s *"except a copy that reads it only where its main
 /// does"*) — the count is an estimate of the same rule, field by field
 /// collapsed to *reads it at all*.
 fn detached(doc: &Document, users: Vec<NodeId>, reads: impl Fn(NodeId) -> bool) -> usize {

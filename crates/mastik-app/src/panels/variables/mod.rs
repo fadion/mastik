@@ -300,7 +300,7 @@ pub(crate) struct Browser {
     /// *In selection*, kept pressed across selection changes.
     pub(crate) in_selection: bool,
     /// *Unused*, on either tab: only the document's own variables or styles
-    /// nothing uses (`mastik_core::tokens::unused_variables`, `mastik_core::style::unused`).
+    /// nothing uses (`mastik_core::kit_tokens::unused_variables`, `mastik_core::style::unused`).
     pub(crate) unused: bool,
     /// Collapsed group paths — a copy of the document's own set
     /// (`VarUi::collapsed`), loaded for [`Self::root`] (§15 D1054).
@@ -698,7 +698,7 @@ impl MastikApp {
             users.insert(v.id, who);
         }
         let unused_vars: Vec<VarId> = match b.unused {
-            true => mastik_core::tokens::unused_variables(doc),
+            true => mastik_core::kit_tokens::unused_variables(doc),
             false => Vec::new(),
         };
         let picked: Option<HashSet<VarId>> = (b.in_selection || b.unused).then(|| {

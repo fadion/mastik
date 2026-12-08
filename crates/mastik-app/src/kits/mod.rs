@@ -162,7 +162,7 @@ impl MastikApp {
                 }
             ),
             // The kit's modes held here at another version than the copy's
-            // (§15 D1064, `tokens::plan`).
+            // (§15 D1064, `kit_tokens::plan`).
             KitError::Modes(kit) => {
                 match doc
                     .variables()

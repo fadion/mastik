@@ -179,17 +179,17 @@ pub fn vendor(
     let shown = resolve(main)?;
     // The variables and styles the copies read, held here and the copies
     // pointed at them (§15 D1064) — a held one reused, whatever its version.
-    let tokens = crate::tokens::plan(
+    let tokens = crate::kit_tokens::plan(
         doc,
         ids,
-        &crate::tokens::Source {
+        &crate::kit_tokens::Source {
             vars: src.variables(),
             styles: src.styles(),
             kit: Some((kit, version, name)),
         },
         &templates,
         None,
-        &crate::tokens::Kept::default(),
+        &crate::kit_tokens::Kept::default(),
     )?;
     let mut scripts = doc.scripts().to_vec();
     let mut script_ops = Vec::new();
@@ -490,7 +490,7 @@ pub fn insert_carrying(
     doc: &Document,
     ids: &mut IdSource,
     kits: &[Vec<Node>],
-    tokens: &crate::tokens::Tokens,
+    tokens: &crate::kit_tokens::Tokens,
     placements: &[crate::build::Placement],
     offset: kurbo::Vec2,
 ) -> Result<(Transaction, Vec<NodeId>), KitError> {
@@ -498,7 +498,7 @@ pub fn insert_carrying(
     // And the kits' variables and styles the copy reads (§15 D1064), held here
     // first: the adopted copies and the pasted layers are pointed at them.
     let pasted = placements.iter().flat_map(|p| p.nodes.iter());
-    let plan = crate::tokens::plan_carried(doc, ids, tokens, kits.iter().flatten().chain(pasted))?;
+    let plan = crate::kit_tokens::plan_carried(doc, ids, tokens, kits.iter().flatten().chain(pasted))?;
     for op in &mut ops {
         if let Operation::InsertSubtree { nodes, .. } = op {
             nodes.iter_mut().for_each(|n| plan.apply(n));

@@ -59,6 +59,7 @@ pub mod item;
 mod json_tree;
 pub use motion::keying;
 pub mod kit;
+pub mod kit_tokens;
 /// Layout grids, kept in `container/grid.rs` beside the container layout.
 pub use container::grid as layout;
 pub use tools::knife;
@@ -106,7 +107,6 @@ pub use component::swap;
 pub use tools::symmetry;
 pub mod take;
 pub mod text;
-pub mod tokens;
 pub mod tools;
 pub use tools::trace;
 pub mod typography;
