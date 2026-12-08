@@ -199,14 +199,17 @@ Further rules:
 - Every builder emits **one** transaction (invariant 5) and skips no-op writes, so an unedited field blur produces nothing.
 - **`Basis` and `Orientation`:** `transform` may carry reflection and skew (§5.6); `atan2(b, a)` is wrong for both. `Basis::of` is the single decomposition (`Orientation::of` = `Basis::of(t).orientation`). The split is RQ by Gram–Schmidt: every **invertible** 2×2 factors uniquely as `R(θ) · skewX(k) · mirror · diag(sx, sy)`, which lets a world-space edit be pushed onto a node whatever its parents did. `Basis::of` is total and lossy (for reporting: a collapsed node reads 0°, not blank); `Basis::exact` is partial and exact (`None` for rank-1 or sub-`DEGENERATE`; for rewriting). `scale` is the non-negative residual; the reflection stays in `Orientation::mirror`. `skew` is radians in `(-π/2, π/2)` with SVG/CSS `skewX` semantics (matrix coefficient `tan(skew)`; a 25° skew emits `matrix(1 0 0.4663 1 …)`). `R(θ)·FLIP_Y` and `R(θ+π)·FLIP_X` are the same reflection, so `of` reports the axis leaving the smaller angle (flipping an upright layer must not read −180°). The inspector's rewrites guard on `exact`: `inspector::multi_angle_tx` refuses a member with no exact split, and the skew field of `inspector::inspector_transform` withholds the write when `Basis::exact` is `None` while still showing the lossy reading.
 
-### The verb registry (`verbs.rs`)
+### The verb registry (`verbs/`)
 
 `verbs::VERBS` is every document edit a caller outside the canvas can name: an MCP tool, a Command Mode
 line or script (by the same names, `command-mode.md` §3–§5), a step of an MCP `batch` or `mastik run`. A `Verb` is a public name (MCP's, spelled for an agent: `set_fills`,
 `boolean`), a one-line doc, typed `Param`s (`ParamKind`: a node or nodes by wire form, a number, an
 index, a bool, text, one of a fixed set of words, or a model value in its serde form), and a function
 from a `Ctx` (document, `Resolved`, `IdSource`) to a `Done`: the `Transaction` to commit and the nodes
-it created. A verb never commits; its caller does, as every edit is committed.
+it created. A verb never commits; its caller does, as every edit is committed. `verbs/mod.rs` holds
+the types, the checks and `VERBS`; each entry's function lives in its family's module
+(`verbs/structure.rs`, `verbs/component.rs`, `verbs/paint.rs` and their neighbours), and the
+argument reading in `verbs/model.rs`.
 
 - **Arguments are checked before a verb runs** (`verbs::call`): a JSON object holding every required
   parameter, none it does not take, each of its kind, a model value read as its type

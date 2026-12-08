@@ -1,0 +1,407 @@
+//! The structure verbs: layers created, imported, deleted, copied, moved,
+//! restacked, grouped and framed.
+
+use super::*;
+
+/// Move `id`, which `tx` inserts, so its box's left and top land on the verb's
+/// `x` and `y` in its parent; an edge not given stays where it is.
+pub(super) fn place_corner(doc: &Document, a: &Args<'_>, tx: &mut Transaction, id: NodeId) {
+    let (x, y) = (a.number("x"), a.number("y"));
+    if (x.is_some() || y.is_some())
+        && let Some(op) = build::cornered_at(doc, tx, id, x, y)
+    {
+        tx.0.push(op);
+    }
+}
+
+/// Answers `create_node`.
+pub(super) fn create_node(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let parent = a.node("parent")?;
+    let count = node(ctx, parent)?.children().len();
+    let id = ctx.ids.mint();
+    let mut tx = Transaction(vec![Operation::CreateNode {
+        id,
+        parent,
+        index: a.index("index").unwrap_or(count).min(count),
+        kind: a.model::<NodeKind>("kind")?,
+        transform: a.model_opt::<Affine>("transform")?,
+        name: a.text("name").map(str::to_owned),
+    }]);
+    place_corner(ctx.doc, a, &mut tx, id);
+    Ok(Done::made(tx, vec![id]))
+}
+
+/// Answers `create_text`.
+pub(super) fn create_text(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let parent = a.node("parent")?;
+    let count = node(ctx, parent)?.children().len();
+    let wrap = a.number("width");
+    if wrap.is_some_and(|w| w <= 0.0) {
+        return Err(a.invalid("width", "a width is more than 0"));
+    }
+    let (kind, _, offset) = crate::edit::text_layer_kind(
+        a.text("text").unwrap_or_default(),
+        crate::TextParts::default(),
+        wrap,
+    );
+    let at = kurbo::Vec2::new(a.number("x").unwrap_or(0.0), a.number("y").unwrap_or(0.0));
+    let id = ctx.ids.mint();
+    let tx = Transaction(vec![Operation::CreateNode {
+        id,
+        parent,
+        index: a.index("index").unwrap_or(count).min(count),
+        kind,
+        transform: Some(Affine::translate(at - offset)),
+        name: a.text("name").map(str::to_owned),
+    }]);
+    Ok(Done::made(tx, vec![id]))
+}
+
+/// Answers `delete_node`.
+pub(super) fn delete_node(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let ids = a.nodes("nodes")?;
+    // A missing layer is refused here; every layer that exists is
+    // deleted, so the edit is never empty.
+    for id in &ids {
+        node(ctx, *id)?;
+    }
+    Ok(Done::edit(build::delete(ctx.doc, &ids)).saying_stranded(ctx.doc))
+}
+
+/// Answers `duplicate`.
+pub(super) fn duplicate(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let offset = kurbo::Vec2::new(a.number("dx").unwrap_or(0.0), a.number("dy").unwrap_or(0.0));
+    let nodes = a.nodes("nodes")?;
+    let (tx, created) = build::duplicate(ctx.doc, ctx.ids, &nodes, offset);
+    if created.is_empty() {
+        return Err(VerbError::Nothing("none of the layers can be copied"));
+    }
+    // A main's copy is an instance; one in a set is no variant, which
+    // agents expected.
+    let main = nodes
+        .iter()
+        .any(|n| ctx.doc.get(*n).is_some_and(|n| n.component()));
+    let done = Done::made(tx, created);
+    Ok(match main {
+        true => done.saying(
+            "a main's copy is an instance of it: `add_variant` copies a variant as a new \
+             one, and `duplicate_as_component` copies a main as a main"
+                .into(),
+        ),
+        false => done,
+    })
+}
+
+/// Answers `insert_subtree`.
+pub(super) fn insert_subtree(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let parent = a.node("parent")?;
+    let count = node(ctx, parent)?.children().len();
+    let index = a.index("index").unwrap_or(count).min(count);
+    let mut raw = a.get("tree").cloned().ok_or(VerbError::Missing {
+        verb: a.verb.name,
+        param: "tree",
+    })?;
+    if let Value::String(s) = &raw
+        && let Ok(parsed) = serde_json::from_str::<Value>(s)
+    {
+        raw = parsed;
+    }
+    expand_like(ctx.doc, &mut raw).map_err(|why| a.invalid("tree", why))?;
+    expand_copies(ctx.doc, &mut raw);
+    loose::loosen("tree", &mut raw);
+    let raw = settle::<Tree>("Tree", raw).map_err(|why| a.invalid("tree", why))?;
+    let tree: Tree = serde_json::from_value(raw).map_err(|e| a.invalid("tree", e))?;
+    let mut done = Done::default();
+    let mut minted = Minted::default();
+    mint_tree(ctx.ids, &tree, &mut done.created, &mut minted);
+    let created = done.created.clone();
+    let mut late = Late::new();
+    let mut ids = created.iter();
+    tree_ops(
+        ctx, a, &tree, parent, index, &mut ids, &minted, &mut done, &mut late,
+    )?;
+    list_fills_onto_new_props(ctx.doc, &minted, &mut late);
+    done.tx.0.extend(late);
+    if let Some(&root) = done.created.first() {
+        place_corner(ctx.doc, a, &mut done.tx, root);
+    }
+    Ok(done)
+}
+
+/// Answers `import_svg`.
+pub(super) fn import_svg(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let parent = a.node("parent")?;
+    let count = node(ctx, parent)?.children().len();
+    let index = a.index("index").unwrap_or(count).min(count);
+    let svg = a.text("svg").unwrap_or_default();
+    // Reborrowed to the one lifetime `import` asks of both; `as_deref_mut`
+    // keeps the sink's own, and the borrow checker refuses the call.
+    let images: Option<&mut dyn ImageSink> = match &mut ctx.images {
+        Some(s) => Some(&mut **s),
+        None => None,
+    };
+    let mut out = crate::svg_in::import(svg, &mut *ctx.ids, parent, index, images)
+        .map_err(|e| a.invalid("svg", e))?;
+    if out.shapes == 0 {
+        return Err(VerbError::Nothing("the markup draws nothing"));
+    }
+    let root = out.root;
+    let shift = Affine::translate((a.number("x").unwrap_or(0.0), a.number("y").unwrap_or(0.0)));
+    if let Some(Operation::CreateNode {
+        transform, name, ..
+    }) = out
+        .tx
+        .0
+        .iter_mut()
+        .find(|op| matches!(op, Operation::CreateNode { id, .. } if *id == root))
+    {
+        *transform = Some(shift * transform.unwrap_or(Affine::IDENTITY));
+        if let Some(given) = a.text("name") {
+            *name = Some(given.to_owned());
+        }
+    }
+    // As the app's import says it: what is missing, then what is there
+    // and slightly wrong.
+    out.skipped.sort();
+    out.approximated.sort();
+    let mut said = Vec::new();
+    if !out.skipped.is_empty() {
+        said.push(format!("Left out: {}", out.skipped.join(", ")));
+    }
+    if !out.approximated.is_empty() {
+        said.push(format!("Approximated: {}", out.approximated.join(", ")));
+    }
+    let done = Done::made(out.tx, vec![root]);
+    Ok(match said.is_empty() {
+        true => done,
+        false => done.saying(said.join("; ")),
+    })
+}
+
+/// Answers `reparent`.
+pub(super) fn reparent(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let (id, parent) = (a.node("node")?, a.node("parent")?);
+    let mut count = node(ctx, parent)?.children().len();
+    // Within its own parent the layer's place is counted without it.
+    if node(ctx, id)?.parent() == Some(parent) {
+        count -= 1;
+    }
+    let index = a.index("index").unwrap_or(count).min(count);
+    Ok(Done::edit(build::reparent_preserving_world(
+        ctx.doc, ctx.res, id, parent, index,
+    )?))
+}
+
+/// Answers `reorder`.
+pub(super) fn reorder(_: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    Ok(Done::ops(vec![Operation::Reorder {
+        id: a.node("node")?,
+        index: a.index("index").unwrap_or(0),
+    }]))
+}
+
+/// Answers `arrange`.
+pub(super) fn arrange(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let mv = match a.choice("move") {
+        Some("front") => ZMove::Front,
+        Some("forward") => ZMove::Forward,
+        Some("backward") => ZMove::Backward,
+        _ => ZMove::Back,
+    };
+    let ids = existing_layers(ctx, a)?;
+    let already = match mv {
+        ZMove::Front | ZMove::Forward => "already at the front",
+        ZMove::Backward | ZMove::Back => "already at the back",
+    };
+    nothing_if_empty(build::z_order(ctx.doc, &ids, mv), already)
+}
+
+/// Answers `group`.
+pub(super) fn group(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let (tx, group) = build::group(ctx.doc, ctx.res, ctx.ids, &a.nodes("nodes")?)?;
+    Ok(Done::made(tx, vec![group]))
+}
+
+/// Answers `frame`.
+pub(super) fn frame(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let nodes = existing_layers(ctx, a)?;
+    if !build::can_frame(ctx.doc, &nodes) {
+        let parents: std::collections::HashSet<NodeId> = nodes
+            .iter()
+            .filter_map(|n| ctx.doc.get(*n)?.parent())
+            .collect();
+        return Err(VerbError::Nothing(match parents.len() {
+            0 | 1 => "a frame cannot go inside a boolean or a mask",
+            _ => "the layers have different parents; frame each parent's layers apart",
+        }));
+    }
+    let (tx, frame) = build::frame(ctx.doc, ctx.res, ctx.ids, &nodes)?;
+    Ok(Done::made(tx, vec![frame]))
+}
+
+/// Answers `ungroup`.
+pub(super) fn ungroup(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    Ok(
+        Done::edit(build::ungroup_all(ctx.doc, ctx.res, &a.nodes("nodes")?)?)
+            .saying_stranded(ctx.doc),
+    )
+}
+
+/// Answers `repeat`.
+pub(super) fn repeat(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    use crate::repeat::Pattern;
+    let nodes = build::outermost(ctx.doc, &a.nodes("nodes")?);
+    let given = [a.get("count"), a.get("line"), a.get("grid")];
+    if given.iter().flatten().count() != 1 {
+        return Err(a.invalid("count", "give one of `count`, `line` or `grid`"));
+    }
+    let pattern = if a.get("line").is_some() {
+        let line: crate::repeat::Line = a.model("line")?;
+        if !(2..=crate::repeat::MAX_COUNT).contains(&line.count) || !line.gap.is_finite() {
+            return Err(a.invalid("line", "expected a count of 2 to 360 and a finite gap"));
+        }
+        Pattern::Line(line)
+    } else if a.get("grid").is_some() {
+        let grid: crate::repeat::Grid = a.model("grid")?;
+        let pattern = Pattern::Grid(grid);
+        if !pattern.is_valid() || grid.gap.iter().any(|g| !g.is_finite()) {
+            return Err(a.invalid("grid", "expected cols × rows of 2 to 360 and finite gaps"));
+        }
+        pattern
+    } else {
+        let count = a.index("count").unwrap_or(0);
+        if !(2..=crate::repeat::MAX_COUNT).contains(&count) {
+            return Err(a.invalid("count", "expected 2 to 360"));
+        }
+        let mut ring = crate::repeat::Ring::full(count, a.bool("turn").unwrap_or(true));
+        if let Some(deg) = a.number("angle") {
+            ring.step = deg.to_radians();
+        }
+        let centre = crate::repeat::centre(ctx.res, &nodes)
+            .ok_or(VerbError::Nothing("the layers have no bounds"))?;
+        let pivot = kurbo::Point::new(
+            a.number("x").unwrap_or(centre.x),
+            a.number("y").unwrap_or(centre.y),
+        );
+        Pattern::Ring { ring, pivot }
+    };
+    if let Some(why) = crate::repeat::layout_refusal(ctx.doc, &nodes, pattern.way()) {
+        return Err(VerbError::Nothing(why));
+    }
+    let (tx, picked) = if a.bool("linked").unwrap_or(false) {
+        use crate::repeat::NotLinked;
+        match crate::repeat::why_not_linked(ctx.doc, &nodes) {
+            Some(NotLinked::Several) => {
+                return Err(a.invalid("linked", "linked copies repeat one layer at a time"));
+            }
+            Some(NotLinked::Linked) => {
+                return Err(a.invalid("linked", "copies of a component are linked already"));
+            }
+            Some(NotLinked::Not(why)) => return Err(a.invalid("linked", not_main(why))),
+            None => {}
+        }
+        crate::repeat::linked(ctx.doc, ctx.res, ctx.ids, nodes[0], pattern)?
+    } else {
+        crate::repeat::repeat(
+            ctx.doc,
+            ctx.res,
+            ctx.ids,
+            &nodes,
+            pattern,
+            crate::repeat::Place::Group,
+        )?
+    };
+    Ok(Done::made(tx, picked))
+}
+
+/// Answers `align`.
+pub(super) fn align(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let ids = build::outermost(ctx.doc, &a.nodes("nodes")?);
+    if ids.len() < 2 {
+        return Err(VerbError::Nothing("align needs two or more layers"));
+    }
+    let target = ids
+        .iter()
+        .filter_map(|id| ctx.res.world_bounds(*id))
+        .reduce(|a, b| a.union(b))
+        .ok_or(VerbError::Nothing("the layers have no bounds"))?;
+    let (axis, edge) = match a.choice("edge") {
+        Some("left") => (Axis::X, Edge::Min),
+        Some("center") => (Axis::X, Edge::Mid),
+        Some("right") => (Axis::X, Edge::Max),
+        Some("top") => (Axis::Y, Edge::Min),
+        Some("middle") => (Axis::Y, Edge::Mid),
+        _ => (Axis::Y, Edge::Max),
+    };
+    Ok(Done::edit(build::align(
+        ctx.doc, ctx.res, &ids, target, axis, edge,
+    )))
+}
+
+/// Answers `distribute`.
+pub(super) fn distribute(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let axis = match a.choice("axis") {
+        Some("horizontal") => Axis::X,
+        _ => Axis::Y,
+    };
+    let ids = existing_layers(ctx, a)?;
+    if ids.len() < 3 {
+        return Err(VerbError::Nothing("distribute needs three or more layers"));
+    }
+    nothing_if_empty(
+        build::distribute(ctx.doc, ctx.res, &ids, axis),
+        "already evenly spaced",
+    )
+}
+
+/// Answers `tidy_up`.
+pub(super) fn tidy_up(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let nodes = a.layers(ctx.doc, "nodes")?;
+    if nodes.len() < 2 {
+        return Err(VerbError::Nothing("tidy up needs two or more layers"));
+    }
+    let tx = build::tidy_up(ctx.doc, ctx.res, &nodes);
+    if tx.0.is_empty() {
+        return Err(VerbError::Nothing("already tidy"));
+    }
+    Ok(Done::edit(tx))
+}
+
+/// Answers `slice`.
+pub(super) fn slice(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let nodes = a.layers(ctx.doc, "nodes")?;
+    let all_slices = nodes.iter().all(|i| {
+        matches!(
+            ctx.doc.get(*i).map(|n| n.kind()),
+            Some(NodeKind::Slice { .. })
+        )
+    });
+    if all_slices {
+        return Err(VerbError::Nothing("a slice on a slice cuts nothing new"));
+    }
+    let id = ctx.ids.mint();
+    let tx = build::slice_selection(ctx.doc, ctx.res, &nodes, id)
+        .ok_or(VerbError::Nothing("the layers have no bounds"))?;
+    Ok(Done::made(tx, vec![id]))
+}
+
+/// Answers `clean_up`.
+pub(super) fn clean_up(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    use crate::clean_up::{Rule, Rules, Scope};
+    let scope = match a.get("nodes") {
+        Some(_) => Scope::Layers(a.nodes("nodes")?),
+        None => Scope::Pages(ctx.doc.gathered_pages().collect()),
+    };
+    let mut rules = Rules::default();
+    for rule in Rule::ALL {
+        if let Some(on) = a.bool(rule.key()) {
+            rules.set(rule, on);
+        }
+    }
+    if let Some(skip) = a.bool("skip_locked") {
+        rules.skip_locked = skip;
+    }
+    Ok(Done::edit(
+        crate::clean_up::plan(ctx.doc, ctx.res, &scope, &rules).tx,
+    ))
+}

@@ -932,3 +932,16 @@ pub(super) fn set_chart_data(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
         }
     }
 }
+
+/// Answers `detach_list`.
+pub(super) fn detach_list(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let nodes = a.nodes("nodes")?;
+    if let Some(not) = nodes
+        .iter()
+        .find(|id| ctx.doc.get(**id).is_none_or(|n| n.list().is_none()))
+    {
+        let why = format!("{} is no list's frame", not.to_wire());
+        return Err(a.invalid("nodes", why));
+    }
+    Ok(Done::ops(crate::list::detach(ctx.doc, &nodes).0))
+}
