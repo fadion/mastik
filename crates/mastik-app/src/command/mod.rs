@@ -294,6 +294,34 @@ enum List {
     Reply(ReplyRow),
 }
 
+/// The open bar's line as [`MastikApp::bar_reconcile`] brought it up to this
+/// frame, for the keys, the card and the clicks after it.
+struct Line {
+    picking: bool,
+    /// The line reads `/ai` and a request.
+    ai_line: bool,
+    pills: Pills,
+    /// The completion worked out for the caret, until the list takes it.
+    completion: Option<mastik_vm::Completion>,
+    /// The completion list is up and has rows.
+    suggesting: bool,
+}
+
+/// What was clicked on the card this frame ([`MastikApp::bar_card`]), applied
+/// once it is drawn.
+struct Clicks {
+    /// The head's focus toggle: `true` to pick.
+    focus_click: Option<bool>,
+    clicked_row: Option<usize>,
+    hovered_row: Option<usize>,
+    /// The layer of the field's pill under the pointer.
+    pointed_pill: Option<NodeId>,
+    /// A log row, by its place in the log, and whether Shift was held.
+    log_click: Option<(u64, bool)>,
+    /// A log row's right-click: its place in the log and the press.
+    log_menu_at: Option<(u64, egui::Pos2)>,
+}
+
 /// The one row the list shows for an `/ai` reply.
 #[derive(Default)]
 struct ReplyRow {
@@ -694,23 +722,34 @@ impl MastikApp {
         bar.read = Some((text, rev, selection, value));
     }
 
-    /// Draw the open bar and act on this frame's keys.
-    pub(crate) fn command_bar_ui(
-        &mut self,
-        ctx: &egui::Context,
-        canvas: egui::Rect,
-        mut keys: Keys,
-    ) {
+    /// Draw the open bar and act on this frame's keys: the line brought up to
+    /// this frame, the keys acted on, the card drawn, then its clicks applied.
+    pub(crate) fn command_bar_ui(&mut self, ctx: &egui::Context, canvas: egui::Rect, keys: Keys) {
+        let Some((mut bar, mut line)) = self.bar_reconcile(ctx, &keys) else {
+            return;
+        };
+        let Some((list, menu_nav)) = self.bar_keys(ctx, &mut bar, &mut line, keys) else {
+            return;
+        };
+        let clicks = self.bar_card(ctx, canvas, &mut bar, &line, &list);
+        self.bar_apply(ctx, bar, &line, &list, menu_nav, clicks);
+    }
+
+    /// The open bar taken out of `self.command_bar` and brought up to this
+    /// frame: the error, recall and `/ai` request an edit outdated dropped, the
+    /// read taken, a pick or a word written into the line, its pills, and the
+    /// completion for the caret. `None` when the bar is closed or a modal is up.
+    fn bar_reconcile(&mut self, ctx: &egui::Context, keys: &Keys) -> Option<(Bar, Line)> {
         // Before the bar is taken out: the deal reads the line, for the labels it holds.
         self.deal_tick(ctx);
         let Some(mut bar) = self.command_bar.take() else {
             // Closed elsewhere (a tab switch): the session ends with it.
             self.end_bar_session();
-            return;
+            return None;
         };
         if self.modal_is_up() {
             self.command_bar = Some(bar);
-            return;
+            return None;
         }
         if keys.pick {
             self.set_picking(true);
@@ -806,7 +845,30 @@ impl MastikApp {
         let suggesting = bar.suggest.on()
             && bar.error.is_none()
             && completion.as_ref().is_some_and(|c| !c.rows.is_empty());
+        let line = Line {
+            picking,
+            ai_line,
+            pills,
+            completion,
+            suggesting,
+        };
+        Some((bar, line))
+    }
 
+    /// This frame's keys on the bar: `Escape`, the log menu's arrows, the
+    /// completion list's keys or the recall and fix, `Tab` on an `/ai` reply,
+    /// and `Enter`. Answers what the list shows and the log menu's key; `None`
+    /// once the bar has closed.
+    fn bar_keys(
+        &mut self,
+        ctx: &egui::Context,
+        bar: &mut Bar,
+        line: &mut Line,
+        mut keys: Keys,
+    ) -> Option<(List, Option<crate::ui::Nav>)> {
+        let completion = line.completion.take();
+        let (picking, ai_line, suggesting) = (line.picking, line.ai_line, line.suggesting);
+        let pills = &line.pills;
         // Escape closes the innermost thing first: the log's menu, the
         // completion list, then the text, then the bar.
         if keys.escape {
@@ -816,9 +878,9 @@ impl MastikApp {
                 bar.suggest.dismiss();
             } else if bar.text.is_empty() {
                 self.end_bar_session();
-                return;
+                return None;
             } else {
-                bar = Bar::default();
+                *bar = Bar::default();
             }
         }
         // The menu belongs to the log's rows, which a typed line replaces: typing
@@ -865,13 +927,6 @@ impl MastikApp {
         if rows > 0 {
             bar.suggest.highlight = bar.suggest.highlight.min(rows - 1);
         }
-        let lit_of = |bar: &Bar| match &list {
-            List::Complete(_) => bar
-                .completed
-                .as_ref()
-                .and_then(|c| c.layers.get(bar.suggest.highlight).copied().flatten()),
-            _ => None,
-        };
 
         // Keys: a list of completions takes the arrows, Tab and Enter, as an
         // editor's does; otherwise the arrows walk the typed lines, Tab takes an
@@ -892,7 +947,7 @@ impl MastikApp {
                 _ if !self.assistant.open => self.toggle_assistant(),
                 _ => {}
             }
-            return;
+            return None;
         }
         if let List::Complete(c) = &list {
             if keys.down {
@@ -960,7 +1015,7 @@ impl MastikApp {
                 .into_iter()
                 .map(|(r, id)| (bar.text[r].to_owned(), id))
                 .collect();
-            self.bar_ai_enter(&mut bar, &named);
+            self.bar_ai_enter(bar, &named);
             ctx.request_repaint();
         } else if keys.enter && !accepted {
             bar.suggest.state = Suggest::Off;
@@ -969,13 +1024,27 @@ impl MastikApp {
             if !line.is_empty() {
                 // Run with the bar back in its place, where the landing reports:
                 // the field clears, or takes the error.
-                self.command_bar = Some(std::mem::take(&mut bar));
+                self.command_bar = Some(std::mem::take(bar));
                 self.run_bar_line(&line);
-                bar = self.command_bar.take().unwrap_or_default();
+                *bar = self.command_bar.take().unwrap_or_default();
                 ctx.request_repaint();
             }
         }
+        Some((list, menu_nav))
+    }
 
+    /// The card, docked at the canvas's foot: the list, the head row, the
+    /// field and the footer. Answers what was clicked on it.
+    fn bar_card(
+        &mut self,
+        ctx: &egui::Context,
+        canvas: egui::Rect,
+        bar: &mut Bar,
+        line: &Line,
+        list: &List,
+    ) -> Clicks {
+        let (picking, ai_line) = (line.picking, line.ai_line);
+        let pills = &line.pills;
         // Docked at the foot always: a card that jumps away from the selection
         // pulls the eye with it, and the canvas under it pans to reveal.
         let list_h = list_height(&list, self.session.command_log.entries().len());
@@ -1088,7 +1157,7 @@ impl MastikApp {
                 // frame's `Suggester::follow` reads against this.
                 bar.suggest.seen = bar.text.clone();
                 let sleep = picking.then_some(typed.as_str());
-                pointed_pill = field(ui, &mut bar, error, value.as_deref(), sleep, &pills);
+                pointed_pill = field(ui, bar, error, value.as_deref(), sleep, pills);
                 crate::ui::card_rule(ui);
                 let hint = |s: &str| (crate::input::keys(s).into_owned(), false);
                 match error {
@@ -1133,6 +1202,43 @@ impl MastikApp {
                 }
             });
         });
+        Clicks {
+            focus_click,
+            clicked_row,
+            hovered_row,
+            pointed_pill,
+            log_click,
+            log_menu_at,
+        }
+    }
+
+    /// The card's clicks applied: the focus toggle, a completion row, a log
+    /// row and its menu; then what the canvas outlines, and the bar put back.
+    fn bar_apply(
+        &mut self,
+        ctx: &egui::Context,
+        mut bar: Bar,
+        line: &Line,
+        list: &List,
+        menu_nav: Option<crate::ui::Nav>,
+        clicks: Clicks,
+    ) {
+        let Clicks {
+            focus_click,
+            clicked_row,
+            hovered_row,
+            pointed_pill,
+            log_click,
+            log_menu_at,
+        } = clicks;
+        let pills = &line.pills;
+        let lit_of = |bar: &Bar| match &list {
+            List::Complete(_) => bar
+                .completed
+                .as_ref()
+                .and_then(|c| c.layers.get(bar.suggest.highlight).copied().flatten()),
+            _ => None,
+        };
         match focus_click {
             Some(true) => self.set_picking(true),
             Some(false) => self.set_picking(false),
