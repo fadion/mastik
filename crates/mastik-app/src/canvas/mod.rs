@@ -27,7 +27,6 @@ use crate::gesture::{
 };
 use crate::import::vector::{Decoded, PdfRead, SvgImport, root_op};
 use crate::input::Mode;
-use crate::measure::{self, Axis};
 use crate::session::{EditInk, EditorSession, InkLog};
 use crate::snap;
 use crate::theme::{self, color, icon};
@@ -38,6 +37,7 @@ use eframe::egui;
 use eframe::egui_wgpu::RenderState;
 use eframe::wgpu;
 use mastik_core::kurbo::{Affine, PathEl, PathSeg, Point, Rect as KRect, Vec2};
+use mastik_core::measure::{self, Axis};
 use mastik_core::peniko::Color;
 use mastik_core::text::TextParts;
 use mastik_core::{

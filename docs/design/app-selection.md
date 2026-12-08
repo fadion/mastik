@@ -158,7 +158,7 @@ box's own chrome the chord keeps the handle's meaning (`Alt+Shift` on a corner i
 centred resize). Shift-click and a Shift or Alt marquee keep the key while it stays selected; a
 plain click or marquee replaces the selection and clears it.
 
-### `Alt` on a resting pointer measures (`measure.rs`, `canvas::draw_measures`)
+### `Alt` on a resting pointer measures (`mastik_core::measure`, `canvas::draw_measures`)
 
 - One thin red line per distance, ticked at the ends, number on a pill. Per axis: apart → gap between
   facing edges; overlapping → near-to-near and far-to-far. Diagonal measures meet in an L. Flush counts

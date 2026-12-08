@@ -115,7 +115,6 @@ mod kits;
 mod gesture;
 mod library;
 mod mcp;
-mod measure;
 mod menu;
 mod meter;
 mod minimap;

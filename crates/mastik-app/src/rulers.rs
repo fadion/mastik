@@ -1177,7 +1177,7 @@ impl MastikApp {
         p: egui::Pos2,
         rect: egui::Rect,
         ppp: f32,
-    ) -> Option<(crate::measure::Axis, f64)> {
+    ) -> Option<(mastik_core::measure::Axis, f64)> {
         self.measurable_guide(self.guide_under(p, rect, ppp)?)
     }
 
@@ -1189,15 +1189,18 @@ impl MastikApp {
     /// `guides_on` is checked here because the by-id path does not pass through
     /// `guide_at`: *Hide guides* does not clear the guide selection (only *Lock
     /// guides* does), so a selected guide can be invisible.
-    pub(crate) fn measurable_guide(&self, id: GuideId) -> Option<(crate::measure::Axis, f64)> {
+    pub(crate) fn measurable_guide(
+        &self,
+        id: GuideId,
+    ) -> Option<(mastik_core::measure::Axis, f64)> {
         if !self.guides_on() {
             return None;
         }
         let shown = self.shown_guide(self.session.doc.guide(id)?);
         let at = self.guide_world_coord(shown.axis, shown.owner, shown.position)?;
         let axis = match shown.axis {
-            GuideAxis::Vertical => crate::measure::Axis::Vertical,
-            GuideAxis::Horizontal => crate::measure::Axis::Horizontal,
+            GuideAxis::Vertical => mastik_core::measure::Axis::Vertical,
+            GuideAxis::Horizontal => mastik_core::measure::Axis::Horizontal,
         };
         Some((axis, at))
     }
@@ -1364,8 +1367,8 @@ impl MastikApp {
         let snapped = crate::snap::snap_guide(
             world,
             match axis {
-                GuideAxis::Horizontal => crate::measure::Axis::Horizontal,
-                GuideAxis::Vertical => crate::measure::Axis::Vertical,
+                GuideAxis::Horizontal => mastik_core::measure::Axis::Horizontal,
+                GuideAxis::Vertical => mastik_core::measure::Axis::Vertical,
             },
             &self.snapping(&[]),
         );

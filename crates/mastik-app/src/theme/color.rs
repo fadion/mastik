@@ -438,7 +438,7 @@ pub const BADGE: Color32 = SELECT;
 pub const BADGE_INK: Color32 = Color32::from_rgb(0x0c, 0x25, 0x30);
 
 /// **A labelled distance on the canvas** — the lines and pills of the Alt-hover
-/// measure and of the gaps an equal-gap snap has just made (`measure.rs`).
+/// measure and of the gaps an equal-gap snap has just made (`mastik_core::measure`).
 ///
 /// Red, as a distance annotation is in every tool that has one. Not a shade of
 /// [`SELECT`], because the measure speaks about the gap between the selection

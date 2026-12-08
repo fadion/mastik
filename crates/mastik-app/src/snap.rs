@@ -16,10 +16,10 @@
 //! The tolerance is in screen pixels, so snapping is equally sticky at every zoom.
 //! Pure geometry over `Resolved` bounds: no document mutation, no egui.
 
-use crate::measure::{self, Axis, Measure};
 use mastik_core::kurbo::{
     ParamCurve, ParamCurveDeriv, ParamCurveNearest, PathSeg, Point, Rect, Vec2,
 };
+use mastik_core::measure::{self, Axis, Measure};
 use mastik_core::{Document, NodeId, Resolved};
 
 /// How close (in screen pixels) an edge must come before it snaps, until Settings

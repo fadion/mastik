@@ -1578,7 +1578,7 @@ mod point_box_snap_tests {
         let world = Point::new(300.4, 300.4);
         let axes_of = |handle| {
             let (_, guides) = app.snapped_point_box(id, handle, grab, world);
-            let mut on: Vec<crate::measure::Axis> = guides.iter().map(|g| g.axis).collect();
+            let mut on: Vec<mastik_core::measure::Axis> = guides.iter().map(|g| g.axis).collect();
             on.sort_by_key(|a| format!("{a:?}"));
             on.dedup();
             on
@@ -1586,12 +1586,12 @@ mod point_box_snap_tests {
 
         assert_eq!(
             axes_of(Handle::Right),
-            vec![crate::measure::Axis::Vertical],
+            vec![mastik_core::measure::Axis::Vertical],
             "a right handle travels along x only, so only the vertical guide is its"
         );
         assert_eq!(
             axes_of(Handle::Bottom),
-            vec![crate::measure::Axis::Horizontal],
+            vec![mastik_core::measure::Axis::Horizontal],
             "and a bottom handle along y only"
         );
         assert_eq!(

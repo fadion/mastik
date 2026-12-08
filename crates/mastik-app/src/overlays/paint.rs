@@ -86,7 +86,7 @@ pub(crate) fn paint_dot_handle(painter: &egui::Painter, at: egui::Pos2, r: f32, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::measure::label;
+    use mastik_core::measure::label;
 
     /// The label pill stays narrow enough to centre on its own line: a measure
     /// shorter than the pill is covered by its label and only the end ticks show,
