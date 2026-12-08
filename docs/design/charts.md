@@ -1077,7 +1077,8 @@ stay live. Under the browser's
 
 A multi-selection of charts shows the Chart card when every chart is the same kind
 (`selected_charts`), drawn from the first and writing each in one step. A kind change carries the
-kind and every option it changed (`chart::Options::carried`); every other edit is applied to
+kind and every option it changed (`chart::Options::carried`, a `json_tree` patch: a changed enum
+variant lands whole, never mixed into the other chart's); every other edit is applied to
 each chart's own description (`chart_each`), so a value read off the data lands as each chart's
 own (*Auto range* off starts each at its own extent), a *Min* keeps each chart's *Max*, a preset
 lands whole on a chart already on part of it, and picking the row, family or number already

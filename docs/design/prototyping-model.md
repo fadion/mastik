@@ -135,7 +135,7 @@ variable counts as a target here, not as a binding, which the loader does refuse
   empty or at its default.
 - **The enums are externally tagged** (`{"Navigate":{…}}`, a unit variant as a bare string), as the
   file's other enums are: an instance follows its main field by field, and the merge
-  (`propagate::variant_changed`) recognises a change of kind only as the object's one key changing.
+  (`json_tree::variant_changed`) recognises a change of kind only as the object's one key changing.
 - Layer ids inside reactions, flows and a scroll effect's frame are saved in wire form, as every
   other saved id.
 

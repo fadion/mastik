@@ -97,7 +97,7 @@ Rulings:
 
 ### Engine: taffy 0.14.0
 
-f32, declared `=0.14.0` with `std`, `flexbox`, `grid`, `detailed_layout_info`. Used values are quantized to 1/64 px (`container::quantize`) so f32 noise never reaches a field or file. No mirror tree: `container::FlexTree` implements taffy's low-level traits over Mastik nodes through `container::LayoutView` (`resolve::UsedView` for `Resolved`'s pass: `DocView` plus the used box a pinned root is stretched against and remembered text measurements; `RenderOverrides`' `PreviewView` for a preview). It is built per pass and dropped with its `taffy::Cache`s. The incremental part is `Resolved`'s choice of which layout roots to re-lay.
+f32, declared `=0.14.0` with `std`, `flexbox`, `grid`, `detailed_layout_info`. Used values are quantized to 1/64 px (`container::quantize`) so f32 noise never reaches a field or file. No mirror tree: `container::FlexTree` implements taffy's low-level traits over Mastik nodes through `container::LayoutView` (`resolve::UsedView` for `Resolved`'s pass, `resolve::CommittedView` for a builder re-laying the committed document, `RenderOverrides`' `PreviewView` for a preview). The two `resolve` views implement a private `Measures` trait, the four measuring answers (the box a pinned child is stretched against, a text's measured box, content widths, first baseline) from used geometry and remembered text measurements; a blanket `LayoutView` impl forwards every other answer, the document's facts, through `DocView`. It is built per pass and dropped with its `taffy::Cache`s. The incremental part is `Resolved`'s choice of which layout roots to re-lay.
 
 ### Flex
 

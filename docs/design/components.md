@@ -117,7 +117,8 @@ copies at every depth through the reverse link map, each level compared against 
   - **fields** — text/paragraph/block style, insets, display, layout item, a layer's prototype
     settings (`SetPlay`): a JSON merge
     (`merge_present`) over the **union** of keys, absence a value of its own, a changed enum variant
-    followed whole so two variants never mix. `SetTextVars` and an item's `limit_vars` follow **slot
+    followed whole so two variants never mix. Those rules live in `json_tree`, shared with
+    `reset::leaves`, the chart's carried edit and preset matching. `SetTextVars` and an item's `limit_vars` follow **slot
     by slot**, as the literals beside them follow field by field: compared whole, a copy binding
     another slot kept none of the main's new bindings and drew their placeholder literal 0;
   - **items** — the keyed lists, a layer's reactions among them (`prototyping-model.md`);
