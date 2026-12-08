@@ -1609,7 +1609,7 @@ impl Document {
     /// (`op_add_mode` fills cells, then meets a missing variable) and an inverse
     /// can carry a value the loader admits and the ops refuse.
     pub fn apply(&mut self, tx: &Transaction) -> Result<ApplyOutcome, OpError> {
-        let txn = InPlace::open(self);
+        let txn = InPlace::open(self, tx);
         let outcome = txn.doc.apply_journaled(tx)?;
         txn.commit();
         Ok(outcome)
@@ -4377,12 +4377,21 @@ struct Tables {
     variables: crate::variable::Variables,
     styles: crate::style::Styles,
     scripts: Vec<crate::script::Script>,
-    data: Vec<crate::list::DataSet>,
+    /// `None` when the transaction holds no data-set operation, the only ones
+    /// that write the data sets: their rows are the one table large enough
+    /// that copying it on every commit would cost.
+    data: Option<Vec<crate::list::DataSet>>,
     play_export: crate::prototype::PlayExport,
 }
 
 impl<'a> InPlace<'a> {
-    fn open(doc: &'a mut Document) -> Self {
+    fn open(doc: &'a mut Document, tx: &Transaction) -> Self {
+        let writes_data = tx.0.iter().any(|op| {
+            matches!(
+                op,
+                Operation::SetDataSet { .. } | Operation::InsertDataSet { .. }
+            )
+        });
         let tables = Tables {
             pages: doc.pages.clone(),
             vault: doc.vault,
@@ -4391,7 +4400,7 @@ impl<'a> InPlace<'a> {
             variables: doc.variables.clone(),
             styles: doc.styles.clone(),
             scripts: doc.scripts.clone(),
-            data: doc.data.clone(),
+            data: writes_data.then(|| doc.data.clone()),
             play_export: doc.play_export.clone(),
         };
         #[cfg(debug_assertions)]
@@ -4425,7 +4434,9 @@ impl Drop for InPlace<'_> {
         doc.variables = tables.variables;
         doc.styles = tables.styles;
         doc.scripts = tables.scripts;
-        doc.data = tables.data;
+        if let Some(data) = tables.data {
+            doc.data = data;
+        }
         doc.play_export = tables.play_export;
         // Not while unwinding: a second panic would abort.
         #[cfg(debug_assertions)]
