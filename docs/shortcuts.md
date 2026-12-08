@@ -1,8 +1,8 @@
 # Mastik — keyboard shortcuts
 
 The whole keymap: ✅ bound, ➕ agreed and unbuilt, ⛔ deliberately unbound. The code wins:
-`crates/mastik-app/src/input.rs` for the editor, `panels/dashboard.rs` (`dashboard_keys`,
-`search_field`) for the library. In the editor every chord that is a key plus exact modifiers is
+`crates/mastik-app/src/input.rs` for the editor, `panels/dashboard/keys.rs` (`dashboard_keys`)
+and `panels/dashboard/query.rs` (`search_field`) for the library. In the editor every chord that is a key plus exact modifiers is
 one row of `input::BINDINGS`, which `resolve` reads and every menu, palette and cheatsheet label
 spells from, so a chord's binding and its text cannot drift. The rest are code in `normal_mode`
 and `text_insert_mode`, each family with its reason: the clipboard events and the release-read
