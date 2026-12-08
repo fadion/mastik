@@ -2088,13 +2088,13 @@ mod tests {
             1,
             "filled by name"
         );
-        let open = app.chart_data.as_ref().expect("the data window opened");
+        let open = app.charts.data.as_ref().expect("the data window opened");
         assert_eq!(open.data, Some(set.id));
         assert_eq!(open.typing_row(), Some(1), "typing into row 2");
         for _ in 0..3 {
             pass(&ctx, &mut app);
         }
-        assert!(app.chart_data.is_some(), "drawn and still open");
+        assert!(app.charts.data.is_some(), "drawn and still open");
     }
 
     /// The template's property a column fills shows that column in a capsule in

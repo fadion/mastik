@@ -341,7 +341,7 @@ impl MastikApp {
         self.system_health = None;
         self.batch_rename = None;
         self.clean_up = None;
-        self.chart_data = None;
+        self.charts.data = None;
         let selection = self.selected_layers();
         let p = &self.prefs.fill_content;
         let last =

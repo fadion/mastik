@@ -312,7 +312,7 @@ impl MastikApp {
             read_source(source, format, &headers, &flag)
         });
         self.session.info(format!("Reading {name}\u{2026}"));
-        self.chart_read = Some(ChartRead {
+        self.charts.read = Some(ChartRead {
             job,
             then,
             _stop: StopOnDrop(stop),
@@ -321,7 +321,7 @@ impl MastikApp {
 
     /// Whether a read is pending whose landing `same` recognises.
     pub(crate) fn reading(&self, same: impl Fn(&Then) -> bool) -> bool {
-        self.chart_read.as_ref().is_some_and(|r| same(&r.then))
+        self.charts.read.as_ref().is_some_and(|r| same(&r.then))
     }
 
     /// The import box for chart `id` on a file read as `parsed`.
@@ -332,7 +332,7 @@ impl MastikApp {
         else {
             return;
         };
-        self.chart_import = Some(ChartImport {
+        self.charts.import = Some(ChartImport {
             chart: id,
             path,
             linkable,
@@ -352,7 +352,7 @@ impl MastikApp {
     pub(crate) fn open_table_import_box(&mut self, path: PathBuf, linkable: bool, parsed: Parsed) {
         let page = self.session.page;
         self.open_import_box(page, path, linkable, parsed);
-        if let Some(t) = &mut self.chart_import {
+        if let Some(t) = &mut self.charts.import {
             t.table = true;
         }
     }
@@ -390,7 +390,7 @@ impl MastikApp {
                 (target, name, glyph, col)
             })
             .collect();
-        self.chart_import = Some(ChartImport {
+        self.charts.import = Some(ChartImport {
             chart: instance,
             path,
             linkable,
@@ -413,7 +413,7 @@ impl MastikApp {
         if self.gesture_live() || self.modal_is_up() {
             return;
         }
-        let Some(pending) = &self.chart_read else {
+        let Some(pending) = &self.charts.read else {
             return;
         };
         let answer = match pending.job.poll() {
@@ -421,7 +421,7 @@ impl MastikApp {
             Ok(Some(a)) => a,
             Err(()) => Err("the read stopped".to_string()),
         };
-        let Some(ChartRead { then, .. }) = self.chart_read.take() else {
+        let Some(ChartRead { then, .. }) = self.charts.read.take() else {
             return;
         };
         self.land_chart_read(then, answer);
@@ -430,7 +430,7 @@ impl MastikApp {
     /// Block until the pending read lands, then land it (tests only).
     #[cfg(test)]
     pub(crate) fn settle_chart_read(&mut self) {
-        if let Some(ChartRead { job, then, _stop }) = self.chart_read.take() {
+        if let Some(ChartRead { job, then, _stop }) = self.charts.read.take() {
             let answer = job
                 .wait()
                 .unwrap_or_else(|| Err("the read stopped".to_string()));
@@ -518,7 +518,7 @@ impl MastikApp {
     /// The open box's Fill section as (property, column) pairs, for a test.
     #[cfg(test)]
     pub(crate) fn import_fill(&self) -> Option<Vec<(String, Option<String>)>> {
-        let l = self.chart_import.as_ref()?.list.as_ref()?;
+        let l = self.charts.import.as_ref()?.list.as_ref()?;
         Some(l.rows.iter().map(|r| (r.1.clone(), r.3.clone())).collect())
     }
 
@@ -526,7 +526,7 @@ impl MastikApp {
     /// list*, for a test.
     #[cfg(test)]
     pub(crate) fn press_make_list(&mut self, property: &str, column: Option<&str>) {
-        let Some(mut t) = self.chart_import.take() else {
+        let Some(mut t) = self.charts.import.take() else {
             return;
         };
         let Some(mut l) = t.list.take() else {
@@ -564,7 +564,7 @@ impl MastikApp {
     /// Draw the open box and answer its keys and clicks: a modal with a clear
     /// backdrop, as the tokens review's.
     pub(crate) fn chart_import_ui(&mut self, ctx: &egui::Context, canvas: egui::Rect) {
-        let Some(mut t) = self.chart_import.take() else {
+        let Some(mut t) = self.charts.import.take() else {
             return;
         };
         if ui::modal_escaped(ctx) {
@@ -679,14 +679,14 @@ impl MastikApp {
             }
             return;
         }
-        self.chart_import = Some(t);
+        self.charts.import = Some(t);
     }
 
     /// The linked files' state, `stat`ed every `kits::updates::WATCH_EVERY` and
     /// when the window regains focus, as the tokens link is.
     pub(crate) fn watch_chart_links(&mut self, ctx: &egui::Context) {
         let (now, focused) = ctx.input(|i| (i.time, i.viewport().focused.unwrap_or(true)));
-        let regained = self.chart_watch.cadence.regained(focused);
+        let regained = self.charts.watch.cadence.regained(focused);
         let mut paths: Vec<String> = charts(&self.session.doc)
             .into_iter()
             .filter_map(|(_, c)| c.source.as_ref().map(|s| s.path.clone()))
@@ -700,17 +700,17 @@ impl MastikApp {
             .collect();
         paths.sort();
         paths.dedup();
-        let known: Vec<&String> = self.chart_watch.seen.iter().map(|(p, _)| p).collect();
+        let known: Vec<&String> = self.charts.watch.seen.iter().map(|(p, _)| p).collect();
         let new_path = paths.iter().any(|p| !known.contains(&p)) || known.len() != paths.len();
         if paths.is_empty() {
-            self.chart_watch.seen.clear();
+            self.charts.watch.seen.clear();
             return;
         }
-        if let Some(wait) = self.chart_watch.cadence.wait(now, regained || new_path) {
+        if let Some(wait) = self.charts.watch.cadence.wait(now, regained || new_path) {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
             return;
         }
-        self.chart_watch.seen = paths
+        self.charts.watch.seen = paths
             .into_iter()
             .map(|p| {
                 let s = stat_of(Path::new(&p));
@@ -737,7 +737,7 @@ impl MastikApp {
 
     /// What the watch last saw of `link`'s file.
     fn link_state(&self, link: &DataLink) -> LinkState {
-        let seen = self.chart_watch.seen.iter().find(|(p, _)| *p == link.path);
+        let seen = self.charts.watch.seen.iter().find(|(p, _)| *p == link.path);
         match seen {
             None => LinkState::Current,
             Some((_, None)) => LinkState::Missing,
@@ -1294,14 +1294,14 @@ mod tests {
         let path = temp_csv("link", "Category,Revenue,Units\nQ1,10,3\nQ2,12,4\n");
         app.open_chart_import(id, path.clone(), None);
         assert!(
-            app.chart_import.is_none(),
+            app.charts.import.is_none(),
             "the file is read off the UI thread"
         );
         app.settle_chart_read();
-        assert!(app.chart_import.is_some(), "the box opened");
+        assert!(app.charts.import.is_some(), "the box opened");
         pass(&ctx, &mut app, Vec::new());
         pass(&ctx, &mut app, vec![enter()]);
-        assert!(app.chart_import.is_none(), "Enter replaced the data");
+        assert!(app.charts.import.is_none(), "Enter replaced the data");
         let chart = app.session.doc.get(id).and_then(|n| n.chart()).unwrap();
         assert_eq!(chart.table.rows.len(), 2);
         assert!(
@@ -1314,14 +1314,14 @@ mod tests {
         app.watch_chart_links(&ctx);
         assert_eq!(app.chart_link_state(id), Some(LinkState::Current));
         std::fs::write(&path, "Category,Revenue,Units\nQ1,10,3\nQ2,12,4\nQ3,15,6\n").unwrap();
-        app.chart_watch.cadence.look_now();
+        app.charts.watch.cadence.look_now();
         app.watch_chart_links(&ctx);
         assert_eq!(app.chart_link_state(id), Some(LinkState::Changed));
         app.update_linked_charts(&link.path);
         app.settle_chart_read();
         let chart = app.session.doc.get(id).and_then(|n| n.chart()).unwrap();
         assert_eq!(chart.table.rows.len(), 3, "the new row read in");
-        app.chart_watch.cadence.look_now();
+        app.charts.watch.cadence.look_now();
         app.watch_chart_links(&ctx);
         assert_eq!(app.chart_link_state(id), Some(LinkState::Current));
         app.session.undo();
@@ -1353,7 +1353,7 @@ mod tests {
         let id = *app.session.selection.ids().first().unwrap();
         app.open_chart_import(id, PathBuf::from(r"\\host\share\sales.csv"), None);
         app.settle_chart_read();
-        assert!(app.chart_import.is_none(), "a share is never read");
+        assert!(app.charts.import.is_none(), "a share is never read");
     }
 
     /// The import box holds the keymap off: `Delete` while it is up leaves the
@@ -1368,12 +1368,12 @@ mod tests {
             mastik_core::kurbo::Point::new(-4000.0, 0.0),
             Chart::sample(ChartKind::Column),
         );
-        app.chart_data = None;
+        app.charts.data = None;
         let id = *app.session.selection.ids().first().expect("the chart");
         let path = temp_csv("modal", "Category,Revenue\nQ1,10\n");
         app.open_chart_import(id, path.clone(), None);
         app.settle_chart_read();
-        assert!(app.chart_import.is_some(), "the box opened");
+        assert!(app.charts.import.is_some(), "the box opened");
         pass(&ctx, &mut app, Vec::new());
         let delete = egui::Event::Key {
             key: egui::Key::Delete,
@@ -1404,7 +1404,7 @@ mod tests {
         let path = temp_csv("header", "Category,Revenue\nQ1,10\n");
         app.open_chart_import(id, path.clone(), None);
         app.settle_chart_read();
-        let t = app.chart_import.as_mut().expect("the box opened");
+        let t = app.charts.import.as_mut().expect("the box opened");
         assert!(t.header, "the guess takes the first row as the header");
         t.header = false;
         t.read = table_io::read(&t.text, t.format, Some(false)).unwrap();
@@ -1422,7 +1422,7 @@ mod tests {
         };
         assert_eq!(rows(&app), 2, "imported with the first row as data");
         std::fs::write(&path, "Category,Revenue\nQ1,10\nQ2,12\n").unwrap();
-        app.chart_watch.cadence.look_now();
+        app.charts.watch.cadence.look_now();
         app.watch_chart_links(&ctx);
         assert_eq!(app.chart_link_state(id), Some(LinkState::Changed));
         let link = app
@@ -1512,7 +1512,7 @@ mod tests {
             let id = *app.session.selection.ids().first().unwrap();
             app.open_chart_import(id, path.clone(), None);
             app.settle_chart_read();
-            let t = app.chart_import.as_mut().expect("the box opened");
+            let t = app.charts.import.as_mut().expect("the box opened");
             t.header = header;
             t.read = table_io::read(&t.text, t.format, Some(header)).unwrap();
             pass(&ctx, &mut app, Vec::new());
@@ -1531,7 +1531,7 @@ mod tests {
         };
         assert_eq!((rows(&app, ids[0]), rows(&app, ids[1])), (1, 2), "fixture");
         std::fs::write(&path, "Category,Revenue\nQ1,10\nQ2,12\n").unwrap();
-        app.chart_watch.cadence.look_now();
+        app.charts.watch.cadence.look_now();
         app.watch_chart_links(&ctx);
         app.update_linked_charts(&path.to_string_lossy());
         app.settle_chart_read();
@@ -1551,7 +1551,7 @@ mod tests {
         let path = std::env::temp_dir().join("nowhere").join("sales.csv");
         let path = path.to_string_lossy();
         app.update_linked_charts(&path);
-        let first = Arc::clone(&app.chart_read.as_ref().expect("a read")._stop.0);
+        let first = Arc::clone(&app.charts.read.as_ref().expect("a read")._stop.0);
         app.update_linked_charts(&path);
         assert!(!first.load(Ordering::Relaxed), "not replaced");
         assert_eq!(app.session.status().text, "Reading sales.csv\u{2026}");
@@ -1570,7 +1570,7 @@ mod tests {
             read,
             stat: None,
         };
-        app.chart_read = Some(ChartRead {
+        app.charts.read = Some(ChartRead {
             job: crate::job::Job::done(Ok(vec![parsed])),
             then: Then::Insert {
                 at: mastik_core::kurbo::Point::new(-4000.0, 0.0),
@@ -1583,11 +1583,11 @@ mod tests {
             anchor: mastik_core::kurbo::Point::ZERO,
         };
         app.poll_chart_read();
-        assert!(app.chart_read.is_some(), "held");
+        assert!(app.charts.read.is_some(), "held");
         app.drag = crate::gesture::Drag::None;
         app.poll_chart_read();
-        assert!(app.chart_read.is_none(), "landed once the drag ended");
-        assert!(app.chart_data.is_some(), "the new chart's window opened");
+        assert!(app.charts.read.is_none(), "landed once the drag ended");
+        assert!(app.charts.data.is_some(), "the new chart's window opened");
     }
 
     /// A browser drop's bytes are read on the worker, as a file is, and refused
@@ -1605,18 +1605,18 @@ mod tests {
         let id = *app.session.selection.ids().first().unwrap();
         let bytes = b"Category,Revenue\nQ1,10\n".to_vec();
         app.open_chart_import(id, PathBuf::from("drop.csv"), Some(bytes));
-        assert!(app.chart_import.is_none(), "on the worker");
+        assert!(app.charts.import.is_none(), "on the worker");
         app.settle_chart_read();
-        let t = app.chart_import.as_ref().expect("the box opened");
+        let t = app.charts.import.as_ref().expect("the box opened");
         assert!(!t.linkable, "a browser drop has no path to link");
-        app.chart_import = None;
+        app.charts.import = None;
         let big = crate::import::Incoming {
             name: "big.csv".into(),
             bytes: Some(vec![b'a'; crate::data::link::MAX_READ as usize + 1].into()),
             path: None,
         };
         assert!(app.drop_chart_data(&big, "big.csv", None));
-        assert!(app.chart_read.is_none(), "refused before reading");
+        assert!(app.charts.read.is_none(), "refused before reading");
         assert!(app.session.status().text.contains("larger than 16 MB"));
     }
 
@@ -1636,12 +1636,12 @@ mod tests {
         let path = temp_csv("stat", "Category,Revenue\nQ1,10\n");
         app.open_chart_import(id, path.clone(), None);
         app.settle_chart_read();
-        assert!(app.chart_import.is_some(), "the box opened");
+        assert!(app.charts.import.is_some(), "the box opened");
         std::fs::write(&path, "Category,Revenue\nQ1,10\nQ2,12\nQ3,14\n").unwrap();
         pass(&ctx, &mut app, Vec::new());
         pass(&ctx, &mut app, vec![enter()]);
-        assert!(app.chart_import.is_none(), "Enter replaced the data");
-        app.chart_watch.cadence.look_now();
+        assert!(app.charts.import.is_none(), "Enter replaced the data");
+        app.charts.watch.cadence.look_now();
         app.watch_chart_links(&ctx);
         assert_eq!(
             app.chart_link_state(id),

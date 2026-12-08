@@ -238,7 +238,7 @@ impl MastikApp {
         self.system_health = None;
         self.clean_up = None;
         self.fill_content = None;
-        self.chart_data = None;
+        self.charts.data = None;
         let r = &mut self.colour_review;
         if !r.open {
             r.selection = !self.session.selection.ids().is_empty();

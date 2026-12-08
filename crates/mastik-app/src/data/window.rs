@@ -540,7 +540,7 @@ impl MastikApp {
         }
         // One card over the canvas's top at a time.
         self.open_chart_data_on(id, None);
-        if let Some(open) = &mut self.chart_data {
+        if let Some(open) = &mut self.charts.data {
             open.at = at;
             open.anchor = at;
         }
@@ -566,11 +566,12 @@ impl MastikApp {
     /// showed this session, else the first; a second press while it is open
     /// leaves it as it is.
     pub(crate) fn open_data_tables(&mut self) {
-        if self.chart_data.as_ref().is_some_and(|d| d.chart.is_none()) {
+        if self.charts.data.as_ref().is_some_and(|d| d.chart.is_none()) {
             return;
         }
         let doc = &self.session.doc;
         let set = self
+            .charts
             .tables_last
             .filter(|s| doc.data_set(*s).is_some())
             .or_else(|| doc.data_sets().first().map(|d| d.id));
@@ -595,7 +596,7 @@ impl MastikApp {
         self.fill_content = None;
         let mut open = ChartData::over(id, (0, 0));
         open.data = data;
-        self.chart_data = Some(open);
+        self.charts.data = Some(open);
     }
 
     /// The chart window's edit `next` to chart `id`, held as `chart` and drawn
@@ -694,7 +695,7 @@ impl MastikApp {
 
     /// Close the window, dropping a cell being typed into.
     pub(crate) fn close_chart_data(&mut self) {
-        self.chart_data = None;
+        self.charts.data = None;
     }
 
     /// `Escape` with the window open and nothing in it holding the keyboard:
@@ -702,7 +703,7 @@ impl MastikApp {
     /// own too, and is not seen by focus: egui drops a field's focus on
     /// `Escape` before this runs, so the window would close under the edit.
     pub(crate) fn escape_chart_data(&mut self, ctx: &egui::Context) -> bool {
-        let Some(open) = &self.chart_data else {
+        let Some(open) = &self.charts.data else {
             return false;
         };
         if open.busy() {
@@ -711,7 +712,7 @@ impl MastikApp {
         if ctx.memory(|m| m.focused().is_some()) {
             return false;
         }
-        self.chart_data = None;
+        self.charts.data = None;
         true
     }
 
@@ -741,12 +742,12 @@ impl MastikApp {
     /// selected, and closed when its chart is gone. Selecting anything else, or
     /// nothing, leaves it on its chart.
     pub(crate) fn chart_data_ui(&mut self, ctx: &egui::Context, canvas: egui::Rect) {
-        let Some(open) = &mut self.chart_data else {
+        let Some(open) = &mut self.charts.data else {
             return;
         };
         // The import box is modal over it: the grid lets go of the keyboard while
         // it is up, and takes it back after.
-        if self.chart_import.is_some() {
+        if self.charts.import.is_some() {
             let grid = egui::Id::unique(GRID_ID);
             ctx.memory_mut(|m| m.surrender_focus(grid));
             open.focus = true;
@@ -767,11 +768,11 @@ impl MastikApp {
                 .get(*other)
                 .is_some_and(|n| n.chart().is_some())
         {
-            self.chart_data = Some(ChartData::new(*other, (0, 0)));
+            self.charts.data = Some(ChartData::new(*other, (0, 0)));
             return;
         }
         let Some(chart) = self.session.doc.get(id).and_then(|n| n.chart()).cloned() else {
-            self.chart_data = None;
+            self.charts.data = None;
             return;
         };
         let name = self
@@ -809,7 +810,7 @@ impl MastikApp {
         let mut renamed = None;
         let mut save = false;
         let mut rename = false;
-        let Some(mut state) = self.chart_data.take() else {
+        let Some(mut state) = self.charts.data.take() else {
             return;
         };
         state.grid_h = grid_h(canvas);
@@ -859,7 +860,7 @@ impl MastikApp {
         if rename && let Some(s) = &set {
             state.naming = Some(s.name.clone());
         }
-        self.chart_data = Some(state);
+        self.charts.data = Some(state);
         let set = set.map(|s| s.id);
         if let (Some(s), Some(name)) = (set, renamed) {
             self.rename_data_set(s, &name);
@@ -880,7 +881,7 @@ impl MastikApp {
         // new table's name opens for typing, the next thing to write.
         if save && let Some(s) = self.save_chart_table(id) {
             let name = self.session.doc.data_set(s).map(|d| d.name.clone());
-            if let Some(open) = &mut self.chart_data {
+            if let Some(open) = &mut self.charts.data {
                 open.naming = name;
             }
         }
@@ -907,11 +908,11 @@ impl MastikApp {
         {
             let mut next = ChartData::new(*other, (0, 0));
             next.data = Some(d);
-            self.chart_data = Some(next);
+            self.charts.data = Some(next);
             return;
         }
         let Some(data) = doc.data_set(set).cloned() else {
-            self.chart_data = None;
+            self.charts.data = None;
             return;
         };
         // The cells naming no variant, which the List card counts.
@@ -950,7 +951,7 @@ impl MastikApp {
         let mut act: Vec<Act> = Vec::new();
         let mut renamed = None;
         let mut rename = false;
-        let Some(mut state) = self.chart_data.take() else {
+        let Some(mut state) = self.charts.data.take() else {
             return;
         };
         state.grid_h = grid_h(canvas);
@@ -980,7 +981,7 @@ impl MastikApp {
         if rename {
             state.naming = Some(data.name.clone());
         }
-        self.chart_data = Some(state);
+        self.charts.data = Some(state);
         if let Some(name) = renamed {
             self.rename_data_set(set, &name);
         }
@@ -1021,7 +1022,7 @@ impl MastikApp {
     /// empty, the grid holding the keyboard.
     pub(crate) fn type_into_cell(&mut self, at: Cell) {
         let doc = &self.session.doc;
-        let Some(open) = &mut self.chart_data else {
+        let Some(open) = &mut self.charts.data else {
             return;
         };
         let Some(t) = open.data.and_then(|d| doc.data_set(d)).map(|d| &d.table) else {
@@ -2501,11 +2502,11 @@ mod tests {
             pass(&ctx, app, vec![press(false)]);
             pass(&ctx, app, Vec::new());
         };
-        let menu = |app: &MastikApp| app.chart_data.as_ref().and_then(|d| d.menu.clone());
+        let menu = |app: &MastikApp| app.charts.data.as_ref().and_then(|d| d.menu.clone());
         let header = egui::pos2(grid.left() + GUTTER + COL_W - 10.0, y);
         click(&mut app, header, egui::PointerButton::Primary);
         assert!(menu(&app).is_none(), "a click selects");
-        assert_eq!(app.chart_data.as_ref().map(|d| d.anchor), Some((0, 0)));
+        assert_eq!(app.charts.data.as_ref().map(|d| d.anchor), Some((0, 0)));
         click(&mut app, header, egui::PointerButton::Secondary);
         assert!(
             matches!(menu(&app), Some(Menu::Header(ColumnId(0), _))),
@@ -2590,7 +2591,7 @@ mod tests {
             pass(&ctx, &mut app, Vec::new());
         }
         assert_eq!(
-            app.chart_data.as_ref().and_then(|d| d.chart),
+            app.charts.data.as_ref().and_then(|d| d.chart),
             Some(id),
             "stays open"
         );
@@ -2602,7 +2603,7 @@ mod tests {
         assert_ne!(other, id, "fixture: a second chart");
         pass(&ctx, &mut app, Vec::new());
         assert_eq!(
-            app.chart_data.as_ref().and_then(|d| d.chart),
+            app.charts.data.as_ref().and_then(|d| d.chart),
             Some(other),
             "moved"
         );
@@ -2622,7 +2623,7 @@ mod tests {
         );
         let id = *app.session.selection.ids().first().unwrap();
         assert_eq!(
-            app.chart_data.as_ref().and_then(|d| d.chart),
+            app.charts.data.as_ref().and_then(|d| d.chart),
             Some(id),
             "opened on it"
         );
@@ -2631,7 +2632,7 @@ mod tests {
         }
         pass(&ctx, &mut app, vec![key(egui::Key::ArrowRight)]);
         assert_eq!(
-            app.chart_data.as_ref().map(|d| d.at),
+            app.charts.data.as_ref().map(|d| d.at),
             Some((0, 1)),
             "the grid has the keys"
         );
@@ -2650,7 +2651,7 @@ mod tests {
         };
         assert_eq!(cell(&app), "9");
         assert_eq!(
-            app.chart_data.as_ref().map(|d| d.at),
+            app.charts.data.as_ref().map(|d| d.at),
             Some((1, 1)),
             "moved down"
         );
@@ -2660,7 +2661,7 @@ mod tests {
             pass(&ctx, &mut app, Vec::new());
         }
         pass(&ctx, &mut app, vec![key(egui::Key::Escape)]);
-        assert!(app.chart_data.is_none(), "Escape with no edit closes it");
+        assert!(app.charts.data.is_none(), "Escape with no edit closes it");
     }
 
     /// A cell typed into the window of a chart reading a data set writes the
@@ -2770,7 +2771,7 @@ mod tests {
         for _ in 0..2 {
             pass(&ctx, &mut app, Vec::new());
         }
-        let open = app.chart_data.as_ref().expect("opened");
+        let open = app.charts.data.as_ref().expect("opened");
         assert_eq!((open.chart, open.data), (None, None), "the empty state");
         app.new_table();
         let set = app.session.doc.data_sets().first().cloned().expect("made");
@@ -2780,7 +2781,7 @@ mod tests {
         for _ in 0..2 {
             pass(&ctx, &mut app, Vec::new());
         }
-        let open = app.chart_data.as_ref().expect("open");
+        let open = app.charts.data.as_ref().expect("open");
         assert!(open.edit.as_ref().is_some_and(|e| e.row == 0), "typed into");
         pass(&ctx, &mut app, vec![egui::Event::Text("Linen".into())]);
         pass(&ctx, &mut app, vec![key(egui::Key::Enter)]);
@@ -2788,7 +2789,7 @@ mod tests {
         assert_eq!(cell(&app), "Linen");
         app.session.selection.set_one(chart);
         pass(&ctx, &mut app, Vec::new());
-        let open = app.chart_data.as_ref().expect("still open");
+        let open = app.charts.data.as_ref().expect("still open");
         assert_eq!(open.chart, None, "the selection does not move it");
         app.session.undo();
         app.session.undo();
@@ -2817,7 +2818,7 @@ mod tests {
         app.show_table(sets[1]);
         app.delete_table(sets[1]);
         assert_eq!(app.session.doc.data_sets().len(), 1, "deleted");
-        let open = app.chart_data.as_ref().expect("open");
+        let open = app.charts.data.as_ref().expect("open");
         assert_eq!(open.data, Some(sets[0]), "moved to the remaining table");
         app.session.undo();
         assert_eq!(app.session.doc.data_sets().len(), 2, "undo brings it back");
@@ -2842,7 +2843,7 @@ mod tests {
         let after = app.session.doc.get(id).unwrap().chart().unwrap().clone();
         assert_eq!(after.data, Some(set.id), "the chart reads it");
         assert_eq!(after.mapping, before.mapping, "the mapping kept");
-        let open = app.chart_data.as_ref().expect("open");
+        let open = app.charts.data.as_ref().expect("open");
         assert_eq!(open.naming.as_deref(), Some(name.as_str()), "named next");
         app.session.undo();
         assert!(app.session.doc.data_sets().is_empty(), "one undo step");
@@ -2858,7 +2859,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let sid = app.save_chart_table(id).expect("saved");
-        app.chart_data.as_mut().unwrap().naming = Some("Revenue".into());
+        app.charts.data.as_mut().unwrap().naming = Some("Revenue".into());
         for _ in 0..3 {
             pass(&ctx, &mut app, Vec::new());
         }
@@ -2866,7 +2867,7 @@ mod tests {
         pass(&ctx, &mut app, Vec::new());
         let name = |app: &MastikApp| app.session.doc.data_set(sid).unwrap().name.clone();
         assert_eq!(name(&app), "Revenue", "renamed");
-        assert_eq!(app.chart_data.as_ref().and_then(|d| d.chart), Some(id));
+        assert_eq!(app.charts.data.as_ref().and_then(|d| d.chart), Some(id));
         app.session.undo();
         assert_ne!(name(&app), "Revenue", "one undo step");
     }
@@ -2904,13 +2905,13 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let sid = app.save_chart_table(id).expect("saved");
-        app.chart_data.as_mut().unwrap().naming = None;
+        app.charts.data.as_mut().unwrap().naming = None;
         let name = app.session.doc.data_set(sid).unwrap().name.clone();
         for _ in 0..3 {
             pass(&ctx, &mut app, Vec::new());
         }
         let note = texts_starting(&ctx, &mut app, &format!("{name} \u{b7}"))[0];
-        app.chart_data.as_mut().unwrap().naming = Some(name.clone());
+        app.charts.data.as_mut().unwrap().naming = Some(name.clone());
         for _ in 0..3 {
             pass(&ctx, &mut app, Vec::new());
         }
@@ -2938,36 +2939,36 @@ mod tests {
         let (mut app, id) = opened(&ctx);
         let sid = app.save_chart_table(id).expect("saved");
         let name = app.session.doc.data_set(sid).unwrap().name.clone();
-        app.chart_data.as_mut().unwrap().naming = Some("Typed".into());
+        app.charts.data.as_mut().unwrap().naming = Some("Typed".into());
         for _ in 0..3 {
             pass(&ctx, &mut app, Vec::new());
         }
         pass(&ctx, &mut app, vec![key(egui::Key::Escape)]);
         pass(&ctx, &mut app, Vec::new());
         assert!(
-            app.chart_data.is_some(),
+            app.charts.data.is_some(),
             "the name's Escape leaves the window"
         );
         assert_eq!(app.session.doc.data_set(sid).unwrap().name, name, "dropped");
-        app.chart_data.as_mut().unwrap().focus = true;
+        app.charts.data.as_mut().unwrap().focus = true;
         pass(&ctx, &mut app, Vec::new());
         pass(&ctx, &mut app, vec![egui::Event::Text("9".into())]);
         pass(&ctx, &mut app, Vec::new());
         assert!(
-            app.chart_data.as_ref().is_some_and(|d| d.edit.is_some()),
+            app.charts.data.as_ref().is_some_and(|d| d.edit.is_some()),
             "fixture: typing into a cell"
         );
         pass(&ctx, &mut app, vec![key(egui::Key::Escape)]);
         pass(&ctx, &mut app, Vec::new());
         assert!(
-            app.chart_data.as_ref().is_some_and(|d| d.edit.is_none()),
+            app.charts.data.as_ref().is_some_and(|d| d.edit.is_none()),
             "a cell's Escape leaves the window, the edit dropped"
         );
         // A popover drawn last frame asks for the press; the grid holds the keys.
         app.stroke_menu = Some(0);
         crate::ui::keep_popover_escape(&ctx);
         pass(&ctx, &mut app, vec![key(egui::Key::Escape)]);
-        assert!(app.chart_data.is_none(), "the next Escape closes it");
+        assert!(app.charts.data.is_none(), "the next Escape closes it");
         assert!(
             !crate::ui::popover_escaped(&ctx),
             "a popover left open beside it keeps its press"
@@ -2983,7 +2984,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let sid = app.save_chart_table(id).expect("saved");
-        app.chart_data.as_mut().unwrap().naming = None;
+        app.charts.data.as_mut().unwrap().naming = None;
         for _ in 0..3 {
             pass(&ctx, &mut app, Vec::new());
         }
@@ -3001,10 +3002,10 @@ mod tests {
             pass(&ctx, app, Vec::new());
         };
         click(&mut app);
-        let naming = |app: &MastikApp| app.chart_data.as_ref().and_then(|d| d.naming.clone());
+        let naming = |app: &MastikApp| app.charts.data.as_ref().and_then(|d| d.naming.clone());
         let name = app.session.doc.data_set(sid).unwrap().name.clone();
         assert_eq!(naming(&app), Some(name), "opened on the name");
-        app.chart_data.as_mut().unwrap().naming = Some("Revenue".into());
+        app.charts.data.as_mut().unwrap().naming = Some("Revenue".into());
         pass(&ctx, &mut app, Vec::new());
         click(&mut app);
         let kept = app.session.doc.data_set(sid).unwrap().name.clone();
@@ -3140,10 +3141,10 @@ mod tests {
         let t = table_of(&app, id);
         for at in [(0, 0), (0, 1)] {
             let text = t.rows[at.0][at.1].clone();
-            let data = app.chart_data.as_mut().unwrap();
+            let data = app.charts.data.as_mut().unwrap();
             (data.at, data.anchor, data.edit) = (at, at, None);
             let drawn = text_pos(&ctx, &mut app, &text);
-            app.chart_data.as_mut().unwrap().edit = Typing::new(&t, at, text.clone());
+            app.charts.data.as_mut().unwrap().edit = Typing::new(&t, at, text.clone());
             for _ in 0..3 {
                 pass(&ctx, &mut app, Vec::new());
             }
@@ -3189,7 +3190,7 @@ mod tests {
         let t = table_of(&app, id);
         let rows = t.rows.len();
         assert!(rows > 2, "the sample has rows to stand in");
-        let data = app.chart_data.as_mut().unwrap();
+        let data = app.charts.data.as_mut().unwrap();
         data.at = (1, 0);
         data.anchor = (1, 0);
         data.edit = Typing::new(&t, (1, 0), "typed".into());
@@ -3199,7 +3200,7 @@ mod tests {
         assert_eq!(t.rows.len(), rows + 1, "a row was added");
         assert_eq!(t.rows[1][0], "typed", "the typing landed in its cell");
         assert_eq!(
-            app.chart_data.as_ref().map(|d| d.at),
+            app.charts.data.as_ref().map(|d| d.at),
             Some((rows, 0)),
             "on the new row"
         );
@@ -3221,14 +3222,15 @@ mod tests {
             "a column was added"
         );
         let added = table_of(&app, id).columns[cols].id;
-        app.chart_data.as_mut().unwrap().menu = Some(Menu::Header(added, egui::pos2(400.0, 300.0)));
+        app.charts.data.as_mut().unwrap().menu =
+            Some(Menu::Header(added, egui::pos2(400.0, 300.0)));
         app.session.undo();
         assert_eq!(table_of(&app, id).columns.len(), cols, "the add was undone");
         for _ in 0..3 {
             pass(&ctx, &mut app, Vec::new());
         }
         assert!(
-            app.chart_data.as_ref().is_some_and(|d| d.menu.is_none()),
+            app.charts.data.as_ref().is_some_and(|d| d.menu.is_none()),
             "the menu closed"
         );
     }
@@ -3242,7 +3244,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let t = table_of(&app, id);
-        let data = app.chart_data.as_mut().unwrap();
+        let data = app.charts.data.as_mut().unwrap();
         (data.at, data.anchor, data.focus) = ((1, 0), (1, 0), false);
         data.edit = Typing::new(&t, (1, 0), "typed".into());
         data.menu = Some(Menu::Row(1, t.rows[1].clone(), egui::pos2(500.0, 400.0)));
@@ -3265,7 +3267,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let t = table_of(&app, id);
-        let data = app.chart_data.as_mut().unwrap();
+        let data = app.charts.data.as_mut().unwrap();
         (data.at, data.anchor, data.focus) = ((1, 0), (1, 0), false);
         data.edit = Typing::new(&t, (1, 0), "typed".into());
         let chart = app.session.doc.get(id).and_then(|n| n.chart()).cloned();
@@ -3320,7 +3322,7 @@ mod tests {
         let t = table_of(&app, id);
         let picked = t.columns[1].id;
         assert_eq!(picked, ColumnId(1), "fixture: ids match places");
-        app.chart_data.as_mut().unwrap().menu =
+        app.charts.data.as_mut().unwrap().menu =
             Some(Menu::Header(picked, egui::pos2(500.0, 400.0)));
         grown_from_outside(&mut app, id);
         pass(&ctx, &mut app, Vec::new());
@@ -3334,17 +3336,17 @@ mod tests {
         );
 
         let t = table_of(&app, id);
-        app.chart_data.as_mut().unwrap().menu =
+        app.charts.data.as_mut().unwrap().menu =
             Some(Menu::Row(1, t.rows[1].clone(), egui::pos2(500.0, 400.0)));
         pass(&ctx, &mut app, Vec::new());
         assert!(
-            app.chart_data.as_ref().is_some_and(|d| d.menu.is_some()),
+            app.charts.data.as_ref().is_some_and(|d| d.menu.is_some()),
             "fixture: the row menu is open"
         );
         grown_from_outside(&mut app, id);
         pass(&ctx, &mut app, Vec::new());
         assert!(
-            app.chart_data.as_ref().is_some_and(|d| d.menu.is_none()),
+            app.charts.data.as_ref().is_some_and(|d| d.menu.is_none()),
             "the row menu closed"
         );
     }
@@ -3358,7 +3360,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let t = table_of(&app, id);
-        let data = app.chart_data.as_mut().unwrap();
+        let data = app.charts.data.as_mut().unwrap();
         (data.at, data.anchor, data.focus) = ((1, 0), (1, 0), true);
         data.edit = Typing::new(&t, (1, 0), "typed".into());
         for _ in 0..3 {
@@ -3380,7 +3382,7 @@ mod tests {
         pass(&ctx, &mut app, vec![press(false)]);
         pass(&ctx, &mut app, Vec::new());
         assert_eq!(table_of(&app, id).rows[1][0], "typed", "the typing landed");
-        let menu = app.chart_data.as_ref().and_then(|d| d.menu.clone());
+        let menu = app.charts.data.as_ref().and_then(|d| d.menu.clone());
         assert!(
             matches!(menu, Some(Menu::Row(1, ..))),
             "the menu stays: {menu:?}"
@@ -3396,13 +3398,13 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, id) = opened(&ctx);
         let picked = table_of(&app, id).columns[1].id;
-        let data = app.chart_data.as_mut().unwrap();
+        let data = app.charts.data.as_mut().unwrap();
         (data.rename, data.focus) = (Some((picked, "Income".into())), true);
         pass(&ctx, &mut app, Vec::new());
         grown_from_outside(&mut app, id);
         pass(&ctx, &mut app, Vec::new());
         assert!(
-            app.chart_data.as_ref().is_some_and(|d| d.rename.is_some()),
+            app.charts.data.as_ref().is_some_and(|d| d.rename.is_some()),
             "fixture: still renaming"
         );
         pass(&ctx, &mut app, vec![key(egui::Key::Enter)]);
@@ -3425,7 +3427,7 @@ mod tests {
         let (mut app, id) = opened(&ctx);
         let first = table_of(&app, id).columns[0].name.clone();
         let picked = table_of(&app, id).columns[1].id;
-        let data = app.chart_data.as_mut().unwrap();
+        let data = app.charts.data.as_mut().unwrap();
         (data.rename, data.focus) = (Some((picked, first.clone())), true);
         pass(&ctx, &mut app, Vec::new());
         pass(&ctx, &mut app, vec![key(egui::Key::Enter)]);
@@ -3441,7 +3443,7 @@ mod tests {
     fn escape_on_a_menu_closes_only_the_menu() {
         let ctx = crate::theme::test_context();
         let (mut app, _) = opened(&ctx);
-        app.chart_data.as_mut().unwrap().menu =
+        app.charts.data.as_mut().unwrap().menu =
             Some(Menu::Header(ColumnId(0), egui::pos2(500.0, 400.0)));
         pass(&ctx, &mut app, Vec::new());
         assert!(
@@ -3449,9 +3451,9 @@ mod tests {
             "fixture: the grid has the keyboard"
         );
         pass(&ctx, &mut app, vec![key(egui::Key::Escape)]);
-        assert!(app.chart_data.is_some(), "the window stays");
+        assert!(app.charts.data.is_some(), "the window stays");
         assert!(
-            app.chart_data.as_ref().is_some_and(|d| d.menu.is_none()),
+            app.charts.data.as_ref().is_some_and(|d| d.menu.is_none()),
             "the menu closed"
         );
     }
@@ -3502,7 +3504,7 @@ mod tests {
             pass(&ctx, &mut app, vec![key(egui::Key::Tab)]);
         }
         pass(&ctx, &mut app, Vec::new());
-        assert_eq!(app.chart_data.as_ref().map(|d| d.at), Some((0, 8)));
+        assert_eq!(app.charts.data.as_ref().map(|d| d.at), Some((0, 8)));
         assert!(
             left(&ctx) < before - 1.0,
             "scrolled: {before} → {}",

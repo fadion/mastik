@@ -3355,7 +3355,7 @@ mod tests {
         assert!(!node.children().is_empty(), "settle generated the parts");
         assert_eq!(app.tool, Tool::Select, "the tool hands back to Select");
         assert!(
-            app.chart_data.is_none(),
+            app.charts.data.is_none(),
             "drawing leaves the data window shut"
         );
         let range = app.marquee_candidates();

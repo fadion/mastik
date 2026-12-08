@@ -175,7 +175,7 @@ impl MastikApp {
         self.system_health = None;
         self.batch_rename = None;
         self.fill_content = None;
-        self.chart_data = None;
+        self.charts.data = None;
         let selection = self.selected_layers();
         let remembered = &self.prefs.clean_up;
         let mut rules = Rules {

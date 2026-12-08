@@ -1355,21 +1355,13 @@ pub struct MastikApp {
     pub(crate) fill_content: Option<crate::fill_box::FillBox>,
     /// The design tokens review, while it is open (`tokens_import.rs`).
     pub(crate) tokens_import: Option<crate::tokens_import::TokensImport>,
-    /// The chart data window, while it is open on the selected chart.
-    pub(crate) chart_data: Option<crate::data::window::ChartData>,
-    /// The table *Data tables* last showed, which it opens on again this session.
-    pub(crate) tables_last: Option<mastik_core::list::DataSetId>,
+    /// The chart data window, the import box and the linked files (`crate::data`).
+    pub(crate) charts: crate::data::ChartUi,
     /// A *Row* list whose row a table edit deleting rows moved onto another
     /// record: the list, its row, and that row's first cell before the edit.
     /// The List card says so until it shows another layer, a row is picked or
     /// the history moves.
     pub(crate) list_row_moved: Option<(NodeId, u32, String)>,
-    /// The chart import box, while it is open.
-    pub(crate) chart_import: Option<crate::data::import_box::ChartImport>,
-    /// What the watch last saw of the files charts link.
-    pub(crate) chart_watch: crate::data::import_box::ChartWatch,
-    /// A chart data file being read on a worker, and what lands it.
-    pub(crate) chart_read: Option<crate::data::read::ChartRead>,
     /// The find and replace box, kept while closed so it reopens as it was left.
     pub(crate) find: crate::find::FindBox,
     /// The Colour review card, where the dialog cards open (`colour_review.rs`).
@@ -1993,12 +1985,8 @@ impl MastikApp {
             clean_up: None,
             fill_content: None,
             tokens_import: None,
-            chart_data: None,
-            tables_last: None,
+            charts: Default::default(),
             list_row_moved: None,
-            chart_import: None,
-            chart_watch: Default::default(),
-            chart_read: None,
             find: Default::default(),
             colour_review: Default::default(),
             system_health: None,
@@ -4164,7 +4152,7 @@ impl MastikApp {
             || self.kits.unsharing_kit.is_some()
             || self.cheatsheet.is_some()
             || self.tokens_import.is_some()
-            || self.chart_import.is_some()
+            || self.charts.import.is_some()
             || self.trace.is_some()
             || self.reduce.is_some()
             || self.scripts.modal_up()

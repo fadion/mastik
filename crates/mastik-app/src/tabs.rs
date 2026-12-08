@@ -522,9 +522,9 @@ impl MastikApp {
         self.close_distort();
         // A chart's data window, import box and pending read name this
         // document's charts; another may share the node ids.
-        self.chart_data = None;
-        self.chart_import = None;
-        self.chart_read = None;
+        self.charts.data = None;
+        self.charts.import = None;
+        self.charts.read = None;
         // The size preview's copy is of this document.
         self.size_preview.drop_copy();
         // Leap labels name this document's layers; another may share the ids.

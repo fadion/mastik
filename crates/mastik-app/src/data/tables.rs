@@ -28,7 +28,7 @@ impl MastikApp {
     /// headers plain, and *Rename table* and *Delete table* at the toolbar's end. It does not
     /// follow the selection. With no table, the two ways to make one.
     pub(super) fn tables_ui(&mut self, ctx: &egui::Context, canvas: egui::Rect) {
-        let Some(mut state) = self.chart_data.take() else {
+        let Some(mut state) = self.charts.data.take() else {
             return;
         };
         let doc = &self.session.doc;
@@ -39,7 +39,7 @@ impl MastikApp {
             state.data = first;
         }
         if state.data.is_some() {
-            self.tables_last = state.data;
+            self.charts.tables_last = state.data;
         }
         let data = state.data.and_then(|d| doc.data_set(d)).cloned();
         let readers = data
@@ -167,7 +167,7 @@ impl MastikApp {
         if rename && let Some(d) = &data {
             state.naming = Some(d.name.clone());
         }
-        self.chart_data = Some(state);
+        self.charts.data = Some(state);
         let set = data.map(|d| d.id);
         if let (Some(name), Some(set)) = (renamed, set) {
             self.rename_data_set(set, &name);
@@ -195,11 +195,11 @@ impl MastikApp {
     /// *Data tables* moved onto table `set`, its first cell selected; nothing
     /// while the window is closed or opened from a reader.
     pub(crate) fn show_table(&mut self, set: mastik_core::list::DataSetId) {
-        if self.chart_data.as_ref().is_some_and(|d| d.chart.is_none()) {
+        if self.charts.data.as_ref().is_some_and(|d| d.chart.is_none()) {
             let mut next = ChartData::over(None, (0, 0));
             next.data = Some(set);
-            self.chart_data = Some(next);
-            self.tables_last = Some(set);
+            self.charts.data = Some(next);
+            self.charts.tables_last = Some(set);
         }
     }
 }
