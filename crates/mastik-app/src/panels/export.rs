@@ -1147,7 +1147,7 @@ impl MastikApp {
                             // Fixed sizes sit under a rule: a multiplier is "denser",
                             // these are "this big". Other values are typed in the
                             // settings block.
-                            super::inspector::popup_rule(ui);
+                            ui::popup_rule(ui);
                             for s in [ExportScale::Width(512), ExportScale::Height(512)] {
                                 ui.selectable_value(&mut scale, s, s.label());
                             }
@@ -1178,7 +1178,7 @@ impl MastikApp {
                                 // The icon files under a rule: the formats above
                                 // make one picture, these a set of them.
                                 if f == ExportFormat::Ico {
-                                    super::inspector::popup_rule(ui);
+                                    ui::popup_rule(ui);
                                 }
                                 ui.selectable_value(&mut format, f, f.label());
                             }
@@ -2533,7 +2533,7 @@ impl MastikApp {
                     ui.set_width(ui::menu_inner_w(MENU_W, ui::POPOVER_PAD));
                     ui::popup_rows(ui);
 
-                    if super::inspector::menu_action(
+                    if ui::menu_action(
                         ui,
                         self.document_exports_anything(),
                         icon::EXPORT,
@@ -2546,7 +2546,7 @@ impl MastikApp {
                         act = Some(MenuAct::ExportAll);
                     }
                     let has_dir = self.prefs.export_dir.as_ref().is_some_and(|d| d.is_dir());
-                    if super::inspector::menu_action(
+                    if ui::menu_action(
                         ui,
                         has_dir,
                         icon::FOLDER_OPEN,
@@ -2558,11 +2558,11 @@ impl MastikApp {
                     ) {
                         act = Some(MenuAct::ShowFolder);
                     }
-                    super::inspector::popup_rule(ui);
+                    ui::popup_rule(ui);
 
                     // --- moving a set of settings around -----------------------
                     let copyable = current.as_ref().is_some_and(|s| !s.is_empty());
-                    if super::inspector::menu_action(
+                    if ui::menu_action(
                         ui,
                         copyable,
                         icon::COPY,
@@ -2575,7 +2575,7 @@ impl MastikApp {
                         act = Some(MenuAct::Copy);
                     }
                     let held = self.export_clipboard.clone();
-                    if super::inspector::menu_action(
+                    if ui::menu_action(
                         ui,
                         held.is_some(),
                         icon::CLIPBOARD,
@@ -2587,7 +2587,7 @@ impl MastikApp {
                     ) {
                         act = Some(MenuAct::Paste);
                     }
-                    if super::inspector::menu_action(
+                    if ui::menu_action(
                         ui,
                         copyable,
                         icon::FLOPPY_DISK,
@@ -2602,7 +2602,7 @@ impl MastikApp {
 
                     // --- the presets themselves --------------------------------
                     if !self.prefs.export_presets.is_empty() {
-                        super::inspector::popup_rule(ui);
+                        ui::popup_rule(ui);
                         for (i, preset) in self.prefs.export_presets.iter().enumerate() {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 4.0;
@@ -2633,7 +2633,7 @@ impl MastikApp {
                             });
                         }
                     }
-                    super::inspector::popup_rule(ui);
+                    ui::popup_rule(ui);
 
                     // --- what an export does, everywhere -----------------------
                     let folders = self.prefs.export_folders_from_names;

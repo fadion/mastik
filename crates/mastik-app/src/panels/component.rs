@@ -1392,7 +1392,7 @@ pub(super) fn menu_reset_row(ui: &mut egui::Ui, mark: &OverrideMark) -> bool {
     if push {
         ui::request_push(ui.ctx());
     }
-    super::inspector::popup_rule(ui);
+    ui::popup_rule(ui);
     hit || push
 }
 

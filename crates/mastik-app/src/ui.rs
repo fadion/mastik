@@ -1118,7 +1118,7 @@ pub struct MenuRow<'a> {
     pub danger: bool,
     /// A row that cannot run now: dimmed, no hover ground, not clickable. The
     /// caller owes it a tooltip saying why, hung off the returned `Response` (see
-    /// `inspector::menu_action` for the spellings that do not work).
+    /// [`menu_action`] for the spellings that do not work).
     pub enabled: bool,
     /// Who decides whether this row wears the ground. `None` means the pointer.
     /// `Some` is a keyboard highlight (`docs/context-menus.md` §8): the driven menu
@@ -1320,6 +1320,20 @@ pub fn menu_row(ui: &mut egui::Ui, row: MenuRow<'_>, height: f32) -> egui::Respo
     }
 }
 
+/// One of a card's action rows (image editing's, export's): a [`menu_row`] that
+/// can be unavailable, dimmed as a menu's rows are, and says why on hover either way.
+pub fn menu_action(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    glyph: &str,
+    label: &str,
+    tip: &dyn Fn(bool) -> String,
+) -> bool {
+    let row = MenuRow::new(glyph, label).enabled(enabled);
+    let resp = menu_row(ui, row, MENU_ROW_H).on_hover_text(tip(enabled));
+    enabled && resp.clicked()
+}
+
 /// A dropdown's chosen row's ground, as [`menu_row`] paints a
 /// [`MenuRow::selected`] one, for a menu that draws its own rows (the library's
 /// sort and project filter); its words take [`menu_selected_ink`].
@@ -1488,6 +1502,28 @@ pub fn paint_menu_sep(p: &egui::Painter, band: egui::Rect, ppp: f32) {
         0,
         sep_ink(),
     );
+}
+
+/// A full-width hairline parting one group of rows in a dropdown from the next.
+///
+/// [`rule`] transposed, including the device-pixel snap. The gaps subtract
+/// `item_spacing.y` back out so they stay absolute.
+pub fn popup_rule(ui: &mut egui::Ui) {
+    // `menu_sep`'s air and ink, measured from the neighbouring row, for a
+    // column whose `item_spacing.y` is not zero.
+    const ABOVE: f32 = SEP_ABOVE;
+    const BELOW: f32 = SEP_BELOW;
+    let spacing = ui.spacing().item_spacing.y;
+    ui.add_space(ABOVE - spacing);
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::empty());
+    let ppp = ui.ctx().pixels_per_point();
+    let y = hairline_in_column(rect.center().y, ppp, 1.0);
+    ui.painter().line_segment(
+        [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+        egui::Stroke::new(1.0, sep_ink()),
+    );
+    ui.add_space(BELOW - spacing);
 }
 
 /// A sentence inside a menu card, as a confirmation says what goes: wrapped, in
@@ -6731,6 +6767,24 @@ pub fn glyph_text_and_tag(glyph: &str, text: &str, tag: &str) -> egui::WidgetTex
     job.into()
 }
 
+/// Whether anything is happening to a control, i.e. whether its transaction is
+/// worth building.
+///
+/// Not the set [`MastikApp::edit_valve`](crate::app::MastikApp::edit_valve) acts
+/// on: a focused, idle field is engaged for the valve but not interacting here.
+pub fn interacting(resp: &egui::Response) -> bool {
+    // valve-gate-not-a-commit: decides whether to build a transaction; the valves commit on their own latch.
+    resp.dragged() || resp.drag_stopped() || resp.lost_focus() || resp.changed()
+}
+
+/// Whether this frame's `Escape` abandons the edit a field just let go of, as
+/// [`MastikApp::edit_valve`](crate::app::MastikApp::edit_valve) rules: egui does
+/// not revert a `DragValue` on it, so a hand-rolled gate that commits on defocus
+/// must ask.
+pub fn escaped(resp: &egui::Response) -> bool {
+    resp.ctx.input(|i| i.key_pressed(egui::Key::Escape))
+}
+
 /// A numeric field with a dimmed prefix: a 28pt recessed row holding
 /// a small label or glyph and the value beside it. The prefix is painted by hand
 /// because `DragValue::prefix` renders it in the number's colour and font.
@@ -9437,7 +9491,7 @@ pub fn hairline_on_pixel_centre(ppp: f32, width: f32) -> bool {
 
 /// A hairline's coordinate snapped to the nearest grid position of the right
 /// parity, so it covers whole physical pixels and stays inside its column
-/// (within half a device pixel). Used by [`rule`], `inspector::popup_rule`,
+/// (within half a device pixel). Used by [`rule`], [`popup_rule`],
 /// `ui::section` and the canvas guides.
 ///
 /// The two arms are not interchangeable: `floor + 0.5` is the nearest pixel centre

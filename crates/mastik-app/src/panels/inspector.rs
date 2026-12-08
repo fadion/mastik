@@ -61,21 +61,6 @@ enum AlignCell {
 }
 /// The Align row's button box: 24 wide, 22 tall.
 const ALIGN_CELL: egui::Vec2 = egui::vec2(24.0, 22.0);
-/// Whether anything is happening to a control, i.e. whether its transaction is
-/// worth building.
-///
-/// Not the set [`MastikApp::edit_valve`] acts on: a focused, idle field is engaged
-/// for the valve but not interacting here.
-pub(crate) fn interacting(resp: &egui::Response) -> bool {
-    // valve-gate-not-a-commit: decides whether to build a transaction; the valves commit on their own latch.
-    resp.dragged() || resp.drag_stopped() || resp.lost_focus() || resp.changed()
-}
-/// Whether this frame's `Escape` abandons the edit a field just let go of, as
-/// [`MastikApp::edit_valve`] rules: egui does not revert a `DragValue` on it, so a
-/// hand-rolled gate that commits on defocus must ask.
-pub(crate) fn escaped(resp: &egui::Response) -> bool {
-    resp.ctx.input(|i| i.key_pressed(egui::Key::Escape))
-}
 /// The colour every guide in a set is drawn in, or `None` where they disagree.
 ///
 /// Compared as the drawn colour rather than the `Option` override, so a guide on
@@ -980,28 +965,6 @@ const BOOL_ROW_GAP: f32 = ui::CARD_COL_GAP;
 /// the hairline clears the heading's glyphs.
 const HEAD_NAME_EDGE: egui::Vec2 = egui::vec2(5.0, 3.0);
 
-/// A full-width hairline parting one group of rows in a dropdown from the next.
-///
-/// [`ui::rule`] transposed, including the device-pixel snap. The gaps subtract
-/// `item_spacing.y` back out so they stay absolute.
-pub(super) fn popup_rule(ui: &mut egui::Ui) {
-    // `ui::menu_sep`'s air and ink, measured from the neighbouring row, for a
-    // column whose `item_spacing.y` is not zero.
-    const ABOVE: f32 = ui::SEP_ABOVE;
-    const BELOW: f32 = ui::SEP_BELOW;
-    let spacing = ui.spacing().item_spacing.y;
-    ui.add_space(ABOVE - spacing);
-    let (rect, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::empty());
-    let ppp = ui.ctx().pixels_per_point();
-    let y = ui::hairline_in_column(rect.center().y, ppp, 1.0);
-    ui.painter().line_segment(
-        [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
-        egui::Stroke::new(1.0, ui::sep_ink()),
-    );
-    ui.add_space(BELOW - spacing);
-}
-
 mod effect_tile;
 pub(crate) use effect_tile::{offset_in_reach, thrown};
 
@@ -1031,7 +994,7 @@ fn effect_blend_combo(
                     }
                     // An item-spaced list, so not `ui::menu_sep`.
                     if BlendMode::FAMILY_ENDS.contains(mode) {
-                        popup_rule(ui);
+                        ui::popup_rule(ui);
                     }
                 }
             })
@@ -1283,7 +1246,7 @@ impl MastikApp {
                 self.in_flight.guide_position_drag = None;
                 continue;
             }
-            if !interacting(&resp) {
+            if !ui::interacting(&resp) {
                 continue;
             }
             let ops: Vec<Operation> = on_axis
@@ -1903,7 +1866,7 @@ impl MastikApp {
                         // step (`canvas::nudge_points_tx`).
                         let tx = app.nudge_points_tx(id, delta);
                         app.named_valve("Edit path", icon::BEZIER_CURVE, &resp, tx);
-                        if interacting(&resp) {
+                        if ui::interacting(&resp) {
                             app.reveal_selection();
                         }
                     }
@@ -1965,7 +1928,7 @@ impl MastikApp {
                         // The increment form, as the anchor's own fields use.
                         let tx = self.nudge_handle_tx(id, at, side, delta);
                         self.named_valve("Edit path", icon::BEZIER_CURVE, &resp, tx);
-                        if interacting(&resp) {
+                        if ui::interacting(&resp) {
                             self.reveal_selection();
                         }
                     }
@@ -2639,7 +2602,7 @@ impl MastikApp {
                                 pick = Some(op);
                             }
                         }
-                        popup_rule(ui);
+                        ui::popup_rule(ui);
                         ui::disable_unless(ui, divisible, |ui| {
                             let row = ui::glyph_and_text(icon::DIVIDE, "Divide");
                             divide = ui
@@ -3550,7 +3513,7 @@ impl MastikApp {
                 }
                 let resp = scoped.inner.on_hover_text(live);
                 // Building costs an operation per member, so skip it while idle.
-                if !interacting(&resp) {
+                if !ui::interacting(&resp) {
                     continue;
                 }
                 let tx = if on_points {
@@ -3729,7 +3692,7 @@ impl MastikApp {
                 let ro =
                     tip_unless_marked(ro, &opacity_mark, "Opacity of every layer in the selection");
                 app.reset_marked(hit, &opacity_mark);
-                if interacting(&ro) {
+                if ui::interacting(&ro) {
                     let doc = &app.session.doc;
                     let to = (pct / 100.0).clamp(0.0, 1.0) as f32;
                     let set = mastik_core::set_opacity_all(doc, ids, to);
@@ -3776,7 +3739,7 @@ impl MastikApp {
                     "Corner radius of every shape in the selection",
                 );
                 app.reset_marked(hit, &radius_mark);
-                if interacting(&rr) {
+                if ui::interacting(&rr) {
                     let tx = mastik_core::set_corner_radius_all(&app.session.doc, ids, r.max(0.0));
                     app.named_valve("Corner radius", icon::CORNERS_OUT, &rr, tx);
                 }
@@ -4469,7 +4432,7 @@ impl MastikApp {
             return resp;
         }
         // A W or H edit recurses into every descendant, so skip building while idle.
-        if !interacting(&resp) {
+        if !ui::interacting(&resp) {
             return resp;
         }
         // A typed value is absolute, and remembered under the widget's id: the
@@ -5033,7 +4996,7 @@ impl MastikApp {
                     Affine::translate(Vec2::new(x - shown.x, 0.0)) * Affine::new(world),
                 );
                 app.named_valve("Move", icon::ARROWS_OUT_CARDINAL, &rx, tx);
-                if interacting(&rx) {
+                if ui::interacting(&rx) {
                     app.reveal_selection();
                 }
                 let mut y = shown.y;
@@ -5058,7 +5021,7 @@ impl MastikApp {
                     Affine::translate(Vec2::new(0.0, y - shown.y)) * Affine::new(world),
                 );
                 app.named_valve("Move", icon::ARROWS_OUT_CARDINAL, &ry, ty);
-                if interacting(&ry) {
+                if ui::interacting(&ry) {
                     app.reveal_selection();
                 }
             }));
@@ -7099,7 +7062,7 @@ impl MastikApp {
                 },
             )
             .on_hover_text("Weight of every stroke in the selection");
-            if interacting(&rw) {
+            if ui::interacting(&rw) {
                 // Weight is master over per-side widths (`weight_all_tx`).
                 let tx = weight_all_tx(&self.session.doc, &ids, width);
                 self.named_valve("Stroke weight", icon::STROKE_WEIGHT, &rw, tx);
@@ -10702,7 +10665,7 @@ impl MastikApp {
                         let shaped = self.crop_aspect.for_picture(&img.id).0 != CropShape::Free;
                         ui.scope(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
-                            if menu_action(
+                            if ui::menu_action(
                                 ui,
                                 reset.is_some() || shaped,
                                 icon::ARROW_COUNTER_CLOCKWISE,
@@ -10722,7 +10685,7 @@ impl MastikApp {
                                 }
                             }
                             // Also the repair for a missing picture's placeholder.
-                            if menu_action(ui, !replace_scoped, icon::SWAP, "Replace…", &|on| {
+                            if ui::menu_action(ui, !replace_scoped, icon::SWAP, "Replace…", &|on| {
                                 if on {
                                     "Pick a file to show here, keeping the framing".into()
                                 } else {
@@ -10733,7 +10696,7 @@ impl MastikApp {
                             }
                             // The framing dropped, for a picture of another shape;
                             // the adjustments are kept (`replace_image_action`).
-                            if menu_action(
+                            if ui::menu_action(
                                 ui,
                                 !replace_scoped,
                                 icon::BROOM,
@@ -10755,7 +10718,7 @@ impl MastikApp {
                             const MISSING: &str =
                                 "The picture's pixels are missing — replace it first";
                             let missing = !weight.embedded;
-                            if menu_action(
+                            if ui::menu_action(
                                 ui,
                                 !missing && !moving && !replace_scoped,
                                 icon::CORNERS_IN,
@@ -10788,7 +10751,7 @@ impl MastikApp {
                             } else {
                                 None
                             };
-                            if menu_action(ui, why_not.is_none(), icon::CROP, "Apply crop", &|on| {
+                            if ui::menu_action(ui, why_not.is_none(), icon::CROP, "Apply crop", &|on| {
                                 match (on, why_not) {
                                     (true, _) | (_, None) => "Keep only the pixels inside \
                                                                   the crop — undo brings the \
@@ -10800,7 +10763,7 @@ impl MastikApp {
                                 apply_crop = true;
                             }
                             let retouch_why = self.retouch_refusal(id, index);
-                            if menu_action(
+                            if ui::menu_action(
                                 ui,
                                 retouch_why.is_none(),
                                 icon::BANDAIDS,
@@ -10977,7 +10940,7 @@ impl MastikApp {
                         );
                         ui.scope(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
-                            if menu_action(
+                            if ui::menu_action(
                                 ui,
                                 adjusted,
                                 icon::ARROW_COUNTER_CLOCKWISE,
@@ -14267,20 +14230,6 @@ fn row_edits_the_mode_s_picture(
     doc.get(id)
         .and_then(|n| crate::tools::croppable_fill(n.paint()))
         == Some(i)
-}
-
-/// One of image editing's card action rows: a [`ui::menu_row`] that can be
-/// unavailable, dimmed as a menu's rows are, and says why on hover either way.
-pub(super) fn menu_action(
-    ui: &mut egui::Ui,
-    enabled: bool,
-    glyph: &str,
-    label: &str,
-    tip: &dyn Fn(bool) -> String,
-) -> bool {
-    let row = ui::MenuRow::new(glyph, label).enabled(enabled);
-    let resp = ui::menu_row(ui, row, ui::MENU_ROW_H).on_hover_text(tip(enabled));
-    enabled && resp.clicked()
 }
 
 /// The stroke popover's note under a profile, `custom` or a preset's, for the

@@ -10,11 +10,10 @@
 //! `ImageAdjust::curve` (the master's) or `ImageAdjust::curves` (a channel's),
 //! stored between that curve's ends.
 
-use super::inspector::menu_action;
 use super::paint::{self, PaintSlot};
 use crate::app::MastikApp;
 use crate::theme::{self, color, icon};
-use crate::ui::{self, Prefix, Scrub};
+use crate::ui::{self, Prefix, Scrub, menu_action};
 use eframe::egui;
 use mastik_core::{
     Adjustment, Brush, CURVE_POINTS, CurvePoints, ImageAdjust, ImageId, ImageRef, Levels, NodeId,

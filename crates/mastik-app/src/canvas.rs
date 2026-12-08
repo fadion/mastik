@@ -12835,7 +12835,7 @@ impl MastikApp {
                                 "Transform origin, across the {whose}'s own box — 50% is its centre"
                             )
                         });
-                        // valve-gate-not-a-commit: `inspector::interacting` spelled inline; the commit is `edit_valve`'s.
+                        // valve-gate-not-a-commit: `ui::interacting` spelled inline; the commit is `edit_valve`'s.
                         if !resp.dragged()
                             && !resp.drag_stopped()
                             && !resp.lost_focus()

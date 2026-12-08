@@ -2356,7 +2356,7 @@ impl MastikApp {
                             }
                             ui::menu_sep(ui);
                             // The file lands on one layer, so it waits for one.
-                            if super::inspector::menu_action(
+                            if ui::menu_action(
                                 ui,
                                 one_layer,
                                 icon::SWAP,

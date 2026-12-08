@@ -826,7 +826,7 @@ impl MastikApp {
         let field_dragged = field.as_ref().is_some_and(|f| f.dragged());
         // An offset landing while the field is held still is shown too.
         if let Some(resp) = field
-            && (crate::panels::interacting(&resp) || (fresh && resp.has_focus()))
+            && (crate::ui::interacting(&resp) || (fresh && resp.has_focus()))
         {
             if resp.dragged() || resp.has_focus() {
                 card.pump(ctx);

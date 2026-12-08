@@ -61,7 +61,7 @@ pub(crate) use export::{
 #[cfg(test)]
 pub(crate) use inspector::CropShape;
 pub(crate) use inspector::{
-    CropAspect, IMAGE_FOLDED, ImageCard, MultiField, effect_glyph, image_fold_key, interacting,
+    CropAspect, IMAGE_FOLDED, ImageCard, MultiField, effect_glyph, image_fold_key,
     offset_in_reach, thrown,
 };
 pub use layers::LayerDrag;

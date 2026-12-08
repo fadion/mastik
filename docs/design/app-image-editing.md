@@ -157,7 +157,7 @@ Part of §9.4.
   part. The second line turns `color::warn()` under a quarter of its pixels across
   (`pictures::HEAVY_BELOW`). A picture whose bytes are not here reads *Missing · 2400 × 1600 when
   saved* (*Missing* with no entry at all).
-- Actions go through `inspector::menu_action`, which shadows a dimmed row with an explicit
+- Actions go through `ui::menu_action`, which shadows a dimmed row with an explicit
   `Sense::empty()` claimant so its tooltip still shows.
 - Not here: *Original size* (resizes the node; it is `context-menus.md` §5.7's row), *Export
   original…* (removed; exporting is the Export panel), *Edit crop…*.

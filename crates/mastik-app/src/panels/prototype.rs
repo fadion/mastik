@@ -3,15 +3,13 @@
 //! flows and prototype settings. Every edit is one transaction on the saved model
 //! (`mastik_core::prototype`); nothing here plays.
 
-use super::inspector::{
-    FRAME_PRESETS, carried_unit, escaped, identity_card, identity_glyph, interacting,
-};
+use super::inspector::{FRAME_PRESETS, carried_unit, identity_card, identity_glyph};
 use super::paint::{self, PaintSlot};
 use super::proto_picture::{self as pic, Gesture};
 use crate::app::MastikApp;
 use crate::preview::Drag;
 use crate::theme::{self, color, icon};
-use crate::ui::{self, FieldButton, Prefix, Scrub};
+use crate::ui::{self, FieldButton, Prefix, Scrub, escaped, interacting};
 use eframe::egui;
 use mastik_core::id::NodeId;
 use mastik_core::item::{ItemId, Keyed};

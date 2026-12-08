@@ -3344,7 +3344,7 @@ fn menu_row_of(
         false => crate::ui::menu_row(ui, style, ROW_H),
     };
     // Hung off the row's own response: a `disable()`d `Ui` or `Ui::scope` is
-    // silently dead (`inspector::menu_action`).
+    // silently dead (`ui::menu_action`).
     match row.why {
         Some(why) => resp.on_hover_text(crate::input::keys(why)),
         None => resp,
