@@ -944,7 +944,7 @@ mod frame_menu_door_tests {
 
     /// A selected set's `+` has its own hit route: the middle of the bottom edge,
     /// claimed ahead of the artwork and guides, only while the set is selected.
-    /// flip: drop the `+` from `chrome_claims` → fails at "a guide does not take it".
+    /// flip: drop the `+` from `chrome_at` → fails at "a guide does not take it".
     #[test]
     fn a_selected_sets_plus_is_its_own_target() {
         let ctx = crate::theme::test_context();
@@ -959,7 +959,7 @@ mod frame_menu_door_tests {
         );
         assert_eq!(app.set_plus_at(at, rect, 1.0), Some(set));
         assert!(
-            app.chrome_claims(at, rect, 1.0, &None),
+            app.chrome_at(at, rect, 1.0, &None, false).is_some(),
             "a guide does not take it"
         );
         assert_eq!(
@@ -1079,7 +1079,7 @@ mod frame_menu_door_tests {
     /// arrow; the disc sits on the bottom-middle resize handle, which only
     /// `begin_select_drag`'s early return keeps from arming.
     /// flip: `begin_select_drag`'s guard made `if false && …` → fails at "the set keeps its box";
-    /// `select_cursor`'s arm made `&& false &&` → fails at "the arrow over the disc".
+    /// `chrome_at`'s `+` rung dropped → fails at "the arrow over the disc".
     #[test]
     fn a_press_drag_on_a_sets_plus_starts_nothing_and_shows_the_arrow() {
         const AREA: egui::Rect = egui::Rect {
@@ -1103,7 +1103,7 @@ mod frame_menu_door_tests {
                 );
                 app.normal_mode_input(ui, &resp, AREA, 1.0);
                 cursor = app
-                    .select_cursor(&resp, AREA, 1.0)
+                    .canvas_pointer(ui, &resp, AREA, 1.0)
                     .map_or(egui::CursorIcon::Default, |c| c.0);
             });
             cursor

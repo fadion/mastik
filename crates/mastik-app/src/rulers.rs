@@ -1037,8 +1037,9 @@ impl MastikApp {
     /// a press. Returns whether it took the event.
     ///
     /// It runs first because a guide is drawn on top of the artwork. Only the
-    /// selection chrome outranks it, and `on_handle` (`canvas::chrome_claims`)
-    /// says whether the pointer is on any of that.
+    /// selection chrome outranks it, and `on_handle` says whether the pointer is
+    /// on any of that (the canvas's pointer owner asks `canvas::chrome_at` first,
+    /// and passes `false`).
     ///
     /// The gesture is claimed on the press and hit-tested at `press_origin`, not
     /// at `drag_started` and the current pointer: egui calls a press a drag only

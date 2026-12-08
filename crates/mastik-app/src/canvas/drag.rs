@@ -5,36 +5,6 @@
 use super::*;
 
 impl MastikApp {
-    /// Whether the selection chrome would claim a press at `screen` — the rungs
-    /// [`Self::begin_select_drag`] walks, as a yes/no for `rulers::guide_input`.
-    /// A parallel ladder; `a_guide_does_not_steal_a_press_the_chrome_claims`
-    /// asserts the two agree.
-    pub(super) fn chrome_claims(
-        &self,
-        screen: egui::Pos2,
-        rect: egui::Rect,
-        ppp: f32,
-        handles: &Option<Handles>,
-    ) -> bool {
-        self.on_pivot(screen, rect, ppp).is_some()
-            || self.link_knob_at(screen, rect, ppp).is_some()
-            || self.ghost_at(screen)
-            || self.proto_mark_at(screen).is_some()
-            || self.gradient_claims(screen, rect, ppp)
-            || self.mesh_claims(screen, rect, ppp)
-            || self.width_claims(screen, rect, ppp)
-            || self.set_plus_at(screen, rect, ppp).is_some()
-            || self.shape_handle_at(screen, rect, ppp).is_some()
-            || (self.line_ends(rect, ppp).is_some()
-                && self.grab_line_end(screen, rect, ppp).is_some())
-            || self.grab_rail_handle(screen, rect, ppp).is_some()
-            || handles
-                .as_ref()
-                .is_some_and(|h| h.armed(screen, false).is_some())
-            || self.spacing_at(screen, rect, ppp).is_some()
-            || self.loose_at(screen, rect, ppp).is_some()
-    }
-
     pub(super) fn begin_select_drag(
         &mut self,
         ui: &egui::Ui,

@@ -33,10 +33,10 @@ impl MastikApp {
         rect: egui::Rect,
         ppp: f32,
     ) -> Option<Pointer> {
-        let ctx = ui.ctx();
+        let handles = self.selection_handles(rect, ppp);
+        let owner = self.pointer_owner(ui, resp, rect, ppp, &handles);
         // A mirror axis's pill, which covers the canvas, and its drag wherever it goes.
-        let grip = ctx.pointer_hover_pos().filter(|_| resp.contains_pointer());
-        if let Some(grip) = self.mirror_grip(grip) {
+        if let Owner::Mirror(grip) = owner {
             // An axis pill wears the drawn resize cursor every other canvas
             // handle does.
             return Some(match grip {
@@ -51,28 +51,32 @@ impl MastikApp {
             return None;
         }
 
-        let space = space_down(ui);
         let middle = ui.input(|i| i.pointer.middle_down());
         let panning = matches!(self.doc_now.drag, Drag::Pan);
-        // Space repositions a shape being drawn instead (`reshape_create`).
-        let armed = ((space && self.doc_now.mode == Mode::Normal) || self.tool == Tool::Hand)
-            && !matches!(self.doc_now.drag, Drag::Create { .. });
 
         // `icon` is the stock fallback when `bitmap` is absent or cannot rasterize.
         let pointer = resp.hover_pos().or(resp.interact_pointer_pos());
         let world = pointer.map(|p| self.to_world(p, rect, ppp));
         let mods = ui.input(|i| i.modifiers);
+        let chrome = match owner {
+            Owner::Handle(c) => self
+                .owner_point(ui, resp)
+                .and_then(|p| self.chrome_cursor(c, p, rect, ppp, &handles)),
+            _ => None,
+        };
         let pointer_shown = if self.peeking {
             // A peek takes no press, so the cursor promises none.
             arrow(None)
         } else if panning || middle {
             (egui::CursorIcon::Grabbing, Some(Bitmap::Panning))
-        } else if armed {
+        } else if owner == Owner::Pan {
+            // Not mid-gesture: Space repositions a shape being drawn instead
+            // (`reshape_create`), and a move goes on moving.
             (egui::CursorIcon::Grab, Some(Bitmap::Pan))
-        } else if self.dropper_armed().is_some() {
+        } else if owner == Owner::Dropper {
             // The loupe is the cursor; its ringed middle pixel is the hotspot.
             (egui::CursorIcon::None, None)
-        } else if self.blend_picking() || self.brush_picking() || self.pattern_picking() {
+        } else if let Owner::Picker(_) = owner {
             // *Blend shapes* waits for a path, *Apply brush* for a shape, a
             // pattern for its source: a click takes one.
             (egui::CursorIcon::Crosshair, None)
@@ -83,9 +87,11 @@ impl MastikApp {
             // keeps it through a selection that overshoots the box.
             (egui::CursorIcon::Text, Some(Bitmap::IBeam))
         } else if let Some(cursor) = pointer.and_then(|p| self.ruler_cursor(p, rect)) {
-            // The ruler bar takes the press from every tool, so the cursor too.
+            // Answered ahead of the envelope and the chrome, though the press goes
+            // to those first (`guide_input` yields to both): the bar's own claim
+            // is that it takes the press from every tool.
             cursor
-        } else if let Some(s) = &self.warp {
+        } else if let Some(s) = self.warp.as_ref().filter(|_| owner == Owner::Warp) {
             // An open envelope swallows every press but its handles' (`warp_input`),
             // so the selection's resize and rotate cursors would promise a drag.
             let grabbing = s.grab.is_some();
@@ -95,6 +101,13 @@ impl MastikApp {
                 true => handle_cursor(grabbing),
                 false => arrow(None),
             }
+        } else if let Some(c) = chrome {
+            c
+        } else if let Some(c) = pointer
+            .filter(|_| owner == Owner::Guide)
+            .and_then(|p| self.guide_cursor(p, rect, ppp))
+        {
+            c
         } else {
             match self.tool {
                 Tool::Frame
@@ -176,55 +189,38 @@ impl MastikApp {
                     },
                 },
                 // Select and Scale differ only in the rest state.
-                Tool::Select | Tool::Scale => {
-                    // The press order (`normal_mode_input`): pivot, link dots, handles, guide, rest.
-                    if matches!(self.doc_now.drag, Drag::Pivot { .. })
-                        || pointer.is_some_and(|p| self.on_pivot(p, rect, ppp).is_some())
-                    {
-                        (
-                            egui::CursorIcon::Move,
-                            Some(Bitmap::Arrow(Some(Badge::Pivot))),
-                        )
-                    } else if matches!(
-                        self.doc_now.drag,
-                        Drag::Link { .. } | Drag::OverlayAt { .. } | Drag::ProtoMark { .. }
-                    ) || pointer.is_some_and(|p| {
-                        self.link_knob_at(p, rect, ppp).is_some()
-                            || self.ghost_at(p)
-                            || self.proto_mark_at(p).is_some()
-                    }) {
-                        // A link dot or a placed overlay's ghost is taken ahead
-                        // of the box's handles under it.
+                // The chrome and the guides answered above, at rest; here the
+                // gesture in flight, else the arrow over a layer or the canvas.
+                Tool::Select | Tool::Scale => match &self.doc_now.drag {
+                    Drag::Pivot { .. } => (
+                        egui::CursorIcon::Move,
+                        Some(Bitmap::Arrow(Some(Badge::Pivot))),
+                    ),
+                    Drag::Link { .. } | Drag::OverlayAt { .. } | Drag::ProtoMark { .. } => {
                         self.rest_cursor(None)
-                    } else {
-                        match &self.doc_now.drag {
-                            // A move or marquee passes over handles and guides it
-                            // will never grab; zoomed out, the dragged layer's own
-                            // handles sit under the pointer the whole way. Alt makes
-                            // the move a copy at any point in it.
-                            Drag::Move { .. } => match self.doc_now.alt_clone.is_some() {
-                                true => arrow(Some(Badge::Duplicate)),
-                                false => self.rest_cursor(None),
-                            },
-                            // The mode the press fixed, not the keys held now.
-                            Drag::Marquee { mode, .. } => match mode {
-                                MarqueeMode::Toggle => arrow(Some(Badge::Plus)),
-                                MarqueeMode::Subtract => arrow(Some(Badge::Minus)),
-                                MarqueeMode::Replace => self.rest_cursor(None),
-                            },
-                            _ => match self.select_cursor(resp, rect, ppp) {
-                                Some(c) => c,
-                                None => match pointer {
-                                    Some(p) => match self.guide_cursor(p, rect, ppp) {
-                                        Some(c) => c,
-                                        None => self.select_rest_cursor(ui, p, rect, ppp),
-                                    },
-                                    None => self.rest_cursor(None),
-                                },
-                            },
-                        }
                     }
-                }
+                    // A move or marquee passes over handles and guides it will
+                    // never grab; zoomed out, the dragged layer's own handles sit
+                    // under the pointer the whole way. Alt makes the move a copy at
+                    // any point in it.
+                    Drag::Move { .. } => match self.doc_now.alt_clone.is_some() {
+                        true => arrow(Some(Badge::Duplicate)),
+                        false => self.rest_cursor(None),
+                    },
+                    // The mode the press fixed, not the keys held now.
+                    Drag::Marquee { mode, .. } => match mode {
+                        MarqueeMode::Toggle => arrow(Some(Badge::Plus)),
+                        MarqueeMode::Subtract => arrow(Some(Badge::Minus)),
+                        MarqueeMode::Replace => self.rest_cursor(None),
+                    },
+                    _ => match self.select_cursor(resp, rect, ppp, &handles) {
+                        Some(c) => c,
+                        None => match pointer {
+                            Some(p) => self.select_rest_cursor(ui, p, rect, ppp),
+                            None => self.rest_cursor(None),
+                        },
+                    },
+                },
                 Tool::Hand => (egui::CursorIcon::Default, None),
             }
         };
@@ -390,29 +386,25 @@ impl MastikApp {
         node_arrow(badge)
     }
 
-    /// What the Select tool's cursor should be over a handle under (or just
-    /// outside) the pointer, or through a handle's drag; `None` elsewhere.
-    /// Directions are measured in screen space, so they are right on a rotated
-    /// layer.
+    /// The Select tool's cursor through a handle's drag; `None` with none in
+    /// flight, where the chrome's cursor is [`Self::chrome_cursor`]'s. Directions
+    /// are measured in screen space, so they are right on a rotated layer.
     pub(super) fn select_cursor(
         &self,
         resp: &egui::Response,
         rect: egui::Rect,
         ppp: f32,
+        handles: &Option<Handles>,
     ) -> Option<Pointer> {
-        // The edited gradient's handles, in the press's order.
-        if let Some(c) = self.gradient_cursor(resp.hover_pos(), rect, ppp) {
-            return Some(c);
-        }
-        if let Some(c) = self.mesh_cursor(resp.hover_pos(), rect, ppp) {
-            return Some(c);
-        }
-        if let Some(c) = self.width_cursor(resp.hover_pos(), rect, ppp) {
-            return Some(c);
+        let gripped = self
+            .gradient_cursor(None, rect, ppp)
+            .or_else(|| self.mesh_cursor(None, rect, ppp))
+            .or_else(|| self.width_cursor(None, rect, ppp));
+        if gripped.is_some() {
+            return gripped;
         }
         // Mid-gesture the cursor reports the gesture, so a resize dragged past the
         // opposite corner does not flicker.
-        let handles = self.selection_handles(rect, ppp);
         match &self.doc_now.drag {
             // The arc faces from the pivot to the pointer, not the grabbed corner.
             Drag::Rotate { pivot, .. } => {
@@ -421,60 +413,21 @@ impl MastikApp {
                     .or_else(|| resp.interact_pointer_pos())
                     .map(|p| Turn::toward(p - self.to_screen(*pivot, rect, ppp)))
                     .unwrap_or_default();
-                return Some((egui::CursorIcon::Grabbing, Some(Bitmap::Rotate(facing))));
+                Some((egui::CursorIcon::Grabbing, Some(Bitmap::Rotate(facing))))
             }
-            Drag::Resize { handle, .. } => {
-                return handles.map(|h| resize_cursor(h.screen_direction(*handle)));
-            }
+            Drag::Resize { handle, .. } => handles
+                .as_ref()
+                .map(|h| resize_cursor(h.screen_direction(*handle))),
             // Along the side, held even if Ctrl is let go part way.
-            Drag::Skew { handle, .. } => {
-                return handles.map(|h| skew_cursor(h.screen_tangent(*handle)));
-            }
+            Drag::Skew { handle, .. } => handles
+                .as_ref()
+                .map(|h| skew_cursor(h.screen_tangent(*handle))),
             Drag::LineEnd { .. } | Drag::RailOffset { .. } | Drag::ShapeHandle { .. } => {
-                return Some(handle_cursor(true));
+                Some(handle_cursor(true))
             }
-            Drag::Spacing { id, band, .. } => return Some(self.spacing_cursor(*id, *band)),
-            Drag::LooseGap { .. } | Drag::LooseReorder { .. } => return self.loose_cursor(None),
-            _ => {}
-        }
-        let p = resp.hover_pos()?;
-
-        // A shape's corner or arc dot, in the press's order: ahead of the box
-        // handles, whose sides and corners it may sit on.
-        if let Some(c) = self.shape_handle_cursor(self.shape_handle_at(p, rect, ppp)) {
-            return Some(c);
-        }
-
-        // A selected set's `+` resolves ahead of the box handles, as the press
-        // does: the plain arrow, since no control shows a pointing hand.
-        if self.set_plus_at(p, rect, ppp).is_some() {
-            return Some(arrow(None));
-        }
-
-        // A line's ends, then the rail handle, in the press's order.
-        if self.grab_line_end(p, rect, ppp).is_some()
-            || self.grab_rail_handle(p, rect, ppp).is_some()
-        {
-            return Some(handle_cursor(false));
-        }
-
-        // A spacing band, in the press's order.
-        if let Some((s, i)) = self.spacing_at(p, rect, ppp) {
-            return Some(self.spacing_cursor(s.id, s.bands[i].kind));
-        }
-        if let Some(c) = self.loose_cursor(self.loose_at(p, rect, ppp)) {
-            return Some(c);
-        }
-
-        let h = handles?;
-        let skewing = resp.ctx.input(|i| i.modifiers.ctrl || i.modifiers.command);
-        match h.armed(p, skewing)? {
-            Armed::Resize(handle) => Some(resize_cursor(h.screen_direction(handle))),
-            Armed::Skew(handle) => Some(skew_cursor(h.screen_tangent(handle))),
-            Armed::Rotate(handle) => Some((
-                egui::CursorIcon::Grab,
-                Some(Bitmap::Rotate(Turn::toward(h.screen_direction(handle)))),
-            )),
+            Drag::Spacing { id, band, .. } => Some(self.spacing_cursor(*id, *band)),
+            Drag::LooseGap { .. } | Drag::LooseReorder { .. } => self.loose_cursor(None),
+            _ => None,
         }
     }
 
@@ -700,7 +653,7 @@ mod press_agreement_tests {
 
     /// A selected rectangle's corner, sides, rotate bands, inside and the canvas
     /// round it: each cursor is the one its press's gesture shows.
-    /// flip: `select_cursor` arming a skew without Ctrl → fails at a side point.
+    /// flip: `pointer_owner` arming a skew without Ctrl → fails at a side point.
     #[test]
     fn a_selected_boxs_cursor_is_what_its_press_grabs() {
         let ctx = crate::theme::test_context();
@@ -723,7 +676,7 @@ mod press_agreement_tests {
     }
 
     /// A lone line's ends and body: the end grips, the body moves.
-    /// flip: `select_cursor` without its line-end arm → fails at the endpoint.
+    /// flip: `chrome_at` without its line-end rung → fails at the endpoint.
     #[test]
     fn a_lone_lines_cursor_is_what_its_press_grabs() {
         let ctx = crate::theme::test_context();
@@ -758,7 +711,7 @@ mod press_agreement_tests {
 
     /// A row of three, laid out with gaps and padding: across its gap line the
     /// bands, the items and the padding each promise their own press.
-    /// flip: `select_cursor` without its `spacing_at` arm → fails at the first band point.
+    /// flip: `chrome_at` without its `spacing_at` rung → fails at the first band point.
     #[test]
     fn a_rows_bands_promise_their_press() {
         let ctx = crate::theme::test_context();
@@ -784,6 +737,35 @@ mod press_agreement_tests {
         let points = grid(&app, KRect::new(100.0, 100.0, 130.0, 130.0), 6.0, 2.0);
         let drags = sweep(&ctx, &mut app, points);
         for want in ["Resize", "Spacing"] {
+            assert!(
+                drags.contains(&want),
+                "the sweep has to reach a {want} press: {drags:?}"
+            );
+        }
+    }
+
+    /// Two loose rectangles selected side by side: where their gap band runs
+    /// under the selection box's top and bottom sides, the side takes the press,
+    /// so the cursor is the side's resize, not the gap's.
+    /// flip: `chrome_at` asking `loose_at` ahead of the box handles → fails at the top side.
+    #[test]
+    fn a_loose_gap_under_a_side_promises_the_side() {
+        let ctx = crate::theme::test_context();
+        let mut app = app_with(&ctx, |ids, root| {
+            let (a, b) = (ids.mint(), ids.mint());
+            (
+                vec![
+                    rect_op(a, root, 0, 100.0, 80.0, Some((100.0, 100.0))),
+                    rect_op(b, root, 1, 100.0, 80.0, Some((240.0, 100.0))),
+                ],
+                vec![a, b],
+            )
+        });
+        let points: Vec<_> = (0..=50)
+            .map(|k| app.to_screen(Point::new(220.0, 90.0 + f64::from(k) * 2.0), AREA, 1.0))
+            .collect();
+        let drags = sweep(&ctx, &mut app, points);
+        for want in ["Loose", "Resize"] {
             assert!(
                 drags.contains(&want),
                 "the sweep has to reach a {want} press: {drags:?}"

@@ -53,6 +53,7 @@ mod cursor_pick;
 mod drag;
 mod frame_labels;
 mod overlay;
+mod owner;
 mod pen;
 mod pick;
 mod pivot;
@@ -63,6 +64,7 @@ mod text;
 
 use crop::{crop_exit_layer, crop_handle_cursor};
 use mastik_core::geometry::fraction_in;
+use owner::{Owner, Picker};
 use pivot::origin_fields_layer;
 pub use render::CanvasRenderer;
 pub(crate) use render::{LOUPE_SIDE, Sample, SampleKey};
@@ -1357,141 +1359,78 @@ impl MastikApp {
 
         let handles = self.selection_handles(rect, ppp);
         let (shift, alt) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
-        let space = space_down(ui);
         // Space arms a pan from any tool, so it outranks the tool's own gesture.
-        let panning_armed = space
-            || self.tool == Tool::Hand
-            || resp.dragged_by(egui::PointerButton::Middle)
-            || self.right_pan(resp);
+        let panning_armed = self.pan_armed(ui, resp);
 
-        // An armed eyedropper owns every press an armed pan does not, chrome included.
-        if self.dropper_armed().is_some()
-            && !panning_armed
-            && !matches!(self.doc_now.drag, Drag::Pan)
-        {
-            self.dropper_input(ui, resp, rect, ppp);
-            return;
-        }
-
-        // *Blend shapes* waiting for a path owns every press an armed pan does
-        // not: a click on a path it can follow takes it, any other does nothing.
-        if self.blend_picking() && !panning_armed && !matches!(self.doc_now.drag, Drag::Pan) {
-            if resp.clicked()
-                && let Some(p) = resp.interact_pointer_pos()
-            {
-                let world = self.to_world(p, rect, ppp);
-                self.blend_pick_at(world);
+        let owner = match self.pointer_owner(ui, resp, rect, ppp, &handles) {
+            // The pill's own widget moves the axis; the canvas sits its press out.
+            Owner::Mirror(_) => return,
+            // Owns every press an armed pan does not, chrome included.
+            Owner::Dropper => {
+                self.dropper_input(ui, resp, rect, ppp);
+                return;
             }
-            return;
-        }
-
-        // A pattern waiting for its source owns presses the same way.
-        if self.pattern_picking() && !panning_armed && !matches!(self.doc_now.drag, Drag::Pan) {
-            if resp.clicked()
-                && let Some(p) = resp.interact_pointer_pos()
-            {
-                let world = self.to_world(p, rect, ppp);
-                self.pattern_pick_at(world);
+            // A click on a layer the command can take takes it; any other does nothing.
+            Owner::Picker(kind) => {
+                if resp.clicked()
+                    && let Some(p) = resp.interact_pointer_pos()
+                {
+                    let world = self.to_world(p, rect, ppp);
+                    match kind {
+                        Picker::Blend => self.blend_pick_at(world),
+                        Picker::Pattern => self.pattern_pick_at(world),
+                        Picker::Brush => self.brush_pick_at(world),
+                    }
+                }
+                return;
             }
-            return;
-        }
-
-        // *Apply brush* waiting for a shape owns presses the same way.
-        if self.brush_picking() && !panning_armed && !matches!(self.doc_now.drag, Drag::Pan) {
-            if resp.clicked()
-                && let Some(p) = resp.interact_pointer_pos()
-            {
-                let world = self.to_world(p, rect, ppp);
-                self.brush_pick_at(world);
+            // So the selection the envelope wraps cannot change under it (`crate::warp`).
+            Owner::Warp => {
+                self.warp_input(ui, resp, rect, ppp);
+                return;
             }
-            return;
-        }
-
-        // An open envelope owns every press an armed pan does not, so the selection
-        // it wraps cannot change under it (`crate::warp`).
-        if self.warp.is_some() && !panning_armed && !matches!(self.doc_now.drag, Drag::Pan) {
-            self.warp_input(ui, resp, rect, ppp);
-            return;
-        }
-
-        // A mirror axis's pill moves the axis: the pen, the pencil and the node
-        // tool sit out its press and drag. Not mid-gesture, whose release they need.
-        if !panning_armed
-            && matches!(self.doc_now.drag, Drag::None)
-            && self.doc_now.pen.as_ref().is_none_or(|p| !p.shaping)
-            && self.doc_now.pencil.is_none()
-            && self
-                .mirror_grip(
-                    ui.ctx()
-                        .pointer_interact_pos()
-                        .filter(|_| resp.contains_pointer()),
-                )
-                .is_some()
-        {
-            return;
-        }
-
-        // Rulers and guides, ahead of the tools but behind an armed pan and any
-        // selection chrome the guide lies across ([`Self::chrome_claims`]).
-        let on_handle = resp
-            .hover_pos()
-            .or(resp.interact_pointer_pos())
-            .is_some_and(|p| self.chrome_claims(p, rect, ppp, &handles));
-        if !panning_armed
-            && !matches!(self.doc_now.drag, Drag::Pan)
-            && self.guide_input(resp, rect, ppp, on_handle)
-        {
-            return;
-        }
-
-        // A path in flight owns the pointer whichever tool armed it, so this
-        // sits ahead of the node tool's arm.
-        if (self.tool == Tool::Pen || self.doc_now.pen.is_some())
-            && !panning_armed
-            && !matches!(self.doc_now.drag, Drag::Pan)
-        {
-            self.pen_input(ui, resp, rect, ppp);
-            return;
-        }
-
-        // A stroke in flight keeps the pencil's input under Space too, or its
-        // release would go unseen and the trail follow the hover.
-        if self.tool == Tool::Pencil
-            && (self.doc_now.pencil.is_some()
-                || !panning_armed && !matches!(self.doc_now.drag, Drag::Pan))
-        {
-            self.pencil_input(ui, resp, rect, ppp);
-            return;
-        }
-        // The shape builder's drag, routed the same way.
-        if self.tool == Tool::ShapeBuilder
-            && (self.doc_now.builder.is_some()
-                || !panning_armed && !matches!(self.doc_now.drag, Drag::Pan))
-        {
-            self.builder_input(ui, resp, rect, ppp);
-            return;
-        }
-        // And the knife's.
-        if self.tool == Tool::Knife
-            && (self.knife.is_some() || !panning_armed && !matches!(self.doc_now.drag, Drag::Pan))
-        {
-            self.knife_input(ui, resp, rect, ppp);
-            return;
-        }
-
-        if self.tool == Tool::Node && !panning_armed && !matches!(self.doc_now.drag, Drag::Pan) {
-            self.node_input(ui, resp, rect, ppp);
-            return;
-        }
-
-        // Routed from here to keep this path's guards (pan, Space, focus).
-        if self.tool == Tool::ImageEdit && !panning_armed && !matches!(self.doc_now.drag, Drag::Pan)
-        {
-            match self.retouch.is_some() {
-                true => self.retouch_input(ui, resp, rect, ppp),
-                false => self.image_edit_input(ui, resp, rect, ppp),
+            // The owner already yielded to the chrome the guide lies across.
+            Owner::Guide => {
+                if self.guide_input(resp, rect, ppp, false) {
+                    return;
+                }
+                // Not pressed: the hover belongs to what is under the guide.
+                let at = self.owner_point(ui, resp);
+                self.tool_owner(ui, resp, at, None, &handles)
             }
-            return;
+            owner => owner,
+        };
+
+        match owner {
+            Owner::Pen => {
+                self.pen_input(ui, resp, rect, ppp);
+                return;
+            }
+            Owner::Pencil => {
+                self.pencil_input(ui, resp, rect, ppp);
+                return;
+            }
+            Owner::Builder => {
+                self.builder_input(ui, resp, rect, ppp);
+                return;
+            }
+            Owner::Knife => {
+                self.knife_input(ui, resp, rect, ppp);
+                return;
+            }
+            Owner::Node => {
+                self.node_input(ui, resp, rect, ppp);
+                return;
+            }
+            // Routed from here to keep this path's guards (pan, Space, focus).
+            Owner::ImageEdit => {
+                match self.retouch.is_some() {
+                    true => self.retouch_input(ui, resp, rect, ppp),
+                    false => self.image_edit_input(ui, resp, rect, ppp),
+                }
+                return;
+            }
+            _ => {}
         }
 
         // A Space+click is a pan that did not travel.
@@ -1636,22 +1575,16 @@ impl MastikApp {
             && let Some(p) = resp.interact_pointer_pos()
         {
             let world = self.to_world(p, rect, ppp);
-            // The Slice tool stays armed over the slice it just cut, whose handles
-            // show: a press on one resizes it rather than cutting another.
-            let origin = ui.input(|i| i.pointer.press_origin()).unwrap_or(p);
-            let on_handle = self.tool == Tool::Slice
-                && handles
-                    .as_ref()
-                    .is_some_and(|h| h.armed(origin, false).is_some());
-            if panning_armed {
-                self.doc_now.drag = Drag::Pan;
-            } else if on_handle {
-                self.begin_select_drag(ui, p, rect, ppp, &handles, shift);
-            } else if self.tool.drags_a_box() {
+            match owner {
+                Owner::Pan => self.doc_now.drag = Drag::Pan,
+                // Includes a slice's own handles, under the Slice tool.
+                Owner::Handle(_) => self.begin_select_drag(ui, p, rect, ppp, &handles, shift),
                 // The start corner takes the grid but no constraint: no extent yet.
-                self.begin_create(self.pixel_point(world));
-            } else if self.tool.selects() {
-                self.begin_select_drag(ui, p, rect, ppp, &handles, shift);
+                _ if self.tool.drags_a_box() => self.begin_create(self.pixel_point(world)),
+                _ if self.tool.selects() => {
+                    self.begin_select_drag(ui, p, rect, ppp, &handles, shift);
+                }
+                _ => {}
             }
         }
 
@@ -6138,8 +6071,9 @@ mod headless_app_tests {
         );
     }
 
-    /// The cursor ladder's ordering: panning over arming, arming under a live draw.
-    /// Read from the `FullOutput` of real frames.
+    /// The cursor ladder's ordering: panning over arming, arming under a live draw
+    /// or move. Read from the `FullOutput` of real frames.
+    /// flip: `tool_owner`'s pan arm without its `resting` term → fails at the create drag's assert.
     #[test]
     fn the_cursor_ladder_puts_panning_over_arming_and_arming_under_a_live_draw() {
         let ctx = crate::theme::test_context();
@@ -6217,6 +6151,17 @@ mod headless_app_tests {
             egui::CursorIcon::Crosshair,
             "Space during a create drag repositions the shape rather than panning, \
              so the cursor stays the tool's own"
+        );
+
+        // The press goes on moving under Space, so the cursor does not offer a pan.
+        app.tool = Tool::Select;
+        app.doc_now.drag = Drag::Move {
+            anchor: Point::ZERO,
+        };
+        assert_eq!(
+            icon(&mut app, vec![egui::Key::Space]),
+            egui::CursorIcon::Default,
+            "Space during a move keeps the move's arrow"
         );
     }
 
@@ -7424,9 +7369,9 @@ mod headless_app_tests {
         }
     }
 
-    /// A guide does not take a press over a lone line's endpoint, and `chrome_claims` agrees
+    /// A guide does not take a press over a lone line's endpoint, and `chrome_at` agrees
     /// with `begin_select_drag` along the line.
-    /// flip: `chrome_claims` reduced to the `handles.armed` term → fails at the endpoint assertion.
+    /// flip: `chrome_at` without its line-end rung → fails at the endpoint assertion.
     #[test]
     fn a_guide_does_not_steal_a_press_the_chrome_claims() {
         let ctx = crate::theme::test_context();
@@ -7457,11 +7402,12 @@ mod headless_app_tests {
         );
         let (_, start, _) = app.line_ends(area, 1.0).expect("its endpoints are drawn");
         assert!(
-            app.chrome_claims(start, area, 1.0, &None),
+            app.chrome_at(start, area, 1.0, &None, false).is_some(),
             "the endpoint the cursor offers a Grab for has to be claimed"
         );
         assert!(
-            !app.chrome_claims(egui::pos2(700.0, 500.0), area, 1.0, &None),
+            app.chrome_at(egui::pos2(700.0, 500.0), area, 1.0, &None, false)
+                .is_none(),
             "and empty canvas is not — a predicate that always says yes would \
              pass everything above"
         );
@@ -7469,7 +7415,7 @@ mod headless_app_tests {
         let _ = ctx.run_ui(Default::default(), |ui| {
             for k in 0..=40 {
                 let at = egui::pos2(start.x + k as f32 * 5.0, start.y);
-                let predicted = app.chrome_claims(at, area, 1.0, &None);
+                let predicted = app.chrome_at(at, area, 1.0, &None, false).is_some();
                 app.doc_now.drag = Drag::None;
                 app.begin_select_drag(ui, at, area, 1.0, &None, false);
                 let claimed = matches!(
@@ -7485,15 +7431,15 @@ mod headless_app_tests {
                 assert_eq!(
                     predicted, claimed,
                     "at {at:?} the guide gate and the press ladder disagree: \
-                     chrome_claims said {predicted}, the ladder claimed {claimed}"
+                     chrome_at said {predicted}, the ladder claimed {claimed}"
                 );
             }
         });
     }
 
-    /// A selected row's spacing bands are claimed by `chrome_claims` exactly where
+    /// A selected row's spacing bands are claimed by `chrome_at` exactly where
     /// `begin_select_drag` starts a band drag, swept across a gap, an item and the padding.
-    /// flip: `chrome_claims` without its `spacing_at` term → the sweep fails at the first band point.
+    /// flip: `chrome_at` without its `spacing_at` rung → the sweep fails at the first band point.
     #[test]
     fn a_guide_does_not_steal_a_press_a_spacing_band_claims() {
         let ctx = crate::theme::test_context();
@@ -7556,7 +7502,7 @@ mod headless_app_tests {
                 let at = at_world(&app, 100.0 + f64::from(k) * 5.0, 135.0);
                 // `spacing_at` answers only with no drag in flight.
                 app.doc_now.drag = Drag::None;
-                let predicted = app.chrome_claims(at, area, 1.0, &handles);
+                let predicted = app.chrome_at(at, area, 1.0, &handles, false).is_some();
                 app.begin_select_drag(ui, at, area, 1.0, &handles, false);
                 let claimed = matches!(
                     app.doc_now.drag,

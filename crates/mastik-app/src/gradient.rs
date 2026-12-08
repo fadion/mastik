@@ -429,8 +429,8 @@ impl MastikApp {
         Some(Rect::from_origin_size(p.origin, source.size() * p.scale))
     }
 
-    /// Whether the gradient's handles take a press at `screen` — for the guide
-    /// ladder's question, `canvas::chrome_claims`.
+    /// Whether the gradient's handles take a press at `screen` — its rung of the
+    /// pointer owner's chrome ladder (`canvas::chrome_at`).
     pub(crate) fn gradient_claims(&self, screen: egui::Pos2, rect: egui::Rect, ppp: f32) -> bool {
         self.gradient_marks(rect, ppp)
             .is_some_and(|m| m.grab_at(screen).is_some() || m.on_guide(screen))
