@@ -129,7 +129,7 @@ pub use document::{DEFAULT_CANVAS_BACKGROUND, Document};
 pub use effect::{
     BLUR_CUTOFF, BLUR_DEVIATION, BlurRamp, DEFAULT_BLUR_RADIUS, EFFECT_BLUR, EFFECT_SPREAD,
     EFFECT_X, EFFECT_Y, Effect, EffectKind, EffectVars, FilterChannel, Filters, Glass, RampEase,
-    Rim, Shadow, deviation, reach, stack_escape,
+    Rim, Shadow,
 };
 pub use export::{
     ExportBackground, ExportFormat, ExportScale, ExportSpec, ExportText, IconSet, PerRow, RowsAs,
