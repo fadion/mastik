@@ -353,7 +353,7 @@ on — an instance still equal to the main's old value takes the new one, one wi
   Ctrl+Z to undo*.
 - **Cut is a move**: *Cut* then *Paste* of a main in the same document restores it under its own ids
   and relinks the instances the cut detached. The cut detaches as delete does and keeps the links it
-  took (`MastikApp::cut_move`, a `CutMove`); the first paste of that clipboard into that document, none
+  took (`ClipState::cut_move`, a `CutMove`); the first paste of that clipboard into that document, none
   of its ids present, inserts the subtrees under their original ids and gives back each link whose
   node still holds exactly what the delete left (`paste_cut_move`, `TakenLink`). A second paste is an
   instance; a refused move falls back to an ordinary paste; an undo past the cut **parks** the move

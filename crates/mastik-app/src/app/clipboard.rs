@@ -11,6 +11,32 @@ const GUIDE_PASTE_OFFSET: f64 = crate::prefs::CanvasPrefs::PASTE_DEFAULT as f64;
 // A copy landing on its original would be invisible; checked at compile time.
 const _: () = assert!(GUIDE_PASTE_OFFSET > 0.0);
 
+/// The in-app clipboards on [`MastikApp`]: the layers, guides and appearance a copy
+/// holds, and the receipt that says whether the system clipboard still matches.
+#[derive(Default)]
+pub(crate) struct ClipState {
+    /// What a layer copy is holding: the subtrees, and the pictures they need.
+    pub(crate) layers: Option<Clip>,
+    /// The world box the copied layers occupied at copy time, which *Paste here*
+    /// measures its offset from (after a cut there is nothing left to look up).
+    pub(crate) from: Option<Rect>,
+    /// What a cut that detached instances owes its first paste: a cut main moves.
+    /// Set by [`MastikApp::cut_selection`], taken by [`MastikApp::paste_cut_move`],
+    /// stale once the clipboard is replaced.
+    pub(crate) cut_move: Option<CutMove>,
+    /// A digest of the stand-in text the last in-app copy put on the system clipboard:
+    /// the receipt [`MastikApp::owns_the_clipboard`] reads. A digest, since the stand-in
+    /// can be megabytes.
+    pub(crate) stamp: Option<ClipStamp>,
+    /// The guides Ctrl+C put on the clipboard. Mutually exclusive with
+    /// [`Self::layers`] by hand (every copy clears the other). The id is re-minted on paste.
+    pub(crate) guides: Option<Vec<Guide>>,
+    /// The appearance *Copy properties* (`Ctrl+Alt+C`) lifted off a layer. Not exclusive
+    /// with the layer clipboard (`Ctrl+V` pastes, `Ctrl+Alt+V` paints); never reaches the
+    /// system clipboard.
+    pub(crate) properties: Option<mastik_core::build::Properties>,
+}
+
 /// How far *Paste here* moves the payload: enough to put `from`'s centre on the
 /// pointer, or `fallback` (the paste offset) when there is no recorded box. Takes the
 /// box, not the source ids, which are gone after a cut.
@@ -98,9 +124,9 @@ impl MastikApp {
     /// since. "No stamp" means nothing of ours is on it ([`Self::stamp_clipboard`]).
     /// Takes the text, so callers read the OS clipboard once.
     pub(crate) fn owns_the_clipboard(&self, text: Option<&str>) -> bool {
-        let Some(stamp) = self.clipboard_stamp else {
+        let Some(stamp) = self.clipboard.stamp else {
             debug_assert!(
-                self.clipboard.is_none() && self.guide_clipboard.is_none(),
+                self.clipboard.layers.is_none() && self.clipboard.guides.is_none(),
                 "a clipboard payload was set without its stamp"
             );
             return false;
@@ -146,8 +172,8 @@ impl MastikApp {
                 return Clipboard::Unreadable;
             }
         };
-        self.clipboard_from = payload.from;
-        self.clipboard = Some(Clip {
+        self.clipboard.from = payload.from;
+        self.clipboard.layers = Some(Clip {
             subtrees: payload.subtrees,
             baked: payload.baked,
             baked_brushes: Vec::new(),
@@ -156,16 +182,16 @@ impl MastikApp {
             vars: payload.vars,
         });
         // So a second paste of the same foreign copy takes the fast path.
-        self.clipboard_stamp = Some(ClipStamp::of(&text));
-        // One clipboard, two typed fields — see `Self::guide_clipboard`.
-        self.guide_clipboard = None;
+        self.clipboard.stamp = Some(ClipStamp::of(&text));
+        // One clipboard, two typed fields — see `ClipState::guides`.
+        self.clipboard.guides = None;
         Clipboard::Layers
     }
 
     /// Put `text` on the system clipboard **and** keep it as the receipt
     /// [`Self::owns_the_clipboard`] reads back, so no copy site can forget the stamp.
     pub(super) fn stamp_clipboard(&mut self, ctx: &egui::Context, text: String) {
-        self.clipboard_stamp = Some(ClipStamp::of(&text));
+        self.clipboard.stamp = Some(ClipStamp::of(&text));
         ctx.copy_text(text);
     }
 
@@ -173,7 +199,7 @@ impl MastikApp {
     /// live brush is neither copied nor here pastes as its baked twin
     /// (`live_brush::fitted`), the brushes it bakes named for the sentence.
     pub(super) fn clip_here(&self) -> Option<Clip> {
-        let mut clip = self.clipboard.clone()?;
+        let mut clip = self.clipboard.layers.clone()?;
         if !clip.baked.is_empty() {
             let (subtrees, names) =
                 mastik_core::live_brush::fitted(&self.session.doc, &clip.subtrees, &clip.baked);
@@ -211,7 +237,7 @@ impl MastikApp {
             return None;
         }
         // Taken while the originals still exist: `cut_selection` deletes next.
-        self.clipboard_from = ids
+        self.clipboard.from = ids
             .iter()
             .filter_map(|id| self.session.preview_world_bounds(*id))
             .reduce(|a, b| a.union(b));
@@ -242,7 +268,7 @@ impl MastikApp {
             &kits,
             &images,
             &vars,
-            self.clipboard_from,
+            self.clipboard.from,
             &heading,
         )
         .unwrap_or(heading);
@@ -251,7 +277,7 @@ impl MastikApp {
             "Copied {}",
             crate::ui::count(templates.len(), "layer")
         ));
-        self.clipboard = Some(Clip {
+        self.clipboard.layers = Some(Clip {
             subtrees: templates,
             baked,
             baked_brushes: Vec::new(),
@@ -259,8 +285,8 @@ impl MastikApp {
             images,
             vars,
         });
-        // One clipboard, two typed fields — see `MastikApp::guide_clipboard`.
-        self.guide_clipboard = None;
+        // One clipboard, two typed fields — see `ClipState::guides`.
+        self.clipboard.guides = None;
         Some(text)
     }
 
@@ -287,10 +313,10 @@ impl MastikApp {
             "Copied {}",
             crate::ui::count(guides.len(), "guide")
         ));
-        self.guide_clipboard = Some(guides);
-        self.clipboard = None;
+        self.clipboard.guides = Some(guides);
+        self.clipboard.layers = None;
         // Cleared with the payload it belongs to.
-        self.clipboard_from = None;
+        self.clipboard.from = None;
         true
     }
 
@@ -299,7 +325,7 @@ impl MastikApp {
     /// lands on the current page; a guide whose frame has since been deleted, or is on
     /// another page, falls back to the current page's canvas rather than being dropped.
     pub(super) fn paste_guides(&mut self, step: f64) -> bool {
-        let Some(guides) = self.guide_clipboard.clone() else {
+        let Some(guides) = self.clipboard.guides.clone() else {
             return false;
         };
         let page = self.session.page;
@@ -388,7 +414,7 @@ impl MastikApp {
     /// alone.
     ///
     /// A cut main moves: its delete detaches the instances, the cut remembers each link
-    /// it took ([`Self::cut_move`]), and the first paste in this document restores the
+    /// it took ([`ClipState::cut_move`]), and the first paste in this document restores the
     /// main under its own ids and relinks them ([`Self::paste_cut_move`]).
     pub(super) fn cut_selection(&mut self, ctx: &egui::Context) {
         let layers = !build::outermost(&self.session.doc, self.session.selection.ids()).is_empty();
@@ -402,7 +428,7 @@ impl MastikApp {
             self.session.info("Cut");
             return;
         }
-        self.cut_move = None;
+        self.clipboard.cut_move = None;
         // A pattern fill tiling a cut layer names it by id, so a paste restores
         // it under its own ids, as it does a main's instances.
         let tiled = {
@@ -414,16 +440,17 @@ impl MastikApp {
             return;
         };
         if !d.links.is_empty() || tiled > 0 {
-            self.cut_move = Some(CutMove {
+            self.clipboard.cut_move = Some(CutMove {
                 doc_page: self.session.page,
                 roots: self
                     .clipboard
+                    .layers
                     .iter()
                     .flat_map(|c| &c.subtrees)
                     .filter_map(|s| s.first().map(|n| n.id()))
                     .collect(),
                 links: d.links,
-                stamp: self.clipboard_stamp,
+                stamp: self.clipboard.stamp,
                 depth: self.session.history.undo_depth(),
                 parked: None,
             });
@@ -446,7 +473,7 @@ impl MastikApp {
     /// document so a gesture in flight cannot leak into it.
     ///
     /// `build::in_document_order` drops children of selected groups and restores z-order
-    /// (`Selection::ids` is pick order). No [`Self::clipboard_stamp`]: `owns_the_clipboard`
+    /// (`Selection::ids` is pick order). No [`ClipState::stamp`]: `owns_the_clipboard`
     /// must answer no afterwards.
     pub(crate) fn copy_as_svg(&mut self, ctx: &egui::Context) {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
@@ -611,7 +638,7 @@ impl MastikApp {
     }
 
     /// Lift the source layer's fills, strokes, effects and opacity into
-    /// [`Self::property_clipboard`] (`Ctrl`+`Alt`+`C`). Reads the committed node, not a
+    /// [`ClipState::properties`] (`Ctrl`+`Alt`+`C`). Reads the committed node, not a
     /// gesture's preview.
     pub(super) fn copy_properties(&mut self) {
         let Some((_, props)) = self.properties_source() else {
@@ -631,14 +658,14 @@ impl MastikApp {
             Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
             None => unreachable!("opacity is always copied"),
         };
-        self.property_clipboard = Some(props);
+        self.clipboard.properties = Some(props);
         self.session.info(format!("Copied {what}"));
     }
 
     /// Give the selection the appearance the clipboard is holding (`Ctrl`+`Alt`+`V`,
     /// `build::paste_properties`). One undo step; an empty transaction says so.
     pub(super) fn paste_properties(&mut self) {
-        let Some(props) = self.property_clipboard.clone() else {
+        let Some(props) = self.clipboard.properties.clone() else {
             return;
         };
         let ids = self.session.selection.ids().to_vec();
@@ -785,7 +812,7 @@ impl MastikApp {
             .collect();
         match now {
             Some(boxes) if !boxes.is_empty() => boxes.into_iter().reduce(|a, b| a.union(b)),
-            _ => self.clipboard_from,
+            _ => self.clipboard.from,
         }
     }
 
@@ -992,7 +1019,7 @@ impl MastikApp {
     }
 
     /// *Paste here*: the clipboard, centred on `world`. The offset is measured from the
-    /// bounds recorded in [`Self::clipboard_from`], so a cut aims too. Payloads go in
+    /// bounds recorded in [`ClipState::from`], so a cut aims too. Payloads go in
     /// [`Self::paste`]'s order, each placed at the pointer.
     pub(crate) fn paste_at(&mut self, world: Point) {
         if self.paste_image(Some(world)) {
@@ -1002,7 +1029,7 @@ impl MastikApp {
             // `clipboard_from` is read after the adoption: a foreign copy aims by its own box.
             Clipboard::Layers
                 if self.paste_clipboard_at(paste_aim(
-                    self.clipboard_from,
+                    self.clipboard.from,
                     world,
                     self.paste_offset(),
                 )) =>
@@ -1094,14 +1121,19 @@ impl MastikApp {
     ) -> bool {
         let doc = &self.session.doc;
         // A parked move is a cut the history has taken back (`document_rewound`).
-        let Some(cut) = self.cut_move.as_ref().filter(|c| c.parked.is_none()) else {
+        let Some(cut) = self
+            .clipboard
+            .cut_move
+            .as_ref()
+            .filter(|c| c.parked.is_none())
+        else {
             return false;
         };
         let roots: Vec<NodeId> = placements
             .iter()
             .filter_map(|p| p.nodes.first().map(|n| n.id()))
             .collect();
-        if cut.stamp != self.clipboard_stamp
+        if cut.stamp != self.clipboard.stamp
             || !doc.is_page(cut.doc_page)
             || cut.roots != roots
             || placements
@@ -1111,7 +1143,7 @@ impl MastikApp {
         {
             return false;
         }
-        let cut = self.cut_move.take().expect("read above");
+        let cut = self.clipboard.cut_move.take().expect("read above");
         let mut ops = build::missing_image_ops(doc, images);
         let mut added: std::collections::HashMap<NodeId, usize> = Default::default();
         for p in placements {
@@ -1376,7 +1408,7 @@ mod guide_copy_tests {
             let mut app = MastikApp::headless(&ctx);
             app.lock_guides = locked;
             let mut ids = IdSource::new(0x6C0C);
-            app.guide_clipboard = Some(
+            app.clipboard.guides = Some(
                 [40.0, 90.0, 150.0]
                     .into_iter()
                     .map(|position| Guide {
@@ -1823,7 +1855,7 @@ mod paste_properties_report_tests {
         ])));
         assert_eq!(app.session.doc.get(a).unwrap().styles().fills, Some(style));
 
-        app.property_clipboard = Some(props);
+        app.clipboard.properties = Some(props);
         app.session.selection.set(vec![a, b]);
         app.paste_properties();
 
@@ -2056,7 +2088,7 @@ mod clipboard_crossing_tests {
             "no fence, so the caller's markup and text arms get it"
         );
         assert!(
-            app.clipboard.is_none(),
+            app.clipboard.layers.is_none(),
             "and nothing was adopted on the way past"
         );
     }
@@ -2191,7 +2223,7 @@ mod clipboard_crossing_tests {
         );
         assert!(!source.owns_the_clipboard(None), "and an empty clipboard");
         assert!(
-            std::mem::size_of_val(&source.clipboard_stamp) <= 24,
+            std::mem::size_of_val(&source.clipboard.stamp) <= 24,
             "and the receipt is a fixed size, whatever was copied"
         );
 

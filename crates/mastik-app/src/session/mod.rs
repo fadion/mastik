@@ -245,7 +245,7 @@ pub struct EditorSession {
     /// What each recent commit, undo and redo did to the drawing.
     ink: InkLog,
     /// How many commits this session has seen — `revision` without undo and redo.
-    /// [`FlexReceipt`] and a cut's move (`MastikApp::cut_move`, through
+    /// [`FlexReceipt`] and a cut's move (`ClipState::cut_move`, through
     /// [`Self::commits`]) read it: an undo and a redo with no commit between are
     /// the same history.
     commits: u64,

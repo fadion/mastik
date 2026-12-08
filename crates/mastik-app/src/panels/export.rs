@@ -41,7 +41,7 @@ pub(crate) struct ExportUi {
     /// Whether the Export panel's own menu — presets, copy/paste, the folder rule — is showing.
     pub(crate) menu: bool,
     /// The export settings *Copy export settings* is holding; apart from
-    /// [`MastikApp::property_clipboard`], so neither paste is lost to the other.
+    /// [`crate::app::ClipState::properties`], so neither paste is lost to the other.
     pub(crate) clipboard: Option<Vec<ExportSpec>>,
     /// The Export panel's rendered preview and what it was built from; one slot.
     pub(crate) preview: Option<ExportPreview>,

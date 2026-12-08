@@ -34,6 +34,7 @@ mod status_bar;
 mod top_bar;
 mod verbs;
 
+pub(crate) use clipboard::ClipState;
 pub(crate) use status_bar::StatusAct;
 #[cfg(test)]
 use status_bar::{STATUS_FADE, status_hold};
@@ -132,7 +133,7 @@ pub(crate) struct Clip {
 }
 
 /// A cut that detached instances, kept so its paste can make it a move
-/// ([`MastikApp::cut_move`]): the paste restores the cut layers under their own ids
+/// ([`ClipState::cut_move`]): the paste restores the cut layers under their own ids
 /// and gives back every link the cut's delete took.
 #[derive(Clone, Debug)]
 pub(crate) struct CutMove {
@@ -196,7 +197,7 @@ fn playing_without(lost: &[String]) -> String {
 /// stop the paste, or [`MastikApp::paste_text_as_layer`] would turn the payload's
 /// JSON into a text layer.
 enum Clipboard {
-    /// [`MastikApp::clipboard`] is live (never left this window, or a foreign payload
+    /// [`ClipState::layers`] is live (never left this window, or a foreign payload
     /// was just adopted). The layer arm can run.
     Layers,
     /// Somebody else's text, or nothing; the caller's remaining arms handle it.
@@ -813,26 +814,8 @@ pub struct MastikApp {
     pub(crate) drag: Drag,
     /// The copy an Alt-drag is carrying, prepared once when Alt went down.
     pub(crate) alt_clone: Option<crate::canvas::AltClone>,
-    /// What a layer copy is holding: the subtrees, and the pictures they need.
-    pub(crate) clipboard: Option<Clip>,
-    /// The world box the copied layers occupied at copy time, which *Paste here*
-    /// measures its offset from (after a cut there is nothing left to look up).
-    pub(crate) clipboard_from: Option<Rect>,
-    /// What a cut that detached instances owes its first paste: a cut main moves.
-    /// Set by [`Self::cut_selection`], taken by [`Self::paste_cut_move`], stale once the
-    /// clipboard is replaced.
-    pub(crate) cut_move: Option<CutMove>,
-    /// A digest of the stand-in text the last in-app copy put on the system clipboard:
-    /// the receipt [`Self::owns_the_clipboard`] reads. A digest, since the stand-in can
-    /// be megabytes.
-    pub(crate) clipboard_stamp: Option<ClipStamp>,
-    /// The guides Ctrl+C put on the clipboard. Mutually exclusive with
-    /// [`Self::clipboard`] by hand (every copy clears the other). The id is re-minted on paste.
-    pub(crate) guide_clipboard: Option<Vec<Guide>>,
-    /// The appearance *Copy properties* (`Ctrl+Alt+C`) lifted off a layer. Not exclusive
-    /// with the layer clipboard (`Ctrl+V` pastes, `Ctrl+Alt+V` paints); never reaches the
-    /// system clipboard.
-    pub(crate) property_clipboard: Option<mastik_core::build::Properties>,
+    /// The in-app clipboards and their system-clipboard receipt (`app::clipboard`).
+    pub(crate) clipboard: ClipState,
     /// Which of the app's two screens is showing, the library or the editor:
     /// `MastikApp::frame_body` returns early on it.
     pub(crate) view: View,
@@ -1536,7 +1519,7 @@ pub(crate) struct ContextMenu {
     /// Whether the system clipboard held a picture when this menu opened
     /// ([`system_clipboard_has_image`]); a snapshot, since asking decodes a bitmap.
     pub system_image: bool,
-    /// Whether [`MastikApp::clipboard`] / [`MastikApp::guide_clipboard`] still describe the
+    /// Whether [`ClipState::layers`] / [`ClipState::guides`] still describe the
     /// system clipboard ([`MastikApp::owns_the_clipboard`]), so a *Paste* row never offers
     /// what its chord would decline.
     pub payload_current: bool,
@@ -1836,10 +1819,7 @@ impl MastikApp {
             tool: Tool::Select,
             drag: Drag::None,
             alt_clone: None,
-            clipboard: None,
-            clipboard_from: None,
-            cut_move: None,
-            clipboard_stamp: None,
+            clipboard: Default::default(),
             name_edit: None,
             desc_edit: None,
             annotation_edit: None,
@@ -2059,8 +2039,6 @@ impl MastikApp {
             lock_guides: view.lock_guides,
             guide_previews: Vec::new(),
             var_cell_preview: None,
-            guide_clipboard: None,
-            property_clipboard: None,
             // `MastikApp::open_at_launch` overrides it; headless tests start here.
             view: View::Editor,
             library,
@@ -2220,7 +2198,7 @@ impl MastikApp {
     /// - [`PointSet`] holds `(subpath, anchor)` indices that can stay in range and name
     ///   a different anchor, so only clearing is safe.
     /// - [`PenState`] snapshots the subpaths; finishing would resurrect undone geometry.
-    /// - [`MastikApp::cut_move`] is parked when undone below its `depth`, restored by a
+    /// - [`ClipState::cut_move`] is parked when undone below its `depth`, restored by a
     ///   redo with no commit between, dropped once a commit branches.
     pub(crate) fn document_rewound(&mut self) {
         self.points.clear();
@@ -2268,7 +2246,7 @@ impl MastikApp {
         // A commit while parked branched the history; the cut a redo would replay is gone.
         let (depth, commits) = (self.session.history.undo_depth(), self.session.commits());
         let mut branched = false;
-        if let Some(c) = self.cut_move.as_mut() {
+        if let Some(c) = self.clipboard.cut_move.as_mut() {
             match c.parked {
                 Some(at) if at != commits => branched = true,
                 Some(_) if depth >= c.depth => c.parked = None,
@@ -2277,7 +2255,7 @@ impl MastikApp {
             }
         }
         if branched {
-            self.cut_move = None;
+            self.clipboard.cut_move = None;
         }
     }
 
@@ -12429,7 +12407,7 @@ mod component_verb_tests {
             "mine",
             "its edit kept"
         );
-        assert!(app.cut_move.is_none(), "taken");
+        assert!(app.clipboard.cut_move.is_none(), "taken");
         assert!(app.paste_clipboard());
         let two = app
             .session
@@ -12626,7 +12604,7 @@ mod component_verb_tests {
         let (mut app, m, i) = main_and_instance(&ctx);
         app.session.selection.set_one(m);
         app.cut_selection(&ctx);
-        assert!(app.cut_move.is_some(), "the fixture: a move owed");
+        assert!(app.clipboard.cut_move.is_some(), "the fixture: a move owed");
         app.undo();
         assert_eq!(
             app.session.doc.get(i).unwrap().link(),

@@ -203,7 +203,7 @@ pub enum Action {
     /// image-only clipboard produces no event at all (§15 D183).
     PasteRelease,
     /// `Ctrl`+`Alt`+`C`: lift the key layer's appearance — fills, strokes, effects,
-    /// opacity — into [`crate::app::MastikApp::property_clipboard`] (`docs/shortcuts.md`
+    /// opacity — into [`crate::app::ClipState::properties`] (`docs/shortcuts.md`
     /// §7, Figma's chord).
     ///
     /// Resolved from `Event::Copy` plus the frame's `Alt`, for the reason

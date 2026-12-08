@@ -435,10 +435,10 @@ impl MastikApp {
             // text. A copy from another `mastik` window arrives as text (`io::clip`),
             // so `system_text` already covers it; a non-text channel would break this.
             can_paste: open.system_image
-                || (self.clipboard.is_some() || self.guide_clipboard.is_some())
+                || (self.clipboard.layers.is_some() || self.clipboard.guides.is_some())
                     && open.payload_current
                 || open.system_text,
-            can_replace: self.clipboard.is_some() && open.payload_current,
+            can_replace: self.clipboard.layers.is_some() && open.payload_current,
             kinds,
             state,
             any_guides: self.page_guides().next().is_some(),
@@ -482,7 +482,7 @@ impl MastikApp {
             join_paths_refused: self.join_layers_subject().err(),
             can_copy_props: self.properties_source().is_some(),
             has_key: self.session.selection.key().is_some(),
-            has_props: self.property_clipboard.is_some(),
+            has_props: self.clipboard.properties.is_some(),
             prototype: self.prototype_mode(),
             can_copy_interactions: self.interactions_source().is_some(),
             has_interactions: self.interactions_copied(),

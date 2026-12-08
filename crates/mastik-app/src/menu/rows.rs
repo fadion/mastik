@@ -138,7 +138,7 @@ pub struct Context<'a> {
     /// Whether the selection has a key layer; read only to pick which sentence a
     /// *Copy properties* refusal shows, alongside [`Self::can_copy_props`].
     pub has_key: bool,
-    /// Whether [`crate::app::MastikApp::property_clipboard`] is holding anything —
+    /// Whether [`crate::app::ClipState::properties`] is holding anything —
     /// what dims *Paste properties*.
     pub has_props: bool,
     /// Prototype mode is on: *Copy/Paste as ▸* gains the interactions' group.
@@ -515,7 +515,7 @@ fn page_menu(cx: &Context<'_>) -> Vec<Row> {
 /// suggestions and *Add to dictionary*, all acting on the editor rather than the
 /// document: `perform_menu_item` routes the shared [`Item`]s by target. *Paste*
 /// reads the OS clipboard's text, where the layer menus paste
-/// [`crate::app::MastikApp::clipboard`]'s captured subtrees.
+/// [`crate::app::ClipState::layers`]'s captured subtrees.
 fn text_session_menu(cx: &Context<'_>) -> Vec<Row> {
     let mut rows = Vec::new();
     // Over a misspelled word its corrections lead, then the dictionary.

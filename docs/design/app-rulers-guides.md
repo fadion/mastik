@@ -69,8 +69,8 @@ scoped, copied, drawn and inspected, and the canvas's press-priority ladder. Sna
 
 ### Clipboard, duplicate, Alt-copy
 
-- `MastikApp::guide_clipboard: Option<Vec<Guide>>` beside the layer `clipboard`, mutually exclusive by
-  hand (every copy clears the other). `property_clipboard` is a third, independent slot.
+- `ClipState::guides: Option<Vec<Guide>>` beside the layer `layers`, mutually exclusive by
+  hand (every copy clears the other). `properties` is a third, independent slot.
 - `app::pasted_guide(from, id, owner, step)` is the one placement rule for paste and duplicate: fresh
   id, axis and colour carried, position stepped by `GUIDE_PASTE_OFFSET` (a fixed 20, the default paste offset; not the Settings value, which may be 0
   and would land a guide on itself), or no

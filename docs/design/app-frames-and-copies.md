@@ -124,7 +124,7 @@ through the system clipboard), and the hand-kept lists of transient state. Part 
 
 ## What the clipboard carries
 
-- `MastikApp::clipboard: Option<Clip>` holds subtrees **and** the image-table entries their fills use,
+- `ClipState::layers: Option<Clip>` (`MastikApp::clipboard`) holds subtrees **and** the image-table entries their fills use,
   collected by `build::image_ids_in` in `copy_selection` at copy time. On paste `insert_all` prepends
   `build::missing_image_ops` (only what the target lacks), **before** the layers using them.
 - The clipboard survives opening another document (pasting a picture across documents is supported).

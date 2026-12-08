@@ -470,8 +470,8 @@ impl MastikApp {
     /// longer describes.
     fn put_text_on_clipboard(&mut self, ctx: &egui::Context, text: String, said: &str) {
         ctx.copy_text(text);
-        self.clipboard = None;
-        self.guide_clipboard = None;
+        self.clipboard.layers = None;
+        self.clipboard.guides = None;
         self.session.info(said);
     }
 
