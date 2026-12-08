@@ -91,7 +91,7 @@ impl MastikApp {
             let tangent = f64::from(TANGENT_SNAP_PX) / self.points_per_world();
             let world = self.to_world(p, rect, ppp);
             if let Some(last) = self.doc_now.pen.as_mut().and_then(|s| s.anchors.last_mut()) {
-                let aim = tools::tangent_snap(last, Side::Out, world, tangent);
+                let aim = edit::tangent_snap(last, Side::Out, world, tangent);
                 last.pull_within(Side::Out, aim, alt, retract);
             }
             ui.ctx().request_repaint();
@@ -193,7 +193,7 @@ impl MastikApp {
                     anchors: std::mem::take(&mut pen.anchors),
                     closed: false,
                 }];
-                tools::pull_handle(
+                edit::pull_handle(
                     &mut run,
                     (0, index),
                     side,
@@ -319,7 +319,7 @@ impl MastikApp {
             return;
         };
         let closes =
-            tools::pen_close_snap(&pen.anchors, at, points_per_world, f64::from(PEN_PICK_PX));
+            edit::pen_close_snap(&pen.anchors, at, points_per_world, f64::from(PEN_PICK_PX));
         if closes.is_some() {
             self.finish_pen(true);
             // `finish_pen` switched to Select; swallow the release, or it arrives
@@ -361,7 +361,7 @@ impl MastikApp {
         };
         let at = self.pen_point(world, shift).0;
         let ppw = self.points_per_world();
-        tools::pen_close_snap(&pen.anchors, at, ppw, f64::from(PEN_PICK_PX)).is_some()
+        edit::pen_close_snap(&pen.anchors, at, ppw, f64::from(PEN_PICK_PX)).is_some()
             || self.pen_join_target(world).is_some()
     }
 
@@ -374,7 +374,7 @@ impl MastikApp {
         let Some(pen) = self.doc_now.pen.as_ref() else {
             return false;
         };
-        let mut sub = tools::join_runs(
+        let mut sub = edit::join_runs(
             &pen.anchors,
             &target.subpaths[target.active],
             target.from_start,
@@ -408,7 +408,7 @@ impl MastikApp {
                 (target.id, target.world, list, None)
             }
         };
-        let mut tx = tools::rewrite_path(host, host_world, &subpaths, self.drawn_path(host));
+        let mut tx = edit::rewrite_path(host, host_world, &subpaths, self.drawn_path(host));
         if tx.0.is_empty() {
             return false;
         }
@@ -480,8 +480,8 @@ impl MastikApp {
                 return None;
             };
             let node_world = self.session.resolved.world_transform(*id)?;
-            let mut subpaths = tools::pen_anchors(path, corner_radii);
-            tools::map_subpaths(&mut subpaths, node_world);
+            let mut subpaths = edit::pen_anchors(path, corner_radii);
+            edit::map_subpaths(&mut subpaths, node_world);
             let (active, from_start) = subpaths.iter().enumerate().find_map(|(i, sub)| {
                 if sub.closed || sub.anchors.len() < 2 {
                     return None;

@@ -21,7 +21,6 @@ use crate::app::MastikApp;
 use crate::colour_text;
 use crate::session::EditorSession;
 use crate::theme::{self, color, icon};
-use crate::tools;
 use crate::ui::{
     self, IconButton, Prefix, Scrub, Swatch, card, field_row_active, hex_of, icon_button,
     icon_button_as, swatch, value_field,
@@ -33,7 +32,7 @@ use mastik_core::Brush;
 #[cfg(test)]
 use mastik_core::OrientOp;
 use mastik_core::build::{Axis, Edge};
-use mastik_core::edit::{Handle, PointRef, Side};
+use mastik_core::edit::{self, Handle, PointRef, Side};
 use mastik_core::kurbo::{Affine, Cap, Join, Point, Rect, RoundedRectRadii, Size, Vec2};
 use mastik_core::motion::Property as MotionProperty;
 use mastik_core::style::StyleSlot;
@@ -287,7 +286,7 @@ fn shown_degrees(radians: f64) -> f64 {
 /// space. What the Rotation field writes.
 ///
 /// Composed, never decomposed — the same `rotate_about · old_world` as the canvas
-/// ring (`tools::rotate_node`), so mirror, skew and scale survive exactly.
+/// ring (`edit::rotate_node`), so mirror, skew and scale survive exactly.
 fn turned_about(world: Affine, pivot: Point, delta: f64) -> Affine {
     Affine::rotate_about(delta, pivot) * world
 }
@@ -3224,7 +3223,7 @@ fn row_edits_the_mode_s_picture(
         return false;
     };
     doc.get(id)
-        .and_then(|n| crate::tools::croppable_fill(n.paint()))
+        .and_then(|n| mastik_core::edit::croppable_fill(n.paint()))
         == Some(i)
 }
 
@@ -6218,7 +6217,7 @@ mod multi_lock_tests {
             "the fixture: a mixed set"
         );
         assert!(
-            !crate::tools::proportions_locked(&app.session.doc, app.session.selection.ids()),
+            !mastik_core::edit::proportions_locked(&app.session.doc, app.session.selection.ids()),
             "and it reads as unlocked, which is what the press is answering"
         );
 
@@ -6485,7 +6484,7 @@ mod multi_valve_tests {
     }
 
     /// The builder half: the box fields skip a no-op write, or a zero nudge would build one op per
-    /// member (`build::move_by_world`, `tools::resize_selection`). W and H share one guard.
+    /// member (`build::move_by_world`, `edit::resize_selection`). W and H share one guard.
     #[test]
     fn a_zero_nudge_builds_no_transaction_at_all() {
         let ctx = crate::theme::test_context();

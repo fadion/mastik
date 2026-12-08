@@ -2,7 +2,7 @@
 //! session's own trees, and the frame and origin a committed turn files for undo.
 
 use super::EditorSession;
-use crate::tools;
+use mastik_core::edit;
 use mastik_core::geometry::{MIN_EXTENT as ORIGIN_MIN_EXTENT, fraction_in};
 use mastik_core::kurbo::{Affine, Point, Rect as KRect, Vec2};
 use mastik_core::{Document, NodeId, Resolved};
@@ -44,7 +44,7 @@ impl EditorSession {
 
     /// The box a multi-selection **resizes** about: the handles' oriented box off
     /// the committed tree. `None` means nothing contributed.
-    fn selection_resize_box(&self) -> Option<tools::SelectionBox> {
+    fn selection_resize_box(&self) -> Option<edit::SelectionBox> {
         self.selection_resize_box_in(&self.doc, &self.resolved)
     }
 
@@ -54,7 +54,7 @@ impl EditorSession {
         &self,
         doc: &Document,
         res: &Resolved,
-    ) -> Option<tools::SelectionBox> {
+    ) -> Option<edit::SelectionBox> {
         let frame = self.selection.frame();
         let extent = self.selection_frame_extent(frame, |id| {
             Some((
@@ -62,7 +62,7 @@ impl EditorSession {
                 res.world_transform(id)?,
             ))
         })?;
-        Some(tools::SelectionBox { frame, extent })
+        Some(edit::SelectionBox { frame, extent })
     }
 
     /// A multi-selection's placed transform origin in world space, off the
@@ -90,7 +90,7 @@ impl EditorSession {
 
     /// [`Self::keep_selection_pivot`] against the box `b`, for a mirror worked
     /// out on the drawn document, whose origin is a drawn point.
-    pub(crate) fn keep_selection_pivot_on(&mut self, at: Point, b: tools::SelectionBox) {
+    pub(crate) fn keep_selection_pivot_on(&mut self, at: Point, b: edit::SelectionBox) {
         let local = b.frame.inverse() * at;
         let axis = |v: f64, min: f64, extent: f64| match extent > ORIGIN_MIN_EXTENT {
             true => (v - min) / extent,

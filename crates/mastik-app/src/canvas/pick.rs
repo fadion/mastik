@@ -566,7 +566,7 @@ mod frame_edge_tests {
         crate::theme::install(&ctx);
         let (mut app, board, inside) = fixture(&ctx);
         let slice = app.session.ids.mint();
-        let tx = tools::create_slice(
+        let tx = edit::create_slice(
             slice,
             board,
             1,

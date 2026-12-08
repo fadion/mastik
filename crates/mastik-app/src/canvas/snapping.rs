@@ -170,7 +170,7 @@ impl MastikApp {
                     if !points.contains(&(s_i, a_i)) {
                         out.anchors.push(a.at);
                     }
-                    let Some((from, to)) = tools::segment_ends(&subpaths, (s_i, a_i)) else {
+                    let Some((from, to)) = edit::segment_ends(&subpaths, (s_i, a_i)) else {
                         continue;
                     };
                     if points.contains(&from) || points.contains(&to) {
@@ -182,7 +182,7 @@ impl MastikApp {
                     );
                     let seg = match p.out == Vec2::ZERO && q.back == Vec2::ZERO {
                         true => PathSeg::Line(mastik_core::kurbo::Line::new(p.at, q.at)),
-                        false => tools::segment_cubic(&subpaths, (s_i, a_i)).map_or(
+                        false => edit::segment_cubic(&subpaths, (s_i, a_i)).map_or(
                             PathSeg::Line(mastik_core::kurbo::Line::new(p.at, q.at)),
                             PathSeg::Cubic,
                         ),

@@ -33,7 +33,7 @@ use crate::view::{Camera, pinch_zoom, wheel_travel, wheel_zoom_factor};
 use eframe::egui;
 use eframe::egui_wgpu::RenderState;
 use eframe::wgpu;
-use mastik_core::edit::{Handle, LineEnd, PenAnchor, PenSubpath, PointRef, Side};
+use mastik_core::edit::{self, Handle, LineEnd, PenAnchor, PenSubpath, PointRef, Side};
 use mastik_core::kurbo::{Affine, PathEl, PathSeg, Point, Rect as KRect, Vec2};
 use mastik_core::measure::{self, Axis};
 use mastik_core::peniko::Color;
@@ -203,7 +203,7 @@ pub(crate) enum PenVerb {
 const HANDLE_DRAWN: f64 = 1e-9;
 /// How close (screen pt) a dragged handle has to come to collinear with its
 /// partner, or one of the eight axes and diagonals, before it lands on it
-/// (`tools::tangent_snap`).
+/// (`edit::tangent_snap`).
 const TANGENT_SNAP_PX: f32 = 4.0;
 /// The ring that marks an armed snap target: radius and weight, in screen pt.
 /// Deliberately not [`PEN_PICK_PX`], which is a target area.
@@ -263,7 +263,7 @@ fn draw_snap_hint(painter: &egui::Painter, at: egui::Pos2) {
 /// across the join of a closed subpath — that are not in `moving`: what a dragged
 /// anchor's tangent and perpendicular snaps are drawn from.
 fn joined_anchors(subpaths: &[PenSubpath], at: PointRef, moving: &[PointRef]) -> Vec<Point> {
-    let after = tools::segment_ends(subpaths, at).map(|(_, to)| to);
+    let after = edit::segment_ends(subpaths, at).map(|(_, to)| to);
     let sub = subpaths.get(at.0);
     let n = sub.map_or(0, |s| s.anchors.len());
     let before = match at.1.checked_sub(1) {
@@ -1725,7 +1725,7 @@ impl MastikApp {
             .session
             .doc
             .get(leaf)
-            .and_then(|n| tools::croppable_fill(n.paint()))
+            .and_then(|n| edit::croppable_fill(n.paint()))
             .is_some()
         {
             self.begin_image_edit(leaf);
@@ -1905,7 +1905,7 @@ impl MastikApp {
             let index = advanced.get(parent).map_or(0, |n| n.children().len());
             let entry = (!advanced.has_image(&image.id)).then(|| image.entry.clone());
             let name = image_layer_name(&advanced, parent, image.name.clone());
-            let tx = tools::create_image_in_box(
+            let tx = edit::create_image_in_box(
                 id,
                 parent,
                 index,
@@ -1992,7 +1992,7 @@ impl MastikApp {
             }
         }
         let paint = self.session.doc.get(id)?.paint();
-        let index = tools::croppable_fill(paint).or_else(|| paint.fills.len().checked_sub(1))?;
+        let index = edit::croppable_fill(paint).or_else(|| paint.fills.len().checked_sub(1))?;
         Some((id, index))
     }
 
@@ -2043,7 +2043,7 @@ impl MastikApp {
         let name = image_layer_name(over, parent, name);
         let known = over.has_image(&id);
         let node = self.session.ids.mint();
-        let tx = tools::create_image(
+        let tx = edit::create_image(
             node,
             parent,
             index,
@@ -2099,7 +2099,7 @@ impl MastikApp {
             _ => self.session.camera.viewport(self.canvas_px).view.width(),
         };
         let (kind, size, offset) =
-            tools::text_layer_kind(text, self.new_text_parts(), Some(available));
+            edit::text_layer_kind(text, self.new_text_parts(), Some(available));
         let local = centred_paste_origin(parent_world.inverse() * centre, size, offset);
         let id = self.session.ids.mint();
         let index = self.child_count(parent);
@@ -3610,7 +3610,7 @@ mod tests {
     /// Select and Scale differ only in what a handle drag means; no drawing tool answers `selects`.
     #[test]
     fn scale_shares_selects_gestures_and_only_its_verb_differs() {
-        use crate::tools::Scaling;
+        use mastik_core::edit::Scaling;
         assert!(Tool::Select.selects() && Tool::Scale.selects());
         assert_eq!(Tool::Select.scaling(), Scaling::Geometry);
         assert_eq!(Tool::Scale.scaling(), Scaling::Photographic);
@@ -7343,7 +7343,7 @@ mod headless_app_tests {
                 Target::Selection,
                 Handle::TopLeft,
                 pointer,
-                tools::Resize::geometry(false, false),
+                edit::Resize::geometry(false, false),
             );
             app.session.try_commit(tx).expect("the resize commits");
 
@@ -11265,7 +11265,7 @@ mod point_snap_tests {
         else {
             panic!("a path");
         };
-        let subs = tools::pen_anchors(path, corner_radii);
+        let subs = edit::pen_anchors(path, corner_radii);
         assert_eq!(subs[0].anchors[1].out, Vec2::new(45.0, -45.0));
     }
 

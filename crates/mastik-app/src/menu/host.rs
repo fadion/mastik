@@ -643,7 +643,7 @@ impl MastikApp {
         let Some(node) = self.session.doc.get(id) else {
             return LayerState::default();
         };
-        let picture = tools::croppable_fill(node.paint());
+        let picture = edit::croppable_fill(node.paint());
         LayerState {
             all_hidden: self.hide_switch_shows(),
             all_locked: !self.lock_switch_locks(),

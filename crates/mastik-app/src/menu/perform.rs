@@ -393,7 +393,7 @@ impl MastikApp {
                         .session
                         .doc
                         .get(id)
-                        .and_then(|n| crate::tools::croppable_fill(n.paint()))
+                        .and_then(|n| mastik_core::edit::croppable_fill(n.paint()))
                 {
                     self.begin_retouch(id, fill);
                 }
@@ -535,7 +535,7 @@ impl MastikApp {
     /// through `croppable_fill` like image editing and `double_click_pick`.
     fn picture_slot(&self, id: NodeId) -> Option<(NodeId, PaintSlot, mastik_core::Brush)> {
         let node = self.session.doc.get(id)?;
-        let i = tools::croppable_fill(node.paint())?;
+        let i = edit::croppable_fill(node.paint())?;
         Some((
             id,
             PaintSlot::Fill(i),

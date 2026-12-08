@@ -64,8 +64,8 @@ impl Again {
                 |l: Affine| Affine::translate(p.to_vec2()) * l * Affine::translate(-p.to_vec2());
             let one = match self {
                 Again::Move(_) => unreachable!("answered above"),
-                Again::Rotate(a) => crate::tools::rotate_node(doc, res, id, p, a),
-                Again::Skew(l, _) => crate::tools::transform_node(doc, res, id, about(l)),
+                Again::Rotate(a) => mastik_core::edit::rotate_node(doc, res, id, p, a),
+                Again::Skew(l, _) => mastik_core::edit::transform_node(doc, res, id, about(l)),
                 Again::Scale(s) => {
                     let Some(b) = res.world_bounds(id) else {
                         continue;
@@ -73,17 +73,17 @@ impl Again {
                     // A box with its top-left at the origin, held there: any box
                     // scales about its held corner, so this one scales about `p`.
                     let size = b.size().to_vec2();
-                    crate::tools::resize_selection(
+                    mastik_core::edit::resize_selection(
                         doc,
                         res,
                         &[id],
-                        crate::tools::SelectionBox::upright(Rect::from_points(p, p + size)),
+                        mastik_core::edit::SelectionBox::upright(Rect::from_points(p, p + size)),
                         mastik_core::edit::Handle::BottomRight,
                         p + size * s,
-                        crate::tools::Resize {
+                        mastik_core::edit::Resize {
                             keep_ratio: false,
                             symmetric: false,
-                            scaling: crate::tools::Scaling::Photographic,
+                            scaling: mastik_core::edit::Scaling::Photographic,
                         },
                     )
                 }
@@ -242,7 +242,7 @@ mod tests {
         let (mut app, frame, tick) = crate::cards::repeat::tests::tick_app(&ctx);
         let (doc, res) = (&app.session.doc, &app.session.resolved);
         let p = mastik_core::query::pivot_world(doc, res, tick).unwrap();
-        let tx = crate::tools::rotate_node(doc, res, tick, p, 15f64.to_radians());
+        let tx = mastik_core::edit::rotate_node(doc, res, tick, p, 15f64.to_radians());
         app.session.name_step("Rotate", "");
         assert!(app.session.commit(tx));
         let again = app.session.last_transform.expect("the rotation was learnt");
@@ -254,7 +254,7 @@ mod tests {
         let centre = app.session.resolved.world_bounds(frame).unwrap().center();
         app.transform_again();
         let after = app.session.resolved.world_transform(frame).unwrap();
-        let want = crate::tools::turn_about(centre, 15f64.to_radians()) * before;
+        let want = mastik_core::edit::turn_about(centre, 15f64.to_radians()) * before;
         assert!(
             after
                 .as_coeffs()

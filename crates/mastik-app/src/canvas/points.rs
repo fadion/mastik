@@ -29,7 +29,7 @@ impl MastikApp {
     /// The edited path's subpaths in **world** space from the committed document —
     /// the fixed origin an edit is computed from, since the preview compounds.
     pub(crate) fn edited_subpaths(&self, id: NodeId) -> Option<(Affine, Vec<PenSubpath>)> {
-        tools::path_subpaths(&self.session.doc, &self.session.resolved, id)
+        edit::path_subpaths(&self.session.doc, &self.session.resolved, id)
     }
 
     /// The same, read **through the preview** — where the points are right now.
@@ -43,8 +43,8 @@ impl MastikApp {
             return None;
         };
         let world = self.session.preview_world_transform(id)?;
-        let mut subpaths = tools::pen_anchors(path, corner_radii);
-        tools::map_subpaths(&mut subpaths, world);
+        let mut subpaths = edit::pen_anchors(path, corner_radii);
+        edit::map_subpaths(&mut subpaths, world);
         Some((world, subpaths))
     }
 
@@ -279,7 +279,7 @@ impl MastikApp {
             return None;
         }
         self.segment_walks.set(self.segment_walks.get() + 1);
-        let hit = geometry::nearest_segment(&tools::pen_path(&subpaths), world)?;
+        let hit = geometry::nearest_segment(&edit::pen_path(&subpaths), world)?;
         (hit.distance <= slop).then_some(NodeGrab::Segment((hit.subpath, hit.anchor), hit.t))
     }
 
@@ -296,7 +296,7 @@ impl MastikApp {
             return None;
         }
         let (_, subpaths) = self.preview_subpaths(id)?;
-        tools::points_box(&subpaths, &points)
+        edit::points_box(&subpaths, &points)
     }
 
     /// `pen` lets an armed pen claim the press first ([`PenVerb`]).
@@ -471,7 +471,7 @@ impl MastikApp {
         // Two selected segments that meet share an anchor, which must not move twice.
         let mut ends: Vec<PointRef> = segments
             .iter()
-            .filter_map(|at| tools::segment_ends(&subpaths, *at))
+            .filter_map(|at| edit::segment_ends(&subpaths, *at))
             .flat_map(|(a, b)| [a, b])
             .collect();
         ends.sort_unstable();
@@ -531,7 +531,7 @@ impl MastikApp {
     pub(crate) fn align_points(&mut self, axis: build::Axis, edge: build::Edge) {
         self.name_step_as(crate::menu::Item::Align(axis, edge));
         self.edit_points(Some("Aligned"), None, |subpaths, points| {
-            tools::align_points(subpaths, points, axis, edge)
+            edit::align_points(subpaths, points, axis, edge)
         });
     }
 
@@ -539,18 +539,18 @@ impl MastikApp {
     pub(crate) fn distribute_points(&mut self, axis: build::Axis) {
         self.name_step_as(crate::menu::Item::Distribute(axis));
         self.edit_points(Some("Distributed"), None, |subpaths, points| {
-            tools::distribute_points(subpaths, points, axis)
+            edit::distribute_points(subpaths, points, axis)
         });
     }
 
     /// *Make corner* / *Make smooth* over the point selection
     /// (`docs/context-menus.md` §6.5), as one commit; the rule is
-    /// `tools::set_smoothness`.
+    /// `edit::set_smoothness`.
     pub(crate) fn set_point_smoothness(&mut self, smooth: bool) {
         let verb = if smooth { "Smoothed" } else { "Cornered" };
         self.name_step_as(crate::menu::Item::SetSmooth(smooth));
         self.edit_points(Some(verb), None, |subpaths, points| {
-            tools::set_smoothness(subpaths, points, smooth)
+            edit::set_smoothness(subpaths, points, smooth)
         });
     }
 
@@ -589,7 +589,7 @@ impl MastikApp {
     /// nudge's does.
     pub(crate) fn nudge_points(&mut self, delta: Vec2) {
         self.edit_points(None, Some("nudge-points"), |subpaths, points| {
-            tools::move_points(subpaths, points, delta)
+            edit::move_points(subpaths, points, delta)
         });
     }
 
@@ -633,7 +633,7 @@ impl MastikApp {
             return Transaction::default();
         };
         let points: Vec<_> = self.subject_points(id);
-        tools::space_points(&mut subpaths, &points, axis, gap);
+        edit::space_points(&mut subpaths, &points, axis, gap);
         self.rewrite_edit(id, world, subpaths)
     }
 
@@ -646,7 +646,7 @@ impl MastikApp {
         let Some((_, subpaths)) = self.preview_subpaths(id) else {
             return Vec::new();
         };
-        tools::point_spacings(&subpaths, &self.subject_points(id), axis)
+        edit::point_spacings(&subpaths, &self.subject_points(id), axis)
     }
 
     /// Move every selected point of `id` by a drag's total `delta`, from the
@@ -657,7 +657,7 @@ impl MastikApp {
             return Transaction::default();
         };
         let points: Vec<_> = self.subject_points(id);
-        tools::move_points(&mut subpaths, &points, delta);
+        edit::move_points(&mut subpaths, &points, delta);
         self.rewrite_edit(id, world, subpaths)
     }
 
@@ -712,7 +712,7 @@ impl MastikApp {
             return Transaction::default();
         };
         let points: Vec<_> = self.subject_points(id);
-        tools::move_points(&mut subpaths, &points, delta);
+        edit::move_points(&mut subpaths, &points, delta);
         self.rewrite_scrub(id, world, subpaths)
     }
 
@@ -789,7 +789,7 @@ impl MastikApp {
     /// The point on a segment the press grabbed, committed-side.
     pub(super) fn segment_position(&self, id: NodeId, at: PointRef, t: f64) -> Option<Point> {
         let (_, subpaths) = self.edited_subpaths(id)?;
-        tools::segment_point(&subpaths, at, t)
+        edit::segment_point(&subpaths, at, t)
     }
 
     /// Move or bend the segment leaving `at`; `delta` is the total travel since
@@ -799,9 +799,9 @@ impl MastikApp {
             return Transaction::default();
         };
         if bend {
-            tools::bend_segment(&mut subpaths, at, t, delta);
+            edit::bend_segment(&mut subpaths, at, t, delta);
         } else {
-            tools::move_points(&mut subpaths, &self.subject_points(id), delta);
+            edit::move_points(&mut subpaths, &self.subject_points(id), delta);
         }
         self.rewrite_edit(id, world, subpaths)
     }
@@ -821,13 +821,13 @@ impl MastikApp {
             return Transaction::default();
         };
         let points: Vec<PointRef> = self.subject_points(id);
-        tools::resize_points(
+        edit::resize_points(
             &mut subpaths,
             &points,
             box_,
             handle,
             world,
-            tools::Resize::geometry(shift, alt),
+            edit::Resize::geometry(shift, alt),
         );
         self.rewrite_edit(id, wt, subpaths)
     }
@@ -850,7 +850,7 @@ impl MastikApp {
         if shift {
             angle = (angle / ROTATE_SNAP).round() * ROTATE_SNAP;
         }
-        tools::rotate_points(&mut subpaths, &self.subject_points(id), pivot, angle);
+        edit::rotate_points(&mut subpaths, &self.subject_points(id), pivot, angle);
         self.rewrite_edit(id, wt, subpaths)
     }
 
@@ -863,11 +863,11 @@ impl MastikApp {
         // A mirrored path takes the point's images too (`mirrored_inserts`); the
         // one asked for is found again by where it landed.
         let inserts = self.mirrored_inserts(id, at, t);
-        let wanted = tools::segment_point(&subpaths, at, t);
+        let wanted = edit::segment_point(&subpaths, at, t);
         let many = inserts.len() > 1;
         let mut new = None;
         for (seg, u) in inserts {
-            new = tools::insert_point(&mut subpaths, seg, u).or(new);
+            new = edit::insert_point(&mut subpaths, seg, u).or(new);
         }
         let Some(mut new) = new else {
             return;
@@ -917,12 +917,12 @@ impl MastikApp {
     }
 
     /// The path and the two open ends *Join* would fuse — the row's gate and the
-    /// verb's own subject, asked once (`tools::joinable_ends`).
+    /// verb's own subject, asked once (`edit::joinable_ends`).
     pub(crate) fn join_subject(&self) -> Option<(NodeId, PointRef, PointRef)> {
         let id = self.edited_path()?;
         let (_, subpaths) = self.edited_subpaths(id)?;
         let points: Vec<PointRef> = self.points.on(id).collect();
-        let (a, b) = tools::joinable_ends(&subpaths, &points)?;
+        let (a, b) = edit::joinable_ends(&subpaths, &points)?;
         Some((id, a, b))
     }
 
@@ -938,13 +938,13 @@ impl MastikApp {
             return Err(NO_POINT);
         }
         let points = self.with_mirrored_points(id, &points);
-        match tools::split_refusal(&subpaths, &points) {
+        match edit::split_refusal(&subpaths, &points) {
             None => Ok((id, points)),
             Some(why) => Err(why),
         }
     }
 
-    /// Cut the edited path at its selected anchors (`tools::split_at_points`). Of
+    /// Cut the edited path at its selected anchors (`edit::split_at_points`). Of
     /// the two ends each split leaves, the one whose run leaves toward `pointer`
     /// stays selected, so the next drag pulls the ends apart; with no pointer, the
     /// starting end. One undo step.
@@ -955,8 +955,8 @@ impl MastikApp {
         let Some((world, subpaths)) = self.edited_subpaths(id) else {
             return;
         };
-        let (list, pairs) = tools::split_at_points(&subpaths, &points);
-        let tx = tools::rewrite_path(id, world, &list, self.drawn_path(id));
+        let (list, pairs) = edit::split_at_points(&subpaths, &points);
+        let tx = edit::rewrite_path(id, world, &list, self.drawn_path(id));
         self.name_step_as(crate::menu::Item::SplitAtPoint);
         if tx.0.is_empty() || !self.session.commit(tx) {
             return;
@@ -1010,19 +1010,19 @@ impl MastikApp {
             return Err("One of these paths is locked");
         }
         let (ra, rb) =
-            tools::path_join_ends(&self.session.doc, &self.session.resolved, keep, other)?;
+            edit::path_join_ends(&self.session.doc, &self.session.resolved, keep, other)?;
         Ok((keep, other, ra, rb))
     }
 
     /// *Join paths*: the second path layer's subpaths move into the first, and the
     /// nearest pair of open ends between them splice into one run
-    /// ([`Self::join_layers_subject`], `tools::join_paths`). The kept layer keeps its
+    /// ([`Self::join_layers_subject`], `edit::join_paths`). The kept layer keeps its
     /// paint and name; the other goes. One undo step.
     pub(crate) fn join_layers(&mut self) {
         let Ok((keep, other, _, _)) = self.join_layers_subject() else {
             return;
         };
-        let Ok(tx) = tools::join_paths(&self.session.doc, &self.session.resolved, keep, other)
+        let Ok(tx) = edit::join_paths(&self.session.doc, &self.session.resolved, keep, other)
         else {
             return;
         };
@@ -1042,10 +1042,10 @@ impl MastikApp {
         let Some((world, subpaths)) = self.edited_subpaths(id) else {
             return;
         };
-        let Some((list, seam)) = tools::join_ends(&subpaths, a, b) else {
+        let Some((list, seam)) = edit::join_ends(&subpaths, a, b) else {
             return;
         };
-        let tx = tools::rewrite_path(id, world, &list, self.drawn_path(id));
+        let tx = edit::rewrite_path(id, world, &list, self.drawn_path(id));
         self.name_step_as(crate::menu::Item::Join);
         if !tx.0.is_empty() && self.session.commit(tx) {
             self.points.set_segment(id, seam);
@@ -1063,14 +1063,14 @@ impl MastikApp {
         let Some((world, subpaths)) = self.edited_subpaths(id) else {
             return;
         };
-        let left = tools::remove_segments(&subpaths, cuts);
+        let left = edit::remove_segments(&subpaths, cuts);
         // Nothing left to draw: delete the node rather than keep an empty layer.
         if left.is_empty() {
             self.points.clear();
             self.delete_selection();
             return;
         }
-        let tx = tools::rewrite_path(id, world, &left, self.drawn_path(id));
+        let tx = edit::rewrite_path(id, world, &left, self.drawn_path(id));
         if !tx.0.is_empty() && self.session.commit(tx) {
             // The cut renumbers, so the set is dropped rather than remapped.
             self.points.clear();
@@ -1100,7 +1100,7 @@ impl MastikApp {
             Some(stepped) => (stepped, 0.0),
             None => (to, f64::from(TANGENT_SNAP_PX) / zoom),
         };
-        tools::pull_handle(&mut subpaths, at, side, to, alt, snap, tangent);
+        edit::pull_handle(&mut subpaths, at, side, to, alt, snap, tangent);
         self.rewrite_edit(id, world, subpaths)
     }
 
@@ -1191,14 +1191,14 @@ impl MastikApp {
         }
         // A mirrored path loses each point's image with it, and stays mirrored.
         let points = self.with_mirrored_points(id, &points);
-        let left = tools::remove_points(&subpaths, &points);
+        let left = edit::remove_points(&subpaths, &points);
         // Nothing left to draw: delete the node rather than keep an empty layer.
         if left.is_empty() {
             self.points.clear();
             self.delete_selection();
             return;
         }
-        let tx = tools::rewrite_path(id, world, &left, None);
+        let tx = edit::rewrite_path(id, world, &left, None);
         if self.session.commit(tx) {
             // Every later index has shifted; a partial set carried across would be wrong.
             self.points.clear();
@@ -1225,13 +1225,13 @@ impl MastikApp {
         let Some((world, mut subpaths)) = self.edited_subpaths(id) else {
             return;
         };
-        let picked = tools::subpaths_touched(&self.subject_points(id));
+        let picked = edit::subpaths_touched(&self.subject_points(id));
         let which: Vec<usize> = match picked.is_empty() {
             true => (0..subpaths.len()).collect(),
             false => picked,
         };
-        tools::reverse_subpaths(&mut subpaths, &which);
-        let mut tx = tools::rewrite_path(id, world, &subpaths, self.drawn_path(id));
+        edit::reverse_subpaths(&mut subpaths, &which);
+        let mut tx = edit::rewrite_path(id, world, &subpaths, self.drawn_path(id));
         // A whole one-run path's ends trade places, so its markers, caps and
         // width profile go with them and the stroke draws as it did.
         if subpaths.len() == 1
@@ -1319,7 +1319,7 @@ impl MastikApp {
                     edit.subpaths[edit.active] = sub;
                 }
                 let current = self.drawn_path(edit.id);
-                let tx = tools::rewrite_path(edit.id, edit.world, &edit.subpaths, current);
+                let tx = edit::rewrite_path(edit.id, edit.world, &edit.subpaths, current);
                 (edit.id, tx, "Extended path")
             }
             None => {
@@ -1333,13 +1333,13 @@ impl MastikApp {
                         closed: close,
                     },
                 );
-                let mut tx = tools::create_paths(
+                let mut tx = edit::create_paths(
                     id,
                     pen.parent,
                     index,
                     pen.parent_world,
                     &run,
-                    tools::solid_stroke(PEN_STROKE_COLOR, PEN_STROKE_WIDTH),
+                    edit::solid_stroke(PEN_STROKE_COLOR, PEN_STROKE_WIDTH),
                 );
                 // Saved mirrored, so point editing keeps it so, as the parent's own
                 // axes; a frame turned off a quarter turn has none to keep it by.

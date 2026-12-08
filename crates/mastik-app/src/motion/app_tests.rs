@@ -1572,16 +1572,16 @@ fn the_scale_tool_at_the_playhead_keys_scale_alone() {
     f.app.session.motion.resize = super::ResizeKeys::Scale;
     f.app.motion_seek(250.0);
     f.app.session.refresh_playhead();
-    let tx = crate::tools::resize_layer(
+    let tx = mastik_core::edit::resize_layer(
         &f.app.session.doc,
         &f.app.session.resolved,
         f.card,
         mastik_core::edit::Handle::BottomRight,
         mastik_core::kurbo::Point::new(170.0, 105.0),
-        crate::tools::Resize {
+        mastik_core::edit::Resize {
             keep_ratio: false,
             symmetric: false,
-            scaling: crate::tools::Scaling::Photographic,
+            scaling: mastik_core::edit::Scaling::Photographic,
         },
     );
     assert!(

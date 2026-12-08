@@ -467,7 +467,7 @@ impl MastikApp {
                     .map(|at| (at, egui::Stroke::new(2.5, color::SELECT))),
             );
         for (at, stroke) in traced {
-            let Some(seg) = tools::segment_cubic(&subpaths, at) else {
+            let Some(seg) = edit::segment_cubic(&subpaths, at) else {
                 continue;
             };
             let mut path = mastik_core::kurbo::BezPath::new();
@@ -515,11 +515,11 @@ impl MastikApp {
         // The point a double-click would add, where `insert_point` would split: a
         // split line gives a corner, a split curve a smooth point.
         if let Some((seg, t)) = hovered
-            && let Some(p) = tools::segment_point(&subpaths, seg, t)
+            && let Some(p) = edit::segment_point(&subpaths, seg, t)
         {
             let at = self.to_screen(p, rect, ppp);
             let ghost = color::SELECT.gamma_multiply(0.5);
-            if tools::segment_is_straight(&subpaths, seg) {
+            if edit::segment_is_straight(&subpaths, seg) {
                 painter.rect_filled(
                     egui::Rect::from_center_size(at, egui::Vec2::splat(POINT_PX)),
                     egui::CornerRadius::ZERO,
@@ -2139,7 +2139,7 @@ impl MastikApp {
             let ink = color_to_egui(PEN_STROKE_COLOR);
             let width = (PEN_STROKE_WIDTH * self.session.camera.zoom) as f32 / ppp;
             let seg = egui::Stroke::new(width.max(1.0), ink);
-            let outline = tools::pen_outline(&pen.anchors, false);
+            let outline = edit::pen_outline(&pen.anchors, false);
             // One polyline, or a thick stroke shows notches at butt ends.
             for sub in self.flatten_to_screen(&outline, rect, ppp) {
                 painter.add(sub.stroked(seg));
@@ -2156,7 +2156,7 @@ impl MastikApp {
                 .filter(|_| !holding)
                 .map(|h| self.pen_point(self.to_world(h, rect, ppp), held).0);
             let closing = pointer.and_then(|w| {
-                tools::pen_close_snap(
+                edit::pen_close_snap(
                     &pen.anchors,
                     w,
                     self.points_per_world(),
@@ -2164,7 +2164,7 @@ impl MastikApp {
                 )
             });
             if let (Some(last), Some(to)) = (pen.anchors.last(), closing.or(pointer)) {
-                let pending = tools::pen_outline(&[*last, PenAnchor::corner(to)], false);
+                let pending = edit::pen_outline(&[*last, PenAnchor::corner(to)], false);
                 let ghost = egui::Stroke::new(seg.width, ink.gamma_multiply(0.45));
                 for sub in self.flatten_to_screen(&pending, rect, ppp) {
                     painter.add(sub.stroked(ghost));

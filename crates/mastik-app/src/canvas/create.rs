@@ -31,7 +31,7 @@ impl MastikApp {
         }
     }
 
-    /// **Both** ends of what is being drawn — the pair every `tools::create_*`
+    /// **Both** ends of what is being drawn — the pair every `edit::create_*`
     /// takes. With Alt the press point is the centre and the corner is mirrored
     /// through it, lines and arcs included; a spiral is drawn from its centre
     /// already. Constrain first, mirror second, so Alt+Shift stays square (or on
@@ -70,7 +70,7 @@ impl MastikApp {
         start + step * t
     }
 
-    /// Put one end of a line at `world`; the geometry is [`tools::move_line_end`]'s.
+    /// Put one end of a line at `world`; the geometry is [`edit::move_line_end`]'s.
     ///
     /// Shift constrains to eighths about the other end ([`Self::axial_corner`]);
     /// otherwise the point snaps. Not both: a snapped point forced to 45° is on neither.
@@ -82,7 +82,7 @@ impl MastikApp {
         shift: bool,
     ) -> Transaction {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
-        let Some((start_world, end_world)) = tools::line_ends_world(doc, res, id) else {
+        let Some((start_world, end_world)) = edit::line_ends_world(doc, res, id) else {
             return Transaction::default();
         };
         let anchor = match which {
@@ -94,7 +94,7 @@ impl MastikApp {
         } else {
             self.line_end_snap(id, anchor, world).at
         };
-        tools::move_line_end(doc, res, id, which, target)
+        edit::move_line_end(doc, res, id, which, target)
     }
 
     /// Where a dragged end of line `id` snaps, with `other` its other end: the
@@ -117,7 +117,7 @@ impl MastikApp {
         shift: bool,
     ) -> snap::Marks {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
-        let Some((start, end)) = tools::line_ends_world(doc, res, id) else {
+        let Some((start, end)) = edit::line_ends_world(doc, res, id) else {
             return snap::Marks::default();
         };
         let other = match which {
@@ -290,9 +290,9 @@ impl MastikApp {
         let (frame_fill, shape_fill) = (self.prefs.canvas.frame_fill, self.prefs.canvas.shape_fill);
         Some(match shape {
             Tool::Frame => {
-                tools::create_artboard(id, parent, index, parent_world, start, corner, frame_fill)
+                edit::create_artboard(id, parent, index, parent_world, start, corner, frame_fill)
             }
-            Tool::Chart => tools::create_chart(
+            Tool::Chart => edit::create_chart(
                 id,
                 parent,
                 index,
@@ -302,14 +302,14 @@ impl MastikApp {
                 mastik_core::chart::starting_ground(&self.session.doc, parent),
                 mastik_core::chart::Chart::sample(self.switches.rail_chart),
             ),
-            Tool::Slice => tools::create_slice(id, parent, index, parent_world, start, corner),
+            Tool::Slice => edit::create_slice(id, parent, index, parent_world, start, corner),
             Tool::Rect => {
-                tools::create_rect(id, parent, index, parent_world, start, corner, shape_fill)
+                edit::create_rect(id, parent, index, parent_world, start, corner, shape_fill)
             }
             Tool::Ellipse => {
-                tools::create_ellipse(id, parent, index, parent_world, start, corner, shape_fill)
+                edit::create_ellipse(id, parent, index, parent_world, start, corner, shape_fill)
             }
-            Tool::Polygon => tools::create_polygon(
+            Tool::Polygon => edit::create_polygon(
                 id,
                 parent,
                 index,
@@ -319,7 +319,7 @@ impl MastikApp {
                 sides,
                 shape_fill,
             ),
-            Tool::Star => tools::create_star(
+            Tool::Star => edit::create_star(
                 id,
                 parent,
                 index,
@@ -329,7 +329,7 @@ impl MastikApp {
                 sides,
                 shape_fill,
             ),
-            Tool::Line => tools::create_line(
+            Tool::Line => edit::create_line(
                 id,
                 parent,
                 index,
@@ -339,7 +339,7 @@ impl MastikApp {
                 PEN_STROKE_COLOR,
                 PEN_STROKE_WIDTH,
             ),
-            Tool::Spiral => tools::create_spiral(
+            Tool::Spiral => edit::create_spiral(
                 id,
                 parent,
                 index,
@@ -347,19 +347,19 @@ impl MastikApp {
                 start,
                 corner,
                 sides,
-                tools::solid_stroke(PEN_STROKE_COLOR, PEN_STROKE_WIDTH),
+                edit::solid_stroke(PEN_STROKE_COLOR, PEN_STROKE_WIDTH),
             ),
-            Tool::Arc => tools::create_arc(
+            Tool::Arc => edit::create_arc(
                 id,
                 parent,
                 index,
                 parent_world,
                 start,
                 corner,
-                tools::arc_sweep(sides),
-                tools::solid_stroke(PEN_STROKE_COLOR, PEN_STROKE_WIDTH),
+                edit::arc_sweep(sides),
+                edit::solid_stroke(PEN_STROKE_COLOR, PEN_STROKE_WIDTH),
             ),
-            Tool::Text => tools::create_text(
+            Tool::Text => edit::create_text(
                 id,
                 parent,
                 index,
@@ -376,7 +376,7 @@ impl MastikApp {
                     (!self.session.doc.has_image(&pending.id)).then(|| pending.entry.clone()),
                     pending.name.clone(),
                 );
-                tools::create_image_in_box(
+                edit::create_image_in_box(
                     id,
                     parent,
                     index,

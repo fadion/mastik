@@ -460,13 +460,13 @@ impl MastikApp {
         };
         let tol = self.axis_tol(&frame);
         let mut local = [drawn];
-        crate::tools::map_subpaths(&mut local, frame.to_world.inverse());
+        mastik_core::edit::map_subpaths(&mut local, frame.to_world.inverse());
         let [local] = local;
         let mut subs = match frame.axes {
             Axes::Centre => radial(local, &frame, tol),
             axes => mirrored(local, axes, frame.at, tol),
         };
-        crate::tools::map_subpaths(&mut subs, frame.to_world);
+        mastik_core::edit::map_subpaths(&mut subs, frame.to_world);
         subs
     }
 
@@ -507,7 +507,7 @@ impl MastikApp {
         subpaths: Vec<PenSubpath>,
     ) -> Transaction {
         let s = &self.session;
-        crate::tools::rewrite_points(&s.doc, &s.resolved, id, world, base, subpaths)
+        mastik_core::edit::rewrite_points(&s.doc, &s.resolved, id, world, base, subpaths)
     }
 
     /// Where adding a point at `t` along the segment leaving `at` on `id` adds one,
@@ -916,7 +916,7 @@ impl MastikApp {
             );
             // The drawn half is in the run too, under the pen's own full stroke.
             for sub in &self.mirror_run(drawn) {
-                let outline = crate::tools::pen_outline(&sub.anchors, sub.closed);
+                let outline = mastik_core::edit::pen_outline(&sub.anchors, sub.closed);
                 for line in self.flatten_to_screen(&outline, rect, ppp) {
                     painter.add(line.stroked(ghost));
                 }
@@ -1389,7 +1389,7 @@ mod tests {
         let Some(NodeKind::Path { path, .. }) = app.session.doc.get(id).map(|n| n.kind()) else {
             panic!("a path");
         };
-        let base = crate::tools::pen_anchors(path, &[]);
+        let base = mastik_core::edit::pen_anchors(path, &[]);
         assert_eq!(base.len(), 5, "five petals");
         assert!(base.iter().all(|s| s.closed));
 
@@ -1512,7 +1512,7 @@ mod tests {
         else {
             panic!("a path");
         };
-        let subs = crate::tools::pen_anchors(path, &[]);
+        let subs = mastik_core::edit::pen_anchors(path, &[]);
         assert_eq!(subs.len(), 1, "one subpath");
         assert!(subs[0].closed, "closed on the axis");
         assert_eq!(subs[0].anchors.len(), 4);
@@ -1562,7 +1562,7 @@ mod tests {
             panic!("a path");
         };
         let world = app.session.resolved.world_transform(id).expect("placed");
-        crate::tools::pen_anchors(path, corner_radii)
+        mastik_core::edit::pen_anchors(path, corner_radii)
             .iter()
             .flat_map(|s| s.anchors.iter().map(|a| world * a.at))
             .collect()
@@ -1605,7 +1605,7 @@ mod tests {
 
     /// Dragging the left anchor of a mirrored path takes the right one with it,
     /// mirrored, live and committed; the path stays mirrored, and undo is one step.
-    /// flip: `points_tx` writing through `tools::rewrite_path` → fails at "the image followed".
+    /// flip: `points_tx` writing through `edit::rewrite_path` → fails at "the image followed".
     #[test]
     fn a_point_drag_on_a_mirrored_path_mirrors_onto_the_image() {
         let ctx = crate::theme::test_context();
@@ -1678,12 +1678,12 @@ mod tests {
             else {
                 panic!()
             };
-            let mut s = crate::tools::pen_anchors(path, corner_radii);
-            crate::tools::map_subpaths(&mut s, world);
+            let mut s = mastik_core::edit::pen_anchors(path, corner_radii);
+            mastik_core::edit::map_subpaths(&mut s, world);
             ((), s)
         };
         subs[0].anchors[1].at.x -= 7.0;
-        let tx = crate::tools::rewrite_path(id, world, &subs, app.drawn_path(id));
+        let tx = mastik_core::edit::rewrite_path(id, world, &subs, app.drawn_path(id));
         assert!(app.session.commit(tx));
         assert!(mirror_of(&app, id).is_none(), "dropped");
         app.undo();
@@ -1753,8 +1753,8 @@ mod tests {
         else {
             panic!()
         };
-        let mut subpaths = crate::tools::pen_anchors(path, corner_radii);
-        crate::tools::map_subpaths(&mut subpaths, world);
+        let mut subpaths = mastik_core::edit::pen_anchors(path, corner_radii);
+        mastik_core::edit::map_subpaths(&mut subpaths, world);
         let active = subpaths.len();
         subpaths.push(PenSubpath {
             anchors: Vec::new(),
@@ -1999,7 +1999,7 @@ mod tests {
         app.session.camera.zoom = 1.0;
         let page = app.session.page;
         let frame = app.session.ids.mint();
-        let tx = crate::tools::create_artboard(
+        let tx = mastik_core::edit::create_artboard(
             frame,
             page,
             0,
@@ -2211,7 +2211,7 @@ mod tests {
             panic!("a path");
         };
         let world = app.session.resolved.world_transform(id).unwrap();
-        crate::tools::pen_anchors(path, &[])
+        mastik_core::edit::pen_anchors(path, &[])
             .iter()
             .flat_map(|s| s.anchors.iter().map(|a| world * a.at))
             .collect()

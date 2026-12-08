@@ -13,9 +13,9 @@ use crate::app::MastikApp;
 use crate::canvas::{PEN_STROKE_COLOR, PEN_STROKE_WIDTH};
 use crate::gesture::PenEdit;
 use crate::theme::{color, icon};
-use crate::tools::{self, Tool};
+use crate::tools::Tool;
 use eframe::egui;
-use mastik_core::edit::{PenAnchor, PenSubpath};
+use mastik_core::edit::{self, PenAnchor, PenSubpath};
 use mastik_core::kurbo::{Affine, Cap, Join, Point, Vec2};
 use mastik_core::{NodeId, Stroke, build};
 
@@ -209,14 +209,14 @@ impl MastikApp {
                 let closes = closing(&mut stroke.samples, start, ppw, false);
                 let fitted =
                     build::freehand_outline(&stroke.samples, closes, &stroke.corners, accuracy);
-                let Some(sub) = tools::pen_anchors(&fitted, &[]).into_iter().next() else {
+                let Some(sub) = edit::pen_anchors(&fitted, &[]).into_iter().next() else {
                     return;
                 };
                 let id = self.session.ids.mint();
                 let style = self.pencil_style();
                 let near = sub.anchors.first().map(|a| a.at);
                 let run = self.mirror_run(sub);
-                let mut tx = tools::create_paths(
+                let mut tx = edit::create_paths(
                     id,
                     stroke.parent,
                     self.child_count(stroke.parent),
@@ -242,7 +242,7 @@ impl MastikApp {
                     working.len() >= 2 && closing(&mut stroke.samples, working[0].at, ppw, true);
                 let fitted =
                     build::freehand_outline(&stroke.samples, false, &stroke.corners, accuracy);
-                let Some(sub) = tools::pen_anchors(&fitted, &[]).into_iter().next() else {
+                let Some(sub) = edit::pen_anchors(&fitted, &[]).into_iter().next() else {
                     return;
                 };
                 let mut run = extended(working, &sub.anchors, closes);
@@ -252,7 +252,7 @@ impl MastikApp {
                 }
                 edit.subpaths[edit.active] = run;
                 let current = self.drawn_path(edit.id);
-                let tx = tools::rewrite_path(edit.id, edit.world, &edit.subpaths, current);
+                let tx = edit::rewrite_path(edit.id, edit.world, &edit.subpaths, current);
                 (edit.id, tx, "Edit path")
             }
         };
@@ -272,7 +272,7 @@ impl MastikApp {
                 .get(*id)
                 .and_then(|n| n.paint().strokes.first())
                 .map_or_else(|| kept.clone(), |k| k.value.clone()),
-            None => tools::solid_stroke(PEN_STROKE_COLOR, PEN_STROKE_WIDTH),
+            None => edit::solid_stroke(PEN_STROKE_COLOR, PEN_STROKE_WIDTH),
         };
         Stroke {
             brush: base.brush,
@@ -280,7 +280,7 @@ impl MastikApp {
             width_var: base.width_var,
             cap: Cap::Round,
             join: Join::Round,
-            ..tools::solid_stroke(PEN_STROKE_COLOR, PEN_STROKE_WIDTH)
+            ..edit::solid_stroke(PEN_STROKE_COLOR, PEN_STROKE_WIDTH)
         }
     }
 

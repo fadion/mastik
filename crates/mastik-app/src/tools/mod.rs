@@ -5,8 +5,8 @@
 //! pencil, the knife, the shape builder, the lasso, slices, the eyedropper, mirror
 //! while drawing, and the path bar.
 //!
-//! The arithmetic the gestures run is headless and lives in `mastik_core::edit`;
-//! it is re-exported here, so the canvas calls it as `tools::…`.
+//! The arithmetic the gestures run is headless and lives in `mastik_core::edit`,
+//! which callers name directly.
 
 pub(crate) mod eyedropper;
 pub(crate) mod knife;
@@ -17,23 +17,9 @@ pub(crate) mod pencil;
 pub(crate) mod shape_builder;
 pub(crate) mod slice;
 
-pub use mastik_core::edit::{
-    ARC_DEFAULT_STEPS, ARC_MAX_STEPS, MAX_SKEW, POLYGON_DEFAULT_SIDES, Resize,
-    SPIRAL_DEFAULT_HALF_TURNS, SPIRAL_MAX_HALF_TURNS, STAR_DEFAULT_POINTS, Scaling, SelectionBox,
-    SideDrag, align_points, arc_sweep, bend_segment, create_arc, create_artboard, create_chart,
-    create_ellipse, create_image, create_image_in_box, create_line, create_paths, create_polygon,
-    create_rect, create_slice, create_spiral, create_star, create_text, crop_resized,
-    crop_resized_held, crop_shaped, croppable_fill, distribute_points, gesture_text_sizing,
-    insert_point, join_ends, join_paths, join_runs, joinable_ends, line_ends_world, map_subpaths,
-    move_line_end, move_points, paired_size, path_join_ends, path_subpaths, pen_anchors,
-    pen_close_snap, pen_outline, pen_path, point_spacings, points_box, proportions_locked,
-    pull_handle, redundant_points, remove_points, remove_segments, reshape_box, resizable_size,
-    resize_box_to, resize_layer, resize_points, resize_selection, resize_to, resized_text_sizing,
-    reverse_subpaths, rewrite_path, rewrite_points, rotate_node, rotate_points, rotate_selection,
-    segment_cubic, segment_ends, segment_is_straight, segment_point, set_smoothness, side_shear,
-    skew_selection, skew_to_handle, smooth_points, solid_stroke, space_points, split_at_points,
-    split_refusal, split_segments, step_sides, subpaths_touched, tangent_snap, text_layer_kind,
-    transform_node, turn_about,
+use mastik_core::edit::{
+    ARC_DEFAULT_STEPS, ARC_MAX_STEPS, POLYGON_DEFAULT_SIDES, SPIRAL_DEFAULT_HALF_TURNS,
+    SPIRAL_MAX_HALF_TURNS, STAR_DEFAULT_POINTS, Scaling, arc_sweep, step_sides,
 };
 
 /// The active canvas tool. `Select` manipulates existing nodes; the others draw

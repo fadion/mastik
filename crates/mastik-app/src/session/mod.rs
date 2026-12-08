@@ -1286,22 +1286,22 @@ mod tests {
         let edits: [(&str, Edit); 3] = [
             ("a rotate", |s, a| {
                 let pivot = s.resolved.world_bounds(a).unwrap().center();
-                crate::tools::rotate_node(&s.doc, &s.resolved, a, pivot, 0.37)
+                mastik_core::edit::rotate_node(&s.doc, &s.resolved, a, pivot, 0.37)
             }),
             ("a left-handle resize", |s, a| {
                 let b = s.resolved.world_bounds(a).unwrap();
-                crate::tools::resize_layer(
+                mastik_core::edit::resize_layer(
                     &s.doc,
                     &s.resolved,
                     a,
                     Handle::Left,
                     Point::new(b.min_x() - 13.7, b.center().y),
-                    crate::tools::Resize::geometry(false, false),
+                    mastik_core::edit::Resize::geometry(false, false),
                 )
             }),
             ("a second rotate", |s, a| {
                 let pivot = s.resolved.world_bounds(a).unwrap().center();
-                crate::tools::rotate_node(&s.doc, &s.resolved, a, pivot, -0.11)
+                mastik_core::edit::rotate_node(&s.doc, &s.resolved, a, pivot, -0.11)
             }),
         ];
         for (what, edit) in edits {

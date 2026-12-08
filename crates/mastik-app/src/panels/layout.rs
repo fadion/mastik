@@ -3337,7 +3337,7 @@ mod tests {
     /// keeps its mode: `AutoHeight` at the width asked, the rect below the wrapped
     /// lines.
     ///
-    /// flip: `tools::gesture_text_sizing` answering the drawn sizing → fails at *"the
+    /// flip: `edit::gesture_text_sizing` answering the drawn sizing → fails at *"the
     /// mode kept"*.
     #[test]
     fn a_width_typed_into_a_stretched_label_keeps_its_mode() {
@@ -3542,13 +3542,13 @@ mod tests {
     #[test]
     fn a_stretched_item_dragged_by_its_top_previews_as_it_lands() {
         let mut s = scene();
-        let tx = crate::tools::resize_layer(
+        let tx = mastik_core::edit::resize_layer(
             &s.app.session.doc,
             &s.app.session.resolved,
             s.a,
             mastik_core::edit::Handle::Top,
             mastik_core::kurbo::Point::new(40.0, 110.0),
-            crate::tools::Resize::default(),
+            mastik_core::edit::Resize::default(),
         );
         s.app.session.set_preview(&tx);
         let seen = s.app.session.preview_world_bounds(s.a).expect("measured");
@@ -6237,13 +6237,13 @@ mod tests {
         }
         let (a, b) = (drawn(&s.app, s.a), drawn(&s.app, s.b));
         let resize = |app: &MastikApp, id, handle, to| {
-            crate::tools::resize_layer(
+            mastik_core::edit::resize_layer(
                 &app.session.doc,
                 &app.session.resolved,
                 id,
                 handle,
                 to,
-                crate::tools::Resize::default(),
+                mastik_core::edit::Resize::default(),
             )
         };
         let mut tx = resize(

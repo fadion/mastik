@@ -300,7 +300,7 @@ impl MastikApp {
         let w = world?;
         // The press snaps before its close test, so the badge does too.
         let at = self.pen_point(w, false).0;
-        let closes = tools::pen_close_snap(
+        let closes = edit::pen_close_snap(
             &pen.anchors,
             at,
             self.points_per_world(),

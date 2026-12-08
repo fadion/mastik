@@ -11,10 +11,9 @@
 use crate::app::MastikApp;
 use crate::infra::job::Job;
 use crate::theme::{self, icon};
-use crate::tools;
 use crate::ui::{self, FieldButton, Prefix, Scrub, Suffix};
 use eframe::egui;
-use mastik_core::edit::PointRef;
+use mastik_core::edit::{self, PointRef};
 use mastik_core::kurbo::{BezPath, Point};
 use mastik_core::{GeometryPatch, NodeId, NodeKind, Operation, Transaction, build};
 use std::sync::Arc;
@@ -151,7 +150,7 @@ impl CleanupCard {
 
 /// How many anchors `path` draws.
 fn anchors_in(path: &BezPath) -> usize {
-    tools::pen_anchors(path, &[])
+    edit::pen_anchors(path, &[])
         .iter()
         .map(|s| s.anchors.len())
         .sum()
@@ -198,7 +197,7 @@ impl MastikApp {
             mastik_core::geometry::round_corners_smoothed(path, corner_radii, *corner_smoothing);
         let redundant = self
             .edited_subpaths(id)
-            .map_or(0, |(_, subs)| tools::redundant_points(&subs).1.len());
+            .map_or(0, |(_, subs)| edit::redundant_points(&subs).1.len());
         Some(CleanupCard {
             id,
             basis: kind,
@@ -243,7 +242,7 @@ impl MastikApp {
                 if fitted.segments().count() >= path.segments().count() {
                     return None;
                 }
-                let kept: Vec<Point> = tools::pen_anchors(fitted, &[])
+                let kept: Vec<Point> = edit::pen_anchors(fitted, &[])
                     .iter()
                     .flat_map(|s| s.anchors.iter().map(|a| world * a.at))
                     .collect();
@@ -263,12 +262,12 @@ impl MastikApp {
                 Some((tx, dropping))
             }
             Row::Remove => {
-                let (list, gone) = tools::redundant_points(&subpaths);
-                (!gone.is_empty()).then(|| (tools::rewrite_path(id, world, &list, stored), gone))
+                let (list, gone) = edit::redundant_points(&subpaths);
+                (!gone.is_empty()).then(|| (edit::rewrite_path(id, world, &list, stored), gone))
             }
             Row::Add => {
-                let list = tools::split_segments(&subpaths, n.pieces.round() as usize);
-                let tx = tools::rewrite_path(id, world, &list, stored);
+                let list = edit::split_segments(&subpaths, n.pieces.round() as usize);
+                let tx = edit::rewrite_path(id, world, &list, stored);
                 (!tx.0.is_empty()).then_some((tx, Vec::new()))
             }
             Row::Smooth => {
@@ -277,7 +276,7 @@ impl MastikApp {
                     return None;
                 }
                 let mut list = subpaths;
-                tools::smooth_points(&mut list, &points, n.amount / 100.0);
+                edit::smooth_points(&mut list, &points, n.amount / 100.0);
                 let tx = self.rewrite_edit(id, world, list);
                 (!tx.0.is_empty()).then_some((tx, Vec::new()))
             }
@@ -629,7 +628,7 @@ mod tests {
     /// How many anchors the ring stores.
     fn anchors(app: &MastikApp, id: NodeId) -> usize {
         let (path, radii) = stored(app, id);
-        tools::pen_anchors(&path, &radii)
+        edit::pen_anchors(&path, &radii)
             .iter()
             .map(|s| s.anchors.len())
             .sum()

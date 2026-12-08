@@ -41,9 +41,10 @@ pub use rows::*;
 
 use crate::app::{ContextMenu, MastikApp, TopMenu};
 use crate::panels::{PaintSlot, paint};
-use crate::tools::{self, Tool};
+use crate::tools::Tool;
 use crate::ui::{Nav, Step, navigate_index, pointer_moved};
 use eframe::egui;
+use mastik_core::edit;
 use mastik_core::kurbo::Point;
 use mastik_core::{Operation, Transaction};
 

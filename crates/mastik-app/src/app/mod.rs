@@ -2986,7 +2986,7 @@ impl MastikApp {
             .session
             .doc
             .get(id)
-            .is_some_and(|n| crate::tools::croppable_fill(n.paint()).is_some())
+            .is_some_and(|n| mastik_core::edit::croppable_fill(n.paint()).is_some())
         {
             self.begin_image_edit(id);
             return;
@@ -5417,7 +5417,7 @@ mod image_edit_lock_tests {
 
         let (mut open, id) = app_with_a_picture(&ctx, false);
         assert!(
-            crate::tools::croppable_fill(
+            mastik_core::edit::croppable_fill(
                 open.session.doc.get(id).expect("the fixture layer").paint()
             )
             .is_some(),

@@ -4,7 +4,7 @@
 use crate::app::MastikApp;
 use crate::panels::paint::{self, PaintSlot};
 use crate::theme::icon;
-use crate::tools;
+use mastik_core::edit;
 use mastik_core::kurbo::Size;
 use mastik_core::{Brush, NodeId, OrientOp, Transaction};
 
@@ -29,7 +29,7 @@ impl MastikApp {
     /// `edit::resize_to` (a text a drop or paste put a picture on included).
     pub(crate) fn resize_to_original(&mut self, id: NodeId, w: f64, h: f64) {
         let size = Size::new(w, h);
-        let tx = tools::resize_to(&self.session.doc, &self.session.resolved, id, size);
+        let tx = edit::resize_to(&self.session.doc, &self.session.resolved, id, size);
         self.commit_edit(tx);
     }
 
@@ -61,7 +61,7 @@ impl MastikApp {
                 frame.center(),
                 Size::new(frame.height(), frame.width()),
             );
-            tx = tools::reshape_box(&self.session.doc, &self.session.resolved, id, to);
+            tx = edit::reshape_box(&self.session.doc, &self.session.resolved, id, to);
         }
         tx.0.extend(self.slot_transaction(id, slot, turned).0);
         self.session.name_step("Turn picture", icon::IMAGE);
@@ -108,7 +108,7 @@ impl MastikApp {
             .iter()
             .any(|d| d.abs() > 1e-6);
             if scale.is_finite() && scale > 0.0 && moved {
-                tx = tools::reshape_box(&self.session.doc, &self.session.resolved, id, to);
+                tx = edit::reshape_box(&self.session.doc, &self.session.resolved, id, to);
             }
         }
         if tx.0.is_empty() && *img == placed {
@@ -137,13 +137,13 @@ impl MastikApp {
         };
         let Some(next) = img
             .picture_box(frame, w, h)
-            .and_then(|limit| tools::crop_shaped(frame, limit, ratio))
+            .and_then(|limit| edit::crop_shaped(frame, limit, ratio))
         else {
             return;
         };
         let crop = mastik_core::image::crop_reframed(img.crop, frame, next);
         let shaped = paint::map_image(&seeded, |r| r.crop = crop);
-        let mut tx = tools::reshape_box(&self.session.doc, &self.session.resolved, id, next);
+        let mut tx = edit::reshape_box(&self.session.doc, &self.session.resolved, id, next);
         tx.0.extend(self.slot_transaction(id, slot, shaped).0);
         self.session.name_step("Crop", icon::CROP);
         self.commit_edit(tx);

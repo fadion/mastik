@@ -204,7 +204,7 @@ impl MastikApp {
         let (parent, parent_world) = self.draw_target(at);
         let id = self.session.ids.mint();
         let index = self.child_count(parent);
-        let tx = crate::tools::create_chart(
+        let tx = mastik_core::edit::create_chart(
             id,
             parent,
             index,

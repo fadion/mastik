@@ -119,7 +119,7 @@ pub struct Context<'a> {
     /// point here* live. Answered by `canvas::segment_at`, so the row cannot offer
     /// what a click there would decline.
     pub on_segment: bool,
-    /// `tools::joinable_ends` said yes — the point selection is exactly two open
+    /// `edit::joinable_ends` said yes — the point selection is exactly two open
     /// ends. The builder's own predicate, so the row cannot offer what `join_ends` declines.
     pub can_join: bool,
     /// Why `MastikApp::split_subject` refused the point selection, if it did — what

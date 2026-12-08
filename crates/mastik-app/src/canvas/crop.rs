@@ -5,7 +5,7 @@ use super::*;
 
 impl MastikApp {
     /// The image fill being edited: the node, and which fill — derived, like
-    /// `edited_path`. The first visible image fill (`tools::croppable_fill`).
+    /// `edited_path`. The first visible image fill (`edit::croppable_fill`).
     pub(crate) fn edited_image(&self) -> Option<(NodeId, usize)> {
         if self.tool != Tool::ImageEdit {
             return None;
@@ -17,7 +17,7 @@ impl MastikApp {
         if mastik_core::query::is_effectively_locked(&self.session.doc, id) {
             return None;
         }
-        let i = tools::croppable_fill(self.session.doc.get(id)?.paint())?;
+        let i = edit::croppable_fill(self.session.doc.get(id)?.paint())?;
         Some((id, i))
     }
 
@@ -78,13 +78,13 @@ impl MastikApp {
     /// The transaction a crop **handle** drag previews and commits: the node
     /// resized, and the crop reframed so the picture does not move — one
     /// transaction, so neither edit can show or undo without the other. The resize
-    /// goes through [`tools::resize_layer`], aimed at the corner of
-    /// [`tools::crop_resized`]'s rectangle.
+    /// goes through [`edit::resize_layer`], aimed at the corner of
+    /// [`edit::crop_resized`]'s rectangle.
     ///
     /// `held` is the shape the window keeps (width over height), from
     /// [`Self::crop_held_shape`]. A side handle held to a shape grows the other
     /// axis about the middle, which no one held edge reaches, so that box is
-    /// written whole (`tools::reshape_box`).
+    /// written whole (`edit::reshape_box`).
     #[allow(clippy::too_many_arguments)]
     fn crop_resize_tx(
         &self,
@@ -99,8 +99,8 @@ impl MastikApp {
         held: Option<f64>,
     ) -> Option<Transaction> {
         let next = match held {
-            Some(r) => tools::crop_resized_held(frame, handle, at, limit, r),
-            None => tools::crop_resized(frame, handle, at, limit),
+            Some(r) => edit::crop_resized_held(frame, handle, at, limit, r),
+            None => edit::crop_resized(frame, handle, at, limit),
         };
         let (ux, uy) = handle.unit();
         let corner = Point::new(
@@ -110,15 +110,15 @@ impl MastikApp {
         let side = ux == 0.5 || uy == 0.5;
         let mut tx = match (held, side) {
             (Some(_), true) => {
-                tools::reshape_box(&self.session.doc, &self.session.resolved, id, next)
+                edit::reshape_box(&self.session.doc, &self.session.resolved, id, next)
             }
-            _ => tools::resize_layer(
+            _ => edit::resize_layer(
                 &self.session.doc,
                 &self.session.resolved,
                 id,
                 handle,
                 world * corner,
-                tools::Resize::geometry(false, false),
+                edit::Resize::geometry(false, false),
             ),
         };
         if tx.0.is_empty() {
@@ -441,7 +441,7 @@ impl MastikApp {
     /// Image editing's own chrome, drawn where `chrome_hidden` has taken the
     /// selection's away: the dashed crop window with hollow handles, and the solid
     /// outline of the whole picture behind it (the limit a handle stops at,
-    /// `tools::crop_resized`), drawn only under `Crop`. Read through
+    /// `edit::crop_resized`), drawn only under `Crop`. Read through
     /// [`Self::shown_crop`], so it tracks a drag.
     pub(super) fn draw_crop_box(&self, painter: &egui::Painter, rect: egui::Rect, ppp: f32) {
         let Some((id, fill)) = self.edited_image() else {

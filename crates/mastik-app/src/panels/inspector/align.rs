@@ -166,7 +166,7 @@ impl MastikApp {
 
     /// The Align card's second row: the gap between neighbours, **named** rather
     /// than equalised (`build::distribute_spacing`). With the node tool up it
-    /// spaces the selected points (`tools::space_points`).
+    /// spaces the selected points (`edit::space_points`).
     fn spacing_row(&mut self, ui: &mut egui::Ui, on_points: bool, enabled: bool) {
         let fw = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
         let size = egui::vec2(fw, ui::CONTROL_H);

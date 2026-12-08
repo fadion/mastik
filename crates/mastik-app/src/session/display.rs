@@ -47,7 +47,7 @@ impl<'a> DisplayNode<'a> {
     /// `build::keep_insets` turns a placement for a pinned layer into insets. A
     /// text's *mode* is the exception — stretching changes how it is drawn
     /// (`AutoHeight(w)`, `Fixed`) — so read it from the node
-    /// (`tools::gesture_text_sizing`); a bake keeps it (`build::baked_ops`).
+    /// (`edit::gesture_text_sizing`); a bake keeps it (`build::baked_ops`).
     pub fn kind(&self) -> &'a NodeKind {
         self.over
             .and_then(|o| o.kind.as_ref())

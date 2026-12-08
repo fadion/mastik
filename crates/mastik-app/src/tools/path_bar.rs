@@ -1018,7 +1018,7 @@ pub(crate) mod tests {
         let depth = app.session.history.undo_depth();
         let anchors = |app: &MastikApp| {
             let (path, radii) = stored(app, id);
-            crate::tools::pen_anchors(&path, &radii)
+            mastik_core::edit::pen_anchors(&path, &radii)
         };
         let before = anchors(&app);
         // Just past anchor 2, the one before the split anchor.

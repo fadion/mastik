@@ -560,7 +560,7 @@ pub struct PenEdit {
     /// **In the orientation they were read in.** Resuming at the *start* of a
     /// subpath reverses the working copy in `PenState::anchors`; this list keeps
     /// the original and `finish_pen` reverses back before splicing. That lets
-    /// `tools::rewrite_path` recognise a no-op gesture, and extending the start
+    /// `edit::rewrite_path` recognise a no-op gesture, and extending the start
     /// *prepends* rather than flipping direction, which a fill rule and a dash
     /// pattern can see.
     pub subpaths: Vec<PenSubpath>,
@@ -574,7 +574,7 @@ pub struct PenEdit {
     /// Says which subpath `finish_pen` may throw away: a run left with fewer than
     /// two anchors would write a lone `MoveTo` and an extra `corner_radii` entry.
     /// Pruning every short run would reach a *stored* one (an import can hold one)
-    /// and make a no-op resume commit an edit (`tools::rewrite_path`'s no-op test).
+    /// and make a no-op resume commit an edit (`edit::rewrite_path`'s no-op test).
     pub minted: bool,
 }
 
@@ -1171,7 +1171,7 @@ mod tests {
     /// opposite orientation to the pen's resume; checked against `PenEdit::endpoint`, the ring's point.
     #[test]
     fn a_join_meets_the_endpoint_the_press_grabbed() {
-        use crate::tools::join_runs;
+        use mastik_core::edit::join_runs;
 
         let head = [
             PenAnchor::corner(Point::new(0.0, 0.0)),

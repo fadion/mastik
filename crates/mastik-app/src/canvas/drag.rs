@@ -1190,21 +1190,21 @@ impl MastikApp {
     /// Whether a resize of `id` should hold its aspect ratio: Shift XOR the
     /// proportion lock, so Shift frees a locked layer. A multi-selection is locked
     /// only when every member is. The Scale tool counts as locked, since one
-    /// stroke width has no answer for two factors ([`tools::Scaling`]).
+    /// stroke width has no answer for two factors ([`edit::Scaling`]).
     fn keep_ratio(&self, target: Target, shift: bool) -> bool {
         let doc = &self.session.doc;
         let locked = self.tool == Tool::Scale
             || match target {
-                Target::Layer(id) => tools::proportions_locked(doc, &[id]),
-                Target::Selection => tools::proportions_locked(doc, self.session.selection.ids()),
+                Target::Layer(id) => edit::proportions_locked(doc, &[id]),
+                Target::Selection => edit::proportions_locked(doc, self.session.selection.ids()),
             };
         locked != shift
     }
 
     /// The terms of a handle drag: the ratio lock, Alt, and what the active tool
     /// says it means — the whole difference between Select and Scale.
-    pub(super) fn resize_opts(&self, target: Target, shift: bool, alt: bool) -> tools::Resize {
-        tools::Resize {
+    pub(super) fn resize_opts(&self, target: Target, shift: bool, alt: bool) -> edit::Resize {
+        edit::Resize {
             keep_ratio: self.keep_ratio(target, shift),
             symmetric: alt,
             scaling: self.tool.scaling(),
@@ -1238,7 +1238,7 @@ impl MastikApp {
         target: Target,
         handle: Handle,
         world: Point,
-        opts: tools::Resize,
+        opts: edit::Resize,
     ) -> Transaction {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         let id = match target {
@@ -1251,7 +1251,7 @@ impl MastikApp {
                     let roots = build::outermost(doc, self.session.selection.ids());
                     match self.session.selection_resize_box_in(doc, res) {
                         Some(sel) => {
-                            tools::resize_selection(doc, res, &roots, sel, handle, world, opts)
+                            edit::resize_selection(doc, res, &roots, sel, handle, world, opts)
                         }
                         None => Transaction(Vec::new()),
                     }
@@ -1261,7 +1261,7 @@ impl MastikApp {
         // A handle stands on the box the playhead draws; the resize reads the
         // committed box, so the pointer is carried back onto it.
         let world = self.session.unposed_point(id, world);
-        tools::resize_layer(doc, res, id, handle, world, opts)
+        edit::resize_layer(doc, res, id, handle, world, opts)
     }
 
     /// Lean the dragged side, holding the one facing it still.
@@ -1277,11 +1277,11 @@ impl MastikApp {
         snap_to_steps: bool,
     ) -> (Transaction, Affine) {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
-        let drag = tools::SideDrag { press, at: world };
+        let drag = edit::SideDrag { press, at: world };
         match target {
             Target::Layer(id) => match mastik_core::query::local_box(doc, res, id) {
                 Some(local) => (
-                    tools::skew_to_handle(doc, res, id, local, handle, drag, snap_to_steps),
+                    edit::skew_to_handle(doc, res, id, local, handle, drag, snap_to_steps),
                     Affine::IDENTITY,
                 ),
                 None => (Transaction(Vec::new()), Affine::IDENTITY),
@@ -1296,10 +1296,10 @@ impl MastikApp {
                     return (Transaction(Vec::new()), Affine::IDENTITY);
                 };
                 // One shear for the shapes and the frame drawn round them.
-                let Some(shear) = tools::side_shear(union, handle, drag, snap_to_steps) else {
+                let Some(shear) = edit::side_shear(union, handle, drag, snap_to_steps) else {
                     return (Transaction(Vec::new()), Affine::IDENTITY);
                 };
-                (tools::skew_selection(doc, res, &roots, shear), shear)
+                (edit::skew_selection(doc, res, &roots, shear), shear)
             }
         }
     }
@@ -1322,14 +1322,14 @@ impl MastikApp {
         }
         match target {
             Target::Layer(id) => (
-                tools::rotate_node(doc, res, id, pivot, angle),
+                edit::rotate_node(doc, res, id, pivot, angle),
                 Affine::IDENTITY,
             ),
             Target::Selection => {
                 let roots = build::outermost(doc, self.session.selection.ids());
                 (
-                    tools::rotate_selection(doc, res, &roots, pivot, angle),
-                    tools::turn_about(pivot, angle),
+                    edit::rotate_selection(doc, res, &roots, pivot, angle),
+                    edit::turn_about(pivot, angle),
                 )
             }
         }

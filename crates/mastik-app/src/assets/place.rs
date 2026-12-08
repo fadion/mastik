@@ -70,7 +70,7 @@ pub(crate) fn fill_tx(
     image: &crate::app::LoadedImage,
 ) -> Option<Transaction> {
     let paint = doc.get(id)?.paint();
-    match crate::tools::croppable_fill(paint).or_else(|| paint.fills.len().checked_sub(1)) {
+    match mastik_core::edit::croppable_fill(paint).or_else(|| paint.fills.len().checked_sub(1)) {
         Some(index) => mastik_core::build::replace_image_fill(
             doc,
             id,

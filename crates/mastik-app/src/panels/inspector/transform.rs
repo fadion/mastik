@@ -57,22 +57,22 @@ impl MastikApp {
     pub(crate) fn scale_tx(&self, pct: f64) -> Option<Transaction> {
         let (roots, union) = self.selection_union()?;
         let s = pct / 100.0;
-        Some(tools::resize_selection(
+        Some(edit::resize_selection(
             &self.session.doc,
             &self.session.resolved,
             &roots,
             // The upright union, the box this panel reports.
-            tools::SelectionBox::upright(union),
+            edit::SelectionBox::upright(union),
             // Holds the top-left, as the W and H fields do.
             Handle::BottomRight,
             Point::new(
                 union.min_x() + union.width() * s,
                 union.min_y() + union.height() * s,
             ),
-            tools::Resize {
+            edit::Resize {
                 keep_ratio: false,
                 symmetric: false,
-                scaling: tools::Scaling::Photographic,
+                scaling: edit::Scaling::Photographic,
             },
         ))
     }
@@ -288,7 +288,7 @@ impl MastikApp {
                 );
                 // A set is locked when every member is.
                 let all_locked =
-                    tools::proportions_locked(&app.session.doc, app.session.selection.ids());
+                    edit::proportions_locked(&app.session.doc, app.session.selection.ids());
                 let glyph = icon::ASPECT_RATIO;
                 if ui::field_button(ui, glyph, ui::CONTROL_H, ui::FieldButton::on_if(all_locked))
                     .on_hover_text(if all_locked {
@@ -347,13 +347,13 @@ impl MastikApp {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         if let Some(p) = self.session.selection_pivot_world() {
             let roots = build::outermost(doc, self.session.selection.ids());
-            let tx = tools::rotate_selection(doc, res, &roots, p, angle);
+            let tx = edit::rotate_selection(doc, res, &roots, p, angle);
             let before = self.session.selection_turn_state();
             if self.commit_edit(tx) {
                 let was = self.session.selection.frame();
                 self.session
                     .selection
-                    .set_frame(tools::turn_about(p, angle) * was);
+                    .set_frame(edit::turn_about(p, angle) * was);
                 self.session.keep_selection_pivot(p);
                 self.session.note_selection_turn(before);
             }
@@ -364,7 +364,7 @@ impl MastikApp {
             let Some(pivot) = mastik_core::query::pivot_world(doc, res, id) else {
                 continue;
             };
-            ops.extend(tools::rotate_node(doc, res, id, pivot, angle).0);
+            ops.extend(edit::rotate_node(doc, res, id, pivot, angle).0);
         }
         self.commit_edit(Transaction(ops));
     }
@@ -652,7 +652,7 @@ impl MastikApp {
                 build::move_by_world(doc, res, &roots, Vec2::new(0.0, d)).unwrap_or_default()
             }
             // Scaled from the box's top-left, keeping proportions when every
-            // member is locked (`tools::proportions_locked`), as the handles do.
+            // member is locked (`edit::proportions_locked`), as the handles do.
             MultiField::W | MultiField::H => {
                 let now = Size::new(union.width(), union.height());
                 let drove_x = matches!(field, MultiField::W);
@@ -661,8 +661,8 @@ impl MastikApp {
                 } else {
                     Size::new(union.width(), to(union.height()).max(1.0))
                 };
-                let size = if tools::proportions_locked(doc, self.session.selection.ids()) {
-                    tools::paired_size(now, asked, drove_x)
+                let size = if edit::proportions_locked(doc, self.session.selection.ids()) {
+                    edit::paired_size(now, asked, drove_x)
                 } else {
                     asked
                 };
@@ -670,16 +670,16 @@ impl MastikApp {
                 if size == now {
                     return Transaction(Vec::new());
                 }
-                tools::resize_selection(
+                edit::resize_selection(
                     doc,
                     res,
                     &roots,
                     // The upright union, the box W and H report for a set.
-                    tools::SelectionBox::upright(union),
+                    edit::SelectionBox::upright(union),
                     Handle::BottomRight,
                     // Both coordinates off `min`, since the lock may pair the axes.
                     Point::new(union.min_x() + size.width, union.min_y() + size.height),
-                    tools::Resize::geometry(false, false),
+                    edit::Resize::geometry(false, false),
                 )
             }
             MultiField::Rotation | MultiField::Skew => self.multi_angle_tx(&roots, field, edit),
@@ -714,7 +714,7 @@ impl MastikApp {
                 MultiEdit::Nudge(d) => now + d.to_radians(),
             };
             if field == MultiField::Skew {
-                o.skew = next.clamp(-tools::MAX_SKEW, tools::MAX_SKEW);
+                o.skew = next.clamp(-edit::MAX_SKEW, edit::MAX_SKEW);
             } else {
                 o.angle = next;
             }
@@ -1159,20 +1159,20 @@ impl MastikApp {
                     app.session.doc.get(id),
                 ) {
                     (Some(NodeKind::Text { sizing, .. }), Some(node)) => {
-                        Some(tools::gesture_text_sizing(node, sizing))
+                        Some(edit::gesture_text_sizing(node, sizing))
                     }
                     _ => None,
                 };
-                // An authored `size` is replaced; a derived box goes through `tools::resize_box_to`.
+                // An authored `size` is replaced; a derived box goes through `edit::resize_box_to`.
                 let authored = app
                     .session
                     .display_node(id)
-                    .is_some_and(|n| tools::resizable_size(n.kind()).is_some());
+                    .is_some_and(|n| edit::resizable_size(n.kind()).is_some());
                 // `authors_height` is `Handle::anchored`'s `holds_y`, so field and
                 // handle agree on whether the height becomes the user's.
                 let size_tx = |app: &Self, w: f64, h: f64, authors_height: bool| {
                     if !authored {
-                        return tools::resize_box_to(
+                        return edit::resize_box_to(
                             &app.session.doc,
                             &app.session.resolved,
                             id,
@@ -1180,7 +1180,7 @@ impl MastikApp {
                         );
                     }
                     let geometry = match sizing0 {
-                        Some(sizing) => GeometryPatch::TextSizing(tools::resized_text_sizing(
+                        Some(sizing) => GeometryPatch::TextSizing(edit::resized_text_sizing(
                             sizing,
                             Size::new(w, h),
                             authors_height,
@@ -1217,7 +1217,7 @@ impl MastikApp {
                 let pairs = locked && both_px;
                 let paired = |want: Size, drove_x: bool| {
                     if pairs {
-                        tools::paired_size(now, want, drove_x)
+                        edit::paired_size(now, want, drove_x)
                     } else {
                         want
                     }
@@ -1410,7 +1410,7 @@ impl MastikApp {
                     }
                     // Through `move_line_end`, the endpoint handle's own verb.
                     if let Some(target) = line_end_for_length(a, b, len) {
-                        let tx = tools::move_line_end(
+                        let tx = edit::move_line_end(
                             &app.session.doc,
                             &app.session.resolved,
                             id,
@@ -1494,7 +1494,7 @@ impl MastikApp {
                     &mut skew_deg,
                     // Short of a quarter turn, where the matrix collapses.
                     Scrub::whole(0.5)
-                        .range(-tools::MAX_SKEW.to_degrees()..=tools::MAX_SKEW.to_degrees()),
+                        .range(-edit::MAX_SKEW.to_degrees()..=edit::MAX_SKEW.to_degrees()),
                     |d| d.suffix("°").custom_formatter(ui::number(ANGLE_DIGITS)),
                 )
                 .on_hover_text(crate::input::keys(
@@ -1505,7 +1505,7 @@ impl MastikApp {
                     true => app.place_at(
                         id,
                         rebuilt(build::Orientation {
-                            skew: skew_deg.to_radians().clamp(-tools::MAX_SKEW, tools::MAX_SKEW),
+                            skew: skew_deg.to_radians().clamp(-edit::MAX_SKEW, edit::MAX_SKEW),
                             ..split.orientation
                         }),
                     ),
@@ -1599,13 +1599,13 @@ impl MastikApp {
     }
 
     /// Turn `id` a whole quarter about its transform origin, read from the
-    /// committed tree like `tools::rotate_node`'s world transform.
+    /// committed tree like `edit::rotate_node`'s world transform.
     fn rotate_quarter(&mut self, id: NodeId, angle: f64) {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         let Some(pivot) = mastik_core::query::pivot_world(doc, res, id) else {
             return;
         };
-        let tx = tools::rotate_node(doc, res, id, pivot, angle);
+        let tx = edit::rotate_node(doc, res, id, pivot, angle);
         self.commit_edit(tx);
     }
 }
@@ -2660,7 +2660,7 @@ mod multi_field_tests {
         build::Basis::of(w).orientation.angle.to_degrees()
     }
 
-    /// The lean the Skew field would show for one layer, in radians (the units of `tools::MAX_SKEW`).
+    /// The lean the Skew field would show for one layer, in radians (the units of `edit::MAX_SKEW`).
     fn lean(app: &MastikApp, id: NodeId) -> f64 {
         let w = app.session.resolved.world_transform(id).expect("world");
         build::Basis::of(w).orientation.skew
@@ -2787,7 +2787,7 @@ mod multi_field_tests {
         );
     }
 
-    /// The Skew field stops at `tools::MAX_SKEW`, short of the vertical where the matrix has no
+    /// The Skew field stops at `edit::MAX_SKEW`, short of the vertical where the matrix has no
     /// inverse; unclamped, 200° would silently lean 20° (`tan` has period π).
     #[test]
     fn a_skew_past_the_limit_stops_at_max_skew() {
@@ -2797,9 +2797,9 @@ mod multi_field_tests {
         app.session.commit(tx);
         for id in [a, b] {
             assert!(
-                (lean(&app, id) - crate::tools::MAX_SKEW).abs() < 1e-6,
+                (lean(&app, id) - mastik_core::edit::MAX_SKEW).abs() < 1e-6,
                 "clamped to MAX_SKEW ({}), got {}",
-                crate::tools::MAX_SKEW,
+                mastik_core::edit::MAX_SKEW,
                 lean(&app, id)
             );
         }
@@ -2808,7 +2808,7 @@ mod multi_field_tests {
         let tx = app.multi_transform_tx(MultiField::Skew, MultiEdit::Absolute(-200.0));
         app.session.commit(tx);
         assert!(
-            (lean(&app, a) + crate::tools::MAX_SKEW).abs() < 1e-6,
+            (lean(&app, a) + mastik_core::edit::MAX_SKEW).abs() < 1e-6,
             "and −200° clamps to −MAX_SKEW, got {}",
             lean(&app, a)
         );

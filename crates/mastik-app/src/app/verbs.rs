@@ -448,12 +448,12 @@ impl MastikApp {
     /// `Ctrl`+arrows. Positive is wider and taller.
     ///
     /// Held by its top-left corner. The arithmetic is the inspector's W/H fields': one
-    /// layer through [`crate::tools::resize_box_to`], several through
-    /// [`crate::tools::resize_selection`] over the world union.
+    /// layer through [`mastik_core::edit::resize_box_to`], several through
+    /// [`mastik_core::edit::resize_selection`] over the world union.
     ///
     /// A 1pt floor per axis stops the ask going negative (which would reflect the layer
     /// across its anchored edge). A proportion-locked selection
-    /// ([`crate::tools::proportions_locked`]) scales both axes, the arrow naming the
+    /// ([`mastik_core::edit::proportions_locked`]) scales both axes, the arrow naming the
     /// driver. Guides are inert.
     pub(super) fn size_step(&mut self, delta: Vec2) {
         if self.session.selection.is_empty() {
@@ -465,12 +465,12 @@ impl MastikApp {
         let want = |extent: f64, d: f64| (extent + d).max(1.0);
         // Read across the whole selection, as `canvas::keep_ratio` does.
         let locked =
-            crate::tools::proportions_locked(&self.session.doc, self.session.selection.ids());
+            mastik_core::edit::proportions_locked(&self.session.doc, self.session.selection.ids());
         // Which arrow was pressed; the keymap never sets both.
         let drove_x = delta.x != 0.0;
         let paired = |now: mastik_core::kurbo::Size, asked: mastik_core::kurbo::Size| {
             if locked {
-                crate::tools::paired_size(now, asked, drove_x)
+                mastik_core::edit::paired_size(now, asked, drove_x)
             } else {
                 asked
             }
@@ -487,7 +487,7 @@ impl MastikApp {
                     want(local.width(), delta.x),
                     want(local.height(), delta.y),
                 );
-                crate::tools::resize_box_to(
+                mastik_core::edit::resize_box_to(
                     &self.session.doc,
                     &self.session.resolved,
                     *id,
@@ -501,17 +501,17 @@ impl MastikApp {
                     want(union.height(), delta.y),
                 );
                 let size = paired(now, asked);
-                crate::tools::resize_selection(
+                mastik_core::edit::resize_selection(
                     &self.session.doc,
                     &self.session.resolved,
                     &roots,
-                    crate::tools::SelectionBox::upright(union),
+                    mastik_core::edit::SelectionBox::upright(union),
                     mastik_core::edit::Handle::BottomRight,
                     // Both from `min`: the far edge stops being "unchanged" once paired.
                     Point::new(union.min_x() + size.width, union.min_y() + size.height),
                     // Never `keep_ratio`: it takes the larger factor, so a one-axis shrink
                     // would compare against 1.0 and refuse to shrink.
-                    crate::tools::Resize::geometry(false, false),
+                    mastik_core::edit::Resize::geometry(false, false),
                 )
             }
         };
@@ -1313,7 +1313,7 @@ mod size_step_tests {
         assert_eq!(flat.min_y(), 20.0, "anchored at the top edge it started on");
     }
 
-    /// A rotated shape grows along its own axes: `tools::resize_box_to` works on the
+    /// A rotated shape grows along its own axes: `edit::resize_box_to` works on the
     /// local box, so a world-union resize would diverge on the world box.
     #[test]
     fn a_rotated_layer_grows_along_its_own_axes() {
@@ -1471,7 +1471,7 @@ mod size_step_tests {
 
     /// A set is locked when every member is, and then the keyboard pairs the union
     /// (100 × 60, aspect 0.6); a mixed set does not. flip: `any` for `all` in
-    /// `tools::proportions_locked` → fails at the mixed-set height assertion
+    /// `edit::proportions_locked` → fails at the mixed-set height assertion
     #[test]
     fn a_set_pairs_only_when_every_member_is_locked() {
         let ctx = crate::theme::test_context();

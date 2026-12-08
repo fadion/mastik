@@ -464,7 +464,7 @@ pub enum Item {
     /// row dim on every open.
     DeletePoints,
     /// Cut the path at the selected anchors, leaving two ends on each
-    /// (`tools::split_at_points`) — the opposite of [`Self::Join`].
+    /// (`edit::split_at_points`) — the opposite of [`Self::Join`].
     SplitAtPoint,
     /// *Make corner* / *Make smooth* over the point selection (`context-menus.md` §6.5).
     ///
@@ -473,10 +473,10 @@ pub enum Item {
     SetSmooth(bool),
     ReverseSubpaths,
     /// Fuse the two selected open ends — close one run, or splice two into one
-    /// (`tools::join_ends`).
+    /// (`edit::join_ends`).
     ///
     /// The subject is the point selection rather than the pointer; it shares
-    /// `tools::join_runs` with the pen so both orient a splice the same way.
+    /// `edit::join_runs` with the pen so both orient a splice the same way.
     Join,
 
     // --- app verbs: no context menu builds these ----------------------------

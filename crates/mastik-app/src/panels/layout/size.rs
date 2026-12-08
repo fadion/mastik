@@ -422,10 +422,10 @@ impl MastikApp {
             // The picked axis only: the stored size takes `length` on it and keeps
             // its own on the other, so a stretched height does not outlive the stretch.
             (SizeMode::Px, k)
-                if crate::tools::resizable_size(k).is_some()
+                if mastik_core::edit::resizable_size(k).is_some()
                     && !matches!(k, NodeKind::Text { .. }) =>
             {
-                let stored = crate::tools::resizable_size(k).unwrap_or_default();
+                let stored = mastik_core::edit::resizable_size(k).unwrap_or_default();
                 let size = if horizontal {
                     Size::new(length, stored.height)
                 } else {
@@ -516,7 +516,7 @@ pub(super) fn specified_along(
         // A text's `auto` is its content's, which only the layout knows.
         Dimension::Auto => match kind {
             NodeKind::Text { .. } => drawn,
-            k => crate::tools::resizable_size(k)
+            k => mastik_core::edit::resizable_size(k)
                 .map(|s| if horizontal { s.width } else { s.height })
                 .or(drawn),
         },

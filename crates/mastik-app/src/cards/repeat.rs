@@ -932,7 +932,7 @@ pub(crate) mod tests {
             "the original stays first in the layers"
         );
         let next = kids[kids.len() - 2];
-        let turn = crate::tools::turn_about(Point::new(320.0, 200.0), 30f64.to_radians());
+        let turn = mastik_core::edit::turn_about(Point::new(320.0, 200.0), 30f64.to_radians());
         assert!(
             near(world(&app, next), turn * was),
             "the next copy turned 30°"
