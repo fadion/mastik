@@ -202,7 +202,7 @@ impl crate::prefs::ContrastPrefs {
                 _ => Level::Aa,
             },
             non_text: self.non_text,
-            default_ground: Some(crate::session::theme_canvas()),
+            default_ground: Some(crate::theme::color::canvas_document()),
         }
     }
 

@@ -370,6 +370,12 @@ pub fn dark_ground() -> Color32 {
     DARK.canvas
 }
 
+/// The theme's canvas colour as a document colour, opaque.
+pub fn canvas_document() -> mastik_core::peniko::Color {
+    let c = canvas();
+    mastik_core::peniko::Color::from_rgb8(c.r(), c.g(), c.b())
+}
+
 /// The editor's save dot, red while the document differs from its file
 /// (§15 D962). [`danger`]'s value under its own name: a dirty document is
 /// not a click that destroys something, and the two must be free to part.

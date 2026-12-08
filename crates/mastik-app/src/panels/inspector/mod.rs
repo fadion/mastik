@@ -10224,7 +10224,9 @@ mod colour_panel_tests {
         let mut app = canvas_app(&ctx);
         crate::theme::apply(&ctx, crate::theme::color::Theme::Light);
         let ground = |app: &MastikApp| app.session.preview_ground().to_rgba8().to_u8_array();
-        let default = crate::session::theme_canvas().to_rgba8().to_u8_array();
+        let default = crate::theme::color::canvas_document()
+            .to_rgba8()
+            .to_u8_array();
         assert_ne!(
             mastik_core::DEFAULT_CANVAS_BACKGROUND
                 .to_rgba8()

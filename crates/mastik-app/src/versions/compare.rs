@@ -1903,7 +1903,7 @@ fn paint_version(
     (camera, px, page, rect): (&crate::view::Camera, (u32, u32), NodeId, egui::Rect),
 ) {
     let Some((doc, res)) = doc.filter(|(d, _)| d.is_page(page)) else {
-        let ground = crate::ui::color_to_egui(crate::session::theme_canvas());
+        let ground = crate::ui::color_to_egui(crate::theme::color::canvas_document());
         painter.rect_filled(painter.clip_rect(), 0.0, ground);
         return;
     };

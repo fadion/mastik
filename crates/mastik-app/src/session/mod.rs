@@ -538,7 +538,7 @@ impl EditorSession {
     pub fn preview_ground(&self) -> Color {
         match self.overrides.ground(self.page) {
             Some(Some(c)) => c,
-            Some(None) => theme_canvas(),
+            Some(None) => crate::theme::color::canvas_document(),
             None => page_ground(&self.doc, self.page),
         }
     }
@@ -690,13 +690,8 @@ impl EditorSession {
 /// The ground `page` is drawn on in the app: its own colour, or the theme's
 /// canvas for a page with none.
 pub fn page_ground(doc: &Document, page: NodeId) -> Color {
-    doc.own_ground(page).unwrap_or_else(theme_canvas)
-}
-
-/// The theme's canvas colour as a document colour, opaque.
-pub fn theme_canvas() -> Color {
-    let c = crate::theme::color::canvas();
-    Color::from_rgb8(c.r(), c.g(), c.b())
+    doc.own_ground(page)
+        .unwrap_or_else(crate::theme::color::canvas_document)
 }
 
 #[cfg(test)]

@@ -1115,7 +1115,7 @@ impl MastikApp {
             Ground::Light => rgb_of(color::light_ground()),
             Ground::Dark => rgb_of(color::dark_ground()),
             _ => {
-                let c = page.map_or_else(crate::session::theme_canvas, |p| {
+                let c = page.map_or_else(crate::theme::color::canvas_document, |p| {
                     crate::session::page_ground(&self.session.doc, p)
                 });
                 rgb_of(ui::color_to_egui(c))
