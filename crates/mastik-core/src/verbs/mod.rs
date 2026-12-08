@@ -258,6 +258,9 @@ pub struct Verb {
     pub name: &'static str,
     pub doc: &'static str,
     pub params: &'static [Param],
+    /// Whether its `node` or `nodes` is only read from, so a list's copy may be
+    /// named: a style or a component made from its look, a push of its overrides.
+    reads_only: bool,
     run: fn(&mut Ctx<'_>, &Args<'_>) -> Result<Done, VerbError>,
 }
 
@@ -430,19 +433,16 @@ pub fn call(ctx: &mut Ctx<'_>, name: &str, args: &Value) -> Result<Done, VerbErr
     (verb.run)(ctx, &args)
 }
 
-/// The verbs whose `node` or `nodes` is only read from, so a list's copy may be
-/// named: a style or a component made from its look, a push of its overrides.
-const READS_ITS_NODE: &[&str] = &["add_style", "duplicate_as_component", "push_to_main"];
-
 /// Refuse a write that names a layer of a list's copy as its `node`, `nodes` or
 /// `parent`: the copies are made again from the template whenever the list
-/// regenerates, so the edit would land and then be lost without a word.
+/// regenerates, so the edit would land and then be lost without a word. A verb
+/// that [`Verb::reads_only`] its node is let through.
 fn refuse_list_copies(
     doc: &Document,
     verb: &'static Verb,
     args: &Args<'_>,
 ) -> Result<(), VerbError> {
-    if READS_ITS_NODE.contains(&verb.name) {
+    if verb.reads_only {
         return Ok(());
     }
     for p in verb.params {
@@ -548,6 +548,7 @@ pub static VERBS: &[Verb] = &[
             opt("y", ParamKind::Number, "its box's top in the parent"),
             opt("name", TEXT, "its name"),
         ],
+        reads_only: false,
         run: structure::create_node,
     },
     Verb {
@@ -582,12 +583,14 @@ pub static VERBS: &[Verb] = &[
             ),
             opt("name", TEXT, "its name"),
         ],
+        reads_only: false,
         run: structure::create_text,
     },
     Verb {
         name: "delete_node",
         doc: "Delete layers, with their frames' guides; instances of a deleted main are detached",
         params: &[req("nodes", NODES, "the layers to delete")],
+        reads_only: false,
         run: structure::delete_node,
     },
     Verb {
@@ -606,6 +609,7 @@ pub static VERBS: &[Verb] = &[
                 "how far down to move the copies, 0 unless given",
             ),
         ],
+        reads_only: false,
         run: structure::duplicate,
     },
     Verb {
@@ -630,6 +634,7 @@ pub static VERBS: &[Verb] = &[
             ),
             opt("y", ParamKind::Number, "the root's box's top in the parent"),
         ],
+        reads_only: false,
         run: structure::insert_subtree,
     },
     Verb {
@@ -655,6 +660,7 @@ pub static VERBS: &[Verb] = &[
                 "the group's place among the parent's children, 0 the bottom; on top unless given",
             ),
         ],
+        reads_only: false,
         run: structure::import_svg,
     },
     Verb {
@@ -669,6 +675,7 @@ pub static VERBS: &[Verb] = &[
                 "its place there, 0 the bottom; on top unless given",
             ),
         ],
+        reads_only: false,
         run: structure::reparent,
     },
     Verb {
@@ -678,6 +685,7 @@ pub static VERBS: &[Verb] = &[
             req("node", NODE, "the layer to move"),
             req("index", INDEX, "its new place"),
         ],
+        reads_only: false,
         run: structure::reorder,
     },
     Verb {
@@ -687,24 +695,28 @@ pub static VERBS: &[Verb] = &[
             req("nodes", NODES, "the layers to restack"),
             req("move", ParamKind::Choice(MOVES), "where they go"),
         ],
+        reads_only: false,
         run: structure::arrange,
     },
     Verb {
         name: "group",
         doc: "Group layers; answers the new group",
         params: &[req("nodes", NODES, "the layers to group")],
+        reads_only: false,
         run: structure::group,
     },
     Verb {
         name: "frame",
         doc: "Wrap layers in a new frame sized to them, with no fill and no clip; answers the frame",
         params: &[req("nodes", NODES, "the layers to frame; one is enough")],
+        reads_only: false,
         run: structure::frame,
     },
     Verb {
         name: "ungroup",
         doc: "Lift each group's or boolean's children into its parent, where they are drawn",
         params: &[req("nodes", NODES, "the groups to ungroup")],
+        reads_only: false,
         run: structure::ungroup,
     },
     Verb {
@@ -714,12 +726,14 @@ pub static VERBS: &[Verb] = &[
             req("nodes", NODES, "the shapes, bottom first"),
             req("op", ParamKind::Choice(BOOL_OPS), "how they combine"),
         ],
+        reads_only: false,
         run: boolean::boolean,
     },
     Verb {
         name: "flatten",
         doc: "Bake layers into one path as drawn; answers the new path",
         params: &[req("nodes", NODES, "the layers to flatten")],
+        reads_only: false,
         run: boolean::flatten,
     },
     Verb {
@@ -730,6 +744,7 @@ pub static VERBS: &[Verb] = &[
             NODE,
             "a rectangle, ellipse, polygon, star, line or path",
         )],
+        reads_only: false,
         run: boolean::outline_shape,
     },
     Verb {
@@ -740,18 +755,21 @@ pub static VERBS: &[Verb] = &[
             NODE,
             "a shape, path or boolean with a visible stroke",
         )],
+        reads_only: false,
         run: boolean::outline_stroke,
     },
     Verb {
         name: "outline_text",
         doc: "Replace a text layer with the path its glyphs trace; the text is gone. Answers the path",
         params: &[req("node", NODE, "the text layer")],
+        reads_only: false,
         run: boolean::outline_text,
     },
     Verb {
         name: "divide",
         doc: "Cut overlapping shapes, and any lines across them, into one path per face, in a new group; answers the group",
         params: &[req("nodes", NODES, "the shapes and lines to cut")],
+        reads_only: false,
         run: boolean::divide,
     },
     Verb {
@@ -789,6 +807,7 @@ pub static VERBS: &[Verb] = &[
                 "turn each step with the spine's direction; false unless given",
             ),
         ],
+        reads_only: false,
         run: boolean::blend_shapes,
     },
     Verb {
@@ -842,12 +861,14 @@ pub static VERBS: &[Verb] = &[
             opt("bake", BOOL, "bake into paths instead"),
             opt("keep_path", BOOL, "bake: keep the path, hidden"),
         ],
+        reads_only: false,
         run: boolean::apply_brush,
     },
     Verb {
         name: "bake_brush",
         doc: "Bake each layer's live brush into plain paths in a group in its place, as apply_brush with bake would; answers the groups",
         params: &[req("nodes", NODES, "layers drawn with a live brush")],
+        reads_only: false,
         run: boolean::bake_brush,
     },
     Verb {
@@ -908,12 +929,14 @@ pub static VERBS: &[Verb] = &[
                 "false draws the path's strokes instead; true unless given",
             ),
         ],
+        reads_only: false,
         run: boolean::set_brush,
     },
     Verb {
         name: "remove_brush",
         doc: "Drop each layer's live brush, so its own strokes draw again",
         params: &[req("nodes", NODES, "layers drawn with a live brush")],
+        reads_only: false,
         run: boolean::remove_brush,
     },
     Verb {
@@ -948,6 +971,7 @@ pub static VERBS: &[Verb] = &[
                 "where the box's corners go, [[x, y] × 4] in world space, top-left first and clockwise; in place of `preset`",
             ),
         ],
+        reads_only: false,
         run: boolean::warp,
     },
     Verb {
@@ -957,6 +981,7 @@ pub static VERBS: &[Verb] = &[
             req("node", NODE, "the path kept, with its paint and name"),
             req("other", NODE, "the path joined into it"),
         ],
+        reads_only: false,
         run: boolean::join_paths,
     },
     Verb {
@@ -997,6 +1022,7 @@ pub static VERBS: &[Verb] = &[
                 "make the one layer a component first, its copies instances",
             ),
         ],
+        reads_only: false,
         run: structure::repeat,
     },
     Verb {
@@ -1006,6 +1032,7 @@ pub static VERBS: &[Verb] = &[
             req("nodes", NODES, "two or more layers"),
             req("edge", ParamKind::Choice(EDGES), "which edge or centre"),
         ],
+        reads_only: false,
         run: structure::align,
     },
     Verb {
@@ -1015,18 +1042,21 @@ pub static VERBS: &[Verb] = &[
             req("nodes", NODES, "three or more layers"),
             req("axis", ParamKind::Choice(AXES), "across or down"),
         ],
+        reads_only: false,
         run: structure::distribute,
     },
     Verb {
         name: "tidy_up",
         doc: "Lay layers out as the grid they roughly sit in, on even gaps",
         params: &[req("nodes", NODES, "two or more layers")],
+        reads_only: false,
         run: structure::tidy_up,
     },
     Verb {
         name: "slice",
         doc: "Add a slice fitted to layers' bounds, exporting PNG at 1×, just above the topmost; answers the slice",
         params: &[req("nodes", NODES, "the layers to slice round")],
+        reads_only: false,
         run: structure::slice,
     },
     // --- components -----------------------------------------------------------
@@ -1038,6 +1068,7 @@ pub static VERBS: &[Verb] = &[
             NODES,
             "one frame or group, or the layers to wrap",
         )],
+        reads_only: false,
         run: component::make_component,
     },
     Verb {
@@ -1058,12 +1089,14 @@ pub static VERBS: &[Verb] = &[
             ),
             opt("index", INDEX, "its place, 0 the bottom"),
         ],
+        reads_only: false,
         run: component::create_instance,
     },
     Verb {
         name: "detach_instance",
         doc: "Turn the instances layers sit in into ordinary layers that keep their look",
         params: &[req("nodes", NODES, "instances, or layers inside them")],
+        reads_only: false,
         run: component::detach_instance,
     },
     Verb {
@@ -1073,6 +1106,7 @@ pub static VERBS: &[Verb] = &[
             req("node", NODE, "the instance, or a nested copy inside one"),
             req("main", NODE, "the main to show, of the same kind"),
         ],
+        reads_only: false,
         run: component::swap_instance,
     },
     Verb {
@@ -1083,6 +1117,7 @@ pub static VERBS: &[Verb] = &[
             NODES,
             "the mains, sharing a parent and in no set",
         )],
+        reads_only: false,
         run: component::combine_as_variants,
     },
     Verb {
@@ -1093,6 +1128,7 @@ pub static VERBS: &[Verb] = &[
             req("property", TEXT, "the variant property, by name"),
             req("value", TEXT, "its value to show"),
         ],
+        reads_only: false,
         run: component::switch_variant,
     },
     Verb {
@@ -1116,6 +1152,7 @@ pub static VERBS: &[Verb] = &[
                 "a new property's name; named for the layer unless given",
             ),
         ],
+        reads_only: false,
         run: component::define_property,
     },
     Verb {
@@ -1130,6 +1167,7 @@ pub static VERBS: &[Verb] = &[
                 "true or false, a text, or a main's id, as the property's kind takes",
             ),
         ],
+        reads_only: false,
         run: component::set_instance_property,
     },
     Verb {
@@ -1143,6 +1181,7 @@ pub static VERBS: &[Verb] = &[
                 "everything (`all`, unless given), the fields alone, removed children restored, or the order",
             ),
         ],
+        reads_only: false,
         run: component::reset_overrides,
     },
     Verb {
@@ -1156,6 +1195,7 @@ pub static VERBS: &[Verb] = &[
                 "properties, fields, local layers and order (`all`, unless given), or one of them, or the main's layers this instance removed",
             ),
         ],
+        reads_only: true,
         run: component::push_to_main,
     },
     Verb {
@@ -1166,6 +1206,7 @@ pub static VERBS: &[Verb] = &[
             NODE,
             "the set, copying its last variant, or the variant to copy",
         )],
+        reads_only: false,
         run: component::add_variant,
     },
     Verb {
@@ -1176,6 +1217,7 @@ pub static VERBS: &[Verb] = &[
             req("property", TEXT, "the variant property, by name"),
             req("value", TEXT, "one of the property's values"),
         ],
+        reads_only: false,
         run: component::set_variant_value,
     },
     Verb {
@@ -1186,6 +1228,7 @@ pub static VERBS: &[Verb] = &[
             req("property", TEXT, "the variant property, by name"),
             req("name", TEXT, "its new name"),
         ],
+        reads_only: false,
         run: component::rename_variant_property,
     },
     Verb {
@@ -1197,6 +1240,7 @@ pub static VERBS: &[Verb] = &[
             req("value", TEXT, "the value, by name"),
             req("name", TEXT, "its new name"),
         ],
+        reads_only: false,
         run: component::rename_variant_value,
     },
     Verb {
@@ -1211,6 +1255,7 @@ pub static VERBS: &[Verb] = &[
             ),
             opt("value", TEXT, "its one value; `Default` unless given"),
         ],
+        reads_only: false,
         run: component::add_variant_property,
     },
     Verb {
@@ -1225,6 +1270,7 @@ pub static VERBS: &[Verb] = &[
                 "its name; the first free `Value N` unless given",
             ),
         ],
+        reads_only: false,
         run: component::add_variant_value,
     },
     Verb {
@@ -1234,6 +1280,7 @@ pub static VERBS: &[Verb] = &[
             req("node", NODE, "the set, or one of its variants"),
             req("property", TEXT, "the variant property, by name"),
         ],
+        reads_only: false,
         run: component::delete_variant_property,
     },
     Verb {
@@ -1245,6 +1292,7 @@ pub static VERBS: &[Verb] = &[
             req("value", TEXT, "the value, by name"),
             req("index", INDEX, "its new place, counted from 0"),
         ],
+        reads_only: false,
         run: component::move_variant_value,
     },
     Verb {
@@ -1255,6 +1303,7 @@ pub static VERBS: &[Verb] = &[
             req("property", TEXT, "the variant property, by name"),
             req("value", TEXT, "the value, by name"),
         ],
+        reads_only: false,
         run: component::delete_variant_value,
     },
     Verb {
@@ -1270,6 +1319,7 @@ pub static VERBS: &[Verb] = &[
                 "the state it stands for; absent unties it",
             ),
         ],
+        reads_only: false,
         run: component::tie_state,
     },
     Verb {
@@ -1279,6 +1329,7 @@ pub static VERBS: &[Verb] = &[
             req("node", NODE, "the instance nested inside a main"),
             req("shown", BOOL, "whether its properties show"),
         ],
+        reads_only: false,
         run: component::show_nested_properties,
     },
     Verb {
@@ -1299,6 +1350,7 @@ pub static VERBS: &[Verb] = &[
                 "a swap property's preferred mains, offered first, in order",
             ),
         ],
+        reads_only: false,
         run: component::edit_property,
     },
     Verb {
@@ -1308,6 +1360,7 @@ pub static VERBS: &[Verb] = &[
             req("node", NODE, "the main or set owning it, or a variant"),
             req("property", TEXT, "the property, by name"),
         ],
+        reads_only: false,
         run: component::delete_property,
     },
     Verb {
@@ -1326,6 +1379,7 @@ pub static VERBS: &[Verb] = &[
                 "how far down to move the copy, 0 unless given",
             ),
         ],
+        reads_only: true,
         run: component::duplicate_as_component,
     },
     // --- variables and modes ----------------------------------------------------
@@ -1350,6 +1404,7 @@ pub static VERBS: &[Verb] = &[
                 "its collection; the first unless given",
             ),
         ],
+        reads_only: false,
         run: variable::add_variable,
     },
     Verb {
@@ -1374,12 +1429,14 @@ pub static VERBS: &[Verb] = &[
                 "whether that step is the colour itself; true unless given",
             ),
         ],
+        reads_only: false,
         run: variable::generate_scale,
     },
     Verb {
         name: "remove_variable",
         doc: "Remove a variable; its users keep the value they drew, and aliases of it resolve",
         params: &[req("variable", ParamKind::Id("variable"), "the variable")],
+        reads_only: false,
         run: variable::remove_variable,
     },
     Verb {
@@ -1389,6 +1446,7 @@ pub static VERBS: &[Verb] = &[
             req("variable", ParamKind::Id("variable"), "the variable"),
             req("name", TEXT, "its new name, `/` between groups"),
         ],
+        reads_only: false,
         run: variable::rename_variable,
     },
     Verb {
@@ -1407,6 +1465,7 @@ pub static VERBS: &[Verb] = &[
                 "the value, `{ \"alias\": <variable id> }`, or a boolean's opposite `{ \"not\": <variable id> }`",
             ),
         ],
+        reads_only: false,
         run: variable::set_variable_value,
     },
     Verb {
@@ -1424,12 +1483,14 @@ pub static VERBS: &[Verb] = &[
                 "the collection; the first unless given",
             ),
         ],
+        reads_only: false,
         run: variable::add_mode,
     },
     Verb {
         name: "remove_mode",
         doc: "Remove a mode; frames that picked it inherit their collection's again",
         params: &[req("mode", ParamKind::Id("mode"), "the mode")],
+        reads_only: false,
         run: variable::remove_mode,
     },
     Verb {
@@ -1439,6 +1500,7 @@ pub static VERBS: &[Verb] = &[
             req("mode", ParamKind::Id("mode"), "the mode"),
             req("name", TEXT, "its new name, unique in its collection"),
         ],
+        reads_only: false,
         run: variable::rename_mode,
     },
     Verb {
@@ -1453,6 +1515,7 @@ pub static VERBS: &[Verb] = &[
                 "the collection; the mode's, else the first",
             ),
         ],
+        reads_only: false,
         run: variable::set_frame_mode,
     },
     Verb {
@@ -1462,6 +1525,7 @@ pub static VERBS: &[Verb] = &[
             req("mode", ParamKind::Id("mode"), "the mode"),
             req("index", INDEX, "its new place, counted from 0"),
         ],
+        reads_only: false,
         run: variable::move_mode,
     },
     Verb {
@@ -1472,6 +1536,7 @@ pub static VERBS: &[Verb] = &[
             TEXT,
             "its name; the first free `Collection N` unless given",
         )],
+        reads_only: false,
         run: variable::add_collection,
     },
     Verb {
@@ -1481,6 +1546,7 @@ pub static VERBS: &[Verb] = &[
             req("collection", ParamKind::Id("collection"), "the collection"),
             req("name", TEXT, "its new name, unique among the collections"),
         ],
+        reads_only: false,
         run: variable::rename_collection,
     },
     Verb {
@@ -1494,6 +1560,7 @@ pub static VERBS: &[Verb] = &[
                 "the copy's name; `<name> copy`, numbered if taken, unless given",
             ),
         ],
+        reads_only: false,
         run: variable::duplicate_collection,
     },
     Verb {
@@ -1504,6 +1571,7 @@ pub static VERBS: &[Verb] = &[
             ParamKind::Id("collection"),
             "the collection",
         )],
+        reads_only: false,
         run: variable::delete_collection,
     },
     Verb {
@@ -1513,6 +1581,7 @@ pub static VERBS: &[Verb] = &[
             req("collection", ParamKind::Id("collection"), "the collection"),
             req("on", BOOL, "whether its modes are picked by width"),
         ],
+        reads_only: false,
         run: variable::set_by_width,
     },
     Verb {
@@ -1526,6 +1595,7 @@ pub static VERBS: &[Verb] = &[
             ),
             req("width", ParamKind::Number, "its minimum width in px"),
         ],
+        reads_only: false,
         run: variable::set_breakpoint,
     },
     Verb {
@@ -1544,6 +1614,7 @@ pub static VERBS: &[Verb] = &[
                 "the collection; the first unless given",
             ),
         ],
+        reads_only: false,
         run: variable::set_width_query,
     },
     Verb {
@@ -1557,6 +1628,7 @@ pub static VERBS: &[Verb] = &[
                 "the fields, by name, of the variable's kind; absent for every field",
             ),
         ],
+        reads_only: false,
         run: variable::set_scope,
     },
     Verb {
@@ -1575,6 +1647,7 @@ pub static VERBS: &[Verb] = &[
                 "the variable, of the field's kind; absent detaches",
             ),
         ],
+        reads_only: false,
         run: variable::bind_variable,
     },
     // --- styles -----------------------------------------------------------------
@@ -1604,12 +1677,14 @@ pub static VERBS: &[Verb] = &[
             ),
             opt("nodes", NODES, "layers to apply it to"),
         ],
+        reads_only: true,
         run: style::add_style,
     },
     Verb {
         name: "remove_style",
         doc: "Remove a style; its users keep the look they drew",
         params: &[req("style", ParamKind::Id("style"), "the style")],
+        reads_only: false,
         run: style::remove_style,
     },
     Verb {
@@ -1619,6 +1694,7 @@ pub static VERBS: &[Verb] = &[
             req("style", ParamKind::Id("style"), "the style"),
             req("name", TEXT, "its new name, unique among its slot's"),
         ],
+        reads_only: false,
         run: style::rename_style,
     },
     Verb {
@@ -1632,6 +1708,7 @@ pub static VERBS: &[Verb] = &[
                 "its new value, of its own slot",
             ),
         ],
+        reads_only: false,
         run: style::set_style_value,
     },
     Verb {
@@ -1650,6 +1727,7 @@ pub static VERBS: &[Verb] = &[
                 "the slot to detach; the style's when it is given",
             ),
         ],
+        reads_only: false,
         run: style::apply_style,
     },
     // --- scripts ----------------------------------------------------------------
@@ -1660,6 +1738,7 @@ pub static VERBS: &[Verb] = &[
             req("name", TEXT, "its name in the script list"),
             req("source", TEXT, "its Luau source"),
         ],
+        reads_only: false,
         run: script::add_script,
     },
     Verb {
@@ -1670,12 +1749,14 @@ pub static VERBS: &[Verb] = &[
             opt("name", TEXT, "its new name"),
             opt("source", TEXT, "its new Luau source, whole"),
         ],
+        reads_only: false,
         run: script::set_script,
     },
     Verb {
         name: "remove_script",
         doc: "Remove a stored script from the document",
         params: &[req("script", ParamKind::Id("script"), "the script")],
+        reads_only: false,
         run: script::remove_script,
     },
     // --- pages ----------------------------------------------------------------
@@ -1694,18 +1775,21 @@ pub static VERBS: &[Verb] = &[
                 "its place in the page order, 0 the first; last unless given",
             ),
         ],
+        reads_only: false,
         run: page::add_page,
     },
     Verb {
         name: "duplicate_page",
         doc: "Copy a page below it, with its layers and guides; answers the copy",
         params: &[req("page", NODE, "the page")],
+        reads_only: false,
         run: page::duplicate_page,
     },
     Verb {
         name: "delete_page",
         doc: "Delete a page with its layers and guides; instances of a main on it are detached",
         params: &[req("page", NODE, "the page")],
+        reads_only: false,
         run: page::delete_page,
     },
     Verb {
@@ -1715,12 +1799,14 @@ pub static VERBS: &[Verb] = &[
             req("page", NODE, "the page"),
             req("index", INDEX, "its new place"),
         ],
+        reads_only: false,
         run: page::move_page,
     },
     Verb {
         name: "set_page_draft",
         doc: "Mark a page as a draft, left out of publishing, export all and present, or not",
         params: &[req("page", NODE, "the page"), req("draft", BOOL, "a draft")],
+        reads_only: false,
         run: page::set_page_draft,
     },
     Verb {
@@ -1734,6 +1820,7 @@ pub static VERBS: &[Verb] = &[
                 "the colour, opaque; the viewer's default unless given",
             ),
         ],
+        reads_only: false,
         run: page::set_canvas_colour,
     },
     Verb {
@@ -1747,6 +1834,7 @@ pub static VERBS: &[Verb] = &[
                 "every flow; one without an `id` is new",
             ),
         ],
+        reads_only: false,
         run: page::set_flows,
     },
     Verb {
@@ -1756,6 +1844,7 @@ pub static VERBS: &[Verb] = &[
             req("page", NODE, "the page"),
             req("play", ParamKind::Model("PagePlay"), "the settings"),
         ],
+        reads_only: false,
         run: page::set_page_play,
     },
     Verb {
@@ -1766,6 +1855,7 @@ pub static VERBS: &[Verb] = &[
             ParamKind::Model("PlayExport"),
             "every setting; a flow is named by its page and its id as the page's `flows` read",
         )],
+        reads_only: false,
         run: page::set_play_export,
     },
     Verb {
@@ -1783,6 +1873,7 @@ pub static VERBS: &[Verb] = &[
                 "every guide it keeps; an empty list removes them all",
             ),
         ],
+        reads_only: false,
         run: page::set_guides,
     },
     // --- placement and geometry -------------------------------------------
@@ -1797,6 +1888,7 @@ pub static VERBS: &[Verb] = &[
                 "the six coefficients",
             ),
         ],
+        reads_only: false,
         run: layer::set_transform,
     },
     Verb {
@@ -1810,6 +1902,7 @@ pub static VERBS: &[Verb] = &[
                 "the point; absent clears it",
             ),
         ],
+        reads_only: false,
         run: layer::set_pivot,
     },
     Verb {
@@ -1819,6 +1912,7 @@ pub static VERBS: &[Verb] = &[
             req("node", NODE, "the layer"),
             req("geometry", ParamKind::Model("GeometryPatch"), "the change"),
         ],
+        reads_only: false,
         run: layer::set_geometry,
     },
     Verb {
@@ -1868,6 +1962,7 @@ pub static VERBS: &[Verb] = &[
                 "how far the corner at the point is rounded; 0 for sharp",
             ),
         ],
+        reads_only: false,
         run: layer::set_point,
     },
     Verb {
@@ -1878,6 +1973,7 @@ pub static VERBS: &[Verb] = &[
             req("width", ParamKind::Number, "its width"),
             req("height", ParamKind::Number, "its height"),
         ],
+        reads_only: false,
         run: layer::set_size,
     },
     Verb {
@@ -1888,6 +1984,7 @@ pub static VERBS: &[Verb] = &[
             NODES,
             "the layers, groups and frames taken whole",
         )],
+        reads_only: false,
         run: layer::pixel_fit,
     },
     // --- layer state --------------------------------------------------------
@@ -1898,6 +1995,7 @@ pub static VERBS: &[Verb] = &[
             req("node", NODE, "the layer or page"),
             req("name", TEXT, "its new name"),
         ],
+        reads_only: false,
         run: layer::set_name,
     },
     Verb {
@@ -1907,6 +2005,7 @@ pub static VERBS: &[Verb] = &[
             req("nodes", NODES, "the layers"),
             req("visible", BOOL, "shown"),
         ],
+        reads_only: false,
         run: layer::set_visible,
     },
     Verb {
@@ -1916,6 +2015,7 @@ pub static VERBS: &[Verb] = &[
             req("nodes", NODES, "the layers"),
             req("locked", BOOL, "locked"),
         ],
+        reads_only: false,
         run: layer::set_locked,
     },
     Verb {
@@ -1925,6 +2025,7 @@ pub static VERBS: &[Verb] = &[
             req("nodes", NODES, "the layers"),
             req("opacity", ParamKind::Number, "0 to 1"),
         ],
+        reads_only: false,
         run: layer::set_opacity,
     },
     Verb {
@@ -1938,6 +2039,7 @@ pub static VERBS: &[Verb] = &[
             ),
             req("blend", ParamKind::Choice(BLENDS), "the mode"),
         ],
+        reads_only: false,
         run: layer::set_blend,
     },
     Verb {
@@ -1947,6 +2049,7 @@ pub static VERBS: &[Verb] = &[
             req("nodes", NODES, "the frames"),
             req("clip", BOOL, "clipped"),
         ],
+        reads_only: false,
         run: layer::set_clip,
     },
     Verb {
@@ -1966,6 +2069,7 @@ pub static VERBS: &[Verb] = &[
                 "keep what lies outside the mask instead of inside; kept unless given",
             ),
         ],
+        reads_only: false,
         run: layer::set_mask,
     },
     Verb {
@@ -1979,6 +2083,7 @@ pub static VERBS: &[Verb] = &[
                 "its tag; absent for Automatic",
             ),
         ],
+        reads_only: false,
         run: layer::set_element,
     },
     Verb {
@@ -1992,6 +2097,7 @@ pub static VERBS: &[Verb] = &[
                 "an https:// or http:// address, a mailto: or tel: link, a /path or a #id",
             ),
         ],
+        reads_only: false,
         run: layer::set_link,
     },
     Verb {
@@ -2001,6 +2107,7 @@ pub static VERBS: &[Verb] = &[
             req("node", NODE, "the layer"),
             req("text", TEXT, "the annotation, lines and all"),
         ],
+        reads_only: false,
         run: layer::set_note,
     },
     Verb {
@@ -2012,6 +2119,7 @@ pub static VERBS: &[Verb] = &[
             opt("variable", ParamKind::Id("variable"), "a variable"),
             req("text", TEXT, "the description"),
         ],
+        reads_only: false,
         run: layer::set_description,
     },
     Verb {
@@ -2025,18 +2133,21 @@ pub static VERBS: &[Verb] = &[
                 "an http or https address; a bare host takes https://",
             ),
         ],
+        reads_only: false,
         run: layer::set_doc_link,
     },
     Verb {
         name: "convert_container",
         doc: "Turn a group into a frame of its own box, or a frame into a group keeping its look; answers what it became",
         params: &[req("node", NODE, "the group or frame")],
+        reads_only: false,
         run: layer::convert_container,
     },
     Verb {
         name: "fit_to_content",
         doc: "Resize a frame without a layout to the box of what is inside it, everything inside staying where it is drawn",
         params: &[req("node", NODE, "the frame")],
+        reads_only: false,
         run: layer::fit_to_content,
     },
     Verb {
@@ -2050,6 +2161,7 @@ pub static VERBS: &[Verb] = &[
                 "the family set instead, a name `list_fonts` answers",
             ),
         ],
+        reads_only: false,
         run: layer::replace_font,
     },
     // --- text ---------------------------------------------------------------
@@ -2060,6 +2172,7 @@ pub static VERBS: &[Verb] = &[
             req("node", NODE, "the text layer"),
             req("text", TEXT, "the new text"),
         ],
+        reads_only: false,
         run: text::set_text,
     },
     Verb {
@@ -2099,6 +2212,7 @@ pub static VERBS: &[Verb] = &[
                 "also override text inside instances; false unless given",
             ),
         ],
+        reads_only: false,
         run: text::replace_text,
     },
     Verb {
@@ -2117,6 +2231,7 @@ pub static VERBS: &[Verb] = &[
                 "the runs over it, counted in one text's characters",
             ),
         ],
+        reads_only: false,
         run: text::set_text_style,
     },
     Verb {
@@ -2130,6 +2245,7 @@ pub static VERBS: &[Verb] = &[
                 "the runs, counted in its characters",
             ),
         ],
+        reads_only: false,
         run: text::set_text_spans,
     },
     Verb {
@@ -2139,6 +2255,7 @@ pub static VERBS: &[Verb] = &[
             req("nodes", NODES, "the text layers"),
             req("paragraph", ParamKind::Model("ParagraphStyle"), "the style"),
         ],
+        reads_only: false,
         run: text::set_paragraph_style,
     },
     Verb {
@@ -2148,6 +2265,7 @@ pub static VERBS: &[Verb] = &[
             req("nodes", NODES, "the text layers"),
             req("block", ParamKind::Model("BlockStyle"), "the style"),
         ],
+        reads_only: false,
         run: text::set_block_style,
     },
     Verb {
@@ -2171,6 +2289,7 @@ pub static VERBS: &[Verb] = &[
                 "the character after the last styled; the end unless given",
             ),
         ],
+        reads_only: false,
         run: text::style_text,
     },
     Verb {
@@ -2194,6 +2313,7 @@ pub static VERBS: &[Verb] = &[
                 "the character after the range; the end unless given",
             ),
         ],
+        reads_only: false,
         run: text::style_paragraphs,
     },
     // --- paint --------------------------------------------------------------
@@ -2204,6 +2324,7 @@ pub static VERBS: &[Verb] = &[
             req("nodes", NODES, "the layers"),
             req("fills", ParamKind::Model("[Fill]"), "the fills"),
         ],
+        reads_only: false,
         run: paint::set_fills,
     },
     Verb {
@@ -2213,6 +2334,7 @@ pub static VERBS: &[Verb] = &[
             req("nodes", NODES, "the layers"),
             req("strokes", ParamKind::Model("[Stroke]"), "the strokes"),
         ],
+        reads_only: false,
         run: paint::set_strokes,
     },
     Verb {
@@ -2222,6 +2344,7 @@ pub static VERBS: &[Verb] = &[
             req("nodes", NODES, "the layers"),
             req("effects", ParamKind::Model("[Effect]"), "the effects"),
         ],
+        reads_only: false,
         run: paint::set_effects,
     },
     Verb {
@@ -2244,6 +2367,7 @@ pub static VERBS: &[Verb] = &[
                 "only the layers in and under these; every page unless given",
             ),
         ],
+        reads_only: false,
         run: paint::merge_colours,
     },
     Verb {
@@ -2257,6 +2381,7 @@ pub static VERBS: &[Verb] = &[
                 "the settings; an SVG's `motion: \"Animated\"` plays its timelines",
             ),
         ],
+        reads_only: false,
         run: paint::set_exports,
     },
     Verb {
@@ -2273,6 +2398,7 @@ pub static VERBS: &[Verb] = &[
                  and in a row action `{row.Price}`; text is quoted",
             ),
         ],
+        reads_only: false,
         run: prototype::set_reactions,
     },
     Verb {
@@ -2282,6 +2408,7 @@ pub static VERBS: &[Verb] = &[
             req("nodes", NODES, "the layers that take them"),
             req("from", NODE, "the layer whose reactions are copied"),
         ],
+        reads_only: false,
         run: prototype::copy_reactions,
     },
     Verb {
@@ -2291,6 +2418,7 @@ pub static VERBS: &[Verb] = &[
             req("nodes", NODES, "the layers"),
             req("play", ParamKind::Model("LayerPlay"), "the settings"),
         ],
+        reads_only: false,
         run: prototype::set_play,
     },
     Verb {
@@ -2304,6 +2432,7 @@ pub static VERBS: &[Verb] = &[
                 "`length_ms`, `design_ms` (the time the stored design shows), `snap` (`Fps60`, `Fps30`, `Off`), `repeat` (`Once`, a count, `Forever`), `direction` (`Normal`, `Reverse`, `Alternate`, `AlternateReverse`), `start` (`AfterTransition`, `WithTransition`), `drive` (`\"time\"`, `{\"scroll\": {\"frame\", \"from\", \"to\"}}` in px, a main's `{\"view\": \"enter\"}`)",
             ),
         ],
+        reads_only: false,
         run: motion::set_timeline,
     },
     Verb {
@@ -2327,6 +2456,7 @@ pub static VERBS: &[Verb] = &[
                 "on an instance root: true (the default) keys the timeline around it, false its main's",
             ),
         ],
+        reads_only: false,
         run: motion::set_track,
     },
     Verb {
@@ -2340,6 +2470,7 @@ pub static VERBS: &[Verb] = &[
                 "`start`, `repeat` (also `Hold`) and `direction` as a timeline's, `delay_ms` (negative starts part-way in; under `Hold`, the frame shown), `speed` (0.1 to 10), `ends` (`Design`, `First`, `Last`, `Both`)",
             ),
         ],
+        reads_only: false,
         run: motion::set_instance_motion,
     },
     Verb {
@@ -2350,6 +2481,7 @@ pub static VERBS: &[Verb] = &[
             TEXT,
             "the PNG, JPEG, WebP or GIF file, in base64",
         )],
+        reads_only: false,
         run: media::add_image,
     },
     Verb {
@@ -2364,6 +2496,7 @@ pub static VERBS: &[Verb] = &[
                 "the fill, 0 the bottom; its first picture fill unless given",
             ),
         ],
+        reads_only: false,
         run: media::replace_image,
     },
     Verb {
@@ -2402,6 +2535,7 @@ pub static VERBS: &[Verb] = &[
                 "keep the picture under the trace; true unless given",
             ),
         ],
+        reads_only: false,
         run: media::trace_image,
     },
     Verb {
@@ -2425,6 +2559,7 @@ pub static VERBS: &[Verb] = &[
                 "a colour variable the failing paints are bound to instead",
             ),
         ],
+        reads_only: false,
         run: paint::fix_contrast,
     },
     Verb {
@@ -2474,6 +2609,7 @@ pub static VERBS: &[Verb] = &[
                 "leave locked layers alone; on unless given",
             ),
         ],
+        reads_only: false,
         run: structure::clean_up,
     },
     Verb {
@@ -2526,6 +2662,7 @@ pub static VERBS: &[Verb] = &[
             opt("from_row", INDEX, "the first record's row, from 1"),
             opt("shuffled", ParamKind::Bool, "rows dealt by the seed"),
         ],
+        reads_only: false,
         run: media::fill_content,
     },
     // --- layout -------------------------------------------------------------
@@ -2540,6 +2677,7 @@ pub static VERBS: &[Verb] = &[
                 "the layout; absent turns it off",
             ),
         ],
+        reads_only: false,
         run: layout::set_display,
     },
     Verb {
@@ -2553,6 +2691,7 @@ pub static VERBS: &[Verb] = &[
                 "their item properties; a width or height `Auto` keeps the stored size, `FitContent` hugs, {\"Percent\": 100} fills",
             ),
         ],
+        reads_only: false,
         run: layout::set_layout_item,
     },
     Verb {
@@ -2562,6 +2701,7 @@ pub static VERBS: &[Verb] = &[
             req("nodes", NODES, "the layers"),
             req("insets", ParamKind::Model("Insets"), "the four sides"),
         ],
+        reads_only: false,
         run: layout::set_insets,
     },
     Verb {
@@ -2575,6 +2715,7 @@ pub static VERBS: &[Verb] = &[
                 "every grid, each from its `axis` with the rest as a new one has unless given; an empty list removes them",
             ),
         ],
+        reads_only: false,
         run: layout::set_layout_grids,
     },
     // --- charts -------------------------------------------------------------
@@ -2613,6 +2754,7 @@ pub static VERBS: &[Verb] = &[
             ),
             opt("name", TEXT, "its name; Chart unless given"),
         ],
+        reads_only: false,
         run: chart::insert_chart,
     },
     Verb {
@@ -2652,6 +2794,7 @@ pub static VERBS: &[Verb] = &[
                 "every reference line and band, at most 16",
             ),
         ],
+        reads_only: false,
         run: chart::set_chart,
     },
     Verb {
@@ -2675,12 +2818,14 @@ pub static VERBS: &[Verb] = &[
                 "with `table` on a chart reading a table: `table` writes the cells into it for every reader, `chart` gives this chart its own copy",
             ),
         ],
+        reads_only: false,
         run: tables::set_chart_data,
     },
     Verb {
         name: "flatten_chart",
         doc: "Drop charts' descriptions, leaving their parts as ordinary layers where they are",
         params: &[req("nodes", NODES, "the charts")],
+        reads_only: false,
         run: chart::flatten_chart,
     },
     Verb {
@@ -2699,6 +2844,7 @@ pub static VERBS: &[Verb] = &[
                 "its rows, one text cell per column",
             ),
         ],
+        reads_only: false,
         run: tables::add_table,
     },
     Verb {
@@ -2732,6 +2878,7 @@ pub static VERBS: &[Verb] = &[
                 "columns to add, rename (old to new) and delete, by name",
             ),
         ],
+        reads_only: false,
         run: tables::edit_table,
     },
     Verb {
@@ -2750,6 +2897,7 @@ pub static VERBS: &[Verb] = &[
                 "its rows, one text cell per column",
             ),
         ],
+        reads_only: false,
         run: tables::set_table,
     },
     Verb {
@@ -2759,18 +2907,21 @@ pub static VERBS: &[Verb] = &[
             req("table", TEXT, "the table, by id or name"),
             req("name", TEXT, "its new name"),
         ],
+        reads_only: false,
         run: tables::rename_table,
     },
     Verb {
         name: "delete_table",
         doc: "Delete a table no list or chart reads; a linked table's file is untouched",
         params: &[req("table", TEXT, "the table, by id or name")],
+        reads_only: false,
         run: tables::delete_table,
     },
     Verb {
         name: "unlink_table",
         doc: "Drop a table's linked file, keeping its cells, so it can be edited",
         params: &[req("table", TEXT, "the table, by id or name")],
+        reads_only: false,
         run: tables::unlink_table,
     },
     Verb {
@@ -2785,6 +2936,7 @@ pub static VERBS: &[Verb] = &[
                 "property name to column name; the columns named as the properties unless given",
             ),
         ],
+        reads_only: false,
         run: tables::make_list,
     },
     Verb {
@@ -2823,12 +2975,14 @@ pub static VERBS: &[Verb] = &[
                 "row-to-row motion delay, ms",
             ),
         ],
+        reads_only: false,
         run: tables::set_list,
     },
     Verb {
         name: "detach_list",
         doc: "Detach lists: each keeps its rows as plain instances and stops reading its table",
         params: &[req("nodes", NODES, "the lists' frames")],
+        reads_only: false,
         run: tables::detach_list,
     },
 ];
