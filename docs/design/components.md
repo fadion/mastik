@@ -603,7 +603,7 @@ Inspector:
   set's host. An open button (`icon::ARROW_SQUARE_OUT`) opens the link shown, the main's own else its
   set's (`component::doc_link_of`). A single instance's card puts the same button (tooltip *Open
   documentation: ‹host›*) at the end of the name line when its main or set has a link, and none
-  otherwise. The host shown (`mastik_core::link_host`) ends at a `\` as well as at `/`, `?` and `#`,
+  otherwise. The host shown (`mastik_core::node::link_host`) ends at a `\` as well as at `/`, `?` and `#`,
   as a browser reads the address, so it is the host the link opens. **`component::open_doc_link` is the only door to the browser** (egui's `OpenUrl`)
   and re-checks `web_link`, so only an `http`/`https` address leaves the app; nothing is fetched.
 - A face's instance count is on its name's line and is the *Select all*
@@ -712,7 +712,7 @@ variant* is the verb that takes the next free combination; an instance's name is
   variable's description share (§5.3f). An instance reads its main's through the link, so a copy never
   holds one; a duplicated main keeps its own (`remap_subtree` copies it).
 - `Node::doc_link: String` (`doc_link()`) — where a main's or set's documentation lives; empty is
-  none. Held to `mastik_core::web_link`'s form, `http`/`https` only: `SetDocLink { id, url }` refuses
+  none. Held to `mastik_core::node::web_link`'s form, `http`/`https` only: `SetDocLink { id, url }` refuses
   any other url (`OpError::BadDocLink`), and the loader drops one rather than refusing the file.
   Copied and cleared as `description` is. `web_link` trims, puts `https://` before a bare host,
   lower-cases the scheme and refuses another scheme (`LinkRefusal::NotWeb`) or a missing host or a

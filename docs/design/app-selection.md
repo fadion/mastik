@@ -59,7 +59,7 @@ The canvas never selects a locked layer by a gesture that describes a **set**:
   renumbers its root ("Card 2" is "Card"); the layer's own name is read whole, since a copy's
   inner layers keep theirs and a design of generated names holds many unrelated "Rectangle N"s.
   Two layers match when their places agree and the layers hold the same ordinal among their
-  siblings of that whole name (`mastik_core::matching_layers`). Layers whose chains of component
+  siblings of that whole name (`mastik_core::matching::matching_layers`). Layers whose chains of component
   links end at the same layer match too, whatever their names and places, so a main's layer and
   its counterpart in every instance on the page pair even after an instance renamed or moved
   it. The top-level layer's own name is
@@ -119,9 +119,9 @@ The canvas never selects a locked layer by a gesture that describes a **set**:
   (anything but Select, Scale and Node) `Q` also arms Select; `V` arms Select with the lasso off. The loop is
   `Drag::Marquee::lasso`, world points from the press, one taken each time the pointer has moved
   2 screen pt (`MastikApp::extend_lasso`). A layer is taken when its **shape** touches the loop's
-  area (`mastik_core::touches_loop`, curves flattened at half a screen pt): what a click hits, so a
+  area (`mastik_core::query::touches_loop`, curves flattened at half a screen pt): what a click hits, so a
   line by its stroke and a group by its children (`core-ops.md` §5.10). In the node tool it takes
-  the anchors inside the loop (`mastik_core::inside_loop`); a handle is never taken on its own.
+  the anchors inside the loop (`mastik_core::query::inside_loop`); a handle is never taken on its own.
 - **Lasso chrome** (`MastikApp::draw_lasso`): a 1pt selection-blue line over a 6% selection-blue fill,
   closed by a dashed (3/3) straight run back to the start. The fill is non-zero scanline spans
   (`lasso::fill_spans`), since egui fills only convex paths. While on, the rail's Select slot shows

@@ -25,7 +25,7 @@ through the system clipboard), and the hand-kept lists of transient state. Part 
   above its frame's own page-level layer is clipped away (`canvas::uncovered`), and that part takes
   no click: the press goes to what covers it (`frame_label_at`). A frame covers by its box
   (`rect_minus`; a rotated frame by its screen box). Any other layer covers by what it paints
-  (`mastik_core::paints_at`: its own shape or a shown descendant's, minding clips and masks; a
+  (`mastik_core::query::paints_at`: its own shape or a shown descendant's, minding clips and masks; a
   locked layer counts, a slice never), tested on a 1×2pt grid over the tag (`canvas::carve`,
   `CARVE_CELL`) and read through the gesture in flight, so a dragged layer covers where it is
   drawn. `paints_at` reads committed shapes, so while a gesture draws a layer near the tag otherwise
