@@ -732,7 +732,7 @@ A chart has no title or caption of its own: a text layer next to it does that, a
 
 ### The Chart card
 
-The chart's inspector card (`panels/chart.rs`), after Item, so a chart frame shows identity,
+The chart's inspector card (`panels/chart/`), after Item, so a chart frame shows identity,
 Align, Transform, Position, Item, **Chart**, Appearance (the frame's ground and opacity), Fill,
 Stroke, Effects, Export. A frame's *Frame templates*, *Layout grid* and Container cards, and the
 group colours of what is inside it, are not shown (`inspector_single`'s `is_chart`). Every edit is
@@ -819,7 +819,7 @@ preset cells and a tab strip — and the open tab's rows follow it, then **Flatt
   serving a chart slot, since the rows they hang from are no longer drawn.
 
 Inside a tab, each block is a `ui::block_eyebrow` scope (`chart_block`). A choice that is a shape
-is **drawn** (`panels/chart_glyph.rs`): painted on a 26 × 16 grid in the segment's ink, centred
+is **drawn** (`panels/chart/glyph.rs`): painted on a 26 × 16 grid in the segment's ink, centred
 and shrunk to fit a narrower cell, named by its cell's tooltip, a disabled cell in the disabled
 ink. Each field's undo step is its label (*Bar radius*, *Legend position*). Each segmented, drawn
 or dropdown option is one table of value and name (`chart_segments_of`, `chart_drawn_of`,
