@@ -393,7 +393,7 @@ fn toggle_row_ticked(
 
 /// The hairline round a [`segmented`] track, and the width the cells give up to it
 /// on every side; subtracted in one place and painted in another.
-const SEGMENT_BORDER: f32 = 1.0;
+pub(super) const SEGMENT_BORDER: f32 = 1.0;
 
 /// A segmented control: `n` equal cells in a recessed track, the selected one
 /// raised. `paint` draws cell `i` into its rect (`selected` picks the contrast
