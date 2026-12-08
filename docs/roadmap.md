@@ -7,6 +7,16 @@ work is described in `architecture.md`. Refs are file + function name, never lin
 the code before picking an item up — an item's premise can go stale while its ask still reads
 true.
 
+## Next
+
+- **Core's root re-exports types only** (`design/core-model.md` §5.1): `build`'s functions
+  already go through their module; the rest are still re-exported at the root in
+  `mastik-core/src/lib.rs` — `query`'s functions, `local_box`, `is_effectively_locked`,
+  `keyed_by_position`, `same_values`, `image_brush` and the crop helpers, `naming`'s, `node`'s,
+  `document`'s id helpers, `effect`'s escape helpers, `evaluate_boolean`, `grid_tracks` and the
+  rest of the function list there. Each group is a mechanical sweep: callers name the module,
+  then the re-export goes.
+
 ## Considerations
 
 Ideas worth weighing, not yet decided or scheduled.
