@@ -6,3 +6,5 @@ use super::*;
 
 mod ease;
 pub use ease::*;
+mod stroke;
+pub use stroke::*;
