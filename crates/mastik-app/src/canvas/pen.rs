@@ -580,3 +580,55 @@ impl MastikApp {
         self.points.clear();
     }
 }
+
+#[cfg(test)]
+mod pen_readout_tests {
+    use super::*;
+
+    /// A pen with corner anchors at `points`, shaping the last or not.
+    fn pen(points: &[(f64, f64)], shaping: bool) -> PenState {
+        PenState {
+            parent: mastik_core::IdSource::new(1).mint(),
+            parent_world: Affine::IDENTITY,
+            anchors: points
+                .iter()
+                .map(|&(x, y)| PenAnchor::corner(Point::new(x, y)))
+                .collect(),
+            shaping,
+            editing: None,
+        }
+    }
+
+    /// The readout quotes the pending segment while hovering, and the placed one
+    /// while its anchor is shaped, never the pending one then.
+    ///
+    /// flip: `pen_segment` ignoring `shaping` → fails at "the placed segment".
+    #[test]
+    fn the_pen_quotes_the_pending_segment_or_the_one_being_shaped() {
+        let next = Some(Point::new(50.0, 50.0));
+        assert_eq!(
+            pen_segment(&pen(&[(0.0, 0.0), (10.0, 0.0)], false), next),
+            Some((Point::new(10.0, 0.0), Point::new(50.0, 50.0)))
+        );
+        assert_eq!(
+            pen_segment(&pen(&[(0.0, 0.0), (10.0, 0.0)], true), next),
+            Some((Point::new(0.0, 0.0), Point::new(10.0, 0.0))),
+            "the placed segment"
+        );
+        assert_eq!(pen_segment(&pen(&[(0.0, 0.0)], true), next), None);
+        assert_eq!(pen_segment(&pen(&[(0.0, 0.0)], false), None), None);
+    }
+
+    /// Angle as a Line's Rotation field reads it, clockwise as y grows down, with
+    /// no `-0°`; length rounded to whole units.
+    ///
+    /// flip: `segment_readout` without its `+ 0.0` → fails at the last assertion.
+    #[test]
+    fn a_segment_reads_as_its_angle_and_length() {
+        let o = Point::ZERO;
+        assert_eq!(segment_readout(o, Point::new(30.0, 40.0)), "53° · 50");
+        assert_eq!(segment_readout(o, Point::new(10.0, -10.0)), "-45° · 14");
+        assert_eq!(segment_readout(o, Point::new(-10.0, 0.0)), "180° · 10");
+        assert_eq!(segment_readout(o, Point::new(10.0, -0.001)), "0° · 10");
+    }
+}

@@ -726,3 +726,252 @@ mod crop_chrome_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod crop_click_tests {
+    //! A click in image-edit mode commits nothing: `crop_tx` writes `ImageFit::Crop`
+    //! unconditionally, so a zero-delta pan would change the picture's mode.
+
+    use super::*;
+    use mastik_core::kurbo::Size;
+    use mastik_core::{Fill, ImageEntry, ImageFit, ImageFormat, ImageSource, image_brush};
+
+    /// A 100×100 rect carrying one picture fill, selected, with image editing armed
+    /// and the picture's entry in the document (`crop_state` needs its shape).
+    fn app_cropping(ctx: &egui::Context) -> (MastikApp, NodeId) {
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = mastik_core::IdSource::new(1);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let rect = ids.mint();
+        let image = mastik_core::ImageId("a-photo".into());
+        doc.apply(&Transaction(vec![
+            Operation::AddImage {
+                id: image.clone(),
+                entry: ImageEntry {
+                    source: ImageSource::Embedded(vec![0u8; 8].into()),
+                    format: ImageFormat::Png,
+                    width: 200,
+                    height: 100,
+                },
+            },
+            Operation::CreateNode {
+                id: rect,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(100.0, 100.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetFills {
+                id: rect,
+                fills: mastik_core::keyed_by_position([Fill {
+                    brush: image_brush(image).into(),
+                    visible: true,
+                }]),
+            },
+        ]))
+        .expect("build the fixture");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(rect);
+        app.tool = Tool::ImageEdit;
+        app.canvas_px = (400, 300);
+        app.session.camera.zoom = 1.0;
+        app.session.camera.center = mastik_core::kurbo::Point::new(50.0, 50.0);
+        (app, rect)
+    }
+
+    fn fit(app: &MastikApp, id: NodeId) -> ImageFit {
+        match app.session.doc.get(id).expect("the rect").paint().fills[0]
+            .brush
+            .literal()
+        {
+            Some(mastik_core::Brush::Image(img)) => img.image.fit,
+            other => panic!("the fixture paints a picture, not {other:?}"),
+        }
+    }
+
+    /// One frame of `image_edit_input` alone, over a canvas-shaped response.
+    fn frame(ctx: &egui::Context, app: &mut MastikApp, events: Vec<egui::Event>) {
+        let size = egui::vec2(400.0, 300.0);
+        let _ = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+                let resp = ui.interact(
+                    rect,
+                    egui::Id::unique("crop-click-canvas"),
+                    egui::Sense::click_and_drag(),
+                );
+                app.image_edit_input(ui, &resp, rect, 1.0);
+            },
+        );
+    }
+
+    fn click(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        }
+    }
+
+    /// A press and release with no travel commits nothing and changes no mode (asserted
+    /// first, since the transaction itself is not a no-op: it writes `Crop`).
+    /// flip: commit unconditionally → fails at the mode assertion (`Crop` for `Fill`).
+    #[test]
+    fn a_click_in_image_edit_mode_commits_nothing() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, id) = app_cropping(&ctx);
+        let depth0 = app.session.history.undo_depth();
+        assert_eq!(fit(&app, id), ImageFit::Fill, "the fixture is a Fill");
+
+        let at = egui::pos2(200.0, 150.0);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
+        frame(&ctx, &mut app, vec![click(at, true)]);
+        frame(&ctx, &mut app, vec![click(at, false)]);
+        frame(&ctx, &mut app, Vec::new());
+
+        assert_eq!(
+            fit(&app, id),
+            ImageFit::Fill,
+            "a click did not silently change the picture's mode"
+        );
+        assert_eq!(
+            app.session.history.undo_depth(),
+            depth0,
+            "and left no undo step behind it"
+        );
+    }
+
+    /// Control for the test above: a drag that travels still commits and flips the mode.
+    #[test]
+    fn a_travelled_crop_pan_still_commits() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, id) = app_cropping(&ctx);
+        let depth0 = app.session.history.undo_depth();
+
+        let at = egui::pos2(200.0, 150.0);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
+        frame(&ctx, &mut app, vec![click(at, true)]);
+        assert!(
+            matches!(app.drag, Drag::CropPan { .. }),
+            "the press armed a pan, which is the state both tests are about"
+        );
+        for step in 1..=3 {
+            let to = at + egui::vec2(10.0 * step as f32, 0.0);
+            frame(&ctx, &mut app, vec![egui::Event::PointerMoved(to)]);
+        }
+        let end = at + egui::vec2(30.0, 0.0);
+        frame(&ctx, &mut app, vec![click(end, false)]);
+
+        assert_eq!(fit(&app, id), ImageFit::Crop, "a real pan crops");
+        assert_eq!(
+            app.session.history.undo_depth() - depth0,
+            1,
+            "and is one undo step"
+        );
+    }
+
+    /// A shape picked on the card holds through a handle drag with Shift down;
+    /// on Free, Shift holds the box's own shape.
+    /// flip: `crop_held_shape` letting go of the card's shape under Shift →
+    /// fails at "Shift keeps the picked shape".
+    #[test]
+    fn shift_does_not_let_go_of_a_picked_crop_shape() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, id) = app_cropping(&ctx);
+        let frame = KRect::new(0.0, 0.0, 100.0, 50.0);
+        assert_eq!(
+            app.crop_held_shape(id, 0, frame, false),
+            None,
+            "Free holds nothing"
+        );
+        assert_eq!(
+            app.crop_held_shape(id, 0, frame, true),
+            Some(2.0),
+            "Free with Shift holds the box's shape"
+        );
+        app.crop_aspect = crate::panels::CropAspect {
+            picture: Some(mastik_core::ImageId("a-photo".into())),
+            shape: crate::panels::CropShape::Square,
+            portrait: false,
+        };
+        assert_eq!(app.crop_held_shape(id, 0, frame, false), Some(1.0));
+        assert_eq!(
+            app.crop_held_shape(id, 0, frame, true),
+            Some(1.0),
+            "Shift keeps the picked shape"
+        );
+    }
+
+    /// A held crop handle keeps its resize cursor wherever the pointer goes: over
+    /// the picture, where the open hand is, and off the layer, where the arrow is.
+    /// flip: dropping `canvas_cursor`'s `Drag::CropResize` arm → fails at "over
+    /// the picture".
+    #[test]
+    fn a_held_crop_handle_keeps_its_resize_cursor() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, id) = app_cropping(&ctx);
+        let size = egui::vec2(400.0, 300.0);
+        let area = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        let icon = |app: &mut MastikApp, at: egui::Pos2| {
+            let mut last = egui::CursorIcon::Default;
+            for _ in 0..2 {
+                let out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(area),
+                        events: vec![egui::Event::PointerMoved(at)],
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let resp = ui.interact(
+                            area,
+                            egui::Id::unique("crop-cursor-probe"),
+                            egui::Sense::click_and_drag(),
+                        );
+                        app.canvas_cursor(ui, &resp, area, 1.0);
+                    },
+                );
+                last = out.platform_output.cursor_icon;
+            }
+            last
+        };
+        // The layer spans 150..250 across and 100..200 down on this canvas.
+        let inside = egui::pos2(200.0, 150.0);
+        let outside = egui::pos2(40.0, 40.0);
+        assert_eq!(
+            icon(&mut app, inside),
+            egui::CursorIcon::Grab,
+            "fixture: at rest the picture shows the open hand"
+        );
+        let frame = KRect::new(0.0, 0.0, 100.0, 100.0);
+        app.drag = Drag::CropResize {
+            id,
+            fill: 0,
+            handle: Handle::BottomRight,
+            frame,
+            start: frame,
+            limit: frame,
+            grab_world: Point::new(100.0, 100.0),
+        };
+        let resize = crop_handle_cursor(Affine::IDENTITY, Handle::BottomRight).0;
+        assert_eq!(icon(&mut app, inside), resize, "over the picture");
+        assert_eq!(icon(&mut app, outside), resize, "off the layer");
+    }
+}
