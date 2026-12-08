@@ -252,7 +252,7 @@ which answer the same files under the same names; a video does not.
   - Its warnings and notes are `ui::note_line`s, the design Export card's warning line.
   - **A heavy picture**: one the file carries that is drawn below `pictures::HEAVY_BELOW` (a
     quarter) of its pixels across is named by the first layer showing it, with *Downscale to 2×*:
-    twice its drawn size, made in the export's copy only (`prototype_export::downscale`, a JPEG at
+    twice its drawn size, made in the export's copy only (`export::prototype::downscale`, a JPEG at
     85, or a PNG when it has see-through pixels). A note then says the document keeps the
     original, with *Keep the original* to take the downscale back.
   - **What holds the export** (`mastik_export::prototype::holds`): on the pages the file carries,

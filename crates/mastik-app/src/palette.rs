@@ -796,7 +796,7 @@ impl MastikApp {
         for f in crate::export::document::EditableFormat::ALL {
             push(&mut out, Cmd::verb(Item::ExportEditable(f), None));
         }
-        let no_flows = crate::prototype_export::every_flow(&self.session.doc).is_empty();
+        let no_flows = crate::export::prototype::every_flow(&self.session.doc).is_empty();
         push(
             &mut out,
             Cmd::verb(Item::ExportPrototype, no_flows.then_some(NO_FLOWS)),

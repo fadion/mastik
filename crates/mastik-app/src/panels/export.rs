@@ -3376,7 +3376,7 @@ impl MastikApp {
     pub(crate) fn export_prototype_to(
         &mut self,
         settings: mastik_core::prototype::PlayExport,
-        downscale: Vec<crate::prototype_export::Downscale>,
+        downscale: Vec<crate::export::prototype::Downscale>,
         path: std::path::PathBuf,
     ) {
         let (mut doc, resolved) = (self.session.doc.clone(), self.session.resolved.clone());
@@ -3390,7 +3390,7 @@ impl MastikApp {
             .file_name()
             .map_or_else(|| "prototype".into(), |n| n.to_string_lossy().into_owned());
         self.spawn_export(label, move |cancel| {
-            crate::prototype_export::downscale(&mut doc, &downscale);
+            crate::export::prototype::downscale(&mut doc, &downscale);
             Delivered {
                 asker,
                 ..write_prototype(&doc, &resolved, &path, cancel)

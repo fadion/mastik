@@ -17,7 +17,7 @@ pub(crate) fn write_prototype(
     }
     // The file carries the faces the canvas draws with, registered on this thread.
     mastik_core::text::register_font_data(&resolved.text_fonts());
-    let made = crate::prototype_export::html(doc, crate::player_build);
+    let made = super::prototype::html(doc, super::prototype::player_build);
     if !cancel.begin_write() {
         return Delivered::cancelled();
     }

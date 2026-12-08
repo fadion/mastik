@@ -3,4 +3,5 @@
 //! share them.
 
 pub(crate) mod document;
+pub(crate) mod prototype;
 pub(crate) mod run;

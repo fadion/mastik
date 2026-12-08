@@ -46,7 +46,7 @@ renderer, so the page draws what the editor draws.
 - **Two players: one without scripts, one with.** `build.sh` writes `player/`, and with
   `WASI_SDK` naming an unpacked wasi-sdk it also writes `player-scripts/`, built with the
   crate's `scripts` feature (`mastik-play`'s, so `mastik-vm` and Luau). An export packs the
-  scripts player only when the document has a *Run script* (`prototype_export::player_folders`
+  scripts player only when the document has a *Run script* (`export::prototype::player_folders`
   tries each folder's `-scripts` sibling first); without it, or for any other file, the plain
   player plays and *Run script* is skipped with a notice. The scripts player costs about
   2.6 MB more gzipped (6.9 against 4.3 MB). Luau's C++ is 0.35 MB of that; the rest is the

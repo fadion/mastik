@@ -871,7 +871,7 @@ impl Sharing {
             building: None,
             #[cfg(test)]
             packed: 0,
-            lookup: crate::player_build,
+            lookup: crate::export::prototype::player_build,
             scripts: false,
             stale_page: false,
             opening,

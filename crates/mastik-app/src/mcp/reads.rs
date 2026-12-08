@@ -239,9 +239,9 @@ pub(super) fn export_code(
 /// Where `export_prototype` finds the browser player: `player_build`, or in
 /// tests a stand-in, since no test builds the player.
 #[cfg(not(test))]
-const PLAYER: crate::prototype_export::PlayerLookup = crate::player_build;
+const PLAYER: crate::export::prototype::PlayerLookup = crate::export::prototype::player_build;
 #[cfg(test)]
-const PLAYER: crate::prototype_export::PlayerLookup =
+const PLAYER: crate::export::prototype::PlayerLookup =
     |_| Ok((b"\0asm\x01\0\0\0".to_vec(), "/* glue */".into()));
 
 /// One file as `export_prototype` and `export_flow_map` answer it: refused past
@@ -272,15 +272,15 @@ pub(super) type ExportWork = Box<dyn FnOnce() -> Result<Answer, String> + Send>;
 /// file left to pack on a copy of the document: the work a worker runs, as the
 /// export card's does. `None` for any other tool.
 pub(super) fn export_work(tool: &str, s: &EditorSession) -> Option<Result<ExportWork, String>> {
-    let stem = crate::prototype_export::stem_of(s.path.as_deref());
+    let stem = crate::export::prototype::stem_of(s.path.as_deref());
     match tool {
         "export_prototype" => Some(prototype_held(s).map(|()| {
             let doc = s.doc.clone();
             Box::new(move || {
-                let html = crate::prototype_export::html(&doc, PLAYER)?;
+                let html = crate::export::prototype::html(&doc, PLAYER)?;
                 let settings = doc.play_export();
-                let name = crate::prototype_export::html_name(&doc, settings, &stem);
-                let flows = crate::prototype_export::flows_in(&doc, settings);
+                let name = crate::export::prototype::html_name(&doc, settings, &stem);
+                let flows = crate::export::prototype::flows_in(&doc, settings);
                 let settings = serde_json::to_value(settings).unwrap_or(Value::Null);
                 let report = json!({ "settings": settings, "flows": flows });
                 one_file(report, name, html.into_bytes())
@@ -294,7 +294,7 @@ pub(super) fn export_work(tool: &str, s: &EditorSession) -> Option<Result<Export
             Some(Ok(Box::new(move || {
                 let export = mastik_export::flow_map::flow_map(&doc, &resolved)
                     .ok_or("The flow map could not be made")?;
-                let name = crate::prototype_export::flow_map_name(&stem);
+                let name = crate::export::prototype::flow_map_name(&stem);
                 one_file(
                     json!({ "approximated": export.approximated }),
                     name,
@@ -495,7 +495,7 @@ fn input_words(doc: &Document, input: &mastik_core::prototype::Input) -> String 
 /// Why `export_prototype` cannot run on `s`: no flow, or an interaction holding
 /// it, each named by its layer, as the card is held.
 fn prototype_held(s: &EditorSession) -> Result<(), String> {
-    if crate::prototype_export::every_flow(&s.doc).is_empty() {
+    if crate::export::prototype::every_flow(&s.doc).is_empty() {
         return Err("No page has a flow to export: add one with `set_flows`".into());
     }
     let each = holds_said(&s.doc);

@@ -1726,7 +1726,7 @@ fn run_export(e: &OneOff) -> Result<(), String> {
 /// the families the document names are registered first, so the file carries the
 /// fonts the canvas would draw with.
 fn prototype_html(doc: &mastik_core::Document, file: &str) -> Result<String, String> {
-    let (wasm, glue) = player_build(doc)?;
+    let (wasm, glue) = export::prototype::player_build(doc)?;
     mcp::system_fonts::SystemFonts::load().register_for(doc);
     let player = mastik_export::prototype::Player {
         wasm: &wasm,
@@ -1735,51 +1735,6 @@ fn prototype_html(doc: &mastik_core::Document, file: &str) -> Result<String, Str
     let parts =
         mastik_export::prototype::Parts::of(doc, player).map_err(|e| format!("{file}: {e}"))?;
     Ok(parts.html())
-}
-
-/// The browser player `crates/mastik-web/build.sh` writes: from the folder
-/// `MASTIK_PLAYER_DIR` names, else `player` beside the executable (Windows, the
-/// Linux archive and AppImage) or one folder up (`target/player` for a `cargo
-/// run` build), else where a package puts data: `../share/mastik/player` from
-/// `/usr/bin`, `../Resources/player` from a macOS bundle's `Contents/MacOS`.
-///
-/// When `doc` runs a script, each folder's `-scripts` sibling is tried first: the
-/// player that carries Luau, which only such a file pays for. Without it the
-/// plain player plays, skipping *Run script* with a notice.
-pub(crate) fn player_build(doc: &mastik_core::Document) -> Result<(Vec<u8>, String), String> {
-    const WASM: &str = "mastik_web_bg.wasm";
-    const GLUE: &str = "mastik_web.js";
-    let scripts = !player::scripts_played(doc).is_empty();
-    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
-    if let Some(dir) = std::env::var_os("MASTIK_PLAYER_DIR") {
-        dirs.push(dir.into());
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        for dir in exe.ancestors().skip(1).take(2) {
-            dirs.push(dir.join("player"));
-        }
-        if let Some(up) = exe.parent().and_then(|d| d.parent()) {
-            dirs.push(up.join("share").join("mastik").join("player"));
-            dirs.push(up.join("Resources").join("player"));
-        }
-    }
-    let dirs = prototype_export::player_folders(dirs, scripts);
-    for dir in &dirs {
-        if let (Ok(wasm), Ok(glue)) = (
-            std::fs::read(dir.join(WASM)),
-            std::fs::read_to_string(dir.join(GLUE)),
-        ) {
-            return Ok((wasm, glue));
-        }
-    }
-    Err(format!(
-        "no browser player found (looked for {WASM} in {}); build it with \
-         crates/mastik-web/build.sh, or name its folder in MASTIK_PLAYER_DIR",
-        dirs.iter()
-            .map(|d| d.display().to_string())
-            .collect::<Vec<_>>()
-            .join(", ")
-    ))
 }
 
 /// Headless run of the document's own export settings (§7).
