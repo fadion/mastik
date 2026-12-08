@@ -866,8 +866,6 @@ pub struct MastikApp {
     pub(crate) presenting: Option<crate::modes::present::Presenting>,
     /// A prototype being played (`modes/player.rs`), wherever it shows.
     pub(crate) playing: Option<Box<crate::modes::player::Playing>>,
-    /// In-progress annotation edit in the identity card; commits once, on defocus.
-    pub(crate) annotation_edit: Option<crate::ui::Draft<NodeId>>,
     /// System and web fonts, loaded into core on demand.
     pub(crate) fonts: FontService,
     /// The background update check and the staged update it offers a restart for.
@@ -1669,7 +1667,6 @@ impl MastikApp {
             tool: Tool::Select,
             doc_now: DocTransient::default(),
             clipboard: Default::default(),
-            annotation_edit: None,
             fonts,
             updater: Default::default(),
             spell: crate::spell::Speller::off(),

@@ -35,6 +35,8 @@ pub(crate) struct DocTransient {
     /// In-progress link address edit on the identity card, kept past a refused
     /// commit.
     pub(crate) href_edit: Option<crate::ui::Draft<NodeId>>,
+    /// In-progress annotation edit in the identity card; commits once, on defocus.
+    pub(crate) annotation_edit: Option<crate::ui::Draft<NodeId>>,
     /// The pencil stroke being dragged, or `None`.
     pub(crate) pencil: Option<crate::tools::pencil::PencilStroke>,
     /// The last pencil path drawn this session and the stroke it was drawn with,
@@ -172,6 +174,7 @@ mod reset_tests {
         app.doc_now.desc_edit = Some(crate::ui::Draft::new(&ctx, id, "d".into()));
         app.doc_now.link_edit = Some(crate::ui::Draft::new(&ctx, id, "l".into()));
         app.doc_now.href_edit = Some(crate::ui::Draft::new(&ctx, id, "h".into()));
+        app.doc_now.annotation_edit = Some(crate::ui::Draft::new(&ctx, id, "a".into()));
         app.layers.collapsed.insert(id);
         app.layers.filter = Some("f".into());
         app.doc_now.pages = crate::pages::PagesState::showing(page);
@@ -227,6 +230,7 @@ mod reset_tests {
         assert!(app.doc_now.desc_edit.is_none(), "desc_edit");
         assert!(app.doc_now.link_edit.is_none(), "link_edit");
         assert!(app.doc_now.href_edit.is_none(), "href_edit");
+        assert!(app.doc_now.annotation_edit.is_none(), "annotation_edit");
         assert!(app.layers.collapsed.iter().next().is_none(), "collapsed");
         assert!(app.layers.filter.is_none(), "filter");
         assert!(app.doc_now.pages.shown.is_none(), "pages");

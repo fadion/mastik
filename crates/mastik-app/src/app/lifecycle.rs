@@ -945,8 +945,8 @@ impl MastikApp {
     /// Whether something live would make the watch's silent reload lose work or
     /// pull ids from under it: a write of the app's own in flight, which would
     /// read as a change; a modal; a text edit, a drag, a pen path or a pencil
-    /// stroke; an open colour picker; or a name, description, link, hex or style
-    /// name being typed. The hex and style-name buffers count only while a field
+    /// stroke; an open colour picker; or a name, description, link, annotation, hex
+    /// or style name being typed. The hex and style-name buffers count only while a field
     /// holds the keyboard, since a row that stops drawing mid-edit leaves its
     /// buffer behind and would hold the watch off for good.
     pub(super) fn holds_off_the_watch(&self) -> bool {
@@ -962,6 +962,7 @@ impl MastikApp {
             || self.doc_now.desc_edit.is_some()
             || self.doc_now.link_edit.is_some()
             || self.doc_now.href_edit.is_some()
+            || self.doc_now.annotation_edit.is_some()
             || self.layers.renaming_layer.is_some()
             || ((self.doc_now.paint_hex.is_some() || self.vars.style_naming.is_some()) && typing())
     }

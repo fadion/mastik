@@ -23,11 +23,6 @@ true.
   overrides* → Components; Penpot *Library pages* → Components. `a_row_keeps_the_part_it_was_given`
   pins the mechanism; add the new parts to the readers' report tests.
 
-- **The annotation draft is cleared with a document's other drafts.** `MastikApp::annotation_edit`
-  is a typing draft like the name, description and link drafts in `app/state.rs`
-  `DocTransient`, but `reset_transient_state` never clears it. Ruled: it joins `DocTransient`,
-  and `reset_tests` asserts it.
-
 - **components.md states who runs which passes.** *The commit door and pass order* says
   `EditorSession`'s commit is "the only door that writes through" the component passes, but
   `propagate::owed` has about ten callers (scripts, the player, list regeneration, push, import,

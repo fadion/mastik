@@ -26,7 +26,7 @@ impl MastikApp {
         };
         // Private mode hides an annotation as it does a description.
         let private = crate::private::on();
-        let mut text = match ui::Draft::live(&mut self.annotation_edit, ui.ctx(), id) {
+        let mut text = match ui::Draft::live(&mut self.doc_now.annotation_edit, ui.ctx(), id) {
             Some(d) => d.text.clone(),
             None if private => String::new(),
             None => saved.clone(),
@@ -42,7 +42,8 @@ impl MastikApp {
             .inner
             .on_hover_text("What the drawing cannot say: marked on the canvas, and written above the layer's code")
             .on_disabled_hover_text(crate::private::DECLINE_EDIT);
-        if let Some(typed) = ui::Draft::follow(&mut self.annotation_edit, &resp, id, &text) {
+        if let Some(typed) = ui::Draft::follow(&mut self.doc_now.annotation_edit, &resp, id, &text)
+        {
             let text = typed.trim().to_string();
             if text != saved {
                 self.session.name_step("Annotation", icon::NOTE);
