@@ -3,6 +3,60 @@
 
 use super::*;
 
+/// The code pane's state, kept with the editor's for the session.
+#[derive(Default)]
+pub(crate) struct CodePane {
+    /// Put the caret on this line (0-based) next frame.
+    pub(super) jump: Option<usize>,
+    /// Give the code pane the keyboard next frame, the caret where it was.
+    pub(super) focus_code: bool,
+    /// Select this byte range of the buffer next frame: find's match.
+    pub(super) found: Option<std::ops::Range<usize>>,
+    /// Find in the script; every part of it resets together ([`close_find`]).
+    pub(super) find: Find,
+    /// Counts each new text put into the code pane, salting its id
+    /// ([`Scripts::code_id`]).
+    pub(super) shown: u64,
+    /// The code pane's completion list, which opens and shuts as the bar's.
+    pub(super) suggest: crate::command::suggest::Suggester,
+    /// The completion as last worked out, under what it was worked out for:
+    /// the text's hash, the caret, the document's revision and the page.
+    pub(super) completed: Option<(
+        (u64, usize, u64, mastik_core::NodeId),
+        mastik_vm::Completion,
+    )>,
+    /// The language help over the code pane: hints, hover cards, problems.
+    pub(crate) help: crate::command::script_help::Help,
+    /// The code had the keyboard at the end of last frame.
+    pub(super) code_focused: bool,
+    /// A double-click's word, held while the button stays down: dragging then
+    /// selects whole words from it, in bytes.
+    pub(super) word_drag: Option<std::ops::Range<usize>>,
+    /// The last press on the code: when (`ctx` time) and where, to tell a
+    /// double-click's second press as it lands.
+    pub(super) last_press: Option<(f64, egui::Pos2)>,
+    /// The line a closing word just stepped back, until the next letter typed,
+    /// any other edit, or another text shown in the pane.
+    pub(super) stepped: Option<code_keys::Stepped>,
+}
+
+/// Find in the script, while open.
+#[derive(Default)]
+pub(super) struct Find {
+    /// The text sought; `None` while find is closed.
+    pub(super) text: Option<String>,
+    /// Find's matches in the buffer this frame, ignoring case.
+    pub(super) hits: Vec<std::ops::Range<usize>>,
+    /// The current match, by its place in `hits`.
+    pub(super) current: usize,
+    /// Scroll the current match into view next frame.
+    pub(super) reveal: bool,
+    /// The hash of the text and the sought text `hits` were found for.
+    pub(super) key: u64,
+    /// Give find's field the keyboard once it can take it.
+    pub(super) focus: bool,
+}
+
 /// The completion list open over the code this frame: its rows (the word they
 /// replace starts where the list hangs) and the layer each shown row names, for
 /// its glyph.
@@ -37,7 +91,7 @@ impl MastikApp {
                 self.session.revision(),
                 self.session.page,
             );
-            match &self.scripts.completed {
+            match &self.scripts.code.completed {
                 Some((k, c)) if *k == key => c.clone(),
                 _ => {
                     let c = mastik_vm::complete_script(
@@ -46,7 +100,7 @@ impl MastikApp {
                         &self.scripts.buffer,
                         caret,
                     );
-                    self.scripts.completed = Some((key, c.clone()));
+                    self.scripts.code.completed = Some((key, c.clone()));
                     c
                 }
             }
@@ -54,19 +108,20 @@ impl MastikApp {
         let invoke =
             focused && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::Space));
         let s = &mut self.scripts;
-        s.suggest
+        s.code
+            .suggest
             .follow(&s.buffer, completion.as_ref(), caret.unwrap_or(0), invoke);
         let rows = completion
             .as_ref()
-            .filter(|_| s.suggest.on())
+            .filter(|_| s.code.suggest.on())
             .map_or(0, |c| c.rows.len().min(crate::command::LIST_ROWS));
         // What the pane changes from here on is typing, which next frame's
         // `follow` reads against this.
-        s.suggest.seen = s.buffer.clone();
+        s.code.suggest.seen = s.buffer.clone();
         let completion = completion.filter(|_| rows > 0)?;
-        s.suggest.highlight = s.suggest.highlight.min(rows - 1);
+        s.code.suggest.highlight = s.code.suggest.highlight.min(rows - 1);
         let none = egui::Modifiers::NONE;
-        let changes = s.suggest.changes(&s.buffer, &completion);
+        let changes = s.code.suggest.changes(&s.buffer, &completion);
         let (up, down, take, escape) = ctx.input_mut(|i| {
             (
                 i.consume_key(none, egui::Key::ArrowUp),
@@ -77,17 +132,17 @@ impl MastikApp {
             )
         });
         if up || down {
-            s.suggest.step(rows, up);
+            s.code.suggest.step(rows, up);
         }
         if escape {
-            s.suggest.dismiss();
+            s.code.suggest.dismiss();
         }
         if take {
-            let lit = s.suggest.highlight;
+            let lit = s.code.suggest.highlight;
             self.take_script_row(ctx, code_id, &completion, lit);
             return None;
         }
-        if !s.suggest.on() {
+        if !s.code.suggest.on() {
             return None;
         }
         let shown = &completion.rows[..rows];
@@ -105,11 +160,11 @@ impl MastikApp {
         i: usize,
     ) {
         let s = &mut self.scripts;
-        let Some(at) = s.suggest.accept(&mut s.buffer, completion, i) else {
+        let Some(at) = s.code.suggest.accept(&mut s.buffer, completion, i) else {
             return;
         };
         // Written, not typed: the list does not open on it.
-        s.suggest.seen = s.buffer.clone();
+        s.code.suggest.seen = s.buffer.clone();
         put_selection(ctx, code_id, &s.buffer, code_keys::Sel::caret(at));
         ctx.memory_mut(|m| m.request_focus(code_id));
         self.store_buffer();
@@ -184,13 +239,13 @@ impl MastikApp {
             let s = &mut self.scripts;
             s.buffer = text;
             // The step-back record holds byte offsets into the text as it was.
-            s.stepped = None;
+            s.code.stepped = None;
             // Written, not typed: the completion list does not open on it.
-            s.suggest.seen = s.buffer.clone();
+            s.code.suggest.seen = s.buffer.clone();
             put_selection(ctx, code_id, &s.buffer, sel);
             // Typed for the help, though: an auto-paired `(` or `{` opens the
             // call's hint, and the check waits for the rest.
-            s.help.edited(ctx);
+            s.code.help.edited(ctx);
             self.store_buffer();
         }
         typed
@@ -330,12 +385,12 @@ pub(super) fn find_row(ui: &mut egui::Ui, s: &mut Scripts, head: egui::Rect) {
         ui::CONTROL_H + 2.0 * (ui::MENU_PAD + ui::MENU_BORDER),
     );
     let at = head.right_bottom() + egui::vec2(-HEAD_INSET - size.x, ui::MENU_GAP);
-    let before = s.find.clone().unwrap_or_default();
-    let n = s.find_hits.len();
+    let before = s.code.find.text.clone().unwrap_or_default();
+    let n = s.code.find.hits.len();
     let count = match (before.is_empty(), n) {
         (true, _) => String::new(),
         (false, 0) => "0".to_owned(),
-        (false, n) => format!("{} of {n}", s.find_current.min(n - 1) + 1),
+        (false, n) => format!("{} of {n}", s.code.find.current.min(n - 1) + 1),
     };
     egui::Area::new(egui::Id::unique(FIND_ID))
         .order(egui::Order::Foreground)
@@ -344,7 +399,9 @@ pub(super) fn find_row(ui: &mut egui::Ui, s: &mut Scripts, head: egui::Rect) {
             ui::menu_frame(ui::MENU_PAD).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    let Some(find) = s.find.as_mut() else { return };
+                    let Some(find) = s.code.find.text.as_mut() else {
+                        return;
+                    };
                     let look = ui::NoteField {
                         glyph: icon::MAGNIFYING_GLASS,
                         hint: "Find in script",
@@ -355,9 +412,9 @@ pub(super) fn find_row(ui: &mut egui::Ui, s: &mut Scripts, head: egui::Rect) {
                     let (resp, _) = ui::note_field(ui, FIND_FIELD, find, FIND_W, look);
                     // Asked until it holds: a new area's first frame only sizes
                     // itself, and a field there cannot take the keyboard.
-                    if s.find_focus {
+                    if s.code.find.focus {
                         match resp.has_focus() {
-                            true => s.find_focus = false,
+                            true => s.code.find.focus = false,
                             false => resp.request_focus(),
                         }
                     }
@@ -374,35 +431,41 @@ pub(super) fn find_row(ui: &mut egui::Ui, s: &mut Scripts, head: egui::Rect) {
                 });
             });
         });
-    let now = s.find.clone().unwrap_or_default();
+    let now = s.code.find.text.clone().unwrap_or_default();
     let key = egui::util::hash((&s.buffer, &now));
-    if key != s.find_key {
-        s.find_key = key;
-        s.find_hits = find_matches(&s.buffer, &now);
+    if key != s.code.find.key {
+        s.code.find.key = key;
+        s.code.find.hits = find_matches(&s.buffer, &now);
         if now != before {
             // A new text starts at the first match at or after the caret.
             let caret = caret_byte(&ctx, s.code_id(), &s.buffer).unwrap_or(0);
-            s.find_current = s
-                .find_hits
+            s.code.find.current = s
+                .code
+                .find
+                .hits
                 .iter()
                 .position(|r| r.start >= caret)
                 .unwrap_or(0);
-            s.find_reveal = !s.find_hits.is_empty();
+            s.code.find.reveal = !s.code.find.hits.is_empty();
         }
-        s.find_current = s.find_current.min(s.find_hits.len().saturating_sub(1));
+        s.code.find.current = s
+            .code
+            .find
+            .current
+            .min(s.code.find.hits.len().saturating_sub(1));
     }
     if let Some(by) = step
-        && !s.find_hits.is_empty()
+        && !s.code.find.hits.is_empty()
     {
-        let n = s.find_hits.len() as isize;
-        s.find_current = (s.find_current as isize + by).rem_euclid(n) as usize;
-        s.find_reveal = true;
+        let n = s.code.find.hits.len() as isize;
+        s.code.find.current = (s.code.find.current as isize + by).rem_euclid(n) as usize;
+        s.code.find.reveal = true;
     }
     if close {
-        if let Some(r) = s.find_hits.get(s.find_current).cloned() {
-            s.found = Some(r);
+        if let Some(r) = s.code.find.hits.get(s.code.find.current).cloned() {
+            s.code.found = Some(r);
         } else {
-            s.focus_code = true;
+            s.code.focus_code = true;
         }
         close_find(s);
     }
@@ -457,22 +520,23 @@ pub(super) fn drag_words(ui: &egui::Ui, s: &mut Scripts, out: &egui::text_edit::
         && out.response.rect.contains(p)
     {
         let second = s
+            .code
             .last_press
             .is_some_and(|(t, q)| now - t <= DOUBLE_CLICK_S && q.distance(p) < 6.0);
-        s.last_press = Some((now, p));
-        s.word_drag = second.then(|| word_at(&s.buffer, byte_at(p)));
+        s.code.last_press = Some((now, p));
+        s.code.word_drag = second.then(|| word_at(&s.buffer, byte_at(p)));
     }
     if !down {
-        s.word_drag = None;
+        s.code.word_drag = None;
         return;
     }
-    let (Some(first), Some(p)) = (s.word_drag.clone(), pos) else {
+    let (Some(first), Some(p)) = (s.code.word_drag.clone(), pos) else {
         return;
     };
     // An undo or an outside write while the button is held leaves the word's
     // offsets from another text.
     if !s.buffer.is_char_boundary(first.start) || !s.buffer.is_char_boundary(first.end) {
-        s.word_drag = None;
+        s.code.word_drag = None;
         return;
     }
     let here = word_at(&s.buffer, byte_at(p));
@@ -523,15 +587,20 @@ pub(super) fn paint_find_marks(
     s: &mut Scripts,
     out: &egui::text_edit::TextEditOutput,
 ) {
-    if s.find.is_none() {
+    if s.code.find.text.is_none() {
         return;
     }
     let text = s.buffer.as_str();
     let fits = |r: &std::ops::Range<usize>| {
         r.end <= text.len() && text.is_char_boundary(r.start) && text.is_char_boundary(r.end)
     };
-    if std::mem::take(&mut s.find_reveal)
-        && let Some(r) = s.find_hits.get(s.find_current).filter(|r| fits(r))
+    if std::mem::take(&mut s.code.find.reveal)
+        && let Some(r) = s
+            .code
+            .find
+            .hits
+            .get(s.code.find.current)
+            .filter(|r| fits(r))
     {
         let rect = crate::command::script_help::span_rect(out, text, r);
         ui.scroll_to_rect(rect, Some(egui::Align::Center));
@@ -550,15 +619,15 @@ pub(super) fn paint_find_marks(
         crate::command::char_to_byte(text, first),
         crate::command::char_to_byte(text, last),
     );
-    let lo = s.find_hits.partition_point(|r| r.end < from);
-    let hi = s.find_hits.partition_point(|r| r.start <= to);
+    let lo = s.code.find.hits.partition_point(|r| r.end < from);
+    let hi = s.code.find.hits.partition_point(|r| r.start <= to);
     let at = |c: usize| {
         out.galley
             .pos_from_cursor(egui::text::CCursor::new(c))
             .translate(out.galley_pos.to_vec2())
     };
     let (mut chars, mut byte) = (first, from);
-    for (i, r) in s.find_hits.iter().enumerate().take(hi).skip(lo) {
+    for (i, r) in s.code.find.hits.iter().enumerate().take(hi).skip(lo) {
         if r.start < byte || !fits(r) {
             continue;
         }
@@ -570,7 +639,7 @@ pub(super) fn paint_find_marks(
             true => a.union(b),
             false => a,
         };
-        let current = i == s.find_current;
+        let current = i == s.code.find.current;
         let stroke = match current {
             true => egui::Stroke::new(1.5, color::accent()),
             false => egui::Stroke::NONE,
@@ -591,12 +660,7 @@ pub(super) const FIND_FIELD: &str = "script-find-field";
 
 /// Close find, its next search starting from the top again.
 pub(super) fn close_find(s: &mut Scripts) {
-    s.find = None;
-    s.find_hits.clear();
-    s.find_current = 0;
-    s.find_reveal = false;
-    s.find_key = 0;
-    s.find_focus = false;
+    s.code.find = Find::default();
 }
 
 /// The code pane's completion list's width.

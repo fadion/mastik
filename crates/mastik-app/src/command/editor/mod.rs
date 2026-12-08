@@ -14,6 +14,7 @@ use crate::app::MastikApp;
 use crate::scripts::sources as library;
 use crate::theme::{self, color, icon};
 use crate::ui::{self, CardHold, FieldButton};
+pub(crate) use code_pane::CodePane;
 use code_pane::{
     FIND_FIELD, FIND_ID, caret_byte, char_of_line, close_find, drag_words, find_row,
     paint_find_marks, put_selection, selection, suggest_list,
@@ -118,12 +119,9 @@ pub(crate) struct Scripts {
     output: Vec<RunOut>,
     /// The line the last run failed at, for the script it ran.
     bad: Option<(Which, usize)>,
-    /// Put the caret on this line (0-based) next frame.
-    jump: Option<usize>,
-    /// Give the code pane the keyboard next frame, the caret where it was.
-    focus_code: bool,
-    /// Select this byte range of the buffer next frame: find's match.
-    found: Option<std::ops::Range<usize>>,
+    /// The code pane's own state: its caret requests, completion, help, find
+    /// and gestures.
+    pub(crate) code: CodePane,
     /// The open script's menu, while open.
     menu: Option<Menu>,
     /// The menu's key this frame (`↑`/`↓`, `Enter`), read by the app's key
@@ -135,25 +133,10 @@ pub(crate) struct Scripts {
     /// A rename in progress, over the open script's list row: the new name as
     /// typed.
     renaming: Option<String>,
-    /// Find, while open: the text sought.
-    find: Option<String>,
-    /// Find's matches in the buffer this frame, ignoring case.
-    find_hits: Vec<std::ops::Range<usize>>,
-    /// The current match, by its place in `find_hits`.
-    find_current: usize,
-    /// Scroll the current match into view next frame.
-    find_reveal: bool,
-    /// The hash of the text and the sought text `find_hits` were found for.
-    find_key: u64,
-    /// Give find's field the keyboard once it can take it.
-    find_focus: bool,
     form: Option<Form>,
     disclosure: Option<Disclosure>,
     /// A library script whose deletion is being confirmed, by name.
     deleting: Option<String>,
-    /// Counts each new text put into the code pane, salting its id
-    /// ([`Scripts::code_id`]).
-    shown: u64,
     /// The values each script's form last ran with, for the session, by
     /// [`values_key`].
     last_values: rustc_hash::FxHashMap<String, serde_json::Map<String, Value>>,
@@ -162,27 +145,6 @@ pub(crate) struct Scripts {
     output_h: Option<f32>,
     /// The output pane's drag edge, lit after the pointer rests on it.
     output_edge: crate::ui::EdgeDwell,
-    /// The code pane's completion list, which opens and shuts as the bar's.
-    suggest: super::suggest::Suggester,
-    /// The completion as last worked out, under what it was worked out for:
-    /// the text's hash, the caret, the document's revision and the page.
-    completed: Option<(
-        (u64, usize, u64, mastik_core::NodeId),
-        mastik_vm::Completion,
-    )>,
-    /// The language help over the code pane: hints, hover cards, problems.
-    pub(crate) help: super::script_help::Help,
-    /// The code had the keyboard at the end of last frame.
-    code_focused: bool,
-    /// A double-click's word, held while the button stays down: dragging then
-    /// selects whole words from it, in bytes.
-    word_drag: Option<std::ops::Range<usize>>,
-    /// The last press on the code: when (`ctx` time) and where, to tell a
-    /// double-click's second press as it lands.
-    last_press: Option<(f64, egui::Pos2)>,
-    /// The line a closing word just stepped back, until the next letter typed,
-    /// any other edit, or another text shown in the pane.
-    stepped: Option<code_keys::Stepped>,
     /// The open library script's text as last read from or written to its
     /// file: a file that no longer reads so was changed outside Mastik.
     on_disk: Option<String>,
@@ -247,7 +209,7 @@ impl Scripts {
     /// The code pane's widget id: a fresh one for each script shown, so the
     /// text edit's own undo never brings one script's text into another.
     fn code_id(&self) -> egui::Id {
-        egui::Id::unique(("script-code-edit", self.shown))
+        egui::Id::unique(("script-code-edit", self.code.shown))
     }
 }
 
@@ -336,8 +298,8 @@ impl MastikApp {
             .take_while(|c| c.is_alphanumeric() || *c == '_')
             .map(char::len_utf8)
             .sum::<usize>();
-        self.scripts.suggest.state = super::suggest::Suggest::On(source.len() - word);
-        self.scripts.suggest.seen = source.to_owned();
+        self.scripts.code.suggest.state = super::suggest::Suggest::On(source.len() - word);
+        self.scripts.code.suggest.seen = source.to_owned();
     }
 
     /// The log's *Open in editor*: a new unsaved script holding `source`.
@@ -404,7 +366,7 @@ impl MastikApp {
             .map(|(which, name)| {
                 let held = self
                     .script_source(&which)
-                    .and_then(|src| self.scripts.help.held_line(&src))
+                    .and_then(|src| self.scripts.code.help.held_line(&src))
                     .map(super::script_help::held_reason_at)
                     .or_else(|| running.clone());
                 (name, held)
@@ -472,7 +434,7 @@ impl MastikApp {
         self.scripts.buffer = text;
         self.new_code_pane();
         if focused {
-            self.scripts.focus_code = true;
+            self.scripts.code.focus_code = true;
             if let Some(sel) = sel {
                 put_selection(ctx, self.scripts.code_id(), &self.scripts.buffer, sel);
             }
@@ -483,9 +445,9 @@ impl MastikApp {
     /// old id kept and the gestures and step-back record made in it.
     fn new_code_pane(&mut self) {
         ui::forget_code_editor(&self.egui_ctx, self.scripts.code_id());
-        self.scripts.shown += 1;
-        self.scripts.word_drag = None;
-        self.scripts.stepped = None;
+        self.scripts.code.shown += 1;
+        self.scripts.code.word_drag = None;
+        self.scripts.code.stepped = None;
     }
 
     /// The palette's *Run* row `i`: start that script's run.
@@ -749,7 +711,7 @@ impl MastikApp {
             self.session
                 .fail(format!("{name} has a syntax error on line {}", p.line));
             if self.scripts.open && self.scripts.current.as_ref() == Some(&which) {
-                self.scripts.found = Some(p.span.start..p.span.start);
+                self.scripts.code.found = Some(p.span.start..p.span.start);
             }
             return;
         }
@@ -911,7 +873,7 @@ impl MastikApp {
         if let Some(line) = e.line {
             let at = line.saturating_sub(1) as usize;
             self.scripts.bad = Some((which.clone(), at));
-            self.scripts.jump = Some(at);
+            self.scripts.code.jump = Some(at);
         }
         self.scripts.open = true;
         if self.scripts.current.as_ref() != Some(which) {
@@ -1011,8 +973,8 @@ impl MastikApp {
         // key; when the list or the hint takes it, the code keeps the keyboard.
         let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         if escape
-            && self.scripts.code_focused
-            && (self.scripts.suggest.on() || self.scripts.help.hint_up())
+            && self.scripts.code.code_focused
+            && (self.scripts.code.suggest.on() || self.scripts.code.help.hint_up())
         {
             ctx.memory_mut(|m| m.request_focus(code_id));
         }
@@ -1025,17 +987,18 @@ impl MastikApp {
                 )
             })
         {
-            self.scripts.help.ask_hint();
+            self.scripts.code.help.ask_hint();
         }
         let offer = self.script_suggest(ctx, self.scripts.code_id());
         // After the list, which takes its own keys first.
         let typed = self.script_keys(ctx, self.scripts.code_id());
         let page = self.session.page;
-        self.scripts.help.lit_layer = None;
+        self.scripts.code.help.lit_layer = None;
         let revision = self.session.revision();
         let problems: Vec<mastik_vm::Problem> = match &current {
             Some(_) => self
                 .scripts
+                .code
                 .help
                 .problems(ctx, &self.session.doc, revision, page, &self.scripts.buffer)
                 .to_vec(),
@@ -1043,6 +1006,7 @@ impl MastikApp {
         };
         let held = self
             .scripts
+            .code
             .help
             .syntax(&self.scripts.buffer)
             .map(super::script_help::held_reason);
@@ -1157,7 +1121,7 @@ impl MastikApp {
                     // A paste or an undo moves the text under the step-back
                     // record's offsets.
                     if out.response.changed() && !typed {
-                        s.stepped = None;
+                        s.code.stepped = None;
                     }
                     // A block's closing word steps back as its last letter is
                     // typed, and steps in again when it grows into a longer name.
@@ -1166,12 +1130,13 @@ impl MastikApp {
                         && let Some(caret) = caret_byte(ui.ctx(), code_id, &s.buffer)
                     {
                         let again = s
+                            .code
                             .stepped
                             .take()
                             .and_then(|st| code_keys::step_in_again(&mut s.buffer, caret, &st));
                         let sel = again.or_else(|| {
                             let (sel, st) = code_keys::dedent_closer(&mut s.buffer, caret)?;
-                            s.stepped = Some(st);
+                            s.code.stepped = Some(st);
                             Some(sel)
                         });
                         if let Some(sel) = sel {
@@ -1179,10 +1144,10 @@ impl MastikApp {
                             ui.ctx().request_repaint();
                         }
                     }
-                    if std::mem::take(&mut s.focus_code) {
+                    if std::mem::take(&mut s.code.focus_code) {
                         out.response.request_focus();
                     }
-                    if let Some(line) = s.jump.take() {
+                    if let Some(line) = s.code.jump.take() {
                         let at = char_of_line(&s.buffer, line);
                         let mut state = out.state.clone();
                         state
@@ -1193,7 +1158,7 @@ impl MastikApp {
                         state.store(ui.ctx(), out.response.id);
                         out.response.request_focus();
                     }
-                    if let Some(r) = s.found.take()
+                    if let Some(r) = s.code.found.take()
                         && r.end <= s.buffer.len()
                         && s.buffer.is_char_boundary(r.start)
                         && s.buffer.is_char_boundary(r.end)
@@ -1219,7 +1184,7 @@ impl MastikApp {
                     let list = offer
                         .as_ref()
                         .and_then(|_| ui.ctx().memory(|m| m.area_rect(id.with("suggest"))));
-                    help_act = s.help.pane(
+                    help_act = s.code.help.pane(
                         ui, id, &out, &s.buffer, code_view, list, doc, res, page, &problems,
                     );
                     laid = Some(out);
@@ -1252,7 +1217,7 @@ impl MastikApp {
                     out,
                     &s.buffer,
                     code_view,
-                    s.suggest.highlight,
+                    s.code.suggest.highlight,
                     doc,
                 );
             }
@@ -1303,7 +1268,7 @@ impl MastikApp {
             act = Some(Act::Run);
         }
         match help_act {
-            Some(super::script_help::HelpAct::Select(r)) => self.scripts.found = Some(r),
+            Some(super::script_help::HelpAct::Select(r)) => self.scripts.code.found = Some(r),
             Some(super::script_help::HelpAct::Replace(r, with))
                 if r.end <= self.scripts.buffer.len()
                     && self.scripts.buffer.is_char_boundary(r.start)
@@ -1311,24 +1276,24 @@ impl MastikApp {
             {
                 let end = r.start + with.len();
                 self.scripts.buffer.replace_range(r, &with);
-                self.scripts.found = Some(end..end);
+                self.scripts.code.found = Some(end..end);
                 edited = true;
             }
             _ => {}
         }
         if edited {
-            self.scripts.help.edited(ctx);
+            self.scripts.code.help.edited(ctx);
             self.store_buffer();
         }
         if let Some(i) = row_hovered {
-            self.scripts.suggest.highlight = i;
+            self.scripts.code.suggest.highlight = i;
         }
         if let (Some(i), Some(offer)) = (row_clicked, &offer) {
             self.take_script_row(ctx, self.scripts.code_id(), &offer.completion, i);
         }
         self.scripts_act(act);
         let code_id = self.scripts.code_id();
-        self.scripts.code_focused = ctx.memory(|m| m.has_focus(code_id));
+        self.scripts.code.code_focused = ctx.memory(|m| m.has_focus(code_id));
         // Still holding the keys, its lists and fields take `Escape`, never a
         // popover left open beside it.
         if self.scripts.holds_keys() {
@@ -1389,7 +1354,7 @@ impl MastikApp {
                             }
                         }
                         self.pick_script(saved);
-                        self.scripts.focus_code = true;
+                        self.scripts.code.focus_code = true;
                     }
                     Err(e) => self.session.fail(format!("Could not save {name}: {e}")),
                 }
@@ -2166,7 +2131,7 @@ fn script_head(
         && counts.clicked()
     {
         let caret = caret_byte(ui.ctx(), s.code_id(), &s.buffer).unwrap_or(0);
-        s.found = super::script_help::next_problem(problems, caret);
+        s.code.found = super::script_help::next_problem(problems, caret);
     }
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
@@ -2213,16 +2178,16 @@ fn script_head(
             ui,
             icon::MAGNIFYING_GLASS,
             ui::CONTROL_H,
-            FieldButton::on_if(s.find.is_some()),
+            FieldButton::on_if(s.code.find.text.is_some()),
         )
         .on_hover_text(crate::input::keys("Find (Ctrl+F)"))
         .clicked()
         {
-            match s.find {
+            match s.code.find.text {
                 Some(_) => close_find(s),
                 None => {
-                    s.find = Some(String::new());
-                    s.find_focus = true;
+                    s.code.find.text = Some(String::new());
+                    s.code.find.focus = true;
                 }
             }
         }
@@ -2237,10 +2202,10 @@ fn script_head(
             .ctx()
             .input(|i| i.modifiers.command && i.key_pressed(egui::Key::F))
     {
-        s.find = Some(s.find.take().unwrap_or_default());
-        s.find_focus = true;
+        s.code.find.text = Some(s.code.find.text.take().unwrap_or_default());
+        s.code.find.focus = true;
     }
-    if s.find.is_some() {
+    if s.code.find.text.is_some() {
         find_row(ui, s, rect);
     }
 }
@@ -2926,7 +2891,7 @@ mod tests {
         let source = "local gap_x = 1\n";
         let (ctx, mut app) = typing_at_end(source);
         type_code(&ctx, &mut app, "gap");
-        assert!(app.scripts.suggest.on(), "a name opens the list");
+        assert!(app.scripts.code.suggest.on(), "a name opens the list");
         let list = ctx
             .memory(|m| m.area_rect(egui::Id::unique("script-editor").with("suggest")))
             .expect("the list is drawn");
@@ -2941,7 +2906,7 @@ mod tests {
             "Tab took the row"
         );
         assert_eq!(caret(&ctx, &app), Some(21), "the caret after it");
-        assert!(!app.scripts.suggest.on(), "and the list shut");
+        assert!(!app.scripts.code.suggest.on(), "and the list shut");
     }
 
     /// `Enter` on a word that already reads as the lit row breaks the line, and
@@ -2952,16 +2917,19 @@ mod tests {
     fn enter_on_a_whole_word_breaks_the_line_and_escape_shuts_the_list() {
         let (ctx, mut app) = typing_at_end("local gap = 1\n");
         type_code(&ctx, &mut app, "gap");
-        assert!(app.scripts.suggest.on(), "fixture: the list is up");
+        assert!(app.scripts.code.suggest.on(), "fixture: the list is up");
         press(&ctx, &mut app, egui::Key::Enter);
         assert_eq!(
             app.scripts.buffer, "local gap = 1\ngap\n",
             "Enter broke the line"
         );
         type_code(&ctx, &mut app, "pri");
-        assert!(app.scripts.suggest.on(), "fixture: the list is up again");
+        assert!(
+            app.scripts.code.suggest.on(),
+            "fixture: the list is up again"
+        );
         press(&ctx, &mut app, egui::Key::Escape);
-        assert!(!app.scripts.suggest.on(), "Escape shut it");
+        assert!(!app.scripts.code.suggest.on(), "Escape shut it");
         assert_eq!(
             app.scripts.buffer, "local gap = 1\ngap\npri",
             "the text stays"
@@ -2980,9 +2948,12 @@ mod tests {
         let ctrl = egui::Modifiers::CTRL;
         pass(&ctx, &mut app, vec![key(egui::Key::Space, ctrl)], ctrl);
         pass(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
-        assert!(app.scripts.suggest.on(), "fixture: Ctrl+Space opened it");
+        assert!(
+            app.scripts.code.suggest.on(),
+            "fixture: Ctrl+Space opened it"
+        );
         press(&ctx, &mut app, egui::Key::Escape);
-        assert!(!app.scripts.suggest.on(), "Escape shut it");
+        assert!(!app.scripts.code.suggest.on(), "Escape shut it");
         let code = app.scripts.code_id();
         assert!(
             ctx.memory(|m| m.has_focus(code)),
@@ -3081,10 +3052,10 @@ mod tests {
         };
         pass(&ctx, &mut app, vec![press], none);
         app.scripts.buffer = "aéééé".into();
-        app.scripts.word_drag = Some(4..6);
+        app.scripts.code.word_drag = Some(4..6);
         let moved = at + egui::vec2(20.0, 0.0);
         pass(&ctx, &mut app, vec![egui::Event::PointerMoved(moved)], none);
-        assert_eq!(app.scripts.word_drag, None, "the word is let go");
+        assert_eq!(app.scripts.code.word_drag, None, "the word is let go");
     }
 
     /// The code pane takes its editing keys before the text edit: `Enter`
@@ -3165,7 +3136,7 @@ mod tests {
         assert_eq!(left(&app, card), x);
         assert_eq!(app.session.history.undo_depth(), depth);
         assert!(app.scripts.open);
-        assert_eq!(app.scripts.jump, Some(2), "the third line");
+        assert_eq!(app.scripts.code.jump, Some(2), "the third line");
         assert_eq!(
             app.session.status().text,
             "Nudge failed at line 3 — nothing changed"
@@ -3255,14 +3226,17 @@ mod tests {
         let loupe = head_glyph(&ctx, &mut app, icon::MAGNIFYING_GLASS);
         assert!(!lit_at(&ctx, &mut app, loupe), "fixture: off at rest");
         click_at(&ctx, &mut app, loupe);
-        assert!(app.scripts.find.is_some(), "a click opens find");
+        assert!(app.scripts.code.find.text.is_some(), "a click opens find");
         assert!(
             ctx.memory(|m| m.has_focus(egui::Id::unique(FIND_FIELD))),
             "with the keyboard in its field"
         );
         assert!(lit_at(&ctx, &mut app, loupe), "the loupe wears the accent");
         click_at(&ctx, &mut app, loupe);
-        assert!(app.scripts.find.is_none(), "a second click closes it");
+        assert!(
+            app.scripts.code.find.text.is_none(),
+            "a second click closes it"
+        );
         assert!(!lit_at(&ctx, &mut app, loupe), "and the accent goes");
     }
 
@@ -3321,13 +3295,13 @@ mod tests {
         pass(&ctx, &mut app, vec![egui::Event::Text("sel".into())], none);
         pass(&ctx, &mut app, Vec::new(), none);
         assert_eq!(
-            app.scripts.find_hits,
+            app.scripts.code.find.hits,
             [0..3, 10..13, 18..21],
             "three, any case"
         );
-        assert_eq!(app.scripts.find_current, 0, "fixture: the first");
+        assert_eq!(app.scripts.code.find.current, 0, "fixture: the first");
         press(&ctx, &mut app, egui::Key::Enter);
-        assert_eq!(app.scripts.find_current, 1, "Enter steps on");
+        assert_eq!(app.scripts.code.find.current, 1, "Enter steps on");
         assert!(
             ctx.memory(|m| m.has_focus(egui::Id::unique(FIND_FIELD))),
             "the field keeps the keyboard"
@@ -3335,16 +3309,16 @@ mod tests {
         let shift = egui::Modifiers::SHIFT;
         pass(&ctx, &mut app, vec![key(egui::Key::Enter, shift)], shift);
         pass(&ctx, &mut app, Vec::new(), none);
-        assert_eq!(app.scripts.find_current, 0, "Shift+Enter steps back");
+        assert_eq!(app.scripts.code.find.current, 0, "Shift+Enter steps back");
         pass(&ctx, &mut app, vec![key(egui::Key::Enter, shift)], shift);
-        assert_eq!(app.scripts.find_current, 2, "and wraps");
+        assert_eq!(app.scripts.code.find.current, 2, "and wraps");
         pass(&ctx, &mut app, Vec::new(), none);
         assert!(
             ctx.memory(|m| m.has_focus(egui::Id::unique(FIND_FIELD))),
             "the field still has the keyboard"
         );
         press(&ctx, &mut app, egui::Key::Escape);
-        assert!(app.scripts.find.is_none(), "Escape closes find");
+        assert!(app.scripts.code.find.text.is_none(), "Escape closes find");
         pass(&ctx, &mut app, Vec::new(), none);
         let sel = egui::TextEdit::load_state(&ctx, app.scripts.code_id())
             .and_then(|s| s.cursor.char_range())
@@ -3372,7 +3346,11 @@ mod tests {
         let none = egui::Modifiers::NONE;
         pass(&ctx, &mut app, vec![egui::Event::Text("sel".into())], none);
         pass(&ctx, &mut app, Vec::new(), none);
-        assert_eq!(app.scripts.find_hits.len(), 1500, "fixture: every line");
+        assert_eq!(
+            app.scripts.code.find.hits.len(),
+            1500,
+            "fixture: every line"
+        );
         // The wash, give or take the window's fade a step.
         let wash = color::accent().gamma_multiply_u8(77);
         let is_wash = |c: egui::Color32| {
@@ -3425,8 +3403,8 @@ mod tests {
             by_top.iter().all(|r| (r.left() - left).abs() < 1.0),
             "each over its match, at {left}: {by_top:?}"
         );
-        app.scripts.find_current = 1200;
-        app.scripts.find_reveal = true;
+        app.scripts.code.find.current = 1200;
+        app.scripts.code.find.reveal = true;
         // The scroll animates.
         for _ in 0..60 {
             pass(&ctx, &mut app, Vec::new(), none);
@@ -3929,7 +3907,10 @@ mod tests {
             app.scripts.buffer, "do\nend",
             "fixture: the closer steps back"
         );
-        assert!(app.scripts.stepped.is_some(), "fixture: the record is held");
+        assert!(
+            app.scripts.code.stepped.is_some(),
+            "fixture: the record is held"
+        );
         app.add_unsaved("xy\nend".into());
         for _ in 0..3 {
             pass(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
@@ -3967,20 +3948,26 @@ mod tests {
         for c in ["e", "n", "d"] {
             type_code(&ctx, &mut app, c);
         }
-        assert!(app.scripts.stepped.is_some(), "fixture: the record is held");
+        assert!(
+            app.scripts.code.stepped.is_some(),
+            "fixture: the record is held"
+        );
         press(&ctx, &mut app, egui::Key::Enter);
-        assert!(app.scripts.stepped.is_none(), "Enter drops it");
+        assert!(app.scripts.code.stepped.is_none(), "Enter drops it");
 
         let (ctx, mut app) = typing_at_end("do\n  ");
         for c in ["e", "n", "d"] {
             type_code(&ctx, &mut app, c);
         }
-        assert!(app.scripts.stepped.is_some(), "fixture: the record is held");
+        assert!(
+            app.scripts.code.stepped.is_some(),
+            "fixture: the record is held"
+        );
         let none = egui::Modifiers::NONE;
         pass(&ctx, &mut app, vec![egui::Event::Paste("x".into())], none);
         pass(&ctx, &mut app, Vec::new(), none);
         assert_eq!(app.scripts.buffer, "do\nendx", "fixture: pasted");
-        assert!(app.scripts.stepped.is_none(), "a paste drops it");
+        assert!(app.scripts.code.stepped.is_none(), "a paste drops it");
     }
 
     /// Showing another script drops the galleys and inks the code pane kept
@@ -4185,6 +4172,7 @@ mod tests {
             let (doc, page) = (app.session.doc.clone(), app.session.page);
             let (buffer, rev) = (app.scripts.buffer.clone(), app.session.revision());
             app.scripts
+                .code
                 .help
                 .problems(ctx, &doc, rev, page, &buffer)
                 .len()
@@ -4211,6 +4199,7 @@ mod tests {
             let (doc, page) = (app.session.doc.clone(), app.session.page);
             let (buffer, rev) = (app.scripts.buffer.clone(), app.session.revision());
             app.scripts
+                .code
                 .help
                 .problems(&ctx, &doc, rev, page, &buffer)
                 .to_vec()
@@ -4229,6 +4218,7 @@ mod tests {
             let (doc, page) = (app.session.doc.clone(), app.session.page);
             let (buffer, rev) = (app.scripts.buffer.clone(), app.session.revision());
             app.scripts
+                .code
                 .help
                 .problems(&ctx, &doc, rev, page, &buffer)
                 .iter()
@@ -4280,7 +4270,7 @@ mod tests {
         );
         crate::command::tests::pass(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
         assert!(up(&ctx), "Ctrl+Shift+Space asks for it");
-        assert!(!app.scripts.suggest.on(), "and opens no list");
+        assert!(!app.scripts.code.suggest.on(), "and opens no list");
         let (ctx, mut app) = typing_at_end("");
         type_code(&ctx, &mut app, "align(");
         assert!(up(&ctx), "the hint is up");

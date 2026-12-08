@@ -285,7 +285,7 @@ impl MastikApp {
         let script_lit = self
             .scripts
             .open
-            .then_some(self.scripts.help.lit_layer)
+            .then_some(self.scripts.code.help.lit_layer)
             .flatten();
         let panels = self
             .layers_hover
