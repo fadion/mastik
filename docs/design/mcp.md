@@ -203,7 +203,7 @@ An agent builds a design system by filling a document through Phases 2 and 3 wit
 | `insert_from_kit` | `kit::insert`: vendors the main and every nested main it reaches into the vault; variables and styles carried by `tokens::plan` into the document's own tables |
 | `accept_kit_updates` | The app's accept, per kit or all kits, never per main; transaction built by `kit::update_all` |
 | `make_local` | `kit::make_local`, forking the kit variables and styles the main reads |
-| `map_kit_modes` | The variables browser's mapping row (`panels/variables.rs`): a `SetKitModes` carrying the kit's held record with only its hand-set `map` changed; an entry from a collection the kit's collection does not read is refused |
+| `map_kit_modes` | The variables browser's mapping row (`panels/variables/`): a `SetKitModes` carrying the kit's held record with only its hand-set `map` changed; an entry from a collection the kit's collection does not read is refused |
 | `swap_instance` | Takes a kit main too, vendoring it first (`kit::swap_offers`, `kit::vendored`) |
 
 The raw kit ops (`OpenVault`, `CloseVault`, `SetOrigin`, a `SetKitModes` rewriting the kit's name or modes, `SetStyleOrigin`, whole-variable `SetVariable`) stay behind those verbs, where the planner keeps them consistent.
