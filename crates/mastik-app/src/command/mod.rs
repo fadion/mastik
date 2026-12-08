@@ -18,10 +18,10 @@ pub(crate) mod suggest;
 use crate::app::MastikApp;
 use crate::assistant::{Asked, BarReply};
 use crate::mcp::access::Level;
+use crate::theme::{self, color, icon};
 use crate::ui::card_row::{
     self, FIELD_H, FOOTER_H, FOOTER_INSET, FooterLine, PAD, ROW_GAP, ROW_H, SECTION_H,
 };
-use crate::theme::{self, color, icon};
 use eframe::egui;
 use mastik_core::NodeId;
 use suggest::{Suggest, Suggester};
@@ -1985,7 +1985,7 @@ fn field(
                     .x
         };
         let y = out.galley_pos.y + out.galley.size().y + 1.0;
-        crate::canvas::paint_squiggle(&p, egui::pos2(x(span.start), y), egui::pos2(x(span.end), y));
+        crate::ui::paint_squiggle(&p, egui::pos2(x(span.start), y), egui::pos2(x(span.end), y));
     }
     // The pills, from the galley the field just drew, which the layouter made
     // room in. The text may have changed this frame, so it is read again.

@@ -12595,7 +12595,7 @@ impl MastikApp {
                 for r in self.spell.misspelled(editor.content(), &runs, caret) {
                     for q in editor.squiggle_quads(r) {
                         let p = self.poly(&q, world, rect, ppp);
-                        paint_squiggle(painter, p[3], p[2]);
+                        ui::paint_squiggle(painter, p[3], p[2]);
                     }
                 }
             }
@@ -13231,35 +13231,6 @@ impl MastikApp {
             .map(|p| self.to_screen(world * *p, rect, ppp))
             .collect()
     }
-}
-
-/// A spelling squiggle from `a` to `b` in screen points: a zigzag of a fixed
-/// size whatever the zoom, so it reads as chrome, not as the text's own ink.
-pub(crate) fn paint_squiggle(painter: &egui::Painter, a: egui::Pos2, b: egui::Pos2) {
-    paint_squiggle_in(painter, a, b, color::danger());
-}
-
-/// [`paint_squiggle`] in `ink`: the script editor's warnings are amber.
-pub(crate) fn paint_squiggle_in(
-    painter: &egui::Painter,
-    a: egui::Pos2,
-    b: egui::Pos2,
-    ink: egui::Color32,
-) {
-    const STEP: f32 = 2.0;
-    const RISE: f32 = 1.5;
-    let along = b - a;
-    let len = along.length();
-    if len < STEP {
-        return;
-    }
-    let dir = along / len;
-    let up = egui::vec2(dir.y, -dir.x) * RISE;
-    let n = (len / STEP) as usize;
-    let points: Vec<egui::Pos2> = (0..=n)
-        .map(|i| a + dir * (i as f32 * STEP) + if i % 2 == 0 { -up } else { up } * 0.5)
-        .collect();
-    painter.add(egui::Shape::line(points, egui::Stroke::new(1.0, ink)));
 }
 
 /// The layer name a picture takes among siblings: the one it arrived with (a
