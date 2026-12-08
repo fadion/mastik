@@ -60,8 +60,8 @@ use mastik_core::{
     Length, LengthUnit, LineStyle, ListMarker, MAX_FONT_SIZE, MAX_LINE_LIMIT, MAX_LIST_LEVEL,
     MIN_FONT_SIZE, NodeId, OPSZ, Operation, OverflowWrap, ParaAttr, ParaAttrKind, ParaSpans,
     ParagraphStyle, Tag, TextAlign, TextCase, TextDirection, TextOverflow, TextRef, TextSizing,
-    TextStyle, Transaction, VerticalAlign, WordBreak, WrapMode, character_variant, stylistic_set,
-    text,
+    TextStyle, Transaction, VerticalAlign, WordBreak, WrapMode, text,
+    typography::{character_variant, stylistic_set},
 };
 use std::ops::Range;
 

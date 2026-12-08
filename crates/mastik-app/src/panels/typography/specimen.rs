@@ -20,8 +20,8 @@ use mastik_core::text::{self, TextParts};
 use mastik_core::{
     AXES_DRIVEN_ELSEWHERE, BoxTrim, CharAttr, Document, FeatureSetting, IdSource, JustifyLast,
     Length, LineStyle, ListMarker, NodeKind, OPSZ, Operation, Resolved, Tag, TextAlign, TextCase,
-    TextDirection, TextOverflow, TextSizing, TextStyle, Transaction, WrapMode, character_variant,
-    stylistic_set,
+    TextDirection, TextOverflow, TextSizing, TextStyle, Transaction, WrapMode,
+    typography::{character_variant, stylistic_set},
 };
 use std::hash::{Hash, Hasher};
 

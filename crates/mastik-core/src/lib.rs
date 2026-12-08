@@ -135,13 +135,11 @@ pub use export::{
     ExportBackground, ExportFormat, ExportScale, ExportSpec, ExportText, IconSet, PerRow, RowsAs,
     SvgColour, SvgMotion, SvgStrokes, SvgView,
 };
-pub use guide::{
-    DEFAULT_GUIDE_COLOR, Guide, GuideAxis, GuideId, guide_coord_of, guide_point, guide_span,
-};
+pub use guide::{DEFAULT_GUIDE_COLOR, Guide, GuideAxis, GuideId};
 pub use history::{
     Applied, History, Origin, RedoStack, RevertError, SavedHistory, SavedStep, StepNote, StepView,
 };
-pub use id::{IdSource, NodeId, with_short_ids};
+pub use id::{IdSource, NodeId};
 pub use image::{
     AdjustPipeline, AdjustSection, Adjustment, BalanceAxis, BalanceTone, Brush, CURVE_POINTS,
     CurvePoints, DUOTONE_DARK, DUOTONE_LIGHT, DuotoneEnd, Framing, GradientBrush, ImageAdjust,
@@ -151,7 +149,6 @@ pub use image::{
 };
 pub use item::{ItemId, Keyed, keyed_by_position, same_values};
 pub use marker::{Marker, Markers};
-pub use matching::matching_layers;
 pub use meta::DocumentMeta;
 pub use naming::{copy_name, free_name, is_boolean_label, numbered};
 pub use node::{
@@ -170,7 +167,7 @@ pub use resolve::Resolved;
 pub use script::{Script, ScriptId};
 pub use text::{
     DecorationInk, FaceFeature, FamilyPreview, FontAxis, FontVariant, GlyphRun, NamedInstance,
-    TextEdit, TextLayout, TextParts, paragraph_bounds,
+    TextEdit, TextLayout, TextParts,
 };
 pub use typography::{
     AXES_DRIVEN_ELSEWHERE, AxisSetting, BlockStyle, BoxTrim, CharAttr, CharAttrKind, CharSpan,
@@ -178,7 +175,7 @@ pub use typography::{
     ListMarker, MAX_FONT_SIZE, MAX_LINE_LIMIT, MAX_LIST_LEVEL, MIN_FONT_SIZE, OPSZ, OverflowWrap,
     ParaAttr, ParaAttrKind, ParaSpan, ParaSpans, ParagraphStyle, SLNT, Span, SpanAttr, Spans, Tag,
     TextAlign, TextCase, TextDirection, TextOverflow, TextStyle, VerticalAlign, WGHT, WordBreak,
-    WrapMode, character_variant, stylistic_set,
+    WrapMode,
 };
 pub use variable::{
     BrushSource, Cell, CornerVars, Mode, ModeId, SizeVars, SpacingVars, TextVars, Value, VarId,

@@ -317,14 +317,14 @@ impl MastikApp {
     }
 
     /// Replace the selection with the same layer in each copy of its repeated
-    /// blocks on the current page (`mastik_core::matching_layers`), the sources
+    /// blocks on the current page (`mastik_core::matching::matching_layers`), the sources
     /// included. Locked layers are left out and counted, as `select_same` does.
     pub(crate) fn select_matching(&mut self) {
         let Ok(sources) = self.select_matching_sources() else {
             return;
         };
         let mut found =
-            mastik_core::matching_layers(&self.session.doc, self.session.page, &sources);
+            mastik_core::matching::matching_layers(&self.session.doc, self.session.page, &sources);
         let counted = found.len();
         found.retain(|id| self.may_select_in_bulk(*id));
         let locked = counted - found.len();

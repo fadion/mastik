@@ -108,7 +108,7 @@ fn upright(world: Affine) -> bool {
 /// A world point on the line a guide of `axis` draws at world coordinate
 /// `position`. The other coordinate is arbitrary and unused.
 fn on_axis(axis: GuideAxis, position: f64) -> Point {
-    mastik_core::guide_point(axis, position)
+    mastik_core::guide::guide_point(axis, position)
 }
 
 /// One guide resolved into screen geometry: the solid line it draws, the number
@@ -382,7 +382,7 @@ impl MastikApp {
         if !upright(world) {
             return None;
         }
-        Some(mastik_core::guide_coord_of(
+        Some(mastik_core::guide::guide_coord_of(
             axis,
             world * on_axis(axis, position),
         ))
@@ -471,7 +471,7 @@ impl MastikApp {
         // through the preview layer so it tracks a frame being dragged.
         let world = self.session.preview_world_transform(id)?;
         let box_ = self.session.preview_local_box(id)?;
-        let (a, b) = mastik_core::guide_span(axis, position, box_);
+        let (a, b) = mastik_core::guide::guide_span(axis, position, box_);
         let to_screen = |p: Point| self.to_screen(world * p, rect, ppp);
         in_view(
             inner,
@@ -1351,8 +1351,8 @@ impl MastikApp {
         let target = self.to_world(p, rect, ppp) + grab;
         let raw = self
             .guide_local(owner, target)
-            .map(|local| mastik_core::guide_coord_of(axis, local))
-            .unwrap_or_else(|| mastik_core::guide_coord_of(axis, target));
+            .map(|local| mastik_core::guide::guide_coord_of(axis, local))
+            .unwrap_or_else(|| mastik_core::guide::guide_coord_of(axis, target));
         if !snap {
             return raw;
         }
@@ -1374,7 +1374,7 @@ impl MastikApp {
         // Through the matrix, not by adding the difference: a mirrored frame
         // flips the offset's sign.
         self.guide_local(owner, on_axis(axis, snapped))
-            .map(|local| mastik_core::guide_coord_of(axis, local))
+            .map(|local| mastik_core::guide::guide_coord_of(axis, local))
             .unwrap_or(raw)
     }
 
@@ -2033,16 +2033,16 @@ mod guide_geometry_tests {
     #[test]
     fn a_guides_span_crosses_its_frame_and_is_not_clamped_to_it() {
         let box_ = Rect::new(0.0, 0.0, 400.0, 300.0);
-        let (a, b) = mastik_core::guide_span(GuideAxis::Horizontal, 120.0, box_);
+        let (a, b) = mastik_core::guide::guide_span(GuideAxis::Horizontal, 120.0, box_);
         assert_eq!((a.x, a.y), (0.0, 120.0));
         assert_eq!((b.x, b.y), (400.0, 120.0));
 
-        let (a, b) = mastik_core::guide_span(GuideAxis::Vertical, 250.0, box_);
+        let (a, b) = mastik_core::guide::guide_span(GuideAxis::Vertical, 250.0, box_);
         assert_eq!((a.x, a.y), (250.0, 0.0));
         assert_eq!((b.x, b.y), (250.0, 300.0));
 
         // Past the bottom of the frame: still 500.
-        let (a, b) = mastik_core::guide_span(GuideAxis::Horizontal, 500.0, box_);
+        let (a, b) = mastik_core::guide::guide_span(GuideAxis::Horizontal, 500.0, box_);
         assert_eq!(a.y, 500.0);
         assert_eq!(b.y, 500.0);
         assert_eq!((a.x, b.x), (0.0, 400.0));

@@ -3,7 +3,7 @@
 //! (`NodeId::to_short`) that no other actor of the document begins with. The
 //! spelling depends on the document alone, so an id an agent holds names the
 //! same layer on a new connection or another host. Ids read back through
-//! `NodeId::from_wire` inside `mastik_core::with_short_ids`, so only a place
+//! `NodeId::from_wire` inside `mastik_core::id::with_short_ids`, so only a place
 //! read as an id takes the short form; the answer is rewritten on its way out.
 
 use mastik_core::{Document, NodeId};
