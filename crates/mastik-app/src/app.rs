@@ -10013,7 +10013,7 @@ impl MastikApp {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     for e in &rail {
                         match e {
-                            E::Sep => crate::path_bar::separator(ui),
+                            E::Sep => crate::ui::canvas_bar::rail_separator(ui),
                             E::Btn(glyph, tool, tip) => {
                                 let active = *tool == self.tool;
                                 let resp =

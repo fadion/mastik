@@ -885,8 +885,8 @@ impl MastikApp {
             .pivot(egui::Align2::CENTER_TOP)
             .fixed_pos(anchor)
             .show(ctx, |ui| {
-                crate::contrast::bar_frame().show(ui, |ui| {
-                    ui.set_height(crate::contrast::BAR_H - 2.0);
+                crate::ui::canvas_bar::bar_frame().show(ui, |ui| {
+                    ui.set_height(crate::ui::canvas_bar::BAR_H - 2.0);
                     ui.horizontal_centered(|ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
                         bar(ui, c, private, &mut act);
@@ -1269,7 +1269,7 @@ fn bar(ui: &mut egui::Ui, c: &Compare, private: bool, act: &mut Option<Act>) {
     }
     ui.add_space(5.0);
 
-    crate::contrast::separator(ui);
+    crate::ui::canvas_bar::separator(ui);
 
     // The contrast checker's count, position and steps.
     let n = c.rows.len();
@@ -1288,7 +1288,7 @@ fn bar(ui: &mut egui::Ui, c: &Compare, private: bool, act: &mut Option<Act>) {
         )
         .size()
         .x;
-    crate::contrast::cell(ui, at_w.ceil() + 2.0, |ui| {
+    crate::ui::canvas_bar::cell(ui,at_w.ceil() + 2.0, |ui| {
         if let Some(i) = c.current {
             ui.label(
                 egui::RichText::new(format!("{} / {n}", i + 1))

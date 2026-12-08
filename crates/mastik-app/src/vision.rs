@@ -14,7 +14,8 @@ use mastik_core::kurbo::Rect;
 use mastik_render::vision::{Condition, Effect, MIN_SEVERITY};
 
 use crate::app::MastikApp;
-use crate::contrast::{BAR_H, bar_frame, cell, scope_chip, separator, top_level};
+use crate::contrast::top_level;
+use crate::ui::canvas_bar::{BAR_H, bar_frame, bar_scope_button, cell, separator};
 use crate::theme::{self, color, icon};
 
 /// What turning the simulation off is called while it is on: the bar's ✕, the
@@ -225,7 +226,7 @@ impl MastikApp {
                         ui.label(theme::icon_text(icon::EYE, 15.0, color::accent_300()));
                         match &name {
                             Some(name) => {
-                                if scope_chip(ui, name, selected) {
+                                if bar_scope_button(ui, name, selected) {
                                     act = Some(Act::Retarget);
                                 }
                             }

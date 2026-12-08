@@ -276,11 +276,11 @@ colour deficiencies barely move.
   is simulated whole. Fixed for the mode's life, like the check's: a click on the bar's scope chip
   re-targets, and switching pages, or the frame going away (deleted or undone), re-targets to the
   frame in view.
-- **The bar**, in the contrast bar's style and place (`contrast::{bar_frame, separator,
-  scope_chip, cell, BAR_H}`): eye glyph, the frame's scope chip (named through `private::layer`) or
+- **The bar**, in the contrast bar's style and place (`ui::canvas_bar::{bar_frame, separator,
+  bar_scope_button, cell, BAR_H}`): eye glyph, the frame's scope chip (named through `private::layer`) or
   *Whole canvas*, a hairline, the condition head (`ui::menu_head`, hugging its label), the severity
   slider (`ui::slider`, `SLIDER_W` 88pt, *How strong the simulation is*), the percentage in a cell
-  as wide as *100%* (`contrast::cell`), a hairline, then × (*Stop simulating vision*). The bar
+  as wide as *100%* (`canvas_bar::cell`), a hairline, then × (*Stop simulating vision*). The bar
   widens and narrows with the condition's name, so a short one leaves no gap; the cell keeps the ×
   still as the percentage changes.
 - **The slider** writes the shown condition's severity live and saves it when the press ends. A

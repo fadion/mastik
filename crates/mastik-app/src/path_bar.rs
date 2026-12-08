@@ -16,8 +16,9 @@
 
 use crate::app::MastikApp;
 use crate::job::Job;
-use crate::theme::{self, color, icon};
+use crate::theme::{self, icon};
 use crate::tools::Tool;
+use crate::ui::canvas_bar::{rail_frame, rail_separator};
 use crate::ui::{self, IconButton, Prefix, Scrub, icon_button_as, value_field};
 use mastik_core::kurbo::BezPath;
 use mastik_core::warp::Preset;
@@ -232,14 +233,14 @@ impl MastikApp {
             .pivot(egui::Align2::LEFT_CENTER)
             .fixed_pos(at)
             .show(ctx, |ui| {
-                bar_frame().show(ui, |ui| {
+                rail_frame().show(ui, |ui| {
                     // Less the hairline, which the frame draws outside its content.
                     ui.set_width(BAR_W - 2.0);
                     ui.vertical_centered(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         for e in bar {
                             match e {
-                                E::Sep => separator(ui),
+                                E::Sep => rail_separator(ui),
                                 E::Btn {
                                     glyph,
                                     tip,
@@ -865,28 +866,6 @@ impl MastikApp {
             card.distance = distance;
         }
     }
-}
-
-/// The bar's ground: the rail's fill, as a floating card draws it.
-fn bar_frame() -> egui::Frame {
-    egui::Frame::NONE
-        .fill(color::card())
-        .stroke(egui::Stroke::new(
-            1.0,
-            theme::color::text_on(color::card(), 15),
-        ))
-        .shadow(crate::ui::CARD_SHADOW)
-        .corner_radius(egui::CornerRadius::same(5))
-        .inner_margin(egui::Margin::symmetric(0, 9))
-}
-
-/// A rule between groups of a rail's buttons — the tool rail's and the bar's.
-pub(crate) fn separator(ui: &mut egui::Ui) {
-    ui.add_space(4.0);
-    let (r, _) = ui.allocate_exact_size(egui::vec2(22.0, 1.0), egui::Sense::empty());
-    ui.painter()
-        .rect_filled(r, egui::CornerRadius::ZERO, theme::color::text_a(31));
-    ui.add_space(4.0);
 }
 
 #[cfg(test)]
