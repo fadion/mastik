@@ -139,8 +139,8 @@ everywhere. Then say so and change it everywhere.
   installed copy offers to update to it. A dry run is the Release workflow's
   `workflow_dispatch`.
 - Identity values are permanent: Velopack `--packId Mastik`, the channels
-  `win-x64`/`linux-x64`/`osx-arm64`, and `chrome::APP_ID` (`io.github.fadion.Mastik`). Add a
-  channel; never rename one.
+  `win-x64`/`linux-x64`/`osx-arm64`, and `platform::chrome::APP_ID`
+  (`io.github.fadion.Mastik`). Add a channel; never rename one.
 
 ## Running the app
 

@@ -669,14 +669,14 @@ mod tests {
     /// run. `str::lines` drops the `\r`.
     #[test]
     fn the_release_packs_with_the_clients_own_velopack_version() {
-        let lock = include_str!("../../../Cargo.lock");
+        let lock = include_str!("../../../../Cargo.lock");
         let client = lock
             .split("[[package]]")
             .find(|p| p.lines().any(|l| l == "name = \"velopack\""))
             .and_then(|p| p.lines().find_map(|l| l.strip_prefix("version = \"")))
             .and_then(|v| v.strip_suffix('"'))
             .expect("Cargo.lock has a velopack package");
-        let workflow = include_str!("../../../.github/workflows/release.yml");
+        let workflow = include_str!("../../../../.github/workflows/release.yml");
         let pinned = workflow
             .lines()
             .find_map(|l| {

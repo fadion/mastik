@@ -23,7 +23,7 @@
 use std::process::Command;
 
 #[cfg(windows)]
-#[path = "../kill_on_exit.rs"]
+#[path = "../platform/kill_on_exit.rs"]
 mod kill_on_exit;
 
 fn main() {

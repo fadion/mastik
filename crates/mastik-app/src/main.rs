@@ -98,7 +98,6 @@ mod batch_rename;
 mod blend;
 mod canvas;
 mod cheatsheet;
-mod chrome;
 mod clean_up_box;
 mod cleanup;
 mod cli;
@@ -115,8 +114,6 @@ mod data;
 mod distort;
 mod export;
 mod eyedropper;
-#[cfg(windows)]
-mod file_type;
 mod fill_box;
 mod find;
 mod fonts;
@@ -125,10 +122,7 @@ mod grid;
 mod import;
 mod infra;
 mod input;
-mod instances;
 mod job;
-mod keychain;
-mod kill_on_exit;
 mod kits;
 mod knife;
 mod lasso;
@@ -151,10 +145,6 @@ mod mirror;
 mod motion;
 mod navigate;
 mod net;
-mod one_window;
-#[cfg(target_os = "macos")]
-mod open_event;
-mod opens;
 mod overlays;
 mod pages;
 mod palette;
@@ -164,13 +154,12 @@ mod pencil;
 mod phone;
 mod pictures;
 mod pixel_fit;
+mod platform;
 mod player;
 mod prefs;
 mod present;
 mod private;
 mod prototype_export;
-#[cfg(target_os = "macos")]
-mod quit;
 mod rail;
 mod reader;
 mod repeat;
@@ -191,16 +180,22 @@ mod thumbs;
 mod tokens_import;
 mod tools;
 mod trace;
-#[cfg(target_os = "macos")]
-mod traffic_lights;
 mod ui;
-mod update;
 mod version_diffs;
 mod versions;
 mod view;
 mod vision;
 mod warp;
 mod width_handles;
+
+// Temporary: the old top-level paths of the modules moved into directories.
+#[cfg(windows)]
+pub(crate) use platform::file_type;
+#[cfg(target_os = "macos")]
+pub(crate) use platform::{open_event, quit, traffic_lights};
+pub(crate) use platform::{
+    chrome, instances, keychain, kill_on_exit, one_window, opens, update,
+};
 
 use cli::doc::{diff_files, parse_diff, parse_merge, run_merge};
 use cli::export::{EXPORT_USAGE, OneOff, parse_export, run_export, run_export_all};

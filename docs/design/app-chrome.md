@@ -232,23 +232,15 @@ How `mastik-app` draws its window and panels: the toolkit choice, the shared wid
 ```
 mastik-app/src/
 ├─ main.rs          CLI: gui (default) | <file> | export | render | diff | check | merge | tokens | serve | mcp-proxy; `reader` (hidden, dispatched before the Velopack hook and the instance count); Velopack hook; eframe bootstrap
-├─ file_type.rs     Windows: the .mastik file type, registered by Velopack's install/update hooks
-├─ open_event.rs    macOS: the `odoc` Apple Event (Finder double-click, Dock drop), queued in `opens`
-├─ opens.rs         the queue of files asked for from outside the window, and the request to come forward
-├─ one_window.rs    one window per machine: the window's lock and socket; a later launch hands its file over
-├─ quit.rs          macOS: a quit with unsaved work becomes the window's close request, so it asks
-├─ traffic_lights.rs macOS: the traffic lights centred on the tab strip
+├─ platform/        the ties to the OS: chrome.rs caption buttons, drag strip, resize edges per host, focus strip, `APP_ID`; one_window.rs one window per machine, the window's lock and socket, a later launch hands its file over; opens.rs the queue of files asked for from outside the window, and the request to come forward; open_event.rs macOS's `odoc` Apple Event (Finder double-click, Dock drop), queued in `opens`; quit.rs macOS: a quit with unsaved work becomes the window's close request, so it asks; traffic_lights.rs macOS: the traffic lights centred on the tab strip; file_type.rs Windows: the .mastik file type, registered by Velopack's install/update hooks; update.rs Velopack updater and top-bar chip; instances.rs lock file per running Mastik; keychain.rs the system secret store, the Figma token, the photo services' keys; kill_on_exit.rs a child ended with this process (Windows job object; shared with bin/mastik-cli.rs)
 ├─ cli/             the subcommands past the first argument: export, tokens, diff and merge, render, check, kit, run, inspect
 ├─ bin/mastik-cli.rs console twin (mastik.com on Windows)
-├─ chrome.rs        caption buttons, drag strip, resize edges per host; focus strip
-├─ update.rs        Velopack updater and top-bar chip
 ├─ meter.rs         the top bar's resource meter: CPU and memory
 ├─ versions.rs      Version history: the timeline of pinned copies, naming, restore and the compare doors
 ├─ version_diffs.rs what each version changed against the one before, worked out off the UI thread and cached
 ├─ compare.rs       compare with a version: the read-only mode, its marks, bar and changes card (app-compare.md)
 ├─ logging.rs       config_dir()/mastik/mastik.log
 ├─ machine_dir.rs   cache_dir()/mastik (MastikData on Windows)
-├─ instances.rs     lock file per running Mastik
 ├─ app/             MastikApp: window layout, tool rail, Action dispatch (mod.rs); frame.rs the per-frame steps and key routing; top_bar.rs, status_bar.rs; clipboard.rs; verbs.rs; commit.rs the inspector's commit path; lifecycle.rs save, autosave, recovery
 ├─ session/         EditorSession: Document, History, Resolved, IdSource, Selection, Camera, current page (mod.rs); selection.rs, display.rs, ink.rs, preview.rs, commit.rs, history.rs, save.rs, status.rs, starter.rs. NO GPU
 ├─ tabs.rs          document tabs: the strip, parking and unparking, opening and closing, the tab keys, next launch
@@ -260,7 +252,6 @@ mastik-app/src/
 ├─ library/         the library folder: store, project, scan, recovery, cover, cache; disk.rs outside changes to an open file; history.rs undo kept between sessions (library.md)
 ├─ kits/            kit chrome: the kit verbs and tag (the document menu is menu/doc_menu.rs), the library's kit index, the insert picker, publish and updates (kits.md)
 ├─ assets/          the assets browser: icon sets (sets.rs), photo services (photos.rs), the workers and cache (mod.rs), the panel and inserts (panel.rs) (app-canvas-chrome.md)
-├─ keychain.rs      the system secret store: the Figma token, the photo services' keys
 ├─ canvas/          canvas input, paste and placement (mod.rs); overlay.rs the chrome drawn over the texture (`draw_canvas`, outlines, selection frame and handles, grids, size badge, drop indicator); drag.rs the Select tool's drag and its move, resize, skew, rotate and marquee; points.rs the node tool; text.rs the text session; render.rs CanvasRenderer (wgpu texture, the eyedropper's readback, the simulation's `seen` texture); pen.rs the pen gesture; crop.rs image editing's crop; pivot.rs the transform origin; frame_labels.rs frame name tags; pick.rs what a click picks; cursor_pick.rs the cursor choice; create.rs shape creation and its badge; snapping.rs what a drag snaps to
 ├─ cursor.rs        the canvas cursors, drawn and rasterized (tools.md)
 ├─ eyedropper.rs    the eyedropper: arming, the frozen window, the pending pick, the write, the loupe (§9.4)
