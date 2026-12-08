@@ -11,6 +11,7 @@ use super::code_keys;
 use super::host;
 use super::log;
 use crate::app::MastikApp;
+use crate::scripts::folder::{Flush, LibrarySync, WRITE_AFTER};
 use crate::scripts::sources as library;
 use crate::theme::{self, color, icon};
 use crate::ui::{self, CardHold, FieldButton};
@@ -23,7 +24,6 @@ use eframe::egui;
 use mastik_core::script::{Script, ScriptId};
 use mastik_core::{Operation, Transaction};
 use serde_json::Value;
-use std::time::Instant;
 
 /// The window's size when it first opens; it keeps what the person makes it.
 const START: egui::Vec2 = egui::vec2(1000.0, 620.0);
@@ -42,8 +42,6 @@ const OUTPUT_HEAD_H: f32 = ui::CANVAS_CARD_SECTION_H;
 const OUTPUT_H: f32 = 132.0;
 /// The least the code pane keeps as the output pane is dragged up.
 const CODE_MIN_H: f32 = 80.0;
-/// How long typing in a library script rests before it is written to its file.
-const WRITE_AFTER: std::time::Duration = std::time::Duration::from_millis(600);
 /// The run form's width.
 const FORM_W: f32 = 300.0;
 /// The disclosure's width, and the most of the source it shows before scrolling.
@@ -112,10 +110,8 @@ pub(crate) struct Scripts {
     /// The serial the next unsaved script takes.
     next_unsaved: u64,
     search: String,
-    /// The library folder's scripts, read when the window opens and after a write.
-    library: Vec<library::LibraryScript>,
-    /// When the library script being typed in was last changed, until written.
-    pending: Option<Instant>,
+    /// The library folder's listing and the open library script's write-behind.
+    folder: LibrarySync,
     output: Vec<RunOut>,
     /// The line the last run failed at, for the script it ran.
     bad: Option<(Which, usize)>,
@@ -145,12 +141,6 @@ pub(crate) struct Scripts {
     output_h: Option<f32>,
     /// The output pane's drag edge, lit after the pointer rests on it.
     output_edge: crate::ui::EdgeDwell,
-    /// The open library script's text as last read from or written to its
-    /// file: a file that no longer reads so was changed outside Mastik.
-    on_disk: Option<String>,
-    /// When the open library script's file is looked at again, as the open
-    /// document's is.
-    disk_watch: crate::library::disk::Watch,
 }
 
 /// The script menu: the ⋯ button's, or a list row's right-click's.
@@ -248,7 +238,7 @@ impl MastikApp {
         {
             ::log::warn!(target: "mastik", "the scripts folder's definitions: {e}");
         }
-        self.scripts.library = library::list();
+        self.scripts.folder.reread();
         self.follow_library_disk();
         if self.scripts.current.is_none() {
             let first = self
@@ -259,7 +249,8 @@ impl MastikApp {
                 .map(|s| Which::Document(s.id))
                 .or_else(|| {
                     self.scripts
-                        .library
+                        .folder
+                        .listed
                         .first()
                         .map(|s| Which::Library(s.name.clone()))
                 });
@@ -333,7 +324,8 @@ impl MastikApp {
             .collect();
         out.extend(
             self.scripts
-                .library
+                .folder
+                .listed
                 .iter()
                 .map(|s| (Which::Library(s.name.clone()), s.name.clone())),
         );
@@ -392,7 +384,7 @@ impl MastikApp {
 
     /// Read the library folder again, as the palette opens.
     pub(crate) fn refresh_script_library(&mut self) {
-        self.scripts.library = library::list();
+        self.scripts.folder.reread();
         self.follow_library_disk();
     }
 
@@ -403,25 +395,13 @@ impl MastikApp {
         let Some(Which::Library(name)) = self.scripts.current.clone() else {
             return;
         };
-        if self.scripts.pending.is_some() {
-            return;
-        }
-        let Ok(now) = library::read_own(&name) else {
+        let Some(now) = self.scripts.folder.follow(&name, &self.scripts.buffer) else {
             return;
         };
-        if self.scripts.on_disk.as_ref() == Some(&now) {
-            return;
-        }
-        self.scripts.on_disk = Some(now.clone());
-        if let Some(listed) = self.scripts.library.iter_mut().find(|s| s.name == name) {
-            listed.source = now.clone();
-        }
-        if now != self.scripts.buffer {
-            let ctx = self.egui_ctx.clone();
-            self.show_changed_text(&ctx, now);
-            self.session
-                .info(format!("Reloaded “{name}”: it changed on disk"));
-        }
+        let ctx = self.egui_ctx.clone();
+        self.show_changed_text(&ctx, now);
+        self.session
+            .info(format!("Reloaded “{name}”: it changed on disk"));
     }
 
     /// Put `text`, changed under the pane by someone else, in the code pane: a
@@ -477,16 +457,11 @@ impl MastikApp {
     /// library script is read from its file, as it is now.
     fn pick_script(&mut self, which: Which) {
         self.flush_library_write();
-        let fresh = match &which {
-            Which::Library(name) => library::read(name).ok(),
+        let name = match &which {
+            Which::Library(name) => Some(name.as_str()),
             _ => None,
         };
-        if let (Which::Library(name), Some(text)) = (&which, &fresh)
-            && let Some(listed) = self.scripts.library.iter_mut().find(|s| s.name == *name)
-        {
-            listed.source = text.clone();
-        }
-        self.scripts.on_disk = fresh;
+        self.scripts.folder.open(name);
         self.scripts.buffer = self.script_source(&which).unwrap_or_default();
         self.new_code_pane();
         self.scripts.current = Some(which);
@@ -504,7 +479,8 @@ impl MastikApp {
                 .map(|s| (s.name.clone(), s.source.clone())),
             Which::Library(name) => self
                 .scripts
-                .library
+                .folder
+                .listed
                 .iter()
                 .find(|s| s.name == *name)
                 .map(|s| (s.name.clone(), s.source.clone())),
@@ -593,21 +569,16 @@ impl MastikApp {
     /// not go on with the file's text.
     pub(crate) fn flush_library_write(&mut self) -> bool {
         let Some(Which::Library(name)) = self.scripts.current.clone() else {
-            self.scripts.pending = None;
+            self.scripts.folder.cancel();
             return true;
         };
-        if self.scripts.pending.take().is_none() {
-            return true;
-        }
-        let now = library::read(&name).ok();
-        if let (Some(now), Some(was)) = (&now, &self.scripts.on_disk)
-            && now != was
-        {
+        let flush = self.scripts.folder.flush(&name, &self.scripts.buffer);
+        if let Flush::Changed = flush {
             let typed = std::mem::take(&mut self.scripts.buffer);
             let copy = library::unique_name(&name);
             let kept = match library::write(&copy, &typed) {
                 Ok(()) => {
-                    self.scripts.library = library::list();
+                    self.scripts.folder.reread();
                     self.pick_script(Which::Library(copy.clone()));
                     copy
                 }
@@ -622,12 +593,8 @@ impl MastikApp {
             ));
             return false;
         }
-        match library::write(&name, &self.scripts.buffer) {
-            Ok(()) => {
-                self.scripts.on_disk = Some(self.scripts.buffer.clone());
-                self.scripts.library = library::list();
-            }
-            Err(e) => self.session.fail(format!("Could not save {name}: {e}")),
+        if let Flush::Failed(why) = flush {
+            self.session.fail(why);
         }
         true
     }
@@ -680,7 +647,7 @@ impl MastikApp {
                 self.session.commit_run(tx, "edit-script");
                 self.authored(&which);
             }
-            Which::Library(_) => self.scripts.pending = Some(Instant::now()),
+            Which::Library(_) => self.scripts.folder.store(),
             Which::Unsaved(serial) => {
                 if let Some(u) = self.scripts.unsaved.iter_mut().find(|u| u.serial == serial) {
                     u.source = self.scripts.buffer.clone();
@@ -699,7 +666,7 @@ impl MastikApp {
         }
         // A library script runs as its file reads now, which the pane then shows.
         if matches!(which, Which::Library(_)) {
-            self.scripts.library = library::list();
+            self.scripts.folder.reread();
             self.follow_library_disk();
         }
         let Some((name, source)) = self.script_named(&which) else {
@@ -915,19 +882,15 @@ impl MastikApp {
             self.scripts.menu = None;
             return;
         }
-        if self
-            .scripts
-            .pending
-            .is_some_and(|at| at.elapsed() >= WRITE_AFTER)
-        {
+        if self.scripts.folder.due() {
             self.flush_library_write();
-        } else if self.scripts.pending.is_some() {
+        } else if self.scripts.folder.waiting() {
             ctx.request_repaint_after(WRITE_AFTER);
         }
         // An open library script's file is looked at as the open document's is.
         if matches!(self.scripts.current, Some(Which::Library(_))) {
             let (now, focused) = ctx.input(|i| (i.time, i.viewport().focused.unwrap_or(true)));
-            match self.scripts.disk_watch.due(now, focused) {
+            match self.scripts.folder.watch.due(now, focused) {
                 Ok(()) => self.follow_library_disk(),
                 Err(wait) => ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait)),
             }
@@ -966,7 +929,7 @@ impl MastikApp {
             Some(Which::Unsaved(_)) => "unsaved",
             None => "",
         };
-        let edited_note = self.scripts.pending.is_some();
+        let edited_note = self.scripts.folder.waiting();
         let doc_scripts: Vec<Script> = self.session.doc.scripts().to_vec();
         let code_id = self.scripts.code_id();
         // egui lets go of a focused field on `Escape` before anything reads the
@@ -1341,7 +1304,7 @@ impl MastikApp {
                 let name = library::unique_name(&name);
                 match library::write(&name, &source) {
                     Ok(()) => {
-                        self.scripts.library = library::list();
+                        self.scripts.folder.reread();
                         self.session.info(format!("Saved {name} to the library"));
                         let saved = Which::Library(name);
                         // An unsaved script is saved by this, so it leaves the
@@ -1376,7 +1339,7 @@ impl MastikApp {
                 match w {
                     Which::Library(_) => match library::duplicate(&name) {
                         Ok(copy) => {
-                            self.scripts.library = library::list();
+                            self.scripts.folder.reread();
                             self.pick_script(Which::Library(copy));
                         }
                         Err(e) => self
@@ -1417,7 +1380,7 @@ impl MastikApp {
                         self.flush_library_write();
                         match library::rename(&old, &new) {
                             Ok(()) => {
-                                self.scripts.library = library::list();
+                                self.scripts.folder.reread();
                                 self.scripts.current = Some(Which::Library(new));
                             }
                             Err(e) => self.session.fail(format!("Could not rename {old}: {e}")),
@@ -1497,7 +1460,7 @@ impl MastikApp {
             if let Err(e) = library::delete(&name) {
                 self.session.fail(format!("Could not delete {name}: {e}"));
             }
-            self.scripts.library = library::list();
+            self.scripts.folder.reread();
             if self.scripts.current == Some(Which::Library(name)) {
                 self.scripts.current = None;
                 self.scripts.buffer.clear();
@@ -1859,7 +1822,8 @@ fn source_list(
                         ),
                         (
                             "Library",
-                            s.library
+                            s.folder
+                                .listed
                                 .iter()
                                 .map(|l| {
                                     (
@@ -3633,7 +3597,11 @@ mod tests {
             1,
             "the document's script stays"
         );
-        assert_eq!(app.scripts.library.len(), 2, "and the library has its copy");
+        assert_eq!(
+            app.scripts.folder.listed.len(),
+            2,
+            "and the library has its copy"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -3704,7 +3672,7 @@ mod tests {
         let (dir, mut app) = open_on_library("clash", "a");
         app.scripts.buffer = "a typed".into();
         app.store_buffer();
-        assert!(app.scripts.pending.is_some(), "fixture: a write waits");
+        assert!(app.scripts.folder.waiting(), "fixture: a write waits");
         std::fs::write(dir.join("Grid.luau"), "b").unwrap();
         assert!(!app.flush_library_write(), "the write is refused");
         let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();

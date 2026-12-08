@@ -2,5 +2,6 @@
 //! files. A document's own scripts are `mastik_core::script`'s. Nothing here runs
 //! a script.
 
+pub(crate) mod folder;
 pub mod library;
 pub(crate) mod sources;
