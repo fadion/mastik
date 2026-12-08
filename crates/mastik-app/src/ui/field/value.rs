@@ -149,10 +149,7 @@ fn scrub_speed_for_value(ctx: &egui::Context, speed: f64) -> f64 {
 }
 
 /// The `DragValue` with its speed zeroed on the pass a teleport landed on.
-pub(in crate::ui) fn scrub_speed_for<'a>(
-    ctx: &egui::Context,
-    value: egui::DragValue<'a>,
-) -> egui::DragValue<'a> {
+fn scrub_speed_for<'a>(ctx: &egui::Context, value: egui::DragValue<'a>) -> egui::DragValue<'a> {
     match wrap_pending(ctx) {
         Some(p) if wrap_landed(ctx, p) => {
             // Zero rather than skipping the widget, so the gesture survives.
@@ -166,7 +163,7 @@ pub(in crate::ui) fn scrub_speed_for<'a>(
 /// being typed into. egui picks a one-way cursor at either end of the range,
 /// which macOS draws as a single arrow (Windows draws both alike), so a field at
 /// its limit would point differently from its own prefix strip.
-pub(in crate::ui) fn scrub_cursor(resp: &egui::Response) {
+fn scrub_cursor(resp: &egui::Response) {
     if !resp.ctx.memory(|m| m.has_focus(resp.id)) && (resp.hovered() || resp.dragged()) {
         resp.ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
@@ -200,7 +197,7 @@ fn scrub_strip(ctx: &egui::Context, strip: &egui::Response, scrub: &Scrub, value
 ///
 /// The x axis only, though `DragValue` also scrubs vertically: a field near the
 /// window's top would start every drag inside the trigger and teleport at once.
-pub(in crate::ui) fn wrap_scrub(ctx: &egui::Context) {
+fn wrap_scrub(ctx: &egui::Context) {
     let pass = ctx.cumulative_pass_nr();
     // A request in flight blocks new ones, or the wrap would bounce between edges.
     if let Some(p) = wrap_pending(ctx) {
@@ -1270,6 +1267,367 @@ fn key_slot(ui: &mut egui::Ui, band: egui::Rect, k: KeyMark<'_>, key_id: egui::I
     hit.clicked()
 }
 
+// --- the slider ------------------------------------------------------------
+
+/// The row a [`slider`] allocates: the knob's diameter.
+///
+/// The knob's shadow is a `half`-radius disc one point lower, so a slider paints
+/// `SLIDER_H + 1` of ink into the row it reserves, bleeding into the caller's row
+/// gap (`a_sliders_shadow_leaves_the_row_by_exactly_one_point`). Unlike
+/// `panels::picker`'s track, travel is clamped so the knob stays on the rail.
+pub const SLIDER_H: f32 = 11.0;
+/// The rail's thickness: a hairline track with a bead riding on it.
+pub(crate) const SLIDER_RAIL_H: f32 = 3.0;
+
+/// A value between two bounds: a hairline rail, filled in accent to the knob.
+/// Hand-painted: this rail and knob are out of reach of `Spacing` and
+/// `Visuals` without restyling every `egui::Slider`. The knob's centre travels
+/// between `half..width - half` so a knob touching the end never reads as short.
+/// Focused, `←`/`→` move it a hundredth of the range, a tenth with `Shift`.
+pub fn slider(
+    ui: &mut egui::Ui,
+    width: f32,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+) -> egui::Response {
+    let (rect, mut resp) =
+        ui.allocate_exact_size(egui::vec2(width, SLIDER_H), egui::Sense::click_and_drag());
+    let (lo, hi) = (*range.start(), *range.end());
+    let half = SLIDER_H / 2.0;
+    let travel = (rect.width() - SLIDER_H).max(1.0);
+
+    // Absolute: jumps to where it is pressed, then follows the pointer.
+    if let Some(pos) = primary_press_pos(ui, &resp)
+        && hi > lo
+    {
+        let t = f64::from(((pos.x - rect.left() - half) / travel).clamp(0.0, 1.0));
+        let next = lo + t * (hi - lo);
+        if next != *value {
+            *value = next;
+            resp.mark_changed();
+        }
+    }
+    // Focused, ←/→ step a hundredth of the range, a tenth with `Shift`.
+    let keys = arrow_keys(ui, &resp, true, false);
+    if keys.any() && hi > lo {
+        let step = (hi - lo) / if keys.coarse { 10.0 } else { 100.0 };
+        let next = (*value + f64::from(keys.x) * step).clamp(lo, hi);
+        if next != *value {
+            *value = next;
+            resp.mark_changed();
+        }
+    }
+
+    let t = if hi > lo {
+        (((*value - lo) / (hi - lo)).clamp(0.0, 1.0)) as f32
+    } else {
+        0.0
+    };
+    let knob_x = rect.left() + half + travel * t;
+    let p = ui.painter();
+    let rail = paint_slider_rail(p, rect.x_range(), rect.center().y, theme::color::text_a(33));
+    if knob_x > rail.left() {
+        p.rect_filled(
+            egui::Rect::from_min_max(rail.min, egui::pos2(knob_x, rail.max.y)),
+            egui::CornerRadius::same(SLIDER_RAIL_H as u8),
+            color::accent_600(),
+        );
+    }
+    // Brighter under the pointer in the dark theme; the light one's knob is
+    // already white, so it tints instead.
+    let knob = if resp.is_pointer_button_down_on() || resp.hovered() {
+        color::by_theme(color::text(), color::accent_800())
+    } else {
+        color::on_accent()
+    };
+    paint_slider_knob(p, egui::pos2(knob_x, rect.center().y), knob);
+    resp
+}
+
+/// A [`slider`]'s rail across `span`, centred on `cy`, in `ink`. Answers its rect.
+fn paint_slider_rail(
+    p: &egui::Painter,
+    span: egui::Rangef,
+    cy: f32,
+    ink: egui::Color32,
+) -> egui::Rect {
+    let rail = egui::Rect::from_x_y_ranges(
+        span,
+        egui::Rangef::new(cy - SLIDER_RAIL_H / 2.0, cy + SLIDER_RAIL_H / 2.0),
+    );
+    p.rect_filled(rail, egui::CornerRadius::same(SLIDER_RAIL_H as u8), ink);
+    rail
+}
+
+/// A [`slider`]'s knob at `at` in `ink`, over one soft disc a point lower, as
+/// `box-shadow: 0 1px 3px rgba(0,0,0,.4)`.
+fn paint_slider_knob(p: &egui::Painter, at: egui::Pos2, ink: egui::Color32) {
+    let half = SLIDER_H / 2.0;
+    p.circle_filled(
+        at + egui::vec2(0.0, 1.0),
+        half,
+        egui::Color32::from_black_alpha(60),
+    );
+    p.circle_filled(at, half, ink);
+}
+
+/// A number as the app's readouts write it: to two places, without a trailing
+/// `.0`.
+pub fn number_text(x: f64) -> String {
+    let r = (x * 100.0).round() / 100.0;
+    if r.fract() == 0.0 {
+        format!("{r:.0}")
+    } else {
+        format!("{r}")
+    }
+}
+
+// --- the limit rail ----------------------------------------------------------
+
+/// The row a [`limit_rail`] allocates: the [`slider`]'s rail and knob, and a
+/// caption line of numbers under it.
+pub const LIMIT_RAIL_H: f32 = SLIDER_H + 15.0;
+
+/// A layer's size against its limits on one axis, in px: the allowed band, a
+/// tick at each limit set, and the [`slider`]'s knob where the layer is now. A
+/// limit the layer is held at ticks in the warning ink, so a layer that will not
+/// grow says why. With no limit set it is drawn disabled, the rail and the
+/// knob alone. A picture: it only tips.
+pub fn limit_rail(
+    ui: &mut egui::Ui,
+    width: f32,
+    min: Option<f64>,
+    max: Option<f64>,
+    now: Option<f64>,
+    tip: &str,
+) -> egui::Response {
+    let (rect, resp) =
+        ui.allocate_exact_size(egui::vec2(width, LIMIT_RAIL_H), egui::Sense::hover());
+    let half = SLIDER_H / 2.0;
+    let travel = (rect.width() - SLIDER_H).max(1.0);
+    // 0 to a quarter past the largest number, so the band never runs to the end.
+    let top = [min, max, now].into_iter().flatten().fold(1.0, f64::max) * 1.25;
+    let x = |v: f64| rect.left() + half + travel * (v / top).clamp(0.0, 1.0) as f32;
+    let cy = rect.top() + half;
+    let p = ui.painter_at(rect.expand(1.0));
+    let off = min.is_none() && max.is_none();
+    let rail_ink = theme::color::text_a(if off { 16 } else { 33 });
+    paint_slider_rail(&p, rect.x_range(), cy, rail_ink);
+    let held = |limit: f64| now.is_some_and(|n| (n - limit).abs() < 0.5);
+    let small = egui::FontId::proportional(CAPTION_PT);
+    let label_y = rect.bottom() - CAPTION_PT / 2.0 - 1.0;
+    let mut taken: Vec<egui::Rect> = Vec::new();
+    let mut label = |at: f32, text: String, ink: egui::Color32| {
+        let g = p.layout_no_wrap(text, small.clone(), ink);
+        let w = g.size().x;
+        let left = (at - w / 2.0).clamp(rect.left(), rect.right() - w);
+        let r = egui::Rect::from_min_size(egui::pos2(left, label_y - g.size().y / 2.0), g.size());
+        if taken
+            .iter()
+            .any(|t| t.expand2(egui::vec2(3.0, 0.0)).intersects(r))
+        {
+            return;
+        }
+        taken.push(r);
+        p.galley(r.min, g, ink);
+    };
+    if off {
+        if let Some(n) = now {
+            let at = egui::pos2(x(n), cy);
+            p.circle_filled(at, half, theme::text::disabled());
+            label(
+                at.x,
+                format!("{} now", number_text(n)),
+                theme::text::disabled(),
+            );
+        }
+        return resp.on_hover_text(tip);
+    }
+    let (lo, hi) = (x(min.unwrap_or(0.0)), max.map_or(rect.right() - half, x));
+    if hi > lo {
+        let band = egui::Rect::from_min_max(egui::pos2(lo, cy - 3.5), egui::pos2(hi, cy + 3.5));
+        p.rect_filled(band, 3.0, color::accent_a(56));
+        p.rect_stroke(
+            band,
+            3.0,
+            egui::Stroke::new(1.0, color::accent_a(140)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let ink = |limit: f64| match held(limit) {
+        true => color::warn(),
+        false => color::accent_300(),
+    };
+    let limits = [min, max].into_iter().flatten();
+    for limit in limits.clone() {
+        p.rect_filled(
+            egui::Rect::from_center_size(egui::pos2(x(limit), cy), egui::vec2(2.0, SLIDER_H + 4.0)),
+            1.0,
+            ink(limit),
+        );
+    }
+    // Where the labels meet, the first laid wins: now's, then the limits'.
+    if let Some(n) = now {
+        let at = egui::pos2(x(n), cy);
+        paint_slider_knob(&p, at, color::on_accent());
+        let held_ink = limits.clone().find(|l| held(*l)).map(ink);
+        label(
+            at.x,
+            format!("{} now", number_text(n)),
+            held_ink.unwrap_or_else(theme::text::faint),
+        );
+    }
+    for limit in limits {
+        label(x(limit), number_text(limit), ink(limit));
+    }
+    resp.on_hover_text(tip)
+}
+
+/// Strip a `DragValue`'s own grounds and borders, so it floats on whatever the
+/// caller has already drawn (see [`value_field_f64`], [`badge_field`],
+/// [`bare_drag_value`]). Both its faces ground themselves: the resting `Button`
+/// from `bg_fill`/`weak_bg_fill`/`bg_stroke`, the keyboard `TextEdit` from
+/// `extreme_bg_color` and, focused, `selection.stroke`.
+///
+/// `selection.stroke` loses its width, not its colour: selected glyphs are
+/// repainted in it, so `Stroke::NONE` would make them invisible. The selection
+/// fill stays: it shows the field is being typed into.
+fn strip_drag_value_chrome(ui: &mut egui::Ui) {
+    let w = &mut ui.visuals_mut().widgets;
+    for ws in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+        ws.bg_fill = egui::Color32::TRANSPARENT;
+        ws.weak_bg_fill = egui::Color32::TRANSPARENT;
+        ws.bg_stroke = egui::Stroke::NONE;
+    }
+    ui.visuals_mut().extreme_bg_color = egui::Color32::TRANSPARENT;
+    let selected_ink = ui.visuals().selection.stroke.color;
+    ui.visuals_mut().selection.stroke = egui::Stroke::new(0.0, selected_ink);
+}
+
+/// While the `DragValue` `id` is typed into, and on the frame it lets go, hand it
+/// the value it held last frame ([`keep_typed`]) rather than the one its caller
+/// read back, and answer that value. egui keeps a typed number's text, and
+/// commits it on defocus, only while it is handed the value it last held; a
+/// caller whose value lags the typing (a multi-selection's union, a binding
+/// written on commit) would lose the text to the old value and the next digit
+/// would land after it. Not on `Escape`, which abandons the number.
+fn hold_typed(ctx: &egui::Context, id: egui::Id, value: &mut f64) -> Held {
+    let key = id.with("typed-value");
+    let pass = ctx.cumulative_pass_nr();
+    // Kept on the pass before: typed into then, and so now or letting go now.
+    let held = ctx
+        .data(|d| d.get_temp::<(u64, f64)>(key))
+        .filter(|(at, _)| at + 1 == pass)
+        .map(|(_, v)| v);
+    let typing = ctx.memory(|m| m.has_focus(id));
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        ctx.data_mut(|d| d.remove::<(u64, f64)>(key));
+        return Held {
+            value: None,
+            typing,
+        };
+    }
+    if let Some(v) = held {
+        *value = v;
+    }
+    Held {
+        value: held,
+        typing,
+    }
+}
+
+/// `expr::eval`, also leaving the text it reads under the `DragValue` `id`, where
+/// a field's doors find what is being typed (`--` opens the binding list): egui
+/// keeps that text to itself, and parses it on every keystroke. [`keep_typed`]
+/// forgets it once the field lets go.
+fn typed_parser(ctx: &egui::Context, id: egui::Id) -> impl Fn(&str) -> Option<f64> + use<> {
+    let ctx = ctx.clone();
+    move |text| {
+        ctx.data_mut(|d| d.insert_temp(id, text.to_owned()));
+        crate::expr::eval(text)
+    }
+}
+
+/// What [`hold_typed`] handed a `DragValue`, and whether it was typed into as
+/// the frame began.
+#[derive(Clone, Copy)]
+struct Held {
+    value: Option<f64>,
+    typing: bool,
+}
+
+/// After the `DragValue` `id` ran: remember what it holds while it is typed into,
+/// for [`hold_typed`] next frame, and forget it once it lets go. A frame begun
+/// typing on which it set nothing (no keystroke; `Enter` letting go) hands its
+/// caller back the value the caller read, `read`, as egui did while it kept the
+/// text itself. A keystroke's number, and the text egui commits on the frame
+/// after it lets go, pass through.
+fn keep_typed(ctx: &egui::Context, id: egui::Id, read: f64, held: Held, value: &mut f64) {
+    let key = id.with("typed-value");
+    if ctx.memory(|m| m.has_focus(id)) {
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|d| d.insert_temp(key, (pass, *value)));
+    } else {
+        ctx.data_mut(|d| {
+            d.remove::<(u64, f64)>(key);
+            d.remove::<String>(id);
+        });
+    }
+    if held.typing && held.value == Some(*value) {
+        *value = read;
+    }
+}
+
+/// A `DragValue` with every ground and border of its own stripped off, so it
+/// floats on whatever row it sits in.
+///
+/// The paint rows and the picker's hex row already are fields, and a second
+/// bordered box for the opacity inside one reads as bolted on. `build` sets the
+/// range, speed and text; typed text is held as in [`value_field`], so a value
+/// that reads back a hair off (an `f32` alpha) keeps a typed decimal point.
+pub fn bare_drag_value(
+    ui: &mut egui::Ui,
+    value: &mut f64,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> egui::Response {
+    bare_drag_value_parsed(ui, value, build, crate::expr::eval)
+}
+
+/// [`bare_drag_value`] reading typed text with `parser` rather than plain
+/// arithmetic — the picker's channel fields, which also take a whole colour.
+pub fn bare_drag_value_parsed(
+    ui: &mut egui::Ui,
+    value: &mut f64,
+    build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+    parser: impl Fn(&str) -> Option<f64>,
+) -> egui::Response {
+    ui.scope(|ui| {
+        strip_drag_value_chrome(ui);
+        let id = ui.next_auto_id();
+        let before = *value;
+        let held = hold_typed(ui.ctx(), id, value);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the primitive the composed field rows' numbers are built on"
+        )]
+        let dv = build(egui::DragValue::new(&mut *value));
+        // No clamping of a stored value outside a caller's `.range(0.0..=100.0)`:
+        // egui's default would rewrite it each frame and report a user edit. Both
+        // go on last, the `DragValue` being finished.
+        let dv = scrub_speed_for(ui.ctx(), dv)
+            .custom_parser(parser)
+            .clamp_existing_to_range(false);
+        let resp = ui.add(dv);
+        keep_typed(ui.ctx(), id, before, held, value);
+        scrub_cursor(&resp);
+        if resp.dragged() {
+            wrap_scrub(ui.ctx());
+        }
+        resp
+    })
+    .inner
+}
+
 #[cfg(test)]
 mod refusing_tests {
     use super::{refused, refusing};
@@ -2083,5 +2441,60 @@ mod meter_tests {
             (0, 0),
             "and its right end is the middle"
         );
+    }
+}
+
+#[cfg(test)]
+mod slider_ink_tests {
+    //! How far a `slider`'s drawing leaves the row it allocates.
+
+    use super::*;
+
+    /// The knob's shadow bleeds exactly one point below the row and the other three sides are tight.
+    ///
+    /// flip: shadow offset `center().y + 1.0` to `+ 2.0` → the bottom assertion fails (`2` against `1`); to `center().y` → it fails the other way.
+    #[test]
+    fn a_sliders_shadow_leaves_the_row_by_exactly_one_point() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut value = 0.5_f64;
+        let mut row = egui::Rect::NOTHING;
+        let out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(400.0, 200.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                row = slider(ui, 120.0, &mut value, 0.0..=1.0).rect;
+            },
+        );
+        let ink = out
+            .shapes
+            .iter()
+            .map(|c| c.shape.visual_bounding_rect())
+            .filter(|r| r.is_finite() && r.is_positive())
+            .reduce(|a, b| a.union(b))
+            .expect("the slider painted something");
+
+        assert_eq!(row.height(), SLIDER_H, "the row is the constant");
+        assert_eq!(
+            (ink.max.y - row.max.y).round(),
+            1.0,
+            "the shadow's reach below the row moved: row {row:?}, ink {ink:?}"
+        );
+        for (side, over) in [
+            ("top", row.min.y - ink.min.y),
+            ("left", row.min.x - ink.min.x),
+            ("right", ink.max.x - row.max.x),
+        ] {
+            assert!(
+                over <= 0.0,
+                "the drawing grew {side}wards out of its row by {over}: \
+                 row {row:?}, ink {ink:?}"
+            );
+        }
     }
 }
