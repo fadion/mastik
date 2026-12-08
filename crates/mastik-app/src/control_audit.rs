@@ -2852,7 +2852,7 @@ fn sweep_on(theme: Theme) {
     // the field at rest, and its axis rows swept.
     let mut app = with_a_rect(&ctx);
     app.choose_tool(crate::tools::Tool::Pen);
-    app.session.mirror.axes = crate::mirror::Axes::Centre;
+    app.session.mirror.axes = crate::tools::mirror::Axes::Centre;
     let (resting, mirror_rows) = swept(&ctx, &mut app, |_, a| a.mirror_open = true);
     assert!(!resting.is_empty(), "fixture: the mirror flyout's field");
     audit("mirror flyout", &resting, disabled_alpha(&ctx), &mut faults);

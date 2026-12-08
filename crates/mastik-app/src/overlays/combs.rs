@@ -547,7 +547,7 @@ impl MastikApp {
         let mut pct = if fixed { self.combs.pct } else { 100.0 };
         let mut teeth = f64::from(self.prefs.combs.teeth.clamp(TEETH_MIN, TEETH_MAX));
         let (mut close, mut mode, mut next, mut teeth_held) = (false, None, false, false);
-        let at = egui::pos2(bar.right() + crate::path_bar::GAP, button.top());
+        let at = egui::pos2(bar.right() + crate::tools::path_bar::GAP, button.top());
         egui::Area::new(egui::Id::unique("comb-card"))
             .order(egui::Order::Foreground)
             .fixed_pos(at)

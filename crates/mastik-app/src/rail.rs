@@ -3,7 +3,7 @@
 //! more. A held press or a right-click opens the members in a row beside it.
 //!
 //! The pointer's two members are Select with the marquee's two shapes, since the
-//! lasso is the marquee's shape for Select and the Node tool alike (`crate::lasso`),
+//! lasso is the marquee's shape for Select and the Node tool alike (`crate::tools::lasso`),
 //! not a tool; its switch is the pointer slot's memory.
 
 use crate::app::MastikApp;
@@ -236,7 +236,7 @@ impl MastikApp {
     pub(crate) fn rail_pick(&mut self, member: Member) {
         // Refused as `Shift+M` is, with the same reason.
         if !self.rail_usable(member) {
-            return self.session.info(crate::shape_builder::UNAVAILABLE);
+            return self.session.info(crate::tools::shape_builder::UNAVAILABLE);
         }
         let Some(tool) = member.tool() else {
             self.choose_tool(Tool::Select);
@@ -396,7 +396,7 @@ impl MastikApp {
 fn rail_tip(member: Member, usable: bool) -> String {
     match usable {
         true => member.tip().to_owned(),
-        false => format!("{} (Shift+M)", crate::shape_builder::UNAVAILABLE),
+        false => format!("{} (Shift+M)", crate::tools::shape_builder::UNAVAILABLE),
     }
 }
 
@@ -847,7 +847,7 @@ mod tests {
         assert_eq!(rig.app.tool, Tool::Select, "refused");
         assert_eq!(
             rig.app.session.status().text,
-            crate::shape_builder::UNAVAILABLE
+            crate::tools::shape_builder::UNAVAILABLE
         );
 
         let right = |pressed| button(at, egui::PointerButton::Secondary, pressed);

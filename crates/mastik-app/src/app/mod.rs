@@ -887,8 +887,8 @@ pub struct MastikApp {
     /// `Tool::Node` and only what a canvas press means changes (`canvas::pen_verb`).
     /// Read only through [`Self::pen_scope`], which confines it to the edited path.
     pub(crate) pen_bias: bool,
-    /// The knife's cut while it is drawn (`crate::knife`).
-    pub(crate) knife: Option<crate::knife::KnifeDrag>,
+    /// The knife's cut while it is drawn (`crate::tools::knife`).
+    pub(crate) knife: Option<crate::tools::knife::KnifeDrag>,
     /// Images picked but not yet placed: what a loaded cursor holds (`Tool::Image`).
     /// Placed front-first; the tool hands back to Select when it empties. Already
     /// decoded, so nothing here can fail to place.
@@ -896,8 +896,8 @@ pub struct MastikApp {
     /// How many videos *Place image* is still preparing the Image tool holds:
     /// drawing one marks where it lands once ready (`spot_pending_video`).
     pub(crate) pending_videos: usize,
-    /// The eyedropper's state (`crate::eyedropper`).
-    pub(crate) dropper: crate::eyedropper::Dropper,
+    /// The eyedropper's state (`crate::tools::eyedropper`).
+    pub(crate) dropper: crate::tools::eyedropper::Dropper,
     /// Points selected inside a path, for the node tool — a third kind of subject,
     /// beside the layer selection and the guide selection.
     pub(crate) points: PointSet,
@@ -1104,8 +1104,8 @@ pub struct MastikApp {
     pub(crate) tokens_watch: crate::tokens_import::TokensWatch,
     /// Where the rail's Pen button was drawn last frame; the path bar centres on it.
     pub(crate) pen_button: egui::Rect,
-    /// The path bar's Offset card, while it is open (`crate::path_bar`).
-    pub(crate) offset_card: Option<crate::path_bar::OffsetCard>,
+    /// The path bar's Offset card, while it is open (`crate::tools::path_bar`).
+    pub(crate) offset_card: Option<crate::tools::path_bar::OffsetCard>,
     /// The curvature combs' card and Fixed scale (`crate::overlays::combs`).
     pub(crate) combs: crate::overlays::combs::CombState,
     /// The path bar's Clean up card, while it is open (`crate::cards::cleanup`).
@@ -1228,13 +1228,13 @@ pub struct MastikApp {
     pub(crate) brush: crate::cards::apply_brush::BrushCard,
     /// *Warp…*'s envelope while it is open (`crate::cards::warp`).
     pub(crate) warp: Option<crate::cards::warp::WarpSession>,
-    /// The path bar's mirror flyout is open (`crate::mirror`).
+    /// The path bar's mirror flyout is open (`crate::tools::mirror`).
     pub(crate) mirror_open: bool,
-    /// The mirror axes' grab pills as last painted (`crate::mirror::Grips`).
-    pub(crate) mirror_grips: crate::mirror::Grips,
+    /// The mirror axes' grab pills as last painted (`crate::tools::mirror::Grips`).
+    pub(crate) mirror_grips: crate::tools::mirror::Grips,
     /// The path edit's own mirror switch and the path it belongs to; another
     /// path's edit starts with it off (`MastikApp::mirror`).
-    pub(crate) edit_mirror: Option<(NodeId, crate::mirror::Mirror)>,
+    pub(crate) edit_mirror: Option<(NodeId, crate::tools::mirror::Mirror)>,
     /// *View ▸ Focus mode*: the panels hidden while the canvas and its overlays keep
     /// working. Escape comes back. Overrides `Rulers`, `Layers` and `Toolbar` without
     /// changing them, so leaving restores the user's workspace.
@@ -1680,7 +1680,7 @@ impl MastikApp {
             knife: None,
             pending_images: Vec::new(),
             pending_videos: 0,
-            dropper: crate::eyedropper::Dropper::new(),
+            dropper: crate::tools::eyedropper::Dropper::new(),
             points: PointSet::default(),
             trial_outline: None,
             layers: Default::default(),
@@ -2256,7 +2256,7 @@ impl MastikApp {
             Action::ChooseTool(Tool::Select) => self.rail_pick(crate::rail::Member::Pointer),
             // Refused as the rail button is disabled, with the same reason.
             Action::ChooseTool(Tool::ShapeBuilder) if !self.builder_slot_usable() => {
-                self.session.info(crate::shape_builder::UNAVAILABLE);
+                self.session.info(crate::tools::shape_builder::UNAVAILABLE);
             }
             Action::ChooseTool(tool) => self.choose_tool(tool),
             Action::ZoomIn => {

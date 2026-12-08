@@ -277,8 +277,8 @@ pub struct EditorSession {
     /// The source the picker's Pattern face last tiled, where the Pattern cell
     /// starts next time; ids carry no recency of their own.
     pub last_pattern_source: Option<NodeId>,
-    /// The pen's and the pencil's mirror in this document (`crate::mirror`).
-    pub mirror: crate::mirror::Mirror,
+    /// The pen's and the pencil's mirror in this document (`crate::tools::mirror`).
+    pub mirror: crate::tools::mirror::Mirror,
     status: Status,
     /// Which frame a status write belongs to ([`Self::next_status_pass`]): writes in
     /// one frame are one handler's, and join after an error.

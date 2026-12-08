@@ -2,7 +2,7 @@
 //! edited, holding the node tool's verbs — select or add points, corner and smooth,
 //! join, reverse, split, clean up, offset, pixel-fit, the curvature combs' switch —
 //! and the way out. While the pen or the pencil draws new paths it holds the mirror
-//! switch instead (`crate::mirror`), and for the pen the combs' switch too.
+//! switch instead (`crate::tools::mirror`), and for the pen the combs' switch too.
 //!
 //! It floats over the canvas, the ruler included, centred on the rail's Pen button,
 //! so it reads as that button's drawer. *Clean up* opens its card (`crate::cards::cleanup`)
@@ -428,7 +428,7 @@ impl MastikApp {
     /// The bar while the pen or the pencil is drawing new paths: the mirror switch
     /// with its flyout, the pen's comb switch with its card, and the way out.
     fn drawing_bar(&mut self, ctx: &egui::Context) {
-        let on = self.mirror().axes != crate::mirror::Axes::Off;
+        let on = self.mirror().axes != crate::tools::mirror::Axes::Off;
         let mut bar = vec![E::Btn {
             glyph: self.symmetry_glyph(),
             tip: "Symmetry while drawing",
@@ -520,7 +520,7 @@ impl MastikApp {
         // The edit's own switch, for the runs its pen draws; a mirrored path's
         // runs follow its own axes instead.
         let own_axes = self.path_mirror(id).is_some();
-        let mirroring = self.mirror().axes != crate::mirror::Axes::Off;
+        let mirroring = self.mirror().axes != crate::tools::mirror::Axes::Off;
         let bar = [
             E::Btn {
                 glyph: icon::CURSOR,

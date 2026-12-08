@@ -36,14 +36,14 @@ pub(crate) struct DocTransient {
     /// commit.
     pub(crate) href_edit: Option<crate::ui::Draft<NodeId>>,
     /// The pencil stroke being dragged, or `None`.
-    pub(crate) pencil: Option<crate::pencil::PencilStroke>,
+    pub(crate) pencil: Option<crate::tools::pencil::PencilStroke>,
     /// The last pencil path drawn this session and the stroke it was drawn with,
-    /// which the next one takes (`crate::pencil`).
+    /// which the next one takes (`crate::tools::pencil`).
     pub(crate) pencil_last: Option<(NodeId, mastik_core::Stroke)>,
-    /// The shape builder's drag in flight, or `None` (`crate::shape_builder`).
-    pub(crate) builder: Option<crate::shape_builder::BuilderDrag>,
+    /// The shape builder's drag in flight, or `None` (`crate::tools::shape_builder`).
+    pub(crate) builder: Option<crate::tools::shape_builder::BuilderDrag>,
     /// The faces the shape builder last found, and for which selection and revision.
-    pub(crate) builder_cache: Option<crate::shape_builder::Faces>,
+    pub(crate) builder_cache: Option<crate::tools::shape_builder::Faces>,
     /// Rects whose Appearance panel shows the four per-corner radius fields; view state.
     pub(crate) per_corner_radius: HashSet<NodeId>,
     /// Rects whose Appearance panel shows the corner smoothing field; view state. Never

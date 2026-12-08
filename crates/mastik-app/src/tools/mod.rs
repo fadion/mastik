@@ -48,11 +48,11 @@ pub enum Tool {
     Scale,
     /// Drag across the faces the selection's closed shapes cut each other into (and
     /// its open paths and lines cut further) to merge them, Alt-drag to remove them
-    /// (`crate::shape_builder`). It reshapes what is drawn rather than drawing, so it
+    /// (`crate::tools::shape_builder`). It reshapes what is drawn rather than drawing, so it
     /// sits with Select, Hand and Scale, and stays armed after each edit.
     ShapeBuilder,
     /// Drag a line through closed shapes to cut them into the pieces it parts
-    /// (`crate::knife`): the selection, or every unlocked shape under the line
+    /// (`crate::tools::knife`): the selection, or every unlocked shape under the line
     /// when nothing is selected. Shares the shape builder's rail slot, since both
     /// reshape what is drawn, and stays armed after each cut.
     Knife,
@@ -74,7 +74,7 @@ pub enum Tool {
     Arc,
     Pen,
     /// Draws a path freehand: the drag's trail is fitted to curves on release
-    /// (`crate::pencil`). Stays armed after a stroke, since freehand comes in runs.
+    /// (`crate::tools::pencil`). Stays armed after a stroke, since freehand comes in runs.
     Pencil,
     /// Edits the *points* of a path rather than the path as a layer — anchors,
     /// their handles, add and remove.
@@ -84,7 +84,7 @@ pub enum Tool {
     Node,
     Text,
     /// Picks a colour off the rendered canvas onto the selection
-    /// (`crate::eyedropper`). One shot: a pick hands back to the tool it was
+    /// (`crate::tools::eyedropper`). One shot: a pick hands back to the tool it was
     /// armed from (`Dropper::returns_to`), unless Shift held it.
     Eyedropper,
     /// Places images the cursor is loaded with, one per click, and disarms itself when it

@@ -89,7 +89,7 @@ pub struct ViewPrefs {
     /// and that is far more magnetism than the other three.
     pub snap_baselines: bool,
     /// The marquee's shape: a lasso when on, a box when off, for Select and the Node
-    /// tool alike (`crate::lasso`).
+    /// tool alike (`crate::tools::lasso`).
     pub lasso: bool,
     /// The ask-the-assistant button over the selection (*View ▸ Show ask
     /// assistant*).

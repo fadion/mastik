@@ -4,7 +4,7 @@
 //!
 //! The session owns the canvas pointer while it is open: a press on a handle
 //! drags it and any other press does nothing, so the selection cannot change
-//! under the envelope. Its bar takes the path bar's place (`crate::path_bar`).
+//! under the envelope. Its bar takes the path bar's place (`crate::tools::path_bar`).
 //! `Enter` commits and `Escape` cancels, as in point editing.
 
 use crate::app::{LaneCard, MastikApp};

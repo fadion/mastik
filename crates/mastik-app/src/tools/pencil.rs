@@ -226,10 +226,10 @@ impl MastikApp {
                 // Saved mirrored, so point editing keeps it so.
                 if let Some(frame) = self.mirror_frame(near) {
                     let (mirror, dropped) =
-                        crate::mirror::local_mirror(&frame, stroke.parent_world);
-                    crate::mirror::mark_mirrored(&mut tx, mirror);
+                        crate::tools::mirror::local_mirror(&frame, stroke.parent_world);
+                    crate::tools::mirror::mark_mirrored(&mut tx, mirror);
                     if dropped {
-                        self.session.info(crate::mirror::SAVED_PLAIN);
+                        self.session.info(crate::tools::mirror::SAVED_PLAIN);
                     }
                 }
                 self.doc_now.pencil_last = Some((id, style));
@@ -452,8 +452,8 @@ mod tests {
         let (mut app, _) = app_with_a_frame(&ctx);
         app.session.camera.center = Point::new(200.0, 150.0);
         app.session.camera.zoom = 1.0;
-        app.session.mirror = crate::mirror::Mirror {
-            axes: crate::mirror::Axes::Vertical,
+        app.session.mirror = crate::tools::mirror::Mirror {
+            axes: crate::tools::mirror::Axes::Vertical,
             at: Some(Point::new(300.0, 150.0)),
             ..Default::default()
         };

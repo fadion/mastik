@@ -369,7 +369,7 @@ impl MastikApp {
         let mut act: Option<Row> = None;
         let mut close = false;
         let mut scrubbing = false;
-        let at = egui::pos2(bar.right() + crate::path_bar::GAP, button.top());
+        let at = egui::pos2(bar.right() + crate::tools::path_bar::GAP, button.top());
         egui::Area::new(egui::Id::unique("cleanup-card"))
             .order(egui::Order::Foreground)
             .fixed_pos(at)
@@ -624,7 +624,7 @@ fn simplify_note(
 mod tests {
     use super::*;
     use crate::cards::repeat::tests::{pass, scrub_then_right_click};
-    use crate::path_bar::tests::{app_with_a_ring, stored};
+    use crate::tools::path_bar::tests::{app_with_a_ring, stored};
 
     /// How many anchors the ring stores.
     fn anchors(app: &MastikApp, id: NodeId) -> usize {

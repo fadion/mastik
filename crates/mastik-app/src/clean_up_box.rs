@@ -977,7 +977,7 @@ mod tests {
     #[test]
     fn the_path_bar_card_and_the_box_close_each_other() {
         let ctx = crate::theme::test_context();
-        let (mut app, id) = crate::path_bar::tests::app_with_a_ring(&ctx);
+        let (mut app, id) = crate::tools::path_bar::tests::app_with_a_ring(&ctx);
         pass(&ctx, &mut app, Vec::new());
         app.open_clean_up();
         assert!(app.clean_up.is_some(), "fixture: the box opened");

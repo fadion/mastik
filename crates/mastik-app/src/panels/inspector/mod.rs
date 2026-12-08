@@ -2780,7 +2780,7 @@ impl MastikApp {
                     let n = arr.regions.len();
                     self.session.info(format!(
                         "Divided into {n} paths{}",
-                        crate::shape_builder::left_out_note(&arr)
+                        crate::tools::shape_builder::left_out_note(&arr)
                     ));
                 }
             }

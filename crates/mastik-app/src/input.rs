@@ -530,7 +530,7 @@ pub enum ViewSwitch {
     /// convention to match; the three above are Illustrator's.
     SnapBaselines,
     /// `Q` — the marquee draws a loop instead of a box, for Select and the Node
-    /// tool alike (`crate::lasso`). Q is free: no tool uses it.
+    /// tool alike (`crate::tools::lasso`). Q is free: no tool uses it.
     Lasso,
     /// `Ctrl+Shift+N`, a browser's private window — every drawn name masked
     /// (`crate::private`). A preference, not a workspace switch, so it survives a

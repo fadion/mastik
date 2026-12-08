@@ -600,7 +600,7 @@ impl MastikApp {
         );
         for tool in TOOLS {
             let why = (tool == Tool::ShapeBuilder && !self.builder_slot_usable())
-                .then_some(crate::shape_builder::UNAVAILABLE);
+                .then_some(crate::tools::shape_builder::UNAVAILABLE);
             push(&mut out, Cmd::verb(Item::Tool(tool), why));
         }
         push(&mut out, Cmd::verb(Item::PlaceImage, None));

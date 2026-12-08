@@ -1344,8 +1344,9 @@ impl MastikApp {
                 // Saved mirrored, so point editing keeps it so, as the parent's own
                 // axes; a frame turned off a quarter turn has none to keep it by.
                 if let Some(frame) = frame {
-                    let (mirror, dropped) = crate::mirror::local_mirror(&frame, pen.parent_world);
-                    crate::mirror::mark_mirrored(&mut tx, mirror);
+                    let (mirror, dropped) =
+                        crate::tools::mirror::local_mirror(&frame, pen.parent_world);
+                    crate::tools::mirror::mark_mirrored(&mut tx, mirror);
                     saved_plain = dropped;
                 }
                 (id, tx, "Created path")
@@ -1362,7 +1363,7 @@ impl MastikApp {
         if self.session.commit_aside(tx, label, icon::PEN_NIB) {
             self.end_pen_gesture(id);
             match saved_plain {
-                true => self.session.info(crate::mirror::SAVED_PLAIN),
+                true => self.session.info(crate::tools::mirror::SAVED_PLAIN),
                 false => self.session.info(done),
             }
         }

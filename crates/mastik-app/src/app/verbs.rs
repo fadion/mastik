@@ -388,7 +388,7 @@ impl MastikApp {
     /// The effective lock, so a layer inside a locked group is refused too. Visibility is
     /// deliberately not part of it: a hidden layer is editable.
     pub(crate) fn may_select_in_bulk(&self, id: NodeId) -> bool {
-        // A slice is picked on its own (`crate::slice`), never swept up with the
+        // A slice is picked on its own (`crate::tools::slice`), never swept up with the
         // art; a chart's part never, as a chart selects whole.
         !mastik_core::query::is_effectively_locked(&self.session.doc, id)
             && mastik_core::chart::owner(&self.session.doc, id).is_none()

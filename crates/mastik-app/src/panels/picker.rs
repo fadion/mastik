@@ -90,7 +90,7 @@ pub struct Picker {
     /// picker opened on this slot.
     pub(crate) scrolled: bool,
     /// The hex row's pick button is armed: a canvas click picks into this slot
-    /// (`crate::eyedropper`).
+    /// (`crate::tools::eyedropper`).
     pub(crate) picking: bool,
     /// The colour under the eyedropper while it is over the canvas — shown in the
     /// plane, the hue and the hex, and written nowhere.

@@ -224,7 +224,7 @@ pub enum Drag {
         /// for a layer marquee.
         points: Option<Box<PointSet>>,
         /// The loop drawn so far in world space, from `origin`, when the marquee
-        /// is a lasso (`crate::lasso`); `None` for a box.
+        /// is a lasso (`crate::tools::lasso`); `None` for a box.
         lasso: Option<Vec<Point>>,
     },
     /// Drawing a new shape. `id` is minted up front so the preview is stable

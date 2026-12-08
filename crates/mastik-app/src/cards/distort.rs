@@ -218,7 +218,7 @@ impl MastikApp {
         let mut act: Option<Row> = None;
         let mut close = false;
         let mut scrubbing = false;
-        let at = egui::pos2(bar.right() + crate::path_bar::GAP, button.top());
+        let at = egui::pos2(bar.right() + crate::tools::path_bar::GAP, button.top());
         egui::Area::new(egui::Id::unique("distort-card"))
             .order(egui::Order::Foreground)
             .fixed_pos(at)
@@ -421,7 +421,7 @@ impl MastikApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::path_bar::tests::{app_with_a_ring, stored};
+    use crate::tools::path_bar::tests::{app_with_a_ring, stored};
 
     /// Roughen commits one undo step named for it, adds points, and the next
     /// Apply draws another pattern; Pucker keeps the anchor count and is named by

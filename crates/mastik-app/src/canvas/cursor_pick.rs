@@ -40,9 +40,9 @@ impl MastikApp {
             // An axis pill wears the drawn resize cursor every other canvas
             // handle does.
             return Some(match grip {
-                crate::mirror::Grip::Axis(true) => resize_cursor(egui::vec2(1.0, 0.0)),
-                crate::mirror::Grip::Axis(false) => resize_cursor(egui::vec2(0.0, 1.0)),
-                crate::mirror::Grip::Centre => (egui::CursorIcon::Move, None),
+                crate::tools::mirror::Grip::Axis(true) => resize_cursor(egui::vec2(1.0, 0.0)),
+                crate::tools::mirror::Grip::Axis(false) => resize_cursor(egui::vec2(0.0, 1.0)),
+                crate::tools::mirror::Grip::Centre => (egui::CursorIcon::Move, None),
             });
         }
         // `hovered` goes false once a drag leaves the widget.

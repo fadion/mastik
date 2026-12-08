@@ -8,7 +8,7 @@ use super::*;
 pub(super) enum Owner {
     /// A mirror axis's pill. Its own widget sits over the canvas and takes the
     /// press before any of the canvas's rungs see it.
-    Mirror(crate::mirror::Grip),
+    Mirror(crate::tools::mirror::Grip),
     /// An armed eyedropper: every press an armed pan does not take.
     Dropper,
     /// A command waiting for a layer: a click takes one.
@@ -182,7 +182,11 @@ impl MastikApp {
     /// The pill pans under Space or a middle or right drag (`grip_pans`), and a
     /// gesture the canvas already holds keeps the pointer as it crosses one, to its
     /// release.
-    fn grip_owner(&self, ui: &egui::Ui, resp: &egui::Response) -> Option<crate::mirror::Grip> {
+    fn grip_owner(
+        &self,
+        ui: &egui::Ui,
+        resp: &egui::Response,
+    ) -> Option<crate::tools::mirror::Grip> {
         if let Some(held) = self.mirror_grips.held {
             return Some(held);
         }
