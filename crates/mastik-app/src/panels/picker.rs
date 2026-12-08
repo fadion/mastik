@@ -528,7 +528,7 @@ impl MastikApp {
             // A variable's cell belongs to the browser, not to the selection: it
             // goes when the browser, the variable or its mode does.
             PaintSlot::VarCell(var, mode) => {
-                self.var_browser.is_none()
+                self.vars.browser.is_none()
                     || self.session.doc.variables().get(var).is_none()
                     || self.session.doc.variables().mode(mode).is_none()
             }

@@ -1796,7 +1796,7 @@ impl MastikApp {
                     if resp.secondary_clicked()
                         && let Some(at) = resp.interact_pointer_pos()
                     {
-                        self.field_menu = Some((key, at, resp.rect));
+                        self.vars.field_menu = Some((key, at, resp.rect));
                     }
                 });
             });
@@ -13016,7 +13016,9 @@ mod image_card_tests {
                 },
             ])));
             // The styled card shows its read-only rows only when unfolded.
-            app.style_open.insert(mastik_core::style::StyleSlot::Fills);
+            app.vars
+                .style_open
+                .insert(mastik_core::style::StyleSlot::Fills);
         }
         app.session.selection.set_one(rect);
         app.tool = crate::tools::Tool::ImageEdit;

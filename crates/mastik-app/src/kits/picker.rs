@@ -397,7 +397,7 @@ impl MastikApp {
             Some(_) => None,
             None => {
                 // The variables browser and the assets browser share the place.
-                self.var_browser = None;
+                self.vars.browser = None;
                 self.asset_panel = None;
                 self.assistant.open = false;
                 // A rescan reads each file's first 4 KB, so a kit published since

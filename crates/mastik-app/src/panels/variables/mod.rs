@@ -52,6 +52,62 @@ use words::scope_words;
 use words::{every_field, field_group, layers_label, modes_summary};
 pub(crate) use words::{field_label, number_text, scope_line, string_text};
 
+/// The styles and variables chrome's state on [`MastikApp`]: the browser, the
+/// binding field's list and menus, the mode menu and the style slot cards.
+pub(crate) struct VarUi {
+    /// The styles and variables browser; it shares a place with the insert picker.
+    pub(crate) browser: Option<Browser>,
+    /// The browser's collapsed groups per document root; view state, not saved.
+    pub(crate) collapsed: std::collections::HashMap<NodeId, HashSet<String>>,
+    /// The collection the browser shows per document root, for the process, as
+    /// the collapsed groups are; a document with none set shows its first.
+    pub(crate) collection: std::collections::HashMap<NodeId, CollectionId>,
+    /// Where the rail's swatches button was drawn last frame. `NOTHING` until the rail
+    /// has drawn.
+    pub(crate) button: egui::Rect,
+    /// The `--` list, while a bindable field is typing one or the field menu opened it.
+    pub(crate) complete: Option<binding::Complete>,
+    /// A bound field's chip being typed over.
+    pub(crate) retype: Option<binding::Retype>,
+    /// A bindable field's right-click menu: the field, the point, and the field's rect
+    /// the `--` list would hang under (`context-menus.md` §6.7).
+    pub(crate) field_menu: Option<(binding::FieldKey, egui::Pos2, egui::Rect)>,
+    /// A frame's *Mode* menu, open under its row.
+    pub(crate) mode_menu: Option<(NodeId, CollectionId, egui::Rect)>,
+    /// A main's *Widths* fold under its mode row, folded shut, by frame and
+    /// collection: open unless here.
+    pub(crate) widths_folded: HashSet<(NodeId, CollectionId)>,
+    /// A style slot card's `⋯` menu.
+    pub(crate) style_menu: Option<crate::panels::styles::StyleMenu>,
+    /// *Apply style…*'s picker.
+    pub(crate) style_picker: Option<crate::panels::styles::StylePicker>,
+    /// A style just created, its name being typed in the capsule.
+    pub(crate) style_naming: Option<crate::panels::styles::StyleNaming>,
+    /// The style slots whose capsule is opened over its greyed rows — per slot, not per layer.
+    pub(crate) style_open: HashSet<StyleSlot>,
+}
+
+impl VarUi {
+    /// Nothing open, the swatches button not yet drawn.
+    pub(crate) fn new() -> Self {
+        Self {
+            browser: None,
+            collapsed: Default::default(),
+            collection: Default::default(),
+            button: egui::Rect::NOTHING,
+            complete: None,
+            retype: None,
+            field_menu: None,
+            mode_menu: None,
+            widths_folded: Default::default(),
+            style_menu: None,
+            style_picker: None,
+            style_naming: None,
+            style_open: HashSet::new(),
+        }
+    }
+}
+
 /// The name column, a mode column and the panel's padding: 340 with one
 /// mode, 436 with two, 532 with three, the cap.
 const NAME_W: f32 = 220.0;
@@ -247,7 +303,7 @@ pub(crate) struct Browser {
     /// nothing uses (`mastik_core::tokens::unused_variables`, `mastik_core::style::unused`).
     pub(crate) unused: bool,
     /// Collapsed group paths — a copy of the document's own set
-    /// (`MastikApp::var_collapsed`), loaded for [`Self::root`] (§15 D1054).
+    /// (`VarUi::collapsed`), loaded for [`Self::root`] (§15 D1054).
     collapsed: HashSet<String>,
     /// The root of the document `collapsed` was loaded for.
     root: Option<NodeId>,
@@ -454,7 +510,7 @@ fn group_key(of: GroupOf<'_>, path: &str) -> String {
 }
 
 /// The key a document's collapsed groups are kept under in
-/// `MastikApp::var_collapsed`: its lowest page id, which a file keeps across saves
+/// `VarUi::collapsed`: its lowest page id, which a file keeps across saves
 /// and loads and a page reorder does not move, as it moves the first page.
 fn collapsed_key(doc: &mastik_core::Document) -> NodeId {
     doc.pages()
@@ -469,7 +525,7 @@ impl MastikApp {
     /// (`Shift+S`, the swatches button). Opening it closes the insert picker:
     /// the two share a place.
     pub(crate) fn toggle_var_browser(&mut self) {
-        self.var_browser = match self.var_browser {
+        self.vars.browser = match self.vars.browser {
             Some(_) => None,
             None => {
                 self.kits.picker = None;
@@ -480,7 +536,7 @@ impl MastikApp {
                 let root = collapsed_key(&self.session.doc);
                 Some(Browser {
                     focus: true,
-                    collapsed: self.var_collapsed.get(&root).cloned().unwrap_or_default(),
+                    collapsed: self.vars.collapsed.get(&root).cloned().unwrap_or_default(),
                     root: Some(root),
                     ..Browser::default()
                 })
@@ -493,7 +549,8 @@ impl MastikApp {
     /// first.
     pub(crate) fn shown_collection(&self) -> CollectionId {
         let t = self.session.doc.variables();
-        self.var_collection
+        self.vars
+            .collection
             .get(&collapsed_key(&self.session.doc))
             .copied()
             .filter(|c| t.collection(*c).is_some())
@@ -518,7 +575,7 @@ impl MastikApp {
     #[cfg(test)]
     pub(crate) fn open_scale(&mut self, var: VarId) {
         self.open_var_popover(var, Menu::Scale(var));
-        if let Some(b) = self.var_browser.as_mut() {
+        if let Some(b) = self.vars.browser.as_mut() {
             b.scale = None;
         }
     }
@@ -526,7 +583,7 @@ impl MastikApp {
     /// Put back the step count a right-click cancelled *Generate scale…*'s
     /// *Steps* scrub of.
     pub(crate) fn restore_scale_steps(&mut self, steps: usize) {
-        if let Some(d) = self.var_browser.as_mut().and_then(|b| b.scale.as_mut()) {
+        if let Some(d) = self.vars.browser.as_mut().and_then(|b| b.scale.as_mut()) {
             d.steps = steps;
         }
     }
@@ -534,10 +591,10 @@ impl MastikApp {
     /// Open the browser with *Unused* on, on the Variables tab or the Styles tab:
     /// System health's *Show*.
     pub(crate) fn open_unused(&mut self, styles: bool) {
-        if self.var_browser.is_none() {
+        if self.vars.browser.is_none() {
             self.toggle_var_browser();
         }
-        if let Some(b) = self.var_browser.as_mut() {
+        if let Some(b) = self.vars.browser.as_mut() {
             b.tab = match styles {
                 true => Tab::Styles,
                 false => Tab::Variables,
@@ -560,12 +617,13 @@ impl MastikApp {
         else {
             return;
         };
-        self.var_collection
+        self.vars
+            .collection
             .insert(collapsed_key(&self.session.doc), c);
-        if self.var_browser.is_none() {
+        if self.vars.browser.is_none() {
             self.toggle_var_browser();
         }
-        if let Some(b) = self.var_browser.as_mut() {
+        if let Some(b) = self.vars.browser.as_mut() {
             b.tab = Tab::Variables;
             b.focus = false;
             // Beside the panel, which has not drawn yet when it just opened.
@@ -585,7 +643,7 @@ impl MastikApp {
         if !self.canvas_rect.is_finite() {
             return;
         }
-        let Some(mut b) = self.var_browser.take() else {
+        let Some(mut b) = self.vars.browser.take() else {
             return;
         };
         // Set again by the bind list while a row of it is under the pointer;
@@ -607,7 +665,7 @@ impl MastikApp {
         // and written back after the frame's acts.
         let root = collapsed_key(&self.session.doc);
         if b.root != Some(root) {
-            b.collapsed = self.var_collapsed.get(&root).cloned().unwrap_or_default();
+            b.collapsed = self.vars.collapsed.get(&root).cloned().unwrap_or_default();
             b.root = Some(root);
         }
         let pending = self.var_cell_preview;
@@ -625,7 +683,7 @@ impl MastikApp {
             .map(|c| c.modes.clone())
             .unwrap_or_default();
         let widths = table.collection(shown).and_then(|c| c.breakpoints.clone());
-        let anchor = self.rail_popup_anchor(self.var_button);
+        let anchor = self.rail_popup_anchor(self.vars.button);
         let height = H.min((anchor.y - self.canvas_rect.top() - 8.0).max(160.0));
         let w = width(modes.len());
         b.inner_w = w - 2.0 * PAD;
@@ -936,17 +994,17 @@ impl MastikApp {
             None => b.move_to = None,
         }
 
-        self.var_browser = Some(b);
+        self.vars.browser = Some(b);
         for act in acts {
             self.var_act(act);
         }
         // The collapsed groups written through to the document's own set, so
         // they outlive the browser and follow the document (§15 D1054).
         let root = collapsed_key(&self.session.doc);
-        if let Some(b) = &self.var_browser
-            && self.var_collapsed.get(&root) != Some(&b.collapsed)
+        if let Some(b) = &self.vars.browser
+            && self.vars.collapsed.get(&root) != Some(&b.collapsed)
         {
-            self.var_collapsed.insert(root, b.collapsed.clone());
+            self.vars.collapsed.insert(root, b.collapsed.clone());
         }
     }
 
@@ -1837,7 +1895,7 @@ mod tests {
             v.cells.values().cloned().collect::<Vec<_>>(),
             vec![Cell::Color(Color::WHITE)]
         );
-        let b = app.var_browser.as_ref().unwrap();
+        let b = app.vars.browser.as_ref().unwrap();
         assert!(
             matches!(&b.edit, Some(Edit::Name { var, .. }) if *var == v.id),
             "renaming it"
@@ -1859,7 +1917,7 @@ mod tests {
         let (ctx, mut app) = app();
         app.toggle_var_browser();
         app.var_act(Act::NewVar(VarKind::Color));
-        app.var_browser.as_mut().unwrap().edit = None;
+        app.vars.browser.as_mut().unwrap().edit = None;
         let mut shapes = Vec::new();
         for _ in 0..2 {
             shapes = pass(&ctx, &mut app, vec![], |app, ctx| app.var_browser_ui(ctx));
@@ -1892,11 +1950,11 @@ mod tests {
     fn the_browser_and_the_insert_picker_take_turns() {
         let (_ctx, mut app) = app();
         app.toggle_var_browser();
-        assert!(app.var_browser.is_some());
+        assert!(app.vars.browser.is_some());
         app.toggle_kit_picker();
-        assert!(app.var_browser.is_none() && app.kits.picker.is_some());
+        assert!(app.vars.browser.is_none() && app.kits.picker.is_some());
         app.toggle_var_browser();
-        assert!(app.var_browser.is_some() && app.kits.picker.is_none());
+        assert!(app.vars.browser.is_some() && app.kits.picker.is_none());
     }
 
     /// A cell takes a colour — its alpha too, a colour variable carrying its own
@@ -1930,7 +1988,7 @@ mod tests {
         }));
         app.var_act(Act::Cell(a, mode, "--colour 2".into(), None));
         assert_eq!(app.session.doc, before, "a loop is not written");
-        let br = app.var_browser.as_ref().unwrap();
+        let br = app.vars.browser.as_ref().unwrap();
         assert!(
             br.refusal.as_deref().is_some_and(|w| w.contains("loop")),
             "{:?}",
@@ -1965,7 +2023,7 @@ mod tests {
             text: "nope".into(),
         }));
         app.var_act(Act::Cell(v.id, modes[0], "nope".into(), next.clone()));
-        let b = app.var_browser.as_ref().unwrap();
+        let b = app.vars.browser.as_ref().unwrap();
         assert!(
             matches!(&b.edit, Some(Edit::Cell { mode, .. }) if *mode == modes[0]),
             "the refused field is kept: {:?}",
@@ -1973,7 +2031,7 @@ mod tests {
         );
         assert!(b.refusal.is_some(), "and says why");
         app.var_act(Act::Cell(v.id, modes[0], "336699".into(), next));
-        let b = app.var_browser.as_ref().unwrap();
+        let b = app.vars.browser.as_ref().unwrap();
         assert!(
             matches!(&b.edit, Some(Edit::Cell { mode, .. }) if *mode == modes[1]),
             "a value that lands moves on"
@@ -2083,7 +2141,7 @@ mod tests {
         assert_eq!(unused, [idle], "only the idle style is unused");
 
         app.toggle_var_browser();
-        let b = app.var_browser.as_mut().unwrap();
+        let b = app.vars.browser.as_mut().unwrap();
         b.tab = Tab::Styles;
         b.unused = true;
         pass(&ctx, &mut app, vec![], |app, ctx| app.var_browser_ui(ctx));
@@ -2148,7 +2206,7 @@ mod tests {
             "the commit wrote the style's fill"
         );
         app.toggle_var_browser();
-        app.var_browser.as_mut().unwrap().tab = Tab::Styles;
+        app.vars.browser.as_mut().unwrap().tab = Tab::Styles;
         let mut shapes = vec![];
         for _ in 0..2 {
             shapes = pass(&ctx, &mut app, vec![], |app, ctx| app.var_browser_ui(ctx));
@@ -2218,7 +2276,7 @@ mod tests {
         app.var_act(Act::Describe(Described::Style(t), " The page ".into()));
         let desc = |app: &MastikApp| app.session.doc.styles().get(t).unwrap().description.clone();
         assert_eq!(desc(&app), "The page");
-        assert!(app.var_browser.as_ref().unwrap().edit.is_none());
+        assert!(app.vars.browser.as_ref().unwrap().edit.is_none());
 
         app.var_act(Act::StartEdit(Edit::Style {
             style: s,
@@ -2226,7 +2284,7 @@ mod tests {
         }));
         app.var_act(Act::StyleName(s, "surface/base".into()));
         assert_eq!(
-            app.var_browser.as_ref().unwrap().refusal.as_deref(),
+            app.vars.browser.as_ref().unwrap().refusal.as_deref(),
             Some("surface/base already exists.")
         );
 
@@ -2324,14 +2382,14 @@ mod tests {
         let (ctx, mut app) = app();
         app.toggle_var_browser();
         app.var_act(Act::NewVar(VarKind::Number));
-        assert!(app.var_browser.as_ref().unwrap().edit.is_some());
+        assert!(app.vars.browser.as_ref().unwrap().edit.is_some());
         app.escape(&ctx);
         assert!(
-            app.var_browser.as_ref().is_some_and(|b| b.edit.is_none()),
+            app.vars.browser.as_ref().is_some_and(|b| b.edit.is_none()),
             "the field first"
         );
         app.escape(&ctx);
-        assert!(app.var_browser.is_none(), "then the browser");
+        assert!(app.vars.browser.is_none(), "then the browser");
     }
 
     /// **A frame inherits from the nearest ancestor frame that sets a mode, else
@@ -2389,7 +2447,7 @@ mod tests {
         frame(&mut app, &ctx);
         // The panel's box, without its hairline: the frame strokes a point
         // outside it on each side.
-        let w = |app: &MastikApp| app.var_browser.as_ref().unwrap().panel.unwrap().width() - 2.0;
+        let w = |app: &MastikApp| app.vars.browser.as_ref().unwrap().panel.unwrap().width() - 2.0;
         assert_eq!(w(&app), 340.0, "empty");
         app.var_act(Act::NewVar(VarKind::Color));
         app.var_act(Act::Name(the_only_var(&app).id, "brand/500".into()));
@@ -2423,7 +2481,7 @@ mod tests {
         }));
         app.var_act(Act::Name(b, "colour 1".into()));
         assert!(
-            app.var_browser.as_ref().unwrap().refusal.is_some(),
+            app.vars.browser.as_ref().unwrap().refusal.is_some(),
             "refused"
         );
         let ink = |app: &mut MastikApp| {
@@ -2449,7 +2507,7 @@ mod tests {
             "the refused text is dim"
         );
         if let Some(Edit::Name { text, .. }) =
-            app.var_browser.as_mut().and_then(|b| b.edit.as_mut())
+            app.vars.browser.as_mut().and_then(|b| b.edit.as_mut())
         {
             text.push('0');
         }
@@ -2470,7 +2528,7 @@ mod tests {
     /// close on one `Alt`-click and both open on the next; closed, they stay closed
     /// through closing and reopening the browser.
     ///
-    /// flip: without the write-through to `var_collapsed` → fails at "kept for
+    /// flip: without the write-through to `vars.collapsed` → fails at "kept for
     /// the document".
     #[test]
     fn alt_toggles_every_group_and_the_document_keeps_them() {
@@ -2488,7 +2546,7 @@ mod tests {
         };
         app.var_act(Act::Name(a, "brand/500".into()));
         app.var_act(Act::Name(b, "surface/base".into()));
-        let collapsed = |app: &MastikApp| app.var_browser.as_ref().unwrap().collapsed.clone();
+        let collapsed = |app: &MastikApp| app.vars.browser.as_ref().unwrap().collapsed.clone();
         let key = |path: &str| group_key(GroupOf::Own(CollectionId::FIRST), path);
         let both = |app: &MastikApp| {
             collapsed(app).contains(&key("brand")) && collapsed(app).contains(&key("surface"))
@@ -2544,7 +2602,7 @@ mod tests {
             "color",
         )));
         let doc = &app.session.doc;
-        let br = app.var_browser.as_ref().unwrap();
+        let br = app.vars.browser.as_ref().unwrap();
         let lines = all_lines(doc, second, true, "", None, &br.collapsed);
         let rows: Vec<String> = lines
             .iter()
@@ -2590,7 +2648,7 @@ mod tests {
         for _ in 0..3 {
             app.var_act(Act::NewMode);
         }
-        if let Some(b) = app.var_browser.as_mut() {
+        if let Some(b) = app.vars.browser.as_mut() {
             b.edit = None;
         }
         assert_eq!(
@@ -2600,7 +2658,7 @@ mod tests {
         );
         frame(&mut app, &ctx);
         frame(&mut app, &ctx);
-        let panel = app.var_browser.as_ref().unwrap().panel.expect("drawn");
+        let panel = app.vars.browser.as_ref().unwrap().panel.expect("drawn");
         // The thumb's middle at rest: the track's left plus half its width.
         let track_l = panel.left() + PAD + NAME_W;
         let track_w = panel.right() - 12.0 - track_l;
@@ -2622,7 +2680,7 @@ mod tests {
         run(&mut app, vec![ev(at, Some(true))]);
         let to = at + egui::vec2(10.0, 0.0);
         run(&mut app, vec![ev(to, None)]);
-        let s = app.var_browser.as_ref().unwrap().scroll_x;
+        let s = app.vars.browser.as_ref().unwrap().scroll_x;
         let room = track_w - thumb_w;
         assert!(
             (s - 10.0 * MODE_W / room).abs() < 0.5,
@@ -2630,12 +2688,12 @@ mod tests {
         );
         run(&mut app, vec![ev(to + egui::vec2(500.0, 0.0), None)]);
         assert_eq!(
-            app.var_browser.as_ref().unwrap().scroll_x,
+            app.vars.browser.as_ref().unwrap().scroll_x,
             MODE_W,
             "stops at the last column"
         );
         run(&mut app, vec![ev(to, Some(false))]);
-        assert!(app.var_browser.as_ref().unwrap().bar_drag.is_none());
+        assert!(app.vars.browser.as_ref().unwrap().bar_drag.is_none());
     }
 
     /// Where text `s` was last drawn this frame, by its galley's centre.
@@ -2705,7 +2763,7 @@ mod tests {
         let v = the_only_var(&app);
         let modes: Vec<ModeId> = app.session.doc.variables().modes().map(|m| m.id).collect();
         assert_eq!(modes.len(), 5, "fixture: five modes");
-        let b = app.var_browser.as_mut().unwrap();
+        let b = app.vars.browser.as_mut().unwrap();
         b.edit = Some(Edit::Cell {
             var: v.id,
             mode: modes[2],
@@ -2727,7 +2785,7 @@ mod tests {
         for _ in 0..3 {
             pass(&ctx, &mut app, vec![], draw);
         }
-        let b = app.var_browser.as_ref().unwrap();
+        let b = app.vars.browser.as_ref().unwrap();
         assert!(
             matches!(&b.edit, Some(Edit::Cell { mode, .. }) if *mode == modes[3]),
             "fixture: the edit moved on, {:?}",
@@ -2750,7 +2808,7 @@ mod tests {
         app.var_act(Act::NewVar(VarKind::Number));
         let v = the_only_var(&app);
         let mode = app.session.doc.variables().modes().next().unwrap().clone();
-        app.var_browser.as_mut().unwrap().edit = None;
+        app.vars.browser.as_mut().unwrap().edit = None;
         let draw: fn(&mut MastikApp, &egui::Context) = |a, c| a.var_browser_ui(c);
         let mut shapes = vec![];
         for _ in 0..3 {
@@ -2758,7 +2816,7 @@ mod tests {
         }
         let name = v.name.rsplit('/').next().unwrap().to_string();
         let resting = last_text(&shapes, &name).expect("the variable's name");
-        let b = app.var_browser.as_mut().unwrap();
+        let b = app.vars.browser.as_mut().unwrap();
         b.edit = Some(Edit::Mode {
             mode: mode.id,
             text: mode.name.clone(),
@@ -2798,7 +2856,7 @@ mod tests {
     /// then press `F2` on it; what the browser is editing afterwards.
     fn f2_on(ctx: &egui::Context, app: &mut MastikApp, s: &str) -> Option<Edit> {
         let draw: fn(&mut MastikApp, &egui::Context) = |a, c| a.var_browser_ui(c);
-        app.var_browser.as_mut().unwrap().edit = None;
+        app.vars.browser.as_mut().unwrap().edit = None;
         let mut shapes = vec![];
         for _ in 0..3 {
             shapes = pass(ctx, app, vec![], draw);
@@ -2823,7 +2881,7 @@ mod tests {
             modifiers: Default::default(),
         };
         pass(ctx, app, vec![f2], draw);
-        app.var_browser.as_ref().unwrap().edit.clone()
+        app.vars.browser.as_ref().unwrap().edit.clone()
     }
 
     /// `F2` on a focused variable name, group row, mode header (*Value* while it
@@ -2886,7 +2944,7 @@ mod tests {
         let b = table.by_name("colour 2").unwrap().id;
         app.var_act(Act::Cell(a, mode, "#8BA5E0".into(), None));
         app.var_act(Act::Cell(b, mode, "#102030".into(), None));
-        if let Some(br) = app.var_browser.as_mut() {
+        if let Some(br) = app.vars.browser.as_mut() {
             br.edit = None;
         }
         let browser: fn(&mut MastikApp, &egui::Context) = |app, ctx| {
@@ -2901,7 +2959,7 @@ mod tests {
             "the cell opened the popup on itself"
         );
         assert!(
-            app.var_browser.as_ref().unwrap().edit.is_none(),
+            app.vars.browser.as_ref().unwrap().edit.is_none(),
             "not the text"
         );
 
@@ -3091,7 +3149,7 @@ mod tests {
         ])));
         let name =
             |app: &MastikApp, v: VarId| app.session.doc.variables().get(v).unwrap().name.clone();
-        let refusal = |app: &MastikApp| app.var_browser.as_ref().unwrap().refusal.clone();
+        let refusal = |app: &MastikApp| app.vars.browser.as_ref().unwrap().refusal.clone();
 
         let first = CollectionId::FIRST;
         app.var_act(Act::GroupName(first, "ui".into(), "theme".into()));
@@ -3309,7 +3367,7 @@ mod tests {
             "the kit's name heads it"
         );
         click_text(&ctx, &mut app, "Day →", |a, c| a.var_browser_ui(c));
-        let b = app.var_browser.as_ref().unwrap();
+        let b = app.vars.browser.as_ref().unwrap();
         assert!(
             matches!(&b.menu, Some((Menu::KitMap(k, m), _)) if k == KIT && *m == light),
             "the column's menu"
@@ -3385,12 +3443,12 @@ mod tests {
         let second = t.collections()[1].id;
         assert_eq!(app.shown_collection(), second);
         assert!(matches!(
-            &app.var_browser.as_ref().unwrap().edit,
+            &app.vars.browser.as_ref().unwrap().edit,
             Some(Edit::Collection { id, .. }) if *id == second
         ));
         app.var_act(Act::CollectionName(second, "Variables".into()));
         assert!(
-            app.var_browser.as_ref().unwrap().refusal.is_some(),
+            app.vars.browser.as_ref().unwrap().refusal.is_some(),
             "a taken name is refused"
         );
         app.var_act(Act::CollectionName(second, "Spacing".into()));
@@ -3479,7 +3537,7 @@ mod tests {
         app.toggle_var_browser();
         app.var_act(Act::NewVar(VarKind::Color));
         let v = the_only_var(&app).id;
-        app.var_browser.as_mut().unwrap().edit = None;
+        app.vars.browser.as_mut().unwrap().edit = None;
         app.var_act(Act::OpenMenu(Menu::Var(v), egui::pos2(400.0, 200.0)));
         let mut shapes = Vec::new();
         for _ in 0..2 {
@@ -3503,7 +3561,7 @@ mod tests {
         );
         assert!(
             matches!(
-                app.var_browser.as_ref().unwrap().menu,
+                app.vars.browser.as_ref().unwrap().menu,
                 Some((Menu::Var(_), _))
             ),
             "the menu stays up under it"
@@ -3532,7 +3590,7 @@ mod tests {
         app.toggle_var_browser();
         app.var_act(Act::NewVar(VarKind::Color));
         let v = the_only_var(&app);
-        app.var_browser.as_mut().unwrap().edit = None;
+        app.vars.browser.as_mut().unwrap().edit = None;
         let menu = |app: &mut MastikApp, v: VarId| {
             app.var_act(Act::OpenMenu(Menu::Var(v), egui::pos2(400.0, 200.0)));
             for _ in 0..2 {
@@ -3543,7 +3601,7 @@ mod tests {
         menu(&mut app, v.id);
         assert!(
             matches!(
-                app.var_browser.as_ref().unwrap().menu,
+                app.vars.browser.as_ref().unwrap().menu,
                 Some((Menu::Scale(_), _))
             ),
             "the popover takes the menu's place"
@@ -3571,7 +3629,7 @@ mod tests {
         assert_eq!(names(&app), std::slice::from_ref(&v.name), "one step");
 
         app.var_act(Act::NewVar(VarKind::Number));
-        app.var_browser.as_mut().unwrap().edit = None;
+        app.vars.browser.as_mut().unwrap().edit = None;
         let n = app
             .session
             .doc
@@ -3583,7 +3641,7 @@ mod tests {
         menu(&mut app, n);
         assert!(
             matches!(
-                app.var_browser.as_ref().unwrap().menu,
+                app.vars.browser.as_ref().unwrap().menu,
                 Some((Menu::Var(_), _))
             ),
             "a number opens no popover: its menu stays up"
@@ -3636,14 +3694,15 @@ mod tests {
         app.var_act(Act::NewVar(VarKind::Color));
         let v = the_only_var(&app).id;
         app.var_act(Act::Name(v, "blue/500".into()));
-        app.var_browser.as_mut().unwrap().edit = None;
+        app.vars.browser.as_mut().unwrap().edit = None;
         app.open_scale(v);
         let draw: fn(&mut MastikApp, &egui::Context) = |a, c| a.var_browser_ui(c);
         for _ in 0..2 {
             pass(&ctx, &mut app, vec![], draw);
         }
         let steps = |app: &mut MastikApp, n: usize| {
-            app.var_browser
+            app.vars
+                .browser
                 .as_mut()
                 .unwrap()
                 .scale
@@ -3688,7 +3747,7 @@ mod tests {
         app.var_act(Act::Name(v, "blue/500".into()));
         let mode = app.session.doc.variables().first_collection().modes[0].id;
         app.var_act(Act::Cell(v, mode, "#2f6bff".into(), None));
-        app.var_browser.as_mut().unwrap().edit = None;
+        app.vars.browser.as_mut().unwrap().edit = None;
         assert!(
             matches!(
                 app.session.doc.variables().get(v).unwrap().cells[&mode],
@@ -3701,7 +3760,7 @@ mod tests {
         for _ in 0..2 {
             pass(&ctx, &mut app, vec![], draw);
         }
-        let d = app.var_browser.as_mut().unwrap().scale.as_mut().unwrap();
+        let d = app.vars.browser.as_mut().unwrap().scale.as_mut().unwrap();
         // An ask off the source's step, not exact.
         (d.anchor, d.exact) = (3, false);
         let mut shapes = vec![];
@@ -3734,7 +3793,7 @@ mod tests {
         app.toggle_var_browser();
         app.var_act(Act::NewVar(VarKind::Color));
         let v = the_only_var(&app).id;
-        app.var_browser.as_mut().unwrap().edit = None;
+        app.vars.browser.as_mut().unwrap().edit = None;
         app.var_act(Act::Scope(
             v,
             Some(Scope::of(Field::of_kind(VarKind::Color))),
@@ -3792,7 +3851,7 @@ mod tests {
         let c = app.session.doc.variables().collections()[1].id;
         let long = "A very long collection name that has to be cut short";
         app.var_act(Act::CollectionName(c, long.into()));
-        app.var_browser.as_mut().unwrap().edit = None;
+        app.vars.browser.as_mut().unwrap().edit = None;
         let mut shapes = Vec::new();
         for _ in 0..3 {
             shapes = pass(&ctx, &mut app, vec![], |app, ctx| app.var_browser_ui(ctx));
@@ -3871,7 +3930,7 @@ mod tests {
             text: "Sideways".into(),
         }));
         app.var_act(Act::Cell(v.id, mode, "Sideways".into(), None));
-        let refusal = app.var_browser.as_ref().unwrap().refusal.clone();
+        let refusal = app.vars.browser.as_ref().unwrap().refusal.clone();
         assert!(
             refusal
                 .as_deref()
@@ -3950,7 +4009,7 @@ mod tests {
         );
 
         app.var_act(Act::Breakpoint(modes[1], 1200.0));
-        let b = app.var_browser.as_ref().unwrap();
+        let b = app.vars.browser.as_ref().unwrap();
         assert_eq!(
             b.refusal.as_deref(),
             Some(format!("{} starts at 1200.", col.modes[2].name).as_str())
@@ -3989,7 +4048,7 @@ mod tests {
             Some((modes[1], Some(home))),
             "from the top-level frame"
         );
-        app.mode_menu = Some((
+        app.vars.mode_menu = Some((
             home,
             c,
             egui::Rect::from_min_size(egui::pos2(400.0, 100.0), egui::vec2(200.0, 28.0)),
@@ -4010,13 +4069,13 @@ mod tests {
         // Short of room below, it opens above its row rather than over it.
         // flip: `mode_menu_ui` placing with `menu_place` → fails here.
         let low = egui::Rect::from_min_size(egui::pos2(400.0, 760.0), egui::vec2(200.0, 28.0));
-        app.mode_menu = Some((home, c, low));
+        app.vars.mode_menu = Some((home, c, low));
         let _ = texts(&ctx, |_| app.mode_menu_ui(&ctx));
         let card = ctx
             .memory(|m| m.area_rect(egui::Id::unique("frame-mode-menu")))
             .expect("drawn");
         assert!(card.bottom() <= low.top(), "above the row: {card:?}");
-        app.mode_menu = None;
+        app.vars.mode_menu = None;
 
         app.var_act(Act::ByWidth(c, false));
         let doc = &app.session.doc;
@@ -4067,7 +4126,7 @@ mod tests {
             },
         ])));
         let place = egui::Rect::from_min_size(egui::pos2(400.0, 100.0), egui::vec2(200.0, 28.0));
-        app.mode_menu = Some((card, c, place));
+        app.vars.mode_menu = Some((card, c, place));
         let menu = texts(&ctx, |_| app.mode_menu_ui(&ctx));
         assert!(menu.iter().any(|t| t == "Inherit"), "{menu:?}");
         assert!(menu.iter().any(|t| t == "By width"), "{menu:?}");
@@ -4076,7 +4135,7 @@ mod tests {
             .y;
         let computed = ui::menu_height(modes.len() + 2, 1);
         assert!((painted - computed).abs() < 0.01, "{computed} vs {painted}");
-        app.mode_menu = None;
+        app.vars.mode_menu = None;
 
         let ops = var::query_ops(&app.session.doc, card, var::ModeOwner::Collection(c), true)
             .expect("a main 300 wide picks by width");
@@ -4126,12 +4185,12 @@ mod tests {
             i_row.iter().any(|t| t == &modes[2].name) && i_row.iter().any(|t| t == "· by width"),
             "the instance reads by width: {i_row:?}"
         );
-        app.mode_menu = Some((instance, c, place));
+        app.vars.mode_menu = Some((instance, c, place));
         let menu = texts(&ctx, |_| app.mode_menu_ui(&ctx));
         assert!(menu.iter().any(|t| t == "By width"), "{menu:?}");
         assert!(!menu.iter().any(|t| t == "Inherit"), "{menu:?}");
         assert!(menu.iter().any(|t| t == "≥320"), "{menu:?}");
-        app.mode_menu = None;
+        app.vars.mode_menu = None;
 
         // Detached, the instance keeps its query and owns it: its menu can end it.
         assert!(!node_is_main(&app.session.doc, instance));
@@ -4207,7 +4266,7 @@ mod tests {
         app.var_act(Act::ByWidth(CollectionId::FIRST, true));
         let m = app.session.doc.variables().first_collection().modes[1].id;
         let at = egui::pos2(400.0, 100.0);
-        app.var_browser.as_mut().unwrap().menu = Some((Menu::Mode(m), at));
+        app.vars.browser.as_mut().unwrap().menu = Some((Menu::Mode(m), at));
         frame(&mut app, &ctx);
         app.in_flight.mode_width_draft = Some((m, 900.0));
         ctx.stop_dragging();
@@ -4241,7 +4300,7 @@ mod tests {
         app.var_act(Act::ByWidth(c, true));
         let m = app.session.doc.variables().first_collection().modes[1].id;
         let at = egui::pos2(400.0, 100.0);
-        app.var_browser.as_mut().unwrap().menu = Some((Menu::Mode(m), at));
+        app.vars.browser.as_mut().unwrap().menu = Some((Menu::Mode(m), at));
         frame(&mut app, &ctx);
         // The state a scrub that a right-click just cancelled leaves, set directly.
         app.in_flight.mode_width_draft = Some((m, 1000.0));
@@ -4261,7 +4320,7 @@ mod tests {
             ],
             |app, ctx| app.var_browser_ui(ctx),
         );
-        let b = app.var_browser.as_ref().unwrap();
+        let b = app.vars.browser.as_ref().unwrap();
         assert!(
             matches!(b.menu, Some((Menu::Mode(x), _)) if x == m),
             "the menu stays open"
@@ -4292,7 +4351,7 @@ mod tests {
             app.var_browser_ui(ctx)
         });
         assert!(
-            app.var_browser.as_ref().unwrap().menu.is_none(),
+            app.vars.browser.as_ref().unwrap().menu.is_none(),
             "a press away closes it"
         );
     }
@@ -4450,10 +4509,10 @@ mod tests {
             last_text(&shapes, "Bind 1 other field").is_some(),
             "the offer line"
         );
-        app.var_browser.as_mut().unwrap().edit = None;
+        app.vars.browser.as_mut().unwrap().edit = None;
         click_text(&ctx, &mut app, "Choose…", draw);
         assert!(matches!(
-            app.var_browser.as_ref().unwrap().menu,
+            app.vars.browser.as_ref().unwrap().menu,
             Some((Menu::Bind(v), _)) if v == var
         ));
         for _ in 0..2 {
@@ -4481,7 +4540,7 @@ mod tests {
         let fills = &app.session.doc.get(twin).unwrap().paint().fills;
         assert_eq!(fills[0].brush.var(), Some(var), "the twin is bound");
         assert!(
-            app.var_browser.as_ref().unwrap().menu.is_none(),
+            app.vars.browser.as_ref().unwrap().menu.is_none(),
             "and it closes"
         );
     }
@@ -4498,11 +4557,11 @@ mod tests {
         for _ in 0..3 {
             pass(&ctx, &mut app, vec![], draw);
         }
-        app.var_browser.as_mut().unwrap().edit = None;
+        app.vars.browser.as_mut().unwrap().edit = None;
         click_text(&ctx, &mut app, "Bind 1 other field", draw);
         let fills = &app.session.doc.get(twin).unwrap().paint().fills;
         assert_eq!(fills[0].brush.var(), Some(var), "the twin is bound");
-        let b = app.var_browser.as_ref().unwrap();
+        let b = app.vars.browser.as_ref().unwrap();
         assert!(b.menu.is_none(), "without opening the list");
         assert!(b.offer.is_none(), "and the offer line goes");
     }
@@ -4518,13 +4577,14 @@ mod tests {
         app.toggle_var_browser();
         app.var_act(Act::NewVar(VarKind::Color));
         let v = the_only_var(&app).id;
-        app.var_browser.as_mut().unwrap().edit = None;
+        app.vars.browser.as_mut().unwrap().edit = None;
         app.open_scale(v);
         let draw: fn(&mut MastikApp, &egui::Context) = |a, c| a.var_browser_ui(c);
         for _ in 0..2 {
             pass(&ctx, &mut app, vec![], draw);
         }
-        app.var_browser
+        app.vars
+            .browser
             .as_mut()
             .unwrap()
             .scale
@@ -4570,14 +4630,15 @@ mod tests {
         app.toggle_var_browser();
         app.var_act(Act::NewVar(VarKind::Color));
         let v = the_only_var(&app).id;
-        app.var_browser.as_mut().unwrap().edit = None;
+        app.vars.browser.as_mut().unwrap().edit = None;
         app.open_scale(v);
         let mut out = pass(&ctx, &mut app, Vec::new());
         for _ in 0..10 {
             out = pass(&ctx, &mut app, Vec::new());
         }
         let steps = |app: &MastikApp| {
-            app.var_browser
+            app.vars
+                .browser
                 .as_ref()
                 .unwrap()
                 .scale

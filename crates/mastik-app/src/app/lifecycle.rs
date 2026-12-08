@@ -727,14 +727,14 @@ impl MastikApp {
         // A photo asked for in the document left behind is not placed in this one.
         self.assets.drop_fetch();
         self.kits.placing = None;
-        self.var_browser = None;
-        self.var_complete = None;
-        self.var_retype = None;
-        self.field_menu = None;
-        self.mode_menu = None;
-        self.style_menu = None;
-        self.style_picker = None;
-        self.style_naming = None;
+        self.vars.browser = None;
+        self.vars.complete = None;
+        self.vars.retype = None;
+        self.vars.field_menu = None;
+        self.vars.mode_menu = None;
+        self.vars.style_menu = None;
+        self.vars.style_picker = None;
+        self.vars.style_naming = None;
         // *Go to main in the kit* sets it again after the open that cleared it.
         self.kit_return = None;
         self.kits.making_local = None;
@@ -987,7 +987,7 @@ impl MastikApp {
             || self.link_edit.is_some()
             || self.href_edit.is_some()
             || self.layers.renaming_layer.is_some()
-            || ((self.paint_hex.is_some() || self.style_naming.is_some()) && typing())
+            || ((self.paint_hex.is_some() || self.vars.style_naming.is_some()) && typing())
     }
 
     /// The watch's reload of a clean document whose file changed: [`Self::read_again`],

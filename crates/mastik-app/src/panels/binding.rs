@@ -904,8 +904,8 @@ impl MastikApp {
 
     /// Bind `key` to `var`, closing the list.
     pub(crate) fn bind_field(&mut self, key: FieldKey, var: VarId) {
-        self.var_complete = None;
-        self.var_retype = None;
+        self.vars.complete = None;
+        self.vars.retype = None;
         self.session.clear_gesture_preview();
         let tx = self.bind_tx(key, var);
         self.session.name_step("Bind variable", icon::LINK_SIMPLE);
@@ -922,7 +922,7 @@ impl MastikApp {
     /// A key typed onto a focused chip: `-` starts the `--` list, anything
     /// else starts a literal that replaces the binding when it is committed.
     pub(crate) fn chip_typed(&mut self, key: FieldKey, text: String) {
-        self.var_retype = Some(Retype {
+        self.vars.retype = Some(Retype {
             key,
             text,
             focus: true,
@@ -942,10 +942,11 @@ impl MastikApp {
         match text.strip_prefix("--") {
             Some(q) => {
                 let reset = self
-                    .var_complete
+                    .vars
+                    .complete
                     .as_ref()
                     .is_none_or(|c| c.key != key || c.query != q);
-                let c = self.var_complete.get_or_insert(Complete {
+                let c = self.vars.complete.get_or_insert(Complete {
                     key,
                     query: String::new(),
                     highlight: 0,
@@ -965,7 +966,8 @@ impl MastikApp {
             }
             None => {
                 if self
-                    .var_complete
+                    .vars
+                    .complete
                     .as_ref()
                     .is_some_and(|c| c.key == key && !c.own_search)
                 {
@@ -984,7 +986,7 @@ impl MastikApp {
         let highlight = current
             .and_then(|v| list.iter().position(|x| x.id == v))
             .unwrap_or(0);
-        self.var_complete = Some(Complete {
+        self.vars.complete = Some(Complete {
             key,
             query: String::new(),
             highlight,
@@ -996,7 +998,7 @@ impl MastikApp {
     }
 
     fn close_complete(&mut self) {
-        if self.var_complete.take().is_some() {
+        if self.vars.complete.take().is_some() {
             self.session.clear_gesture_preview();
         }
     }
@@ -1195,7 +1197,7 @@ impl MastikApp {
 
     /// The `--` list, drawn once a frame under the field it belongs to.
     pub(crate) fn var_complete_ui(&mut self, ctx: &egui::Context) {
-        let Some(mut c) = self.var_complete.take() else {
+        let Some(mut c) = self.vars.complete.take() else {
             return;
         };
         // A typing field asks for its list every frame; one that stopped asking
@@ -1430,7 +1432,7 @@ impl MastikApp {
             return;
         }
         if escape {
-            self.var_retype = None;
+            self.vars.retype = None;
             self.session.clear_gesture_preview();
             return;
         }
@@ -1455,7 +1457,7 @@ impl MastikApp {
         // Claimed only by a list still open, so a press after a pick or an
         // Escape reaches what lies under it.
         ui::keep_escape(ctx);
-        self.var_complete = Some(c);
+        self.vars.complete = Some(c);
     }
 
     /// *Extract into variable…* (D1038 D1–D3): a new variable holding `key`'s
@@ -1497,14 +1499,14 @@ impl MastikApp {
         self.session
             .name_step("Create variable", icon::BRACKETS_CURLY);
         if self.commit_edit(Transaction(ops)) {
-            if self.var_browser.is_none() {
+            if self.vars.browser.is_none() {
                 self.toggle_var_browser();
             }
             // The other fields drawing the value, counted now so the offer
             // under the new row is right when shown.
             let offer = self.offer_of(id);
             let rev = self.session.revision();
-            if let Some(b) = self.var_browser.as_mut() {
+            if let Some(b) = self.vars.browser.as_mut() {
                 b.start_rename(id, name);
                 b.offer = offer;
                 b.offer_rev = rev;
@@ -1518,14 +1520,14 @@ impl MastikApp {
     /// refuses one: dropped here because every door sets it before this draws.
     pub(crate) fn field_menu_ui(&mut self, ctx: &egui::Context) {
         if self.gesture_cancelled {
-            self.field_menu = None;
+            self.vars.field_menu = None;
         }
-        let Some((key, at, under)) = self.field_menu else {
+        let Some((key, at, under)) = self.vars.field_menu else {
             return;
         };
         // One Escape closes the menu alone, never the popover hosting its chip.
         if ui::popup_escaped(ctx) {
-            self.field_menu = None;
+            self.vars.field_menu = None;
             return;
         }
         let bound = self.field_var(key).is_some();
@@ -1583,7 +1585,7 @@ impl MastikApp {
             .rect;
         match act {
             Some(0) => {
-                self.field_menu = None;
+                self.vars.field_menu = None;
                 self.open_complete(ctx, key, under);
                 return;
             }
@@ -1611,7 +1613,7 @@ impl MastikApp {
         // The next frame's Escape is claimed only by a menu still open, so a
         // press after a pick reaches what lies under it.
         if close || away {
-            self.field_menu = None;
+            self.vars.field_menu = None;
         } else {
             ui::keep_escape(ctx);
         }
@@ -1639,7 +1641,7 @@ impl MastikApp {
             self.chip_typed(key, text);
         }
         if let Some(at) = out.menu {
-            self.field_menu = Some((key, at, rect));
+            self.vars.field_menu = Some((key, at, rect));
         }
     }
 
@@ -1715,7 +1717,7 @@ impl MastikApp {
         w: f32,
         mark: &Option<super::overrides::OverrideMark>,
     ) -> bool {
-        let retyping = self.var_retype.as_ref().filter(|r| r.key == key).cloned();
+        let retyping = self.vars.retype.as_ref().filter(|r| r.key == key).cloned();
         if let Some(rt) = retyping {
             self.number_retype(ui, key, rt, w);
             return true;
@@ -1750,7 +1752,7 @@ impl MastikApp {
         {
             self.bind_typing(ui.ctx(), key, &text, resp.rect);
             if text.starts_with("--") {
-                self.var_retype = Some(Retype {
+                self.vars.retype = Some(Retype {
                     key,
                     text,
                     focus: true,
@@ -1760,7 +1762,7 @@ impl MastikApp {
         if resp.secondary_clicked()
             && let Some(at) = resp.interact_pointer_pos()
         {
-            self.field_menu = Some((key, at, resp.rect));
+            self.vars.field_menu = Some((key, at, resp.rect));
         }
     }
 
@@ -1816,7 +1818,7 @@ impl MastikApp {
             && ui.input(|i| i.key_pressed(egui::Key::Enter))
         {
             rt.focus = true;
-            self.var_retype = Some(rt);
+            self.vars.retype = Some(rt);
             return;
         }
         // **A content chip typed over is the text typed** (§15 D1069), detached
@@ -1824,7 +1826,7 @@ impl MastikApp {
         if field.lost_focus()
             && let FieldKey::Content { id } = key
         {
-            self.var_retype = None;
+            self.vars.retype = None;
             if ui::defocus_commits(&field) && !rt.text.starts_with("--") {
                 let mut ops = match self.field_var(key) {
                     Some(_) => self.detach_tx(key).0,
@@ -1842,7 +1844,7 @@ impl MastikApp {
             return;
         }
         if field.lost_focus() {
-            self.var_retype = None;
+            self.vars.retype = None;
             if ui::defocus_commits(&field)
                 && !rt.text.starts_with("--")
                 && let Some(r) = crate::ui::field_math::eval(&rt.text).filter(|r| r.is_finite())
@@ -2049,7 +2051,7 @@ impl MastikApp {
             }
             return;
         }
-        self.var_retype = Some(rt);
+        self.vars.retype = Some(rt);
     }
 
     /// `key`'s value as a cell — what *Extract* files.
@@ -2637,11 +2639,11 @@ mod tests {
             egui::Rect::from_min_size(egui::pos2(480.0, 190.0), egui::vec2(120.0, 28.0)),
         );
         for (cancelled, open) in [(false, true), (true, false)] {
-            app.field_menu = Some(menu);
+            app.vars.field_menu = Some(menu);
             app.gesture_cancelled = cancelled;
             let _ = ctx.run_ui(Default::default(), |ui| app.field_menu_ui(ui.ctx()));
             assert_eq!(
-                app.field_menu.is_some(),
+                app.vars.field_menu.is_some(),
                 open,
                 "{}",
                 match cancelled {
@@ -2659,7 +2661,7 @@ mod tests {
     #[test]
     fn one_escape_closes_the_field_menu_and_not_its_popover() {
         let (ctx, mut app, rect, ..) = fixture();
-        app.field_menu = Some((
+        app.vars.field_menu = Some((
             FieldKey::Radius { id: rect },
             egui::pos2(500.0, 200.0),
             egui::Rect::from_min_size(egui::pos2(480.0, 190.0), egui::vec2(120.0, 28.0)),
@@ -2669,7 +2671,7 @@ mod tests {
             app.field_menu_ui(ui.ctx());
             crate::ui::keep_popover_escape(ui.ctx());
         });
-        assert!(app.field_menu.is_some(), "fixture: open");
+        assert!(app.vars.field_menu.is_some(), "fixture: open");
         let input = egui::RawInput {
             events: vec![key(egui::Key::Escape)],
             ..Default::default()
@@ -2680,7 +2682,7 @@ mod tests {
             app.field_menu_ui(ui.ctx());
             popover = Some(crate::ui::popover_escaped(ui.ctx()));
         });
-        assert!(app.field_menu.is_none(), "the menu closes");
+        assert!(app.vars.field_menu.is_none(), "the menu closes");
         assert_eq!(popover, Some(false), "the popover stays");
     }
 
@@ -2723,7 +2725,7 @@ mod tests {
             app_frame(&ctx, &mut app, Vec::new());
         }
         let under = egui::Rect::from_min_size(egui::pos2(480.0, 190.0), egui::vec2(120.0, 28.0));
-        app.field_menu = Some((k, egui::pos2(500.0, 200.0), under));
+        app.vars.field_menu = Some((k, egui::pos2(500.0, 200.0), under));
         app_frame(&ctx, &mut app, Vec::new());
         app_frame(&ctx, &mut app, Vec::new());
         let area = ctx.memory(|m| m.area_rect(egui::Id::unique("field-menu")));
@@ -2740,7 +2742,7 @@ mod tests {
         app_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
         app_frame(&ctx, &mut app, vec![press(true)]);
         app_frame(&ctx, &mut app, vec![press(false)]);
-        assert!(app.field_menu.is_none(), "fixture: the pick closed it");
+        assert!(app.vars.field_menu.is_none(), "fixture: the pick closed it");
         assert!(app.field_var(k).is_none(), "fixture: Detach detached");
         app_frame(&ctx, &mut app, vec![key(egui::Key::Escape)]);
         assert!(app.session.selection.ids().is_empty(), "heard");
@@ -2768,7 +2770,7 @@ mod tests {
             let mut popover = false;
             let _ = ctx.run_ui(input, |ui| {
                 crate::ui::claim_popup_escape(ui.ctx());
-                if app.var_complete.is_some() {
+                if app.vars.complete.is_some() {
                     app.bind_typing(ui.ctx(), k, "--br", under);
                     app.var_complete_ui(ui.ctx());
                 }
@@ -2781,9 +2783,9 @@ mod tests {
             app.bind_typing(&ctx, k, "--br", under)
         });
         frame(&mut app, Vec::new());
-        assert!(app.var_complete.is_some(), "fixture: the list is open");
+        assert!(app.vars.complete.is_some(), "fixture: the list is open");
         frame(&mut app, vec![key(egui::Key::Enter)]);
-        assert!(app.var_complete.is_none(), "fixture: Enter closed it");
+        assert!(app.vars.complete.is_none(), "fixture: Enter closed it");
         assert!(
             frame(&mut app, vec![key(egui::Key::Escape)]),
             "the popover hears it"
@@ -2805,7 +2807,7 @@ mod tests {
             app.bind_typing(&ctx, k, "--br", under);
             app.var_complete_ui(&ctx);
         });
-        assert!(app.var_complete.is_some(), "the list is open");
+        assert!(app.vars.complete.is_some(), "the list is open");
         assert!(app.session.has_gesture_preview(), "the highlight previews");
         let input = egui::RawInput {
             events: vec![key(egui::Key::Enter)],
@@ -2819,7 +2821,7 @@ mod tests {
                 alpha: 0.5
             }
         );
-        assert!(app.var_complete.is_none() && !app.session.has_gesture_preview());
+        assert!(app.vars.complete.is_none() && !app.session.has_gesture_preview());
         assert_eq!(app.field_var(k), Some(brand));
         assert_eq!(
             app.field_alpha(k),
@@ -2845,7 +2847,7 @@ mod tests {
         for _ in 0..3 {
             let _ = ctx.run_ui(Default::default(), |_| app.var_complete_ui(&ctx));
         }
-        assert!(app.var_complete.is_none());
+        assert!(app.vars.complete.is_none());
         assert!(!app.session.has_gesture_preview());
         assert_eq!(
             fill0(&app, rect),
@@ -2916,7 +2918,7 @@ mod tests {
         let under = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(80.0, 20.0));
         app.open_complete(&ctx, FieldKey::Radius { id: rect }, under);
         let height = |app: &mut MastikApp, query: &str| {
-            app.var_complete.as_mut().expect("open").query = query.to_owned();
+            app.vars.complete.as_mut().expect("open").query = query.to_owned();
             for _ in 0..2 {
                 let _ = ctx.run_ui(Default::default(), |_| app.var_complete_ui(&ctx));
             }
@@ -2941,7 +2943,7 @@ mod tests {
         for _ in 0..2 {
             let _ = ctx.run_ui(Default::default(), |_| app.var_complete_ui(&ctx));
         }
-        assert!(app.var_complete.as_ref().is_some_and(|c| c.own_search));
+        assert!(app.vars.complete.as_ref().is_some_and(|c| c.own_search));
         let card = ctx.memory(|m| m.area_rect(egui::Id::unique("var-complete")));
         assert_eq!(card.expect("drawn").width(), LIST_W);
     }
@@ -3005,7 +3007,8 @@ mod tests {
                 .shapes;
         }
         let lit = app
-            .var_complete
+            .vars
+            .complete
             .as_ref()
             .expect("the list is open")
             .highlight;
@@ -3193,7 +3196,7 @@ mod tests {
         let v = app.session.doc.variables().get(var).unwrap();
         assert_eq!(v.name, "number 1");
         assert!(v.cells.values().all(|c| *c == Cell::Number(2.0)));
-        assert!(app.var_browser.is_some(), "the browser opens on it");
+        assert!(app.vars.browser.is_some(), "the browser opens on it");
         app.session.undo();
         assert_eq!(
             app.session.doc, before,
@@ -3546,7 +3549,7 @@ mod tests {
             app.var_complete_ui(&ctx);
         });
         assert_eq!(app.field_var(k), None, "Enter binds nothing");
-        assert!(app.var_complete.is_some(), "and the list stays");
+        assert!(app.vars.complete.is_some(), "and the list stays");
     }
 
     /// **The radius buffer a `--` is handed to writes a number typed back over it,
@@ -3565,7 +3568,7 @@ mod tests {
                 ..Default::default()
             };
             let _ = ctx.run_ui(input, |ui| {
-                if let Some(rt) = app.var_retype.clone() {
+                if let Some(rt) = app.vars.retype.clone() {
                     app.number_retype(ui, k, rt, 160.0);
                 }
             });
@@ -3574,16 +3577,16 @@ mod tests {
             NodeKind::Rect { corner_radii, .. } => corner_radii.top_left,
             _ => unreachable!(),
         };
-        app.var_retype = Some(Retype {
+        app.vars.retype = Some(Retype {
             key: k,
             text: "--radius/md * 2".into(),
             focus: true,
         });
         run(&mut app, vec![]);
         run(&mut app, vec![key(egui::Key::Escape)]);
-        assert!(app.var_retype.is_none(), "Escape leaves the buffer");
+        assert!(app.vars.retype.is_none(), "Escape leaves the buffer");
         assert_eq!(radius(&app), 2.0, "and writes nothing");
-        app.var_retype = Some(Retype {
+        app.vars.retype = Some(Retype {
             key: k,
             text: "12".into(),
             focus: true,
@@ -3889,7 +3892,7 @@ mod tests {
             id: rect,
             slot: PaintSlot::Fill(0),
         };
-        app.var_retype = Some(Retype {
+        app.vars.retype = Some(Retype {
             key: hex,
             text: typed.into(),
             focus: true,
@@ -3909,7 +3912,7 @@ mod tests {
             hex_frame(&mut app, vec![]);
         }
         assert!(
-            app.var_complete.is_some(),
+            app.vars.complete.is_some(),
             "the list is up over the refusal"
         );
         hex_frame(&mut app, vec![key(egui::Key::Enter)]);
@@ -3920,13 +3923,13 @@ mod tests {
             matches!(&app.paint_hex, Some((_, _, t)) if t == typed),
             "the hex buffer is kept"
         );
-        assert!(app.var_complete.is_some(), "and the list stays up");
+        assert!(app.vars.complete.is_some(), "and the list stays up");
         assert_eq!(fill0(&app, rect), BrushSource::from(RED.with_alpha(0.5)));
 
         let radius = FieldKey::Radius { id: rect };
         app.paint_hex = None;
-        app.var_complete = None;
-        app.var_retype = Some(Retype {
+        app.vars.complete = None;
+        app.vars.retype = Some(Retype {
             key: radius,
             text: "--radius/md * 2".into(),
             focus: true,
@@ -3937,7 +3940,7 @@ mod tests {
                 ..Default::default()
             };
             let _ = ctx.run_ui(input, |ui| {
-                if let Some(rt) = app.var_retype.clone() {
+                if let Some(rt) = app.vars.retype.clone() {
                     app.number_retype(ui, radius, rt, 160.0);
                 }
                 app.var_complete_ui(&ctx);
@@ -3950,11 +3953,11 @@ mod tests {
             radius_frame(&mut app, vec![]);
         }
         assert_eq!(
-            app.var_retype.as_ref().map(|r| r.text.as_str()),
+            app.vars.retype.as_ref().map(|r| r.text.as_str()),
             Some("--radius/md * 2"),
             "the radius buffer is kept"
         );
-        assert!(app.var_complete.is_some(), "and its list stays up");
+        assert!(app.vars.complete.is_some(), "and its list stays up");
     }
 
     /// **A number typed back over a `--` on a rect with *some* corners bound
@@ -3977,7 +3980,7 @@ mod tests {
             None,
             "the fixture is partly bound, no chip"
         );
-        app.var_retype = Some(Retype {
+        app.vars.retype = Some(Retype {
             key: k,
             text: "6".into(),
             focus: true,
@@ -3988,13 +3991,13 @@ mod tests {
                 ..Default::default()
             };
             let _ = ctx.run_ui(input, |ui| {
-                if let Some(rt) = app.var_retype.clone() {
+                if let Some(rt) = app.vars.retype.clone() {
                     app.number_retype(ui, k, rt, 160.0);
                 }
             });
         }
         assert!(
-            app.var_retype.is_none(),
+            app.vars.retype.is_none(),
             "Enter wrote and closed the buffer"
         );
         assert_eq!(
@@ -4060,7 +4063,7 @@ mod tests {
         };
         assert_eq!(app.field_var(k), None, "the fixture: no one variable");
         assert!(app.field_mixed_vars(k).is_some(), "the fixture: Mixed");
-        app.var_retype = Some(Retype {
+        app.vars.retype = Some(Retype {
             key: k,
             text: "0".into(),
             focus: true,
@@ -4071,7 +4074,7 @@ mod tests {
                 ..Default::default()
             };
             let _ = ctx.run_ui(input, |ui| {
-                if let Some(rt) = app.var_retype.clone() {
+                if let Some(rt) = app.vars.retype.clone() {
                     app.number_retype(ui, k, rt, 160.0);
                 }
             });
@@ -4125,7 +4128,7 @@ mod tests {
         app.detach_field(tl);
 
         app.bind_field(br, radius);
-        app.var_retype = Some(Retype {
+        app.vars.retype = Some(Retype {
             key: br,
             text: "9".into(),
             focus: true,
@@ -4136,7 +4139,7 @@ mod tests {
                 ..Default::default()
             };
             let _ = ctx.run_ui(input, |ui| {
-                if let Some(rt) = app.var_retype.clone() {
+                if let Some(rt) = app.vars.retype.clone() {
                     app.number_retype(ui, br, rt, 80.0);
                 }
             });
@@ -4362,7 +4365,7 @@ mod tests {
         assert_eq!(drawn(&app), Size::new(25.0, 20.0));
 
         app.bind_field(key, radius);
-        app.var_retype = Some(Retype {
+        app.vars.retype = Some(Retype {
             key,
             text: "14".into(),
             focus: true,
@@ -4373,7 +4376,7 @@ mod tests {
                 ..Default::default()
             };
             let _ = ctx.run_ui(input, |ui| {
-                if let Some(rt) = app.var_retype.clone() {
+                if let Some(rt) = app.vars.retype.clone() {
                     app.number_retype(ui, key, rt, 160.0);
                 }
             });
@@ -4436,7 +4439,7 @@ mod tests {
 
         app.bind_field(key, radius);
         app.session.info("");
-        app.var_retype = Some(Retype {
+        app.vars.retype = Some(Retype {
             key,
             text: "25".into(),
             focus: true,
@@ -4447,7 +4450,7 @@ mod tests {
                 ..Default::default()
             };
             let _ = ctx.run_ui(input, |ui| {
-                if let Some(rt) = app.var_retype.clone() {
+                if let Some(rt) = app.vars.retype.clone() {
                     app.number_retype(ui, key, rt, 160.0);
                 }
             });
@@ -4534,7 +4537,7 @@ mod tests {
 
         app.bind_field(key, radius);
         app.session.info("");
-        app.var_retype = Some(Retype {
+        app.vars.retype = Some(Retype {
             key,
             text: "3".into(),
             focus: true,
@@ -4545,7 +4548,7 @@ mod tests {
                 ..Default::default()
             };
             let _ = ctx.run_ui(input, |ui| {
-                if let Some(rt) = app.var_retype.clone() {
+                if let Some(rt) = app.vars.retype.clone() {
                     app.number_retype(ui, key, rt, 160.0);
                 }
             });
@@ -4705,7 +4708,7 @@ mod tests {
 
         app.bind_field(key, radius);
         app.session.info("");
-        app.var_retype = Some(Retype {
+        app.vars.retype = Some(Retype {
             key,
             text: "-6".into(),
             focus: true,
@@ -4716,7 +4719,7 @@ mod tests {
                 ..Default::default()
             };
             let _ = ctx.run_ui(input, |ui| {
-                if let Some(rt) = app.var_retype.clone() {
+                if let Some(rt) = app.vars.retype.clone() {
                     app.number_retype(ui, key, rt, 160.0);
                 }
             });
@@ -4748,7 +4751,7 @@ mod tests {
             slot: mastik_core::EFFECT_BLUR,
         };
         app.bind_field(blur, radius);
-        app.var_retype = Some(Retype {
+        app.vars.retype = Some(Retype {
             key: blur,
             text: "50000".into(),
             focus: true,
@@ -4760,7 +4763,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    if let Some(rt) = app.var_retype.clone() {
+                    if let Some(rt) = app.vars.retype.clone() {
                         app.number_retype(ui, blur, rt, 160.0);
                     }
                 },

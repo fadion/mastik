@@ -749,7 +749,7 @@ impl MastikApp {
                     }
                     let key = super::super::binding::FieldKey::Paint { id, slot };
                     let typing = matches!(&self.paint_hex, Some((n, s, _)) if *n == id && *s == slot)
-                        || self.var_retype.as_ref().is_some_and(|r| r.key == key);
+                        || self.vars.retype.as_ref().is_some_and(|r| r.key == key);
                     // Every layer bound, not all to one: the *Mixed* capsule.
                     let mixed_vars = self.field_mixed_vars(key).filter(|_| !typing);
                     match paint::kind_of(brush) {
@@ -969,8 +969,13 @@ impl MastikApp {
         let current = paint::stops_of(brush)[0].1;
         // A bound chip typed over hands its first key here to start the buffer.
         let key = super::super::binding::FieldKey::Paint { id, slot };
-        let retyped = self.var_retype.as_ref().is_some_and(|r| r.key == key);
-        if let Some(rt) = self.var_retype.as_mut().filter(|r| r.key == key && r.focus) {
+        let retyped = self.vars.retype.as_ref().is_some_and(|r| r.key == key);
+        if let Some(rt) = self
+            .vars
+            .retype
+            .as_mut()
+            .filter(|r| r.key == key && r.focus)
+        {
             rt.focus = false;
             self.paint_hex = Some((id, slot, rt.text.clone()));
         }
@@ -1019,7 +1024,7 @@ impl MastikApp {
             resp.request_focus();
         }
         if retyped && resp.gained_focus() {
-            self.var_retype = None;
+            self.vars.retype = None;
             super::super::binding::caret_to_end(ui.ctx(), edit_id, &text);
         } else {
             ui::select_all_on_focus(ui, &resp, &text);
@@ -1032,7 +1037,7 @@ impl MastikApp {
         let refused_enter =
             resp.lost_focus() && at.is_some() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         if refused_enter {
-            self.var_retype = Some(super::super::binding::Retype {
+            self.vars.retype = Some(super::super::binding::Retype {
                 key,
                 text: text.clone(),
                 focus: true,
@@ -1045,7 +1050,7 @@ impl MastikApp {
             && let Some(at) = resp.interact_pointer_pos()
             && !mixed
         {
-            self.field_menu = Some((key, at, resp.rect));
+            self.vars.field_menu = Some((key, at, resp.rect));
         }
         // On every way out, `Escape` included; falling back to `hex_of` strips a typed `#`.
         if resp.lost_focus() && !refused_enter {

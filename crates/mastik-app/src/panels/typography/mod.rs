@@ -388,14 +388,14 @@ impl MastikApp {
         if (hover.secondary_clicked() || field.secondary_clicked() || badge_menu)
             && let Some(at) = ui.input(|i| i.pointer.interact_pos())
         {
-            self.field_menu = Some((key, at, row));
+            self.vars.field_menu = Some((key, at, row));
         }
         if field.has_focus() {
             ui.data_mut(|d| d.insert_temp(edit_id, text.clone()));
             // `--` hands the text to the retype buffer, which binds.
             self.bind_typing(ui.ctx(), key, &text, field.rect);
             if text.starts_with("--") {
-                self.var_retype = Some(super::binding::Retype {
+                self.vars.retype = Some(super::binding::Retype {
                     key,
                     text,
                     focus: true,
@@ -530,7 +530,7 @@ impl MastikApp {
                 .get(subject.id)
                 .is_some_and(|n| n.styles().text.is_none())
         {
-            self.field_menu = Some((key, at, rect));
+            self.vars.field_menu = Some((key, at, rect));
         }
         if reset && let Some(m) = mark {
             self.commit_reset(m.tx.clone());
@@ -633,7 +633,7 @@ impl MastikApp {
             }
         });
         if let Some(menu) = menu_at {
-            self.field_menu = Some(menu);
+            self.vars.field_menu = Some(menu);
         }
         if reset && let Some(m) = mark {
             self.commit_reset(m.tx.clone());
@@ -789,7 +789,7 @@ impl MastikApp {
     }
 
     fn typed_over(&self, key: super::binding::FieldKey) -> bool {
-        key.typed() && self.var_retype.as_ref().is_some_and(|r| r.key == key)
+        key.typed() && self.vars.retype.as_ref().is_some_and(|r| r.key == key)
     }
 
     /// A type number's bound face in a field `w` wide — the buffer a key on its
@@ -804,7 +804,7 @@ impl MastikApp {
     ) -> bool {
         let Some(key) = key else { return false };
         if self.typed_over(key)
-            && let Some(rt) = self.var_retype.clone()
+            && let Some(rt) = self.vars.retype.clone()
         {
             self.number_retype(ui, key, rt, w);
             return true;
@@ -4158,7 +4158,7 @@ mod content_row_tests {
         frame(&mut app, vec![egui::Event::PointerMoved(at)]);
         frame(&mut app, vec![press(true)]);
         frame(&mut app, vec![press(false)]);
-        assert!(app.field_menu.is_some(), "the field menu");
+        assert!(app.vars.field_menu.is_some(), "the field menu");
     }
 
     /// The Content text sits on the row's centre, where its badge does.
@@ -4985,11 +4985,11 @@ mod char_valve_tests {
             );
         }
         assert_eq!(
-            app.field_menu.map(|(k, ..)| k),
+            app.vars.field_menu.map(|(k, ..)| k),
             Some(key),
             "the size's field menu"
         );
-        app.field_menu = None;
+        app.vars.field_menu = None;
 
         let (mode, var) = (app.session.ids.mint_mode(), app.session.ids.mint_var());
         assert!(app.session.commit(Transaction(vec![
@@ -5025,7 +5025,7 @@ mod char_valve_tests {
         let chip = frame(&ctx, &mut app, id, Vec::new());
         assert_eq!(chip.width(), 120.0, "the chip at the field's width");
 
-        app.var_retype = Some(Retype {
+        app.vars.retype = Some(Retype {
             key,
             text: "30".into(),
             focus: true,

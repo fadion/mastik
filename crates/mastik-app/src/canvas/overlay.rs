@@ -280,7 +280,7 @@ impl MastikApp {
         let boxed = (self.clean_up.as_ref().map(|b| b.ringed()))
             .or_else(|| self.fill_content.as_ref().map(|b| b.ringed()));
         let (box_ids, soft) = boxed.unwrap_or((&[], false));
-        let bind_list = self.var_browser.as_ref().and_then(|b| b.bind_hover);
+        let bind_list = self.vars.browser.as_ref().and_then(|b| b.bind_hover);
         let bar_lit = self.command_bar.as_ref().and_then(|b| b.lit_layer());
         let script_lit = self
             .scripts

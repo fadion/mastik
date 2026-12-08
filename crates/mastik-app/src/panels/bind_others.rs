@@ -880,7 +880,7 @@ mod tests {
         app.extract_field(key, value);
         let var = app.field_var(key).expect("A is bound");
         assert_eq!(
-            app.var_browser.as_ref().and_then(|b| b.offer),
+            app.vars.browser.as_ref().and_then(|b| b.offer),
             Some(super::Offer {
                 var,
                 ready: 2,

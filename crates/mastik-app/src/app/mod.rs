@@ -1244,38 +1244,9 @@ pub struct MastikApp {
     /// The MCP endpoint agents reach this window through; `None` in tests and
     /// when it could not be made.
     pub(crate) mcp: Option<crate::mcp::window::WindowHost>,
-    /// The styles and variables browser; it shares a place with the insert picker.
-    pub(crate) var_browser: Option<crate::panels::variables::Browser>,
-    /// The browser's collapsed groups per document root; view state, not saved.
-    pub(crate) var_collapsed: std::collections::HashMap<NodeId, HashSet<String>>,
-    /// The collection the browser shows per document root, for the process, as
-    /// the collapsed groups are; a document with none set shows its first.
-    pub(crate) var_collection:
-        std::collections::HashMap<NodeId, mastik_core::variable::CollectionId>,
-    /// Where the rail's swatches button was drawn last frame. `NOTHING` until the rail
-    /// has drawn.
-    pub(crate) var_button: egui::Rect,
-    /// The `--` list, while a bindable field is typing one or the field menu opened it.
-    pub(crate) var_complete: Option<crate::panels::binding::Complete>,
-    /// A bound field's chip being typed over.
-    pub(crate) var_retype: Option<crate::panels::binding::Retype>,
-    /// A bindable field's right-click menu: the field, the point, and the field's rect
-    /// the `--` list would hang under (`context-menus.md` §6.7).
-    pub(crate) field_menu: Option<(crate::panels::binding::FieldKey, egui::Pos2, egui::Rect)>,
-    /// A frame's *Mode* menu, open under its row.
-    pub(crate) mode_menu: Option<(NodeId, mastik_core::variable::CollectionId, egui::Rect)>,
-    /// A main's *Widths* fold under its mode row, folded shut, by frame and
-    /// collection: open unless here.
-    pub(crate) widths_folded:
-        std::collections::HashSet<(NodeId, mastik_core::variable::CollectionId)>,
-    /// A style slot card's `⋯` menu.
-    pub(crate) style_menu: Option<crate::panels::styles::StyleMenu>,
-    /// *Apply style…*'s picker.
-    pub(crate) style_picker: Option<crate::panels::styles::StylePicker>,
-    /// A style just created, its name being typed in the capsule.
-    pub(crate) style_naming: Option<crate::panels::styles::StyleNaming>,
-    /// The style slots whose capsule is opened over its greyed rows — per slot, not per layer.
-    pub(crate) style_open: HashSet<mastik_core::style::StyleSlot>,
+    /// The styles and variables chrome: the browser, the binding menus, the style
+    /// slot cards (`crate::panels::variables`).
+    pub(crate) vars: crate::panels::variables::VarUi,
     /// The document *Go to main in the kit* came from, and its name — the kit's top bar
     /// links back to it until the user leaves the kit.
     pub(crate) kit_return: Option<(std::path::PathBuf, String)>,
@@ -1982,19 +1953,7 @@ impl MastikApp {
             export_turns: Default::default(),
             egui_ctx: ctx.clone(),
             mcp: None,
-            var_browser: None,
-            var_collapsed: Default::default(),
-            var_collection: Default::default(),
-            var_button: egui::Rect::NOTHING,
-            var_complete: None,
-            var_retype: None,
-            field_menu: None,
-            mode_menu: None,
-            widths_folded: Default::default(),
-            style_menu: None,
-            style_picker: None,
-            style_naming: None,
-            style_open: HashSet::new(),
+            vars: crate::panels::variables::VarUi::new(),
             kit_return: None,
             versions: Default::default(),
             context_menu: None,
@@ -3088,12 +3047,12 @@ impl MastikApp {
         if self.focus {
             self.focus = false;
             self.session.info("Left focus mode");
-        } else if self.field_menu.take().is_some()
-            || self.var_complete.take().is_some()
-            || self.mode_menu.take().is_some()
+        } else if self.vars.field_menu.take().is_some()
+            || self.vars.complete.take().is_some()
+            || self.vars.mode_menu.take().is_some()
         {
             // They float over everything, and the list's `Escape` restores its preview.
-            self.var_retype = None;
+            self.vars.retype = None;
             self.session.clear_gesture_preview();
         } else if self.escape_styles() {
             // A style card's menu, its picker, a new style's name, a style edit — one a press.
@@ -3109,10 +3068,10 @@ impl MastikApp {
             || std::mem::take(&mut self.assistant.open)
         {
             // A rung of its own so one press closes one thing.
-        } else if let Some(b) = self.var_browser.as_mut() {
+        } else if let Some(b) = self.vars.browser.as_mut() {
             // A cell being typed into or an open menu goes first, the browser next press.
             if !b.escape() {
-                self.var_browser = None;
+                self.vars.browser = None;
             }
         } else if self.text.is_some() {
             self.finish_text_edit();
@@ -4530,10 +4489,10 @@ impl MastikApp {
                         self.toggle_kit_picker();
                     }
                     // The styles and variables browser's, directly above it.
-                    let open = self.var_browser.is_some();
+                    let open = self.vars.browser.is_some();
                     let resp = icon_button_as(ui, icon::SWATCHES, IconButton::Rail, open, true)
                         .on_hover_text(crate::input::keys("Styles and variables (Shift+S)"));
-                    self.var_button = resp.rect;
+                    self.vars.button = resp.rect;
                     if resp.clicked() {
                         self.toggle_var_browser();
                     }

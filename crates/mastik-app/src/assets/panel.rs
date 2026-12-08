@@ -238,7 +238,7 @@ impl MastikApp {
             Some(_) => None,
             None => {
                 self.kits.picker = None;
-                self.var_browser = None;
+                self.vars.browser = None;
                 self.assistant.open = false;
                 // Whether a keyed service has its key, for the panel's empty state.
                 let ctx = self.egui_ctx.clone();
@@ -2047,9 +2047,9 @@ mod tests {
         app.toggle_assets();
         assert!(app.asset_panel.is_some() && app.kits.picker.is_none());
         app.toggle_var_browser();
-        assert!(app.asset_panel.is_none() && app.var_browser.is_some());
+        assert!(app.asset_panel.is_none() && app.vars.browser.is_some());
         app.toggle_assets();
-        assert!(app.var_browser.is_none());
+        assert!(app.vars.browser.is_none());
         app.escape(&ctx);
         assert!(app.asset_panel.is_none(), "the ladder closes it");
     }

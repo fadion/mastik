@@ -134,7 +134,10 @@ impl MastikApp {
                 (name, Some(from), false)
             }
         };
-        let open = self.mode_menu.is_some_and(|(n, x, _)| n == id && x == c);
+        let open = self
+            .vars
+            .mode_menu
+            .is_some_and(|(n, x, _)| n == id && x == c);
         // **On an instance a mode the copy sets is an override** (D1038 (a), §15
         // D1048, D1042's *Fix*): the label bright with D981's dot, ↺ in its place
         // while the pointer is on the row, a click on it the main's mode back —
@@ -264,7 +267,7 @@ impl MastikApp {
                 }
             });
             if resp.clicked() {
-                self.mode_menu = if open { None } else { Some((id, c, rect)) };
+                self.vars.mode_menu = if open { None } else { Some((id, c, rect)) };
             }
         });
         self.reset_marked(reset, &mark);
@@ -302,12 +305,12 @@ impl MastikApp {
         q: &var::Breakpoints,
     ) {
         let key = (id, c);
-        let open = !self.widths_folded.contains(&key);
+        let open = !self.vars.widths_folded.contains(&key);
         // A fold inside a card: `fold_rule`, not a pane's `fold_head`.
         if ui::fold_rule(ui, "Widths", open, 0).clicked() {
             match open {
-                true => self.widths_folded.insert(key),
-                false => self.widths_folded.remove(&key),
+                true => self.vars.widths_folded.insert(key),
+                false => self.vars.widths_folded.remove(&key),
             };
         }
         if !open {
@@ -392,22 +395,22 @@ impl MastikApp {
     /// inherit, then each of its modes, the frame's own checked. One pick is one
     /// `SetModes`, every other collection's mode kept.
     pub(crate) fn mode_menu_ui(&mut self, ctx: &egui::Context) {
-        let Some((id, c, under)) = self.mode_menu else {
+        let Some((id, c, under)) = self.vars.mode_menu else {
             return;
         };
         // One Escape closes the menu alone, never the card it hangs from.
         if ui::popup_escaped(ctx) {
-            self.mode_menu = None;
+            self.vars.mode_menu = None;
             return;
         }
         let doc = &self.session.doc;
         let Some(node) = doc.get(id) else {
-            self.mode_menu = None;
+            self.vars.mode_menu = None;
             return;
         };
         let table = doc.variables();
         let Some(col) = table.collection(c) else {
-            self.mode_menu = None;
+            self.vars.mode_menu = None;
             return;
         };
         let modes: Vec<Mode> = col.modes.clone();
@@ -519,7 +522,7 @@ impl MastikApp {
             .response
             .rect;
         if let Some(pick) = pick {
-            self.mode_menu = None;
+            self.vars.mode_menu = None;
             let doc = &self.session.doc;
             let t = doc.variables();
             let pin = |mode: Option<ModeId>| -> Vec<Operation> {
@@ -563,7 +566,7 @@ impl MastikApp {
         // Claimed only by a menu still open, so a press after a pick reaches
         // what lies under it.
         if away {
-            self.mode_menu = None;
+            self.vars.mode_menu = None;
         } else {
             ui::keep_escape(ctx);
         }

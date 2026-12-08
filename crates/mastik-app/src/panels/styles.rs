@@ -610,10 +610,11 @@ impl MastikApp {
             // closes what the first opened. The menu's own press-away test spares
             // the button, so without this the click only opened it again.
             let open = self
+                .vars
                 .style_menu
                 .as_ref()
                 .is_some_and(|m| m.slot == slot && m.targets == targets);
-            self.style_menu = (!open).then(|| StyleMenu {
+            self.vars.style_menu = (!open).then(|| StyleMenu {
                 slot,
                 targets: targets.to_vec(),
                 under,
@@ -641,11 +642,16 @@ impl MastikApp {
                 let Some(style) = app.session.doc.styles().get(*s).cloned() else {
                     return;
                 };
-                if app.style_naming.as_ref().is_some_and(|n| n.style == *s) {
+                if app
+                    .vars
+                    .style_naming
+                    .as_ref()
+                    .is_some_and(|n| n.style == *s)
+                {
                     app.naming_capsule(ui, &style);
                     return;
                 }
-                let open = editing || live || app.style_open.contains(&slot);
+                let open = editing || live || app.vars.style_open.contains(&slot);
                 let out = capsule(ui, &app.session.doc, &style, open, editing);
                 if out.detach {
                     if editing {
@@ -655,8 +661,8 @@ impl MastikApp {
                     }
                     return;
                 }
-                if out.toggled && !editing && !app.style_open.remove(&slot) {
-                    app.style_open.insert(slot);
+                if out.toggled && !editing && !app.vars.style_open.remove(&slot) {
+                    app.vars.style_open.insert(slot);
                 }
                 if !open {
                     return;
@@ -705,7 +711,7 @@ impl MastikApp {
     /// The naming capsule: the new style's name being typed, the capsule wearing
     /// the typing edge; `Enter` keeps the name, `Escape` undoes the create.
     fn naming_capsule(&mut self, ui: &mut egui::Ui, style: &Style) {
-        let Some(mut n) = self.style_naming.take() else {
+        let Some(mut n) = self.vars.style_naming.take() else {
             return;
         };
         let (rect, _) =
@@ -773,7 +779,7 @@ impl MastikApp {
                 Err(why) => {
                     n.refusal = Some(why);
                     n.focus = true;
-                    self.style_naming = Some(n);
+                    self.vars.style_naming = Some(n);
                 }
                 Ok(ops) if !ops.is_empty() => {
                     self.session.name_step("Rename style", icon::CURSOR_TEXT);
@@ -783,7 +789,7 @@ impl MastikApp {
             }
             return;
         }
-        self.style_naming = Some(n);
+        self.vars.style_naming = Some(n);
     }
 
     /// Detach `targets`' `slot` from whatever style each is bound to, their
@@ -840,7 +846,7 @@ impl MastikApp {
         if self.commit_edit(Transaction(ops)) {
             // Open, or the name is typed in a card nobody can see.
             self.open_paint_panel(slot.title());
-            self.style_naming = Some(StyleNaming {
+            self.vars.style_naming = Some(StyleNaming {
                 style: id,
                 text: name,
                 focus: true,
@@ -871,18 +877,18 @@ impl MastikApp {
         // A naming is over once its style is gone, or once anything else has
         // committed — a refused name left behind while the user went on to
         // edit elsewhere, whose `Escape` would otherwise undo that edit.
-        if let Some(n) = &self.style_naming
+        if let Some(n) = &self.vars.style_naming
             && (self.session.doc.styles().get(n.style).is_none()
                 || self.session.commits() != n.commits)
         {
-            self.style_naming = None;
+            self.vars.style_naming = None;
         }
         self.style_menu_ui(ctx);
         self.style_picker_ui(ctx);
     }
 
     fn style_menu_ui(&mut self, ctx: &egui::Context) {
-        let Some(menu) = self.style_menu.take() else {
+        let Some(menu) = self.vars.style_menu.take() else {
             return;
         };
         let doc = &self.session.doc;
@@ -966,7 +972,7 @@ impl MastikApp {
             .rect;
         match act {
             Some(0) => {
-                self.style_picker = Some(StylePicker {
+                self.vars.style_picker = Some(StylePicker {
                     slot: menu.slot,
                     targets: menu.targets,
                     under: menu.under,
@@ -985,14 +991,14 @@ impl MastikApp {
                             .is_some_and(|p| !rect.contains(p) && !menu.under.contains(p))
                 });
                 if !away {
-                    self.style_menu = Some(menu);
+                    self.vars.style_menu = Some(menu);
                 }
             }
         }
     }
 
     fn style_picker_ui(&mut self, ctx: &egui::Context) {
-        let Some(mut pk) = self.style_picker.take() else {
+        let Some(mut pk) = self.vars.style_picker.take() else {
             return;
         };
         let doc = &self.session.doc;
@@ -1201,20 +1207,20 @@ impl MastikApp {
             }
             None => self.session.clear_gesture_preview(),
         }
-        self.style_picker = Some(pk);
+        self.vars.style_picker = Some(pk);
     }
 
     /// `Escape` over the styles' chrome, one thing a press: the picker, the
     /// menu, a name being typed (undone), an edit. Whether it took the key.
     pub(crate) fn escape_styles(&mut self) -> bool {
-        if self.style_picker.take().is_some() {
+        if self.vars.style_picker.take().is_some() {
             self.session.clear_gesture_preview();
             return true;
         }
-        if self.style_menu.take().is_some() {
+        if self.vars.style_menu.take().is_some() {
             return true;
         }
-        if let Some(n) = self.style_naming.take() {
+        if let Some(n) = self.vars.style_naming.take() {
             // The create's undo only while it is still the last step.
             if self.session.commits() == n.commits {
                 self.undo();
@@ -1246,7 +1252,7 @@ impl MastikApp {
         self.session.selection.set(users);
         self.session.style_edit = Some(s);
         if let Some(slot) = slot {
-            self.style_open.insert(slot);
+            self.vars.style_open.insert(slot);
         }
     }
 }
@@ -1366,7 +1372,7 @@ mod tests {
         app.create_style(StyleSlot::Fills, &[a]);
         let s = fill_style(&app, a).expect("bound by the create");
         assert_eq!(app.session.doc.styles().get(s).unwrap().name, "Fill style");
-        app.style_naming = None;
+        app.vars.style_naming = None;
         let mut shapes = Vec::new();
         for _ in 0..3 {
             shapes = frame(&ctx, &mut app, vec![]);
@@ -1428,7 +1434,7 @@ mod tests {
 
         app.create_style(StyleSlot::Layout, &[a]);
         let s = layout(&app, a).expect("bound by the create");
-        app.style_naming = None;
+        app.vars.style_naming = None;
         let mut shapes = Vec::new();
         for _ in 0..3 {
             shapes = frame(&ctx, &mut app, vec![]);
@@ -1462,7 +1468,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, _) = app(&ctx);
         app.create_style(StyleSlot::Fills, &[a]);
-        assert!(app.style_naming.is_some());
+        assert!(app.vars.style_naming.is_some());
         assert!(app.escape_styles());
         assert!(app.session.doc.styles().is_empty(), "the create is undone");
         assert_eq!(fill_style(&app, a), None);
@@ -1479,7 +1485,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, b) = app(&ctx);
         app.create_style(StyleSlot::Fills, &[a, b]);
-        app.style_naming = None;
+        app.vars.style_naming = None;
         let s = fill_style(&app, a).unwrap();
         app.edit_style(s);
         assert_eq!(app.session.selection.ids().len(), 2, "its users selected");
@@ -1527,8 +1533,8 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, b) = app(&ctx);
         app.create_style(StyleSlot::Fills, &[a]);
-        app.style_naming = None;
-        app.style_picker = Some(StylePicker {
+        app.vars.style_naming = None;
+        app.vars.style_picker = Some(StylePicker {
             slot: StyleSlot::Fills,
             targets: vec![b],
             under: egui::Rect::from_min_size(egui::pos2(900.0, 100.0), egui::vec2(20.0, 20.0)),
@@ -1546,7 +1552,7 @@ mod tests {
             modifiers: Default::default(),
         };
         frame(&ctx, &mut app, vec![escape]);
-        assert!(app.style_picker.is_none(), "one press closes it");
+        assert!(app.vars.style_picker.is_none(), "one press closes it");
         assert!(!app.session.has_gesture_preview(), "and its preview");
         assert_eq!(fill_style(&app, b), None, "nothing applied");
     }
@@ -1560,8 +1566,8 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, b) = app(&ctx);
         app.create_style(StyleSlot::Fills, &[a]);
-        app.style_naming = None;
-        app.style_picker = Some(StylePicker {
+        app.vars.style_naming = None;
+        app.vars.style_picker = Some(StylePicker {
             slot: StyleSlot::Fills,
             targets: vec![b],
             under: egui::Rect::from_min_size(egui::pos2(300.0, 100.0), egui::vec2(20.0, 20.0)),
@@ -1570,7 +1576,7 @@ mod tests {
             highlight: 0,
         });
         let height = |app: &mut MastikApp, query: &str| {
-            app.style_picker.as_mut().expect("open").query = query.to_owned();
+            app.vars.style_picker.as_mut().expect("open").query = query.to_owned();
             for _ in 0..2 {
                 frame(&ctx, app, vec![]);
             }
@@ -1592,9 +1598,9 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, b) = app(&ctx);
         app.create_style(StyleSlot::Fills, &[a]);
-        app.style_naming = None;
+        app.vars.style_naming = None;
         let under = egui::Rect::from_min_size(egui::pos2(900.0, 740.0), egui::vec2(20.0, 20.0));
-        app.style_picker = Some(StylePicker {
+        app.vars.style_picker = Some(StylePicker {
             slot: StyleSlot::Fills,
             targets: vec![b],
             under,
@@ -1620,7 +1626,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, _) = app(&ctx);
         let under = egui::Rect::from_min_size(egui::pos2(900.0, 760.0), egui::vec2(20.0, 20.0));
-        app.style_menu = Some(StyleMenu {
+        app.vars.style_menu = Some(StyleMenu {
             slot: StyleSlot::Fills,
             targets: vec![a],
             under,
@@ -1641,9 +1647,9 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, b) = app(&ctx);
         app.create_style(StyleSlot::Fills, &[a]);
-        app.style_naming = None;
+        app.vars.style_naming = None;
         let s = fill_style(&app, a).unwrap();
-        app.style_picker = Some(StylePicker {
+        app.vars.style_picker = Some(StylePicker {
             slot: StyleSlot::Fills,
             targets: vec![b],
             under: egui::Rect::from_min_size(egui::pos2(900.0, 100.0), egui::vec2(20.0, 20.0)),
@@ -1664,7 +1670,7 @@ mod tests {
         frame(&ctx, &mut app, vec![enter]);
         assert_eq!(fill_style(&app, b), Some(s));
         assert!(!app.session.has_gesture_preview());
-        assert!(app.style_picker.is_none());
+        assert!(app.vars.style_picker.is_none());
     }
 
     /// Two text layers, `a` at 40px and `b` at 12px, `a` selected.
@@ -1741,7 +1747,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, _) = text_app(&ctx);
         app.create_style(StyleSlot::Text, &[a]);
-        app.style_naming = None;
+        app.vars.style_naming = None;
         assert!(app.session.doc.get(a).unwrap().styles().text.is_some());
         // Three passes, as the fill capsule's test: the first lays out no text.
         let mut shapes = Vec::new();
@@ -1750,7 +1756,7 @@ mod tests {
         }
         assert!(drawn(&shapes, "Type style"), "the capsule names the style");
         assert!(drawn(&shapes, "Inter · 40"), "its summary");
-        app.style_open.insert(StyleSlot::Text);
+        app.vars.style_open.insert(StyleSlot::Text);
         let shapes = tall_frame(&ctx, &mut app);
         assert!(drawn(&shapes, "From the style · Detach to edit"));
 
@@ -1782,7 +1788,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, _) = text_app(&ctx);
         app.create_style(StyleSlot::Text, &[a]);
-        app.style_naming = None;
+        app.vars.style_naming = None;
         app.type_menu = Some(crate::app::TypeTab::Paragraph);
         for _ in 0..3 {
             tall_frame(&ctx, &mut app);
@@ -1818,12 +1824,12 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, b) = text_app(&ctx);
         app.create_style(StyleSlot::Text, &[a]);
-        app.style_naming = None;
+        app.vars.style_naming = None;
         app.session.selection.set(vec![b]);
         app.begin_edit_text(Some(b), None);
         let height = |app: &MastikApp| app.text.as_ref().unwrap().editor.text_layout().size.height;
         let before = height(&app);
-        app.style_picker = Some(StylePicker {
+        app.vars.style_picker = Some(StylePicker {
             slot: StyleSlot::Text,
             targets: vec![b],
             under: egui::Rect::from_min_size(egui::pos2(900.0, 100.0), egui::vec2(20.0, 20.0)),
@@ -1982,7 +1988,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, b) = text_app(&ctx);
         app.create_style(StyleSlot::Text, &[a, b]);
-        app.style_naming = None;
+        app.vars.style_naming = None;
         let s = app.session.doc.get(a).unwrap().styles().text.unwrap();
         assert_eq!(font_size(&app, b), 40.0, "the fixture: b took the style");
         app.edit_style(s);
@@ -2054,9 +2060,9 @@ mod tests {
             },
         ])));
         app.create_style(StyleSlot::Fills, &[a]);
-        app.style_naming = None;
+        app.vars.style_naming = None;
         let s = fill_style(&app, a).expect("the fixture: styled");
-        app.style_open.insert(StyleSlot::Fills);
+        app.vars.style_open.insert(StyleSlot::Fills);
         app.begin_image_edit(a);
         assert_eq!(app.edited_image(), Some((a, 0)), "the fixture: editing");
         let mode = |app: &MastikApp| match app.session.doc.get(a).unwrap().paint().fills[0]
@@ -2113,7 +2119,7 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, a, b) = app(&ctx);
         app.create_style(StyleSlot::Fills, &[a]);
-        assert!(app.style_naming.is_some(), "the fixture: naming");
+        assert!(app.vars.style_naming.is_some(), "the fixture: naming");
         app.session.selection.set(vec![b]);
         let item = app.session.doc.get(b).unwrap().paint().fills[0].id;
         let green = mastik_core::peniko::Color::from_rgba8(20, 200, 40, 255);
@@ -2156,10 +2162,10 @@ mod tests {
             )],
         }])));
         app.create_style(StyleSlot::Effects, &[a]);
-        app.style_naming = None;
+        app.vars.style_naming = None;
         let s = app.session.doc.get(a).unwrap().styles().effects;
         assert!(s.is_some(), "the fixture: styled");
-        app.style_open.insert(StyleSlot::Effects);
+        app.vars.style_open.insert(StyleSlot::Effects);
         app.effect_menu = Some((a, 0));
         let mut shapes = Vec::new();
         for _ in 0..3 {
@@ -2251,7 +2257,7 @@ mod tests {
         );
         assert!(app.session.commit(tx));
         app.create_style(StyleSlot::Chart, &[id]);
-        app.style_naming = None;
+        app.vars.style_naming = None;
         app.detach_styles(StyleSlot::Chart, &[id]);
         let styled = |app: &MastikApp| {
             app.session

@@ -705,7 +705,7 @@ impl MastikApp {
                 .flatten()
         });
         if let Some(at) = at.filter(|p| rect.contains(*p) && !styled) {
-            self.field_menu = Some((key, at, rect));
+            self.vars.field_menu = Some((key, at, rect));
         }
     }
 
@@ -2634,7 +2634,7 @@ mod tests {
         );
         s.app.session.undo();
 
-        s.app.var_retype = Some(Retype {
+        s.app.vars.retype = Some(Retype {
             key,
             text: "90".into(),
             focus: true,
@@ -2647,7 +2647,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    app.number_retype(ui, key, app.var_retype.clone().unwrap(), 200.0);
+                    app.number_retype(ui, key, app.vars.retype.clone().unwrap(), 200.0);
                 },
             );
         };
@@ -6647,12 +6647,12 @@ mod tests {
         p.frame(vec![egui::Event::Text("--".into())]);
         p.frame(Vec::new());
         assert_eq!(
-            p.app.var_complete.as_ref().map(|c| c.key),
+            p.app.vars.complete.as_ref().map(|c| c.key),
             Some(key),
             "`--` opens the list under the field"
         );
-        p.app.var_complete = None;
-        p.app.var_retype = None;
+        p.app.vars.complete = None;
+        p.app.vars.retype = None;
         p.frame(vec![key_event(egui::Key::Escape)]);
 
         p.app.bind_field(key, var);
@@ -6671,7 +6671,7 @@ mod tests {
             "the field is the chip, its number gone"
         );
 
-        p.app.var_retype = Some(Retype {
+        p.app.vars.retype = Some(Retype {
             key,
             text: "6".into(),
             focus: true,

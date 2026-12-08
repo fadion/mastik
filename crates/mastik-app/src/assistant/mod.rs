@@ -750,7 +750,7 @@ impl MastikApp {
             return;
         }
         self.kits.picker = None;
-        self.var_browser = None;
+        self.vars.browser = None;
         self.asset_panel = None;
         self.assistant.open = true;
         self.assistant.unseen = false;

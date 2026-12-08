@@ -622,11 +622,11 @@ mod leak {
             "variables browser",
             |app, _| {
                 app.toggle_var_browser();
-                if let Some(b) = app.var_browser.as_mut() {
+                if let Some(b) = app.vars.browser.as_mut() {
                     b.in_selection = true;
                 }
             },
-            |app| app.var_browser = None,
+            |app| app.vars.browser = None,
         ));
         app.canvas_rect = canvas;
         // The export card's button names the layer it exports.

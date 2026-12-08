@@ -61,7 +61,7 @@ impl MastikApp {
             }
             Act::ToggleAllStyles(key) => {
                 let all = style_group_keys(doc);
-                if let Some(b) = self.var_browser.as_mut() {
+                if let Some(b) = self.vars.browser.as_mut() {
                     match b.collapsed.contains(&key) {
                         true => b.collapsed.retain(|p| !all.contains(p)),
                         false => b.collapsed.extend(all),
@@ -119,7 +119,7 @@ impl MastikApp {
                         at += i + 1;
                     }
                 }
-                if let Some(b) = self.var_browser.as_mut() {
+                if let Some(b) = self.vars.browser.as_mut() {
                     match b.collapsed.contains(&path) {
                         true => b.collapsed.retain(|p| !all.contains(p)),
                         false => b.collapsed.extend(all),
@@ -141,14 +141,14 @@ impl MastikApp {
                 }]));
             }
             Act::Toggle(path) => {
-                if let Some(b) = self.var_browser.as_mut()
+                if let Some(b) = self.vars.browser.as_mut()
                     && !b.collapsed.remove(&path)
                 {
                     b.collapsed.insert(path);
                 }
             }
             Act::StartEdit(edit) => {
-                if let Some(b) = self.var_browser.as_mut() {
+                if let Some(b) = self.vars.browser.as_mut() {
                     b.edit = Some(edit);
                     b.edit_focus = true;
                     b.refusal = None;
@@ -156,7 +156,7 @@ impl MastikApp {
                 }
             }
             Act::OpenMenu(menu, at) => {
-                if let Some(b) = self.var_browser.as_mut() {
+                if let Some(b) = self.vars.browser.as_mut() {
                     b.menu = Some((menu, at));
                     b.move_to = None;
                 }
@@ -172,14 +172,14 @@ impl MastikApp {
                 }
             }
             Act::BindUses(var, keys) => {
-                if let Some(b) = self.var_browser.as_mut() {
+                if let Some(b) = self.vars.browser.as_mut() {
                     b.offer = None;
                     b.bind = None;
                 }
                 self.bind_other_uses(var, &keys);
             }
             Act::BindReady(var) => {
-                if let Some(b) = self.var_browser.as_mut() {
+                if let Some(b) = self.vars.browser.as_mut() {
                     b.offer = None;
                     b.bind = None;
                 }
@@ -198,7 +198,7 @@ impl MastikApp {
                 self.session.name_step("New variable", icon::BRACKETS_CURLY);
                 if self.commit_edit(Transaction(ops)) {
                     let name = self.session.doc.variables().get(id).map(|v| v.name.clone());
-                    if let (Some(b), Some(text)) = (self.var_browser.as_mut(), name) {
+                    if let (Some(b), Some(text)) = (self.vars.browser.as_mut(), name) {
                         b.edit = Some(Edit::Name { var: id, text });
                         b.edit_focus = true;
                     }
@@ -220,7 +220,7 @@ impl MastikApp {
                         .variables()
                         .mode(id)
                         .map(|m| m.name.clone());
-                    if let (Some(b), Some(text)) = (self.var_browser.as_mut(), name) {
+                    if let (Some(b), Some(text)) = (self.vars.browser.as_mut(), name) {
                         b.edit = Some(Edit::Mode { mode: id, text });
                         b.edit_focus = true;
                     }
@@ -300,7 +300,7 @@ impl MastikApp {
             Act::Cell(id, mode, text, next) => {
                 if self.var_cell(id, mode, text)
                     && let Some(next) = next
-                    && let Some(b) = self.var_browser.as_mut()
+                    && let Some(b) = self.vars.browser.as_mut()
                 {
                     b.edit = Some(next);
                     b.edit_focus = true;
@@ -380,8 +380,8 @@ impl MastikApp {
             }
             Act::ShowCollection(c) => {
                 let root = collapsed_key(doc);
-                self.var_collection.insert(root, c);
-                if let Some(b) = self.var_browser.as_mut() {
+                self.vars.collection.insert(root, c);
+                if let Some(b) = self.vars.browser.as_mut() {
                     b.scroll_x = 0.0;
                 }
             }
@@ -395,8 +395,8 @@ impl MastikApp {
                 self.session.name_step("New collection", icon::DATABASE);
                 if self.commit_edit(Transaction(ops)) {
                     let root = collapsed_key(&self.session.doc);
-                    self.var_collection.insert(root, id);
-                    if let Some(b) = self.var_browser.as_mut() {
+                    self.vars.collection.insert(root, id);
+                    if let Some(b) = self.vars.browser.as_mut() {
                         b.tab = Tab::Variables;
                         b.edit = Some(Edit::Collection { id, text: name });
                         b.edit_focus = true;
@@ -509,7 +509,7 @@ impl MastikApp {
                         self.session.name_step("Move variable", icon::DATABASE);
                         if self.commit_edit(Transaction(ops)) {
                             let root = collapsed_key(&self.session.doc);
-                            self.var_collection.insert(root, target);
+                            self.vars.collection.insert(root, target);
                         }
                     }
                 }
@@ -591,7 +591,7 @@ impl MastikApp {
     }
 
     pub(super) fn var_refuse(&mut self, why: String) {
-        if let Some(b) = self.var_browser.as_mut() {
+        if let Some(b) = self.vars.browser.as_mut() {
             b.refusal = Some(why);
             b.refused = b.edit.as_ref().map(|e| e.text().to_owned());
             b.edit_focus = true;
@@ -599,7 +599,7 @@ impl MastikApp {
     }
 
     pub(super) fn var_edit_done(&mut self) {
-        if let Some(b) = self.var_browser.as_mut() {
+        if let Some(b) = self.vars.browser.as_mut() {
             b.edit = None;
             b.refusal = None;
             b.refused = None;
