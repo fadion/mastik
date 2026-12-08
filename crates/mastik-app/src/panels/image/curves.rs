@@ -225,6 +225,16 @@ struct Drag {
     base: ImageAdjust,
 }
 
+/// What the graph's and the strips' presses leave for the rest of the frame: the
+/// drag under way, the handle held, the curve drawn, and the one the held handle
+/// is filed against.
+struct Gesture {
+    drag: Option<Drag>,
+    pick: Option<Handle>,
+    live: ImageAdjust,
+    landed: ImageAdjust,
+}
+
 /// The graph's inset from its ground, so an end's square at a corner is drawn whole.
 const GRAPH_PAD: f32 = 5.0;
 /// An end's square, a side.
@@ -471,7 +481,7 @@ impl MastikApp {
             .and_then(|h| h.on(&a, ch))
             .filter(|h| position(&a, ch, *h).is_some());
         // The curve this frame leaves, which the held point is filed against.
-        let mut landed = a;
+        let landed = a;
         let inner = ui.available_width();
         let gap = ui.spacing().item_spacing.y;
 
@@ -525,140 +535,42 @@ impl MastikApp {
         let strip_resp = ui.interact(strip, egui::Id::unique(("image-curve-in", id)), strip_sense);
         let plot = rect.shrink(GRAPH_PAD);
 
-        // A press that moves holds what it began on, or adds a point there.
-        if resp.drag_started() {
-            let origin = ctx
-                .input(|i| i.pointer.press_origin())
-                .or(resp.interact_pointer_pos());
-            drag = origin.and_then(|o| match hit(&a, ch, plot, o) {
-                Some(handle) => Some(Drag { handle, base: a }),
-                None => added(&a, ch, from_screen(plot, o)[0]).map(|(base, i)| Drag {
-                    handle: Handle::Inner(i),
-                    base,
-                }),
-            });
-            pick = drag.map(|d| d.handle);
-        }
-        let mut live = a;
-        if let Some(d) = drag
-            && (resp.dragged() || resp.drag_stopped())
-        {
-            if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) {
-                let off = !rect.expand(OFF_GRAPH).contains(pos);
-                live = moved(&d.base, ch, d.handle, from_screen(plot, pos), off);
-                if off && matches!(d.handle, Handle::Inner(_)) {
-                    pick = None;
-                }
-            }
-            landed = live;
-            self.valve_slot(
-                &resp,
-                id,
-                slot,
-                paint::map_image(brush, |r| r.adjust = live),
-            );
-            if resp.drag_stopped() {
-                drag = None;
-            }
-        }
-        // A double-click on a point removes it; a click takes a handle or adds a
-        // point where the curve is.
-        let pressed_at = resp.interact_pointer_pos();
-        if ui::double_clicked(ui, &resp) {
-            if let Some(Handle::Inner(i)) = pressed_at.and_then(|p| hit(&a, ch, plot, p)) {
-                let mut next = a;
-                ch.points_mut(&mut next).remove(i);
-                self.write_slot(id, slot, paint::map_image(brush, |r| r.adjust = next));
-                landed = next;
-                pick = None;
-            }
-        } else if resp.clicked()
-            && let Some(p) = pressed_at
-        {
-            match hit(&a, ch, plot, p) {
-                Some(h) => pick = Some(h),
-                None => {
-                    if let Some((next, i)) = added(&a, ch, from_screen(plot, p)[0]) {
-                        self.write_slot(id, slot, paint::map_image(brush, |r| r.adjust = next));
-                        landed = next;
-                        pick = Some(Handle::Inner(i));
-                    }
-                }
-            }
-        }
+        let mut g = Gesture {
+            drag,
+            pick,
+            live: a,
+            landed,
+        };
+        self.graph_input(ui, &resp, rect, plot, a, ch, &mut g, id, slot, brush);
         // The input strip: a press on a triangle holds that end and slides it
         // across; a click takes it, so In and Out follow it.
-        if strip_resp.drag_started() {
-            let origin = ctx
-                .input(|i| i.pointer.press_origin())
-                .or(strip_resp.interact_pointer_pos());
-            drag = origin
-                .and_then(|o| strip_hit(&a, ch, plot, o.x))
-                .map(|handle| Drag { handle, base: a });
-            if let Some(d) = drag {
-                pick = Some(d.handle);
-            }
-        }
-        if let Some(d) = drag
-            && (strip_resp.dragged() || strip_resp.drag_stopped())
-        {
-            if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) {
-                live = slid(&d.base, ch, d.handle, from_screen(plot, pos)[0]);
-            }
-            landed = live;
-            self.valve_slot(
-                &strip_resp,
-                id,
-                slot,
-                paint::map_image(brush, |r| r.adjust = live),
-            );
-            if strip_resp.drag_stopped() {
-                drag = None;
-            }
-        }
-        if strip_resp.clicked()
-            && let Some(h) = strip_resp
-                .interact_pointer_pos()
-                .and_then(|p| strip_hit(&a, ch, plot, p.x))
-        {
-            pick = Some(h);
-        }
+        self.strip_input(
+            &strip_resp,
+            a,
+            |p| strip_hit(&a, ch, plot, p.x),
+            |base, h, p| slid(base, ch, h, from_screen(plot, p)[0]),
+            &mut g,
+            id,
+            slot,
+            brush,
+        );
         // The output strip, the input strip's twin up and down: fade and dim.
-        if out_resp.drag_started() {
-            let origin = ctx
-                .input(|i| i.pointer.press_origin())
-                .or(out_resp.interact_pointer_pos());
-            drag = origin
-                .and_then(|o| out_hit(&a, ch, plot, o.y))
-                .map(|handle| Drag { handle, base: a });
-            if let Some(d) = drag {
-                pick = Some(d.handle);
-            }
-        }
-        if let Some(d) = drag
-            && (out_resp.dragged() || out_resp.drag_stopped())
-        {
-            if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) {
-                live = out_slid(&d.base, ch, d.handle, from_screen(plot, pos)[1]);
-            }
-            landed = live;
-            self.valve_slot(
-                &out_resp,
-                id,
-                slot,
-                paint::map_image(brush, |r| r.adjust = live),
-            );
-            if out_resp.drag_stopped() {
-                drag = None;
-            }
-        }
-        if out_resp.clicked()
-            && let Some(h) = out_resp
-                .interact_pointer_pos()
-                .and_then(|p| out_hit(&a, ch, plot, p.y))
-        {
-            pick = Some(h);
-        }
+        self.strip_input(
+            &out_resp,
+            a,
+            |p| out_hit(&a, ch, plot, p.y),
+            |base, h, p| out_slid(base, ch, h, from_screen(plot, p)[1]),
+            &mut g,
+            id,
+            slot,
+            brush,
+        );
+        let Gesture {
+            drag,
+            mut pick,
+            live,
+            mut landed,
+        } = g;
         let on_strip = strip_resp
             .hover_pos()
             .and_then(|p| strip_hit(&live, ch, plot, p.x));
@@ -767,6 +679,131 @@ impl MastikApp {
             d.insert_temp(drag_id, drag);
             d.insert_temp(pick_id, held);
         });
+    }
+
+    /// The graph's presses, starting from the frame's adjustment `a`: a press that
+    /// moves holds the handle it began on, or adds a point there and carries it; a
+    /// double-click on a point removes it; a click takes a handle or adds a point
+    /// where the curve is.
+    #[allow(clippy::too_many_arguments)]
+    fn graph_input(
+        &mut self,
+        ui: &egui::Ui,
+        resp: &egui::Response,
+        rect: egui::Rect,
+        plot: egui::Rect,
+        a: ImageAdjust,
+        ch: Channel,
+        g: &mut Gesture,
+        id: NodeId,
+        slot: PaintSlot,
+        brush: &Brush,
+    ) {
+        let ctx = &resp.ctx;
+        // A press that moves holds what it began on, or adds a point there.
+        if resp.drag_started() {
+            let origin = ctx
+                .input(|i| i.pointer.press_origin())
+                .or(resp.interact_pointer_pos());
+            g.drag = origin.and_then(|o| match hit(&a, ch, plot, o) {
+                Some(handle) => Some(Drag { handle, base: a }),
+                None => added(&a, ch, from_screen(plot, o)[0]).map(|(base, i)| Drag {
+                    handle: Handle::Inner(i),
+                    base,
+                }),
+            });
+            g.pick = g.drag.map(|d| d.handle);
+        }
+        if let Some(d) = g.drag
+            && (resp.dragged() || resp.drag_stopped())
+        {
+            if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) {
+                let off = !rect.expand(OFF_GRAPH).contains(pos);
+                g.live = moved(&d.base, ch, d.handle, from_screen(plot, pos), off);
+                if off && matches!(d.handle, Handle::Inner(_)) {
+                    g.pick = None;
+                }
+            }
+            g.landed = g.live;
+            let live = g.live;
+            self.valve_slot(resp, id, slot, paint::map_image(brush, |r| r.adjust = live));
+            if resp.drag_stopped() {
+                g.drag = None;
+            }
+        }
+        // A double-click on a point removes it; a click takes a handle or adds a
+        // point where the curve is.
+        let pressed_at = resp.interact_pointer_pos();
+        if ui::double_clicked(ui, resp) {
+            if let Some(Handle::Inner(i)) = pressed_at.and_then(|p| hit(&a, ch, plot, p)) {
+                let mut next = a;
+                ch.points_mut(&mut next).remove(i);
+                self.write_slot(id, slot, paint::map_image(brush, |r| r.adjust = next));
+                g.landed = next;
+                g.pick = None;
+            }
+        } else if resp.clicked()
+            && let Some(p) = pressed_at
+        {
+            match hit(&a, ch, plot, p) {
+                Some(h) => g.pick = Some(h),
+                None => {
+                    if let Some((next, i)) = added(&a, ch, from_screen(plot, p)[0]) {
+                        self.write_slot(id, slot, paint::map_image(brush, |r| r.adjust = next));
+                        g.landed = next;
+                        g.pick = Some(Handle::Inner(i));
+                    }
+                }
+            }
+        }
+    }
+
+    /// One Levels strip's presses — the input strip's, or its twin the output
+    /// strip's — starting from the frame's adjustment `a`: a press on a triangle
+    /// (`find` names the one under a point) holds that end and `slide`s it with the
+    /// pointer, and a click takes it, so In and Out follow it.
+    #[allow(clippy::too_many_arguments)]
+    fn strip_input(
+        &mut self,
+        sr: &egui::Response,
+        a: ImageAdjust,
+        find: impl Fn(egui::Pos2) -> Option<Handle>,
+        slide: impl Fn(&ImageAdjust, Handle, egui::Pos2) -> ImageAdjust,
+        g: &mut Gesture,
+        id: NodeId,
+        slot: PaintSlot,
+        brush: &Brush,
+    ) {
+        let ctx = &sr.ctx;
+        if sr.drag_started() {
+            let origin = ctx
+                .input(|i| i.pointer.press_origin())
+                .or(sr.interact_pointer_pos());
+            g.drag = origin
+                .and_then(&find)
+                .map(|handle| Drag { handle, base: a });
+            if let Some(d) = g.drag {
+                g.pick = Some(d.handle);
+            }
+        }
+        if let Some(d) = g.drag
+            && (sr.dragged() || sr.drag_stopped())
+        {
+            if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) {
+                g.live = slide(&d.base, d.handle, pos);
+            }
+            g.landed = g.live;
+            let live = g.live;
+            self.valve_slot(sr, id, slot, paint::map_image(brush, |r| r.adjust = live));
+            if sr.drag_stopped() {
+                g.drag = None;
+            }
+        }
+        if sr.clicked()
+            && let Some(h) = sr.interact_pointer_pos().and_then(&find)
+        {
+            g.pick = Some(h);
+        }
     }
 
     /// Picture `id`'s histograms (luminance, red, green, blue), counted once per
