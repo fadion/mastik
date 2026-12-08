@@ -29,8 +29,6 @@ pub mod code;
 pub mod context;
 pub mod contrast;
 mod css_motion;
-pub mod dtcg;
-pub mod dtcg_in;
 pub mod flow_map;
 pub mod foreign;
 pub mod media;
@@ -43,6 +41,7 @@ pub mod snapshot;
 pub mod stand_in;
 pub mod svg;
 mod svg_motion;
+pub mod tokens;
 
 pub use code::motion_blocker;
 pub use foreign::{pdf_in, penpot, sketch};
@@ -51,6 +50,7 @@ pub use plan::{PlanOptions, PlannedFile, plan};
 pub use raster::{icon, jpeg, png, webp};
 pub use snapshot::{Snapshot, snapshot};
 pub use stand_in::{mesh, pattern};
+pub use tokens::{dtcg, dtcg_in};
 
 use mastik_core::kurbo::Rect;
 use mastik_core::{NodeId, Resolved};
