@@ -7,9 +7,9 @@
 //! export and *Outline stroke*. The stroke's `width` stays its widest, so every
 //! reader that grows a box by the width stays conservative.
 
+use crate::geometry::unit_tangent_at;
 use kurbo::{
-    BezPath, Cap, Join, ParamCurve, ParamCurveArclen, ParamCurveDeriv, ParamCurveNearest, PathSeg,
-    Point, Vec2,
+    BezPath, Cap, Join, ParamCurve, ParamCurveArclen, ParamCurveNearest, PathSeg, Point, Vec2,
 };
 use serde::{Deserialize, Serialize};
 
@@ -287,7 +287,7 @@ impl Measured {
         for (k, (seg, len)) in self.segs.iter().enumerate() {
             if left <= *len || k == self.segs.len() - 1 {
                 let u = seg.inv_arclen(left.min(*len), ARCLEN_ACC);
-                return Some((seg.eval(u), direction(*seg, u)));
+                return Some((seg.eval(u), unit_tangent_at(seg, u)));
             }
             left -= len;
         }
@@ -323,28 +323,6 @@ pub fn point_at(path: &BezPath, t: f64) -> Option<(Point, Vec2)> {
 /// and how far `p` is from it.
 pub fn fraction_at(path: &BezPath, p: Point) -> Option<(f64, f64)> {
     Measured::new(path).fraction_at(p)
-}
-
-/// The unit direction `seg` runs at `u`, from its derivative, or from its chord
-/// where a handle sits on its anchor.
-fn direction(seg: PathSeg, u: f64) -> Vec2 {
-    let d = match seg {
-        PathSeg::Line(l) => l.p1 - l.p0,
-        PathSeg::Quad(q) => q.deriv().eval(u).to_vec2(),
-        PathSeg::Cubic(c) => c.deriv().eval(u).to_vec2(),
-    };
-    let d = if d.hypot() > 1e-9 {
-        d
-    } else {
-        let (a, b) = (seg.eval((u - 1e-3).max(0.0)), seg.eval((u + 1e-3).min(1.0)));
-        b - a
-    };
-    let len = d.hypot();
-    if len > 0.0 {
-        d / len
-    } else {
-        Vec2::new(1.0, 0.0)
-    }
 }
 
 /// What a profiled stroke lays, besides its path.
@@ -447,7 +425,7 @@ fn stations(sub: &BezPath, reach: f64, tol: f64, total: f64) -> Vec<Station> {
             }
             out.push(Station {
                 p: *p,
-                dir: direction(seg, *u),
+                dir: unit_tangent_at(&seg, *u),
                 s: s0 + len * along / chord_total,
                 joint: i == 0 && !out.is_empty(),
             });

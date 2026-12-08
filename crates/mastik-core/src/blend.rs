@@ -10,8 +10,8 @@
 
 use crate::build;
 use crate::kurbo::{
-    Affine, BezPath, CubicBez, Line, ParamCurve, ParamCurveArclen, ParamCurveDeriv,
-    ParamCurveNearest, PathSeg, Point, Rect, Shape, Vec2,
+    Affine, BezPath, CubicBez, ParamCurve, ParamCurveArclen, ParamCurveDeriv, ParamCurveNearest,
+    Point, Rect, Shape, Vec2,
 };
 use crate::node::NodeKind;
 use crate::{Brush, Document, IdSource, NodeId, Operation, Resolved, Transaction};
@@ -322,39 +322,7 @@ fn placed(centre: Point, (place, angle): (Point, f64)) -> Affine {
     Affine::rotate_about(angle, place) * Affine::translate(place - centre)
 }
 
-/// One subpath as cubic segments, and whether it closes.
-#[derive(Clone, Debug)]
-struct Run {
-    segs: Vec<CubicBez>,
-    closed: bool,
-}
-
-fn cubic(seg: PathSeg) -> CubicBez {
-    match seg {
-        PathSeg::Line(Line { p0, p1 }) => {
-            CubicBez::new(p0, p0.lerp(p1, 1.0 / 3.0), p0.lerp(p1, 2.0 / 3.0), p1)
-        }
-        PathSeg::Quad(q) => q.raise(),
-        PathSeg::Cubic(c) => c,
-    }
-}
-
-/// `path`'s subpaths as runs, dropping segments with no length: those whose
-/// every point sits on the first.
-fn runs(path: &BezPath) -> Vec<Run> {
-    crate::geometry::subpaths(path)
-        .into_iter()
-        .filter_map(|sub| {
-            let closed = matches!(sub.elements().last(), Some(kurbo::PathEl::ClosePath));
-            let segs: Vec<CubicBez> = sub
-                .segments()
-                .map(cubic)
-                .filter(|c| [c.p1, c.p2, c.p3].iter().any(|p| c.p0.distance(*p) > 1e-9))
-                .collect();
-            (!segs.is_empty()).then_some(Run { segs, closed })
-        })
-        .collect()
-}
+use crate::path_run::{Run, box_onto, runs};
 
 /// The signed area a closed run encloses, curves included: its sign is which
 /// way it turns, even for a lens of two segments whose anchors enclose nothing.
@@ -583,24 +551,10 @@ fn look_between(
 ) -> (crate::Paint, f32) {
     let (na, nb) = (doc.get(a), doc.get(b));
     let resolved = |n: Option<&crate::Node>, id, (k, by): Carry| {
-        let mut p = n
+        let p = n
             .map(|n| doc.resolved_paint(id, n.paint()).into_owned())
             .unwrap_or_default();
-        let carried = |src: &mut crate::variable::BrushSource| {
-            if let Some(brush) = src.literal() {
-                *src =
-                    crate::variable::BrushSource::Literal(crate::paint_box::carry_brush(brush, by));
-            }
-        };
-        for f in &mut p.fills {
-            carried(&mut f.value.brush);
-        }
-        for s in &mut p.strokes {
-            s.value.width *= k;
-            s.value.width_var = None;
-            carried(&mut s.value.brush);
-        }
-        p
+        crate::apply_brush::carried(p, k, by)
     };
     let (pa, pb) = (resolved(na, a, carry.0), resolved(nb, b, carry.1));
     let (oa, ob) = (doc.drawn_opacity(a), doc.drawn_opacity(b));
@@ -632,22 +586,6 @@ fn look_between(
         }
     }
     (out, oa + (ob - oa) * t32)
-}
-
-/// The map of world space taking box `from` onto box `to`: centre onto centre,
-/// each side scaled to the other's. A side too thin to scale from or to keeps
-/// its scale, so a line's box maps without a singular transform.
-fn box_onto(from: Rect, to: Rect) -> Affine {
-    let ratio = |a: f64, b: f64| match a > 1e-9 && b > 1e-9 {
-        true => b / a,
-        false => 1.0,
-    };
-    Affine::translate(to.center().to_vec2())
-        * Affine::scale_non_uniform(
-            ratio(from.width(), to.width()),
-            ratio(from.height(), to.height()),
-        )
-        * Affine::translate(-from.center().to_vec2())
 }
 
 /// The blend of `selection`'s two shapes: the [`Operation::InsertSubtree`] that

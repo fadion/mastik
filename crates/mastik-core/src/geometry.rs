@@ -380,6 +380,21 @@ fn unit_tangent(seg: &PathSeg, t: f64) -> Option<Vec2> {
     (len > EPS).then(|| d / len)
 }
 
+/// The unit tangent of `seg` at `t`, never failing: where the derivative
+/// vanishes (a handle on its anchor) the chord over `t ± 1e-3` says which way
+/// the segment runs, and `(1, 0)` when that is none either. Text on a path and
+/// a stroke's width profile both lay along it.
+pub(crate) fn unit_tangent_at(seg: &PathSeg, t: f64) -> Vec2 {
+    if let Some(v) = unit_tangent(seg, t) {
+        return v;
+    }
+    let chord = seg.eval((t + 1e-3).min(1.0)) - seg.eval((t - 1e-3).max(0.0));
+    match chord.hypot() > EPS {
+        true => chord.normalize(),
+        false => Vec2::new(1.0, 0.0),
+    }
+}
+
 fn push_seg(out: &mut BezPath, seg: PathSeg) {
     match seg {
         PathSeg::Line(l) => out.line_to(l.p1),

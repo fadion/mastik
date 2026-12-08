@@ -76,6 +76,7 @@ pub mod oklch;
 pub mod op;
 pub mod page;
 pub mod paint_box;
+mod path_run;
 pub mod pattern;
 pub mod penpot_in;
 pub mod penpot_v1;

@@ -11,8 +11,8 @@
 
 use crate::build;
 use crate::kurbo::{
-    Affine, BezPath, CubicBez, Line, ParamCurve, ParamCurveArclen, ParamCurveDeriv, PathEl,
-    PathSeg, Point, Rect, Shape, Vec2,
+    Affine, BezPath, CubicBez, ParamCurve, ParamCurveArclen, ParamCurveDeriv, Point, Rect, Shape,
+    Vec2,
 };
 use crate::node::NodeKind;
 use crate::{Document, IdSource, NodeId, Operation, Resolved, Transaction};
@@ -282,39 +282,7 @@ pub fn path_refusal(doc: &Document, res: &Resolved, path: NodeId, bake: bool) ->
 
 // --- geometry --------------------------------------------------------------------
 
-/// One subpath as cubic segments, and whether it closes.
-#[derive(Clone, Debug)]
-pub(crate) struct Run {
-    pub(crate) segs: Vec<CubicBez>,
-    pub(crate) closed: bool,
-}
-
-fn cubic(seg: PathSeg) -> CubicBez {
-    match seg {
-        PathSeg::Line(Line { p0, p1 }) => {
-            CubicBez::new(p0, p0.lerp(p1, 1.0 / 3.0), p0.lerp(p1, 2.0 / 3.0), p1)
-        }
-        PathSeg::Quad(q) => q.raise(),
-        PathSeg::Cubic(c) => c,
-    }
-}
-
-/// `path`'s subpaths as runs, dropping segments with no length: those whose
-/// every point sits on the first.
-pub(crate) fn runs(path: &BezPath) -> Vec<Run> {
-    crate::geometry::subpaths(path)
-        .into_iter()
-        .filter_map(|sub| {
-            let closed = matches!(sub.elements().last(), Some(PathEl::ClosePath));
-            let segs: Vec<CubicBez> = sub
-                .segments()
-                .map(cubic)
-                .filter(|c| [c.p1, c.p2, c.p3].iter().any(|p| c.p0.distance(*p) > 1e-9))
-                .collect();
-            (!segs.is_empty()).then_some(Run { segs, closed })
-        })
-        .collect()
-}
+use crate::path_run::{Run, box_onto, runs};
 
 /// How finely a segment's arc length is measured.
 const ACCURACY: f64 = 1e-4;
@@ -731,21 +699,6 @@ pub fn ink(
     }
 }
 
-/// The map of world space taking box `from` onto box `to`: centre onto centre,
-/// each side scaled to the other's, a side too thin to scale keeping its scale.
-fn box_onto(from: Rect, to: Rect) -> Affine {
-    let ratio = |a: f64, b: f64| match a > 1e-9 && b > 1e-9 {
-        true => b / a,
-        false => 1.0,
-    };
-    Affine::translate(to.center().to_vec2())
-        * Affine::scale_non_uniform(
-            ratio(from.width(), to.width()),
-            ratio(from.height(), to.height()),
-        )
-        * Affine::translate(-from.center().to_vec2())
-}
-
 /// A resolved `paint` laid on new geometry: stroke widths times `k`, unbound,
 /// and every literal gradient carried by `by`.
 pub fn carried(mut paint: crate::Paint, k: f64, by: Affine) -> crate::Paint {
@@ -955,6 +908,7 @@ pub(crate) fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kurbo::{PathEl, PathSeg};
 
     fn line(from: (f64, f64), to: (f64, f64)) -> Track {
         let mut p = BezPath::new();

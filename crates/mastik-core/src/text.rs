@@ -39,8 +39,8 @@ use crate::typography::{
     SLNT, Tag, TextAlign, TextCase, TextDirection, TextOverflow, TextStyle, VerticalAlign, WGHT,
 };
 use kurbo::{
-    BezPath, ParamCurve, ParamCurveArclen, ParamCurveDeriv, ParamCurveNearest, PathEl, PathSeg,
-    Point, Rect, Shape, Size, Vec2,
+    BezPath, ParamCurve, ParamCurveArclen, ParamCurveNearest, PathEl, PathSeg, Point, Rect, Shape,
+    Size, Vec2,
 };
 use peniko::{Color, FontData};
 use std::borrow::Cow;
@@ -1117,7 +1117,7 @@ impl PathWarp {
     /// The unit direction the *text* runs in at `t` on `seg` — both halves of the
     /// flip, from one sign (see [`Self::flip`]).
     fn direction(&self, seg: &PathSeg, t: f64) -> Vec2 {
-        let d = tangent(seg, t);
+        let d = crate::geometry::unit_tangent_at(seg, t);
         if self.flip { -d } else { d }
     }
 
@@ -1243,27 +1243,6 @@ fn resample(a: Point, b: Point, emit: &mut impl FnMut(Point)) {
     let steps = ((b - a).hypot() / RAIL_STEP).ceil().max(1.0);
     for i in 1..=(steps as usize) {
         emit(a.lerp(b, i as f64 / steps));
-    }
-}
-
-/// The unit tangent of `seg` at `t`.
-///
-/// kurbo's derivative vanishes at a cusp or a repeated control point (a pen-tool
-/// corner) and a zero vector normalizes to `NaN`, so the chord either side stands in.
-fn tangent(seg: &PathSeg, t: f64) -> Vec2 {
-    let d = match seg {
-        PathSeg::Line(l) => l.p1 - l.p0,
-        PathSeg::Quad(q) => q.deriv().eval(t).to_vec2(),
-        PathSeg::Cubic(c) => c.deriv().eval(t).to_vec2(),
-    };
-    if d.hypot() > 1e-9 {
-        return d.normalize();
-    }
-    let chord = seg.eval((t + 1e-3).min(1.0)) - seg.eval((t - 1e-3).max(0.0));
-    if chord.hypot() > 1e-9 {
-        chord.normalize()
-    } else {
-        Vec2::new(1.0, 0.0)
     }
 }
 
