@@ -250,7 +250,7 @@ fn name_ids(doc: &Document, list: &mut Value) {
 /// whether there were none.
 fn layout(mut doc: Document, page: Option<&str>) -> Result<Outcome, String> {
     let res = mastik_core::Resolved::settled(&mut doc);
-    let page = crate::chosen_page(&doc, page)?;
+    let page = super::chosen_page(&doc, page)?;
     let mut answer = mastik_export::context::check_layout(&doc, &res, &[page]);
     name_ids(&doc, &mut answer["issues"]);
     let issues = answer["issues"].as_array().map_or(&[][..], Vec::as_slice);
@@ -291,7 +291,7 @@ fn layout(mut doc: Document, page: Option<&str>) -> Result<Outcome, String> {
 /// each, and whether there were none.
 fn review(doc: &Document, page: Option<&str>) -> Result<Outcome, String> {
     use mastik_export::review::{Options, Scope, review, to_json};
-    let page = crate::chosen_page(doc, page)?;
+    let page = super::chosen_page(doc, page)?;
     let res = mastik_core::Resolved::rebuild(doc);
     let scope = Scope::new(doc, &res, &[page]);
     let found = review(&scope, Options::default());
@@ -327,7 +327,7 @@ fn review(doc: &Document, page: Option<&str>) -> Result<Outcome, String> {
 fn health(doc: &Document, page: Option<&str>, min: Option<u32>) -> Result<Outcome, String> {
     use mastik_export::review::{Options, Scope, every_page, health};
     let roots = match page {
-        Some(_) => vec![crate::chosen_page(doc, page)?],
+        Some(_) => vec![super::chosen_page(doc, page)?],
         None => {
             let first = doc
                 .pages()
@@ -355,7 +355,7 @@ fn contrast(
     options: mastik_export::contrast::Options,
 ) -> Result<Outcome, String> {
     use mastik_export::contrast::check_with;
-    let page = crate::chosen_page(doc, page)?;
+    let page = super::chosen_page(doc, page)?;
     let level = options.level;
     let report = check_with(doc, page, options, None);
     let mut text = String::new();
@@ -406,7 +406,7 @@ fn contrast(
 fn code(mut doc: Document, page: Option<&str>, index: usize) -> Result<Outcome, String> {
     use mastik_export::code::fidelity;
     let res = mastik_core::Resolved::settled(&mut doc);
-    let page = crate::chosen_page(&doc, page)?;
+    let page = super::chosen_page(&doc, page)?;
     let origins = doc
         .get(page)
         .map(|r| r.children().to_vec())

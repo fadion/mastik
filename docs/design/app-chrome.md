@@ -238,7 +238,7 @@ mastik-app/src/
 ├─ one_window.rs    one window per machine: the window's lock and socket; a later launch hands its file over
 ├─ quit.rs          macOS: a quit with unsaved work becomes the window's close request, so it asks
 ├─ traffic_lights.rs macOS: the traffic lights centred on the tab strip
-├─ render_cli.rs    `mastik render`: a component per CSV row, every frame per mode
+├─ cli/             the subcommands past the first argument: export, tokens, diff and merge, render, check, kit, run, inspect
 ├─ bin/mastik-cli.rs console twin (mastik.com on Windows)
 ├─ chrome.rs        caption buttons, drag strip, resize edges per host; focus strip
 ├─ update.rs        Velopack updater and top-bar chip

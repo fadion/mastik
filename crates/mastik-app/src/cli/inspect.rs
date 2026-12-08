@@ -103,11 +103,11 @@ pub(crate) fn run(inspect: &Inspect) -> Result<String, String> {
     let doc = mastik_core::io::load(&bytes).map_err(|e| format!("cannot load {file}: {e}"))?;
     let mut s = EditorSession::new();
     s.adopt_document(doc, None);
-    s.page = crate::chosen_page(&s.doc, inspect.page.as_deref())?;
+    s.page = super::chosen_page(&s.doc, inspect.page.as_deref())?;
     let mut args = inspect.args.clone();
     if let Some(layer) = &inspect.layer {
         let ids =
-            crate::chosen_layers(&s.doc, std::slice::from_ref(layer), inspect.page.as_deref())?;
+            super::chosen_layers(&s.doc, std::slice::from_ref(layer), inspect.page.as_deref())?;
         if let Some(id) = ids.first() {
             args.insert("id".into(), json!(id.to_wire()));
         }

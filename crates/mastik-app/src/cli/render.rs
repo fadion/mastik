@@ -79,7 +79,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Render, String> {
             "-o" | "--out" => out = Some(value(&mut i)?),
             flag @ ("--scale" | "--width" | "--height") => {
                 let text = value(&mut i)?;
-                let asked = crate::size_flag(flag, &text, USAGE)?;
+                let asked = super::size_flag(flag, &text, USAGE)?;
                 if let Some((had, _)) = scale {
                     return Err(format!(
                         "{had} and {flag} are two answers to one question — pick one\n{USAGE}"
@@ -186,10 +186,10 @@ pub(crate) fn run(r: &Render) -> Result<(), String> {
             r.file
         ));
     }
-    let replaced = crate::write_planned(&written)?;
+    let replaced = super::export::write_planned(&written)?;
     println!(
         "{}",
-        crate::export_all_report(written.len(), replaced, skipped, &dir)
+        super::export::export_all_report(written.len(), replaced, skipped, &dir)
     );
     Ok(())
 }
@@ -311,7 +311,7 @@ fn render_modes(
         );
     }
     let pages: Vec<NodeId> = match page {
-        Some(_) => vec![crate::chosen_page(&s.doc, page)?],
+        Some(_) => vec![super::chosen_page(&s.doc, page)?],
         None => s.doc.gathered_pages().collect(),
     };
     // Every top-level frame; whether it is shown is asked in each mode, since a

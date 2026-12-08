@@ -115,7 +115,7 @@ fn one(update: &Update, lib: &Library, file: &str) -> Result<(String, i32), Stri
     let doc = mastik_core::io::load(&bytes).map_err(|e| format!("cannot load it: {e}"))?;
     let mut s = EditorSession::new();
     s.adopt_document(doc, None);
-    s.page = crate::chosen_page(&s.doc, update.page.as_deref())?;
+    s.page = super::chosen_page(&s.doc, update.page.as_deref())?;
     let only = match &update.kit {
         Some(wanted) => Some(find(lib, &s, wanted)?),
         None => None,
