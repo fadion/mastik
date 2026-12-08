@@ -852,7 +852,7 @@ mod tests {
             },
         ])));
         app.compare_with(
-            crate::compare::Pick {
+            crate::versions::compare::Pick {
                 path: version.clone(),
                 title: "Before".into(),
                 when: None,
@@ -866,7 +866,10 @@ mod tests {
             app.session.doc.meta().kit.is_none(),
             "Make a kit is refused"
         );
-        assert_eq!(app.session.status().text, crate::compare::READ_ONLY);
+        assert_eq!(
+            app.session.status().text,
+            crate::versions::compare::READ_ONLY
+        );
 
         let mut meta = app.session.doc.meta().clone();
         meta.kit = Some(mastik_core::meta::KitMark {

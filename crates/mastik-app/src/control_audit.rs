@@ -1073,7 +1073,7 @@ fn compared(app: &mut MastikApp, scratch: &std::path::Path) {
         .try_commit(Transaction(ops))
         .expect("three changes");
     app.compare_with(
-        crate::compare::Pick {
+        crate::versions::compare::Pick {
             path: version,
             title: "Before".into(),
             when: None,

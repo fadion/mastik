@@ -567,7 +567,7 @@ mod leak {
                         locked: !locked,
                     }
                 ])));
-                let pick = crate::compare::Pick {
+                let pick = crate::versions::compare::Pick {
                     path: version.clone(),
                     title: "Before".into(),
                     when: None,

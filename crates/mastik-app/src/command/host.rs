@@ -81,7 +81,7 @@ impl mastik_vm::Host for SessionHost<'_> {
         self.s.style_edit = held;
         applied.map_err(|e| match e {
             CommitError::Op(e) => e.to_string(),
-            CommitError::ReadOnly => crate::compare::READ_ONLY.to_owned(),
+            CommitError::ReadOnly => crate::versions::compare::READ_ONLY.to_owned(),
             CommitError::Held => self
                 .s
                 .script_run

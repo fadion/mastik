@@ -217,7 +217,7 @@ impl EditorSession {
         next_seq: u64,
     ) -> Result<Option<u64>, CommitError> {
         if self.compare.is_some() {
-            self.fail(crate::compare::READ_ONLY);
+            self.fail(crate::versions::compare::READ_ONLY);
             return Err(CommitError::ReadOnly);
         }
         self.end_edit_run();
@@ -294,7 +294,7 @@ impl EditorSession {
         }
         let watch = crate::again::Watch::of(&note, &self.doc, &self.resolved);
         if self.compare.is_some() {
-            self.fail(crate::compare::READ_ONLY);
+            self.fail(crate::versions::compare::READ_ONLY);
             return Err(CommitError::ReadOnly);
         }
         if self.held_by_script() {

@@ -322,7 +322,7 @@ impl MastikApp {
     pub(crate) fn refused_by_compare(&mut self) -> bool {
         let comparing = self.session.compare.is_some();
         if comparing {
-            self.session.fail(crate::compare::READ_ONLY);
+            self.session.fail(crate::versions::compare::READ_ONLY);
         }
         comparing
     }
@@ -534,7 +534,7 @@ fn changes_label(n: usize) -> String {
 
 /// A change's tag: its sign, ground and ink.
 fn tag(c: Change) -> (&'static str, egui::Color32, egui::Color32) {
-    use crate::compare::{ADDED, ADDED_INK, CHANGED, CHANGED_INK, REMOVED, REMOVED_INK};
+    use crate::versions::compare::{ADDED, ADDED_INK, CHANGED, CHANGED_INK, REMOVED, REMOVED_INK};
     match c {
         Change::Added => ("+", ADDED, ADDED_INK),
         Change::Removed => ("\u{2212}", REMOVED, REMOVED_INK),

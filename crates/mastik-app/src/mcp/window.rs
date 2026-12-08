@@ -561,7 +561,7 @@ mod tests {
         let kind = mastik_core::verbs::example("NodeKind").unwrap();
         let args = json!({ "parent": page, "kind": kind, "name": "Chart" });
         call(&mut engine, &mut app, "create_node", args);
-        let pick = crate::compare::Pick {
+        let pick = crate::versions::compare::Pick {
             path: file.clone(),
             title: "Before".into(),
             when: None,

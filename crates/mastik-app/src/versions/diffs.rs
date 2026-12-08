@@ -233,7 +233,7 @@ pub(crate) fn summarize(older: Option<&Document>, newer: &Document) -> Summary {
             layers: layer_count(newer),
         };
     };
-    let d = crate::compare::read(older, newer);
+    let d = crate::versions::compare::read(older, newer);
     if d.is_empty() {
         return Summary::Same;
     }
@@ -272,7 +272,7 @@ pub(crate) fn summarize(older: Option<&Document>, newer: &Document) -> Summary {
                 what: whats(&page.changes),
             });
         }
-        let tops = crate::compare::topmost(&page.layers, then, now);
+        let tops = crate::versions::compare::topmost(&page.layers, then, now);
         // Each topmost layer's line, and how many listed layers folded into it.
         let mut line_of: HashMap<usize, (usize, usize)> = HashMap::new();
         for (i, layer) in page.layers.iter().enumerate() {

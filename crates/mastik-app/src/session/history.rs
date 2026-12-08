@@ -66,7 +66,7 @@ impl EditorSession {
     /// happened"**: `Ctrl+Z` at the bottom of the stack must not deselect anything.
     pub fn undo(&mut self) -> bool {
         if self.compare.is_some() {
-            self.fail(crate::compare::READ_ONLY);
+            self.fail(crate::versions::compare::READ_ONLY);
             return false;
         }
         if self.held_by_script() {
@@ -96,7 +96,7 @@ impl EditorSession {
     /// Put back what [`Self::undo`] took, and answer the same question it does.
     pub fn redo(&mut self) -> bool {
         if self.compare.is_some() {
-            self.fail(crate::compare::READ_ONLY);
+            self.fail(crate::versions::compare::READ_ONLY);
             return false;
         }
         if self.held_by_script() {
@@ -128,7 +128,7 @@ impl EditorSession {
     /// commit. Nothing is said; the error is why nothing moved.
     pub fn revert(&mut self, serial: u64) -> Result<(), String> {
         if self.compare.is_some() {
-            return Err(crate::compare::READ_ONLY.to_owned());
+            return Err(crate::versions::compare::READ_ONLY.to_owned());
         }
         if let Some(run) = &self.script_run {
             return Err(crate::command::running::held(&run.name));
@@ -248,7 +248,7 @@ impl EditorSession {
     /// Answers whether the document moved.
     pub fn jump_to(&mut self, depth: usize) -> bool {
         if self.compare.is_some() {
-            self.fail(crate::compare::READ_ONLY);
+            self.fail(crate::versions::compare::READ_ONLY);
             return false;
         }
         if self.held_by_script() {

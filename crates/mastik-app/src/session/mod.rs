@@ -77,7 +77,7 @@ pub(crate) fn next_revision() -> u64 {
 #[derive(Debug)]
 pub enum CommitError {
     Op(OpError),
-    /// The status line already says [`crate::compare::READ_ONLY`].
+    /// The status line already says [`crate::versions::compare::READ_ONLY`].
     ReadOnly,
     /// A script is running against the document (`EditorSession::script_run`);
     /// the status line already says so ([`crate::command::running::held`]).
@@ -94,7 +94,7 @@ impl std::fmt::Display for CommitError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Op(e) => e.fmt(f),
-            Self::ReadOnly => f.write_str(crate::compare::READ_ONLY),
+            Self::ReadOnly => f.write_str(crate::versions::compare::READ_ONLY),
             Self::Held => f.write_str("a script is running"),
         }
     }
@@ -283,10 +283,10 @@ pub struct EditorSession {
     /// Which frame a status write belongs to ([`Self::next_status_pass`]): writes in
     /// one frame are one handler's, and join after an error.
     status_pass: u64,
-    /// A compare with a pinned version, while one is open (`crate::compare`). The
+    /// A compare with a pinned version, while one is open (`crate::versions::compare`). The
     /// document is read-only meanwhile: a commit, an undo and a redo are refused
     /// here, behind the doors the app closes itself.
-    pub compare: Option<Box<crate::compare::Compare>>,
+    pub compare: Option<Box<crate::versions::compare::Compare>>,
     /// The command bar's log for this document, for the session (`crate::command::log`).
     pub command_log: crate::command::log::Log,
     /// The script running on a worker against this document as it stood, while

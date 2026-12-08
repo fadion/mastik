@@ -2,7 +2,7 @@
 //! pin under `.versions/<document id>/` (`library::store::pin_version`): a card
 //! drawing them as a timeline, newest first under the open document's own stop
 //! (*Now*), grouped by day. Each row says what that version changed against the one
-//! before it (`crate::version_diffs`), in the compare's signs and hues — `~`
+//! before it (`crate::versions::diffs`), in the compare's signs and hues — `~`
 //! changed, `+` added, `−` removed — and opens, on a click or Space, to that diff in
 //! brief, with *Show on canvas* opening the full compare of the pair.
 //!
@@ -20,7 +20,7 @@ pub(crate) mod diffs;
 use crate::app::MastikApp;
 use crate::library::{clock, store};
 use crate::theme::{self, color, icon};
-use crate::version_diffs::{Brief, Counts, LINES_SHOWN, Later, Pair, Part, Summary};
+use crate::versions::diffs::{Brief, Counts, LINES_SHOWN, Later, Pair, Part, Summary};
 use compare::Pick;
 use eframe::egui;
 use mastik_core::diff::Status;
@@ -34,7 +34,7 @@ pub(crate) struct VersionsUi {
     /// The card was opened by *Compare with version…*, so its compare buttons are
     /// lit; cleared when it closes.
     pub(crate) compare: bool,
-    /// The canvas a compare draws the version through (`crate::compare`), made on
+    /// The canvas a compare draws the version through (`crate::versions::compare`), made on
     /// the first frame one is open and dropped on the first without.
     pub(crate) then_canvas: Option<crate::canvas::CanvasRenderer>,
     /// The canvas the newer of two compared versions draws through, made and
@@ -46,8 +46,8 @@ pub(crate) struct VersionsUi {
     /// The version whose name the card is editing.
     pub(crate) naming: Option<Naming>,
     /// Each version's summary against the one before it, kept for the app's life
-    /// (`crate::version_diffs`).
-    pub(crate) diffs: crate::version_diffs::Diffs,
+    /// (`crate::versions::diffs`).
+    pub(crate) diffs: crate::versions::diffs::Diffs,
     /// The card's row opened to its changes; cleared when the card closes.
     pub(crate) opened: Option<Later>,
     /// The open document's versions as the card read them: once per opening, and

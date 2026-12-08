@@ -759,16 +759,20 @@ impl MastikApp {
                 let tag = p.layout_no_wrap(
                     n.to_string(),
                     egui::FontId::proportional(ui::CAPTION_PT),
-                    crate::compare::CHANGED_INK,
+                    crate::versions::compare::CHANGED_INK,
                 );
                 let size = egui::vec2(tag.size().x.max(6.0) + 10.0, tag.size().y + 3.0);
                 let at =
                     egui::Rect::from_min_size(egui::pos2(right - size.x, cy - size.y / 2.0), size);
-                p.rect_filled(at, egui::CornerRadius::same(3), crate::compare::CHANGED);
+                p.rect_filled(
+                    at,
+                    egui::CornerRadius::same(3),
+                    crate::versions::compare::CHANGED,
+                );
                 p.galley(
                     at.center() - tag.size() / 2.0,
                     tag,
-                    crate::compare::CHANGED_INK,
+                    crate::versions::compare::CHANGED_INK,
                 );
                 right = at.left() - 4.0;
             }
@@ -832,7 +836,7 @@ impl MastikApp {
                     color::accent(),
                 );
             }
-            let (hue, ink, sign) = crate::compare::look(status);
+            let (hue, ink, sign) = crate::versions::compare::look(status);
             let tag = egui::Rect::from_min_size(
                 egui::pos2(rect.right() - 6.0 - 16.0, cy - 8.0),
                 egui::vec2(16.0, 16.0),

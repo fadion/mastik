@@ -293,7 +293,7 @@ pub enum Action {
     /// *Version history…*, the Document menu's first row.
     VersionHistory,
     /// *Compare with version…*: the version history card with its compare
-    /// buttons lit (`crate::compare`).
+    /// buttons lit (`crate::versions::compare`).
     CompareVersion,
     /// *Save named version…*: save, pin a version and ask for its name.
     SaveNamedVersion,

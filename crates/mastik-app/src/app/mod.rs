@@ -2046,9 +2046,9 @@ impl MastikApp {
 
     pub(crate) fn dispatch(&mut self, ctx: &egui::Context, action: Action) {
         // A compare is read-only; its bar reads Enter itself.
-        if self.session.compare.is_some() && !crate::compare::admits(&action) {
+        if self.session.compare.is_some() && !crate::versions::compare::admits(&action) {
             if !matches!(action, Action::Enter) {
-                self.session.info(crate::compare::READ_ONLY);
+                self.session.info(crate::versions::compare::READ_ONLY);
             }
             return;
         }
