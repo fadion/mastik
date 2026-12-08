@@ -25,8 +25,6 @@
 #![deny(rustdoc::broken_intra_doc_links, rustdoc::invalid_html_tags)]
 #![allow(rustdoc::private_intra_doc_links)]
 
-pub mod clip;
-pub mod clip_feed;
 pub mod code;
 pub mod context;
 pub mod contrast;
@@ -35,7 +33,7 @@ pub mod dtcg;
 pub mod dtcg_in;
 pub mod flow_map;
 mod foreign_out;
-mod h264;
+pub mod media;
 pub mod pdf;
 pub mod pdf_in;
 pub mod penpot;
@@ -49,9 +47,9 @@ mod stable_id;
 pub mod stand_in;
 pub mod svg;
 mod svg_motion;
-pub mod video;
 
 pub use code::motion_blocker;
+pub use media::{clip, clip_feed, video};
 pub use plan::{PlanOptions, PlannedFile, plan};
 pub use raster::{icon, jpeg, png, webp};
 pub use snapshot::{Snapshot, snapshot};

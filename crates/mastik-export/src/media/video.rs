@@ -456,7 +456,7 @@ fn fit(rgba: &[u8], from: (u32, u32), to: (u32, u32)) -> Vec<u8> {
 /// every frame is coded, and the encoder.
 enum Sink<W: Write> {
     Gif(Option<W>, Option<Gif<W>>),
-    Mp4(W, Option<Box<crate::h264::Writer>>),
+    Mp4(W, Option<Box<crate::media::h264::Writer>>),
 }
 
 /// A GIF being written: the encoder, and the frame not written yet with its
@@ -528,7 +528,8 @@ impl<W: Write + Seek> Sink<W> {
                         .skip_frames(false)
                         .bitrate(openh264::encoder::BitRate::from_bps(bitrate(size, fps)));
                     *mp4 = Some(Box::new(
-                        crate::h264::Writer::new(size, config).map_err(VideoError::Encode)?,
+                        crate::media::h264::Writer::new(size, config)
+                            .map_err(VideoError::Encode)?,
                     ));
                 }
                 let Some(m) = mp4.as_mut() else {

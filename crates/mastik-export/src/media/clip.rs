@@ -45,7 +45,7 @@ pub fn solid(size: (u32, u32), fps: u32, colours: &[[u8; 3]]) -> Option<Vec<u8>>
         .max_frame_rate(FrameRate::from_hz(fps as f32))
         .skip_frames(false)
         .bitrate(BitRate::from_bps(500_000));
-    let mut w = crate::h264::Writer::new(size, config).ok()?;
+    let mut w = crate::media::h264::Writer::new(size, config).ok()?;
     let (sw, sh) = w.size();
     for (i, [r, g, b]) in colours.iter().enumerate() {
         let rgba = [*r, *g, *b, 255].repeat((sw * sh) as usize);
@@ -308,7 +308,7 @@ impl Preset {
         let probe = index.probe();
         let fps = probe.fps.min(f64::from(self.max_fps)).max(1.0);
         let ticks_per_key = (self.key_interval * f64::from(index.timescale)).max(1.0);
-        let mut writer: Option<crate::h264::Writer> = None;
+        let mut writer: Option<crate::media::h264::Writer> = None;
         let mut last_key = None;
         let mut rgba = Vec::new();
         let mut done = 0;
@@ -328,7 +328,7 @@ impl Preset {
                 None => {
                     let target = fit_side(source, self.max_side);
                     writer.insert(
-                        crate::h264::Writer::new(target, self.encoder(target, fps))
+                        crate::media::h264::Writer::new(target, self.encoder(target, fps))
                             .map_err(ClipError::Decode)?,
                     )
                 }
@@ -1207,7 +1207,7 @@ pub(crate) mod tests {
             .max_frame_rate(FrameRate::from_hz(fps as f32))
             .skip_frames(false)
             .bitrate(BitRate::from_bps(1_000_000));
-        let mut w = crate::h264::Writer::new(size, config).unwrap();
+        let mut w = crate::media::h264::Writer::new(size, config).unwrap();
         let (sw, sh) = w.size();
         for i in 0..frames {
             let [r, g, b] = colour(i);
@@ -1238,7 +1238,7 @@ pub(crate) mod tests {
             .usage_type(UsageType::CameraVideoRealTime)
             .skip_frames(false)
             .bitrate(BitRate::from_bps(1_000_000));
-        let mut w = crate::h264::Writer::new(size, config).unwrap();
+        let mut w = crate::media::h264::Writer::new(size, config).unwrap();
         let (sw, sh) = w.size();
         for (i, &start) in starts.iter().enumerate() {
             let [r, g, b] = colour(i);
@@ -1619,7 +1619,7 @@ pub(crate) mod tests {
             .usage_type(UsageType::CameraVideoRealTime)
             .skip_frames(false)
             .bitrate(BitRate::from_bps(1_000_000));
-        let mut w = crate::h264::Writer::new(size, config).unwrap();
+        let mut w = crate::media::h264::Writer::new(size, config).unwrap();
         let (sw, sh) = w.size();
         let mut rgba = Vec::new();
         for _ in 0..sh {
