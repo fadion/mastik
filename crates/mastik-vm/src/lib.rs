@@ -14,6 +14,7 @@ use std::ops::Range;
 use mastik_core::{Document, NodeId, Resolved};
 use rustc_hash::FxHashMap;
 
+mod command;
 mod complete;
 mod defs;
 mod header;
@@ -28,6 +29,7 @@ mod vocab;
 #[cfg(test)]
 mod tests;
 
+pub use command::command_for;
 pub use complete::{Completion, Row, Section, complete, complete_script};
 pub use defs::{Tok, as_read, definitions, names_used, tokens};
 pub use header::{Header, Input, InputType, header};
@@ -37,7 +39,8 @@ pub use help::{
     Hover, Problem, Severity, SigParam, Signature, check, declaration_at, hover_at, signature_at,
     syntax_error,
 };
-pub use props::set_by;
+#[cfg(test)]
+use props::set_by;
 pub use run::{Budget, PLAY_BUDGET, READ_BUDGET, RUN_BUDGET, WORKER_BUDGET};
 pub(crate) use sugar::invisible;
 pub use sugar::{Line, LineKind, Marks, desugar, marks, quoted};

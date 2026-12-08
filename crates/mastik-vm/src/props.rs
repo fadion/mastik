@@ -647,7 +647,7 @@ pub(crate) fn agree(prop: &str, a: &Val, b: &Val) -> bool {
 /// has no one form (paints that differ inside a group, runs that differ), or the
 /// edit changed a text attribute no property names. A text style edit that
 /// changed only the colour answers empty: the colour a `.fill` write clears.
-pub fn set_by(
+pub(crate) fn set_by(
     doc: &Document,
     res: &Resolved,
     inverse: &Operation,

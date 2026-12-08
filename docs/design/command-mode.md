@@ -325,8 +325,10 @@ language covers.
   `.x += 5; .y -= 2`, opacity, name, visible and locked; paints as `.fill` (one plain paint) or
   `.fills`, `.strokes` likewise, `.effects`, `.blend`, `.layout_item`, a layout's `.gap`,
   `.padding` and `.direction` when nothing else in it changed (else the whole `.layout`), the
-  character properties that changed (`.font_size`…) and `.text_align` (`mastik_vm::set_by`, which
-  reads each value before and after from the inverse, so no copy of the document is made). A text
+  character properties that changed (`.font_size`…) and `.text_align`. The translation is the
+  VM's, `mastik_vm::command_for`, so the language's spelling has one home and every number is
+  written as the language writes it; it reads each value before and after from the inverse, so no
+  copy of the document is made. A text
   style change no property names is a hole unless a fill set on the same text explains it, since
   a `.fill` write clears the style's colour. The layers a step set must agree on each value. The
   person's step with anything else
