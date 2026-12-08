@@ -103,7 +103,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Run, String> {
 /// naming `--in` writes the document in place.
 pub(crate) fn run(run: &Run) -> Result<(Vec<String>, String), String> {
     let script = &run.script;
-    if crate::same_file(std::path::Path::new(&run.out), std::path::Path::new(script)) {
+    if crate::infra::fs::same_file(std::path::Path::new(&run.out), std::path::Path::new(script)) {
         return Err(format!(
             "refusing to write the document over {script}, the script it runs"
         ));

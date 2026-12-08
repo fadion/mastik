@@ -125,6 +125,7 @@ mod fonts;
 mod gradient;
 mod grid;
 mod import;
+mod infra;
 mod input;
 mod inspect_cli;
 mod instances;
@@ -208,6 +209,7 @@ mod vision;
 mod warp;
 mod width_handles;
 
+use infra::fs::same_file;
 use mastik_core::{ExportScale, ExportText};
 
 #[derive(Debug, PartialEq)]
@@ -759,12 +761,6 @@ fn parse_tokens_import(args: &[String], usage: &str) -> Result<Command, String> 
             files.len()
         )),
     }
-}
-
-/// Whether `out` is the existing file `input`, by canonical path: the check a
-/// command makes before its `-o` replaces one of the files it reads.
-pub(crate) fn same_file(out: &std::path::Path, input: &std::path::Path) -> bool {
-    std::fs::canonicalize(out).ok() == std::fs::canonicalize(input).ok() && out.exists()
 }
 
 /// `mastik tokens import`: the rows applied through an editor session, so they
