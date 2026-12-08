@@ -7122,160 +7122,9 @@ mod tests {
     /// widening the scan would self-match.
     #[test]
     fn only_the_layers_panel_commits_without_the_committer() {
-        let panels: [(&str, &str); 60] = [
-            ("annotation.rs", include_str!("../panels/annotation.rs")),
-            ("binding.rs", include_str!("../panels/binding.rs")),
-            ("chart.rs", include_str!("../panels/chart.rs")),
-            ("chart_glyph.rs", include_str!("../panels/chart_glyph.rs")),
-            (
-                "chart_picture.rs",
-                include_str!("../panels/chart_picture.rs"),
-            ),
-            (
-                "chart_picture/anatomy.rs",
-                include_str!("../panels/chart_picture/anatomy.rs"),
-            ),
-            ("clock.rs", include_str!("../panels/clock.rs")),
-            ("component.rs", include_str!("../panels/component.rs")),
-            ("credit.rs", include_str!("../panels/credit.rs")),
-            ("bind_others.rs", include_str!("../panels/bind_others.rs")),
-            ("dashboard.rs", include_str!("../panels/dashboard.rs")),
-            ("export.rs", include_str!("../panels/export.rs")),
-            ("history.rs", include_str!("../panels/history.rs")),
-            (
-                "image/adjustments.rs",
-                include_str!("../panels/image/adjustments.rs"),
-            ),
-            (
-                "image/balance.rs",
-                include_str!("../panels/image/balance.rs"),
-            ),
-            ("image/curves.rs", include_str!("../panels/image/curves.rs")),
-            ("image/mod.rs", include_str!("../panels/image/mod.rs")),
-            (
-                "image/retouch.rs",
-                include_str!("../panels/image/retouch.rs"),
-            ),
-            (
-                "image/settings.rs",
-                include_str!("../panels/image/settings.rs"),
-            ),
-            ("image/verbs.rs", include_str!("../panels/image/verbs.rs")),
-            ("import_files.rs", include_str!("../panels/import_files.rs")),
-            (
-                "inspector/align.rs",
-                include_str!("../panels/inspector/align.rs"),
-            ),
-            (
-                "inspector/mod.rs",
-                include_str!("../panels/inspector/mod.rs"),
-            ),
-            ("keys.rs", include_str!("../panels/keys.rs")),
-            (
-                "inspector/effect_tile.rs",
-                include_str!("../panels/inspector/effect_tile.rs"),
-            ),
-            (
-                "inspector/effects.rs",
-                include_str!("../panels/inspector/effects.rs"),
-            ),
-            (
-                "inspector/frame.rs",
-                include_str!("../panels/inspector/frame.rs"),
-            ),
-            (
-                "inspector/stroke.rs",
-                include_str!("../panels/inspector/stroke.rs"),
-            ),
-            (
-                "inspector/stroke_specimen.rs",
-                include_str!("../panels/inspector/stroke_specimen.rs"),
-            ),
-            ("layers.rs", include_str!("../panels/layers.rs")),
-            ("layout.rs", include_str!("../panels/layout.rs")),
-            ("list.rs", include_str!("../panels/list.rs")),
-            ("mode_rows.rs", include_str!("../panels/mode_rows.rs")),
-            ("motion_path.rs", include_str!("../panels/motion_path.rs")),
-            ("overrides.rs", include_str!("../panels/overrides.rs")),
-            ("layout/flow.rs", include_str!("../panels/layout/flow.rs")),
-            ("layout/grid.rs", include_str!("../panels/layout/grid.rs")),
-            (
-                "layout/grid/map.rs",
-                include_str!("../panels/layout/grid/map.rs"),
-            ),
-            ("paint/brush.rs", include_str!("../panels/paint/brush.rs")),
-            ("paint/door.rs", include_str!("../panels/paint/door.rs")),
-            ("paint/mod.rs", include_str!("../panels/paint/mod.rs")),
-            (
-                "paint/reorder.rs",
-                include_str!("../panels/paint/reorder.rs"),
-            ),
-            ("paint/slot.rs", include_str!("../panels/paint/slot.rs")),
-            ("picker.rs", include_str!("../panels/picker.rs")),
-            ("picker_mesh.rs", include_str!("../panels/picker_mesh.rs")),
-            (
-                "picker_pattern.rs",
-                include_str!("../panels/picker_pattern.rs"),
-            ),
-            (
-                "proto_picture.rs",
-                include_str!("../panels/proto_picture.rs"),
-            ),
-            ("prototype.rs", include_str!("../panels/prototype.rs")),
-            ("push.rs", include_str!("../panels/push.rs")),
-            ("styles.rs", include_str!("../panels/styles.rs")),
-            ("typography.rs", include_str!("../panels/typography.rs")),
-            (
-                "variables/mod.rs",
-                include_str!("../panels/variables/mod.rs"),
-            ),
-            (
-                "variables/acts.rs",
-                include_str!("../panels/variables/acts.rs"),
-            ),
-            (
-                "variables/cells.rs",
-                include_str!("../panels/variables/cells.rs"),
-            ),
-            (
-                "variables/popovers.rs",
-                include_str!("../panels/variables/popovers.rs"),
-            ),
-            (
-                "variables/styles_tab.rs",
-                include_str!("../panels/variables/styles_tab.rs"),
-            ),
-            (
-                "variables/table.rs",
-                include_str!("../panels/variables/table.rs"),
-            ),
-            (
-                "variables/words.rs",
-                include_str!("../panels/variables/words.rs"),
-            ),
-            ("variants.rs", include_str!("../panels/variants.rs")),
-            (
-                "typography/specimen.rs",
-                include_str!("../panels/typography/specimen.rs"),
-            ),
-        ];
-        let committing: Vec<&str> = panels
-            .iter()
-            .filter(|(_, src)| {
-                src.contains("self.session.commit(") || src.contains("self.session.try_commit(")
-            })
-            .map(|(name, _)| *name)
-            .collect();
-        assert_eq!(
-            committing,
-            vec!["layers.rs"],
-            "a panel commits around `commit_edit`; name it in that function's doc, \
-             in `architecture.md` and in §15 D128, or route it through"
-        );
-
-        // The array is hand-written (`include_str!` takes no glob): check it against the
-        // directory; `mod.rs` is the one name subtracted.
-        fn listed_under(dir: &std::path::Path, prefix: &str, out: &mut Vec<String>) {
+        // Every source file under `panels/` but its own `mod.rs`, read from disk so a
+        // file a split adds is scanned without a list to keep.
+        fn panel_files(dir: &std::path::Path, prefix: &str, out: &mut Vec<(String, String)>) {
             for e in std::fs::read_dir(dir)
                 .expect("a panels directory")
                 .flatten()
@@ -7283,22 +7132,29 @@ mod tests {
                 let name = e.file_name().to_string_lossy().into_owned();
                 let path = format!("{prefix}{name}");
                 if e.path().is_dir() {
-                    listed_under(&e.path(), &format!("{path}/"), out);
+                    panel_files(&e.path(), &format!("{path}/"), out);
                 } else if path.ends_with(".rs") && path != "mod.rs" {
-                    out.push(path);
+                    let src = std::fs::read_to_string(e.path()).expect("a readable panel");
+                    out.push((path, src));
                 }
             }
         }
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/panels");
-        let mut on_disk: Vec<String> = Vec::new();
-        listed_under(&dir, "", &mut on_disk);
-        on_disk.sort();
-        let mut listed: Vec<String> = panels.iter().map(|(n, _)| (*n).to_owned()).collect();
-        listed.sort();
+        let mut panels = Vec::new();
+        panel_files(&dir, "", &mut panels);
+        assert!(panels.len() > 50, "the scan found the panels");
+        let committing: Vec<&str> = panels
+            .iter()
+            .filter(|(_, src)| {
+                src.contains("self.session.commit(") || src.contains("self.session.try_commit(")
+            })
+            .map(|(name, _)| name.as_str())
+            .collect();
         assert_eq!(
-            listed, on_disk,
-            "a panel joined the directory and not this scan, so it is not being \
-             checked at all"
+            committing,
+            vec!["layers.rs"],
+            "a panel commits around `commit_edit`; name it in that function's doc, \
+             in `architecture.md` and in §15 D128, or route it through"
         );
     }
 }
