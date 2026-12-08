@@ -1,0 +1,264 @@
+//! Which files back a family — system, web and subset faces — and how one
+//! face's bytes are read, fetched and decoded.
+
+use super::*;
+
+// ---------------------------------------------------------------------------
+// Face lists
+// ---------------------------------------------------------------------------
+
+/// The system files backing `family`, the regular upright first.
+///
+/// Non-file sources are skipped: `load_system_fonts` only ever produces file
+/// sources, and a worker thread reads bytes by path rather than borrowing the
+/// database.
+pub(super) fn system_faces(db: &fontdb::Database, family: &str, want: Want) -> Vec<FaceSpec> {
+    let mut faces: Vec<(bool, PathBuf)> = Vec::new();
+    let mut seen = HashSet::new();
+    for face in db.faces() {
+        if !face.families.iter().any(|(n, _)| n == family) {
+            continue;
+        }
+        let fontdb::Source::File(path) = &face.source else {
+            continue;
+        };
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let regular = face.weight.0 == 400 && face.style == fontdb::Style::Normal;
+        faces.push((regular, path.clone()));
+    }
+    // The regular upright leads: it is what a preview draws and what the
+    // document shapes with while the rest are still arriving.
+    faces.sort_by_key(|(regular, _)| !*regular);
+    if want == Want::Preview {
+        faces.truncate(1);
+    }
+    faces.truncate(MAX_FACES);
+    faces
+        .into_iter()
+        .map(|(_, path)| FaceSpec {
+            key: path.display().to_string(),
+            source: FaceSource::File(path),
+            variable: false,
+            alias: false,
+        })
+        .collect()
+}
+
+/// The Fontsource files backing `entry`, the primary face first.
+pub(super) fn web_faces(entry: &CatalogEntry, dir: &Path, want: Want) -> Vec<FaceSpec> {
+    // A variable file is one download for every weight, and the axis rows and
+    // variant list are read from its own `fvar` (§9.2 Font tab). Two files at most.
+    // Registered under the catalog's name, which is what documents and the picker
+    // say: a file can name itself otherwise (Nunito Sans's is "Nunito Sans 12pt").
+    files_of(entry, &entry.subset, true, dir, want)
+}
+
+/// The files of one of `entry`'s other subsets, registered under its alias.
+///
+/// A CJK subset is a few megabytes a file and has no variable file, so it is the
+/// regular and the bold alone; any other comes as the family's default does.
+pub(super) fn subset_faces(entry: &CatalogEntry, subset: Subset, dir: &Path) -> Vec<FaceSpec> {
+    if !subset.is_heavy() {
+        return files_of(entry, subset.name(), true, dir, Want::Full);
+    }
+    let mut weights: Vec<u16> = [400, 700]
+        .into_iter()
+        .map(|w| nearest(&entry.weights, w))
+        .collect();
+    weights.dedup();
+    weights
+        .into_iter()
+        .map(|w| static_face(entry, subset.name(), w, "normal", true, dir))
+        .collect()
+}
+
+/// The files of `entry`'s `subset`, the primary face first.
+fn files_of(
+    entry: &CatalogEntry,
+    subset: &str,
+    alias: bool,
+    dir: &Path,
+    want: Want,
+) -> Vec<FaceSpec> {
+    if let Some(cut) = &entry.cut {
+        let mut out = vec![vf_face(entry, subset, cut, "normal", alias, dir)];
+        if want == Want::Full && entry.vf_italic {
+            out.push(vf_face(entry, subset, cut, "italic", alias, dir));
+        }
+        return out;
+    }
+
+    let mut weights = entry.weights.clone();
+    weights.sort_unstable();
+    let styles: Vec<&str> = ["normal", "italic"]
+        .into_iter()
+        .filter(|s| entry.styles.iter().any(|x| x == s))
+        .collect();
+    let styles = if styles.is_empty() {
+        vec!["normal"]
+    } else {
+        styles
+    };
+    let primary_weight = nearest(&weights, 400);
+    let primary_style = if styles.contains(&"normal") {
+        "normal"
+    } else {
+        styles[0]
+    };
+
+    let face = |weight, style| static_face(entry, subset, weight, style, alias, dir);
+    let mut out = vec![face(primary_weight, primary_style)];
+    if want == Want::Preview {
+        return out;
+    }
+    for weight in &weights {
+        for style in &styles {
+            if (*weight, *style) != (primary_weight, primary_style) {
+                out.push(face(*weight, style));
+            }
+        }
+    }
+    out.truncate(MAX_FACES);
+    out
+}
+
+fn vf_face(
+    entry: &CatalogEntry,
+    subset: &str,
+    cut: &str,
+    style: &str,
+    alias: bool,
+    dir: &Path,
+) -> FaceSpec {
+    // `.ttf`, not `.woff2`: the cache holds the decoded bytes so the decompress
+    // happens once ever, not once per launch.
+    let key = format!("{}-{}-{}-{}.vf.ttf", entry.id, subset, cut, style);
+    FaceSpec {
+        source: FaceSource::Web {
+            url: format!(
+                "{FONTSOURCE_CDN}/{}:vf@latest/{}-{}-{}.woff2",
+                entry.id, subset, cut, style
+            ),
+            cache: dir.join(&key),
+        },
+        key,
+        variable: true,
+        alias,
+    }
+}
+
+fn static_face(
+    entry: &CatalogEntry,
+    subset: &str,
+    weight: u16,
+    style: &str,
+    alias: bool,
+    dir: &Path,
+) -> FaceSpec {
+    let key = format!("{}-{}-{}-{}.ttf", entry.id, subset, weight, style);
+    FaceSpec {
+        source: FaceSource::Web {
+            url: format!(
+                "{FONTSOURCE_CDN}/{}@latest/{}-{}-{}.ttf",
+                entry.id, subset, weight, style
+            ),
+            cache: dir.join(&key),
+        },
+        key,
+        variable: false,
+        alias,
+    }
+}
+
+/// The offered weight closest to `target`, or `target` itself for a family that
+/// lists none.
+pub(super) fn nearest(weights: &[u16], target: u16) -> u16 {
+    weights
+        .iter()
+        .copied()
+        .min_by_key(|w| w.abs_diff(target))
+        .unwrap_or(target)
+}
+
+// ---------------------------------------------------------------------------
+// I/O
+// ---------------------------------------------------------------------------
+
+/// [`load_face`] with an unwind guard, which is what a worker actually calls
+/// (§15 D450).
+///
+/// A decoder panic would otherwise leave the worker's loop: the thread is lost
+/// and the job's `FontMsg::Failed` is never sent, so the family reads as loading
+/// for ever. A caught unwind is exactly an `Err`, and the guard sits at the seam
+/// every call goes through (§15 D239), covering `fontdb`, `std::fs::read` and the
+/// next decoder. Inert under `panic = "abort"`, which is a build failure (§15 D445).
+///
+/// An unwind is [`FaceFailure::Decode`], not `Fetch`: the bytes are in hand by the
+/// time a decoder panics, and `Decode` keeps the static-cut fallback reachable.
+pub(super) fn load_one_face(agent: &ureq::Agent, spec: &FaceSpec) -> Result<Vec<u8>, FaceFailure> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| load_face(agent, spec)))
+        .unwrap_or(Err(FaceFailure::Decode))
+}
+
+/// Read one face's bytes: from the disk cache or the local file if it is there,
+/// from the CDN if it is not. Decodes woff2 and caches the result decoded.
+pub(super) fn load_face(agent: &ureq::Agent, spec: &FaceSpec) -> Result<Vec<u8>, FaceFailure> {
+    match &spec.source {
+        // A local file that will not open is `Fetch`; one that opens and is not
+        // sfnt is `Decode`, as the web arm reaches through `sfnt_from`.
+        FaceSource::File(path) => match std::fs::read(path) {
+            Err(_) => Err(FaceFailure::Fetch),
+            Ok(b) if is_sfnt(&b) => Ok(b),
+            Ok(_) => Err(FaceFailure::Decode),
+        },
+        FaceSource::Web { url, cache } => {
+            if let Ok(bytes) = std::fs::read(cache)
+                && is_sfnt(&bytes)
+            {
+                touch(cache);
+                return Ok(bytes);
+            }
+            let raw = download(agent, url).ok_or(FaceFailure::Fetch)?;
+            let bytes = sfnt_from(raw).ok_or(FaceFailure::Decode)?;
+            let _ = std::fs::write(cache, &bytes);
+            Ok(bytes)
+        }
+    }
+}
+
+/// Downloaded bytes as sfnt — decompressing woff2 — or `None` if they are not a
+/// font this app can read (§15 D450).
+///
+/// The woff2 decoder panics on malformed input (a 53-byte file declaring an
+/// oversized table suffices; the dependency's header check is a `TODO`), and
+/// `.ok()` turns an `Err` into `None` but cannot see an unwind. Extracted from
+/// `load_face` so the guard sits where the panic is and a test can drive it.
+///
+/// [`load_one_face`] guards the whole job as well, and that is not redundant:
+/// this is the decoder known to panic, that one covers everything else.
+pub(super) fn sfnt_from(raw: Vec<u8>) -> Option<Vec<u8>> {
+    let bytes = if woff2::decode::is_woff2(&raw) {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            woff2::convert_woff2_to_ttf(&mut &raw[..]).ok()
+        }))
+        .ok()
+        .flatten()?
+    } else {
+        raw
+    };
+    is_sfnt(&bytes).then_some(bytes)
+}
+
+/// Cheap sanity check that bytes begin with a known sfnt signature, so a stray
+/// error page never reaches the shaper.
+pub(super) fn is_sfnt(bytes: &[u8]) -> bool {
+    matches!(
+        bytes.get(0..4),
+        Some(&[0x00, 0x01, 0x00, 0x00]) // TrueType
+            | Some(b"OTTO")             // CFF/OpenType
+            | Some(b"true")
+            | Some(b"ttcf") // collection
+    )
+}
