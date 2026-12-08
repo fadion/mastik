@@ -4,13 +4,13 @@
 //! holds at the times asked for. An agent has no player, so this read is how
 //! it checks the motion it wrote (`docs/design/mcp.md`, *Motion*).
 
-use mastik_core::keying;
-use mastik_core::motion::eval::sample;
-use mastik_core::motion::{
+use crate::keying;
+use crate::motion::eval::sample;
+use crate::motion::{
     Direction, Drive, Ease, InstanceClock, Jump, Property, Repeat, Start, Timeline, Track, Value,
 };
-use mastik_core::prototype::Easing;
-use mastik_core::{Document, NodeId, Resolved};
+use crate::prototype::Easing;
+use crate::{Document, NodeId, Resolved};
 use serde_json::{Value as Json, json};
 
 /// The most times one read samples.
@@ -42,8 +42,8 @@ pub fn read(
         .collect();
     let moving: Vec<NodeId> = groups.iter().map(|(o, _)| *o).collect();
     let roots: Vec<(NodeId, NodeId)> = all_nodes(doc)
-        .filter(|&id| mastik_core::component::instance_root(doc, id) == Some(id))
-        .filter_map(|id| Some((id, mastik_core::component::main_of(doc, id)?)))
+        .filter(|&id| crate::component::instance_root(doc, id) == Some(id))
+        .filter_map(|id| Some((id, crate::component::main_of(doc, id)?)))
         .collect();
     let instances: Vec<Json> = roots
         .iter()
@@ -58,7 +58,7 @@ pub fn read(
     // once an instance switches to it, so only a plain main is named.
     for &main in &moving {
         let plain = doc.get(main).is_some_and(|n| n.component())
-            && mastik_core::variant::set_of(doc, main).is_none();
+            && crate::variant::set_of(doc, main).is_none();
         if plain && !roots.iter().any(|&(_, m)| m == main) {
             notes.push(format!(
                 "“{}” moves, but a main's timeline plays only through its instances, and it has none",
@@ -86,16 +86,16 @@ fn scope_of(doc: &Document, id: NodeId) -> Result<NodeId, String> {
     if keying::is_owner(doc, id) {
         return Ok(id);
     }
-    if mastik_core::component::instance_root(doc, id) == Some(id)
-        && let Some(main) = mastik_core::component::main_of(doc, id)
+    if crate::component::instance_root(doc, id) == Some(id)
+        && let Some(main) = crate::component::main_of(doc, id)
     {
         return Ok(main);
     }
     // The inside of an instance plays its main's, its own keys included.
     keying::owner(doc, id)
         .or_else(|| {
-            let root = mastik_core::component::instance_root(doc, id)?;
-            mastik_core::component::main_of(doc, root)
+            let root = crate::component::instance_root(doc, id)?;
+            crate::component::main_of(doc, root)
         })
         .ok_or_else(|| {
             format!("`{wire}` is on no timeline: a timeline belongs to a top-level frame or a main")
@@ -104,7 +104,7 @@ fn scope_of(doc: &Document, id: NodeId) -> Result<NodeId, String> {
 
 fn all_nodes(doc: &Document) -> impl Iterator<Item = NodeId> + '_ {
     doc.page_ids()
-        .flat_map(|page| mastik_core::subtree_nodes(doc, &[page]))
+        .flat_map(|page| crate::subtree_nodes(doc, &[page]))
 }
 
 /// Each owner with settings of its own or a layer keyed on it, in document
@@ -193,11 +193,11 @@ fn clipped(
         .get(layer)?
         .parent()
         .and_then(|p| res.world_transform(p))
-        .map_or(mastik_core::kurbo::Affine::IDENTITY, |t| {
-            t.with_translation(mastik_core::kurbo::Vec2::ZERO)
+        .map_or(crate::kurbo::Affine::IDENTITY, |t| {
+            t.with_translation(crate::kurbo::Vec2::ZERO)
         });
     let corners = [(x_lo, y_lo), (x_lo, y_hi), (x_hi, y_lo), (x_hi, y_hi)]
-        .map(|(x, y)| linear * mastik_core::kurbo::Point::new(x, y));
+        .map(|(x, y)| linear * crate::kurbo::Point::new(x, y));
     let (dx_lo, dx_hi, dy_lo, dy_hi) = corners
         .iter()
         .fold((0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64), |(a, b, c, d), p| {
@@ -232,7 +232,7 @@ fn owner_json(
 ) -> Json {
     let own = doc.get(owner).and_then(|n| n.timeline().copied());
     let timeline = own.unwrap_or_default();
-    let set = mastik_core::variant::set_of(doc, owner);
+    let set = crate::variant::set_of(doc, owner);
     let kind = match (set, doc.get(owner).is_some_and(|n| n.component())) {
         (Some(_), _) => "variant",
         (None, true) => "component",
@@ -291,7 +291,7 @@ fn owner_json(
                         .map(|(row, n, tracks)| {
                             // A list row plays late by its stagger, as the
                             // player poses it.
-                            let stagger = |x| mastik_core::list::stagger_of(doc, x);
+                            let stagger = |x| crate::list::stagger_of(doc, x);
                             let late = stagger(owner)
                                 + match row["by_parent"] == true {
                                     true => stagger(n.id()),
@@ -332,7 +332,7 @@ fn owner_json(
 /// the timeline itself. Over time, a layer `late` ms behind (a list row's
 /// stagger) stands that much earlier; a scroll carries no stagger.
 fn on_timeline(timeline: &Timeline, ms: u32, late: f64) -> f64 {
-    use mastik_core::motion::eval::{At, timeline_at};
+    use crate::motion::eval::{At, timeline_at};
     let ms = f64::from(ms);
     if !timeline.drive.is_time() {
         return ms;
@@ -348,7 +348,7 @@ fn on_timeline(timeline: &Timeline, ms: u32, late: f64) -> f64 {
 /// the player leaves them; a track with none left shows `n`'s design, or, for
 /// a property no field stores (a path's distance), the whole track at the
 /// design time, where the player leaves the layer.
-fn sampled(n: &mastik_core::Node, track: &Track, timeline: &Timeline, ms: f64) -> Value {
+fn sampled(n: &crate::Node, track: &Track, timeline: &Timeline, ms: f64) -> Value {
     let length_ms = timeline.length_ms;
     let whole = track;
     let cut;
@@ -444,7 +444,7 @@ fn ease_words(ease: &Ease) -> String {
                 number(d)
             ),
         },
-        Ease::Spring { .. } => match mastik_core::motion::eval::settle_ms(ease) {
+        Ease::Spring { .. } => match crate::motion::eval::settle_ms(ease) {
             Some(ms) => format!("a spring that settles in {} ms", ms.round()),
             None => "a spring".into(),
         },
@@ -587,7 +587,7 @@ fn instance_json(
         }
     } else if clock.repeat == Repeat::Hold {
         // The frame the evaluator shows, through the speed and the length.
-        use mastik_core::motion::eval::{At, timeline_at};
+        use crate::motion::eval::{At, timeline_at};
         parts.push(
             match timeline_at(&clock, f64::from(timeline.length_ms), 0.0) {
                 At::Ms(t) => format!("held at {} ms", number(t)),
@@ -604,7 +604,7 @@ fn instance_json(
             d if d > 0 => parts.push(format!("{d} ms late")),
             d => parts.push(format!("starting {} ms in", -d)),
         }
-        let late = mastik_core::list::stagger_of(doc, id);
+        let late = crate::list::stagger_of(doc, id);
         if late > 0.0 {
             parts.push(format!(
                 "{} ms late, by its place in the list",
@@ -651,9 +651,9 @@ fn instance_json(
             .collect::<Vec<_>>()
     );
     if !at.is_empty() {
-        use mastik_core::motion::eval::{At, timeline_at};
+        use crate::motion::eval::{At, timeline_at};
         let length = f64::from(timeline.length_ms);
-        let late = mastik_core::list::stagger_of(doc, id);
+        let late = crate::list::stagger_of(doc, id);
         out["at"] = json!(
             at.iter()
                 .map(|&ms| {
@@ -700,7 +700,7 @@ fn instance_json(
 /// that copy's clock and is listed under it; of the nested copy root, only
 /// the tracks it takes from `root`'s timeline (`by_parent`) are listed here.
 fn overridden(doc: &Document, root: NodeId) -> Vec<(NodeId, Vec<&Track>)> {
-    use mastik_core::component::instance_root;
+    use crate::component::instance_root;
     let main_side = |id: NodeId| -> Vec<&Track> {
         doc.get(id)
             .map(|n| {
@@ -713,12 +713,12 @@ fn overridden(doc: &Document, root: NodeId) -> Vec<(NodeId, Vec<&Track>)> {
             .unwrap_or_default()
     };
     let mut out = Vec::new();
-    for id in mastik_core::reset::scope_nodes(doc, root) {
+    for id in crate::reset::scope_nodes(doc, root) {
         let Some(n) = doc.get(id) else { continue };
         let tracks = match id == root {
             true => {
                 let mine = main_side(root);
-                let source = mastik_core::reset::source_of(doc, root).map(main_side);
+                let source = crate::reset::source_of(doc, root).map(main_side);
                 if source.unwrap_or_default() == mine {
                     continue;
                 }
@@ -733,9 +733,9 @@ fn overridden(doc: &Document, root: NodeId) -> Vec<(NodeId, Vec<&Track>)> {
                 if owner != Some(root) {
                     continue;
                 }
-                let own = mastik_core::reset::overrides(doc, id)
+                let own = crate::reset::overrides(doc, id)
                     .iter()
-                    .any(|o| matches!(o.reset, mastik_core::Operation::SetTracks { .. }));
+                    .any(|o| matches!(o.reset, crate::Operation::SetTracks { .. }));
                 if !own {
                     continue;
                 }

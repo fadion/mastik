@@ -9,7 +9,7 @@ the player and code export play the same numbers and code export never needs a s
 every-door pass); the app's `motion/`,
 `panels/keys.rs` and `panels/clock.rs` (the editor). An agent writes motion through the MCP
 verbs `set_timeline`, `set_track` and `set_instance_motion` (core `verbs/motion.rs`) and reads
-it back in words through `get_motion` (`mastik_export::timelines`; `mcp.md`, *Motion*).
+it back in words through `get_motion` (`mastik_core::motion::read`; `mcp.md`, *Motion*).
 
 ## Model
 

@@ -2,12 +2,12 @@
 //! sampled as the player plays it.
 
 use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
+use mastik_core::motion::read as timelines;
 use mastik_core::motion::{Drive, Ease, Key, Property, Repeat, Timeline, Track, Value};
 use mastik_core::prototype::Easing;
 use mastik_core::{
     Document, IdSource, NodeId, NodeKind, Operation, Resolved, Transaction, keyed_by_position,
 };
-use mastik_export::timelines;
 
 fn frame(id: NodeId, parent: NodeId, w: f64, at: (f64, f64), name: &str) -> Operation {
     Operation::CreateNode {
