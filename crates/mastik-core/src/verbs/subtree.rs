@@ -261,10 +261,7 @@ pub(super) fn tree_ops(
             return Err(a.invalid("tree", why));
         }
         // As `build::set_blend_all` lands it, for a layer it cannot see yet.
-        let blend = match blend_of(word) {
-            m if m.allowed_on(&kind) => m,
-            _ => BlendMode::Normal,
-        };
+        let blend = blend_of(word).landing_on(&kind);
         ops.push(Operation::SetBlend { id, blend });
     }
     if let Some(clip) = tree.clip {

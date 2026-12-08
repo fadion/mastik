@@ -1386,11 +1386,7 @@ pub fn set_blend_all(doc: &Document, ids: &[NodeId], blend: crate::BlendMode) ->
             .into_iter()
             .filter_map(|id| {
                 let node = doc.get(id)?;
-                let blend = if blend.allowed_on(node.kind()) {
-                    blend
-                } else {
-                    crate::BlendMode::Normal
-                };
+                let blend = blend.landing_on(node.kind());
                 (node.blend() != blend).then_some(Operation::SetBlend { id, blend })
             })
             .collect(),

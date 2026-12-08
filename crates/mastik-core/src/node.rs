@@ -848,6 +848,16 @@ impl BlendMode {
         self != BlendMode::PassThrough || Self::passes_through(kind)
     }
 
+    /// The mode a write of this one lands as on a layer of `kind`: itself where
+    /// allowed, else Normal — Pass through on a leaf, the same picture.
+    pub fn landing_on(self, kind: &NodeKind) -> BlendMode {
+        if self.allowed_on(kind) {
+            self
+        } else {
+            BlendMode::Normal
+        }
+    }
+
     /// Whether a layer of `kind` in this mode is drawn alone and then
     /// composited: a frame or group set to anything but Pass through, or any
     /// layer whose mode is not Normal. Opacity, a clip and a mask isolate too;
