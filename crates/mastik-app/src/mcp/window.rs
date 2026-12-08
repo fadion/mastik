@@ -303,7 +303,7 @@ impl Desk for MastikApp {
                 let pack = match self.kit_shelf.load(&k.id) {
                     Some(Load::Ready(Some(p))) => {
                         let version = self.kit_shelf.read_version(&k.id).unwrap_or(k.version);
-                        Pack::Ready(std::sync::Arc::new(crate::assets::panel::KitPack::new(
+                        Pack::Ready(std::sync::Arc::new(crate::assets::search::KitPack::new(
                             k.clone(),
                             version,
                             p.clone(),

@@ -9,6 +9,8 @@
 
 pub(crate) mod panel;
 pub(crate) mod photos;
+pub(crate) mod place;
+pub(crate) mod search;
 pub(crate) mod sets;
 
 use crate::kits::index::Pixels;

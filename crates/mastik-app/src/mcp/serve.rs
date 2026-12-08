@@ -12,7 +12,7 @@ use super::assets::{Desk, Pack};
 use super::endpoint::{self, Host};
 use super::system_fonts::SystemFonts;
 use super::{Documents, Engine};
-use crate::assets::panel::KitPack;
+use crate::assets::search::KitPack;
 use crate::library::state::Library;
 use crate::session::EditorSession;
 use mastik_mcp::queue::{self, Request};

@@ -2602,7 +2602,7 @@ fn sweep_on(theme: Theme) {
     {
         let id = app.session.selection.ids()[0];
         let spec = crate::assets::sets::SetSpec::by_key("font-awesome").unwrap();
-        let icon = crate::assets::panel::icon_credit(spec, "2026-11-08");
+        let icon = crate::assets::place::icon_credit(spec, "2026-11-08");
         let photo = mastik_core::Credit {
             kind: mastik_core::CreditKind::Photo,
             text: "Photo by Ana Ruiz on Unsplash".into(),

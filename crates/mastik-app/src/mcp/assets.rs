@@ -9,14 +9,15 @@
 
 use super::writes::commit_named;
 use super::{Answer, Documents};
-use crate::assets::panel::{self, Hit, KitPack};
 use crate::assets::photos::{Orientation, PhotoError, PhotoSize, SERVICES, ServiceSpec};
+use crate::assets::place::{self, NotFilled};
+use crate::assets::search::{self, Hit, KitPack};
 use crate::assets::sets::{self, IconSet, SETS, SetSpec};
 use crate::assets::{Assets, Poll, SetState};
 use crate::kits::index::KitEntry;
 use crate::theme::icon;
 use mastik_core::kurbo::{Affine, Point, Size};
-use mastik_core::{NodeId, NodeKind, Operation, Transaction};
+use mastik_core::{NodeId, NodeKind, Operation};
 use mastik_mcp::queue::Call;
 use mastik_mcp::wire::Content;
 use serde_json::{Value, json};
@@ -250,7 +251,7 @@ fn icons(
     let results: Vec<Value> = queries
         .iter()
         .map(|q| {
-            let hits = panel::find_icons(q, &ready, &kits, variant);
+            let hits = search::find_icons(q, &ready, &kits, variant);
             json!({
                 "query": q,
                 "found": hits.len(),
@@ -420,7 +421,7 @@ fn photos(
         return Ok(Step::Wait);
     }
     let size = PhotoSize::from_key(&desk.prefs().photo_size);
-    let today = panel::today();
+    let today = place::today();
     let mut contents = Vec::new();
     let mut spent = 0;
     let mut cut = false;
@@ -518,7 +519,7 @@ fn targets(docs: &mut impl Documents, path: &Path, args: &Value) -> Result<(), S
     let s = docs.session(path).ok_or("the document closed")?;
     refuse_vault(s, args)?;
     match super::nodes(args, "fill")? {
-        Some(ids) => match ids.iter().find(|id| !panel::fillable(&s.doc, **id)) {
+        Some(ids) => match ids.iter().find(|id| !place::fillable(&s.doc, **id)) {
             Some(id) => Err(format!(
                 "`{}` cannot take a photo: a photo fills an unlocked shape or frame, not text, a line, a spiral, an arc or a part of an icon",
                 id.to_wire()
@@ -658,7 +659,7 @@ fn unlabelled(args: &Value) -> (Value, bool) {
 /// is drawn black here and bound on landing ([`icon_variable`]).
 fn icon_ink(args: &Value) -> Result<&str, String> {
     let Some(v) = args.get("colour") else {
-        return Ok(panel::ICON_INK);
+        return Ok(place::ICON_INK);
     };
     let text = v
         .as_str()
@@ -668,7 +669,7 @@ fn icon_ink(args: &Value) -> Result<&str, String> {
         Some(_) => Err(format!(
             "`colour`: `{text}` is not a colour; write \"#rrggbb\""
         )),
-        None => Ok(panel::ICON_INK),
+        None => Ok(place::ICON_INK),
     }
 }
 
@@ -752,7 +753,7 @@ pub(crate) fn hold(
                 Poll::Ready(read) => read?,
             };
             desk.adopt(&image.id, pixels);
-            let credit = photo.credit(&panel::today());
+            let credit = photo.credit(&place::today());
             Ok(Holding::Ready(Box::new(Held::Photo {
                 image: Box::new(image),
                 credit,
@@ -889,7 +890,7 @@ fn icon_drawing(
     Ok(Holding::Ready(Box::new(Held::Icon {
         name: icon.name.clone(),
         svg: icon.svg(size, ink),
-        credit: panel::icon_credit(spec, &panel::today()),
+        credit: place::icon_credit(spec, &place::today()),
     })))
 }
 
@@ -1025,23 +1026,23 @@ fn fill_photo(
     image: &crate::app::LoadedImage,
     credit: &mastik_core::Credit,
 ) -> Result<Value, String> {
-    let mut advanced = s.doc.clone();
-    let mut ops = Vec::new();
-    for id in ids {
-        if !panel::fillable(&advanced, *id) {
-            return Err(format!("`{}` can no longer take a photo", id.to_wire()));
+    let (tx, outcomes) =
+        place::fill_photos_tx(&s.doc, ids.iter().map(|id| (*id, image, credit.clone())));
+    // Every layer or none: the first left out refuses the whole fill.
+    for (id, outcome) in ids.iter().zip(outcomes) {
+        match outcome {
+            Ok(()) => {}
+            Err(NotFilled::NotFillable) => {
+                return Err(format!("`{}` can no longer take a photo", id.to_wire()));
+            }
+            Err(NotFilled::NoFill) => {
+                return Err(format!("`{}` cannot take a photo", id.to_wire()));
+            }
+            Err(NotFilled::Refused(e)) => return Err(format!("Refused: {e}")),
         }
-        let mut tx = panel::fill_tx(&advanced, *id, image)
-            .ok_or_else(|| format!("`{}` cannot take a photo", id.to_wire()))?;
-        tx.0.push(Operation::SetCredit {
-            id: *id,
-            credit: Some(Box::new(credit.clone())),
-        });
-        advanced.apply(&tx).map_err(|e| format!("Refused: {e}"))?;
-        ops.extend(tx.0);
     }
     s.name_mcp_step_as(client, "place_asset", "Fill with photo", icon::PAINT_BUCKET);
-    commit_named(s, Transaction(ops))?;
+    commit_named(s, tx)?;
     Ok(json!({
         "filled": ids.iter().map(|id| id.to_wire()).collect::<Vec<_>>(),
         "credit": credit.text,

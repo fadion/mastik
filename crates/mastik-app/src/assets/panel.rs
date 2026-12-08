@@ -14,13 +14,15 @@
 //! (`MastikApp::ask_icon_place`).
 
 use super::photos::{Orientation, Page, Photo, PhotoError, PhotoSize, SERVICES, ServiceSpec};
+use super::place::{ICON_INK, fill_photos_tx, fillable, icon_credit, today};
+use super::search::{Hit, KitPack, find_icons};
 use super::sets::{self, IconSet, SETS, SetSpec};
 use super::{PhotoIntent, SetState};
 use crate::app::MastikApp;
 use crate::theme::{self, color, icon};
 use crate::ui;
 use mastik_core::kurbo::Point;
-use mastik_core::{NodeId, NodeKind, Operation, Transaction};
+use mastik_core::{NodeId, Operation};
 use std::sync::Arc;
 
 /// The panel: the insert picker's width, padding and height.
@@ -57,48 +59,6 @@ const TYPE_PAUSE: f64 = 0.4;
 const SEARCH_ID: &str = "assets-search";
 /// The air above an empty state.
 const EMPTY_AIR: f32 = ui::EMPTY_AIR;
-/// What an icon's `currentColor` becomes: the ink a new text layer draws in,
-/// which has no fill of its own and reads as black.
-pub(crate) const ICON_INK: &str = "#000000";
-
-/// One icon of the results: a remote set's, by where it sits there, or a kit's
-/// published main (a set's by its default variant, as `kit::insert` places it).
-#[derive(Clone)]
-pub(crate) enum Hit {
-    Set {
-        spec: &'static SetSpec,
-        set: Arc<IconSet>,
-        index: usize,
-    },
-    Kit {
-        pack: Arc<KitPack>,
-        top: NodeId,
-    },
-}
-
-impl Hit {
-    fn key(&self) -> String {
-        match self {
-            Hit::Set { spec, set, index } => {
-                let i = &set.icons[*index];
-                format!("{}/{}/{}", spec.key, i.name, i.variant)
-            }
-            Hit::Kit { pack, top } => {
-                format!("{}/{}", sets::pack_key(&pack.entry.id), top.to_wire())
-            }
-        }
-    }
-
-    /// The name the tile's card and the status line show.
-    fn name(&self) -> String {
-        match self {
-            Hit::Set { set, index, .. } => set.icons[*index].name.clone(),
-            Hit::Kit { pack, top } => {
-                crate::private::layer(pack.published.document(), *top).into_owned()
-            }
-        }
-    }
-}
 
 /// A source the Icons tab offers: a remote set or a library kit marked *Show in
 /// Icons tab*, switched on in Settings.
@@ -123,69 +83,6 @@ impl Choice {
             Choice::Kit(k) => &k.name,
         }
     }
-}
-
-/// A kit's published state, read for the Icons tab.
-pub(crate) struct KitPack {
-    pub(crate) entry: crate::kits::index::KitEntry,
-    /// The version the state was read at, which a placement records.
-    pub(crate) version: u32,
-    pub(crate) published: Arc<mastik_core::kit::Published>,
-    /// The size field's default: the width most of its icons share.
-    pub(crate) grid: f64,
-}
-
-impl KitPack {
-    pub(crate) fn new(
-        entry: crate::kits::index::KitEntry,
-        version: u32,
-        published: Arc<mastik_core::kit::Published>,
-    ) -> Self {
-        let grid = kit_grid(&published).unwrap_or(24.0);
-        KitPack {
-            entry,
-            version,
-            published,
-            grid,
-        }
-    }
-}
-
-/// The width most of `published`'s icons share, each set's by its default
-/// variant: the size an icon of the kit is placed at until the field is set.
-fn kit_grid(published: &mastik_core::kit::Published) -> Option<f64> {
-    let doc = published.document();
-    let mut widths: Vec<i64> = published
-        .tops()
-        .iter()
-        .filter_map(|&top| {
-            let shown = crate::kits::index::tile_subject(doc, top);
-            match doc.get(shown)?.kind() {
-                NodeKind::Artboard { size, .. } => Some(size.width.round() as i64),
-                _ => None,
-            }
-        })
-        .filter(|w| *w > 0)
-        .collect();
-    widths.sort_unstable();
-    // The longest run of one width; the smaller width wins a tie.
-    let mut best: Option<(usize, i64)> = None;
-    for run in widths.chunk_by(|a, b| a == b) {
-        if best.is_none_or(|(n, _)| run.len() > n) {
-            best = Some((run.len(), run[0]));
-        }
-    }
-    best.map(|(_, w)| w as f64)
-}
-
-/// A kit icon's name as it is searched: lower case, its words joined by hyphens
-/// as Iconify's names are, so `sets::rank_name` ranks it as any icon.
-fn search_name(name: &str) -> String {
-    name.to_lowercase()
-        .split(|c: char| c.is_whitespace() || matches!(c, '/' | '_' | '-'))
-        .filter(|w| !w.is_empty())
-        .collect::<Vec<_>>()
-        .join("-")
 }
 
 /// What the results were worked out for.
@@ -292,64 +189,6 @@ fn services_on(on: &[String]) -> Vec<&'static ServiceSpec> {
         .collect()
 }
 
-/// The icons of `sets` answering `query` in `variant` (each set's default under
-/// *All sets*), then those of `kits`, each main once by its default variant,
-/// best first: by rank, then name, then source order.
-pub(crate) fn find_icons(
-    query: &str,
-    sets: &[(&'static SetSpec, Arc<IconSet>)],
-    kits: &[Arc<KitPack>],
-    variant: Option<usize>,
-) -> Vec<Hit> {
-    let query = query.trim().to_lowercase();
-    let words: Vec<&str> = query.split([' ', '-']).filter(|w| !w.is_empty()).collect();
-    let mut ranked: Vec<(u8, String, usize, Hit)> = Vec::new();
-    for (order, (spec, set)) in sets.iter().enumerate() {
-        let v = variant.unwrap_or(0);
-        for (index, icon) in set.icons.iter().enumerate() {
-            if icon.variant != v {
-                continue;
-            }
-            let rank = match words.is_empty() {
-                true => Some(0),
-                false => sets::rank(icon, &query, &words),
-            };
-            if let Some(r) = rank {
-                let hit = Hit::Set {
-                    spec,
-                    set: Arc::clone(set),
-                    index,
-                };
-                ranked.push((r, icon.name.clone(), order, hit));
-            }
-        }
-    }
-    for (order, pack) in kits.iter().enumerate() {
-        let doc = pack.published.document();
-        for &top in pack.published.tops() {
-            let Some(node) = doc.get(top) else { continue };
-            let name = search_name(node.name());
-            let rank = match words.is_empty() {
-                true => Some(0),
-                false => sets::rank_name(&name, &[], &query, &words),
-            };
-            if let Some(r) = rank {
-                let hit = Hit::Kit {
-                    pack: Arc::clone(pack),
-                    top,
-                };
-                ranked.push((r, name, sets.len() + order, hit));
-            }
-        }
-    }
-    ranked.sort_by(|a, b| {
-        a.0.cmp(&b.0)
-            .then_with(|| a.1.cmp(&b.1))
-            .then(a.2.cmp(&b.2))
-    });
-    ranked.into_iter().map(|(_, _, _, h)| h).collect()
-}
-
 /// *Phosphor, Lucide or Font Awesome Free*.
 fn or_list(names: &[&str]) -> String {
     match names {
@@ -366,34 +205,6 @@ fn counted(n: u64, what: &str) -> String {
     match n {
         1 => format!("1 {what}"),
         n => format!("{} {what}s", grouped(n)),
-    }
-}
-
-/// Today as the credit records it, `YYYY-MM-DD` (UTC).
-pub(crate) fn today() -> String {
-    let (y, m, d) = crate::library::clock::civil_from_unix(crate::library::clock::now());
-    format!("{y:04}-{m:02}-{d:02}")
-}
-
-/// An icon's credit: the set's licence and author, and for a set whose licence
-/// asks for it (CC BY), the attribution the Credits card lists.
-pub(crate) fn icon_credit(spec: &SetSpec, today: &str) -> mastik_core::Credit {
-    let author = match spec.key {
-        "font-awesome" => "Font Awesome".to_string(),
-        _ => spec.author.to_string(),
-    };
-    mastik_core::Credit {
-        kind: mastik_core::CreditKind::Icon,
-        text: format!("Icons by {author}, {}", spec.licence),
-        author,
-        author_url: String::new(),
-        provider: spec.name.to_string(),
-        provider_url: spec.home.to_string(),
-        source_url: String::new(),
-        licence: spec.licence.to_string(),
-        licence_url: spec.licence_url.to_string(),
-        required: spec.credit_required,
-        inserted: today.to_string(),
     }
 }
 
@@ -417,31 +228,6 @@ fn photo_error_words(err: &PhotoError, service: &str) -> (String, String) {
             "Check the connection. Icon sets already downloaded still work.".into(),
         ),
     }
-}
-
-/// Whether a layer can take a photo as its fill: a closed shape or a frame,
-/// unlocked, and not part of an inserted icon, on itself or an ancestor — a layer
-/// holds one credit, and the photo's would take the place of the icon's (a CC BY
-/// set's attribution) once the icon is ungrouped.
-pub(crate) fn fillable(doc: &mastik_core::Document, id: NodeId) -> bool {
-    let in_icon = doc
-        .self_and_ancestors(id)
-        .filter_map(|a| doc.get(a))
-        .any(|n| {
-            n.credit()
-                .is_some_and(|c| c.kind == mastik_core::CreditKind::Icon)
-        });
-    doc.get(id).is_some_and(|n| {
-        n.kind().takes_paint()
-            && !matches!(
-                n.kind(),
-                NodeKind::Text { .. }
-                    | NodeKind::Line { .. }
-                    | NodeKind::Spiral { .. }
-                    | NodeKind::Arc { .. }
-            )
-    }) && !in_icon
-        && !mastik_core::is_effectively_locked(doc, id)
 }
 
 impl MastikApp {
@@ -971,30 +757,27 @@ impl MastikApp {
                 }
             }
             PhotoIntent::Fill { targets } => {
-                let mut ops = Vec::new();
-                let mut advanced = self.session.doc.clone();
+                // A failed download's slot is left out; a target locked or otherwise
+                // changed while the photo downloaded is skipped by `fill_photos_tx`.
+                let slots: Vec<_> = fetch
+                    .photos
+                    .iter()
+                    .zip(&loaded)
+                    .zip(&targets)
+                    .filter_map(|((photo, image), id)| Some((photo, image.as_ref()?, *id)))
+                    .collect();
+                let (tx, outcomes) = fill_photos_tx(
+                    &self.session.doc,
+                    slots
+                        .iter()
+                        .map(|(photo, image, id)| (*id, *image, photo.credit(&today))),
+                );
                 let mut filled = Vec::new();
                 let mut used = Vec::new();
-                for ((photo, image), id) in fetch.photos.iter().zip(&loaded).zip(&targets) {
-                    let Some(image) = image else {
-                        continue;
-                    };
-                    // Locked or otherwise changed while the photo downloaded.
-                    if !fillable(&advanced, *id) {
-                        continue;
-                    }
-                    let Some(tx) = fill_tx(&advanced, *id, image) else {
-                        continue;
-                    };
-                    let mut tx = tx;
-                    tx.0.push(Operation::SetCredit {
-                        id: *id,
-                        credit: Some(Box::new(photo.credit(&today))),
-                    });
-                    if advanced.apply(&tx).is_ok() {
-                        ops.extend(tx.0);
+                for ((photo, _, id), outcome) in slots.iter().zip(&outcomes) {
+                    if outcome.is_ok() {
                         filled.push(*id);
-                        used.push(photo);
+                        used.push(*photo);
                     }
                 }
                 if filled.is_empty() {
@@ -1004,7 +787,7 @@ impl MastikApp {
                 }
                 self.session
                     .name_step("Fill with photo", icon::PAINT_BUCKET);
-                if self.commit_edit(Transaction(ops)) {
+                if self.commit_edit(tx) {
                     for photo in &used {
                         self.assets.report_download(photo, keys.as_ref());
                     }
@@ -1028,42 +811,6 @@ impl MastikApp {
                     self.session.info(said);
                 }
             }
-        }
-    }
-}
-
-/// The transaction giving `id` `image` as its fill, framed to fill the layer:
-/// its picture fill replaced, else its top fill, else a new fill.
-pub(crate) fn fill_tx(
-    doc: &mastik_core::Document,
-    id: NodeId,
-    image: &crate::app::LoadedImage,
-) -> Option<Transaction> {
-    let paint = doc.get(id)?.paint();
-    match crate::tools::croppable_fill(paint).or_else(|| paint.fills.len().checked_sub(1)) {
-        Some(index) => mastik_core::build::replace_image_fill(
-            doc,
-            id,
-            index,
-            &image.id,
-            Some(image.entry.clone()),
-        ),
-        None => {
-            let mut ops = Vec::new();
-            if !doc.has_image(&image.id) {
-                ops.push(Operation::AddImage {
-                    id: image.id.clone(),
-                    entry: image.entry.clone(),
-                });
-            }
-            ops.push(Operation::SetFills {
-                id,
-                fills: mastik_core::keyed_by_position([mastik_core::Fill {
-                    brush: mastik_core::image_brush(image.id.clone()).into(),
-                    visible: true,
-                }]),
-            });
-            Some(Transaction(ops))
         }
     }
 }
@@ -1840,50 +1587,8 @@ fn hover_card(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn set_with(names: &[&str]) -> Arc<IconSet> {
-        Arc::new(IconSet {
-            icons: names
-                .iter()
-                .map(|n| sets::Icon {
-                    name: n.to_string(),
-                    variant: 0,
-                    body: "<path d='M0 0h1v1z'/>".into(),
-                    view: [0.0, 0.0, 24.0, 24.0],
-                    aliases: Vec::new(),
-                })
-                .collect(),
-            grid: 24.0,
-            variant_grids: Vec::new(),
-        })
-    }
-
-    /// Results rank across sets, then fall back to name order, and an empty
-    /// query browses everything.
-    #[test]
-    fn icons_rank_across_sets() {
-        let a = SetSpec::by_key("lucide").unwrap();
-        let b = SetSpec::by_key("tabler").unwrap();
-        let sets = vec![
-            (a, set_with(&["arrow-right", "sparrow"])),
-            (b, set_with(&["arrow", "car"])),
-        ];
-        let names = |q: &str| -> Vec<String> {
-            find_icons(q, &sets, &[], None)
-                .iter()
-                .map(|h| match h {
-                    Hit::Set { spec, .. } => format!("{}:{}", spec.key, h.name()),
-                    Hit::Kit { .. } => unreachable!("no kits here"),
-                })
-                .collect()
-        };
-        assert_eq!(
-            names("arrow"),
-            ["tabler:arrow", "lucide:arrow-right", "lucide:sparrow"]
-        );
-        assert_eq!(names("").len(), 4);
-        assert!(names("zebra").is_empty());
-    }
+    use crate::assets::search::set_with;
+    use mastik_core::{NodeKind, Transaction};
 
     /// The words that join a list and mark thousands.
     #[test]
@@ -2583,16 +2288,5 @@ mod tests {
         assert_eq!(photos.size(), searchable.size(), "a service's controls fit");
         // The frame's hairline each side, as the insert picker's.
         assert_eq!(grid.width(), W + 2.0);
-    }
-
-    /// A CC BY set's icon owes its credit; an MIT one keeps it as provenance.
-    #[test]
-    fn only_a_cc_by_icon_owes_its_credit() {
-        let fa = icon_credit(SetSpec::by_key("font-awesome").unwrap(), "2026-11-08");
-        assert_eq!(fa.text, "Icons by Font Awesome, CC BY 4.0");
-        assert!(fa.required);
-        assert!(fa.is_well_formed());
-        let ph = icon_credit(SetSpec::by_key("phosphor").unwrap(), "2026-11-08");
-        assert!(!ph.required);
     }
 }
