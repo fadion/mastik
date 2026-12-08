@@ -66,7 +66,7 @@ pub(super) fn spawn_catalog(
 /// bad network ends all font loading. The `.limit()` on the body bounds bytes,
 /// which a stall never reaches.
 pub(super) fn agent() -> ureq::Agent {
-    crate::net::agent(crate::net::Deadlines::STANDARD, true)
+    crate::infra::net::agent(crate::infra::net::Deadlines::STANDARD, true)
 }
 
 pub(super) fn download(agent: &ureq::Agent, url: &str) -> Option<Vec<u8>> {

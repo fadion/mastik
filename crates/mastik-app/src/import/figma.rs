@@ -29,7 +29,7 @@ pub(crate) fn fetch_figma(
         return Err("A test build does not reach Figma".into());
     }
     // A status is read here, since a 429's `Retry-After` says how long to wait.
-    let agent = crate::net::agent(crate::net::Deadlines::LONG, false);
+    let agent = crate::infra::net::agent(crate::infra::net::Deadlines::LONG, false);
     let mut used = 0u64;
     let mut get = |url: &str, with_token: bool| -> Result<Vec<u8>, String> {
         let mut req = agent.get(url);

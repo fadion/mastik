@@ -5,7 +5,7 @@
 //! Each rewrite encodes on a worker and lands as one undo step.
 
 use crate::app::MastikApp;
-use crate::job::Job;
+use crate::infra::job::Job;
 use crate::theme::{self, icon};
 use crate::ui::{self, FieldButton, Prefix, Scrub};
 use eframe::egui;

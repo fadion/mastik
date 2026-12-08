@@ -8,7 +8,7 @@
 //! the settings change, one trace at a time, as the Offset card works.
 
 use crate::app::MastikApp;
-use crate::job::Job;
+use crate::infra::job::Job;
 use crate::theme::{self, icon};
 use crate::ui::{self, FieldButton, Prefix, Scrub, Suffix};
 use eframe::egui;

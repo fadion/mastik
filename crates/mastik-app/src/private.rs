@@ -57,7 +57,7 @@ pub(crate) const DECLINE_ASK: &str = "Leave private mode to ask the assistant";
 /// names are masked, since a document's path holds its name and its project's.
 pub(crate) fn io_error(e: &std::io::Error) -> String {
     if on() {
-        crate::atomic::without_path(e)
+        crate::infra::atomic::without_path(e)
     } else {
         e.to_string()
     }

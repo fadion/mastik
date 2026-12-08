@@ -6,7 +6,7 @@
 //! macOS compare file names; where a case-sensitive folder holds several, the
 //! name is refused rather than guessed. A file that is not UTF-8 text is never
 //! listed, but its name stays taken, so nothing is written over it. Every write
-//! is atomic (`crate::atomic`); a delete removes the file outright, since the
+//! is atomic (`crate::infra::atomic`); a delete removes the file outright, since the
 //! app has no helper for the OS trash.
 
 use std::path::{Path, PathBuf};
@@ -57,7 +57,7 @@ impl std::fmt::Display for ScriptError {
 
 impl From<std::io::Error> for ScriptError {
     fn from(e: std::io::Error) -> Self {
-        ScriptError::Io(crate::atomic::without_path(&e))
+        ScriptError::Io(crate::infra::atomic::without_path(&e))
     }
 }
 
@@ -141,7 +141,7 @@ impl Library {
         if std::fs::read_to_string(&path).is_ok_and(|t| t == text) {
             return Ok(());
         }
-        crate::atomic::write(&path, text.as_bytes())?;
+        crate::infra::atomic::write(&path, text.as_bytes())?;
         Ok(())
     }
 
@@ -163,7 +163,7 @@ impl Library {
         {
             return Err(ScriptError::NotText(name.to_owned()));
         }
-        crate::atomic::write(&path, source.as_bytes())?;
+        crate::infra::atomic::write(&path, source.as_bytes())?;
         Ok(path)
     }
 
@@ -204,7 +204,7 @@ impl Library {
     pub fn delete(&self, name: &str) -> Result<(), ScriptError> {
         let path = self.existing(name)?;
         std::fs::remove_file(&path)?;
-        crate::atomic::forget(&path);
+        crate::infra::atomic::forget(&path);
         Ok(())
     }
 

@@ -407,7 +407,7 @@ pub(crate) fn is_client_key(key: &str) -> bool {
 
 /// Where sessions make their run folders.
 pub(crate) fn run_root() -> PathBuf {
-    crate::machine_dir::root_or_temp().join("run")
+    crate::infra::machine_dir::root_or_temp().join("run")
 }
 
 /// At launch, off the UI thread: remove what sessions of a closed Mastik left

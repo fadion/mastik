@@ -11,7 +11,7 @@
 //! document's line, against the newest version, is cached by its revision. One
 //! pair is worked on at a time, the card's order deciding which ([`Diffs::want`]).
 
-use crate::job::Job;
+use crate::infra::job::Job;
 use mastik_core::diff::{Change, Status};
 use mastik_core::{Document, NodeId};
 use std::collections::{HashMap, HashSet};

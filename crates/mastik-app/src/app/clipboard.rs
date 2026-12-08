@@ -552,7 +552,7 @@ impl MastikApp {
             return;
         }
         let (doc, resolved) = (self.session.doc.clone(), self.session.resolved.clone());
-        let job = crate::job::Job::spawn("mastik-copy-png", &self.egui_ctx, move || {
+        let job = crate::infra::job::Job::spawn("mastik-copy-png", &self.egui_ctx, move || {
             Self::png_for_the_clipboard(&doc, &resolved, &subject, scale)
         });
         self.png_copy = Some((job, n));
@@ -1509,7 +1509,7 @@ mod copy_as_png_tests {
         app.session.resolved = Resolved::rebuild(&app.session.doc);
         app.session.selection.set_one(rect);
         let (_keep, never) = std::sync::mpsc::channel::<()>();
-        let pending = crate::job::Job::spawn("test-png", &ctx, move || {
+        let pending = crate::infra::job::Job::spawn("test-png", &ctx, move || {
             let _ = never.recv();
             None
         });

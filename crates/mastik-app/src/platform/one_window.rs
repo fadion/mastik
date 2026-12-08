@@ -95,7 +95,7 @@ pub(crate) fn claim(open: Option<&Path>) -> Claim {
 pub(crate) fn window_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     {
-        crate::machine_dir::root()
+        crate::infra::machine_dir::root()
     }
     #[cfg(not(windows))]
     {

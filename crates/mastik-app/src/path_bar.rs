@@ -15,7 +15,7 @@
 //! for the distance it ends on.
 
 use crate::app::MastikApp;
-use crate::job::Job;
+use crate::infra::job::Job;
 use crate::theme::{self, icon};
 use crate::tools::Tool;
 use crate::ui::canvas_bar::{rail_frame, rail_separator};

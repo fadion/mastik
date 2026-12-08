@@ -93,7 +93,7 @@ pub(crate) fn listen(
         endpoint,
     };
     let bytes = serde_json::to_vec(&found).map_err(std::io::Error::other)?;
-    crate::atomic::write(&file, &bytes)?;
+    crate::infra::atomic::write(&file, &bytes)?;
     Ok(Endpoint { file, socket })
 }
 

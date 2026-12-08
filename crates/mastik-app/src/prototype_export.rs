@@ -11,7 +11,7 @@ use crate::export::prototype::{
     Downscale, downscale, every_flow, file_safe, flow_map_name, html_name, layer_showing,
     live_flows, player_build, stem_of, toggled, with_flow,
 };
-use crate::job::Job;
+use crate::infra::job::Job;
 use crate::settings;
 use crate::theme::{self, color, icon};
 use crate::ui::{self, CardHold};

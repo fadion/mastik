@@ -9,7 +9,7 @@
 //! Rendering is expensive and there can be sixty documents, so there are two
 //! caches:
 //!
-//! - **On disk**, under [`crate::machine_dir::root`]`/covers`, keyed by document id
+//! - **On disk**, under [`crate::infra::machine_dir::root`]`/covers`, keyed by document id
 //!   *and* modification time, so a document edited elsewhere and synced in gets a
 //!   new key and the stale picture is never shown.
 //! - **In memory**, as egui textures.
@@ -185,7 +185,7 @@ impl Default for Covers {
 
 /// The cover renderer's thread: a document, its key and the shot in, the key
 /// and the cover out. Nothing it does writes a record: the PNG `render` may
-/// write is derived data that `crate::atomic` exempts.
+/// write is derived data that `crate::infra::atomic` exempts.
 type Renderer = Worker<(Entry, String, Shot), (String, Result<Rgba, NoCover>)>;
 
 /// The one cover key the worker will panic on instead of rendering.
@@ -579,7 +579,7 @@ impl Faces {
     /// The installed fonts and the font service's download folder.
     fn for_covers() -> Self {
         Self {
-            dirs: vec![crate::machine_dir::root_or_temp().join("fonts")],
+            dirs: vec![crate::infra::machine_dir::root_or_temp().join("fonts")],
             system: true,
             fonts: None,
         }

@@ -11,7 +11,7 @@ pub(crate) mod picture;
 pub(crate) mod vector;
 
 use crate::app::{ImageRefusal, LoadedImage, MastikApp};
-use crate::job::Job;
+use crate::infra::job::Job;
 use crate::panels::PaintSlot;
 use crate::session::StatusKind;
 use crate::tabs::TabId;

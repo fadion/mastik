@@ -24,7 +24,7 @@ impl Default for Log {
     fn default() -> Self {
         let path = match cfg!(test) {
             true => None,
-            false => crate::machine_dir::root().map(|r| r.join(FILE)),
+            false => crate::infra::machine_dir::root().map(|r| r.join(FILE)),
         };
         Self { path, roll: ROLL }
     }

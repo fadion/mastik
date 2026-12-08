@@ -282,7 +282,7 @@ pub(crate) fn for_saving(
 
 /// The folder the chats live in.
 fn dir() -> Option<PathBuf> {
-    Some(crate::machine_dir::root()?.join("chats"))
+    Some(crate::infra::machine_dir::root()?.join("chats"))
 }
 
 /// The file a document's chat is kept in: by its library id, which survives a
@@ -342,7 +342,7 @@ pub(crate) fn save(file: &Path, saved: &Saved) -> std::io::Result<()> {
     if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    crate::atomic::write(file, &bytes)
+    crate::infra::atomic::write(file, &bytes)
 }
 
 #[cfg(test)]

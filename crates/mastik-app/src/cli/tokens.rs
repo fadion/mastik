@@ -3,8 +3,9 @@
 
 use super::args::Args;
 use super::load_document;
+use crate::infra::atomic;
 use crate::infra::fs::same_file;
-use crate::{Command, atomic, data, session, tokens_import};
+use crate::{Command, data, session, tokens_import};
 
 /// What `mastik tokens` takes, for its refusals and `help tokens`.
 pub(crate) const TOKENS_USAGE: &str = "usage: mastik tokens export <file.mastik> [--mode <name>] [-o <tokens.json>]\n       \

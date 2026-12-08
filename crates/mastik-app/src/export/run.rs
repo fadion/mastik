@@ -135,7 +135,7 @@ impl Delivered {
 /// An export on its worker, with the flags it shares with it and what the status
 /// bar calls it.
 pub(crate) struct RunningExport {
-    pub(crate) job: crate::job::Job<Delivered>,
+    pub(crate) job: crate::infra::job::Job<Delivered>,
     pub(crate) flags: Arc<ExportFlags>,
     pub(crate) label: String,
 }

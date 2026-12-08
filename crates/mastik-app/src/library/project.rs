@@ -131,7 +131,7 @@ impl Project {
 /// does not walk to `kestrel-1`.
 ///
 /// A folder the user has since deleted is adopted, not recreated: the directory
-/// reappears when [`crate::atomic::write`] next creates the parent, and failing
+/// reappears when [`crate::infra::atomic::write`] next creates the parent, and failing
 /// would leave the project permanently unrenameable.
 pub fn rename_folder(
     root: &Path,
@@ -236,13 +236,13 @@ impl Projects {
     /// Pretty-printed, as the document format is: the file sits in a folder the
     /// user may sync, so it should be readable.
     ///
-    /// Atomic (`crate::atomic`): a save killed halfway is how a readable
+    /// Atomic (`crate::infra::atomic`): a save killed halfway is how a readable
     /// `projects.json` becomes unreadable, and `Library::may_write_projects`
     /// guards only the write after that.
     pub fn write(&self, root: &Path) -> std::io::Result<()> {
         let mut bytes = serde_json::to_vec_pretty(self)?;
         bytes.push(b'\n');
-        crate::atomic::write(&root.join(PROJECTS_FILE), &bytes)
+        crate::infra::atomic::write(&root.join(PROJECTS_FILE), &bytes)
     }
 }
 

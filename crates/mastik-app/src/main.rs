@@ -183,9 +183,6 @@ mod vision;
 mod warp;
 mod width_handles;
 
-// Temporary: the old top-level paths of the modules moved into directories.
-pub(crate) use infra::{atomic, job, logging, machine_dir, net};
-
 use cli::doc::{diff_files, parse_diff, parse_merge, run_merge};
 use cli::export::{EXPORT_USAGE, OneOff, parse_export, run_export, run_export_all};
 use cli::tokens::{TOKENS_USAGE, parse_tokens, run_tokens_export, run_tokens_import};
@@ -493,7 +490,7 @@ fn main() {
     // On Windows the install and update hooks also register the `.mastik` file type
     // (the update re-registers installs that predate it), and uninstall removes it.
     if hook_runs(&args) {
-        logging::init();
+        infra::logging::init();
         let mut hooks = velopack::VelopackApp::build().set_auto_apply_on_startup(false);
         #[cfg(windows)]
         {

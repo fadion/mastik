@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// is for. One at a time: a second read replaces the first, which stops
 /// before its next parse and whose answer is dropped.
 pub(crate) struct ChartRead {
-    pub(super) job: crate::job::Job<Result<Vec<Parsed>, String>>,
+    pub(super) job: crate::infra::job::Job<Result<Vec<Parsed>, String>>,
     pub(super) then: Then,
     pub(super) _stop: StopOnDrop,
 }

@@ -35,7 +35,7 @@ struct Record {
 
 /// The SHA-256 of a document's bytes, in hex.
 pub fn digest(bytes: &[u8]) -> String {
-    crate::atomic::sha256_hex(bytes)
+    crate::infra::atomic::sha256_hex(bytes)
 }
 
 /// Where the history of the document with this id lives, or `None` for an id
@@ -61,7 +61,7 @@ pub fn write(root: &Path, id: &str, file: &str, history: SavedHistory) -> io::Re
         history,
     };
     let bytes = serde_json::to_vec(&record).map_err(io::Error::other)?;
-    crate::atomic::write(&at, &bytes)
+    crate::infra::atomic::write(&at, &bytes)
 }
 
 /// The history kept for the document `id` whose bytes have `file` as their
@@ -91,7 +91,7 @@ pub fn restamp(root: &Path, id: &str, was: &str, now: &str) {
     }
     record.file = now.to_string();
     if let Ok(bytes) = serde_json::to_vec(&record) {
-        let _ = crate::atomic::write(&at, &bytes);
+        let _ = crate::infra::atomic::write(&at, &bytes);
     }
 }
 

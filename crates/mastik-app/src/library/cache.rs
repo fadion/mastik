@@ -5,7 +5,7 @@
 //! project and creation date would, so they live in the document
 //! (`mastik_core::meta`); *last opened* would not, since "recent" means recent here.
 //!
-//! It lives beside the font cache in [`crate::machine_dir::root`]
+//! It lives beside the font cache in [`crate::infra::machine_dir::root`]
 //! (`dirs::cache_dir()/mastik`; `MastikData` on Windows, §15 D969).
 //!
 //! Local is not disposable: deleting it loses the Recent order, which refills,
@@ -85,8 +85,9 @@ impl LocalIndex {
         };
         // An index at the old Windows root (§15 D969) is carried across once,
         // before the first read; one that cannot be carried latches.
-        if let Some(old) = crate::machine_dir::legacy_root().map(|r| r.join(FILE_NAME))
-            && crate::machine_dir::adopt_legacy(&old, &p) == crate::machine_dir::Adopted::Blocked
+        if let Some(old) = crate::infra::machine_dir::legacy_root().map(|r| r.join(FILE_NAME))
+            && crate::infra::machine_dir::adopt_legacy(&old, &p)
+                == crate::infra::machine_dir::Adopted::Blocked
         {
             return Self {
                 unreadable: true,
@@ -134,7 +135,7 @@ impl LocalIndex {
 
     /// [`Self::save`] against an explicit path.
     ///
-    /// Atomic (`crate::atomic`, §15 D378): unlike covers and font data it is not
+    /// Atomic (`crate::infra::atomic`, §15 D378): unlike covers and font data it is not
     /// derived, so a torn index would lose the Recent list and every star. It
     /// also refuses to write over a file it could not read; every open, star,
     /// duplicate and search saves, so without the latch one half-synced file
@@ -144,7 +145,7 @@ impl LocalIndex {
             return;
         }
         if let Ok(bytes) = serde_json::to_vec(self) {
-            let _ = crate::atomic::write(path, &bytes);
+            let _ = crate::infra::atomic::write(path, &bytes);
         }
     }
 
@@ -234,13 +235,13 @@ fn index_is_reachable() -> bool {
     !cfg!(test)
 }
 
-/// The index's file name, in [`crate::machine_dir::root`] and in its legacy root
+/// The index's file name, in [`crate::infra::machine_dir::root`] and in its legacy root
 /// before §15 D969.
 const FILE_NAME: &str = "library.json";
 
 /// Beside the font cache.
 fn path() -> Option<PathBuf> {
-    Some(crate::machine_dir::root()?.join(FILE_NAME))
+    Some(crate::infra::machine_dir::root()?.join(FILE_NAME))
 }
 
 #[cfg(test)]

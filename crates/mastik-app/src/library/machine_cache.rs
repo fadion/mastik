@@ -29,7 +29,7 @@ pub(crate) fn dir(name: &str) -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
-    Some(crate::machine_dir::root()?.join(name))
+    Some(crate::infra::machine_dir::root()?.join(name))
 }
 
 /// Delete the `ext` files in `dir` whose stem's key — `base` of the stem — is

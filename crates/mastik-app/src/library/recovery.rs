@@ -10,7 +10,7 @@
 //! it run on a short interval the user cannot turn off and cover the unfiled
 //! document.
 //!
-//! **The write goes through [`crate::atomic`]**: a half-written snapshot is a
+//! **The write goes through [`crate::infra::atomic`]**: a half-written snapshot is a
 //! recovery offer that fails when accepted.
 //!
 //! **A snapshot is in-flight work for one machine and one run**, yet it lives in
@@ -83,7 +83,7 @@ pub struct RecoveryState {
 
 /// Write `doc` as the snapshot for `key`.
 ///
-/// Through [`crate::atomic::write`], which also makes `.recovery/`.
+/// Through [`crate::infra::atomic::write`], which also makes `.recovery/`.
 ///
 /// ⚠️ **The key is checked before it is joined.** `MastikApp::recovery_tick` takes
 /// it from the open document's own `meta.id`, so an id like `../my-cool-design`
@@ -101,7 +101,7 @@ pub fn write(root: &Path, key: &str, doc: &Document) -> io::Result<PathBuf> {
     let target = root
         .join(RECOVERY_DIR)
         .join(format!("{key}.{DOCUMENT_EXT}"));
-    crate::atomic::write(&target, &bytes)?;
+    crate::infra::atomic::write(&target, &bytes)?;
     Ok(target)
 }
 
@@ -121,7 +121,7 @@ pub fn remove(root: &Path, key: &str) {
     // Temp files too: elsewhere a dead process's `.writing` is swept by a later
     // save, age-gated by an hour (§15 D548), but a discarded key is never written
     // again. `forget` clears every temp for the path unconditionally.
-    crate::atomic::forget(&path);
+    crate::infra::atomic::forget(&path);
 }
 
 /// Every snapshot worth offering, oldest first — so a caller answering them one
@@ -270,7 +270,7 @@ mod tests {
             "a second snapshot replaces the first rather than sitting beside it"
         );
         assert!(
-            crate::atomic::leftover_temps(&at).is_empty(),
+            crate::infra::atomic::leftover_temps(&at).is_empty(),
             "the temp file is renamed, not copied — a leftover means the file on \
              disk is not the one just written"
         );

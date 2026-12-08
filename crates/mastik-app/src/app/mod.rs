@@ -1087,7 +1087,7 @@ pub struct MastikApp {
     /// session (`MastikApp::read_asset_keys`); what Settings' key fields start from.
     pub(crate) asset_keys: Option<std::collections::BTreeMap<String, String>>,
     /// The keychain read in flight.
-    pub(crate) asset_keys_job: Option<crate::job::Job<crate::settings::KeysRead>>,
+    pub(crate) asset_keys_job: Option<crate::infra::job::Job<crate::settings::KeysRead>>,
     /// The revision the bound families and the text's scripts were last loaded at: a
     /// bind, a string cell, a new variable or a paste can name a family not yet
     /// requested, and an edit can add a script.
@@ -1124,7 +1124,10 @@ pub struct MastikApp {
     /// (`import::STILL_PREPARING`).
     pub(crate) video_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// *Copy as PNG*'s render on a worker, and how many layers it shows.
-    pub(crate) png_copy: Option<(crate::job::Job<Option<mastik_export::png::Raster>>, usize)>,
+    pub(crate) png_copy: Option<(
+        crate::infra::job::Job<Option<mastik_export::png::Raster>>,
+        usize,
+    )>,
     /// The order those exports write in.
     pub(crate) export_turns: crate::export::run::ExportTurns,
     /// The window's context, for work that must wake the frame loop from a worker.

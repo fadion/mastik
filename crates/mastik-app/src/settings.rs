@@ -956,9 +956,11 @@ impl MastikApp {
         if !keyed || self.asset_keys.is_some() || self.asset_keys_job.is_some() {
             return;
         }
-        self.asset_keys_job = Some(crate::job::Job::spawn("mastik-keys", ctx, || KeysRead {
-            keys: stored_keys(),
-            failed: None,
+        self.asset_keys_job = Some(crate::infra::job::Job::spawn("mastik-keys", ctx, || {
+            KeysRead {
+                keys: stored_keys(),
+                failed: None,
+            }
         }));
     }
 
@@ -966,7 +968,11 @@ impl MastikApp {
     /// write could not keep, said. A Settings form still showing no keys starts
     /// from them. Called every frame, Settings open or not.
     pub(crate) fn poll_asset_keys(&mut self) {
-        let landed = match self.asset_keys_job.as_ref().map(crate::job::Job::poll) {
+        let landed = match self
+            .asset_keys_job
+            .as_ref()
+            .map(crate::infra::job::Job::poll)
+        {
             Some(Ok(Some(read))) => read,
             Some(Err(())) => KeysRead::default(),
             _ => return,
@@ -1006,24 +1012,28 @@ impl MastikApp {
             return;
         }
         self.asset_keys = None;
-        self.asset_keys_job = Some(crate::job::Job::spawn("mastik-keys", ctx, move || {
-            let mut failed = None;
-            for (account, key) in changed {
-                match key.filter(|k| !k.is_empty()) {
-                    Some(k) => {
-                        if let Err(e) = crate::platform::keychain::store_account(&account, &k) {
-                            log::warn!(target: "mastik", "keeping {account}: {e}");
-                            failed = Some(format!("The key was not kept: {e}"));
+        self.asset_keys_job = Some(crate::infra::job::Job::spawn(
+            "mastik-keys",
+            ctx,
+            move || {
+                let mut failed = None;
+                for (account, key) in changed {
+                    match key.filter(|k| !k.is_empty()) {
+                        Some(k) => {
+                            if let Err(e) = crate::platform::keychain::store_account(&account, &k) {
+                                log::warn!(target: "mastik", "keeping {account}: {e}");
+                                failed = Some(format!("The key was not kept: {e}"));
+                            }
                         }
+                        None => crate::platform::keychain::forget_account(&account),
                     }
-                    None => crate::platform::keychain::forget_account(&account),
                 }
-            }
-            KeysRead {
-                keys: stored_keys(),
-                failed,
-            }
-        }));
+                KeysRead {
+                    keys: stored_keys(),
+                    failed,
+                }
+            },
+        ));
     }
 
     /// *Default font* and the family dropdown, the typography panel's list in it.

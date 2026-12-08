@@ -60,7 +60,7 @@ fn dir() -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
-    Some(crate::machine_dir::root()?.join(DIR))
+    Some(crate::infra::machine_dir::root()?.join(DIR))
 }
 
 /// [`register`] in `dir`, as process `pid`.

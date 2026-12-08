@@ -15,7 +15,7 @@ use rustc_hash::FxHashMap;
 use super::editor::Which;
 use super::host::{self, Counts, SessionHost};
 use crate::app::MastikApp;
-use crate::job::Job;
+use crate::infra::job::Job;
 use crate::session::EditorSession;
 
 /// How long the frame that starts a run waits for it: a run that ends sooner

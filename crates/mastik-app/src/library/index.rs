@@ -2,7 +2,7 @@
 //! top-level frame, component and style names and every text's content.
 //!
 //! **Derived and per machine**, like covers (`super::cover`): the facts live in
-//! [`crate::machine_dir::root`]`/index`, one JSON file per document keyed by id
+//! [`crate::infra::machine_dir::root`]`/index`, one JSON file per document keyed by id
 //! *and* modification time, so a document edited elsewhere is read again and
 //! nothing is ever written into the library. Delete the folder and it refills.
 //!

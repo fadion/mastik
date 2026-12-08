@@ -10,7 +10,7 @@
 
 use crate::app::MastikApp;
 use crate::gesture::PointRef;
-use crate::job::Job;
+use crate::infra::job::Job;
 use crate::theme::{self, icon};
 use crate::tools;
 use crate::ui::{self, FieldButton, Prefix, Scrub, Suffix};

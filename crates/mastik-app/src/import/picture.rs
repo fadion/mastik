@@ -88,7 +88,10 @@ impl LoadedImage {
 /// the decode (not bit-exact across decoder versions), so `sha256sum` on an exported
 /// original reproduces the stored id.
 pub(crate) fn content_hash(bytes: &[u8]) -> ImageId {
-    ImageId(format!("sha256:{}", crate::atomic::sha256_hex(bytes)))
+    ImageId(format!(
+        "sha256:{}",
+        crate::infra::atomic::sha256_hex(bytes)
+    ))
 }
 
 /// Hash, sniff, decode and name a picture's bytes, on any thread — the one reader

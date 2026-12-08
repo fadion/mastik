@@ -84,7 +84,7 @@ pub fn file_document(
 /// autosave is not the moment to re-decide identity or rename the file under the
 /// editor.
 ///
-/// Atomic (`crate::atomic`): a plain write truncates the document before writing
+/// Atomic (`crate::infra::atomic`): a plain write truncates the document before writing
 /// a byte, leaving a crash with neither version.
 pub fn write_document(path: &Path, doc: &Document) -> io::Result<()> {
     write_document_digest(path, doc).map(|_| ())
@@ -94,7 +94,7 @@ pub fn write_document(path: &Path, doc: &Document) -> io::Result<()> {
 /// (`super::history::digest`), which a kept undo history is tied to.
 pub fn write_document_digest(path: &Path, doc: &Document) -> io::Result<String> {
     let bytes = mastik_core::io::save(doc).map_err(io::Error::other)?;
-    crate::atomic::write(path, &bytes)?;
+    crate::infra::atomic::write(path, &bytes)?;
     Ok(super::history::digest(&bytes))
 }
 
@@ -318,7 +318,7 @@ pub fn purge_trash(root: &Path, keep_days: u64) -> usize {
 /// A document with no id yet has no history to pin to; that is not an error, and
 /// the caller files it first.
 ///
-/// Read-then-[`crate::atomic::write`], not `fs::copy`: [`versions`] lists the
+/// Read-then-[`crate::infra::atomic::write`], not `fs::copy`: [`versions`] lists the
 /// directory by extension, so a half-copied pin would be listed as a version and
 /// fail when restored.
 pub fn pin_version(root: &Path, entry: &Entry) -> io::Result<Option<PathBuf>> {
@@ -340,7 +340,7 @@ pub fn pin_version(root: &Path, entry: &Entry) -> io::Result<Option<PathBuf>> {
     // `atomic::write` takes a slice and makes `dir` on the way; `exists()` on a
     // missing directory is `false`, the right answer for the loop above.
     let bytes = std::fs::read(&entry.path)?;
-    crate::atomic::write(&target, &bytes)?;
+    crate::infra::atomic::write(&target, &bytes)?;
     Ok(Some(target))
 }
 
@@ -417,7 +417,7 @@ pub fn set_version_label(version: &Path, label: &str) -> io::Result<()> {
             _ => Ok(()),
         };
     }
-    crate::atomic::write(&path, label.trim_end().as_bytes())
+    crate::infra::atomic::write(&path, label.trim_end().as_bytes())
 }
 
 /// Read a document off disk.

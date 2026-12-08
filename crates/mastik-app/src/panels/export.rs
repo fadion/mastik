@@ -216,7 +216,7 @@ pub(crate) struct ExportPreview {
     /// resolves the whole document, a tenth of a second on a large page with
     /// *Pixel-fit*. One runs at a time, a newer key waiting for it to land, and
     /// the tiles shown meanwhile are the layer's last ones drawn.
-    icons_job: Option<crate::job::Job<Option<IconsBuilt>>>,
+    icons_job: Option<crate::infra::job::Job<Option<IconsBuilt>>>,
 }
 
 /// What a per-row preview read from disk for one row: the key (table, its link,
@@ -959,7 +959,7 @@ impl MastikApp {
             // and resolves the whole document again.
             let (doc, res) = (self.session.doc.clone(), self.session.resolved.clone());
             let (node, spec) = (key.node, key.spec.clone());
-            let job = crate::job::Job::spawn("mastik-icon-preview", ctx, move || {
+            let job = crate::infra::job::Job::spawn("mastik-icon-preview", ctx, move || {
                 // This thread's text engine holds Inter alone until it is given
                 // the document's faces; the strip and each size lay text out again.
                 mastik_core::text::register_font_data(&res.text_fonts());
@@ -2907,7 +2907,7 @@ impl MastikApp {
         let ctx = self.egui_ctx.clone();
         let flags = Arc::new(ExportFlags::default());
         let theirs = flags.clone();
-        let job = crate::job::Job::spawn("mastik-export", &ctx, move || work(&theirs));
+        let job = crate::infra::job::Job::spawn("mastik-export", &ctx, move || work(&theirs));
         self.exports.push(RunningExport { job, flags, label });
     }
 
@@ -3500,7 +3500,7 @@ impl MastikApp {
             // which replaces it only once whole: a long take is never held in
             // memory, a cancel or a failure leaves the chosen path as it was, and
             // no file the person did not choose is opened.
-            let (part, file) = match crate::atomic::create_temp_for(&path) {
+            let (part, file) = match crate::infra::atomic::create_temp_for(&path) {
                 Ok(made) => made,
                 Err(e) => {
                     return Delivered {
@@ -6340,7 +6340,7 @@ mod code_export_tests {
         let (landed_at, tiles, _) = preview(&app);
         assert_eq!(tiles, 3, "the fixture's tiles");
 
-        let (answer, held) = crate::job::Job::pending();
+        let (answer, held) = crate::infra::job::Job::pending();
         app.export.preview.as_mut().unwrap().icons_job = Some(held);
         for sizes in [vec![16, 32], vec![16], vec![16, 32, 48, 256]] {
             set(&mut app, sizes);

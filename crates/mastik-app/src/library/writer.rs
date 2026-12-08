@@ -1,7 +1,7 @@
 //! The one background thread every record this app keeps is written on
 //! (§15 D392, D393).
 //!
-//! [`crate::atomic`] is how a record is written; this is where. The two writes
+//! [`crate::infra::atomic`] is how a record is written; this is where. The two writes
 //! made on a timer over a whole document (autosave and the crash snapshot) must
 //! not run from the frame: `mastik_core::io::save` serialises every embedded
 //! picture, which costs over a second in a debug build at 60 MB.

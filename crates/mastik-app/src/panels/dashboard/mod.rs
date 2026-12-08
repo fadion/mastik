@@ -358,7 +358,7 @@ pub(crate) struct DashboardState {
     pub(crate) import: Option<super::import_files::ImportCard>,
     /// Copies whose card was cancelled or closed while they were being made; what
     /// each wrote is taken back out when it answers (`MastikApp::poll_import`).
-    pub(crate) import_abandoned: Vec<crate::job::Job<super::import_files::Landed>>,
+    pub(crate) import_abandoned: Vec<crate::infra::job::Job<super::import_files::Landed>>,
     /// Whether the sidebar's *Archived projects* group is showing its rows.
     /// Collapsed on every launch, deliberately not a preference.
     pub(crate) archived_open: bool,

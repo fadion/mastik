@@ -250,14 +250,14 @@ impl Default for Assets {
 
 /// The folder the icon sets are kept in.
 pub(crate) fn cache_dir() -> PathBuf {
-    crate::machine_dir::root_or_temp().join("assets")
+    crate::infra::machine_dir::root_or_temp().join("assets")
 }
 
 /// The one agent every request goes through, with the font service's deadlines
 /// (`fonts::agent`): `ureq`'s own default has none, so a stalled server would
 /// hold a worker for the session.
 fn agent() -> ureq::Agent {
-    crate::net::agent(crate::net::Deadlines::STANDARD, false)
+    crate::infra::net::agent(crate::infra::net::Deadlines::STANDARD, false)
 }
 
 /// `url`'s body, at most [`MAX_BYTES`], `progress` called as it arrives with the
@@ -877,7 +877,7 @@ impl Assets {
         if self.cache_bytes.is_none() && !self.offline {
             self.cache_bytes = Some(u64::MAX);
             self.run(Box::new(|| {
-                Done::CacheSize(crate::machine_dir::dir_bytes(&cache_dir()))
+                Done::CacheSize(crate::infra::machine_dir::dir_bytes(&cache_dir()))
             }));
         }
         self.cache_bytes.filter(|n| *n != u64::MAX)
@@ -887,7 +887,7 @@ impl Assets {
     /// next searched. Returns how many bytes went.
     pub(crate) fn clear_cache(&mut self) -> u64 {
         let dir = cache_dir();
-        let freed = crate::machine_dir::dir_bytes(&dir);
+        let freed = crate::infra::machine_dir::dir_bytes(&dir);
         if let Ok(rd) = std::fs::read_dir(&dir) {
             for e in rd.flatten() {
                 let _ = std::fs::remove_file(e.path());

@@ -8,7 +8,7 @@
 //! grounds and pixel toggle are prefs, the pin is view state.
 
 use crate::app::MastikApp;
-use crate::job::Job;
+use crate::infra::job::Job;
 use crate::prefs::{SizeGround, SizePreviewPrefs};
 use crate::theme::{self, color, icon};
 use crate::ui;

@@ -938,10 +938,10 @@ impl Prefs {
         if self.unreadable {
             return;
         }
-        // Atomic (`crate::atomic`): this record is written from more places than
+        // Atomic (`crate::infra::atomic`): this record is written from more places than
         // any other, so it has the most chances to meet a crash mid-write.
         if let Ok(bytes) = serde_json::to_vec_pretty(self) {
-            let _ = crate::atomic::write(path, &bytes);
+            let _ = crate::infra::atomic::write(path, &bytes);
         }
     }
 }
@@ -968,7 +968,7 @@ pub fn disclosure_key(owner: Option<&str>, script: mastik_core::ScriptId) -> Opt
 /// source and both halves of the key come from the sender: a weak one would let
 /// a changed script pass as the one already shown.
 fn source_hash(source: &str) -> String {
-    crate::atomic::sha256_hex(source.as_bytes())
+    crate::infra::atomic::sha256_hex(source.as_bytes())
 }
 
 #[cfg(test)]

@@ -19,7 +19,7 @@ use mastik_core::{Document, NodeId, Operation, Transaction};
 use mastik_export::contrast::{self, Finding, Level, Options, Prepared, Report};
 
 use crate::app::MastikApp;
-use crate::job::Job;
+use crate::infra::job::Job;
 use crate::theme::{self, color, icon};
 use crate::ui::canvas_bar::{BAR_H, bar_frame, bar_scope_button, cell, separator};
 

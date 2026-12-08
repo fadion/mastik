@@ -121,7 +121,7 @@ pub(crate) fn run(run: &Run) -> Result<(Vec<String>, String), String> {
     };
     let out = &run.out;
     let bytes = mastik_core::io::save(&s.doc).map_err(|e| format!("cannot save: {e}"))?;
-    crate::atomic::write(std::path::Path::new(out), &bytes)
+    crate::infra::atomic::write(std::path::Path::new(out), &bytes)
         .map_err(|e| format!("cannot write {out}: {e}"))?;
     Ok((lines, format!("{said}; wrote {out}")))
 }

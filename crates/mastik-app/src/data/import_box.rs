@@ -308,7 +308,7 @@ impl MastikApp {
     ) {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&stop);
-        let job = crate::job::Job::spawn("mastik-chart-read", &self.egui_ctx, move || {
+        let job = crate::infra::job::Job::spawn("mastik-chart-read", &self.egui_ctx, move || {
             read_source(source, format, &headers, &flag)
         });
         self.session.info(format!("Reading {name}\u{2026}"));
@@ -1572,7 +1572,7 @@ mod tests {
             stat: None,
         };
         app.charts.read = Some(ChartRead {
-            job: crate::job::Job::done(Ok(vec![parsed])),
+            job: crate::infra::job::Job::done(Ok(vec![parsed])),
             then: Then::Insert {
                 at: mastik_core::kurbo::Point::new(-4000.0, 0.0),
                 path: PathBuf::from("drop.csv"),

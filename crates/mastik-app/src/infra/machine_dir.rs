@@ -91,7 +91,7 @@ pub fn adopt_legacy(old: &Path, new: &Path) -> Adopted {
     match std::fs::read(old) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Adopted::Nothing,
         Err(_) => Adopted::Blocked,
-        Ok(bytes) => match crate::atomic::write(new, &bytes) {
+        Ok(bytes) => match crate::infra::atomic::write(new, &bytes) {
             Ok(()) => Adopted::Copied,
             Err(_) => Adopted::Blocked,
         },

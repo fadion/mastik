@@ -585,7 +585,7 @@ impl FontService {
     /// reports *no catalog, finally* rather than *not yet*. See
     /// [`Self::set_web_fonts`] for the switch moving inside a session.
     pub fn new(ctx: &egui::Context, web_fonts: bool) -> Self {
-        let cache_dir = crate::machine_dir::root_or_temp();
+        let cache_dir = crate::infra::machine_dir::root_or_temp();
         let fonts_dir = cache_dir.join("fonts");
         let _ = std::fs::create_dir_all(&fonts_dir);
         let catalog_path = cache_dir.join("catalog.json");
@@ -1158,7 +1158,7 @@ impl FontService {
         let dir = self.cache_dir.clone();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            if tx.send(crate::machine_dir::dir_bytes(&dir)).is_ok() {
+            if tx.send(crate::infra::machine_dir::dir_bytes(&dir)).is_ok() {
                 ctx.request_repaint();
             }
         });
@@ -1174,7 +1174,7 @@ impl FontService {
     /// Synchronous, unlike [`Self::measure_cache`], because it answers a button and
     /// the result must show at once; bounded by the cache budget.
     pub fn clear_cache(&mut self) -> u64 {
-        let freed = crate::machine_dir::dir_bytes(&self.cache_dir);
+        let freed = crate::infra::machine_dir::dir_bytes(&self.cache_dir);
         if let Ok(entries) = std::fs::read_dir(&self.cache_dir) {
             for entry in entries.flatten() {
                 if entry.metadata().is_ok_and(|m| m.is_file()) {

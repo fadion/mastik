@@ -119,7 +119,7 @@ pub(crate) struct Placing {
     size: Option<f64>,
     /// The revision the worker's copy of the document was taken at.
     rev: u64,
-    job: crate::job::Job<Result<(Transaction, NodeId), String>>,
+    job: crate::infra::job::Job<Result<(Transaction, NodeId), String>>,
 }
 
 /// The dragged component rendered at the canvas's zoom, off the frame.
@@ -929,7 +929,7 @@ impl MastikApp {
         let built = source.clone();
         // The placement is centred on a box laid out on the worker, in these faces.
         let fonts = self.session.resolved.text_fonts();
-        let job = crate::job::Job::spawn("mastik-kit-place", &self.egui_ctx, move || {
+        let job = crate::infra::job::Job::spawn("mastik-kit-place", &self.egui_ctx, move || {
             mastik_core::text::register_font_data(&fonts);
             let mut ids = mastik_core::IdSource::new(crate::session::random_actor());
             build_placement(&doc, &mut ids, &built, parent, Some(centre), size)
@@ -1888,7 +1888,7 @@ pub(crate) mod tests {
         let mut pl = app.kits.placing.take().expect("a placement building");
         let (tx, rx) = mpsc::channel();
         let real = pl.job;
-        pl.job = crate::job::Job::spawn("held", ctx, move || {
+        pl.job = crate::infra::job::Job::spawn("held", ctx, move || {
             let _ = rx.recv();
             real.wait().unwrap_or_else(|| Err(STOPPED.to_string()))
         });
@@ -1900,10 +1900,13 @@ pub(crate) mod tests {
     /// to land.
     fn finish_building(app: &mut MastikApp) {
         let pl = app.kits.placing.as_mut().expect("a placement building");
-        let built = std::mem::replace(&mut pl.job, crate::job::Job::done(Err(String::new())))
-            .wait()
-            .unwrap_or_else(|| Err(STOPPED.to_string()));
-        pl.job = crate::job::Job::done(built);
+        let built = std::mem::replace(
+            &mut pl.job,
+            crate::infra::job::Job::done(Err(String::new())),
+        )
+        .wait()
+        .unwrap_or_else(|| Err(STOPPED.to_string()));
+        pl.job = crate::infra::job::Job::done(built);
     }
 
     pub(crate) fn temp_root(tag: &str) -> PathBuf {

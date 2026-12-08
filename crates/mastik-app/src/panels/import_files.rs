@@ -10,7 +10,7 @@
 use crate::app::MastikApp;
 use crate::import::figma::fetch_figma;
 use crate::import::foreign::{Kind, ReportRow, read_foreign};
-use crate::job::Job;
+use crate::infra::job::Job;
 use crate::library::{project, store};
 use crate::panels::dashboard::Nav;
 use crate::settings;

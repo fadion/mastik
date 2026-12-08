@@ -2,7 +2,8 @@
 //! as git's diff and merge drivers use them.
 
 use super::load_document;
-use crate::{Command, DIFF_USAGE, MERGE_USAGE, atomic};
+use crate::infra::atomic;
+use crate::{Command, DIFF_USAGE, MERGE_USAGE};
 
 pub(crate) fn parse_diff(args: &[String]) -> Result<Command, String> {
     const USAGE: &str = DIFF_USAGE;
