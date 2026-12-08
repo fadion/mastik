@@ -506,7 +506,7 @@ impl MastikApp {
                     &self.session.resolved,
                     &roots,
                     crate::tools::SelectionBox::upright(union),
-                    crate::preview::Handle::BottomRight,
+                    crate::gesture::Handle::BottomRight,
                     // Both from `min`: the far edge stops being "unchanged" once paired.
                     Point::new(union.min_x() + size.width, union.min_y() + size.height),
                     // Never `keep_ratio`: it takes the larger factor, so a one-axis shrink

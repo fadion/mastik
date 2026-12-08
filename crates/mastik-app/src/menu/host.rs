@@ -628,7 +628,7 @@ impl MastikApp {
                 .doc
                 .data_sets()
                 .iter()
-                .map(|d| (d.id, crate::list_data::table_words(&self.session.doc, d)))
+                .map(|d| (d.id, crate::data::lists::table_words(&self.session.doc, d)))
                 .collect(),
         }
     }
@@ -650,7 +650,8 @@ impl MastikApp {
             clips: node.clip(),
             chart: node.chart().map(|c| ChartLink {
                 linked: self.chart_link_state(id).is_some(),
-                changed: self.chart_link_state(id) == Some(crate::chart_import::LinkState::Changed),
+                changed: self.chart_link_state(id)
+                    == Some(crate::data::import_box::LinkState::Changed),
                 highlighted: c.highlight.target != mastik_core::chart::Highlighted::None,
             }),
             list: node.list().is_some(),

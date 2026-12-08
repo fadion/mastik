@@ -1,7 +1,7 @@
 # Mastik — right-click context menus
 
 The menus as built, with the conditions that shape them. A peer of `shortcuts.md`. The code is
-`crates/mastik-app/src/menu.rs` (registry, builders), `canvas::canvas_context_menu`,
+`crates/mastik-app/src/menu/` (registry, builders), `canvas::canvas_context_menu`,
 `panels/layers/` and `pages.rs` (the doors), `panels/binding.rs` (the inspector field menu, §6.7)
 and `command/editor/mod.rs` (the script menu, §6.10).
 
