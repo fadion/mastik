@@ -1782,15 +1782,15 @@ mod tests {
         let (mut app, a, _) = text_app(&ctx);
         app.create_style(StyleSlot::Text, &[a]);
         app.vars.style_naming = None;
-        app.type_menu = Some(crate::app::TypeTab::Paragraph);
+        app.popovers.type_menu = Some(crate::app::TypeTab::Paragraph);
         for _ in 0..3 {
             tall_frame(&ctx, &mut app);
         }
         assert!(
-            app.type_menu.is_some(),
+            app.popovers.type_menu.is_some(),
             "the popup outlives the collapse: the opener is in the tail"
         );
-        app.type_menu = Some(crate::app::TypeTab::Character);
+        app.popovers.type_menu = Some(crate::app::TypeTab::Character);
         let shapes = tall_frame(&ctx, &mut app);
         let note = "From the style · Detach to edit";
         assert!(drawn(&shapes, note), "the Character tab is the style's");
@@ -2169,7 +2169,7 @@ mod tests {
         let s = app.session.doc.get(a).unwrap().styles().effects;
         assert!(s.is_some(), "the fixture: styled");
         app.vars.style_open.insert(StyleSlot::Effects);
-        app.effect_menu = Some((a, 0));
+        app.popovers.effect_menu = Some((a, 0));
         let mut shapes = Vec::new();
         for _ in 0..3 {
             shapes = tall_frame(&ctx, &mut app);

@@ -21,7 +21,7 @@ impl MastikApp {
         if !self.prototype_mode() {
             return None;
         }
-        let at = self.proto.open?;
+        let at = self.popovers.action?;
         let doc = &self.session.doc;
         if doc.page_of(at.node) != Some(self.session.page) {
             return None;

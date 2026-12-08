@@ -64,12 +64,12 @@ mod tests {
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         app.open_menu = crate::app::TopMenu::Zoom;
-        app.stroke_menu = Some(0);
-        app.effect_menu = Some((id(2), 0));
-        app.export.menu = true;
-        app.export.row_open = Some(0);
-        app.stroke_dash_text = Some((0, "4 2".into()));
-        app.proto.open = Some(crate::panels::prototype::ActionAt {
+        app.popovers.stroke_menu = Some(0);
+        app.popovers.effect_menu = Some((id(2), 0));
+        app.popovers.export_menu = true;
+        app.popovers.export_row = Some(0);
+        app.popovers.stroke_dash_text = Some((0, "4 2".into()));
+        app.popovers.action = Some(crate::panels::prototype::ActionAt {
             node: id(3),
             reaction: mastik_core::ItemId(id(4)),
             action: mastik_core::ItemId(id(5)),
@@ -81,13 +81,19 @@ mod tests {
         assert!(app.context_menu.is_some(), "the menu opened");
         assert_eq!(app.open_menu, crate::app::TopMenu::None);
         assert!(app.doc_now.picker.is_none());
-        assert!(app.stroke_menu.is_none());
-        assert!(app.type_menu.is_none());
-        assert!(app.effect_menu.is_none(), "the effects popover survived");
-        assert!(!app.export.menu, "the Export menu survived");
-        assert!(app.export.row_open.is_none(), "an Export row survived");
-        assert!(app.stroke_dash_text.is_none(), "a dash draft survived");
-        assert!(app.proto.open.is_none(), "an action popover survived");
+        assert!(app.popovers.stroke_menu.is_none());
+        assert!(app.popovers.type_menu.is_none());
+        assert!(
+            app.popovers.effect_menu.is_none(),
+            "the effects popover survived"
+        );
+        assert!(!app.popovers.export_menu, "the Export menu survived");
+        assert!(app.popovers.export_row.is_none(), "an Export row survived");
+        assert!(
+            app.popovers.stroke_dash_text.is_none(),
+            "a dash draft survived"
+        );
+        assert!(app.popovers.action.is_none(), "an action popover survived");
         assert_eq!(
             app.tool,
             crate::tools::Tool::ImageEdit,

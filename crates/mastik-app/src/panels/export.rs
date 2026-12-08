@@ -27,20 +27,15 @@ use mastik_export::{PlanOptions, PlannedFile};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-/// The Export panel's view state on [`MastikApp`]: what is open, typed, copied and
-/// previewed.
+/// The Export panel's view state on [`MastikApp`]: what is typed, copied and
+/// previewed. Its menu and open row are in [`crate::app::InspectorPopovers`].
 #[derive(Default)]
 pub(crate) struct ExportUi {
-    /// The export spec whose settings block is showing. One at a time: two open blocks
-    /// would push the export button off the panel.
-    pub(crate) row_open: Option<usize>,
     /// An icon row whose size cell was set to *Custom*: the selection, the row and
     /// the sizes it held then. The pick changes no sizes, so it is view state; the
     /// row reads *Custom* while the selection and row match, and points at its
     /// settings until a size is ticked.
     pub(crate) custom_sizes: Option<(Vec<NodeId>, usize, Vec<u32>)>,
-    /// Whether the Export panel's own menu — presets, copy/paste, the folder rule — is showing.
-    pub(crate) menu: bool,
     /// The export settings *Copy export settings* is holding; apart from
     /// [`crate::app::ClipState::properties`], so neither paste is lost to the other.
     pub(crate) clipboard: Option<Vec<ExportSpec>>,
@@ -534,7 +529,7 @@ impl MastikApp {
         // The other half of `export_buttons`' rule: a collapsed panel draws no body
         // at all, so nothing in it can put the popover away.
         if self.collapsed_panels.contains(&FoldKey::Card(Card::Export)) {
-            self.export.menu = false;
+            self.popovers.export_menu = false;
         }
         let shared = self.shared_exports_keyed(&subjects);
         // Closed when the layer exports nothing, as Fill and Stroke are; the `+` in
@@ -655,7 +650,7 @@ impl MastikApp {
                 next.remove(i);
                 // The open block and the buffers are keyed by index; drop them rather
                 // than point at whatever slid up (cf. `forget_stroke_chrome`).
-                app.export.row_open = None;
+                app.popovers.export_row = None;
                 app.export.prefix_text = None;
                 app.export.suffix_text = None;
                 app.export.custom_sizes = None;
@@ -695,7 +690,7 @@ impl MastikApp {
         let (subject, spec) = match self.shared_exports(subjects) {
             // The row whose settings are open, else the first.
             Some(specs) if !specs.is_empty() => {
-                let i = self.export.row_open.unwrap_or(0).min(specs.len() - 1);
+                let i = self.popovers.export_row.unwrap_or(0).min(specs.len() - 1);
                 (*subject, specs[i].clone())
             }
             _ => return,
@@ -1131,7 +1126,7 @@ impl MastikApp {
             ui.cursor().min,
             egui::vec2(ui.available_width(), CELL),
         ));
-        let open = self.export.row_open == Some(index);
+        let open = self.popovers.export_row == Some(index);
         // The sizes this row held when *Custom* was picked, while that pick is its.
         let custom = self
             .export
@@ -1255,12 +1250,12 @@ impl MastikApp {
                     false => "Prefix, suffix, background and the rest",
                 });
                 if more.clicked() {
-                    self.export.row_open = (!open).then_some(index);
+                    self.popovers.export_row = (!open).then_some(index);
                     self.export.prefix_text = None;
                     self.export.suffix_text = None;
                     // The panel's two popovers are exclusive: they hang from the same
                     // card a few points apart, so both open would cover one another.
-                    self.export.menu = false;
+                    self.popovers.export_menu = false;
                 }
                 head = Some(more);
                 if let Some(state) = item {
@@ -1776,12 +1771,12 @@ impl MastikApp {
                 press_away,
             })
         {
-            self.export.row_open = None;
+            self.popovers.export_row = None;
             self.export.prefix_text = None;
             self.export.suffix_text = None;
         } else if ui::popover_escaped(&ctx) {
             // Closed after the body: its fields read the same press as given up.
-            self.export.row_open = None;
+            self.popovers.export_row = None;
         } else {
             ui::keep_popover_escape(&ctx);
         }
@@ -2478,7 +2473,7 @@ impl MastikApp {
         if files.is_empty() {
             // The menu is drawn here, so it is closed here: otherwise it stays
             // flagged open with nothing on screen to dismiss it.
-            self.export.menu = false;
+            self.popovers.export_menu = false;
             return;
         }
         // No `add_space` before it: `ui::CARD_ROW_GAP` already separates a card's
@@ -2516,13 +2511,13 @@ impl MastikApp {
                 ui,
                 icon::DOTS_THREE,
                 CELL,
-                ui::FieldButton::on_if(self.export.menu),
+                ui::FieldButton::on_if(self.popovers.export_menu),
             )
             .on_hover_text("Presets, and what an export does");
             if more.clicked() {
-                self.export.menu = !self.export.menu;
+                self.popovers.export_menu = !self.popovers.export_menu;
                 // The other half of the exclusivity rule — see `export_row`.
-                self.export.row_open = None;
+                self.popovers.export_row = None;
                 self.export.prefix_text = None;
                 self.export.suffix_text = None;
             }
@@ -2558,7 +2553,7 @@ impl MastikApp {
     /// of one row and this holds verbs and preferences that belong to no row;
     /// eleven of them in the card would bury the button they sit under.
     fn export_menu_popup(&mut self, ui: &mut egui::Ui, head: &egui::Response, subjects: &[NodeId]) {
-        if !self.export.menu {
+        if !self.popovers.export_menu {
             return;
         }
         const MENU_W: f32 = crate::app::POPOVER_W;
@@ -2734,7 +2729,7 @@ impl MastikApp {
             })
             || ui::popover_escaped(&ctx)
         {
-            self.export.menu = false;
+            self.popovers.export_menu = false;
         } else {
             ui::keep_popover_escape(&ctx);
         }
@@ -5537,7 +5532,7 @@ mod code_export_tests {
             exports: mastik_core::keyed_by_position([spec]),
         }])));
         app.session.selection.set_one(frame);
-        app.export.row_open = Some(0);
+        app.popovers.export_row = Some(0);
         (app, frame)
     }
 
@@ -5582,7 +5577,7 @@ mod code_export_tests {
             assert!(app.in_flight.export_scrub.is_none(), "nothing held");
             assert_eq!(app.session.history.undo_depth(), steps, "nothing written");
             assert_eq!(
-                app.export.row_open,
+                app.popovers.export_row,
                 Some(0),
                 "the right-click closed nothing"
             );
@@ -5614,7 +5609,11 @@ mod code_export_tests {
             },
             true,
         );
-        assert_eq!(app.export.row_open, Some(0), "the Escape closed nothing");
+        assert_eq!(
+            app.popovers.export_row,
+            Some(0),
+            "the Escape closed nothing"
+        );
         assert_eq!(precision_of(&app, frame), 2, "the precision is back");
         assert_eq!(app.session.history.undo_depth(), steps, "nothing written");
     }
@@ -5886,7 +5885,7 @@ mod code_export_tests {
         });
         assert!(app.session.commit(Transaction(ops)));
         app.session.selection.set_one(frame);
-        app.export.row_open = Some(0);
+        app.popovers.export_row = Some(0);
         app
     }
 
@@ -6193,7 +6192,7 @@ mod code_export_tests {
         let width = |rows: Vec<ExportSpec>, custom: bool| {
             let ctx = crate::theme::test_context();
             let (mut app, frame) = svg_settings_app(&ctx);
-            app.export.row_open = None;
+            app.popovers.export_row = None;
             app.collapsed_panels.remove(&PREVIEW);
             assert!(app.session.commit(Transaction(vec![Operation::SetExports {
                 id: frame,
@@ -6287,7 +6286,7 @@ mod code_export_tests {
             .value
             .icon_sizes();
         assert_eq!(now, [16, 32, 48, 256], "256 is ticked");
-        assert_eq!(app.export.row_open, Some(0), "the card stays open");
+        assert_eq!(app.popovers.export_row, Some(0), "the card stays open");
     }
 
     /// Run frames until the icon worker in flight lands.

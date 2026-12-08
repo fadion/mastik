@@ -1127,8 +1127,8 @@ mod context_menu_rule_tests {
             "stroke_menu",
             probe_app(&ctx).0,
             &ctx,
-            &|a| a.stroke_menu = Some(0),
-            &|a| a.stroke_menu.is_some(),
+            &|a| a.popovers.stroke_menu = Some(0),
+            &|a| a.popovers.stroke_menu.is_some(),
         );
         case(
             "effect_menu",
@@ -1136,30 +1136,30 @@ mod context_menu_rule_tests {
             &ctx,
             &|a| {
                 let id = a.session.selection.ids()[0];
-                a.effect_menu = Some((id, 0));
+                a.popovers.effect_menu = Some((id, 0));
             },
-            &|a| a.effect_menu.is_some(),
+            &|a| a.popovers.effect_menu.is_some(),
         );
         case(
             "type_menu",
             probe_text_app(&ctx),
             &ctx,
-            &|a| a.type_menu = Some(crate::app::TypeTab::Character),
-            &|a| a.type_menu.is_some(),
+            &|a| a.popovers.type_menu = Some(crate::app::TypeTab::Character),
+            &|a| a.popovers.type_menu.is_some(),
         );
         case(
             "export_menu",
             probe_app(&ctx).0,
             &ctx,
-            &|a| a.export.menu = true,
-            &|a| a.export.menu,
+            &|a| a.popovers.export_menu = true,
+            &|a| a.popovers.export_menu,
         );
         case(
             "export_row_open",
             probe_app(&ctx).0,
             &ctx,
-            &|a| a.export.row_open = Some(0),
-            &|a| a.export.row_open.is_some(),
+            &|a| a.popovers.export_row = Some(0),
+            &|a| a.popovers.export_row.is_some(),
         );
 
         let mut app = probe_app(&ctx).0;
@@ -1189,27 +1189,33 @@ mod context_menu_rule_tests {
         let mut app = probe_text_app(&ctx);
         app.tool = Tool::Rect;
         whole_frame(&ctx, &mut app, Vec::new());
-        app.type_menu = Some(crate::app::TypeTab::Character);
+        app.popovers.type_menu = Some(crate::app::TypeTab::Character);
         whole_frame(&ctx, &mut app, Vec::new());
-        assert!(app.type_menu.is_some(), "the popover is up over the text");
+        assert!(
+            app.popovers.type_menu.is_some(),
+            "the popover is up over the text"
+        );
         app.session.selection.clear();
         whole_frame(&ctx, &mut app, Vec::new());
         assert!(
-            app.type_menu.is_some(),
+            app.popovers.type_menu.is_some(),
             "the fixture reached the state: the flag survives with nothing drawing it"
         );
         whole_frame(&ctx, &mut app, vec![key(egui::Key::Escape)]);
         assert_eq!(app.tool, Tool::Select, "the press reaches the ladder");
-        assert!(app.type_menu.is_none(), "and the dead flag is cleared");
+        assert!(
+            app.popovers.type_menu.is_none(),
+            "and the dead flag is cleared"
+        );
 
         let mut app = probe_text_app(&ctx);
         whole_frame(&ctx, &mut app, Vec::new());
-        app.type_menu = Some(crate::app::TypeTab::Character);
+        app.popovers.type_menu = Some(crate::app::TypeTab::Character);
         whole_frame(&ctx, &mut app, Vec::new());
         app.set_view_switch(ViewSwitch::Focus, true);
         whole_frame(&ctx, &mut app, Vec::new());
         assert!(
-            app.focus && app.type_menu.is_some(),
+            app.focus && app.popovers.type_menu.is_some(),
             "the fixture reached the state: in focus mode, with the flag still set"
         );
         whole_frame(&ctx, &mut app, vec![key(egui::Key::Escape)]);
@@ -1233,12 +1239,12 @@ mod context_menu_rule_tests {
             ctx.memory(|m| m.area_rect(area))
                 .unwrap_or(egui::Rect::NOTHING)
         };
-        app.type_menu = Some(crate::app::TypeTab::Character);
+        app.popovers.type_menu = Some(crate::app::TypeTab::Character);
         for _ in 0..4 {
             whole_frame(&ctx, &mut app, Vec::new());
         }
         let before = rect(&ctx);
-        app.type_menu = Some(crate::app::TypeTab::Block);
+        app.popovers.type_menu = Some(crate::app::TypeTab::Block);
         whole_frame(&ctx, &mut app, Vec::new());
         let first = rect(&ctx);
         for _ in 0..3 {
@@ -1414,8 +1420,8 @@ mod context_menu_rule_tests {
             "stroke",
             probe_app(&ctx),
             &ctx,
-            &|a| a.stroke_menu = Some(0),
-            &|a| a.stroke_menu.is_some(),
+            &|a| a.popovers.stroke_menu = Some(0),
+            &|a| a.popovers.stroke_menu.is_some(),
         );
         let text = probe_text_app(&ctx);
         let id = text.session.selection.ids()[0];
@@ -1423,8 +1429,8 @@ mod context_menu_rule_tests {
             "type",
             (text, id),
             &ctx,
-            &|a| a.type_menu = Some(crate::app::TypeTab::Character),
-            &|a| a.type_menu.is_some(),
+            &|a| a.popovers.type_menu = Some(crate::app::TypeTab::Character),
+            &|a| a.popovers.type_menu.is_some(),
         );
     }
 
@@ -1490,8 +1496,8 @@ mod context_menu_rule_tests {
             "stroke",
             probe_line_app(&ctx),
             &ctx,
-            &|a| a.stroke_menu = Some(0),
-            &|a| a.stroke_menu.is_some(),
+            &|a| a.popovers.stroke_menu = Some(0),
+            &|a| a.popovers.stroke_menu.is_some(),
             &|out| first_under(out, "ENDS"),
         );
         let text = probe_text_app(&ctx);
@@ -1500,8 +1506,8 @@ mod context_menu_rule_tests {
             "type",
             (text, id),
             &ctx,
-            &|a| a.type_menu = Some(crate::app::TypeTab::Character),
-            &|a| a.type_menu.is_some(),
+            &|a| a.popovers.type_menu = Some(crate::app::TypeTab::Character),
+            &|a| a.popovers.type_menu.is_some(),
             &|out| face_at(out, icon::TRANSLATE, "None"),
         );
     }
@@ -1524,19 +1530,19 @@ mod context_menu_rule_tests {
             whole_frame(&ctx, &mut app, Vec::new());
             open(&mut app, &ctx);
             // Opening one closes the popovers; one left open is the case asked about.
-            app.stroke_menu = Some(0);
+            app.popovers.stroke_menu = Some(0);
             for _ in 0..3 {
                 whole_frame(&ctx, &mut app, Vec::new());
             }
             assert!(
-                up(&app) && app.stroke_menu.is_some(),
+                up(&app) && app.popovers.stroke_menu.is_some(),
                 "{name}: fixture: the surface stands over the open popover"
             );
 
             whole_frame(&ctx, &mut app, vec![key(egui::Key::Escape)]);
             assert!(!up(&app), "{name}: Escape closes the surface");
             assert!(
-                app.stroke_menu.is_some(),
+                app.popovers.stroke_menu.is_some(),
                 "{name}: the popover under it stays"
             );
             assert_eq!(
@@ -1547,7 +1553,7 @@ mod context_menu_rule_tests {
 
             whole_frame(&ctx, &mut app, vec![key(egui::Key::Escape)]);
             assert!(
-                app.stroke_menu.is_none(),
+                app.popovers.stroke_menu.is_none(),
                 "{name}: the next press closes the popover"
             );
             assert_eq!(app.session.selection.ids(), [id], "{name}: and only it");

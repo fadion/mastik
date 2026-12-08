@@ -620,7 +620,7 @@ impl MastikApp {
         if self.session.selection.single() != Some(at.node) {
             self.session.selection.set(vec![at.node]);
         }
-        self.proto.open = Some(at);
+        self.popovers.action = Some(at);
         self.proto.opened_on_canvas = true;
         self.proto.block = Some((at.node, at.reaction));
     }
@@ -629,7 +629,7 @@ impl MastikApp {
     /// as one *Remove action* step, rather than the layer holding it, which is
     /// what a click on its connector selected. Answers whether it took the key.
     pub(crate) fn remove_open_action(&mut self) -> bool {
-        let Some(at) = self.proto.open.filter(|_| self.prototype_mode()) else {
+        let Some(at) = self.popovers.action.filter(|_| self.prototype_mode()) else {
             return false;
         };
         let Some(mut reactions) = self
@@ -646,7 +646,7 @@ impl MastikApp {
         if !remove(&mut r.value.actions, at.action) {
             return false;
         }
-        self.proto.open = None;
+        self.popovers.action = None;
         self.write_reactions(at.node, reactions, "Remove action", icon::INTERACTION);
         true
     }
@@ -983,7 +983,7 @@ impl MastikApp {
                 .iter()
                 .any(|r| r.id == at.reaction && find(&r.actions, at.action).is_some())
         }) {
-            self.proto.open = Some(at);
+            self.popovers.action = Some(at);
             self.proto.block = Some((from, at.reaction));
         }
         self.session.info(format!("Linked to “{target}”"));

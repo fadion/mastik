@@ -1525,11 +1525,11 @@ fn sweep_on(theme: Theme) {
     let found = inspector(&ctx, &mut app);
     check("prototype mode, an interaction", app, found);
     let (mut app, at) = with_an_interaction(&ctx);
-    let found = opened(&ctx, &mut app, move |_, a| a.proto.open = Some(at));
+    let found = opened(&ctx, &mut app, move |_, a| a.popovers.action = Some(at));
     check("prototype action popover", app, found);
     // An overlay's popover: the place well and its *Manual* button.
     let (mut app, at) = with_an_overlay(&ctx);
-    let found = opened(&ctx, &mut app, move |_, a| a.proto.open = Some(at));
+    let found = opened(&ctx, &mut app, move |_, a| a.popovers.action = Some(at));
     check("prototype overlay popover", app, found);
     // Prototype mode with nothing selected: the page's *Prototype* and *Flows*,
     // a flow's row, then its popover.
@@ -1728,7 +1728,7 @@ fn sweep_on(theme: Theme) {
             exports: mastik_core::keyed_by_position([spec]),
         }])));
         a.collapsed_panels.remove(&FoldKey::Card(Card::Export));
-        a.export.row_open = Some(0);
+        a.popovers.export_row = Some(0);
     });
     check("per-row export settings", app, found);
     // The player over the canvas: its floating bar, and the state card open
@@ -1789,18 +1789,18 @@ fn sweep_on(theme: Theme) {
     check("phone sharing card", app, found);
 
     let mut app = with_a_rect(&ctx);
-    let found = opened(&ctx, &mut app, |_, a| a.stroke_menu = Some(0));
+    let found = opened(&ctx, &mut app, |_, a| a.popovers.stroke_menu = Some(0));
     check("stroke popover", app, found);
     let mut app = with_a_line(&ctx);
     let found = inspector(&ctx, &mut app);
     check("line inspector", app, found);
     let mut app = with_a_line(&ctx);
-    let found = opened(&ctx, &mut app, |_, a| a.stroke_menu = Some(0));
+    let found = opened(&ctx, &mut app, |_, a| a.popovers.stroke_menu = Some(0));
     check("line stroke popover", app, found);
     let mut app = with_a_rect(&ctx);
     let found = opened(&ctx, &mut app, |_, a| {
         let id = a.session.selection.ids()[0];
-        a.effect_menu = Some((id, 0));
+        a.popovers.effect_menu = Some((id, 0));
     });
     check("effect popover", app, found);
     // Every tab: each draws its own segment pictures under the pinned specimen.
@@ -1810,7 +1810,7 @@ fn sweep_on(theme: Theme) {
         ("type popover, box", crate::app::TypeTab::Block),
     ] {
         let mut app = with_a_text(&ctx);
-        let found = opened(&ctx, &mut app, |_, a| a.type_menu = Some(tab));
+        let found = opened(&ctx, &mut app, |_, a| a.popovers.type_menu = Some(tab));
         check(name, app, found);
     }
     // Image editing's card on the tabs that are its own grounds: every adjustment
@@ -1944,7 +1944,7 @@ fn sweep_on(theme: Theme) {
             exports: mastik_core::keyed_by_position([ico]),
         }])));
         a.collapsed_panels.remove(&FoldKey::Card(Card::Export));
-        a.export.row_open = Some(0);
+        a.popovers.export_row = Some(0);
     });
     check("icon export settings", app, found);
     // The size preview's head: the grounds, and pixels and the pin lit so their
@@ -2587,7 +2587,9 @@ fn sweep_on(theme: Theme) {
         }]))
         .expect("a reference");
     app.chart_tab = crate::app::ChartTab::References;
-    let found = opened(&ctx, &mut app, move |_, a| a.open_reference = Some((id, 1)));
+    let found = opened(&ctx, &mut app, move |_, a| {
+        a.popovers.reference = Some((id, 1))
+    });
     check("chart reference popover", app, found);
     // The retouch card, where the image card stands in the retouch mode.
     let (mut app, rect) = crate::retouch::tests::retouching(&ctx);

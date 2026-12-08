@@ -2965,7 +2965,7 @@ mod tests {
             "a cell's Escape leaves the window, the edit dropped"
         );
         // A popover drawn last frame asks for the press; the grid holds the keys.
-        app.stroke_menu = Some(0);
+        app.popovers.stroke_menu = Some(0);
         crate::ui::keep_popover_escape(&ctx);
         pass(&ctx, &mut app, vec![key(egui::Key::Escape)]);
         assert!(app.charts.data.is_none(), "the next Escape closes it");
@@ -2973,7 +2973,10 @@ mod tests {
             !crate::ui::popover_escaped(&ctx),
             "a popover left open beside it keeps its press"
         );
-        assert!(app.stroke_menu.is_some(), "and the ladder leaves it open");
+        assert!(
+            app.popovers.stroke_menu.is_some(),
+            "and the ladder leaves it open"
+        );
     }
 
     /// *Rename table* opens the head's field; pressed again it keeps the

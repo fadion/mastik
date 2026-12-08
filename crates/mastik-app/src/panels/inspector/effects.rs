@@ -249,8 +249,8 @@ impl MastikApp {
         let mixed = shared.is_none();
         let effects = shared.unwrap_or_default();
         // Dropped, not ignored, so returning to that layer does not reopen it.
-        if self.effect_menu.is_some_and(|(n, _)| n != anchor) {
-            self.effect_menu = None;
+        if self.popovers.effect_menu.is_some_and(|(n, _)| n != anchor) {
+            self.popovers.effect_menu = None;
         }
         // Fill and Stroke's resting state; a disagreement counts as having
         // something. Its own edge: the paint panels consumed theirs.
@@ -318,7 +318,7 @@ impl MastikApp {
                 let mut slots = paint::Slots::default();
                 for &index in &order {
                     let effect = &effects[index];
-                    let open = app.effect_menu == Some((anchor, index));
+                    let open = app.popovers.effect_menu == Some((anchor, index));
                     let item = states.as_ref().map(|s| s[index]);
                     let shown = drawn.get(index).unwrap_or(effect);
                     let reorderable = effects.len() > 1;
@@ -335,7 +335,7 @@ impl MastikApp {
                             slots: paint::Slots::default(),
                         });
                         // Its `Area` would not follow the row.
-                        app.effect_menu = None;
+                        app.popovers.effect_menu = None;
                     }
                     if row.remove || row.toggle || row.open || row.reset {
                         out = row;
@@ -368,7 +368,7 @@ impl MastikApp {
                 }
                 // After every row, so the popover cannot claim a press meant for a
                 // row below its own.
-                if let (Some(head), Some((_, index))) = (head, app.effect_menu)
+                if let (Some(head), Some((_, index))) = (head, app.popovers.effect_menu)
                     && let Some(effect) = effects.get(index)
                 {
                     app.effect_menu_popup(ui, &head, subjects, index, effect);
@@ -385,7 +385,7 @@ impl MastikApp {
             next.push(Keyed::new(self.session.ids.mint_item(), Effect::new(drop)));
             self.write_effects(subjects, next);
             // Straight open: the popover anchors on the row's response next frame.
-            self.effect_menu = Some((anchor, at));
+            self.popovers.effect_menu = Some((anchor, at));
             return;
         }
         if let Some((from, to)) = reorder {
@@ -427,7 +427,8 @@ impl MastikApp {
             self.write_effects(subjects, next);
             // The popover, picker and hex buffer are keyed by index into a list
             // that just got shorter.
-            self.effect_menu = self
+            self.popovers.effect_menu = self
+                .popovers
                 .effect_menu
                 .and_then(|(n, i)| Some((n, paint::removed_index(index, i)?)));
             self.remap_effect_slots(anchor, index);
@@ -438,8 +439,8 @@ impl MastikApp {
         } else if out.open {
             // A toggle: the dismissal rule exempts a press on the head, so
             // closing on the opening row happens here.
-            self.effect_menu =
-                (self.effect_menu != Some((anchor, index))).then_some((anchor, index));
+            self.popovers.effect_menu =
+                (self.popovers.effect_menu != Some((anchor, index))).then_some((anchor, index));
         }
     }
     /// Whether the Effects panel is looking at a different subject than the last
@@ -1653,10 +1654,10 @@ impl MastikApp {
                 press_away,
             })
         {
-            self.effect_menu = None;
+            self.popovers.effect_menu = None;
         } else if ui::popover_escaped(&ctx) {
             // Closed after the body: its fields read the same press as given up.
-            self.effect_menu = None;
+            self.popovers.effect_menu = None;
         } else {
             ui::keep_popover_escape(&ctx);
         }
@@ -2064,7 +2065,7 @@ mod effects_panel_tests {
                 brightness,
                 ..Default::default()
             })]);
-            card.app.effect_menu = Some((card.id, 0));
+            card.app.popovers.effect_menu = Some((card.id, 0));
             card.settle()
                 .shapes
                 .iter()
@@ -2113,7 +2114,7 @@ mod effects_panel_tests {
     #[test]
     fn a_shadows_chip_opens_the_picker_on_its_own_slot_and_the_picker_writes_there() {
         let mut card = Card::new(vec![EffectKind::DropShadow(Default::default())]);
-        card.app.effect_menu = Some((card.id, 0));
+        card.app.popovers.effect_menu = Some((card.id, 0));
         let out = card.settle();
         let chip = out
             .shapes
@@ -2160,7 +2161,7 @@ mod effects_panel_tests {
     #[test]
     fn a_shadows_blend_row_writes_its_mode() {
         let mut card = Card::new(vec![EffectKind::DropShadow(Default::default())]);
-        card.app.effect_menu = Some((card.id, 0));
+        card.app.popovers.effect_menu = Some((card.id, 0));
         let out = card.settle();
         let at = |out: &egui::FullOutput, text: &str| {
             ink(out)
@@ -2283,7 +2284,7 @@ mod effects_panel_tests {
             .collect();
         for (kind, fields) in want {
             let mut card = Card::new(vec![kind.clone()]);
-            card.app.effect_menu = Some((card.id, 0));
+            card.app.popovers.effect_menu = Some((card.id, 0));
             let out = card.settle();
             let painted: Vec<String> = ink(&out).into_iter().map(|(t, _)| t).collect();
             for name in &all {
@@ -2313,7 +2314,7 @@ mod effects_panel_tests {
     #[test]
     fn a_blurs_popover_drives_its_ramp() {
         let mut card = Card::new(vec![EffectKind::background_blur(8.0)]);
-        card.app.effect_menu = Some((card.id, 0));
+        card.app.popovers.effect_menu = Some((card.id, 0));
         let at = |card: &mut Card, pick: &dyn Fn(&str) -> bool| {
             let out = card.settle();
             let runs = ink(&out);
@@ -2399,7 +2400,7 @@ mod effects_panel_tests {
     #[test]
     fn a_noises_blend_and_multicolour_write_through() {
         let mut card = Card::new(vec![EffectKind::Noise(Default::default())]);
-        card.app.effect_menu = Some((card.id, 0));
+        card.app.popovers.effect_menu = Some((card.id, 0));
         let out = card.settle();
         let at = |out: &egui::FullOutput, pick: &dyn Fn(&str) -> bool| {
             ink(out)
@@ -2490,7 +2491,7 @@ mod effects_panel_tests {
             blend: mastik_core::BlendMode::Normal,
         };
         let mut card = Card::new(vec![EffectKind::DropShadow(tuned.clone())]);
-        card.app.effect_menu = Some((card.id, 0));
+        card.app.popovers.effect_menu = Some((card.id, 0));
         let out = card.settle();
         let closed = format!("{}Drop shadow", icon::DROP_HALF_BOTTOM);
         card.click(word(&out, &closed).center());
@@ -2509,7 +2510,7 @@ mod effects_panel_tests {
             "the two shadows share every field, so nothing is lost"
         );
         assert!(
-            card.app.effect_menu.is_some(),
+            card.app.popovers.effect_menu.is_some(),
             "and the popover is still open — you retype in order to look at it"
         );
     }
@@ -2534,7 +2535,7 @@ mod effects_panel_tests {
         };
         assert!(fills(&card).is_empty(), "the fixture's rect is unfilled");
         let retype = |card: &mut Card, index: usize, to: String| {
-            card.app.effect_menu = Some((card.id, index));
+            card.app.popovers.effect_menu = Some((card.id, index));
             let out = card.settle();
             let closed = format!("{}Drop shadow", icon::DROP_HALF_BOTTOM);
             card.click(word(&out, &closed).center());
@@ -2593,7 +2594,7 @@ mod effects_panel_tests {
                 }]),
             }]))
             .expect("an opaque fill");
-        card.app.effect_menu = Some((card.id, 0));
+        card.app.popovers.effect_menu = Some((card.id, 0));
         let out = card.settle();
         let closed = format!("{}Background blur", icon::SQUARE_DOTS);
         card.click(word(&out, &closed).center());
@@ -2619,7 +2620,7 @@ mod effects_panel_tests {
     #[test]
     fn scrubbing_a_shadows_offset_accumulates_and_lands_as_one_undo_step() {
         let mut card = Card::new(vec![EffectKind::DropShadow(Default::default())]);
-        card.app.effect_menu = Some((card.id, 0));
+        card.app.popovers.effect_menu = Some((card.id, 0));
         let out = card.settle();
         // The X field: the topmost, leftmost 26pt ground narrower than the popover (the combo above is 26 too).
         let mut cells: Vec<egui::Rect> = out
@@ -2710,7 +2711,10 @@ mod effects_panel_tests {
             matches!(left[0].kind, EffectKind::LayerBlur { .. }),
             "and it was the drop shadow, not its neighbour"
         );
-        assert_eq!(card.app.effect_menu, None, "no popover was opened by it");
+        assert_eq!(
+            card.app.popovers.effect_menu, None,
+            "no popover was opened by it"
+        );
     }
 
     /// Pressing a row shows its popover; pressing it again puts it away. The dismissal rule
@@ -2725,12 +2729,15 @@ mod effects_panel_tests {
         let body = egui::pos2(fields[1].left() + 40.0, fields[1].center().y);
         card.click(body);
         assert_eq!(
-            card.app.effect_menu,
+            card.app.popovers.effect_menu,
             Some((card.id, 1)),
             "the second row's popover, not the first's"
         );
         card.click(body);
-        assert_eq!(card.app.effect_menu, None, "the same press puts it away");
+        assert_eq!(
+            card.app.popovers.effect_menu, None,
+            "the same press puts it away"
+        );
     }
 
     /// A removed row does not hand the open colour picker the effect that slid into its index:
@@ -2810,12 +2817,12 @@ mod effects_panel_tests {
     #[test]
     fn changing_the_subject_puts_an_open_popover_away() {
         let mut card = Card::new(vec![EffectKind::DropShadow(Default::default())]);
-        card.app.effect_menu = Some((card.id, 0));
+        card.app.popovers.effect_menu = Some((card.id, 0));
         card.settle();
         // Drawn for the other layer, as the inspector does the frame after the selection moves.
         let plain = card.plain;
         card.select(plain);
-        assert_eq!(card.app.effect_menu, None);
+        assert_eq!(card.app.popovers.effect_menu, None);
     }
 
     /// A row's short numbers stop short of its `×`, and are left out where they would
@@ -2876,7 +2883,7 @@ mod effects_panel_tests {
                 .collapsed_panels
                 .contains(&FoldKey::Card(crate::panels::Card::Effects))
         );
-        assert_eq!(card.app.effect_menu, Some((card.id, 0)));
+        assert_eq!(card.app.popovers.effect_menu, Some((card.id, 0)));
     }
 
     /// The eye hides a row without touching its numbers, which delete-to-hide would throw away.

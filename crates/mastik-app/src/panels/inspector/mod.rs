@@ -7997,7 +7997,7 @@ mod rhythm_tests {
         let mut app = MastikApp::headless(&ctx);
         let id = painted_rect(&mut app);
         let _ = pass(&mut app, &ctx);
-        app.stroke_menu = Some(0);
+        app.popovers.stroke_menu = Some(0);
         let area = egui::Id::unique(("stroke-menu", 0usize));
         let mut heights = Vec::new();
         for style in DashStyle::ALL {
@@ -8174,7 +8174,7 @@ mod rhythm_tests {
         let out = pass(&mut app, &ctx);
         check("rect, filled and stroked", &out);
 
-        app.stroke_menu = Some(0);
+        app.popovers.stroke_menu = Some(0);
         let out = pass(&mut app, &ctx);
         check("stroke popover", &out);
         // Dashed: the pattern's row and the offset row below it.
@@ -8208,14 +8208,14 @@ mod rhythm_tests {
             glyphs(&out).iter().any(|t| t == icon::DASH_OFFSET),
             "a dashed stroke's popover offers the dash offset"
         );
-        app.stroke_menu = None;
+        app.popovers.stroke_menu = None;
 
         text_node(&mut app);
         let out = pass(&mut app, &ctx);
         check("text", &out);
 
         for tab in TypeTab::ALL {
-            app.type_menu = Some(tab);
+            app.popovers.type_menu = Some(tab);
             let out = pass(&mut app, &ctx);
             check(&format!("type popover, {}", tab.label()), &out);
         }
@@ -10631,9 +10631,9 @@ mod paint_write_tests {
         let (mut app, id) = striped(&ctx, 3);
         app.doc_now.picker = Some(Picker::new(id, PaintSlot::Stroke(0), egui::Pos2::ZERO));
         app.doc_now.paint_hex = Some((id, PaintSlot::Stroke(0), "ff0000".into()));
-        app.stroke_menu = Some(0);
+        app.popovers.stroke_menu = Some(0);
         app.stroke_sides_open = vec![0, 2];
-        app.stroke_dash_text = Some((0, "4 2".into()));
+        app.popovers.stroke_dash_text = Some((0, "4 2".into()));
         app.remap_paint_indices(id, PaintList::Stroke, |i| match i {
             0 => Some(2),
             1 => Some(0),
@@ -10650,14 +10650,14 @@ mod paint_write_tests {
             Some(PaintSlot::Stroke(2)),
             "and so does the hex buffer being typed into"
         );
-        assert_eq!(app.stroke_menu, Some(2), "and the options popup");
+        assert_eq!(app.popovers.stroke_menu, Some(2), "and the options popup");
         assert_eq!(
             app.stroke_sides_open,
             vec![2, 1],
             "and every open sides row, each by its own new number"
         );
         assert_eq!(
-            app.stroke_dash_text.as_ref().map(|(i, _)| *i),
+            app.popovers.stroke_dash_text.as_ref().map(|(i, _)| *i),
             Some(2),
             "and the dash text mid-typing"
         );
@@ -10665,9 +10665,9 @@ mod paint_write_tests {
         let (mut app, id) = striped(&ctx, 3);
         app.doc_now.picker = Some(Picker::new(id, PaintSlot::Stroke(1), egui::Pos2::ZERO));
         app.doc_now.paint_hex = Some((id, PaintSlot::Stroke(1), "ff0000".into()));
-        app.stroke_menu = Some(1);
+        app.popovers.stroke_menu = Some(1);
         app.stroke_sides_open = vec![0, 1, 2];
-        app.stroke_dash_text = Some((1, "4 2".into()));
+        app.popovers.stroke_dash_text = Some((1, "4 2".into()));
         app.remap_paint_indices(id, PaintList::Stroke, |i| match i {
             0 => Some(0),
             1 => None,
@@ -10682,17 +10682,17 @@ mod paint_write_tests {
             app.doc_now.paint_hex.is_none(),
             "and the hex buffer with it"
         );
-        assert_eq!(app.stroke_menu, None, "and the popup");
+        assert_eq!(app.popovers.stroke_menu, None, "and the popup");
         assert_eq!(
             app.stroke_sides_open,
             vec![0, 1],
             "and the surviving sides rows renumber — 2 becomes 1, and 1 is gone"
         );
-        assert_eq!(app.stroke_dash_text, None, "and the dash text");
+        assert_eq!(app.popovers.stroke_dash_text, None, "and the dash text");
 
         let (mut app, id) = striped(&ctx, 3);
         app.doc_now.picker = Some(Picker::new(id, PaintSlot::Stroke(1), egui::Pos2::ZERO));
-        app.stroke_menu = Some(1);
+        app.popovers.stroke_menu = Some(1);
         app.remap_paint_indices(id, PaintList::Fill, |_| Some(9));
         assert_eq!(
             app.doc_now.picker.as_ref().map(|p| p.slot),
@@ -10700,7 +10700,7 @@ mod paint_write_tests {
             "a fill's renumbering leaves the stroke slots exactly as they are"
         );
         assert_eq!(
-            app.stroke_menu,
+            app.popovers.stroke_menu,
             Some(1),
             "and does not reach the stroke chrome block at all"
         );

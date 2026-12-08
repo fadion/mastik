@@ -858,7 +858,7 @@ impl MastikApp {
                         // *Back* has nothing to set, so none opens as it is added;
                         // a click on its row opens one.
                         if kind != ActionKind::Back {
-                            self.proto.open = Some(ActionAt {
+                            self.popovers.action = Some(ActionAt {
                                 node: id,
                                 reaction: r.id,
                                 action: item,
@@ -889,11 +889,11 @@ impl MastikApp {
                 "Remove action",
                 icon::INTERACTION,
             ));
-            if self.proto.open.is_some_and(|o| o.action == gone) {
-                self.proto.open = None;
+            if self.popovers.action.is_some_and(|o| o.action == gone) {
+                self.popovers.action = None;
             }
         }
-        if let (Some(head), Some(open)) = (list_out.head, self.proto.open)
+        if let (Some(head), Some(open)) = (list_out.head, self.popovers.action)
             && open.node == id
             && open.reaction == r.id
             && let Some(edit) = self.action_popover(ui, &head, id, r, open.action)
@@ -1158,7 +1158,7 @@ impl MastikApp {
         let mut slots = paint::Slots::default();
         for index in paint::forward_order(n, moved) {
             let k = &list[index];
-            let open = self.proto.open == Some(at(k.id));
+            let open = self.popovers.action == Some(at(k.id));
             let carried = carrying == Some(index);
             let (_, rect) = carried_unit(ui, carried, ("action", k.id), |ui| {
                 let (row, resp) = self.action_row(ui, id, k, indent, open, n > 1);
@@ -1170,12 +1170,12 @@ impl MastikApp {
                         slots: paint::Slots::default(),
                     });
                     // Its popover's `Area` would not follow the row.
-                    self.proto.open = None;
+                    self.popovers.action = None;
                 }
                 // A *Back* row opens its popover too: its note and the tile of
                 // the way back, though it has nothing to set.
                 if row.open {
-                    self.proto.open = (!open).then(|| at(k.id));
+                    self.popovers.action = (!open).then(|| at(k.id));
                 }
                 if row.remove {
                     out.remove = Some(k.id);
@@ -1497,10 +1497,10 @@ impl MastikApp {
                     press_away,
                 }))
         {
-            self.proto.open = None;
+            self.popovers.action = None;
         } else if ui::popover_escaped(&ctx) {
             // Closed after the body: its fields read the same press as given up.
-            self.proto.open = None;
+            self.popovers.action = None;
         } else {
             ui::keep_popover_escape(&ctx);
         }

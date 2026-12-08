@@ -1754,7 +1754,7 @@ impl MastikApp {
                 && matches!(k.role, R::Reference | R::ReferenceLabel | R::Band)
             {
                 self.chart_tab = crate::app::ChartTab::References;
-                self.open_reference = Some((leaf, k.index));
+                self.popovers.reference = Some((leaf, k.index));
                 return;
             }
             let cell = crate::data::window::cell_of(chart, key);

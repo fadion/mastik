@@ -1828,7 +1828,7 @@ mod tests {
     fn the_popover_specimen_follows_the_pointer_and_keeps_its_height() {
         let (ctx, mut app, _) = app_of(&[("hello", trimmed(), ParagraphStyle::default())]);
         settle(&ctx, &mut app, Vec::new());
-        app.type_menu = Some(TypeTab::Block);
+        app.popovers.type_menu = Some(TypeTab::Block);
         settle(&ctx, &mut app, Vec::new());
         assert_eq!(
             Memory::load(&ctx).shown,
@@ -1887,7 +1887,7 @@ mod tests {
     #[test]
     fn off_the_body_the_last_edit_is_drawn() {
         let (ctx, mut app, ids) = app_of(&[("hello", trimmed(), ParagraphStyle::default())]);
-        app.type_menu = Some(TypeTab::Block);
+        app.popovers.type_menu = Some(TypeTab::Block);
         settle(&ctx, &mut app, Vec::new());
         let p = subject(&app, ids[0]).paragraph;
         app.commit_paragraph(
@@ -1941,7 +1941,7 @@ mod tests {
     #[test]
     fn the_specimen_redraws_when_fonts_land() {
         let (ctx, mut app, _) = app_of(&[("hello", trimmed(), ParagraphStyle::default())]);
-        app.type_menu = Some(TypeTab::Character);
+        app.popovers.type_menu = Some(TypeTab::Character);
         settle(&ctx, &mut app, Vec::new());
         let key = |ctx: &egui::Context| {
             ctx.data(|d| d.get_temp::<ui::TileImage>(egui::Id::unique("type-specimen-tile")))
@@ -1972,7 +1972,7 @@ mod tests {
     #[test]
     fn an_opentype_row_carries_its_sample_and_draws_it_large_under_the_pointer() {
         let (ctx, mut app, _) = app_of(&[("hello", trimmed(), ParagraphStyle::default())]);
-        app.type_menu = Some(TypeTab::Character);
+        app.popovers.type_menu = Some(TypeTab::Character);
         settle(&ctx, &mut app, Vec::new());
         let rows: Vec<(Spec, egui::Rect)> = Memory::load(&ctx)
             .drawn
@@ -2016,7 +2016,7 @@ mod tests {
     #[test]
     fn the_gap_between_opentype_rows_keeps_the_row_drawn() {
         let (ctx, mut app, _) = app_of(&[("hello", trimmed(), ParagraphStyle::default())]);
-        app.type_menu = Some(TypeTab::Character);
+        app.popovers.type_menu = Some(TypeTab::Character);
         settle(&ctx, &mut app, Vec::new());
         let rows: Vec<(Spec, egui::Rect)> = Memory::load(&ctx)
             .drawn
@@ -2064,7 +2064,7 @@ mod tests {
             app.session.commit(Transaction(ops)),
             "fixture: the layer is styled"
         );
-        app.type_menu = Some(TypeTab::Character);
+        app.popovers.type_menu = Some(TypeTab::Character);
         let out = settle(&ctx, &mut app, Vec::new());
         let note = "From the style · Detach to edit";
         assert!(

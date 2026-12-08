@@ -207,7 +207,7 @@ impl MastikApp {
         if self.doc_now.mode != Mode::Normal || !self.selecting() {
             return None;
         }
-        let (id, index) = self.effect_menu?;
+        let (id, index) = self.popovers.effect_menu?;
         if self.session.selection.ids() != [id] {
             return None;
         }
@@ -223,7 +223,7 @@ impl MastikApp {
         if self.doc_now.mode != Mode::Normal || !self.selecting() {
             return None;
         }
-        let (id, index) = self.effect_menu?;
+        let (id, index) = self.popovers.effect_menu?;
         if self.session.selection.ids() != [id] {
             return None;
         }
@@ -1743,7 +1743,7 @@ mod canvas_tests {
                 },
             )]),
         }]));
-        app.effect_menu = Some((id, 0));
+        app.popovers.effect_menu = Some((id, 0));
         frame(&ctx, &mut app, Vec::new(), Default::default());
         assert!(app.edited_ramp().is_some(), "the ramp's ends are up");
         assert!(app.gradient_handles_up(), "and the box steps aside");
@@ -1784,7 +1784,7 @@ mod canvas_tests {
                 },
             )]),
         }]));
-        app.effect_menu = Some((id, 0));
+        app.popovers.effect_menu = Some((id, 0));
         frame(&ctx, &mut app, Vec::new(), Default::default());
         let ramp = |app: &MastikApp| {
             *app.session.doc.get(id).unwrap().effects()[0]
@@ -1835,7 +1835,7 @@ mod canvas_tests {
                 }),
             )]),
         }]));
-        app.effect_menu = Some((id, 0));
+        app.popovers.effect_menu = Some((id, 0));
         frame(ctx, &mut app, Vec::new(), Default::default());
         (app, id)
     }
@@ -2009,7 +2009,7 @@ mod canvas_tests {
         doc.apply(&Transaction(bind)).expect("the binding");
         app.session.adopt_document(doc, None);
         app.session.selection.set_one(id);
-        app.effect_menu = Some((id, 0));
+        app.popovers.effect_menu = Some((id, 0));
         frame(&ctx, &mut app, Vec::new(), Default::default());
         assert!(app.edited_shadow().is_some(), "the handle is drawn");
         let before = offset(&app, id);

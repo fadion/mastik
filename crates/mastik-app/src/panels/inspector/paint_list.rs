@@ -372,13 +372,14 @@ impl MastikApp {
         };
         self.remap_slots(anchor, moved);
         if list == PaintList::Stroke {
-            self.stroke_menu = self.stroke_menu.and_then(&map);
+            self.popovers.stroke_menu = self.popovers.stroke_menu.and_then(&map);
             self.stroke_sides_open = self
                 .stroke_sides_open
                 .iter()
                 .filter_map(|i| map(*i))
                 .collect();
-            self.stroke_dash_text = self
+            self.popovers.stroke_dash_text = self
+                .popovers
                 .stroke_dash_text
                 .take()
                 .and_then(|(i, text)| map(i).map(|i| (i, text)));
@@ -676,8 +677,8 @@ impl MastikApp {
                                 slots: paint::Slots::default(),
                             });
                             // The stroke menu's `Area` would not follow the row.
-                            self.stroke_menu = None;
-                            self.stroke_dash_text = None;
+                            self.popovers.stroke_menu = None;
+                            self.popovers.stroke_dash_text = None;
                         }
                     }
                     let stops = super::super::picker::ramp(brush);

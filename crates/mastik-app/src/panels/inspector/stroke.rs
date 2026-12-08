@@ -367,10 +367,10 @@ impl MastikApp {
                     // Editing the weight flattens `Custom` per-side widths onto it.
                     self.stroke_valve(&rw, scope, index, |s| set_stroke_weight(s, width));
                 }
-                let open = self.stroke_menu == Some(index);
+                let open = self.popovers.stroke_menu == Some(index);
                 let more = Self::stroke_options_button(ui, open);
                 if more.clicked() {
-                    self.stroke_menu = if open { None } else { Some(index) };
+                    self.popovers.stroke_menu = if open { None } else { Some(index) };
                 }
                 if let Some(s) = self.stroke_menu_popup(ui, &more, scope, index, stroke, joins) {
                     out = Some(s);
@@ -521,9 +521,9 @@ impl MastikApp {
     /// For a change of subject only; a reorder or removal uses
     /// [`Self::remap_paint_indices`] so the chrome follows its stroke.
     pub(super) fn forget_stroke_chrome(&mut self) {
-        self.stroke_menu = None;
+        self.popovers.stroke_menu = None;
         self.stroke_sides_open.clear();
-        self.stroke_dash_text = None;
+        self.popovers.stroke_dash_text = None;
     }
     /// Whether a per-kind stroke rule holds for everything the panel is writing to.
     ///
@@ -974,7 +974,7 @@ impl MastikApp {
         const MENU_W: f32 = crate::app::POPOVER_W;
         /// One control height for all the chrome.
         const CELL: f32 = ui::CONTROL_H;
-        if self.stroke_menu != Some(index) {
+        if self.popovers.stroke_menu != Some(index) {
             return None;
         }
         let mut out = None;
@@ -1038,7 +1038,7 @@ impl MastikApp {
                                 dashes: pattern_for(DashStyle::ALL[i], &sized),
                                 ..s.clone()
                             });
-                            self.stroke_dash_text = None;
+                            self.popovers.stroke_dash_text = None;
                         }
                         if ui::close_button(ui).clicked() {
                             close = true;
@@ -1266,12 +1266,12 @@ impl MastikApp {
                 press_away,
             })
         {
-            self.stroke_menu = None;
-            self.stroke_dash_text = None;
+            self.popovers.stroke_menu = None;
+            self.popovers.stroke_dash_text = None;
         } else if ui::popover_escaped(&ctx) {
             // Closed after the body: its fields read the same press as given up.
-            self.stroke_menu = None;
-            self.stroke_dash_text = None;
+            self.popovers.stroke_menu = None;
+            self.popovers.stroke_dash_text = None;
         } else {
             ui::keep_popover_escape(&ctx);
         }
@@ -1308,8 +1308,8 @@ impl MastikApp {
         index: usize,
         s: &Stroke,
     ) -> Option<Stroke> {
-        let editing = matches!(&self.stroke_dash_text, Some((i, _)) if *i == index);
-        let mut text = match &self.stroke_dash_text {
+        let editing = matches!(&self.popovers.stroke_dash_text, Some((i, _)) if *i == index);
+        let mut text = match &self.popovers.stroke_dash_text {
             Some((i, t)) if *i == index => t.clone(),
             _ => dash_list_text(&s.dashes),
         };
@@ -1325,16 +1325,16 @@ impl MastikApp {
         let (resp, _) = ui::text_field_glyph(ui, egui::vec2(width, cell), &mut text, field);
         // valve-gate-not-a-commit: a TextEdit; changed() only stashes, lost_focus() parses.
         if resp.gained_focus() || resp.changed() {
-            self.stroke_dash_text = Some((index, text.clone()));
+            self.popovers.stroke_dash_text = Some((index, text.clone()));
         }
         if editing && resp.lost_focus() {
             let escaped = ui.input(|i| i.key_pressed(egui::Key::Escape));
             match parse_dash_list(&text) {
                 // Kept, ringed, until fixed; `Escape` lets it go.
                 None if !escaped => {}
-                None => self.stroke_dash_text = None,
+                None => self.popovers.stroke_dash_text = None,
                 Some(dashes) => {
-                    self.stroke_dash_text = None;
+                    self.popovers.stroke_dash_text = None;
                     // Compared against the printed text: the print rounds, so a bare
                     // click would rewrite an imported `5.0000000001` to `5`.
                     if text != dash_list_text(&s.dashes) && ui::defocus_commits(&resp) {
@@ -2640,7 +2640,7 @@ mod dash_list_field_tests {
             },
             |ui| {
                 if let Some(t) = typed {
-                    app.stroke_dash_text = Some((0, t.to_string()));
+                    app.popovers.stroke_dash_text = Some((0, t.to_string()));
                 }
                 out = app.dash_list_field(ui, 260.0, 24.0, 0, s);
             },
@@ -2678,7 +2678,7 @@ mod dash_list_field_tests {
         assert_eq!(frame(&ctx, &mut app, &s, true, None), None, "the click in");
         let out = frame(&ctx, &mut app, &s, false, Some(&printed));
         assert!(
-            app.stroke_dash_text.is_none(),
+            app.popovers.stroke_dash_text.is_none(),
             "fixture: the field reported lost_focus and cleared its buffer"
         );
         assert_eq!(out, None, "and it wrote nothing back");
@@ -2700,7 +2700,7 @@ mod dash_list_field_tests {
         let out = frame(&ctx, &mut app, &s, false, None);
         assert_eq!(out, None, "nothing written");
         assert_eq!(
-            app.stroke_dash_text,
+            app.popovers.stroke_dash_text,
             Some((0, "4, x".to_string())),
             "kept, ringed, until fixed or dropped"
         );

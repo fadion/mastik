@@ -805,7 +805,7 @@ impl MastikApp {
     /// the reference popover and a colour picker serving the chart.
     pub(crate) fn open_chart_tab(&mut self, tab: ChartTab) {
         self.chart_tab = tab;
-        self.open_reference = None;
+        self.popovers.reference = None;
         if self
             .doc_now
             .picker
@@ -887,7 +887,7 @@ impl MastikApp {
         );
         if let Some(i) = pick {
             self.chart_value_axis = i == 0;
-            self.open_reference = None;
+            self.popovers.reference = None;
         }
     }
 
@@ -3290,13 +3290,17 @@ mod tests {
             .expect("drawn")
             .center();
         app.double_click_pick(Some(id), at);
-        assert_eq!(app.open_reference, Some((id, 1)), "the reference is named");
+        assert_eq!(
+            app.popovers.reference,
+            Some((id, 1)),
+            "the reference is named"
+        );
         let mut out = Vec::new();
         for _ in 0..3 {
             out = shapes(&ctx, &mut app);
         }
         assert_eq!(
-            app.open_reference,
+            app.popovers.reference,
             Some((id, 1)),
             "still open after drawing"
         );
@@ -3331,7 +3335,7 @@ mod tests {
         });
         app.chart_commit(id, "Add reference", chart);
         app.chart_tab = ChartTab::References;
-        app.open_reference = Some((id, 1));
+        app.popovers.reference = Some((id, 1));
         let mut out = Vec::new();
         for _ in 0..3 {
             out = shapes(&ctx, &mut app);
@@ -3342,7 +3346,7 @@ mod tests {
             .find(|p| p.x > band.x && (p.y - band.y).abs() < 4.0)
             .expect("a × beside the strip");
         click(&ctx, &mut app, x);
-        assert_eq!(app.open_reference, None, "the × closes it");
+        assert_eq!(app.popovers.reference, None, "the × closes it");
     }
 
     /// A lollipop's head, a waterfall's step and a radar's line each name what
@@ -3676,13 +3680,13 @@ mod tests {
         let ctx = crate::theme::test_context();
         let (mut app, id) = charted(&ctx, ChartKind::Column);
         app.chart_tab = ChartTab::References;
-        app.open_reference = Some((id, 1));
+        app.popovers.reference = Some((id, 1));
         let at = egui::pos2(400.0, 100.0);
         let ink = PaintSlot::Chart(ChartColour::Ink);
         app.doc_now.picker = Some(crate::panels::picker::Picker::new(id, ink, at));
         app.open_chart_tab(ChartTab::Marks);
         assert_eq!(app.chart_tab, ChartTab::Marks);
-        assert_eq!(app.open_reference, None, "the popover closes");
+        assert_eq!(app.popovers.reference, None, "the popover closes");
         assert!(app.doc_now.picker.is_none(), "the chart's picker closes");
         app.doc_now.picker = Some(crate::panels::picker::Picker::new(
             id,

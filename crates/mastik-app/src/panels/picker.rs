@@ -494,7 +494,7 @@ impl MastikApp {
             // `TextDecoration` is answered by `slot_brush` reading `None`; whether an
             // absent run colour behaves the same way is not established.
             PaintSlot::TextDecoration(_) | PaintSlot::TextColor => {
-                self.type_menu != Some(crate::app::TypeTab::Character)
+                self.popovers.type_menu != Some(crate::app::TypeTab::Character)
                     || !self.session.selection.contains(node)
             }
             // An effect row is drawn only where the selected layers **agree**. The
@@ -4517,7 +4517,7 @@ mod text_colour_route_tests {
         app.session.selection.set_one(id);
         // Without this the picker orphans itself on its first frame: `TextColor`
         // is only shown while the Type panel's Character tab is up.
-        app.type_menu = Some(crate::app::TypeTab::Character);
+        app.popovers.type_menu = Some(crate::app::TypeTab::Character);
         app.doc_now.picker = Some(Picker::new(
             id,
             PaintSlot::TextColor,

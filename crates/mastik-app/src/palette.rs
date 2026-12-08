@@ -465,12 +465,12 @@ impl MastikApp {
         self.context_menu = None;
         self.open_menu = TopMenu::None;
         self.doc_now.picker = None;
-        self.stroke_menu = None;
-        self.effect_menu = None;
-        self.open_reference = None;
-        self.export.menu = false;
-        self.export.row_open = None;
-        self.type_menu = None;
+        self.popovers.stroke_menu = None;
+        self.popovers.effect_menu = None;
+        self.popovers.reference = None;
+        self.popovers.export_menu = false;
+        self.popovers.export_row = None;
+        self.popovers.type_menu = None;
         self.close_fix();
         self.refresh_script_library();
         let target = self.palette_target();

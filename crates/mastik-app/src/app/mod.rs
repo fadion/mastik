@@ -30,6 +30,8 @@ mod clipboard;
 mod commit;
 mod frame;
 mod lifecycle;
+mod popovers;
+pub(crate) use popovers::InspectorPopovers;
 mod state;
 mod status_bar;
 pub(crate) use state::DocTransient;
@@ -972,10 +974,6 @@ pub struct MastikApp {
     /// The Chart card's pictures and left-out values for the chart it last
     /// showed, kept while that description is unchanged.
     pub(crate) chart_card: Option<crate::panels::ChartCardCache>,
-    /// The chart reference whose popover is open in the popover lane, by chart
-    /// and id: set by its row on the Chart card or by a double-click on the
-    /// canvas, and cleared when the row is no longer drawn.
-    pub(crate) open_reference: Option<(NodeId, u32)>,
     /// The other charts a multi-selection's Chart card writes with the one it
     /// shows; empty on one chart. Set by the card each frame it draws.
     pub(crate) chart_others: Vec<NodeId>,
@@ -1026,13 +1024,9 @@ pub struct MastikApp {
     /// title (Fill and Stroke share `"Fill"`); see `MastikApp::subject_changed`. One entry
     /// per caller, because asking consumes the edge.
     pub(crate) synced_selection: std::collections::HashMap<&'static str, Vec<NodeId>>,
-    /// The stroke whose options menu (dash, cap, join) is open, by index. At most one.
-    pub(crate) stroke_menu: Option<usize>,
-    /// The effect row whose popover is open: its layer and its index in that stack.
-    /// Keyed by node too, so a selection change cannot leave it editing another layer's
-    /// effect. At most one.
-    pub(crate) effect_menu: Option<(NodeId, usize)>,
-    /// Prototype mode's open popover, typed fields and key capture.
+    /// The inspector's own popovers, which share the popover lane.
+    pub(crate) popovers: InspectorPopovers,
+    /// Prototype mode's typed fields and key capture.
     pub(crate) proto: crate::panels::ProtoState,
     /// Which tab of image editing's card is showing; a preference kept across entries.
     /// The card is open exactly while `Tool::ImageEdit` is.
@@ -1063,12 +1057,6 @@ pub struct MastikApp {
     pub(crate) settings_tab: crate::settings::SettingsTab,
     /// The Export panel's view state (`crate::panels::export`).
     pub(crate) export: crate::panels::ExportUi,
-    /// The custom dash list being typed, buffered verbatim: typing "5, 10" passes
-    /// through `5`, a different real pattern, and each keystroke would be an undo step.
-    pub(crate) stroke_dash_text: Option<(usize, String)>,
-    /// Which tab of the typography popup is showing, or `None` when closed; one field,
-    /// so reopening lands where the user left off.
-    pub(crate) type_menu: Option<TypeTab>,
     /// The OpenType feature filter being typed in the Character tab, if any.
     pub(crate) feature_filter: String,
     /// Whether the Character tab's OpenType list also shows the features a user should
@@ -1743,7 +1731,6 @@ impl MastikApp {
             chart_tab: ChartTab::Data,
             chart_value_axis: true,
             chart_card: None,
-            open_reference: None,
             chart_others: Vec::new(),
             caches: crate::panels::DriftCaches::new(),
             card_overrides: Vec::new(),
@@ -1836,8 +1823,7 @@ impl MastikApp {
             scale_pct: 100.0,
             paint_auto_collapsed: HashSet::new(),
             synced_selection: Default::default(),
-            stroke_menu: None,
-            effect_menu: None,
+            popovers: Default::default(),
             proto: Default::default(),
             image_tab: ImageCard::default(),
             crop_aspect: Default::default(),
@@ -1850,8 +1836,6 @@ impl MastikApp {
             settings: None,
             settings_tab: Default::default(),
             export: Default::default(),
-            stroke_dash_text: None,
-            type_menu: None,
             feature_filter: String::new(),
             show_all_features: false,
             char_hex: None,
@@ -4612,25 +4596,12 @@ impl MastikApp {
     /// Whether one of the inspector's own popovers holds the lane: a card opened
     /// in it after the Repeat or Blend card puts that card away.
     pub(crate) fn inspector_popover_open(&self) -> bool {
-        self.type_menu.is_some()
-            || self.stroke_menu.is_some()
-            || self.effect_menu.is_some()
-            || self.open_reference.is_some()
-            || self.export.menu
-            || self.export.row_open.is_some()
-            || self.proto.open.is_some()
+        self.popovers.any()
     }
 
     /// Put the inspector's own popovers away, for a card opening in their lane.
     pub(crate) fn close_inspector_popovers(&mut self) {
-        self.type_menu = None;
-        self.stroke_menu = None;
-        self.stroke_dash_text = None;
-        self.effect_menu = None;
-        self.open_reference = None;
-        self.export.menu = false;
-        self.export.row_open = None;
-        self.proto.open = None;
+        self.popovers.close_all();
     }
 
     /// What a new detached picker opens [`POPOVER_GAP`] left of: the inspector's cards,
@@ -6408,7 +6379,7 @@ mod popover_lane_tests {
     use super::{MastikApp, POPOVER_W, TopMenu};
 
     /// Every popover in the lane reserves it; the clean row is the control against
-    /// reserving unconditionally. flip: drop `export_menu` and `export_row_open` from `a_popover_is_open` →
+    /// reserving unconditionally. flip: drop `export_menu` and `export_row` from `InspectorPopovers::any` →
     /// fails on those two rows
     #[test]
     fn every_popover_in_the_lane_reserves_it() {
@@ -6429,16 +6400,16 @@ mod popover_lane_tests {
         type Arm = (&'static str, fn(&mut MastikApp));
         let open: [Arm; 5] = [
             ("type_menu", |a| {
-                a.type_menu = Some(Default::default());
+                a.popovers.type_menu = Some(Default::default());
             }),
             ("stroke_menu", |a| {
-                a.stroke_menu = Some(Default::default());
+                a.popovers.stroke_menu = Some(Default::default());
             }),
             ("effect_menu", |a| {
-                a.effect_menu = Some((mastik_core::IdSource::new(0xF0).mint(), 0));
+                a.popovers.effect_menu = Some((mastik_core::IdSource::new(0xF0).mint(), 0));
             }),
-            ("export_menu", |a| a.export.menu = true),
-            ("export_row_open", |a| a.export.row_open = Some(0)),
+            ("export_menu", |a| a.popovers.export_menu = true),
+            ("export_row_open", |a| a.popovers.export_row = Some(0)),
         ];
         for (name, arm) in open {
             let mut app = MastikApp::headless(&ctx);

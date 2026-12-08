@@ -1623,7 +1623,7 @@ mod tests {
             app.session.selection.set_one(id);
             app.collapsed_panels
                 .remove(&crate::panels::FoldKey::Card(crate::panels::Card::Effects));
-            app.effect_menu = Some((id, 0));
+            app.popovers.effect_menu = Some((id, 0));
             let mut pop = Self {
                 ctx,
                 app,
@@ -2303,7 +2303,7 @@ mod tests {
             radius: 2.0,
         };
         let mut pop = Pop::new(vec![shadow(0.0, 4.0, 4.0), sharpen]);
-        pop.app.effect_menu = Some((pop.id, 1));
+        pop.app.popovers.effect_menu = Some((pop.id, 1));
         let out = pop.settle();
         let words = runs(&out);
         for gone in ["400%", "100%", "Light", "Dark", "Behind", "This one", "All"] {
@@ -2361,7 +2361,7 @@ mod tests {
             Some(Ground::Light),
             "the fixture put the shadow on Light"
         );
-        pop.app.effect_menu = Some((pop.id, 1));
+        pop.app.popovers.effect_menu = Some((pop.id, 1));
         let out = pop.settle();
         assert!(
             runs(&out).iter().any(|t| t == icon::IMAGE),
@@ -2369,7 +2369,7 @@ mod tests {
             runs(&out)
         );
         assert_eq!(pop.state().drawn, Some(Ground::Behind), "still on Behind");
-        pop.app.effect_menu = Some((pop.id, 0));
+        pop.app.popovers.effect_menu = Some((pop.id, 0));
         pop.settle();
         assert_eq!(
             pop.state().drawn,
@@ -2464,7 +2464,7 @@ mod tests {
         assert_eq!(key(&pop, "before"), before, "before held");
 
         pop.app.session.clear_preview();
-        pop.app.effect_menu = Some((pop.id, 1));
+        pop.app.popovers.effect_menu = Some((pop.id, 1));
         pop.settle();
         let judged = flat(&pop);
         scrub(

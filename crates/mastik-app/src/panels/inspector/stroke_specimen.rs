@@ -564,7 +564,7 @@ mod popover_tests {
         app.session.selection.set_one(id);
         // The frame the subject changes on forgets the stroke chrome.
         frames(&mut app, ctx, 2);
-        app.stroke_menu = Some(0);
+        app.popovers.stroke_menu = Some(0);
         frames(&mut app, ctx, 3);
         (app, id)
     }

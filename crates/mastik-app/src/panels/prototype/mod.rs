@@ -44,12 +44,11 @@ pub(crate) use placing::*;
 pub(crate) use timing::*;
 pub(crate) use words::*;
 
-/// Prototype mode's state between frames: its open popover, a typed field's
-/// draft, the key a key trigger waits for, and a scrubbed number in flight.
+/// Prototype mode's state between frames: a typed field's draft, the key a key
+/// trigger waits for, and a scrubbed number in flight. Its open popover is
+/// [`crate::app::InspectorPopovers::action`].
 #[derive(Default)]
 pub(crate) struct ProtoState {
-    /// The action whose popover is open.
-    pub open: Option<ActionAt>,
     /// A typed expression, address or flow name, until it commits.
     pub draft: Option<ui::Draft<DraftKey, String>>,
     /// The reaction whose *Key…* trigger waits for the next key.
@@ -325,8 +324,8 @@ impl MastikApp {
                         .is_some_and(|r| find(&r.actions, o.action).is_some())
                 })
         };
-        if self.proto.open.as_ref().is_some_and(|o| !held(o)) {
-            self.proto.open = None;
+        if self.popovers.action.as_ref().is_some_and(|o| !held(o)) {
+            self.popovers.action = None;
             self.proto.opened_on_canvas = false;
         }
         if self
@@ -1249,7 +1248,7 @@ mod tests {
             },
         );
         f.app.session.selection.set_one(f.add);
-        f.app.proto.open = Some(at);
+        f.app.popovers.action = Some(at);
         let ms = |app: &MastikApp| match &app.session.doc.get(f.add).unwrap().reactions()[0].actions
             [0]
         .value
@@ -1303,7 +1302,7 @@ mod tests {
         for _ in 0..2 {
             pass(&ctx, &mut f.app, vec![]);
         }
-        assert!(f.app.proto.open.is_some(), "the popover stays");
+        assert!(f.app.popovers.action.is_some(), "the popover stays");
         assert_eq!(ms(&f.app), 300, "the duration is put back");
     }
 
@@ -1328,7 +1327,7 @@ mod tests {
         f.app.dispatch(&ctx, crate::input::Action::Delete);
         let n = f.app.session.doc.get(f.add).expect("the layer stays");
         assert!(n.reactions()[0].actions.is_empty(), "the action goes");
-        assert!(f.app.proto.open.is_none(), "its popover closes");
+        assert!(f.app.popovers.action.is_none(), "its popover closes");
         assert!(f.app.session.undo());
         assert_eq!(
             f.app.session.doc.get(f.add).unwrap().reactions()[0]
@@ -1422,7 +1421,7 @@ mod tests {
             [k] if matches!(k.actions.as_slice(), [a] if a.value == Action::Navigate { to: f.cart, transition: Transition::default(), keep_scroll: false })
         ));
         assert_eq!(
-            f.app.proto.open.map(|at| at.action),
+            f.app.popovers.action.map(|at| at.action),
             Some(r[0].actions[0].id),
             "its popover opens"
         );
@@ -1737,7 +1736,7 @@ mod tests {
         f.app.session.selection.set(vec![f.cart]);
         f.app.open_link(at);
         assert_eq!(f.app.session.selection.single(), Some(f.add));
-        assert_eq!(f.app.proto.open, Some(at));
+        assert_eq!(f.app.popovers.action, Some(at));
     }
 
     /// A main in a set whose state property ties Hover lists Hover as playing
@@ -2383,7 +2382,7 @@ mod tests {
         );
         assert!(f.app.overlay_placing().is_none(), "no popover, no ghost");
         f.app.session.selection.set(vec![f.add]);
-        f.app.proto.open = Some(at);
+        f.app.popovers.action = Some(at);
         let p = f.app.overlay_placing().expect("placing");
         let r = f.app.placing_rect(&p).expect("a box");
         assert_eq!(
@@ -2482,7 +2481,7 @@ mod tests {
         f.app.canvas_px = (1200, 900);
         f.app.session.camera.zoom = 1.0;
         f.app.session.camera.center = mastik_core::kurbo::Point::new(600.0, 450.0);
-        f.app.proto.open = Some(at);
+        f.app.popovers.action = Some(at);
         // From (0, 48) the ghost's box is at (20, 68); dragged 2 and 1 short of
         // Home's top-left.
         let grab = mastik_core::kurbo::Point::new(100.0, 100.0);
@@ -2881,7 +2880,7 @@ mod tests {
             },
         );
         f.app.session.selection.set_one(f.add);
-        f.app.proto.open = Some(open);
+        f.app.popovers.action = Some(open);
         f
     }
 
@@ -2969,7 +2968,7 @@ mod tests {
         for _ in 0..2 {
             pass(&ctx, &mut f.app, vec![]);
         }
-        assert!(f.app.proto.open.is_some(), "the popover stays");
+        assert!(f.app.popovers.action.is_some(), "the popover stays");
         assert_eq!(nav_curve(&f.app), Easing::EaseOut, "the curve is put back");
     }
 
@@ -3184,7 +3183,7 @@ mod tests {
         let ctx = ctx.clone();
         f.app.session.selection.set_one(f.add);
         let before = read(&f.app);
-        f.app.proto.open = Some(open);
+        f.app.popovers.action = Some(open);
         let key = |key, modifiers| egui::Event::Key {
             key,
             physical_key: None,
@@ -3248,7 +3247,7 @@ mod tests {
         frame(&mut f.app, vec![]);
         assert_eq!(read(&f.app), before, "Escape gives it up");
         // Escape also closed the popover.
-        f.app.proto.open = Some(open);
+        f.app.popovers.action = Some(open);
         for _ in 0..3 {
             frame(&mut f.app, vec![]);
         }
@@ -3305,7 +3304,7 @@ mod tests {
             },
         );
         f.app.session.selection.set_one(f.add);
-        f.app.proto.open = Some(open);
+        f.app.popovers.action = Some(open);
         f
     }
 
@@ -3404,7 +3403,7 @@ mod tests {
             vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)],
         );
         let out = app_frame(&ctx, &mut f.app, vec![]);
-        assert!(f.app.proto.open.is_some(), "the popover stays");
+        assert!(f.app.popovers.action.is_some(), "the popover stays");
         assert!(!names_listed(&out), "the list is closed");
         assert_eq!(
             f.app.proto.draft.as_ref().map(|d| d.text.as_str()),
@@ -3428,7 +3427,7 @@ mod tests {
         );
         app_frame(&ctx, &mut f.app, vec![]);
         assert!(
-            f.app.proto.open.is_none(),
+            f.app.popovers.action.is_none(),
             "the next press closes the popover"
         );
     }
@@ -3452,7 +3451,7 @@ mod tests {
             Some("1 + {cartCount}"),
             "Tab takes the name"
         );
-        assert!(f.app.proto.open.is_some(), "the popover stays");
+        assert!(f.app.popovers.action.is_some(), "the popover stays");
     }
 
     /// Swapping *Set variable*'s variable for another of its kind re-seeds a
@@ -3486,7 +3485,7 @@ mod tests {
         let mut f = fixture(&ctx);
         let open = one_action(&mut f, Action::Back);
         f.app.session.selection.set_one(f.add);
-        f.app.proto.open = Some(open);
+        f.app.popovers.action = Some(open);
         let frame = |app: &mut MastikApp| {
             ctx.run_ui(Default::default(), |ui| {
                 ui.set_max_width(280.0);
@@ -3494,7 +3493,7 @@ mod tests {
             })
         };
         frame(&mut f.app);
-        assert_eq!(f.app.proto.open, Some(open), "fixture: open");
+        assert_eq!(f.app.popovers.action, Some(open), "fixture: open");
         // As a canvas click leaves it, for the popover's first frame.
         f.app.proto.opened_on_canvas = true;
         f.app.undo();
@@ -3504,7 +3503,7 @@ mod tests {
             "fixture: undone"
         );
         frame(&mut f.app);
-        assert_eq!(f.app.proto.open, None, "the action is gone");
+        assert_eq!(f.app.popovers.action, None, "the action is gone");
         assert!(!f.app.proto.opened_on_canvas);
     }
 
@@ -3638,7 +3637,7 @@ mod tests {
         };
 
         f.app.session.selection.set_one(f.add);
-        f.app.proto.open = Some(open);
+        f.app.popovers.action = Some(open);
         let stored = branches(&f.app);
         refuse(&mut f.app, &stored);
         let out = settle(&mut f.app);
@@ -3670,7 +3669,7 @@ mod tests {
                 otherwise: Vec::new(),
             },
         );
-        f.app.proto.open = Some(open);
+        f.app.popovers.action = Some(open);
         refuse(&mut f.app, &all);
         let out = settle(&mut f.app);
         assert_eq!(at(&out, "zz(").len(), 1, "fixture: the twin's draft shows");
@@ -3702,7 +3701,7 @@ mod tests {
             },
         );
         f.app.session.selection.set_one(f.add);
-        f.app.proto.open = Some(open);
+        f.app.popovers.action = Some(open);
         let marked = [branch("1 == 1"), branch("2 == 2"), branch("3 == 3")];
         let key = DraftKey::Branch(open.action, branch_mark(&marked, 1));
         f.app.proto.draft = Some(ui::Draft::new(&ctx, key, "zz(".into()).refuse("Not read".into()));
@@ -3800,7 +3799,7 @@ mod tests {
             },
         );
         f.app.session.selection.set_one(f.add);
-        f.app.proto.open = Some(open);
+        f.app.popovers.action = Some(open);
         let mut out = None;
         for _ in 0..4 {
             out = Some(ctx.run_ui(Default::default(), |ui| {
@@ -4412,10 +4411,10 @@ mod tests {
             // The canvas hears the click before the inspector draws.
             f.app.open_link(at);
             frame(&mut f.app, vec![ev(false)]);
-            let mut seen = vec![f.app.proto.open];
+            let mut seen = vec![f.app.popovers.action];
             for _ in 0..3 {
                 frame(&mut f.app, vec![]);
-                seen.push(f.app.proto.open);
+                seen.push(f.app.popovers.action);
             }
             assert_eq!(seen, vec![Some(at); 4], "stays open, nested: {nested_case}");
             // A later click away still closes it.
@@ -4431,7 +4430,7 @@ mod tests {
                 vec![egui::Event::PointerMoved(far), at_far(true)],
             );
             frame(&mut f.app, vec![at_far(false)]);
-            assert_eq!(f.app.proto.open, None, "a click away closes it");
+            assert_eq!(f.app.popovers.action, None, "a click away closes it");
         }
     }
 
@@ -4915,7 +4914,7 @@ mod tests {
         let shut = overlay(None);
         let open = one_action(&mut f, shut);
         f.app.session.selection.set_one(f.add);
-        f.app.proto.open = Some(open);
+        f.app.popovers.action = Some(open);
         let passes = |app: &mut MastikApp| {
             let before = ctx.cumulative_pass_nr();
             draw(app, &ctx);

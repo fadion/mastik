@@ -125,10 +125,11 @@ impl MastikApp {
         // A popover whose row is not drawn this frame goes with it.
         let shown = chart.kind.rect_plot() && !several;
         if self
-            .open_reference
+            .popovers
+            .reference
             .is_some_and(|(n, r)| !shown || n != id || !chart.references.iter().any(|x| x.id == r))
         {
-            self.open_reference = None;
+            self.popovers.reference = None;
         }
         match add {
             Err(why) if !shown => {
@@ -237,14 +238,14 @@ impl MastikApp {
             })
             .inner;
         if row.clicked() {
-            let open = self.open_reference == Some((id, rid));
+            let open = self.popovers.reference == Some((id, rid));
             if !open {
                 // One popover in the lane at a time.
                 self.close_inspector_popovers();
             }
-            self.open_reference = (!open).then_some((id, rid));
+            self.popovers.reference = (!open).then_some((id, rid));
         }
-        if self.open_reference == Some((id, rid)) {
+        if self.popovers.reference == Some((id, rid)) {
             self.chart_reference_card(ui, &row, id, chart, rid);
         }
         if eye {
@@ -328,7 +329,7 @@ impl MastikApp {
                 })
             || ui::popover_escaped(&ctx)
         {
-            self.open_reference = None;
+            self.popovers.reference = None;
         } else {
             ui::keep_popover_escape(&ctx);
         }

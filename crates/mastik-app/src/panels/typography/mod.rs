@@ -1161,7 +1161,7 @@ impl MastikApp {
             if several {
                 return;
             }
-            let open = self.type_menu.is_some();
+            let open = self.popovers.type_menu.is_some();
             let head = field_button(
                 ui,
                 icon::SLIDERS_HORIZONTAL,
@@ -1170,7 +1170,7 @@ impl MastikApp {
             )
             .on_hover_text("Typography options");
             if head.clicked() {
-                self.type_menu = if open { None } else { Some(TypeTab::default()) };
+                self.popovers.type_menu = if open { None } else { Some(TypeTab::default()) };
             }
             button = Some(head.rect);
         });
@@ -1189,10 +1189,12 @@ impl MastikApp {
         subject: &TypeSubject,
         head: Option<egui::Rect>,
     ) {
-        let Some(tab) = self.type_menu else { return };
+        let Some(tab) = self.popovers.type_menu else {
+            return;
+        };
         // The popup goes with its button: a collapsed Type panel draws none.
         let Some(head) = head else {
-            self.type_menu = None;
+            self.popovers.type_menu = None;
             return;
         };
         let ctx = ui.ctx().clone();
@@ -1251,7 +1253,7 @@ impl MastikApp {
                                 segment_label(p, rect, TypeTab::ALL[i].label(), on)
                             })
                         {
-                            self.type_menu = Some(TypeTab::ALL[i]);
+                            self.popovers.type_menu = Some(TypeTab::ALL[i]);
                         }
                         if ui::close_button(ui).clicked() {
                             close = true;
@@ -1317,10 +1319,10 @@ impl MastikApp {
                 press_away,
             })
         {
-            self.type_menu = None;
+            self.popovers.type_menu = None;
         } else if ui::popover_escaped(&ctx) {
             // Closed after the body: its fields read the same press as given up.
-            self.type_menu = None;
+            self.popovers.type_menu = None;
         } else {
             ui::keep_popover_escape(&ctx);
         }

@@ -205,7 +205,7 @@ impl MastikApp {
         if self.doc_now.mode != Mode::Normal || !self.selecting() {
             return None;
         }
-        let index = self.stroke_menu?;
+        let index = self.popovers.stroke_menu?;
         let [id] = self.session.selection.ids() else {
             return None;
         };
@@ -706,7 +706,7 @@ mod tests {
         app.session.camera.center = Point::new(100.0, 0.0);
         app.session.camera.zoom = 1.0;
         app.session.selection.set_one(line);
-        app.stroke_menu = Some(0);
+        app.popovers.stroke_menu = Some(0);
         for _ in 0..2 {
             frame(ctx, &mut app, Vec::new(), Default::default());
         }
@@ -1210,7 +1210,7 @@ mod tests {
     fn the_handles_need_the_popover() {
         let ctx = crate::theme::test_context();
         let (mut app, _) = app_with_a_taper(&ctx);
-        app.stroke_menu = None;
+        app.popovers.stroke_menu = None;
         assert!(app.edited_profile().is_none());
         assert!(!app.width_claims(at(&app, Point::new(100.0, 10.0)), RECT, 1.0));
     }
