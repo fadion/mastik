@@ -155,27 +155,9 @@ impl Preset {
 
 /// Every value `options` writes, by its path.
 fn leaves(options: &Options) -> std::collections::BTreeMap<String, serde_json::Value> {
-    fn walk(
-        at: String,
-        v: serde_json::Value,
-        out: &mut std::collections::BTreeMap<String, serde_json::Value>,
-    ) {
-        match v {
-            serde_json::Value::Object(m) => {
-                for (k, v) in m {
-                    walk(format!("{at}/{k}"), v, out);
-                }
-            }
-            v => {
-                out.insert(at, v);
-            }
-        }
-    }
-    let mut out = Default::default();
-    if let Ok(v) = serde_json::to_value(options) {
-        walk(String::new(), v, &mut out);
-    }
-    out
+    serde_json::to_value(options)
+        .map(crate::json_tree::leaf_paths)
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

@@ -2064,13 +2064,11 @@ fn merge_present(old: Option<&Value>, new: Option<&Value>, cur: Option<&Value>) 
     }
     if let (Some(Value::Object(o)), Some(Value::Object(n)), Some(Value::Object(c))) =
         (old, new, cur)
-        && !variant_changed(o, n)
-        && !variant_changed(o, c)
+        && !crate::json_tree::variant_changed(o, n)
+        && !crate::json_tree::variant_changed(o, c)
     {
         let mut out = serde_json::Map::new();
-        let keys: std::collections::BTreeSet<&String> =
-            o.keys().chain(n.keys()).chain(c.keys()).collect();
-        for k in keys {
+        for k in crate::json_tree::union_keys(&[o, n, c]) {
             if let Some(v) = merge_present(o.get(k), n.get(k), c.get(k)) {
                 out.insert(k.clone(), v);
             }
@@ -2082,30 +2080,6 @@ fn merge_present(old: Option<&Value>, new: Option<&Value>, cur: Option<&Value>) 
     } else {
         cur.cloned()
     }
-}
-
-/// Whether two objects are different variants of one enum — different single
-/// upper-case keys, or different internal `"type"` tags.
-pub(crate) fn variant_changed(
-    a: &serde_json::Map<String, Value>,
-    b: &serde_json::Map<String, Value>,
-) -> bool {
-    let tagged = |m: &serde_json::Map<String, Value>| {
-        (m.len() == 1)
-            .then(|| {
-                m.keys()
-                    .next()
-                    .filter(|k| k.starts_with(|c: char| c.is_ascii_uppercase()))
-            })
-            .flatten()
-            .cloned()
-    };
-    let external = match (tagged(a), tagged(b)) {
-        (Some(x), Some(y)) => x != y,
-        (Some(_), None) | (None, Some(_)) => true,
-        (None, None) => false,
-    };
-    external || a.get("type").is_some_and(|t| b.get("type") != Some(t))
 }
 
 /// [`items`] for a copy's tracks, but a track the main added stays off the copy

@@ -56,6 +56,7 @@ pub mod id;
 pub mod image;
 pub mod io;
 pub mod item;
+mod json_tree;
 mod keyed_archive;
 pub mod keying;
 pub mod kit;

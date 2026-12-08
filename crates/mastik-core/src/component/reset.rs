@@ -681,10 +681,10 @@ fn leaf_diffs(a: Option<&Value>, b: Option<&Value>) -> usize {
     }
     match (a, b) {
         (Some(Value::Object(x)), Some(Value::Object(y)))
-            if !crate::propagate::variant_changed(x, y) =>
+            if !crate::json_tree::variant_changed(x, y) =>
         {
-            let keys: std::collections::BTreeSet<&String> = x.keys().chain(y.keys()).collect();
-            keys.into_iter()
+            crate::json_tree::union_keys(&[x, y])
+                .into_iter()
                 .map(|k| leaf_diffs(x.get(k), y.get(k)))
                 .sum()
         }

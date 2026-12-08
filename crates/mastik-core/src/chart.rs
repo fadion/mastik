@@ -1871,52 +1871,10 @@ impl Options {
     /// `onto` with every option that differs between `before` and `after` set
     /// as `after` has it, the rest left as `onto` has them: one chart's edit
     /// carried to the others of a multi-selection, each keeping its own.
+    /// A changed enum variant is carried whole, never mixed into the other
+    /// chart's (`json_tree`).
     pub fn carried(before: &Options, after: &Options, onto: &Options) -> Options {
-        use serde_json::Value;
-        // A patch's mark for a key `after` skips, which sets it back to its default;
-        // a JSON null is a value of its own (`Waterfall::final_total` off).
-        fn unset() -> Value {
-            Value::Object(serde_json::Map::from_iter([(
-                "\u{0}unset".to_string(),
-                Value::Bool(true),
-            )]))
-        }
-        fn diff(before: &Value, after: &Value) -> Option<Value> {
-            match (before, after) {
-                (Value::Object(b), Value::Object(a)) => {
-                    let mut patch = serde_json::Map::new();
-                    for (k, av) in a {
-                        let d = match b.get(k) {
-                            Some(bv) => diff(bv, av),
-                            None => Some(av.clone()),
-                        };
-                        if let Some(d) = d {
-                            patch.insert(k.clone(), d);
-                        }
-                    }
-                    // A key `after` skips is at its default.
-                    for k in b.keys().filter(|k| !a.contains_key(*k)) {
-                        patch.insert(k.clone(), unset());
-                    }
-                    (!patch.is_empty()).then_some(Value::Object(patch))
-                }
-                (b, a) => (b != a).then(|| a.clone()),
-            }
-        }
-        fn merge(into: &mut Value, patch: &Value) {
-            match (into, patch) {
-                (Value::Object(into), Value::Object(patch)) => {
-                    for (k, v) in patch {
-                        if *v == unset() {
-                            into.remove(k);
-                        } else {
-                            merge(into.entry(k.clone()).or_insert(Value::Null), v);
-                        }
-                    }
-                }
-                (into, patch) => *into = patch.clone(),
-            }
-        }
+        use crate::json_tree::{apply_patch, diff_patch};
         let (Ok(b), Ok(a), Ok(mut o)) = (
             serde_json::to_value(before),
             serde_json::to_value(after),
@@ -1924,8 +1882,8 @@ impl Options {
         ) else {
             return onto.clone();
         };
-        if let Some(patch) = diff(&b, &a) {
-            merge(&mut o, &patch);
+        if let Some(patch) = diff_patch(&b, &a) {
+            apply_patch(&mut o, &patch);
         }
         serde_json::from_value(o).unwrap_or_else(|_| onto.clone())
     }
