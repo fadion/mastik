@@ -3345,7 +3345,7 @@ fn parse_cell(
             .map(Cell::Color)
             .ok_or_else(|| "A colour is a hex or CSS colour, like 8BA5E0, or --name.".to_string()),
         // Held to the fields' limit: a number variable binds those fields.
-        VarKind::Number => crate::expr::eval(text)
+        VarKind::Number => crate::ui::field_math::eval(text)
             .filter(|x| x.is_finite())
             .map(|x| Cell::Number(x.clamp(-crate::ui::FIELD_LIMIT, crate::ui::FIELD_LIMIT)))
             .ok_or_else(|| "A number, or --name.".to_string()),

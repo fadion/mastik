@@ -843,7 +843,7 @@ pub fn badge_field(
                     // As in `value_field_f64`: egui would otherwise rewrite a stored
                     // out-of-range value every frame.
                     .clamp_existing_to_range(false)
-                    .custom_parser(crate::expr::eval),
+                    .custom_parser(crate::ui::field_math::eval),
             );
             let resp = boxed.add(scrub_speed_for(boxed.ctx(), dv));
             keep_typed(boxed.ctx(), id, read, held, value);
@@ -1536,7 +1536,7 @@ fn hold_typed(ctx: &egui::Context, id: egui::Id, value: &mut f64) -> Held {
     }
 }
 
-/// `expr::eval`, also leaving the text it reads under the `DragValue` `id`, where
+/// `field_math::eval`, also leaving the text it reads under the `DragValue` `id`, where
 /// a field's doors find what is being typed (`--` opens the binding list): egui
 /// keeps that text to itself, and parses it on every keystroke. [`keep_typed`]
 /// forgets it once the field lets go.
@@ -1544,7 +1544,7 @@ fn typed_parser(ctx: &egui::Context, id: egui::Id) -> impl Fn(&str) -> Option<f6
     let ctx = ctx.clone();
     move |text| {
         ctx.data_mut(|d| d.insert_temp(id, text.to_owned()));
-        crate::expr::eval(text)
+        crate::ui::field_math::eval(text)
     }
 }
 
@@ -1590,7 +1590,7 @@ pub fn bare_drag_value(
     value: &mut f64,
     build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> egui::Response {
-    bare_drag_value_parsed(ui, value, build, crate::expr::eval)
+    bare_drag_value_parsed(ui, value, build, crate::ui::field_math::eval)
 }
 
 /// [`bare_drag_value`] reading typed text with `parser` rather than plain
@@ -2668,5 +2668,103 @@ mod selection_tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod expr_field_tests {
+    use super::*;
+
+    fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        }
+    }
+
+    /// One pass over a lone `value_field`, returning its painted ground for the next pass to aim at.
+    fn pass(ctx: &egui::Context, v: &mut f64, events: Vec<egui::Event>) -> egui::Rect {
+        let out = ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                value_field(
+                    ui,
+                    egui::vec2(120.0, 28.0),
+                    Prefix::Text("W"),
+                    v,
+                    Scrub::whole(0.5),
+                    |d| d.custom_formatter(number(2)),
+                );
+            },
+        );
+        let mut rect = egui::Rect::NOTHING;
+        for c in &out.shapes {
+            if let egui::Shape::Rect(r) = &c.shape
+                && (r.rect.height() - 28.0).abs() < 0.51
+            {
+                rect = r.rect;
+            }
+        }
+        rect
+    }
+
+    /// Types `text` into the field's keyboard face a character at a time, returning the value after each and after Enter.
+    fn typed(text: &str) -> Vec<f64> {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut v = 100.0;
+        pass(&ctx, &mut v, Vec::new());
+        let rect = pass(&ctx, &mut v, Vec::new());
+        let at = rect.center();
+        // A click with no travel swaps the `DragValue` for a `TextEdit` and selects its digits.
+        pass(
+            &ctx,
+            &mut v,
+            vec![egui::Event::PointerMoved(at), button(at, true)],
+        );
+        pass(&ctx, &mut v, vec![button(at, false)]);
+        assert_eq!(v, 100.0, "focusing the field must not have changed it");
+        let mut trail = Vec::new();
+        for ch in text.chars() {
+            pass(&ctx, &mut v, vec![egui::Event::Text(ch.to_string())]);
+            trail.push(v);
+        }
+        pass(
+            &ctx,
+            &mut v,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }],
+        );
+        pass(&ctx, &mut v, Vec::new());
+        trail.push(v);
+        trail
+    }
+
+    /// A width field takes `135*2` and reads 270; the trail pins that `135*` is rejected and the value stays 135.
+    #[test]
+    fn a_width_field_evaluates_the_sum_typed_into_it() {
+        assert_eq!(
+            typed("135*2"),
+            vec![1.0, 13.0, 135.0, 135.0, 270.0, 270.0],
+            "135*2 did not come out 270 — the last entry is after Enter"
+        );
+    }
+
+    /// A plain number typed into a field is the number.
+    #[test]
+    fn a_plain_number_is_unaffected_by_the_parser_that_can_take_sums() {
+        assert_eq!(*typed("42").last().unwrap(), 42.0);
+        assert_eq!(*typed("33.5").last().unwrap(), 33.5);
+        assert_eq!(*typed("-8").last().unwrap(), -8.0);
     }
 }

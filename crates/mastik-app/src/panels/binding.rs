@@ -1854,7 +1854,7 @@ impl MastikApp {
             self.var_retype = None;
             if ui::defocus_commits(&field)
                 && !rt.text.starts_with("--")
-                && let Some(r) = crate::expr::eval(&rt.text).filter(|r| r.is_finite())
+                && let Some(r) = crate::ui::field_math::eval(&rt.text).filter(|r| r.is_finite())
             {
                 // **A chip typed over is detached first**, so the radius written
                 // is the literal drawn whatever it is — 0 included, which changes

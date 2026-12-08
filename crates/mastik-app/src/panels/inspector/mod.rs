@@ -3862,7 +3862,7 @@ impl MastikApp {
                     format!("{}{unit}", crate::ui::number(digits)(v, 0..=0))
                 }
             })
-            // `expr::eval` drops the degree sign when the text is parsed back.
+            // `field_math::eval` drops the degree sign when the text is parsed back.
         });
         let step = shown - before;
         let dragging = resp.dragged();

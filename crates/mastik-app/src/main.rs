@@ -116,7 +116,6 @@ mod cursor;
 mod data;
 mod distort;
 mod export;
-mod expr;
 mod eyedropper;
 #[cfg(windows)]
 mod file_type;

@@ -32,6 +32,7 @@ mod toggle;
 pub use toggle::*;
 mod field;
 pub use field::*;
+pub(crate) mod field_math;
 mod menu;
 pub use menu::*;
 mod head;
@@ -3258,104 +3259,6 @@ mod transform_row_tests {
             (bs[1].max.x - bs[0].min.x - CARD).abs() < 0.01,
             "the row does not fill the card: {bs:?}"
         );
-    }
-}
-
-#[cfg(test)]
-mod expr_field_tests {
-    use super::*;
-
-    fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
-        egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Default::default(),
-        }
-    }
-
-    /// One pass over a lone `value_field`, returning its painted ground for the next pass to aim at.
-    fn pass(ctx: &egui::Context, v: &mut f64, events: Vec<egui::Event>) -> egui::Rect {
-        let out = ctx.run_ui(
-            egui::RawInput {
-                events,
-                ..Default::default()
-            },
-            |ui| {
-                value_field(
-                    ui,
-                    egui::vec2(120.0, 28.0),
-                    Prefix::Text("W"),
-                    v,
-                    Scrub::whole(0.5),
-                    |d| d.custom_formatter(number(2)),
-                );
-            },
-        );
-        let mut rect = egui::Rect::NOTHING;
-        for c in &out.shapes {
-            if let egui::Shape::Rect(r) = &c.shape
-                && (r.rect.height() - 28.0).abs() < 0.51
-            {
-                rect = r.rect;
-            }
-        }
-        rect
-    }
-
-    /// Types `text` into the field's keyboard face a character at a time, returning the value after each and after Enter.
-    fn typed(text: &str) -> Vec<f64> {
-        let ctx = crate::theme::test_context();
-        crate::theme::install(&ctx);
-        let mut v = 100.0;
-        pass(&ctx, &mut v, Vec::new());
-        let rect = pass(&ctx, &mut v, Vec::new());
-        let at = rect.center();
-        // A click with no travel swaps the `DragValue` for a `TextEdit` and selects its digits.
-        pass(
-            &ctx,
-            &mut v,
-            vec![egui::Event::PointerMoved(at), button(at, true)],
-        );
-        pass(&ctx, &mut v, vec![button(at, false)]);
-        assert_eq!(v, 100.0, "focusing the field must not have changed it");
-        let mut trail = Vec::new();
-        for ch in text.chars() {
-            pass(&ctx, &mut v, vec![egui::Event::Text(ch.to_string())]);
-            trail.push(v);
-        }
-        pass(
-            &ctx,
-            &mut v,
-            vec![egui::Event::Key {
-                key: egui::Key::Enter,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: Default::default(),
-            }],
-        );
-        pass(&ctx, &mut v, Vec::new());
-        trail.push(v);
-        trail
-    }
-
-    /// A width field takes `135*2` and reads 270; the trail pins that `135*` is rejected and the value stays 135.
-    #[test]
-    fn a_width_field_evaluates_the_sum_typed_into_it() {
-        assert_eq!(
-            typed("135*2"),
-            vec![1.0, 13.0, 135.0, 135.0, 270.0, 270.0],
-            "135*2 did not come out 270 — the last entry is after Enter"
-        );
-    }
-
-    /// A plain number typed into a field is the number.
-    #[test]
-    fn a_plain_number_is_unaffected_by_the_parser_that_can_take_sums() {
-        assert_eq!(*typed("42").last().unwrap(), 42.0);
-        assert_eq!(*typed("33.5").last().unwrap(), 33.5);
-        assert_eq!(*typed("-8").last().unwrap(), -8.0);
     }
 }
 
