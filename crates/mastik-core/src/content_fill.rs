@@ -14,6 +14,7 @@ use crate::component::main_of;
 use crate::image::ImageSink;
 use crate::node::{NodeKind, TextRef, TextSizing};
 use crate::query::is_effectively_locked;
+use crate::seed::{Rng, fnv1a};
 use crate::{Document, Fill, NodeId, Operation, Transaction, keyed_by_position};
 use kurbo::{BezPath, Circle, Rect, Shape};
 use peniko::Color;
@@ -890,75 +891,6 @@ pub fn kind_from_text(text: &str) -> Option<Kind> {
 
 // --- drawing ------------------------------------------------------------------
 
-/// A splitmix64 stream: small, seedable and the same on every machine. Shared
-/// with `distort`'s Roughen, whose preview must be what Apply bakes.
-pub(crate) struct Rng(u64);
-
-fn mix(mut z: u64) -> u64 {
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
-}
-
-/// FNV-1a over a string, for seeding from names and ids.
-fn hash_str(s: &str) -> u64 {
-    s.bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3)
-    })
-}
-
-impl Rng {
-    pub(crate) fn new(parts: &[u64]) -> Self {
-        Rng(parts.iter().fold(0x9E37_79B9_7F4A_7C15, |h, p| {
-            mix(h ^ p.wrapping_add(0x9E37_79B9))
-        }))
-    }
-
-    /// A number in `0..1`.
-    pub(crate) fn unit(&mut self) -> f64 {
-        (self.next() >> 11) as f64 / (1u64 << 53) as f64
-    }
-
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        mix(self.0)
-    }
-
-    fn below(&mut self, n: u64) -> u64 {
-        if n == 0 { 0 } else { self.next() % n }
-    }
-
-    fn range(&mut self, lo: u64, hi: u64) -> u64 {
-        lo + self.below(hi.saturating_sub(lo) + 1)
-    }
-
-    fn pick<'a>(&mut self, xs: &'a [String]) -> &'a str {
-        match xs.len() {
-            0 => "",
-            n => &xs[self.below(n as u64) as usize],
-        }
-    }
-
-    fn chance(&mut self, one_in: u64) -> bool {
-        self.below(one_in) == 0
-    }
-
-    /// An entry of `xs` that `taken` does not hold, while one is left: the
-    /// drawn one, or the next free one after it. Always one draw, so the
-    /// stream stays in step whatever is taken.
-    fn pick_fresh<'a>(&mut self, xs: &'a [String], taken: &HashSet<String>) -> &'a str {
-        let n = xs.len();
-        if n == 0 {
-            return "";
-        }
-        let start = self.below(n as u64) as usize;
-        (0..n)
-            .map(|k| xs[(start + k) % n].as_str())
-            .find(|x| !taken.contains(*x))
-            .unwrap_or(&xs[start])
-    }
-}
-
 /// What the records drawn before take from each list, by the list's name, so a
 /// later record passes over them while its list has others.
 type Taken = HashMap<&'static str, HashSet<String>>;
@@ -1670,7 +1602,7 @@ pub struct Avatar {
 
 impl Avatar {
     fn seed(&self) -> u64 {
-        hash_str(&self.name)
+        fnv1a(&self.name)
     }
 
     /// The ground it is drawn on.
@@ -2303,7 +2235,7 @@ fn layout(doc: &Document, roots: &[NodeId], opts: &Options) -> Layout {
         };
         row.record = *index.entry(key).or_insert_with(|| {
             records.push(Record { root: key.0 });
-            seeds.push(hash_str(&format!("{key:?}")));
+            seeds.push(fnv1a(&format!("{key:?}")));
             records.len() - 1
         });
     }
@@ -2404,7 +2336,7 @@ fn draw_record(
                         // The stream and form the row's own draw below takes.
                         let mut rng = Rng::new(&[
                             opts.seed,
-                            hash_str(&format!("{:?}", row.node)),
+                            fnv1a(&format!("{:?}", row.node)),
                             redraws(row.node),
                             0,
                         ]);
@@ -2446,7 +2378,7 @@ fn draw_record(
         let Some(node) = doc.get(row.node) else {
             continue;
         };
-        let node_seed = hash_str(&format!("{:?}", row.node));
+        let node_seed = fnv1a(&format!("{:?}", row.node));
         let (value, ok) = if kind == Kind::Avatar {
             match row.shape {
                 true => (

@@ -94,6 +94,7 @@ pub mod repeat;
 pub mod reset;
 pub mod resolve;
 pub mod script;
+mod seed;
 pub mod shape_builder;
 pub mod sketch_in;
 pub mod style;

@@ -1822,11 +1822,7 @@ pub fn is_read(doc: &Document, set: DataSetId) -> bool {
 /// [`regenerate_outside_history`], past every id the document holds: one per
 /// list, so the same document always regenerates to the same ids.
 pub fn copy_actor(list: NodeId) -> u64 {
-    let mut z = (list.actor ^ list.seq.rotate_left(32)) ^ 0x115D_0000_0000_0000;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^= z >> 31;
-    z.max(1)
+    crate::seed::derived_actor(list, 0x115D_0000_0000_0000)
 }
 
 /// Every list in `lists` regenerated straight onto `doc`, outside history: for

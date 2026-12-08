@@ -6,9 +6,9 @@
 //!
 //! Sizes are in the anchors' own units, which the editor gives in world space.
 
-use crate::content_fill::Rng;
 use crate::edit::{PenAnchor, PenSubpath, PointRef};
 use crate::kurbo::{CubicBez, ParamCurve, ParamCurveArclen, ParamCurveDeriv, Point, Rect, Vec2};
+use crate::seed::Rng;
 
 /// How many points *Roughen* adds per unit of edge at a detail of 1: one every
 /// four units, a fine grain.

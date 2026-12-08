@@ -121,13 +121,7 @@ fn gone_bindings(doc: &Document, parts: &[(PartKey, NodeId)]) -> Vec<Operation> 
 /// step, and only that chart, never present while they are away, mints under
 /// their actor.
 pub(crate) fn part_actor(chart: NodeId) -> u64 {
-    // splitmix64's finaliser: fixed, so the same chart always draws the same ids.
-    let mut z = (chart.actor ^ chart.seq.rotate_left(32)) ^ 0xC4A2_0000_0000_0000;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^= z >> 31;
-    // Actor 0 is the one a migration writes item ids under.
-    z.max(1)
+    crate::seed::derived_actor(chart, 0xC4A2_0000_0000_0000)
 }
 
 /// One round: every stale chart settled against `res` and applied to `doc`

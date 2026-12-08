@@ -608,7 +608,7 @@ pub(crate) fn scatter_maps(
     if places.len() > MAX_COPIES {
         return Err(Refusal::TooMany);
     }
-    let mut rng = crate::content_fill::Rng::new(&[u64::from(sc.seed)]);
+    let mut rng = crate::seed::Rng::new(&[u64::from(sc.seed)]);
     let centre = bounds.center();
     Ok(places
         .into_iter()
