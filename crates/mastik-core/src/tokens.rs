@@ -451,6 +451,44 @@ pub(crate) fn plan<'a>(
     keep: &Kept,
 ) -> Result<Plan, KitError> {
     let nodes: Vec<&Node> = nodes.into_iter().collect();
+    let mut p = collect(doc, src, &nodes, sync);
+    keep_spared(&mut p, keep);
+    let mut plan = Plan::default();
+    map_modes(&mut p, &mut plan, ids, &nodes)?;
+    map_variables(&mut p, &mut plan, ids)?;
+    map_styles(&p, &mut plan, ids)?;
+    removals(&mut p, &mut plan);
+    Ok(plan)
+}
+
+/// What [`plan`]'s phases hand on, each reading what the ones before it wrote.
+struct Planning<'a, 's> {
+    doc: &'a Document,
+    src: &'a Source<'s>,
+    sync: Option<&'a str>,
+    /// The variables and styles to land ([`collect`]).
+    want_vars: Vec<VarId>,
+    want_styles: Vec<StyleId>,
+    /// What an update's removals spare ([`keep_spared`]).
+    keep_vars: FxHashSet<VarId>,
+    keep_styles: FxHashSet<StyleId>,
+    /// Each kit's modes as the plan leaves them, and the kits whose record
+    /// changes ([`map_modes`]).
+    records: BTreeMap<String, KitModes>,
+    changed_records: Vec<String>,
+    /// Held variables whose scope the publish changed, detached with the
+    /// removals ([`map_variables`]).
+    scoped: Vec<(VarId, Option<crate::variable::Scope>)>,
+}
+
+/// [`plan`]'s first phase: the variables and styles `nodes` read, and for an
+/// update every one of its kit's, closed over aliases.
+fn collect<'a, 's>(
+    doc: &'a Document,
+    src: &'a Source<'s>,
+    nodes: &[&Node],
+    sync: Option<&'a str>,
+) -> Planning<'a, 's> {
     let (mut want_vars, mut want_styles) = reached(src.vars, src.styles, nodes.iter().copied());
     // An update writes every variable and style of its kit, not only those the
     // synced mains read: a consumer's own layer may be bound to any of them.
@@ -483,57 +521,94 @@ pub(crate) fn plan<'a>(
             i += 1;
         }
     }
+    Planning {
+        doc,
+        src,
+        sync,
+        want_vars,
+        want_styles,
+        keep_vars: FxHashSet::default(),
+        keep_styles: FxHashSet::default(),
+        records: BTreeMap::new(),
+        changed_records: Vec::new(),
+        scoped: Vec::new(),
+    }
+}
 
-    let t = doc.variables();
-    // What `keep` spares, less one whose name the publish now gives another of
-    // its kit's variables or styles: kept, the two would share a name, which
-    // the table refuses. It is removed as any other, its users keeping what
-    // they drew.
-    let taken_var = |v: &Variable| {
-        want_vars.iter().any(|w| {
-            src.vars.get(*w).is_some_and(|x| {
-                x.name == v.name
-                    && src.var_origin(x).map(|o| o.var) != v.origin.as_ref().map(|o| o.var)
-            })
+/// Whether the publish gives `v`'s name to another of its kit's variables in
+/// `want`: kept, the two would share a name, which the table refuses.
+fn taken_var(src: &Source<'_>, want: &[VarId], v: &Variable) -> bool {
+    want.iter().any(|w| {
+        src.vars.get(*w).is_some_and(|x| {
+            x.name == v.name && src.var_origin(x).map(|o| o.var) != v.origin.as_ref().map(|o| o.var)
         })
-    };
-    let keep_vars: FxHashSet<VarId> = keep
+    })
+}
+
+/// [`taken_var`] for a style, in its slot.
+fn taken_style(src: &Source<'_>, want: &[StyleId], h: &Style) -> bool {
+    want.iter().any(|w| {
+        src.styles.get(*w).is_some_and(|x| {
+            x.name == h.name
+                && x.slot() == h.slot()
+                && src.style_origin(x).map(|o| o.style) != h.origin.as_ref().map(|o| o.style)
+        })
+    })
+}
+
+/// [`plan`]'s second phase: what `keep` spares, less one whose name the publish
+/// now gives another of its kit's variables or styles. That one is removed as
+/// any other, its users keeping what they drew.
+fn keep_spared(p: &mut Planning<'_, '_>, keep: &Kept) {
+    let (doc, src) = (p.doc, p.src);
+    let t = doc.variables();
+    p.keep_vars = keep
         .vars
         .iter()
         .copied()
-        .filter(|v| t.get(*v).is_some_and(|v| !taken_var(v)))
+        .filter(|v| t.get(*v).is_some_and(|v| !taken_var(src, &p.want_vars, v)))
         .collect();
-    let taken_style = |h: &Style| {
-        want_styles.iter().any(|w| {
-            src.styles.get(*w).is_some_and(|x| {
-                x.name == h.name
-                    && x.slot() == h.slot()
-                    && src.style_origin(x).map(|o| o.style) != h.origin.as_ref().map(|o| o.style)
-            })
-        })
-    };
-    let keep_styles: FxHashSet<StyleId> = keep
+    p.keep_styles = keep
         .styles
         .iter()
         .copied()
-        .filter(|s| doc.styles().get(*s).is_some_and(|h| !taken_style(h)))
+        .filter(|s| {
+            doc.styles()
+                .get(*s)
+                .is_some_and(|h| !taken_style(src, &p.want_styles, h))
+        })
         .collect();
-    let mut plan = Plan::default();
-    let mut scoped: Vec<(VarId, Option<crate::variable::Scope>)> = Vec::new();
-    let mut records: BTreeMap<String, KitModes> = BTreeMap::new();
-    let mut changed_records: Vec<String> = Vec::new();
+}
 
+/// [`plan`]'s third phase: each kit read gets its modes held here, matched to
+/// the source's by the kit's own mode ids, and the source's modes mapped to
+/// the consumer's.
+fn map_modes(
+    p: &mut Planning<'_, '_>,
+    plan: &mut Plan,
+    ids: &mut IdSource,
+    nodes: &[&Node],
+) -> Result<(), KitError> {
+    let Planning { doc, src, sync, .. } = *p;
+    let Planning {
+        want_vars,
+        keep_vars,
+        records,
+        changed_records,
+        ..
+    } = p;
+    let t = doc.variables();
     // The kits read: by the variables, and by any frame set to a kit's mode or
     // reaction setting one.
     let mut kits: Vec<String> = Vec::new();
-    for v in &want_vars {
+    for v in want_vars.iter() {
         if let Some(o) = src.vars.get(*v).and_then(|v| src.var_origin(v))
             && !kits.contains(&o.kit)
         {
             kits.push(o.kit);
         }
     }
-    for n in &nodes {
+    for n in nodes {
         let set = crate::prototype::modes_set(&n.reactions);
         for &m in n.modes.iter().chain(&set) {
             if let Some(k) = src.kit_of_mode(m)
@@ -645,11 +720,29 @@ pub(crate) fn plan<'a>(
         }
         records.insert(kit.clone(), record);
     }
+    Ok(())
+}
 
+/// [`plan`]'s fourth phase: each variable lands on the held copy of its
+/// identity, else a fresh id, and is written where it is new or the update's.
+fn map_variables(
+    p: &mut Planning<'_, '_>,
+    plan: &mut Plan,
+    ids: &mut IdSource,
+) -> Result<(), KitError> {
+    let Planning { doc, src, sync, .. } = *p;
+    let Planning {
+        want_vars,
+        records,
+        scoped,
+        ..
+    } = p;
+    let t = doc.variables();
+    let own = doc.meta().id.as_deref();
     // The variables: the held copy of each identity, else a fresh id.
     // A variable of a kit with no modes in the source has nothing to be held
     // under, and is left unmapped rather than pointed at nothing.
-    for v in &want_vars {
+    for v in want_vars.iter() {
         let Some(var) = src.vars.get(*v) else {
             continue;
         };
@@ -680,7 +773,7 @@ pub(crate) fn plan<'a>(
         };
         plan.vars.insert(*v, to);
     }
-    for v in &want_vars {
+    for v in want_vars.iter() {
         let Some(var) = src.vars.get(*v) else {
             continue;
         };
@@ -760,9 +853,22 @@ pub(crate) fn plan<'a>(
             }
         }
     }
+    Ok(())
+}
 
+/// [`plan`]'s fifth phase: [`map_variables`] for the styles.
+fn map_styles(p: &Planning<'_, '_>, plan: &mut Plan, ids: &mut IdSource) -> Result<(), KitError> {
+    let Planning {
+        doc,
+        src,
+        sync,
+        want_styles,
+        ..
+    } = p;
+    let (doc, src, sync) = (*doc, *src, *sync);
+    let own = doc.meta().id.as_deref();
     // The styles, the same way.
-    for s in &want_styles {
+    for s in want_styles.iter() {
         let Some(style) = src.styles.get(*s) else {
             continue;
         };
@@ -795,7 +901,7 @@ pub(crate) fn plan<'a>(
         };
         plan.styles.insert(*s, to);
     }
-    for s in &want_styles {
+    for s in want_styles.iter() {
         let Some(style) = src.styles.get(*s) else {
             continue;
         };
@@ -856,7 +962,26 @@ pub(crate) fn plan<'a>(
             }
         }
     }
+    Ok(())
+}
 
+/// [`plan`]'s last phase: an update's removals, then the ops in the order they
+/// apply — removals, records, writes.
+fn removals(p: &mut Planning<'_, '_>, plan: &mut Plan) {
+    let Planning { doc, src, sync, .. } = *p;
+    let Planning {
+        want_vars,
+        want_styles,
+        keep_vars,
+        keep_styles,
+        records,
+        changed_records,
+        scoped,
+        ..
+    } = p;
+    let t = doc.variables();
+    let taken_var = |v: &Variable| taken_var(src, want_vars, v);
+    let taken_style = |h: &Style| taken_style(src, want_styles, h);
     // An update's removals: what this document holds of the kit and the
     // publish no longer has — detached from every user, values kept.
     if let Some(kit) = sync {
@@ -983,7 +1108,7 @@ pub(crate) fn plan<'a>(
     }
     // A record left with no modes — an update whose publish reads none of the
     // kit's variables — goes, rather than staying to refuse every later insert.
-    for kit in changed_records {
+    for kit in std::mem::take(changed_records) {
         let modes = records.remove(&kit).filter(|r| !r.modes.is_empty());
         if modes.is_some() || t.kits().contains_key(&kit) {
             ops.push(Operation::SetKitModes { modes, kit });
@@ -991,7 +1116,6 @@ pub(crate) fn plan<'a>(
     }
     ops.append(&mut plan.ops);
     plan.ops = ops;
-    Ok(plan)
 }
 
 /// Whether `y`, a source's binding, is alike `x`, a copy's: the same variable,
