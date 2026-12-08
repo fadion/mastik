@@ -42,15 +42,50 @@ impl PropType {
     }
 }
 
+/// How a property is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Write {
+    ReadOnly,
+    /// By its [`PropType`]'s own arm in `run::write`.
+    Typed,
+    /// As the model's own value, through `run::write_model`.
+    Modelled,
+    /// As one character attribute of a text, through `run::write_model`.
+    Char(CharAttrKind),
+}
+
 /// One property of a layer collection.
 #[derive(Clone, Copy, Debug)]
 pub struct Property {
     pub name: &'static str,
     pub ty: PropType,
     pub doc: &'static str,
-    pub writable: bool,
+    pub write: Write,
     /// How a disagreement counts it: "3 widths".
     pub plural: &'static str,
+}
+
+impl Property {
+    pub fn writable(&self) -> bool {
+        self.write != Write::ReadOnly
+    }
+
+    /// Whether it is written as the model's own value.
+    pub fn modelled(&self) -> bool {
+        matches!(self.write, Write::Modelled | Write::Char(_))
+    }
+
+    /// This row, written as the model's own value.
+    const fn model(mut self) -> Self {
+        self.write = Write::Modelled;
+        self
+    }
+
+    /// This row, written as the character attribute `kind`.
+    const fn char(mut self, kind: CharAttrKind) -> Self {
+        self.write = Write::Char(kind);
+        self
+    }
 }
 
 /// Shorthand for a [`PROPERTIES`] row.
@@ -65,7 +100,11 @@ const fn prop(
         name,
         ty,
         doc,
-        writable,
+        write: if writable {
+            Write::Typed
+        } else {
+            Write::ReadOnly
+        },
         plural,
     }
 }
@@ -135,21 +174,24 @@ pub static PROPERTIES: &[Property] = &[
         true,
         "fill lists",
         "Every fill, bottom first: a plain colour as \"#rrggbb\", any other as a table",
-    ),
+    )
+    .model(),
     prop(
         "strokes",
         PropType::Table,
         true,
         "stroke lists",
         "Every stroke, bottom first, each a table: its brush, width, align, dashes",
-    ),
+    )
+    .model(),
     prop(
         "effects",
         PropType::Table,
         true,
         "effect lists",
         "Shadows and blurs, in order, each a table such as { DropShadow = { … } }",
-    ),
+    )
+    .model(),
     prop("name", PropType::Text, true, "names", "The layer's name"),
     prop(
         "visible",
@@ -192,126 +234,144 @@ pub static PROPERTIES: &[Property] = &[
         true,
         "font families",
         "A text's font family",
-    ),
+    )
+    .char(CharAttrKind::Family),
     prop(
         "font_size",
         PropType::Number,
         true,
         "font sizes",
         "A text's font size in px",
-    ),
+    )
+    .char(CharAttrKind::Size),
     prop(
         "font_weight",
         PropType::Number,
         true,
         "font weights",
         "A text's weight, 100 to 900: 400 regular, 700 bold",
-    ),
+    )
+    .char(CharAttrKind::Weight),
     prop(
         "italic",
         PropType::Bool,
         true,
         "italics",
         "Whether a text is italic",
-    ),
+    )
+    .char(CharAttrKind::Italic),
     prop(
         "line_height",
         PropType::Length,
         true,
         "line heights",
         "A text's line height: px as a number, \"1.4em\" of the font size; nil for auto",
-    ),
+    )
+    .char(CharAttrKind::LineHeight),
     prop(
         "letter_spacing",
         PropType::Length,
         true,
         "letter spacings",
         "A text's letter spacing: px as a number, or \"0.05em\" of the font size",
-    ),
+    )
+    .char(CharAttrKind::LetterSpacing),
     prop(
         "text_case",
         PropType::Text,
         true,
         "text cases",
         "A text's case: \"Original\", \"Upper\", \"Lower\" or \"Title\"",
-    ),
+    )
+    .char(CharAttrKind::Case),
     prop(
         "text_align",
         PropType::Text,
         true,
         "text alignments",
         "A text's alignment: \"Start\", \"End\", \"Left\", \"Center\", \"Right\" or \"Justify\"",
-    ),
+    )
+    .model(),
     prop(
         "layout",
         PropType::Table,
         true,
         "layouts",
         "How a frame lays out its children: { Flex = { … } } or { Grid = { … } }; nil for none",
-    ),
+    )
+    .model(),
     prop(
         "direction",
         PropType::Text,
         true,
         "directions",
         "A flex layout's direction: \"Row\", \"Column\", \"RowReverse\" or \"ColumnReverse\"",
-    ),
+    )
+    .model(),
     prop(
         "gap",
         PropType::Number,
         true,
         "gaps",
         "The gap between a flex or grid layout's children, rows and columns alike",
-    ),
+    )
+    .model(),
     prop(
         "padding",
         PropType::Sides,
         true,
         "paddings",
         "A flex or grid layout's padding: one number, or { top, right, bottom, left }",
-    ),
+    )
+    .model(),
     prop(
         "layout_item",
         PropType::Table,
         true,
         "layout items",
         "How a layer sizes and places itself in its parent's layout: grow, basis, align_self…",
-    ),
+    )
+    .model(),
     prop(
         "reactions",
         PropType::Table,
         true,
         "reaction lists",
         "The prototype reactions, each a trigger and its actions, as `set_reactions` takes them",
-    ),
+    )
+    .model(),
     prop(
         "play",
         PropType::Table,
         true,
         "prototype settings",
         "The prototype settings: a frame's scroll, a child's pin, an input, as `set_play` takes them",
-    ),
+    )
+    .model(),
     prop(
         "flows",
         PropType::Table,
         true,
         "flow lists",
         "The prototype flows of the page the layers are on, as `set_flows` takes them",
-    ),
+    )
+    .model(),
     prop(
         "chart",
         PropType::Table,
         true,
         "chart settings",
         "A chart's kind, mapping, options, colours, series styles, highlight, references and style, as `set_chart` takes them; nil on a layer that is not a chart",
-    ),
+    )
+    .model(),
     prop(
         "chart_data",
         PropType::Table,
         true,
         "chart tables",
         "A chart's table, { columns, rows }, as `set_chart_data` takes it; a table's name points the chart at it",
-    ),
+    )
+    .model(),
     prop(
         "id",
         PropType::Text,
@@ -581,17 +641,6 @@ pub(crate) fn agree(prop: &str, a: &Val, b: &Val) -> bool {
     }
 }
 
-/// The character properties, each with the attribute it reads.
-const CHAR_PROPS: [(&str, CharAttrKind); 7] = [
-    ("font_family", CharAttrKind::Family),
-    ("font_size", CharAttrKind::Size),
-    ("font_weight", CharAttrKind::Weight),
-    ("italic", CharAttrKind::Italic),
-    ("line_height", CharAttrKind::LineHeight),
-    ("letter_spacing", CharAttrKind::LetterSpacing),
-    ("text_case", CharAttrKind::Case),
-];
-
 /// What the step holding `inverse` set, as `(property, value)` with the value in
 /// Luau, read against the document after it: the writes a line would make for
 /// the same edit. `None` when `inverse` is no property's edit, or when a value
@@ -699,8 +748,8 @@ fn char_changes(
         {
             continue;
         }
-        let (prop, _) = CHAR_PROPS.iter().find(|(_, k)| *k == kind)?;
-        out.push((*prop, literal(&char_val(after.0, after.1, len, kind))?));
+        let prop = PROPERTIES.iter().find(|p| p.write == Write::Char(kind))?;
+        out.push((prop.name, literal(&char_val(after.0, after.1, len, kind))?));
     }
     Some(out)
 }

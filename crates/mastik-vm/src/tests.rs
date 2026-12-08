@@ -342,6 +342,39 @@ fn every_listed_name_resolves() {
     }
 }
 
+/// Every writable property row has a write path: writing back what a rect, a
+/// text or a frame reads never answers "No property".
+/// flip: `gap`'s row left `Typed` rather than modelled → fails at "no write path".
+#[test]
+fn every_writable_property_has_a_write_path() {
+    let mut h = TestHost::new();
+    let frame = h.frame("Card", 400.0, 300.0);
+    let r = h.rect(frame, "Box", 0.0, 0.0, 40.0, 40.0);
+    let t = h.make(
+        "create_text",
+        json!({ "parent": frame.to_wire(), "text": "Hello" }),
+    )[0];
+    // A layout, so its gap and padding read as values rather than nil.
+    h.make(
+        "set_display",
+        json!({ "nodes": [frame.to_wire()], "display": { "Flex": {} } }),
+    );
+    let labels = FxHashMap::default();
+    for id in [r, t, frame] {
+        for p in crate::props::PROPERTIES.iter().filter(|p| p.writable()) {
+            let src = format!("local v = sel[1].{0}\nsel.{0} = v", p.name);
+            if let Err(err) = run_script(&mut h, &env(&[id], &labels), &src) {
+                assert!(
+                    !err.message.starts_with("No property"),
+                    "{} has no write path: {}",
+                    p.name,
+                    err.message
+                );
+            }
+        }
+    }
+}
+
 /// A read across layers that disagree raises with the values and how to read
 /// one or change each; one that agrees answers the value; `shared` answers nil.
 /// flip: `props::agree` answering true → fails at the first `unwrap_err`.

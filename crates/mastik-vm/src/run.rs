@@ -1705,7 +1705,7 @@ fn write(
         return Err(no_property(lua, prop));
     };
     writable(lua, state)?;
-    if !property.writable {
+    if !property.writable() {
         let hint = if prop == "parent" {
             " — `reparent` moves a layer into another"
         } else {
@@ -1724,9 +1724,7 @@ fn write(
     {
         return write_percent(lua, state, ids, prop, p.0);
     }
-    if MODELLED.contains(&prop)
-        || (matches!(prop, "fill" | "stroke") && matches!(v, Value::Table(_)))
-    {
+    if property.modelled() || (matches!(prop, "fill" | "stroke") && matches!(v, Value::Table(_))) {
         return write_model(lua, state, ids, property, v);
     }
     let fail = |why: String| raise(lua, why);
@@ -1887,7 +1885,7 @@ fn write(
                 .map_err(fail)?;
         }
         PropType::Layers => return Err(raise(lua, format!("`.{prop}` is read-only"))),
-        // Every one is `MODELLED`, written above.
+        // Every row of these types is modelled (`Write::Modelled`), written above.
         PropType::Table | PropType::Length | PropType::Sides => {
             return Err(no_property(lua, prop));
         }
@@ -1908,31 +1906,6 @@ fn article(ty: PropType) -> &'static str {
         PropType::Sides => "a number or a table of four",
     }
 }
-
-/// The properties written as the model's own values, through [`write_model`].
-const MODELLED: &[&str] = &[
-    "fills",
-    "strokes",
-    "effects",
-    "font_family",
-    "font_size",
-    "font_weight",
-    "italic",
-    "line_height",
-    "letter_spacing",
-    "text_case",
-    "text_align",
-    "layout",
-    "direction",
-    "gap",
-    "padding",
-    "layout_item",
-    "reactions",
-    "play",
-    "flows",
-    "chart",
-    "chart_data",
-];
 
 /// `v` as plain JSON for a verb's argument of `kind`, with no leap labels to read.
 fn plain_json(lua: &Lua, v: &Value, kind: Option<ParamKind>) -> Result<serde_json::Value, String> {
@@ -2011,7 +1984,7 @@ fn char_attr(prop: &str, v: &Value) -> Option<serde_json::Value> {
     })
 }
 
-/// Write a property whose value is the model's own (`MODELLED`, or a paint's
+/// Write a property whose value is the model's own (`Property::modelled`, or a paint's
 /// table for `.fill` and `.stroke`) through the verb the inspector's card uses.
 fn write_model(
     lua: &Lua,
