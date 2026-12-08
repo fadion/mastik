@@ -9,12 +9,13 @@ impl MastikApp {
     /// the document is unchanged.
     pub(crate) fn drift_of(&mut self, scope: NodeId) -> Drift {
         let rev = self.session.revision();
-        if self.drift_cache.0 != rev {
-            self.drift_cache = (rev, Default::default());
+        if self.caches.drift.0 != rev {
+            self.caches.drift = (rev, Default::default());
         }
         let doc = &self.session.doc;
         *self
-            .drift_cache
+            .caches
+            .drift
             .1
             .entry(scope)
             .or_insert_with(|| mastik_core::reset::drift(doc, scope))
@@ -26,7 +27,8 @@ impl MastikApp {
         let rev = self.session.revision();
         let doc = &self.session.doc;
         *self
-            .prop_cache
+            .caches
+            .prop
             .at(rev)
             .drift
             .entry(root)

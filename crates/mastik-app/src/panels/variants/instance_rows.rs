@@ -600,7 +600,7 @@ impl MastikApp {
         // and its reset built only for a row that is overridden — the mark and
         // its ↺ are the reset's only readers. Uncached and unconditional, the two
         // weighed on every frame with hundreds of instances selected.
-        let cache = self.prop_cache.at(rev);
+        let cache = self.caches.prop.at(rev);
         for p in &props {
             let states: Vec<(PropValue, bool)> = roots
                 .iter()

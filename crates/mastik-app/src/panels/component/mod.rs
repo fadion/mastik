@@ -7,9 +7,9 @@
 //!
 //! **Counts tell you what each reset will do; a reset with nothing to do is
 //! disabled, not hidden.** The counts are `reset::Drift`, cached per session
-//! revision (`MastikApp::drift_cache`), since the card is read every frame and a
+//! revision ([`DriftCaches::drift`]), since the card is read every frame and a
 //! drift is a walk of the instance; the property readings sit beside them on the
-//! same key ([`PropCache`], `MastikApp::prop_cache`).
+//! same key ([`PropCache`], [`DriftCaches::prop`]).
 //!
 //! ⚠️ **The drift summary counts every difference a *Reset all* would undo** —
 //! fields, removed children and order. Counting fields alone would hide a removed
@@ -184,8 +184,43 @@ pub(crate) fn count(f: impl FnOnce(&mut Reads)) {
 /// tooltip, `None` where no chip is drawn.
 pub(super) type PropChip = Option<(String, String)>;
 
+/// The instance readings on [`MastikApp`] the Component card and the layers rows
+/// draw every frame, each kept against the session revision it was read at.
+pub(crate) struct DriftCaches {
+    /// How far each instance asked about has drifted from its main (`reset::drift`),
+    /// cached against the session revision for the Component card's per-frame counts.
+    pub(crate) drift: (
+        u64,
+        std::collections::HashMap<NodeId, mastik_core::reset::Drift>,
+    ),
+    /// What differs among each layers-panel row's children (`MastikApp::child_drift_of`),
+    /// on `drift`'s revision key. Keyed by row and whether it is folded: a
+    /// collapsed row counts its whole subtree, and folding changes no revision.
+    pub(crate) child_drift: (
+        u64,
+        std::collections::HashMap<(NodeId, bool), mastik_core::reset::ChildDrift>,
+    ),
+    /// The Component card's property readings, on `drift`'s key ([`PropCache`]).
+    pub(crate) prop: PropCache,
+    /// The pushes' readings for the Component card's rows, on the same key
+    /// (`panels::push::PushCache`).
+    pub(crate) push: crate::panels::push::PushCache,
+}
+
+impl DriftCaches {
+    /// Empty, at a revision no session has, so the first read fills each.
+    pub(crate) fn new() -> Self {
+        Self {
+            drift: (u64::MAX, Default::default()),
+            child_drift: (u64::MAX, Default::default()),
+            prop: Default::default(),
+            push: Default::default(),
+        }
+    }
+}
+
 /// The Component card's **property readings**, as of the session revision they
-/// were read at — the twin of `MastikApp::drift_cache`: each reading is a walk of
+/// were read at — the twin of `DriftCaches::drift`: each reading is a walk of
 /// an instance and the card is drawn every frame. Keyed on the revision, so an
 /// edit, undo or redo empties it; a preview never writes the document.
 #[derive(Default)]

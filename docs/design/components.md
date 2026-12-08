@@ -577,7 +577,7 @@ Layers panel: neutral icons wearing the hexagon. Trailing mark, hidden while the
 slot stays, so the eye and lock hold still): **+** for a local layer (unlinked inside an instance, or a
 local instance); a **dot** for an override on the row; on a collapsed row
 inside an instance, or a collapsed instance root, a dot for any drift (`reset::Drift::any` or a local
-layer, from `drift_cache`), bubbling no further than the root. A removed or reordered child's dot goes
+layer, from `caches.drift`), bubbling no further than the root. A removed or reordered child's dot goes
 on **its parent's row**, with a tooltip (`reset::child_drift`); the context menu then offers
 ***Restore children***, scoped by the row's fold (`MastikApp::row_folded`: no search open; the canvas
 door reads the same fold). A collapsed row lit by fields alone offers *Reset all* only. A kept child
@@ -613,8 +613,8 @@ Inspector:
   deletes a local *layer*; list resets do remove the instance's own items.
 - The drift summary counts fields, removed children and order, and properties apart (`PropDrift`);
   several instances read *K with changes*. Counts come from `reset::Drift` cached on
-  `EditorSession::revision` (`MastikApp::drift_cache`, also read by the menu; property readings in
-  `MastikApp::prop_cache`). Resets commit through `commit_edit` (`MastikApp::reset_tx`).
+  `EditorSession::revision` (`DriftCaches::drift`, also read by the menu; property readings in
+  `DriftCaches::prop`). Resets commit through `commit_edit` (`MastikApp::reset_tx`).
 - **Pushes** (`panels/push.rs`): a single instance's ⋯ adds, under a rule after the resets, *Push all
   to main*, *Push properties to main N* (where the component defines properties), *Push fields to main
   N*, *Push local layers to main N*, *Push order to main*, and under a second rule *Push removals to

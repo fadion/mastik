@@ -528,8 +528,8 @@ impl MastikApp {
             // From the Component card's cache when current, else computed
             // (`MastikApp::drift_of` wants `&mut`).
             drifted: self.session.selection.single().is_some_and(|id| {
-                (self.drift_cache.0 == self.session.revision())
-                    .then(|| self.drift_cache.1.get(&id).copied())
+                (self.caches.drift.0 == self.session.revision())
+                    .then(|| self.caches.drift.1.get(&id).copied())
                     .flatten()
                     .unwrap_or_else(|| mastik_core::reset::drift(&self.session.doc, id))
                     .any()

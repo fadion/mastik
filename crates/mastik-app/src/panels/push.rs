@@ -150,7 +150,8 @@ impl MastikApp {
         let rev = self.session.revision();
         let doc = &self.session.doc;
         *self
-            .push_cache
+            .caches
+            .push
             .at(rev)
             .pushable
             .entry(root)
@@ -162,7 +163,7 @@ impl MastikApp {
     /// row is hovered and kept for the revision.
     pub(crate) fn push_tip(&mut self, root: NodeId, kind: Kind) -> String {
         let rev = self.session.revision();
-        if let Some(t) = self.push_cache.at(rev).tips.get(&(root, key(kind))) {
+        if let Some(t) = self.caches.push.at(rev).tips.get(&(root, key(kind))) {
             return t.clone();
         }
         let actor = self.session.ids.actor();
@@ -217,7 +218,10 @@ impl MastikApp {
                 others(out.follow)
             ),
         };
-        self.push_cache.tips.insert((root, key(kind)), text.clone());
+        self.caches
+            .push
+            .tips
+            .insert((root, key(kind)), text.clone());
         text
     }
 

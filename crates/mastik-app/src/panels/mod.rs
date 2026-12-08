@@ -40,7 +40,7 @@ pub(crate) use chart::{
     ChartCardCache, mark_names as chart_mark_names, series_colour as chart_colour,
 };
 /// The Component card's property readings, cached per revision.
-pub(crate) use component::PropCache;
+pub(crate) use component::DriftCaches;
 /// A keyed list item's override slot, for the timeline's track rows.
 pub(crate) use component::{ITEM_SLOT_W, item_slot_menu_tipped};
 /// A main's documentation link: the card's edit buffer, the link a main shows,

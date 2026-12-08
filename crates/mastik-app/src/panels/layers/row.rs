@@ -1106,7 +1106,7 @@ impl MastikApp {
         }
     }
 
-    /// What differs among the row `id`'s children, from `child_drift_cache` while
+    /// What differs among the row `id`'s children, from `caches.child_drift` while
     /// the document is unchanged — the parent row's dot and tooltip (§15 D1003 (9))
     /// and what its *Restore children* is offered for. Its scope is the row's fold
     /// (§15 D1004 (2)): a [collapsed](Self::row_folded) row's whole subtree, an
@@ -1117,7 +1117,7 @@ impl MastikApp {
             return d;
         }
         let d = child_drift_scoped(&self.session.doc, id, folded);
-        self.child_drift_cache.1.insert((id, folded), d);
+        self.caches.child_drift.1.insert((id, folded), d);
         d
     }
 
@@ -1125,8 +1125,8 @@ impl MastikApp {
     /// cache when it is current, computed on a miss.
     pub(crate) fn child_drift_read(&self, id: NodeId) -> mastik_core::reset::ChildDrift {
         let folded = self.row_folded(id);
-        (self.child_drift_cache.0 == self.session.revision())
-            .then(|| self.child_drift_cache.1.get(&(id, folded)).copied())
+        (self.caches.child_drift.0 == self.session.revision())
+            .then(|| self.caches.child_drift.1.get(&(id, folded)).copied())
             .flatten()
             .unwrap_or_else(|| child_drift_scoped(&self.session.doc, id, folded))
     }
@@ -1139,10 +1139,10 @@ impl MastikApp {
         folded: bool,
     ) -> Option<mastik_core::reset::ChildDrift> {
         let rev = self.session.revision();
-        if self.child_drift_cache.0 != rev {
-            self.child_drift_cache = (rev, Default::default());
+        if self.caches.child_drift.0 != rev {
+            self.caches.child_drift = (rev, Default::default());
         }
-        self.child_drift_cache.1.get(&(id, folded)).copied()
+        self.caches.child_drift.1.get(&(id, folded)).copied()
     }
 }
 

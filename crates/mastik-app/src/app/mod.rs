@@ -1006,24 +1006,9 @@ pub struct MastikApp {
     /// The other charts a multi-selection's Chart card writes with the one it
     /// shows; empty on one chart. Set by the card each frame it draws.
     pub(crate) chart_others: Vec<NodeId>,
-    /// How far each instance asked about has drifted from its main (`reset::drift`),
-    /// cached against the session revision for the Component card's per-frame counts.
-    pub(crate) drift_cache: (
-        u64,
-        std::collections::HashMap<NodeId, mastik_core::reset::Drift>,
-    ),
-    /// What differs among each layers-panel row's children (`MastikApp::child_drift_of`),
-    /// on `drift_cache`'s revision key. Keyed by row and whether it is folded: a
-    /// collapsed row counts its whole subtree, and folding changes no revision.
-    pub(crate) child_drift_cache: (
-        u64,
-        std::collections::HashMap<(NodeId, bool), mastik_core::reset::ChildDrift>,
-    ),
-    /// The Component card's property readings, on `drift_cache`'s key (`panels::PropCache`).
-    pub(crate) prop_cache: crate::panels::PropCache,
-    /// The pushes' readings for the Component card's rows, on the same key
-    /// (`panels::push::PushCache`).
-    pub(crate) push_cache: crate::panels::push::PushCache,
+    /// The instance readings the Component card and the layers rows draw every frame
+    /// (`crate::panels::component`).
+    pub(crate) caches: crate::panels::DriftCaches,
     /// This frame's overrides of the selected instance layers, by inspector card:
     /// title, unit count and the resetting operations. Gathered at the top of
     /// `inspector_ui`.
@@ -1885,11 +1870,7 @@ impl MastikApp {
             chart_card: None,
             open_reference: None,
             chart_others: Vec::new(),
-            // `u64::MAX` is no revision a session has, so the first read fills it.
-            drift_cache: (u64::MAX, Default::default()),
-            child_drift_cache: (u64::MAX, Default::default()),
-            prop_cache: Default::default(),
-            push_cache: Default::default(),
+            caches: crate::panels::DriftCaches::new(),
             card_overrides: Vec::new(),
             field_overrides: Vec::new(),
             per_corner_radius: HashSet::new(),
