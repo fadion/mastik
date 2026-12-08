@@ -465,12 +465,7 @@ impl MastikApp {
         self.context_menu = None;
         self.open_menu = TopMenu::None;
         self.doc_now.picker = None;
-        self.popovers.stroke_menu = None;
-        self.popovers.effect_menu = None;
-        self.popovers.reference = None;
-        self.popovers.export_menu = false;
-        self.popovers.export_row = None;
-        self.popovers.type_menu = None;
+        self.close_inspector_popovers();
         self.close_fix();
         self.refresh_script_library();
         let target = self.palette_target();
@@ -2027,6 +2022,34 @@ pub(crate) mod tests {
             "fixture: an instance takes a list"
         );
         assert!(find(Item::MakeList).is_none(), "no absent head");
+    }
+
+    /// Opening the palette closes every inspector popover, as a context menu's
+    /// open does, the prototype action popover and a dash draft included.
+    /// flip: `toggle_palette` clearing the popovers one by one again → fails at
+    /// "a dash draft survived".
+    #[test]
+    fn opening_the_palette_closes_every_inspector_popover() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let id = |seq| mastik_core::NodeId { actor: 1, seq };
+        app.popovers.stroke_menu = Some(0);
+        app.popovers.stroke_dash_text = Some((0, "4 2".into()));
+        app.popovers.action = Some(crate::panels::prototype::ActionAt {
+            node: id(3),
+            reaction: mastik_core::ItemId(id(4)),
+            action: mastik_core::ItemId(id(5)),
+        });
+        assert!(app.inspector_popover_open(), "fixture: popovers are open");
+        app.toggle_palette(&ctx);
+        assert!(app.palette.is_some(), "the palette opened");
+        assert!(app.popovers.stroke_menu.is_none());
+        assert!(
+            app.popovers.stroke_dash_text.is_none(),
+            "a dash draft survived"
+        );
+        assert!(app.popovers.action.is_none(), "an action popover survived");
     }
 
     /// *Export as Penpot file…* and *Export as Sketch file…* are rows with
