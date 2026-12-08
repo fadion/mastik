@@ -256,7 +256,7 @@ pub(super) fn collect_defs(
 ) {
     let Some(node) = doc.get(id) else { return };
     // The same composition `emit_node` makes, so region and element share a space.
-    let transform = outer * res.used_local_of(node);
+    let place = placed(doc, res, node, outer);
     // As drawn: a bound effect number takes its variable's value, and a ramp's
     // ends are on the layer's box in its own space.
     let effects = doc.resolved_effects(id, node.effects());
@@ -270,9 +270,9 @@ pub(super) fn collect_defs(
     };
     // A noise's or texture's filter is written in the layer's own space
     // (`emit_node`), and `ink_in` under the identity is that space.
-    let space = match grained(&effects) {
+    let space = match place.own_space {
         true => Affine::IDENTITY,
-        false => transform,
+        false => place.transform,
     };
     // A pattern's source collected from the layer tiling it is under no tile's
     // scope and not where its own drawing sits: its tiles collect their

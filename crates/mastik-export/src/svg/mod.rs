@@ -418,6 +418,26 @@ fn origin_outer(doc: &Document, res: &Resolved, id: NodeId) -> Affine {
         .unwrap_or(Affine::IDENTITY)
 }
 
+/// Where a node is drawn under an `outer`, read alike by `collect_defs` for its
+/// filter's region and by `emit_node` for its element, so the two share a space.
+struct NodePlace {
+    /// `outer` composed with the node's used local transform.
+    transform: Affine,
+    /// Whether its effect filter is written in its own space, where a noise's or
+    /// texture's grain lives: only when `transform` can be undone inside it.
+    own_space: bool,
+}
+
+/// `node` placed under `outer`, its effects as drawn.
+fn placed(doc: &Document, res: &Resolved, node: &Node, outer: Affine) -> NodePlace {
+    let transform = outer * res.used_local_of(node);
+    let effects = doc.resolved_effects(node.id(), node.effects());
+    NodePlace {
+        transform,
+        own_space: grained(&effects) && mastik_core::build::affine_is_invertible(transform),
+    }
+}
+
 /// Gradient definitions, keyed by the node they came from so element emission
 /// can look them up again without re-deriving names.
 #[derive(Default)]
@@ -905,8 +925,9 @@ fn emit_node(
     // A stack with noise or texture is filtered in the layer's own space, where
     // the grain lives: the wrapper takes the layer's transform and undoes it
     // inside, so the artwork lands where it always does.
-    let own = outer * res.used_local_of(node);
-    let local = fx && grained(&drawn_fx) && mastik_core::build::affine_is_invertible(own);
+    let place = placed(doc, res, node, outer);
+    let own = place.transform;
+    let local = fx && place.own_space;
     if local {
         let _ = writeln!(
             out,
@@ -935,7 +956,7 @@ fn emit_node(
 
     let pad = "  ".repeat(depth);
     // Used geometry from here down; what sort of node this is stays on `node.kind()`.
-    let transform = outer * res.used_local_of(node);
+    let transform = place.transform;
     // As drawn, a bound opacity resolved; a keyed one rides the motion group.
     let opacity = match moving.is_some_and(|m| m.keys_opacity()) {
         true => 1.0,
