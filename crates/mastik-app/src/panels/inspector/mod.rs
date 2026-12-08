@@ -7253,7 +7253,7 @@ impl MastikApp {
     ///
     /// Open, the header row is the toggle target ([`ui::section_head`]); collapsed,
     /// the whole card is. Never both, or one click would toggle twice.
-    pub(super) fn panel(
+    pub(crate) fn panel(
         &mut self,
         ui: &mut egui::Ui,
         title: &'static str,

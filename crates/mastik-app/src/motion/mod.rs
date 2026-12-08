@@ -8,10 +8,13 @@
 
 #[cfg(test)]
 mod app_tests;
+mod key_popover;
 pub(crate) mod panel;
+mod path;
 #[cfg(test)]
 mod tests;
 
+use crate::panels::{ClickAway, dismissed_by_click, press_began_away};
 use mastik_core::build::Orientation;
 use mastik_core::keying;
 use mastik_core::kurbo::{Affine, Point, Rect, Vec2};

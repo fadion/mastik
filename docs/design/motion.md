@@ -6,8 +6,7 @@ them (`prototyping-model.md`). **Only what CSS `@keyframes` can play is keyable*
 the player and code export play the same numbers and code export never needs a script. Core:
 `mastik_core::motion` (the data) and `motion::eval` (evaluation at a time, re-exported as
 `mastik_play::motion`), `mastik_core::keying` (owners, what may be keyed, settling a layer, the
-every-door pass); the app's `motion/`,
-`panels/keys.rs` and `panels/clock.rs` (the editor). An agent writes motion through the MCP
+every-door pass); the app's `motion/` and `panels/clock.rs` (the editor). An agent writes motion through the MCP
 verbs `set_timeline`, `set_track` and `set_instance_motion` (core `verbs/motion.rs`) and reads
 it back in words through `get_motion` (`mastik_core::motion::read`; `mcp.md`, *Motion*).
 
@@ -1109,7 +1108,7 @@ where it did. A nested copy is not moved, since its place follows its source's.
 
 ### The Key popover
 
-The picked keys' rows, hung over a key in the timeline (`panels/keys.rs`, `key_popover`, drawn
+The picked keys' rows, hung over a key in the timeline (`motion/key_popover.rs`, `key_popover`, drawn
 by `timeline_panel` after the lanes). Only a plain click on a track's key opens it
 (`Motion::popover`, the layer and track it hangs from); a drag's start leaves it as it is. The
 inspector shows no key rows.
@@ -1180,7 +1179,7 @@ delay*, …).
 ### The Motion path card
 
 Over one selected layer on the scope's timeline, never the scope itself, after the instance's
-Motion card (`panels/motion_path.rs`, `motion_path_card`, from `inspector_ui`).
+Motion card (`motion/path.rs`, `motion_path_card`, from `inspector_ui`).
 
 - ***Path*** is a `ui::fitted_combo` of *None* and the scope's members with an outline, short of
   the layer, the layers under it and those it sits in (`motion::path_choices`). Once a path is

@@ -306,8 +306,8 @@ mastik-app/src/
 ├─ view.rs          Camera: screen<->world math
 ├─ fonts/           mod.rs FontService (§5.4a); queue.rs three-lane download queue; preview.rs picker rows
 ├─ tools/           Tool, ClickCreate, the drawn counts; re-exports mastik_core::edit (create *, resize, rotate, pen_outline/pen_anchors, ...)
-├─ motion/          Motion mode: the playhead's layer, the commit-door rewrite and key edits (mod.rs); the top-bar switch, the timeline panel and its keys (panel.rs) (motion.md)
-├─ panels/          layers.rs, history.rs, inspector/ (align.rs the Align card), image/ (the image card), picker.rs, paint/ (brush.rs the Brush algebra, reorder.rs list reorder, slot.rs `PaintSlot`, door.rs the slot door), credit.rs (the Credit card and *Credits…*), keys.rs (the Key popover), clock.rs (the instance's Motion card)
+├─ motion/          Motion mode: the playhead's layer, the commit-door rewrite and key edits (mod.rs); the top-bar switch, the timeline panel and its keys (panel.rs); the Key popover (key_popover.rs); the *Motion path* card (path.rs) (motion.md)
+├─ panels/          layers.rs, history.rs, inspector/ (align.rs the Align card), image/ (the image card), picker.rs, paint/ (brush.rs the Brush algebra, reorder.rs list reorder, slot.rs `PaintSlot`, door.rs the slot door), credit.rs (the Credit card and *Credits…*), clock.rs (the instance's Motion card)
 ├─ ui.rs            shared widgets (cards, fields, segmented, ramps, Hsv, dropdown frame/rows)
 ├─ colour_text.rs   the one parser for a typed or pasted colour (hex, CSS Color 4 sRGB forms, `oklch()`)
 ├─ thumbs.rs        layer and paint-row thumbnails: decoded pixels to egui textures

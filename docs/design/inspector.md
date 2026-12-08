@@ -14,7 +14,7 @@ Colors and Missing fonts. The Type card is in `type-panel.md`.
   remembered per document by the library, as its camera is, and survives a change of selection;
   each tab shows its own.
 - **Motion mode adds and replaces nothing** (`motion.md`, *Editor*): the *Motion* card over one
-  selected instance root (`panels/clock.rs`), the *Motion path* card (`panels/motion_path.rs`),
+  selected instance root (`panels/clock.rs`), the *Motion path* card (`motion/path.rs`),
   Transform's *Scale* keying scale at the playhead, and key marks on the keyable fields (`ui::value_field_keyed`). Picked
   keys are edited in the timeline's Key popover, not in the inspector.
 - **Nothing selected:** the current page — a page card in the identity card's place (`page_header`: the page's name, renamed here as in the Pages section; *Page n of m*; its mode rows (`styles-variables.md`, *Frame mode rows*); the *Draft* switch; no eye or lock, a page not being a layer), then its Appearance card (the page's ground as drawn, the theme's canvas for a page with no colour of its own; picking writes `SetPageGround { ground: Some(..) }`, and the reset clears the page's own colour with `ground: None`, dead while it has none), then *Missing fonts* while the document has any.
