@@ -1094,7 +1094,7 @@ impl MastikApp {
         };
         if let (Some(text), Some(at)) = (readout, pointer) {
             let hue = crate::canvas::chrome_hue(&self.session.doc, m.id);
-            crate::spacing::paint_label(painter, at, &text, None, hue);
+            crate::overlays::paint::paint_label(painter, at, &text, None, hue);
         }
     }
 

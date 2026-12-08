@@ -15,6 +15,7 @@
 //! world transform, so a rotated container's bands pick where they are drawn.
 
 use crate::app::MastikApp;
+use crate::overlays::paint::{paint_label, paint_pill};
 use crate::preview::Drag;
 use crate::theme::color;
 use mastik_core::container::{Display, LaidGrid};
@@ -27,9 +28,6 @@ pub(crate) const MIN_BAND_PX: f64 = 6.0;
 /// How thick a band's pick area is on screen at least — so a gap of 0 can
 /// still be grabbed and dragged open.
 const MIN_PICK_PX: f64 = 8.0;
-/// The pill drawn along the band under the pointer, in screen points.
-const PILL_LEN: f32 = 12.0;
-const PILL_THICK: f32 = 3.0;
 /// The step `Shift` drags in, a nudge's coarse step.
 const SHIFT_STEP: f64 = 10.0;
 /// Units of spacing per local unit the pointer travels — half, so a value
@@ -952,64 +950,6 @@ impl MastikApp {
             );
             c += step;
         }
-    }
-}
-
-/// The pill at a band's middle: lying along the band, across the
-/// direction it drags.
-pub(crate) fn paint_pill(
-    painter: &egui::Painter,
-    quad: [egui::Pos2; 4],
-    kind: BandKind,
-    hue: egui::Color32,
-) {
-    let centre = egui::pos2(
-        quad.iter().map(|p| p.x).sum::<f32>() / 4.0,
-        quad.iter().map(|p| p.y).sum::<f32>() / 4.0,
-    );
-    let size = match kind.horizontal() {
-        true => egui::vec2(PILL_THICK, PILL_LEN),
-        false => egui::vec2(PILL_LEN, PILL_THICK),
-    };
-    painter.rect_filled(
-        egui::Rect::from_center_size(centre, size),
-        egui::CornerRadius::same((PILL_THICK / 2.0).round() as u8),
-        hue,
-    );
-}
-
-/// The value label beside the pointer, a [`crate::ui::canvas_pill`]'s type, air
-/// and ink; `var` a bound slot's variable, as a capsule after the word, which is
-/// why it is painted here. The gradient handles' readout too.
-pub(crate) fn paint_label(
-    painter: &egui::Painter,
-    at: egui::Pos2,
-    text: &str,
-    var: Option<&str>,
-    hue: egui::Color32,
-) {
-    const PAD: egui::Vec2 = crate::ui::PILL_PAD;
-    let ink = crate::ui::pill_ink(hue);
-    let font = egui::FontId::proportional(crate::ui::BADGE_PT);
-    let word = painter.layout_no_wrap(text.to_owned(), font.clone(), ink);
-    let cap = var.map(|v| painter.layout_no_wrap(v.to_owned(), font, ink));
-    let cap_w = cap.as_ref().map_or(0.0, |g| g.size().x + 10.0);
-    let size = egui::vec2(word.size().x + cap_w, word.size().y) + PAD * 2.0;
-    let box_ = egui::Rect::from_min_size(at + egui::vec2(14.0, 14.0), size);
-    painter.rect_filled(box_, egui::CornerRadius::same(4), hue);
-    let word_w = word.size().x;
-    painter.galley(box_.min + PAD, word, ink);
-    if let Some(g) = cap {
-        let r = egui::Rect::from_min_size(
-            box_.min + PAD + egui::vec2(word_w + 6.0, -1.0),
-            g.size() + egui::vec2(8.0, 2.0),
-        );
-        painter.rect_filled(
-            r,
-            egui::CornerRadius::same((r.height() / 2.0) as u8),
-            ink.gamma_multiply(0.18),
-        );
-        painter.galley(r.min + egui::vec2(4.0, 1.0), g, ink);
     }
 }
 

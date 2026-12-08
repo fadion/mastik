@@ -16,7 +16,7 @@ the node tool (`A`), joining two path layers, per-anchor corner radii, and *Pixe
 - **A readout beside the pointer** quotes a segment as *angle · length* (`canvas::segment_readout`;
   the angle as a Line's Rotation field shows it, world start to end): the pending segment to where a
   press would land, or, while a handle is dragged out, the segment that placed that anchor
-  (`canvas::pen_segment`). It is the gradient handles' label (`spacing::paint_label`).
+  (`canvas::pen_segment`). It is the gradient handles' label (`overlays::paint::paint_label`).
 - **`Ctrl` held moves points instead of placing them** (`canvas::pen_holds_points`). With a run in
   flight a press takes one of its anchors or drawn handles within `PEN_PICK_PX`, handles first
   (`pen_run_grab`), as `Drag::PenPoint`: an anchor lands where a pen press would snap, itself not a

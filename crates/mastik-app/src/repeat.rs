@@ -471,7 +471,13 @@ impl MastikApp {
             );
             painter.rect_filled(screen, 0.0, color::SPACING_STRONG);
             let n = ui::number(0)(gap, 0..=0);
-            crate::spacing::paint_label(painter, screen.center(), &format!("Gap {n}"), None, hue);
+            crate::overlays::paint::paint_label(
+                painter,
+                screen.center(),
+                &format!("Gap {n}"),
+                None,
+                hue,
+            );
         }
     }
 

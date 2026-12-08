@@ -648,7 +648,7 @@ impl MastikApp {
                 Line::Column => "Add mesh row",
             };
             let hue = crate::canvas::chrome_hue(&self.session.doc, m.id);
-            crate::spacing::paint_label(painter, at, text, None, hue);
+            crate::overlays::paint::paint_label(painter, at, text, None, hue);
         }
         let ring = egui::Stroke::new(2.0, color::SELECT);
         for (i, at) in m.points.iter().enumerate() {

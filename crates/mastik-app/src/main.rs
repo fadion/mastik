@@ -157,6 +157,7 @@ mod one_window;
 #[cfg(target_os = "macos")]
 mod open_event;
 mod opens;
+mod overlays;
 mod pages;
 mod palette;
 mod panels;

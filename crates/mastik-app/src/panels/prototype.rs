@@ -3090,9 +3090,9 @@ impl MastikApp {
             for (edge, at, _) in knob_dots(q) {
                 let near = pointer.is_some_and(|p| edge_distance(q, edge, p) <= KNOB_REVEAL);
                 if hot == Some((id, edge)) {
-                    crate::canvas::paint_dot_handle(painter, at, KNOB_HOT_R, true);
+                    crate::overlays::paint::paint_dot_handle(painter, at, KNOB_HOT_R, true);
                 } else if near {
-                    crate::canvas::paint_dot_handle(painter, at, KNOB_R, false);
+                    crate::overlays::paint::paint_dot_handle(painter, at, KNOB_R, false);
                 }
             }
         }
@@ -3654,7 +3654,7 @@ impl MastikApp {
             dashed(&[a, b], stroke);
             // Painted as a link dot is, at rest and taken.
             let r = if hot { KNOB_HOT_R } else { KNOB_R };
-            crate::canvas::paint_dot_handle(painter, a, r, hot);
+            crate::overlays::paint::paint_dot_handle(painter, a, r, hot);
             let (tag_at, align) = match side {
                 true => (b + egui::vec2(0.0, 4.0), egui::Align2::CENTER_TOP),
                 false => (b + egui::vec2(4.0, 0.0), egui::Align2::LEFT_CENTER),

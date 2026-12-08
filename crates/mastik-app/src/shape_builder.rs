@@ -376,7 +376,7 @@ impl MastikApp {
                 true => (format!("Remove {n}"), color::danger()),
                 false => (regions(n), color::BADGE),
             };
-            crate::spacing::paint_label(painter, *last, &text, None, hue);
+            crate::overlays::paint::paint_label(painter, *last, &text, None, hue);
         }
     }
 }

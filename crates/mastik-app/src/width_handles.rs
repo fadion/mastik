@@ -654,7 +654,7 @@ impl MastikApp {
             let whole = m.drawn_width(wp, m.shown(grab.point()));
             let text = format!("Width {}", crate::ui::number(2)(whole, 0..=2));
             let hue = crate::canvas::chrome_hue(&self.session.doc, m.id);
-            crate::spacing::paint_label(painter, at, &text, None, hue);
+            crate::overlays::paint::paint_label(painter, at, &text, None, hue);
         }
     }
 }

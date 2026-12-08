@@ -463,14 +463,14 @@ impl MastikApp {
         }
         for (grab, p) in self.shape_dots(&s) {
             let at = self.to_screen(s.world * p, rect, ppp);
-            crate::canvas::paint_dot_handle(painter, at, DOT_R, dragged == Some(grab));
+            crate::overlays::paint::paint_dot_handle(painter, at, DOT_R, dragged == Some(grab));
         }
         if dragged.is_some() {
             let shift = painter.ctx().input(|i| i.modifiers.shift);
             let world = self.to_world(pointer, rect, ppp);
             if let Some((_, label, _)) = self.shape_drag_tx(world, shift) {
                 let hue = crate::canvas::chrome_hue(&self.session.doc, s.id);
-                crate::spacing::paint_label(painter, pointer, &label, None, hue);
+                crate::overlays::paint::paint_label(painter, pointer, &label, None, hue);
             }
         }
     }

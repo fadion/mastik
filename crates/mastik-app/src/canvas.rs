@@ -9901,14 +9901,19 @@ impl MastikApp {
         };
         for (k, h) in s.handles().into_iter().enumerate() {
             let at = self.to_screen(h, rect, ppp);
-            paint_dot_handle(painter, at, crate::shape_handles::DOT_R, held == Some(k));
+            crate::overlays::paint::paint_dot_handle(
+                painter,
+                at,
+                crate::shape_handles::DOT_R,
+                held == Some(k),
+            );
         }
         // The value beside the pointer, as a shape dot's drag says it.
         if matches!(s.grab, Some(crate::warp::Grab::Bend))
             && let Some(at) = painter.ctx().input(|i| i.pointer.latest_pos())
         {
             let label = format!("Bend {:.0}%", s.bend * 100.0);
-            crate::spacing::paint_label(painter, at, &label, None, color::BADGE);
+            crate::overlays::paint::paint_label(painter, at, &label, None, color::BADGE);
         }
     }
 
@@ -10174,7 +10179,7 @@ impl MastikApp {
             egui::Align2::CENTER_CENTER,
             &measure::label(m.distance()),
             color::MEASURE,
-            measure::PILL_PAD,
+            crate::overlays::paint::PILL_PAD,
         );
     }
 
@@ -12512,7 +12517,7 @@ impl MastikApp {
                 && let Some((from, to)) = pen_segment(pen, closing.or(pointer))
                 && (to - from).hypot() >= 0.5
             {
-                crate::spacing::paint_label(
+                crate::overlays::paint::paint_label(
                     painter,
                     p,
                     &segment_readout(from, to),
@@ -12989,13 +12994,13 @@ impl MastikApp {
         ppp: f32,
         resp: &egui::Response,
     ) -> Option<()> {
-        // Beside the pointer, as every pointer readout sits (`spacing::paint_label`).
+        // Beside the pointer, as every pointer readout sits (`overlays::paint::paint_label`).
         // A polygon or star keeps its size pill too; a spiral or arc has no box.
         if let Drag::Create { shape, sides, .. } = &self.drag
             && let Some(label) = tools::drawn_count_label(*shape, *sides)
             && let Some(at) = resp.interact_pointer_pos()
         {
-            crate::spacing::paint_label(painter, at, &label, None, color::BADGE);
+            crate::overlays::paint::paint_label(painter, at, &label, None, color::BADGE);
         }
         let box_ = self.create_outline_box(ui, rect, ppp, resp)?;
         let label = size_label(box_);
@@ -13298,18 +13303,6 @@ fn crop_chrome(window: &[egui::Pos2], picture: Option<&[egui::Pos2]>) -> Vec<egu
         ));
     }
     out
-}
-
-/// A round handle on the canvas, `r` across its middle: the handle white ringed
-/// in the selection blue at rest, the two swapped while `taken` (held, or the
-/// one a click would take). A shape's dots, warp's handles, a centre dot and
-/// prototype mode's knobs all wear it.
-pub(crate) fn paint_dot_handle(painter: &egui::Painter, at: egui::Pos2, r: f32, taken: bool) {
-    let (fill, ring) = match taken {
-        true => (color::SELECT, color::POINT),
-        false => (color::POINT, color::SELECT),
-    };
-    painter.circle(at, r, fill, egui::Stroke::new(1.5, ring));
 }
 
 /// A path anchor's mark: a filled disc with a hairline rim, [`POINT_PX`] across.

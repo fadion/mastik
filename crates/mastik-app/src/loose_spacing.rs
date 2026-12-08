@@ -349,7 +349,13 @@ impl MastikApp {
                 let shift = painter.ctx().input(|i| i.modifiers.shift);
                 let value = crate::spacing::dragged_value(kind(axis), base, world - press, shift);
                 let n = crate::ui::number(0)(value, 0..=0);
-                crate::spacing::paint_label(painter, pointer, &format!("Gap {n}"), None, hue);
+                crate::overlays::paint::paint_label(
+                    painter,
+                    pointer,
+                    &format!("Gap {n}"),
+                    None,
+                    hue,
+                );
                 return;
             }
             Drag::LooseReorder { .. } => return,
@@ -379,7 +385,7 @@ impl MastikApp {
                     s.right_bottom(),
                     s.left_bottom(),
                 ];
-                crate::spacing::paint_pill(painter, quad, kind(axis), hue);
+                crate::overlays::paint::paint_pill(painter, quad, kind(axis), hue);
             }
         }
         if let Some(b) = run.boxes.iter().find(|b| b.contains(world)) {
@@ -390,7 +396,7 @@ impl MastikApp {
 
 /// A layer's centre dot: the canvas's handle white, ringed in the selection blue.
 fn paint_dot(painter: &egui::Painter, at: egui::Pos2) {
-    crate::canvas::paint_dot_handle(painter, at, DOT_R, false);
+    crate::overlays::paint::paint_dot_handle(painter, at, DOT_R, false);
 }
 
 /// The handles driven through the whole canvas with real pointer events.
