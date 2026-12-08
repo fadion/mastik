@@ -251,13 +251,14 @@ A hit inside the selection leaves it whole (right-click one of five layers and s
 that menu exists.
 
 **Opening the next floating thing closes the last** (R4). `MastikApp::context_menu` is the one slot;
-opening it clears `open_menu`, `picker`, `stroke_menu`, `type_menu`, `effect_menu`, `open_reference`,
-`export.menu` and `export.row_open`. The image-editing card is left out: it is a mode, not a popover. Two popover
-lists exist:
+opening it clears `open_menu`, `picker` and every inspector popover: `MastikApp::popovers`, one
+`InspectorPopovers` value (the type, stroke, effect, chart reference, Export menu, Export row and
+prototype action popovers) whose `close_all` takes them all. The image-editing card is left out: it
+is a mode, not a popover. Two popover lists exist:
 
 | List | Members |
 | --- | --- |
-| `a_popover_is_open` (the lane test) | the inspector's popovers (`inspector_popover_open`), the Repeat and Blend cards, the image card |
+| `a_popover_is_open` (the lane test) | the inspector's popovers (`InspectorPopovers::any`), the Repeat and Blend cards, the image card |
 | R4's clear | the inspector's popovers, plus the dropdown slot and the picker |
 
 `Escape` keeps no list: each popover claims it as it draws (`ui::keep_popover_escape`). The image

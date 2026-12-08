@@ -722,7 +722,7 @@ A chart has no title or caption of its own: a text layer next to it does that, a
   mark the same way. A category mark counts the categories, which leave out the rows with an
   empty category, so its row is found by skipping those; a scatter's point carries its row.
   Anything else selects the first cell. A reference line, band or label opens that reference's
-  popover on the Chart card instead (`MastikApp::open_reference`), on the References tab.
+  popover on the Chart card instead (`InspectorPopovers::reference`), on the References tab.
 - **Resize** is the frame's: the chart lays itself out again into the new size, its type staying
   the size it is.
 - **The layers tree** shows a chart as one row with the chart glyph and no disclosure; its parts
@@ -1022,8 +1022,8 @@ on the card, disabled with its reason.
   `popover_anchor` level with the row, as the effect popover sits, so a colour picker it opens
   takes the lane to its left. Its *Line* / *Band* strip heads it with the `ui::close_button`
   beside it, as the colour picker's tabs have; the ×, a click away or `Escape` closes it. Its state is
-  `MastikApp::open_reference`, one of the lane's popovers (`inspector_popover_open`,
-  `close_inspector_popovers`), and opening a context menu or the palette closes it (R4,
+  `InspectorPopovers::reference`, one of the lane's popovers (`InspectorPopovers::any`,
+  `close_all`), and opening a context menu or the palette closes it (R4,
   `context-menus.md`). In it: *Line* / *Band*, *Value* / *Category* axis, the *At* dropdown (a band's
   *From*) listing *Value*, *Average*, *Median*, *Minimum*, *Maximum* on the value axis, the
   categories on the category axis (a scatter's X takes *Value*), and *Start* / *End* for a
