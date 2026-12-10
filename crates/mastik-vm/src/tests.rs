@@ -1466,6 +1466,50 @@ fn print_stops_before_building_past_the_cap() {
     assert!(built <= 1 << 20, "a line of {built} bytes was built");
 }
 
+/// A table's string items are cut before they are copied, in `print` and in a
+/// returned value; a returned string past the cap is shown cut and not offered
+/// to copy.
+/// flip: `table_shown` cutting a string item at `PRINT_CAP` → fails at the
+/// print's `unwrap`, the ~5 MB line built and only then refused.
+#[test]
+fn shown_strings_are_cut_before_they_are_copied() {
+    let (mut h, ids) = three();
+    let labels = FxHashMap::default();
+    let e = env(&ids, &labels);
+    crate::run::PRINT_BUILT.set(0);
+    let src = "local s = string.rep('x', 3e6) print({s, s, s, s, s})";
+    let out = run_script(&mut h, &e, src).unwrap();
+    let built = crate::run::PRINT_BUILT.get();
+    assert!(built <= 4096, "a line of {built} bytes");
+    assert!(out.printed[0].starts_with("{\"xxx") && out.printed[0].contains("…\""));
+    let out = run_script(&mut h, &e, "return string.rep('y', 3e6)").unwrap();
+    assert!(out.value.is_some_and(|v| v.len() < (1 << 20) + 16));
+    assert_eq!(out.copied, None, "not offered to copy");
+}
+
+/// A list repeating a collection is refused past `ARG_VALUES_MAX` layers before
+/// it is expanded, which no interrupt reaches.
+/// flip: `layers_of` skipping its count → fails at "refused".
+#[test]
+fn a_list_past_the_layer_cap_is_refused_before_it_is_expanded() {
+    let (mut h, ids) = three();
+    let labels = FxHashMap::default();
+    let e = env(&ids, &labels);
+    let src = "local t = table.create(40000, sel)\nset_opacity(t, 0.5)";
+    let err = run_script(&mut h, &e, src).unwrap_err();
+    assert!(
+        err.message.starts_with("A list holds at most"),
+        "refused: {}",
+        err.message
+    );
+    // Repeats inside the cap still collapse to each layer once.
+    run_script(&mut h, &e, "set_opacity(table.create(100, sel), 0.5)").unwrap();
+    assert!(
+        ids.iter()
+            .all(|id| h.doc.get(*id).unwrap().opacity() == 0.5)
+    );
+}
+
 /// Luau's wording for a read-only table and for runaway recursion is said in the
 /// app's terms.
 #[test]
@@ -2893,6 +2937,31 @@ fn tables_refuses_and_a_failed_run_writes_nothing() {
     let out = run_script(&mut h, &e, src).unwrap();
     assert_eq!(out.copied.as_deref(), Some("Cart"));
     assert_eq!(cells(&h, "Cart"), [["Shirt"]]);
+}
+
+/// The table limits refuse at the write's line, before the host copies a long
+/// cell or grows the rows past the cap, not only at the run's end.
+/// flip: the `add` callback skipping its row cap → fails at "the row cap",
+/// refused by `set_table` at the end instead, without a line.
+#[test]
+fn table_writes_are_refused_at_the_limits_at_their_line() {
+    let mut h = people();
+    let labels = FxHashMap::default();
+    let e = env(&[], &labels);
+    let src = "local t = tables.People\nfor i = 1, 20000 do t:add({}) end";
+    let err = run_script(&mut h, &e, src).unwrap_err();
+    assert_eq!(
+        err.message, "People holds at most 10000 rows",
+        "the row cap"
+    );
+    assert_eq!(err.line, Some(2));
+    let src = "tables.People:add({ Name = string.rep(\"x\", 300) })";
+    let err = run_script(&mut h, &e, src).unwrap_err();
+    assert_eq!(err.message, "A cell holds at most 256 characters");
+    let src = "tables.People:add({ Name = string.rep(\"x\", 16e6) })";
+    let err = run_script(&mut h, &e, src).unwrap_err();
+    assert_eq!(err.message, "A cell holds at most 256 characters");
+    assert_eq!(cells(&h, "People").len(), 3, "nothing written");
 }
 
 /// A write to a table linked to a file is refused at its line, naming the

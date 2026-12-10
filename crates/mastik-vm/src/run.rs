@@ -767,8 +767,9 @@ struct State<'h> {
     printed_bytes: usize,
     created: Vec<NodeId>,
     selection: Option<Vec<NodeId>>,
-    /// Set by each host call, which may be slow: the interrupt then reads the
-    /// clock at once rather than at its next 256th step.
+    /// Set by each host call that commits or charges work, which may be slow:
+    /// the interrupt then reads the clock at once rather than at its next 256th
+    /// step.
     hosted: Rc<Cell<bool>>,
     /// When the run started, read between the host calls one Lua call makes
     /// for each layer, where no interrupt fires.
@@ -791,6 +792,7 @@ impl State<'_> {
     fn charge(&self, units: usize) {
         let cost = self.budget.host.saturating_mul(units as u64);
         self.steps.set(self.steps.get().saturating_add(cost));
+        self.hosted.set(true);
     }
 
     /// Charge `items` of light host work, `per_unit` of them to one unit: a
@@ -800,6 +802,7 @@ impl State<'_> {
     fn charge_items(&self, items: usize, per_unit: usize) {
         let cost = self.budget.host.saturating_mul(items as u64) / per_unit.max(1) as u64;
         self.steps.set(self.steps.get().saturating_add(cost));
+        self.hosted.set(true);
     }
 
     /// The layers on the page called `name`, kept until the next commit; a
@@ -1272,6 +1275,10 @@ pub(crate) fn run(
             tables::flush(&lua, state)?;
             match returned.into_iter().next() {
                 None => Ok((None, None)),
+                // Past the print cap it is shown cut and not offered to copy.
+                Some(Value::String(s)) if s.as_bytes().len() > PRINT_CAP => {
+                    Ok((Some(quoted_cut(&s, PRINT_CAP)), None))
+                }
                 Some(Value::String(s)) => {
                     let raw = s.to_str()?.to_owned();
                     Ok((Some(format!("\"{raw}\"")), Some(raw)))
@@ -1541,6 +1548,11 @@ fn with_layers<R>(lua: &Lua, t: &Table, f: impl FnOnce(&[NodeId]) -> R) -> mlua:
 /// The layers of collection `t`, or of a plain list of collections (`{a, b}`,
 /// each a layer or a collection), in its order and each once; `None` for any
 /// other table.
+///
+/// A list is refused past [`ARG_VALUES_MAX`] layers counted with repeats, before
+/// they are expanded: this runs inside one Rust call, where no interrupt, step
+/// or stop flag reaches, so a list repeating a big collection would otherwise
+/// hang the run.
 fn layers_of(lua: &Lua, t: &Table) -> mlua::Result<Option<Vec<NodeId>>> {
     if let Some(ids) = with_layers(lua, t, <[NodeId]>::to_vec)? {
         return Ok(Some(ids));
@@ -1550,17 +1562,32 @@ fn layers_of(lua: &Lua, t: &Table) -> mlua::Result<Option<Vec<NodeId>>> {
         return Ok(None);
     }
     let mut out: Vec<NodeId> = Vec::new();
+    let mut seen = rustc_hash::FxHashSet::default();
+    let mut counted = 0usize;
     for v in t.sequence_values::<Value>() {
         let Value::Table(item) = v? else {
             return Ok(None);
         };
-        let Some(ids) = with_layers(lua, &item, <[NodeId]>::to_vec)? else {
-            return Ok(None);
-        };
-        for id in ids {
-            if !out.contains(&id) {
-                out.push(id);
+        let took = with_layers(lua, &item, |ids| {
+            counted += ids.len();
+            if counted > ARG_VALUES_MAX {
+                return false;
             }
+            out.extend(ids.iter().filter(|id| seen.insert(**id)));
+            true
+        })?;
+        match took {
+            None => return Ok(None),
+            Some(false) => {
+                return Err(raise(
+                    lua,
+                    format!(
+                        "A list holds at most {ARG_VALUES_MAX} layers, a collection counting \
+                         each of its own"
+                    ),
+                ));
+            }
+            Some(true) => {}
         }
     }
     Ok(Some(out))
@@ -2673,7 +2700,7 @@ fn shown(lua: &Lua, state: &RefCell<State<'_>>, v: &Value) -> mlua::Result<Optio
         Value::Nil => return Ok(None),
         Value::Boolean(b) => b.to_string(),
         Value::Number(_) | Value::Integer(_) => format_number(number(v).unwrap_or(0.0)),
-        Value::String(s) => format!("\"{}\"", s.to_str()?),
+        Value::String(s) => quoted_cut(s, PRINT_CAP),
         Value::Table(t) => match layers_of(lua, t)? {
             Some(ids) => describe(state.borrow().host.doc(), &ids),
             None => table_shown(lua, state, t)?,
@@ -2685,6 +2712,22 @@ fn shown(lua: &Lua, state: &RefCell<State<'_>>, v: &Value) -> mlua::Result<Optio
         },
         _ => "value".into(),
     }))
+}
+
+/// The most of a string item [`table_shown`] copies.
+const ITEM_SHOWN_BYTES: usize = 256;
+
+/// `s` quoted, cut at `max` bytes with `…`, measured before it is copied: Lua
+/// shares a string by reference, and the host's copy is outside the memory
+/// limit.
+fn quoted_cut(s: &mlua::String, max: usize) -> String {
+    let bytes = s.as_bytes();
+    if bytes.len() <= max {
+        return format!("\"{}\"", String::from_utf8_lossy(&bytes));
+    }
+    let head = String::from_utf8_lossy(&bytes[..max]);
+    // A character cut in two reads as U+FFFD at the end: drop it.
+    format!("\"{}…\"", head.trim_end_matches('\u{FFFD}'))
 }
 
 /// A plain table as `{1, 2, 3}`, its first few items only.
@@ -2702,6 +2745,7 @@ fn table_shown(lua: &Lua, state: &RefCell<State<'_>>, t: &Table) -> mlua::Result
         let item = item?;
         let s = match &item {
             Value::Table(_) => "{…}".to_owned(),
+            Value::String(s) => quoted_cut(s, ITEM_SHOWN_BYTES),
             other => shown(lua, state, other)?.unwrap_or_else(|| "nil".into()),
         };
         items.push(s);

@@ -277,11 +277,15 @@ sandbox. What is left is an escape through a bug in Luau or `mlua`.
   the numbers a seed draws never change with a dependency (`random_draws_are_fixed_by_their_seed`
   pins one).
 - **Budgets**, counted by `set_interrupt` (Luau calls it at every call and loop iteration; the clock
-  is read every 256th, and at once after a verb or commit, which may be slow) and
-  `set_memory_limit` above what the fresh state holds. Printed output lives outside Lua's memory,
-  so a run may print at most 10,000 lines (`PRINT_LINES`) and 1 MB (`PRINT_CAP`, each line counted
-  one byte more, so empty lines count too); `print` builds its line against the room left and
-  measures each string before copying it. A verb's arguments are built as JSON there too, walked
+  is read every 256th, and at once after a verb, a commit or any host work charged to the steps,
+  which may be slow) and `set_memory_limit` above what the fresh state holds. Printed output lives
+  outside Lua's memory, so a run may print at most 10,000 lines (`PRINT_LINES`) and 1 MB
+  (`PRINT_CAP`, each line counted one byte more, so empty lines count too); `print` builds its line
+  against the room left and measures each string before copying it, a table's string items cut at
+  256 bytes, and a returned string past `PRINT_CAP` is shown cut and not offered to copy. A
+  `tables` write refuses a cell past 256 characters (measured before the copy) and a row past
+  10,000 at its line, as `set_table` would at the run's end, and is charged per cell. A plain list
+  of collections is counted against `ARG_VALUES_MAX` before it is expanded. A verb's arguments are built as JSON there too, walked
   in Rust where no interrupt fires, and Lua shares a string or a table by reference where the host
   copies it at every one. So one call's arguments hold at most 100,000 values (`ARG_VALUES_MAX`,
   a collection counting each of its layers) and 16 MB of strings (`ARG_BYTES_MAX`), both spent

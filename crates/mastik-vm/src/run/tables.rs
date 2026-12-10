@@ -8,7 +8,7 @@
 
 use std::cell::RefCell;
 
-use mastik_core::chart::Table as Cells;
+use mastik_core::chart::{MAX_CELL_CHARS, MAX_ROWS, Table as Cells};
 use mastik_core::list::DataSetId;
 use mlua::{IntoLua, Lua, Table, Value};
 use serde_json::json;
@@ -80,11 +80,29 @@ fn editable(lua: &Lua, state: &RefCell<State<'_>>, id: DataSetId) -> mlua::Resul
 }
 
 /// A cell as a script writes it: text as it is, a number as Luau prints it,
-/// a boolean as `true` or `false`, nil as empty.
+/// a boolean as `true` or `false`, nil as empty. Text past `MAX_CELL_CHARS` is
+/// refused here, measured before it is copied: the host's copy is outside the
+/// run's memory limit, and `set_table` would refuse it only at the run's end.
 fn cell_text(lua: &Lua, v: &Value) -> mlua::Result<String> {
     match v {
         Value::Nil => Ok(String::new()),
-        Value::String(s) => Ok(s.to_str()?.to_owned()),
+        Value::String(s) => {
+            let too_long = || {
+                raise(
+                    lua,
+                    format!("A cell holds at most {MAX_CELL_CHARS} characters"),
+                )
+            };
+            // Four bytes is the most one character takes.
+            if s.as_bytes().len() > MAX_CELL_CHARS * 4 {
+                return Err(too_long());
+            }
+            let text = s.to_str()?.to_owned();
+            match text.chars().count() > MAX_CELL_CHARS {
+                true => Err(too_long()),
+                false => Ok(text),
+            }
+        }
         Value::Integer(n) => Ok(n.to_string()),
         // Luau's own `tostring`, which keeps every digit `41.32765` has.
         Value::Number(_) => Ok(lua
@@ -118,23 +136,25 @@ fn row_at(lua: &Lua, w: &Working, name: &str, i: i64) -> mlua::Result<usize> {
 }
 
 /// Write `values` (column name to cell) over `row`, refusing a column `w`
-/// lacks.
+/// lacks. Answers the cells written, for the run to charge.
 fn write_row(
     lua: &Lua,
     w: &mut Working,
     name: &str,
     row: usize,
     values: &Table,
-) -> mlua::Result<()> {
+) -> mlua::Result<usize> {
+    let mut written = 0;
     for pair in values.pairs::<String, Value>() {
         let (column, v) = pair?;
         let Some(c) = w.cells.columns.iter().position(|c| c.name == column) else {
             return Err(raise(lua, format!("{name} has no column “{column}”")));
         };
         w.cells.rows[row][c] = cell_text(lua, &v)?;
+        written += 1;
     }
     w.dirty = true;
-    Ok(())
+    Ok(written)
 }
 
 /// The handle on table `id`: a table carrying the id, wearing `meta`.
@@ -162,25 +182,34 @@ pub(super) fn install<'s>(
     state: &'s RefCell<State<'_>>,
 ) -> mlua::Result<Table> {
     let meta = lua.create_table()?;
+    // Each write is charged by its cells, so a loop of them is bounded by the
+    // steps even where no clock runs.
     let add = scope.create_function(move |lua, (t, values): (Table, Table)| {
         let id = id_of(lua, &t)?;
         editable(lua, state, id)?;
-        with_cells(lua, state, id, |w, name| {
+        let (row, written) = with_cells(lua, state, id, |w, name| {
+            if w.cells.rows.len() >= MAX_ROWS {
+                return Err(raise(lua, format!("{name} holds at most {MAX_ROWS} rows")));
+            }
             w.cells
                 .rows
                 .push(vec![String::new(); w.cells.columns.len()]);
             let at = w.cells.rows.len() - 1;
-            write_row(lua, w, name, at, &values)?;
-            Ok(at + 1)
-        })
+            let written = write_row(lua, w, name, at, &values)?;
+            Ok((at + 1, written))
+        })?;
+        state.borrow().charge_items(written + 1, CELLS_PER_UNIT);
+        Ok(row)
     })?;
     let set = scope.create_function(move |lua, (t, i, values): (Table, i64, Table)| {
         let id = id_of(lua, &t)?;
         editable(lua, state, id)?;
-        with_cells(lua, state, id, |w, name| {
+        let written = with_cells(lua, state, id, |w, name| {
             let at = row_at(lua, w, name, i)?;
             write_row(lua, w, name, at, &values)
-        })
+        })?;
+        state.borrow().charge_items(written + 1, CELLS_PER_UNIT);
+        Ok(())
     })?;
     let remove = scope.create_function(move |lua, (t, i): (Table, i64)| {
         let id = id_of(lua, &t)?;
