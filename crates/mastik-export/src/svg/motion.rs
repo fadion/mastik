@@ -290,7 +290,8 @@ impl Layer {
                 }
                 Property::Visible => {
                     // Hidden at the design where an ancestor folded in hides it.
-                    let (_, folded, apart) = visibility_within(ctx, t, main_side);
+                    let (_, folded, apart) =
+                        visibility_within(ctx, t, main_side, timeline.length_ms);
                     if let Some(a) = apart.and_then(|a| doc.get(a)) {
                         let line = format!(
                             "{name}: visibility, shown while “{}” around it is hidden, \
@@ -410,7 +411,7 @@ impl Layer {
             };
             // A visibility track is hidden too wherever an ancestor's hides it.
             let folded = match property {
-                Property::Visible => visibility_within(ctx, t, main_side).0,
+                Property::Visible => visibility_within(ctx, t, main_side, timeline.length_ms).0,
                 _ => None,
             };
             let track = folded.as_ref().unwrap_or(&t.value);
@@ -653,18 +654,20 @@ fn shown_main(doc: &Document, id: NodeId) -> Option<NodeId> {
 /// through a hidden ancestor's; `None` with none folded. Also the ancestors
 /// folded in, whose design hides the layer's too, and the first ancestor
 /// keying visibility on another clock, which the file cannot fold. A root's
-/// `main_side` track plays on its own clock, which no ancestor shares.
+/// `main_side` track plays on its own clock, which no ancestor shares. The
+/// timeline is `length_ms` long.
 fn visibility_within(
     ctx: &Ctx,
     own: &Keyed<Track>,
     main_side: bool,
+    length_ms: u32,
 ) -> (Option<Track>, Vec<NodeId>, Option<NodeId>) {
     let (folded, nodes, apart) =
         cm::visibility_fold(ctx.doc, ctx.node, ctx.shown, &own.value, main_side, |p| {
             ctx.ids.contains(&p)
         });
     (
-        (folded.len() > 1).then(|| cm::all_shown(&folded)),
+        (folded.len() > 1).then(|| cm::all_shown(&folded, length_ms)),
         nodes,
         apart,
     )

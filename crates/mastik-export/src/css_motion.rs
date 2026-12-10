@@ -863,9 +863,34 @@ pub(crate) fn visibility_fold<'a>(
     (folded, nodes, apart)
 }
 
-/// Visibility tracks on one timeline folded into one, shown only while every
-/// one of them shows: a key wherever any of them changes.
-pub(crate) fn all_shown(tracks: &[&Track]) -> Track {
+/// Visibility tracks on one timeline `length_ms` long folded into one, shown
+/// only while every one of them shows: a key wherever any of them changes.
+///
+/// Each is read as the player plays it: its keys past the length dropped, and
+/// one with none left not folded, since its layer then draws its design. With
+/// the first, the layer's own, left with none, the fold has no keys either.
+pub(crate) fn all_shown(tracks: &[&Track], length_ms: u32) -> Track {
+    let played: Vec<Track> = tracks
+        .iter()
+        .map(|t| Track {
+            keys: t
+                .keys
+                .iter()
+                .filter(|k| k.ms <= length_ms)
+                .cloned()
+                .collect(),
+            ..(*t).clone()
+        })
+        .collect();
+    let by_parent = tracks.first().is_some_and(|t| t.by_parent);
+    if played.first().is_none_or(|t| t.keys.is_empty()) {
+        return Track {
+            property: Property::Visible,
+            keys: Vec::new(),
+            by_parent,
+        };
+    }
+    let tracks: Vec<&Track> = played.iter().filter(|t| !t.keys.is_empty()).collect();
     let mut times: Vec<u32> = tracks
         .iter()
         .flat_map(|t| t.keys.iter().map(|k| k.ms))
@@ -890,7 +915,7 @@ pub(crate) fn all_shown(tracks: &[&Track]) -> Track {
     Track {
         property: Property::Visible,
         keys,
-        by_parent: tracks.first().is_some_and(|t| t.by_parent),
+        by_parent,
     }
 }
 

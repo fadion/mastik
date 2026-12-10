@@ -2176,6 +2176,69 @@ fn a_visibility_track_inside_a_hidden_ancestor_is_folded() {
     );
 }
 
+/// An ancestor's visibility key past the timeline's end never plays, so the
+/// fold leaves it out as the player does, and the child shows from the start.
+/// flip: `all_shown` sampling keys past the length → fails at "shown at 0%".
+#[test]
+fn a_visibility_key_past_the_end_does_not_fold() {
+    let mut f = dressed();
+    let child = |f: &Fixture, of: NodeId, name: &str| {
+        f.doc
+            .get(of)
+            .unwrap()
+            .children()
+            .iter()
+            .copied()
+            .find(|c| f.doc.get(*c).unwrap().name() == name)
+            .unwrap()
+    };
+    let panel = child(&f, f.board, "Panel");
+    let inner = child(&f, panel, "Inner");
+    let length = f.doc.get(f.board).unwrap().timeline().unwrap().length_ms;
+    let n = Value::Number;
+    let lin = Ease::Curve(Easing::Linear);
+    let mut panel_tracks: Vec<Track> = f
+        .doc
+        .get(panel)
+        .unwrap()
+        .tracks()
+        .iter()
+        .map(|t| t.value.clone())
+        .collect();
+    panel_tracks.push(track(Property::Visible, &[(length + 500, n(0.0), lin)]));
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetTracks {
+                id: panel,
+                tracks: keyed_by_position(panel_tracks),
+            },
+            Operation::SetTracks {
+                id: inner,
+                tracks: keyed_by_position([track(
+                    Property::Visible,
+                    &[(0, n(1.0), lin), (length * 6 / 10, n(0.0), lin)],
+                )]),
+            },
+        ]))
+        .unwrap();
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    let frames = css
+        .split("@keyframes inner-vis {")
+        .nth(1)
+        .and_then(|s| s.split("\n}").next())
+        .expect("the inner layer's keyframes");
+    assert!(
+        frames.contains("0% { --m-vis: visible"),
+        "shown at 0%: {frames}"
+    );
+    assert!(
+        frames.contains("60%, 100% { --m-vis: hidden; }"),
+        "{frames}"
+    );
+}
+
 /// In a staggered list, a row's root and a layer inside it both play on the
 /// row's clock, which carries the stagger, so the inside's visibility folds
 /// with the root's in every row.
