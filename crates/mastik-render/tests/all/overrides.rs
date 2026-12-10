@@ -1584,6 +1584,33 @@ fn a_boolean_draws_its_result_and_never_its_operands() {
     );
 }
 
+/// Play re-cuts a boolean whose operand a timeline moves or hides, as the
+/// canvas playhead does: the player, the exported page and a take draw it alike.
+/// flip: `from_play` returning without `reevaluate_booleans` → fails at "moved".
+#[test]
+fn play_reshapes_a_boolean_whose_operand_it_patches() {
+    let (doc, b, _, a2) = boolean_fixture(mastik_core::BoolOp::Intersect);
+    let res = Resolved::rebuild(&doc);
+    let committed = res.boolean_path(b).expect("an overlap").to_svg();
+    let mut moved = mastik_play::Patch::new(a2);
+    moved.transform = Some(Affine::translate((25.0, 0.0)) * doc.get(a2).unwrap().transform());
+    let ov = RenderOverrides::from_play(&doc, &res, &[moved]);
+    let played = ov.boolean_path(b).map(|p| p.to_svg());
+    assert!(
+        played.as_ref().is_some_and(|p| *p != committed),
+        "moved: {played:?}"
+    );
+
+    let mut hidden = mastik_play::Patch::new(a2);
+    hidden.visible = Some(false);
+    let ov = RenderOverrides::from_play(&doc, &res, &[hidden]);
+    let played = ov.boolean_path(b).map(|p| p.to_svg());
+    assert!(
+        played.as_ref().is_some_and(|p| *p != committed),
+        "hidden: {played:?}"
+    );
+}
+
 /// **The result re-derives while an operand is being dragged**, rather than showing
 /// the pre-drag shape until release. Reported as "the boolean is left behind and
 /// re-evaluates when I drop".

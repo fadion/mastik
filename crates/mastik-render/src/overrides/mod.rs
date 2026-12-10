@@ -755,7 +755,16 @@ impl RenderOverrides {
                 entry.opacity = p.opacity.or(entry.opacity);
                 entry.visible = p.visible.or(entry.visible);
             }
+            // A shown or hidden operand re-cuts its boolean, which the pass
+            // seeds from what moved.
+            if p.visible.is_some() {
+                out.mark_moved(doc, p.node);
+            }
         }
+        // The passes the canvas playhead's preview runs, so play draws a keyed
+        // operand's boolean and a live brush's ink as the canvas does.
+        out.reevaluate_booleans(doc, res);
+        out.rebrush(doc, res);
         out
     }
 
