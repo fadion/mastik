@@ -911,11 +911,12 @@ pub fn lists(doc: &Document) -> Vec<NodeId> {
     out
 }
 
-/// The `SetList` and `SetExports` ops that follow variant set `set`'s property
+/// The `SetList`, `SetExports` and `SetPlay` ops that follow variant set `set`'s property
 /// `old` being renamed to `new`, or deleted when `new` is `None`: a variant fill
 /// names its property, so each list whose template is an instance of the set
 /// has its fill on `old` renamed or dropped, and so does each per-row export's
-/// *Fill* pick on an instance of the set.
+/// *Fill* pick on an instance of the set. A prototype input on an instance of the
+/// set showing its variable through `old` names the new property, or none.
 pub fn variant_prop_ops(
     doc: &Document,
     set: NodeId,
@@ -975,6 +976,26 @@ pub fn variant_prop_ops(
             }
         }
         ops.push(Operation::SetExports { id, exports });
+    }
+    for id in doc.node_ids() {
+        let Some(node) = doc.get(id) else { continue };
+        let shows_old = node
+            .play()
+            .input
+            .as_ref()
+            .is_some_and(|i| i.property.as_deref() == Some(old));
+        let in_set = || {
+            crate::component::main_of(doc, id).and_then(|m| crate::variant::set_of(doc, m))
+                == Some(set)
+        };
+        if !shows_old || !in_set() {
+            continue;
+        }
+        let mut play = node.play().clone();
+        if let Some(input) = play.input.as_mut() {
+            input.property = new.map(str::to_owned);
+        }
+        ops.push(Operation::SetPlay { id, play });
     }
     ops
 }

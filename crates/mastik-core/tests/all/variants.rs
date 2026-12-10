@@ -578,6 +578,30 @@ fn renaming_a_property_refuses_a_name_taken_either_way() {
     assert!(variant::rename_property(&f.doc, f.s, 1, "Label text").is_none());
 }
 
+/// A prototype input showing its variable through a variant property follows
+/// the property's rename, and names none once it is deleted.
+/// flip: `list::variant_prop_ops` without its input loop → fails at "renamed".
+#[test]
+fn an_inputs_property_follows_its_rename_and_delete() {
+    let mut f = fixture();
+    two_properties(&mut f);
+    let mut play = f.doc.get(f.i).unwrap().play().clone();
+    play.input = Some(mastik_core::prototype::Input {
+        var: f.ids.mint_var(),
+        property: Some("State".into()),
+    });
+    f.commit(vec![Operation::SetPlay { id: f.i, play }]);
+    let shown = |f: &F| {
+        f.doc.get(f.i).unwrap().play().input.as_ref().unwrap().property.clone()
+    };
+    let tx = variant::rename_property(&f.doc, f.s, 1, "Mode").unwrap();
+    f.commit(tx.0);
+    assert_eq!(shown(&f), Some("Mode".into()), "renamed");
+    let tx = variant::delete_property(&f.doc, f.s, 1).unwrap();
+    f.commit(tx.0);
+    assert_eq!(shown(&f), None, "deleted");
+}
+
 /// *Move value* reorders the set's values and leaves the variants' alone. Three
 /// values, so a move is not a swap.
 ///
