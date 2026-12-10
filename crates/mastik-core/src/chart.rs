@@ -260,6 +260,18 @@ pub struct Reference {
     pub visible: bool,
 }
 
+impl Reference {
+    /// Moves a statistic's one series through `onto`; a series `onto` drops
+    /// leaves the statistic over every series shown.
+    fn retarget(&mut self, onto: impl Fn(ColumnId) -> Option<ColumnId>) {
+        for a in [&mut self.at, &mut self.to] {
+            if let At::Stat { of, .. } = a {
+                *of = of.and_then(&onto);
+            }
+        }
+    }
+}
+
 impl Default for Reference {
     fn default() -> Self {
         Self {
@@ -1751,6 +1763,9 @@ impl Chart {
         }
         next.mapping.retain(|c| c != id);
         next.series.retain(|s| s.column != id);
+        for r in &mut next.references {
+            r.retarget(|c| (c != id).then_some(c));
+        }
         next
     }
 
@@ -1816,10 +1831,15 @@ impl Chart {
                 });
             }
         }
+        let mut references = self.references.clone();
+        for r in &mut references {
+            r.retarget(onto);
+        }
         Chart {
             table: table.clone(),
             mapping,
             series: styles,
+            references,
             source: None,
             data: Some(data),
             ..self.clone()

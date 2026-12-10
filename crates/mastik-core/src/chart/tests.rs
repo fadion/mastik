@@ -1445,6 +1445,43 @@ fn a_chart_moved_between_sets_follows_a_column_by_name() {
     );
 }
 
+/// A reference at a statistic of one series follows that series onto a new
+/// set by name, and falls back to every series shown when its column goes.
+/// flip: `Chart::reading` carrying the references unmoved → fails at "follows
+/// Sales"; `without_column` leaving them → fails at "every series".
+#[test]
+fn a_reference_statistic_follows_its_column() {
+    use crate::chart::{At, Reference, Stat};
+    let a = set_table(
+        &[(0, "Month"), (1, "Sales"), (2, "Cost")],
+        &["Jan", "4", "2"],
+    );
+    let b = set_table(
+        &[(0, "Month"), (1, "Cost"), (2, "Sales")],
+        &["Jan", "2", "4"],
+    );
+    let mut chart = Chart::sample(ChartKind::Column).reading(set_id(1), &a);
+    chart.mapping.series = vec![ColumnId(1), ColumnId(2)];
+    let stat = |of| At::Stat {
+        stat: Stat::Average,
+        of,
+    };
+    chart.references.push(Reference {
+        id: 1,
+        at: stat(Some(ColumnId(1))),
+        ..Reference::default()
+    });
+    let moved = chart.reading(set_id(2), &b);
+    assert_eq!(
+        moved.references[0].at,
+        stat(Some(ColumnId(2))),
+        "follows Sales"
+    );
+    let at = moved.table.index_of(ColumnId(2)).unwrap();
+    let cut = moved.without_column(at);
+    assert_eq!(cut.references[0].at, stat(None), "every series");
+}
+
 /// On the set it reads, a chart whose mapping draws no series keeps it through
 /// an edit of the set rather than having it guessed again.
 /// flip: `Chart::reading` guessing whenever no series survives → fails at
