@@ -2143,15 +2143,46 @@ impl DashStyle {
 }
 
 impl Stroke {
-    /// The width, per-side widths and dashes held to ±[`MAX_STROKE_WIDTH`], and
-    /// the profile to its own ranges. Not the dash offset: it is a phase along
+    /// Whether every number the stroke stores is finite (`OpError::NonFinite`):
+    /// what `serde_json` would write as `null`, which the loader refuses. The
+    /// one predicate both doors into the tree ask.
+    pub fn is_finite(&self) -> bool {
+        let sides = match self.sides {
+            StrokeSides::Custom {
+                top,
+                right,
+                bottom,
+                left,
+            } => [top, right, bottom, left].iter().all(|v| v.is_finite()),
+            _ => true,
+        };
+        self.brush.is_finite()
+            && self.width.is_finite()
+            && self.marker_size.is_finite()
+            && self.dash_offset.is_finite()
+            && self.miter_limit.is_finite()
+            && self.trim.start.is_finite()
+            && self.trim.end.is_finite()
+            && self.dashes.iter().all(|d| d.is_finite())
+            && sides
+    }
+
+    /// The width and per-side widths held to ±[`MAX_STROKE_WIDTH`], the dashes
+    /// to `0..=MAX_STROKE_WIDTH`, and the profile to its own ranges. A pattern
+    /// with no length left is no pattern: kurbo's dash iterator never ends on a
+    /// negative gap or a period of zero. Not the dash offset: it is a phase along
     /// the pattern, which no value of it widens, and a clamp would shift the
     /// dashes. Asked after the finite check: a clamp passes `NaN` through.
     pub fn clamp_lengths(&mut self) {
         self.profile = self.profile.take().and_then(|p| p.clamped());
         let c = |v: &mut f64| *v = v.clamp(-MAX_STROKE_WIDTH, MAX_STROKE_WIDTH);
         c(&mut self.width);
-        self.dashes.iter_mut().for_each(c);
+        self.dashes
+            .iter_mut()
+            .for_each(|d| *d = d.clamp(0.0, MAX_STROKE_WIDTH));
+        if self.dashes.iter().sum::<f64>() <= 0.0 {
+            self.dashes.clear();
+        }
         if let StrokeSides::Custom {
             top,
             right,

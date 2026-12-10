@@ -74,6 +74,9 @@ impl Document {
         if matches!(kind, NodeKind::Artboard { .. }) && !self.frame_may_sit_under(parent) {
             return Err(OpError::ArtboardPlacement);
         }
+        if self.depth_of(parent)? + 1 > MAX_TREE_DEPTH {
+            return Err(OpError::TooDeep);
+        }
 
         // **`None` means "number me among my new siblings"**, resolved here
         // (§15 D127; §5.7b names the sites that pass `Some`) because this is the
@@ -315,11 +318,7 @@ impl Document {
                 || n.pivot.is_some_and(|p| !p.is_finite())
                 || !n.effects.iter().all(|e| e.is_finite())
                 || !n.paint.fills.iter().all(|f| f.brush.is_finite())
-                || !n.paint.strokes.iter().all(|s| {
-                    s.brush.is_finite()
-                        && s.width.is_finite()
-                        && s.dashes.iter().all(|d| d.is_finite())
-                })
+                || !n.paint.strokes.iter().all(|s| s.value.is_finite())
             {
                 return Err(OpError::NonFinite);
             }
@@ -357,15 +356,7 @@ impl Document {
         // The bound is absolute, so the parent's own depth is part of it. The
         // upward walk is bounded too: a cycle among existing nodes is an invariant
         // violation, but hanging on one is worse than refusing it.
-        let mut parent_depth = 0usize;
-        let mut up = self.nodes[&parent].parent;
-        while let Some(id) = up {
-            parent_depth += 1;
-            if parent_depth > MAX_TREE_DEPTH {
-                return Err(OpError::TooDeep);
-            }
-            up = self.nodes[&id].parent;
-        }
+        let parent_depth = self.depth_of(parent)?;
 
         let mut visited: FxHashSet<NodeId> = FxHashSet::default();
         visited.insert(root_id);
@@ -458,6 +449,36 @@ impl Document {
         Ok(Operation::SetTransform { id, transform: old })
     }
 
+    /// How many ancestors `id` has, the root's depth being 0. The walk is
+    /// bounded: a cycle among stored nodes is an invariant violation, but
+    /// hanging on one is worse than refusing it.
+    fn depth_of(&self, id: NodeId) -> Result<usize, OpError> {
+        let mut depth = 0usize;
+        let mut up = self.nodes.get(&id).and_then(|n| n.parent);
+        while let Some(at) = up {
+            depth += 1;
+            if depth > MAX_TREE_DEPTH {
+                return Err(OpError::TooDeep);
+            }
+            up = self.nodes.get(&at).and_then(|n| n.parent);
+        }
+        Ok(depth)
+    }
+
+    /// The levels in `id`'s subtree, `id` counting one; walked without
+    /// recursion.
+    fn height_of(&self, id: NodeId) -> usize {
+        let mut deepest = 0;
+        let mut stack = vec![(id, 1usize)];
+        while let Some((at, level)) = stack.pop() {
+            deepest = deepest.max(level);
+            if let Some(n) = self.nodes.get(&at) {
+                stack.extend(n.children.iter().map(|c| (*c, level + 1)));
+            }
+        }
+        deepest
+    }
+
     pub(in crate::document) fn op_reparent(
         &mut self,
         id: NodeId,
@@ -490,6 +511,11 @@ impl Document {
         // it is the chain it is moving under (§15 D876).
         if !self.frame_may_sit_under(new_parent) && self.holds_a_frame(id) {
             return Err(OpError::ArtboardPlacement);
+        }
+        // The loader's depth bound: two chains each within it compose past it in
+        // one drag.
+        if self.depth_of(new_parent)? + self.height_of(id) > MAX_TREE_DEPTH {
+            return Err(OpError::TooDeep);
         }
 
         let old_index = self.nodes[&old_parent]

@@ -35,19 +35,11 @@ pub const CURRENT_SCHEMA_VERSION: u32 = 30;
 /// anything legitimate, which is the shape a refusal on the load path has to
 /// have: it can lock a user out of a real document, so it must be generous.
 ///
-/// Enforced in two places, because there are two doors: check (6) of
-/// `schema::verify_integrity` — plain backticks, because it is private to that
-/// module and a `[link]` here is one no gate can resolve — for a `.mastik` file,
-/// and
-/// [`crate::svg_in`]'s element recursion for a pasted or imported SVG — which is
-/// the shallower door of the two, aborting at depth 200 in a debug build, and in
-/// that module's own words *"as untrusted as input gets"*.
-///
-/// ⚠️ **The operation layer does not enforce it**, so a document built by
-/// repeated `CreateNode` can still exceed what the loader will read back — a
-/// value the op layer accepts and the loader rejects — and that gap is left
-/// open here: unlike the two doors above, no measured route reaches it (nothing
-/// in the app nests without a user click per level).
+/// Enforced at the loader (check (6) of `schema::verify_integrity`, plain
+/// backticks because it is private to that module), at [`crate::svg_in`]'s
+/// element recursion for a pasted or imported SVG, and by every operation that
+/// can deepen the tree: `CreateNode`, `InsertSubtree` and `Reparent`, so no
+/// document the operations accept is one the loader refuses.
 pub const MAX_TREE_DEPTH: usize = 256;
 
 #[derive(thiserror::Error, Debug)]

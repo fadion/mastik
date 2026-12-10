@@ -191,7 +191,9 @@ impl From<GradientBrushWire> for GradientBrush {
         Self {
             gradient,
             transform: w.transform,
-            opacity: w.opacity,
+            // Held to range: the operations refuse a value outside, so one kept
+            // from a file would make every undo, paste and edit of its layer fail.
+            opacity: w.opacity.clamp(0.0, 1.0),
         }
     }
 }

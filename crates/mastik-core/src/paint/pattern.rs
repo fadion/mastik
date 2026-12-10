@@ -45,19 +45,30 @@ pub struct PatternPaint {
     /// The space between tiles, across and down, in the filled layer's units.
     #[serde(default)]
     pub gap: Vec2,
-    /// The tile's size over the source's.
-    #[serde(default = "one64")]
+    /// The tile's size over the source's. Held to [`SCALE_RANGE`] when read, as
+    /// the opacity is to `0..=1`: the operations refuse a value outside, so one
+    /// kept from a file would make every undo, paste and edit of its layer fail.
+    #[serde(default = "one64", deserialize_with = "scale_in_range")]
     pub scale: f64,
     /// Where the first tile's top-left corner sits, in the filled layer's space.
     #[serde(default)]
     pub origin: Point,
     /// The whole pattern's opacity, `0.0..=1.0`, as a gradient's is.
-    #[serde(default = "one32")]
+    #[serde(default = "one32", deserialize_with = "opacity_in_range")]
     pub opacity: f32,
 }
 
 fn one64() -> f64 {
     1.0
+}
+
+fn scale_in_range<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    let v = f64::deserialize(d)?;
+    Ok(v.clamp(*SCALE_RANGE.start(), *SCALE_RANGE.end()))
+}
+
+fn opacity_in_range<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    Ok(f32::deserialize(d)?.clamp(0.0, 1.0))
 }
 fn one32() -> f32 {
     1.0

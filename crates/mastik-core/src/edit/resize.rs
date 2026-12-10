@@ -1038,10 +1038,20 @@ fn scale_scalars(
             .into_iter()
             .map(|mut stroke| {
                 stroke.width *= s;
+                // The offset reduced to its phase first, which draws the same,
+                // so a large finite one cannot overflow to `inf`, which never
+                // reopens.
+                let period: f64 = stroke.dashes.iter().sum();
+                if period > 0.0 && period.is_finite() {
+                    stroke.dash_offset = stroke.dash_offset.rem_euclid(period);
+                }
                 for d in &mut stroke.dashes {
                     *d *= s;
                 }
-                stroke.dash_offset *= s;
+                let scaled = stroke.dash_offset * s;
+                if scaled.is_finite() {
+                    stroke.dash_offset = scaled;
+                }
                 // A side of 0 stays 0.
                 if let crate::StrokeSides::Custom {
                     top,

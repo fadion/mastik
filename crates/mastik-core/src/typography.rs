@@ -300,6 +300,11 @@ fn quantize(v: f64, q: f64) -> f64 {
     if !v.is_finite() {
         return 0.0;
     }
+    // Past `f64::MAX * q` the division overflows to `inf`, which saves as `null`
+    // and never reopens; such a magnitude has no fraction left to round.
+    if !(v / q).is_finite() {
+        return v;
+    }
     let r = (v / q).round() * q;
     // The division reintroduces the noise the rounding removed (0.1 is not
     // representable), so settle the result to the same decimal count.
@@ -3018,6 +3023,9 @@ mod tests {
         // The same mechanism at its second site.
         let axis = AxisSetting::new(WGHT, 1e306);
         assert!(axis.value.is_finite(), "AxisSetting::new(wght, 1e306)");
+        // Past `f64::MAX * 0.1`, where `quantize`'s division overflows.
+        let axis = AxisSetting::new(WGHT, 1e308);
+        assert!(axis.value.is_finite(), "AxisSetting::new(wght, 1e308)");
         let ordinary = AxisSetting::new(WGHT, 412.345_678);
         assert_eq!(
             ordinary.value,

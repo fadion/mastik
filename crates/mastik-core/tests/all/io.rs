@@ -2980,28 +2980,42 @@ fn a_pre_library_file_loads_unfiled_and_is_not_given_an_identity() {
 /// test that reached the abort would take the harness with it.
 #[test]
 fn a_document_nested_past_the_depth_limit_is_refused_by_the_loader() {
+    // The operations refuse to nest past the bound, so the groups are made flat
+    // and chained in the saved text, as another tool's file could be.
     fn nested(levels: usize) -> Vec<u8> {
         let mut ids = IdSource::new(0x5EED);
         let root = ids.mint();
         let mut doc = Document::new(root);
         let mut hist = History::new();
-        let mut parent = root;
-        let mut ops = Vec::with_capacity(levels);
-        for _ in 0..levels {
-            let id = ids.mint();
-            ops.push(Operation::CreateNode {
+        let made: Vec<_> = (0..levels).map(|_| ids.mint()).collect();
+        let ops = made
+            .iter()
+            .map(|&id| Operation::CreateNode {
                 id,
-                parent,
+                parent: root,
                 index: 0,
                 kind: NodeKind::Group,
                 transform: None,
                 name: None,
-            });
-            parent = id;
-        }
+            })
+            .collect();
         hist.commit(&mut doc, Transaction(ops))
-            .expect("the operation layer builds it happily — which is the point");
-        io::save(&doc).unwrap()
+            .expect("flat groups");
+        let mut v: serde_json::Value = serde_json::from_slice(&io::save(&doc).unwrap()).unwrap();
+        let wire: Vec<String> = made.iter().map(|id| id.to_wire()).collect();
+        for n in v["nodes"].as_array_mut().unwrap() {
+            let id = n["id"].as_str().unwrap().to_owned();
+            if let Some(i) = wire.iter().position(|w| *w == id) {
+                n["parent"] = match i {
+                    0 => serde_json::json!(root.to_wire()),
+                    _ => serde_json::json!(wire[i - 1]),
+                };
+                n["children"] = serde_json::json!(wire.get(i + 1).into_iter().collect::<Vec<_>>());
+            } else if n["parent"].is_null() {
+                n["children"] = serde_json::json!([wire[0]]);
+            }
+        }
+        serde_json::to_vec(&v).unwrap()
     }
 
     // Well inside the bound: loads, and the recursive walk it certifies runs.
@@ -4276,13 +4290,12 @@ fn find_text_node(doc: &Document, from: NodeId) -> Option<NodeId> {
 /// back-pointers and one listing per child — weaken any of those and it is
 /// refused by a different arm and the test measures nothing.
 ///
-/// Flips, all three run, each red at its own case with the cases before it
-/// green: `op_insert_subtree`'s **reachability clause** disabled (cycle), its
-/// **depth clause** disabled (chain), and the **fills clause** deleted from the
-/// field loop (gradient). Each one reproduces the live bug rather than merely
-/// failing — the cycle's three nodes, 264 chain nodes and the gradient node all
-/// appear in the returned `DirtySet`, which is what says these payloads reached
-/// the document and not an error path.
+/// A gradient's out-of-range ramp opacity is no refusal: the reader holds it to
+/// range, so it pastes, and the last block checks the document still opens.
+///
+/// Flips: `op_insert_subtree`'s **reachability clause** disabled (cycle) and
+/// its **depth clause** disabled (chain), each red at its own case with the
+/// case before it green.
 ///
 /// 🚨 **The cycle mutation is the reachability *clause*, not the whole walk, and
 /// the difference is the test's meaning.** Replacing the walk with the old count
@@ -4379,11 +4392,6 @@ fn a_hostile_clipboard_payload_is_refused_and_leaves_the_document_openable() {
     for (name, text, expected) in [
         ("a cycle", cycle, OpError::MalformedSubtree),
         ("a chain past the depth bound", chain, OpError::TooDeep),
-        (
-            "a gradient ramp opacity of 1e30",
-            gradient,
-            OpError::NonFinite,
-        ),
     ] {
         let (mut doc, root) = rich_document();
         let frame = doc.get(root).unwrap().children()[0];
@@ -4409,6 +4417,22 @@ fn a_hostile_clipboard_payload_is_refused_and_leaves_the_document_openable() {
         io::load(&io::save(&doc).unwrap())
             .unwrap_or_else(|e| panic!("after {name} the document no longer opens: {e}"));
     }
+
+    // A gradient ramp opacity of 1e30 is held to range as it is read, so the
+    // paste lands and the document still opens.
+    let (mut doc, root) = rich_document();
+    let frame = doc.get(root).unwrap().children()[0];
+    let payload = io::clip::read(&gradient)
+        .expect("the fence is ours")
+        .unwrap();
+    let index = doc.get(frame).unwrap().children().len();
+    doc.apply(&Transaction(vec![Operation::InsertSubtree {
+        nodes: payload.subtrees[0].clone(),
+        parent: frame,
+        index,
+    }]))
+    .expect("the repaired gradient pastes");
+    io::load(&io::save(&doc).unwrap()).expect("and the document opens");
 }
 
 /// **Every door onto `ImageSource::Linked` is one somebody decided about**

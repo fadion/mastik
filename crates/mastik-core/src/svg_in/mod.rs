@@ -937,6 +937,22 @@ mod tests {
         (doc, out)
     }
 
+    /// A huge finite dash offset scaled by the `viewBox` fit stays finite, so
+    /// the import saves a document that reopens.
+    /// flip: `scale_scalars` keeping an overflowed offset, with
+    /// `Stroke::is_finite` blind to the offset → fails at "it reopens".
+    #[test]
+    fn a_huge_dash_offset_scaled_by_the_viewbox_still_reopens() {
+        let (doc, _) = imported(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 100 100">
+                  <path d="M0 0H100" stroke="#000" stroke-dasharray="4 4" stroke-dashoffset="1e308"/>
+                  <path d="M0 9H100" stroke="#000" stroke-dashoffset="1e308"/>
+                </svg>"##,
+        );
+        let bytes = crate::io::save_checked(&doc).expect("it reopens");
+        assert!(crate::io::load(&bytes).is_ok());
+    }
+
     /// An `id` that is not a usable name falls through to the generated name; the
     /// fourth rect is the control that an ordinary `id` survives.
     ///

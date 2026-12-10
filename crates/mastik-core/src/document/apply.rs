@@ -2005,6 +2005,102 @@ mod tests {
         );
     }
 
+    /// A reparent or a create that would nest past `MAX_TREE_DEPTH` is refused,
+    /// as the loader would refuse the document; two chains each within it
+    /// cannot be composed past it by a drag.
+    /// flip: `op_reparent` without its depth check → fails at "a drag past the
+    /// bound".
+    #[test]
+    fn a_reparent_or_create_past_the_depth_bound_is_refused() {
+        fn chain(ids: &mut IdSource, len: usize) -> Vec<Node> {
+            let minted: Vec<NodeId> = (0..len).map(|_| ids.mint()).collect();
+            (0..len)
+                .map(|i| {
+                    group(
+                        minted[i],
+                        i.checked_sub(1).map(|p| minted[p]),
+                        minted.get(i + 1).copied().into_iter().collect(),
+                    )
+                })
+                .collect()
+        }
+        let (mut doc, _root, ab) = base();
+        let mut ids = IdSource::new(0xB0);
+        let half = MAX_TREE_DEPTH / 2 + 8;
+        let (a, b) = (chain(&mut ids, half), chain(&mut ids, half));
+        let (a_leaf, b_root) = (a.last().unwrap().id, b[0].id);
+        insert(&mut doc, a, ab).expect("a fits");
+        insert(&mut doc, b, ab).expect("b fits");
+        let before = crate::io::save(&doc).unwrap();
+        let moved = doc.apply(&Transaction(vec![Operation::Reparent {
+            id: b_root,
+            new_parent: a_leaf,
+            index: 0,
+        }]));
+        assert!(
+            matches!(moved, Err(OpError::TooDeep)),
+            "a drag past the bound"
+        );
+        assert_eq!(crate::io::save(&doc).unwrap(), before, "nothing moved");
+
+        // A create under a node at the bound.
+        let (mut doc, _root, ab) = base();
+        let deep = chain(&mut ids, MAX_TREE_DEPTH - 1);
+        let leaf = deep.last().unwrap().id;
+        insert(&mut doc, deep, ab).expect("at the bound");
+        let made = doc.apply(&Transaction(vec![Operation::CreateNode {
+            id: ids.mint(),
+            parent: leaf,
+            index: 0,
+            kind: NodeKind::Group,
+            transform: None,
+            name: None,
+        }]));
+        assert!(
+            matches!(made, Err(OpError::TooDeep)),
+            "a create past the bound"
+        );
+    }
+
+    /// Every number a stroke stores is asked at `SetStrokes`, and a dash
+    /// pattern that would never end is no pattern.
+    /// flip: `Stroke::is_finite` leaving out `dash_offset` → fails at "an
+    /// infinite offset".
+    #[test]
+    fn a_stroke_is_refused_on_any_number_it_cannot_save() {
+        let (mut doc, _root, ab) = base();
+        let mut ids = IdSource::new(0x5D);
+        let r = ids.mint();
+        insert(&mut doc, vec![stroked_flex(r, 1.0)], ab).expect("a rect");
+        let set = |doc: &mut Document, f: &dyn Fn(&mut Stroke)| {
+            let mut s = Stroke::default();
+            f(&mut s);
+            doc.apply(&Transaction(vec![Operation::SetStrokes {
+                id: r,
+                strokes: crate::item::keyed_by_position([s]),
+            }]))
+        };
+        let refused = |r: Result<_, OpError>| matches!(r, Err(OpError::NonFinite));
+        assert!(
+            refused(set(&mut doc, &|s| s.dash_offset = f64::INFINITY)),
+            "an infinite offset"
+        );
+        assert!(refused(set(&mut doc, &|s| s.miter_limit = f64::NAN)));
+        assert!(refused(set(&mut doc, &|s| {
+            s.sides = crate::StrokeSides::Custom {
+                top: 1.0,
+                right: f64::NAN,
+                bottom: 1.0,
+                left: 1.0,
+            }
+        })));
+        let dashes = |doc: &Document| doc.get(r).unwrap().paint().strokes[0].value.dashes.clone();
+        set(&mut doc, &|s| s.dashes = vec![4.0, -6.0]).expect("a negative gap");
+        assert_eq!(dashes(&doc), [4.0, 0.0], "a negative gap is none");
+        set(&mut doc, &|s| s.dashes = vec![-1.0, -1.0]).expect("no length");
+        assert!(dashes(&doc).is_empty(), "a pattern of no length is solid");
+    }
+
     #[test]
     fn a_valid_subtree_still_inserts() {
         let (mut doc, _root, ab) = base();
