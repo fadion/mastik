@@ -1932,4 +1932,100 @@ mod moving_card_tests {
             "a moving picture's body height is its own"
         );
     }
+
+    /// A click into a GIF's Poster field over a poster partway through its frame
+    /// (0.15 s, in the second frame from 0.1 s) and `Enter` writes nothing: the
+    /// field shows the frame, whose start is another poster.
+    /// flip: `ui::moved_by_hand` counting a focused field as moved → fails at
+    /// "poster kept".
+    #[test]
+    fn a_click_through_a_gif_poster_mid_frame_writes_nothing() {
+        let ctx = crate::theme::test_context();
+        let (mut app, rect) = editing(&ctx);
+        let mut gif = Vec::new();
+        {
+            let mut enc = image::codecs::gif::GifEncoder::new(&mut gif);
+            for px in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+                let f = image::RgbaImage::from_pixel(4, 3, image::Rgba(px));
+                enc.encode_frame(image::Frame::new(f)).unwrap();
+            }
+        }
+        let id = ImageId("a-gif".into());
+        let mut brush = mastik_core::image::image_brush(id.clone());
+        if let mastik_core::Brush::Image(b) = &mut brush {
+            b.image.poster = 0.15;
+        }
+        app.session.commit(Transaction(vec![
+            Operation::AddImage {
+                id: id.clone(),
+                entry: mastik_core::ImageEntry {
+                    source: mastik_core::ImageSource::Embedded(gif.into()),
+                    format: mastik_core::ImageFormat::Gif,
+                    width: 4,
+                    height: 3,
+                },
+            },
+            Operation::SetFills {
+                id: rect,
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
+                    brush: brush.into(),
+                    visible: true,
+                }]),
+            },
+        ]));
+        app.canvas.images_mut().prepare(&app.session.doc);
+        let poster =
+            |app: &crate::app::MastikApp| match app.session.doc.get(rect).unwrap().paint().fills[0]
+                .value
+                .brush
+                .literal()
+            {
+                Some(mastik_core::Brush::Image(b)) => b.image.poster,
+                other => panic!("the picture, not {other:?}"),
+            };
+        let depth = app.session.history.undo_depth();
+        let mut out = frame(&mut app, &ctx, Vec::new());
+        for _ in 0..3 {
+            out = frame(&mut app, &ctx, Vec::new());
+        }
+        let at = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "2" => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+            .expect("the Poster field reads the second frame");
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(
+            &mut app,
+            &ctx,
+            vec![egui::Event::PointerMoved(at), button(true)],
+        );
+        frame(&mut app, &ctx, vec![button(false)]);
+        frame(&mut app, &ctx, Vec::new());
+        let focused = ctx.memory(|m| m.focused()).is_some();
+        frame(
+            &mut app,
+            &ctx,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }],
+        );
+        frame(&mut app, &ctx, Vec::new());
+        assert_eq!(poster(&app), 0.15, "poster kept");
+        assert_eq!(app.session.history.undo_depth(), depth, "and no step");
+        assert!(focused, "the fixture: the click reached the field");
+    }
 }
