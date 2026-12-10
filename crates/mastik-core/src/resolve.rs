@@ -1035,17 +1035,28 @@ impl Resolved {
         // chain is gathered first and recomputed deepest first: an ancestor two
         // dirty branches share must be recomputed after both, not when the first
         // chain reaches it, or it keeps the other branch's stale box or outline.
-        let mut seen: FxHashSet<NodeId> = FxHashSet::default();
+        // Each depth is counted down from the part of the chain already gathered
+        // (or the root), never by walking up again: a deep dirty subtree would
+        // make that quadratic in its depth.
+        let mut depth: rustc_hash::FxHashMap<NodeId, usize> = Default::default();
         let mut ups: Vec<(usize, NodeId)> = Vec::new();
         for id in &existing {
+            let mut chain = Vec::new();
+            let mut above = None;
             for c in doc.ancestors(*id) {
-                if !seen.insert(c) {
+                if let Some(&d) = depth.get(&c) {
+                    above = Some(d);
                     break; // the rest of this chain is gathered already
                 }
-                ups.push((doc.ancestors(c).count(), c));
+                chain.push(c);
+            }
+            let top = above.map_or(0, |d| d + 1);
+            for (k, c) in chain.iter().rev().enumerate() {
+                depth.insert(*c, top + k);
+                ups.push((top + k, *c));
             }
         }
-        ups.sort_by_key(|&(depth, _)| std::cmp::Reverse(depth));
+        ups.sort_by_key(|&(d, _)| std::cmp::Reverse(d));
         for &(_, c) in &ups {
             // A boolean ancestor is re-evaluated, not just re-measured: moving
             // an operand changes its shape, where a group only re-unions boxes.
@@ -1059,7 +1070,7 @@ impl Resolved {
             .0
             .iter()
             .chain(&ordered)
-            .chain(&seen)
+            .chain(depth.keys())
             .copied()
             .collect();
         // The brushes last, once every outline they read is fresh: the layers
