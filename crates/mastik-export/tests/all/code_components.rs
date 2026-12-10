@@ -237,6 +237,34 @@ fn react_writes_a_main_once_and_its_clean_instance_as_a_use() {
     assert!(out.file("components/Card.module.css").is_some());
 }
 
+/// React: a guarded layer's note is written before its guard, where a comment
+/// child is valid JSX, never inside the guard's parentheses.
+/// flip: `Element::markup` writing the note after `{guard && (` → fails at
+/// "the note before the guard".
+#[test]
+fn a_guarded_layers_note_is_written_before_its_guard() {
+    let mut f = fixture();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetNote {
+            id: f.main[1],
+            text: "Premium only".into(),
+        }]))
+        .unwrap();
+    let res = Resolved::rebuild(&f.doc);
+    let card = file(&react_of(&f.doc, &res, &[f.clean]), "components/Card.tsx");
+    let lines: Vec<&str> = card.lines().map(str::trim).collect();
+    let guard = lines
+        .iter()
+        .position(|l| *l == "{showIcon && (")
+        .expect("the guard");
+    assert_eq!(
+        lines[guard - 1],
+        "{/* Premium only */}",
+        "the note before the guard: {card}"
+    );
+    assert!(!lines[guard + 1].starts_with("{/*"), "{card}");
+}
+
 /// Vue: the same component as a single-file component, its props declared with
 /// their defaults, the boolean as a `v-if` and the text interpolated.
 #[test]

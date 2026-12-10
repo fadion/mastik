@@ -463,10 +463,15 @@ impl Element {
 
     /// The element and everything under it in `syntax`, indented by `depth`.
     pub fn markup(&self, out: &mut String, depth: usize, syntax: Syntax) {
+        let pad = "  ".repeat(depth);
+        // The note goes before a JSX guard: inside `( … )` a comment child is
+        // an object literal, and the TSX does not compile.
+        for line in self.note_lines(syntax) {
+            let _ = writeln!(out, "{pad}{line}");
+        }
         // JSX shows a guarded element through an expression around it; Vue puts
         // a `v-if` on the element itself.
         if let (Some(guard), Syntax::Jsx) = (self.guard(syntax), syntax) {
-            let pad = "  ".repeat(depth);
             let _ = writeln!(out, "{pad}{{{guard} && (");
             self.markup_shown(out, depth + 1, syntax);
             let _ = writeln!(out, "{pad})}}");
@@ -475,20 +480,23 @@ impl Element {
         self.markup_shown(out, depth, syntax);
     }
 
+    /// The annotation, a comment in the syntax's own form, one per line. A
+    /// comment's closing mark in the text is broken so it cannot end early.
+    fn note_lines(&self, syntax: Syntax) -> Vec<String> {
+        let Some(note) = self.note.as_deref().filter(|n| !n.trim().is_empty()) else {
+            return Vec::new();
+        };
+        note.lines()
+            .map(|line| match syntax {
+                Syntax::Jsx => format!("{{/* {} */}}", line.replace("*/", "* /")),
+                Syntax::Html | Syntax::Vue => format!("<!-- {} -->", super::comment_safe(line)),
+            })
+            .collect()
+    }
+
+    /// The element without its note or JSX guard, which [`Self::markup`] writes.
     fn markup_shown(&self, out: &mut String, depth: usize, syntax: Syntax) {
         let pad = "  ".repeat(depth);
-        // The annotation, a comment in the syntax's own form, one per line. A
-        // comment's closing mark in the text is broken so it cannot end early.
-        if let Some(note) = self.note.as_deref().filter(|n| !n.trim().is_empty()) {
-            for line in note.lines() {
-                let _ = match syntax {
-                    Syntax::Jsx => writeln!(out, "{pad}{{/* {} */}}", line.replace("*/", "* /")),
-                    Syntax::Html | Syntax::Vue => {
-                        writeln!(out, "{pad}<!-- {} -->", super::comment_safe(line))
-                    }
-                };
-            }
-        }
         if let Some(m) = &self.markup {
             let mut m = match syntax {
                 Syntax::Html => m.clone(),
