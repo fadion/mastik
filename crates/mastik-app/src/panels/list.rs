@@ -427,7 +427,11 @@ impl MastikApp {
         let scrolled = list::template(doc, id)
             .and_then(|t| mastik_core::component::main_of(doc, t))
             .is_some_and(|m| !mastik_core::keying::timeline_of(doc, m).drive.is_time());
-        let mut ms = f64::from(now.stagger_ms);
+        // Held across passes while scrubbed or typed, as Motion's Length is: a
+        // value reset to the stored one each pass would scrub only that pass's
+        // movement and land nothing on release.
+        let held = egui::Id::unique(("list-stagger-held", id));
+        let mut ms = crate::motion::panel::scrub_held(ui, held, f64::from(now.stagger_ms));
         let resp = ui
             .add_enabled_ui(!one && !scrolled, |ui| {
                 ui::value_field_suffixed(
@@ -451,6 +455,7 @@ impl MastikApp {
                 true => "The rows follow the scroll, so there is nothing to wait",
                 false => "Only a list drawing several rows staggers them",
             });
+        self.hold_scrub(ui, held, &resp, ms);
         let next = (ms.round().clamp(0.0, f64::from(list::MAX_STAGGER_MS))) as u32;
         if next != now.stagger_ms && !resp.dragged() && !resp.has_focus() {
             self.list_commit(
