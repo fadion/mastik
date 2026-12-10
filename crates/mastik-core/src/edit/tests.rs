@@ -2203,6 +2203,81 @@ fn resizing_a_group_carries_a_railed_text_with_it() {
     );
 }
 
+/// A railed text whose rail runs left of its origin, doubled with its group,
+/// lands where the doubling puts it: its box is scaled about the origin, not
+/// pinned at its old corner.
+/// flip: `scale_geometry`'s rail arm keeping the drawn box's origin → fails at
+/// "the left edge".
+#[test]
+fn a_railed_text_left_of_its_origin_scales_with_its_group() {
+    use crate::kurbo::BezPath;
+
+    let (mut doc, _, t) = artboard_with_text(TextSizing::Auto);
+    let ab = doc.get(t).unwrap().parent().expect("the artboard");
+    let mut ids = IdSource::new(0x9A12);
+    let (group, rect) = (ids.mint(), ids.mint());
+    let mut rail = BezPath::new();
+    rail.move_to((-200.0, 0.0));
+    rail.curve_to((-160.0, -20.0), (-90.0, 20.0), (-50.0, 0.0));
+    doc.apply(&Transaction(vec![
+        Operation::SetGeometry {
+            id: t,
+            geometry: GeometryPatch::TextPath(Some(rail)),
+        },
+        Operation::SetTransform {
+            id: t,
+            transform: Affine::translate((300.0, 100.0)),
+        },
+        Operation::CreateNode {
+            id: group,
+            parent: ab,
+            index: 1,
+            kind: NodeKind::Group,
+            transform: None,
+            name: None,
+        },
+        Operation::CreateNode {
+            id: rect,
+            parent: group,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(80.0, 40.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((0.0, 120.0))),
+            name: None,
+        },
+        Operation::Reparent {
+            id: t,
+            new_parent: group,
+            index: 0,
+        },
+    ]))
+    .expect("group a railed text with a rect");
+
+    let res = Resolved::rebuild(&doc);
+    let g0 = crate::query::local_box(&doc, &res, group).expect("the group has a box");
+    let world = res.world_transform(group).expect("world");
+    let anchor = world * g0.origin();
+    let left0 = res.world_bounds(t).expect("a box").x0;
+    let target = world * Point::new(g0.x0 + g0.width() * 2.0, g0.y0 + g0.height() * 2.0);
+    let tx = resize_group(
+        &doc,
+        &res,
+        group,
+        g0,
+        Handle::BottomRight,
+        target,
+        Resize::geometry(false, false),
+    );
+    doc.apply(&tx).expect("the group resize applies");
+    let res = Resolved::rebuild(&doc);
+    let left1 = res.world_bounds(t).expect("still a box").x0;
+    let want = anchor.x + (left0 - anchor.x) * 2.0;
+    assert!((left1 - want).abs() < 1.0, "the left edge: {left1} for {want}");
+}
+
 /// A fixed box is not un-fixed by a side drag: an authored height stays authored.
 #[test]
 fn dragging_a_side_of_fixed_text_keeps_it_fixed() {

@@ -846,8 +846,10 @@ pub(super) fn scale_geometry(
     } = res.used_kind_of(node)
         && let Some(drawn) = railed_box(res.used_kind_of(node), rail)
     {
+        // Scaled about the local origin, as every other arm is: the caller has
+        // already moved the transform's origin, so the box's corner moves too.
         let want = Rect::from_origin_size(
-            drawn.origin(),
+            Point::new(drawn.x0 * csx, drawn.y0 * csy),
             Size::new(drawn.width() * csx, drawn.height() * csy),
         );
         ops.push(Operation::SetGeometry {
