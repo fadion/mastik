@@ -487,7 +487,9 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
   that should open the menu, while the preview simply comes back the next frame.
 - The retouch arms of `dispatch` sit above the general undo: removed, `Ctrl+Z` undoes the document
   under the mode, which then ends on the revision change and loses the dabs
-  (`the_modes_undo_and_escape_touch_only_the_dabs`).
+  (`the_modes_undo_and_escape_touch_only_the_dabs`). The top bar's arrows and a History row reach
+  `MastikApp::undo`, `redo` and `jump_history` directly, so each carries the same arm: undo takes
+  back a dab, the other two refuse with *Apply or discard the retouch first*.
 - `draw_retouch_brush` places the ring by the canvas response's `hover_pos`; the context's
   `pointer_hover_pos` looks equivalent and draws it under the card (`the_brush_ring_stays_off_the_card`).
 - Giving the retouch card the image card's `Area` id back clips the tabs after leaving retouch; no

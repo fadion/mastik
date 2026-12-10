@@ -1918,7 +1918,17 @@ impl eframe::App for MastikApp {
 impl MastikApp {
     /// `Ctrl+Z`, and the top bar's button — [`EditorSession::undo`] plus the
     /// app-side state that has to go with it.
+    ///
+    /// While retouching it takes back the last dab instead, as `dispatch`'s
+    /// keyboard arm does: the document moving under the mode would end it and
+    /// lose every dab.
     pub(crate) fn undo(&mut self) {
+        if self.retouch.is_some() {
+            if !self.dabbing() {
+                self.undo_dab();
+            }
+            return;
+        }
         let step = self.session.history.current();
         if self.session.undo() {
             if let Some(serial) = step {
@@ -1929,7 +1939,13 @@ impl MastikApp {
     }
 
     /// `Ctrl+Shift+Z`; moves the document under state that indexes into it, like undo.
+    /// Refused while retouching, as [`Self::undo`] is.
     pub(crate) fn redo(&mut self) {
+        if self.retouch.is_some() {
+            return self
+                .session
+                .info(crate::cards::retouch::FINISH_RETOUCH_FIRST);
+        }
         let step = self.session.history.undone().next().map(|v| v.serial);
         if self.session.redo() {
             if let Some(serial) = step {
@@ -1945,6 +1961,11 @@ impl MastikApp {
     /// The step is found after the text session finishes, since that commit drops the
     /// redo rows and adds one; a row it dropped jumps nowhere.
     pub(crate) fn jump_history(&mut self, serial: Option<u64>) {
+        if self.retouch.is_some() {
+            return self
+                .session
+                .info(crate::cards::retouch::FINISH_RETOUCH_FIRST);
+        }
         self.finish_text_first();
         let history = &self.session.history;
         let serials: Vec<u64> = history

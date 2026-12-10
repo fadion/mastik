@@ -766,7 +766,9 @@ impl MastikApp {
             // Or the next close for any reason would apply the update.
             self.updater.restart_called_off();
             if self.retouch.is_some() {
-                return self.session.info("Apply or discard the retouch first");
+                return self
+                    .session
+                    .info(crate::cards::retouch::FINISH_RETOUCH_FIRST);
             }
             if let Some(tab) = self.retouch_held_tab() {
                 self.activate_tab(tab);

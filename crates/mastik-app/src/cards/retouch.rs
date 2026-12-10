@@ -952,6 +952,10 @@ fn stamp(r: &mut Retouch, p: [f32; 2]) {
 /// Why *Retouch picture…* does nothing on the picture the mode is open on.
 pub(crate) const ALREADY_RETOUCHING: &str = "Already retouching this picture";
 
+/// Why an act that would move the document, or lose the dabs, waits while the
+/// mode is open.
+pub(crate) const FINISH_RETOUCH_FIRST: &str = "Apply or discard the retouch first";
+
 /// The reason every pixel rewrite gives for a picture whose bytes are not here.
 const MISSING: &str = "The picture's pixels are missing — replace it first";
 
@@ -1087,6 +1091,55 @@ pub(crate) mod tests {
         app.undo_dab();
         app.undo_dab();
         assert_eq!(pixels(&app), original, "every dab taken back");
+    }
+
+    /// The top bar's Undo takes back a dab, as `Ctrl+Z` does, and its Redo and a
+    /// History row's click wait: none moves the document under the mode.
+    /// flip: `MastikApp::undo` without its retouch arm → fails at "a dab taken
+    /// back".
+    #[test]
+    fn the_buttons_and_history_rows_leave_the_document_while_retouching() {
+        let ctx = crate::theme::test_context();
+        let (mut app, rect) = retouching(&ctx);
+        // A step to undo, taken with the mode set aside and then caught up to it.
+        let mode = app.retouch.take();
+        assert!(app.session.commit(mastik_core::Transaction(vec![
+            mastik_core::Operation::SetName {
+                id: rect,
+                name: "Photo".into(),
+            }
+        ])));
+        app.retouch = mode;
+        if let Some(r) = app.retouch.as_mut() {
+            r.revision = app.session.revision();
+        }
+        let depth = app.session.history.done().count();
+        assert!(depth > 0, "fixture: a step to undo");
+        app.set_clone_source(pixel_at(0, 0));
+        app.begin_dab(pixel_at(2, 0));
+        app.end_dab();
+        app.begin_dab(pixel_at(3, 0));
+        app.end_dab();
+        app.undo();
+        assert_eq!(
+            app.retouch.as_ref().map(Retouch::dabs),
+            Some(1),
+            "a dab taken back"
+        );
+        app.redo();
+        app.jump_history(None);
+        assert_eq!(
+            app.session.history.done().count(),
+            depth,
+            "the document stays"
+        );
+        assert_eq!(app.session.status().text, FINISH_RETOUCH_FIRST);
+        app.tend_retouch();
+        assert_eq!(
+            app.retouch.as_ref().map(Retouch::dabs),
+            Some(1),
+            "the dab kept"
+        );
     }
 
     /// *Retouch picture…* again on the picture being retouched keeps its dabs.
