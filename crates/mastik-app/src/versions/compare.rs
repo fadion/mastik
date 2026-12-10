@@ -643,6 +643,16 @@ impl MastikApp {
     /// `newer`, a later version, which then stands for Now. Says why when it opens
     /// none.
     pub(crate) fn compare_with(&mut self, pick: Pick, newer: Option<Pick>) {
+        // A compare takes the selection, which would end either mode and lose
+        // what it holds outside the document.
+        if self.retouch.is_some() {
+            return self
+                .session
+                .info(crate::cards::retouch::FINISH_RETOUCH_FIRST);
+        }
+        if self.warp.is_some() {
+            return self.session.info(crate::cards::warp::FINISH_WARP_FIRST);
+        }
         self.finish_text_first();
         let newer = match newer.map(|n| load(&n.path).map(|doc| (n, doc))).transpose() {
             Ok(n) => n.map(|(pick, mut doc)| Newer {
@@ -2681,6 +2691,38 @@ mod tests {
         }
         let _ = std::fs::remove_file(&f.version);
         let _ = std::fs::remove_file(&newer);
+    }
+
+    /// A compare waits for an open retouch, whose dabs its taking the selection
+    /// would discard.
+    /// flip: `compare_with` without its retouch refusal → fails at "the dabs kept".
+    #[test]
+    fn a_compare_waits_for_a_retouch() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _) = crate::cards::retouch::tests::retouching(&ctx);
+        app.set_clone_source(mastik_core::kurbo::Point::new(15.0, 15.0));
+        app.begin_dab(mastik_core::kurbo::Point::new(35.0, 15.0));
+        app.end_dab();
+        assert_eq!(
+            app.retouch.as_ref().map(|r| r.dabs()),
+            Some(1),
+            "fixture: a dab"
+        );
+        // Another document's version: everything differs, so a compare opens.
+        let f = fixture(&ctx, "retouch");
+        app.compare_with(pick(&f.version, "Now"), None);
+        app.tend_retouch();
+        assert!(app.session.compare.is_none(), "no compare");
+        assert_eq!(
+            app.retouch.as_ref().map(|r| r.dabs()),
+            Some(1),
+            "the dabs kept"
+        );
+        assert_eq!(
+            app.session.status().text,
+            crate::cards::retouch::FINISH_RETOUCH_FIRST
+        );
+        let _ = std::fs::remove_file(&f.version);
     }
 
     /// Nothing changed since the version: no compare opens.

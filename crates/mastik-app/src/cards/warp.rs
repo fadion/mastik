@@ -16,6 +16,9 @@ use mastik_core::{IdSource, NodeId, NodeKind, Transaction};
 
 /// The status line's word when a drag stops at the fold.
 pub(crate) const FOLDS: &str = "That much bend folds the shape";
+
+/// Why an act that would close an open envelope unfinished waits.
+pub(crate) const FINISH_WARP_FIRST: &str = "Finish or cancel the warp first";
 /// The status line's word when a corner would cross another's edge.
 const CORNER_FOLDS: &str = "That corner would fold the shape";
 /// Said when *Arc* is picked over text, which a warp outlines.

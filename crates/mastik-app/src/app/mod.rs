@@ -6967,6 +6967,20 @@ mod library_wiring_tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// An open retouch holds the watch off, since its dabs are not in the
+    /// document a reload would replace, and so does an open warp envelope.
+    ///
+    /// flip: `holds_off_the_watch` without its `retouch` arm → fails at "a
+    /// retouch holds it off".
+    #[test]
+    fn a_retouch_holds_the_watch_off() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _) = crate::cards::retouch::tests::retouching(&ctx);
+        assert!(app.holds_off_the_watch(), "a retouch holds it off");
+        app.retouch = None;
+        assert!(!app.holds_off_the_watch(), "and nothing else does");
+    }
+
     /// The watch's reload of a clean document waits while a pen path is being
     /// drawn, then keeps the page, the camera and the selection.
     ///

@@ -15,7 +15,9 @@ matched by id, so a renamed or moved layer is one change.
   use and dropped on the first frame with no compare.
 - **Doors.** Each Version history row has one compare button, *Compare with now*
   (`versions::NOW_GLYPH`, the git-diff glyph), before the pencil and shown with the row's
-  other buttons (`library.md`): it closes the card and opens the compare. An opened row's *Show
+  other buttons (`library.md`): it closes the card and opens the compare. A compare takes the
+  selection, so it waits while a retouch or a warp envelope is open, saying *Apply or discard the
+  retouch first* or *Finish or cancel the warp first*. An opened row's *Show
   on canvas* (the git-diff glyph) opens the version against the one before it, as two versions —
   the pair its summary line describes; Now's opens the newest version against now. With
   Shift held it is the second of two (`MastikApp::compare_pick`): after a Shift+click on another

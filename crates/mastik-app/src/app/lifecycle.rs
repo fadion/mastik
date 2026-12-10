@@ -966,6 +966,8 @@ impl MastikApp {
             || self.doc_now.href_edit.is_some()
             || self.doc_now.annotation_edit.is_some()
             || self.layers.renaming_layer.is_some()
+            || self.retouch.is_some()
+            || self.warp.is_some()
             || ((self.doc_now.paint_hex.is_some() || self.vars.style_naming.is_some()) && typing())
     }
 
