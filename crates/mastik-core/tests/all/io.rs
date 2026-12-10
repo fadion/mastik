@@ -4679,8 +4679,11 @@ fn a_negative_poster_in_a_file_opens_at_the_first_frame() {
     .unwrap();
     let json = String::from_utf8(io::save(&doc).unwrap()).unwrap();
     assert_eq!(json.matches("\"poster\": 2.0").count(), 1, "{json}");
-    let mut doc = io::load(json.replace("\"poster\": 2.0", "\"poster\": -1.0").as_bytes())
-        .expect("it loads");
+    let mut doc = io::load(
+        json.replace("\"poster\": 2.0", "\"poster\": -1.0")
+            .as_bytes(),
+    )
+    .expect("it loads");
     let fills = values(&doc.get(board).unwrap().paint().fills);
     let Some(Brush::Image(b)) = fills[0].brush.literal() else {
         panic!("the picture fill survives: {fills:?}");
