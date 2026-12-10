@@ -272,6 +272,10 @@ impl MastikApp {
                 let tx =
                     self.resize_tx(*target, *handle, at, self.resize_opts(*target, shift, alt));
                 self.session.set_preview(&tx);
+                // A scale moves the frame's own guides, which draw from their
+                // own preview, not `RenderOverrides`.
+                self.doc_now.guide_previews.clear();
+                self.preview_guide(&tx);
                 // The Transform card's Scale field reads out the drag; its valve
                 // fires only on the field's own engagement.
                 if self.tool == Tool::Scale {
@@ -385,6 +389,8 @@ impl MastikApp {
         let drag = std::mem::replace(&mut self.doc_now.drag, Drag::None);
         // Only a cancel unwinds the auto-scroll.
         self.autopan_total = Vec2::ZERO;
+        // A Scale drag's guide preview: the commit below, or none, replaces it.
+        self.doc_now.guide_previews.clear();
         let Some(world) = world else {
             self.doc_now.alt_clone = None;
             self.session.clear_preview();
@@ -1511,6 +1517,72 @@ mod select_drag_tests {
             );
             app.normal_mode_input(ui, &resp, AREA, 1.0);
         });
+    }
+
+    /// A Scale-tool drag previews the frame's own guides where its commit puts
+    /// them, and a cancel or the release leaves no guide preview behind.
+    /// flip: the `Drag::Resize` arm without `preview_guide` → fails at "scaled
+    /// with the frame".
+    #[test]
+    fn a_scale_drag_previews_the_frames_guides() {
+        use mastik_core::{Guide, GuideAxis, GuideId, NodeKind, Operation, Transaction};
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let page = app.session.doc.first_page();
+        let (frame, g) = (app.session.ids.mint(), GuideId(app.session.ids.mint()));
+        assert!(app.session.commit(Transaction(vec![
+            Operation::CreateNode {
+                id: frame,
+                parent: page,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: mastik_core::kurbo::Size::new(100.0, 100.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::AddGuide {
+                guide: Guide {
+                    id: g,
+                    axis: GuideAxis::Vertical,
+                    position: 50.0,
+                    color: None,
+                    owner: frame,
+                },
+            },
+        ])));
+        app.tool = crate::tools::Tool::Scale;
+        app.session.selection.set_one(frame);
+        let drag = || Drag::Resize {
+            target: crate::gesture::Target::Layer(frame),
+            handle: mastik_core::edit::Handle::Right,
+        };
+        let shown = |app: &MastikApp| {
+            let guide = *app.session.doc.guide(g).expect("the guide");
+            app.shown_guide(&guide).position
+        };
+        let pull = |app: &mut MastikApp| {
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                let resp = ui.interact(AREA, egui::Id::unique("scale-probe"), egui::Sense::drag());
+                app.update_drag(ui, &resp, Point::new(200.0, 50.0), false, false);
+            });
+        };
+        app.doc_now.drag = drag();
+        pull(&mut app);
+        assert_eq!(shown(&app), 100.0, "scaled with the frame");
+        app.cancel_gesture(&ctx);
+        assert_eq!(shown(&app), 50.0, "a cancel puts it back");
+
+        app.doc_now.drag = drag();
+        pull(&mut app);
+        app.finish_drag(Some(Point::new(200.0, 50.0)), false, false);
+        assert!(
+            app.doc_now.guide_previews.is_empty(),
+            "the release drops it"
+        );
+        assert_eq!(shown(&app), 100.0, "where the commit put it");
     }
 
     /// An Alt+Shift drag on a selected layer leaves a copy, moved along one axis only.
