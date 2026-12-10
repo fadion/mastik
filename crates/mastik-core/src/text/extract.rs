@@ -215,7 +215,7 @@ pub fn export_lines(parts: TextRef<'_>) -> Vec<ExportLine> {
 /// How far left a truncated last line moves to make room for its ellipsis in
 /// a box `wrap` wide: the line runs `left..right`, the `…` set in `style`.
 /// Never past the line's own left edge, or a narrow box drags the ink out of
-/// the node. One rule for [`extract`] and [`export_lines`], so the canvas and
+/// the node. One rule for [`extract()`] and [`export_lines`], so the canvas and
 /// the SVG put the line and its `…` in one place.
 fn ellipsis_room(style: &TextStyle, right: f64, left: f64, wrap: f64) -> f64 {
     (right + marker_advance(style, ELLIPSIS) - wrap)
