@@ -1389,6 +1389,13 @@ mod tests {
             instance["says"],
             "plays “Spinner” (1000 ms), forever, 100 ms late, after the transition"
         );
+        // Narrowed to the screen, the instance playing on it is still named.
+        // flip: `motion::read` building `moving` from the narrowed groups → fails here.
+        let narrowed = ok_call(&mut docs, "get_motion", json!({ "id": s }));
+        assert_eq!(
+            narrowed["instances"][0]["main"]["name"], "Spinner",
+            "{narrowed}"
+        );
 
         // A moving main with no instance plays nowhere, which the read says.
         let badge = ok_call(

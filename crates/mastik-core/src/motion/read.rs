@@ -31,7 +31,11 @@ pub fn read(
         Some(id) => Some(scope_of(doc, id)?),
         None => None,
     };
-    let groups: Vec<(NodeId, Vec<NodeId>)> = groups(doc)
+    let every = groups(doc);
+    // Every owner that moves, not only those in scope: an instance on the
+    // narrowed timeline plays a main the narrowing leaves out.
+    let owners: Vec<NodeId> = every.iter().map(|(o, _)| *o).collect();
+    let groups: Vec<(NodeId, Vec<NodeId>)> = every
         .into_iter()
         .filter(|(owner, _)| scope.is_none_or(|s| s == *owner))
         .collect();
@@ -50,7 +54,7 @@ pub fn read(
         .filter_map(|&(id, main)| {
             let around = keying::owner(doc, id);
             let shown = scope.is_none_or(|s| s == main || Some(s) == around);
-            let moves = moving.contains(&main) || !overridden(doc, id).is_empty();
+            let moves = owners.contains(&main) || !overridden(doc, id).is_empty();
             (moves && shown).then(|| instance_json(doc, id, main, around, at, &mut notes))
         })
         .collect();
