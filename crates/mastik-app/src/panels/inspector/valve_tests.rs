@@ -362,3 +362,133 @@ fn a_click_through_a_disagreeing_inset_writes_nothing() {
     assert!(!rig.app.session.has_gesture_preview(), "nothing previewed");
     assert!(focused, "the fixture: the click reached the field");
 }
+
+/// A click through *X* of a layer nested in a frame off the origin writes
+/// nothing: going through the parent's inverse, its own number would come back
+/// an ulp off (7.89 → 7.890000000000001).
+/// flip: `ui::moved_by_hand` counting a focused field as moved → fails at "x kept".
+#[test]
+fn a_click_through_a_nested_layers_x_writes_nothing() {
+    let (mut rig, made) = Rig::new(|ids, root| {
+        let (frame, a) = (ids.mint(), ids.mint());
+        vec![
+            Operation::CreateNode {
+                id: frame,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: Size::new(300.0, 200.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((12.3, 0.0))),
+                name: None,
+            },
+            rect(
+                a,
+                frame,
+                (7.89, 30.0),
+                (60.0, 40.0),
+                RoundedRectRadii::default(),
+            ),
+        ]
+    });
+    let a = made[1];
+    rig.app.session.selection.set_one(a);
+    let before = rig.app.session.doc.get(a).unwrap().transform();
+    let depth = rig.depth();
+    // The digits, right of the field's `X` prefix.
+    let at = rig.text_at("X", 0) + egui::vec2(30.0, 0.0);
+    let focused = rig.click_through(at);
+    assert_eq!(
+        rig.app.session.doc.get(a).unwrap().transform(),
+        before,
+        "x kept"
+    );
+    assert_eq!(rig.depth(), depth, "and no step");
+    assert!(focused, "the fixture: the click reached the field");
+}
+
+/// A click through a path's corner-radius field writes nothing: the field shows
+/// the largest corner, 12, and a bare focus would round every corner to it.
+/// flip: `ui::moved_by_hand` counting a focused field as moved → fails at "corners kept".
+#[test]
+fn a_click_through_a_paths_corner_radius_writes_nothing() {
+    use mastik_core::kurbo::BezPath;
+    let radii = vec![0.0, 0.0, 0.0, 12.0];
+    let (mut rig, made) = Rig::new(|ids, root| {
+        let id = ids.mint();
+        let mut path = BezPath::new();
+        path.move_to((0.0, 0.0));
+        path.line_to((100.0, 0.0));
+        path.line_to((100.0, 70.0));
+        path.line_to((0.0, 70.0));
+        path.close_path();
+        vec![Operation::CreateNode {
+            id,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Path {
+                path,
+                corner_radii: radii.clone(),
+                corner_smoothing: 0.0,
+                mirror: Default::default(),
+            },
+            transform: Some(Affine::translate((37.0, 53.0))),
+            name: None,
+        }]
+    });
+    let id = made[0];
+    rig.app.session.selection.set_one(id);
+    let depth = rig.depth();
+    let at = rig.text_at("12", 0);
+    let focused = rig.click_through(at);
+    let now = match rig.app.session.doc.get(id).map(|n| n.kind()) {
+        Some(NodeKind::Path { corner_radii, .. }) => corner_radii.clone(),
+        other => panic!("the fixture's path, not {other:?}"),
+    };
+    assert_eq!(now, radii, "corners kept");
+    assert_eq!(rig.depth(), depth, "and no step");
+    assert!(focused, "the fixture: the click reached the field");
+}
+
+/// A click through the stroke Weight of a stroke with its own width per side
+/// writes nothing: setting a weight flattens the sides onto it.
+/// flip: `ui::moved_by_hand` counting a focused field as moved → fails at "sides kept".
+#[test]
+fn a_click_through_the_weight_of_custom_sides_writes_nothing() {
+    use mastik_core::StrokeSides;
+    let sides = StrokeSides::Custom {
+        top: 4.0,
+        right: 0.0,
+        bottom: 4.0,
+        left: 0.0,
+    };
+    let (mut rig, made) = Rig::new(|ids, root| {
+        let id = ids.mint();
+        let mut strokes = stroke_of(mastik_core::peniko::Color::from_rgb8(20, 20, 20));
+        strokes[0].value.width = 7.0;
+        strokes[0].value.sides = sides;
+        vec![
+            rect(
+                id,
+                root,
+                (37.0, 53.0),
+                (120.0, 80.0),
+                RoundedRectRadii::default(),
+            ),
+            Operation::SetStrokes { id, strokes },
+        ]
+    });
+    let id = made[0];
+    rig.app.session.selection.set_one(id);
+    let depth = rig.depth();
+    let at = rig.text_at("7", 0);
+    let focused = rig.click_through(at);
+    let stroke = rig.app.session.doc.get(id).unwrap().paint().strokes[0]
+        .value
+        .clone();
+    assert_eq!(stroke.sides, sides, "sides kept");
+    assert_eq!(rig.depth(), depth, "and no step");
+    assert!(focused, "the fixture: the click reached the field");
+}
