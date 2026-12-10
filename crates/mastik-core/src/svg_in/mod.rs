@@ -2696,6 +2696,31 @@ mod tests {
         );
     }
 
+    /// A container with a clip and a filter takes a wrapper: SVG filters before
+    /// it clips, so the blur stays on the group inside the clipped wrapper.
+    /// flip: `masked` hoisting a filtered container → fails at "the wrapper
+    /// carries no effect".
+    #[test]
+    fn a_filtered_container_is_clipped_from_outside() {
+        let (doc, out) = imported(
+            r##"<svg xmlns="http://www.w3.org/2000/svg">
+                  <defs><clipPath id="c"><rect width="50" height="50"/></clipPath>
+                        <filter id="f"><feGaussianBlur stdDeviation="8"/></filter></defs>
+                  <g clip-path="url(#c)" filter="url(#f)"><rect width="50" height="50" fill="red"/></g>
+                </svg>"##,
+        );
+        let wrapper = doc.get(out.root).unwrap().children()[0];
+        let w = doc.get(wrapper).unwrap();
+        assert!(w.effects().is_empty(), "the wrapper carries no effect");
+        let inside = w.children().to_vec();
+        assert_eq!(inside.len(), 2, "the clip and the group");
+        assert!(doc.get(inside[0]).unwrap().mask(), "the clip is first");
+        assert!(
+            !doc.get(inside[1]).unwrap().effects().is_empty(),
+            "the group inside keeps its blur"
+        );
+    }
+
     /// An element with both a clip and a mask nests them (wrapper plus hoist).
     ///
     /// flip: dropping the "other attribute still pending" half of the hoist test → fails at the first count.

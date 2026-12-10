@@ -64,8 +64,14 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         } else {
             "clip-path"
         };
+        // Nor when it carries a filter: SVG filters before it clips, so the
+        // effect belongs on the element inside the wrapper, not on the clipped
+        // container, where a blur or shadow would spill past the clip.
+        let filtered =
+            property(el, "filter", &self.gradients.css).is_some_and(|v| v.trim() != "none");
         let hoist = matches!(el.tag_name().name(), "g" | "a" | "svg")
-            && !(el.has_attribute(other) && !ignore.contains(&other));
+            && !(el.has_attribute(other) && !ignore.contains(&other))
+            && !filtered;
 
         let mut ig: Vec<&str> = ignore.to_vec();
         ig.push(attr);
