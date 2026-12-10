@@ -7569,6 +7569,47 @@ fn set_mask_on_a_layout_child_keeps_where_it_is_drawn() {
     );
 }
 
+/// `set_display` with no display takes the layout away keeping every child
+/// where it is drawn, as the panel's *Remove layout* does.
+/// flip: `set_display` writing a bare `SetDisplay` → fails at "stays where it
+/// is drawn".
+#[test]
+fn removing_a_layout_keeps_the_children_where_drawn() {
+    let (mut doc, mut ids, page) = blank();
+    let f = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame(200.0, 100.0) }),
+    )[0];
+    let made: Vec<NodeId> = (0..3)
+        .map(|_| {
+            run(
+                &mut doc,
+                &mut ids,
+                "create_node",
+                json!({ "parent": f.to_wire(), "kind": rect(40.0, 40.0) }),
+            )[0]
+        })
+        .collect();
+    run(
+        &mut doc,
+        &mut ids,
+        "set_display",
+        json!({ "nodes": [f.to_wire()], "display": { "Flex": { "gap": 20, "padding": 10 } } }),
+    );
+    let last = made[2];
+    let drawn = Resolved::rebuild(&doc).world_bounds(last).unwrap();
+    assert_eq!(drawn.x0, 130.0, "the fixture: laid out by the flex");
+    run(&mut doc, &mut ids, "set_display", json!({ "nodes": [f.to_wire()] }));
+    assert!(doc.get(f).unwrap().display().is_none());
+    assert_eq!(
+        Resolved::rebuild(&doc).world_bounds(last).unwrap(),
+        drawn,
+        "stays where it is drawn"
+    );
+}
+
 /// `replace_text` with no `nodes` leaves a draft page alone, the first one too.
 /// flip: `replace_text` searching from `first_page` → fails at "the draft".
 #[test]

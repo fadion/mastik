@@ -257,6 +257,40 @@ fn baked_size(doc: &Document, res: &Resolved, id: NodeId) -> impl Iterator<Item 
         .filter(|op| !matches!(op, Operation::SetTransform { .. }))
 }
 
+/// Take `id`'s layout away keeping every child where it is drawn: each child's
+/// used transform and size written back ([`baked`], pinned children too, as their
+/// box goes with the layout), and a frame hugging its children keeping the size
+/// it hugged to, its `fit-content` made `auto`. Empty when `id` has no layout.
+pub fn remove_layout_ops(doc: &Document, res: &Resolved, id: NodeId) -> Vec<Operation> {
+    use crate::container::Dimension;
+    let Some(node) = doc.get(id).filter(|n| n.display().is_some()) else {
+        return Vec::new();
+    };
+    let mut ops: Vec<Operation> = node
+        .children()
+        .iter()
+        .flat_map(|c| baked(doc, res, *c))
+        .collect();
+    if let Some(kind @ NodeKind::Artboard { .. }) = res.used_kind(doc, id) {
+        ops.extend(
+            baked_ops(id, node, node.transform(), kind)
+                .into_iter()
+                .filter(|op| matches!(op, Operation::SetGeometry { .. })),
+        );
+        let mut item = *node.item();
+        for d in [&mut item.width, &mut item.height] {
+            if *d == Dimension::FitContent {
+                *d = Dimension::Auto;
+            }
+        }
+        if item != *node.item() {
+            ops.push(Operation::SetLayoutItem { id, item });
+        }
+    }
+    ops.push(Operation::SetDisplay { id, display: None });
+    ops
+}
+
 /// The members of `ids` that have no ancestor in `ids`, in input order and
 /// de-duplicated, so an edit is not applied twice to a node its ancestor carries.
 pub fn outermost(doc: &Document, ids: &[NodeId]) -> Vec<NodeId> {

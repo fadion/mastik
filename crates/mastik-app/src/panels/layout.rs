@@ -646,36 +646,7 @@ impl MastikApp {
                     id: *id,
                     display: Some(display),
                 }),
-                (None, true) => {
-                    // Every child, not only the in-flow ones: a laid group's pinned
-                    // children are placed against a box the group loses with its
-                    // layout, so they too are written where they are drawn, insets
-                    // kept (`build::baked`).
-                    for child in node.children() {
-                        ops.extend(mastik_core::build::baked(doc, res, *child));
-                    }
-                    // A frame hugging its children keeps the size it hugged to.
-                    if let Some(kind @ NodeKind::Artboard { .. }) = res.used_kind(doc, *id) {
-                        ops.extend(
-                            baked_ops(*id, node, node.transform(), kind)
-                                .into_iter()
-                                .filter(|op| matches!(op, Operation::SetGeometry { .. })),
-                        );
-                        let mut item = *node.item();
-                        for d in [&mut item.width, &mut item.height] {
-                            if *d == Dimension::FitContent {
-                                *d = Dimension::Auto;
-                            }
-                        }
-                        if item != *node.item() {
-                            ops.push(Operation::SetLayoutItem { id: *id, item });
-                        }
-                    }
-                    ops.push(Operation::SetDisplay {
-                        id: *id,
-                        display: None,
-                    });
-                }
+                (None, true) => ops.extend(mastik_core::build::remove_layout_ops(doc, res, *id)),
                 _ => {}
             }
         }
