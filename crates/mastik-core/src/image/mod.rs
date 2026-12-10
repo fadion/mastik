@@ -555,13 +555,23 @@ pub struct ImageRef {
     /// The moment of a moving picture (an animated GIF, a video) that stands in
     /// wherever nothing moves: still exports, thumbnails and the paused canvas.
     /// Seconds from the first frame, wrapped at the picture's length; `0.0` is
-    /// the first frame, and a still picture ignores it.
-    #[serde(default, skip_serializing_if = "is_first_frame")]
+    /// the first frame, and a still picture ignores it. A negative value read
+    /// from a file is held to `0.0`: the operations refuse one, so one kept would
+    /// make every undo, paste and edit of its layer fail.
+    #[serde(
+        default,
+        skip_serializing_if = "is_first_frame",
+        deserialize_with = "poster_in_range"
+    )]
     pub poster: f64,
 }
 
 fn is_first_frame(s: &f64) -> bool {
     *s == 0.0
+}
+
+fn poster_in_range<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    Ok(f64::deserialize(d)?.max(0.0))
 }
 
 impl ImageRef {

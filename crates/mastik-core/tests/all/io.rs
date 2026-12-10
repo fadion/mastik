@@ -4656,3 +4656,44 @@ fn a_short_mesh_in_a_file_opens_repaired() {
     assert!(m.is_valid(), "the loaded mesh is drawable");
     assert_eq!(m.points[0].colour, Color::from_rgb8(9, 8, 7));
 }
+
+/// A picture's negative poster in a file is read as the first frame, so the
+/// layer's delete still undoes.
+/// flip: `poster_in_range` passing the value through → fails at the poster's
+/// `assert_eq`.
+#[test]
+fn a_negative_poster_in_a_file_opens_at_the_first_frame() {
+    let (mut doc, _root) = rich_document();
+    let board = doc.get(doc.first_page()).unwrap().children()[0];
+    let mut brush = image_brush(ImageId("sha256:gone".into()));
+    if let Brush::Image(b) = &mut brush {
+        b.image.poster = 2.0;
+    }
+    doc.apply(&Transaction(vec![Operation::SetFills {
+        id: board,
+        fills: keyed_by_position([Fill {
+            brush: brush.into(),
+            visible: true,
+        }]),
+    }]))
+    .unwrap();
+    let json = String::from_utf8(io::save(&doc).unwrap()).unwrap();
+    assert_eq!(json.matches("\"poster\": 2.0").count(), 1, "{json}");
+    let mut doc = io::load(json.replace("\"poster\": 2.0", "\"poster\": -1.0").as_bytes())
+        .expect("it loads");
+    let fills = values(&doc.get(board).unwrap().paint().fills);
+    let Some(Brush::Image(b)) = fills[0].brush.literal() else {
+        panic!("the picture fill survives: {fills:?}");
+    };
+    assert_eq!(b.image.poster, 0.0);
+
+    let mut history = History::new();
+    history
+        .commit(
+            &mut doc,
+            Transaction(vec![Operation::DeleteNode { id: board }]),
+        )
+        .unwrap();
+    history.undo(&mut doc).expect("the delete undoes");
+    assert!(doc.contains(board));
+}
