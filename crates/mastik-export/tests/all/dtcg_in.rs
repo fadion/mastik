@@ -443,6 +443,86 @@ fn a_rename_in_code_is_a_rename_that_keeps_bindings() {
     );
 }
 
+/// A token renamed in code keeps its variable even when a new token without an
+/// id takes its old path and comes first in the file: an id claim outranks a
+/// path claim.
+/// flip: `match_tokens` letting a path claim take a variable another token's
+/// id names → fails at the rows.
+#[test]
+fn a_new_token_at_a_renamed_ones_old_path_does_not_take_its_variable() {
+    let mut d = doc();
+    let mut v = exported(&d);
+    let token = v["radius"].as_object_mut().unwrap().remove("m").unwrap();
+    v["radius"]["medium"] = token;
+    v["radius"]["m"] = json!({ "$type": "dimension", "$value": { "value": 2, "unit": "px" } });
+    let r = reviewed(&mut d, &v);
+    // The hairline style's `{radius.m}` now names the new token, a change of its
+    // own.
+    let mut rows: Vec<_> = names(&r)
+        .into_iter()
+        .filter(|(n, _)| n.starts_with("radius"))
+        .collect();
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        rows,
+        [
+            ("radius.m".to_string(), Change::Added),
+            ("radius.medium".to_string(), Change::Renamed),
+        ]
+    );
+    apply(&mut d, &r, &[]);
+    assert_eq!(
+        d.doc.variables().get(d.radius).unwrap().name,
+        "radius/medium"
+    );
+    assert_eq!(
+        d.doc.get(d.rect).unwrap().corner_vars(),
+        [Some(d.radius); 4],
+        "the corners follow the renamed token"
+    );
+}
+
+/// A string variable whose name no path can hold (`label.text`) matches its
+/// namesake in another document by that name, so the import changes nothing
+/// rather than adding a second variable of the name, which the commit refuses.
+/// flip: `match_tokens` looking a loose token up by its raw name → fails at
+/// "no rows".
+#[test]
+fn a_string_variable_named_with_a_dot_matches_its_namesake() {
+    let mut d = doc();
+    let cells = |d: &Doc| {
+        vec![
+            (d.light, Cell::String("Hi".into())),
+            (d.dark, Cell::String("Hi".into())),
+        ]
+    };
+    let ours = IdSource::new(0xE1).mint_var();
+    d.doc
+        .apply(&Transaction(vec![add_var(
+            ours,
+            "label.text",
+            VarKind::String,
+            cells(&d),
+        )]))
+        .unwrap();
+    let v = exported(&d);
+    let theirs = IdSource::new(0xE2).mint_var();
+    d.doc
+        .apply(&Transaction(vec![
+            Operation::RemoveVariable { id: ours },
+            add_var(theirs, "label.text", VarKind::String, cells(&d)),
+        ]))
+        .unwrap();
+    let r = reviewed(&mut d, &v);
+    assert!(
+        !names(&r).iter().any(|(n, _)| n.contains("label")),
+        "no rows: {:?}",
+        names(&r)
+    );
+    apply(&mut d, &r, &[]);
+    assert_eq!(d.doc.variables().ids_named("label.text"), [theirs]);
+}
+
 /// A changed `$value`, a new token, a token gone and a mode the document lacks:
 /// each is its own row, the removal unticked and saying what reads it.
 #[test]
@@ -804,6 +884,36 @@ fn style_references_bind_variables() {
     };
     assert_eq!(f[0].brush.var(), Some(d.bg));
     let _ = d.dark;
+}
+
+/// A style renamed in code keeps its id when a new style without one takes its
+/// old path and comes first in the file.
+/// flip: `want_styles` letting a path claim take a style another token's id
+/// names → fails at the renamed style's name.
+#[test]
+fn a_new_style_at_a_renamed_ones_old_path_does_not_take_it() {
+    let mut d = doc();
+    let mut v = exported(&d);
+    let card = v["styles"]["fill"]["Surface"]
+        .as_object_mut()
+        .unwrap()
+        .remove("Card")
+        .unwrap();
+    let mut fresh = card.clone();
+    fresh.as_object_mut().unwrap().remove("$extensions");
+    v["styles"]["fill"]["Surface"]["Panel"] = card;
+    v["styles"]["fill"]["Surface"]["Card"] = fresh;
+    let id = d
+        .doc
+        .styles()
+        .iter()
+        .find(|s| s.name == "Surface/Card")
+        .unwrap()
+        .id;
+    let r = reviewed(&mut d, &v);
+    apply(&mut d, &r, &[]);
+    assert_eq!(d.doc.styles().get(id).unwrap().name, "Surface/Panel");
+    assert!(d.doc.styles().iter().any(|s| s.name == "Surface/Card" && s.id != id));
 }
 
 /// A file starting with a byte-order mark, as Windows PowerShell's `>` writes
