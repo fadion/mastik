@@ -256,7 +256,7 @@ impl Writer<'_> {
                 mastik_core::style::StyleValue::Text(ts) => {
                     let id = uuid(&["text style", &format!("{:?}", st.id)]);
                     let typed = mastik_core::style::type_part(ts);
-                    let attrs = run_attributes(&typed, Color::BLACK, TextAlign::Start);
+                    let attrs = run_attributes(&typed, Color::BLACK, &Default::default());
                     let mut value = style(&format!("{id}/value"), Vec::new(), Vec::new());
                     value["textStyle"] = json!({
                         "_class": "textStyle", "verticalAlignment": 0, "encodedAttributes": attrs,
@@ -1387,11 +1387,22 @@ impl Writer<'_> {
         let runs = spans.runs(default, content.len());
         let paras = para_spans.runs(paragraph, content.len());
         let mut attributes = Vec::new();
+        for (_, p) in &paras {
+            if p.marker.is_some() {
+                self.approximate("Lists, written as plain paragraphs");
+            }
+            if !p.indent_end.is_zero() {
+                self.approximate("Paragraph end indents, left out");
+            }
+            if p.direction == mastik_core::TextDirection::Rtl {
+                self.approximate("Right-to-left paragraphs, set left to right");
+            }
+        }
         for (range, run) in &runs {
-            let align = paras
+            let para = paras
                 .iter()
                 .find(|(r, _)| r.start <= range.start && range.start < r.end.max(r.start + 1))
-                .map_or(paragraph.align, |(_, p)| p.align);
+                .map_or(paragraph, |(_, p)| p);
             if !run.variations.is_empty() || !run.features.is_empty() {
                 self.approximate("OpenType features and variable axes, left out");
             }
@@ -1406,7 +1417,7 @@ impl Writer<'_> {
             }
             let location = utf16_len(&content[..range.start]);
             let length = utf16_len(&content[range.clone()]);
-            let mut attrs = run_attributes(run, run.color.unwrap_or(ink), align);
+            let mut attrs = run_attributes(run, run.color.unwrap_or(ink), para);
             attrs["textStyleVerticalAlignmentKey"] = json!(vertical(block.vertical_align));
             attributes.push(json!({
                 "_class": "stringAttribute",
@@ -1435,7 +1446,7 @@ impl Writer<'_> {
         ));
         let first = runs.first().map_or(default.as_ref(), |(_, r)| r);
         let mut st = self.effects_style(id, node, &uuid(&["node", &id.to_wire()]));
-        let mut encoded = run_attributes(first, first.color.unwrap_or(ink), paragraph.align);
+        let mut encoded = run_attributes(first, first.color.unwrap_or(ink), paragraph);
         encoded["textStyleVerticalAlignmentKey"] = json!(vertical(block.vertical_align));
         st["textStyle"] = json!({
             "_class": "textStyle",
@@ -1735,16 +1746,36 @@ fn vertical(v: VerticalAlign) -> i64 {
 }
 
 /// A run's type as Sketch's string attributes.
-fn run_attributes(t: &TextStyle, ink: Color, align: TextAlign) -> Value {
+fn run_attributes(t: &TextStyle, ink: Color, p: &mastik_core::ParagraphStyle) -> Value {
     let mut paragraph = json!({
         "_class": "paragraphStyle",
-        "alignment": match align {
+        "alignment": match p.align {
             TextAlign::End | TextAlign::Right => 1,
             TextAlign::Center => 2,
             TextAlign::Justify => 3,
             TextAlign::Start | TextAlign::Left => 0,
         },
     });
+    // Ours is the space before a paragraph but the first, Sketch's the space
+    // after one: the same gaps between paragraphs.
+    let spacing = p.spacing.resolve(t.font_size);
+    if spacing != 0.0 {
+        paragraph["paragraphSpacing"] = json!(spacing);
+    }
+    // The block indent holds every line, a level stepping it once more; the
+    // first-line indent moves the first line, or every other one when hanging.
+    let start = p.indent_start.resolve(t.font_size) * (1.0 + f64::from(p.level));
+    let indent = p.indent.resolve(t.font_size);
+    let (first, rest) = match p.hanging {
+        true => (start, start + indent),
+        false => (start + indent, start),
+    };
+    if first != 0.0 {
+        paragraph["firstLineHeadIndent"] = json!(first);
+    }
+    if rest != 0.0 {
+        paragraph["headIndent"] = json!(rest);
+    }
     let line = match t.line_height {
         Some(Length::Em(m)) => Some(m * t.font_size),
         Some(Length::Px(px)) => Some(px),

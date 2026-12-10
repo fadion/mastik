@@ -935,3 +935,47 @@ fn a_gradient_on_a_flat_line_goes_out() {
     let g = &borders[0]["gradient"];
     assert_eq!(g["stops"].as_array().map(Vec::len), Some(2), "{g}");
 }
+
+/// A bulleted text's paragraph spacing and gutter go out as Sketch's paragraph
+/// style holds them, and the bullets, which it cannot hold, are reported.
+/// flip: `run_attributes` writing alignment and line height alone → fails at
+/// "the spacing"; `text` not reporting a marker → fails at "the list".
+#[test]
+fn a_lists_spacing_and_gutter_go_out_and_its_bullets_are_reported() {
+    use mastik_core::{Length, ListMarker, ParagraphStyle};
+    let mut f = fixture();
+    let title = named(&f.doc, "Title");
+    f.doc
+        .apply(&mastik_core::Transaction(vec![
+            mastik_core::Operation::SetParagraphStyle {
+                id: title,
+                paragraph: ParagraphStyle {
+                    spacing: Length::Px(8.0),
+                    indent_start: Length::Px(16.0),
+                    marker: Some(ListMarker::Disc),
+                    ..ParagraphStyle::default()
+                },
+                spans: None,
+            },
+        ]))
+        .unwrap();
+    f.res = mastik_core::Resolved::rebuild(&f.doc);
+    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    assert!(
+        out.approximated
+            .iter()
+            .any(|s| s == "Lists, written as plain paragraphs"),
+        "the list: {:?}",
+        out.approximated
+    );
+    let (_, text) = layers(&unzip(&out.bytes))
+        .into_iter()
+        .find(|(_, l)| s(l, "name") == "Title")
+        .expect("the title");
+    let p = &text["attributedString"]["attributes"][0]["attributes"]["paragraphStyle"];
+    assert_eq!(p["paragraphSpacing"], 8.0, "the spacing: {p}");
+    assert_eq!(
+        (&p["headIndent"], &p["firstLineHeadIndent"]),
+        (&16.0.into(), &16.0.into())
+    );
+}
