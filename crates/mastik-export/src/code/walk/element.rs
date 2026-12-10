@@ -349,7 +349,12 @@ impl Walk<'_> {
                 under_children = self.video_fill(&el, node, *size);
             }
             NodeKind::Text { .. } => {
-                self.text(&mut el, node, matches!(place, Place::Share { .. }));
+                self.text(
+                    &mut el,
+                    node,
+                    matches!(place, Place::Share { .. }),
+                    matches!(place, Place::Flow { .. }),
+                );
                 if let Some(b) = self
                     .file
                     .bound
@@ -550,9 +555,9 @@ impl Walk<'_> {
                     el.set("align-self", align_items(a));
                 }
                 // A shape is a replaced element to the layout: it never shrinks or
-                // is squeezed below its own size, which an empty `div` would be.
+                // is squeezed below its own stored size, which an empty `div` would be.
                 if replaced(node, kind)
-                    && let Some(b) = bx
+                    && let Some(b) = self.stored_box(node).or(bx)
                 {
                     // Not on a ratio's derived side, which the ratio sizes, down
                     // as well as up, from whatever the layout gives the other, nor
@@ -717,10 +722,53 @@ impl Walk<'_> {
         }
     }
 
+    /// `node`'s box at its stored geometry, before any layout sized it; `None`
+    /// for text and for a kind whose box is its contents'.
+    fn stored_box(&self, node: &Node) -> Option<Rect> {
+        match node.kind() {
+            NodeKind::Text { .. } => None,
+            k => mastik_core::geometry::local_bounds(k, None),
+        }
+    }
+
+    /// Which axes `node`'s parent layout stretches it on, as the canvas lays
+    /// it: a flex item's cross axis under `stretch`, a grid item's axis under
+    /// `stretch`, or under `normal` for anything but a shape. Only an axis
+    /// whose size is `auto` stretches.
+    fn flow_stretched(&self, node: &Node, kind: &NodeKind) -> (bool, bool) {
+        let item = node.item();
+        let auto = |d: Dimension| matches!(d, Dimension::Auto | Dimension::FitContent);
+        let display = node
+            .parent()
+            .and_then(|p| self.doc.get(p))
+            .and_then(|p| p.display().cloned());
+        let stretches = |a: Option<AlignItems>| match a {
+            Some(a) => a == AlignItems::Stretch,
+            None => !replaced(node, kind),
+        };
+        match display {
+            Some(Display::Flex(f)) => {
+                let on = item.align_self.unwrap_or(f.align_items) == AlignItems::Stretch;
+                match f.direction.is_row() {
+                    true => (false, on && auto(item.height)),
+                    false => (on && auto(item.width), false),
+                }
+            }
+            Some(Display::Grid(g)) => (
+                stretches(item.justify_self.or(g.justify_items)) && auto(item.width),
+                stretches(item.align_self.or(g.align_items)) && auto(item.height),
+            ),
+            None => (false, false),
+        }
+    }
+
     /// Width and height as specified: a shape's or a frame's own size, a group's
     /// `LayoutItem` sizes (`auto` hugging, as the model reads it), a text box's
     /// sizing mode. An axis `stretched` between two insets is left to them.
     /// `in_flow` is a layout's item, the only place a frame's typed size is read.
+    /// There a layer is written at its stored size, not the size this layout
+    /// gave it, so a use at another size reflows it: a grown axis is left to
+    /// `flex-grow` and a stretched one to the layout.
     pub(super) fn sizes(
         &mut self,
         el: &mut Element,
@@ -733,6 +781,14 @@ impl Walk<'_> {
         let item = node.item();
         // A bound size stands for the kind's own size, the axis's px.
         let [bound_w, bound_h] = node.size_vars();
+        let (kind, bx) = match in_flow {
+            true => (node.kind(), self.stored_box(node).or(bx)),
+            false => (kind, bx),
+        };
+        let flowed = match in_flow {
+            true => self.flow_stretched(node, kind),
+            false => (false, false),
+        };
         let (w, h): (Option<String>, Option<String>) = match kind {
             NodeKind::Group => {
                 if node.display().is_none() {
@@ -769,11 +825,30 @@ impl Walk<'_> {
                     Some(typed(item.height).unwrap_or_else(|| self.axis_size(node, 1, s.height))),
                 )
             }
-            NodeKind::Text { sizing, .. } => match sizing {
-                TextSizing::Auto => (None, None),
-                TextSizing::AutoHeight(w) => (Some(px(*w)), None),
-                TextSizing::Fixed(s) => (Some(px(s.width)), Some(px(s.height))),
-            },
+            NodeKind::Text { sizing, .. } => {
+                let (w, h) = match sizing {
+                    TextSizing::Auto => (None, None),
+                    TextSizing::AutoHeight(w) => (Some(px(*w)), None),
+                    TextSizing::Fixed(s) => (Some(px(s.width)), Some(px(s.height))),
+                };
+                (w.filter(|_| !flowed.0), h.filter(|_| !flowed.1))
+            }
+            // A shape in a flow is a replaced element: a typed size as the
+            // layout reads it, `auto` its stored size (`fit-content` too, which
+            // an empty box would read as nothing).
+            _ if in_flow => {
+                let s = bx.map(|b| b.size()).unwrap_or_default();
+                let mut axis = |axis: usize, d: Dimension, own: f64, flowed: bool| match d {
+                    Dimension::Px(_) | Dimension::Percent(_) => Some(dimension(d)),
+                    Dimension::Auto | Dimension::FitContent => {
+                        (!flowed).then(|| self.axis_size(node, axis, own))
+                    }
+                };
+                (
+                    axis(0, item.width, s.width, flowed.0),
+                    axis(1, item.height, s.height, flowed.1),
+                )
+            }
             _ => {
                 let s = bx.map(|b| b.size()).unwrap_or_default();
                 (

@@ -1677,6 +1677,94 @@ fn a_pinned_group_scales_in_a_resized_use() {
     holds_components("pinned-group-use", &doc, &res);
 }
 
+/// A flex row main holding a percentage-wide rect, a growing rect and a
+/// centred one, the first two stretched across the row, used at twice and
+/// half its size: each use reflows its shapes as the canvas does.
+/// flip: `Walk::sizes` writing a shape's laid box in a flow → fails at "the
+/// page differs from the canvas".
+#[test]
+fn a_flowed_shape_reflows_in_a_resized_use() {
+    use mastik_core::container::Dimension;
+    let mut d = Doc::new();
+    let board = d.frame(None, 0.0, 0.0, 440.0, 200.0, "Board");
+    let row = d.frame(Some(board), 0.0, 0.0, 200.0, 40.0, "Row");
+    d.apply(vec![Operation::SetDisplay {
+        id: row,
+        display: Some(Display::Flex(Flex::default())),
+    }]);
+    let bar = d.rect(row, 0.0, 0.0, 40.0, 10.0, 0.0);
+    d.fill(bar, solid(60, 120, 220, 255));
+    let grow = d.rect(row, 0.0, 0.0, 20.0, 10.0, 0.0);
+    d.fill(grow, solid(220, 60, 60, 255));
+    let dot = d.rect(row, 0.0, 0.0, 30.0, 10.0, 0.0);
+    d.fill(dot, solid(40, 160, 90, 255));
+    d.apply(vec![
+        Operation::SetLayoutItem {
+            id: bar,
+            item: LayoutItem {
+                width: Dimension::Percent(25.0),
+                ..Default::default()
+            },
+        },
+        Operation::SetLayoutItem {
+            id: grow,
+            item: LayoutItem {
+                grow: 1.0,
+                ..Default::default()
+            },
+        },
+        Operation::SetLayoutItem {
+            id: dot,
+            item: LayoutItem {
+                align_self: Some(AlignItems::Center),
+                ..Default::default()
+            },
+        },
+        Operation::SetComponent {
+            id: row,
+            component: true,
+        },
+    ]);
+    let mut uses = Vec::new();
+    for (centre, size) in [
+        (Point::new(220.0, 100.0), Size::new(400.0, 80.0)),
+        (Point::new(100.0, 170.0), Size::new(100.0, 20.0)),
+    ] {
+        let (tx, used) =
+            mastik_core::build::place_instance(&d.doc, &mut d.ids, row, board, Some(centre))
+                .expect("an instance");
+        d.apply(tx.0);
+        let res = Resolved::rebuild(&d.doc);
+        let tx = mastik_core::edit::resize_to(&d.doc, &res, used, size);
+        let tx = mastik_core::build::keep_insets(&d.doc, &res, tx);
+        d.apply(tx.0);
+        uses.push(used);
+    }
+    let (doc, res) = d.done();
+    let drawn = |at: usize| -> Vec<(f64, f64)> {
+        doc.get(uses[at])
+            .unwrap()
+            .children()
+            .iter()
+            .map(|c| {
+                let b = res.world_bounds(*c).unwrap();
+                (b.width().round(), b.height().round())
+            })
+            .collect()
+    };
+    assert_eq!(
+        (drawn(0), drawn(1)),
+        (
+            vec![(100.0, 80.0), (270.0, 80.0), (30.0, 10.0)],
+            vec![(25.0, 20.0), (45.0, 20.0), (30.0, 10.0)]
+        ),
+        "the fixture: the uses reflowed on the canvas"
+    );
+    let export = html_of_components(&doc, &res, &[board]);
+    assert!(export.inlined.is_empty(), "{:?}", export.inlined);
+    holds_components("flowed-shape-use", &doc, &res);
+}
+
 /// A pinned group's turned bar, turned group and text, used at twice the
 /// icon's size: each takes its unturned box's share and turns about its
 /// centre, the text's type at its own size, as the canvas draws them, with

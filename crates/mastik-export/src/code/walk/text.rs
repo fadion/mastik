@@ -7,8 +7,9 @@ impl Walk<'_> {
     /// A text node: the face on the element, a `p` per paragraph, its runs as
     /// [`Self::run`] writes them, and the content already cased as the canvas
     /// cases it. `shared` is text a pinned group scales, whose box is a wrap
-    /// width whatever its sizing (`container::resized`).
-    pub(super) fn text(&mut self, el: &mut Element, node: &Node, shared: bool) {
+    /// width whatever its sizing (`container::resized`). `in_flow` text wraps
+    /// by its stored sizing, as the layout keeps each mode's meaning.
+    pub(super) fn text(&mut self, el: &mut Element, node: &Node, shared: bool, in_flow: bool) {
         let kind = self.res.used_kind_of(node);
         let NodeKind::Text {
             content,
@@ -126,7 +127,11 @@ impl Walk<'_> {
         }
         el.text_class = self.text_class(node, el);
         // On each paragraph, not here: the indentation between `p`s would be kept.
-        let white_space = if matches!(sizing, TextSizing::Auto) && !shared {
+        let wraps_by = match (in_flow, node.kind()) {
+            (true, NodeKind::Text { sizing, .. }) => sizing,
+            _ => sizing,
+        };
+        let white_space = if matches!(wraps_by, TextSizing::Auto) && !shared {
             "pre"
         } else {
             "pre-wrap"
