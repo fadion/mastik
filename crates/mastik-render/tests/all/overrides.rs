@@ -1584,6 +1584,23 @@ fn a_boolean_draws_its_result_and_never_its_operands() {
     );
 }
 
+/// A shadowed boolean's effect layer is sized from the outline the preview
+/// re-cuts, so an operand dragged past the committed box is drawn whole.
+/// flip: `effect_bounds` measuring a boolean from the cache → fails at "preview
+/// diverged from commit".
+#[test]
+fn a_dragged_operand_of_a_shadowed_boolean_draws_whole() {
+    let (mut doc, b, _, a2) = boolean_fixture(mastik_core::BoolOp::Union);
+    doc.apply(&Transaction(vec![Operation::SetEffects {
+        id: b,
+        effects: keyed_by_position([Effect::new(EffectKind::DropShadow(Shadow::default()))]),
+    }]))
+    .expect("a shadow");
+    let res = Resolved::rebuild(&doc);
+    let tx = build::move_by_world(&doc, &res, &[a2], Vec2::new(300.0, 0.0)).unwrap();
+    assert_preview_matches_commit(&doc, &tx, "an operand dragged out");
+}
+
 /// Play re-cuts a boolean whose operand a timeline moves or hides, as the
 /// canvas playhead does: the player, the exported page and a take draw it alike.
 /// flip: `from_play` returning without `reevaluate_booleans` → fails at "moved".

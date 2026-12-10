@@ -449,9 +449,18 @@ pub(super) fn effect_bounds(
     (drawn, spills): (Option<Rect>, bool),
 ) -> Option<Rect> {
     // Everything the node draws, a stroke's mitres and a text's descenders
-    // included; declines a `Boolean`, which falls back to the cache.
-    let own = || {
-        mastik_core::geometry::world_ink_of_parts(painted.kind, &painted.paint, world, painted.text)
+    // included. A boolean is measured from the outline it draws, the preview's
+    // re-cut one mid-drag, falling back to the cache only with none.
+    let own = || match (painted.kind, painted.path) {
+        (NodeKind::Boolean { .. }, Some(p)) => {
+            mastik_core::geometry::world_ink_of_path(p, &painted.paint, painted.kind, world)
+        }
+        _ => mastik_core::geometry::world_ink_of_parts(
+            painted.kind,
+            &painted.paint,
+            world,
+            painted.text,
+        ),
     };
     let base = match painted.kind {
         NodeKind::Group | NodeKind::Root => drawn.or_else(|| res.inner_ink(id))?,
