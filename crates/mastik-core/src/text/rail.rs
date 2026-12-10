@@ -14,6 +14,11 @@ const RAIL_ACCURACY: f64 = 0.01;
 /// and the underline would cut across a curved rail.
 const RAIL_STEP: f64 = 2.0;
 
+/// The most samples one warped segment takes. A letter spacing has no ceiling,
+/// so a band may be ~10²⁰ long, and `steps as usize` saturates to a loop that
+/// never ends; past this the samples are coarser than the rail can show.
+const MAX_SEGMENT_STEPS: f64 = 4096.0;
+
 /// How far inside the true swept ribbon [`bend`]'s box may fall, in document units.
 /// Small because the box feeds `resize_to_handle`'s solver, which turns box noise
 /// into artwork movement (`edit::tests::dragging_railed_text_scales_its_rail`).
@@ -295,8 +300,11 @@ impl PathWarp {
                         }
                         _ => unreachable!("MoveTo and ClosePath are handled above"),
                     };
-                    // By length rather than curvature (`RAIL_STEP`).
-                    let steps = (seg.arclen(RAIL_ACCURACY) / RAIL_STEP).ceil().max(1.0);
+                    // By length rather than curvature (`RAIL_STEP`), capped as
+                    // `bend` is: a huge letter spacing makes a band ~10²⁰ long.
+                    let steps = (seg.arclen(RAIL_ACCURACY) / RAIL_STEP)
+                        .ceil()
+                        .clamp(1.0, MAX_SEGMENT_STEPS);
                     for i in 1..=(steps as usize) {
                         emit(seg.eval(i as f64 / steps), &mut out, &mut open);
                     }
@@ -311,7 +319,9 @@ impl PathWarp {
 /// A straight run from `a` to `b`, resampled by length. The `ClosePath` half of
 /// [`PathWarp::warp`], which has no explicit segment to subdivide.
 fn resample(a: Point, b: Point, emit: &mut impl FnMut(Point)) {
-    let steps = ((b - a).hypot() / RAIL_STEP).ceil().max(1.0);
+    let steps = ((b - a).hypot() / RAIL_STEP)
+        .ceil()
+        .clamp(1.0, MAX_SEGMENT_STEPS);
     for i in 1..=(steps as usize) {
         emit(a.lerp(b, i as f64 / steps));
     }
@@ -486,6 +496,22 @@ mod rail_session_tests {
         p.move_to((0.0, 0.0));
         p.line_to((len, 0.0));
         p
+    }
+
+    /// A band ~10²⁰ long, as a huge letter spacing makes, warps in a bounded
+    /// number of samples instead of a loop that never ends.
+    /// flip: `warp` without `MAX_SEGMENT_STEPS` → the test does not return.
+    #[test]
+    fn a_band_of_any_length_warps_in_bounded_samples() {
+        let warp = PathWarp::of(&straight(100.0), false, 0.0, 0.0, TextAlign::Start, 10.0)
+            .expect("a rail");
+        let band = Rect::new(0.0, -1.0, 1e20, 1.0).to_path(0.1);
+        let out = warp.warp(&band);
+        assert!(
+            out.elements().len() <= 4 * 4096 + 16,
+            "{}",
+            out.elements().len()
+        );
     }
 
     /// The centre of the first quad a caret draws as.

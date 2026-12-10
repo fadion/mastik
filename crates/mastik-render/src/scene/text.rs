@@ -217,11 +217,17 @@ fn bars(band: Rect, spans: &[(f64, f64)]) -> BezPath {
     path
 }
 
+/// The most marks [`dash_spans`] lays along one band, as `wave` caps its steps.
+const MAX_DASHES: f64 = 4096.0;
+
 /// `on`-long marks separated by `off`-long gaps, filling `band` from its left
-/// edge. The final mark is clipped to the band rather than overhanging it.
+/// edge. The final mark is clipped to the band rather than overhanging it. Past
+/// [`MAX_DASHES`] marks the band is drawn solid: a thickness from a file or an
+/// agent may be any positive size, a mark that small reads as a tint anyway, and
+/// one rectangle a mark would otherwise allocate without bound.
 fn dash_spans(band: Rect, on: f64, off: f64) -> Vec<(f64, f64)> {
     let period = on + off;
-    if period <= 0.0 {
+    if period <= 0.0 || band.width() / period > MAX_DASHES {
         return vec![(band.x0, band.x1)];
     }
     let mut spans = Vec::new();
@@ -275,6 +281,17 @@ mod tests {
     use super::*;
 
     // --- decoration bands and skip-ink -------------------------------------
+
+    /// A dotted band far thinner than it is long is one solid bar, not a mark
+    /// per period: 1e-6 thick over 1,000 would be 5×10⁸ rectangles.
+    /// flip: `dash_spans` without its `MAX_DASHES` term → fails at "solid".
+    #[test]
+    fn a_hairline_dotted_band_is_drawn_solid_not_per_dot() {
+        let band = Rect::new(0.0, 0.0, 1000.0, 0.01);
+        assert_eq!(dash_spans(band, 0.01, 0.01), [(0.0, 1000.0)], "solid");
+        let ordinary = Rect::new(0.0, 0.0, 100.0, 2.0);
+        assert_eq!(dash_spans(ordinary, 2.0, 2.0).len(), 25, "control: dotted");
+    }
 
     /// A band 100 long and 2 thick, middle at y 11: dash period 10, wavelength 12.
     fn band(style: mastik_core::LineStyle, gaps: Vec<(f64, f64)>) -> mastik_core::DecorationInk {
