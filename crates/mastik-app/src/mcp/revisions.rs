@@ -242,14 +242,16 @@ pub(super) fn look_at(conn: &Connection, rev: u64) -> Option<(Option<u64>, u64)>
         .map(|s| (s.top, s.print))
 }
 
-/// Every layer's fingerprint: its snapshot entry, hashed with what a registry
-/// verb writes on it that the entry leaves out — its note, and on a page's
-/// root the page's settings (flows, play) — so `base_rev` sees them change.
+/// Every layer's fingerprint: its snapshot entry, hashed with its stored node
+/// and, on a page's root, the page's settings (flows, play), so `base_rev` sees
+/// every edit change it, the ones the entry leaves out included (a stroke's
+/// dashes, a hidden fill, a gradient's handles, an export setting, a note).
+/// The node goes in as its `Debug` form, which holds every field and no map.
 pub(crate) fn layers(
     snapshot: &mastik_export::Snapshot,
     doc: &mastik_core::Document,
 ) -> HashMap<String, Layer> {
-    use std::hash::{Hash as _, Hasher as _};
+    use std::hash::Hasher as _;
     let pages: HashMap<&str, &mastik_export::snapshot::PageSnapshot> =
         snapshot.pages.iter().map(|p| (p.id.as_str(), p)).collect();
     snapshot
@@ -261,8 +263,10 @@ pub(crate) fn layers(
             if let Some(p) = pages.get(n.id.as_str()) {
                 let _ = serde_json::to_writer(HashWriter(&mut h), p);
             }
-            let note = mastik_core::NodeId::from_wire(&n.id).and_then(|id| doc.get(id));
-            note.map(|n| n.note()).unwrap_or_default().hash(&mut h);
+            if let Some(node) = mastik_core::NodeId::from_wire(&n.id).and_then(|id| doc.get(id)) {
+                use std::io::Write as _;
+                let _ = write!(HashWriter(&mut h), "{node:?}");
+            }
             (
                 n.id.clone(),
                 Layer {
@@ -976,6 +980,48 @@ mod tests {
         let args = json!({ "page": page, "play": play, "base_rev": base });
         let late = call(&mut engine, &mut docs, 2, "set_page_play", args);
         assert!(late.is_error, "the page is refused");
+    }
+
+    /// An edit the snapshot entry does not show, a hidden fill recoloured, still
+    /// moves the layer's fingerprint, so a write off an older read is refused.
+    ///
+    /// flip: `layers` without the stored node → fails at "refused".
+    #[test]
+    fn an_edit_the_snapshot_leaves_out_refuses_a_stale_write() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        open(&mut engine, &mut docs, 2);
+        let layer = rect(&mut engine, &mut docs, 1, "Card");
+        let id = mastik_core::NodeId::from_wire(&layer).unwrap();
+        let read = call(
+            &mut engine,
+            &mut docs,
+            2,
+            "get_node",
+            json!({ "id": layer }),
+        );
+        let base = ok(&read)["rev"].clone();
+        let hidden = |r| mastik_core::Fill {
+            brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgb8(r, 0, 0)).into(),
+            visible: false,
+        };
+        let mut fills = docs.session.doc.get(id).unwrap().paint().fills.clone();
+        fills.push(mastik_core::Keyed {
+            id: docs.session.ids.mint_item(),
+            value: hidden(200),
+        });
+        docs.session
+            .try_commit(mastik_core::Transaction(vec![
+                mastik_core::Operation::SetFills { id, fills },
+            ]))
+            .unwrap();
+        let late = json!({ "node": layer, "name": "Mine", "base_rev": base });
+        let late = call(&mut engine, &mut docs, 2, "set_name", late);
+        assert!(late.is_error, "refused");
+        let Content::Text(why) = &late.content[0] else {
+            panic!("no text")
+        };
+        assert!(why.contains("changed since rev"), "{why}");
     }
 
     /// A stale `set_guides` is refused when the page's guides changed since its
