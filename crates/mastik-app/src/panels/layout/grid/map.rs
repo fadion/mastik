@@ -286,8 +286,9 @@ fn px_pair(list: &[Track], i: usize) -> Option<(f64, f64)> {
 const COUNT_MAX: usize = 100;
 
 /// `list` grown or cut to `n` tracks: a count repeat at the end gives up one
-/// repeat at a time, any other entry goes whole, and the tracks added copy the
-/// last size (`1fr` for an empty list).
+/// repeat at a time, and where a whole repeat is too many its last one is
+/// spelled out so its tracks go one by one from the end; any other entry goes
+/// whole, and the tracks added copy the last size (`1fr` for an empty list).
 fn resized(list: &[Track], n: usize) -> Vec<Track> {
     let mut l = list.to_vec();
     while track_count(&l) > n {
@@ -297,6 +298,22 @@ fn resized(list: &[Track], n: usize) -> Vec<Track> {
                 repeat: RepeatCount::Count(k),
                 tracks,
             }) if *k > 1 && count - tracks.len() >= n => *k -= 1,
+            Some(Track::Repeat {
+                repeat: RepeatCount::Count(k),
+                tracks,
+            }) if !tracks.is_empty() => {
+                let (k, sizes) = (*k, tracks.clone());
+                l.pop();
+                match k {
+                    0 | 1 => {}
+                    2 => l.extend(sizes.iter().copied().map(Track::Size)),
+                    _ => l.push(Track::Repeat {
+                        repeat: RepeatCount::Count(k - 1),
+                        tracks: sizes.clone(),
+                    }),
+                }
+                l.extend(sizes.into_iter().map(Track::Size));
+            }
             _ => {
                 l.pop();
             }
@@ -1088,8 +1105,11 @@ impl MastikApp {
             |l| tracks_css(l),
         );
         let fits = grids.iter().any(|g| repeats_to_fit(&get(g)));
-        let live = agree && !fits;
         let n = track_count(&list);
+        // Past the field's range a click in and out would clamp the count and
+        // cut the list, so a longer list is edited under As CSS.
+        let over = n > COUNT_MAX;
+        let live = agree && !fits && !over;
         let mut v = n as f64;
         let word = match (agree, fits) {
             (false, _) => Some(ui::MIXED_WORD),
@@ -1118,6 +1138,9 @@ impl MastikApp {
             (true, true) => resp.on_disabled_hover_text(
                 "This list repeats to fit — type any other tracks under As CSS",
             ),
+            (true, false) if over => resp.on_disabled_hover_text(format!(
+                "More than {COUNT_MAX} tracks — edit them under As CSS"
+            )),
             (true, false) => resp.on_hover_text(if rows {
                 "Row tracks — more copies the last, fewer drops them from the end"
             } else {
@@ -1993,6 +2016,26 @@ mod tests {
 
     fn tracks(css: &str) -> Vec<Track> {
         parse_tracks(css).unwrap()
+    }
+
+    /// Fewer tracks drop them from the end: a trailing repeat that cannot lose
+    /// a whole repeat spells its last one out, so the tracks before keep their
+    /// sizes.
+    /// flip: `resized` popping such a repeat whole → fails at "6".
+    #[test]
+    fn fewer_tracks_drop_from_the_end_of_a_repeat() {
+        let cut = |css: &str, n| resized(&tracks(css), n);
+        assert_eq!(
+            cut("100px repeat(3, 1fr 2fr)", 6),
+            tracks("100px repeat(2, 1fr 2fr) 1fr"),
+            "6"
+        );
+        assert_eq!(
+            cut("100px repeat(3, 1fr 2fr)", 5),
+            tracks("100px repeat(2, 1fr 2fr)")
+        );
+        assert_eq!(cut("repeat(2, 1fr 2fr)", 3), tracks("1fr 2fr 1fr"));
+        assert_eq!(cut("repeat(2, 1fr)", 1), tracks("repeat(1, 1fr)"));
     }
 
     /// An edge not moved keeps a fractional pair as it is, and a track dragged
