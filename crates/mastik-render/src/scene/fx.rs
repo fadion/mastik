@@ -438,26 +438,28 @@ pub(super) fn detail_effects(
 /// for a whole drag; `assert_preview_matches_commit` holds preview and commit to
 /// the same box. A container takes `drawn`, its children's world ink as the
 /// preview draws them ([`drawn_children_ink`]), when the preview touches it, and
-/// its cached inner ink otherwise.
+/// its cached inner ink otherwise. A frame that `spills` (clipping off) holds its
+/// own parts and its children's ink both.
 pub(super) fn effect_bounds(
     res: &Resolved,
     id: NodeId,
     painted: &Painted<'_>,
     world: Affine,
     effects: &[mastik_core::Keyed<mastik_core::Effect>],
-    drawn: Option<Rect>,
+    (drawn, spills): (Option<Rect>, bool),
 ) -> Option<Rect> {
+    // Everything the node draws, a stroke's mitres and a text's descenders
+    // included; declines a `Boolean`, which falls back to the cache.
+    let own = || {
+        mastik_core::geometry::world_ink_of_parts(painted.kind, &painted.paint, world, painted.text)
+    };
     let base = match painted.kind {
         NodeKind::Group | NodeKind::Root => drawn.or_else(|| res.inner_ink(id))?,
-        // Everything the node draws, a stroke's mitres and a text's descenders
-        // included; declines a `Boolean`, which falls back to the cache.
-        _ => mastik_core::geometry::world_ink_of_parts(
-            painted.kind,
-            &painted.paint,
-            world,
-            painted.text,
-        )
-        .or_else(|| res.inner_ink(id))?,
+        _ if spills => own()
+            .into_iter()
+            .chain(drawn.or_else(|| res.inner_ink(id)))
+            .reduce(|a, b| a.union(b))?,
+        _ => own().or_else(|| res.inner_ink(id))?,
     };
     let ink = mastik_core::effect::escaped(base, mastik_core::effect::stack_escape(effects), world);
     Some(world.inverse().transform_rect_bbox(ink))

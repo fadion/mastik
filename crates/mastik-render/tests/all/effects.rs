@@ -1263,3 +1263,74 @@ fn a_gradient_is_buffered_not_folded() {
     );
     assert!(worst <= 2, "a gradient: off by {worst}");
 }
+
+/// A frame with clipping off and a shadow draws a child lying wholly past its
+/// edge: the effect layer holds the children's ink, as the SVG's filter region
+/// does.
+///
+/// flip: `effect_bounds` answering a frame's own parts whatever its clip →
+/// fails at "the child past the edge".
+#[test]
+fn a_frame_that_does_not_clip_keeps_its_children_under_an_effect() {
+    let green = Color::from_rgb8(0x20, 0xc0, 0x40);
+    let mut ids = IdSource::new(1);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let (frame, child) = (ids.mint(), ids.mint());
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: frame,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(40.0, 40.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((10.0, 30.0))),
+            name: None,
+        },
+        Operation::SetClip {
+            id: frame,
+            clip: false,
+        },
+        Operation::SetEffects {
+            id: frame,
+            effects: keyed_by_position([red_shadow(2.0, 0.0)]),
+        },
+        Operation::CreateNode {
+            id: child,
+            parent: frame,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(20.0, 20.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((50.0, 10.0))),
+            name: None,
+        },
+        Operation::SetFills {
+            id: child,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(green).into(),
+                visible: true,
+            }]),
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let vp = Viewport {
+        view: Rect::new(0.0, 0.0, 100.0, 100.0),
+        pixel_size: (100, 100),
+    };
+    let (px, w, _) = VelloCpuRenderer::new().render_to_rgba(
+        &doc,
+        &res,
+        &vp,
+        &ImageStore::default(),
+        doc.first_page(),
+    );
+    let (r, g, b, _) = at(&px, w as usize, 70, 50);
+    assert_eq!((r, g, b), (0x20, 0xc0, 0x40), "the child past the edge");
+}

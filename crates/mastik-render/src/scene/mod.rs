@@ -1221,14 +1221,16 @@ fn paint_node_pass<P: ScenePainter>(
     // every pass reads its silhouette from the same buffer box.
     let effect_layer = (!bare && crate::effects::any_ink(effects))
         .then(|| {
-            // A container the preview moves (itself or an ancestor) or patches
-            // below is measured from its children as drawn now: its cached ink
+            // A group, or a frame that does not clip, the preview moves (itself
+            // or an ancestor) or patches below is measured from its children as
+            // drawn now: its cached ink
             // stays where the commit put it for the whole drag, and the layer
             // would cut it off there.
             // Measured over the view grown by the stack's escape, as the
             // children are culled below, so a child whose shadow reaches in
             // from outside still counts.
-            let drawn = (matches!(painted.kind, NodeKind::Group | NodeKind::Root)
+            let spills = matches!(painted.kind, NodeKind::Artboard { .. }) && !node.clip();
+            let drawn = ((spills || matches!(painted.kind, NodeKind::Group | NodeKind::Root))
                 && (ov.moved(id) || walk.grown(doc, ov, id)))
             .then(|| {
                 let e = mastik_core::effect::stack_escape(stack);
@@ -1241,7 +1243,7 @@ fn paint_node_pass<P: ScenePainter>(
                 drawn_children_ink((doc, res, ov), node, id, at, &grown, walk)
             })
             .flatten();
-            effect_bounds(res, id, &painted, world, stack, drawn)
+            effect_bounds(res, id, &painted, world, stack, (drawn, spills))
         })
         .flatten();
     // The layer's effects carry a child's ink past the child's own box, so the
