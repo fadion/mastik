@@ -2696,6 +2696,38 @@ mod tests {
         );
     }
 
+    /// A `<switch>` draws its first child whose conditions pass: Illustrator's
+    /// artwork after its private-data branch, and the first of several
+    /// languages, said as approximated.
+    /// flip: `node_ignoring` without its `switch` arm → fails at "the artwork".
+    #[test]
+    fn a_switch_draws_its_first_passing_branch() {
+        let (doc, out) = imported(
+            r##"<svg xmlns="http://www.w3.org/2000/svg">
+                  <switch>
+                    <foreignObject requiredExtensions="http://ns.adobe.com/AdobeIllustrator/10.0/" x="0" y="0" width="1" height="1"/>
+                    <g><rect width="30" height="20"/><rect width="5" height="5"/></g>
+                  </switch>
+                </svg>"##,
+        );
+        // The switch's group, the artwork's group and its two rects.
+        assert_eq!(shapes(&doc, &out).len(), 4, "the artwork");
+        assert!(out.approximated.is_empty(), "{:?}", out.approximated);
+
+        let (doc, out) = imported(
+            r##"<svg xmlns="http://www.w3.org/2000/svg">
+                  <switch>
+                    <rect systemLanguage="de" width="10" height="10"/>
+                    <rect systemLanguage="en" width="20" height="20"/>
+                  </switch>
+                </svg>"##,
+        );
+        let drawn = shapes(&doc, &out);
+        assert_eq!(drawn.len(), 2, "the switch's group and one branch");
+        assert_eq!(world_box(&doc, drawn[1]).width(), 10.0, "the first");
+        assert_eq!(out.approximated, vec!["switch (first branch only)"]);
+    }
+
     /// A container with a clip and a filter takes a wrapper: SVG filters before
     /// it clips, so the blur stays on the group inside the clipped wrapper.
     /// flip: `masked` hoisting a filtered container → fails at "the wrapper

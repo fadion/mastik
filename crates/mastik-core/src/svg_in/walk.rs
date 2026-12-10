@@ -241,6 +241,34 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 self.children(el, id, &style);
                 Some(id)
             }
+            // A group drawing its first child whose conditions pass, as a
+            // browser does: Illustrator puts its artwork after a
+            // `requiredExtensions` branch, which no viewer here supports. A
+            // `systemLanguage` passes, so the first language listed is drawn.
+            "switch" => {
+                let id = self.ids.mint();
+                self.push(Operation::CreateNode {
+                    id,
+                    parent,
+                    index,
+                    kind: NodeKind::Group,
+                    transform: Some(element_transform(el)),
+                    name: element_name(el),
+                });
+                self.chrome(el, id, style.current, None);
+                let branches: Vec<_> = el.children().filter(roxmltree::Node::is_element).collect();
+                let passes = |b: &roxmltree::Node<'_, '_>| {
+                    b.attribute("requiredExtensions")
+                        .is_none_or(|v| v.trim().is_empty())
+                };
+                if let Some(b) = branches.iter().find(|b| passes(b)) {
+                    if branches.iter().filter(|b| passes(b)).count() > 1 {
+                        self.approximate("switch (first branch only)");
+                    }
+                    self.node(*b, id, &style);
+                }
+                Some(id)
+            }
             // Definitions are read by lookup, never walked: `<symbol>` is drawn only
             // through a `<use>`. `clipPath` and `mask` are registered by id wherever they
             // sit; the unknown-element arm would report a used clip as skipped.
