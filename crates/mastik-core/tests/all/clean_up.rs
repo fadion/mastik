@@ -254,6 +254,45 @@ fn a_faded_group_is_not_ungrouped() {
     assert!(f.doc.contains(g));
 }
 
+/// A pattern's source is neither ungrouped as a one-layer group nor deleted as
+/// a hidden layer: a fill tiles it, hidden or not.
+/// flip: `group_kept` not asking `tiled` → fails at "a one-layer source".
+#[test]
+fn a_pattern_source_is_kept() {
+    let mut f = Fixture::new();
+    let frame = f.frame;
+    let a = f.painted(frame, &[(RED, true)]);
+    let (tx, g) = build::group(&f.doc, &Resolved::rebuild(&f.doc), &mut f.ids, &[a]).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let hidden = f.painted(frame, &[(BLUE, true)]);
+    let tiled = f.add(frame, rect());
+    let tile = |source| Fill {
+        brush: Brush::Pattern(mastik_core::pattern::PatternPaint::new(source)).into(),
+        visible: true,
+    };
+    f.commit(vec![
+        Operation::SetVisible {
+            id: hidden,
+            visible: false,
+        },
+        Operation::SetFills {
+            id: tiled,
+            fills: keyed_by_position([tile(g), tile(hidden)]),
+        },
+    ]);
+    let p = f.plan(&only(&[Rule::OneLayerGroups, Rule::HiddenLayers]));
+    assert_eq!(
+        kept(&p, Rule::OneLayerGroups, g),
+        Some(Kept::Pattern),
+        "a one-layer source"
+    );
+    assert_eq!(
+        kept(&p, Rule::HiddenLayers, hidden),
+        Some(Kept::Pattern),
+        "a hidden source"
+    );
+}
+
 /// Guides start off; on, the page's go, and locked guides are kept.
 #[test]
 fn guides_go_when_asked_and_stay_while_locked() {

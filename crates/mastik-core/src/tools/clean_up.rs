@@ -172,6 +172,9 @@ pub enum Kept {
     /// A layer a component property is bound to, or one holding it: an
     /// instance shows or fills it, and the binding cannot lose it.
     Property,
+    /// A pattern's source, or a layer holding one: a fill tiles it, hidden or
+    /// not, and draws nothing once it is gone.
+    Pattern,
 }
 
 impl Kept {
@@ -194,6 +197,7 @@ impl Kept {
             Kept::Layout => "Has a layout · kept".into(),
             Kept::Instance => "An instance shows it · kept".into(),
             Kept::Property => "Shown by a property · kept".into(),
+            Kept::Pattern => "Tiled as a pattern · kept".into(),
         }
     }
 }
@@ -275,6 +279,7 @@ pub fn plan(doc: &Document, res: &Resolved, scope: &Scope, rules: &Rules) -> Pla
         rules,
         plan: Plan::default(),
         targets: targeted(doc),
+        tiled: crate::pattern::users(doc).into_keys().collect(),
     };
     if rules.is_on(Rule::HiddenPaint) {
         run.hidden_paint();
@@ -304,6 +309,8 @@ struct Run<'a> {
     plan: Plan,
     /// The layers the prototype names ([`targeted`]), kept as its holders are.
     targets: HashSet<NodeId>,
+    /// Every pattern's source: a fill tiles it, hidden or not.
+    tiled: HashSet<NodeId>,
 }
 
 /// Every layer a reaction, a scroll trigger, a scroll effect or a flow start in
@@ -659,6 +666,8 @@ impl Run<'_> {
                 .any(|n| build::exported_in_bulk(&self.sim, *n))
             {
                 Some(Kept::Export)
+            } else if within.iter().any(|n| self.tiled.contains(n)) {
+                Some(Kept::Pattern)
             } else if self.state_paired(id) {
                 Some(Kept::State)
             } else {
@@ -782,6 +791,8 @@ impl Run<'_> {
             Some(Kept::Mask)
         } else if !n.exports().is_empty() {
             Some(Kept::Export)
+        } else if self.tiled.contains(&id) {
+            Some(Kept::Pattern)
         } else if n.in_prototype() || self.targets.contains(&id) {
             Some(Kept::Prototype)
         } else if self.sim.resolved_display(id).is_some() {
