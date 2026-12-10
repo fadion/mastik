@@ -2278,6 +2278,37 @@ fn a_railed_text_left_of_its_origin_scales_with_its_group() {
     assert!((left1 - want).abs() < 1.0, "the left edge: {left1} for {want}");
 }
 
+/// `resize_to` on a railed text edits the rail, whose box is what is drawn; a
+/// fixed sizing would be inert.
+/// flip: `resize_to` without its rail arm → fails at "the drawn width".
+#[test]
+fn resize_to_edits_a_railed_texts_rail() {
+    use crate::kurbo::BezPath;
+
+    let (mut doc, _, t) = artboard_with_text(TextSizing::Auto);
+    let mut rail = BezPath::new();
+    rail.move_to((0.0, 0.0));
+    rail.curve_to((40.0, -20.0), (110.0, 20.0), (150.0, 0.0));
+    doc.apply(&Transaction(vec![Operation::SetGeometry {
+        id: t,
+        geometry: GeometryPatch::TextPath(Some(rail)),
+    }]))
+    .expect("a railed text");
+    let res = Resolved::rebuild(&doc);
+    let b0 = crate::query::local_box(&doc, &res, t).expect("a box");
+    let want = Size::new(b0.width() * 2.0, b0.height());
+    let tx = resize_to(&doc, &res, t, want);
+    doc.apply(&tx).expect("the resize applies");
+    let res = Resolved::rebuild(&doc);
+    let b1 = crate::query::local_box(&doc, &res, t).expect("a box");
+    assert!(
+        (b1.width() - want.width).abs() < 1.0,
+        "the drawn width: {} for {}",
+        b1.width(),
+        want.width
+    );
+}
+
 /// A fixed box is not un-fixed by a side drag: an authored height stays authored.
 #[test]
 fn dragging_a_side_of_fixed_text_keeps_it_fixed() {

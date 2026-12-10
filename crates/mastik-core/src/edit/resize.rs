@@ -451,6 +451,10 @@ pub fn resize_to(doc: &Document, res: &Resolved, id: NodeId, want: Size) -> Tran
         return Transaction::default();
     };
     let geometry = match node.kind() {
+        // On a rail the box is inert: the drag's door edits the rail.
+        NodeKind::Text {
+            on_path: Some(_), ..
+        } => return resize_box_to(doc, res, id, want),
         NodeKind::Text { .. } => GeometryPatch::TextSizing(TextSizing::Fixed(want)),
         k if resizable_size(k).is_some() => GeometryPatch::Size(want),
         _ => return resize_box_to(doc, res, id, want),
