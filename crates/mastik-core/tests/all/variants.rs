@@ -2715,3 +2715,82 @@ fn a_copied_set_keeps_a_key_whose_layer_is_gone() {
     assert_eq!(keys.len(), 2);
     assert!(keys[0] == keys[1] && keys[0].1, "still shared: {keys:?}");
 }
+
+/// Hiding the image fill of a main's layer an Image property is bound to
+/// commits, the binding pruned, rather than being refused as a broken one.
+/// flip: `variant::settle`'s gate without its `SetFills` arm → fails at
+/// "commits".
+#[test]
+fn hiding_a_bound_image_fill_prunes_the_binding() {
+    let mut ids = IdSource::new(0x1A6E);
+    let mut doc = Document::new(ids.mint());
+    let page = doc.first_page();
+    let (card, photo) = (ids.mint(), ids.mint());
+    let picture = mastik_core::ImageId(format!("sha256:{:064x}", 7));
+    let image_fill = |visible| {
+        keyed_by_position([Fill {
+            brush: mastik_core::image::image_brush(picture.clone()).into(),
+            visible,
+        }])
+    };
+    doc.apply(&Transaction(vec![
+        Operation::AddImage {
+            id: picture.clone(),
+            entry: mastik_core::ImageEntry {
+                source: mastik_core::ImageSource::Embedded(vec![7].into()),
+                format: mastik_core::ImageFormat::Png,
+                width: 4,
+                height: 4,
+            },
+        },
+        Operation::CreateNode {
+            id: card,
+            parent: page,
+            index: 0,
+            kind: frame(100.0, 100.0),
+            transform: None,
+            name: Some("Card".into()),
+        },
+        Operation::CreateNode {
+            id: photo,
+            parent: card,
+            index: 0,
+            kind: rect(),
+            transform: None,
+            name: Some("Photo".into()),
+        },
+        Operation::SetFills {
+            id: photo,
+            fills: image_fill(true),
+        },
+        Operation::SetComponent {
+            id: card,
+            component: true,
+        },
+        Operation::SetProperties {
+            id: card,
+            props: vec![Keyed::new(
+                ids.mint_item(),
+                Property {
+                    name: "Photo".into(),
+                    kind: PropKind::Image,
+                    bound: vec![photo],
+                    filter: String::new(),
+                    preferred: Vec::new(),
+                },
+            )],
+        },
+    ]))
+    .expect("fixture: a main with an Image property");
+    let res = Resolved::rebuild(&doc);
+    let tx = Transaction(vec![Operation::SetFills {
+        id: photo,
+        fills: image_fill(false),
+    }]);
+    let tx = mastik_core::build::settle_edit(&doc, &res, &mut ids, tx).tx;
+    doc.apply(&tx).expect("commits");
+    assert!(
+        doc.get(card).unwrap().props()[0].bound.is_empty(),
+        "the binding pruned"
+    );
+}

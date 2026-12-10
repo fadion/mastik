@@ -62,6 +62,9 @@ pub fn settle(doc: &Document, tx: &Transaction, src: &mut IdSource) -> Vec<Opera
             Operation::SetName { id, .. } => {
                 doc.get(*id).is_some_and(|n| !n.variant.is_empty()) || in_shown_set(doc, *id)
             }
+            // An Image binding fits only a layer with a visible image fill, so
+            // an edit to its fills may leave the binding to prune.
+            Operation::SetFills { id, .. } => image_bound(doc, *id),
             _ => false,
         });
     let relevant = |n: &Node| n.set.is_some() || !n.variant.is_empty() || !n.props.is_empty();

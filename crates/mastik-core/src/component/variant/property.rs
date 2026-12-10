@@ -373,6 +373,17 @@ pub(super) fn in_shown_set(doc: &Document, id: NodeId) -> bool {
         .is_some_and(|s| s.set.is_some() && s.props.iter().any(|p| p.kind == PropKind::Nested))
 }
 
+/// Whether an Image property of a main or set at or above `id` is bound to it.
+pub(super) fn image_bound(doc: &Document, id: NodeId) -> bool {
+    doc.self_and_ancestors(id)
+        .filter_map(|a| doc.get(a))
+        .any(|n| {
+            n.props
+                .iter()
+                .any(|p| p.kind == PropKind::Image && p.bound.contains(&id))
+        })
+}
+
 /// The nested instance at `path` in each of `set`'s variants, where there is one.
 fn slots_at(doc: &Document, set: NodeId, path: &[(String, usize)]) -> Vec<NodeId> {
     variants(doc, set)
