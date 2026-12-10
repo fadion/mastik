@@ -900,9 +900,7 @@ impl MastikApp {
                 let key = super::super::binding::FieldKey::Radius { id };
                 if !app.bound_field_ui(ui, key, fw, &marks.radius) {
                     // Edits all four at once; shows the shared value, or the largest.
-                    let shared = uniform(corners);
-                    let mut r = shared.unwrap_or_else(|| largest(corners));
-                    let seed = r;
+                    let mut r = uniform(corners).unwrap_or_else(|| largest(corners));
                     let (rr, act) = ui::value_field_keyed(
                         ui,
                         egui::vec2(fw, ui::CONTROL_H),
@@ -920,19 +918,18 @@ impl MastikApp {
                     };
                     app.reset_marked(act.reset, &marks.radius);
                     app.motion_field_act(id, MotionProperty::Radius, act);
-                    // Seeded from one corner of a disagreeing set, it may not write
-                    // until moved, or a bare click would flatten the other corners.
-                    if shared.is_some() || r != seed {
-                        app.named_valve(
-                            "Corner radius",
-                            icon::CORNERS_OUT,
-                            &rr,
-                            Transaction(vec![Operation::SetGeometry {
-                                id,
-                                geometry: GeometryPatch::CornerRadius(r.max(0.0)),
-                            }]),
-                        );
-                    }
+                    // Seeded from one corner of a disagreeing set: the valve writes
+                    // nothing until the number is moved, so a bare click flattens
+                    // no corner.
+                    app.named_valve(
+                        "Corner radius",
+                        icon::CORNERS_OUT,
+                        &rr,
+                        Transaction(vec![Operation::SetGeometry {
+                            id,
+                            geometry: GeometryPatch::CornerRadius(r.max(0.0)),
+                        }]),
+                    );
                     app.field_doors(ui, key, &rr);
                 }
                 if ui::field_button(
