@@ -2193,6 +2193,51 @@ fn a_main_combined_into_a_set_keeps_its_instances() {
     assert_eq!(vault_children(&d), [set], "no second Icon beside the set");
 }
 
+/// **A variant the kit moves into a set the document lacks is moved, not
+/// deleted.** D placed *Small*, so it holds *Button*; the kit moves *Small*
+/// into a new set *Chip* and publishes. The update begins *Chip* as a shell and
+/// its sync moves D's *Small* in: the instance still on the same node, nothing
+/// removed.
+///
+/// Flip, run: `sync_kit` without the shell for a held variant's new set fails
+/// *"nothing removed"*, *Small* deleted from *Button*.
+#[test]
+fn a_variant_moved_into_an_unheld_set_keeps_its_instances() {
+    let mut k = kit();
+    let (mut d, mut ids) = consumer();
+    let inst = insert(&mut d, &mut ids, &k, k.small);
+    let main = d.get(inst).unwrap().link().unwrap();
+    let (root, small, chip) = (k.doc.first_page(), k.small, IdSource::new(0xAF).mint());
+    edit_and_publish(
+        &mut k,
+        vec![
+            create(chip, root, 3, frame(200.0, 100.0), "Chip"),
+            Operation::Reparent {
+                id: small,
+                new_parent: chip,
+                index: 0,
+            },
+            Operation::SetVariantSet {
+                id: chip,
+                set: Some(VariantSet {
+                    props: vec![VariantProp::new("Size", vec!["Small".into()])],
+                }),
+            },
+        ],
+    );
+    let (u, _) = accept(&mut d, &mut ids, &k);
+    assert!(u.removed.is_empty(), "nothing removed: {:?}", u.removed);
+    assert!(u.made_local.is_empty(), "nothing made local");
+    assert_eq!(d.get(inst).unwrap().link(), Some(main), "the same main");
+    let set = d.get(main).unwrap().parent().unwrap();
+    assert_eq!(
+        d.get(set).unwrap().origin().unwrap().node,
+        chip,
+        "inside Chip's copy"
+    );
+    assert_eq!(held_as(&d, small), [main], "one Small");
+}
+
 /// The vault nodes of `d` whose origin names kit L's node `x`.
 fn held_as(d: &Document, x: NodeId) -> Vec<NodeId> {
     d.node_ids()

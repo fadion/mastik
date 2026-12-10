@@ -398,6 +398,39 @@ fn sync_kit<'a>(
             }
         }
     }
+    // A held variant the kit moved into a set the document does not hold is
+    // moved the same way: the set is begun as a shell, or no sync would move
+    // the variant and its old set's sync would delete it.
+    if let Some(v) = b.scratch.vault() {
+        let nested: Vec<(NodeId, NodeId)> = b
+            .scratch
+            .subtree_ids(v)
+            .into_iter()
+            .filter(|n| !in_held.contains(n))
+            .filter_map(|n| {
+                let node = b.scratch.get(n)?;
+                let o = node.origin.as_ref().filter(|o| o.kit == kit)?;
+                (node.component && node.parent != Some(v)).then_some((n, o.node))
+            })
+            .collect();
+        for (n, x) in nested {
+            if src.get(x).is_none() || src.in_vault(x) {
+                continue;
+            }
+            let Some(s) = top_of(src, x).filter(|s| *s != x) else {
+                continue;
+            };
+            let now = top_of(&b.scratch, n)
+                .and_then(|t| b.scratch.get(t))
+                .and_then(|t| t.origin.as_ref())
+                .map(|o| o.node);
+            if now != Some(s) && b.here(s).is_none() {
+                let end = b.scratch.get(v).map_or(0, |n| n.children.len());
+                let shell = b.insert_shell(ids, v, end, s)?;
+                tops.push(shell);
+            }
+        }
+    }
     // Every top classified before any is synced: a main the kit removed is
     // made local **whole** — kept as a copy where used — so no sync may move a
     // layer out of it, as one that ran first would (§15 D1024: a layer the kit
