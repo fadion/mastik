@@ -2477,6 +2477,51 @@ fn a_switch_pairs_a_renamed_layer_by_its_key() {
     assert_eq!(f.fill(ibg), solid(77));
 }
 
+/// A layer's name path does not take a layer a later sibling's key pairs with:
+/// in the new variant the first text is gone and the second renamed to the
+/// first's name, and the instance's override of the second carries across.
+/// flip: `rewrite`'s name path not skipping a sibling's keyed layer → fails at
+/// "paired by key".
+#[test]
+fn a_name_path_leaves_a_later_siblings_keyed_layer() {
+    let mut f = fixture();
+    let title = f.ids.mint();
+    f.commit(vec![create(title, f.small, 2, text("Title"), "Title")]);
+    let tx = variant::add_value(&f.doc, f.s, 0, "Huge").unwrap();
+    f.commit(tx.0);
+    let res = Resolved::rebuild(&f.doc);
+    let (tx, huge) = variant::add_variant(&f.doc, &res, &mut f.ids, f.s, Some(f.small)).unwrap();
+    f.commit(tx.0);
+    let [_, hlabel, htitle] = f.kids(huge)[..] else {
+        panic!("three layers")
+    };
+    f.commit(vec![
+        Operation::DeleteNode { id: hlabel },
+        Operation::SetName {
+            id: htitle,
+            name: "Label".into(),
+        },
+    ]);
+    let ititle = f.kids(f.i)[2];
+    f.commit(vec![Operation::SetText {
+        id: ititle,
+        content: "Hello".into(),
+        spans: Default::default(),
+        para_spans: Default::default(),
+    }]);
+    let tx = variant::switch(&f.doc, f.i, huge, &mut f.ids).unwrap();
+    f.commit(tx.0);
+    assert_eq!(f.link(ititle), Some(htitle), "paired by key");
+    let NodeKind::Text { content, .. } = f.doc.get(ititle).unwrap().kind() else {
+        panic!("a text")
+    };
+    assert_eq!(content, "Hello");
+    assert!(
+        f.kids(f.i).iter().all(|k| f.link(*k).is_some()),
+        "no stray layer"
+    );
+}
+
 /// A set read by `get_tree` and inserted back keeps each variant layer's lineage
 /// key, remapped to the new set's layers, so a switch on an instance of the copy
 /// still pairs a renamed layer and keeps its override.
