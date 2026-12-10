@@ -144,8 +144,12 @@ fn painted_by(
     for f in fills.iter().filter(|f| f.visible) {
         let c = match &*doc.resolve_brush(id, &f.brush) {
             crate::Brush::Solid(c) => *c,
+            // At the ramp's own opacity, which every stop's alpha draws under.
             crate::Brush::Gradient(g) => match g.gradient.stops.first() {
-                Some(s) => s.color.to_alpha_color::<peniko::color::Srgb>(),
+                Some(s) => s
+                    .color
+                    .to_alpha_color::<peniko::color::Srgb>()
+                    .multiply_alpha(g.opacity.clamp(0.0, 1.0)),
                 None => continue,
             },
             _ => continue,

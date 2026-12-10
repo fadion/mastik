@@ -641,6 +641,47 @@ fn a_chart_reads_the_ground_under_it() {
     assert_eq!((g.colour, g.from), (Color::WHITE, GroundFrom::Own));
 }
 
+/// A gradient over a dark card is read at its ramp's opacity: white at 10%
+/// over near-black is still dark, so *Auto* draws dark chrome.
+/// flip: `painted_by` reading the first stop at full strength → fails at "dark".
+#[test]
+fn a_faint_gradient_over_a_dark_card_reads_dark() {
+    use mastik_core::chart::{dark_on, ground_of};
+    use mastik_core::peniko::{Color, Gradient};
+    let (mut doc, chart) = unsettled(480.0, 280.0);
+    let page = doc.first_page();
+    let card = IdSource::new(0xCA).mint();
+    let mut sheen = mastik_core::GradientBrush::from(
+        Gradient::new_linear((0.0, 0.0), (0.0, 400.0))
+            .with_stops([Color::WHITE, Color::TRANSPARENT]),
+    );
+    sheen.opacity = 0.1;
+    doc.apply(&Transaction(vec![
+        create(card, page, frame(600.0, 400.0)),
+        Operation::SetFills {
+            id: card,
+            fills: mastik_core::item::keyed_by_position([
+                mastik_core::Fill {
+                    brush: mastik_core::Brush::Solid(Color::from_rgb8(0x11, 0x11, 0x11)).into(),
+                    visible: true,
+                },
+                mastik_core::Fill {
+                    brush: mastik_core::Brush::Gradient(sheen).into(),
+                    visible: true,
+                },
+            ]),
+        },
+        Operation::Reparent {
+            id: chart,
+            new_parent: card,
+            index: 0,
+        },
+    ]))
+    .unwrap();
+    let g = ground_of(&doc, chart);
+    assert!(dark_on(g.colour), "dark: {:?}", g.colour);
+}
+
 /// Settle regenerates a chart when the ground under it changes, though its own
 /// description and size do not, and an *Auto* chart's chrome follows.
 /// flip: `stale` leaving the ground stamp out → fails at "stale on a new

@@ -111,11 +111,11 @@ impl Out<'_> {
     fn colour_of(&self, brush: &BrushSource) -> Option<peniko::Color> {
         match brush {
             BrushSource::Literal(crate::Brush::Solid(c)) => Some(*c),
-            BrushSource::Literal(crate::Brush::Gradient(g)) => g
-                .gradient
-                .stops
-                .first()
-                .map(|s| s.color.to_alpha_color::<peniko::color::Srgb>()),
+            BrushSource::Literal(crate::Brush::Gradient(g)) => g.gradient.stops.first().map(|s| {
+                s.color
+                    .to_alpha_color::<peniko::color::Srgb>()
+                    .multiply_alpha(g.opacity.clamp(0.0, 1.0))
+            }),
             BrushSource::Bound { var, alpha } => self
                 .vars
                 .iter()
