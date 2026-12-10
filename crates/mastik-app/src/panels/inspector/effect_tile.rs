@@ -2524,6 +2524,63 @@ mod tests {
         assert!(at(100, 118) < 250, "the hidden card's shadow");
     }
 
+    /// A click into a progressive blur's angle field over a hand-placed ramp and
+    /// `Enter` keeps its ends: turning the ramp frames it edge to edge.
+    /// flip: `ui::moved_by_hand` counting a focused field as moved → fails at
+    /// "ends kept".
+    #[test]
+    fn a_click_through_a_hand_placed_ramps_angle_keeps_its_ends() {
+        let ramp = mastik_core::effect::BlurRamp {
+            end: 0.0,
+            from: Point::new(0.5, 0.3),
+            to: Point::new(0.5, 0.6),
+            ease: Default::default(),
+        };
+        assert!(!ramp.is_framed(), "the fixture's ramp is placed by hand");
+        let mut pop = Pop::new(vec![EffectKind::LayerBlur {
+            radius: 8.0,
+            ramp: Some(ramp),
+        }]);
+        let depth = pop.app.session.history.undo_depth();
+        let out = pop.settle();
+        let mut angle = None;
+        for c in &out.shapes {
+            if let egui::Shape::Text(t) = &c.shape
+                && t.galley.text().trim_end_matches('°') == "90"
+            {
+                angle = Some(t.visual_bounding_rect().center());
+            }
+        }
+        let at = angle.expect("the angle field reads 90");
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        pop.frame(vec![egui::Event::PointerMoved(at), button(true)], false);
+        pop.frame(vec![button(false)], false);
+        pop.frame(Vec::new(), false);
+        let focused = pop.ctx.memory(|m| m.focused()).is_some();
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        pop.frame(vec![enter], false);
+        pop.settle();
+        match pop.committed() {
+            EffectKind::LayerBlur { ramp: Some(r), .. } => {
+                assert_eq!((r.from, r.to), (ramp.from, ramp.to), "ends kept");
+            }
+            k => panic!("the fixture's blur, not {k:?}"),
+        }
+        assert_eq!(pop.app.session.history.undo_depth(), depth, "and no step");
+        assert!(focused, "the fixture: the click reached the field");
+    }
+
     #[test]
     #[ignore = "a timing probe, run by hand in release"]
     fn probe_render_cost() {
