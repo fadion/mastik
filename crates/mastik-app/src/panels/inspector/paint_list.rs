@@ -189,7 +189,7 @@ impl MastikApp {
                     let shown = app
                         .session
                         .doc
-                        .resolve_brush(anchor, &fills[index].brush)
+                        .resolve_brush(scope.drawn_at(app), &fills[index].brush)
                         .into_owned();
                     let (out, rect) = carried_unit(ui, carrying == Some(index), salt, |ui| {
                         app.paint_row(

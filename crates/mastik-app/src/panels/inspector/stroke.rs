@@ -85,7 +85,11 @@ impl MastikApp {
                 let mut slots = paint::Slots::default();
                 for (pos, &index) in order.iter().enumerate() {
                     let s = &strokes[index];
-                    let shown = app.session.doc.resolve_brush(anchor, &s.brush).into_owned();
+                    let shown = app
+                        .session
+                        .doc
+                        .resolve_brush(scope.drawn_at(app), &s.brush)
+                        .into_owned();
                     let salt = ("stroke-row", index);
                     let last = pos + 1 == order.len();
                     let ((out, changed), rect) =

@@ -606,6 +606,21 @@ impl PaintScope {
             PaintScope::Selection => app.session.page,
         }
     }
+    /// Where a bound paint in the scope resolves: the node, or over a selection
+    /// its first layer, as the paint door does, so the swatch shows the mode in
+    /// force where the paints sit rather than the page's.
+    fn drawn_at(self, app: &MastikApp) -> NodeId {
+        match self {
+            PaintScope::Node(id) => id,
+            PaintScope::Selection => app
+                .session
+                .selection
+                .ids()
+                .first()
+                .copied()
+                .unwrap_or(app.session.page),
+        }
+    }
     /// The one node the scope is, or `None` for a selection.
     fn node(self) -> Option<NodeId> {
         match self {
@@ -5744,6 +5759,102 @@ mod several_layer_binding_tests {
             },
         );
         out
+    }
+
+    /// A selection's shared paint rows show a bound colour as the layers draw
+    /// it, in their frame's mode, not the page's.
+    /// flip: `PaintScope::drawn_at` answering the page over a selection →
+    /// fails at "the Dark frame's colour".
+    #[test]
+    fn a_shared_bound_row_shows_the_layers_mode() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = mastik_core::IdSource::new(0xE9);
+        let root = ids.mint();
+        let mut doc = mastik_core::Document::new(root);
+        let (light, dark, bg) = (ids.mint_mode(), ids.mint_mode(), ids.mint_var());
+        let [frame, a, b] = [(); 3].map(|_| ids.mint());
+        let black = mastik_core::peniko::Color::BLACK;
+        let mode = |id, name: &str, index| Operation::AddMode {
+            collection: mastik_core::variable::CollectionId::FIRST,
+            mode: Mode {
+                id,
+                name: name.into(),
+            },
+            index,
+            cells: vec![],
+        };
+        let bound = mastik_core::BrushSource::Bound {
+            var: bg,
+            alpha: 1.0,
+        };
+        let mut ops = vec![
+            mode(light, "Light", 0),
+            mode(dark, "Dark", 1),
+            Operation::AddVariable {
+                var: Variable {
+                    id: bg,
+                    name: "bg".into(),
+                    kind: VarKind::Color,
+                    cells: [
+                        (light, Cell::Color(mastik_core::peniko::Color::WHITE)),
+                        (dark, Cell::Color(black)),
+                    ]
+                    .into(),
+                    scope: None,
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+            Operation::CreateNode {
+                id: frame,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: Size::new(50.0, 50.0),
+                    corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetModes {
+                id: frame,
+                modes: vec![dark],
+            },
+        ];
+        for id in [a, b] {
+            ops.push(Operation::CreateNode {
+                id,
+                parent: frame,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(10.0, 10.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            });
+            ops.push(Operation::SetFills {
+                id,
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
+                    brush: bound.clone(),
+                    visible: true,
+                }]),
+            });
+        }
+        doc.apply(&Transaction(ops)).unwrap();
+        app.session.adopt_document(doc, None);
+        app.session.selection.set(vec![a, b]);
+        let at = PaintScope::Selection.drawn_at(&app);
+        assert_eq!(
+            app.session.doc.resolve_brush(at, &bound).into_owned(),
+            mastik_core::Brush::Solid(black),
+            "the Dark frame's colour"
+        );
     }
 
     /// A `%` change on a shared row of layers bound to one colour keeps every binding, a layer in
