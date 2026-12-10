@@ -1538,6 +1538,15 @@ impl MastikApp {
                 // and on read, but nothing clamps it on load, so the value is not
                 // 0..1 by construction.
                 let a = (pct / 100.0).clamp(0.0, 1.0);
+                // Over a Mixed row `current` is a stand-in, so the opacity goes into
+                // each paint and its colour stays, as the hex field's colour does.
+                if let PaintSlot::SelectionAll(target) = slot {
+                    let tx = self.edit_paints_all(target, move |b| paint::with_alpha(b, a));
+                    self.name_slot_step(node, slot);
+                    self.edit_valve(&r, tx);
+                    self.session.forget_step_name();
+                    return;
+                }
                 let mut s = stops.clone();
                 s[index].1 = current.with_alpha(a);
                 self.valve_slot(&r, node, slot, paint::with_stops(brush, s));
@@ -3075,6 +3084,27 @@ mod mixed_hex_tests {
             "control: B goes green at 40%"
         );
         assert_eq!(rgba8(&app, a), [255, 0, 0, 255], "control: A is untouched");
+    }
+
+    /// **An opacity typed over a Mixed row leaves each layer its own colour**, the
+    /// mirror of the hex field: the stand-in's colour must not go out with it.
+    /// flip: `hex_row`'s `%` sending a `SelectionAll` slot through `valve_slot` →
+    /// fails at "A keeps its red".
+    #[test]
+    fn a_mixed_rows_opacity_field_leaves_each_layer_its_own_colour() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
+        app.session.selection.set(vec![a, b]);
+        app.doc_now.picker = Some(Picker::new(
+            a,
+            PaintSlot::SelectionAll(PaintTarget::Fill),
+            egui::pos2(400.0, 300.0),
+        ));
+        let pct = field_at(&ctx, &mut app, "100", 0);
+        type_at(&ctx, &mut app, pct, "50");
+        assert_eq!(rgba8(&app, a), [255, 0, 0, 128], "A keeps its red");
+        assert_eq!(rgba8(&app, b), [0, 0, 255, 128], "B keeps its blue");
+        assert_eq!(app.session.history.undo_depth(), 1, "as one step");
     }
 
     /// A typed `RRGGBBAA` is one opacity for every layer of a Mixed row, and the
