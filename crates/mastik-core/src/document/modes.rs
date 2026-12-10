@@ -9,6 +9,19 @@ use kurbo::RoundedRectRadii;
 use peniko::Color;
 use rustc_hash::FxHashMap;
 
+/// The query widths one mode walk has measured, by table and frame. A walk
+/// reads one document and borrows its tables throughout, so an address names a
+/// table for the walk's whole life; the memo never outlives the call that made
+/// it, so a preview table's widths never answer for the committed one.
+#[derive(Default)]
+struct WidthMemo(FxHashMap<(usize, NodeId), Option<f64>>);
+
+impl WidthMemo {
+    fn key(t: &crate::variable::Variables, id: NodeId) -> (usize, NodeId) {
+        (std::ptr::from_ref(t) as usize, id)
+    }
+}
+
 impl Document {
     /// The mode of collection `c` in force at `id` (§5.3f): the one the nearest
     /// frame at or above it sets, else its page's, else the collection's
@@ -95,6 +108,20 @@ impl Document {
         id: NodeId,
         skip_self: bool,
     ) -> Vec<(crate::variable::ModeId, NodeId)> {
+        self.sourced_modes_with(t, id, skip_self, &mut WidthMemo::default())
+    }
+
+    /// [`Self::sourced_modes_in`] sharing `memo` with every query width it asks
+    /// for. Before the first settle a query width reads the frame's bound
+    /// padding through this same walk, so without the memo the cost grows by a
+    /// factor of the bound slots with each nested querying frame.
+    fn sourced_modes_with(
+        &self,
+        t: &crate::variable::Variables,
+        id: NodeId,
+        skip_self: bool,
+        memo: &mut WidthMemo,
+    ) -> Vec<(crate::variable::ModeId, NodeId)> {
         let mut out: Vec<(crate::variable::ModeId, NodeId)> = Vec::new();
         let mut push = |m: crate::variable::ModeId, from: NodeId| {
             if !out
@@ -130,7 +157,10 @@ impl Document {
                     .iter()
                     .partition(|q| q.keys().any(|m| t.kit_mode_of(*m).is_some()));
                 for q in kits.into_iter().chain(ours) {
-                    if let Some(m) = self.query_pick_in(t, n.id, q) {
+                    let pick = self
+                        .query_width_with(t, n.id, memo)
+                        .and_then(|w| crate::variable::query_mode(t, q, w));
+                    if let Some(m) = pick {
                         push(m, n.id);
                     }
                 }
@@ -256,37 +286,95 @@ impl Document {
     /// padding on every read would resolve bound padding through `modes_at`
     /// inside `modes_at`, exponential in nested querying frames.
     pub fn query_width_in(&self, t: &crate::variable::Variables, id: NodeId) -> Option<f64> {
-        let outer = match t.previewed_width {
-            Some((frame, w)) if frame == id => w,
-            _ => match self.laid_widths.0.get(&id) {
-                Some(content) => return Some(*content),
-                None => self.own_query_width(t, id)?,
-            },
-        };
-        Some((outer - self.side_padding(id)).max(0.0))
+        self.query_width_with(t, id, &mut WidthMemo::default())
+    }
+
+    /// [`Self::query_width_in`], each frame's answer kept in `memo` for the
+    /// rest of one walk.
+    fn query_width_with(
+        &self,
+        t: &crate::variable::Variables,
+        id: NodeId,
+        memo: &mut WidthMemo,
+    ) -> Option<f64> {
+        let key = WidthMemo::key(t, id);
+        if let Some(w) = memo.0.get(&key) {
+            return *w;
+        }
+        let w = (|| {
+            let outer = match t.previewed_width {
+                Some((frame, w)) if frame == id => w,
+                _ => match self.laid_widths.0.get(&id) {
+                    Some(content) => return Some(*content),
+                    None => self.own_query_width(t, id, memo)?,
+                },
+            };
+            Some((outer - self.side_padding_with(id, memo)).max(0.0))
+        })();
+        memo.0.insert(key, w);
+        w
     }
 
     /// Frame `id`'s left and right padding, as laid out.
     fn side_padding(&self, id: NodeId) -> f64 {
-        let [_, right, _, left] = self
-            .resolved_display(id)
-            .map(|d| d.padding())
-            .unwrap_or_default();
+        self.side_padding_with(id, &mut WidthMemo::default())
+    }
+
+    /// [`Self::side_padding`], its bound slots read in the modes at `id` walked
+    /// once with `memo`, not once per slot.
+    fn side_padding_with(&self, id: NodeId, memo: &mut WidthMemo) -> f64 {
+        let Some(n) = self.nodes.get(&id) else {
+            return 0.0;
+        };
+        let Some(d) = n.display.as_ref() else {
+            return 0.0;
+        };
+        let mut padding = d.padding();
+        if n.spacing_vars[2..].iter().any(Option::is_some) {
+            let t = &self.variables;
+            let modes: Vec<_> = self
+                .sourced_modes_with(t, id, false, memo)
+                .into_iter()
+                .map(|(m, _)| m)
+                .collect();
+            for (k, var) in n.spacing_vars[2..].iter().enumerate() {
+                if let Some(v) = var {
+                    padding[k] = match t.resolve_at(*v, &modes) {
+                        Some(crate::variable::Value::Number(x)) => {
+                            x.clamp(0.0, crate::limits::GEOMETRY_LIMIT)
+                        }
+                        _ => 0.0,
+                    };
+                }
+            }
+        }
+        let [_, right, _, left] = padding;
         right.max(0.0) + left.max(0.0)
     }
 
     /// The border width [`Self::query_width_in`] measures, with no layout to ask.
-    fn own_query_width(&self, t: &crate::variable::Variables, id: NodeId) -> Option<f64> {
+    fn own_query_width(
+        &self,
+        t: &crate::variable::Variables,
+        id: NodeId,
+        memo: &mut WidthMemo,
+    ) -> Option<f64> {
         let n = self.nodes.get(&id)?;
         let NodeKind::Artboard { size, .. } = &n.kind else {
             return None;
         };
         if n.item.width_from_content() {
-            return Some(self.side_padding(id));
+            return Some(self.side_padding_with(id, memo));
         }
         match n.size_vars[0] {
             Some(v) => {
-                let around = n.parent.map(|p| self.modes_at_in(t, p)).unwrap_or_default();
+                let around: Vec<_> = n
+                    .parent
+                    .map(|p| self.sourced_modes_with(t, p, false, memo))
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(m, _)| m)
+                    .collect();
                 let set: Vec<_> = n.modes.iter().copied().chain(around).collect();
                 match t.resolve_at(v, &set) {
                     Some(crate::variable::Value::Number(w)) => Some(w),

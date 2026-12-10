@@ -755,6 +755,72 @@ fn a_nested_query_settles_after_the_one_around_it() {
     assert_eq!(f.inside(inner), Some(f.wide), "and then picks Wide itself");
 }
 
+/// Mode resolution before the first settle is polynomial in nested querying
+/// frames: 18 frames, each querying Density with all six spacing slots bound,
+/// around a bound rect, load, resolve and settle in well under a second. Flip:
+/// `query_width_with` skipping its memo → ~36 s in debug, fails at the clock.
+#[test]
+fn nested_querying_frames_with_bound_padding_resolve_in_polynomial_time() {
+    let mut f = fixture();
+    let page = f.page;
+    let pad = f.doc.get(f.rect).unwrap().corner_vars()[0].expect("rect reads pad");
+    let mut parent = page;
+    let mut frames = Vec::new();
+    for _ in 0..18 {
+        let id = f.ids.mint();
+        f.commit(vec![
+            frame(id, parent, 900.0),
+            Operation::SetDisplay {
+                id,
+                display: Some(Display::Flex(Flex::default())),
+            },
+            Operation::SetSpacingVars {
+                id,
+                vars: [Some(pad); 6],
+            },
+        ]);
+        let ops = variable::query_ops(&f.doc, id, ModeOwner::Collection(f.density), true)
+            .expect("a plain frame picks by width");
+        f.commit(ops);
+        frames.push(id);
+        parent = id;
+    }
+    let rect = f.ids.mint();
+    f.commit(vec![
+        Operation::CreateNode {
+            id: rect,
+            parent,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(40.0, 20.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        },
+        Operation::SetCornerVars {
+            id: rect,
+            vars: [Some(pad); 4],
+        },
+    ]);
+    assert_eq!(
+        f.doc.get(frames[17]).unwrap().queries().len(),
+        1,
+        "the fixture: the innermost frame queries"
+    );
+    let start = std::time::Instant::now();
+    let bytes = io::save(&f.doc).expect("saves");
+    let mut doc = io::load(&bytes).expect("loads");
+    let _ = Resolved::settled(&mut doc);
+    assert!(doc.mode_at(rect, f.density).is_some());
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(5),
+        "took {:?}",
+        start.elapsed()
+    );
+}
+
 /// A frame querying both Density and a kit's Density mapped onto it: the kit's
 /// own pick answers for the kit, whatever the queries' order. At 700 the
 /// document query picks Wide, which maps to the kit's Wide; the kit query, Wide
