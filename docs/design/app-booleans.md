@@ -118,6 +118,9 @@ Mask card, and how a failed boolean draws. Part of §9.4.
 - **SVG** writes the derived outline only, never the operands.
 - **Release is `build::ungroup`**: the splice a group needs, folding the used transform into each child.
   Operands' own paint comes back into view; `Ctrl+Shift+G` and the identity row's Ungroup reach it.
+  A hidden container's children stay hidden, and one holding a mask is refused (`MaskWouldSpill`)
+  where the spliced mask would clip layers it never masked: any above the container, or all of them
+  when a mask of the parent's governs the container.
 
 ## Flatten, Outline shape, Outline stroke, Convert to path
 

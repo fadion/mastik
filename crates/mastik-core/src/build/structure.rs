@@ -2158,6 +2158,10 @@ fn carried_paint(from: &Node, to: NodeId) -> Vec<Operation> {
 /// A boolean releases through here too; its own fill and stroke vanish and each
 /// operand's own paint comes back.
 ///
+/// A hidden container's children are hidden. One holding a mask is refused
+/// ([`OpError::MaskWouldSpill`]) where the mask would reach layers it never
+/// masked: any above the container, or all of them under a mask of the parent's.
+///
 /// Folded from where things are drawn: the container's used transform into each
 /// child's, and each child's used size written as its own ([`baked`]). For a
 /// layout group neither stored number is a place.
@@ -2176,9 +2180,29 @@ pub fn ungroup(doc: &Document, res: &Resolved, id: NodeId) -> Result<Transaction
         .iter()
         .position(|c| *c == id)
         .ok_or(OpError::MalformedSubtree)?;
+    // A mask masks the siblings above it, so one spliced into the parent would
+    // reach layers the group kept it from; a boolean parent masks nothing.
+    let spills = !matches!(
+        doc.get(parent).map(Node::kind),
+        Some(NodeKind::Boolean { .. })
+    ) && children
+        .iter()
+        .any(|c| doc.get(*c).is_some_and(Node::mask))
+        && (doc.get(parent).is_some_and(|p| p.children().len() > at + 1)
+            || doc.governing_mask(id).is_some());
+    if spills {
+        return Err(OpError::MaskWouldSpill);
+    }
 
     let mut ops = Vec::with_capacity(children.len() * 2 + 1);
     for (i, child) in children.iter().enumerate() {
+        // A hidden group's children stay hidden.
+        if !node.visible() {
+            ops.push(Operation::SetVisible {
+                id: *child,
+                visible: false,
+            });
+        }
         let child_local = res
             .used_local(doc, *child)
             .ok_or(OpError::NoSuchNode(*child))?;

@@ -1046,6 +1046,43 @@ fn ungroup_rejects_non_groups() {
     ));
 }
 
+/// A mask group with a layer above it is not ungrouped, since its mask would
+/// clip that layer; at the top of its parent it is. A hidden group's children
+/// stay hidden.
+/// flip: `ungroup` without its spill check → fails at "the layer above".
+#[test]
+fn ungroup_keeps_a_mask_from_spilling_and_a_hidden_group_hidden() {
+    let mut f = Fixture::new();
+    let photo = f.add(f.artboard, rect(40.0, 40.0), (0.0, 0.0));
+    let circle = f.add(f.artboard, rect(20.0, 20.0), (10.0, 10.0));
+    let (tx, g) = build::mask(&f.doc, &f.resolved(), &mut f.ids, &[photo, circle], Some(circle))
+        .unwrap();
+    f.commit(tx);
+    let above = f.add(f.artboard, rect(10.0, 10.0), (100.0, 100.0));
+    assert!(
+        matches!(
+            build::ungroup(&f.doc, &f.resolved(), g),
+            Err(OpError::MaskWouldSpill)
+        ),
+        "the layer above"
+    );
+    f.commit(Transaction(vec![Operation::DeleteNode { id: above }]));
+    let tx = build::ungroup(&f.doc, &f.resolved(), g).expect("nothing above");
+    f.commit(tx);
+    assert_eq!(f.doc.governing_mask(photo), Some(circle));
+
+    let a = f.add(f.artboard, rect(10.0, 10.0), (0.0, 0.0));
+    let (tx, g) = build::group(&f.doc, &f.resolved(), &mut f.ids, &[a]).unwrap();
+    f.commit(tx);
+    f.commit(Transaction(vec![Operation::SetVisible {
+        id: g,
+        visible: false,
+    }]));
+    let tx = build::ungroup(&f.doc, &f.resolved(), g).unwrap();
+    f.commit(tx);
+    assert!(!f.doc.get(a).unwrap().visible(), "a hidden group's child");
+}
+
 /// **Two containers dissolved in one transaction land their children in the
 /// right order, and in the same order whichever way round they are named**
 /// (§15 D521).
