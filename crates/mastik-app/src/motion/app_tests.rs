@@ -1730,6 +1730,69 @@ fn an_instance_gets_the_motion_card() {
     assert!(shown.iter().any(|t| t == "Delay"), "{shown:?}");
 }
 
+/// In private mode the instance's *Motion* card names its main as the rest of
+/// the inspector does, by kind and place: neither its head nor its timeline
+/// row draws the real name.
+///
+/// flip: `played_by` naming each main by `n.name()` → fails at "masked".
+#[test]
+fn the_motion_card_masks_the_main_in_private_mode() {
+    let mut f = fixture();
+    let page = f.app.session.doc.pages()[0].id;
+    let main = f.screen;
+    assert!(f.app.session.commit(Transaction(vec![
+        Operation::SetComponent {
+            id: main,
+            component: true,
+        },
+        Operation::SetName {
+            id: main,
+            name: "Checkout button".into(),
+        },
+    ])));
+    let (tx, instance) = mastik_core::build::place_instance(
+        &f.app.session.doc,
+        &mut f.app.session.ids,
+        main,
+        page,
+        None,
+    )
+    .unwrap();
+    assert!(f.app.session.commit(tx));
+    f.app.session.selection.set_one(instance);
+    f.app.set_motion_mode(true);
+    let card = |f: &mut F| {
+        fn walk(s: &egui::Shape, out: &mut Vec<String>) {
+            match s {
+                egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        let out = f
+            .ctx
+            .run_ui(Default::default(), |ui| f.app.inspector_ui(ui));
+        let mut v = Vec::new();
+        out.shapes.iter().for_each(|s| walk(&s.shape, &mut v));
+        v
+    };
+    let named = |texts: &[String]| texts.iter().any(|t| t.contains("Checkout button"));
+    let open = card(&mut f);
+    assert!(
+        open.iter().any(|t| t == "TIMELINES") && named(&open),
+        "the fixture: the card names the main outside private mode: {open:?}"
+    );
+    crate::private::set(true);
+    let masked = card(&mut f);
+    let word = crate::private::layer(&f.app.session.doc, main).into_owned();
+    crate::private::set(false);
+    assert!(!named(&masked), "masked: {masked:?}");
+    assert!(
+        masked.iter().filter(|t| t.contains(&word)).count() >= 2,
+        "the head and the row name it {word:?}: {masked:?}"
+    );
+}
+
 /// A scrub of the instance Motion card's *Delay* lands on release: the clock
 /// takes the scrubbed delay.
 ///

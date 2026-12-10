@@ -42,6 +42,7 @@ const ENDS_WORDS: [&str; 4] = ["Design", "First key", "Last key", "Both"];
 /// One timeline the instance may play: a variant main, or the plain main.
 pub(crate) struct Played {
     pub main: NodeId,
+    /// The main's name as drawn, masked in private mode (`private::layer`).
     pub name: String,
     /// How a variant is reached: *shown*, *hover*, *focus*, *press*, *change
     /// state*, or *not reached*.
@@ -70,11 +71,9 @@ impl MastikApp {
         let mut next: Option<(InstanceClock, &'static str)> = None;
         let reset = self.panel(ui, super::Card::Motion, Some(action), |app, ui| {
             let w = ui.available_width();
-            let set_name = mastik_core::variant::set_of(&app.session.doc, shown)
-                .and_then(|s| app.session.doc.get(s))
-                .or_else(|| app.session.doc.get(shown))
-                .map(|n| n.name().to_string())
-                .unwrap_or_default();
+            let doc = &app.session.doc;
+            let set = mastik_core::variant::set_of(doc, shown).filter(|s| doc.get(*s).is_some());
+            let set_name = crate::private::layer(doc, set.unwrap_or(shown)).into_owned();
             let head = match played.len() {
                 1 => set_name,
                 n => format!("{set_name} · {n} variants"),
@@ -92,12 +91,7 @@ impl MastikApp {
             }
             // A timeline driven by the scroll has no clock: the fields stay,
             // dimmed, under the reason.
-            let main_name = app
-                .session
-                .doc
-                .get(shown)
-                .map(|n| n.name().to_string())
-                .unwrap_or_default();
+            let main_name = crate::private::layer(&app.session.doc, shown).into_owned();
             let no_clock = match timeline.drive {
                 Drive::Time => None,
                 Drive::Scroll { .. } => Some(format!(
@@ -365,7 +359,7 @@ pub(crate) fn played_by(doc: &mastik_core::Document, shown: NodeId) -> Vec<Playe
                 .any(|(id, _)| doc.get(*id).is_some_and(|x| !x.tracks().is_empty()));
             Some(Played {
                 main,
-                name: n.name().to_string(),
+                name: crate::private::layer(doc, n.id()).into_owned(),
                 how: reached_by(doc, main, set.is_none() || default == Some(main)),
                 length_ms: keyed.then(|| keying::timeline_of(doc, main).length_ms),
             })
