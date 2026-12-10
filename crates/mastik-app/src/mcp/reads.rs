@@ -275,9 +275,9 @@ pub(super) fn export_work(tool: &str, s: &EditorSession) -> Option<Result<Export
     let stem = crate::export::prototype::stem_of(s.path.as_deref());
     match tool {
         "export_prototype" => Some(prototype_held(s).map(|()| {
-            let doc = s.doc.clone();
+            let (doc, fonts) = (s.doc.clone(), s.resolved.text_fonts());
             Box::new(move || {
-                let html = crate::export::prototype::html(&doc, PLAYER)?;
+                let html = crate::export::prototype::html(&doc, &fonts, PLAYER)?;
                 let settings = doc.play_export();
                 let name = crate::export::prototype::html_name(&doc, settings, &stem);
                 let flows = crate::export::prototype::flows_in(&doc, settings);
@@ -934,6 +934,94 @@ mod tests {
         let fit = rows_that_fit(&drawn, |_| 2, 110_000);
         assert_eq!(fit, 55, "both files of a row");
         assert_eq!(rows_that_fit(&drawn, |_| 2, 1999), 0, "not one row");
+    }
+
+    /// `export_prototype`'s file packed on a worker carries the face the
+    /// document's text is set in, the same file as one packed on this thread.
+    ///
+    /// flip: `prototype::html` not registering the fonts it is given → fails at
+    /// "the worker's file carries the face".
+    #[test]
+    fn export_prototype_on_a_worker_carries_the_documents_faces() {
+        use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
+        let emoji = include_bytes!("../../assets/fonts/NotoEmoji.ttf");
+        assert!(
+            mastik_core::text::register_fonts_as(emoji.to_vec(), "Worker Emoji"),
+            "fixture: registered under an alias"
+        );
+        let mut s = EditorSession::new();
+        let (board, label, flow) = (s.ids.mint(), s.ids.mint(), s.ids.mint_item());
+        let kind = mastik_core::NodeKind::Text {
+            content: "😀".into(),
+            style: Box::new(mastik_core::TextStyle {
+                font_family: "Worker Emoji".into(),
+                font_size: 16.0,
+                ..Default::default()
+            }),
+            spans: Default::default(),
+            para_spans: Default::default(),
+            paragraph: Default::default(),
+            block: Default::default(),
+            sizing: mastik_core::TextSizing::Auto,
+            on_path: None,
+            on_path_flip: false,
+            on_path_offset: 0.0,
+        };
+        s.try_commit(Transaction(vec![
+            Operation::CreateNode {
+                id: board,
+                parent: s.page,
+                index: 0,
+                kind: mastik_core::NodeKind::Artboard {
+                    size: Size::new(100.0, 80.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::IDENTITY),
+                name: Some("Home".into()),
+            },
+            Operation::CreateNode {
+                id: label,
+                parent: board,
+                index: 0,
+                kind,
+                transform: Some(Affine::IDENTITY),
+                name: None,
+            },
+            Operation::SetFlows {
+                id: s.page,
+                flows: vec![mastik_core::Keyed::new(
+                    flow,
+                    mastik_core::prototype::Flow {
+                        name: "Browse".into(),
+                        start: board,
+                        modes: Vec::new(),
+                        values: Vec::new(),
+                    },
+                )],
+            },
+        ]))
+        .expect("a frame, its text and a flow");
+        assert!(
+            !s.resolved.text_fonts().is_empty(),
+            "fixture: the text is laid out in the face"
+        );
+        let file = |answer: Result<Answer, String>| match answer {
+            Ok(Answer::Files(_, files)) => match files.into_iter().next() {
+                Some(Content::File { bytes, .. }) => bytes,
+                _ => panic!("one file"),
+            },
+            _ => panic!("the file"),
+        };
+        let work = || export_work("export_prototype", &s).unwrap().unwrap();
+        let here = file(work()());
+        let there = file(std::thread::spawn(work()).join().unwrap());
+        assert!(
+            there.len() == here.len() && there == here,
+            "the worker's file carries the face: {} bytes here, {} there",
+            here.len(),
+            there.len()
+        );
     }
 
     /// A kit's variable, its cells keyed by the kit's own mode, names its kit

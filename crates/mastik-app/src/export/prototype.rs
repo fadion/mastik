@@ -202,8 +202,15 @@ pub(crate) type PlayerLookup = fn(&Document) -> Result<(Vec<u8>, String), String
 
 /// The HTML file of `doc` under its own export settings: the player `lookup`
 /// finds, packed with the document by `prototype::Parts`. What the card writes
-/// and `export_prototype` answers.
-pub(crate) fn html(doc: &Document, lookup: PlayerLookup) -> Result<String, String> {
+/// and `export_prototype` answers. `fonts` (`Resolved::text_fonts`) are
+/// registered first: a worker's engine holds only Inter, and the file carries
+/// the faces the text is laid out in here.
+pub(crate) fn html(
+    doc: &Document,
+    fonts: &[mastik_core::peniko::FontData],
+    lookup: PlayerLookup,
+) -> Result<String, String> {
+    mastik_core::text::register_font_data(fonts);
     let (wasm, glue) = lookup(doc)?;
     let player = mastik_export::prototype::Player {
         wasm: &wasm,

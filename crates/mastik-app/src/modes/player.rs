@@ -1643,7 +1643,7 @@ impl crate::app::MastikApp {
             if !journal.is_empty() {
                 s.changed(now);
             }
-            s.send(ctx, &self.session.doc, now);
+            s.send(ctx, &self.session.doc, &self.session.resolved, now);
         }
     }
 

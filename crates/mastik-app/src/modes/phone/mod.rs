@@ -262,8 +262,15 @@ impl Sharing {
     /// version they play where they are, or as a new page when it needs fonts
     /// the page lacks or a script the page's player cannot run. The version is
     /// built on a worker and sent when a later call finds it landed. Asks for a
-    /// repaint while one is owed.
-    pub(crate) fn send(&mut self, ctx: &egui::Context, doc: &Document, now: f64) {
+    /// repaint while one is owed. `res` is `doc` laid out here: the worker
+    /// registers its faces, or it would lay the text out in Inter alone.
+    pub(crate) fn send(
+        &mut self,
+        ctx: &egui::Context,
+        doc: &Document,
+        res: &mastik_core::Resolved,
+        now: f64,
+    ) {
         if self.share.is_err() {
             return;
         }
@@ -291,13 +298,15 @@ impl Sharing {
         }
         let version = self.version + 1;
         let (known, stale) = (self.fonts, self.stale_page);
-        let (doc, wasm, glue, opening) = (
+        let (doc, fonts, wasm, glue, opening) = (
             doc.clone(),
+            res.text_fonts(),
             Arc::clone(&self.wasm),
             Arc::clone(&self.glue),
             self.opening,
         );
         let job = Job::spawn("mastik-phone-build", ctx, move || {
+            mastik_core::text::register_font_data(&fonts);
             build(&doc, &wasm, &glue, opening, version, |f| {
                 stale || f != known
             })
@@ -347,7 +356,8 @@ impl Sharing {
     /// (tests only).
     #[cfg(test)]
     fn send_settled(&mut self, ctx: &egui::Context, doc: &Document, now: f64) {
-        self.send(ctx, doc, now);
+        let res = mastik_core::Resolved::settled(&mut doc.clone());
+        self.send(ctx, doc, &res, now);
         let until = Instant::now() + Duration::from_secs(10);
         while self.building.is_some() {
             assert!(Instant::now() < until, "the version is built");
@@ -849,9 +859,10 @@ mod tests {
         doc.apply(&Transaction(vec![make(other, "Added")]))
             .expect("an edit");
         s.changed(10.0);
-        s.send(&ctx, &doc, 10.1);
+        let res = mastik_core::Resolved::settled(&mut doc.clone());
+        s.send(&ctx, &doc, &res, 10.1);
         assert_eq!(next_event(), None, "nothing before it settles");
-        s.send(&ctx, &doc, 10.0 + SETTLE);
+        s.send(&ctx, &doc, &res, 10.0 + SETTLE);
         assert!(s.building.is_some(), "built on a worker, off the UI thread");
         s.send_settled(&ctx, &doc, 10.0 + SETTLE);
         assert_eq!(next_event().as_deref(), Some("2"), "the new version");
@@ -868,6 +879,95 @@ mod tests {
             + 4;
         let sent = mastik_core::io::load(&out[at..]).expect("the document loads");
         assert!(sent.get(other).is_some(), "carries the edit");
+    }
+
+    /// An edit to a document whose text is set in a face other than Inter is
+    /// played in place: the worker lays the text out in the same face the
+    /// first page carries, so it asks for no new page.
+    ///
+    /// flip: `Sharing::send`'s job not registering the fonts → fails at "played
+    /// in place" (a reload, the worker's fonts counted none).
+    #[test]
+    fn an_edit_keeps_the_faces_the_page_carries() {
+        use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
+        use mastik_core::{IdSource, NodeKind, Operation, Transaction};
+        let emoji = include_bytes!("../../../assets/fonts/NotoEmoji.ttf");
+        assert!(
+            mastik_core::text::register_fonts_as(emoji.to_vec(), "Phone Emoji"),
+            "fixture: registered under an alias"
+        );
+        let mut ids = IdSource::new(0x94);
+        let page = ids.mint();
+        let mut doc = Document::new(page);
+        let (frame, label) = (ids.mint(), ids.mint());
+        let text = NodeKind::Text {
+            content: "😀".into(),
+            style: Box::new(mastik_core::TextStyle {
+                font_family: "Phone Emoji".into(),
+                font_size: 16.0,
+                ..Default::default()
+            }),
+            spans: Default::default(),
+            para_spans: Default::default(),
+            paragraph: Default::default(),
+            block: Default::default(),
+            sizing: mastik_core::TextSizing::Auto,
+            on_path: None,
+            on_path_flip: false,
+            on_path_offset: 0.0,
+        };
+        let make = |id, parent, kind| Operation::CreateNode {
+            id,
+            parent,
+            index: 0,
+            kind,
+            transform: Some(Affine::IDENTITY),
+            name: None,
+        };
+        let board = NodeKind::Artboard {
+            size: Size::new(100.0, 80.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        };
+        doc.apply(&Transaction(vec![
+            make(frame, page, board.clone()),
+            make(label, frame, text),
+        ]))
+        .expect("a frame and its text");
+        let ctx = crate::theme::test_context();
+        let mut s = Sharing::start_with(
+            &ctx,
+            &doc,
+            Opening::Frame(frame),
+            (b"\0asm".to_vec(), "let wasm_bindgen;".into()),
+            Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+        );
+        assert_eq!(s.fonts.0, 1, "fixture: the first page carries the face");
+        let share = s.share.as_ref().expect("sharing on loopback");
+        let host = share.url.trim_start_matches("http://").split('/').next();
+        let mut events = TcpStream::connect(host.expect("host")).expect("connect");
+        let t = token_of(share);
+        events
+            .write_all(format!("GET /{t}/events?id=p HTTP/1.1\r\n\r\n").as_bytes())
+            .unwrap();
+        events
+            .set_read_timeout(Some(Duration::from_millis(800)))
+            .unwrap();
+        let mut reader = BufReader::new(events);
+        let mut next_event = || loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).ok()?;
+            if let Some(d) = line.trim_end().strip_prefix("data: ") {
+                return Some(d.to_string());
+            }
+        };
+        assert_eq!(next_event().as_deref(), Some("1"), "fixture: version 1");
+        doc.apply(&Transaction(vec![make(ids.mint(), page, board)]))
+            .expect("an edit");
+        s.changed(10.0);
+        s.send_settled(&ctx, &doc, 10.0 + SETTLE);
+        assert_eq!(next_event().as_deref(), Some("2"), "played in place");
+        assert_eq!(s.fonts.0, 1, "the face still counted");
     }
 
     /// A *Run script* added while sharing a document without one looks the
