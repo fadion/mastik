@@ -2309,6 +2309,29 @@ fn resize_to_edits_a_railed_texts_rail() {
     );
 }
 
+/// A mirrored layer set to an angle past a quarter turn stands at the angle it
+/// reads back, and setting the same angle again turns nothing.
+/// flip: `turned_to` without the half-turn wrap for a mirrored basis → fails at
+/// "the second set".
+#[test]
+fn setting_a_mirrored_layers_angle_twice_turns_it_once() {
+    let (mut doc, _, rect) = artboard_with_rect();
+    doc.apply(&Transaction(vec![Operation::SetTransform {
+        id: rect,
+        transform: Affine::translate((100.0, 100.0)) * Affine::FLIP_X,
+    }]))
+    .unwrap();
+    let angle = 120f64.to_radians();
+    let res = Resolved::rebuild(&doc);
+    let tx = turned_to(&doc, &res, rect, angle).expect("a turn");
+    doc.apply(&tx).unwrap();
+    let res = Resolved::rebuild(&doc);
+    let shown = shown_angle(doc.get(rect).unwrap().kind(), res.world_transform(rect).unwrap());
+    let off = (shown - angle).rem_euclid(std::f64::consts::PI);
+    assert!(off.min(std::f64::consts::PI - off) < 1e-6, "reads {shown}");
+    assert!(turned_to(&doc, &res, rect, angle).is_none(), "the second set");
+}
+
 /// A fixed box is not un-fixed by a side drag: an authored height stays authored.
 #[test]
 fn dragging_a_side_of_fixed_text_keeps_it_fixed() {

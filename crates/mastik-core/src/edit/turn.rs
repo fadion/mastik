@@ -74,10 +74,18 @@ pub fn placed_at(
 
 /// The edit that turns `id` to `angle` radians clockwise on the page, as
 /// [`shown_angle`] measures it, about its box's centre, keeping its scale,
-/// skew and mirror; `None` when it stands so already.
+/// skew and mirror; `None` when it stands so already. A mirrored layer reads its
+/// angle within a quarter turn either side, a half turn being the mirror on the
+/// other axis, so its angle is asked modulo a half turn: setting one twice turns
+/// nothing the second time.
 pub fn turned_to(doc: &Document, res: &Resolved, id: NodeId, angle: f64) -> Option<Transaction> {
     let world = res.world_transform(id)?;
-    let by = angle - shown_angle(doc.get(id)?.kind(), world);
+    let kind = doc.get(id)?.kind();
+    let mut by = angle - shown_angle(kind, world);
+    let line = matches!(kind, NodeKind::Line { .. } | NodeKind::Arc { .. });
+    if world.determinant() < 0.0 && !line {
+        by -= std::f64::consts::PI * (by / std::f64::consts::PI).round();
+    }
     if by.abs() < 1e-9 {
         return None;
     }
