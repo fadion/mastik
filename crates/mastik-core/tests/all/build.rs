@@ -3363,6 +3363,45 @@ fn outline_stroke_traces_the_ink_each_alignment_draws() {
     }
 }
 
+/// An inside or outside stroke is cut to the shape as its fill reads it: two
+/// same-wound squares read even-odd leave their overlap a hole, where an inside
+/// stroke lays no ink and an outside one does.
+/// flip: `stroke_ink` reading the region non-zero → fails at "inside, in the
+/// hole".
+#[test]
+fn an_aligned_stroke_is_cut_to_the_shape_its_fill_rule_reads() {
+    use mastik_core::kurbo::{BezPath, Shape};
+    use mastik_core::{FillRule, Stroke, StrokeAlign};
+    let mut path = BezPath::new();
+    for x in [0.0, 50.0] {
+        path.move_to((x, 0.0));
+        path.line_to((x + 100.0, 0.0));
+        path.line_to((x + 100.0, 100.0));
+        path.line_to((x, 100.0));
+        path.close_path();
+    }
+    let kind = path_kind(path.clone());
+    let inked = |align, rule, p: (f64, f64)| {
+        let stroke = Stroke {
+            width: 10.0,
+            align,
+            ..Default::default()
+        };
+        let ink = build::stroke_ink(&kind, &path, &stroke, rule).expect("ink");
+        ink.winding(p.into()) != 0
+    };
+    // In the overlap, 3 off the first square's right edge; and in the second
+    // square alone, 3 the other side of it.
+    let (hole, crescent) = ((97.0, 50.0), (103.0, 50.0));
+    let inside = StrokeAlign::Inside;
+    assert!(!inked(inside, FillRule::EvenOdd, hole), "inside, in the hole");
+    assert!(inked(inside, FillRule::EvenOdd, crescent), "inside, in the shape");
+    assert!(inked(inside, FillRule::NonZero, hole), "non-zero has no hole");
+    let outside = StrokeAlign::Outside;
+    assert!(inked(outside, FillRule::EvenOdd, hole), "outside, in the hole");
+    assert!(!inked(outside, FillRule::EvenOdd, crescent));
+}
+
 /// `build::stroke_ink` covers what `kurbo::stroke`'s expansion fills non-zero — the
 /// renderer's reading — on a concave star, an ellipse and an open, round-capped,
 /// dashed zigzag, sampled on a grid.
@@ -3403,7 +3442,13 @@ fn stroke_ink_covers_what_a_non_zero_expansion_fills() {
             corner_smoothing: 0.0,
             mirror: mastik_core::symmetry::PathMirror::NONE,
         };
-        let ours = mastik_core::build::stroke_ink(&kind, &path, &stroke).unwrap();
+        let ours = mastik_core::build::stroke_ink(
+            &kind,
+            &path,
+            &stroke,
+            mastik_core::FillRule::NonZero,
+        )
+        .unwrap();
         let style = kurbo::Stroke {
             width: 8.0,
             join,
@@ -3494,7 +3539,13 @@ fn outline_stroke_keeps_thin_dotted_ink() {
         dashes: vec![0.0, 3.0],
         ..Default::default()
     };
-    let ink = build::stroke_ink(&path_kind(line.clone()), &line, &dotted).expect("dots");
+    let ink = build::stroke_ink(
+        &path_kind(line.clone()),
+        &line,
+        &dotted,
+        mastik_core::FillRule::NonZero,
+    )
+    .expect("dots");
     let dots = mastik_core::geometry::subpaths(&ink);
     assert!(dots.len() >= 6, "every dot: {}", dots.len());
     for dot in &dots {

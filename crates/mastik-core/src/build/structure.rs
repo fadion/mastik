@@ -1493,7 +1493,7 @@ pub fn outline_stroke(
     let drawn = doc.resolved_paint(id, node.paint());
     let mut inks: Vec<(kurbo::BezPath, crate::BrushSource)> = Vec::new();
     for (s, d) in node.paint().strokes.iter().zip(&drawn.strokes) {
-        match stroke_ink(kind, &shape, &d.value) {
+        match stroke_ink(kind, &shape, &d.value, node.fill_rule()) {
             _ if !s.visible => {}
             Some(ink) => inks.push((ink, s.value.brush.clone())),
             // A stroke with a width that leaves no ink is refused rather than

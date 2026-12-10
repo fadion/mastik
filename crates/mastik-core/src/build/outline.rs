@@ -572,9 +572,15 @@ fn straightened(path: &kurbo::BezPath, accuracy: f64) -> kurbo::BezPath {
 /// The ink one stroke lays on `shape` (`kind`'s outline, local space), as a path to
 /// fill non-zero: what `scene::paint_strokes` draws, built the same way — per side
 /// where the stroke has sides, dash patterns resolved against each piece, an
-/// inside or outside stroke laid at twice the width and cut to the shape, and its
+/// inside or outside stroke laid at twice the width and cut to the shape read
+/// with `rule` (the layer's `Node::fill_rule`, as the canvas cuts it), and its
 /// markers united with it, so the result is one shape.
-pub fn stroke_ink(kind: &NodeKind, shape: &kurbo::BezPath, s: &Stroke) -> Option<kurbo::BezPath> {
+pub fn stroke_ink(
+    kind: &NodeKind,
+    shape: &kurbo::BezPath,
+    s: &Stroke,
+    rule: crate::FillRule,
+) -> Option<kurbo::BezPath> {
     let markers = s.markers();
     use crate::node::StrokeAlign;
     if s.width.is_nan() || s.width <= 0.0 {
@@ -679,7 +685,7 @@ pub fn stroke_ink(kind: &NodeKind, shape: &kurbo::BezPath, s: &Stroke) -> Option
             true => band.simplify_shape(FillRule::NonZero),
             false => band.overlay(&heads, OverlayRule::Union, FillRule::NonZero),
         };
-        let rule = match align {
+        let cut = match align {
             StrokeAlign::Center => return band,
             StrokeAlign::Inside => OverlayRule::Intersect,
             StrokeAlign::Outside => OverlayRule::Difference,
@@ -689,7 +695,13 @@ pub fn stroke_ink(kind: &NodeKind, shape: &kurbo::BezPath, s: &Stroke) -> Option
             .iter()
             .filter_map(|sub| polyline(sub, Flatten::chords(tol), 3))
             .collect();
-        band.overlay(&region, rule, FillRule::NonZero)
+        // The band is simplified already, so it reads alike under either rule;
+        // the region is read as its fill reads it.
+        let read = match rule {
+            crate::FillRule::NonZero => FillRule::NonZero,
+            crate::FillRule::EvenOdd => FillRule::EvenOdd,
+        };
+        band.overlay(&region, cut, read)
     })
     .ok()?;
     // Every piece of ink is kept, a dot of a thin dotted stroke included, down to

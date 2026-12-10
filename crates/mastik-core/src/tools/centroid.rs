@@ -126,7 +126,7 @@ fn collect(doc: &Document, res: &Resolved, id: NodeId, out: &mut Vec<Vec<[f64; 2
             push_read(&rings(&(world * shape.clone())), rule, out);
         }
         for (s, d) in node.paint().strokes.iter().zip(&paint.strokes) {
-            if let Some(laid) = crate::build::stroke_ink(kind, shape, &d.value)
+            if let Some(laid) = crate::build::stroke_ink(kind, shape, &d.value, node.fill_rule())
                 .filter(|_| s.visible && inks(d.value.brush.drawn()))
             {
                 push_read(&rings(&(world * laid)), FillRule::NonZero, out);
