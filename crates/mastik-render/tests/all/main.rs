@@ -26,6 +26,7 @@ mod perf_suite;
 mod play;
 mod render;
 mod seam;
+mod stand_in;
 mod sweep;
 mod vision;
 mod zoom_sweep;

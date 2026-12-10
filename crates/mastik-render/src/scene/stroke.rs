@@ -18,7 +18,7 @@ pub(super) fn paint_shape<P: ScenePainter>(
         // The rounded outline, the same one the children are clipped to.
         let path = geometry::local_path(painted.kind).unwrap_or_else(|| frame.to_path(TOLERANCE));
         for fill in painted.paint.fills.iter().filter(|f| f.visible) {
-            let framing = framing_of(doc, fill.brush.drawn(), || frame);
+            let framing = framing_of(doc, &*painter, fill.brush.drawn(), || frame);
             fill_or_placeholder(
                 painter,
                 world,
@@ -78,7 +78,7 @@ pub(super) fn paint_shape<P: ScenePainter>(
             };
             for brush in run_inks {
                 // The frame is the whole text box, not the run's advance.
-                let framing = framing_of(doc, brush, || layout.bounds());
+                let framing = framing_of(doc, &*painter, brush, || layout.bounds());
                 clipped(painter, world, framing, |p| match &bars {
                     Some(bars) => {
                         p.fill_path(world, bars, &greek_ink(brush), framing, ClipRule::NonZero)
@@ -134,7 +134,7 @@ pub(super) fn paint_shape<P: ScenePainter>(
             // would double its opacity); black for outlined type.
             let own = ink.color.map(recolour);
             let brush = own.as_ref().or(inks.first().copied()).unwrap_or(&fallback);
-            let framing = framing_of(doc, brush, || layout.bounds());
+            let framing = framing_of(doc, &*painter, brush, || layout.bounds());
             // Non-zero: the text node's own rule is read by its mask and hit test.
             clipped(painter, world, framing, |p| {
                 p.fill_path(world, &path, brush, framing, ClipRule::NonZero)
@@ -164,7 +164,7 @@ pub(super) fn paint_shape<P: ScenePainter>(
     let frame = || path.bounding_box();
     if !matches!(painted.kind, NodeKind::Line { .. }) {
         for fill in painted.paint.fills.iter().filter(|f| f.visible) {
-            let framing = framing_of(doc, fill.brush.drawn(), frame);
+            let framing = framing_of(doc, &*painter, fill.brush.drawn(), frame);
             fill_or_placeholder(
                 painter,
                 world,
@@ -246,7 +246,7 @@ pub(super) fn paint_strokes<P: ScenePainter>(
 
         if align == StrokeAlign::Center {
             for s in run {
-                let framing = framing_of(doc, s.brush.drawn(), frame);
+                let framing = framing_of(doc, &*painter, s.brush.drawn(), frame);
                 let heads = geometry::marker_ink(kind, shape, s.width, s.markers(), s.trim);
                 // A snapped stroke is laid untrimmed, so one with heads or a
                 // trim is not snapped.
@@ -283,7 +283,7 @@ pub(super) fn paint_strokes<P: ScenePainter>(
         {
             painter.push_layer(world, None, ClipRule::NonZero, 1.0);
             for s in run {
-                let framing = framing_of(doc, s.brush.drawn(), frame);
+                let framing = framing_of(doc, &*painter, s.brush.drawn(), frame);
                 clipped(painter, world, framing, |p| {
                     lay_sides(p, (world, base), kind, s, shape, framing, true)
                 });
@@ -321,7 +321,7 @@ pub(super) fn paint_strokes<P: ScenePainter>(
             1.0,
         );
         for s in run {
-            let framing = framing_of(doc, s.brush.drawn(), frame);
+            let framing = framing_of(doc, &*painter, s.brush.drawn(), frame);
             clipped(painter, world, framing, |p| {
                 lay_sides(p, (world, base), kind, s, shape, framing, true)
             });

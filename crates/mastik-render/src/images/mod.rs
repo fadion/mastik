@@ -162,6 +162,8 @@ pub struct ImageStore {
     /// Ids that failed to decode, so a corrupt image is not re-decoded every
     /// prepare. Cleared with the entry it belongs to.
     failed: FxHashMap<ImageId, DecodeError>,
+    /// The ids [`Self::stand_in`] holds, which no document's table carries.
+    stand_ins: rustc_hash::FxHashSet<ImageId>,
     /// Pixels derived from those by an [`ImageAdjust`].
     ///
     /// Behind a lock because it is filled where it is read, by a scene walk that
@@ -259,6 +261,7 @@ impl ImageStore {
         Self {
             entries: FxHashMap::default(),
             failed: FxHashMap::default(),
+            stand_ins: Default::default(),
             derived: Mutex::default(),
             budget,
             derived_budget: ADJUSTED_BYTES,
@@ -501,10 +504,21 @@ impl ImageStore {
         if let Some(e) = self.entries.get_mut(id) {
             e.touched = u64::MAX;
         }
+        self.stand_ins.insert(id.clone());
+    }
+
+    /// A stand-in's pixel size ([`Self::stand_in`]), which the scene frames it
+    /// by where the document's table has no entry; `None` for any other id.
+    pub fn stand_in_size(&self, id: &ImageId) -> Option<(u32, u32)> {
+        if !self.stand_ins.contains(id) {
+            return None;
+        }
+        self.get(id).map(|d| (d.width, d.height))
     }
 
     /// Drop `id`'s pixels and every copy made from them.
     pub fn forget(&mut self, id: &ImageId) {
+        self.stand_ins.remove(id);
         if self.entries.remove(id).is_none() {
             return;
         }

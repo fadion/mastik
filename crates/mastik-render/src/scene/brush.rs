@@ -4,12 +4,15 @@
 use super::*;
 
 /// How `brush` sits in the box `frame` gives: [`None`] for a solid, a gradient, or
-/// an image the document has no entry for; a mesh's unit box stretched onto it. The intrinsic size comes from the
-/// document's table, not the decode cache (§5.5a), so a picture still decoding
-/// frames at its final size. `frame` runs only for a picture: a curved path's box
-/// is a root solve per segment, which every shape would otherwise pay.
-pub(super) fn framing_of(
+/// an image the document has no entry for; a mesh's unit box stretched onto it.
+/// The intrinsic size comes from the document's table, not the decode cache
+/// (§5.5a), so a picture still decoding frames at its final size; only a
+/// stand-in, which no table carries, is framed by the painter's pixels. `frame`
+/// runs only for a picture: a curved path's box is a root solve per segment,
+/// which every shape would otherwise pay.
+pub(super) fn framing_of<P: ScenePainter>(
     doc: &Document,
+    painter: &P,
     brush: &Brush,
     frame: impl FnOnce() -> Rect,
 ) -> Option<Framing> {
@@ -19,8 +22,11 @@ pub(super) fn framing_of(
     let Brush::Image(img) = brush else {
         return None;
     };
-    let entry = doc.image(&img.image.id)?;
-    Some(img.image.framing(frame(), entry.width, entry.height))
+    let (width, height) = match doc.image(&img.image.id) {
+        Some(entry) => (entry.width, entry.height),
+        None => painter.stand_in_size(&img.image.id)?,
+    };
+    Some(img.image.framing(frame(), width, height))
 }
 
 /// Whether `brush` is a picture this painter cannot draw. An unknown id, an unread
