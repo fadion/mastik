@@ -291,10 +291,15 @@ fn an_impossible_size_is_clamped_and_reported() {
     let (doc, res, _, rect) = frame_with_a_small_rect();
     let mut spec = ExportSpec::new(ExportFormat::Png, ExportScale::Width(200_000));
     let (size, clamped) = mastik_export::plan::raster_size(&doc, &res, rect, &spec);
-    // 65408 is `MAX_RASTER_SIDE`, and it is **not** `u16::MAX` — see the
-    // constant, and `a_raster_at_the_cap_renders_on_either_axis` below, which is
-    // what says the difference is load-bearing rather than cosmetic.
-    assert_eq!(size, Some((65408, 32705)));
+    // A 2:1 box: the area cap binds before the 65408 side cap does.
+    let (w, h) = size.expect("bounds");
+    let cap = mastik_export::png::MAX_RASTER_PIXELS;
+    assert!(
+        u64::from(w) * u64::from(h) <= cap + u64::from(w + h),
+        "{w}×{h}"
+    );
+    assert!(w.abs_diff(2 * h) <= 2, "the aspect holds: {w}×{h}");
+    assert!(w > 23_000, "and the cap is reached, not undershot: {w}×{h}");
     assert!(clamped, "and the panel is told");
 
     spec.scale = ExportScale::Times(2.0);

@@ -435,9 +435,11 @@ fn clamp_note(
         return None;
     }
     Some(format!(
-        "{} wants {asked_w:.0} × {asked_h:.0} px, past the {} limit — wrote {} × {} ({:.3}×)",
+        "{} wants {asked_w:.0} × {asked_h:.0} px, past the {} px side or {} megapixel limit \
+         — wrote {} × {} ({:.3}×)",
         scale.label(),
         limit,
+        mastik_export::png::MAX_RASTER_PIXELS / 1_000_000,
         got.0,
         got.1,
         f64::from(got.0) / w,
@@ -1751,27 +1753,29 @@ mod tests {
             None
         );
 
-        // Past `MAX_RASTER_SIDE` on the long side; checked against what
+        // Past the area cap (and the side cap); checked against what
         // `viewport_at` actually returned.
         let big = ExportScale::Times(2000.0);
         let vp = mastik_export::png::viewport_at(view, big.factor(100.0, 50.0));
         let note = clamp_note(view, big, vp.pixel_size, limit).expect("2000× is past the limit");
         assert!(
             note.contains(&format!(
-                "past the {} limit",
+                "past the {} px side",
                 mastik_export::png::MAX_RASTER_SIDE
             )),
             "{note}"
         );
         // Named in the vocabulary that was typed, not the multiplier it became.
         assert!(note.starts_with("2000x "), "{note}");
-        // The effective multiplier, derived from the cap so a change to
-        // `MAX_RASTER_SIDE` moves it too.
+        // The effective multiplier, derived from the area cap so a change to
+        // `MAX_RASTER_PIXELS` moves it too.
+        let area_scale = (mastik_export::png::MAX_RASTER_PIXELS as f64 / 5000.0).sqrt();
         assert!(
-            note.contains(&format!(
-                "{:.3}×",
-                f64::from(mastik_export::png::MAX_RASTER_SIDE) / 100.0
-            )),
+            (f64::from(vp.pixel_size.0) / 100.0 - area_scale).abs() < 0.02,
+            "{note}"
+        );
+        assert!(
+            note.contains(&format!("{:.3}×", f64::from(vp.pixel_size.0) / 100.0)),
             "{note}"
         );
         // Proportions kept, within a pixel per side rather than exactly: both sides

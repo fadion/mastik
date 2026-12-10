@@ -974,6 +974,31 @@ mod tests {
         assert_eq!(Some((img.width(), img.height())), file.pixels);
     }
 
+    /// A raster whose sides each fit the cap but whose area does not is planned
+    /// within `MAX_RASTER_PIXELS`, flagged clamped, without rendering it.
+    /// flip: `viewport_at` without its area term → fails at "within the area".
+    #[test]
+    fn a_raster_past_the_area_cap_is_clamped_to_it() {
+        let (mut doc, _, _, rect) = doc_with_rect(vec![ExportSpec::new(
+            ExportFormat::Png,
+            ExportScale::Times(100.0),
+        )]);
+        doc.apply(&Transaction(vec![Operation::SetGeometry {
+            id: rect,
+            geometry: mastik_core::GeometryPatch::Size(Size::new(1000.0, 1000.0)),
+        }]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        let file = &plan(&doc, &res, &[rect], PlanOptions::default())[0];
+        let (w, h) = file.pixels.expect("a rect has bounds");
+        assert!(
+            u64::from(w) * u64::from(h) <= crate::png::MAX_RASTER_PIXELS + 2 * 16384 + 1,
+            "within the area: {w}×{h}"
+        );
+        assert!(w > 16000 && w == h, "the square keeps its shape: {w}×{h}");
+        assert!(file.clamped, "the panel is told the request was cut");
+    }
+
     /// 2× of a 100×50 is 200×100, and `Width(512)` scales the unpinned axis too.
     #[test]
     fn the_planned_pixel_size_is_the_scale_applied_to_the_box() {

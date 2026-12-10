@@ -142,7 +142,15 @@ fn raster_framed(
     opts: &RasterOpts,
     images: &ImageStore,
 ) -> Raster {
-    let vp = viewport_at(view, opts.scale);
+    // A padded square holds its longer side squared: capped as that area.
+    let scale = match opts.pad_square {
+        true => {
+            let long = view.width().max(view.height()).max(1.0);
+            opts.scale.min((MAX_RASTER_PIXELS as f64).sqrt() / long)
+        }
+        false => opts.scale,
+    };
+    let vp = viewport_at(view, scale);
     let (rgba, width, height) =
         VelloCpuRenderer::new().render_subtrees_to_rgba(doc, res, &vp, images, origins);
     let mut r = Raster {
@@ -211,8 +219,7 @@ fn padded_square(r: Raster) -> Raster {
     }
     // Transparent, always: the background composite runs after and fills the
     // whole buffer. The size is widened to usize before the multiply (see
-    // `square_bytes`). The result itself is unbounded: a `MAX_RASTER_SIDE` square
-    // is 17 GB and the allocation simply fails.
+    // `square_bytes`); `raster_framed` keeps the square within `MAX_RASTER_PIXELS`.
     let (w, side_us) = (r.width as usize, side as usize);
     let mut out = vec![0u8; square_bytes(side)];
     let dx = ((side - r.width) / 2) as usize;
@@ -271,10 +278,10 @@ pub fn viewport_over(view: mastik_core::kurbo::Rect) -> Viewport {
 /// The world box does not move, only the pixel count: scaling the view would be a
 /// pan.
 ///
-/// The pixel count is capped, since `vello_cpu` takes a `u16` per side; the result
-/// is a smaller file rather than a panic, and `plan` reports the clamp. The cap is
-/// on the scale, not on each side: clamping axes independently would squash the
-/// drawing's aspect ratio.
+/// The pixel count is capped, since `vello_cpu` takes a `u16` per side, and the
+/// area at [`MAX_RASTER_PIXELS`]; the result is a smaller file rather than a panic
+/// or an abort, and `plan` reports the clamp. The cap is on the scale, not on each
+/// side: clamping axes independently would squash the drawing's aspect ratio.
 pub fn viewport_at(view: mastik_core::kurbo::Rect, scale: f64) -> Viewport {
     let w = view.width().max(1.0);
     let h = view.height().max(1.0);
@@ -283,7 +290,9 @@ pub fn viewport_at(view: mastik_core::kurbo::Rect, scale: f64) -> Viewport {
     } else {
         1.0
     };
-    let ceiling = (MAX_RASTER_SIDE as f64 / w.max(h)).max(1e-4);
+    let side = MAX_RASTER_SIDE as f64 / w.max(h);
+    let area = (MAX_RASTER_PIXELS as f64 / (w * h)).sqrt();
+    let ceiling = side.min(area).max(1e-4);
     let scale = scale.min(ceiling);
     Viewport {
         view: mastik_core::kurbo::Rect::new(
@@ -312,6 +321,12 @@ pub fn viewport_at(view: mastik_core::kurbo::Rect, scale: f64) -> Viewport {
 /// An alias of [`mastik_render::MAX_RASTER_SIDE`] (§15 D586), shared with the
 /// glyph-run rasterizer.
 pub const MAX_RASTER_SIDE: u32 = mastik_render::MAX_RASTER_SIDE;
+
+/// The most pixels one raster may hold, 16384² (1 GB of RGBA8 a buffer). The
+/// per-side cap alone allows 65408², 17 GB, and a raster is held two or three
+/// times over while it is finished and encoded; an allocation failure aborts
+/// the app with its unsaved work.
+pub const MAX_RASTER_PIXELS: u64 = 1 << 28;
 
 fn px(units: f64) -> u32 {
     (units.ceil() as u32).clamp(1, MAX_RASTER_SIDE)
