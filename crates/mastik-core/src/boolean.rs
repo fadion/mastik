@@ -106,14 +106,6 @@ const FLO_ACCURACY: f64 = 0.01;
 /// the group drops out of the boolean above it. The guard needs `panic = "unwind"`,
 /// which the `compile_error!` above `guarded` enforces.
 pub fn evaluate(op: BoolOp, operands: &[BezPath]) -> Option<BezPath> {
-    // A magnitude bound, because the guard below cannot see a hang: over operands of
-    // ~10³⁰⁴ world units flo_curves spins without panicking, and `evaluate` runs on
-    // the UI thread (document open, per-pointer-move re-evaluation while dragging).
-    // `limits::GEOMETRY_LIMIT` bounds each stored number, but operands are in world
-    // space, where nested transforms multiply.
-    if operands.iter().any(|p| !within_bool_range(p)) {
-        return None;
-    }
     // Nothing observable crosses the unwind boundary: the arguments are borrowed
     // read-only and flo_curves' state is local to the call.
     guarded(op, operands, fold_operands)
@@ -156,11 +148,20 @@ compile_error!(
 /// reads them off a node, and a panic must become `None`, move the counter and be
 /// reported once identically for both, or a boolean would be recoverable from one
 /// door and fatal from the other.
+///
+/// The magnitude bound is here for the same reason, because the unwind guard
+/// cannot see a hang: over operands of ~10³⁰⁴ units flo_curves spins without
+/// panicking, on the UI thread (document open, re-evaluation while dragging).
+/// `limits::GEOMETRY_LIMIT` bounds each stored number, but nested booleans'
+/// transforms multiply their results.
 fn guarded(
     op: BoolOp,
     operands: &[BezPath],
     fold: impl FnOnce(BoolOp, &[BezPath]) -> Option<BezPath>,
 ) -> Option<BezPath> {
+    if operands.iter().any(|p| !within_bool_range(p)) {
+        return None;
+    }
     unwind_guard(|| fold(op, operands))
 }
 
@@ -1875,7 +1876,7 @@ mod tests {
     ///
     /// No wall-clock assertion, since a timing assertion measures the machine and a
     /// spin never returns; the harness timeout is the instrument. flip: disable the
-    /// bound in `evaluate` → the test does not return. The `Some` controls (an
+    /// bound in `guarded` → the test does not return. The `Some` controls (an
     /// ordinary boolean, and `1e100`) show the bound sits above the working range
     /// rather than through it.
     #[test]
@@ -1906,6 +1907,43 @@ mod tests {
         assert!(
             evaluate(BoolOp::Union, &[a, b]).is_some(),
             "control: an ordinary boolean is untouched"
+        );
+    }
+
+    /// `evaluate_node`, the door every committed and previewed boolean takes,
+    /// asks the same bound: nested booleans' results scaled by their transforms
+    /// past it are refused, not spun on.
+    /// flip: `guarded` without the bound (it was asked in `evaluate` alone) →
+    /// the test does not return.
+    #[test]
+    fn a_nested_result_scaled_past_the_bound_is_refused_at_the_node_door() {
+        let mut ids = crate::IdSource::new(0xB1);
+        let (top, a, b) = (ids.mint(), ids.mint(), ids.mint());
+        let unit = |m: f64| Rect::new(m, m, 2.0 * m, 2.0 * m).to_path(0.01);
+        let scale = std::cell::Cell::new(1e305);
+        let local = |id: crate::NodeId| match id == top {
+            true => kurbo::Affine::IDENTITY,
+            false => kurbo::Affine::scale(scale.get()),
+        };
+        let kind = |_| Some(crate::node::NodeKind::Boolean { op: BoolOp::Union });
+        let children = |id: crate::NodeId| match id == top {
+            true => vec![a, b],
+            false => vec![],
+        };
+        let visible = |_| true;
+        let nested = |id: crate::NodeId| Some(unit(if id == a { 1.0 } else { 1.5 }));
+        let view = Operands {
+            local_of: &local,
+            kind_of: &kind,
+            children_of: &children,
+            visible_of: &visible,
+            nested: &nested,
+        };
+        assert_eq!(evaluate_node(top, BoolOp::Union, &view), None);
+        scale.set(1.0);
+        assert!(
+            evaluate_node(top, BoolOp::Union, &view).is_some(),
+            "control: the same booleans at scale 1"
         );
     }
 

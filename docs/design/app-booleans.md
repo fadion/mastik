@@ -27,7 +27,7 @@ Mask card, and how a failed boolean draws. Part of §9.4.
   `boolean::k` divides; they are the whole seam. flo_curves has absolute tolerances (e.g. a
   `CLOSE_DISTANCE` of 0.01) that would otherwise erase thin results. Scale and accuracy are
   **constants**, never zoom- or size-dependent, or the same shapes would combine differently by camera.
-- `boolean::MAX_BOOL_COORD` (10¹⁵⁰) is refused at `evaluate`: past ~10³⁰⁴ (scaled) flo_curves hangs.
+- `boolean::MAX_BOOL_COORD` (10¹⁵⁰) is refused in `guarded`, which both `evaluate` and `evaluate_node` go through: past ~10³⁰⁴ (scaled, as nested booleans' transforms multiply) flo_curves hangs.
   `build::GEOMETRY_LIMIT` bounds each stored number, but operands are in world space, where
   nested transforms multiply.
 - **Winding**: flo_curves is even-odd, Mastik fills non-zero. `from_flo` alternates each subpath's
