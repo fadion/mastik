@@ -583,9 +583,11 @@ pub(super) fn stale(
         _ => Vec::new(),
     });
     let mut written = tx.subjects();
+    // A guide's frame or page: its fingerprint holds the guides.
     for id in mastik_core::build::subtree_nodes(&s.doc, &deleted)
         .into_iter()
         .chain(restored)
+        .chain(tx.guide_owners(&s.doc))
     {
         if !written.contains(&id) {
             written.push(id);
@@ -974,6 +976,52 @@ mod tests {
         let args = json!({ "page": page, "play": play, "base_rev": base });
         let late = call(&mut engine, &mut docs, 2, "set_page_play", args);
         assert!(late.is_error, "the page is refused");
+    }
+
+    /// A stale `set_guides` is refused when the page's guides changed since its
+    /// read, rather than deleting the guide another client added.
+    ///
+    /// flip: `stale` without `guide_owners` → fails at "refused".
+    #[test]
+    fn a_stale_set_guides_is_refused() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        open(&mut engine, &mut docs, 2);
+        let page = docs.session.doc.first_page();
+        let one = json!([{ "axis": "Vertical", "position": 10.0 }]);
+        let args = json!({ "owner": page.to_wire(), "guides": one });
+        ok(&call(&mut engine, &mut docs, 1, "set_guides", args));
+        let g1 = docs
+            .session
+            .doc
+            .guides_owned_by(page)
+            .next()
+            .unwrap()
+            .id
+            .to_wire();
+        let read = call(
+            &mut engine,
+            &mut docs,
+            2,
+            "get_node",
+            json!({ "id": page.to_wire() }),
+        );
+        let base = ok(&read)["rev"].clone();
+        let two = json!([
+            { "id": g1, "axis": "Vertical", "position": 10.0 },
+            { "axis": "Horizontal", "position": 20.0 },
+        ]);
+        let args = json!({ "owner": page.to_wire(), "guides": two });
+        ok(&call(&mut engine, &mut docs, 1, "set_guides", args));
+        let moved = json!([{ "id": g1, "axis": "Vertical", "position": 100.0 }]);
+        let args = json!({ "owner": page.to_wire(), "guides": moved, "base_rev": base });
+        let late = call(&mut engine, &mut docs, 2, "set_guides", args);
+        assert!(late.is_error, "refused");
+        assert_eq!(
+            docs.session.doc.guides_owned_by(page).count(),
+            2,
+            "the other client's guide stays"
+        );
     }
 
     /// `run_script` holds a stale `base_rev` to the same rule: a script deleting

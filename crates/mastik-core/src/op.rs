@@ -1594,6 +1594,34 @@ fn child_index(doc: &crate::Document, id: NodeId) -> Option<usize> {
 }
 
 impl Transaction {
+    /// The frames and pages whose guides this transaction's guide operations
+    /// write, each once, as `doc` holds them before it applies: a guide's owner,
+    /// and a rescoped guide's new owner too. [`Self::subjects`] names none, since
+    /// a guide op carries only the guide's id; a stale-write check reads both.
+    pub fn guide_owners(&self, doc: &crate::Document) -> Vec<NodeId> {
+        let mut out: Vec<NodeId> = Vec::new();
+        let mut name = |id: NodeId| {
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        };
+        for op in &self.0 {
+            let held = |g: &crate::GuideId| doc.guide(*g).map(|g| g.owner);
+            match op {
+                Operation::AddGuide { guide } => name(guide.owner),
+                Operation::SetGuideScope { id, owner, .. } => {
+                    held(id).into_iter().for_each(&mut name);
+                    name(*owner);
+                }
+                Operation::RemoveGuide { id }
+                | Operation::SetGuidePosition { id, .. }
+                | Operation::SetGuideColor { id, .. } => held(id).into_iter().for_each(&mut name),
+                _ => {}
+            }
+        }
+        out
+    }
+
     /// The nodes this transaction's operations name, in order, each once: what
     /// it is *about* — the layer recoloured, moved, created or deleted, the page
     /// added or regrounded — rather than every node it dirties (a moved layer's
