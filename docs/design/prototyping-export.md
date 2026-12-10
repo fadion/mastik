@@ -187,9 +187,12 @@ detaching instances of a main on a page that goes), so the pruned document passe
 
 Every font file the pruned document's text was laid out in goes in whole, whatever its licence,
 as the file the canvas drew from: the runs' faces, read off the resolved layouts, fallbacks
-included. A face registered under another family's name (`text::register_fonts_as`) carries
-that name, and the page registers it under it again. The bundled Inter is left out; the player
-carries it. Whole files, not subsets, because a viewer types into text fields.
+included. A text whose family or weight a variable binds is laid out again in each mode of that
+variable's collection, every top-level frame set to it, and those faces go in too, since a *Set
+mode* can switch to any of them in play; a family a *Set variable* writes is not followed. A
+face registered under another family's name (`text::register_fonts_as`) carries that name, and
+the page registers it under it again. The bundled Inter is left out; the player carries it.
+Whole files, not subsets, because a viewer types into text fields.
 
 The fonts are those registered with the exporting thread's shaping engine. The CLI registers
 the installed faces of the families the document names first (`SystemFonts::register_for`),

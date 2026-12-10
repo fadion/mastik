@@ -1439,6 +1439,75 @@ fn the_fonts_go_in_whole_with_their_alias() {
     assert_eq!(fonts[0].bytes, emoji, "the whole file");
 }
 
+/// A text whose family a variable binds goes in with the face of every mode
+/// play can switch to, not only the mode the file opens in.
+///
+/// flip: `fonts_used` reading the opening mode alone → fails at "the other
+/// mode's face".
+#[test]
+fn a_family_a_mode_switches_goes_in_too() {
+    use mastik_core::variable::{
+        Cell, CollectionId, Mode, TEXT_FAMILY, VarKind, Variable, text_vars_at,
+    };
+    let emoji = include_bytes!("../../../mastik-app/assets/fonts/NotoEmoji.ttf");
+    assert!(
+        mastik_core::text::register_fonts_as(emoji.to_vec(), "Mode Digits"),
+        "fixture: registered under an alias"
+    );
+    assert!(
+        mastik_core::text::face_covers(emoji, 0, '1'),
+        "fixture: a digit"
+    );
+    let mut ids = IdSource::new(0x70);
+    let page = ids.mint();
+    let mut doc = Document::new(page);
+    let [board, digit] = [ids.mint(), ids.mint()];
+    let (plain, fancy, family) = (ids.mint_mode(), ids.mint_mode(), ids.mint_var());
+    let mode = |id, name: &str, index| Operation::AddMode {
+        collection: CollectionId::FIRST,
+        mode: Mode {
+            id,
+            name: name.into(),
+        },
+        index,
+        cells: vec![],
+    };
+    doc.apply(&Transaction(vec![
+        frame(board, page, "Board"),
+        text(digit, board, "1", "Inter"),
+        mode(plain, "Plain", 0),
+        mode(fancy, "Fancy", 1),
+        Operation::AddVariable {
+            var: Variable {
+                id: family,
+                name: "font".into(),
+                kind: VarKind::String,
+                cells: [
+                    (plain, Cell::String("Inter".into())),
+                    (fancy, Cell::String("Mode Digits".into())),
+                ]
+                .into(),
+                scope: None,
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        },
+    ]))
+    .expect("seed");
+    let bind = mastik_core::build::bind_text_ops(&doc, digit, text_vars_at(TEXT_FAMILY, family));
+    doc.apply(&Transaction(bind)).expect("bound");
+    let res = mastik_core::Resolved::settled(&mut doc);
+    let fonts = mastik_export::prototype::fonts_used(&doc, &res);
+    assert!(
+        fonts
+            .iter()
+            .any(|f| f.alias.as_deref() == Some("Mode Digits")),
+        "the other mode's face: {:?}",
+        fonts.iter().map(|f| &f.alias).collect::<Vec<_>>()
+    );
+}
+
 /// The breakdown's shares add up to the estimate, and a large player
 /// outweighs a small document.
 ///
