@@ -2453,6 +2453,38 @@ fn an_image_with_no_table_entry_exports_as_the_placeholder() {
     );
 }
 
+/// Text painted with a missing picture draws nothing, as the canvas and the PNG
+/// do: no placeholder ground, no placeholder clip, and not the black of text with
+/// no fill.
+/// flip: `emit_shape` keeping a text's missing fill → fails at "no ground".
+#[test]
+fn text_whose_picture_is_missing_exports_no_placeholder() {
+    use mastik_core::{Fill, ImageId, Operation, Resolved, Transaction};
+    let mut f = common::fixture();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetFills {
+            id: f.text,
+            fills: keyed_by_position([Fill {
+                brush: mastik_core::image::image_brush(ImageId("missing".into())).into(),
+                visible: true,
+            }]),
+        }]))
+        .expect("a fill pointing at nothing");
+    f.res = Resolved::rebuild(&f.doc);
+    let out = svg_of(&f.doc, &f.res, &[f.text]);
+    let ground = mastik_core::image::missing_placeholder(mastik_core::kurbo::Rect::new(
+        0.0, 0.0, 80.0, 40.0,
+    ))
+    .unwrap()
+    .ground
+    .to_rgba8();
+    let ground = format!("#{:02x}{:02x}{:02x}", ground.r, ground.g, ground.b);
+    assert!(!out.contains(&ground), "no ground:\n{out}");
+    assert!(!out.contains("mi-"), "no placeholder clip:\n{out}");
+    assert!(out.contains("<text"), "the text is still there:\n{out}");
+    assert!(!out.contains(r##"fill="#000000""##), "and not black:\n{out}");
+}
+
 /// **Text is framed by its layout box, not by the ink.** The scene walk frames an
 /// image-filled text node against `layout.bounds()`, so the words read as cut out
 /// of one picture; this writer reaches for glyph outlines everywhere else, and

@@ -1251,7 +1251,14 @@ fn emit_shape(
     }
     let paint = mastik_core::paint_box::node_paint(doc, res, id)
         .unwrap_or_else(|| doc.resolved_paint(id, node.paint()));
-    let fills: Vec<(usize, &Fill)> = visible_fills(&paint).collect();
+    let mut fills: Vec<(usize, &Fill)> = visible_fills(&paint).collect();
+    // Text painted with a missing picture draws nothing there, as in the scene
+    // walk: the placeholder is for fills of shapes only.
+    let is_text = matches!(node.kind(), NodeKind::Text { .. });
+    let unpainted = is_text && fills.iter().any(|(_, f)| missing_picture(doc, f.brush.drawn()));
+    if is_text {
+        fills.retain(|(_, f)| !missing_picture(doc, f.brush.drawn()));
+    }
     let strokes: Vec<(usize, &Stroke)> = visible_strokes(&paint).collect();
     let derived = res.boolean_path(id);
     let shape = outline(node, res, id);
@@ -1322,7 +1329,7 @@ fn emit_shape(
         Some((i, f)) => paint_attr("fill", f.brush.drawn(), id, &format!("fill-{i}"), defs),
         // Text with no ink at all is black, as in the scene walk; with a stroke
         // the letters stay hollow.
-        None if matches!(node.kind(), NodeKind::Text { .. }) && strokes.is_empty() => {
+        None if is_text && strokes.is_empty() && !unpainted => {
             solid_attr("fill", Color::BLACK, defs)
         }
         None => r#" fill="none""#.to_string(),
