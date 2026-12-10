@@ -559,6 +559,39 @@ mod valve_condition_gate {
             hits.join("\n  ")
         );
     }
+
+    /// No control decides it is finished from `changed()` without a drag: a
+    /// typed `DragValue` reports `changed()` on each keystroke, so typing 1024
+    /// would land 1, 10 and 102 first. A typed value lands on `Enter` or defocus.
+    /// flip: `widths_fold`'s `done` back to `changed() && !dragged()` → fails here.
+    #[test]
+    fn nothing_finishes_on_a_change_that_is_not_a_drag() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("crates/");
+        let mut files = Vec::new();
+        rs_files(root, &mut files);
+        let mut hits = Vec::new();
+        for path in &files {
+            let Ok(src) = std::fs::read_to_string(path) else {
+                continue;
+            };
+            let code = without_comments(&src);
+            for (at, _) in code.match_indices("changed() && !") {
+                let to = (at + 40).min(code.len());
+                if code.get(at..to).is_some_and(|w| w.contains("dragged()")) {
+                    let line = code[..at].matches('\n').count() + 1;
+                    hits.push(format!("{}:{line}", path.display()));
+                }
+            }
+        }
+        assert!(
+            hits.is_empty(),
+            "a typed value is committing per keystroke; land it on \
+             `drag_stopped() || ui::defocus_commits(..)`:\n  {}",
+            hits.join("\n  ")
+        );
+    }
 }
 
 /// What `MastikApp::edit_valve` reports, which a caller depends on.

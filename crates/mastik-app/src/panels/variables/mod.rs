@@ -1298,8 +1298,9 @@ impl MastikApp {
                                 );
                                 let resp =
                                     resp.on_hover_text(format!("{} from this width up", mode.name));
-                                let done =
-                                    (resp.changed() && !resp.dragged()) || resp.drag_stopped();
+                                // A typed width lands on Enter or defocus, not
+                                // per keystroke: `changed()` fires on each digit.
+                                let done = resp.drag_stopped() || ui::defocus_commits(&resp);
                                 if cancelled {
                                     // Nothing lands; the field shows the minimum again.
                                 } else if done {

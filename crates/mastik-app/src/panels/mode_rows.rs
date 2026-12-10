@@ -368,7 +368,8 @@ impl MastikApp {
                     |d| d.custom_formatter(ui::number(2)),
                 );
                 let resp = resp.on_hover_text(format!("{} from this width up", m.name));
-                let done = (resp.changed() && !resp.dragged()) || resp.drag_stopped();
+                // `changed()` fires on each typed digit; the width lands once.
+                let done = resp.drag_stopped() || ui::defocus_commits(&resp);
                 if !done && resp.changed() {
                     self.in_flight.breakpoint_draft = Some((id, m.id, w));
                 }
