@@ -125,9 +125,9 @@ rfd = "0.17.2"
 # The OS clipboard, for pasting an image (§5.5a). **Already in the lock at this
 # version through `egui-winit`**, whose `clipboard` feature enables it with
 # `image-data` — so this declares an edge rather than adding a tree, the same
-# reasoning the `image` note above records. It is needed *directly* because
-# `egui::Event::Paste` carries a `String` and there is no image variant: an image
-# paste has to read the clipboard itself (§15 D183).
+# reasoning the `image` note above records. It is needed *directly* because every
+# paste door, the menu row as much as the chord, reads the clipboard's picture
+# itself, and copying a layer as an image writes one.
 arboard = { version = "3.6.1", features = ["image-data"] }
 # Font service (app-only I/O): system enumeration, web-font download, cache dir.
 fontdb = "0.23.0"

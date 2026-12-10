@@ -186,34 +186,24 @@ pub enum Action {
     Cut,
     Paste,
     /// `Ctrl`+`Shift`+`V`: the clipboard back at the coordinates it was copied from.
-    ///
-    /// Resolved from `Event::Paste` plus the frame's `Shift`, not from a key:
-    /// `egui_winit`'s `is_paste_command` ignores Shift and swallows the press
-    /// (`docs/shortcuts.md` §0). A separate variant because `dispatch` no longer
-    /// has the frame to re-derive the modifier.
     PasteInPlace,
     /// *Paste to replace* (`MastikApp::paste_to_replace`). Unbound: the layer menu and
     /// the palette are its doors.
     PasteToReplace,
-    /// A paste witnessed only by `Ctrl`+`V` coming back **up**.
+    /// A paste witnessed only by a bare `Ctrl`+`V` coming back **up**.
     ///
     /// The weaker signal: it must stand down whenever `Event::Paste` fired, which
     /// `egui_winit` emits exactly when the clipboard yields non-empty text
-    /// ([`crate::app::MastikApp::dispatch`] tests that). It exists because an
-    /// image-only clipboard produces no event at all (§15 D183).
+    /// ([`crate::app::MastikApp::dispatch`] tests that). It exists because the
+    /// picture an image-only clipboard holds is read through `arboard`, and the
+    /// release is the one key event that press leaves.
     PasteRelease,
     /// `Ctrl`+`Alt`+`C`: lift the key layer's appearance — fills, strokes, effects,
     /// opacity — into [`crate::app::ClipState::properties`] (`docs/shortcuts.md`
     /// §7, Figma's chord).
-    ///
-    /// Resolved from `Event::Copy` plus the frame's `Alt`, for the reason
-    /// [`Self::PasteInPlace`] reads `Shift`: `is_copy_command` ignores modifiers.
     CopyProperties,
     /// `Ctrl`+`Alt`+`V`: give the selection the appearance
     /// [`Self::CopyProperties`] lifted (`build::paste_properties`).
-    ///
-    /// Read off the V release with Alt down; [`Self::PasteRelease`] needs Alt
-    /// up, so the two never double.
     PasteProperties,
     Duplicate,
     Delete,
@@ -858,7 +848,12 @@ const BINDINGS: &[Binding] = {
         bind(CTRL_ALT, K::Enter, A::Present),
         bind(CTRL, K::PageDown, A::StepPage(true)),
         bind(CTRL, K::PageUp, A::StepPage(false)),
-        // Structure. The fourth boolean, `Ctrl+Alt+X`, is read off its release.
+        // The clipboard chords that hold Alt or Shift. `egui_winit` swallows only
+        // a bare `Ctrl+C`/`X`/`V` press (`normal_mode`), so these arrive as keys.
+        bind(CTRL_SHIFT, K::V, A::PasteInPlace),
+        bind(CTRL_ALT, K::C, A::CopyProperties),
+        bind(CTRL_ALT, K::V, A::PasteProperties),
+        // Structure.
         bind(CTRL, K::D, A::Duplicate),
         bind(CTRL, K::A, A::SelectAll),
         bind(CTRL, K::G, A::Group),
@@ -873,6 +868,7 @@ const BINDINGS: &[Binding] = {
         bind(CTRL_ALT, K::U, A::Boolean(BoolOp::Union)),
         bind(CTRL_ALT, K::S, A::Boolean(BoolOp::Subtract)),
         bind(CTRL_ALT, K::I, A::Boolean(BoolOp::Intersect)),
+        bind(CTRL_ALT, K::X, A::Boolean(BoolOp::Exclude)),
         // Z-order, on the bracket convention.
         bind(CTRL_SHIFT, K::CloseBracket, A::Restack(build::ZMove::Front)),
         bind(CTRL, K::CloseBracket, A::Restack(build::ZMove::Forward)),
@@ -1000,6 +996,11 @@ const BINDINGS: &[Binding] = {
             CTRL_SHIFT,
             K::L,
             TextChord::Align(mastik_core::TextAlign::Start),
+        ),
+        text(
+            CTRL_SHIFT,
+            K::C,
+            TextChord::Align(mastik_core::TextAlign::Center),
         ),
         text(
             CTRL_SHIFT,
@@ -1411,14 +1412,6 @@ fn text_insert_mode(ctx: &egui::Context) -> Vec<Action> {
             }
         }
 
-        // Centre, code because it is read off the release with the release's own
-        // modifiers: `egui_winit`'s `is_copy_command` ignores Shift, so
-        // `Ctrl+Shift+C` never arrives as a press.
-        if released_with(i, egui::Key::C).is_some_and(|e| e.command && !e.alt && e.shift) {
-            out.push(Action::TextStyle(TextChord::Align(
-                mastik_core::TextAlign::Center,
-            )));
-        }
         if cheatsheet_pressed(i) {
             out.push(Action::Cheatsheet);
         }
@@ -1464,15 +1457,11 @@ pub(crate) enum ClipKey {
 /// The clipboard keys, in [`ClipKey`] slot order.
 const CLIP_KEYS: [egui::Key; 3] = [egui::Key::V, egui::Key::X, egui::Key::C];
 
-/// What [`witness_swallowed_presses`] carries from one raw frame to the next.
+/// What [`witness_swallowed_presses`] carries from one raw frame to the next:
+/// where each clipboard key stands.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct ClipWitness {
     keys: [ClipKey; 3],
-    /// The modifiers held at the end of the last frame ([`modifiers_after`]).
-    now: egui::Modifiers,
-    /// The last frame's modifiers when Ctrl was down in it, else none: what a
-    /// release in this frame was pressed with.
-    held: egui::Modifiers,
 }
 
 /// The modifiers held at the end of a raw frame that began with `before`: its last
@@ -1499,17 +1488,15 @@ pub(crate) fn with_modifiers(
     raw
 }
 
-/// Give a clipboard key's release the modifiers its press was held with when
-/// that press never arrived: `egui_winit` swallows a Ctrl+V/X/C press whatever
-/// else is held (and pushes no `Paste` for a picture), so a key let go after
-/// Ctrl, the ordinary rolling release of a quick tap, would read as a plain key.
-/// Alt and Shift come from the last frame Ctrl was down in, so a rolling
-/// Ctrl+Alt+V stays a property paste; a tap inside one frame gets Ctrl alone. A
-/// press that arrived marks the key [`ClipKey::Seen`] and its release is left
-/// alone; one held across a focus change is left alone too. Runs on the raw
-/// input, before every reader.
+/// Give a clipboard key's release the chord its press was. `egui_winit` swallows
+/// a `V`, `X` or `C` press only under Ctrl alone (`is_paste_command` and its two
+/// siblings test `command_only`), so a release whose press never arrived ends a
+/// bare Ctrl chord and gets exactly Ctrl: let go after Ctrl, the ordinary rolling
+/// release of a quick tap, it would otherwise read as a plain key. A release
+/// whose press arrived ([`ClipKey::Seen`]) resolved on that press, so it loses
+/// Ctrl and witnesses no paste; one held across a focus change is left alone.
+/// Runs on the raw input, before every reader.
 pub(crate) fn witness_swallowed_presses(raw: &mut egui::RawInput, witness: &mut ClipWitness) {
-    let held = witness.held;
     let keys = &mut witness.keys;
     for e in &mut raw.events {
         match e {
@@ -1530,15 +1517,21 @@ pub(crate) fn witness_swallowed_presses(raw: &mut egui::RawInput, witness: &mut 
                 match pressed {
                     true => keys[slot] = ClipKey::Seen,
                     false => {
-                        if keys[slot] == ClipKey::Up {
-                            modifiers.command = true;
-                            if cfg!(target_os = "macos") {
-                                modifiers.mac_cmd = true;
-                            } else {
-                                modifiers.ctrl = true;
+                        match keys[slot] {
+                            ClipKey::Up => {
+                                *modifiers = egui::Modifiers {
+                                    command: true,
+                                    mac_cmd: cfg!(target_os = "macos"),
+                                    ctrl: !cfg!(target_os = "macos"),
+                                    ..egui::Modifiers::NONE
+                                }
                             }
-                            modifiers.alt |= held.alt;
-                            modifiers.shift |= held.shift;
+                            ClipKey::Seen => {
+                                modifiers.command = false;
+                                modifiers.ctrl = false;
+                                modifiers.mac_cmd = false;
+                            }
+                            ClipKey::Unknown => {}
                         }
                         keys[slot] = ClipKey::Up;
                     }
@@ -1547,17 +1540,12 @@ pub(crate) fn witness_swallowed_presses(raw: &mut egui::RawInput, witness: &mut 
             _ => {}
         }
     }
-    witness.now = modifiers_after(witness.now, raw);
-    witness.held = match witness.now.command {
-        true => witness.now,
-        false => egui::Modifiers::NONE,
-    };
 }
 
 /// The modifiers `key` was let go with this frame, as its own release event carries
 /// them. A chord read off its release, because `egui_winit` swallows the press
-/// (`V`, `C`, `X` with Ctrl), checks these and never the frame's `i.modifiers`: a
-/// quick tap lets go of Ctrl in the same frame, and the frame then reads it as up.
+/// (a bare `Ctrl+V`), checks these and never the frame's `i.modifiers`: a quick
+/// tap lets go of Ctrl in the same frame, and the frame then reads it as up.
 fn released_with(i: &egui::InputState, key: egui::Key) -> Option<egui::Modifiers> {
     i.events.iter().find_map(|e| match e {
         egui::Event::Key {
@@ -1591,92 +1579,32 @@ fn normal_mode(ctx: &egui::Context, nudge: NudgeStep) -> Vec<Action> {
             out.push(Action::Cheatsheet);
         }
 
-        // --- clipboard: code, because it arrives as events and releases ---
+        // --- clipboard: code, because it arrives as events and a release ---
         //
-        // The clipboard trio never arrives as a key press: `egui_winit` intercepts
-        // Ctrl+C/X/V (and the Insert synonyms) before the `Key` event is built and
-        // emits `Event::Cut`/`Copy`/`Paste` instead, so `key_pressed(Key::C)` is
-        // dead code in the real app.
-        //
-        // Only the *press* is intercepted, and `Event::Paste` is pushed only when
-        // the clipboard yields non-empty text. So an image paste produces no event,
-        // but the V *release* falls past the guards and arrives as an ordinary
-        // key; a paste is taken from either signal and `paste_image` decides which
-        // payload is there (§15 D183).
-        //
-        // The events are read per Alt/Shift on the frame:
-        // - `Ctrl+Alt+C` is copy properties; `Event::Copy` is a sound witness.
-        // - `Ctrl+Alt+V` is paste properties, read from the release below;
-        //   swallowed here so it cannot fall through to an ordinary paste.
-        // - `Ctrl+Alt+X` is nothing here: it is Exclude, read off the key release
-        //   by the boolean loop. Emitting a cut would delete the selection.
-        // - `Ctrl+Shift+V` is paste in place (`docs/shortcuts.md` §7), since the
-        //   event carries no modifiers and the press is gone.
-        //
-        // Alt is tested before Shift in the `Paste` arms, so a hand still on Shift
-        // cannot turn a property paste into a paste-in-place.
-        //
-        // An event carries no modifiers, and a quick chord in one slow frame lets go
-        // of Alt or Shift before the frame's state is read; the key's own release in
-        // that frame still holds what was down, so it speaks first.
-        let held = |key: egui::Key| released_with(i, key).unwrap_or(m);
+        // `egui_winit` swallows a press of `C`, `X` or `V` under Ctrl alone
+        // (`is_copy_command` and its siblings test `command_only`) and emits
+        // `Event::Copy`/`Cut`/`Paste` in its place; with Alt or Shift also down the
+        // press arrives as a key, and those chords are table rows. Each event is
+        // what the platform called a copy, cut or paste, so it is read as one
+        // whatever the frame holds: on Windows `Shift+Insert` pastes and
+        // `Shift+Delete` cuts, as in every text field, with no key event at all.
         for ev in &i.events {
-            let m = match ev {
-                egui::Event::Copy => held(egui::Key::C),
-                egui::Event::Cut => held(egui::Key::X),
-                egui::Event::Paste(_) => held(egui::Key::V),
-                _ => m,
-            };
             match ev {
-                egui::Event::Copy if m.alt => out.push(Action::CopyProperties),
-                // No Shift guard on copy or cut, deliberately: `Ctrl+Shift+C` is
-                // the text session's centre-align, which does not exist in this
-                // mode, so a guard would only stop it copying
-                // (`shift_makes_the_paste_event_a_paste_in_place`).
                 egui::Event::Copy => out.push(Action::Copy),
-                // The two arms Alt only ever silences.
-                egui::Event::Cut if m.alt => {}
                 egui::Event::Cut => out.push(Action::Cut),
-                egui::Event::Paste(_) if m.alt => {}
-                egui::Event::Paste(_) if m.shift => out.push(Action::PasteInPlace),
                 egui::Event::Paste(_) => out.push(Action::Paste),
                 _ => {}
             }
         }
-        // `Ctrl+Alt+V` is read off the release, not the event: a property paste
-        // has nothing to do with the OS clipboard, and `Event::Paste` fires only
-        // when it holds text, so the chord would work intermittently. It needs
-        // Alt on the release and [`Action::PasteRelease`] needs it up, so the two
-        // cannot double.
-        // No `!m.shift` here, deliberately: Alt beats Shift on a paste
-        // (`a_property_paste_is_not_also_a_paste_in_place`).
-        let v_up = released_with(i, egui::Key::V);
-        if v_up.is_some_and(|e| e.command && e.alt) {
-            out.push(Action::PasteProperties);
-        }
-        // The release is its own action because it is a weaker witness than the
-        // event: both fire for one text paste, a frame or more apart, and
-        // `egui_winit` swallows the V press, so no state here can window them.
+        // `Event::Paste` is pushed only when the clipboard yields non-empty text,
+        // and the picture of an image-only clipboard is read through `arboard`, so
+        // a bare `Ctrl+V` is also taken from its release, which falls past the
+        // guard. The release is its own action because it is a weaker witness than
+        // the event: both fire for one text paste, a frame or more apart, and
         // `MastikApp::dispatch` discriminates.
-        //
-        // No Shift term, deliberately: `Ctrl+Shift+V`'s release pushes this too,
-        // but `dispatch` acts on it only when the clipboard has no text, i.e. when
-        // `Event::Paste` did not fire, and then `paste` and `paste_in_place` both
-        // open on `paste_image(None)`.
-        if v_up.is_some_and(|e| e.command && !e.alt) {
+        if released_with(i, egui::Key::V).is_some_and(|e| e.command && !e.alt && !e.shift) {
             out.push(Action::PasteRelease);
         }
-
-        // --- `Ctrl+Alt+X`: code, because it is read off the release ---
-        //
-        // `egui_winit` builds no `Key` event for a `Ctrl+X` press whatever else is
-        // held (`is_cut_command` ignores Alt). The release falls past that guard,
-        // as `Ctrl+V`'s does above.
-        on(
-            released_with(i, egui::Key::X).is_some_and(|e| e.command && e.alt && !e.shift),
-            Action::Boolean(mastik_core::BoolOp::Exclude),
-            &mut out,
-        );
 
         // --- shifted characters: code, because Shift is taken either way ---
         //
@@ -1850,8 +1778,9 @@ mod tests {
         }
     }
 
-    /// The key coming back up: for `C`, `X` and `V` the only key event the real
-    /// app sees, since `egui_winit`'s clipboard guards sit inside `if pressed`.
+    /// The key coming back up: for a bare `Ctrl+C`, `X` or `V` the only key event
+    /// the real app sees, since `egui_winit`'s clipboard guards sit inside
+    /// `if pressed`.
     pub(super) fn release(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
         egui::Event::Key {
             key,
@@ -1863,6 +1792,12 @@ mod tests {
     }
 
     /// The clipboard trio arrives as `Event::Cut`/`Copy`/`Paste`, not as key presses.
+    ///
+    /// The keymap rests on `egui_winit`'s `is_copy_command` and its two siblings
+    /// testing `Modifiers::command_only`: Ctrl alone swallows the press, and any
+    /// Alt or Shift lets it through as a key (`the_modified_clipboard_chords_are_presses`).
+    /// That direction is the backend's, which `run_ui` cannot show; re-read those
+    /// predicates on every `egui-winit` upgrade.
     #[test]
     fn the_clipboard_trio_comes_in_as_events_not_keys() {
         let cmd = egui::Modifiers::COMMAND;
@@ -1942,49 +1877,124 @@ mod tests {
         );
     }
 
-    /// `Ctrl`+`Shift`+`V` is paste in place, told apart by the frame's modifiers
-    /// since `Event::Paste` carries none; Alt excludes the trio.
+    /// A press and release of `key` under `held`, two frames of one `Context` with
+    /// the clipboard witness run on each as `raw_input_hook` does: the actions of
+    /// each frame.
+    pub(super) fn press_and_release(
+        mode: Mode,
+        k: egui::Key,
+        held: egui::Modifiers,
+        release_held: egui::Modifiers,
+    ) -> [Vec<Action>; 2] {
+        let ctx = crate::theme::test_context();
+        let mut witness = ClipWitness::default();
+        let mut frame = |event: egui::Event, m: egui::Modifiers| {
+            let mut raw = with_modifiers(
+                egui::RawInput {
+                    events: vec![event],
+                    ..Default::default()
+                },
+                m,
+            );
+            witness_swallowed_presses(&mut raw, &mut witness);
+            let mut got = Vec::new();
+            let _ = ctx.run_ui(raw, |ui| {
+                got = resolve(ui.ctx(), mode, NudgeStep::default());
+            });
+            got
+        };
+        [
+            frame(key(k, held), held),
+            frame(release(k, release_held), release_held),
+        ]
+    }
+
+    /// The clipboard chords that hold Alt or Shift beside Ctrl arrive as key
+    /// presses, since `egui_winit` swallows only Ctrl alone, and each resolves on
+    /// its press and only there, the release let go with every modifier or after
+    /// Alt or Shift; `Ctrl+Shift+C`/`X` and `Ctrl+Alt+Shift+V` are unbound in
+    /// normal mode.
     ///
-    /// flip: test Shift before Alt in the `Paste` arms → fails at "Alt excludes
-    /// the trio however it is combined".
+    /// flip: deleting `PasteInPlace`'s `BINDINGS` row → fails at "Ctrl+Shift+V";
+    /// `witness_swallowed_presses` leaving a release whose press arrived as it
+    /// came → fails at "Ctrl+Shift+V's release" (a second paste).
     #[test]
-    fn shift_makes_the_paste_event_a_paste_in_place() {
-        let cmd = egui::Modifiers::COMMAND;
-        let shift = egui::Modifiers {
+    fn the_modified_clipboard_chords_are_presses() {
+        let with = |alt, shift| egui::Modifiers {
+            alt,
+            shift,
+            ctrl: true,
+            ..egui::Modifiers::COMMAND
+        };
+        for (label, k, held, want) in [
+            (
+                "Ctrl+Shift+V",
+                egui::Key::V,
+                with(false, true),
+                Action::PasteInPlace,
+            ),
+            (
+                "Ctrl+Alt+C",
+                egui::Key::C,
+                with(true, false),
+                Action::CopyProperties,
+            ),
+            (
+                "Ctrl+Alt+V",
+                egui::Key::V,
+                with(true, false),
+                Action::PasteProperties,
+            ),
+            (
+                "Ctrl+Alt+X",
+                egui::Key::X,
+                with(true, false),
+                Action::Boolean(mastik_core::BoolOp::Exclude),
+            ),
+        ] {
+            for release_held in [held, with(false, false)] {
+                let [press, up] = press_and_release(Mode::Normal, k, held, release_held);
+                assert_eq!(press, vec![want], "{label}");
+                assert!(up.is_empty(), "{label}'s release resolves nothing: {up:?}");
+            }
+        }
+        for (label, k, held) in [
+            ("Ctrl+Shift+C", egui::Key::C, with(false, true)),
+            ("Ctrl+Shift+X", egui::Key::X, with(false, true)),
+            ("Ctrl+Alt+Shift+V", egui::Key::V, with(true, true)),
+        ] {
+            let both = press_and_release(Mode::Normal, k, held, held);
+            assert!(both.iter().all(Vec::is_empty), "{label}: {both:?}");
+        }
+    }
+
+    /// A clipboard event is read as what it names whatever the frame holds: on
+    /// Windows `Shift+Insert` arrives as `Event::Paste` and `Shift+Delete` as
+    /// `Event::Cut`, with Shift down and no V or X key event at all.
+    ///
+    /// flip: a `Paste(_) if m.shift => PasteInPlace` arm → fails at "Shift+Insert".
+    #[test]
+    fn a_clipboard_event_is_read_whatever_the_frame_holds() {
+        let shift = egui::Modifiers::SHIFT;
+        let ctrl_shift = egui::Modifiers {
             shift: true,
             ..egui::Modifiers::COMMAND
         };
-        let alt_shift = egui::Modifiers { alt: true, ..shift };
-
         assert_eq!(
             actions(Mode::Normal, vec![egui::Event::Paste("x".into())], shift),
-            vec![Action::PasteInPlace],
-            "Ctrl+Shift+V is paste in place"
+            vec![Action::Paste],
+            "Shift+Insert is an ordinary paste"
         );
         assert_eq!(
-            actions(Mode::Normal, vec![egui::Event::Paste("x".into())], cmd),
-            vec![Action::Paste],
-            "and the plain chord is untouched"
+            actions(Mode::Normal, vec![egui::Event::Cut], shift),
+            vec![Action::Cut],
+            "Shift+Delete is a cut"
         );
-        // `Ctrl`+`Alt`+`Shift`+`V` is not a paste of either kind.
-        assert!(
-            actions(
-                Mode::Normal,
-                vec![egui::Event::Paste("x".into())],
-                alt_shift
-            )
-            .is_empty(),
-            "Alt excludes the trio however it is combined"
+        assert_eq!(
+            actions(Mode::Normal, vec![egui::Event::Copy], ctrl_shift),
+            vec![Action::Copy],
+            "Ctrl+Shift+Insert is a copy"
         );
-        // Copy and cut get no Shift reading (`Ctrl`+`Shift`+`C` is the text
-        // session's centre-align).
-        for ev in [egui::Event::Copy, egui::Event::Cut] {
-            let got = actions(Mode::Normal, vec![ev.clone()], shift);
-            assert!(
-                matches!(got[..], [Action::Copy] | [Action::Cut]),
-                "{ev:?} under Shift: {got:?}"
-            );
-        }
     }
 
     /// The bracket pair restacks: bare for one step, Shift for all the way.
@@ -2786,12 +2796,9 @@ mod tests {
     /// A paste is taken from the key release as well as from the event, and never
     /// from both.
     ///
-    /// The release is the only witness an image paste gets (see `normal_mode`).
-    /// That `egui_winit` delivers it is the backend→egui direction, which `run_ui`
-    /// cannot show; it was confirmed by hand, so suspect an `egui-winit` upgrade
-    /// moving its guards outside `if pressed` if image paste stops working. This
-    /// pins our half: the release maps to a paste, and a text paste does not
-    /// paste twice.
+    /// The release is the one key event an image paste leaves (see `normal_mode`):
+    /// `egui_winit`'s guards sit inside `if pressed`. This pins our half: the
+    /// release maps to a paste, and a text paste does not paste twice.
     #[test]
     fn a_paste_is_taken_from_the_release_as_well_as_the_event() {
         let cmd = egui::Modifiers::COMMAND;
@@ -2895,120 +2902,11 @@ mod tests {
         assert!(actions(Mode::TextInsert, vec![egui::Event::Paste("x".into())], cmd).is_empty());
     }
 
-    fn cmd_alt() -> egui::Modifiers {
-        egui::Modifiers {
-            command: true,
-            ctrl: true,
-            alt: true,
-            ..Default::default()
-        }
-    }
-
-    /// Under Alt the three clipboard events go three ways (`docs/shortcuts.md` §7):
-    /// copy properties, paste properties (from the release), and nothing for the
-    /// cut, which would delete the selection where Exclude is meant.
-    ///
-    /// flip: `Event::Cut if m.alt => out.push(Action::Cut)`, or delete the arm →
-    /// fails at the third assertion.
-    #[test]
-    fn alt_turns_the_clipboard_events_into_the_property_rows_except_the_cut() {
-        assert_eq!(
-            actions(Mode::Normal, vec![egui::Event::Copy], cmd_alt()),
-            vec![Action::CopyProperties],
-            "Ctrl+Alt+C copies properties and must not also copy the layer"
-        );
-        // The release, not the event (see the next test).
-        assert_eq!(
-            actions(
-                Mode::Normal,
-                vec![release(egui::Key::V, cmd_alt())],
-                cmd_alt()
-            ),
-            vec![Action::PasteProperties],
-            "Ctrl+Alt+V pastes properties"
-        );
-        let got = actions(Mode::Normal, vec![egui::Event::Cut], cmd_alt());
-        assert!(
-            got.is_empty(),
-            "Ctrl+Alt+X is Exclude's, read off its release — widening the guard \
-             must not give the cut a way back in: {got:?}"
-        );
-        // The unmodified trio is untouched.
-        let cmd = egui::Modifiers::COMMAND;
-        assert_eq!(
-            actions(
-                Mode::Normal,
-                vec![
-                    egui::Event::Copy,
-                    egui::Event::Cut,
-                    egui::Event::Paste("x".into())
-                ],
-                cmd
-            ),
-            vec![Action::Copy, Action::Cut, Action::Paste]
-        );
-    }
-
-    /// `Ctrl+Alt+V` is read from the key release, because `Event::Paste` exists
-    /// only when the OS clipboard holds text.
-    ///
-    /// flip: `Event::Paste(_) if m.alt => push(PasteProperties)` → the first
-    /// assertion passes and the second (empty clipboard) fails.
-    #[test]
-    fn a_property_paste_does_not_need_the_os_clipboard_to_hold_anything() {
-        // Text on the clipboard: the event fires and must be swallowed.
-        assert_eq!(
-            actions(
-                Mode::Normal,
-                vec![
-                    egui::Event::Paste("x".into()),
-                    release(egui::Key::V, cmd_alt())
-                ],
-                cmd_alt()
-            ),
-            vec![Action::PasteProperties],
-            "the event is Alt-silenced, so one keystroke resolves once"
-        );
-        // Empty clipboard: no event, and the chord still works.
-        assert_eq!(
-            actions(
-                Mode::Normal,
-                vec![release(egui::Key::V, cmd_alt())],
-                cmd_alt()
-            ),
-            vec![Action::PasteProperties],
-        );
-        // With Alt up the release is still the ordinary paste's weak witness.
-        let cmd = egui::Modifiers::COMMAND;
-        assert_eq!(
-            actions(Mode::Normal, vec![release(egui::Key::V, cmd)], cmd),
-            vec![Action::PasteRelease],
-        );
-    }
-
-    /// Alt beats Shift on a paste, so a hand still on Shift cannot turn a property
-    /// paste into a paste-in-place (`Ctrl+Alt+Shift+V` must not resolve to both).
-    #[test]
-    fn a_property_paste_is_not_also_a_paste_in_place() {
-        let all = egui::Modifiers {
-            shift: true,
-            ..cmd_alt()
-        };
-        assert_eq!(
-            actions(
-                Mode::Normal,
-                vec![egui::Event::Paste("x".into()), release(egui::Key::V, all)],
-                all
-            ),
-            vec![Action::PasteProperties],
-        );
-    }
-
     /// `Ctrl+Shift+…` is not a second spelling of `Ctrl+…`, with the exceptions
     /// beside the rule: `Ctrl+Shift+=` is zoom in (the logical key is `+`),
     /// `Ctrl+Shift+Z` is Redo, `Ctrl+Shift+Y` is the size preview, `Ctrl+Shift+A`
-    /// opens the assistant, and copy/cut
-    /// under Shift and `Ctrl+Alt+Shift+V` are pinned by their own tests.
+    /// opens the assistant, and `Ctrl+Shift+V` is paste in place
+    /// (`the_modified_clipboard_chords_are_presses`, which pins `C` and `X` too).
     #[test]
     fn ctrl_shift_is_not_a_second_spelling_of_ctrl() {
         let cmd = egui::Modifiers::COMMAND;
@@ -3082,9 +2980,7 @@ mod boolean_key_tests {
     use super::*;
     use mastik_core::BoolOp;
 
-    /// All four chords resolve to the right operation. `X` is driven as a release,
-    /// the only event the real app gets for it (see
-    /// `ctrl_alt_x_excludes_and_does_not_cut`).
+    /// All four chords resolve to the right operation.
     #[test]
     fn the_four_boolean_chords_resolve() {
         let cmd_alt = egui::Modifiers {
@@ -3099,12 +2995,7 @@ mod boolean_key_tests {
             (egui::Key::I, BoolOp::Intersect),
             (egui::Key::X, BoolOp::Exclude),
         ] {
-            let ev = if k == egui::Key::X {
-                release(k, cmd_alt)
-            } else {
-                key(k, cmd_alt)
-            };
-            let got = actions(Mode::Normal, vec![ev], cmd_alt);
+            let got = actions(Mode::Normal, vec![key(k, cmd_alt)], cmd_alt);
             assert!(
                 got.contains(&Action::Boolean(op)),
                 "Ctrl+Alt+{k:?} should mean {op:?}, got {got:?}"
@@ -3113,9 +3004,8 @@ mod boolean_key_tests {
     }
 
     /// `Ctrl+Alt+X` excludes and does not cut: `egui_winit`'s `is_cut_command`
-    /// ignores Alt, so the press arrives as `Event::Cut` and Exclude is read from
-    /// the release. That a press becomes `Event::Cut` alone is the backend→egui
-    /// direction, which `run_ui` cannot show.
+    /// swallows an X press only under Ctrl alone, so this one arrives as a key,
+    /// and its release resolves nothing.
     #[test]
     fn ctrl_alt_x_excludes_and_does_not_cut() {
         let cmd_alt = egui::Modifiers {
@@ -3124,19 +3014,15 @@ mod boolean_key_tests {
             alt: true,
             ..Default::default()
         };
-        let got = actions(Mode::Normal, vec![egui::Event::Cut], cmd_alt);
-        assert!(
-            !got.contains(&Action::Cut),
-            "Ctrl+Alt+X must not cut: it deleted the selection where Exclude was \
-             asked for, and the save succeeded either way — {got:?}"
-        );
-        let got = actions(Mode::Normal, vec![release(egui::Key::X, cmd_alt)], cmd_alt);
+        let got = actions(Mode::Normal, vec![key(egui::Key::X, cmd_alt)], cmd_alt);
         assert_eq!(
             got,
             vec![Action::Boolean(BoolOp::Exclude)],
-            "and the release is the only witness Exclude gets, so it must be read \
-             as one or the chord is unreachable from the keyboard"
+            "Ctrl+Alt+X must not cut: a cut deletes the selection where Exclude \
+             was asked for"
         );
+        let got = actions(Mode::Normal, vec![release(egui::Key::X, cmd_alt)], cmd_alt);
+        assert!(got.is_empty(), "nor does its release do anything: {got:?}");
 
         // Alt up is an ordinary cut.
         let cmd = egui::Modifiers {
@@ -3866,7 +3752,7 @@ mod opacity_key_tests {
 /// The chords a live text session admits (`docs/shortcuts.md` §10).
 #[cfg(test)]
 mod text_insert_tests {
-    use super::tests::{actions, key, release};
+    use super::tests::{actions, key};
     use super::*;
 
     fn cmd_shift() -> egui::Modifiers {
@@ -3949,44 +3835,30 @@ mod text_insert_tests {
         }
     }
 
-    /// The four alignment chords; `C` is read from the release, since
-    /// `is_copy_command` swallows the `Ctrl+Shift+C` press. Only the release may
-    /// resolve.
+    /// The four alignment chords resolve on their presses, centre's included:
+    /// `is_copy_command` swallows a C press only under Ctrl alone. A release,
+    /// let go with Shift or after it, resolves nothing.
+    ///
+    /// flip: deleting centre's `BINDINGS` row → fails at "Ctrl+Shift+C".
     #[test]
-    fn the_alignment_chords_resolve_and_centre_comes_off_the_release() {
+    fn the_four_alignment_chords_resolve_on_their_presses() {
         for (k, align) in [
             (egui::Key::L, mastik_core::TextAlign::Start),
+            (egui::Key::C, mastik_core::TextAlign::Center),
             (egui::Key::R, mastik_core::TextAlign::End),
             (egui::Key::J, mastik_core::TextAlign::Justify),
         ] {
-            assert_eq!(
-                actions(Mode::TextInsert, vec![key(k, cmd_shift())], cmd_shift()),
-                vec![Action::TextStyle(TextChord::Align(align))],
-                "Ctrl+Shift+{k:?}"
-            );
+            for release_held in [cmd_shift(), egui::Modifiers::COMMAND] {
+                let [press, up] =
+                    super::tests::press_and_release(Mode::TextInsert, k, cmd_shift(), release_held);
+                assert_eq!(
+                    press,
+                    vec![Action::TextStyle(TextChord::Align(align))],
+                    "Ctrl+Shift+{k:?}"
+                );
+                assert!(up.is_empty(), "Ctrl+Shift+{k:?}'s release: {up:?}");
+            }
         }
-        assert!(
-            actions(
-                Mode::TextInsert,
-                vec![key(egui::Key::C, cmd_shift())],
-                cmd_shift()
-            )
-            .is_empty(),
-            "a Ctrl+Shift+C press never reaches egui in the real app, so reading \
-             it here would be reading a signal that is never delivered"
-        );
-        assert_eq!(
-            actions(
-                Mode::TextInsert,
-                vec![release(egui::Key::C, cmd_shift())],
-                cmd_shift()
-            ),
-            vec![Action::TextStyle(TextChord::Align(
-                mastik_core::TextAlign::Center
-            ))],
-            "the release falls past `is_copy_command`'s guard, which sits inside \
-             `if pressed` — the same seam Exclude and the image paste are read at"
-        );
     }
 
     /// `Ctrl+Alt` is not `Ctrl`: a binding row's modifiers match exactly.
@@ -4221,56 +4093,21 @@ mod release_chord_tests {
     use super::tests::{actions, release};
     use super::*;
 
-    /// A chord read off its release fires when Ctrl is let go in the same frame:
+    /// The paste read off its release fires when Ctrl is let go in the same frame:
     /// the release carries Ctrl, the frame already reports it up. A quick ⌘V with
     /// a picture on the clipboard arrives so.
     ///
-    /// flip: the `V` arms in `normal_mode` reading `cmd_only` from `i.modifiers`
-    /// again → fails at "Ctrl+V".
+    /// flip: the `V` release in `normal_mode` reading Ctrl from `i.modifiers` →
+    /// fails at "Ctrl+V".
     #[test]
     fn a_release_chord_reads_its_own_modifiers() {
-        let with = |m: egui::Modifiers| egui::Modifiers {
-            command: true,
-            ctrl: true,
-            ..m
-        };
         let none = egui::Modifiers::NONE;
-        let shift = with(egui::Modifiers::SHIFT);
-        let alt = with(egui::Modifiers::ALT);
-        let cmd = with(none);
-        for (label, mode, k, held, want) in [
-            (
-                "Ctrl+V",
-                Mode::Normal,
-                egui::Key::V,
-                cmd,
-                Action::PasteRelease,
-            ),
-            (
-                "Ctrl+Alt+V",
-                Mode::Normal,
-                egui::Key::V,
-                alt,
-                Action::PasteProperties,
-            ),
-            (
-                "Ctrl+Alt+X",
-                Mode::Normal,
-                egui::Key::X,
-                alt,
-                Action::Boolean(mastik_core::BoolOp::Exclude),
-            ),
-            (
-                "Ctrl+Shift+C",
-                Mode::TextInsert,
-                egui::Key::C,
-                shift,
-                Action::TextStyle(TextChord::Align(mastik_core::TextAlign::Center)),
-            ),
-        ] {
-            let got = actions(mode, vec![release(k, held)], none);
-            assert!(got.contains(&want), "{label}: {got:?}");
-        }
+        let cmd = egui::Modifiers {
+            ctrl: true,
+            ..egui::Modifiers::COMMAND
+        };
+        let got = actions(Mode::Normal, vec![release(egui::Key::V, cmd)], none);
+        assert_eq!(got, vec![Action::PasteRelease], "Ctrl+V");
         assert!(
             actions(Mode::Normal, vec![release(egui::Key::V, none)], cmd).is_empty(),
             "a bare V let go while Ctrl is down is no paste"
@@ -4318,60 +4155,38 @@ mod release_chord_tests {
         );
     }
 
-    /// A rolling Ctrl+Alt+V, every modifier up before V, stays a property paste:
-    /// the swallowed press's release takes Alt from the last frame Ctrl was down
-    /// in, and never pastes the clipboard's picture. Once Ctrl has been up a
-    /// frame, a later release takes no stale Alt.
-    /// flip: `witness_swallowed_presses` lending Ctrl alone → fails at "a rolling
-    /// Ctrl+Alt+V"; `held` kept after Ctrl comes up → fails at "no stale Alt".
+    /// A swallowed press was Ctrl alone, so its release is given exactly Ctrl,
+    /// whatever was added before it came up; a V pressed bare and let go with
+    /// Ctrl down resolved on its press and witnesses no paste.
+    /// flip: `witness_swallowed_presses` leaving a release whose press arrived as
+    /// it came → fails at "a V pressed bare".
     #[test]
-    fn a_swallowed_press_lends_its_release_the_alt_held_with_ctrl() {
+    fn a_release_is_given_the_chord_its_press_was() {
         let none = egui::Modifiers::NONE;
-        let ctrl_alt = egui::Modifiers {
-            command: true,
+        let shift = egui::Modifiers::SHIFT;
+        let cmd = egui::Modifiers {
             ctrl: true,
-            alt: true,
-            ..Default::default()
+            ..egui::Modifiers::COMMAND
         };
-        let frame = |events: Vec<egui::Event>, held: egui::Modifiers, w: &mut ClipWitness| {
-            let mut raw = with_modifiers(
-                egui::RawInput {
-                    events,
-                    ..Default::default()
-                },
-                held,
-            );
-            witness_swallowed_presses(&mut raw, w);
-            actions(Mode::Normal, raw.events, held)
+        let run = |events: Vec<egui::Event>, keys: &mut ClipWitness| {
+            let mut raw = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            witness_swallowed_presses(&mut raw, keys);
+            actions(Mode::Normal, raw.events, none)
         };
-        let mut w = ClipWitness::default();
-        frame(Vec::new(), ctrl_alt, &mut w);
-        let got = frame(vec![release(egui::Key::V, none)], none, &mut w);
-        assert_eq!(got, vec![Action::PasteProperties], "a rolling Ctrl+Alt+V");
-
-        frame(Vec::new(), ctrl_alt, &mut w);
-        frame(Vec::new(), none, &mut w);
-        let got = frame(vec![release(egui::Key::V, none)], none, &mut w);
-        assert_eq!(got, vec![Action::PasteRelease], "no stale Alt");
-    }
-
-    /// A Ctrl+Alt+X tapped inside one slow frame, Alt already up when the frame
-    /// is read, is Exclude alone: the cut event reads Alt off X's release.
-    /// flip: the clipboard event arms reading the frame's modifiers → `Cut` appears.
-    #[test]
-    fn a_batched_chord_reads_alt_off_its_release() {
-        let ctrl_alt = egui::Modifiers {
-            command: true,
-            ctrl: true,
-            alt: true,
-            ..Default::default()
-        };
-        let got = actions(
-            Mode::Normal,
-            vec![egui::Event::Cut, release(egui::Key::X, ctrl_alt)],
-            egui::Modifiers::NONE,
+        let mut keys = ClipWitness::default();
+        let got = run(vec![release(egui::Key::V, shift)], &mut keys);
+        assert_eq!(got, vec![Action::PasteRelease], "Shift added after ⌘V");
+        let got = run(vec![super::tests::key(egui::Key::V, none)], &mut keys);
+        assert_eq!(
+            got,
+            vec![Action::ChooseTool(crate::tools::Tool::Select)],
+            "the fixture: a bare V press arrives and chooses a tool"
         );
-        assert_eq!(got, vec![Action::Boolean(mastik_core::BoolOp::Exclude)]);
+        let got = run(vec![release(egui::Key::V, cmd)], &mut keys);
+        assert!(got.is_empty(), "a V pressed bare: {got:?}");
     }
 }
 

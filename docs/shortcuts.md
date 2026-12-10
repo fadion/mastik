@@ -5,8 +5,8 @@ The whole keymap: ✅ bound, ➕ agreed and unbuilt, ⛔ deliberately unbound. T
 and `panels/dashboard/query.rs` (`search_field`) for the library. In the editor every chord that is a key plus exact modifiers is
 one row of `input::BINDINGS`, which `resolve` reads and every menu, palette and cheatsheet label
 spells from, so a chord's binding and its text cannot drift. The rest are code in `normal_mode`
-and `text_insert_mode`, each family with its reason: the clipboard events and the release-read
-chords, the shifted characters (§0), `F2`, `Delete` and `Escape` (any modifier), the arrows, the
+and `text_insert_mode`, each family with its reason: the clipboard events and the image paste's
+release, the shifted characters (§0), `F2`, `Delete` and `Escape` (any modifier), the arrows, the
 digits, and the host-dependent chords below; their labels are spelled by hand.
 
 **Unbuilt:** nothing. The cheatsheet (`Ctrl+Shift+/`, `app-canvas-chrome.md`)
@@ -55,27 +55,28 @@ Model: accept the shifted variant unconditionally (it cannot be produced without
 the plain spelling against the modifier. Accepting both is right on every layout (a UK `Shift+2`
 is `"`, also variantless).
 
-### The clipboard trio is intercepted upstream and ignores Alt and Shift
+### The clipboard trio is intercepted upstream under Ctrl alone
 
-`is_cut_command` / `is_copy_command` / `is_paste_command` test `command && Key::X|C|V` and the
-caller returns, so those keys never arrive as presses while Ctrl is down. **Every
-clipboard-adjacent binding resolves from `Event::Cut`/`Copy`/`Paste` plus that frame's
-`i.modifiers`**, or from the key's release: `Ctrl+Shift+V`, `Ctrl+Alt+C`, and the
-paste-properties and Exclude chords below.
+`is_cut_command` / `is_copy_command` / `is_paste_command` test `command_only() && Key::X|C|V`
+and the caller returns, so a **bare** `Ctrl+C`/`X`/`V` never arrives as a press: it arrives as
+`Event::Copy`/`Cut`/`Paste` (`Paste` only when the clipboard yields non-empty text). With Alt or
+Shift also down the press arrives as an ordinary key, so `Ctrl+Shift+V`, `Ctrl+Alt+C`,
+`Ctrl+Alt+V`, `Ctrl+Alt+X` and the text session's `Ctrl+Shift+C` are `BINDINGS` rows like any
+other. The events are read as what they name whatever the frame holds: on Windows
+`egui_winit` also turns `Shift+Insert` into `Event::Paste`, `Ctrl+Insert` into `Event::Copy` and
+`Shift+Delete` into `Event::Cut`, with no key event at all, and those are an ordinary paste, copy
+and cut, as in every text field.
 
 **The key coming back up survives**: the guards sit inside `if pressed`, so the release arrives
-as an ordinary `Key { pressed: false }`. That is how Exclude (`Ctrl+Alt+X`), paste-properties
-(`Ctrl+Alt+V`), an image paste (§15 D183) and text centre-align (`Ctrl+Shift+C`, §10) are read,
-each against the modifiers **the release itself carries** (`input::released_with`), never the
-frame's: a quick tap lets go of Ctrl in the same frame, and the frame then reads it as up. A
-key let go *after* Ctrl carries no Ctrl on its release either, so the raw input is read first
-(`input::witness_swallowed_presses`, from `raw_input_hook`): a `V`, `X` or `C` release whose press
-never arrived as a key event can only follow a press `egui_winit` swallowed, which Ctrl was down
-for, and it gets that Ctrl back, with the Alt and Shift of the last frame Ctrl was down in, so
-a rolling `Ctrl+Alt+V` stays a property paste (a tap inside one frame gets Ctrl alone); one held
-across a focus change is left alone. The
-`Cut`/`Copy`/`Paste` events, which carry no modifiers, read Alt and Shift off their key's
-release in the same frame when there is one, so a chord tapped inside one slow frame keeps them.
+as an ordinary `Key { pressed: false }`. That is how an image paste is read (§15 D183): a bare
+`Ctrl+V` release is `Action::PasteRelease`, against the modifiers **the release itself carries**
+(`input::released_with`), never the frame's: a quick tap lets go of Ctrl in the same frame, and
+the frame then reads it as up. A key let go *after* Ctrl carries no Ctrl on its release either,
+so the raw input is read first (`input::witness_swallowed_presses`, from `raw_input_hook`): a
+`V`, `X` or `C` release whose press never arrived as a key event can only follow a press
+`egui_winit` swallowed, which was Ctrl alone, and it is given exactly that. A release whose press
+did arrive resolved on that press, so it loses Ctrl and is no paste; one held across a focus
+change is left alone.
 
 ⚠️ **A binding that reads both spellings fires twice, a frame apart** (§15 D219). `Ctrl+V` over
 text emits the event on the press frame and the release later; a same-frame guard cannot see
@@ -96,13 +97,13 @@ The two worked examples of §0 (`decisions.md` §15 D204, D205).
 unverifiable headlessly. `Ctrl+1` was never broken, so the dead line read as one binding written
 twice.
 
-**L2 — `Ctrl+Alt+X` cut instead of excluding.** `is_cut_command` fires on it, so `Event::Cut`
-became `Action::Cut` with no modifier check. Fixed twice: the clipboard event arms test Alt (§7),
-and `Boolean(Exclude)` resolves from `key_released(Key::X)`. `Ctrl+Alt+U/S/I` were unaffected.
-`save_and_cut_are_not_booleans` and `the_four_boolean_chords_resolve` missed it by pushing a
-synthetic `Event::Key`; they drive the real signal now, and `ctrl_alt_x_excludes_and_does_not_cut`
-pins the pair. **A test of a Ctrl+letter chord where the letter is C, X or V must drive the event
-or the release, not the press.**
+**L2 — `Ctrl+Alt+X` cut instead of excluding.** Under an `egui_winit` whose `is_cut_command`
+ignored Alt, the press became `Event::Cut` and so `Action::Cut`. Since `is_cut_command` tests
+`command_only()` the press arrives as a key and `Boolean(Exclude)` is a `BINDINGS` row;
+`ctrl_alt_x_excludes_and_does_not_cut` pins it. **A test of a Ctrl+letter chord where the
+letter is C, X or V must drive what `egui_winit` delivers**: the event and the release for Ctrl
+alone, the press otherwise. A test that injects an event the backend no longer builds stays
+green over a dead arm, so re-read those three predicates on every `egui-winit` upgrade.
 
 ---
 
@@ -286,23 +287,18 @@ before adding another.
 | `Ctrl+Shift+V` | paste in place | ✅ Illustrator (§15 D248) |
 | `Ctrl+V` · `Ctrl+Shift+V` | with one unlocked frame selected, paste **inside** it | ✅ `paste_into_selected_frame`; rules in `design/app-frames-and-copies.md` |
 | `Ctrl+Alt+C` | copy properties | ✅ Figma (§15 D257): fills, strokes, effects, opacity off the key layer or a lone selection |
-| `Ctrl+Alt+V` | paste properties | ✅ Figma; read from the **release** |
+| `Ctrl+Alt+V` | paste properties | ✅ Figma |
+| `Shift+Insert` · `Ctrl+Insert` · `Shift+Delete` | paste / copy / cut | ✅ Windows only, as `egui_winit` turns them into the clipboard events (§0) |
 | `Ctrl+D` | duplicate | ✅ Figma |
 
 "Properties" are appearance only; position, size, rotation, name, pivot, lock say *which layer*,
 and a corner radius lives in `NodeKind` and means nothing across kinds.
 
-The clipboard event arms in `normal_mode` **branch on Alt** rather than refuse: Copy+Alt →
-`CopyProperties`; Cut+Alt and Paste+Alt are silenced; Paste+Shift → `PasteInPlace`. Alt is tested
-before Shift so a hand still on Shift cannot turn a property paste into a paste in place. Copy
-and cut have **no Shift reading**: `Ctrl+Shift+C` is the text session's centre-align.
-`Ctrl+Alt+X` emits nothing in the event loop; it belongs to Exclude's release arm, and emitting
-there would restore L2's cut.
-
-**`Ctrl+Alt+V` is read from the release** (§15 D257): `Event::Paste` exists only when the OS
-clipboard holds text, and a property paste has nothing to do with it, so the chord would work only
-when a sentence happened to be copied elsewhere. The event arm only silences the chord.
-`PasteRelease` is read off a release with Alt up, so the two release arms cannot double.
+`Ctrl+Shift+V`, `Ctrl+Alt+C` and `Ctrl+Alt+V` are `BINDINGS` rows read off their presses (§0),
+so a property paste works whatever the OS clipboard holds, and each answers only to its exact
+modifiers: `Ctrl+Alt+Shift+V` is neither paste, and `Ctrl+Shift+C`/`X` do nothing in normal mode
+(`Ctrl+Shift+C` is the text session's centre-align). `PasteRelease` is read off a bare `Ctrl+V`
+release only, so no modified chord's release pastes a second time.
 
 ## 8. File and discovery
 
@@ -503,12 +499,11 @@ document; **modified chords pass through**. `text_insert_mode` binds only modifi
 (`no_bare_key_is_a_command_in_a_text_session`).
 
 **The clipboard trio and `Ctrl+A` are not `Action`s and never can be**: they address the
-**buffer**, so they live in the editor's loop beside `Home`/`End`, gated on `!alt && !shift`. `AltGr`
-is `Ctrl+Alt` on Windows and `is_cut_command` ignores Alt, so an `AltGr`+`C` spelling a character
-would arrive as `Event::Copy` with the character gone. The same functions ignore Shift, so
-`Ctrl+Shift+C` (centre-align) was swallowed and re-emitted as a copy that overwrote the clipboard
-and toasted *"Copied text"* (§15 D217, D545). **`Ctrl+Shift+C` is read from the key release**, §0
-in a place §0 did not predict; the C/X/V test rule now covers a non-clipboard binding.
+**buffer**, so they live in the editor's loop beside `Home`/`End`, gated on `!alt && !shift`.
+`egui_winit` builds the clipboard events only under Ctrl alone (§0), so an `AltGr`+`C` (`AltGr`
+is `Ctrl+Alt` on Windows) and `Ctrl+Shift+C` (centre-align, a `BINDINGS` row read off its press)
+arrive as keys and never as a copy that overwrites the clipboard (§15 D217, D545); the loop's
+gates are a second guard against an upstream that widens its predicates again.
 
 | Key | Action | |
 |---|---|---|
@@ -518,7 +513,7 @@ in a place §0 did not predict; the C/X/V test rule now covers a non-clipboard b
 | `Ctrl+Shift+,` `.` | font size ∓ 2 | ✅ |
 | `Alt+←` `→` | letter spacing ∓ | ✅ |
 | `Alt+↑` `↓` | line height ∓ | ✅ |
-| `Ctrl+Shift+L` `C` `R` `J` | align left / centre / right / justify | ✅ `C` from the **release** |
+| `Ctrl+Shift+L` `C` `R` `J` | align left / centre / right / justify | ✅ |
 | `Ctrl+Z`, `Ctrl+Shift+Z`/`Ctrl+Y`, `Ctrl+S`, `Ctrl+O` | undo, redo, save, open | ✅ since §15 D815; the same `BINDINGS` rows as normal mode, read in both; `dispatch` calls `finish_text_first` |
 | `Ctrl+B` | bold on / off | ✅ `TextChord::Bold`, the family's own face (`text::bold_step`) |
 | `Ctrl+I` | italic on / off | ✅ `TextChord::Italic`, the family's own face (`text::italic_step`) |
@@ -570,7 +565,7 @@ combinations asserts the two **partition** the space.
 | `Shift+A` | add flex layout, read from where the children sit; a loose selection is framed first | ✅ Figma's chord. Plain `A` is the Node tool, read with no Shift. `shift_a_adds_a_layout_and_leaves_a_alone` |
 | `Ctrl+E` | flatten | ✅ Figma |
 | `Ctrl+Alt+M` | use as mask / release | ✅ Figma (§15 D286). `M` is otherwise spent only by `Ctrl+Shift+M` (minimap, §6); `masking_is_a_chord_and_the_bare_letter_is_still_unspent` keeps plain `M` and `Ctrl+M` free |
-| `Ctrl+Alt+U` `S` `I` `X` | union, subtract, intersect, exclude | ✅ Figma; `X` from the **release** (§L2) |
+| `Ctrl+Alt+U` `S` `I` `X` | union, subtract, intersect, exclude | ✅ Figma; `X` never cuts (§L2) |
 | `Ctrl+]` / `[` | bring forward / send backward | ✅ |
 | `Ctrl+Shift+]` / `[` | bring to front / send to back | ✅ curly spellings handled |
 | `]` / `[` | retouch brush larger / smaller, ×1.2 a step | ✅ the painting tools' convention (`Action::BrushSize`); live only in the retouch mode, the keys doing nothing elsewhere. On the cheatsheet as a hand row |
@@ -653,7 +648,7 @@ on its contents: `MastikApp::begin_image_edit`, `canvas::begin_edit_text` and th
 
 ⚠️ `Delete`/`Backspace` have **no modifier gate** (`normal_mode`, code rather than a table row), so
 `Ctrl+Backspace` and `Alt+Delete` also delete; know this before binding a chord ending in either.
-On Windows `Shift+Delete` arrives as `Event::Cut`, never as a key.
+On Windows `Shift+Delete` arrives as `Event::Cut`, never as a key, and cuts (§7).
 
 ## 12. Components
 
@@ -754,9 +749,8 @@ selects its layer, `Shift` + a label adds it; a label is two letters, the first 
   document edit one modifier from `Shift+D`.
   `ctrl_shift_is_not_a_second_spelling_of_ctrl` asserts both directions for each.
   - ⚠️ **These Shift readings are load-bearing; do not sweep them up.** `Ctrl+Shift+=` is the primary
-    `Ctrl` `+` (§3). `Ctrl+Shift+C`/`X` must still copy and cut: the centre-align they would
-    collide with is the text session's. `Ctrl+Alt+Shift+V` must stay a property paste (Alt beats
-    Shift, §7). `Ctrl+Shift+Z` is Redo's own row, not a second spelling of `Ctrl+Z`.
+    `Ctrl` `+` (§3). `Ctrl+Shift+V` is paste in place's own row (§7), while `Ctrl+Shift+C`/`X`
+    do nothing in normal mode. `Ctrl+Shift+Z` is Redo's own row, not a second spelling of `Ctrl+Z`.
     `Ctrl+Shift+Y` is the size preview's own row, never a second Redo.
   - 🚨 **The rule is kept twice: the dashboard is a second keymap** (§15 D712). `input::resolve`
     does not run there, so `search_field` once answered `Ctrl+Shift+K`, `Ctrl+Alt+K`,

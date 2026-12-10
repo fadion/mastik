@@ -242,7 +242,7 @@ app-wide and kept across launches, so the colour just used is one click away in 
 - Outside the keymap: `canvas::text_mode_input` reads raw events for a session's editing keys (chars, Escape, Enter, Backspace, arrows, `Tab`, the clipboard trio gated on Alt and Shift up).
 - `TextInsert` is near-exclusive: no bare key resolves to an `Action` there, but modified chords do: `Action::TextStyle`, and `Undo`, `Redo`, `Save`, `Open`. `Tab` also resolves to `Action::StepPoint`; the modes keep them apart. Focus half of the guard still applies.
 - The top bar does not consult `Mode`; its Undo/Redo/Save call `finish_text_first`.
-- **Two actions from one paste:** `Event::Paste` gives `Action::Paste`; the `Ctrl`-without-Alt `V` release gives `Action::PasteRelease` (acts only when the clipboard holds no text). `Ctrl+Alt+X` boolean and `Ctrl+Shift+C` (centre-align) are read from the release; the stolen press still arrives as `Event::Copy`/cut and the loop must decline it.
+- **Two actions from one paste:** `Event::Paste` gives `Action::Paste`; a bare `Ctrl+V` release gives `Action::PasteRelease` (acts only when the clipboard holds no text). `egui_winit` swallows a `C`/`X`/`V` press only under Ctrl alone, so the chords that add Alt or Shift (`Ctrl+Shift+V`, `Ctrl+Alt+C`/`V`/`X`, the session's `Ctrl+Shift+C`) arrive as presses and are table rows (`docs/shortcuts.md` §0).
 - **egui's keyboard zoom is off** (`theme::install` sets `zoom_with_keyboard = false`): the app owns `Action::ZoomIn/Out`. Check `egui::Options` before binding any chord egui also reads.
 
 ## Traps

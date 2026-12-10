@@ -914,12 +914,7 @@ impl Item {
             Item::Cut => s("Cut", icon::SCISSORS, Some("Ctrl+X"), Group::Clipboard),
             Item::Copy => s("Copy", icon::COPY, Some("Ctrl+C"), Group::Clipboard),
             Item::PasteHere => s("Paste", icon::CLIPBOARD, Some("Ctrl+V"), Group::Clipboard),
-            Item::PasteInPlace => s(
-                "Paste in place",
-                icon::CLIPBOARD,
-                Some("Ctrl+Shift+V"),
-                Group::Clipboard,
-            ),
+            Item::PasteInPlace => s("Paste in place", icon::CLIPBOARD, None, Group::Clipboard),
             Item::PasteToReplace => s("Paste to replace", icon::CLIPBOARD, None, Group::Clipboard),
             Item::CopyPasteAs => s("Copy/Paste as", icon::CLIPBOARD, None, Group::Clipboard),
             Item::ExportMenu => s("Export", icon::EXPORT, None, Group::Clipboard),
@@ -928,13 +923,13 @@ impl Item {
             Item::CopyProperties => s(
                 "Copy properties",
                 icon::SLIDERS_HORIZONTAL,
-                Some("Ctrl+Alt+C"),
+                None,
                 Group::Properties,
             ),
             Item::PasteProperties => s(
                 "Paste properties",
                 icon::SLIDERS_HORIZONTAL,
-                Some("Ctrl+Alt+V"),
+                None,
                 Group::Properties,
             ),
             // Both wear the glyph a prototype's interactions wear everywhere.
@@ -1054,8 +1049,7 @@ impl Item {
                     BoolOp::Exclude => "Exclude",
                 },
                 crate::ui::op_glyph(op),
-                // Exclude's chord is read off its release, so not the table's.
-                (op == BoolOp::Exclude).then_some("Ctrl+Alt+X"),
+                None,
                 Group::Structure,
             ),
             Item::Flatten => s("Flatten", icon::STACK_SIMPLE, None, Group::Structure),
@@ -1463,7 +1457,7 @@ impl Item {
                         ("Shorter line height", icon::ARROWS_VERTICAL, Some("Alt+↓"))
                     }
                     TextChord::Align(TextAlign::Center) => {
-                        ("Centre text", icon::TEXT_ALIGN_CENTER, Some("Ctrl+Shift+C"))
+                        ("Centre text", icon::TEXT_ALIGN_CENTER, None)
                     }
                     TextChord::Align(TextAlign::End | TextAlign::Right) => {
                         ("Align text right", icon::TEXT_ALIGN_RIGHT, None)

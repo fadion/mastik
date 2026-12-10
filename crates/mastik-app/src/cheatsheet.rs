@@ -862,12 +862,10 @@ mod tests {
             let text_mode = matches!(item, Item::TextChord(_));
             for spelling in std::iter::once(accel).chain(item.alt_accel()) {
                 let mut got = resolve_chord(spelling, text_mode);
-                // The image-only clipboard's witness, which both pastes' releases
-                // push and `dispatch` stands down whenever the clipboard holds text.
-                if matches!(
-                    action,
-                    crate::input::Action::Paste | crate::input::Action::PasteInPlace
-                ) {
+                // The image-only clipboard's witness, which a bare Ctrl+V's
+                // release pushes and `dispatch` stands down whenever the
+                // clipboard holds text.
+                if action == crate::input::Action::Paste {
                     got.retain(|a| *a != crate::input::Action::PasteRelease);
                 }
                 assert_eq!(
@@ -943,9 +941,9 @@ mod tests {
     }
 
     /// Press `spelling` and let go, through `input::resolve`, as `egui_winit`
-    /// delivers it: a command chord on C, X or V arrives as `Event::Copy` / `Cut` /
-    /// `Paste` instead of a key press, whatever Alt and Shift are doing, and its
-    /// release still arrives as a key. Two frames, the actions of both.
+    /// delivers it: C, X or V under Ctrl alone (`Modifiers::command_only`) arrives
+    /// as `Event::Copy` / `Cut` / `Paste` instead of a key press, and its release
+    /// still arrives as a key. Two frames, the actions of both.
     fn resolve_chord(spelling: &str, text_mode: bool) -> Vec<crate::input::Action> {
         let keys = keys_of(spelling);
         let mut modifiers = egui::Modifiers::NONE;
@@ -990,7 +988,7 @@ mod tests {
             modifiers,
         };
         let press = match key {
-            _ if !modifiers.command => event(true),
+            _ if !modifiers.command_only() => event(true),
             egui::Key::C => egui::Event::Copy,
             egui::Key::X => egui::Event::Cut,
             egui::Key::V => egui::Event::Paste("text".into()),

@@ -1174,7 +1174,7 @@ pub struct MastikApp {
     /// (`canvas::peek_key_held`): egui's held state misses a release the modifiers
     /// left held spell otherwise (`|` under Shift, `/` once Option is up).
     pub(crate) peek_key: Option<egui::Key>,
-    /// Whether each clipboard key's press arrived, and what was held with Ctrl
+    /// Whether each clipboard key's press arrived
     /// (`input::witness_swallowed_presses`).
     clip_keys: crate::input::ClipWitness,
     /// Whether this app opens the files asked for from outside the window
