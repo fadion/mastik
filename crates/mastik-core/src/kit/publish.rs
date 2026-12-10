@@ -361,9 +361,18 @@ pub fn freeze(doc: &Document) -> Option<Published> {
     frozen(doc, &tops)
 }
 
-/// The actor a [`baked_outside`] copy mints its bake's ids as, so publishing one
-/// document twice freezes the same bytes.
+/// The actor a [`baked_outside`] copy mints its bakes' ids from, so publishing
+/// one document twice freezes the same bytes.
 const FREEZE_ACTOR: u64 = 0xF2_EE2E;
+
+/// The actor the bake of brushed layer `u` mints as: [`FREEZE_ACTOR`] mixed
+/// with `u`'s id (a splitmix64 finaliser), the same on every publish.
+fn bake_actor(u: NodeId) -> u64 {
+    let mut x = FREEZE_ACTOR ^ u.actor ^ u.seq.rotate_left(32);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    (x ^ (x >> 31)).max(1)
+}
 
 /// A copy of `doc` with every live brush under each of `tops` whose brush lies
 /// outside that top baked; `None` when there is none. A consumer vendors one main
@@ -385,10 +394,12 @@ fn baked_outside(doc: &Document, tops: &[NodeId]) -> Option<Document> {
         return None;
     }
     let res = crate::Resolved::rebuild(doc);
-    let mut ids = IdSource::new(FREEZE_ACTOR);
+    // Each user's bake mints from an actor of its own, so one main's bake
+    // growing or moving never renumbers another's, which would count that
+    // main as changed and cut its consumers' overrides on the bake loose.
     let ops: Vec<Operation> = crate::build::in_document_order(doc, &users)
         .into_iter()
-        .filter_map(|u| crate::live_brush::bake(doc, &res, &mut ids, u))
+        .filter_map(|u| crate::live_brush::bake(doc, &res, &mut IdSource::new(bake_actor(u)), u))
         .flat_map(|(ops, _)| ops)
         .collect();
     let mut scratch = doc.clone();
@@ -517,12 +528,13 @@ fn frozen_tables<'a>(
     let nodes: Vec<&Node> = nodes.into_iter().collect();
     let t = doc.variables();
     let (vs, ss) = crate::kit_tokens::reached(t, doc.styles(), nodes.iter().copied());
-    // The modes the nodes are set to and the modes their reactions set.
+    // The modes the nodes are set to, pick by width, and their reactions set.
     let modes: Vec<crate::variable::ModeId> = nodes
         .iter()
         .flat_map(|n| {
             let set = crate::prototype::modes_set(&n.reactions);
-            n.modes.iter().copied().chain(set)
+            let queried = n.queries.iter().flat_map(|q| q.keys().copied());
+            n.modes.iter().copied().chain(set).chain(queried)
         })
         .collect();
     if vs.is_empty() && ss.is_empty() && modes.is_empty() {

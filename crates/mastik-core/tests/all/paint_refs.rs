@@ -592,6 +592,102 @@ fn a_brush_outside_a_published_main_is_baked() {
     assert!(res.world_bounds(baked).is_some(), "and draws it");
 }
 
+/// A path `id` under `parent` stroked with live brush `brush`.
+fn brushed(id: NodeId, parent: NodeId, brush: NodeId, name: &str) -> Vec<Operation> {
+    let mut line = BezPath::new();
+    line.move_to((0.0, 150.0));
+    line.line_to((250.0, 150.0));
+    vec![
+        Operation::CreateNode {
+            id,
+            parent,
+            index: 0,
+            kind: NodeKind::Path {
+                path: line,
+                corner_radii: Vec::new(),
+                corner_smoothing: 0.0,
+                mirror: Default::default(),
+            },
+            transform: None,
+            name: Some(name.into()),
+        },
+        Operation::SetStrokes {
+            id,
+            strokes: keyed_by_position([Stroke::default()]),
+        },
+        Operation::SetBrush {
+            id,
+            brush: Some(BrushLink::new(
+                brush,
+                mastik_core::apply_brush::Mode::Art(mastik_core::apply_brush::Art::DEFAULT),
+            )),
+        },
+    ]
+}
+
+/// One main's bake never renumbers another's: *Card* gains a second brushed
+/// path, so its bake mints more ids, and *Badge*, untouched, is not counted
+/// as changed.
+/// flip: `baked_outside` minting every bake from one `IdSource` → fails at
+/// "Badge unchanged".
+#[test]
+fn one_mains_bake_does_not_renumber_anothers() {
+    let mut f = Fixture::new();
+    let [brush, badge, vine, twig, tendril] = [(); 5].map(|_| f.ids.mint());
+    let (card, page) = (f.card, f.page);
+    let mut ops = vec![
+        Operation::CreateNode {
+            id: brush,
+            parent: page,
+            index: 1,
+            kind: NodeKind::Ellipse {
+                size: Size::new(80.0, 20.0),
+                arc: Default::default(),
+            },
+            transform: Some(Affine::translate((400.0, 0.0))),
+            name: Some("Leaf".into()),
+        },
+        Operation::SetFills {
+            id: brush,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(mastik_core::peniko::Color::from_rgb8(0x40, 0xa0, 0x60)).into(),
+                visible: true,
+            }]),
+        },
+        Operation::CreateNode {
+            id: badge,
+            parent: page,
+            index: 2,
+            kind: NodeKind::Artboard {
+                size: Size::new(300.0, 200.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((0.0, 400.0))),
+            name: Some("Badge".into()),
+        },
+    ];
+    ops.extend(brushed(vine, card, brush, "Vine"));
+    ops.extend(brushed(twig, badge, brush, "Twig"));
+    f.commit(ops);
+    f.make_main();
+    f.commit(vec![Operation::SetComponent {
+        id: badge,
+        component: true,
+    }]);
+    let published = publish(&mut f);
+    f.doc.set_published(Some(published));
+    assert!(
+        kit::changes(&f.doc).changed.is_empty(),
+        "the fixture: as published"
+    );
+
+    f.commit(brushed(tendril, card, brush, "Tendril"));
+    let changed = kit::changes(&f.doc).changed;
+    assert!(changed.contains(&card), "the fixture: Card changed");
+    assert!(!changed.contains(&badge), "Badge unchanged");
+}
+
 /// A pattern held by a fill style tiles each user's own source: a duplicate of
 /// the frame and a vendored kit main keep their own copy of the star, and a
 /// style edit reaches them on it.
