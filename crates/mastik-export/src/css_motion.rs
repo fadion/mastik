@@ -475,14 +475,17 @@ fn words(c: &Clock) -> Words {
 }
 
 /// The custom property each of `tracks`' fill tracks animates, by fill item, for
-/// the fills `node` still has. A track whose fill is gone gets none.
+/// the fills `node` still has. A track whose fill is gone gets none, nor does one
+/// keyed before its fill was bound to a variable, which the player leaves still.
 pub(crate) fn fill_props(node: &Node, tracks: &[&Keyed<Track>]) -> Vec<(ItemId, &'static str)> {
     let mut out = Vec::new();
     for t in tracks {
         let Property::Fill(item) = t.property else {
             continue;
         };
-        if !node.paint().fills.iter().any(|f| f.id == item) {
+        if !node.paint().fills.iter().any(|f| f.id == item)
+            || mastik_core::motion::keying::bound(node, t.property)
+        {
             continue;
         }
         let Some(name) = COLOR_PROPS.get(out.len()) else {

@@ -2507,3 +2507,68 @@ fn the_dressed_page_at_rest_is_the_design() {
     assert!(found.holds(), "the design at rest: {found:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A fill keyed before it was bound to a variable holds the variable's colour,
+/// as the player does: no property animates it and the background is the token.
+/// flip: `fill_props` without the binding check → fails at "no animated colour".
+#[test]
+fn a_fill_bound_after_it_was_keyed_holds_its_variable() {
+    use mastik_core::variable::CollectionId;
+    use mastik_core::{BrushSource, Cell, Mode, VarKind, Variable};
+    let mut f = fixture(true);
+    let card = f
+        .doc
+        .get(f.board)
+        .unwrap()
+        .children()
+        .iter()
+        .copied()
+        .find(|&id| f.doc.get(id).unwrap().name() == "Card")
+        .unwrap();
+    let mut ids = IdSource::new(0x41);
+    let (mode, brand) = (ids.mint_mode(), ids.mint_var());
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::AddMode {
+                collection: CollectionId::FIRST,
+                mode: Mode {
+                    id: mode,
+                    name: "Light".into(),
+                },
+                index: 0,
+                cells: vec![],
+            },
+            Operation::AddVariable {
+                var: Variable {
+                    id: brand,
+                    name: "brand".into(),
+                    kind: VarKind::Color,
+                    cells: [(mode, Cell::Color(Color::from_rgba8(60, 120, 240, 255)))].into(),
+                    scope: None,
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+            Operation::SetFills {
+                id: card,
+                fills: keyed_by_position([Fill {
+                    brush: BrushSource::Bound {
+                        var: brand,
+                        alpha: 1.0,
+                    },
+                    visible: true,
+                }]),
+            },
+        ]))
+        .unwrap();
+    assert!(mastik_core::keying::bound(
+        f.doc.get(card).unwrap(),
+        Property::Fill(ItemId::positional(0))
+    ));
+    f.res = Resolved::rebuild(&f.doc);
+    let out = html::html_of_with(&f.doc, &f.res, &[f.board], &Options::default());
+    let css = file(&out, "styles.css");
+    assert!(!css.contains("--m-color"), "no animated colour:\n{css}");
+    assert!(css.contains("var(--brand"), "the token:\n{css}");
+}
