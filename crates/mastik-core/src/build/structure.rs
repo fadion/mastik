@@ -1203,7 +1203,7 @@ pub fn boolean(
         name: None,
     });
     // No fill rule: `Node::fill_rule` derives it from the operation.
-    let base = doc.get(ordered[0]).expect("checked above");
+    let base = paint_source(doc, ordered[0]).expect("checked above");
     ops.extend(carried_paint(base, bool_id));
     for (i, member) in ordered.iter().enumerate() {
         ops.push(Operation::Reparent {
@@ -2033,7 +2033,7 @@ fn flatten_union(
         transform: None,
         name: Some(name),
     }];
-    let base = doc.get(ordered[0]).expect("checked above");
+    let base = paint_source(doc, ordered[0]).expect("checked above");
     ops.extend(carried_paint(base, new));
     // An icon's parts flattened are still the icon: the first credit among them
     // goes on the union, the one a CC BY set's licence asks to keep.
@@ -2115,6 +2115,21 @@ pub(crate) fn carried_look(doc: &Document, from: NodeId, to: NodeId) -> Vec<Oper
         });
     }
     ops
+}
+
+/// The layer a result built on `base` takes its paint from: `base` itself, or,
+/// for a group, which has no paint of its own, the bottom-most painted layer in
+/// it. A group with nothing painted answers itself.
+fn paint_source(doc: &Document, base: NodeId) -> Option<&Node> {
+    fn painted(doc: &Document, id: NodeId) -> Option<&Node> {
+        let n = doc.get(id)?;
+        if !matches!(n.kind(), NodeKind::Group) {
+            let p = n.paint();
+            return (!p.fills.is_empty() || !p.strokes.is_empty()).then_some(n);
+        }
+        n.children().iter().find_map(|c| painted(doc, *c))
+    }
+    painted(doc, base).or_else(|| doc.get(base))
 }
 
 /// The paint a node built out of others inherits from the one it stands in for; a

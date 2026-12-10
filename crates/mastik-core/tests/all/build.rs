@@ -4176,6 +4176,52 @@ fn the_key_also_decides_the_paint_the_boolean_inherits() {
     );
 }
 
+/// A group at the bottom lends the boolean, and a flatten's path, the paint of
+/// the bottom-most painted layer in it: a group has none of its own.
+/// flip: `paint_source` answering the base itself → fails at "a boolean".
+#[test]
+fn a_group_at_the_bottom_lends_its_bottom_painted_layers_paint() {
+    use mastik_core::Brush;
+    use mastik_core::Fill;
+    use mastik_core::peniko::Color;
+    let red = Fill {
+        brush: Brush::Solid(Color::from_rgba8(255, 0, 0, 255)).into(),
+        visible: true,
+    };
+    for flattened in [false, true] {
+        let mut f = Fixture::new();
+        let a = f.add(f.artboard, rect(40.0, 40.0), (0.0, 0.0));
+        let b = f.add(f.artboard, rect(40.0, 40.0), (20.0, 0.0));
+        let top = f.add(f.artboard, rect(100.0, 100.0), (40.0, 0.0));
+        f.commit(Transaction(vec![Operation::SetFills {
+            id: a,
+            fills: keyed_by_position([red.clone()]),
+        }]));
+        let (tx, g) = build::group(&f.doc, &f.resolved(), &mut f.ids, &[a, b]).unwrap();
+        f.commit(tx);
+        let (tx, made) = if flattened {
+            build::flatten(&f.doc, &f.resolved(), &mut f.ids, &[g, top])
+        } else {
+            build::boolean(
+                &f.doc,
+                &f.resolved(),
+                &mut f.ids,
+                &[g, top],
+                mastik_core::BoolOp::Union,
+                None,
+            )
+        }
+        .unwrap();
+        f.commit(tx);
+        assert_eq!(
+            values(&f.doc.get(made).unwrap().paint().fills),
+            vec![red.clone()],
+            "{}",
+            if flattened { "a flatten" } else { "a boolean" }
+        );
+    }
+}
+
 /// A key that is not one of the members is not an error and not a silent
 /// reordering — it simply does not apply. The app filters one out before calling,
 /// but the builder is the last place that can be wrong about it.
