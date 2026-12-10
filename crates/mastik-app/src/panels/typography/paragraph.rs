@@ -338,8 +338,11 @@ impl MastikApp {
             self.reset_marked(hit, &mark);
             return;
         }
-        // The frame the scrub ended on carries no new value and is the one the valve commits on.
-        if let Some((resp, level)) = nest.filter(|(r, l)| *l != shown.level || r.drag_stopped()) {
+        // The frame the scrub ended on, or a typed value lost focus, carries no new
+        // value and is the one the valve commits on.
+        if let Some((resp, level)) =
+            nest.filter(|(r, l)| *l != shown.level || r.drag_stopped() || r.lost_focus())
+        {
             self.valve_paragraph(&resp, subject, ParaAttr::Level(level));
         }
         let Some(next) = pick else {

@@ -75,12 +75,15 @@ pub(super) fn length_field(
     }
     LengthEdit {
         // `edit_valve` commits on the release frame, when `value_field` has already
-        // settled the number. Pinned by
+        // settled the number: a scrub's, or the frame a typed value loses focus,
+        // when the caller reads it back through the preview unchanged. Pinned by
         // `a_scrub_reports_its_value_on_the_release_frame_and_a_click_reports_nothing`.
-        next: (shown != before || resp.drag_stopped()).then(|| match current {
-            Length::Em(_) => Length::Em(shown / 100.0),
-            Length::Px(_) => Length::Px(shown),
-        }),
+        next: (shown != before || resp.drag_stopped() || resp.lost_focus()).then(
+            || match current {
+                Length::Em(_) => Length::Em(shown / 100.0),
+                Length::Px(_) => Length::Px(shown),
+            },
+        ),
         immediate: false,
         resp,
     }
@@ -168,12 +171,13 @@ pub(super) fn optional_length_field(
     }
     OptionalLengthEdit {
         // Nothing to write while the field shows "auto"; otherwise `length_field`'s rule.
-        next: (current.is_some() && (shown != before || resp.drag_stopped())).then(|| {
-            Some(match current {
-                Some(Length::Em(_)) => Length::Em(shown / 100.0),
-                _ => Length::Px(shown),
-            })
-        }),
+        next: (current.is_some() && (shown != before || resp.drag_stopped() || resp.lost_focus()))
+            .then(|| {
+                Some(match current {
+                    Some(Length::Em(_)) => Length::Em(shown / 100.0),
+                    _ => Length::Px(shown),
+                })
+            }),
         immediate: false,
         resp,
     }

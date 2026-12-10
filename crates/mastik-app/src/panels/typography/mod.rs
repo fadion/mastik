@@ -6601,6 +6601,51 @@ mod instance_mark_tests {
         assert_eq!(left(&app, copy), 0, "nothing is left overridden");
     }
 
+    /// A number typed into *Space before* outside a text session commits when
+    /// the field lets go, as one step: the valve is called on the frame focus
+    /// drops, though the value reads back through the preview unchanged.
+    /// flip: `length_field`'s `next` without `lost_focus()` → fails at "the
+    /// typed spacing landed".
+    #[test]
+    fn a_typed_paragraph_spacing_commits_when_the_field_lets_go() {
+        let (ctx, mut app, main, _) = instance();
+        let draw = |app: &mut MastikApp, ui: &mut egui::Ui, s: &TypeSubject| {
+            app.type_paragraph_tab(ui, s);
+        };
+        let depth0 = app.session.history.undo_depth();
+        let glyph = painted_at(&ctx, &mut app, main, icon::PARAGRAPH, draw);
+        let at = glyph + egui::vec2(40.0, 0.0);
+        click(&ctx, &mut app, main, at, draw);
+        frame(&ctx, &mut app, main, Vec::new(), draw);
+        for ch in ["1", "2"] {
+            frame(
+                &ctx,
+                &mut app,
+                main,
+                vec![egui::Event::Text(ch.into())],
+                draw,
+            );
+        }
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        frame(&ctx, &mut app, main, vec![enter], draw);
+        for _ in 0..3 {
+            frame(&ctx, &mut app, main, Vec::new(), draw);
+        }
+        app.session.clear_gesture_preview();
+        assert_eq!(
+            paragraph(&app, main).spacing,
+            Length::Px(12.0),
+            "the typed spacing landed"
+        );
+        assert_eq!(app.session.history.undo_depth() - depth0, 1, "as one step");
+    }
+
     /// List resets the marker and its level as one.
     ///
     /// flip: the mark's `put` skipping `level` → fails the paragraph equality (`level: 2` left).
