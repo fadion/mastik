@@ -478,8 +478,14 @@ pub fn symmetric_edit(
 /// Whether `edited` is `base` under one affine map, anchors and handles alike and
 /// no radius changed, with `base` spanning both directions: a point-box scale or turn of every point,
 /// which may hold one edge still and so not move every anchor. A base on one line
-/// fixes no map, so a lone anchor's drag along it is not taken for one.
+/// fixes no map, so a lone anchor's drag along it is not taken for one; nor do
+/// three corners alone, which some map always fits, so a triangle's corner drag
+/// stays a drag.
 fn one_map(base: &[PenAnchor], edited: &[PenAnchor], tol: f64) -> bool {
+    let handled = |a: &PenAnchor| a.out.hypot() > tol || a.back.hypot() > tol;
+    if base.len() <= 3 && !base.iter().any(handled) {
+        return false;
+    }
     let Some(p0) = base.first().map(|a| a.at) else {
         return false;
     };
@@ -1032,6 +1038,26 @@ mod tests {
         assert_eq!(
             edited[0].anchors[3].at,
             Point::new(-14.0, 2.0),
+            "the image followed"
+        );
+        assert!(holds(&edited));
+    }
+
+    /// On a triangle of three corners too, which some affine map always fits, a
+    /// dragged corner takes its image with it.
+    /// flip: `one_map` taking three corners for a map → fails at "the image
+    /// followed".
+    #[test]
+    fn a_triangles_moved_corner_moves_its_image() {
+        let mut t = run(&[(0.0, -10.0), (10.0, 10.0), (-10.0, 10.0)]);
+        t.closed = true;
+        let base = vec![t];
+        let mut edited = base.clone();
+        edited[0].anchors[1].at = Point::new(14.0, 12.0);
+        symmetric_edit(&base, &mut edited, VERTICAL, Point::ZERO);
+        assert_eq!(
+            edited[0].anchors[2].at,
+            Point::new(-14.0, 12.0),
             "the image followed"
         );
         assert!(holds(&edited));
