@@ -240,6 +240,11 @@ pub(super) fn load_face(agent: &ureq::Agent, spec: &FaceSpec) -> Result<Vec<u8>,
 /// this is the decoder known to panic, that one covers everything else.
 pub(super) fn sfnt_from(raw: Vec<u8>) -> Option<Vec<u8>> {
     let bytes = if woff2::decode::is_woff2(&raw) {
+        // An abort is no unwind: the decoder's allocation past memory is not
+        // caught below, so its sizes are weighed first.
+        if !woff2_within(&raw, MAX_SFNT_BYTES) {
+            return None;
+        }
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             woff2::convert_woff2_to_ttf(&mut &raw[..]).ok()
         }))
@@ -249,6 +254,93 @@ pub(super) fn sfnt_from(raw: Vec<u8>) -> Option<Vec<u8>> {
         raw
     };
     is_sfnt(&bytes).then_some(bytes)
+}
+
+/// The largest font a woff2 may decode to. The largest real Fontsource variable
+/// file is a few MB.
+const MAX_SFNT_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Whether woff2 `raw` declares a font within `cap` bytes and its brotli stream
+/// inflates within `cap`, counted as it inflates. `woff2-patched` sizes its
+/// output from the header unchecked and inflates into an unbounded buffer, so a
+/// stream of a few MB expanding to gigabytes would abort the app on every
+/// launch that prefetches it. A collection (`ttcf`) or a directory this cannot
+/// walk answers false.
+pub(super) fn woff2_within(raw: &[u8], cap: u64) -> bool {
+    use std::io::Read;
+    let u32_at = |at: usize| Some(u32::from_be_bytes(raw.get(at..at + 4)?.try_into().ok()?));
+    let u16_at = |at: usize| Some(u16::from_be_bytes(raw.get(at..at + 2)?.try_into().ok()?));
+    let header = (|| {
+        let flavor = u32_at(4)?;
+        let tables = u16_at(12)?;
+        let total_sfnt = u32_at(16)?;
+        let compressed = u32_at(20)?;
+        Some((flavor, tables, total_sfnt, compressed))
+    })();
+    let Some((flavor, tables, total_sfnt, compressed)) = header else {
+        return false;
+    };
+    if flavor == u32::from_be_bytes(*b"ttcf") || u64::from(total_sfnt) > cap {
+        return false;
+    }
+    // The table directory, to find where the stream starts.
+    let mut at = 48usize;
+    let base128 = |at: &mut usize| -> Option<u32> {
+        let mut v = 0u32;
+        for i in 0..5 {
+            let b = *raw.get(*at)?;
+            *at += 1;
+            if i == 0 && b == 0x80 {
+                return None;
+            }
+            v = v.checked_mul(128)? | u32::from(b & 0x7f);
+            if b & 0x80 == 0 {
+                return Some(v);
+            }
+        }
+        None
+    };
+    for _ in 0..tables {
+        let Some(&flags) = raw.get(at) else {
+            return false;
+        };
+        at += 1;
+        let tag = flags & 0x3f;
+        if tag == 0x3f {
+            at += 4;
+        }
+        if base128(&mut at).is_none() {
+            return false;
+        }
+        // `glyf` (10) and `loca` (11) carry a transform length at version 0,
+        // every other table at any version but 0.
+        let version = flags >> 6;
+        let transformed = match tag {
+            10 | 11 => version == 0,
+            _ => version != 0,
+        };
+        if transformed && base128(&mut at).is_none() {
+            return false;
+        }
+    }
+    let Some(stream) = raw.get(at..at.saturating_add(compressed as usize)) else {
+        return false;
+    };
+    let mut inflated = brotli_decompressor::Decompressor::new(stream, 64 * 1024).take(cap + 1);
+    let mut sink = [0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        match inflated.read(&mut sink) {
+            Ok(0) => return true,
+            Ok(n) => {
+                total += n as u64;
+                if total > cap {
+                    return false;
+                }
+            }
+            Err(_) => return false,
+        }
+    }
 }
 
 /// Cheap sanity check that bytes begin with a known sfnt signature, so a stray

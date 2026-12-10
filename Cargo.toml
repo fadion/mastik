@@ -232,6 +232,10 @@ windows-sys = { version = "0.52.0", features = [
 # is one download covering every weight where the static cuts are one each. This
 # decodes it back to sfnt so core's shaper (which only knows sfnt) can take it.
 woff2 = { package = "woff2-patched", version = "0.4.0" }
+# A woff2's brotli stream is inflated once through a size cap before the decoder
+# above, which writes into an unbounded buffer. Already in the lock at this
+# version (through `brotli` 8), so this declares an edge.
+brotli-decompressor = "5.0.3"
 # Spell check (`mastik-app`'s `spell`): the words, then the OS checker on each
 # platform. Every one is already in the lock at these versions —
 # `unicode-segmentation` through egui, `windows` through `accesskit_windows`

@@ -1647,6 +1647,41 @@ mod tests {
         assert!(sfnt_from(sfnt).is_some(), "an ordinary sfnt still loads");
     }
 
+    /// A woff2 whose brotli stream inflates past the cap, or whose header
+    /// declares a font past it, is refused before the decoder runs, counted as
+    /// it inflates.
+    /// flip: `woff2_within` without its running count → fails at "past the cap".
+    #[test]
+    fn a_woff2_inflating_past_the_cap_is_refused_before_the_decoder() {
+        use super::faces::woff2_within;
+        // One stored (uncompressed) brotli meta-block of 100 bytes, then the last.
+        let mut stream = vec![0x30, 0x06, 0x10];
+        stream.extend_from_slice(&[7u8; 100]);
+        stream.push(0x03);
+        let woff2 = |total_sfnt: u32| {
+            let mut f = Vec::new();
+            f.extend_from_slice(b"wOF2");
+            f.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // flavor
+            f.extend_from_slice(&0u32.to_be_bytes()); // length
+            f.extend_from_slice(&1u16.to_be_bytes()); // numTables
+            f.extend_from_slice(&0u16.to_be_bytes()); // reserved
+            f.extend_from_slice(&total_sfnt.to_be_bytes());
+            f.extend_from_slice(&(stream.len() as u32).to_be_bytes());
+            f.extend_from_slice(&[0u8; 24]); // versions, meta and private
+            f.push(0x00); // table entry: flags (cmap, untransformed)
+            f.push(100); // origLength
+            f.extend_from_slice(&stream);
+            f
+        };
+        assert!(woff2_within(&woff2(200), 1_000), "control: within the cap");
+        // Declares 40 bytes, within the cap, and inflates to 100.
+        assert!(!woff2_within(&woff2(40), 50), "past the cap");
+        assert!(
+            !woff2_within(&woff2(u32::MAX), 1_000),
+            "a header past the cap"
+        );
+    }
+
     /// New text is trimmed by default and its line box survives to be drawn.
     /// Asserted through laid-out geometry, not only the field, and it fails if the
     /// trim is "tidied" out of `default_text_parts` as a duplicate of `BoxTrim`'s

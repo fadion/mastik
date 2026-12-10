@@ -61,6 +61,7 @@ qrcode.workspace = true
 velopack.workspace = true
 log.workspace = true
 woff2.workspace = true
+brotli-decompressor.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # *Import files* opens a `.sketch` file, a zip of JSON and pictures; core reads the
