@@ -1497,11 +1497,11 @@ pub fn outline_stroke(
     let kind = res.used_kind(doc, id).unwrap_or(node.kind());
     let shape = res.local_path(doc, id).ok_or(OpError::EmptyGeometry)?;
     let drawn = doc.resolved_paint(id, node.paint());
-    let mut inks: Vec<(kurbo::BezPath, crate::BrushSource)> = Vec::new();
+    let mut inks: Vec<(kurbo::BezPath, crate::BrushSource, crate::ItemId)> = Vec::new();
     for (s, d) in node.paint().strokes.iter().zip(&drawn.strokes) {
         match stroke_ink(kind, &shape, &d.value, node.fill_rule()) {
             _ if !s.visible => {}
-            Some(ink) => inks.push((ink, s.value.brush.clone())),
+            Some(ink) => inks.push((ink, s.value.brush.clone(), s.id)),
             // A stroke with a width that leaves no ink is refused rather than
             // removed from the layer with nothing in its place.
             None if d.value.width > 0.0 => return Err(OpError::EmptyGeometry),
@@ -1519,7 +1519,7 @@ pub fn outline_stroke(
     };
     let has_fill = node.paint().fills.iter().any(|f| f.visible);
     if !has_fill && inks.len() == 1 {
-        let (ink, brush) = inks.into_iter().next().expect("one ink");
+        let (ink, brush, stroke) = inks.into_iter().next().expect("one ink");
         let (mut tx, made) = replace_with_path(doc, ids, id, ink)?;
         // The fills and strokes are repainted below, so their style links go: the
         // commit would otherwise write the styles' lists back over the ink.
@@ -1527,6 +1527,18 @@ pub fn outline_stroke(
             !matches!(op, Operation::SetFillStyle { id, .. }
                 | Operation::SetStrokeStyle { id, .. } if *id == made)
         });
+        // And so do the tracks naming them: the stroke's colour becomes the
+        // path's fill's.
+        for op in &mut tx.0 {
+            if let Operation::SetTracks { id, tracks } = op
+                && *id == made
+            {
+                *tracks = tracks
+                    .iter()
+                    .filter_map(|t| stroke_track_as_fill(t, stroke).or_else(|| kept_by_ink(t)))
+                    .collect();
+            }
+        }
         tx.0.push(Operation::SetFills {
             id: made,
             fills: filled(brush),
@@ -1549,8 +1561,10 @@ pub fn outline_stroke(
     }
     let (mut tx, g) = group(doc, res, ids, &[id])?;
     let local = res.used_local(doc, id).unwrap_or(node.transform());
-    for (i, (ink, brush)) in inks.into_iter().enumerate() {
+    let mut paths = Vec::with_capacity(inks.len());
+    for (i, (ink, brush, stroke)) in inks.into_iter().enumerate() {
         let made = ids.mint();
+        paths.push((stroke, made));
         tx.0.push(Operation::CreateNode {
             id: made,
             parent: g,
@@ -1625,6 +1639,7 @@ pub fn outline_stroke(
             blend: crate::BlendMode::Normal,
         });
     }
+    tx.0.extend(outlined_tracks(node, g, &paths, has_fill));
     if has_fill {
         tx.0.push(Operation::SetStrokes {
             id,
@@ -1636,6 +1651,101 @@ pub fn outline_stroke(
         tx.0.push(Operation::DeleteNode { id });
     }
     Ok((tx, g))
+}
+
+/// The tracks of `node`, outlined into group `group` holding it (when it
+/// `stays`, for its fills) and one path per stroke in `paths`, each on the layer
+/// that now holds its field: what composites the whole (opacity, visibility, the
+/// effects) on the group, the move on the layer and every path, a stroke's colour
+/// on its path's fill, the rest on the layer. A stroke's width or trim goes, its
+/// ink baked.
+fn outlined_tracks(
+    node: &crate::Node,
+    group: NodeId,
+    paths: &[(crate::ItemId, NodeId)],
+    stays: bool,
+) -> Vec<Operation> {
+    use crate::motion::Property as P;
+    if node.tracks().is_empty() {
+        return Vec::new();
+    }
+    let (mut on_layer, mut on_group) = (Vec::new(), Vec::new());
+    let mut on_paths = vec![Vec::new(); paths.len()];
+    for t in node.tracks() {
+        match t.property {
+            P::X | P::Y | P::Rotation | P::ScaleX | P::ScaleY => {
+                on_layer.push(t.clone());
+                on_paths.iter_mut().for_each(|p| p.push(t.clone()));
+            }
+            P::Opacity
+            | P::Visible
+            | P::ShadowX(_)
+            | P::ShadowY(_)
+            | P::ShadowBlur(_)
+            | P::ShadowSpread(_)
+            | P::ShadowColor(_)
+            | P::Blur(_) => on_group.push(t.clone()),
+            P::StrokeColor(s) => {
+                if let Some(i) = paths.iter().position(|(stroke, _)| *stroke == s)
+                    && let Some(fill) = stroke_track_as_fill(t, s)
+                {
+                    on_paths[i].push(fill);
+                }
+            }
+            P::StrokeWidth(_) | P::TrimStart(_) | P::TrimEnd(_) => {}
+            _ => on_layer.push(t.clone()),
+        }
+    }
+    let mut ops = Vec::new();
+    if stays {
+        ops.push(Operation::SetTracks {
+            id: node.id(),
+            tracks: on_layer,
+        });
+    }
+    for (id, tracks) in std::iter::once(group)
+        .chain(paths.iter().map(|(_, p)| *p))
+        .zip(std::iter::once(on_group).chain(on_paths))
+    {
+        if !tracks.is_empty() {
+            ops.push(Operation::SetTracks { id, tracks });
+        }
+    }
+    ops
+}
+
+/// A track of stroke `stroke`'s colour, as the track of the one fill of the path
+/// it was outlined into; `None` for any other track.
+fn stroke_track_as_fill(
+    t: &crate::Keyed<crate::motion::Track>,
+    stroke: crate::ItemId,
+) -> Option<crate::Keyed<crate::motion::Track>> {
+    match t.property {
+        crate::motion::Property::StrokeColor(s) if s == stroke => {
+            let mut t = t.clone();
+            t.value.property = crate::motion::Property::Fill(crate::ItemId::positional(0));
+            Some(t)
+        }
+        _ => None,
+    }
+}
+
+/// A track of a layer replaced by its stroke's ink, if the ink still has its
+/// field: not a stroke's, whose ink is baked, nor a fill's, which the ink's own
+/// fill replaces.
+fn kept_by_ink(
+    t: &crate::Keyed<crate::motion::Track>,
+) -> Option<crate::Keyed<crate::motion::Track>> {
+    use crate::motion::Property as P;
+    match t.property {
+        P::StrokeColor(_)
+        | P::StrokeWidth(_)
+        | P::TrimStart(_)
+        | P::TrimEnd(_)
+        | P::Fill(_)
+        | P::StopColor { .. } => None,
+        _ => Some(t.clone()),
+    }
 }
 
 /// Whether [`outline_text`] would produce anything. Empty or all-space content
@@ -2194,9 +2304,7 @@ pub fn ungroup(doc: &Document, res: &Resolved, id: NodeId) -> Result<Transaction
     let spills = !matches!(
         doc.get(parent).map(Node::kind),
         Some(NodeKind::Boolean { .. })
-    ) && children
-        .iter()
-        .any(|c| doc.get(*c).is_some_and(Node::mask))
+    ) && children.iter().any(|c| doc.get(*c).is_some_and(Node::mask))
         && (doc.get(parent).is_some_and(|p| p.children().len() > at + 1)
             || doc.governing_mask(id).is_some());
     if spills {

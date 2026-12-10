@@ -1055,8 +1055,14 @@ fn ungroup_keeps_a_mask_from_spilling_and_a_hidden_group_hidden() {
     let mut f = Fixture::new();
     let photo = f.add(f.artboard, rect(40.0, 40.0), (0.0, 0.0));
     let circle = f.add(f.artboard, rect(20.0, 20.0), (10.0, 10.0));
-    let (tx, g) = build::mask(&f.doc, &f.resolved(), &mut f.ids, &[photo, circle], Some(circle))
-        .unwrap();
+    let (tx, g) = build::mask(
+        &f.doc,
+        &f.resolved(),
+        &mut f.ids,
+        &[photo, circle],
+        Some(circle),
+    )
+    .unwrap();
     f.commit(tx);
     let above = f.add(f.artboard, rect(10.0, 10.0), (100.0, 100.0));
     assert!(
@@ -3403,6 +3409,81 @@ fn outline_stroke_traces_the_ink_each_alignment_draws() {
     }
 }
 
+/// *Outline stroke* on an animated filled layer hands each track to the layer
+/// that now holds its field: the move to the layer and its stroke path, the
+/// opacity to the group, the stroke's colour to the path's fill.
+/// flip: `outline_stroke` without `outlined_tracks` → fails at "the move".
+#[test]
+fn outline_stroke_hands_the_tracks_to_the_parts() {
+    use mastik_core::motion::{Ease, Key, Property, Track, Value};
+    use mastik_core::peniko::Color;
+    let mut f = Fixture::new();
+    let id = f.add(f.artboard, rect(100.0, 100.0), (0.0, 0.0));
+    let stroke = f.ids.mint_item();
+    let track = |ids: &mut IdSource, property, v: [Value; 2]| {
+        let [a, b] = v;
+        let key = |ms, value| Key {
+            ms,
+            value,
+            ease: Ease::default(),
+        };
+        mastik_core::Keyed::new(
+            ids.mint_item(),
+            Track {
+                property,
+                keys: vec![key(0, a), key(400, b)],
+                by_parent: false,
+            },
+        )
+    };
+    let n = |a, b| [Value::Number(a), Value::Number(b)];
+    let colour = [
+        Value::Color(Color::from_rgb8(0, 0, 0)),
+        Value::Color(Color::from_rgb8(255, 0, 0)),
+    ];
+    let tracks = vec![
+        track(&mut f.ids, Property::X, n(0.0, 50.0)),
+        track(&mut f.ids, Property::Opacity, n(1.0, 0.0)),
+        track(&mut f.ids, Property::StrokeColor(stroke), colour),
+    ];
+    f.commit(Transaction(vec![
+        Operation::SetFills {
+            id,
+            fills: keyed_by_position([mastik_core::Fill {
+                brush: mastik_core::Brush::Solid(Color::WHITE).into(),
+                visible: true,
+            }]),
+        },
+        Operation::SetStrokes {
+            id,
+            strokes: vec![mastik_core::Keyed::new(
+                stroke,
+                mastik_core::Stroke {
+                    width: 10.0,
+                    ..Default::default()
+                },
+            )],
+        },
+        Operation::SetTracks { id, tracks },
+    ]));
+    let (tx, g) = build::outline_stroke(&f.doc, &f.resolved(), &mut f.ids, id).unwrap();
+    f.commit(tx);
+    let path = f.children_of(g)[1];
+    let props = |id| -> Vec<Property> {
+        f.doc
+            .get(id)
+            .unwrap()
+            .tracks()
+            .iter()
+            .map(|t| t.property)
+            .collect()
+    };
+    assert_eq!(props(id), [Property::X], "the move");
+    assert_eq!(props(g), [Property::Opacity]);
+    let fill = f.doc.get(path).unwrap().paint().fills[0].id;
+    assert_eq!(props(path), [Property::X, Property::Fill(fill)]);
+}
+
 /// An inside or outside stroke is cut to the shape as its fill reads it: two
 /// same-wound squares read even-odd leave their overlap a hole, where an inside
 /// stroke lays no ink and an outside one does.
@@ -3434,11 +3515,23 @@ fn an_aligned_stroke_is_cut_to_the_shape_its_fill_rule_reads() {
     // square alone, 3 the other side of it.
     let (hole, crescent) = ((97.0, 50.0), (103.0, 50.0));
     let inside = StrokeAlign::Inside;
-    assert!(!inked(inside, FillRule::EvenOdd, hole), "inside, in the hole");
-    assert!(inked(inside, FillRule::EvenOdd, crescent), "inside, in the shape");
-    assert!(inked(inside, FillRule::NonZero, hole), "non-zero has no hole");
+    assert!(
+        !inked(inside, FillRule::EvenOdd, hole),
+        "inside, in the hole"
+    );
+    assert!(
+        inked(inside, FillRule::EvenOdd, crescent),
+        "inside, in the shape"
+    );
+    assert!(
+        inked(inside, FillRule::NonZero, hole),
+        "non-zero has no hole"
+    );
     let outside = StrokeAlign::Outside;
-    assert!(inked(outside, FillRule::EvenOdd, hole), "outside, in the hole");
+    assert!(
+        inked(outside, FillRule::EvenOdd, hole),
+        "outside, in the hole"
+    );
     assert!(!inked(outside, FillRule::EvenOdd, crescent));
 }
 
@@ -3482,13 +3575,9 @@ fn stroke_ink_covers_what_a_non_zero_expansion_fills() {
             corner_smoothing: 0.0,
             mirror: mastik_core::symmetry::PathMirror::NONE,
         };
-        let ours = mastik_core::build::stroke_ink(
-            &kind,
-            &path,
-            &stroke,
-            mastik_core::FillRule::NonZero,
-        )
-        .unwrap();
+        let ours =
+            mastik_core::build::stroke_ink(&kind, &path, &stroke, mastik_core::FillRule::NonZero)
+                .unwrap();
         let style = kurbo::Stroke {
             width: 8.0,
             join,
