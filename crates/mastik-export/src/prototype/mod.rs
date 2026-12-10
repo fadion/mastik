@@ -558,7 +558,7 @@ pub struct Parts<'a> {
     pub videos: u64,
 }
 
-/// What the file's size is made of, in bytes on disk: the five shares sum to
+/// What the file's size is made of, in bytes on disk: the six shares sum to
 /// [`Parts::estimate`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Breakdown {
@@ -571,11 +571,14 @@ pub struct Breakdown {
     pub video: u64,
     /// The document without its pictures.
     pub document: u64,
+    /// What inspect mode shows: the layers' CSS and the files their export
+    /// settings write ([`Parts::css`], [`Parts::files`]).
+    pub inspect: u64,
 }
 
 impl Breakdown {
     pub fn total(&self) -> u64 {
-        self.player + self.fonts + self.images + self.video + self.document
+        self.player + self.fonts + self.images + self.video + self.document + self.inspect
     }
 }
 
@@ -652,22 +655,26 @@ impl<'a> Parts<'a> {
         let total = self.estimate();
         let pictures: u64 = self.pictures.iter().map(|(_, n)| n).sum();
         let fonts: Vec<&[u8]> = self.fonts.iter().map(|f| f.bytes.as_slice()).collect();
+        let css: Vec<&[u8]> = self.css.iter().map(|(_, c)| c.as_bytes()).collect();
+        let files: u64 = self.files.iter().map(|f| f.bytes.len() as u64).sum();
         let weights = [
             gz_len(&[self.player.wasm, self.player.glue.as_bytes()]),
             gz_len(&fonts),
             pictures.saturating_sub(self.videos),
             self.videos,
             gz_len(&[&self.document]).saturating_sub(pictures),
+            if css.is_empty() { 0 } else { gz_len(&css) } + files,
         ];
         let sum: u64 = weights.iter().sum::<u64>().max(1);
         let share = |w: u64| (u128::from(total) * u128::from(w) / u128::from(sum)) as u64;
-        let [_, fonts, images, video, document] = weights.map(share);
+        let [_, fonts, images, video, document, inspect] = weights.map(share);
         Breakdown {
-            player: total - fonts - images - video - document,
+            player: total - fonts - images - video - document - inspect,
             fonts,
             images,
             video,
             document,
+            inspect,
         }
     }
 

@@ -1439,7 +1439,7 @@ fn the_fonts_go_in_whole_with_their_alias() {
     assert_eq!(fonts[0].bytes, emoji, "the whole file");
 }
 
-/// The breakdown's four shares add up to the estimate, and a large player
+/// The breakdown's shares add up to the estimate, and a large player
 /// outweighs a small document.
 ///
 /// flip: `breakdown` giving the player the document's weight → fails at "the player leads".
@@ -1473,8 +1473,42 @@ fn the_breakdown_adds_up_to_the_estimate() {
     );
 }
 
+/// The files a layer's export settings write for inspect mode are a share of
+/// their own, not booked to the player; the shares still add up.
+///
+/// flip: `breakdown` without the inspect weight → fails at "inspect has a share".
+#[test]
+fn inspect_files_have_their_own_share_of_the_breakdown() {
+    let mut f = fixture();
+    choose(&mut f.doc, vec![f.main]);
+    let spec = mastik_core::ExportSpec::new(
+        mastik_core::ExportFormat::Png,
+        mastik_core::ExportScale::Times(2.0),
+    );
+    let home = f.doc.get(f.flows_page).unwrap().children()[0];
+    f.doc
+        .apply(&Transaction(vec![Operation::SetExports {
+            id: home,
+            exports: keyed_by_position([spec]),
+        }]))
+        .unwrap();
+    let wasm = vec![7u8; 50_000];
+    let parts = Parts::of(
+        &f.doc,
+        Player {
+            wasm: &wasm,
+            glue: GLUE,
+        },
+    )
+    .expect("parts");
+    assert!(!parts.files.is_empty(), "the fixture writes a file");
+    let b = parts.breakdown();
+    assert_eq!(b.total(), parts.estimate(), "adds up");
+    assert!(b.inspect > 0, "inspect has a share: {b:?}");
+}
+
 /// A video's MP4 is the breakdown's video share, and its still, a PNG, is
-/// among the images; the five shares still add up to the estimate.
+/// among the images; the shares still add up to the estimate.
 ///
 /// flip: `breakdown` weighing every picture as an image → fails at "its own line".
 #[test]

@@ -184,7 +184,7 @@ fn on_phone_combo(ui: &mut egui::Ui, w: f32, s: &mut PlayExport) {
 }
 
 /// The size meter's parts: each one's name, share and ink.
-fn meter_parts(b: &Breakdown) -> [(&'static str, u64, egui::Color32); 5] {
+fn meter_parts(b: &Breakdown) -> [(&'static str, u64, egui::Color32); 6] {
     [
         // Neutral inks only: `warn()` and `saved()` mean a state, and the
         // heavy-picture lines under the meter wear `warn()`.
@@ -193,6 +193,7 @@ fn meter_parts(b: &Breakdown) -> [(&'static str, u64, egui::Color32); 5] {
         ("Images", b.images, theme::text::muted()),
         ("Video", b.video, theme::text::dim()),
         ("Document", b.document, theme::text::faint()),
+        ("Inspect", b.inspect, color::accent_700()),
     ]
 }
 

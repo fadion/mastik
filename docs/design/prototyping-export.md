@@ -212,9 +212,11 @@ as `serve` does.
 - **The size before writing** is `Parts::estimate`: the parts packed at gzip's fastest level,
   base64'd, plus the page; the file is packed at the best level, so the estimate is a little
   over, never under. `Parts::breakdown` splits it into `Breakdown`'s player (with the page round
-  it), fonts, images, video and document: each part weighed by its own size gzipped at the fast
-  level (a picture by its stored bytes, which gzip does not shrink; the document less its
-  pictures), and the estimate shared out by those weights, so the five sum to it. Video is the
+  it), fonts, images, video, document and inspect (the layers' CSS and the files their export
+  settings write, `Parts::css` and `Parts::files`, which the card's meter shows as *Inspect*):
+  each part weighed by its own size gzipped at the fast level (a picture or an inspect file by
+  its bytes, which gzip does not shrink; the document less its pictures), and the estimate
+  shared out by those weights, so the six sum to it. Video is the
   videos' MP4s (`Parts::videos`); a video's still is a PNG, so it counts among the images.
 - **What holds the export** (`holds`): on the pages the chosen flows reach, each layer with an
   action naming a layer or table that is gone, or with an expression that does not read
