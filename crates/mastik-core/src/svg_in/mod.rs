@@ -847,6 +847,12 @@ struct Style {
     weight: u16,
     italic: bool,
     anchor: Anchor,
+    /// `letter-spacing` and `word-spacing` in px, `normal` as 0.
+    letter_spacing: f64,
+    word_spacing: f64,
+    /// `text-decoration`'s lines, carried to the runs inside as SVG draws them.
+    underline: bool,
+    strikethrough: bool,
 }
 
 /// One item of a `<text>`'s flattened content — see [`Builder::text_pieces`].
@@ -912,6 +918,10 @@ impl Style {
             weight: 400,
             italic: false,
             anchor: Anchor::Start,
+            letter_spacing: 0.0,
+            word_spacing: 0.0,
+            underline: false,
+            strikethrough: false,
         }
     }
 }
@@ -3625,6 +3635,44 @@ mod tests {
         assert!((shifted.x0 - plain.x0).abs() < 1e-6, "dx");
         let (_, content, _) = first(r#"<text y="20">Read <a href="x">more</a></text>"#);
         assert_eq!(content, "Read more", "the link's text");
+    }
+
+    /// Letter and word spacing and decoration lines come in on the text, a
+    /// run's own as spans; a marker the stroke cannot hold is reported.
+    /// flip: `text_node` without `spacing_and_lines` → fails at "letter
+    /// spacing"; `shape` without its marker check → fails at "marker".
+    #[test]
+    fn text_spacing_decoration_and_markers_come_in_or_are_said() {
+        use crate::typography::{CharAttrKind, Length};
+        let (doc, out) = imported(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+                 <text y="20" letter-spacing="4" style="word-spacing:0.5em" font-size="10" text-decoration="underline">ab <tspan text-decoration="line-through">cd</tspan></text>
+               </svg>"#,
+        );
+        let id = shapes(&doc, &out)[0];
+        let NodeKind::Text { style, spans, .. } = doc.get(id).unwrap().kind() else {
+            panic!("a Text node")
+        };
+        assert_eq!(style.letter_spacing, Length::Px(4.0), "letter spacing");
+        assert_eq!(style.word_spacing, Length::Px(5.0), "word spacing in em");
+        assert!(style.underline.is_some(), "underline");
+        assert!(style.strikethrough.is_none());
+        assert!(
+            spans
+                .as_slice()
+                .iter()
+                .any(|s| s.attr.kind() == CharAttrKind::Strikethrough),
+            "the run's own line: {spans:?}"
+        );
+        assert!(out.skipped.is_empty(), "{:?}", out.skipped);
+
+        let (_, out) = imported(
+            r##"<svg xmlns="http://www.w3.org/2000/svg">
+                 <defs><marker id="a"><path d="M0 0L5 5"/></marker></defs>
+                 <path d="M0 0L50 0" stroke="black" marker-end="url(#a)"/>
+               </svg>"##,
+        );
+        assert_eq!(out.skipped, vec!["marker"], "marker");
     }
 
     /// A `<tspan>` with its own position starts a new layer; one without joins the text.

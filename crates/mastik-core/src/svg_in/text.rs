@@ -126,6 +126,13 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             if s.italic != run_style.italic {
                 spans.push((start, end, CharAttr::Italic(s.italic)));
             }
+            spans.extend(
+                spacing_and_lines(&s)
+                    .into_iter()
+                    .zip(spacing_and_lines(&run_style))
+                    .filter(|(a, b)| a != b)
+                    .map(|(a, _)| (start, end, a)),
+            );
             if s.font_family != run_style.font_family
                 && let Some(list) = s.font_family.clone()
                 && let Some(f) = self.pick_family(&list)
@@ -303,6 +310,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             .with(CharAttr::Size(style.font_size))
             .with(CharAttr::Weight(style.weight))
             .with(CharAttr::Italic(style.italic));
+        for attr in spacing_and_lines(style) {
+            ts.set(attr);
+        }
         if let Some(list) = &style.font_family
             && let Some(f) = self.pick_family(list)
         {
@@ -409,4 +419,17 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         self.chrome(el, id, style.current, Some(text_el));
         Some(id)
     }
+}
+
+/// `style`'s spacing and decoration lines, as the character attributes a text
+/// node or span holds them in, always in this order.
+fn spacing_and_lines(style: &Style) -> [CharAttr; 4] {
+    use crate::typography::{Decoration, Length};
+    let line = |on: bool| on.then(Decoration::default);
+    [
+        CharAttr::LetterSpacing(Length::Px(style.letter_spacing)),
+        CharAttr::WordSpacing(Length::Px(style.word_spacing)),
+        CharAttr::Underline(line(style.underline)),
+        CharAttr::Strikethrough(line(style.strikethrough)),
+    ]
 }

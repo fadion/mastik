@@ -639,6 +639,14 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             name: element_name(el),
         });
         self.shapes += 1;
+        // A `<marker>` is a drawing of its own, which a stroke's line ends
+        // cannot hold: the arrowhead is reported, not lost in silence.
+        if ["marker-start", "marker-mid", "marker-end", "marker"]
+            .iter()
+            .any(|m| property(el, m, &self.gradients.css).is_some_and(|v| v.trim() != "none"))
+        {
+            self.skip("marker");
+        }
 
         // Paint: fills, strokes, then the fill rule.
 

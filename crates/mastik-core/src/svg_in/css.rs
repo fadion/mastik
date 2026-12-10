@@ -506,5 +506,27 @@ pub(super) fn resolve(
             _ => Anchor::Start,
         };
     }
+    let em = s.font_size;
+    let spacing = |v: &str| match v.trim() {
+        "normal" => Some(0.0),
+        v => match v.strip_suffix("em") {
+            Some(n) => n.trim().parse::<f64>().ok().map(|n| n * em),
+            None => parse_len(v),
+        },
+    };
+    if let Some(v) = prop("letter-spacing").and_then(spacing) {
+        s.letter_spacing = v;
+    }
+    if let Some(v) = prop("word-spacing").and_then(spacing) {
+        s.word_spacing = v;
+    }
+    if let Some(v) = prop("text-decoration").or_else(|| prop("text-decoration-line")) {
+        let lines: Vec<&str> = v.split_whitespace().collect();
+        if lines.contains(&"none") {
+            (s.underline, s.strikethrough) = (false, false);
+        }
+        s.underline |= lines.contains(&"underline");
+        s.strikethrough |= lines.contains(&"line-through");
+    }
     s
 }
