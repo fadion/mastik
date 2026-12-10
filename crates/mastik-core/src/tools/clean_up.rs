@@ -169,6 +169,9 @@ pub enum Kept {
     /// A layer in a main whose copy in an instance draws a different list, so
     /// what the main covers may show there.
     Instance,
+    /// A layer a component property is bound to, or one holding it: an
+    /// instance shows or fills it, and the binding cannot lose it.
+    Property,
 }
 
 impl Kept {
@@ -190,6 +193,7 @@ impl Kept {
             Kept::Effects => "Has effects · kept".into(),
             Kept::Layout => "Has a layout · kept".into(),
             Kept::Instance => "An instance shows it · kept".into(),
+            Kept::Property => "Shown by a property · kept".into(),
         }
     }
 }
@@ -360,6 +364,15 @@ impl Run<'_> {
 
     fn locked(&self, id: NodeId) -> bool {
         self.rules.skip_locked && is_effectively_locked(&self.sim, id)
+    }
+
+    /// Every layer a main's or set's component property is bound to.
+    fn property_bound(&self) -> HashSet<NodeId> {
+        self.sim
+            .node_ids()
+            .filter_map(|id| self.sim.get(id))
+            .flat_map(|n| n.props().iter().flat_map(|p| p.value.bound.iter().copied()))
+            .collect()
     }
 
     /// In a variant of a set with interaction states, where a state can show,
@@ -624,12 +637,15 @@ impl Run<'_> {
             .collect();
         let start = self.plan.findings.len();
         let mut gone = Vec::new();
+        let bound = self.property_bound();
         for id in build::outermost(&self.sim, &hidden) {
             if self.in_instance(id) {
                 continue;
             }
             let within = build::subtree_nodes(&self.sim, &[id]);
-            let kept = if self.locked(id)
+            let kept = if within.iter().any(|n| bound.contains(n)) {
+                Some(Kept::Property)
+            } else if self.locked(id)
                 || self.rules.skip_locked
                     && within
                         .iter()
@@ -685,6 +701,8 @@ impl Run<'_> {
 
     fn empty_layers(&mut self) {
         let mut listed: HashSet<NodeId> = HashSet::new();
+        // A pass deletes nothing a property names, so the set holds across passes.
+        let bound = self.property_bound();
         // Until nothing new empties: a group whose only layer goes is empty next.
         loop {
             let mut gone = Vec::new();
@@ -697,7 +715,9 @@ impl Run<'_> {
                     continue;
                 };
                 let n = self.sim.get(id).expect("listed above");
-                let kept = if self.locked(id) {
+                let kept = if bound.contains(&id) {
+                    Some(Kept::Property)
+                } else if self.locked(id) {
                     Some(Kept::Locked)
                 } else if n.mask() {
                     Some(Kept::Mask)

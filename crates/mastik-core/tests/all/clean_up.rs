@@ -460,6 +460,47 @@ fn hidden_layers_keep_mains_and_states() {
     assert!(f.doc.contains(main) && f.doc.contains(paired));
 }
 
+/// A hidden layer a Boolean property shows is kept, and the plain hidden layer
+/// beside it is still taken: one bound layer no longer drops the whole rule.
+/// flip: `Run::hidden_layers` without its `Kept::Property` arm → the refused
+/// delete drops every row, and `kept` finds none for the bound layer.
+#[test]
+fn a_property_bound_hidden_layer_is_kept_and_the_rest_taken() {
+    let mut f = Fixture::new();
+    let frame = f.frame;
+    let main = f.main(frame);
+    let icon = f.painted(main, &[(BLUE, true)]);
+    let plain = f.painted(frame, &[(GREEN, true)]);
+    let mut items = IdSource::new(0xEF);
+    f.commit(vec![
+        Operation::SetVisible {
+            id: icon,
+            visible: false,
+        },
+        Operation::SetVisible {
+            id: plain,
+            visible: false,
+        },
+        Operation::SetProperties {
+            id: main,
+            props: vec![mastik_core::Keyed::new(
+                items.mint_item(),
+                mastik_core::variant::Property {
+                    name: "Show icon".into(),
+                    kind: mastik_core::variant::PropKind::Boolean,
+                    bound: vec![icon],
+                    filter: String::new(),
+                    preferred: Vec::new(),
+                },
+            )],
+        },
+    ]);
+    let p = f.run(&only(&[Rule::HiddenLayers]));
+    assert_eq!(kept(&p, Rule::HiddenLayers, icon), Some(Kept::Property));
+    assert!(f.doc.contains(icon), "the bound layer stays");
+    assert!(!f.doc.contains(plain), "the plain one is taken");
+}
+
 /// A fill list a style supplies is the style's: *Hidden paint* and *Covered
 /// fills* list it as kept and leave it whole.
 /// flip: `Run::hidden_paint` or `Run::covered_fills` ignoring `styles().fills`
