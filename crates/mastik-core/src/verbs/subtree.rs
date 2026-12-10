@@ -1329,6 +1329,17 @@ pub(super) fn expand_like(doc: &Document, v: &mut Value) -> Result<(), String> {
         let Some(Value::Object(src)) = full_tree(doc, id, true) else {
             return Err(format!("`like`: no layer `{}`", id.to_wire()));
         };
+        // A text kind written in any case, named as the model names it before
+        // it is read, as the check's repair would only after this.
+        if let Some(Value::Object(kind)) = map.get_mut("kind")
+            && kind.len() == 1
+            && let Some(written) = kind.keys().next().cloned()
+            && written != "Text"
+            && plain(&written) == "text"
+            && let Some(inner) = kind.remove(&written)
+        {
+            kind.insert("Text".into(), inner);
+        }
         let src_is_text = src.get("kind").and_then(|k| k.get("Text")).is_some();
         let is_text = map.get("kind").and_then(|k| k.get("Text")).is_some();
         let what = || {

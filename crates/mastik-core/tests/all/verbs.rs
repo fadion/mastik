@@ -6831,6 +6831,22 @@ fn like_takes_another_layers_text_style_and_paint() {
             json!({ "parent": page.to_wire(), "tree": { "like": "zz", "kind": rect(1.0, 1.0) } }),
         ) == "tree"
     );
+
+    // The text kind written in lower case is a text all the same.
+    // flip: `expand_like` reading only the key `Text` → fails at "lower case".
+    let lower = run(
+        &mut doc,
+        &mut ids,
+        "insert_subtree",
+        json!({ "parent": page.to_wire(), "tree": { "like": src.to_wire(),
+            "kind": { "text": { "content": "Lower", "sizing": "Auto", "style": {} } } } }),
+    )[0];
+    let read = verbs::tree(&doc, lower).unwrap();
+    assert_eq!(
+        read["kind"]["Text"]["style"]["font_size"],
+        json!(48.0),
+        "lower case: {read}"
+    );
 }
 
 /// A text that gives its own fills does not take its `like`'s style colour, which
