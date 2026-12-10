@@ -81,6 +81,8 @@ pub fn export_lines(parts: TextRef<'_>) -> Vec<ExportLine> {
     let mut paragraph = 0_usize;
     let mut first_line = true;
     let mut lines: Vec<ExportLine> = Vec::new();
+    // The last laid line's left and right ends, for the ellipsis's room.
+    let mut last_ends: Option<(f64, f64)> = None;
     for (index, line) in shaped.layout.lines().enumerate() {
         // A marker is a line of its own: tspans flow, so one inside the line would
         // sit against the first word. Its x is the left edge (`ListMarkers::at` gives the right).
@@ -119,6 +121,19 @@ pub fn export_lines(parts: TextRef<'_>) -> Vec<ExportLine> {
             .fold(f64::INFINITY, f64::min);
         if !x.is_finite() {
             continue;
+        }
+        if index + 1 == line_count {
+            // The last glyph run's end, as `extract` reads the line's right end.
+            let right = line
+                .items()
+                .filter_map(|item| match item {
+                    PositionedLayoutItem::GlyphRun(g) => {
+                        Some(f64::from(g.offset()) + f64::from(g.advance()))
+                    }
+                    _ => None,
+                })
+                .last();
+            last_ends = right.map(|r| (x + dx, r + dx));
         }
         let span = line.text_range();
         // The line's glyph runs in text order, each with the family its face names
@@ -183,6 +198,10 @@ pub fn export_lines(parts: TextRef<'_>) -> Vec<ExportLine> {
             .find(|(r, _)| r.start < visible_end)
             .map(|(_, s)| s.clone())
             .unwrap_or_else(|| parts.style.clone());
+        // The room `extract` makes, so the `…` ends where the canvas's does.
+        if let (Some(w), Some((left, right))) = (parts.sizing.wrap_width(), last_ends) {
+            last.x -= ellipsis_room(&style, right, left, w);
+        }
         last.runs.push(ExportRun {
             text: "…".into(),
             style,
@@ -191,6 +210,17 @@ pub fn export_lines(parts: TextRef<'_>) -> Vec<ExportLine> {
         });
     }
     lines
+}
+
+/// How far left a truncated last line moves to make room for its ellipsis in
+/// a box `wrap` wide: the line runs `left..right`, the `…` set in `style`.
+/// Never past the line's own left edge, or a narrow box drags the ink out of
+/// the node. One rule for [`extract`] and [`export_lines`], so the canvas and
+/// the SVG put the line and its `…` in one place.
+fn ellipsis_room(style: &TextStyle, right: f64, left: f64, wrap: f64) -> f64 {
+    (right + marker_advance(style, ELLIPSIS) - wrap)
+        .min(left)
+        .max(0.0)
 }
 
 /// `piece` cut where the face drawing it changes, by the line's glyph runs
@@ -394,9 +424,7 @@ pub(super) fn extract(shaped: &Shaped, parts: TextRef<'_>) -> TextLayout {
         // edge even for an RTL line (not fixed).
         let mut at = x;
         if let Some(w) = parts.sizing.wrap_width() {
-            let advance = marker_advance(&style, ELLIPSIS);
-            // Never past the line's own left edge, or a narrow box drags the ink out of the node.
-            let over = (x + advance - w).min(last_line_from.2).max(0.0);
+            let over = ellipsis_room(&style, x, last_line_from.2, w);
             if over > 0.0 {
                 let (from_run, from_decor, _) = last_line_from;
                 for run in &mut runs[from_run..last_line_to] {

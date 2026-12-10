@@ -2051,6 +2051,33 @@ mod tests {
         }
     }
 
+    /// The export's truncated last line starts where the canvas draws it, so its
+    /// `…` ends in the box under every alignment.
+    /// flip: `export_lines` without the ellipsis room → fails for `Center`.
+    #[test]
+    fn an_exported_ellipsis_line_starts_where_the_canvas_draws_it() {
+        for align in [TextAlign::Start, TextAlign::Center, TextAlign::End] {
+            let d = style(10.0);
+            let mut p = parts(&d, &TextSizing::AutoHeight(120.0));
+            p.block.max_lines = 1;
+            p.block.overflow = TextOverflow::Ellipsis;
+            p.paragraph.align = align;
+            let text = "one two three four five six seven eight nine ten eleven twelve";
+            let tl = layout(p.as_ref(text));
+            let (_, body) = tl.runs.split_last().expect("the fixture truncates");
+            let drawn = body
+                .iter()
+                .flat_map(|r| &r.glyphs)
+                .map(|g| f64::from(g.x))
+                .fold(f64::INFINITY, f64::min);
+            let exported = export_lines(p.as_ref(text)).last().expect("a line").x;
+            assert!(
+                (exported - drawn).abs() < 0.01,
+                "{align:?}: exported at {exported}, drawn at {drawn}"
+            );
+        }
+    }
+
     #[test]
     fn trimming_tightens_the_box_without_moving_the_ink() {
         // Toggling trim must not shift a text node (`TextLayout::origin`).
