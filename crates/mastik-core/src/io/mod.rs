@@ -62,6 +62,9 @@ pub enum IoError {
     UnsupportedVersion(u64),
     #[error("document integrity error: {0}")]
     Integrity(String),
+    /// [`save_checked`]'s refusal: the bytes would not load back.
+    #[error("the document holds a value that would not reopen ({0}); undo the last change")]
+    WouldNotReopen(Box<IoError>),
 }
 
 /// Whether a saved list's items are matched by id, as `diff` and `merge` read
@@ -86,6 +89,16 @@ pub fn save(doc: &Document) -> Result<Vec<u8>, IoError> {
     let dto = schema::DocumentDto::from_document(doc);
     let mut bytes = serde_json::to_vec_pretty(&dto)?;
     bytes.push(b'\n');
+    Ok(bytes)
+}
+
+/// [`save`], refusing bytes that [`load`] refuses. A write over a document's
+/// only copy goes through this, so a state the loader cannot read (a non-finite
+/// number serialised as `null`, a tree past the depth bound) fails the save and
+/// leaves the last loadable file in place.
+pub fn save_checked(doc: &Document) -> Result<Vec<u8>, IoError> {
+    let bytes = save(doc)?;
+    load(&bytes).map_err(|e| IoError::WouldNotReopen(Box::new(e)))?;
     Ok(bytes)
 }
 

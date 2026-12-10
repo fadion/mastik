@@ -165,7 +165,8 @@ impl MastikApp {
                     mastik_core::io::IoError::Integrity(what) => {
                         format!("That copy is not one this build can use ({what})")
                     }
-                    mastik_core::io::IoError::Serde(_) => {
+                    mastik_core::io::IoError::Serde(_)
+                    | mastik_core::io::IoError::WouldNotReopen(_) => {
                         format!("That copy is damaged and could not be read ({e})")
                     }
                 });

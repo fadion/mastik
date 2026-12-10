@@ -137,7 +137,7 @@ pub(crate) fn run_tokens_import(
     }
     s.try_commit(mastik_core::Transaction(one.ops))
         .map_err(|e| format!("cannot apply {tokens}: {e:?}"))?;
-    let saved = mastik_core::io::save(&s.doc).map_err(|e| format!("cannot save: {e}"))?;
+    let saved = mastik_core::io::save_checked(&s.doc).map_err(|e| format!("cannot save: {e}"))?;
     // Atomic: the default target is the document itself.
     atomic::write(path(target), &saved).map_err(|e| format!("cannot write {target}: {e}"))?;
     Ok(format!("{counts}; wrote {target}"))

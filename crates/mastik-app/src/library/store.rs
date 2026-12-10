@@ -91,9 +91,10 @@ pub fn write_document(path: &Path, doc: &Document) -> io::Result<()> {
 }
 
 /// [`write_document`], answering the written bytes' digest
-/// (`super::history::digest`), which a kept undo history is tied to.
+/// (`super::history::digest`), which a kept undo history is tied to. Bytes that
+/// would not load back are refused and the file is left as it was.
 pub fn write_document_digest(path: &Path, doc: &Document) -> io::Result<String> {
-    let bytes = mastik_core::io::save(doc).map_err(io::Error::other)?;
+    let bytes = mastik_core::io::save_checked(doc).map_err(io::Error::other)?;
     crate::infra::atomic::write(path, &bytes)?;
     Ok(super::history::digest(&bytes))
 }

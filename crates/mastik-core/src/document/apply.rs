@@ -1987,6 +1987,24 @@ mod tests {
         );
     }
 
+    /// `io::save_checked` refuses a document the loader would refuse, planted
+    /// below the op layer as a non-finite opacity (saved as `null`).
+    /// flip: `save_checked` skipping its `load` → fails at "an unloadable save".
+    #[test]
+    fn a_checked_save_refuses_what_would_not_reopen() {
+        let (mut doc, _root, ab) = base();
+        crate::io::save_checked(&doc).expect("a sound document saves");
+        doc.nodes.get_mut(&ab).expect("the artboard").opacity = f32::NAN;
+        assert!(crate::io::save(&doc).is_ok(), "the plain save writes it");
+        assert!(
+            matches!(
+                crate::io::save_checked(&doc),
+                Err(crate::io::IoError::WouldNotReopen(_))
+            ),
+            "an unloadable save"
+        );
+    }
+
     #[test]
     fn a_valid_subtree_still_inserts() {
         let (mut doc, _root, ab) = base();

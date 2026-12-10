@@ -137,8 +137,8 @@ fn one(update: &Update, lib: &Library, file: &str) -> Result<(String, i32), Stri
             if update.dry_run {
                 (format!("would take {taken}"), 1)
             } else {
-                let saved =
-                    mastik_core::io::save(&s.doc).map_err(|e| format!("cannot save: {e}"))?;
+                let saved = mastik_core::io::save_checked(&s.doc)
+                    .map_err(|e| format!("cannot save: {e}"))?;
                 crate::infra::atomic::write(std::path::Path::new(file), &saved)
                     .map_err(|e| format!("cannot write it: {e}"))?;
                 (format!("took {taken}; wrote it"), 0)

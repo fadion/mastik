@@ -97,7 +97,8 @@ pub fn write(root: &Path, key: &str, doc: &Document) -> io::Result<PathBuf> {
             "a snapshot key must be a minted id",
         ));
     }
-    let bytes = mastik_core::io::save(doc).map_err(io::Error::other)?;
+    // Checked, so an unloadable session keeps the last snapshot that loads.
+    let bytes = mastik_core::io::save_checked(doc).map_err(io::Error::other)?;
     let target = root
         .join(RECOVERY_DIR)
         .join(format!("{key}.{DOCUMENT_EXT}"));
