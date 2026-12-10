@@ -1234,8 +1234,10 @@ Find and replace in what text layers say; layer names are batch rename's. The ru
   outlined hexagon inside an instance, a filled accent hexagon in a main), the text around the match
   with the match lit, and the layer name, followed for a main with copies by `· N`, its copy count. Its tail is a lock when
   locked, a slashed eye when hidden, else `TEXT_AA` for a case-transformed run. A row a replace would
-  skip is drawn at 45%. The footer reads *N matches in M layers · K inside an instance skipped · L
-  locked*. An empty list reads *No layers in ‹the selection / this page / any page› match* (`ui::empty_note`) with a
+  skip is drawn at 45%: locked, inside an instance while the tick box is off, or a list template's
+  text a column fills (`find::Hit::filled`), which the regeneration in the same step would write
+  back. The footer reads *N matches in M layers · K inside an instance skipped · skipped F a list
+  fills · L locked*. An empty list reads *No layers in ‹the selection / this page / any page› match* (`ui::empty_note`) with a
   button widening the scope (*Search this page*, *Search all pages*).
 - **Keys.** `Enter` in Find steps to the next match and `Shift+Enter` to the previous, round the
   ends; `Enter` in Replace replaces. The fields keep the keyboard (`return_key(None)`). `Escape` is a
@@ -1283,7 +1285,9 @@ colour, one undo step each. The rule is `mastik_core::color_review`.
   already is no use and is not counted, so a merge of only such places writes nothing, and a
   group whose merge into its default target would write nothing is not listed
   (`color_review::would_change`, which `review` reads too). Effectively locked layers are never written
-  (`Merged::locked`). `merge_into_new` adds *Mode 1* to a document with no modes, a variable valued
+  (`Merged::locked`), nor is a list template's layer whose field a column fills (`Merged::filled`,
+  `list::filled_op`): the regeneration would write it back, and its refusal at the commit would take
+  the whole merge with it. `merge_into_new` adds *Mode 1* to a document with no modes, a variable valued
   the target's colour in every mode, and binds every raw member's users, the target's included;
   with every use on a locked layer it writes nothing, the variable included.
 - **Doors and place.** *Tools ▸ Colour review…*, after *Simulate vision* and never ticked,
@@ -1330,8 +1334,8 @@ colour, one undo step each. The rule is `mastik_core::color_review`.
   and merge*; a name is refused as the variables browser refuses one
   (`variable::name_refusal`).
 - **Status.** Undo steps *Merge colours* and *Merge into a new variable*. *Merged N colours into X · U
-  uses on L layers*, then *· K took its value instead of binding* and *· K on locked layers left*
-  when they apply. The first names no reason, for it has several: stops, shadows and text colours
+  uses on L layers*, then *· K took its value instead of binding*, *· K on locked layers left* and
+  *· K on layers a list fills left* when they apply. The first names no reason, for it has several: stops, shadows and text colours
   never bind, a field the variable's scope refuses does not, and nor does a layer in a mode where
   the variable draws another colour. With no group: *No near-identical colours at
   ‹threshold›* over how many colours the scope holds.

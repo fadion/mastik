@@ -6287,7 +6287,9 @@ fn replace_text_rewrites_matches_and_keeps_their_styling() {
     .unwrap();
     assert_eq!(
         done.said.as_deref(),
-        Some("Replaced 1 match in 1 layer; 1 locked or in an instance left alone")
+        Some(
+            "Replaced 1 match in 1 layer; 1 locked, in an instance or filled by a list left alone"
+        )
     );
     run(
         &mut doc,

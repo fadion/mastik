@@ -111,12 +111,12 @@ pub(super) fn replace_text(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
     if done.matches == 0 {
         return Err(VerbError::Nothing(match hits.is_empty() {
             true => "nothing matches",
-            false => "every match is locked or inside an instance",
+            false => "every match is locked, inside an instance or filled by a list's table",
         }));
     }
     let alone = match hits.len() - done.matches {
         0 => String::new(),
-        n => format!("; {n} locked or in an instance left alone"),
+        n => format!("; {n} locked, in an instance or filled by a list left alone"),
     };
     Ok(Done::edit(done.tx).saying(format!(
         "Replaced {} in {}{alone}",

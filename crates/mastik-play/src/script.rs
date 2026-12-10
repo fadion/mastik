@@ -34,6 +34,9 @@ mod host {
         /// The tables the run wrote, for the lists and charts over them to
         /// follow once it ends.
         pub(super) tables: Vec<mastik_core::list::DataSetId>,
+        /// The lists the run left out of date (`list::touched`), made again
+        /// once it ends, as the window's commit makes them again in its step.
+        pub(super) lists: Vec<NodeId>,
         pub(super) values: &'a mut BTreeMap<VarId, Value>,
         /// The layer whose reaction runs the script, where a variable is read.
         pub(super) holder: NodeId,
@@ -75,11 +78,19 @@ mod host {
 
         /// Through the editor's own passes (`build::settle_edit`), so a script
         /// does in play what it does in the window: a write over a bound field
-        /// detaches it, and a pinned layer's move becomes insets.
+        /// detaches it, a pinned layer's move becomes insets, a write to a
+        /// list template's filled layer is refused (`list::refuse_filled`), and
+        /// a list whose template it changes is made again once the run ends.
         fn commit(&mut self, tx: Transaction) -> Result<(), String> {
+            mastik_core::list::refuse_filled(self.doc, &tx)?;
             let tx = mastik_core::build::settle_edit(self.doc, self.res, self.ids, tx).tx;
             let out = self.doc.apply(&tx).map_err(|e| e.to_string())?;
             self.res.update(self.doc, &out.dirty);
+            for l in mastik_core::list::touched(self.doc, &tx, &out.dirty) {
+                if !self.lists.contains(&l) {
+                    self.lists.push(l);
+                }
+            }
             self.dirty.extend(out.dirty.0);
             for set in crate::player::tables_written(&tx) {
                 if !self.tables.contains(&set) {
@@ -307,6 +318,7 @@ impl Player {
             page,
             dirty: Vec::new(),
             tables: Vec::new(),
+            lists: Vec::new(),
             values: &mut self.values,
             holder,
             screen,
@@ -323,6 +335,7 @@ impl Player {
         let run = mastik_vm::run_script_leashed(&mut host, &env, source, &leash);
         let dirty = std::mem::take(&mut host.dirty);
         let tables = std::mem::take(&mut host.tables);
+        let lists = std::mem::take(&mut host.lists);
         let written = std::mem::take(&mut host.written);
         let go = host.go.take();
         let ok = run.is_ok();
@@ -332,6 +345,7 @@ impl Player {
                 self.outbox.log.extend(out.printed);
                 let _ = self.res.settle(&mut self.doc);
                 self.follow_tables(&tables);
+                self.follow_lists(&lists, &tables);
             }
             Err(e) => {
                 self.doc = doc;

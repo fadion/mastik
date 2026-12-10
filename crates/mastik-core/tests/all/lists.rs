@@ -796,6 +796,55 @@ fn a_variant_column_switches_each_row() {
     );
 }
 
+/// A variant switch on a list's template, where a column fills that property,
+/// is refused at the doors in the column's words, as a filled text is: the
+/// regeneration in the same step would switch it straight back. A copy's
+/// switch is `refuse_copy`'s, not this.
+/// flip: `filled_op` without its `SetLink` arm → fails at "refused".
+#[test]
+fn switching_a_templates_filled_variant_is_refused() {
+    let (mut doc, mut ids, _) = blank();
+    let mut history = History::default();
+    let (mains, set, l) = variant_list(&mut doc, &mut ids, &mut history);
+    let prop = doc.get(set).unwrap().set().unwrap().props[0].clone();
+    let t = list::template(&doc, l).unwrap();
+    assert_eq!(
+        mastik_core::component::main_of(&doc, t),
+        Some(mains[1]),
+        "the fixture: row 1 shows Due"
+    );
+    let tx = mastik_core::variant::switch(&doc, t, mains[0], &mut ids).expect("a switch");
+    let why = list::refuse_filled(&doc, &tx).expect_err("refused");
+    assert_eq!(why, list::filled_words(&prop.name, "bills"));
+}
+
+/// Find lists a match in a list template's text a column fills, and a replace
+/// leaves it alone, inside instances or not: the regeneration in the same step
+/// would write the cell back.
+/// flip: `Hit::writable` ignoring `filled` → fails at "left alone".
+#[test]
+fn a_replace_leaves_a_templates_filled_text_alone() {
+    use mastik_core::find::{self, Query, Scope};
+    let (mut doc, mut ids, page) = blank();
+    let (_, inst) = row_component(&mut doc, &mut ids, page);
+    let set = data(&mut ids, &[("Linen", "yes"), ("Wool", "no")]);
+    let res = Resolved::rebuild(&doc);
+    let (tx, l) = list::make(&doc, &res, &mut ids, inst, Source::New(set)).expect("makes");
+    let mut history = History::default();
+    commit(&mut history, &mut doc, &mut ids, tx);
+    assert_eq!(titles(&doc, l), ["Linen", "Wool"], "the fixture");
+    let query = Query::new("Linen", "Silk", false, false, false, false).unwrap();
+    let hits = find::find(&doc, &Scope::Page(page), &query);
+    assert!(
+        matches!(hits.as_slice(), [h] if h.filled && h.instance == Some(inst)),
+        "listed, marked filled: {hits:?}"
+    );
+    for inside in [false, true] {
+        let done = find::replace(&doc, &hits, &query, inside);
+        assert_eq!(done.matches, 0, "left alone (inside instances: {inside})");
+    }
+}
+
 /// Run verb `name` and commit it as the app does, the lists it left out of
 /// date made again in the same step; answers what it made.
 fn edit(
@@ -1344,6 +1393,135 @@ fn a_column_of_pictures_fills_an_image_property() {
         .find_map(|id| mastik_core::variant::image_of(doc.get(id)?).map(|(_, r)| r.fit))
         .unwrap();
     assert_eq!(framed, mastik_core::ImageFit::Fit, "the framing kept");
+}
+
+/// A colour merge leaves a list template's layer whose picture a column fills
+/// and counts it, merging every other use: the layer's `SetFills` would be
+/// refused at the commit (`list::filled_op`), and the whole merge with it.
+/// flip: `color_review`'s `rewrite` without its `filled_op` test → fails at
+/// "left and counted".
+#[test]
+fn a_colour_merge_leaves_a_layer_a_list_fills() {
+    use mastik_core::color_review;
+    use mastik_core::peniko::Color;
+    let (a, b) = (
+        Color::from_rgb8(0x6D, 0x8C, 0xD9),
+        Color::from_rgb8(0x6E, 0x8D, 0xDA),
+    );
+    let solid = |c: Color| mastik_core::Fill {
+        brush: mastik_core::Brush::Solid(c).into(),
+        visible: true,
+    };
+    let (mut doc, mut ids, page) = blank();
+    let photo = picture(&mut doc, 1);
+    let frame = serde_json::to_value(NodeKind::Artboard {
+        size: Size::new(200.0, 40.0),
+        corner_radii: Default::default(),
+        corner_smoothing: 0.0,
+    })
+    .unwrap();
+    let rect = serde_json::to_value(NodeKind::Rect {
+        size: Size::new(20.0, 20.0),
+        corner_radii: Default::default(),
+        corner_smoothing: 0.0,
+    })
+    .unwrap();
+    let main = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame, "name": "Card" }),
+    )[0];
+    let thumb = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": main.to_wire(), "kind": rect }),
+    )[0];
+    // A ground in `b` under the picture.
+    let image = mastik_core::Fill {
+        brush: mastik_core::BrushSource::Literal(mastik_core::image::image_brush(photo.clone())),
+        visible: true,
+    };
+    doc.apply(&Transaction(vec![Operation::SetFills {
+        id: thumb,
+        fills: vec![
+            mastik_core::Keyed::new(ids.mint_item(), solid(b)),
+            mastik_core::Keyed::new(ids.mint_item(), image),
+        ],
+    }]))
+    .unwrap();
+    run(
+        &mut doc,
+        &mut ids,
+        "make_component",
+        json!({ "nodes": [main.to_wire()] }),
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "define_property",
+        json!({ "node": thumb.to_wire(), "kind": "image", "name": "Photo" }),
+    );
+    let inst = run(
+        &mut doc,
+        &mut ids,
+        "create_instance",
+        json!({ "main": main.to_wire(), "parent": page.to_wire(), "x": 400, "y": 0 }),
+    )[0];
+    let set = DataSet {
+        id: ids.mint_data_set(),
+        name: "cards.csv".into(),
+        table: Table {
+            columns: vec![Column {
+                id: ColumnId(0),
+                name: "photo".into(),
+            }],
+            rows: vec![vec![photo.0.clone()]],
+        },
+        source: None,
+        pictures: Vec::new(),
+    };
+    let res = Resolved::rebuild(&doc);
+    let (tx, _) = list::make(&doc, &res, &mut ids, inst, Source::New(set)).unwrap();
+    let mut history = History::default();
+    commit(&mut history, &mut doc, &mut ids, tx);
+    let template_thumb = doc.get(inst).unwrap().children()[0];
+    assert!(
+        list::filled_layer(&doc, template_thumb, mastik_core::variant::PropKind::Image).is_some(),
+        "the fixture: a column fills the template's picture"
+    );
+    // Enough uses of `a` elsewhere that it anchors the group.
+    for _ in 0..4 {
+        let r = run(
+            &mut doc,
+            &mut ids,
+            "create_node",
+            json!({ "parent": page.to_wire(), "kind": rect }),
+        )[0];
+        doc.apply(&Transaction(vec![Operation::SetFills {
+            id: r,
+            fills: vec![mastik_core::Keyed::new(ids.mint_item(), solid(a))],
+        }]))
+        .unwrap();
+    }
+    let census = color_review::census(&doc, &[page]);
+    let groups = color_review::groups(&census, color_review::Threshold::Close);
+    let [g] = groups.as_slice() else {
+        panic!("one group: {groups:?}")
+    };
+    let target = g
+        .members
+        .iter()
+        .position(|&m| census[m].color.to_rgba8().to_u8_array() == a.to_rgba8().to_u8_array())
+        .expect("a is a member");
+    let merged = color_review::merge(&doc, &[page], &census, g, target);
+    assert_eq!(
+        (merged.filled, merged.layers),
+        (1, 1),
+        "left and counted; the main's ground merged"
+    );
+    assert_eq!(list::refuse_filled(&doc, &merged.tx), Ok(()));
 }
 
 /// A chart over a data set takes the set's table at the commit that edits the

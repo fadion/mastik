@@ -314,6 +314,9 @@ pub struct Merged {
     pub layers: usize,
     /// Places on locked layers it left as they were.
     pub locked: usize,
+    /// Places on a list template's layer a column fills (`list::filled_op`), left
+    /// as they were: the regeneration in the same step would write them back.
+    pub filled: usize,
     /// Places it wrote the variable's value into instead of binding: gradient
     /// stops, shadow and text colours, a field the target's scope refuses, and
     /// every field of a layer where the target draws another colour.
@@ -334,12 +337,12 @@ enum Into {
 }
 
 /// Whether merging `group` into its default target would change anything, or
-/// leave a place on a locked layer to say so. A raw colour that is a variable's
-/// exactly, on places no variable binds (a text's runs), is a group nothing
-/// merges: the card and `review` show only the others.
+/// leave a place on a locked or list-filled layer to say so. A raw colour that
+/// is a variable's exactly, on places no variable binds (a text's runs), is a
+/// group nothing merges: the card and `review` show only the others.
 pub fn would_change(doc: &Document, roots: &[NodeId], census: &[Swatch], group: &Group) -> bool {
     let m = merge(doc, roots, census, group, group.default_target(census));
-    m.uses > 0 || m.locked > 0
+    m.uses > 0 || m.locked > 0 || m.filled > 0
 }
 
 /// Merge `group`'s members into its member `target` over the subtrees rooted at
@@ -436,8 +439,9 @@ pub fn merge_into_new(
     merged
 }
 
-/// Rewrite every place keyed one of `from` into `into`, leaving locked layers
-/// and a chart's parts, which [`census`] leaves out too.
+/// Rewrite every place keyed one of `from` into `into`, leaving locked layers,
+/// a list template's layers a column fills, and a chart's parts, which
+/// [`census`] leaves out too.
 fn rewrite(doc: &Document, roots: &[NodeId], from: &[Key], into: Into) -> Merged {
     let mut out = Merged::default();
     let hit = |c: Color| from.contains(&Key::Raw(bytes(c)));
@@ -613,6 +617,13 @@ fn rewrite(doc: &Document, roots: &[NodeId], from: &[Key], into: Into) -> Merged
         }
         if crate::query::is_effectively_locked(doc, id) {
             out.locked += uses;
+            continue;
+        }
+        if ops
+            .iter()
+            .any(|op| crate::list::filled_op(doc, op).is_some())
+        {
+            out.filled += uses;
             continue;
         }
         out.uses += uses;

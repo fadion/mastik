@@ -498,7 +498,9 @@ owe. Two doors run it, the ones a person's or a script's edit comes through: `Ed
 (`commit_inner`, once its own steps — refusals, `style::edit_through`, the brush bake — are done),
 which every editing door shares (the canvas and panels, MCP's write tools, Command Mode, `mastik run`,
 invariant 10); and a playing prototype's *Run script* (`mastik-play`'s script host), so a script
-writing over a bound field detaches it in play as it does in the window.
+writing over a bound field detaches it in play as it does in the window. The script host also
+gathers the lists each write leaves out of date (`list::touched`) and makes them again once the
+run ends, so a write to a list's template reaches every row in play as the window's commit does.
 
 What the components owe is one function too, `propagate::owed`, called by `settle_edit` and alone by
 every other writer, whose edits are generated rather than typed over a binding: a list's
@@ -940,13 +942,16 @@ override. Kit mains not yet vendored are offered to a swap only (`kit::swap_offe
   its label and the column's name as a `binding::chip` with no ×, a variant dropdown is
   disabled and its label offers no override reset, both with the tooltip *Filled from title in rows.csv, as every row is: edit it in
   the table* (`list::filled_words`). The layers the property drives refuse the same edit with
-  those words and no step, every door asking core (`list::filled_layer` / `filled_op`): each panel
-  door through `MastikApp::commit_edit` (the inspector's eye, *Back into flow*, the Fill card's
-  image swap), the canvas text session, the Text card's content, the layers eye and *Hide*, and
-  the MCP's `writes::commit_named` and Command Mode's `SessionHost::commit` (both
-  `list::refuse_filled`), since the regeneration writes the cell back over an agent's or a
-  script's edit as well. *Fill with content* leaves such a layer out
-  whole, its credit and picture with it, and counts it as *skipped … a list fills*. The interaction
+  those words and no step, every door asking core (`list::filled_layer` / `filled_op`; a switch
+  of the template to a variant differing in a property a column fills is one such edit, its
+  root's `SetLink`): each panel door through `MastikApp::commit_edit` (the inspector's eye, *Back
+  into flow*, the Fill card's image swap), the canvas text session, the Text card's content, the
+  layers eye and *Hide*, and the MCP's `writes::commit_named`, Command Mode's
+  `SessionHost::commit` and a playing prototype's script host (all `list::refuse_filled`), since
+  the regeneration writes the cell back over an agent's or a script's edit as well. A batch edit
+  leaves such a layer out and counts it: *Fill with content* (its credit and picture with it,
+  *skipped … a list fills*), Find's replace (`find::Hit::filled`) and a colour merge
+  (`Merged::filled`). The interaction
   state's label hovers *In code the browser sets <property>. Pick one here to draw it, and to force it
   in the export; <rest> leaves it to the browser*. Several
   instances get the rows when they share one owner. Label cut with `…` and a tooltip only when cut

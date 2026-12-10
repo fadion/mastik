@@ -78,6 +78,10 @@ pub struct Hit {
     pub range: Range<usize>,
     /// The layer or one above it is locked: listed, never written.
     pub locked: bool,
+    /// A column fills the layer's text on a list's template
+    /// (`list::filled_layer`): listed, never written, since the regeneration in
+    /// the same step would write the cell back.
+    pub filled: bool,
     /// The layer or one above it is hidden: still written.
     pub hidden: bool,
     /// The instance the text is a copy inside, whose text a replace overrides.
@@ -87,10 +91,10 @@ pub struct Hit {
 }
 
 impl Hit {
-    /// Whether a replace writes this match: never when locked, and inside an
-    /// instance only when asked to.
+    /// Whether a replace writes this match: never when locked or filled, and
+    /// inside an instance only when asked to.
     pub fn writable(&self, inside_instances: bool) -> bool {
-        !self.locked && (self.instance.is_none() || inside_instances)
+        !self.locked && !self.filled && (self.instance.is_none() || inside_instances)
     }
 }
 
@@ -143,12 +147,15 @@ pub fn find(doc: &Document, scope: &Scope, query: &Query) -> Vec<Hit> {
                 && let NodeKind::Text { content, .. } = n.kind()
                 && n.text_vars()[crate::variable::TEXT_CONTENT].is_none()
             {
+                let filled =
+                    crate::list::filled_layer(doc, id, crate::variant::PropKind::Text).is_some();
                 for (range, _) in query.0.replacements(content, "") {
                     out.push(Hit {
                         node: id,
                         page,
                         range,
                         locked,
+                        filled,
                         hidden,
                         instance,
                         main,

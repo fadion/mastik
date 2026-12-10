@@ -2966,6 +2966,133 @@ fn a_script_editing_a_table_redraws_the_list_over_it() {
     assert_eq!(rows(&p), 2, "kept through a re-clone");
 }
 
+/// A script in play writing a list's template does what it does in the
+/// window: every row follows a write to the template, and a write to a field a
+/// column fills is refused, the run rolled back.
+///
+/// flip: `run_script_source` not calling `follow_lists` → fails at "every row
+/// follows"; the play host's `commit` without `list::refuse_filled` → fails at
+/// "refused".
+#[cfg(feature = "scripts")]
+#[test]
+fn a_script_writing_a_list_template_does_what_the_window_does() {
+    use mastik_core::chart::{Column, ColumnId, Table};
+    use mastik_core::list::{DataSet, Source};
+    use serde_json::json;
+    let mut fx = Fx::new();
+    let verb = |fx: &mut Fx, name: &str, args: serde_json::Value| {
+        let res = mastik_core::Resolved::rebuild(&fx.doc);
+        let done = mastik_core::verbs::call(
+            &mut mastik_core::verbs::Ctx {
+                doc: &fx.doc,
+                res: &res,
+                ids: &mut fx.ids,
+                images: None,
+                contrast: None,
+            },
+            name,
+            &args,
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+        fx.apply(done.tx.0);
+        done.created
+    };
+    let a = fx.frame("A", 0.0, 200.0, 400.0);
+    let main = fx.frame("Row", 600.0, 180.0, 30.0);
+    let label = verb(
+        &mut fx,
+        "create_text",
+        json!({ "parent": main.to_wire(), "text": "Name" }),
+    )[0];
+    fx.apply(vec![Operation::SetComponent {
+        id: main,
+        component: true,
+    }]);
+    verb(
+        &mut fx,
+        "define_property",
+        json!({ "node": label.to_wire(), "kind": "text", "name": "title" }),
+    );
+    let item = row_instance(&mut fx, main, a);
+    let set = DataSet {
+        id: fx.ids.mint_data_set(),
+        name: "rows".into(),
+        table: Table {
+            columns: vec![Column {
+                id: ColumnId(0),
+                name: "title".into(),
+            }],
+            rows: vec![vec!["Ann".into()], vec!["Bob".into()]],
+        },
+        source: None,
+        pictures: Vec::new(),
+    };
+    let l = listed(&mut fx, item, Source::New(set));
+    // Names only the template and its label carry, so a script can name them.
+    let item_label = fx.doc.get(item).unwrap().children()[0];
+    fx.apply(vec![
+        Operation::SetName {
+            id: item,
+            name: "Card".into(),
+        },
+        Operation::SetName {
+            id: item_label,
+            name: "Label".into(),
+        },
+    ]);
+    assert!(
+        mastik_core::list::filled_layer(&fx.doc, item_label, mastik_core::variant::PropKind::Text)
+            .is_some(),
+        "the fixture: a column fills the template's label"
+    );
+    let script = |fx: &mut Fx, name: &str, source: &str, y: f64| {
+        let id = fx.ids.mint_script();
+        fx.apply(vec![Operation::AddScript {
+            script: mastik_core::Script {
+                id,
+                name: name.into(),
+                source: source.into(),
+            },
+            index: 0,
+        }]);
+        let button = fx.rect(a, name, 150.0, y, 40.0, 40.0);
+        fx.on(
+            button,
+            Trigger::Click,
+            vec![Action::RunScript { script: id }],
+        );
+    };
+    script(&mut fx, "Dim", "Card.opacity = 0.4", 250.0);
+    script(&mut fx, "Rename", "Label.text = \"Zed\"", 320.0);
+    let mut p = fx.play(a);
+    let copies = |p: &Player| p.document().get(l).unwrap().list().unwrap().copies.clone();
+    assert!(
+        !copies(&p).is_empty(),
+        "the fixture: a copy per row past the first"
+    );
+
+    // The refusal first: once the rows are made again from the template, its
+    // names are every row's.
+    click(&mut p, 160.0, 330.0);
+    let notices = p.take_notices();
+    assert!(
+        matches!(notices.as_slice(), [Notice::Script { message, .. }] if message.contains("title")),
+        "refused: {notices:?}"
+    );
+    let text = |p: &Player, id: NodeId| match p.document().get(id).unwrap().kind() {
+        NodeKind::Text { content, .. } => content.clone(),
+        _ => panic!("not a text"),
+    };
+    assert_eq!(text(&p, item_label), "Ann", "the template's label kept");
+
+    click(&mut p, 160.0, 260.0);
+    assert!(p.take_notices().is_empty(), "the dim ran");
+    for c in copies(&p) {
+        let o = p.document().get(c).unwrap().opacity();
+        assert!((o - 0.4).abs() < 1e-6, "every row follows: {o}");
+    }
+}
+
 /// A script reads a variable's play value through `play.vars` and writes one
 /// as *Set variable* does: the write fires *When a variable changes*, and
 /// `play.go` shows its frame once the run ends. A failed run takes its play

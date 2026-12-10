@@ -794,6 +794,28 @@ impl Player {
         self.hide_empty_templates();
     }
 
+    /// Make again each list in `lists` a script run left out of date (its
+    /// template written, `list::touched`), but those over a table in `tables`,
+    /// which [`Self::follow_tables`] already made again.
+    pub(crate) fn follow_lists(
+        &mut self,
+        lists: &[NodeId],
+        tables: &[mastik_core::list::DataSetId],
+    ) {
+        let mut made = false;
+        for &l in lists {
+            let over = self.doc.get(l).and_then(|n| n.list()).map(|x| x.data);
+            if over.is_none_or(|set| tables.contains(&set)) {
+                continue;
+            }
+            self.regenerate_list(l);
+            made = true;
+        }
+        if made {
+            self.hide_empty_templates();
+        }
+    }
+
     /// A tap inside a list's row opens that row of its data set: every list
     /// over the same data set showing *Opened row* is made again on the copy to
     /// show it (`mastik_core::list`). Nothing for a layer in no list row.

@@ -799,14 +799,35 @@ pub fn filled_layer(doc: &Document, id: NodeId, kind: PropKind) -> Option<String
 }
 
 /// Why `op` cannot be committed: it hides, shows, retypes or refills a layer
-/// [`filled_layer`] guards, which the next regeneration would write back.
+/// [`filled_layer`] guards, or switches a list's template to a variant a
+/// column picks ([`filled_switch`]), which the next regeneration would write
+/// back.
 pub fn filled_op(doc: &Document, op: &Operation) -> Option<String> {
     match op {
         Operation::SetVisible { id, .. } => filled_layer(doc, *id, PropKind::Boolean),
         Operation::SetText { id, .. } => filled_layer(doc, *id, PropKind::Text),
         Operation::SetFills { id, .. } => filled_layer(doc, *id, PropKind::Image),
+        Operation::SetLink { id, link: Some(to) } => filled_switch(doc, *id, *to),
         _ => None,
     }
+}
+
+/// Why relinking `root` to `to` cannot be committed: `root` is a list's
+/// template and `to` is another variant of its set, differing in a property a
+/// column fills, so the regeneration in the same step would switch it back.
+fn filled_switch(doc: &Document, root: NodeId, to: NodeId) -> Option<String> {
+    let from = doc.get(root)?.link?;
+    let set = crate::variant::set_of(doc, from)?;
+    if from == to || crate::variant::set_of(doc, to) != Some(set) {
+        return None;
+    }
+    let (was, now) = (doc.get(from)?.variant(), doc.get(to)?.variant());
+    variant_props(doc, root)
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| was.get(*i) != now.get(*i))
+        .find_map(|(_, p)| filled_by(doc, root, &Target::Variant(p.name.clone())))
+        .map(|(col, set)| filled_words(&col, &set))
 }
 
 /// Refuse, in words, a transaction any of whose operations [`filled_op`]

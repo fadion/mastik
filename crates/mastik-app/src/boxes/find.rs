@@ -1045,6 +1045,13 @@ fn footer(ui: &mut egui::Ui, f: &FindBox) {
     if skipped > 0 {
         said.push_str(&format!(" · {skipped} inside an instance skipped"));
     }
+    let filled = hits
+        .iter()
+        .filter(|h| !h.locked && h.filled && (h.instance.is_none() || f.inside_instances))
+        .count();
+    if filled > 0 {
+        said.push_str(&format!(" · skipped {filled} a list fills"));
+    }
     let locked = hits.iter().filter(|h| h.locked).count();
     if locked > 0 {
         said.push_str(&format!(" · {locked} locked"));

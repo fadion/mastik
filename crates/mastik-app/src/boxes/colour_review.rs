@@ -468,6 +468,11 @@ impl MastikApp {
                     "Nothing merged · {} on locked layers",
                     ui::count_as(merged.locked, "use is", "uses are")
                 ));
+            } else if merged.filled > 0 {
+                self.session.info(format!(
+                    "Nothing merged · {} on layers a list fills",
+                    ui::count_as(merged.filled, "use is", "uses are")
+                ));
             }
             return;
         }
@@ -493,6 +498,9 @@ impl MastikApp {
         }
         if merged.locked > 0 {
             said.push_str(&format!(" · {} on locked layers left", merged.locked));
+        }
+        if merged.filled > 0 {
+            said.push_str(&format!(" · {} on layers a list fills left", merged.filled));
         }
         self.session.info(said);
         let r = &mut self.colour_review;
