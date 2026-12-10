@@ -1675,3 +1675,58 @@ fn a_buttons_nested_frame_keeps_its_pictures_uses_and_guards() {
     assert!(vue.contains("<Icon "), "the use's tag: {vue}");
     assert!(vue.contains("<svg v-if=\"showGlyph\""), "the guard: {vue}");
 }
+
+/// A boolean bound to two layers that an instance, or the main itself, shows
+/// one of and hides the other of cannot be one prop: the instance is written
+/// as its layers, where it draws as the canvas does.
+/// flip: `why_inline_uncached` without the agreement check → fails at "the
+/// instance"; `unwritable` without it → fails at "the main".
+#[test]
+fn a_property_whose_layers_disagree_is_not_a_prop() {
+    let build = || {
+        let mut ids = IdSource::new(0xC1);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let main = card(&mut doc, &mut ids, root, (0.0, 0.0), None);
+        let (tx, _) = variant::define(
+            &doc,
+            &mut ids,
+            main[0],
+            "Show",
+            PropKind::Boolean,
+            vec![main[1], main[2]],
+        )
+        .expect("a property");
+        doc.apply(&tx).unwrap();
+        let copy = card(&mut doc, &mut ids, root, (0.0, 100.0), Some(main));
+        (doc, main, copy)
+    };
+    let hide = |doc: &mut Document, id| {
+        doc.apply(&Transaction(vec![Operation::SetVisible {
+            id,
+            visible: false,
+        }]))
+        .unwrap();
+    };
+    let (mut doc, _, copy) = build();
+    let res = Resolved::rebuild(&doc);
+    assert!(
+        react_of(&doc, &res, &[copy[0]]).inlined.is_empty(),
+        "fixture: a use"
+    );
+    hide(&mut doc, copy[2]);
+    let res = Resolved::rebuild(&doc);
+    let out = react_of(&doc, &res, &[copy[0]]);
+    assert_eq!(out.inlined.len(), 1, "the instance: {:?}", out.inlined);
+
+    let (mut doc, main, copy) = build();
+    hide(&mut doc, main[2]);
+    hide(&mut doc, copy[2]);
+    let res = Resolved::rebuild(&doc);
+    let out = react_of(&doc, &res, &[copy[0]]);
+    assert!(
+        out.inlined.iter().any(|w| w.contains("differ in its main")),
+        "the main: {:?}",
+        out.inlined
+    );
+}
