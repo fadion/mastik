@@ -77,6 +77,9 @@ pub(crate) const MOVING: &str = "A moving picture's frames cannot be rewritten i
 /// a time.
 pub(crate) const STILL_REWRITING: &str = "Still rewriting a picture — try again in a moment";
 
+/// What a retouch that finishes encoding after its picture left the document says.
+pub(crate) const RETOUCH_LOST: &str = "The retouch was not applied — its picture was removed";
+
 impl Weight {
     /// The readout's two lines and whether the second is a warning: format,
     /// pixels and stored size, then how small it is drawn and on how many layers.
@@ -430,6 +433,11 @@ impl MastikApp {
             crate::settings::human_bytes(after)
         );
         let Some(was) = doc.image(&p.picture) else {
+            // Only a retouch lands on the document as it now is; its dabs are
+            // in no step, so say where they went.
+            if matches!(p.kind, Rewrite::Retouch(_)) {
+                self.session.fail(RETOUCH_LOST);
+            }
             return;
         };
         let (was_w, was_h) = (was.width, was.height);
@@ -487,6 +495,9 @@ impl MastikApp {
 
     /// Open *Reduce picture…* on the picture `id` shows, decoding it on a worker.
     pub(crate) fn open_reduce(&mut self, id: NodeId, picture: ImageId) {
+        if self.picture_busy() {
+            return;
+        }
         let Some(entry) = self.session.doc.image(&picture).cloned() else {
             return;
         };
@@ -1077,6 +1088,47 @@ mod tests {
         app.session.undo();
         assert_eq!(shown(&app, rect).id, old, "one undo step");
         assert!(app.session.doc.has_image(&old), "with every byte back");
+    }
+
+    /// *Reduce picture…* stays shut while an applied retouch encodes, and a
+    /// retouch that lands after its picture left the document says so.
+    /// flip: `open_reduce` without `picture_busy` → fails at "not opened";
+    /// `land_rewrite` returning silently → fails at the last assertion.
+    #[test]
+    fn reduce_waits_for_a_retouch_and_a_lost_retouch_says_so() {
+        use mastik_core::kurbo::Point;
+        let ctx = crate::theme::test_context();
+        let (mut app, rect) = crate::cards::retouch::tests::retouching(&ctx);
+        let picture = app.retouch.as_ref().expect("the mode").picture.clone();
+        app.set_clone_source(Point::new(15.0, 15.0));
+        app.begin_dab(Point::new(35.0, 15.0));
+        app.end_dab();
+        app.finish_retouch();
+        assert!(app.picture_job.is_some(), "fixture: encoding");
+        app.open_reduce(rect, picture.clone());
+        assert!(app.modals.reduce.is_none(), "not opened");
+        assert_eq!(app.session.status().text, STILL_REWRITING);
+
+        let p = app.picture_job.take().expect("the job");
+        let encoded = p.job.wait().flatten();
+        assert!(encoded.is_some(), "fixture: it encodes");
+        assert!(
+            app.session.commit(Transaction(vec![
+                Operation::DeleteNode { id: rect },
+                Operation::RemoveImage { id: picture },
+            ])),
+            "fixture: the picture leaves"
+        );
+        app.picture_job = Some(PictureJob {
+            job: Job::done(encoded),
+            tab: p.tab,
+            target: Target {
+                revision: app.session.revision(),
+                ..p.target
+            },
+        });
+        app.poll_pictures();
+        assert_eq!(app.session.status().text, RETOUCH_LOST);
     }
 
     /// A second *Apply crop* while the first is on its worker is refused and says

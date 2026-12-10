@@ -153,6 +153,8 @@ impl MastikApp {
         let motion = self.canvas.images().motion(&img.id).cloned();
         let video = self.canvas.images().video(&img.id);
         let moving = motion.is_some() || video.is_some();
+        // A rewrite in flight: a second would drop the first unlanded.
+        let rewriting = self.picture_job.is_some();
         let card = match moving {
             true => ImageCard::Settings,
             false => self.image_tab,
@@ -562,7 +564,7 @@ impl MastikApp {
                             let missing = !weight.embedded;
                             if ui::menu_action(
                                 ui,
-                                !missing && !moving && !replace_scoped,
+                                !missing && !moving && !replace_scoped && !rewriting,
                                 icon::CORNERS_IN,
                                 "Reduce picture…",
                                 &|on| match (on, missing, moving) {
@@ -571,6 +573,9 @@ impl MastikApp {
                                         .into(),
                                     (false, true, _) => MISSING.into(),
                                     (false, false, true) => crate::pictures::MOVING.into(),
+                                    (false, false, false) if rewriting => {
+                                        crate::pictures::STILL_REWRITING.into()
+                                    }
                                     (false, false, false) => {
                                         "Reducing works on one layer at a time".into()
                                     }
