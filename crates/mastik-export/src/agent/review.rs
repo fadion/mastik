@@ -935,12 +935,15 @@ pub fn low_contrast(scope: &Scope<'_>, level: contrast::Level) -> Vec<Finding> {
 /// modes, tables and columns, a scroll effect's frame and an input's variable.
 /// The targets are read through the model's own enumerations (`layer_targets`,
 /// `prototype::refs`, `modes_set`, `Action::tables`), so a new action kind
-/// that names something is checked once it is enumerated there.
+/// that names something is checked once it is enumerated there. A copy is
+/// read for what it holds of its own: a reaction its source does not hold the
+/// same under that id, and a play setting that differs from its source's.
 fn gone_targets(doc: &Document, id: NodeId) -> Vec<&'static str> {
     use mastik_core::prototype::{self, Action, Expr, expr::Ref};
     let Some(n) = doc.get(id) else {
         return Vec::new();
     };
+    let source = n.link().and_then(|s| doc.get(s));
     let mut gone: Vec<&'static str> = Vec::new();
     let mut say = |what: &'static str| {
         if !gone.contains(&what) {
@@ -978,7 +981,14 @@ fn gone_targets(doc: &Document, id: NodeId) -> Vec<&'static str> {
             columns(&k.value, out);
         }
     }
-    let reactions = n.reactions();
+    // A copy's inherited reactions are its source's, said there.
+    let reactions: Vec<_> = n
+        .reactions()
+        .iter()
+        .filter(|r| source.is_none_or(|s| !s.reactions().contains(r)))
+        .cloned()
+        .collect();
+    let reactions = reactions.as_slice();
     for r in reactions {
         let trigger = &r.value.trigger;
         if trigger.layer_target().is_some_and(layer_gone) {
@@ -1017,6 +1027,9 @@ fn gone_targets(doc: &Document, id: NodeId) -> Vec<&'static str> {
         say("a mode");
     }
     let play = n.play();
+    if source.is_some_and(|s| s.play() == play) {
+        return gone;
+    }
     if play.layer_target().is_some_and(layer_gone) {
         say("a frame");
     }
@@ -1033,7 +1046,8 @@ fn gone_targets(doc: &Document, id: NodeId) -> Vec<&'static str> {
 /// `dangling_target`: a layer whose prototype names a layer, variable, script,
 /// mode, table or column that is gone, and a page flow whose start frame is.
 /// Targets dangle by design, so undo mends them, and play skips what needs
-/// one; this says where. A copy's reactions are its main's, said there.
+/// one; this says where. A copy's inherited reactions are its main's, said
+/// there; what it holds of its own is said on it.
 pub fn dangling_targets(scope: &Scope<'_>) -> Vec<Finding> {
     let doc = scope.doc;
     let mut out = Vec::new();
@@ -1055,9 +1069,6 @@ pub fn dangling_targets(scope: &Scope<'_>) -> Vec<Finding> {
                     ));
                 }
             }
-            continue;
-        }
-        if is_copy(doc, id) {
             continue;
         }
         let gone = gone_targets(doc, id);
@@ -1867,6 +1878,67 @@ mod tests {
         let h = health(&scope, 4.0);
         assert_eq!(h.dangling.ids, vec![button], "the layer, not the page");
         assert_eq!(h.to_json(&doc)["dangling"]["count"], 1);
+    }
+
+    /// An instance's own reaction to a frame since deleted is said on the
+    /// instance; an instance whose reactions are all its main's is not.
+    ///
+    /// flip: `dangling_targets` passing over every copy → fails at "the
+    /// instance's own".
+    #[test]
+    fn an_instances_own_dangling_reaction_is_said() {
+        let mut ids = IdSource::new(0xda8);
+        let page = ids.mint();
+        let mut doc = Document::new(page);
+        let p = page.to_wire();
+        let steps = vec![
+            layer(&p, "screen", 300.0, 0.0, frame(200.0, 200.0, "#ffffff")),
+            layer(&p, "main", 0.0, 0.0, rect(40.0, 40.0, "#000000", 0.0)),
+            json!({ "verb": "make_component", "args": { "nodes": ["@main"] }, "as": "button" }),
+            json!({ "verb": "create_instance", "args": { "main": "@button", "parent": p,
+                "x": 0, "y": 100 }, "as": "wired" }),
+            json!({ "verb": "create_instance", "args": { "main": "@button", "parent": p,
+                "x": 0, "y": 200 }, "as": "plain" }),
+        ];
+        let made = mastik_core::verbs::run_script(
+            &mut doc,
+            &mut ids,
+            mastik_core::verbs::Lent::default(),
+            &Value::Array(steps.clone()),
+        )
+        .expect("the fixture builds");
+        let l: std::collections::HashMap<String, String> = steps
+            .iter()
+            .zip(made)
+            .filter_map(|(s, m)| Some((s["as"].as_str()?.to_owned(), m.first()?.clone())))
+            .collect();
+        let tail = vec![
+            json!({ "verb": "set_reactions", "args": { "nodes": [l["wired"]],
+                "reactions": [{ "trigger": "click", "actions": [
+                    { "navigate": { "to": l["screen"] } }] }] } }),
+            json!({ "verb": "delete_node", "args": { "nodes": [l["screen"]] } }),
+        ];
+        mastik_core::verbs::run_script(
+            &mut doc,
+            &mut ids,
+            mastik_core::verbs::Lent::default(),
+            &Value::Array(tail),
+        )
+        .expect("wired and deleted");
+        let wired = NodeId::from_wire(&l["wired"]).unwrap();
+        assert!(doc.get(wired).unwrap().link().is_some(), "an instance");
+        let res = Resolved::rebuild(&doc);
+        let scope = Scope::new(&doc, &res, &[page]);
+        let found: Vec<Finding> = review(&scope, Options::default())
+            .into_iter()
+            .filter(|f| f.code == "dangling_target")
+            .collect();
+        assert_eq!(
+            found.iter().map(|f| f.ids.clone()).collect::<Vec<_>>(),
+            vec![vec![wired]],
+            "the instance's own: {found:?}"
+        );
+        assert_eq!(health(&scope, 4.0).dangling.ids, vec![wired]);
     }
 
     /// A component set none of whose variants is shown counts once, as the set;
