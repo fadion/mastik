@@ -17,13 +17,32 @@ fn texts(ctx: &Ctx<'_>, a: &Args<'_>) -> Result<Vec<NodeId>, VerbError> {
     }
 }
 
-/// The text layer the `node` argument names, its styling and its text.
+/// The text layer the `node` argument names, its styling and its text as drawn.
 fn text_of<'d>(
     ctx: &Ctx<'d>,
     a: &Args<'_>,
-) -> Result<(build::TextStyling<'d>, &'d str), VerbError> {
-    build::TextStyling::of(node(ctx, a.node("node")?)?)
-        .ok_or_else(|| a.invalid("node", "not a text layer"))
+) -> Result<(build::TextStyling<'d>, std::borrow::Cow<'d, str>), VerbError> {
+    let id = a.node("node")?;
+    let (t, stored) = build::TextStyling::of(node(ctx, id)?)
+        .ok_or_else(|| a.invalid("node", "not a text layer"))?;
+    let content = drawn_content(ctx.doc, id, stored);
+    Ok((t, content))
+}
+
+/// Text layer `id`'s characters as drawn: a bound content's literal is empty,
+/// and a range written against the drawn string is what the commit's settle
+/// detaches it to (`build::keep_text_bindings`), as the editor's styling does.
+fn drawn_content<'d>(doc: &'d Document, id: NodeId, stored: &'d str) -> std::borrow::Cow<'d, str> {
+    let bound = doc
+        .get(id)
+        .is_some_and(|n| n.text_vars()[crate::variable::TEXT_CONTENT].is_some());
+    if !bound {
+        return std::borrow::Cow::Borrowed(stored);
+    }
+    match doc.resolved_kind(id).as_deref() {
+        Some(NodeKind::Text { content, .. }) => std::borrow::Cow::Owned(content.clone()),
+        _ => std::borrow::Cow::Borrowed(stored),
+    }
 }
 
 /// The byte range of `content` the `start` and `end` arguments name in characters,
@@ -150,7 +169,10 @@ pub(super) fn set_text_style(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
             .and_then(|v| read_model::<TextStyle>(&v))
             .map_err(|why| a.invalid("style", why))?;
         let spans = match &spans {
-            Some(s) => Some(spans_in_bytes(a, "spans", content, s.clone(), &style)?),
+            Some(s) => {
+                let content = drawn_content(ctx.doc, id, content);
+                Some(spans_in_bytes(a, "spans", &content, s.clone(), &style)?)
+            }
             None => None,
         };
         ops.push(Operation::SetTextStyle { id, style, spans });
@@ -161,7 +183,7 @@ pub(super) fn set_text_style(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
 /// Answers `set_text_spans`.
 pub(super) fn set_text_spans(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
     let (t, content) = text_of(ctx, a)?;
-    let spans = spans_in_bytes(a, "spans", content, a.model("spans")?, t.style)?;
+    let spans = spans_in_bytes(a, "spans", &content, a.model("spans")?, t.style)?;
     Ok(Done::ops(vec![Operation::SetTextSpans {
         id: a.node("node")?,
         spans,
@@ -198,7 +220,7 @@ pub(super) fn set_block_style(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, V
 pub(super) fn style_text(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
     let attrs = a.model::<Vec<CharAttr>>("attrs")?;
     let (t, content) = text_of(ctx, a)?;
-    let (range, whole) = char_range(a, content)?;
+    let (range, whole) = char_range(a, &content)?;
     Ok(Done::edit(if whole {
         build::char_defaults(&t, range, attrs).0
     } else {
@@ -210,10 +232,10 @@ pub(super) fn style_text(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbEr
 pub(super) fn style_paragraphs(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
     let attrs = a.model::<Vec<ParaAttr>>("attrs")?;
     let (t, content) = text_of(ctx, a)?;
-    let (range, whole) = char_range(a, content)?;
+    let (range, whole) = char_range(a, &content)?;
     Ok(Done::edit(if whole {
         build::para_defaults(&t, range, attrs).0
     } else {
-        build::para_runs(&t, content, range, attrs)
+        build::para_runs(&t, &content, range, attrs)
     }))
 }
