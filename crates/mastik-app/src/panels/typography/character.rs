@@ -883,7 +883,7 @@ impl MastikApp {
         // focus leaves. `dragged()` alone misses a still click, which jumps the knob.
         let next = axis_coords_after(axis, coords, value, clear_at_default);
         let engaged = resp.is_pointer_button_down_on() || resp.dragged();
-        self.char_valve_engaged(&resp, engaged, subject, CharAttr::Variations(next));
+        self.char_valve_engaged(&resp, Some(engaged), subject, CharAttr::Variations(next));
     }
 
     /// Write one axis coordinate, if it moved.

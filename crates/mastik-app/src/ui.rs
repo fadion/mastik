@@ -285,6 +285,64 @@ pub fn escaped(resp: &egui::Response) -> bool {
     resp.ctx.input(|i| i.key_pressed(egui::Key::Escape))
 }
 
+/// One frame of a valve's engagement latch, as [`valve`] reads it. Every
+/// preview→commit valve (`edit_valve`, `multi_valve`, `char_valve`) reads this one
+/// latch, so they agree on when an edit starts and ends.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Valve {
+    /// The control is held: dragged, or focused.
+    pub engaged: bool,
+    /// The control was engaged last frame and is not now: the edit ended.
+    pub fell: bool,
+}
+
+/// Where a control's valve latch lives in `Context::data`.
+fn valve_id(id: egui::Id) -> egui::Id {
+    id.with("valve-latch")
+}
+
+/// Read and advance the valve latch of the control `resp`, engaged while it is
+/// dragged or focused. Call it once a frame, before anything can bail: a frame that
+/// skips it never sees the edge.
+pub fn valve(resp: &egui::Response) -> Valve {
+    valve_engaged(resp, resp.dragged() || resp.has_focus())
+}
+
+/// [`valve`] for a control that says itself when it is held (a slider engaged by
+/// its press, whose keys commit on their own).
+pub fn valve_engaged(resp: &egui::Response, engaged: bool) -> Valve {
+    // Read and written in one accessor: nesting two deadlocks.
+    let was = resp.ctx.data_mut(|d| {
+        let id = valve_id(resp.id);
+        let was = d.get_temp::<bool>(id).unwrap_or(false);
+        d.insert_temp(id, engaged);
+        was
+    });
+    Valve {
+        engaged,
+        fell: was && !engaged,
+    }
+}
+
+/// Whether the control `id` held its valve as of its last frame: an edit the
+/// valve would commit on its next falling edge.
+pub fn valve_held(ctx: &egui::Context, id: egui::Id) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(valve_id(id)))
+        .unwrap_or(false)
+}
+
+/// Drop the control `id`'s valve latch, for a control that stops being drawn
+/// while held: a latch left set would commit on the frame the id next runs.
+pub fn forget_valve(ctx: &egui::Context, id: egui::Id) {
+    ctx.data_mut(|d| d.remove::<bool>(valve_id(id)));
+}
+
+/// Set the control `id`'s valve latch as held, for a test of a door that reads it.
+#[cfg(test)]
+pub fn hold_valve(ctx: &egui::Context, id: egui::Id) {
+    ctx.data_mut(|d| d.insert_temp(valve_id(id), true));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -743,12 +743,9 @@ impl MastikApp {
         let Some(mut card) = self.offset_card.take() else {
             return;
         };
-        let held = card.field.is_some_and(|field| {
-            let latch = field.with("valve-engaged");
-            self.egui_ctx
-                .data(|d| d.get_temp::<bool>(latch))
-                .unwrap_or(false)
-        });
+        let held = card
+            .field
+            .is_some_and(|field| ui::valve_held(&self.egui_ctx, field));
         if held && card.owns(&self.session.doc, &self.session.resolved) {
             card.settle();
             let tx = card.tx();
@@ -774,11 +771,10 @@ impl MastikApp {
     /// card's first frame.
     fn forget_offset_card(&mut self, card: OffsetCard) {
         if let Some(field) = card.field {
-            let latch = field.with("valve-engaged");
-            if self.egui_ctx.data(|d| d.get_temp::<bool>(latch)) == Some(true) {
+            if ui::valve_held(&self.egui_ctx, field) {
                 self.session.clear_gesture_preview();
             }
-            self.egui_ctx.data_mut(|d| d.remove::<bool>(latch));
+            ui::forget_valve(&self.egui_ctx, field);
         }
     }
 
@@ -1134,14 +1130,13 @@ pub(crate) mod tests {
         card.distance = 12.0;
         card.field = Some(field);
         let preview = card.tx();
-        ctx.data_mut(|d| d.insert_temp(field.with("valve-engaged"), true));
+        ui::hold_valve(&ctx, field);
         app.session.set_preview(&preview);
         app.close_offset_card();
         let b = stored(&app, id).0.bounding_box();
         assert!((b.width() - 124.0).abs() < 0.5, "committed: {b:?}");
         assert!(!app.session.has_gesture_preview(), "no preview left");
-        let latch = ctx.data(|d| d.get_temp::<bool>(field.with("valve-engaged")));
-        assert_eq!(latch, None, "the latch is spent");
+        assert!(!ui::valve_held(&ctx, field), "the latch is spent");
     }
 
     /// The bar shows only while a path's points are edited, beside the rail and

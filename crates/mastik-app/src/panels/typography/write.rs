@@ -27,26 +27,26 @@ impl MastikApp {
     /// straight into a live editing session that owns the range (its commit is owed
     /// when it ends, §9.3).
     ///
-    /// Outside a session it is an engagement-latched valve: it previews while the
-    /// control is engaged and commits once on the falling edge, so typing `40`
-    /// does not commit `4` on its way. No arm commits on a bare `changed()`.
-    /// (§15 D316, D812)
+    /// Outside a session it is an engagement-latched valve ([`ui::valve`]): it
+    /// previews while the control is engaged and commits once on the falling edge,
+    /// so typing `40` does not commit `4` on its way. No arm commits on a bare
+    /// `changed()`.
     pub(super) fn char_valve(
         &mut self,
         resp: &egui::Response,
         subject: &TypeSubject,
         attr: CharAttr,
     ) {
-        let engaged = resp.dragged() || resp.has_focus();
-        self.char_valve_engaged(resp, engaged, subject, attr);
+        self.char_valve_engaged(resp, None, subject, attr);
     }
 
-    /// [`Self::char_valve`], told whether the control is engaged: a control whose
-    /// keys commit on their own (the axis slider) is engaged by its drag alone.
+    /// [`Self::char_valve`], told whether the control is engaged when it says so
+    /// itself: a control whose keys commit on their own (the axis slider) is
+    /// engaged by its press alone. `None` is [`ui::valve`]'s own reading.
     pub(super) fn char_valve_engaged(
         &mut self,
         resp: &egui::Response,
-        engaged: bool,
+        engaged: Option<bool>,
         subject: &TypeSubject,
         attr: CharAttr,
     ) {
@@ -62,12 +62,10 @@ impl MastikApp {
         // Built unconditionally: `subject` reads through the preview, so an equality
         // guard would withhold the release-frame commit. The engagement is read before
         // the `gesture_cancelled` bail so a cancelled frame spends the transition.
-        let was_engaged = resp.ctx.data_mut(|d| {
-            let id = resp.id.with("char-valve-engaged");
-            let was = d.get_temp::<bool>(id).unwrap_or(false);
-            d.insert_temp(id, engaged);
-            was
-        });
+        let valve = match engaged {
+            Some(engaged) => ui::valve_engaged(resp, engaged),
+            None => ui::valve(resp),
+        };
         if self.gesture_cancelled {
             return;
         }
@@ -93,11 +91,11 @@ impl MastikApp {
         };
         // Every frame, as `edit_valve` does.
         self.note_edit(Some(resp), &tx);
-        if engaged {
+        if valve.engaged {
             self.session.set_preview(&tx);
-        } else if was_engaged {
+        } else if valve.fell {
             // `Escape` abandons a typed value; egui merely surrenders focus.
-            if !resp.ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if !ui::escaped(resp) {
                 self.session.name_step(step, glyph);
                 self.commit_edit(tx.clone());
                 self.text_session_restyled_after(&tx);

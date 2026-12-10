@@ -587,30 +587,24 @@ impl MastikApp {
     ///
     /// Not [`MastikApp::edit_valve`] because the drag total must outlive the
     /// drag's frames but not the drag. Otherwise it is that valve in the same
-    /// order: engagement latch (commit on its falling edge), chrome-hide note,
-    /// then preview or commit.
+    /// order: the shared latch ([`ui::valve`]), chrome-hide note, then preview or
+    /// commit.
     fn multi_valve(&mut self, resp: &egui::Response, tx: Transaction) {
         // Read before anything can bail: a cancelled frame must spend the
         // transition, or the next frame commits what the cancel threw away.
-        let engaged = resp.dragged() || resp.has_focus();
-        let was_engaged = resp.ctx.data_mut(|d| {
-            let id = resp.id.with("multi-valve-engaged");
-            let was = d.get_temp::<bool>(id).unwrap_or(false);
-            d.insert_temp(id, engaged);
-            was
-        });
+        let valve = ui::valve(resp);
         if self.gesture_cancelled {
             self.multi_transform_drag = None;
             return;
         }
         // Noted every frame, not only on commit, so the chrome hides during the scrub.
         self.note_edit(Some(resp), &tx);
-        if engaged {
+        if valve.engaged {
             self.session.set_preview(&tx);
-        } else if was_engaged {
+        } else if valve.fell {
             // Escape abandons the edit; `cancel_gesture` cannot cover this, its gate
             // runs before the panels.
-            if !resp.ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if !ui::escaped(resp) {
                 self.commit_edit(tx);
             }
             // Not `clear_preview`, which would also drop a live text session's content.

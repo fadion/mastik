@@ -113,23 +113,18 @@ impl MastikApp {
     /// control is held, **one** commit when the edit ends.
     ///
     /// "Ends" is a transition: the valve commits on the frame the control stops being
-    /// engaged (dragged or focused), since a typed `DragValue` reports `changed()` per
-    /// keystroke and `lost_focus()` twice. `multi_valve` and `char_valve` share this
-    /// condition; `valve_condition_gate` enforces it.
+    /// engaged, since a typed `DragValue` reports `changed()` per keystroke and
+    /// `lost_focus()` twice. The latch is [`crate::ui::valve`], which `multi_valve` and
+    /// `char_valve` read too; `valve_condition_gate` enforces it. The commit goes
+    /// through [`Self::commit_edit`], so a valved edit meets the same refusals as a
+    /// click.
     ///
-    /// `Escape` cancels through [`Self::cancel_gesture`]. The latch lives in
-    /// `Context::data` under the widget's id, read and written in one accessor (nesting
-    /// deadlocks). Returns whether this frame committed.
+    /// `Escape` cancels through [`Self::cancel_gesture`]. Returns whether this frame
+    /// committed.
     pub(crate) fn edit_valve(&mut self, resp: &egui::Response, tx: Transaction) -> bool {
         // The latch is updated before anything can bail, so a cancelled frame spends the
         // transition instead of committing on the next one.
-        let engaged = resp.dragged() || resp.has_focus();
-        let was_engaged = resp.ctx.data_mut(|d| {
-            let id = resp.id.with("valve-engaged");
-            let was = d.get_temp::<bool>(id).unwrap_or(false);
-            d.insert_temp(id, engaged);
-            was
-        });
+        let valve = crate::ui::valve(resp);
         // The scrub was called off; the button is still down, but the edit is over.
         if self.gesture_cancelled {
             return false;
@@ -137,20 +132,20 @@ impl MastikApp {
         // Every valved edit arms the chrome hide; a drag's count starts at release.
         self.note_edit(Some(resp), &tx);
         let mut committed = false;
-        if engaged {
+        if valve.engaged {
             self.session.set_preview(&tx);
             self.preview_guide(&tx);
             self.preview_grid(&tx);
             self.preview_backdrop(&tx);
             self.preview_var_cell(&tx);
-        } else if was_engaged {
+        } else if valve.fell {
             self.doc_now.guide_previews.clear();
             self.doc_now.var_cell_preview = None;
             self.in_flight.grid_paint = None;
             self.in_flight.backdrop_paint = None;
             // `Escape` abandons the edit (egui does not revert a `DragValue` on it).
-            if !resp.ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-                committed = self.session.commit(tx);
+            if !crate::ui::escaped(resp) {
+                committed = self.commit_edit(tx);
             }
             // Not `clear_preview`, which would also drop a live text session's preview.
             self.session.clear_gesture_preview();
