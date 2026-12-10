@@ -761,6 +761,11 @@ impl ImageAdjust {
             return None;
         }
         let matrix = self.matrix();
+        // The result, not only the operands: finite duotone colours past ~1e38
+        // overflow the composed matrix into infinities and NaN.
+        if matrix.is_some_and(|m| m.iter().any(|v| !v.is_finite())) {
+            return None;
+        }
         let curve = self.tone_tables();
         (matrix.is_some() || curve.is_some()).then_some(AdjustPipeline { matrix, curve })
     }
@@ -1381,6 +1386,22 @@ mod adjust_tests {
         assert_eq!(back, a);
         let old: ImageAdjust = serde_json::from_str(r#"{"exposure":0.5}"#).unwrap();
         assert_eq!(old.duotone_dark, DUOTONE_DARK);
+    }
+
+    /// Duotone colours finite on their own but past what the matrix can hold
+    /// are refused, not handed on as NaN; large ones the matrix holds still draw.
+    /// flip: `pipeline` without its result check → fails at "refused".
+    #[test]
+    fn a_duotone_that_overflows_the_matrix_is_refused() {
+        let mut a = ImageAdjust::NEUTRAL;
+        a.duotone = 1.0;
+        a.duotone_dark = Color::new([-3e38, 0.0, 0.0, 1.0]);
+        a.duotone_light = Color::new([3e38, 0.0, 0.0, 1.0]);
+        assert!(!a.is_default());
+        assert!(a.pipeline().is_none(), "refused");
+        a.duotone_dark = Color::new([-40_000.0, 0.0, 0.0, 1.0]);
+        a.duotone_light = Color::new([40_000.0, 0.0, 0.0, 1.0]);
+        assert!(a.pipeline().is_some(), "the control draws");
     }
 
     /// Highlights and shadows each leave the other end of the range alone; the
