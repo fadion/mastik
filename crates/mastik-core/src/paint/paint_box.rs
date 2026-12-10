@@ -248,6 +248,15 @@ pub fn keep_gradients(doc: &Document, tx: Transaction) -> Transaction {
             _ => {}
         }
     }
+    // A rebind writes the bindings alone (the literal is already the bound
+    // placeholder), and still moves the paint box: its literal size stands.
+    for id in vars.keys() {
+        if !sizes.contains_key(id)
+            && let Some(size) = doc.get(*id).and_then(|n| n.kind().box_size())
+        {
+            sizes.insert(*id, size);
+        }
+    }
     let mut ids: Vec<(NodeId, Affine)> = sizes
         .into_iter()
         .filter_map(|(id, to)| {

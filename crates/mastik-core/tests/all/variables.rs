@@ -2551,6 +2551,47 @@ fn binding_a_width_carries_its_gradient_by_the_drawn_box() {
     );
 }
 
+/// A bound width rebound to another variable carries its gradient by the
+/// change in the drawn box (60 → 120), as binding straight to that variable
+/// would have: the rebind writes the bindings alone.
+///
+/// flip: `keep_gradients` working only from `SetGeometry` sizes → fails at
+/// "carried to 120".
+#[test]
+fn rebinding_a_width_carries_its_gradient() {
+    let mut f = fixture();
+    gradient_rect(&mut f);
+    let w = width_var(&mut f);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, f.rect, [Some(w), None]);
+    commit_carried(&mut f, ops);
+    let wide = f.ids.mint_var();
+    f.doc
+        .apply(&Transaction(vec![Operation::AddVariable {
+            var: var(
+                wide,
+                "size/wide",
+                VarKind::Number,
+                [
+                    (f.light, Cell::Number(120.0)),
+                    (f.dark, Cell::Number(120.0)),
+                ],
+            ),
+        }]))
+        .unwrap();
+    let ops = mastik_core::build::bind_size_ops(&f.doc, f.rect, [Some(wide), None]);
+    assert!(
+        ops.iter()
+            .all(|op| !matches!(op, Operation::SetGeometry { .. })),
+        "fixture: the rebind writes the bindings alone"
+    );
+    commit_carried(&mut f, ops);
+    assert_eq!(
+        gradient_transform(f.doc.get(f.rect).unwrap().paint()),
+        mastik_core::kurbo::Affine::scale_non_uniform(3.0, 1.0),
+        "carried to 120"
+    );
+}
+
 /// **A bound width read in another mode draws its gradient stretched with it**:
 /// stored against Light's 60, drawn in Dark's 80.
 ///
