@@ -464,13 +464,21 @@ impl MastikApp {
         // gesture draws it to where the document holds it.
         let mut shapes: Vec<(NodeId, mastik_core::kurbo::Affine)> = Vec::new();
         for above in &siblings[at + 1..] {
-            if !self.shown_visible(*above) {
+            // Inclusive: a level line's bounds have no height. Asked first, a
+            // lookup, so a page of screens in a grid costs a comparison a frame
+            // rather than a quad and a visibility walk.
+            let near = self.session.preview_world_bounds(*above).is_some_and(|b| {
+                b.x0 <= reach.x1 && b.x1 >= reach.x0 && b.y0 <= reach.y1 && b.y1 >= reach.y0
+            });
+            if !near || !self.shown_visible(*above) {
                 continue;
             }
             let frame = doc
                 .get(*above)
                 .is_some_and(|n| matches!(n.kind(), NodeKind::Artboard { .. }));
             if frame {
+                #[cfg(test)]
+                frame_menu_door_tests::QUADS.with(|n| n.set(n.get() + 1));
                 let Some(q) = self.selection_quad(*above, rect, ppp) else {
                     continue;
                 };
@@ -484,16 +492,12 @@ impl MastikApp {
                 }
                 continue;
             }
-            // Inclusive: a level line's bounds have no height.
-            let near = self.session.preview_world_bounds(*above).is_some_and(|b| {
-                b.x0 <= reach.x1 && b.x1 >= reach.x0 && b.y0 <= reach.y1 && b.y1 >= reach.y0
-            });
-            if near && gesture && reshaped_in(doc, over, *above) {
+            if gesture && reshaped_in(doc, over, *above) {
                 return vec![label];
             }
             let held = self.session.resolved.world_transform(*above);
             let drawn = self.session.preview_world_transform(*above);
-            if let (true, Some(held), Some(drawn)) = (near, held, drawn) {
+            if let (Some(held), Some(drawn)) = (held, drawn) {
                 shapes.push((*above, held * drawn.inverse()));
             }
         }
@@ -588,6 +592,55 @@ mod frame_menu_door_tests {
 
     use super::*;
     use mastik_core::kurbo::Size;
+
+    thread_local! {
+        /// The frames above a tag `uncovered` has measured on this thread.
+        pub(super) static QUADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// A tag in a row of frames is tested only against the frames near it,
+    /// not every frame stacked above it.
+    /// flip: `uncovered` measuring every frame above before its box check →
+    /// fails at the count.
+    #[test]
+    fn a_tag_is_tested_against_the_frames_near_it_only() {
+        let mut app = MastikApp::headless(&crate::theme::test_context());
+        let page = app.session.page;
+        let mut first = None;
+        for i in 0..60 {
+            let id = app.session.ids.mint();
+            let x = f64::from(i) * 300.0;
+            let tx = mastik_core::edit::create_artboard(
+                id,
+                page,
+                i as usize,
+                Affine::IDENTITY,
+                Point::new(x, 0.0),
+                Point::new(x + 200.0, 200.0),
+                mastik_core::peniko::Color::WHITE,
+            );
+            assert!(app.session.commit(tx));
+            first.get_or_insert(id);
+        }
+        let first = first.unwrap();
+        app.session.camera.zoom = 1.0;
+        app.session.camera.center = Point::new(0.0, 0.0);
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let corner = app.selection_quad(first, rect, 1.0).expect("drawn")[0];
+        let label =
+            egui::Rect::from_min_size(corner - egui::vec2(0.0, 14.0), egui::vec2(160.0, 12.0));
+        QUADS.with(|n| n.set(0));
+        assert_eq!(
+            app.uncovered(first, label, rect, 1.0),
+            vec![label],
+            "uncovered"
+        );
+        assert_eq!(
+            QUADS.with(std::cell::Cell::get),
+            0,
+            "no frame near it measured"
+        );
+    }
 
     /// A 200×150 frame at world (100, 100) with one rect inside it, so
     /// `is_occupied_frame` is true and `pick_leaf` skips it.
