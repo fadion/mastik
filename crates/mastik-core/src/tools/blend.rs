@@ -392,6 +392,12 @@ fn fractions(run: &Run) -> Vec<f64> {
         .collect()
 }
 
+/// How near two fractions of a run's length are one cut. [`paired`] dedupes the
+/// cuts and [`cut_at`] skips one by an anchor with the same tolerance, or a cut
+/// deduped against one shape's anchor lands as a sliver inside the other's
+/// segment and the pairing runs one segment off from there.
+const SAME_CUT: f64 = 1e-6;
+
 /// `run` cut wherever `cuts` (fractions of its length, ascending) fall inside a
 /// segment, so every fraction becomes an anchor and its own anchors stay.
 fn cut_at(run: &Run, cuts: &[f64]) -> Run {
@@ -402,7 +408,7 @@ fn cut_at(run: &Run, cuts: &[f64]) -> Run {
     for (c, l) in run.segs.iter().zip(&lengths) {
         let to = from + l / total;
         let mut t0 = 0.0;
-        for &f in cuts.iter().filter(|f| **f > from + 1e-9 && **f < to - 1e-9) {
+        for &f in cuts.iter().filter(|f| **f > from + SAME_CUT && **f < to - SAME_CUT) {
             let t = c.inv_arclen((f - from) * total, ACCURACY);
             segs.push(c.subsegment(t0..t));
             t0 = t;
@@ -421,7 +427,7 @@ fn cut_at(run: &Run, cuts: &[f64]) -> Run {
 fn paired(x: &Run, y: &Run) -> (Run, Run) {
     let mut cuts: Vec<f64> = fractions(x).into_iter().chain(fractions(y)).collect();
     cuts.sort_by(f64::total_cmp);
-    cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    cuts.dedup_by(|a, b| (*a - *b).abs() < SAME_CUT);
     let (x, y) = (cut_at(x, &cuts), cut_at(y, &cuts));
     // Rounding at a near-coincident pair can leave one a segment short; pad it
     // with a point segment at its end rather than mismatch.
@@ -801,5 +807,17 @@ mod tests {
             runs(&still).is_empty(),
             "a cubic all on one point has no length"
         );
+    }
+
+    /// Two squares whose corners fall within the cut tolerance of each other's
+    /// pair corner for corner, with no sliver and no padding.
+    /// flip: `cut_at` skipping only cuts within 1e-9 of an anchor → fails at "a
+    /// corner each".
+    #[test]
+    fn near_coincident_anchors_pair_one_to_one() {
+        let square = |w: f64| runs(&kurbo::Rect::new(0.0, 0.0, w, 100.0).to_path(0.1));
+        let (a, b) = (square(100.0), square(100.0001));
+        let (x, y) = paired(&a[0], &b[0]);
+        assert_eq!((x.segs.len(), y.segs.len()), (4, 4), "a corner each");
     }
 }
