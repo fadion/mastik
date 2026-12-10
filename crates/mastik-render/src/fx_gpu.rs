@@ -916,6 +916,10 @@ struct Step {
 struct Plan {
     steps: Vec<Step>,
     kernels: Vec<f32>,
+    /// Where each seed's noise lattice already sits in `kernels`: a table is
+    /// 18.5 KB, and the copies of one main share a seed, so a few thousand of
+    /// them in view would otherwise pass the storage-binding limit.
+    lattices: rustc_hash::FxHashMap<i32, u32>,
 }
 
 impl Runner<'_> {
@@ -1347,10 +1351,13 @@ impl Runner<'_> {
         freq: (f64, f64),
         ints: [u32; 4],
     ) -> Params {
-        let k_off = self.plan.kernels.len() as u32;
-        self.plan
-            .kernels
-            .extend(mastik_core::noise::Lattice::new(seed).table());
+        let plan = &mut self.plan;
+        let k_off = *plan.lattices.entry(seed).or_insert_with(|| {
+            let at = plan.kernels.len() as u32;
+            plan.kernels
+                .extend(mastik_core::noise::Lattice::new(seed).table());
+            at
+        });
         Params::noise(
             mastik_core::noise::LatticeMap::new(to_local, freq),
             k_off,
