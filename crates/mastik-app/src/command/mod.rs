@@ -126,9 +126,11 @@ struct ReadValue {
 #[derive(Default)]
 pub(crate) struct Bar {
     pub(crate) text: String,
-    /// How far back `↑` has recalled, 0 for the newest typed line; `None` while
-    /// the text is the person's own.
-    recall: Option<usize>,
+    /// The log entry `↑` has recalled, by its `seq`, not its place among the
+    /// typed lines: an entry logged meanwhile drops the oldest from a full log,
+    /// and a place would then name another line, or none. `None` while the text
+    /// is the person's own.
+    recall: Option<u64>,
     /// The text a recall put in the field, so the footer says so until it changes.
     recalled: Option<String>,
     /// What the person had typed when `↑` first recalled, given back when `↓`
@@ -964,35 +966,46 @@ impl MastikApp {
                 accepted = true;
             }
         } else {
-            let typed: Vec<String> = self
+            // Newest first. A recalled entry the log has since dropped was older
+            // than every line left, so it reads as past the oldest.
+            let typed: Vec<(u64, String)> = self
                 .session
                 .command_log
                 .entries()
                 .rev()
                 .filter(|e| matches!(e.source, log::Source::Bar | log::Source::Ai))
-                .filter_map(|e| e.line.clone())
+                .filter_map(|e| Some((e.seq(), e.line.clone()?)))
                 .collect();
+            let place = bar.recall.map(|seq| {
+                typed
+                    .iter()
+                    .position(|(s, _)| *s == seq)
+                    .unwrap_or(typed.len())
+            });
+            let recall_to = |bar: &mut Bar, at: usize| {
+                let (seq, line) = &typed[at];
+                bar.recall = Some(*seq);
+                bar.text = line.clone();
+                bar.recalled = Some(bar.text.clone());
+            };
             if keys.up && !typed.is_empty() {
                 if bar.recall.is_none() {
                     bar.draft = Some(bar.text.clone());
                 }
-                let at = bar.recall.map_or(0, |n| (n + 1).min(typed.len() - 1));
-                bar.recall = Some(at);
-                bar.text = typed[at].clone();
-                bar.recalled = Some(bar.text.clone());
+                let at = place.map_or(0, |p| (p + 1).min(typed.len() - 1));
+                recall_to(bar, at);
                 bar.caret_to = Some(bar.text.len());
             }
             if keys.down
-                && let Some(n) = bar.recall
+                && let Some(p) = place
             {
-                if n == 0 {
-                    bar.recall = None;
-                    bar.recalled = None;
-                    bar.text = bar.draft.take().unwrap_or_default();
-                } else {
-                    bar.recall = Some(n - 1);
-                    bar.text = typed[n - 1].clone();
-                    bar.recalled = Some(bar.text.clone());
+                match p.min(typed.len()).checked_sub(1) {
+                    None => {
+                        bar.recall = None;
+                        bar.recalled = None;
+                        bar.text = bar.draft.take().unwrap_or_default();
+                    }
+                    Some(at) => recall_to(bar, at),
                 }
                 bar.caret_to = Some(bar.text.len());
             }
@@ -1873,6 +1886,46 @@ pub(crate) mod tests {
         assert_eq!(text(&app), ".x += 1", "fixture: the line recalled");
         pass(&ctx, &mut app, vec![key(egui::Key::ArrowDown, NONE)], NONE);
         assert_eq!(text(&app), "zzq", "the draft is back");
+    }
+
+    /// A recall holds its entry, not its place: entries logged under a deep
+    /// recall drop typed lines off a full log, and `↓` steps from the line
+    /// recalled instead of indexing past the list.
+    /// flip: the `↓` arm stepping from a stale place, unclamped, as a recall
+    /// kept as an index did → panics at the `↓`, index out of bounds.
+    #[test]
+    fn a_recall_survives_lines_dropping_off_a_full_log() {
+        let (ctx, mut app, _) = typed("");
+        let log = &mut app.session.command_log;
+        for line in ["a", "b", "c"] {
+            log.push(log::Entry::typed(
+                line,
+                String::new(),
+                String::new(),
+                false,
+                None,
+            ));
+        }
+        for i in 0..197 {
+            log.push(log::Entry::script(
+                &format!("s{i}"),
+                String::new(),
+                false,
+                None,
+            ));
+        }
+        let text = |app: &MastikApp| app.command_bar.as_ref().unwrap().text.clone();
+        for _ in 0..3 {
+            pass(&ctx, &mut app, vec![key(egui::Key::ArrowUp, NONE)], NONE);
+        }
+        assert_eq!(text(&app), "a", "fixture: the oldest line recalled");
+        // Two lines logged: `a` and `b` fall off the full log.
+        for line in ["d", "e"] {
+            let e = log::Entry::script(line, String::new(), false, None);
+            app.session.command_log.push(e);
+        }
+        pass(&ctx, &mut app, vec![key(egui::Key::ArrowDown, NONE)], NONE);
+        assert_eq!(text(&app), "c", "the next newer line still there");
     }
 
     /// The completion list is kept between frames but worked out again when the
