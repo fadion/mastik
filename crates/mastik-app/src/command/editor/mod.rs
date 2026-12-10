@@ -469,14 +469,14 @@ impl MastikApp {
         self.scripts.renaming = None;
     }
 
-    /// `which`'s name and source as they stand.
+    /// `which`'s name and source as they stand: a document script's as typed
+    /// while a run holds the document.
     fn script_named(&self, which: &Which) -> Option<(String, String)> {
         match which {
-            Which::Document(id) => self
-                .session
-                .doc
-                .script(*id)
-                .map(|s| (s.name.clone(), s.source.clone())),
+            Which::Document(id) => self.session.doc.script(*id).map(|s| {
+                let source = self.held_script_text(*id).unwrap_or(&s.source);
+                (s.name.clone(), source.to_owned())
+            }),
             Which::Library(name) => self
                 .scripts
                 .folder
@@ -602,20 +602,33 @@ impl MastikApp {
     /// Store the script text typed while a run held the document in front, once
     /// the hold has ended: every frame, whether or not the Scripts window is open.
     pub(crate) fn store_held_script_edit(&mut self) {
-        if self.session.script_run.is_none()
-            && let Some((id, source)) = self.session.held_script_edit.take()
-            && self
-                .session
-                .doc
-                .script(id)
-                .is_some_and(|s| s.source != source)
-        {
-            self.session.name_step("Edit script", icon::FILE_CODE);
-            self.session.commit_run(
-                Transaction(vec![Operation::SetScriptSource { id, source }]),
-                "edit-script",
-            );
+        if self.session.script_run.is_some() || self.session.held_script_edits.is_empty() {
+            return;
         }
+        let ops: Vec<Operation> = std::mem::take(&mut self.session.held_script_edits)
+            .into_iter()
+            .filter(|(id, source)| {
+                self.session
+                    .doc
+                    .script(*id)
+                    .is_some_and(|s| s.source != *source)
+            })
+            .map(|(id, source)| Operation::SetScriptSource { id, source })
+            .collect();
+        if !ops.is_empty() {
+            self.session.name_step("Edit script", icon::FILE_CODE);
+            self.session.commit_run(Transaction(ops), "edit-script");
+        }
+    }
+
+    /// The text typed into document script `id` that waits for a run's hold
+    /// to end, if any.
+    fn held_script_text(&self, id: mastik_core::ScriptId) -> Option<&str> {
+        self.session
+            .held_script_edits
+            .iter()
+            .find(|(h, _)| *h == id)
+            .map(|(_, s)| s.as_str())
     }
 
     /// Put the code pane's text where the script lives: a document script as an
@@ -627,18 +640,16 @@ impl MastikApp {
         };
         match which {
             Which::Document(id) if self.session.script_run.is_some() => {
-                self.session.held_script_edit = Some((id, self.scripts.buffer.clone()));
+                let text = self.scripts.buffer.clone();
+                let held = &mut self.session.held_script_edits;
+                match held.iter_mut().find(|(h, _)| *h == id) {
+                    Some((_, s)) => *s = text,
+                    None => held.push((id, text)),
+                }
                 self.authored(&which);
             }
             Which::Document(id) => {
-                if self
-                    .session
-                    .held_script_edit
-                    .as_ref()
-                    .is_some_and(|(h, _)| *h == id)
-                {
-                    self.session.held_script_edit = None;
-                }
+                self.session.held_script_edits.retain(|(h, _)| *h != id);
                 let tx = Transaction(vec![Operation::SetScriptSource {
                     id,
                     source: self.scripts.buffer.clone(),
@@ -899,11 +910,7 @@ impl MastikApp {
         // show it as it is, the keyboard staying with the code. Not while text
         // typed in it waits for a run's hold to end.
         if let Some(Which::Document(id)) = &self.scripts.current {
-            let waiting = self
-                .session
-                .held_script_edit
-                .as_ref()
-                .is_some_and(|(h, _)| h == id);
+            let waiting = self.held_script_text(*id).is_some();
             match self.session.doc.script(*id) {
                 Some(_) if waiting => {}
                 Some(s) if s.source != self.scripts.buffer => {
@@ -3752,7 +3759,7 @@ mod tests {
         let parked = std::mem::take(&mut app.session);
         pass(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
         assert!(
-            app.session.held_script_edit.is_none(),
+            app.session.held_script_edits.is_empty(),
             "the other document keeps nothing"
         );
         app.session = parked;
@@ -3771,6 +3778,61 @@ mod tests {
             Some("sel.x += 10"),
             "stored with the window closed"
         );
+    }
+
+    /// Text held by a run is kept per script: typing in a second document
+    /// script keeps the first's, picking the first again shows its held text,
+    /// and both are stored when the run stops.
+    /// flip: `store_buffer` replacing every held edit with the current one →
+    /// fails at "A's held text shows again".
+    #[test]
+    fn held_typing_is_kept_per_script() {
+        use crate::command::running::INLINE;
+        use crate::command::tests::{key, pass};
+        let (ctx, mut app) = typing_at_end("sel.x += 1");
+        let Some(Which::Document(a)) = app.scripts.current.clone() else {
+            panic!("fixture: a document script is open");
+        };
+        let b = app.session.ids.mint_script();
+        assert!(
+            app.session.commit(Transaction(vec![Operation::AddScript {
+                script: Script {
+                    id: b,
+                    name: "Other".into(),
+                    source: "-- b".into(),
+                },
+                index: 1,
+            }])),
+            "fixture: a second script"
+        );
+        let held = INLINE.replace(std::time::Duration::ZERO);
+        app.run_bar_line("while true do end");
+        INLINE.set(held);
+        type_code(&ctx, &mut app, "0");
+        assert!(app.session.script_run.is_some(), "fixture: the run holds");
+
+        app.pick_script(Which::Document(b));
+        app.scripts.buffer = "-- b!".into();
+        app.store_buffer();
+        app.pick_script(Which::Document(a));
+        assert_eq!(
+            app.scripts.buffer, "sel.x += 10",
+            "A's held text shows again"
+        );
+        app.pick_script(Which::Document(b));
+        assert_eq!(app.scripts.buffer, "-- b!", "and B's");
+
+        pass(
+            &ctx,
+            &mut app,
+            vec![key(egui::Key::Escape, egui::Modifiers::NONE)],
+            egui::Modifiers::NONE,
+        );
+        assert!(app.session.script_run.is_none(), "fixture: stopped");
+        pass(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
+        let source = |id| app.session.doc.script(id).map(|s| s.source.clone());
+        assert_eq!(source(a).as_deref(), Some("sel.x += 10"), "A stored");
+        assert_eq!(source(b).as_deref(), Some("-- b!"), "B stored");
     }
 
     /// A document script changed under the pane while its code has the
