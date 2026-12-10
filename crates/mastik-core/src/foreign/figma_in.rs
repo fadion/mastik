@@ -138,8 +138,11 @@ pub fn read(
                 ground: Some(colour(bg).with_alpha(1.0)),
             });
         }
-        for (j, child) in arr(page, "children").iter().enumerate() {
-            b.node(child, id, j, Affine::IDENTITY, None);
+        let mut at = 0;
+        for child in arr(page, "children") {
+            if b.node(child, id, at, Affine::IDENTITY, None) {
+                at += 1;
+            }
         }
         let starts: Vec<(String, String)> = arr(page, "flowStartingPoints")
             .iter()
@@ -216,6 +219,8 @@ struct Builder<'a> {
 impl Builder<'_> {
     /// One node and what it holds. `parent_world` is the place on the page of the
     /// node it hangs under, and `inst` the innermost instance it sits in, by index.
+    /// Answers whether a node was made: a layer left out takes no index, so its
+    /// later siblings never point past their parent's children.
     fn node(
         &mut self,
         n: &Value,
@@ -223,7 +228,7 @@ impl Builder<'_> {
         index: usize,
         parent_world: Affine,
         inst: Option<usize>,
-    ) {
+    ) -> bool {
         let kind = str_of(n, "type");
         self.notes(n);
         let size = size_of(n);
@@ -261,7 +266,8 @@ impl Builder<'_> {
                 match (fill, &outline) {
                     // A filled open path: Figma strokes only the drawn segments.
                     (Some(fill), Some(o)) if is_open(&fill, o) => {
-                        return self.split(n, fill, outline, parent, index, world, parent_world);
+                        self.split(n, fill, outline, parent, index, world, parent_world);
+                        return true;
                     }
                     (Some(path), _) => NodeKind::Path {
                         path,
@@ -289,7 +295,8 @@ impl Builder<'_> {
                                 },
                                 1,
                             );
-                            return self.outlined(n, path, parent, index, world, parent_world);
+                            self.outlined(n, path, parent, index, world, parent_world);
+                            return true;
                         }
                         (None, None) => {
                             self.session.count(
@@ -302,7 +309,7 @@ impl Builder<'_> {
                                 1,
                             );
                             self.links_left_out(n);
-                            return;
+                            return false;
                         }
                     },
                 }
@@ -320,7 +327,7 @@ impl Builder<'_> {
                     1,
                 );
                 self.links_left_out(n);
-                return;
+                return false;
             }
         };
         self.session.push(Operation::CreateNode {
@@ -375,8 +382,11 @@ impl Builder<'_> {
         } else {
             inst
         };
-        for (i, child) in arr(n, "children").iter().enumerate() {
-            self.node(child, id, i, world, inst);
+        let mut at = 0;
+        for child in arr(n, "children") {
+            if self.node(child, id, at, world, inst) {
+                at += 1;
+            }
             let cid = str_of(child, "id");
             if let (Some(at), Some(&made)) = (inst, self.nodes.get(cid))
                 && source_of(cid).is_some()
@@ -384,6 +394,7 @@ impl Builder<'_> {
                 self.instances[at].copies.push((made, cid.to_owned()));
             }
         }
+        true
     }
 
     /// Node `n`'s prototype links, kept for layer `id` until every layer is made.

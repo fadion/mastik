@@ -389,6 +389,45 @@ fn a_layer_made_another_way_keeps_its_links() {
     );
 }
 
+/// A layer left out ahead of its siblings, on a page and in a frame, takes no
+/// index, so the import still builds. flip: advance `at` for every child in
+/// `Builder::node` → fails at `read` with index out of range.
+#[test]
+fn a_layer_left_out_takes_no_index() {
+    let widget = node("W", "WIDGET", (0.0, 0.0, 10.0, 10.0), json!({}));
+    let rect = node("R", "RECTANGLE", (20.0, 0.0, 10.0, 10.0), json!({}));
+    let bare = node(
+        "V",
+        "VECTOR",
+        (0.0, 0.0, 10.0, 10.0),
+        json!({ "fillGeometry": [], "strokeGeometry": [] }),
+    );
+    let label = node(
+        "T",
+        "TEXT",
+        (0.0, 20.0, 40.0, 12.0),
+        json!({ "characters": "Hi", "style": { "fontFamily": "Inter", "fontSize": 12 } }),
+    );
+    let frame = node(
+        "F",
+        "FRAME",
+        (0.0, 40.0, 100.0, 100.0),
+        json!({ "children": [bare, label] }),
+    );
+    let r = import(fetched(vec![widget, rect, frame], json!({}), &[]));
+    let doc = &r.doc;
+    let page = doc.get(doc.first_page()).unwrap();
+    assert_eq!(page.children()[0], one(doc, "R"), "the rect takes index 0");
+    let f = doc.get(one(doc, "F")).unwrap();
+    assert_eq!(f.children(), &[one(doc, "T")], "the text takes index 0");
+    let rows: Vec<&str> = r.report.iter().map(|u| u.what).collect();
+    assert!(
+        rows.contains(&"Layers of a kind Mastik does not have")
+            && rows.contains(&"Shapes without geometry"),
+        "{rows:?}"
+    );
+}
+
 /// A filled open path split in its main but not in an instance whose copy has
 /// its fill turned off is left out of the instance's links, a plain layer
 /// there, while the instance stays linked. flip: drop the split comparison in
