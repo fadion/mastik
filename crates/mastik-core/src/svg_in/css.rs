@@ -290,10 +290,7 @@ pub(super) fn parse_selector(sel: &str) -> Option<Sel<'_>> {
 pub(super) fn parse_css(text: &str) -> (Vec<(Sel<'_>, u32, &str)>, bool) {
     let mut rules = Vec::new();
     let mut complex = false;
-    for chunk in text.split('}') {
-        let Some((sels, block)) = chunk.split_once('{') else {
-            continue;
-        };
+    for (sels, block) in top_level_rules(text, &mut complex) {
         // Dropped and reported: values are slices of the document, so stripping comments
         // would need a copy.
         if sels.contains("/*") || block.contains("/*") || block.contains("*/") {
@@ -320,6 +317,69 @@ pub(super) fn parse_css(text: &str) -> (Vec<(Sel<'_>, u32, &str)>, bool) {
         }
     }
     (rules, complex)
+}
+
+/// The sheet's plain rules as (selectors, declarations), at-rules left out
+/// whole: a rule inside `@media` or `@supports` applies only under its
+/// condition, which an import with no viewport does not meet, so reading it
+/// as a plain rule would let a dark-mode variant win. A left-out at-rule sets
+/// `complex`, except those that style nothing (`@font-face`, `@charset`,
+/// `@namespace`).
+fn top_level_rules<'a>(text: &'a str, complex: &mut bool) -> Vec<(&'a str, &'a str)> {
+    let mut out = Vec::new();
+    let bytes = text.as_bytes();
+    let (mut start, mut i) = (0, 0);
+    let styles_nothing = |prelude: &str| {
+        let name = prelude.trim_start()[1..]
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        matches!(name.as_str(), "font-face" | "charset" | "namespace")
+    };
+    while i < bytes.len() {
+        match bytes[i] {
+            // A statement at-rule (`@import …;`) ends at its semicolon.
+            b';' if text[start..i].trim_start().starts_with('@') => {
+                if !styles_nothing(&text[start..i]) {
+                    *complex = true;
+                }
+                start = i + 1;
+            }
+            b'{' => {
+                let prelude = &text[start..i];
+                if prelude.trim_start().starts_with('@') {
+                    if !styles_nothing(prelude) {
+                        *complex = true;
+                    }
+                    let mut depth = 0usize;
+                    while i < bytes.len() {
+                        match bytes[i] {
+                            b'{' => depth += 1,
+                            b'}' => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
+                        i += 1;
+                    }
+                } else {
+                    let end = text[i + 1..].find('}').map_or(text.len(), |e| i + 1 + e);
+                    out.push((prelude, &text[i + 1..end]));
+                    i = end;
+                }
+                start = i + 1;
+            }
+            // A stray close brace ends nothing open.
+            b'}' => start = i + 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    out
 }
 
 /// Every `<style>` element's full text content, keyed by [`roxmltree::Node::id`].

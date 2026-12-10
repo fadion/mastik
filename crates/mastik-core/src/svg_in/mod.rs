@@ -3170,6 +3170,53 @@ mod tests {
         );
     }
 
+    /// Every rule inside `@media` is left out with the block, so a dark-mode
+    /// variant does not override the default colours; an `@font-face`
+    /// beside it is left out and not reported.
+    /// flip: `top_level_rules` reading an at-rule's body as plain rules →
+    /// fails at "the light fill".
+    #[test]
+    fn a_rule_inside_an_at_rule_does_not_apply() {
+        let (doc, out) = imported(
+            r##"<svg xmlns="http://www.w3.org/2000/svg">
+                  <style>@font-face{font-family:X;src:url(x.woff)}
+                  .bg{fill:#ffffff}.fg{fill:#111111}
+                  @media (prefers-color-scheme: dark){.bg{fill:#000000}.fg{fill:#eeeeee}}
+                  .after{fill:#00ff00}</style>
+                  <rect class="bg" width="10" height="10"/>
+                  <rect class="fg" width="5" height="5"/>
+                  <rect class="after" width="2" height="2"/>
+                </svg>"##,
+        );
+        let fill = |i: usize| {
+            let id = shapes(&doc, &out)[i];
+            match doc.get(id).unwrap().paint().fills[0].brush.literal() {
+                Some(Brush::Solid(c)) => c.to_rgba8().to_u8_array(),
+                other => panic!("a solid fill: {other:?}"),
+            }
+        };
+        assert_eq!(fill(0), [255, 255, 255, 255], "the light fill");
+        assert_eq!(fill(1), [17, 17, 17, 255], "the light fill");
+        assert_eq!(fill(2), [0, 255, 0, 255], "a rule after the block applies");
+        assert_eq!(
+            out.skipped,
+            vec!["style (complex selector)"],
+            "@media is said once"
+        );
+
+        let (_, out) = imported(
+            r##"<svg xmlns="http://www.w3.org/2000/svg">
+                  <style>@charset "utf-8";@font-face{font-family:X}.a{fill:red}</style>
+                  <rect class="a" width="10" height="10"/>
+                </svg>"##,
+        );
+        assert!(
+            out.skipped.is_empty(),
+            "nothing styling was lost: {:?}",
+            out.skipped
+        );
+    }
+
     /// `*` matches any element.
     ///
     /// flip: treating `*` as a literal tag name → fails at the fill assertion.
