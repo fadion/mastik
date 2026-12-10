@@ -1,0 +1,292 @@
+//! The inspector's valved fields driven through whole app frames: a field
+//! focused and left writes nothing, and a field edited lands once with no
+//! preview left behind.
+
+use crate::app::MastikApp;
+use eframe::egui;
+use egui::{Pos2, Rect, Shape};
+use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
+use mastik_core::{Document, IdSource, NodeId, NodeKind, Operation, Transaction};
+
+const SCREEN: egui::Vec2 = egui::vec2(1320.0, 1600.0);
+
+/// The app with a document, driven a frame at a time.
+pub(super) struct Rig {
+    pub ctx: egui::Context,
+    pub app: MastikApp,
+}
+
+impl Rig {
+    /// The app over the document `ops` build under a root, selecting `selected`.
+    pub fn new(ops: impl FnOnce(&mut IdSource, NodeId) -> Vec<Operation>) -> (Self, Vec<NodeId>) {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = IdSource::new(0x7A1);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let ops = ops(&mut ids, root);
+        let made: Vec<NodeId> = ops
+            .iter()
+            .filter_map(|op| match op {
+                Operation::CreateNode { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect();
+        doc.apply(&Transaction(ops)).expect("the fixture builds");
+        app.session.adopt_document(doc, None);
+        (Rig { ctx, app }, made)
+    }
+
+    /// One whole app frame.
+    pub fn pass(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+        let mut frame = eframe::Frame::_new_kittest();
+        let time = self.ctx.input(|i| i.time) + 1.0 / 30.0;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let app = &mut self.app;
+        self.ctx
+            .run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame))
+    }
+
+    /// A few idle frames, answering the last.
+    pub fn settle(&mut self) -> egui::FullOutput {
+        for _ in 0..3 {
+            self.pass(Vec::new());
+        }
+        self.pass(Vec::new())
+    }
+
+    /// The centre of the `nth` run of text in the inspector's column reading
+    /// exactly `text`, top to bottom.
+    pub fn text_at(&mut self, text: &str, nth: usize) -> Pos2 {
+        let runs = self.runs(text);
+        *runs
+            .get(nth)
+            .unwrap_or_else(|| panic!("no run {nth} reading {text:?} in {runs:?}"))
+    }
+
+    /// The centre of the last run of text in the inspector's column reading
+    /// exactly `text`.
+    pub fn last_text_at(&mut self, text: &str) -> Pos2 {
+        let runs = self.runs(text);
+        *runs
+            .last()
+            .unwrap_or_else(|| panic!("no run reading {text:?}"))
+    }
+
+    /// The centres of the runs of text in the inspector's column reading exactly
+    /// `text`, top to bottom, once the app has settled.
+    fn runs(&mut self, text: &str) -> Vec<Pos2> {
+        let out = self.settle();
+        let column = MastikApp::inspector_column(Rect::from_min_size(Pos2::ZERO, SCREEN));
+        let mut runs = Vec::new();
+        for c in &out.shapes {
+            walk(&c.shape, &mut |s| {
+                if let Shape::Text(t) = s
+                    && t.galley.text().trim() == text
+                {
+                    let r = t.visual_bounding_rect();
+                    if column.contains(r.center()) {
+                        runs.push(r.center());
+                    }
+                }
+            });
+        }
+        runs.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+        runs
+    }
+
+    /// Press and release at `at`, as a click into a field does.
+    pub fn click(&mut self, at: Pos2) {
+        self.pass(vec![egui::Event::PointerMoved(at), button(at, true)]);
+        self.pass(vec![button(at, false)]);
+        self.pass(Vec::new());
+    }
+
+    /// Type `text`, a character a frame.
+    pub fn type_text(&mut self, text: &str) {
+        for ch in text.chars() {
+            self.pass(vec![egui::Event::Text(ch.to_string())]);
+        }
+    }
+
+    /// Press `key` and let the frames after it run.
+    pub fn key(&mut self, key: egui::Key) {
+        self.pass(vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        }]);
+        self.settle();
+    }
+
+    /// Click into the field at `at` and press `Enter`, typing nothing. Whether
+    /// the click focused a field, for the test to assert after its own.
+    #[must_use]
+    pub fn click_through(&mut self, at: Pos2) -> bool {
+        self.click(at);
+        let focused = self.ctx.memory(|m| m.focused()).is_some();
+        self.key(egui::Key::Enter);
+        focused
+    }
+
+    pub fn depth(&self) -> usize {
+        self.app.session.history.undo_depth()
+    }
+}
+
+fn walk(shape: &Shape, f: &mut impl FnMut(&Shape)) {
+    match shape {
+        Shape::Vec(v) => v.iter().for_each(|s| walk(s, f)),
+        s => f(s),
+    }
+}
+
+fn button(pos: Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    }
+}
+
+/// A rect of `size` at `at` under `parent`.
+pub(super) fn rect(
+    id: NodeId,
+    parent: NodeId,
+    at: (f64, f64),
+    size: (f64, f64),
+    radii: RoundedRectRadii,
+) -> Operation {
+    Operation::CreateNode {
+        id,
+        parent,
+        index: 0,
+        kind: NodeKind::Rect {
+            size: Size::new(size.0, size.1),
+            corner_radii: radii,
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate(at)),
+        name: None,
+    }
+}
+
+fn radii_of(app: &MastikApp, id: NodeId) -> RoundedRectRadii {
+    match app.session.doc.get(id).map(|n| n.kind()) {
+        Some(NodeKind::Rect { corner_radii, .. }) => *corner_radii,
+        other => panic!("the fixture's rect, not {other:?}"),
+    }
+}
+
+/// A rect whose corners disagree, 10/10/10/4: its Radius field shows 10.
+fn uneven_corners() -> (Rig, NodeId) {
+    let (mut rig, made) = Rig::new(|ids, root| {
+        let id = ids.mint();
+        vec![rect(
+            id,
+            root,
+            (37.0, 53.0),
+            (120.0, 80.0),
+            RoundedRectRadii::new(10.0, 10.0, 10.0, 4.0),
+        )]
+    });
+    rig.app.session.selection.set_one(made[0]);
+    (rig, made[0])
+}
+
+/// Typing the shown value over uneven corners by way of another (`1`, then `10`)
+/// sets all four to it, and leaves no preview on the canvas. A control: the field
+/// reads its corners through the preview, so they agree from the first keystroke.
+#[test]
+fn typing_the_shown_radius_over_uneven_corners_sets_all_four() {
+    let (mut rig, id) = uneven_corners();
+    let depth = rig.depth();
+    let at = rig.text_at("10", 0);
+    rig.click(at);
+    rig.type_text("10");
+    rig.key(egui::Key::Enter);
+    assert_eq!(
+        radii_of(&rig.app, id),
+        RoundedRectRadii::from_single_radius(10.0),
+        "all four at 10"
+    );
+    assert_eq!(rig.depth(), depth + 1, "as one step");
+    assert!(
+        !rig.app.session.has_gesture_preview(),
+        "and no preview left"
+    );
+}
+
+/// A click through the Position card's *L* over two layers pinned 13 and 41
+/// from the left writes and previews nothing: the field shows the first's 13,
+/// and a bare focus would move the second onto it.
+/// flip: `ui::moved_by_hand` counting a focused field as moved → fails at "nothing
+/// previewed" (the previewed pin ends the card's mixed note, the field moves from
+/// under its focus, and the preview is stranded rather than committed).
+#[test]
+fn a_click_through_a_disagreeing_inset_writes_nothing() {
+    use mastik_core::container::{Insets, LengthPct};
+    let (mut rig, made) = Rig::new(|ids, root| {
+        let (frame, a, b) = (ids.mint(), ids.mint(), ids.mint());
+        let pinned = |id, left| Operation::SetInsets {
+            id,
+            insets: Insets {
+                left: Some(LengthPct::Px(left)),
+                ..Default::default()
+            },
+        };
+        vec![
+            Operation::CreateNode {
+                id: frame,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: Size::new(300.0, 200.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::IDENTITY),
+                name: None,
+            },
+            rect(
+                a,
+                frame,
+                (13.0, 30.0),
+                (60.0, 40.0),
+                RoundedRectRadii::default(),
+            ),
+            rect(
+                b,
+                frame,
+                (41.0, 110.0),
+                (60.0, 40.0),
+                RoundedRectRadii::default(),
+            ),
+            pinned(a, 13.0),
+            pinned(b, 41.0),
+        ]
+    });
+    let (a, b) = (made[1], made[2]);
+    rig.app.session.selection.set(vec![a, b]);
+    let depth = rig.depth();
+    let at = rig.last_text_at("13");
+    let focused = rig.click_through(at);
+    let left = |rig: &Rig, id: NodeId| rig.app.session.doc.get(id).unwrap().insets().left;
+    assert_eq!(
+        (left(&rig, a), left(&rig, b)),
+        (Some(LengthPct::Px(13.0)), Some(LengthPct::Px(41.0))),
+        "pins kept"
+    );
+    assert_eq!(rig.depth(), depth, "and no step");
+    assert!(!rig.app.session.has_gesture_preview(), "nothing previewed");
+    assert!(focused, "the fixture: the click reached the field");
+}

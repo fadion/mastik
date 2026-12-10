@@ -3292,6 +3292,8 @@ fn line_end_for_length(start: Point, end: Point, length: f64) -> Option<Point> {
 mod stroke;
 mod stroke_specimen;
 mod transform;
+#[cfg(test)]
+mod valve_tests;
 pub(super) use stroke::set_stroke_weight;
 #[cfg(test)]
 pub(super) use stroke::weight_all_tx;
