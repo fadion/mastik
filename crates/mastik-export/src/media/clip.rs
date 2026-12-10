@@ -359,6 +359,14 @@ impl Preset {
             pushed.map_err(ClipError::Decode)?;
             Ok(true)
         })?;
+        // Each picture takes the next display slot's time, so one the decoder
+        // never gave would stamp every later frame a slot early.
+        if done != index.samples.len() {
+            return Err(ClipError::Decode(format!(
+                "{done} of {} frames decoded",
+                index.samples.len()
+            )));
+        }
         let writer = writer.ok_or_else(|| ClipError::Decode("no frames".into()))?;
         let (width, height) = writer.size();
         let frames = writer.frames();
@@ -723,22 +731,13 @@ impl Index {
                 )
             })
             .collect();
-        let first = raw.iter().map(|s| s.0).min().unwrap_or(0);
-        let end = raw
-            .iter()
-            .map(|s| (s.0 - first) as u64 + s.1)
-            .max()
-            .unwrap_or(0);
-        let samples: Vec<(u64, bool)> = raw.iter().map(|s| ((s.0 - first) as u64, s.2)).collect();
-        let mut order: Vec<usize> = (0..samples.len()).collect();
-        order.sort_by_key(|&i| (samples[i].0, i));
-        let mut rank = vec![0; samples.len()];
-        for (r, &i) in order.iter().enumerate() {
-            rank[i] = r;
-        }
-        let times: Vec<u64> = order.iter().map(|&i| samples[i].0).collect();
+        let Order {
+            samples,
+            rank,
+            times,
+            end,
+        } = display_order(&raw);
         let syncs = (0..samples.len()).filter(|&i| samples[i].1).collect();
-        let end = end.max(1);
         Ok(Index {
             gap: shortest_gap(&times, end),
             timescale,
@@ -1000,6 +999,40 @@ fn sample_spans(
     }
 }
 
+/// The samples laid out in display order: [`Index`]'s fields of that name.
+struct Order {
+    samples: Vec<(u64, bool)>,
+    rank: Vec<usize>,
+    times: Vec<u64>,
+    end: u64,
+}
+
+/// `raw`, each sample's presentation time, duration and sync flag in decode
+/// order, measured from the earliest frame and ranked by when it shows, a tie
+/// kept in decode order.
+fn display_order(raw: &[(i64, u64, bool)]) -> Order {
+    let first = raw.iter().map(|s| s.0).min().unwrap_or(0);
+    let end = raw
+        .iter()
+        .map(|s| (s.0 - first) as u64 + s.1)
+        .max()
+        .unwrap_or(0);
+    let samples: Vec<(u64, bool)> = raw.iter().map(|s| ((s.0 - first) as u64, s.2)).collect();
+    let mut order: Vec<usize> = (0..samples.len()).collect();
+    order.sort_by_key(|&i| (samples[i].0, i));
+    let mut rank = vec![0; samples.len()];
+    for (r, &i) in order.iter().enumerate() {
+        rank[i] = r;
+    }
+    let times: Vec<u64> = order.iter().map(|&i| samples[i].0).collect();
+    Order {
+        samples,
+        rank,
+        times,
+        end: end.max(1),
+    }
+}
+
 /// Each sample's presentation time and duration in ticks, decode order: the
 /// decode times from the `stts` runs (count, delta), shifted by the `ctts`
 /// runs (count, offset).
@@ -1177,6 +1210,32 @@ fn avc_config(c: &[u8]) -> Option<(usize, Vec<u8>)> {
 pub(crate) mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    /// A B-frame stream's tables, decode order I P B with `ctts` offsets 1, 2
+    /// and 0 frames, show I, then B, then P: times from the earliest frame, the
+    /// ranks, the display times and the end all follow display order.
+    /// flip: `sample_times` leaving out the `ctts` offsets → fails at the
+    /// samples' times; `display_order` ranking by decode order → fails at the
+    /// ranks.
+    #[test]
+    fn a_reordered_stream_is_laid_out_in_display_order() {
+        let times = sample_times(&[(3, 1000)], &[(1, 1000), (1, 2000), (1, 0)], 3).unwrap();
+        assert_eq!(times, [(1000, 1000), (3000, 1000), (2000, 1000)]);
+        let raw: Vec<(i64, u64, bool)> = times
+            .iter()
+            .enumerate()
+            .map(|(i, &(t, d))| (t, d, i == 0))
+            .collect();
+        let o = display_order(&raw);
+        assert_eq!(
+            o.samples,
+            [(0, true), (2000, false), (1000, false)],
+            "the samples' times"
+        );
+        assert_eq!(o.rank, [0, 2, 1], "the ranks");
+        assert_eq!(o.times, [0, 1000, 2000]);
+        assert_eq!(o.end, 3000);
+    }
 
     /// Frame `i`'s colour: 36 colours 40 apart, far past the codec's error.
     fn colour(i: usize) -> [u8; 3] {
