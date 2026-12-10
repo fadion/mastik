@@ -421,3 +421,41 @@ fn ink_under_a_turned_scaled_group_weighs_in_world_space() {
     let at = f.centre(g).at();
     assert!(at.distance(want) < 1e-6, "{at:?}");
 }
+
+/// A live-brushed line weighs by the brush's ink, not by the strokes it hides:
+/// a wedge bent along the line centres off it, toward the wedge's wide end.
+/// flip: `collect` weighing the strokes and not the brush ink → fails at "off
+/// the line".
+#[test]
+fn a_live_brushed_line_weighs_by_its_brush_ink() {
+    use mastik_core::apply_brush::{Art, Mode};
+    use mastik_core::kurbo::Shape;
+    let mut f = Fixture::new();
+    let wedge = f.add(
+        f.frame,
+        path(&[(0.0, 0.0), (20.0, 0.0), (10.0, 20.0)], true),
+        (300.0, 200.0),
+        &[filled],
+    );
+    let line = f.add(
+        f.frame,
+        path(&[(0.0, 0.0), (100.0, 0.0)], false),
+        (0.0, 100.0),
+        &[stroked],
+    );
+    f.doc
+        .apply(&Transaction(vec![Operation::SetBrush {
+            id: line,
+            brush: Some(mastik_core::live_brush::BrushLink::new(
+                wedge,
+                Mode::Art(Art::DEFAULT),
+            )),
+        }]))
+        .unwrap();
+    let res = Resolved::rebuild(&f.doc);
+    let ink = res.brush_ink(line).expect("the brush draws");
+    let ink_box = (Affine::translate((50.0, 130.0)) * ink.path.clone()).bounding_box();
+    let at = centroid::visual_centre(&f.doc, &res, line).unwrap().at();
+    assert!((at.y - 130.0).abs() > 1.0, "off the line: {at:?}");
+    assert!(ink_box.contains(at), "{at:?} in {ink_box:?}");
+}
