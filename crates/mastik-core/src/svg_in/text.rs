@@ -18,14 +18,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
     ) -> Vec<NodeId> {
         let mut made = Vec::new();
         let mut pending = String::new();
-        let mut at = (
-            property(el, "x", &self.gradients.css)
-                .and_then(parse_len)
-                .unwrap_or(0.0),
-            property(el, "y", &self.gradients.css)
-                .and_then(parse_len)
-                .unwrap_or(0.0),
-        );
+        let mut at = self.start_of(el, inherited.font_size, (0.0, 0.0));
         // Only the first `<textPath>` is read (a text node holds one rail).
         let rail_el = el.children().find(|c| c.has_tag_name("textPath"));
         if el.children().filter(|c| c.has_tag_name("textPath")).count() > 1 {
@@ -55,6 +48,14 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             .unwrap_or(0.0);
         let rail = rail_el.and_then(|tp| self.rail_of(tp));
         let body = rail_el.unwrap_or(el);
+        let beside_rail = |c: &roxmltree::Node<'_, '_>| {
+            (c.is_text() && !c.text().unwrap_or_default().trim().is_empty())
+                || c.has_tag_name("tspan")
+                || c.has_tag_name("a")
+        };
+        if rail_el.is_some() && el.children().any(|c| beside_rail(&c)) {
+            self.skip("text (outside its textPath)");
+        }
         let inherited = &resolved;
         let mut run_style = inherited.clone();
         let outer = element_transform(el);
@@ -85,10 +86,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                     }
                     pending.clear();
                     spans.clear();
-                    at = (
-                        child.attribute("x").and_then(parse_len).unwrap_or(at.0),
-                        child.attribute("y").and_then(parse_len).unwrap_or(at.1),
-                    );
+                    at = self.start_of(child, s.font_size, at);
                     run_style = s;
                     run_el = child;
                     continue;
@@ -171,7 +169,8 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 ));
                 continue;
             }
-            if !child.has_tag_name("tspan") {
+            // An `<a>` in text is a bare run: its href is not held.
+            if !(child.has_tag_name("tspan") || child.has_tag_name("a")) {
                 continue;
             }
             let s = resolve(child, inherited, &self.gradients);
@@ -180,6 +179,41 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             }
             self.text_pieces(child, &s, out);
         }
+    }
+
+    /// Where a run positioned by `el` (a `<text>`, or a `<tspan>` with `x` or
+    /// `y`) starts: the first of its `x`/`y` lists, else `from`'s, moved by the
+    /// first of its `dx`/`dy`, an `em` read against `font_size`. Per-glyph
+    /// entries past the first are approximated away.
+    fn start_of(
+        &mut self,
+        el: roxmltree::Node<'_, '_>,
+        font_size: f64,
+        from: (f64, f64),
+    ) -> (f64, f64) {
+        let mut lossy = false;
+        let mut axis = |abs: &str, rel: &str, from: f64| {
+            let list = |name: &str| -> Vec<f64> {
+                el.attribute(name).map_or_else(Vec::new, |v| {
+                    v.split(|c: char| c.is_whitespace() || c == ',')
+                        .filter(|s| !s.is_empty())
+                        .filter_map(|s| match s.strip_suffix("em") {
+                            Some(n) => n.trim().parse::<f64>().ok().map(|n| n * font_size),
+                            None => parse_len(s),
+                        })
+                        .filter(|f| f.is_finite())
+                        .collect()
+                })
+            };
+            let (a, d) = (list(abs), list(rel));
+            lossy |= a.len() > 1 || d.len() > 1;
+            a.first().copied().unwrap_or(from) + d.first().copied().unwrap_or(0.0)
+        };
+        let at = (axis("x", "dx", from.0), axis("y", "dy", from.1));
+        if lossy {
+            self.approximate("text (per-glyph positions)");
+        }
+        at
     }
 
     /// The curve a `<textPath>` names, the inverse of `svg::collect_defs`. The target's

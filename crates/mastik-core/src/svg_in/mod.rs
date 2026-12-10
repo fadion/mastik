@@ -3594,6 +3594,39 @@ mod tests {
         );
     }
 
+    /// A text starts at the first of an `x` list, moved by a `dx`/`dy` in px
+    /// or em, and an `<a>` inside it is a run of its text.
+    /// flip: `start_of` ignoring `dy` → fails at "dy"; `text_pieces` skipping
+    /// `<a>` → fails at "the link's text".
+    #[test]
+    fn a_text_reads_position_lists_shifts_and_links() {
+        let first = |svg: &str| {
+            let (doc, out) = imported(&format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg">{svg}</svg>"#
+            ));
+            let id = shapes(&doc, &out)[0];
+            let content = match doc.get(id).unwrap().kind() {
+                NodeKind::Text { content, .. } => content.clone(),
+                other => panic!("a Text node: {other:?}"),
+            };
+            (world_box(&doc, id), content, out.approximated)
+        };
+        let (plain, ..) = first(r#"<text x="10" y="50">abc</text>"#);
+        let (listed, _, said) = first(r#"<text x="10 20 30" y="50">abc</text>"#);
+        assert_eq!(listed.origin(), plain.origin(), "the first x");
+        assert_eq!(said, vec!["text (per-glyph positions)"]);
+        let (moved, ..) = first(r#"<text x="0" y="9" dy="0.71em" font-size="10">abc</text>"#);
+        let (there, ..) = first(r#"<text x="0" y="16.1" font-size="10">abc</text>"#);
+        assert!(
+            (moved.y0 - there.y0).abs() < 1e-6,
+            "dy: {moved:?} vs {there:?}"
+        );
+        let (shifted, ..) = first(r#"<text x="5" dx="5" y="50">abc</text>"#);
+        assert!((shifted.x0 - plain.x0).abs() < 1e-6, "dx");
+        let (_, content, _) = first(r#"<text y="20">Read <a href="x">more</a></text>"#);
+        assert_eq!(content, "Read more", "the link's text");
+    }
+
     /// A `<tspan>` with its own position starts a new layer; one without joins the text.
     #[test]
     fn a_positioned_tspan_starts_a_new_layer_and_a_bare_one_does_not() {
