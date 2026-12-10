@@ -885,3 +885,53 @@ fn a_bound_opacity_goes_out_as_drawn() {
     let drawn = back.doc.drawn_opacity(named(&back.doc, "Glow"));
     assert!((drawn - 0.6).abs() < 1e-6, "read back: {drawn}");
 }
+
+/// A horizontal line's gradient stroke goes out as a gradient border, its ramp
+/// along the line, though its frame has no height.
+/// flip: `Paint::to_fraction` refusing a frame flat on one axis → fails at "one
+/// border".
+#[test]
+fn a_gradient_on_a_flat_line_goes_out() {
+    use mastik_core::kurbo::Point;
+    use mastik_core::peniko::{Color, Gradient};
+    let mut f = fixture();
+    let screen = named(&f.doc, "Screen");
+    let line = IdSource::new(0x11E).mint();
+    let ramp = Gradient::new_linear(Point::new(0.0, 0.0), Point::new(300.0, 0.0)).with_stops([
+        (0.0_f32, Color::from_rgba8(0, 0, 0, 255)),
+        (1.0_f32, Color::from_rgba8(0, 0, 0, 0)),
+    ]);
+    f.doc
+        .apply(&mastik_core::Transaction(vec![
+            mastik_core::Operation::CreateNode {
+                id: line,
+                parent: screen,
+                index: 0,
+                kind: NodeKind::Line {
+                    end: Point::new(300.0, 0.0),
+                },
+                transform: Some(mastik_core::kurbo::Affine::translate((20.0, 50.0))),
+                name: Some("Divider".into()),
+            },
+            mastik_core::Operation::SetStrokes {
+                id: line,
+                strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
+                    brush: mastik_core::Brush::Gradient(ramp.into()).into(),
+                    width: 2.0,
+                    ..Default::default()
+                }]),
+            },
+        ]))
+        .unwrap();
+    f.res = mastik_core::Resolved::rebuild(&f.doc);
+    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let (_, divider) = layers(&unzip(&out.bytes))
+        .into_iter()
+        .find(|(_, l)| s(l, "name") == "Divider")
+        .expect("the divider");
+    let borders = divider["style"]["borders"].as_array().unwrap();
+    assert_eq!(borders.len(), 1, "one border: {divider}");
+    assert_eq!(borders[0]["fillType"], 1, "a gradient: {divider}");
+    let g = &borders[0]["gradient"];
+    assert_eq!(g["stops"].as_array().map(Vec::len), Some(2), "{g}");
+}

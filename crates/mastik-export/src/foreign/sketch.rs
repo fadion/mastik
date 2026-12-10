@@ -1463,10 +1463,13 @@ enum Paint {
 impl Paint {
     /// The paint's own space → fractions of the frame Sketch measures gradients
     /// in. `to_frame` maps a layer written in its container's space from its
-    /// local space into that container.
+    /// local space into that container. A frame flat on one axis, a straight
+    /// line's, keeps that axis in units: a fraction along nothing is any number,
+    /// and the ramp runs along the other axis. `None` only for a point.
     fn to_fraction(&self, frame: Rect, to_frame: Affine) -> Option<Affine> {
         let onto = |w: f64, h: f64| {
-            (w > 1e-9 && h > 1e-9).then(|| Affine::scale_non_uniform(1.0 / w, 1.0 / h))
+            let per = |v: f64| if v > 1e-9 { 1.0 / v } else { 1.0 };
+            (w > 1e-9 || h > 1e-9).then(|| Affine::scale_non_uniform(per(w), per(h)))
         };
         match self {
             Paint::Box(size) => onto(size.width, size.height),
