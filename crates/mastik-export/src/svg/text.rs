@@ -92,6 +92,46 @@ pub(crate) fn face_alias((blob, index): mastik_core::text::FaceFile) -> String {
     format!("mastik-face-{blob}-{index}")
 }
 
+/// `name` as one entry of a CSS `font-family` list: bare when it is a run of
+/// identifiers, as most family names are, else a quoted string. An unquoted
+/// word that is not an identifier (the `3` of *Source Sans 3*) makes browsers
+/// and usvg drop the whole list, and a bare `serif` names the generic family.
+fn css_family(name: &str) -> String {
+    let ident = |w: &str| {
+        let rest = w.strip_prefix('-').unwrap_or(w);
+        let part = |c: char| c == '_' || c.is_ascii_alphanumeric() || !c.is_ascii();
+        rest.chars()
+            .next()
+            .is_some_and(|c| part(c) && !c.is_ascii_digit())
+            && rest.chars().all(|c| c == '-' || part(c))
+    };
+    const KEYWORDS: [&str; 14] = [
+        "serif",
+        "sans-serif",
+        "monospace",
+        "cursive",
+        "fantasy",
+        "system-ui",
+        "math",
+        "emoji",
+        "fangsong",
+        "inherit",
+        "initial",
+        "unset",
+        "revert",
+        "default",
+    ];
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let bare = !words.is_empty()
+        && words.join(" ") == name
+        && words.iter().all(|w| ident(w))
+        && !KEYWORDS.iter().any(|k| name.eq_ignore_ascii_case(k));
+    match bare {
+        true => name.to_owned(),
+        false => format!("'{}'", name.replace('\\', "\\\\").replace('\'', "\\'")),
+    }
+}
+
 /// One line's runs as `<tspan>`s. Naming faces ([`Defs::faces`]), a run is cut
 /// wherever its face or file changes and names its file's [`face_alias`] ahead
 /// of its family; otherwise neighbouring runs of one style are one `<tspan>`, so
@@ -135,15 +175,15 @@ pub(super) fn run_attrs(
     defs: &Defs,
 ) -> String {
     let mut out = String::new();
-    let family = face.unwrap_or(&style.font_family);
+    let family = css_family(face.unwrap_or(&style.font_family));
     let family = match file {
         Some(file) => format!("{}, {family}", face_alias(file)),
-        None => family.to_owned(),
+        None => family,
     };
     let _ = write!(
         out,
         r#" font-family="{family}" font-size="{size}" font-weight="{weight}""#,
-        family = escape_xml(&family),
+        family = escape_xml(&family).replace("&apos;", "'"),
         size = fmt(style.font_size),
         weight = style.weight,
     );

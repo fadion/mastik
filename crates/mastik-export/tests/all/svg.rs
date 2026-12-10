@@ -2082,6 +2082,35 @@ fn a_styled_span_exports_as_its_own_tspan() {
     );
 }
 
+/// A family whose name is not a run of CSS identifiers is written as a quoted
+/// string, which a browser keeps; an identifier run stays bare.
+///
+/// flip: `css_family` answering every name bare → fails at "quoted".
+#[test]
+fn a_family_named_with_a_number_is_quoted() {
+    use mastik_core::{Operation, Resolved, TextStyle, Transaction};
+    let emoji = include_bytes!("../../../mastik-app/assets/fonts/NotoEmoji.ttf").to_vec();
+    assert!(mastik_core::text::register_fonts_as(emoji, "Exo 2 Svg"));
+    let mut f = common::fixture();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTextStyle {
+            id: f.text,
+            spans: None,
+            style: TextStyle {
+                font_family: "Exo 2 Svg".into(),
+                font_size: 16.0,
+                ..Default::default()
+            },
+        }]))
+        .expect("the family");
+    let res = Resolved::rebuild(&f.doc);
+    let out = svg(&f.doc, &res, f.doc.first_page(), None);
+    assert!(
+        out.contains(r#"font-family="'Exo 2 Svg'""#),
+        "quoted:\n{out}"
+    );
+}
+
 /// **A coloured run carries its own `fill` on its `<tspan>`**, and an uncoloured one
 /// carries none — absence inherits the `<text>` element's, which is exactly what
 /// `TextStyle::color`'s `None` means (§15 D154). Alpha rides `fill-opacity`, because

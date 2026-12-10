@@ -469,6 +469,46 @@ fn a_loaded_family_that_drew_nothing_is_not_reported_missing() {
     assert!(notes.is_empty(), "no note: {notes:?}");
 }
 
+/// A file whose family name is not a run of CSS identifiers (a word starting
+/// with a digit) draws its own characters, unnoted: usvg drops a `font-family`
+/// list holding a bare `2`, alias and all, and draws in Inter.
+///
+/// flip: `css_family` answering every name bare → fails at "its own file".
+#[test]
+fn a_family_named_with_a_number_draws_in_its_own_file() {
+    let emoji = include_bytes!("../../../mastik-app/assets/fonts/NotoEmoji.ttf").to_vec();
+    assert!(
+        mastik_core::text::face_covers(&emoji, 0, '1'),
+        "fixture: the emoji font has a character Inter has too"
+    );
+    assert_eq!(
+        mastik_core::text::register_fonts(renamed(emoji, "Exo 2")),
+        vec!["Exo 2"],
+        "fixture: the file names itself Exo 2"
+    );
+    let mut f = styled(TextStyle {
+        font_family: "Exo 2".into(),
+        ..inter(400)
+    });
+    f.doc
+        .apply(&Transaction(vec![Operation::SetText {
+            id: f.text,
+            content: "1a".into(),
+            spans: Default::default(),
+            para_spans: Default::default(),
+        }]))
+        .expect("a character Inter could draw, then one only Inter has");
+    f.res = Resolved::rebuild(&f.doc);
+    let out = pdf_of(&f.doc, &f.res, &[f.artboard], ExportText::Live).expect("a pdf");
+    let text = String::from_utf8_lossy(&out.pdf);
+    assert!(text.contains("+NotoEmoji"), "its own file");
+    assert!(
+        out.approximated.is_empty(),
+        "no note: {:?}",
+        out.approximated
+    );
+}
+
 /// `font` with its family name records (name ids 1 and 16) shortened to `name`,
 /// which must be no longer than each: two files then give themselves one family,
 /// as one family's subset files do.
