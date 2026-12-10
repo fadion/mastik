@@ -3133,6 +3133,30 @@ fn align_and_flip_act_on_the_drawn_box() {
     );
 }
 
+/// In Motion mode the spacing field's gap is the gap the playhead draws: a
+/// typed gap lands between the drawn boxes, not the stored ones.
+/// flip: `spacing_tx` reading the committed tree without `as_drawn` → fails
+/// at "the drawn gap".
+#[test]
+fn spacing_sets_the_drawn_gap() {
+    use mastik_core::build::Axis;
+    let mut f = fixture();
+    let other = with_other(&mut f, false);
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    let gap = |f: &F| {
+        let a = f.app.session.playhead_bounds(f.card).unwrap();
+        let b = f.app.session.playhead_bounds(other).unwrap();
+        b.x0 - a.x1
+    };
+    assert!((gap(&f) - 25.0).abs() > 1.0, "fixture: not already 25");
+    let tx = f.app.spacing_tx(Axis::X, 25.0);
+    f.app.commit_edit(tx);
+    f.app.session.refresh_playhead();
+    assert!((gap(&f) - 25.0).abs() < 1e-6, "the drawn gap: {}", gap(&f));
+}
+
 /// The fixture with a second 100×50 card *Other* at (200, 200), keyed to move
 /// as the card does when `keyed`, selected with the card. Answers the other.
 fn with_other(f: &mut F, keyed: bool) -> NodeId {

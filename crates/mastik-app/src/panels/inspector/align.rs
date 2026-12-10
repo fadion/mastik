@@ -393,7 +393,10 @@ impl MastikApp {
             self.session.info("Select two or more layers to tidy");
             return;
         }
-        let tx = build::tidy_up(&self.session.doc, &self.session.resolved, &ids);
+        // As drawn, as `distribute` is: in Motion mode the playhead's pose.
+        let tx = self
+            .session
+            .as_drawn(|doc, res| build::tidy_up(doc, res, &ids));
         if tx.0.is_empty() {
             self.session.info("Already tidy");
             return;
@@ -405,18 +408,14 @@ impl MastikApp {
     /// The transaction one numeric-spacing edit produces for the layer subject
     /// (`build::distribute_spacing`, held at the key layer).
     ///
-    /// Read off the committed tree, as `resize_tx` does: the target is absolute, so
-    /// a base re-derived from the scrub's own preview would compound.
+    /// Read off the committed tree as drawn, as `resize_tx` does: the target is
+    /// absolute, so a base re-derived from the scrub's own preview would
+    /// compound, and in Motion mode the gaps are the playhead's.
     pub(crate) fn spacing_tx(&self, axis: Axis, gap: f64) -> Transaction {
         let ids = self.session.selection.ids().to_vec();
-        build::distribute_spacing(
-            &self.session.doc,
-            &self.session.resolved,
-            &ids,
-            axis,
-            self.session.selection.key(),
-            gap,
-        )
+        let key = self.session.selection.key();
+        self.session
+            .as_drawn(|doc, res| build::distribute_spacing(doc, res, &ids, axis, key, gap))
     }
 }
 
