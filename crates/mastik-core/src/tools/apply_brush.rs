@@ -127,7 +127,7 @@ pub enum Refusal {
     /// Not two layers, or neither one a path to run along, or a brush that is
     /// no shape.
     Count,
-    /// The brush is the path.
+    /// The brush is the path, or, for a bake, part of it.
     Same,
     Picture,
     Text,
@@ -249,7 +249,9 @@ pub(crate) fn pair_refusal(
     brush: NodeId,
     bake: bool,
 ) -> Option<Refusal> {
-    if path == brush {
+    // A bake deletes or hides the path, so a brush inside it (a boolean's
+    // operand) would go with it.
+    if path == brush || (bake && doc.ancestors(brush).any(|a| a == path)) {
         return Some(Refusal::Same);
     }
     path_refusal(doc, res, path, bake).or_else(|| brush_refusal(doc, res, brush))
