@@ -244,6 +244,22 @@ fn each_row_of_a_list_is_a_record_whose_values_agree() {
     assert_eq!(names.len(), 3, "a different person a row: {names:?}");
 }
 
+/// A chart's labels are its regeneration's to write, so a fill over a selection
+/// holding a chart plans none of them and its edit commits.
+/// flip: `gather` descending into a chart frame → fails at "no part planned".
+#[test]
+fn a_fill_leaves_a_charts_parts() {
+    let mut f = Fixture::new();
+    let (list, _) = f.team();
+    let chart = f.add(list, frame(), "Chart");
+    let label = f.add(chart, text("25%", TextSizing::Auto, None), "Tick");
+    f.commit(crate::common::chart::adopt(chart, label).into());
+    let plan = f.plan(&[list], &Options::default());
+    assert!(plan.rows.iter().all(|r| r.node != label), "no part planned");
+    let tx = f.transaction(&plan, None);
+    f.doc.apply(&tx).expect("the fill commits");
+}
+
 /// The same seed fills the same values; Shuffle's new seed fills others; a
 /// row's redraw changes its record's person, name and email together, and no
 /// other row.

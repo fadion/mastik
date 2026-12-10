@@ -9,6 +9,8 @@
 //! fill on both sides or neither (stray lines and points when the result is edited),
 //! and runaway segment counts.
 
+pub mod chart;
+
 use mastik_core::kurbo::{
     self, BezPath, ParamCurve, ParamCurveArclen, ParamCurveDeriv, ParamCurveNearest, PathSeg,
     Point, Rect, Shape, Vec2,

@@ -381,7 +381,10 @@ fn gather(doc: &Document, roots: &[NodeId]) -> (Vec<Target>, usize) {
                     false => out.push(t),
                 }
             }
-            stack.extend(n.children().iter().rev());
+            // A chart's parts are written only by its regeneration.
+            if n.chart.is_none() {
+                stack.extend(n.children().iter().rev());
+            }
         }
     }
     (out, locked)

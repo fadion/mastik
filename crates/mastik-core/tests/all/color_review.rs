@@ -398,6 +398,52 @@ fn a_merge_into_a_variable_binds_what_can_bind() {
     assert_eq!(bytes(s.color), bytes(A), "the shadow took the value");
 }
 
+/// A merge leaves a chart's parts, which only its regeneration writes, so a
+/// part drawing a raw member's colour does not refuse the whole merge.
+/// flip: `rewrite` walking `subtree_nodes` → fails at "the merge commits".
+#[test]
+fn a_merge_leaves_a_charts_parts() {
+    let mut f = F::new();
+    let v = f.var("color/accent", A);
+    f.rect(vec![BrushSource::Bound { var: v, alpha: 1.0 }]);
+    let raw = f.rect(vec![solid(B)]);
+    let chart = f.add(NodeKind::Artboard {
+        size: Size::new(200.0, 100.0),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    });
+    let bar = f.ids.mint();
+    f.apply(vec![
+        Operation::CreateNode {
+            id: bar,
+            parent: chart,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(10.0, 10.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::IDENTITY),
+            name: None,
+        },
+        Operation::SetFills {
+            id: bar,
+            fills: keyed_by_position([Fill {
+                brush: solid(B),
+                visible: true,
+            }]),
+        },
+    ]);
+    f.apply(crate::common::chart::adopt(chart, bar).into());
+    let census = f.census();
+    let g = group_of(&census);
+    let t = g.default_target(&census);
+    let merged = color_review::merge(&f.doc, &[f.root], &census, &g, t);
+    f.doc.apply(&merged.tx).expect("the merge commits");
+    assert_eq!(f.fill(raw), BrushSource::Bound { var: v, alpha: 1.0 });
+    assert_eq!(f.fill(bar), solid(B), "the part is the chart's to write");
+}
+
 /// A new variable takes the target's value, a first mode when the document has
 /// none, and every raw member's users — the target's too.
 #[test]

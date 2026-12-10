@@ -13,7 +13,6 @@
 //! chain. Alpha is compared apart: two members always share their alpha byte.
 
 use crate::Brush;
-use crate::build::subtree_nodes;
 use crate::document::Document;
 use crate::effect::EffectKind;
 use crate::id::NodeId;
@@ -131,10 +130,7 @@ pub fn census(doc: &Document, roots: &[NodeId]) -> Vec<Swatch> {
     let mut out: Vec<(Key, Swatch)> = Vec::new();
     // A chart's parts are written only by its regeneration, so a merge cannot
     // recolour them.
-    let layers = subtree_nodes(doc, roots)
-        .into_iter()
-        .filter(|id| crate::chart::owner(doc, *id).is_none());
-    for id in layers {
+    for id in crate::build::writable_nodes(doc, roots) {
         each_place(doc, id, |key| {
             let swatch = match out.iter_mut().find(|(k, _)| *k == key) {
                 Some((_, s)) => s,
@@ -440,11 +436,12 @@ pub fn merge_into_new(
     merged
 }
 
-/// Rewrite every place keyed one of `from` into `into`, leaving locked layers.
+/// Rewrite every place keyed one of `from` into `into`, leaving locked layers
+/// and a chart's parts, which [`census`] leaves out too.
 fn rewrite(doc: &Document, roots: &[NodeId], from: &[Key], into: Into) -> Merged {
     let mut out = Merged::default();
     let hit = |c: Color| from.contains(&Key::Raw(bytes(c)));
-    for id in subtree_nodes(doc, roots) {
+    for id in crate::build::writable_nodes(doc, roots) {
         let Some(node) = doc.get(id) else { continue };
         let mut uses = 0;
         let mut unbound = 0;

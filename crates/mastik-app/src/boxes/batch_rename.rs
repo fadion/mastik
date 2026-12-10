@@ -213,7 +213,11 @@ impl Snapshot {
                         });
                     }
                     let under = under || selected;
-                    stack.extend(node.children().iter().map(|c| (*c, under)));
+                    // A chart's parts are named by its regeneration, so the frame
+                    // is listed and they are not.
+                    if node.chart().is_none() {
+                        stack.extend(node.children().iter().map(|c| (*c, under)));
+                    }
                 }
                 SnapPage {
                     id: page,
@@ -2385,6 +2389,36 @@ mod tests {
         bx.s.inside_instances = true;
         let plan = planned(&app, &bx);
         assert_eq!((plan.listed, plan.skipped), (4, 0));
+    }
+
+    /// At page scope a chart frame is listed and its parts are not, so renaming
+    /// every layer commits rather than being refused by the first part.
+    ///
+    /// flip: `Snapshot::take` descending into the chart → fails at "renamed".
+    #[test]
+    fn the_page_leaves_a_charts_parts_out() {
+        let (ctx, mut app) = app();
+        let a = named(&mut app, "Rect a");
+        app.insert_chart_at(
+            mastik_core::kurbo::Point::new(400.0, 0.0),
+            mastik_core::chart::Chart::sample(mastik_core::chart::ChartKind::Column),
+        );
+        app.session.selection.clear();
+        let bx = opened(&ctx, &mut app, "", "X");
+        assert_eq!(bx.s.scope, Scope::Page, "fixture: the page");
+        let doc = &app.session.doc;
+        assert!(
+            doc.pages()
+                .iter()
+                .flat_map(|p| mastik_core::build::subtree_nodes(doc, &[p.id]))
+                .any(|id| mastik_core::chart::owner(doc, id).is_some()),
+            "fixture: the chart has parts"
+        );
+        let mut bx = bx;
+        bx.plan = planned(&app, &bx);
+        app.commit_batch_rename(&bx);
+        let name = app.session.doc.get(a).map(|n| n.name().to_string());
+        assert_eq!(name.as_deref(), Some("X"), "renamed");
     }
 
     /// All pages heads each page's rows with its name and count, in the Pages
