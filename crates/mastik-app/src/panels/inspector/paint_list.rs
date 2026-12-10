@@ -898,17 +898,15 @@ impl MastikApp {
                             // Into each paint, not the slot's write, which would carry
                             // the stand-in brush to every layer.
                             PaintSlot::SelectionAll(target) => {
-                                // Seeded from `Spread::base()`, a Mixed field writes
-                                // nothing until moved.
-                                let moved = pct != paint::alpha_of(brush) * 100.0;
-                                if !hazy || moved {
-                                    let a = (pct / 100.0).clamp(0.0, 1.0);
-                                    let tx = self
-                                        .edit_paints_all(target, move |b| paint::with_alpha(b, a));
-                                    self.name_slot_step(id, slot);
-                                    self.edit_valve(&resp, tx);
-                                    self.session.forget_step_name();
-                                }
+                                // Seeded from `Spread::base()`: the valve writes
+                                // nothing until the number is moved. Called every
+                                // frame, as the commit lands on the one it lets go.
+                                let a = (pct / 100.0).clamp(0.0, 1.0);
+                                let tx =
+                                    self.edit_paints_all(target, move |b| paint::with_alpha(b, a));
+                                self.name_slot_step(id, slot);
+                                self.edit_valve(&resp, tx);
+                                self.session.forget_step_name();
                             }
                             _ if bound_alpha.is_some() => {
                                 let a = (pct / 100.0).clamp(0.0, 1.0);

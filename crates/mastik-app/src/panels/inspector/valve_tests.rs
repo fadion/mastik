@@ -226,6 +226,78 @@ fn typing_the_shown_radius_over_uneven_corners_sets_all_four() {
     );
 }
 
+/// A stroke of `colour` keyed at position 0.
+pub(super) fn stroke_of(
+    colour: mastik_core::peniko::Color,
+) -> Vec<mastik_core::item::Keyed<mastik_core::Stroke>> {
+    vec![mastik_core::item::Keyed::new(
+        mastik_core::ItemId::positional(0),
+        mastik_core::Stroke {
+            brush: colour.into(),
+            ..Default::default()
+        },
+    )]
+}
+
+/// The alpha of `id`'s first stroke.
+fn stroke_alpha(app: &MastikApp, id: NodeId) -> f32 {
+    let node = app.session.doc.get(id).expect("the fixture's node");
+    match node.paint().strokes[0].value.brush.literal() {
+        Some(mastik_core::Brush::Solid(c)) => c.components[3],
+        other => panic!("a solid stroke, not {other:?}"),
+    }
+}
+
+/// Two rects selected, only the first stroked: the Stroke card's row is mixed,
+/// its `%` reading *Mixed*.
+fn one_stroked_of_two() -> (Rig, NodeId, NodeId) {
+    let (mut rig, made) = Rig::new(|ids, root| {
+        let (a, b) = (ids.mint(), ids.mint());
+        vec![
+            rect(
+                a,
+                root,
+                (37.0, 53.0),
+                (120.0, 80.0),
+                RoundedRectRadii::default(),
+            ),
+            rect(
+                b,
+                root,
+                (237.0, 53.0),
+                (120.0, 80.0),
+                RoundedRectRadii::default(),
+            ),
+            Operation::SetStrokes {
+                id: a,
+                strokes: stroke_of(mastik_core::peniko::Color::from_rgb8(200, 30, 30)),
+            },
+        ]
+    });
+    rig.app.session.selection.set(vec![made[0], made[1]]);
+    (rig, made[0], made[1])
+}
+
+/// A percentage typed into the mixed Stroke row's `%`, with one layer unstroked,
+/// lands as one step on the stroked layer and leaves no preview behind.
+/// flip: the `%` field's valve gated on its number differing from the row's →
+/// fails at "landed".
+#[test]
+fn a_typed_opacity_on_a_mixed_row_over_an_unstroked_layer_lands() {
+    let (mut rig, a, _) = one_stroked_of_two();
+    let depth = rig.depth();
+    let at = rig.text_at("Mixed", 0);
+    rig.click(at);
+    rig.type_text("40");
+    rig.key(egui::Key::Enter);
+    assert!((stroke_alpha(&rig.app, a) - 0.4).abs() < 1e-6, "landed");
+    assert_eq!(rig.depth(), depth + 1, "as one step");
+    assert!(
+        !rig.app.session.has_gesture_preview(),
+        "and no preview left"
+    );
+}
+
 /// A click through the Position card's *L* over two layers pinned 13 and 41
 /// from the left writes and previews nothing: the field shows the first's 13,
 /// and a bare focus would move the second onto it.
