@@ -1750,7 +1750,7 @@ impl Resolved {
             // As drawn, a bound effect number its variable's.
             .map(|b| {
                 let fx = doc.resolved_effects(id, node.effects());
-                effect::escaped(b, effect::stack_escape(&fx), world)
+                effect::escaped_by(b, &fx, world)
             })
             .and_then(geometry::measurable);
         match ink {
@@ -2012,7 +2012,7 @@ fn resolve_subtree(
         // As drawn, a bound effect number its variable's.
         .map(|b| {
             let fx = doc.resolved_effects(id, node.effects());
-            effect::escaped(b, effect::stack_escape(&fx), w)
+            effect::escaped_by(b, &fx, w)
         })
         .and_then(geometry::measurable);
     if let Some(b) = ink {

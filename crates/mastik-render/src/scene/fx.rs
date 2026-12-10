@@ -470,7 +470,7 @@ pub(super) fn effect_bounds(
             .reduce(|a, b| a.union(b))?,
         _ => own().or_else(|| res.inner_ink(id))?,
     };
-    let ink = mastik_core::effect::escaped(base, mastik_core::effect::stack_escape(effects), world);
+    let ink = mastik_core::effect::escaped_by(base, effects, world);
     Some(world.inverse().transform_rect_bbox(ink))
 }
 

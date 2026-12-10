@@ -177,8 +177,7 @@ pub(super) fn paint_ghost<P: ScenePainter>(
         .then(|| ghost_ink(ghost, world))
         .flatten()
         .map(|base| {
-            let ink =
-                mastik_core::effect::escaped(base, mastik_core::effect::stack_escape(&own), world);
+            let ink = mastik_core::effect::escaped_by(base, &own, world);
             world.inverse().transform_rect_bbox(ink)
         });
     let blend_layer = if pass.is_some() {

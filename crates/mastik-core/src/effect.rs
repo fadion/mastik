@@ -1318,8 +1318,8 @@ impl FilterChannel {
 /// the layer already was, which is what the `min`/`max` against zero are for.
 ///
 /// A non-finite `escape` is refused upstream: `Effect::is_finite` rejects
-/// it at the operation, so production callers (all pass
-/// `stack_escape(node.effects())`) hand over a finite one. The guard below is only
+/// it at the operation, so production callers (all through [`escaped_by`])
+/// hand over a finite one. The guard below is only
 /// the floor; the unbounded rect it answers becomes the absence §5.9 prefers in
 /// `geometry::measurable` (§15 D495).
 ///
@@ -1383,7 +1383,39 @@ pub fn escaped(bounds: kurbo::Rect, escape: Insets, world: kurbo::Affine) -> kur
 /// Too small is the one error these bounds may not make: the box is also the
 /// buffer (`grow_to_escape` intersects `device_ink` with it), so an under-covering
 /// stage cuts the shadow's tail off with a hard edge.
+///
+/// The merged insets are a box in the layer's own space. Turned into another
+/// space, use [`escaped_by`]: a merge raises a shadow's negative side to the
+/// seed, which [`escaped`] would read back as a shorter offset.
 pub fn stack_escape(effects: &[Keyed<Effect>]) -> Insets {
+    escape_parts(effects)
+        .into_iter()
+        .fold(Insets::ZERO, |acc, i| Insets {
+            x0: acc.x0.max(i.x0),
+            y0: acc.y0.max(i.y0),
+            x1: acc.x1.max(i.x1),
+            y1: acc.y1.max(i.y1),
+        })
+}
+
+/// `bounds` grown by everything `effects` draws, under `world`: [`escaped`] of
+/// each contributor apart (stage 1's reach, then each effect's own), unioned,
+/// so every shadow keeps its true offset whichever way the layer is turned.
+pub fn escaped_by(
+    bounds: kurbo::Rect,
+    effects: &[Keyed<Effect>],
+    world: kurbo::Affine,
+) -> kurbo::Rect {
+    escape_parts(effects)
+        .into_iter()
+        .map(|i| escaped(bounds, i, world))
+        .fold(bounds, |a, b| a.union(b))
+}
+
+/// [`stack_escape`]'s contributors, each an offset and a radius `escaped` can
+/// read back apart: stage 1's isotropic reach, then each effect's escape (a
+/// shadow's grown by stage 1).
+fn escape_parts(effects: &[Keyed<Effect>]) -> Vec<Insets> {
     // Stage 1: the visible layer blurs convolve, composed in deviations and turned
     // back into a reach once (§15 D473).
     //
@@ -1407,13 +1439,14 @@ pub fn stack_escape(effects: &[Keyed<Effect>]) -> Insets {
     };
     let stage1 = blurred + texture_reach(effects);
 
-    effects.iter().fold(Insets::uniform(stage1), |acc, e| {
+    let mut parts = vec![Insets::uniform(stage1)];
+    parts.extend(effects.iter().map(|e| {
         let i = e.escape();
         // A shadow is cast from stage 1's output, so its reach starts from a
         // silhouette already `stage1` wider. Nothing else composes: a layer
         // blur's and a texture's escapes are in the seed, and `Filters` and
         // `InnerShadow` escape nothing.
-        let grown = if matches!(e.kind, EffectKind::DropShadow(_)) && e.visible {
+        if matches!(e.kind, EffectKind::DropShadow(_)) && e.visible {
             Insets {
                 x0: i.x0 + stage1,
                 y0: i.y0 + stage1,
@@ -1422,14 +1455,9 @@ pub fn stack_escape(effects: &[Keyed<Effect>]) -> Insets {
             }
         } else {
             i
-        };
-        Insets {
-            x0: acc.x0.max(grown.x0),
-            y0: acc.y0.max(grown.y0),
-            x1: acc.x1.max(grown.x1),
-            y1: acc.y1.max(grown.y1),
         }
-    })
+    }));
+    parts
 }
 
 /// How far every visible [`EffectKind::Texture`] together can move a pixel: the
@@ -1684,6 +1712,34 @@ mod tests {
             kurbo::Affine::IDENTITY,
         );
         assert_eq!(out, kurbo::Rect::new(0.0, 0.0, 56.0, 56.0));
+    }
+
+    /// A hard shadow on a turned layer is inside the grown box: its offset is
+    /// turned whole, not read back from the stack's merged insets as half an
+    /// offset and half a radius.
+    /// flip: `escaped_by` as `escaped` of `stack_escape` → fails at the shadow's
+    /// tip.
+    #[test]
+    fn a_turned_hard_shadow_is_inside_the_grown_box() {
+        let stack = crate::item::keyed_by_position([Effect::new(EffectKind::DropShadow(Shadow {
+            offset: Vec2::new(8.0, 8.0),
+            blur: 0.0,
+            spread: 0.0,
+            color: Color::BLACK,
+            blend: crate::BlendMode::Normal,
+        }))]);
+        let world = kurbo::Affine::rotate(std::f64::consts::FRAC_PI_4);
+        let rect = kurbo::Rect::new(0.0, 0.0, 100.0, 100.0);
+        let base = world.transform_rect_bbox(rect);
+        let out = escaped_by(base, &stack, world);
+        let shadow = (world * kurbo::Affine::translate((8.0, 8.0))).transform_rect_bbox(rect);
+        assert!(
+            out.y1 >= shadow.y1 - 1e-9,
+            "the shadow's tip at {} is inside the box ending at {}",
+            shadow.y1,
+            out.y1
+        );
+        assert_eq!(out.union(shadow), out.union(base), "and the whole shadow");
     }
 
     /// `changed()` and `is_neutral()` agree; a `changed()` that counted fields
