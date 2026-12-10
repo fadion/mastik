@@ -1548,12 +1548,15 @@ pub fn regenerate<E>(
     let Some(captured) = doc.capture_subtree(tpl) else {
         return Ok(false);
     };
-    let gone: Vec<Operation> = list
+    let old: Vec<NodeId> = list
         .copies
         .iter()
-        .filter(|c| doc.get(**c).is_some_and(|n| n.parent == Some(id)))
-        .map(|c| Operation::DeleteNode { id: *c })
+        .copied()
+        .filter(|c| doc.get(*c).is_some_and(|n| n.parent == Some(id)))
         .collect();
+    // A guide that reached a copy goes with it, or the step would leave it no owner.
+    let mut gone = crate::build::guides_of(doc, &old);
+    gone.extend(old.iter().map(|c| Operation::DeleteNode { id: *c }));
     step(doc, ids, gone)?;
     let at = doc
         .get(id)
