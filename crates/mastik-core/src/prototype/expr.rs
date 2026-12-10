@@ -833,6 +833,10 @@ const MAX_NEST: usize = 16;
 /// level, so this bounds them as [`MAX_NEST`] bounds the parser.
 const MAX_HEIGHT: usize = 64;
 
+/// The longest text a `+` may join, in bytes: far past any label, and a bound on
+/// a variable that joins itself, which would otherwise grow without end.
+const MAX_JOINED_BYTES: usize = 64 * 1024;
+
 struct Parser {
     toks: Vec<(Tok, Range<usize>)>,
     pos: usize,
@@ -1221,7 +1225,15 @@ fn binary_op(op: &str, a: Value, b: Value, at: &Range<usize>) -> Result<Value, E
     bin_kind(op, kind_of_value(&a), kind_of_value(&b)).map_err(wrong)?;
     Ok(match (op, a, b) {
         ("+", a @ Value::String(_), b) | ("+", a, b @ Value::String(_)) => {
-            Value::String(format_value(&a) + &format_value(&b))
+            let (a, b) = (format_value(&a), format_value(&b));
+            // A *Set variable* that feeds on itself would double the text per
+            // click or cascade until the player aborts on allocation.
+            if a.len() + b.len() > MAX_JOINED_BYTES {
+                return Err(wrong(format!(
+                    "this text would pass {MAX_JOINED_BYTES} characters"
+                )));
+            }
+            Value::String(a + &b)
         }
         (op, Value::Number(x), Value::Number(y)) => match op {
             "+" => Value::Number(x + y),
@@ -1341,6 +1353,19 @@ mod tests {
         );
         assert_eq!(run("'a' < 'b'"), Ok(Value::Boolean(true)));
         assert_eq!(run("0.1 + 0.2 + ''"), Ok(Value::String("0.3".into())));
+    }
+
+    /// A join past `MAX_JOINED_BYTES` is refused, so a text variable set to
+    /// itself joined to itself stops growing.
+    /// flip: the `+` arm without its length check → fails at "refused".
+    #[test]
+    fn a_join_past_the_cap_is_refused() {
+        let at = 0..1;
+        let long = Value::String("x".repeat(MAX_JOINED_BYTES / 2 + 1));
+        let joined = binary_op("+", long.clone(), long, &at);
+        assert!(matches!(joined, Err(ExprError::Type { .. })), "refused");
+        let short = Value::String("x".repeat(10));
+        assert!(binary_op("+", short.clone(), short, &at).is_ok());
     }
 
     /// `and` does not read its right side once the left is false, so a missing
