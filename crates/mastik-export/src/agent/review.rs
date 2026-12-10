@@ -1570,15 +1570,18 @@ fn match_of(doc: &Document, key: &str) -> Option<Match> {
 }
 
 /// The scope's main components no instance anywhere shows, and the component
-/// sets none of whose variants has one; a kit's mains are the kit's.
+/// sets none of whose variants has one; a kit's mains are the kit's, and in a
+/// kit's own document a published one is its consumers'.
 fn unused_components(scope: &Scope<'_>) -> Vec<NodeId> {
     let doc = scope.doc;
     let used = mastik_core::component::instances_by_main(doc);
     let has = |m: NodeId| used.get(&m).is_some_and(|i| !i.is_empty());
+    // A published kit's mains are its consumers' to use.
+    let published = doc.published().map(|p| p.tops()).unwrap_or(&[]);
     let mut out = Vec::new();
     for id in scope.own() {
         let Some(n) = doc.get(id) else { continue };
-        if doc.in_vault(id) {
+        if doc.in_vault(id) || published.contains(&id) {
             continue;
         }
         if n.set().is_some() {
@@ -2133,6 +2136,78 @@ mod tests {
             );
         }
         assert_eq!(unused.len(), 1, "{unused:?}");
+    }
+
+    /// In a published kit's own document, the mains the publish carries are its
+    /// consumers' and not listed to tidy; a main added since the publish still
+    /// is. A token no layer reads stays listed: a publish carries only what its
+    /// mains read, so no consumer gets it.
+    ///
+    /// flip: `unused_components` without the published check → fails at "a
+    /// published main".
+    #[test]
+    fn a_published_kits_api_is_not_unused() {
+        use mastik_core::meta::{DocumentMeta, KitMark};
+        let mut ids = IdSource::new(0x4ed);
+        let page = ids.mint();
+        let mut doc = Document::new(page);
+        let p = page.to_wire();
+        let steps = vec![
+            json!({ "verb": "add_variable", "args": { "kind": "number", "name": "Gap",
+                "value": { "number": 8 } }, "as": "gap" }),
+            layer(&p, "chip", 0.0, 0.0, frame(40.0, 40.0, "#ff0000")),
+            json!({ "verb": "make_component", "args": { "nodes": ["@chip"] }, "as": "chip_main" }),
+        ];
+        let made = mastik_core::verbs::run_script(
+            &mut doc,
+            &mut ids,
+            mastik_core::verbs::Lent::default(),
+            &Value::Array(steps.clone()),
+        )
+        .expect("the fixture builds");
+        let l: std::collections::HashMap<&str, String> = steps
+            .iter()
+            .zip(made)
+            .filter_map(|(s, m)| Some((s["as"].as_str()?, m.first()?.clone())))
+            .collect();
+        doc.set_meta(DocumentMeta {
+            kit: Some(KitMark::default()),
+            ..DocumentMeta::default()
+        });
+        mastik_core::kit::publish(&mut doc, None, 1).expect("published");
+        let later = vec![
+            json!({ "verb": "add_variable", "args": { "kind": "number", "name": "Late",
+                "value": { "number": 2 } } }),
+            layer(&p, "badge", 100.0, 0.0, frame(40.0, 40.0, "#00ff00")),
+            json!({ "verb": "make_component", "args": { "nodes": ["@badge"] } }),
+        ];
+        mastik_core::verbs::run_script(
+            &mut doc,
+            &mut ids,
+            mastik_core::verbs::Lent::default(),
+            &Value::Array(later),
+        )
+        .expect("added since");
+        let res = Resolved::rebuild(&doc);
+        let scope = Scope::new(&doc, &res, &[page]);
+        let h = health(&scope, 4.0);
+        let chip = NodeId::from_wire(&l["chip_main"]).unwrap();
+        assert!(
+            !h.unused_components.ids.contains(&chip),
+            "a published main: {:?}",
+            h.unused_components.ids
+        );
+        assert_eq!(h.unused_components.count, 1, "the main added since");
+        let names: Vec<String> = h
+            .unused_variables
+            .iter()
+            .map(|v| doc.variables().get(*v).unwrap().name.clone())
+            .collect();
+        assert_eq!(
+            names,
+            ["Gap", "Late"],
+            "tokens no main reads ship to no one"
+        );
     }
 
     /// A raw gap is offered the spacing variable of its value, not a radius one
