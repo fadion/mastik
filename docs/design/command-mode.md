@@ -185,6 +185,9 @@ The host lends no image sink and no contrast probe, so the verbs that need one (
 `fix_contrast`) refuse. It refuses a write to a kit's vendored component, which changes only
 when the kit does: the check is on each commit, so it covers a verb, a property write and MCP's
 `run_script`, which takes raw ids, alike. Reading a vendored main, as an instance does, is fine.
+The properties written as raw transactions rather than verbs (`.x`, `.y`, `.rotation`, `.chart`)
+make the verbs' other two refusals themselves (`run.rs · raw_write_refusal`), in every host: a
+page is not a layer, and a list's copy is made again at the next regeneration.
 
 **Not bound, by design:** gestures, tools as interaction, previews, `RenderOverrides` and egui
 chrome. A script can only say a committed outcome; it starts where the edit valve ends.

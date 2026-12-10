@@ -1487,6 +1487,34 @@ fn shown_strings_are_cut_before_they_are_copied() {
     assert_eq!(out.copied, None, "not offered to copy");
 }
 
+/// `.x`, `.y` and `.rotation` on a page are refused as a verb refuses one, and
+/// the page's transform stays.
+/// flip: the `"rotation"` arm without its page refusal → fails at the rotation
+/// case's `unwrap_err`, the page turned.
+#[test]
+fn a_page_is_not_moved_or_turned_by_a_property_write() {
+    let (mut h, ids) = three();
+    let labels = FxHashMap::default();
+    let e = env(&ids[..1], &labels);
+    let page = h.page;
+    for (src, prop) in [
+        ("sel.parent.x = 0", "x"),
+        ("sel.parent.rotation = 15", "rotation"),
+        ("sel.parent:adjust(\"y\", 10)", "y"),
+    ] {
+        let err = run_script(&mut h, &e, src).unwrap_err();
+        assert_eq!(
+            err.message,
+            format!("`.{prop}`: a page is not a layer"),
+            "{prop}"
+        );
+    }
+    assert_eq!(
+        h.doc.get(page).unwrap().transform(),
+        mastik_core::kurbo::Affine::IDENTITY
+    );
+}
+
 /// A list repeating a collection is refused past `ARG_VALUES_MAX` layers before
 /// it is expanded, which no interrupt reaches.
 /// flip: `layers_of` skipping its count → fails at "refused".

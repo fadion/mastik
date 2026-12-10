@@ -997,6 +997,17 @@ fn duration(d: Duration) -> String {
 /// A layer in a percentage of its container, `percent(50)`.
 struct Percent(f64);
 
+/// Why a property written as a raw transaction (`.x`, `.y`, `.rotation`,
+/// `.chart`) may not land on `id`, in the verbs' words: those arms never meet
+/// the refusals `verbs::call` makes. A page's transform would move everything
+/// on it, and a list copy's edit is lost at the next regeneration.
+fn raw_write_refusal(doc: &mastik_core::Document, id: NodeId, prop: &str) -> Option<String> {
+    if doc.is_page(id) {
+        return Some(format!("`.{prop}`: a page is not a layer"));
+    }
+    mastik_core::list::refuse_copy(doc, id).err()
+}
+
 /// What a script that [`binary_lead`] refuses is told.
 pub(crate) const BINARY_LEAD: &str =
     "The script starts with a control character, so it is not Luau text";
@@ -1799,6 +1810,9 @@ fn write(
                 "x" | "y" => {
                     for id in ids {
                         st.host_step()?;
+                        if let Some(why) = raw_write_refusal(st.host.doc(), *id, prop) {
+                            return Err(fail(why));
+                        }
                         if let Some(why) = mastik_core::build::laid_out_refusal(st.host.doc(), *id)
                         {
                             return Err(fail(why));
@@ -1847,6 +1861,9 @@ fn write(
                 "rotation" => {
                     for id in ids {
                         st.host_step()?;
+                        if let Some(why) = raw_write_refusal(st.host.doc(), *id, prop) {
+                            return Err(fail(why));
+                        }
                         let tx = {
                             let (doc, res) = (st.host.doc(), st.host.resolved());
                             mastik_core::edit::turned_to(doc, res, *id, n.to_radians())
@@ -2220,6 +2237,9 @@ fn write_model(
             let value = plain_json(lua, &v, None).map_err(fail)?;
             for id in ids {
                 st.host_step()?;
+                if let Some(why) = raw_write_refusal(st.host.doc(), *id, prop) {
+                    return Err(fail(why));
+                }
                 let ops = mastik_core::verbs::chart_whole(st.host.doc(), *id, &value)
                     .map_err(|why| fail(format!("“{}”: {why}", named(&st, *id))))?;
                 st.commit(mastik_core::Transaction(ops)).map_err(fail)?;

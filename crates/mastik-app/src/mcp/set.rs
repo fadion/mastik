@@ -609,6 +609,15 @@ mod tests {
             panic!("no text")
         };
         assert!(why.contains(&inst), "names the template: {why}");
+        // The same write as a script's raw property arms, refused alike.
+        // flip: `raw_write_refusal` without `refuse_copy` → fails at "the script".
+        let before = docs.session.doc.get(copy).unwrap().transform();
+        for source in ["sel.rotation = 15", "sel.x = 400"] {
+            let args = json!({ "source": source, "nodes": [copy.to_wire()] });
+            let out = call(&mut engine, &mut docs, 1, "run_script", args);
+            assert!(out.is_error, "the script refused: {source}");
+        }
+        assert_eq!(docs.session.doc.get(copy).unwrap().transform(), before);
     }
 
     /// An agent's edit to a list template's layer that a filled column drives
