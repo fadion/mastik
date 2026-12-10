@@ -173,14 +173,34 @@ fn content_of(doc: &Document, top: NodeId) -> Vec<mastik_core::Node> {
 /// A local render's answer: each main's picture.
 type TileJob = mpsc::Receiver<HashMap<NodeId, Pixels>>;
 
+/// [`tiles_of`] on a worker thread, whose shaping engine holds only Inter
+/// until `fonts`, the faces the window lays the text out in, are registered.
+fn tiles_in(
+    doc: &Document,
+    tops: &[NodeId],
+    fonts: &[mastik_core::peniko::FontData],
+) -> HashMap<NodeId, Pixels> {
+    mastik_core::text::register_font_data(fonts);
+    tiles_of(doc, tops)
+}
+
 /// How long the document has to stand still before its mains are compared.
 const SETTLE: std::time::Duration = std::time::Duration::from_millis(400);
 
 impl LocalTiles {
     /// Take a finished job; once the document has settled on a new revision,
     /// compare the mains and render the ones that changed. Old pictures stand
-    /// until new ones land; a main gone takes its picture with it.
-    fn pass(&mut self, ctx: &egui::Context, doc: &Document, rev: u64, tops: &[NodeId]) {
+    /// until new ones land; a main gone takes its picture with it. `fonts` are
+    /// the faces the window lays the document's text out in, asked only when a
+    /// render starts.
+    fn pass(
+        &mut self,
+        ctx: &egui::Context,
+        doc: &Document,
+        rev: u64,
+        tops: &[NodeId],
+        fonts: impl FnOnce() -> Vec<mastik_core::peniko::FontData>,
+    ) {
         if let Some((rx, _)) = &self.job {
             match rx.try_recv() {
                 Ok(pixels) => {
@@ -243,10 +263,11 @@ impl LocalTiles {
         let (tx, rx) = mpsc::channel();
         let doc = doc.clone();
         let asked = changed.clone();
+        let fonts = fonts();
         let spawned = std::thread::Builder::new()
             .name("mastik-local-tiles".into())
             .spawn(move || {
-                let _ = tx.send(tiles_of(&doc, &asked));
+                let _ = tx.send(tiles_in(&doc, &asked, &fonts));
             });
         if spawned.is_ok() {
             self.job = Some((rx, changed));
@@ -449,7 +470,10 @@ impl MastikApp {
         let anchor = self.rail_popup_anchor(self.kits.button);
 
         let picker = self.kits.picker.as_mut().expect("checked above");
-        picker.local.pass(ctx, &self.session.doc, rev, &tops);
+        let resolved = &self.session.resolved;
+        picker
+            .local
+            .pass(ctx, &self.session.doc, rev, &tops, || resolved.text_fonts());
         for item in &mut local {
             if let Source::Local(id) = item.source {
                 item.tile = picker.local.tiles.get(&id).cloned();
@@ -2604,6 +2628,86 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A local tile drawn on a worker lays its text out in the faces the window
+    /// does: a main labelled in a registered face draws that face's glyph, not
+    /// the worker's Inter.
+    /// flip: `tiles_in` not registering `fonts` → fails at "the face reached
+    /// the worker".
+    #[test]
+    fn a_local_tile_draws_its_text_in_the_windows_face() {
+        use mastik_core::kurbo::{RoundedRectRadii, Size};
+        let emoji = include_bytes!("../../assets/fonts/NotoEmoji.ttf");
+        assert!(
+            mastik_core::text::register_fonts_as(emoji.to_vec(), "Tile Emoji"),
+            "fixture: registered under an alias"
+        );
+        let mut ids = IdSource::new(0xBE);
+        let mut doc = Document::new(ids.mint());
+        let page = doc.first_page();
+        let (main, label) = (ids.mint(), ids.mint());
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: main,
+                parent: page,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: Size::new(40.0, 40.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some("Badge".into()),
+            },
+            Operation::CreateNode {
+                id: label,
+                parent: main,
+                index: 0,
+                kind: NodeKind::Text {
+                    content: "😀".into(),
+                    style: Box::new(mastik_core::TextStyle {
+                        font_family: "Tile Emoji".into(),
+                        font_size: 24.0,
+                        ..Default::default()
+                    }),
+                    spans: Default::default(),
+                    para_spans: Default::default(),
+                    paragraph: Default::default(),
+                    block: Default::default(),
+                    sizing: mastik_core::TextSizing::Auto,
+                    on_path: None,
+                    on_path_flip: false,
+                    on_path_offset: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+        ]))
+        .unwrap();
+        let fonts = mastik_core::Resolved::rebuild(&doc).text_fonts();
+        assert!(
+            fonts.iter().any(|f| !mastik_core::text::is_bundled(f)),
+            "fixture: the window lays it out in the face"
+        );
+        let on_worker = |fonts: Vec<mastik_core::peniko::FontData>| {
+            let doc = doc.clone();
+            std::thread::spawn(move || tiles_in(&doc, &[main], &fonts))
+                .join()
+                .unwrap()
+                .remove(&main)
+                .expect("a tile")
+                .rgba
+        };
+        assert_ne!(
+            on_worker(fonts),
+            on_worker(Vec::new()),
+            "the face reached the worker"
+        );
+    }
+
     /// ***This document*'s pictures are drawn again only for a main that
     /// changed, once the edits settle** (§15 D1034): an edit to a layer outside
     /// every main starts no render at all, and an edit inside one re-renders that
@@ -2641,7 +2745,7 @@ pub(crate) mod tests {
         .unwrap();
         let tops = [a, b];
         let mut tiles = LocalTiles::default();
-        tiles.pass(&ctx, &doc, 1, &tops);
+        tiles.pass(&ctx, &doc, 1, &tops, Vec::new);
         assert!(tiles.busy(), "the first look renders at once");
         tiles.settle(&ctx);
         let first_b = tiles.tiles[&b].id();
@@ -2657,9 +2761,9 @@ pub(crate) mod tests {
             transform: Affine::translate((5.0, 0.0)),
         }]))
         .unwrap();
-        tiles.pass(&ctx, &doc, 2, &tops);
+        tiles.pass(&ctx, &doc, 2, &tops, Vec::new);
         age(&mut tiles);
-        tiles.pass(&ctx, &doc, 2, &tops);
+        tiles.pass(&ctx, &doc, 2, &tops, Vec::new);
         assert!(!tiles.busy(), "an unrelated edit renders nothing");
 
         // An edit inside A.
@@ -2668,12 +2772,12 @@ pub(crate) mod tests {
             name: "A2".into(),
         }]))
         .unwrap();
-        tiles.pass(&ctx, &doc, 3, &tops);
+        tiles.pass(&ctx, &doc, 3, &tops, Vec::new);
         // Asked here, on an edit that does render: an unrelated one starts
         // nothing either way, so it cannot tell a wait from no wait.
         assert!(!tiles.busy(), "not before the edits settle");
         age(&mut tiles);
-        tiles.pass(&ctx, &doc, 3, &tops);
+        tiles.pass(&ctx, &doc, 3, &tops, Vec::new);
         assert!(tiles.busy(), "a changed main renders");
         tiles.settle(&ctx);
         assert_eq!(
@@ -2692,9 +2796,9 @@ pub(crate) mod tests {
                 transform: t,
             }]))
             .unwrap();
-            tiles.pass(&ctx, doc, rev, &tops);
+            tiles.pass(&ctx, doc, rev, &tops, Vec::new);
             age(tiles);
-            tiles.pass(&ctx, doc, rev, &tops);
+            tiles.pass(&ctx, doc, rev, &tops, Vec::new);
             rev
         };
         edit(&mut doc, &mut tiles, Affine::translate((300.0, 40.0)));
@@ -2711,7 +2815,7 @@ pub(crate) mod tests {
         // A family the document names arriving redraws every picture, at once.
         let before_b = tiles.tiles[&b].id();
         tiles.invalidate();
-        tiles.pass(&ctx, &doc, rev, &tops);
+        tiles.pass(&ctx, &doc, rev, &tops, Vec::new);
         assert!(tiles.busy(), "a font arriving renders, without the wait");
         tiles.settle(&ctx);
         assert_ne!(tiles.tiles[&b].id(), before_b, "B's picture too");

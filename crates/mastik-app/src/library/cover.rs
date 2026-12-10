@@ -205,7 +205,7 @@ fn spawn_renderer(ctx: &egui::Context, dir: Option<PathBuf>) -> Option<Renderer>
     Worker::spawn(
         "mastik-covers",
         ctx,
-        Faces::for_covers,
+        Faces::for_workers,
         move |faces, (entry, key, shot): &(Entry, String, Shot)| {
             #[cfg(test)]
             if POISONED.lock().is_ok_and(|p| p.as_deref() == Some(key)) {
@@ -564,12 +564,13 @@ fn rasterize(entry: &Entry, shot: &Shot, faces: &mut Faces) -> Result<Vec<u8>, N
     Ok(mastik_export::png::png(&doc, &res, &vp, page))
 }
 
-/// The faces the cover thread lays text out in. Its shaping engine holds only
+/// The faces a worker thread that draws a document read from disk lays text
+/// out in: the covers' and the kit shelves'. Its shaping engine holds only
 /// Inter, so the families a document names are registered first, from the
 /// installed fonts and the web fonts already downloaded; a family in neither
 /// draws in Inter, as it does in the window. Read once, and only when a
 /// document names a family the thread lacks.
-struct Faces {
+pub(crate) struct Faces {
     dirs: Vec<PathBuf>,
     system: bool,
     fonts: Option<crate::mcp::system_fonts::SystemFonts>,
@@ -577,7 +578,7 @@ struct Faces {
 
 impl Faces {
     /// The installed fonts and the font service's download folder.
-    fn for_covers() -> Self {
+    pub(crate) fn for_workers() -> Self {
         Self {
             dirs: vec![crate::infra::machine_dir::root_or_temp().join("fonts")],
             system: true,
@@ -585,8 +586,13 @@ impl Faces {
         }
     }
 
+    /// Read the folders again at the next need: a web font has arrived since.
+    pub(crate) fn forget(&mut self) {
+        self.fonts = None;
+    }
+
     /// Register the faces of every family `doc` names that this thread lacks.
-    fn register_for(&mut self, doc: &mastik_core::Document) {
+    pub(crate) fn register_for(&mut self, doc: &mastik_core::Document) {
         let lacking = mastik_core::families::families_in_use(doc)
             .into_iter()
             .any(|(family, _)| !mastik_core::text::is_family_available(&family));

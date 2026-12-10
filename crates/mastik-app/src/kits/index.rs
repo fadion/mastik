@@ -259,6 +259,9 @@ struct Job {
     id: String,
     path: PathBuf,
     modified: u64,
+    /// Asked again because a font it names arrived: the worker reads the font
+    /// folders again before drawing.
+    fonts_arrived: bool,
 }
 
 /// What the worker sends: a kit's published state as soon as it is read, then
@@ -299,6 +302,7 @@ impl KitShelf {
         if held.is_some_and(|s| s.modified == kit.modified && !s.stale) {
             return;
         }
+        let fonts_arrived = held.is_some_and(|s| s.stale);
         // A kit read again for a font keeps its pictures on screen until the
         // new ones land (`Done::State` keeps them while a drawing follows).
         let tiles = held
@@ -322,6 +326,7 @@ impl KitShelf {
             id: kit.id.clone(),
             path: kit.path.clone(),
             modified: kit.modified,
+            fonts_arrived,
         });
     }
 
@@ -529,7 +534,12 @@ fn spawn() -> (mpsc::Sender<Job>, mpsc::Receiver<Done>) {
     std::thread::Builder::new()
         .name("mastik-kits".into())
         .spawn(move || {
+            // This thread's shaping engine holds only Inter until told more.
+            let mut faces = crate::library::cover::Faces::for_workers();
             for job in job_rx {
+                if job.fonts_arrived {
+                    faces.forget();
+                }
                 let (load, version) = read(&job.path);
                 let published = match &load {
                     Load::Ready(Some(p)) => Some(p.clone()),
@@ -546,6 +556,7 @@ fn spawn() -> (mpsc::Sender<Job>, mpsc::Receiver<Done>) {
                     return;
                 }
                 if let Some(p) = published {
+                    faces.register_for(p.document());
                     let pixels = tiles_of(p.document(), p.tops());
                     let sent = done_tx.send(Done::Tiles {
                         id: job.id,
@@ -739,6 +750,7 @@ mod tests {
             id: id.clone(),
             path,
             modified: 7,
+            fonts_arrived: false,
         })
         .unwrap();
         let wait = std::time::Duration::from_secs(20);
