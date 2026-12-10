@@ -231,9 +231,13 @@ impl MastikApp {
     }
 
     /// Trash a document, or delete it for good if it is already in the trash.
+    ///
+    /// The purge is decided by where the file lies, not by the page: a path
+    /// outside `.trash` is only ever moved there, whatever door sent it.
     pub(crate) fn trash_or_purge(&mut self, path: &std::path::Path) {
         let root = self.library.root.clone();
-        if self.dash.nav == Nav::Trash {
+        let in_trash_dir = path.parent() == Some(&root.join(crate::library::scan::TRASH_DIR));
+        if self.in_trash() && in_trash_dir {
             // Read before the file goes: its id names the kept undo history.
             let id = crate::library::scan::read_meta(path).and_then(|(meta, _)| meta.id);
             match std::fs::remove_file(path) {
@@ -305,11 +309,15 @@ impl MastikApp {
     }
 
     /// The project in front of you, as the dashboard spells it: the nav being
-    /// viewed. `None` (unfiled) for *Recent*, *All files*, *Starred* and the trash.
+    /// viewed. `None` (unfiled) for *Recent*, *All files*, *Starred*, the trash
+    /// and a results page, which shows no project.
     ///
     /// `destination`, not `get`: the same gate as [`Self::new_file_into`], or the card
     /// and the act it fires disagree; an archived project answers *no project*.
     pub(crate) fn nav_project(&self) -> Option<project::Project> {
+        if self.dash.search_page.is_some() {
+            return None;
+        }
         match &self.dash.nav {
             Nav::Project(id) => self.library.projects.destination(id).cloned(),
             _ => None,

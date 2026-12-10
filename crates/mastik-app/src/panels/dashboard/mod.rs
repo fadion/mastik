@@ -3476,8 +3476,8 @@ mod tests {
     }
 
     /// The delete card says "for good" only in the Trash, in both body and title,
-    /// asserted on the painted galleys in both navs. flip: `let purge = nav ==
-    /// Nav::Trash` to `!=` → fails at the first assertion.
+    /// asserted on the painted galleys in both navs. flip: `let purge =
+    /// self.in_trash()` negated → fails at the first assertion.
     #[test]
     fn the_delete_card_says_for_good_only_where_it_means_it() {
         let ctx = crate::theme::test_context();
@@ -3515,6 +3515,45 @@ mod tests {
             said(&mut app, &ctx, "Delete permanently"),
             "and the title has to agree with the body"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A results page opened over the Trash lists live documents, so it is not
+    /// the trash, and a purge sent a live path moves it to the trash instead of
+    /// removing it.
+    /// flip: `trash_or_purge` purging on `in_trash()` alone → fails at "the live
+    /// file went to the trash".
+    #[test]
+    fn a_search_over_the_trash_never_purges_a_live_document() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "trash-search");
+        let mut doc = mastik_core::Document::new(app.session.ids.mint());
+        let live = store::file_document(&root, None, "Check 1", &mut doc).unwrap();
+        app.library.refresh();
+
+        app.dash.nav = Nav::Trash;
+        app.dash.search_page = Some("check".into());
+        assert!(
+            !app.in_trash(),
+            "a results page over the Trash is not the trash"
+        );
+
+        // A door that still reaches the purge with the Trash's own page up.
+        app.dash.search_page = None;
+        app.trash_or_purge(&live);
+        let trash = root.join(crate::library::scan::TRASH_DIR);
+        assert!(!live.exists(), "the live file left its place");
+        assert!(
+            std::fs::read_dir(&trash).is_ok_and(|mut d| d.next().is_some()),
+            "the live file went to the trash"
+        );
+
+        // The trashed copy is purged from the Trash page.
+        app.library.refresh();
+        let trashed = app.library.trashed()[0].path.clone();
+        app.trash_or_purge(&trashed);
+        assert!(!trashed.exists(), "a trashed file is deleted for good");
         let _ = std::fs::remove_dir_all(&root);
     }
 

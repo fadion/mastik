@@ -456,7 +456,7 @@ impl MastikApp {
             .unwrap_or_else(|| "this file".into());
         let mut decision: Option<bool> = None;
         // In the trash `Act::Trash` deletes outright, so the copy must not say "moves to Trash".
-        let purge = self.dash.nav == Nav::Trash;
+        let purge = self.in_trash();
         let modal = ui::modal_card("delete-file", ctx, |ui| {
             ui.set_width(ui::menu_inner_w(ui::CARD_W, ui::CANVAS_CARD_PAD));
             if ui::modal_title(

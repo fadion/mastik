@@ -35,9 +35,10 @@ impl MastikApp {
 
     /// Whether the list on screen is the trash — the one fact behind
     /// [`MastikApp::can_open`], [`MastikApp::file_menu_popup`]'s two-row menu and the
-    /// keymap's `F2` and `Ctrl+D`.
+    /// keymap's `F2` and `Ctrl+D`. A results page opened over the Trash lists
+    /// live documents, so it is not the trash.
     pub(super) fn in_trash(&self) -> bool {
-        self.dash.nav == Nav::Trash
+        self.dash.nav == Nav::Trash && self.dash.search_page.is_none()
     }
 
     /// Bring the card or row the keyboard just moved onto into view.

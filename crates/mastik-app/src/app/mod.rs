@@ -8264,6 +8264,12 @@ mod library_wiring_tests {
             "control: and the act files into it"
         );
 
+        // A results page over the project shows no project: card and act agree.
+        app.dash.search_page = Some("land".into());
+        assert_eq!(app.new_file_into(), None, "no card on a results page");
+        assert_eq!(app.nav_project(), None, "and `Ctrl+N` files unfiled there");
+        app.dash.search_page = None;
+
         // Set directly: `set_archived` is private.
         for p in &mut app.library.projects.projects {
             if p.id == "p-1" {
