@@ -13,7 +13,9 @@ use mastik_core::{
     item::keyed_by_position,
 };
 
-/// Build a document exercising every node kind and several fields.
+/// A document of frames, groups, basic shapes, a path and text with several
+/// fields set. Every kind's round trip is `mastik-export`'s
+/// `every_kind_survives_a_save_and_reload`, over the goldens' fixture.
 fn rich_document() -> (Document, NodeId) {
     let mut ids = IdSource::new(0xABCDEF);
     let root = ids.mint();

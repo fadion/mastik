@@ -1007,6 +1007,46 @@ fn the_fixture_holds_one_node_of_every_kind() {
     );
 }
 
+/// The fixture, every layer that can masking and blending, saves and reloads
+/// unchanged: the loader's per-kind gates (`into_node`) keep each field on every
+/// kind that takes it.
+/// flip: `into_node` dropping a Star's mask → fails at "reloads unchanged".
+#[test]
+fn every_kind_survives_a_save_and_reload() {
+    let (mut doc, _) = golden_document();
+    let ids: Vec<mastik_core::NodeId> =
+        mastik_core::build::subtree_nodes(&doc, &[doc.first_page()]);
+    let mut masked = BTreeSet::new();
+    for id in ids {
+        let Some(kind) = doc.get(id).map(|n| n.kind().clone()) else {
+            continue;
+        };
+        if kind.can_mask()
+            && doc
+                .apply(&Transaction(vec![Operation::SetMask { id, mask: true }]))
+                .is_ok()
+        {
+            masked.insert(kind_name(&kind));
+        }
+        if mastik_core::BlendMode::Multiply.allowed_on(&kind) {
+            let _ = doc.apply(&Transaction(vec![Operation::SetBlend {
+                id,
+                blend: mastik_core::BlendMode::Multiply,
+            }]));
+        }
+    }
+    assert!(
+        masked.contains("star"),
+        "the fixture: a masking star, {masked:?}"
+    );
+    let bytes = mastik_core::io::save(&doc).expect("saves");
+    let back = mastik_core::io::load(&bytes).expect("loads");
+    assert!(
+        mastik_core::io::save(&back).expect("saves again") == bytes,
+        "reloads unchanged"
+    );
+}
+
 /// The fixture paints with every `Brush` kind, on a fill or a stroke, so a
 /// change to how any of them is written moves a golden.
 /// flip: the fixture without its mesh fill → fails at the `assert_eq`.
