@@ -1839,7 +1839,9 @@ pub fn text_on_new_path(
                     on_path_flip: false,
                     on_path_offset: offset,
                 },
-                transform: Some(node.transform()),
+                // Where the path is drawn: a pinned one's stored place is stale
+                // once its parent resized, and the text carries no insets.
+                transform: Some(res.used_local(doc, path).unwrap_or(node.transform())),
                 name: None,
             },
             Operation::DeleteNode { id: path },
@@ -1853,10 +1855,11 @@ pub fn text_on_new_path(
 /// *Detach from path*.
 ///
 /// Makes [`text_on_new_path`] a two-way door. The path carries the text node's
-/// transform (the rail was stored in that space), sits above the text and has no
-/// paint: the layer that carried it was deleted.
+/// transform where it is drawn (the rail was stored in that space), sits above
+/// the text and has no paint: the layer that carried it was deleted.
 pub fn detach_text_path(
     doc: &Document,
+    res: &Resolved,
     ids: &mut IdSource,
     id: NodeId,
 ) -> Result<(Transaction, NodeId), OpError> {
@@ -1886,7 +1889,7 @@ pub fn detach_text_path(
                 corner_smoothing: 0.0,
                 mirror: crate::symmetry::PathMirror::NONE,
             },
-            transform: Some(node.transform()),
+            transform: Some(res.used_local(doc, id).unwrap_or(node.transform())),
             name: None,
         },
         Operation::Reorder {

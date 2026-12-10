@@ -5209,8 +5209,9 @@ fn detaching_a_railed_node_gives_the_curve_back_above_the_text() {
     .expect("a rail");
     f.commit(tx);
 
-    let (tx, freed) =
-        mastik_core::build::detach_text_path(&f.doc, &mut f.ids, made).expect("it detaches");
+    let res = f.resolved();
+    let (tx, freed) = mastik_core::build::detach_text_path(&f.doc, &res, &mut f.ids, made)
+        .expect("it detaches");
     f.commit(tx);
 
     let path = f.doc.get(freed).expect("the freed layer exists");
@@ -5249,14 +5250,76 @@ fn detaching_a_railed_node_gives_the_curve_back_above_the_text() {
 
     // The two refusals, which share an `OpError` and not a reason.
     let plain = f.add(f.artboard, text_node(), (0.0, 0.0));
+    let res = f.resolved();
     assert!(matches!(
-        mastik_core::build::detach_text_path(&f.doc, &mut f.ids, plain),
+        mastik_core::build::detach_text_path(&f.doc, &res, &mut f.ids, plain),
         Err(OpError::WrongKindForOp)
     ));
     assert!(matches!(
-        mastik_core::build::detach_text_path(&f.doc, &mut f.ids, under),
+        mastik_core::build::detach_text_path(&f.doc, &res, &mut f.ids, under),
         Err(OpError::WrongKindForOp)
     ));
+}
+
+/// Text set on a pinned path whose frame was resized lands where the path is
+/// drawn, not at its stale stored place.
+/// flip: `text_on_new_path` writing the path's stored transform → fails at the
+/// `approx`.
+#[test]
+fn text_on_a_pinned_path_lands_where_the_path_is_drawn() {
+    let mut f = Fixture::new();
+    let frame = f.add(f.artboard, artboard(), (0.0, 0.0));
+    f.commit(Transaction(vec![Operation::SetGeometry {
+        id: frame,
+        geometry: mastik_core::GeometryPatch::Size(Size::new(400.0, 300.0)),
+    }]));
+    let shape = f.add(frame, ellipse(40.0, 40.0), (350.0, 10.0));
+    f.commit(Transaction(vec![Operation::SetInsets {
+        id: shape,
+        insets: mastik_core::Insets {
+            right: Some(mastik_core::LengthPct::Px(10.0)),
+            top: Some(mastik_core::LengthPct::Px(10.0)),
+            ..Default::default()
+        },
+    }]));
+    f.commit(Transaction(vec![Operation::SetGeometry {
+        id: frame,
+        geometry: mastik_core::GeometryPatch::Size(Size::new(600.0, 300.0)),
+    }]));
+    let drawn = f.world_origin(shape);
+    let res = Resolved::rebuild(&f.doc);
+    let (tx, made) = mastik_core::build::text_on_new_path(
+        &f.doc,
+        &res,
+        &mut f.ids,
+        shape,
+        &mastik_core::TextParts::default(),
+        drawn,
+    )
+    .expect("a rail");
+    f.commit(tx);
+    approx(f.world_origin(made), drawn, "where the path was drawn");
+
+    // And back: the text pinned, its frame resized, the rail detached where the
+    // text is drawn.
+    f.commit(Transaction(vec![Operation::SetInsets {
+        id: made,
+        insets: mastik_core::Insets {
+            right: Some(mastik_core::LengthPct::Px(10.0)),
+            top: Some(mastik_core::LengthPct::Px(10.0)),
+            ..Default::default()
+        },
+    }]));
+    f.commit(Transaction(vec![Operation::SetGeometry {
+        id: frame,
+        geometry: mastik_core::GeometryPatch::Size(Size::new(500.0, 300.0)),
+    }]));
+    let drawn = f.world_origin(made);
+    let res = f.resolved();
+    let (tx, freed) =
+        mastik_core::build::detach_text_path(&f.doc, &res, &mut f.ids, made).unwrap();
+    f.commit(tx);
+    approx(f.world_origin(freed), drawn, "where the text was drawn");
 }
 
 /// **A boolean's operand is not a rail, and is not even offered as one.**

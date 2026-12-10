@@ -2855,7 +2855,12 @@ impl MastikApp {
         let Some(id) = self.session.selection.single() else {
             return;
         };
-        match build::detach_text_path(&self.session.doc, &mut self.session.ids, id) {
+        match build::detach_text_path(
+            &self.session.doc,
+            &self.session.resolved,
+            &mut self.session.ids,
+            id,
+        ) {
             Ok((tx, made)) => {
                 if self.commit_edit(tx) {
                     self.session.selection.set_one(made);
