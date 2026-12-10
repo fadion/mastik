@@ -298,3 +298,89 @@ fn a_group_is_not_culled_when_a_preview_grows_its_brush_ink() {
     assert!(want > 1, "fixture: the committed copies reach the view");
     assert_eq!(seen, want, "the grown copies draw");
 }
+
+/// Counts the green fills drawn inside an effect layer carrying a `Filters` row.
+#[derive(Default)]
+struct Filtered {
+    open: Vec<bool>,
+    green: usize,
+}
+
+impl ScenePainter for Filtered {
+    fn has_image(&self, _id: &mastik_core::ImageId) -> bool {
+        true
+    }
+    fn fill_path(
+        &mut self,
+        _transform: Affine,
+        _path: &BezPath,
+        brush: &Brush,
+        _framing: Option<mastik_core::Framing>,
+        _rule: ClipRule,
+    ) {
+        if matches!(brush, Brush::Solid(c) if *c == GREEN) && self.open.iter().any(|f| *f) {
+            self.green += 1;
+        }
+    }
+    fn stroke_path(&mut self, _transform: Affine, _path: &BezPath, _stroke: &StrokePaint<'_>) {}
+    fn draw_text(&mut self, _transform: Affine, _run: &TextRun<'_>) {}
+    fn push_layer(&mut self, _t: Affine, _clip: Option<&BezPath>, _rule: ClipRule, _o: f32) {
+        self.open.push(false);
+    }
+    fn push_mask_layer(&mut self) {
+        self.open.push(false);
+    }
+    fn push_effect_layer(
+        &mut self,
+        _transform: Affine,
+        _bounds: Rect,
+        effects: &[mastik_core::Keyed<mastik_core::Effect>],
+    ) {
+        let filters = effects
+            .iter()
+            .any(|e| matches!(e.kind, mastik_core::EffectKind::Filters(_)));
+        self.open.push(filters);
+    }
+    fn pop_layer(&mut self) {
+        self.open.pop();
+    }
+}
+
+/// A brushed layer's `Filters` row filters its brush's ink: it is not folded
+/// into the layer's own strokes, which the ink draws in place of.
+///
+/// flip: `paint_node_pass` folding the filters whatever the brush draws →
+/// fails at "every copy under the filter".
+#[test]
+fn a_brushed_layers_filters_filter_its_ink() {
+    use mastik_core::{Effect, EffectKind, Filters, item::keyed_by_position};
+    let (mut doc, path, leaf) = fixture();
+    doc.apply(&Transaction(vec![
+        link(path, leaf),
+        Operation::SetEffects {
+            id: path,
+            effects: keyed_by_position([Effect::new(EffectKind::Filters(Filters {
+                saturation: 0.0,
+                ..Filters::default()
+            }))]),
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let copies = res.brush_ink(path).map(|i| i.places.len()).expect("ink");
+    assert!(copies > 2, "fixture: the brush draws {copies}");
+    let vp = Viewport {
+        view: Rect::new(-50.0, -50.0, 550.0, 550.0),
+        pixel_size: (600, 600),
+    };
+    let mut f = Filtered::default();
+    scene::build(
+        &doc,
+        &res,
+        &vp,
+        &RenderOverrides::default(),
+        doc.first_page(),
+        &mut f,
+    );
+    assert_eq!(f.green, copies, "every copy under the filter");
+}

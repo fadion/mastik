@@ -1193,9 +1193,17 @@ fn paint_node_pass<P: ScenePainter>(
         },
         false => stack,
     };
+    // A live brush draws in place of the strokes, over the fills; outline mode
+    // traces the path, not the ink.
+    let (brushed, brush_ink) = match ov.outline() {
+        Some(_) => (false, None),
+        None => drawn_brush(doc, res, ov, id),
+    };
     // Filters that recolour the inks exactly leave the stack, so a layer with
-    // nothing else needs no buffer.
-    let stack = match folded_filters(&stack, &painted) {
+    // nothing else needs no buffer. A brush's ink is not among `painted`'s inks,
+    // so a brushed layer keeps its filters in the buffer.
+    let folded = folded_filters(&stack, &painted).filter(|_| brush_ink.is_none());
+    let stack = match folded {
         Some(rows) => {
             painted.paint = std::borrow::Cow::Owned(recoloured(&painted.paint, &rows));
             painted.filters = rows;
@@ -1391,12 +1399,6 @@ fn paint_node_pass<P: ScenePainter>(
     };
     reopen(painter, &mut open, &mut mask);
 
-    // A live brush draws in place of the strokes, over the fills; outline mode
-    // traces the path, not the ink.
-    let (brushed, brush_ink) = match ov.outline() {
-        Some(_) => (false, None),
-        None => drawn_brush(doc, res, ov, id),
-    };
     if brushed {
         let mut paint = painted.paint.clone().into_owned();
         paint.strokes.clear();
