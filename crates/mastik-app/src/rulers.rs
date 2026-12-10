@@ -1233,8 +1233,10 @@ impl MastikApp {
     /// innermost frame.
     pub(crate) fn frame_at_world(&self, world: Point) -> Option<NodeId> {
         // A chart holds no guides; one dropped over it lands on what holds it.
+        // A hidden frame (an overlay, a state) takes neither guides nor new
+        // layers: what lands there would draw nothing.
         self.artboards().into_iter().rev().find(|id| {
-            if crate::app::is_chart(&self.session.doc, *id) {
+            if crate::app::is_chart(&self.session.doc, *id) || !self.shown_visible(*id) {
                 return false;
             }
             let Some(t) = self.session.preview_world_transform(*id) else {
@@ -1422,6 +1424,11 @@ impl MastikApp {
                 let Some(from) = self.session.doc.guide(id).copied() else {
                     return;
                 };
+                // An Alt+click with no travel copies nothing: the copy would
+                // sit exactly over its original.
+                if from.position == d.position && from.owner == d.owner {
+                    return;
+                }
                 let guide = Guide {
                     id: GuideId(self.session.ids.mint()),
                     axis: d.axis,
@@ -1887,6 +1894,94 @@ mod tests {
         assert_eq!(at(105.0, 400.0), Some(GuideAxis::Vertical), "left bar");
         assert_eq!(at(400.0, 400.0), None, "open canvas");
         assert_eq!(at(0.0, 0.0), None, "outside the canvas entirely");
+    }
+}
+
+#[cfg(test)]
+mod guide_app_tests {
+    use super::*;
+    use mastik_core::kurbo::{RoundedRectRadii, Size, Vec2};
+    use mastik_core::{NodeKind, Operation, Transaction};
+
+    /// A headless app on a page holding a 100 × 100 frame *Home* and, over it,
+    /// a hidden frame *Menu*, with one page guide at 40. Answers the app, the
+    /// two frames and the guide.
+    fn fixture(ctx: &egui::Context) -> (MastikApp, NodeId, NodeId, GuideId) {
+        crate::theme::install(ctx);
+        let mut app = MastikApp::headless(ctx);
+        let page = app.session.page;
+        let [home, menu] = [(); 2].map(|_| app.session.ids.mint());
+        let gid = GuideId(app.session.ids.mint());
+        let frame = |id, index| Operation::CreateNode {
+            id,
+            parent: page,
+            index,
+            kind: NodeKind::Artboard {
+                size: Size::new(100.0, 100.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            // Clear of the frame a headless app starts with.
+            transform: Some(mastik_core::kurbo::Affine::translate((5000.0, 0.0))),
+            name: None,
+        };
+        let mut doc = app.session.doc.clone();
+        doc.apply(&Transaction(vec![
+            frame(home, 0),
+            frame(menu, 1),
+            Operation::SetVisible {
+                id: menu,
+                visible: false,
+            },
+            Operation::AddGuide {
+                guide: Guide {
+                    id: gid,
+                    axis: GuideAxis::Horizontal,
+                    position: 40.0,
+                    color: None,
+                    owner: page,
+                },
+            },
+        ]))
+        .expect("the fixture");
+        app.session.adopt_document(doc, None);
+        (app, home, menu, gid)
+    }
+
+    /// A hidden frame over a visible one takes neither guides nor new layers.
+    /// flip: `frame_at_world` without its visibility term → fails at "Home".
+    #[test]
+    fn a_hidden_frame_is_not_where_things_land() {
+        let ctx = crate::theme::test_context();
+        let (app, home, menu, _) = fixture(&ctx);
+        let at = Point::new(5050.0, 50.0);
+        assert_ne!(app.frame_at_world(at), Some(menu), "not the hidden Menu");
+        assert_eq!(app.frame_at_world(at), Some(home), "Home");
+    }
+
+    /// An Alt+click on a guide with no travel adds no copy over it.
+    /// flip: `finish_guide_drag` without its no-travel return → fails at "no
+    /// copy".
+    #[test]
+    fn an_alt_click_on_a_guide_copies_nothing() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _, _, gid) = fixture(&ctx);
+        let page = app.session.page;
+        let depth = app.session.history.undo_depth();
+        app.doc_now.drag = Drag::Guide(GuideDrag {
+            id: Some(gid),
+            axis: GuideAxis::Horizontal,
+            owner: page,
+            position: 40.0,
+            grab: Vec2::ZERO,
+            discarding: false,
+            left_ruler: false,
+            copying: true,
+            rulers_shown: true,
+        });
+        app.finish_guide_drag();
+        assert_eq!(app.session.doc.guides().len(), 1, "no copy");
+        assert_eq!(app.session.history.undo_depth(), depth, "no step");
     }
 }
 
