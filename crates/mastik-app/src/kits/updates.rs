@@ -987,7 +987,8 @@ impl MastikApp {
 /// document's content, `LOCAL_GAP` out and apart (D1011 (3)) — each main's own
 /// box, top-left, at its place in the column.
 ///
-/// **Measured on the document `tx` leaves**, laid out: until the transaction
+/// **Measured on the document `tx` leaves**, settled by the commit's passes and
+/// laid out: until the transaction
 /// lands the mains are in the vault, which nothing resolves, and a group's box
 /// is its children's — placed by its origin at height 0, a tall group would
 /// overlap the next.
@@ -1000,8 +1001,14 @@ pub(crate) fn stack_local(
     if mains.is_empty() {
         return Vec::new();
     }
+    // Settled as the commit settles it: the bare update leaves an instance's
+    // copy of a layer it deletes linking to nothing, which `apply` refuses.
+    // The ids the passes mint are a throwaway actor's.
+    let mut settled = tx.clone();
+    let mut ids = mastik_core::IdSource::new(0x5354_4143_4B00);
+    mastik_core::propagate::owed(doc, &mut settled, &mut ids);
     let mut scratch = doc.clone();
-    if scratch.apply(tx).is_err() {
+    if scratch.apply(&settled).is_err() {
         return Vec::new();
     }
     let res = mastik_core::Resolved::rebuild(&scratch);
@@ -2028,6 +2035,83 @@ pub(crate) mod tests {
             b2.y0 >= b1.y1 + super::LOCAL_GAP - 1e-9,
             "no overlap: {b1:?} {b2:?}"
         );
+    }
+
+    /// **A main made local is placed when the same update deletes a layer an
+    /// instance here copies**: the bare update leaves that copy linking to
+    /// nothing, which `Document::apply` refuses, so the stack is measured on the
+    /// transaction the commit's passes make of it.
+    ///
+    /// Flip, run: `stack_local` applying the bare `tx` fails *"Badge placed"*,
+    /// no `SetTransform` made.
+    #[test]
+    fn a_main_made_local_is_placed_beside_a_deleted_layer() {
+        const KIT: &str = "5eed0000000000000000000000000001";
+        let mut kids = IdSource::new(0xAC);
+        let kr = kids.mint();
+        let mut k = Document::new(kr);
+        let [card, stripe, badge] = [(); 3].map(|_| kids.mint());
+        let frame = |id, parent, index, name: &str| Operation::CreateNode {
+            id,
+            parent,
+            index,
+            kind: NodeKind::Artboard {
+                size: Size::new(40.0, 20.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: Some(name.into()),
+        };
+        k.apply(&Transaction(vec![
+            frame(card, kr, 0, "Card"),
+            frame(stripe, card, 0, "Stripe"),
+            frame(badge, kr, 1, "Badge"),
+            Operation::SetComponent {
+                id: card,
+                component: true,
+            },
+            Operation::SetComponent {
+                id: badge,
+                component: true,
+            },
+        ]))
+        .unwrap();
+        let mut meta = k.meta().clone();
+        meta.id = Some(KIT.into());
+        meta.kit = Some(KitMark::default());
+        k.set_meta(meta);
+        mastik_core::kit::publish(&mut k, None, 1).unwrap();
+
+        let mut ids = IdSource::new(0xDA);
+        let mut doc = Document::new(ids.mint());
+        let page = doc.first_page();
+        for main in [card, badge] {
+            let (tx, _) = mastik_core::kit::insert(
+                &doc,
+                &mut ids,
+                KIT,
+                1,
+                k.published().unwrap(),
+                main,
+                page,
+            )
+            .unwrap();
+            doc.apply(&tx).unwrap();
+        }
+        k.apply(&Transaction(vec![
+            Operation::DeleteNode { id: stripe },
+            Operation::DeleteNode { id: badge },
+        ]))
+        .unwrap();
+        mastik_core::kit::publish(&mut k, None, 2).unwrap();
+        let u =
+            mastik_core::kit::update_all(&doc, &mut ids, page, &[(KIT, 2, k.published().unwrap())])
+                .unwrap();
+        assert_eq!(u.made_local.len(), 1, "the fixture: Badge made local");
+        let content = mastik_core::kurbo::Rect::new(0.0, 0.0, 100.0, 100.0);
+        let ops = super::stack_local(&doc, &u.tx, &u.made_local, Some(content));
+        assert_eq!(ops.len(), 1, "Badge placed");
     }
 
     /// **Hugging frames stack by the boxes layout gives them**: two flex frames
