@@ -1056,3 +1056,114 @@ fn a_turned_stars_shadow_turns_with_it() {
         out.approximated
     );
 }
+
+/// A frame's border is its last layer, over its children and outside a nested
+/// frame's clip; a mask inside a nested clipping frame keeps the frame's clip
+/// over the layers above it, in a group the clip rect masks whole.
+/// flip: `frame_paint` writing the borders on the clip rect → fails at "the
+/// board's border last"; the nested frame's children left unwrapped → fails at
+/// "the content group".
+#[test]
+fn a_frames_border_is_over_its_children_and_a_mask_keeps_its_clip() {
+    use mastik_core::kurbo::{Affine, Size};
+    use mastik_core::{Operation, Stroke, Transaction, item::keyed_by_position};
+    let mut f = fixture();
+    let (screen, row) = (named(&f.doc, "Screen"), named(&f.doc, "Row"));
+    let mut ids = IdSource::new(0xB0D);
+    let (cut, above) = (ids.mint(), ids.mint());
+    let at = f.doc.get(row).unwrap().children().len();
+    let border = || {
+        keyed_by_position([Stroke {
+            width: 2.0,
+            ..Stroke::default()
+        }])
+    };
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetStrokes {
+                id: screen,
+                strokes: border(),
+            },
+            Operation::SetStrokes {
+                id: row,
+                strokes: border(),
+            },
+            Operation::SetClip {
+                id: row,
+                clip: true,
+            },
+            Operation::CreateNode {
+                id: cut,
+                parent: row,
+                index: at,
+                kind: NodeKind::Ellipse {
+                    size: Size::new(20.0, 20.0),
+                    arc: Default::default(),
+                },
+                transform: Some(Affine::translate((-5.0, -5.0))),
+                name: Some("Cut".into()),
+            },
+            Operation::SetMask {
+                id: cut,
+                mask: true,
+            },
+            Operation::CreateNode {
+                id: above,
+                parent: row,
+                index: at + 1,
+                kind: NodeKind::Rect {
+                    size: Size::new(20.0, 20.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((-5.0, -5.0))),
+                name: Some("Above".into()),
+            },
+        ]))
+        .unwrap();
+    f.res = mastik_core::Resolved::rebuild(&f.doc);
+    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let all = layers(&unzip(&out.bytes));
+    let board = &all
+        .iter()
+        .find(|(_, l)| s(l, "name") == "Screen" && s(l, "_class") == "artboard")
+        .expect("the screen")
+        .1;
+    let last = board["layers"].as_array().unwrap().last().unwrap();
+    assert_eq!(s(last, "name"), "Border", "the board's border last: {last}");
+    assert_eq!(last["style"]["fills"], serde_json::json!([]));
+    assert!(!last["style"]["borders"].as_array().unwrap().is_empty());
+    assert!(
+        out.approximated
+            .iter()
+            .any(|s| s == "Board borders, cut at the board's edge"),
+        "{:?}",
+        out.approximated
+    );
+    let group = &all
+        .iter()
+        .find(|(_, l)| s(l, "name") == "Row" && s(l, "_class") == "group")
+        .expect("the row")
+        .1;
+    let kids = group["layers"].as_array().unwrap();
+    assert_eq!(
+        kids.iter().map(|k| s(k, "name")).collect::<Vec<_>>(),
+        ["Clip", "Border"],
+        "the border past the clip"
+    );
+    let clipped = kids[0]["layers"].as_array().unwrap();
+    assert_eq!(clipped[0]["hasClippingMask"], Value::Bool(true));
+    assert_eq!(clipped[0]["style"]["borders"], serde_json::json!([]));
+    assert_eq!(s(&clipped[1], "name"), "Content", "the content group");
+
+    let mut ids = IdSource::new(0x9E);
+    let back = mastik_core::sketch_in::read(&mut Zip::of(out.bytes), &mut ids, &mut Pictures)
+        .expect("read back");
+    let doc = back.doc;
+    let content = named(&doc, "Content");
+    assert!(doc.governing_mask(content).is_some(), "the row's clip");
+    assert_eq!(
+        doc.governing_mask(named(&doc, "Above")),
+        Some(named(&doc, "Cut"))
+    );
+}

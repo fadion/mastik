@@ -311,13 +311,15 @@ impl Writer<'_> {
             m["allowsOverrides"] = json!(true);
             m["overrideProperties"] = json!([]);
             let mut layers = Vec::new();
+            let mut over = None;
             if let NodeKind::Artboard { .. } = self.res.used_kind_of(node) {
-                layers = self.board_paint(&mut m, main, node, inner, size);
+                (layers, over) = self.board_paint(&mut m, main, node, inner, size);
                 if !node.clip() {
                     self.approximate("Frames that do not clip, clipped as artboards");
                 }
             }
             layers.extend(self.children(main, inner, Container::Inner));
+            layers.extend(over);
             m["layers"] = Value::Array(layers);
             if node.set().is_some() || !node.variant().is_empty() {
                 self.approximate("Variants, as separate symbols");
@@ -399,11 +401,12 @@ impl Writer<'_> {
                     let mut a = base(&lid, node.name(), "artboard", p.frame);
                     board(&mut a);
                     let inner = Affine::translate(-p.frame.origin().to_vec2()) * space;
-                    let mut layers = self.board_paint(&mut a, id, node, inner, *size);
+                    let (mut layers, over) = self.board_paint(&mut a, id, node, inner, *size);
                     if !node.clip() {
                         self.approximate("Frames that do not clip, clipped as artboards");
                     }
                     layers.extend(self.children(id, inner, Container::Inner));
+                    layers.extend(over);
                     a["layers"] = Value::Array(layers);
                     a
                 } else {
@@ -416,9 +419,27 @@ impl Writer<'_> {
                     let inner = Affine::translate(-extent.origin().to_vec2()) * space;
                     let mut g = base(&lid, node.name(), "group", extent);
                     group(&mut g);
-                    let (bg, _) = self.frame_paint(id, node, inner, *size, node.clip());
-                    let mut layers = bg;
-                    layers.extend(self.children(id, inner, Container::Inner));
+                    let clip = node.clip();
+                    let (mut layers, over) = self.frame_paint(id, node, inner, *size, clip);
+                    let children = self.children(id, inner, Container::Inner);
+                    // The clip rect masks the run above it up to the next mask: a
+                    // mask among the children would end that run, so they go in
+                    // a group of their own, which the clip rect masks whole.
+                    let masks = clip && children.iter().any(|c| c["hasClippingMask"] == true);
+                    let whole = Rect::from_origin_size(Point::ZERO, extent.size());
+                    match masks {
+                        true => layers.push(wrapped(id, "Content", whole, children)),
+                        false => layers.extend(children),
+                    }
+                    // The border is drawn over the children and outside the clip:
+                    // past the mask run, which only a group's end closes.
+                    match (over, clip) {
+                        (Some(over), true) => {
+                            layers = vec![wrapped(id, "Clip", whole, layers), over];
+                        }
+                        (Some(over), false) => layers.push(over),
+                        (None, _) => {}
+                    }
                     g["layers"] = Value::Array(layers);
                     // The paint layer carries the paint; the group the rest.
                     g["style"] = self.effects_style(id, node, &lid, Some(world));
@@ -674,8 +695,10 @@ impl Writer<'_> {
         Some(world.transform_rect_bbox(local))
     }
 
-    /// A frame's paint as a layer of its own — the rect that, below a page's
-    /// top, also clips the frame when `clip` — and whether it paints anything.
+    /// A frame's paint as layers of its own: its fills on a rect under its
+    /// children, which below a page's top also clips the frame when `clip`, and
+    /// its borders on a rect over them, as the canvas strokes a frame over its
+    /// children. Either is absent when it would draw nothing.
     fn frame_paint(
         &mut self,
         id: NodeId,
@@ -683,25 +706,64 @@ impl Writer<'_> {
         inner: Affine,
         size: Size,
         clip: bool,
-    ) -> (Vec<Value>, bool) {
+    ) -> (Vec<Value>, Option<Value>) {
+        let paint = mastik_core::paint_box::node_paint(self.doc, self.res, id);
+        let fills = paint
+            .as_ref()
+            .is_some_and(|p| p.fills.iter().any(|f| f.visible));
+        let borders = paint
+            .as_ref()
+            .is_some_and(|p| p.strokes.iter().any(|s| s.visible));
+        let under = (fills || clip)
+            .then(|| self.frame_rect(id, node, inner, size, "paint", node.name()))
+            .flatten()
+            .map(|mut r| {
+                r["style"]["borders"] = json!([]);
+                r["style"]
+                    .as_object_mut()
+                    .map(|s| s.remove("borderOptions"));
+                // An outline mask that also paints: Sketch draws its fill under
+                // what it clips, which is the frame's own fill under its content.
+                if clip {
+                    r["hasClippingMask"] = json!(true);
+                    r["clippingMaskMode"] = json!(0);
+                }
+                r
+            });
+        let over = borders
+            .then(|| self.frame_rect(id, node, inner, size, "border", "Border"))
+            .flatten()
+            .map(|mut r| {
+                r["style"]["fills"] = json!([]);
+                r
+            });
+        (under.into_iter().collect(), over)
+    }
+
+    /// A rect over frame `id`'s box carrying its fills and borders, for
+    /// [`Self::frame_paint`] to keep one or the other of; `None` for a node
+    /// that is no frame.
+    fn frame_rect(
+        &mut self,
+        id: NodeId,
+        node: &Node,
+        inner: Affine,
+        size: Size,
+        role: &str,
+        name: &str,
+    ) -> Option<Value> {
         let NodeKind::Artboard {
             corner_radii,
             corner_smoothing,
             ..
         } = self.res.used_kind_of(node)
         else {
-            return (Vec::new(), false);
+            return None;
         };
-        let paints = mastik_core::paint_box::node_paint(self.doc, self.res, id).is_some_and(|p| {
-            p.fills.iter().any(|f| f.visible) || p.strokes.iter().any(|s| s.visible)
-        });
-        if !paints && !clip {
-            return (Vec::new(), false);
-        }
         let world = inner * self.res.world_transform(id).unwrap_or(Affine::IDENTITY);
         let p = place(world, size);
-        let lid = uuid(&["paint", &id.to_wire()]);
-        let mut r = base(&lid, node.name(), "rectangle", p.frame);
+        let lid = uuid(&[role, &id.to_wire()]);
+        let mut r = base(&lid, name, "rectangle", p.frame);
         p.write(&mut r);
         let k = p.scale.x.min(p.scale.y);
         r["points"] = json!([
@@ -719,17 +781,13 @@ impl Writer<'_> {
         }
         let st = self.paint_style(id, node, &lid, (&Paint::Box(size), world), &r);
         r["style"] = st;
-        // An outline mask that also paints: Sketch draws its fill under what it
-        // clips, which is the frame's own fill under its content.
-        if clip {
-            r["hasClippingMask"] = json!(true);
-            r["clippingMaskMode"] = json!(0);
-        }
-        (vec![r], paints)
+        Some(r)
     }
 
     /// A frame's paint where an artboard or a master holds it: one solid fill as
-    /// the board's background colour, anything more as a layer at its bottom.
+    /// the board's background colour, anything more as a layer at its bottom,
+    /// and its borders as a layer for its top. The board clips what it holds,
+    /// so a border's half outside the board is cut, reported.
     fn board_paint(
         &mut self,
         board: &mut Value,
@@ -737,16 +795,25 @@ impl Writer<'_> {
         node: &Node,
         inner: Affine,
         size: Size,
-    ) -> Vec<Value> {
+    ) -> (Vec<Value>, Option<Value>) {
         if let Some(c) = self.solid_background(id, node) {
             board["hasBackgroundColor"] = json!(true);
             board["backgroundColor"] = color(c, None);
             if s(board, "_class") == "symbolMaster" {
                 board["includeBackgroundColorInInstance"] = json!(true);
             }
-            return Vec::new();
+            return (Vec::new(), None);
         }
-        self.frame_paint(id, node, inner, size, false).0
+        let (under, over) = self.frame_paint(id, node, inner, size, false);
+        let outside = mastik_core::paint_box::node_paint(self.doc, self.res, id).is_some_and(|p| {
+            p.strokes
+                .iter()
+                .any(|s| s.visible && s.align != StrokeAlign::Inside)
+        });
+        if outside {
+            self.approximate("Board borders, cut at the board's edge");
+        }
+        (under, over)
     }
 
     /// A frame's one visible solid fill, when that is its whole paint.
@@ -1620,6 +1687,17 @@ fn board(l: &mut Value) {
 
 fn group(l: &mut Value) {
     l["hasClickThrough"] = json!(false);
+}
+
+/// `layers` in a plain group over `frame` of their container, for frame `id`'s
+/// `role`: a group's end closes a mask's run in Sketch as in Mastik.
+fn wrapped(id: NodeId, role: &str, frame: Rect, layers: Vec<Value>) -> Value {
+    let lid = uuid(&[role, &id.to_wire()]);
+    let mut g = base(&lid, role, "group", frame);
+    group(&mut g);
+    g["style"] = style(&format!("{lid}/style"), Vec::new(), Vec::new());
+    g["layers"] = Value::Array(layers);
+    g
 }
 
 /// A shape layer's own fields; `smooth` asks for Sketch's smooth corners.
