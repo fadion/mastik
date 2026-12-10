@@ -276,8 +276,8 @@ pub(crate) struct Plan {
 }
 
 impl Plan {
-    /// Point `n`'s bindings, its frame's mode and its styles at the consumer's
-    /// copies. An id the plan does not know is left as it is — a variable the
+    /// Point `n`'s bindings, its frame's modes, its width queries' modes and its
+    /// styles at the consumer's copies. An id the plan does not know is left as it is — a variable the
     /// target already held by the paste rule, or one of the node's own document.
     pub(crate) fn apply(&self, n: &mut Node) {
         let v = |x: &mut VarId| {
@@ -328,6 +328,13 @@ impl Plan {
             }
         }
         n.modes.sort();
+        // A width query picks among the same modes, each keeping its width.
+        for q in n.queries.iter_mut() {
+            *q = q
+                .iter()
+                .map(|(m, w)| (self.modes.get(m).copied().unwrap_or(*m), *w))
+                .collect();
+        }
         let refs = n.styles;
         for (slot, s) in refs.iter() {
             if let Some(to) = self.styles.get(&s) {
@@ -610,7 +617,8 @@ fn map_modes(
     }
     for n in nodes {
         let set = crate::prototype::modes_set(&n.reactions);
-        for &m in n.modes.iter().chain(&set) {
+        let queried = n.queries.iter().flat_map(|q| q.keys());
+        for &m in n.modes.iter().chain(&set).chain(queried) {
             if let Some(k) = src.kit_of_mode(m)
                 && !kits.contains(&k)
             {

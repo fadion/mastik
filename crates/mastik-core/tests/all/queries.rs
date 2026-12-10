@@ -888,3 +888,55 @@ fn a_kit_query_beats_the_mapping_from_a_document_query() {
         "a pin on the instance beats its kit query, through the mapping"
     );
 }
+
+/// A kit main picking its own collection's mode by width keeps picking once
+/// vendored: its query's keys are the consumer's copies of the kit's modes,
+/// and an instance wider than the breakpoint reads the wide value.
+/// Flip: `Plan::apply` leaving `queries` alone → fails at "the consumer's
+/// modes".
+#[test]
+fn a_vendored_mains_width_query_names_the_consumers_modes() {
+    use mastik_core::kit;
+    use mastik_core::meta::{DocumentMeta, KitMark};
+    const KIT: &str = "0123456789abcdef0123456789abcdef";
+    let mut f = fixture();
+    f.by_width();
+    f.doc.set_meta(DocumentMeta {
+        id: Some(KIT.into()),
+        name: Some("Atlas".into()),
+        kit: Some(KitMark {
+            version: 1,
+            ..KitMark::default()
+        }),
+        ..DocumentMeta::default()
+    });
+    let published = kit::freeze(&f.doc).expect("the kit has a main");
+
+    let mut ids = IdSource::new(0xDA);
+    let mut d = Document::new(ids.mint());
+    let page = d.first_page();
+    let (tx, inst) = kit::insert(&d, &mut ids, KIT, 1, &published, f.card, page).unwrap();
+    d.apply(&tx).expect("the insert");
+    let main = d.get(inst).unwrap().link().unwrap();
+    let q = d.get(main).unwrap().queries()[0].clone();
+    assert!(
+        q.keys().all(|m| d.variables().kit_mode_of(*m).is_some()),
+        "the consumer's modes: {q:?}"
+    );
+    let mut tx = Transaction(vec![Operation::SetGeometry {
+        id: inst,
+        geometry: GeometryPatch::Size(Size::new(700.0, 200.0)),
+    }]);
+    mastik_core::propagate::owed(&d, &mut tx, &mut ids);
+    d.apply(&tx).expect("widened");
+    let child = d.get(inst).unwrap().children()[0];
+    let picked: Vec<String> = d
+        .modes_at(child)
+        .iter()
+        .filter_map(|m| d.variables().kit_mode_of(*m).map(|(_, k)| k.name.clone()))
+        .collect();
+    assert!(
+        picked.iter().any(|n| n == "Wide"),
+        "the wide mode: {picked:?}"
+    );
+}
