@@ -580,6 +580,7 @@ pub fn ellipse_path(size: Size, arc: crate::node::EllipseArc) -> BezPath {
 /// corner rounds as far as it can rather than turning the outline inside out.
 pub fn rect_path(size: Size, radii: RoundedRectRadii, smoothing: f64) -> BezPath {
     let rect = Rect::new(0.0, 0.0, size.width, size.height);
+    let radii = floored(radii);
     if is_square_cornered(&radii) {
         rect.to_path(TOLERANCE)
     } else if smoothing > 0.0 {
@@ -587,6 +588,17 @@ pub fn rect_path(size: Size, radii: RoundedRectRadii, smoothing: f64) -> BezPath
     } else {
         RoundedRect::from_rect(rect, radii).to_path(round_tolerance(size.width.max(size.height)))
     }
+}
+
+/// `radii` with a negative corner read as none, as every reader of a corner
+/// floors it: kurbo's `RoundedRect` would draw its magnitude.
+fn floored(radii: RoundedRectRadii) -> RoundedRectRadii {
+    RoundedRectRadii::new(
+        radii.top_left.max(0.0),
+        radii.top_right.max(0.0),
+        radii.bottom_right.max(0.0),
+        radii.bottom_left.max(0.0),
+    )
 }
 
 /// The node's outline in its own local space. `None` for the pure containers, for
@@ -1324,6 +1336,7 @@ pub fn side_path(kind: &NodeKind, side: Side) -> Option<BezPath> {
         _ => return None,
     };
     let rect = Rect::new(0.0, 0.0, size.width, size.height);
+    let corner_radii = floored(corner_radii);
     let radii = if is_square_cornered(&corner_radii) {
         RoundedRectRadii::from_single_radius(0.0)
     } else {
@@ -3619,5 +3632,27 @@ mod tests {
         // is ~150 000 cubics, and 10⁵⁰ is hundreds of millions.
         let whole = ellipse_path(Size::new(1e30, 2e30), crate::node::EllipseArc::default());
         assert!(whole.elements().len() < 100, "{}", whole.elements().len());
+    }
+
+    /// A negative corner draws square, smoothed or not, and so does its side's
+    /// arc: every reader floors it.
+    /// flip: `rect_path` without `floored` → fails at "circular".
+    #[test]
+    fn a_negative_corner_draws_square() {
+        let size = Size::new(100.0, 100.0);
+        let neg = RoundedRectRadii::new(-10.0, 20.0, 20.0, 20.0);
+        let zero = RoundedRectRadii::new(0.0, 20.0, 20.0, 20.0);
+        assert_eq!(rect_path(size, neg, 0.0), rect_path(size, zero, 0.0), "circular");
+        assert_eq!(rect_path(size, neg, 0.5), rect_path(size, zero, 0.5), "smoothed");
+        let kind = |corner_radii| NodeKind::Rect {
+            size,
+            corner_radii,
+            corner_smoothing: 0.0,
+        };
+        assert_eq!(
+            side_path(&kind(neg), Side::Top),
+            side_path(&kind(zero), Side::Top),
+            "its side"
+        );
     }
 }
