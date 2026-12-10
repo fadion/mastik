@@ -4707,3 +4707,57 @@ fn creates_after_a_rebuild_patch_a_bulk_loaded_index() {
     }
     assert_resolved_matches_rebuild(&doc, &res, 0);
 }
+
+/// Two dirty layers in different branches: the group they share is recomputed
+/// after both, so its box covers both moves.
+/// flip: `update` recomputing each chain as it climbs, stopping at an
+/// ancestor seen → fails at "the shared group's box".
+#[test]
+fn a_shared_ancestor_is_recomputed_after_every_dirty_branch() {
+    let mut ids = IdSource::new(0x5A);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let (ab, p, g1, g2, a, b) = (
+        ids.mint(),
+        ids.mint(),
+        ids.mint(),
+        ids.mint(),
+        ids.mint(),
+        ids.mint(),
+    );
+    create(&mut doc, ab, root, 0, artboard(), Affine::IDENTITY);
+    create(&mut doc, p, ab, 0, NodeKind::Group, Affine::IDENTITY);
+    create(&mut doc, g1, p, 0, NodeKind::Group, Affine::IDENTITY);
+    create(&mut doc, g2, p, 1, NodeKind::Group, Affine::IDENTITY);
+    create(&mut doc, a, g1, 0, rect(10.0, 10.0), Affine::IDENTITY);
+    create(
+        &mut doc,
+        b,
+        g2,
+        0,
+        rect(10.0, 10.0),
+        Affine::translate((50.0, 0.0)),
+    );
+    let mut live = Resolved::rebuild(&doc);
+    for (x_a, x_b) in [(0.0, 300.0), (400.0, 50.0)] {
+        let outcome = doc
+            .apply(&Transaction(vec![
+                Operation::SetTransform {
+                    id: a,
+                    transform: Affine::translate((x_a, 0.0)),
+                },
+                Operation::SetTransform {
+                    id: b,
+                    transform: Affine::translate((x_b, 0.0)),
+                },
+            ]))
+            .unwrap();
+        live.update(&doc, &outcome.dirty);
+        let rebuilt = Resolved::rebuild(&doc);
+        assert_eq!(
+            live.world_bounds(p),
+            rebuilt.world_bounds(p),
+            "the shared group's box"
+        );
+    }
+}

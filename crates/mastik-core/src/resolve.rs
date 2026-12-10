@@ -1031,18 +1031,26 @@ impl Resolved {
         }
 
         // Propagate bound changes up to the root from each dirty node's parent
-        // (ancestors above the affected subtrees are not in `affected`).
+        // (ancestors above the affected subtrees are not in `affected`). Every
+        // chain is gathered first and recomputed deepest first: an ancestor two
+        // dirty branches share must be recomputed after both, not when the first
+        // chain reaches it, or it keeps the other branch's stale box or outline.
         let mut seen: FxHashSet<NodeId> = FxHashSet::default();
+        let mut ups: Vec<(usize, NodeId)> = Vec::new();
         for id in &existing {
             for c in doc.ancestors(*id) {
                 if !seen.insert(c) {
-                    break; // this chain already recomputed
+                    break; // the rest of this chain is gathered already
                 }
-                // A boolean ancestor is re-evaluated, not just re-measured: moving
-                // an operand changes its shape, where a group only re-unions boxes.
-                self.reevaluate_boolean(doc, c);
-                self.recompute_bounds(doc, c);
+                ups.push((doc.ancestors(c).count(), c));
             }
+        }
+        ups.sort_by_key(|&(depth, _)| std::cmp::Reverse(depth));
+        for &(_, c) in &ups {
+            // A boolean ancestor is re-evaluated, not just re-measured: moving
+            // an operand changes its shape, where a group only re-unions boxes.
+            self.reevaluate_boolean(doc, c);
+            self.recompute_bounds(doc, c);
         }
 
         // Every node whose world bounds this pass could have moved: the dirty ones
