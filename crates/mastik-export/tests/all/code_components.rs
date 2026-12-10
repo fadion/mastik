@@ -930,6 +930,49 @@ fn a_swap_property_is_a_component_prop() {
     );
 }
 
+/// A layer of a component with a slot keeps off the root class of every
+/// component another file may pass to the slot: Vue renders the passed root in
+/// the slot's file's scope, so a shared class would style it.
+/// flip: `vue_of_with` taking only the file's own uses → fails at "the rect
+/// renamed".
+#[test]
+fn a_slots_file_keeps_off_the_roots_passed_to_it() {
+    let (mut doc, inst) = swap_card();
+    let card = mastik_core::component::main_of(&doc, inst).unwrap();
+    let mut ids = IdSource::new(0x5B);
+    let rect = ids.mint();
+    let at = doc.get(card).unwrap().children().len();
+    let mut tx = Transaction(vec![
+        create(
+            rect,
+            (card, at),
+            NodeKind::Rect {
+                size: Size::new(10.0, 10.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            (60.0, 10.0),
+            "Heart",
+        ),
+        paint(rect, BLUE),
+    ]);
+    mastik_core::propagate::owed(&doc, &mut tx, &mut ids);
+    doc.apply(&tx).unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = vue_of(&doc, &res, &[inst]);
+    let card = file(&out, "components/Card.vue");
+    assert!(card.contains("class=\"heart-"), "the rect renamed: {card}");
+    assert!(
+        !card.contains("class=\"heart\""),
+        "kept off the passed root: {card}"
+    );
+    let app = file(&out, "App.vue");
+    assert!(
+        app.contains(":icon=\"Heart\""),
+        "the use passes Heart: {app}"
+    );
+}
+
 /// A *Button* main with a *Label* text property, a *Card* main showing the
 /// Button slot inside it, which labels it *OK*, and two instances of Card: one
 /// labelling its Button *Buy*, one leaving it.
