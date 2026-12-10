@@ -178,17 +178,50 @@ fn binds_in(n: &crate::Node, vars: &[VarId], f: Field) -> bool {
     bound_in(n, f).any(|v| vars.contains(&v))
 }
 
-/// The fields of a style's value a variable in it binds.
-fn style_fields(value: &crate::style::StyleValue) -> &'static [Field] {
+/// Each variable a style's value binds, with the family of the place it binds:
+/// a stroke's brush is a stroke and its width a width, a layout's gap is
+/// spacing and its direction a direction. Asked per place, as a node's
+/// bindings are, so a scope that drops one family detaches only what is bound
+/// in it.
+fn style_bindings(value: &crate::style::StyleValue) -> Vec<(Field, VarId)> {
     use crate::style::StyleValue as V;
     match value {
-        V::Fills(_) => &[Field::Fill],
-        V::Strokes(_) => &[Field::Stroke, Field::StrokeWidth],
-        V::Effects(_) => &[Field::Effect],
-        V::Text(_) => &[],
-        V::Layout(_) => &[Field::Spacing, Field::FlexDirection, Field::FlexWrap],
-        // A chart's colours are fills, as on a chart.
-        V::Chart(_) => &[Field::Fill],
+        V::Fills(v) => v
+            .iter()
+            .filter_map(|f| f.brush.var())
+            .map(|v| (Field::Fill, v))
+            .collect(),
+        V::Strokes(v) => v
+            .iter()
+            .flat_map(|s| {
+                let brush = s.brush.var().map(|v| (Field::Stroke, v));
+                brush
+                    .into_iter()
+                    .chain(s.width_var.map(|v| (Field::StrokeWidth, v)))
+            })
+            .collect(),
+        V::Effects(_) | V::Chart(_) => {
+            // A chart's colours are fills, as on a chart.
+            let family = match value {
+                V::Effects(_) => Field::Effect,
+                _ => Field::Fill,
+            };
+            value.vars().into_iter().map(|v| (family, v)).collect()
+        }
+        V::Text(_) => Vec::new(),
+        V::Layout(l) => {
+            let flow = match &l.display {
+                crate::container::Display::Flex(f) => f.flow_vars(),
+                _ => [None, None],
+            };
+            l.spacing_vars
+                .iter()
+                .flatten()
+                .map(|v| (Field::Spacing, *v))
+                .chain(flow[0].map(|v| (Field::FlexDirection, v)))
+                .chain(flow[1].map(|v| (Field::FlexWrap, v)))
+                .collect()
+        }
     }
 }
 
@@ -219,13 +252,12 @@ fn detach_ops(doc: &crate::Document, gone: &dyn Fn(VarId, Field) -> bool) -> Vec
     // In a document with no modes of its own too: a kit's variable resolves in
     // its kit's default there (§15 D1064), and the style must not dangle.
     for s in doc.styles().iter() {
-        let fields = style_fields(&s.value);
-        let vars: Vec<VarId> = s
-            .value
-            .vars()
+        let mut vars: Vec<VarId> = style_bindings(&s.value)
             .into_iter()
-            .filter(|v| fields.iter().any(|f| gone(*v, *f)))
+            .filter(|&(f, v)| gone(v, f))
+            .map(|(_, v)| v)
             .collect();
+        vars.dedup();
         if !vars.is_empty() {
             ops.push(O::SetStyleValue {
                 id: s.id,

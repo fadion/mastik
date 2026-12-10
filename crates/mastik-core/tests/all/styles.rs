@@ -617,6 +617,65 @@ fn deleting_a_variable_inside_a_style_detaches_the_style() {
     assert_eq!(list[0].brush, BrushSource::from(Brush::Solid(GREEN)));
 }
 
+/// Narrowing a colour variable to *Stroke* keeps a stroke style that binds it
+/// as a stroke's paint: the style is asked per place, not across every family
+/// its slot holds (a stroke style holds widths too).
+/// flip: `detach_ops` asking every family of the style's slot → fails at
+/// "still bound".
+#[test]
+fn narrowing_a_scope_keeps_a_style_bound_where_it_stays_in_scope() {
+    use mastik_core::variable::{Field, Scope};
+    let mut f = fixture();
+    let (m, v, s) = (f.ids.mint_mode(), f.ids.mint_var(), f.ids.mint_style());
+    let stroke = mastik_core::Stroke {
+        brush: BrushSource::Bound { var: v, alpha: 1.0 },
+        ..Default::default()
+    };
+    commit(
+        &mut f,
+        vec![
+            Operation::AddMode {
+                collection: mastik_core::variable::CollectionId::FIRST,
+                mode: Mode {
+                    id: m,
+                    name: "Default".into(),
+                },
+                index: 0,
+                cells: vec![],
+            },
+            Operation::AddVariable {
+                var: Variable {
+                    id: v,
+                    name: "border".into(),
+                    kind: VarKind::Color,
+                    cells: [(m, Cell::Color(GREEN))].into(),
+                    scope: None,
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+            Operation::AddStyle {
+                style: Style {
+                    id: s,
+                    name: "card/border".into(),
+                    value: StyleValue::Strokes(mastik_core::item::keyed_by_position([stroke])),
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+        ],
+    )
+    .unwrap();
+    let ops = mastik_core::variable::scope_ops(&f.doc, v, Some(Scope::of([Field::Stroke])));
+    commit(&mut f, ops).unwrap();
+    let StyleValue::Strokes(list) = &f.doc.styles().get(s).unwrap().value else {
+        panic!("a stroke style");
+    };
+    assert_eq!(list[0].brush.var(), Some(v), "still bound");
+}
+
 /// **An effects style binding a number its effect's kind lacks is refused**
 /// (§15 D1074): `settle` writes the list verbatim onto every user, whose own
 /// rule refuses it, so such a style could never be applied.
