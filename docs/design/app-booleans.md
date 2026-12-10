@@ -513,7 +513,9 @@ path, the brush or the options change. *Bake into paths* instead computes it onc
   (one for Art), each named after the brush and wearing its look: fills and strokes resolved and
   literal, stroke widths carried into the new units (an art stroke keeps its width however far
   the brush stretches; a scattered one scales with its copy), gradients carried (over the bent
-  box for Art), and its fill rule, effects, drawn opacity and mode. Then the path is deleted, or
+  box for Art), its effects carried from the space the live ink draws them in (the path's for
+  Art, each copy's for Scatter: a shadow's offset turned and scaled, other lengths scaled), and
+  its fill rule, drawn opacity and mode. Then the path is deleted, or
   with *Keep the path* moved to the group's bottom, hidden and named *Path*
   (`KEPT_PATH_NAME`), where it was drawn. The brush stays where it was. Built on a scratch
   `Document` as Blend's steps are. `apply_brush::apply` is `refusal` then `build`; a live brush's

@@ -718,10 +718,38 @@ pub fn carried(mut paint: crate::Paint, k: f64, by: Affine) -> crate::Paint {
     paint
 }
 
+/// `effects` drawn under `fx` in place of where they were: a shadow's offset
+/// mapped by its linear part, every other length scaled by its mean scale.
+fn carried_effects(
+    mut effects: Vec<crate::Keyed<crate::Effect>>,
+    fx: Affine,
+) -> Vec<crate::Keyed<crate::Effect>> {
+    use crate::effect::EffectKind as K;
+    let [a, b, c, d, _, _] = fx.as_coeffs();
+    let s = (a * d - b * c).abs().sqrt();
+    for e in &mut effects {
+        let offset = match &e.kind {
+            K::DropShadow(sh) | K::InnerShadow(sh) => Some(sh.offset),
+            _ => None,
+        };
+        crate::edit::scale_effect(&mut e.kind, s, s, s);
+        if let (K::DropShadow(sh) | K::InnerShadow(sh), Some(o)) = (&mut e.kind, offset) {
+            sh.offset = kurbo::Vec2::new(a * o.x + c * o.y, b * o.x + d * o.y);
+        }
+    }
+    effects
+}
+
 /// What one new path draws, as the brush did: its paint resolved and literal,
 /// stroke widths scaled by `k` and gradients carried by `by` (the brush's local
-/// space into the new path's), its fill rule, effects, opacity and mode.
-fn look_ops(doc: &Document, brush: NodeId, id: NodeId, (k, by): (f64, Affine)) -> Vec<Operation> {
+/// space into the new path's), its effects carried by `fx` (the space the live
+/// ink draws them in, into the new path's), its fill rule, opacity and mode.
+fn look_ops(
+    doc: &Document,
+    brush: NodeId,
+    id: NodeId,
+    (k, by, fx): (f64, Affine, Affine),
+) -> Vec<Operation> {
     let Some(node) = doc.get(brush) else {
         return Vec::new();
     };
@@ -741,7 +769,7 @@ fn look_ops(doc: &Document, brush: NodeId, id: NodeId, (k, by): (f64, Affine)) -
         },
         Operation::SetEffects {
             id,
-            effects: doc.resolved_effects(brush, node.effects()).into_owned(),
+            effects: carried_effects(doc.resolved_effects(brush, node.effects()).into_owned(), fx),
         },
     ];
     let opacity = doc.drawn_opacity(brush);
@@ -805,9 +833,13 @@ pub(crate) fn build(
     let size = |w: Affine| w.determinant().abs().sqrt();
     let unit = size(to_parent);
 
+    // The live ink draws the brush's effects in the path's own space (art) or a
+    // copy's (scatter), so the bake carries them from there.
+    let path_world = res.world_transform(how.path).unwrap_or(Affine::IDENTITY);
     // Each new path in world space, how much larger a unit of the brush draws in
-    // it than in the world, and the map of the brush's local space onto it.
-    let made: Vec<(BezPath, f64, Affine)> = match how.mode {
+    // it than in the world, the map of the brush's local space onto it, and the
+    // world map of the space its effects are drawn in.
+    let made: Vec<(BezPath, f64, Affine, Affine)> = match how.mode {
         Mode::Art(art) => {
             let mut world = BezPath::new();
             for track in &tracks {
@@ -816,7 +848,7 @@ pub(crate) fn build(
             // A gradient is laid over the bent box as it lay over the brush's; a
             // stroke keeps its width however far the brush stretches.
             let onto = box_onto(bounds, world.bounding_box());
-            vec![(world, size(brush_world), onto * brush_world)]
+            vec![(world, size(brush_world), onto * brush_world, path_world)]
         }
         Mode::Scatter(sc) => {
             let mut brush_path = BezPath::new();
@@ -835,6 +867,7 @@ pub(crate) fn build(
                     (
                         m * brush_path.clone(),
                         size(m * brush_world),
+                        m * brush_world,
                         m * brush_world,
                     )
                 })
@@ -856,7 +889,7 @@ pub(crate) fn build(
         transform: None,
         name: Some(group_name(brush_node.name())),
     }];
-    for (index, (world, scale, local)) in made.into_iter().enumerate() {
+    for (index, (world, scale, local, fx)) in made.into_iter().enumerate() {
         let id = ids.mint();
         ops.push(Operation::CreateNode {
             id,
@@ -871,7 +904,7 @@ pub(crate) fn build(
             transform: None,
             name: Some(brush_node.name().to_owned()),
         });
-        let carry = (scale * unit, to_parent * local);
+        let carry = (scale * unit, to_parent * local, to_parent * fx);
         ops.extend(look_ops(doc, how.brush, id, carry));
     }
     scratch

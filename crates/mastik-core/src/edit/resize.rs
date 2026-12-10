@@ -1152,7 +1152,7 @@ fn scale_scalars(
 
 /// `kind`'s lengths multiplied by a scale of `sx` by `sy` whose mean is `s`; a
 /// sharpen's amount and a filter's numbers are no lengths.
-fn scale_effect(kind: &mut crate::effect::EffectKind, sx: f64, sy: f64, s: f64) {
+pub(crate) fn scale_effect(kind: &mut crate::effect::EffectKind, sx: f64, sy: f64, s: f64) {
     use crate::effect::EffectKind as K;
     match kind {
         K::DropShadow(sh) | K::InnerShadow(sh) => {

@@ -472,3 +472,73 @@ fn a_scatter_copy_carries_the_brushs_stroke_by_its_size() {
     let width = f.doc.get(made).unwrap().paint().strokes[0].width;
     assert!((width - 3.0).abs() < 1e-9, "{width}");
 }
+
+/// A scatter copy's shadow is carried as the live ink draws it: its offset
+/// turned and scaled by the copy's map, its blur scaled by the copy's size, on
+/// a turned path under a scaled frame and brush.
+///
+/// flip: `look_ops` copying the brush's effects as they are → fails at "the
+/// offset turns with the copy".
+#[test]
+fn a_scatter_copy_carries_the_brushs_shadow_as_the_live_ink_draws_it() {
+    use mastik_core::kurbo::Vec2;
+    use mastik_core::{Effect, EffectKind, Shadow};
+    let mut f = scaled(&mastik_core::peniko::Gradient::new_linear(
+        (0.0, 0.0),
+        (1.0, 0.0),
+    ));
+    let turned = Affine::translate((300.0, 0.0)) * Affine::rotate(std::f64::consts::FRAC_PI_2);
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetTransform {
+                id: f.path,
+                transform: turned,
+            },
+            Operation::SetEffects {
+                id: f.leaf,
+                effects: keyed_by_position([Effect::new(EffectKind::DropShadow(Shadow {
+                    offset: Vec2::new(0.0, 4.0),
+                    blur: 4.0,
+                    ..Shadow::default()
+                }))]),
+            },
+        ]))
+        .unwrap();
+    let sc = Mode::Scatter(Scatter {
+        size: 0.5,
+        size_varies: 0.0,
+        scatter: 0.0,
+        ..Scatter::DEFAULT
+    });
+    let res = Resolved::rebuild(&f.doc);
+    let ink = apply_brush::ink(
+        res.world_transform(f.path).unwrap(),
+        &res.local_path(&f.doc, f.path).unwrap(),
+        res.world_transform(f.leaf).unwrap(),
+        &res.local_path(&f.doc, f.leaf).unwrap(),
+        sc,
+    )
+    .unwrap();
+    // The live copy draws under the path's own transform, in the frame.
+    let live = turned * ink.places[0];
+    let group = f.apply(sc, false).unwrap();
+    let made = f.doc.get(group).unwrap().children()[0];
+    let effects = f.doc.get(made).unwrap().effects();
+    let EffectKind::DropShadow(baked) = &effects[0].kind else {
+        panic!("a drop shadow");
+    };
+    let [a, b, c, d, _, _] = live.as_coeffs();
+    let want = Vec2::new(c * 4.0, d * 4.0);
+    assert!(
+        (baked.offset - want).hypot() < 1e-6,
+        "the offset turns with the copy: {:?} against {want:?}",
+        baked.offset
+    );
+    let k = (a * d - b * c).abs().sqrt();
+    assert!(
+        (baked.blur - 4.0 * k).abs() < 1e-6,
+        "the blur scales with it: {} against {}",
+        baked.blur,
+        4.0 * k
+    );
+}
