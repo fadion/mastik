@@ -54,11 +54,12 @@ impl MastikApp {
         let mut skip = moving.to_vec();
         skip.extend(posed.iter().copied());
         let mut out = snap::targets(doc, res, self.session.page, &skip, view, SNAP_TARGET_LIMIT);
+        let moving = snap::moving_set(moving);
         for id in mastik_core::build::subtree_nodes(doc, &posed) {
             if out.len() >= SNAP_TARGET_LIMIT {
                 break;
             }
-            if moving.contains(&id) || snap::is_inside_any(doc, id, moving) || !doc.shown(id) {
+            if snap::is_moving(doc, id, &moving) || !doc.shown(id) {
                 continue;
             }
             if let Some(b) = self
@@ -135,8 +136,9 @@ impl MastikApp {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         let view = self.session.camera.viewport(self.canvas_px).view;
         let mut taken = 0;
+        let moving_ids = snap::moving_set(moving);
         for id in mastik_core::query::nodes_in_view(res, self.session.page, view) {
-            if moving.contains(&id) || snap::is_inside_any(doc, id, moving) || !doc.shown(id) {
+            if snap::is_moving(doc, id, &moving_ids) || !doc.shown(id) {
                 continue;
             }
             let Some(path) = res.local_path(doc, id) else {
@@ -205,12 +207,12 @@ impl MastikApp {
             return out;
         }
         let doc = &self.session.doc;
+        let moving = snap::moving_set(moving);
         for id in self.artboards() {
             let Some(node) = doc.get(id) else { continue };
             if node.grids().is_empty()
                 || !self.shown_visible(id)
-                || moving.contains(&id)
-                || snap::is_inside_any(doc, id, moving)
+                || snap::is_moving(doc, id, &moving)
             {
                 continue;
             }
@@ -258,10 +260,11 @@ impl MastikApp {
     /// a drag. Rotated or skewed text is excluded: snapping is axis-aligned.
     pub(super) fn baseline_lines(&self, moving: &[NodeId], view: KRect) -> Vec<f64> {
         let mut out = Vec::new();
+        let moving = crate::snap::moving_set(moving);
         for id in mastik_core::query::nodes_in_view(&self.session.resolved, self.session.page, view)
         {
             // As `snap::targets`: a group must not snap to its own text.
-            if moving.contains(&id) || crate::snap::is_inside_any(&self.session.doc, id, moving) {
+            if crate::snap::is_moving(&self.session.doc, id, &moving) {
                 continue;
             }
             if self.session.doc.get(id).is_some() && !self.session.doc.shown(id) {

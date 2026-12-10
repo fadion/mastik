@@ -7697,7 +7697,7 @@ mod baseline_overlay_tests {
 
     /// `baseline_lines` excludes everything being transformed, so a moving group
     /// does not snap to the baseline of the text inside it.
-    /// flip: delete the `is_inside_any` clause → fails at the first assertion.
+    /// flip: `snap::is_moving` without its ancestor walk → fails at the first assertion.
     #[test]
     fn a_moving_group_does_not_snap_to_the_baseline_of_the_text_inside_it() {
         let ctx = crate::theme::test_context();

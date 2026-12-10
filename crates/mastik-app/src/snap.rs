@@ -1119,8 +1119,9 @@ pub fn targets(
     limit: usize,
 ) -> Vec<Rect> {
     let mut out = Vec::new();
+    let moving = moving_set(moving);
     for id in mastik_core::query::nodes_in_view(res, page, view) {
-        if moving.contains(&id) || is_inside_any(doc, id, moving) {
+        if is_moving(doc, id, &moving) {
             continue;
         }
         if doc.get(id).is_some() && !doc.shown(id) {
@@ -1162,10 +1163,11 @@ pub fn beyond(
     ids.extend(mastik_core::query::nodes_in_view(res, page, column));
     ids.sort_unstable();
     ids.dedup();
+    let moving = moving_set(moving);
     let mut out: Vec<Rect> = ids
         .into_iter()
         .filter(|id| !in_view.contains(id))
-        .filter(|id| !moving.contains(id) && !is_inside_any(doc, *id, moving))
+        .filter(|id| !is_moving(doc, *id, &moving))
         .filter(|id| doc.get(*id).is_none_or(|_| doc.shown(*id)))
         .filter_map(|id| res.world_bounds(id))
         .collect();
@@ -1179,11 +1181,21 @@ pub fn beyond(
     out
 }
 
-/// Whether `id` sits under any of `moving` — the ancestry half of excluding
-/// everything being transformed from the snap targets. `pub(crate)` because
-/// `canvas::baseline_lines` asks the same question.
-pub(crate) fn is_inside_any(doc: &Document, id: NodeId, moving: &[NodeId]) -> bool {
-    doc.ancestors(id).any(|a| moving.contains(&a))
+/// The ids a gesture transforms, as a set: what every snap target walk asks
+/// of each layer in view, so a selection of hundreds is not scanned per layer.
+pub(crate) fn moving_set(moving: &[NodeId]) -> rustc_hash::FxHashSet<NodeId> {
+    moving.iter().copied().collect()
+}
+
+/// Whether `id` is one of `moving` or sits under one — everything being
+/// transformed, left out of the snap targets. `pub(crate)` because the
+/// canvas's target walks ask the same question.
+pub(crate) fn is_moving(
+    doc: &Document,
+    id: NodeId,
+    moving: &rustc_hash::FxHashSet<NodeId>,
+) -> bool {
+    moving.contains(&id) || doc.ancestors(id).any(|a| moving.contains(&a))
 }
 
 #[cfg(test)]
