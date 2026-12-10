@@ -1292,6 +1292,33 @@ fn component_files_are_apart_on_every_filesystem() {
     );
 }
 
+/// A main named as one of Vue's built-in components takes a number, since Vue's
+/// compiler resolves such a tag to its built-in before any import.
+/// flip: `page`'s reserved names without Vue's built-ins → `Transition.vue`.
+#[test]
+fn a_component_never_takes_a_vue_built_ins_name() {
+    let (doc, uses) = named_mains(&["Transition", "Keep alive"]);
+    let res = Resolved::rebuild(&doc);
+    let out = vue_of(&doc, &res, &uses);
+    let mut paths: Vec<String> = out
+        .files
+        .iter()
+        .map(|f| f.path.clone())
+        .filter(|p| p.starts_with("components/"))
+        .collect();
+    paths.sort();
+    assert_eq!(
+        paths,
+        [
+            "components/KeepAlive2.vue",
+            "components/Transition2.vue",
+        ]
+    );
+    let app = file(&out, "App.vue");
+    assert!(app.contains("<Transition2"), "{app}");
+    assert!(!app.contains("<Transition "), "{app}");
+}
+
 /// A property whose name is a word strict code reserves, or the CSS module's
 /// binding, gets the `Prop` suffix.
 ///
