@@ -1660,6 +1660,26 @@ fn a_syntax_error_is_found_without_running() {
     assert_eq!(syntax_error("local a = 1"), None);
 }
 
+/// A source opening with a byte below `\t` is refused as text, by the check and
+/// by a run, never handed to Luau's bytecode loader.
+/// flip: `binary_lead` answering false → fails at the check's message, which
+/// becomes `ChunkMode::Text`'s "attempt to load a binary chunk".
+#[test]
+fn a_control_byte_lead_is_never_loaded_as_bytecode() {
+    let (mut h, ids) = three();
+    let labels = FxHashMap::default();
+    let e = env(&ids, &labels);
+    for b in 0u8..9 {
+        let src = format!("{}\u{1}\u{7f}", b as char);
+        let p = syntax_error(&src).expect("the check refuses");
+        assert_eq!(p.message, crate::run::BINARY_LEAD, "byte {b}");
+        let err = run_script(&mut h, &e, &src).unwrap_err();
+        assert_eq!(err.message, crate::run::BINARY_LEAD, "byte {b}");
+    }
+    // A tab is text.
+    assert_eq!(syntax_error("\tlocal a = 1"), None);
+}
+
 /// A syntax error in the bar is placed on the token it names in the line as
 /// typed, never the same letters in a string, and the commonest ones read
 /// plainly; a run's unknown name is placed by the lexer the same way.

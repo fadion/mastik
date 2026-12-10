@@ -637,8 +637,24 @@ fn trimmed(source: &str, range: Range<usize>) -> Range<usize> {
 
 /// The syntax error in `source`, if Luau's parser finds one. Nothing runs.
 pub fn syntax_error(source: &str) -> Option<Problem> {
+    if run::binary_lead(source) {
+        return Some(Problem {
+            severity: Severity::Error,
+            message: run::BINARY_LEAD.to_owned(),
+            line: 1,
+            span: 0..1,
+            fix: None,
+            note: None,
+            syntax: true,
+        });
+    }
     let lua = mlua::Lua::new();
-    let e = lua.load(source).set_name("=script").into_function().err()?;
+    let e = lua
+        .load(source)
+        .set_name("=script")
+        .set_mode(mlua::ChunkMode::Text)
+        .into_function()
+        .err()?;
     let raw = match &e {
         mlua::Error::SyntaxError { message, .. } => message.clone(),
         other => other.to_string(),

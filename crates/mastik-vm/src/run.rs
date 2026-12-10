@@ -994,6 +994,17 @@ fn duration(d: Duration) -> String {
 /// A layer in a percentage of its container, `percent(50)`.
 struct Percent(f64);
 
+/// What a script that [`binary_lead`] refuses is told.
+pub(crate) const BINARY_LEAD: &str =
+    "The script starts with a control character, so it is not Luau text";
+
+/// Whether `source` opens with a byte below `\t`, which Luau's loader takes as
+/// unverified bytecode rather than text. Every load also sets
+/// `ChunkMode::Text`; this refusal keeps such bytes away from Luau entirely.
+pub(crate) fn binary_lead(source: &str) -> bool {
+    source.as_bytes().first().is_some_and(|&b| b < b'\t')
+}
+
 /// Run `code` against the host, `original` being the text the caller passed
 /// (for placing an error), as an expression first when `expression` is set,
 /// under `leash` (a live read always under [`READ_BUDGET`]).
@@ -1006,6 +1017,15 @@ pub(crate) fn run(
     expression: bool,
     leash: &crate::Leash,
 ) -> Result<Outcome, VmError> {
+    if binary_lead(code) {
+        return Err(VmError {
+            kind: ErrorKind::Error,
+            message: BINARY_LEAD.to_owned(),
+            line: Some(1),
+            span: Some(0..1),
+            fix: None,
+        });
+    }
     let budget = if mode == Mode::Read {
         READ_BUDGET
     } else {
@@ -1232,6 +1252,7 @@ pub(crate) fn run(
             let function = if expression {
                 lua.load(format!("return {code}"))
                     .set_name("=script")
+                    .set_mode(mlua::ChunkMode::Text)
                     .set_environment(env_table.clone())
                     .into_function()
                     .ok()
@@ -1243,6 +1264,7 @@ pub(crate) fn run(
                 None => lua
                     .load(code)
                     .set_name("=script")
+                    .set_mode(mlua::ChunkMode::Text)
                     .set_environment(env_table)
                     .into_function()?,
             };
