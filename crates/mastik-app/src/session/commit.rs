@@ -31,7 +31,7 @@ impl EditorSession {
     fn say_failure(&mut self, applied: Result<(), CommitError>) -> bool {
         match applied {
             Ok(()) => true,
-            Err(CommitError::ReadOnly | CommitError::Held) => false,
+            Err(CommitError::ReadOnly | CommitError::Held | CommitError::InListCopy) => false,
             Err(CommitError::Op(e)) => {
                 self.fail(format!("Edit failed: {e}"));
                 false
@@ -299,6 +299,15 @@ impl EditorSession {
         }
         if self.held_by_script() {
             return Err(CommitError::Held);
+        }
+        // **A list's copy is edited only by its regeneration**, which applies
+        // past this door: an edit landing in one would be lost at the next.
+        // Asked of the edit as the door asked it, before the passes below
+        // carry a template's or a main's edit to its copies.
+        if mastik_core::list::copy_touched(&self.doc, &tx).is_some() {
+            self.naming = None;
+            self.info(mastik_core::list::COPY_WORDS);
+            return Err(CommitError::InListCopy);
         }
         // **While the browser's *Edit* is open, an edit of the style's users is an
         // edit of the style** — first, so every pass below reads the style's edit and

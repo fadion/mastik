@@ -167,9 +167,12 @@ pub fn find(doc: &Document, scope: &Scope, query: &Query) -> Vec<Hit> {
             if n.chart().is_some() {
                 continue;
             }
+            // A list's copies are its template drawn per row, which only its
+            // regeneration writes: the template is searched, the copies not.
+            let rows = n.list().map_or(&[][..], |l| l.copies.as_slice());
             // Popped last child first: the layers panel's order, top of the stack
             // first.
-            for c in n.children() {
+            for c in n.children().iter().filter(|c| !rows.contains(c)) {
                 stack.push((*c, locked, hidden, instance, main));
             }
         }

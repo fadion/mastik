@@ -23,6 +23,9 @@ mod inspector;
 pub(crate) mod layers;
 mod layout;
 mod list;
+/// The list fixtures, for the tests of the doors that must leave a list's copies alone.
+#[cfg(test)]
+pub(crate) use list::tests as list_tests;
 pub(crate) use list::{list_targets, picture_words};
 mod mode_rows;
 mod overrides;

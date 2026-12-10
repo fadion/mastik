@@ -617,6 +617,22 @@ impl MastikApp {
     /// A click on a connector: select the layer holding its action and open
     /// that action's popover, so it is edited where it lives.
     pub(crate) fn open_link(&mut self, at: ActionAt) {
+        // A list's copy is never edited apart from its template: a connector a
+        // row draws opens the template's action, which the rows share.
+        let doc = &self.session.doc;
+        let at = match mastik_core::list::copy_owner(doc, at.node) {
+            None => at,
+            Some(_) => match mastik_core::list::template_counterpart(doc, at.node).filter(|t| {
+                doc.get(*t)
+                    .is_some_and(|n| n.reactions().iter().any(|r| r.id == at.reaction))
+            }) {
+                Some(node) => ActionAt { node, ..at },
+                None => {
+                    self.session.info(mastik_core::list::COPY_WORDS);
+                    return;
+                }
+            },
+        };
         if self.session.selection.single() != Some(at.node) {
             self.session.selection.set(vec![at.node]);
         }

@@ -685,6 +685,122 @@ fn a_verb_on_a_copy_is_refused() {
     call(&mut doc, &mut ids, in_template).expect("the template's layer runs");
 }
 
+/// A list over Ann, Bob and Cy, committed; answers the document, its ids, the
+/// page, the template and the list.
+fn three_rows() -> (Document, IdSource, NodeId, NodeId, NodeId) {
+    let (mut doc, mut ids, page) = blank();
+    let (_, inst) = row_component(&mut doc, &mut ids, page);
+    let set = data(&mut ids, &[("Ann", "1"), ("Bob", "1"), ("Cy", "1")]);
+    let res = Resolved::rebuild(&doc);
+    let (tx, l) = list::make(&doc, &res, &mut ids, inst, Source::New(set)).unwrap();
+    commit(&mut History::default(), &mut doc, &mut ids, tx);
+    assert_eq!(titles(&doc, l), ["Ann", "Bob", "Cy"], "the fixture's rows");
+    (doc, ids, page, inst, l)
+}
+
+/// Find searches a list's template and leaves its copies out, so a replace
+/// never writes a row the next regeneration remakes.
+/// flip: `find::find` descending into `list.copies` → fails at "no copy".
+#[test]
+fn find_leaves_a_lists_copies_out() {
+    let (doc, _, page, _, _) = three_rows();
+    let hits = |text: &str| {
+        let q = mastik_core::find::Query::new(text, "", false, false, false, false).unwrap();
+        mastik_core::find::find(&doc, &mastik_core::find::Scope::Page(page), &q)
+    };
+    assert_eq!(hits("Ann").len(), 1, "the template is searched");
+    assert!(hits("Bob").is_empty(), "no copy");
+}
+
+/// *Fill with content* over a list fills its template and passes over its
+/// copies.
+/// flip: `gather` without its `copy_owner` test → fails at "no copy".
+#[test]
+fn content_fill_leaves_a_lists_copies_out() {
+    let (doc, _, _, _, l) = three_rows();
+    let res = Resolved::rebuild(&doc);
+    let opts = mastik_core::content_fill::Options::default();
+    let plan = mastik_core::content_fill::plan(&doc, &res, &[l], &opts);
+    assert!(!plan.rows.is_empty(), "the template's layers are planned");
+    assert!(
+        plan.rows
+            .iter()
+            .all(|r| list::copy_owner(&doc, r.node).is_none()),
+        "no copy"
+    );
+}
+
+/// A colour merge over a list writes its template and leaves its copies,
+/// which the template's edit regenerates.
+/// flip: `color_review`'s `rewrite` without its `copy_owner` test → fails at
+/// "no copy written".
+#[test]
+fn a_colour_merge_leaves_a_lists_copies_out() {
+    use mastik_core::color_review::{self, Group};
+    use mastik_core::peniko::Color;
+    let (mut doc, _, _, inst, l) = three_rows();
+    let copy = doc.get(l).unwrap().list().unwrap().copies[0];
+    let rect_in = |doc: &Document, root: NodeId| {
+        mastik_core::build::subtree_nodes(doc, &[root])
+            .into_iter()
+            .find(|id| matches!(doc.get(*id).unwrap().kind(), NodeKind::Rect { .. }))
+            .unwrap()
+    };
+    let fill = |id, c| Operation::SetFills {
+        id,
+        fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
+            brush: mastik_core::Brush::Solid(c).into(),
+            visible: true,
+        }]),
+    };
+    let (a, b) = (
+        Color::from_rgb8(0x6D, 0x8C, 0xD9),
+        Color::from_rgb8(0x6E, 0x8D, 0xDA),
+    );
+    let in_copy = rect_in(&doc, copy);
+    doc.apply(&Transaction(vec![
+        fill(rect_in(&doc, inst), a),
+        fill(in_copy, b),
+    ]))
+    .unwrap();
+    let census = color_review::census(&doc, &[l]);
+    let at = |c: Color| census.iter().position(|s| s.color == c).unwrap();
+    let group = Group {
+        members: vec![at(a), at(b)],
+    };
+    let merged = color_review::merge(&doc, &[l], &census, &group, 0);
+    assert!(
+        merged.tx.subjects().iter().all(|id| *id != in_copy),
+        "no copy written"
+    );
+}
+
+/// A layer of a list's copy answers the template's layer at the same place,
+/// and an edit touching a copy is named.
+#[test]
+fn a_copy_layer_maps_to_its_template_counterpart() {
+    let (doc, _, _, inst, l) = three_rows();
+    let copy = doc.get(l).unwrap().list().unwrap().copies[1];
+    let second = |root: NodeId| doc.get(root).unwrap().children()[1];
+    assert_eq!(
+        list::template_counterpart(&doc, second(copy)),
+        Some(second(inst))
+    );
+    assert_eq!(list::template_counterpart(&doc, second(inst)), None);
+    let rename = |id| {
+        Transaction(vec![Operation::SetName {
+            id,
+            name: "X".into(),
+        }])
+    };
+    assert_eq!(
+        list::copy_touched(&doc, &rename(second(copy))),
+        Some(second(copy))
+    );
+    assert_eq!(list::copy_touched(&doc, &rename(second(inst))), None);
+    assert_eq!(list::copy_touched(&doc, &rename(l)), None, "the list frame");
+}
+
 /// A set of two variants, *Paid* and *Due* of its one property, and a list over
 /// an instance of *Paid* whose column of the property's name reads Due, Paid,
 /// Nope, committed in `history`; answers the mains, the set and the list.

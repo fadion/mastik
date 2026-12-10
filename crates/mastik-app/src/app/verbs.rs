@@ -383,15 +383,18 @@ impl MastikApp {
     }
 
     /// Whether a door that selects a set may put `id` in it: the one statement for
-    /// [`Self::marquee_candidates`], [`Self::select_all`] and `inspector::select_by_color`.
+    /// [`Self::marquee_candidates`], [`Self::select_all`], [`Self::select_all_instances`]
+    /// and `inspector::select_by_color`.
     ///
     /// The effective lock, so a layer inside a locked group is refused too. Visibility is
     /// deliberately not part of it: a hidden layer is editable.
     pub(crate) fn may_select_in_bulk(&self, id: NodeId) -> bool {
         // A slice is picked on its own (`crate::tools::slice`), never swept up with the
         // art; a chart's part never, as a chart selects whole.
+        // A list's copy never, as a list picks whole and its copies are remade.
         !mastik_core::query::is_effectively_locked(&self.session.doc, id)
             && mastik_core::chart::owner(&self.session.doc, id).is_none()
+            && mastik_core::list::copy_owner(&self.session.doc, id).is_none()
             && !self
                 .session
                 .doc
@@ -855,10 +858,11 @@ impl MastikApp {
         } else {
             vec![main]
         };
-        let (here, elsewhere): (Vec<NodeId>, Vec<NodeId>) = mains
+        let (mut here, elsewhere): (Vec<NodeId>, Vec<NodeId>) = mains
             .iter()
             .flat_map(|m| mastik_core::component::instances_of(doc, *m))
             .partition(|i| doc.page_of(*i) == Some(self.session.page));
+        here.retain(|i| self.may_select_in_bulk(*i));
         let away = match elsewhere.len() {
             0 => String::new(),
             1 => " — 1 more on other pages".to_string(),

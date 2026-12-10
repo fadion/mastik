@@ -440,13 +440,18 @@ pub fn merge_into_new(
 }
 
 /// Rewrite every place keyed one of `from` into `into`, leaving locked layers,
-/// a list template's layers a column fills, and a chart's parts, which
-/// [`census`] leaves out too.
+/// a list template's layers a column fills, a list's copies, and a chart's
+/// parts, which [`census`] leaves out too.
 fn rewrite(doc: &Document, roots: &[NodeId], from: &[Key], into: Into) -> Merged {
     let mut out = Merged::default();
     let hit = |c: Color| from.contains(&Key::Raw(bytes(c)));
     for id in crate::build::writable_nodes(doc, roots) {
         let Some(node) = doc.get(id) else { continue };
+        // A list's copy is made again from its template at the next
+        // regeneration; the template's merge reaches it then.
+        if crate::list::copy_owner(doc, id).is_some() {
+            continue;
+        }
         let mut uses = 0;
         let mut unbound = 0;
         let mut ops = Vec::new();

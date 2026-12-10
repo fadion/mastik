@@ -340,8 +340,8 @@ fn is_shape_target(n: &crate::Node) -> bool {
 
 /// The text layers under `roots`, and the shapes named as avatars or showing a
 /// picture, in reading order (each parent's children first to last), with how
-/// many such layers were skipped as locked. Hidden layers and texts bound to a
-/// variable are passed over.
+/// many such layers were skipped as locked. Hidden layers, texts bound to a
+/// variable and a list's copies are passed over.
 fn gather(doc: &Document, roots: &[NodeId]) -> (Vec<Target>, usize) {
     let roots = all_in_document_order(doc, &outermost(doc, roots));
     let mut out = Vec::new();
@@ -350,7 +350,9 @@ fn gather(doc: &Document, roots: &[NodeId]) -> (Vec<Target>, usize) {
         let mut stack = vec![root];
         while let Some(id) = stack.pop() {
             let Some(n) = doc.get(id) else { continue };
-            if !doc.shown(id) {
+            // A list's copy is its template drawn per row, made again at the
+            // next regeneration: the template is filled, the copies not.
+            if !doc.shown(id) || crate::list::copy_owner(doc, id).is_some() {
                 continue;
             }
             let target = match n.kind() {

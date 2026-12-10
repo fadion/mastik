@@ -213,10 +213,17 @@ impl Snapshot {
                         });
                     }
                     let under = under || selected;
-                    // A chart's parts are named by its regeneration, so the frame
-                    // is listed and they are not.
+                    // A chart's parts and a list's copies are named by their
+                    // regeneration: the frame and the template are listed, they
+                    // are not, as the layers panel leaves the copies out.
                     if node.chart().is_none() {
-                        stack.extend(node.children().iter().map(|c| (*c, under)));
+                        let rows = node.list().map_or(&[][..], |l| l.copies.as_slice());
+                        stack.extend(
+                            node.children()
+                                .iter()
+                                .filter(|c| !rows.contains(c))
+                                .map(|c| (*c, under)),
+                        );
                     }
                 }
                 SnapPage {
@@ -3052,5 +3059,27 @@ mod tests {
         settle(&ctx, &mut app);
         let out = pass(&ctx, &mut app, Vec::new(), none);
         assert!(painted(&out, &format!("{n} of {n} match · 1 page")));
+    }
+
+    /// A list's copies are not in the run: its template is, and the template's
+    /// rename reaches the copies by regeneration.
+    /// flip: `Snapshot::take` descending into a list's copies → fails at "no
+    /// copy".
+    #[test]
+    fn a_lists_copies_are_left_out_of_the_run() {
+        let ctx = crate::theme::test_context();
+        let (app, inst, _, _) = crate::panels::list_tests::a_list(&ctx);
+        let ids: Vec<NodeId> = snapshot(&app)
+            .pages
+            .iter()
+            .flat_map(|p| p.layers.iter().map(|l| l.id))
+            .collect();
+        assert!(ids.contains(&inst), "the template");
+        let doc = &app.session.doc;
+        assert!(
+            ids.iter()
+                .all(|id| mastik_core::list::copy_owner(doc, *id).is_none()),
+            "no copy"
+        );
     }
 }

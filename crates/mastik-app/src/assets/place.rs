@@ -40,7 +40,8 @@ pub(crate) fn icon_credit(spec: &SetSpec, today: &str) -> mastik_core::Credit {
 /// Whether a layer can take a photo as its fill: a closed shape or a frame,
 /// unlocked, and not part of an inserted icon, on itself or an ancestor — a layer
 /// holds one credit, and the photo's would take the place of the icon's (a CC BY
-/// set's attribution) once the icon is ungrouped.
+/// set's attribution) once the icon is ungrouped. Never in a list's copy, which
+/// the next regeneration makes again from its template.
 pub(crate) fn fillable(doc: &mastik_core::Document, id: NodeId) -> bool {
     let in_icon = doc
         .self_and_ancestors(id)
@@ -60,6 +61,7 @@ pub(crate) fn fillable(doc: &mastik_core::Document, id: NodeId) -> bool {
             )
     }) && !in_icon
         && !mastik_core::query::is_effectively_locked(doc, id)
+        && mastik_core::list::copy_owner(doc, id).is_none()
 }
 
 /// The transaction giving `id` `image` as its fill, framed to fill the layer:

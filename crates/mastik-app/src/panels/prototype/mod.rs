@@ -1090,6 +1090,38 @@ mod tests {
         assert!(!options.contains(&copy), "no copy");
     }
 
+    /// A connector a list's row draws opens its template's action, which every
+    /// row shares, so the popover's edits land where the rows are made from.
+    /// flip: `open_link` without its `copy_owner` arm → fails at "the
+    /// template".
+    #[test]
+    fn a_rows_connector_opens_the_templates_action() {
+        let ctx = crate::theme::test_context();
+        let (mut app, inst, l, _) = crate::panels::list::tests::a_list(&ctx);
+        let reactions = vec![Keyed::new(
+            item(10),
+            Reaction {
+                trigger: Trigger::Click,
+                actions: vec![keyed(1, Action::Back)],
+            },
+        )];
+        assert!(app.commit_edit(Transaction(vec![Operation::SetReactions {
+            id: inst,
+            reactions,
+        }])));
+        let copy = app.session.doc.get(l).unwrap().list().unwrap().copies[0];
+        assert!(
+            !app.session.doc.get(copy).unwrap().reactions().is_empty(),
+            "the fixture: the row carries the action"
+        );
+        app.open_link(ActionAt {
+            node: copy,
+            reaction: item(10),
+            action: item(1),
+        });
+        assert_eq!(app.session.selection.single(), Some(inst), "the template");
+    }
+
     /// A conditional holding one action in its branch and one in its *else*.
     fn nested() -> Vec<Keyed<Action>> {
         vec![

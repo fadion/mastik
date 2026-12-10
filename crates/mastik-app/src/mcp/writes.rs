@@ -447,12 +447,16 @@ pub(super) fn commit_named(
     // A list template's filled layer is written back at the next regeneration,
     // an agent's edit as surely as a person's, so the panels' refusal holds here.
     mastik_core::list::refuse_filled(&s.doc, &tx)?;
+    if let Some(id) = mastik_core::list::copy_touched(&s.doc, &tx) {
+        mastik_core::list::refuse_copy(&s.doc, id)?;
+    }
     let held = s.style_edit.take();
     let applied = s.try_commit(tx);
     s.style_edit = held;
     applied.map_err(|e| match e {
         crate::session::CommitError::Op(e) => format!("Refused: {e}"),
         crate::session::CommitError::ReadOnly => READ_ONLY.to_owned(),
+        crate::session::CommitError::InListCopy => e.to_string(),
         crate::session::CommitError::Held => {
             "The document is held while a script the person started runs; try again once it ends."
                 .to_owned()

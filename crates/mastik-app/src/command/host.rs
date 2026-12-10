@@ -74,6 +74,9 @@ impl mastik_vm::Host for SessionHost<'_> {
         // A list template's filled layer is written back at the next
         // regeneration, a script's edit as surely as a person's.
         mastik_core::list::refuse_filled(&self.s.doc, &tx)?;
+        if let Some(id) = mastik_core::list::copy_touched(&self.s.doc, &tx) {
+            mastik_core::list::refuse_copy(&self.s.doc, id)?;
+        }
         // The style browser's *Edit* is set aside, as for an agent: a script's
         // edit of a style's users means the same whatever panel is open.
         let held = self.s.style_edit.take();
@@ -82,6 +85,7 @@ impl mastik_vm::Host for SessionHost<'_> {
         applied.map_err(|e| match e {
             CommitError::Op(e) => e.to_string(),
             CommitError::ReadOnly => crate::versions::compare::READ_ONLY.to_owned(),
+            CommitError::InListCopy => e.to_string(),
             CommitError::Held => self
                 .s
                 .script_run

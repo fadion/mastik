@@ -81,6 +81,9 @@ pub enum CommitError {
     /// A script is running against the document (`EditorSession::script_run`);
     /// the status line already says so ([`crate::command::running::held`]).
     Held,
+    /// The edit lands in a list's copy, which its next regeneration remakes;
+    /// the status line already says [`mastik_core::list::COPY_WORDS`].
+    InListCopy,
 }
 
 impl From<OpError> for CommitError {
@@ -95,6 +98,7 @@ impl std::fmt::Display for CommitError {
             Self::Op(e) => e.fmt(f),
             Self::ReadOnly => f.write_str(crate::versions::compare::READ_ONLY),
             Self::Held => f.write_str("a script is running"),
+            Self::InListCopy => f.write_str(mastik_core::list::COPY_WORDS),
         }
     }
 }

@@ -236,8 +236,17 @@ list's description as it drops a misplaced one.
   `duplicate_as_component`, `push_to_main`) may name one. The MCP doors that commit outside
   `verbs::call` (`set`'s `rotation`, `place_asset`'s `parent` and `fill`, `insert_from_kit`'s
   `parent`, `make_local`'s `ids`) ask the same
-  `list::refuse_copy`. The prototype pickers (*Scroll to*'s layer, the scroll frames) offer no
-  copy's layer, whose id the next regeneration replaces. The snapshot marks each copy's layers
+  `list::refuse_copy`. The app's commit door refuses any edit whose subjects, or the parents it
+  creates, inserts or moves under, lie in a copy (`list::copy_touched`), with "This layer is a row
+  the list makes from its template: edit the template, or the list's data" (`list::COPY_WORDS`),
+  before the passes carry a template's edit to its copies; MCP and Command Mode's commit doors
+  say `refuse_copy` instead. The doors that gather layers leave copies out rather than meet that
+  refusal: Find, *Fill with content*, batch rename's run, colour review's merge, bulk selection
+  (`may_select_in_bulk`, *Select all instances* included), a side-panel drop's container and
+  *Fill with photo*'s targets. A text in a copy does not open for editing, and a connector a row
+  draws opens its template's action (`list::template_counterpart`). The prototype pickers
+  (*Scroll to*'s layer, the scroll frames) offer no copy's layer, whose id the next regeneration
+  replaces. The snapshot marks each copy's layers
   with `list_copy` (`export.md`, *Snapshot*). `Document::apply` holds no such rule: the
   regeneration itself, and a main's edit propagated into the copies, write them.
 

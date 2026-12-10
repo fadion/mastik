@@ -754,6 +754,25 @@ pub fn copy_owner(doc: &Document, id: NodeId) -> Option<NodeId> {
     None
 }
 
+/// The layer of its list's template at the place `id` has in a copy: the same
+/// child indices down from the template as from the copy's root. `None` outside
+/// a copy, or where a row's own variant made the copy another shape.
+pub fn template_counterpart(doc: &Document, id: NodeId) -> Option<NodeId> {
+    let list = copy_owner(doc, id)?;
+    let mut path = Vec::new();
+    let mut at = id;
+    while doc.get(at)?.parent != Some(list) {
+        let parent = doc.get(at)?.parent?;
+        path.push(doc.get(parent)?.children.iter().position(|c| *c == at)?);
+        at = parent;
+    }
+    let mut here = template(doc, list)?;
+    for i in path.into_iter().rev() {
+        here = *doc.get(here)?.children.get(i)?;
+    }
+    Some(here)
+}
+
 /// The column that fills `target` on `root` when `root` is a list's template,
 /// with the column's and the data set's names: row 1 is filled from the table
 /// like every row, so an edit there would be lost at the next regeneration.
@@ -855,6 +874,29 @@ pub fn refuse_copy(doc: &Document, id: NodeId) -> Result<(), String> {
         id.to_wire(),
         list.to_wire()
     ))
+}
+
+/// What the app says when an edit would land in a list's copy, which
+/// [`refuse_copy`] says to an agent.
+pub const COPY_WORDS: &str =
+    "This layer is a row the list makes from its template: edit the template, or the list's data";
+
+/// The first layer `tx` would change, or put a layer under, inside a list's
+/// copy: its subjects, and the parents its creates, inserts and moves name.
+/// The regeneration's own transactions never meet this: they are applied
+/// past the commit door.
+pub fn copy_touched(doc: &Document, tx: &Transaction) -> Option<NodeId> {
+    let parents = tx.0.iter().filter_map(|op| match op {
+        Operation::CreateNode { parent, .. } | Operation::InsertSubtree { parent, .. } => {
+            Some(*parent)
+        }
+        Operation::Reparent { new_parent, .. } => Some(*new_parent),
+        _ => None,
+    });
+    tx.subjects()
+        .into_iter()
+        .chain(parents)
+        .find(|id| copy_owner(doc, *id).is_some())
 }
 
 /// Every list frame in the document, in id order.

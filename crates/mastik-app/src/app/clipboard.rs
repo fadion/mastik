@@ -2440,4 +2440,26 @@ mod paste_target_tests {
         app.undo();
         assert!(app.session.doc.get(q).is_some() && app.session.doc.get(copy).is_none());
     }
+
+    /// A paste onto a list's row copy is refused, in the app's words: the next
+    /// regeneration would remake the copy without what landed in it.
+    /// flip: `commit_inner` without its `copy_touched` refusal → fails at
+    /// "nothing landed".
+    #[test]
+    fn a_paste_onto_a_list_copy_is_refused() {
+        let ctx = crate::theme::test_context();
+        let (mut app, inst, _, row) = crate::panels::list_tests::a_list(&ctx);
+        let text = crate::panels::list_tests::text_in(&app, inst);
+        app.session.selection.set_one(text);
+        app.copy_selection(&ctx);
+        app.session.selection.set_one(row);
+        let before = app.session.doc.get(row).unwrap().children().len();
+        app.paste_into_selected_frame(PASTE_OFFSET, true);
+        assert_eq!(
+            app.session.doc.get(row).unwrap().children().len(),
+            before,
+            "nothing landed"
+        );
+        assert_eq!(app.session.status().text, mastik_core::list::COPY_WORDS);
+    }
 }

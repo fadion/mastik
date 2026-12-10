@@ -106,6 +106,11 @@ impl MastikApp {
             return;
         }
         let doc = &self.session.doc;
+        // A list's copy is made again at the next regeneration, so the edit would be lost.
+        if mastik_core::list::copy_owner(doc, id).is_some() {
+            self.session.info(mastik_core::list::COPY_WORDS);
+            return;
+        }
         let text = mastik_core::variant::PropKind::Text;
         if let Some(why) = crate::panels::variants::filled_layer(doc, id, text) {
             self.session.selection.set_one(id);

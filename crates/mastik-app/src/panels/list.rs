@@ -937,7 +937,7 @@ impl MastikApp {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::app::MastikApp;
     use eframe::egui;
     use mastik_core::chart::{Column, ColumnId, Table};
@@ -968,7 +968,7 @@ mod tests {
 
     /// A headless app holding a main `Row` with a text property `Title`, and an
     /// instance of it on the page; answers the app and the instance.
-    fn with_row(ctx: &egui::Context) -> (MastikApp, NodeId) {
+    pub(crate) fn with_row(ctx: &egui::Context) -> (MastikApp, NodeId) {
         crate::theme::install(ctx);
         let mut app = MastikApp::headless(ctx);
         let page = app.session.doc.first_page().to_wire();
@@ -1088,7 +1088,11 @@ mod tests {
 
     /// A list over a data set of `rows` titles around `inst`, committed as the
     /// app does; answers the list and the data set.
-    fn listed(app: &mut MastikApp, inst: NodeId, rows: &[&str]) -> (NodeId, list::DataSetId) {
+    pub(crate) fn listed(
+        app: &mut MastikApp,
+        inst: NodeId,
+        rows: &[&str],
+    ) -> (NodeId, list::DataSetId) {
         let set = DataSet {
             id: app.session.ids.mint_data_set(),
             name: "rows.csv".into(),
@@ -3305,5 +3309,106 @@ mod tests {
         let doc = &app.session.doc;
         let set = doc.data_set(data).unwrap();
         assert!(set.picture(doc, "p250.png").is_some(), "row 250's picture");
+    }
+
+    /// A list over three rows around [`with_row`]'s instance; answers the app,
+    /// the template, the list and its first copy.
+    pub(crate) fn a_list(ctx: &egui::Context) -> (MastikApp, NodeId, NodeId, NodeId) {
+        let (mut app, inst) = with_row(ctx);
+        let (l, _) = listed(&mut app, inst, &["A", "B", "C"]);
+        let copy = app.session.doc.get(l).unwrap().list().unwrap().copies[0];
+        (app, inst, l, copy)
+    }
+
+    /// The first text layer under `root`.
+    pub(crate) fn text_in(app: &MastikApp, root: NodeId) -> NodeId {
+        let doc = &app.session.doc;
+        mastik_core::build::subtree_nodes(doc, &[root])
+            .into_iter()
+            .find(|id| matches!(doc.get(*id).unwrap().kind(), NodeKind::Text { .. }))
+            .unwrap()
+    }
+
+    /// An edit landing in a list's copy is refused at the commit, in the app's
+    /// words and with no step: the next regeneration would remake the copy.
+    /// flip: `commit_inner` without its `copy_touched` refusal → fails at
+    /// "refused".
+    #[test]
+    fn an_edit_in_a_list_copy_is_refused_at_the_commit() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _, _, copy) = a_list(&ctx);
+        let depth = app.session.history.undo_depth();
+        let rename = mastik_core::Transaction(vec![mastik_core::Operation::SetName {
+            id: copy,
+            name: "Mine".into(),
+        }]);
+        assert!(!app.commit_edit(rename), "refused");
+        assert_ne!(app.session.doc.get(copy).unwrap().name(), "Mine");
+        assert_eq!(app.session.history.undo_depth(), depth, "no step");
+        assert_eq!(app.session.status().text, list::COPY_WORDS);
+    }
+
+    /// A text inside a list's copy does not open for editing, wherever the
+    /// door that asks is (Find's double-click, `Enter`, the menu).
+    /// flip: `begin_edit_text` without its `copy_owner` test → fails at "not
+    /// opened".
+    #[test]
+    fn a_text_in_a_list_copy_does_not_open() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _, _, copy) = a_list(&ctx);
+        let text = text_in(&app, copy);
+        app.begin_edit_text(Some(text), None);
+        assert!(app.doc_now.text.is_none(), "not opened");
+        assert_eq!(app.session.status().text, list::COPY_WORDS);
+    }
+
+    /// *Select all instances* of a list's main selects its template and none of
+    /// its copies, as every bulk selecting door leaves them.
+    /// flip: `select_all_instances` without its `may_select_in_bulk` filter →
+    /// fails at "no copy".
+    #[test]
+    fn select_all_instances_leaves_a_lists_copies_out() {
+        let ctx = crate::theme::test_context();
+        let (mut app, inst, _, _) = a_list(&ctx);
+        let main = app.session.doc.get(inst).unwrap().link().unwrap();
+        app.session.selection.set_one(main);
+        app.select_all_instances();
+        let doc = &app.session.doc;
+        assert!(app.session.selection.ids().contains(&inst), "the template");
+        assert!(
+            app.session
+                .selection
+                .ids()
+                .iter()
+                .all(|id| list::copy_owner(doc, *id).is_none()),
+            "no copy"
+        );
+    }
+
+    /// An icon or photo let go over a list's row lands outside the row's copy.
+    /// flip: `drop_container_at` without its `copy_owner` term → fails at "not
+    /// in the copy".
+    #[test]
+    fn a_drop_over_a_row_does_not_land_in_its_copy() {
+        let ctx = crate::theme::test_context();
+        let (app, _, _, copy) = a_list(&ctx);
+        let at = app.session.resolved.world_bounds(copy).unwrap().center();
+        let landed = app.drop_container_at(at, false);
+        assert!(
+            landed.is_none_or(|f| list::copy_owner(&app.session.doc, f).is_none()),
+            "not in the copy: {landed:?}"
+        );
+    }
+
+    /// *Fill with photo* takes a list's template, never a row's copy.
+    /// flip: `fillable` without its `copy_owner` term → fails at "not the
+    /// copy".
+    #[test]
+    fn a_photo_fills_a_lists_template_not_its_copy() {
+        let ctx = crate::theme::test_context();
+        let (app, inst, _, copy) = a_list(&ctx);
+        let doc = &app.session.doc;
+        assert!(crate::assets::place::fillable(doc, inst), "the template");
+        assert!(!crate::assets::place::fillable(doc, copy), "not the copy");
     }
 }
