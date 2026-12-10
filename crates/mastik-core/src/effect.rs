@@ -40,7 +40,8 @@ pub const BLUR_CUTOFF: f64 = 3.0;
 ///
 /// The CPU backend allocates padding proportional to [`reach`], so an absurd
 /// radius is an enormous buffer. `Document::apply` refuses past it outside a
-/// history step, and the loader and the SVG importer clamp to it.
+/// history step, and the loader, the SVG importer and the other tools' readers
+/// (`foreign::commit`) clamp to it.
 pub const MAX_BLUR: f64 = 1_000.0;
 
 /// The largest [`EffectKind::Sharpen`] amount, 200%: past it the mask's overshoot

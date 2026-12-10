@@ -236,6 +236,26 @@ pub(crate) fn commit(
     if ops.is_empty() {
         return Ok(());
     }
+    let mut ops = ops;
+    // Every effect a reader built is held to the model's caps, as the loader
+    // holds a file's: past them `Document::apply` refuses, and the import is
+    // one transaction, so one wild blur would refuse the whole file.
+    for op in &mut ops {
+        let effects = match op {
+            crate::Operation::SetEffects { effects, .. } => effects,
+            crate::Operation::AddStyle {
+                style:
+                    crate::style::Style {
+                        value: crate::style::StyleValue::Effects(effects),
+                        ..
+                    },
+            } => effects,
+            _ => continue,
+        };
+        for e in effects {
+            crate::effect::clamp_blur(&mut e.value);
+        }
+    }
     let mut tx = crate::Transaction(ops);
     crate::propagate::owed(doc, &mut tx, ids);
     doc.apply(&tx).map(|_| ())

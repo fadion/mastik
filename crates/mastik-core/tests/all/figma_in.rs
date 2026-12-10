@@ -389,6 +389,40 @@ fn a_layer_made_another_way_keeps_its_links() {
     );
 }
 
+/// A shadow and a layer blur past the model's cap import lowered to it, rather
+/// than refusing the whole file. flip: drop the clamp in `foreign::commit` →
+/// fails at `read` with a blur past 1000.
+#[test]
+fn a_blur_past_the_cap_is_lowered_to_it() {
+    let rect = node(
+        "R",
+        "RECTANGLE",
+        (0.0, 0.0, 10.0, 10.0),
+        json!({ "effects": [
+            { "type": "DROP_SHADOW", "radius": 1500, "visible": true,
+              "color": rgb(0.0, 0.0, 0.0), "offset": { "x": 0, "y": 4 } },
+            { "type": "LAYER_BLUR", "radius": 1200, "visible": true },
+        ] }),
+    );
+    let r = import(fetched(vec![rect], json!({}), &[]));
+    let blurs: Vec<f64> = r
+        .doc
+        .get(one(&r.doc, "R"))
+        .unwrap()
+        .effects()
+        .iter()
+        .map(|e| match &e.value.kind {
+            mastik_core::EffectKind::DropShadow(s) => s.blur,
+            mastik_core::EffectKind::LayerBlur { radius, .. } => *radius,
+            k => panic!("{k:?}"),
+        })
+        .collect();
+    assert_eq!(
+        blurs,
+        [mastik_core::effect::MAX_BLUR, mastik_core::effect::MAX_BLUR]
+    );
+}
+
 /// A layer left out ahead of its siblings, on a page and in a frame, takes no
 /// index, so the import still builds. flip: advance `at` for every child in
 /// `Builder::node` → fails at `read` with index out of range.
