@@ -1491,3 +1491,120 @@ fn a_use_whose_scroll_effect_or_pin_differs_is_its_layers() {
         .unwrap();
     assert_eq!(inlined(&pinned), [1, 1], "its pin inlines it");
 }
+
+/// A button main holding a frame *Content* with a filled path, an *Icon* use and
+/// a label: every syntax writes the path's SVG body and the use's tag inside
+/// the phrasing frame, and React keeps the path's boolean guard.
+/// flip: `Element::inline_children` printing a child element as its tag and
+/// children only → fails at "the path's body".
+#[test]
+fn a_buttons_nested_frame_keeps_its_pictures_uses_and_guards() {
+    use mastik_core::element::HtmlElement;
+    use mastik_core::kurbo::BezPath;
+    let mut ids = IdSource::new(0xB7);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let [icon, icon_dot, button, content, glyph, label] = [(); 6].map(|_| ids.mint());
+    let frame = |w, h| NodeKind::Artboard {
+        size: Size::new(w, h),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    let mut path = BezPath::new();
+    path.move_to((0.0, 0.0));
+    path.line_to((10.0, 0.0));
+    path.line_to((5.0, 10.0));
+    path.close_path();
+    let red = |id| Operation::SetFills {
+        id,
+        fills: keyed_by_position([Fill {
+            brush: Brush::Solid(Color::from_rgba8(200, 30, 40, 255)).into(),
+            visible: true,
+        }]),
+    };
+    doc.apply(&Transaction(vec![
+        create(icon, (page, 0), frame(16.0, 16.0), (0.0, 300.0), "Icon"),
+        create(
+            icon_dot,
+            (icon, 0),
+            NodeKind::Rect {
+                size: Size::new(8.0, 8.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            (4.0, 4.0),
+            "Dot",
+        ),
+        red(icon_dot),
+        Operation::SetComponent {
+            id: icon,
+            component: true,
+        },
+        create(button, (page, 1), frame(160.0, 40.0), (0.0, 0.0), "Button"),
+        create(
+            content,
+            (button, 0),
+            frame(140.0, 30.0),
+            (10.0, 5.0),
+            "Content",
+        ),
+        create(
+            glyph,
+            (content, 0),
+            NodeKind::Path {
+                path,
+                corner_radii: vec![],
+                corner_smoothing: 0.0,
+                mirror: mastik_core::symmetry::PathMirror::NONE,
+            },
+            (0.0, 0.0),
+            "Glyph",
+        ),
+        red(glyph),
+        create(label, (content, 1), text("Go"), (40.0, 0.0), "Label"),
+        Operation::SetElement {
+            id: button,
+            element: Some(HtmlElement::Button),
+        },
+        Operation::SetComponent {
+            id: button,
+            component: true,
+        },
+    ]))
+    .unwrap();
+    let (tx, _) = mastik_core::build::place_instance(&doc, &mut ids, icon, content, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let (tx, _) = variant::define(
+        &doc,
+        &mut ids,
+        button,
+        "Show glyph",
+        PropKind::Boolean,
+        vec![glyph],
+    )
+    .expect("a property");
+    doc.apply(&tx).unwrap();
+    let (tx, use_of_button) =
+        mastik_core::build::place_instance(&doc, &mut ids, button, page, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let res = Resolved::rebuild(&doc);
+
+    let html = file(
+        &mastik_export::code::Target::Html.export(&doc, &res, &[button]),
+        "index.html",
+    );
+    assert!(html.contains("<path"), "the path's body: {html}");
+
+    let out = react_of(&doc, &res, &[use_of_button]);
+    let tsx = file(&out, "components/Button.tsx");
+    assert!(tsx.contains("<path"), "the path's body: {tsx}");
+    assert!(tsx.contains("<Icon "), "the use's tag: {tsx}");
+    assert!(tsx.contains("{showGlyph && (<svg"), "the guard: {tsx}");
+
+    let out = vue_of(&doc, &res, &[use_of_button]);
+    let vue = file(&out, "components/Button.vue");
+    assert!(vue.contains("<path"), "the path's body: {vue}");
+    assert!(vue.contains("<Icon "), "the use's tag: {vue}");
+    assert!(vue.contains("<svg v-if=\"showGlyph\""), "the guard: {vue}");
+}

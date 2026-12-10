@@ -494,18 +494,26 @@ impl Element {
             .collect()
     }
 
+    /// The element's inline SVG in `syntax`, a Vue guard on its `<svg>`.
+    fn svg(&self, syntax: Syntax) -> Option<String> {
+        let m = self.markup.as_ref()?;
+        let m = match syntax {
+            Syntax::Html => m.clone(),
+            Syntax::Jsx => super::jsx::from_svg(m),
+            Syntax::Vue => super::jsx::vue_svg(m),
+        };
+        Some(match (self.guard(syntax), syntax) {
+            (Some(guard), Syntax::Vue) => {
+                m.replacen("<svg ", &format!("<svg v-if=\"{}\" ", escape(&guard)), 1)
+            }
+            _ => m,
+        })
+    }
+
     /// The element without its note or JSX guard, which [`Self::markup`] writes.
     fn markup_shown(&self, out: &mut String, depth: usize, syntax: Syntax) {
         let pad = "  ".repeat(depth);
-        if let Some(m) = &self.markup {
-            let mut m = match syntax {
-                Syntax::Html => m.clone(),
-                Syntax::Jsx => super::jsx::from_svg(m),
-                Syntax::Vue => super::jsx::vue_svg(m),
-            };
-            if let (Some(guard), Syntax::Vue) = (self.guard(syntax), syntax) {
-                m = m.replacen("<svg ", &format!("<svg v-if=\"{}\" ", escape(&guard)), 1);
-            }
+        if let Some(m) = self.svg(syntax) {
             for line in m.lines() {
                 let _ = writeln!(out, "{pad}{line}");
             }
@@ -766,15 +774,38 @@ impl Element {
     fn inline_children(&self, out: &mut String, syntax: Syntax) {
         for c in &self.children {
             match c {
-                Child::Element(e) => {
-                    e.open(out, syntax, false);
-                    e.inline_children(out, syntax);
-                    let _ = write!(out, "</{}>", e.tag);
-                }
+                Child::Element(e) => e.inline(out, syntax),
                 Child::Text(t) => out.push_str(&text(t, syntax)),
                 Child::Break => out.push_str(br(syntax)),
                 Child::Prop(p) => out.push_str(&prop(p, syntax)),
             }
+        }
+    }
+
+    /// [`Self::markup`] on one line with no padding, for an element inside a
+    /// text holder, whose whitespace would be drawn: the note, the JSX guard,
+    /// an inline SVG, a component use and an image are all written.
+    fn inline(&self, out: &mut String, syntax: Syntax) {
+        for line in self.note_lines(syntax) {
+            out.push_str(&line);
+        }
+        let guard = self.guard(syntax).filter(|_| syntax == Syntax::Jsx);
+        if let Some(g) = &guard {
+            let _ = write!(out, "{{{g} && (");
+        }
+        if let Some(m) = self.svg(syntax) {
+            out.push_str(m.trim_end());
+        } else if let Some(i) = &self.instance {
+            self.use_of(out, i, syntax);
+        } else if self.tag == "img" {
+            self.open(out, syntax, true);
+        } else {
+            self.open(out, syntax, false);
+            self.inline_children(out, syntax);
+            let _ = write!(out, "</{}>", self.tag);
+        }
+        if guard.is_some() {
+            out.push_str(")}");
         }
     }
 
