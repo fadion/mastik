@@ -438,6 +438,11 @@ pub fn frame(
         transform: Some(Affine::translate(origin.to_vec2())),
         name: None,
     });
+    // A new frame clips, and the union is of the members' boxes, not their ink.
+    ops.push(Operation::SetClip {
+        id: frame_id,
+        clip: false,
+    });
     for (i, member) in ordered.iter().enumerate() {
         let local = res
             .used_local(doc, *member)

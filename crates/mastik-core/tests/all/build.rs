@@ -377,6 +377,9 @@ fn a_frame_is_the_union_of_its_members_and_moves_none_of_them() {
         f.doc.get(fr).unwrap().paint().fills.is_empty(),
         "framing must not paint anything over what was behind the selection"
     );
+    // Nor cut a stroke or shadow past the members' boxes (flip: `frame` without
+    // its `SetClip` fails here).
+    assert!(!f.doc.get(fr).unwrap().clip(), "framing clips nothing");
     // And it sits at the union's corner, in world space through the artboard's own
     // translation — the check that the corner was measured in the right space.
     approx(
