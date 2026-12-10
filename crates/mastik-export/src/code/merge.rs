@@ -293,34 +293,77 @@ fn children(group: &[Member]) -> Result<Vec<Child>, String> {
 }
 
 /// Every key under the group's elements, in an order each tree's children
-/// keep, or why not: two trees order two layers each other's way round.
+/// keep, or why not: the trees' orders close a loop, as two trees ordering two
+/// layers each other's way round do.
+///
+/// Each tree's neighbouring layers are a "before" constraint, and the keys are
+/// sorted by them, the earliest seen first among those free to go: a layer only
+/// one tree draws is placed by no other tree's order.
 fn order<'a>(group: &[Member<'a>]) -> Result<Vec<&'a (String, usize)>, String> {
-    let mut order: Vec<&(String, usize)> = Vec::new();
     let name = |k: &(String, usize)| k.0.split('\u{0}').next().unwrap_or("").to_string();
-    for &(_, e) in group {
-        // Where this tree's previous layer sits in `order`.
-        let mut after: Option<usize> = None;
+    let mut keys: Vec<&(String, usize)> = Vec::new();
+    // (earlier, later, the first tree to order them so).
+    let mut before: Vec<(usize, usize, usize)> = Vec::new();
+    for (tree, &(_, e)) in group.iter().enumerate() {
+        let mut prev: Option<usize> = None;
         for c in &e.children {
             let Child::Element(x) = c else { continue };
             let Some(key) = &x.key else { continue };
-            let at = match order.iter().position(|o| *o == key) {
-                Some(p) if after.is_some_and(|a| p < a) => {
-                    let a = after.expect("checked");
-                    // This tree draws the layer before `key` first, where an
-                    // earlier tree drew it after.
-                    return Err(format!("“{}” moves before “{}”", name(order[a]), name(key)));
-                }
-                Some(p) => p,
-                None => {
-                    let p = after.map_or(0, |a| a + 1);
-                    order.insert(p, key);
-                    p
-                }
-            };
-            after = Some(at);
+            let at = keys.iter().position(|k| *k == key).unwrap_or_else(|| {
+                keys.push(key);
+                keys.len() - 1
+            });
+            if let Some(p) = prev
+                && !before.iter().any(|&(a, b, _)| (a, b) == (p, at))
+            {
+                before.push((p, at, tree));
+            }
+            prev = Some(at);
         }
     }
-    Ok(order)
+    let mut placed = vec![false; keys.len()];
+    // A key not yet placed that must go before `k`, and the tree that said so.
+    let held = |placed: &[bool], k: usize| {
+        before
+            .iter()
+            .find(|&&(a, b, _)| b == k && !placed[a])
+            .map(|&(a, _, tree)| (a, tree))
+    };
+    let mut out = Vec::with_capacity(keys.len());
+    while out.len() < keys.len() {
+        match (0..keys.len()).find(|&k| !placed[k] && held(&placed, k).is_none()) {
+            Some(k) => {
+                placed[k] = true;
+                out.push(keys[k]);
+            }
+            None => {
+                // Every key left waits on another: walk back until one repeats,
+                // then name the loop's step the latest tree made, the move that
+                // closed it.
+                let mut k = (0..keys.len()).find(|&k| !placed[k]).expect("a key is left");
+                let mut steps: Vec<(usize, usize, usize)> = Vec::new();
+                let start = loop {
+                    let (a, tree) = held(&placed, k).expect("every key left is held");
+                    steps.push((a, k, tree));
+                    if let Some(i) = steps.iter().position(|&(_, b, _)| b == a) {
+                        break i;
+                    }
+                    k = a;
+                };
+                let (a, b, _) = steps[start..]
+                    .iter()
+                    .copied()
+                    .max_by_key(|&(_, _, tree)| tree)
+                    .expect("a loop has a step");
+                return Err(format!(
+                    "“{}” moves before “{}”",
+                    name(keys[a]),
+                    name(keys[b])
+                ));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Whether two children that are not elements are alike.
@@ -450,6 +493,32 @@ mod tests {
             })
             .collect();
         assert_eq!(keys, ["icon", "label", "badge"], "each tree's order kept");
+    }
+
+    /// Three trees that one order draws merge, though no two of them place every
+    /// layer: a layer one tree adds is not ordered against one it lacks.
+    /// flip: `order` placing a new key right after the tree's previous one, as a
+    /// fixed choice → fails at the empty `apart`.
+    #[test]
+    fn layers_one_order_draws_merge_whatever_tree_adds_them() {
+        let bodies = vec![
+            (when("Large"), holding("large", &["icon", "badge"])),
+            (when("Huge"), holding("huge", &["label", "badge"])),
+            (Vec::new(), holding("small", &["icon", "label"])),
+        ];
+        let m = merge(bodies);
+        assert!(m.apart.is_empty(), "{:?}", m.apart);
+        assert_eq!(m.bodies.len(), 1, "one tree");
+        let keys: Vec<_> = m.bodies[0]
+            .1
+            .children
+            .iter()
+            .map(|c| match c {
+                Child::Element(e) => e.key.clone().unwrap().0,
+                _ => panic!("an element"),
+            })
+            .collect();
+        assert_eq!(keys, ["icon", "label", "badge"]);
     }
 
     /// A variant whose text differs keeps the trees apart.
