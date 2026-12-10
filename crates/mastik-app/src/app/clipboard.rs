@@ -931,6 +931,10 @@ impl MastikApp {
             Clipboard::Unreadable => return,
             _ => {}
         }
+        // Markup is vector layers here as at every other door.
+        if self.paste_svg(None) {
+            return;
+        }
         self.paste_text_as_layer(None);
     }
 
