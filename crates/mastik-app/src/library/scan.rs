@@ -289,17 +289,19 @@ impl Probe {
     }
 }
 
-/// The `.mastik` files in the library whose **filename is not valid Unicode**, so
-/// [`scan`] cannot name them and never made them entries (§15 D809).
+/// The `.mastik` files in the library that [`scan`] passes over: those whose
+/// **filename is not valid Unicode**, which it cannot name (§15 D809), and those
+/// whose first bytes could not be read (an online-only file while offline, one
+/// another program holds open).
 ///
 /// A lone UTF-16 surrogate is a legal NTFS filename that `to_str` refuses; a sync
 /// client can create one, the app cannot. The document staying out of the list is
 /// a limitation, but *Change base folder* must not silently leave it behind, so
-/// `super::relocate` carries these across by their `OsStr` name.
+/// `super::relocate` carries these across by their `OsStr` name, or reports them.
 ///
 /// The same walk as [`scan`] — one [`collect`], two outputs — so the two cannot
 /// disagree about the two-level rule or the skipped dot-directories.
-pub fn unnameable(root: &Path) -> Vec<PathBuf> {
+pub fn passed_over(root: &Path) -> Vec<PathBuf> {
     let mut skipped = Vec::new();
     collect(
         root,
@@ -368,8 +370,9 @@ pub fn scan_dir(dir: &Path) -> Vec<Entry> {
 /// One directory level. `descend` is false for the project folders, which is how
 /// the two-level limit is spelled.
 ///
-/// `unnameable` collects the documents passed over because their filenames are
-/// not valid Unicode — see [`unnameable`]. A second output rather than a second
+/// `unnameable` collects the documents passed over, a filename not valid
+/// Unicode or a prefix that could not be read — see [`passed_over`]. A second
+/// output rather than a second
 /// walk, so both answer about the same directories. `probe` reads each
 /// document's metadata ([`Probe::meta`]).
 fn collect(
@@ -437,6 +440,8 @@ fn collect(
             .as_ref()
             .and_then(|m| Some((m.modified().ok()?, m.len())));
         let Some((meta, unread)) = probe.meta(&path, stamp) else {
+            // Unreadable: no entry, but a migration must not leave it unseen.
+            unnameable.push(path);
             continue;
         };
         let (modified, size) = match stat {
@@ -743,8 +748,29 @@ mod tests {
         }
     }
 
+    /// A document another program holds open with no sharing is not an entry,
+    /// and is reported by `passed_over`, so a migration cannot leave it unseen.
+    /// flip: `collect` not pushing an unreadable document → fails at "reported".
+    #[test]
+    #[cfg(windows)]
+    fn a_document_that_cannot_be_read_is_passed_over_and_reported() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = temp_root("held");
+        let mut doc = Document::new(IdSource::new(7).mint());
+        let held = crate::library::store::file_document(&root, None, "Held", &mut doc).unwrap();
+        let _lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&held)
+            .unwrap();
+        assert!(scan(&root).is_empty(), "fixture: the scan cannot read it");
+        assert_eq!(passed_over(&root), [held], "reported");
+        drop(_lock);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A `.mastik` whose filename is not valid Unicode is **not an entry** and
-    /// **is** reported by `unnameable` (§15 D809).
+    /// **is** reported by `passed_over` (§15 D809).
     ///
     /// Three controls keep a walk that reported everything from passing: an
     /// ordinary document is an entry and unreported; a non-Unicode name that is
@@ -781,7 +807,7 @@ mod tests {
             "the ordinary document is the only entry"
         );
 
-        let mut reported = unnameable(&root);
+        let mut reported = passed_over(&root);
         reported.sort();
         let mut want = vec![odd, deep];
         want.sort();

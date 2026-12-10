@@ -163,12 +163,13 @@ pub fn relocate(from: &Path, to: &Path) -> Moved {
         }
     }
 
-    // Documents whose filename is not valid Unicode are not `Entry`s, so the loop
-    // above cannot see them. They move under their own `OsStr` name, with no
-    // `unique_stem` (there is no `&str` to derive one from), so a taken name is a
-    // failure, as in `Collision::Stranded`. Moving does not make them listable
-    // (see `scan::unnameable`); it puts them where the library now points.
-    for path in scan::unnameable(from) {
+    // Documents whose filename is not valid Unicode, or whose first bytes could
+    // not be read, are not `Entry`s, so the loop above cannot see them. They move
+    // under their own `OsStr` name, with no `unique_stem` (there may be no `&str`
+    // to derive one from), so a taken name is a failure, as in
+    // `Collision::Stranded`, and so is one that cannot be moved, which is
+    // reported rather than left behind unseen (see `scan::passed_over`).
+    for path in scan::passed_over(from) {
         let Ok(relative) = path.strip_prefix(from) else {
             moved.fail(&path);
             continue;
@@ -816,7 +817,7 @@ mod tests {
     /// and is counted (§15 D809). `scan::unnameable_doc_name` builds the name per
     /// platform; the ordinary document is the control that the scan loop still ran.
     ///
-    /// flip: the `for path in scan::unnameable(from)` loop removed → fails at
+    /// flip: the `for path in scan::passed_over(from)` loop removed → fails at
     /// "and it arrived", asserted before the count so the message names the loss.
     #[test]
     #[cfg_attr(
