@@ -1341,6 +1341,64 @@ fn named_marks_draw_their_bound_colours() {
     );
 }
 
+/// Generated keys stay apart whatever the column ids: a grouped scatter whose
+/// Y column's id equals a group's still lights that group, and a *Below zero*
+/// legend entry beside a series at `u32::MAX` keys its parts apart.
+/// flip: `generate_on` naming a scatter's Y column among its series → fails
+/// at "lit"; the below-zero entry keyed `u32::MAX` → fails at "distinct".
+#[test]
+fn generated_keys_never_meet_a_column_id() {
+    use crate::chart::Highlighted;
+    let mut scatter = Chart::sample(ChartKind::Scatter);
+    scatter.mapping.series.truncate(1);
+    scatter.mapping.group = Some(ColumnId(2));
+    let y = scatter.mapping.series[0];
+    let at = scatter.table.index_of(y).unwrap();
+    let clash = ColumnId(crate::chart::MAX_COLUMNS as u32);
+    scatter.table.columns[at].id = clash;
+    scatter.mapping.series = vec![clash];
+    assert_eq!(scatter.validate(), Ok(()), "the fixture");
+    let g_at = scatter.table.index_of(ColumnId(2)).unwrap();
+    let first = scatter.table.rows[0][g_at].clone();
+    // By key: a lit series is drawn last.
+    let points = |c: &Chart| -> Vec<crate::variable::BrushSource> {
+        let mut ps: Vec<(PartKey, crate::variable::BrushSource)> = draw(c)
+            .parts
+            .iter()
+            .filter(|p| p.key.role == PartRole::Point)
+            .map(|p| (p.key, p.fills[0].brush.clone()))
+            .collect();
+        ps.sort_by_key(|(k, _)| *k);
+        ps.into_iter().map(|(_, b)| b).collect()
+    };
+    let plain = points(&scatter);
+    scatter.highlight.target = Highlighted::Series(vec![first]);
+    let lit = points(&scatter);
+    assert!(
+        plain.iter().zip(&lit).any(|(a, b)| a != b),
+        "lit: the highlight changes some point"
+    );
+    assert!(
+        plain.iter().zip(&lit).any(|(a, b)| a == b),
+        "the group keeps its colour"
+    );
+
+    let mut c = Chart::sample(ChartKind::Column);
+    c.table.columns[3].id = ColumnId(u32::MAX);
+    c.mapping.series = vec![ColumnId(1), ColumnId(2), ColumnId(u32::MAX)];
+    c.table.rows[0][3] = "-5".into();
+    c.options.below_zero = Some(crate::variable::BrushSource::Literal(crate::Brush::Solid(
+        peniko::Color::from_rgb8(0xC0, 0x39, 0x2B),
+    )));
+    assert_eq!(c.validate(), Ok(()), "the fixture");
+    let g = draw(&c);
+    let mut keys: Vec<PartKey> = g.parts.iter().map(|p| p.key).collect();
+    let n = keys.len();
+    keys.sort();
+    keys.dedup();
+    assert_eq!(keys.len(), n, "distinct");
+}
+
 /// A table of the named columns, numbered by `ids`, with one row of `cells`.
 fn set_table(columns: &[(u32, &str)], cells: &[&str]) -> Table {
     Table {

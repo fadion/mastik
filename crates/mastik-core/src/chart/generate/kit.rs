@@ -351,7 +351,7 @@ impl Out<'_> {
             item,
         );
         for it in &l.items {
-            let ik = key(PartRole::LegendItem, it.series, 0);
+            let ik = key(PartRole::LegendItem, it.series, it.index);
             self.frame(
                 ik,
                 Some(k),
@@ -370,7 +370,7 @@ impl Out<'_> {
                     ..LayoutItem::default()
                 },
             );
-            let sk = key(PartRole::LegendSwatch, it.series, 0);
+            let sk = key(PartRole::LegendSwatch, it.series, it.index);
             let sname = format!("Swatch · {}", it.name);
             let sw = swatch_width(l.swatch);
             match l.swatch {
@@ -419,7 +419,7 @@ impl Out<'_> {
             }
             let ly = (it.bx.height() - it.label.height()) / 2.0 - it.label.y0;
             self.label(
-                key(PartRole::LegendLabel, it.series, 0),
+                key(PartRole::LegendLabel, it.series, it.index),
                 ik,
                 format!("Label · {}", it.name),
                 &it.name,
@@ -479,6 +479,7 @@ pub(super) fn legend_items(
             .into_iter()
             .map(|(s, label, bx)| LegendItem {
                 series: s.series,
+                index: s.index,
                 name: s.name.clone(),
                 fill: s.fill.clone(),
                 dash: s.dash,

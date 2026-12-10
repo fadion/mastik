@@ -2,7 +2,8 @@
 
 use super::*;
 
-/// The id a scatter's `n`th group draws under, clear of every column id.
+/// The id a scatter's `n`th group draws under. It may equal a column id, which
+/// a grouped scatter keys nothing by.
 fn group_id(n: usize) -> u32 {
     super::MAX_COLUMNS as u32 + n as u32
 }

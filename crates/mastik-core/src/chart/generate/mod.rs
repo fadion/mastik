@@ -414,6 +414,7 @@ pub fn generate_on(
         .enumerate()
         .map(|(i, step)| Entry {
             series: i as u32,
+            index: 0,
             name: step_word(step).into(),
             fill: step_fill(chart, step),
             dash: super::Dash::Solid,
@@ -427,6 +428,7 @@ pub fn generate_on(
             .enumerate()
             .map(|(i, (name, fill))| Entry {
                 series: i as u32,
+                index: 0,
                 name: name.clone(),
                 fill: fill.clone(),
                 dash: super::Dash::Solid,
@@ -436,6 +438,7 @@ pub fn generate_on(
             .iter()
             .map(|s| Entry {
                 series: s.index,
+                index: 0,
                 name: s.name.clone(),
                 fill: s.fill.clone(),
                 dash: super::Dash::Solid,
@@ -445,6 +448,7 @@ pub fn generate_on(
             .iter()
             .map(|c| Entry {
                 series: c.id,
+                index: 0,
                 name: c.name.clone(),
                 fill: c.fill.clone(),
                 dash: super::Dash::Solid,
@@ -455,6 +459,7 @@ pub fn generate_on(
             .iter()
             .map(|s| Entry {
                 series: s.column.0,
+                index: 0,
                 name: s.name.clone(),
                 fill: s.fill.clone(),
                 dash: chart
@@ -483,7 +488,8 @@ pub fn generate_on(
             .any(|s| s.values.iter().flatten().any(|v| *v < 0.0))
     {
         entries.push(Entry {
-            series: u32::MAX,
+            series: 0,
+            index: BELOW_ZERO_INDEX,
             name: "Below zero".into(),
             fill: below.clone(),
             dash: super::Dash::Solid,
@@ -638,12 +644,16 @@ pub fn generate_on(
     let steps = (chart.kind == ChartKind::Waterfall).then(|| steps_named(chart, &data));
     let names = Names {
         categories: steps.as_deref().unwrap_or(&data.categories),
-        series: data
-            .series
-            .iter()
-            .map(|s| (s.column.0, s.name.as_str()))
-            .chain(clouds.iter().flatten().map(|c| (c.id, c.name.as_str())))
-            .collect(),
+        // A scatter's marks are keyed by its clouds, whose group ids may equal
+        // a column id.
+        series: match &clouds {
+            Some(c) => c.iter().map(|c| (c.id, c.name.as_str())).collect(),
+            None => data
+                .series
+                .iter()
+                .map(|s| (s.column.0, s.name.as_str()))
+                .collect(),
+        },
         slices: slices
             .iter()
             .flatten()
@@ -715,6 +725,7 @@ fn apply_highlight(chart: &Chart, names: &Names, parts: &mut Vec<Part>) {
             PartRole::CategoryLabel | PartRole::Total => by_cat(k.index),
             // A waterfall's swatches key its step kinds, which no highlight names.
             PartRole::LegendSwatch if chart.kind == ChartKind::Waterfall => None,
+            PartRole::LegendSwatch if k.index == BELOW_ZERO_INDEX => None,
             PartRole::LegendSwatch if chart.kind == ChartKind::Pie || names.by_category => {
                 by_cat(k.series)
             }
@@ -1061,6 +1072,7 @@ struct Spec {
 
 struct LegendItem {
     series: u32,
+    index: u32,
     name: String,
     fill: BrushSource,
     dash: super::Dash,
@@ -1074,10 +1086,17 @@ struct LegendLayout {
     swatch: super::Swatch,
 }
 
+/// The key index of the *Below zero* legend entry, under series 0: every
+/// other entry's index is 0, and a column id may be any `u32`.
+const BELOW_ZERO_INDEX: u32 = 1;
+
 /// One legend entry: a series, or a pie's slice.
 struct Entry {
     /// The series' column id, or the slice's place.
     series: u32,
+    /// 0, or [`BELOW_ZERO_INDEX`]: an entry for no series, whose key can
+    /// meet no column id's.
+    index: u32,
     name: String,
     fill: BrushSource,
     /// The series' line dash, for a *Line* swatch.
