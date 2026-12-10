@@ -682,7 +682,7 @@ impl MastikApp {
         }
     }
     /// Rotation and skew across the selection, per layer and about each layer's
-    /// own origin.
+    /// own transform origin.
     ///
     /// A nudge adds to each layer's own value, so differences survive; an absolute
     /// lands every layer on the number. The scale is carried through, or a layer
@@ -693,7 +693,10 @@ impl MastikApp {
             let Some(world) = self.session.resolved.world_transform(*id) else {
                 continue;
             };
-            let [_, _, _, _, e, f] = world.as_coeffs();
+            // Each layer turns about its own transform origin, as the single
+            // card and the quarter turns do.
+            let pv = self.session.preview_pivot(*id).unwrap_or(Point::ZERO);
+            let held = world * pv;
             // `exact`, because this rebuilds the transform: a lossy basis would
             // collapse a rank-1 layer. Such a member is skipped.
             let Some(split) = build::Basis::exact(world) else {
@@ -714,9 +717,10 @@ impl MastikApp {
             } else {
                 o.angle = next;
             }
-            let target = Affine::translate(Vec2::new(e, f))
+            let target = Affine::translate(held.to_vec2())
                 * o.to_affine()
-                * Affine::scale_non_uniform(split.scale.x, split.scale.y);
+                * Affine::scale_non_uniform(split.scale.x, split.scale.y)
+                * Affine::translate(-pv.to_vec2());
             // An unedited defocus arrives as a zero nudge.
             for op in self.place_at(*id, target).0 {
                 let unchanged = matches!(

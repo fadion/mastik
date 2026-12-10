@@ -6514,6 +6514,36 @@ mod multi_valve_tests {
         );
     }
 
+    /// The multi card turns each layer about its own transform origin (the
+    /// centre, unplaced), as the single card and the quarter turns do.
+    /// flip: `multi_angle_tx` holding the layer's (0, 0) → fails at "turned
+    /// about its centre".
+    #[test]
+    fn a_multi_rotation_turns_each_layer_about_its_origin() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, b) = two_rects(&ctx);
+        let centre = |app: &MastikApp, id| {
+            let s = &app.session;
+            let bx = mastik_core::query::local_box(&s.doc, &s.resolved, id).expect("a box");
+            s.resolved
+                .world_transform(id)
+                .expect("placed")
+                .transform_rect_bbox(bx)
+                .center()
+        };
+        let before = [centre(&app, a), centre(&app, b)];
+        let tx = app.multi_transform_tx(MultiField::Rotation, MultiEdit::Nudge(90.0));
+        assert_eq!(tx.0.len(), 2, "both turn");
+        app.commit_edit(tx);
+        for (id, was) in [a, b].into_iter().zip(before) {
+            let now = centre(&app, id);
+            assert!(
+                (now - was).hypot() < 1e-6,
+                "turned about its centre: {was:?} → {now:?}"
+            );
+        }
+    }
+
     /// A scrub previews while dragging and commits once on `drag_stopped()`, clearing the total so
     /// the next field does not start from it; the last assertion sees the clear.
     #[test]
