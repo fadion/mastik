@@ -192,7 +192,8 @@ pub const IN_LAYOUT: &str = "Repeat can't work inside an auto layout";
 pub const GRID_IN_LINE: &str = "Auto layout places these in one line";
 
 /// The frame that lays `members` out as its own items, when they all are one's;
-/// `None` when they stand free, or reach a layout through a group.
+/// `None` when they stand free, reach a layout through a group, or one is pinned
+/// out of its flow (its copies would keep its insets and stack on it).
 pub fn flow_parent(doc: &Document, members: &[NodeId]) -> Option<NodeId> {
     let view = crate::resolve::DocView(doc);
     let parent = doc.get(*members.first()?)?.parent()?;
@@ -201,6 +202,7 @@ pub fn flow_parent(doc: &Document, members: &[NodeId]) -> Option<NodeId> {
         .all(|id| {
             doc.get(*id).and_then(|n| n.parent()) == Some(parent)
                 && crate::container::parent_lays_out(&view, *id)
+                && crate::container::in_flow(&view, *id)
         })
         .then_some(parent)
 }
@@ -702,6 +704,26 @@ mod tests {
         ]))
         .expect("the fixture");
         (doc, ids, frame, a)
+    }
+
+    /// A layer pinned out of a flex frame's flow is not one of its items: a line
+    /// of it is refused, not laid in as items that keep its insets and stack.
+    /// flip: `flow_parent` not asking `in_flow` → fails at "not an item".
+    #[test]
+    fn a_pinned_layer_is_not_its_flexs_item() {
+        let (mut doc, _, frame, a) = card_doc(Some(Display::Flex(Flex::default())));
+        assert_eq!(flow_parent(&doc, &[a]), Some(frame), "the fixture: an item");
+        doc.apply(&Transaction(vec![Operation::SetInsets {
+            id: a,
+            insets: crate::Insets {
+                top: Some(crate::LengthPct::Px(4.0)),
+                right: Some(crate::LengthPct::Px(4.0)),
+                ..Default::default()
+            },
+        }]))
+        .unwrap();
+        assert_eq!(flow_parent(&doc, &[a]), None, "not an item");
+        assert_eq!(layout_refusal(&doc, &[a], Way::Line), Some(IN_LAYOUT));
     }
 
     fn boxes(doc: &Document, ids: &[NodeId]) -> Vec<Rect> {
