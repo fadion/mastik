@@ -530,7 +530,9 @@ layers being asked about, and is one more kind of surface.
   says which (*Assistant · reply waiting*).
 - **The canvas stays live** behind it. `Escape` closes it. A panel switch, a page switch or
   `Escape` never stops a turn; a document switch, a settings change, turning the assistant off and
-  private mode end the session, each with a note.
+  private mode end the session, each with a note. The tab, off and private ends are checked on
+  every view before the agents' calls are drained (`assistant_guard`), so a tab closed or private
+  mode turned on from the library revokes the chat's grant at once.
 - **Private mode turns the assistant off** while it is on. The panel closes and the session ends;
   the rail button and the context menu's row are disabled with *Leave private mode to ask the assistant* (`private::DECLINE_ASK`);
   `Ctrl+Shift+A` answers on the status line; the ask buttons, the outlines and the scope's mark are

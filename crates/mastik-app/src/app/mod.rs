@@ -1902,6 +1902,9 @@ impl eframe::App for MastikApp {
     /// work a quit reads, taken after every early return of the body so an edit
     /// made anywhere in the frame counts.
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // Before the agents' calls, on every view: a chat must not write to a
+        // tab closed, or in private mode turned on, from the library.
+        self.assistant_guard();
         // Before input, so this frame draws the agents' edits and acts on them.
         self.drain_mcp();
         self.frame_body(ui, frame);

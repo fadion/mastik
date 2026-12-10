@@ -883,9 +883,37 @@ impl MastikApp {
         self.session.doc.get(id).map(|n| n.name().to_owned())
     }
 
+    /// End a live chat whose grant no longer holds, on any view: private mode,
+    /// the assistant turned off, or its tab no longer the one in front.
+    /// [`Self::assistant_pass`] runs only under the editor, and the agents'
+    /// calls are drained on every view, so without this a tab closed from the
+    /// library kept its chat's grant, and the agent was told to reopen it.
+    pub(crate) fn assistant_guard(&mut self) {
+        if self.assistant.live.is_none() {
+            return;
+        }
+        let why = if self.prefs.private {
+            "Stopped: private mode turned the assistant off."
+        } else if self.prefs.assistant.harness().is_none() {
+            "Stopped: the assistant was turned off."
+        } else if self
+            .assistant
+            .doc
+            .as_ref()
+            .is_some_and(|(tab, ..)| *tab != self.tabs.active)
+        {
+            "Stopped: the document in front changed."
+        } else {
+            return;
+        };
+        self.assistant.end_session(Some(why));
+        self.assistant.save();
+    }
+
     /// The frame's assistant work, whether or not the panel shows: follow the
     /// document in front, turn private mode into off, drain the session's
-    /// events.
+    /// events. Runs under the editor only; [`Self::assistant_guard`] holds the
+    /// grant on every view.
     pub(crate) fn assistant_pass(&mut self, ctx: &egui::Context) {
         self.assistant_follow_document();
         if self.prefs.private {
@@ -1764,6 +1792,53 @@ mod tests {
         assert_eq!(now, Some(Level::Look), "the host's grant");
         assert!(!allowed(Level::Look, "set"), "a write is refused at Look");
         assert_eq!(app.assistant.level_news, Some(Level::Look));
+    }
+
+    /// A live chat whose tab is no longer in front loses its grant on any view,
+    /// the library included, where `assistant_pass` never runs; the same tab
+    /// keeps it.
+    /// flip: `assistant_guard` without its tab term → fails at "the session
+    /// ended".
+    #[test]
+    fn a_chat_s_grant_ends_with_its_tab_on_any_view() {
+        use crate::mcp::access::{Grants, Level};
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        app.prefs.assistant.agent = ai::Harness::Codex.key().into();
+        let grants = Grants::default();
+        let key = client_key(9);
+        grants.grant(&key, Level::Edit, Arc::new(|_| false));
+        app.assistant.live = Some(Live {
+            session: ai::Session::idle(ai::Harness::Codex),
+            started: Started {
+                harness: ai::Harness::Codex,
+                program: None,
+                model: String::new(),
+                effort: String::new(),
+                instructions: String::new(),
+                level: Level::Edit,
+                doc: None,
+            },
+            key: key.clone(),
+            grants: Some(grants.clone()),
+            replay: String::new(),
+            context: None,
+        });
+        app.assistant_follow_document();
+        app.assistant_guard();
+        assert!(
+            app.assistant.live.is_some(),
+            "control: the same tab keeps it"
+        );
+        // The tab closed from the library: nothing in front.
+        app.tabs.active = match app.tabs.active {
+            Some(_) => None,
+            None => Some(crate::tabs::TabId::default()),
+        };
+        app.assistant_guard();
+        assert!(app.assistant.live.is_none(), "the session ended");
+        let (_, now) = grants.resolve(Some(&key), None).expect("a key");
+        assert_eq!(now, None, "revoked");
     }
 
     /// The proxy knows a chat's own key, and only that, as an assistant's.
