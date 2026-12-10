@@ -599,6 +599,48 @@ fn a_progressive_blur_goes_out_even_at_its_larger_radius() {
     assert_eq!(blur["value"], 24.0, "{blur}");
 }
 
+/// A one-entry dash pattern goes out dashed, on and off alike, as the canvas
+/// draws it. flip: `[_]` written solid in `Writer::stroke` → fails at the style.
+#[test]
+fn a_one_entry_dash_goes_out_dashed() {
+    let mut f = fixture();
+    let glow = named(&f.doc, "Glow");
+    f.doc
+        .apply(&mastik_core::Transaction(vec![
+            mastik_core::Operation::SetStrokes {
+                id: glow,
+                strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
+                    brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
+                    width: 2.0,
+                    dashes: vec![4.0],
+                    visible: true,
+                    ..Default::default()
+                }]),
+            },
+        ]))
+        .unwrap();
+    f.res = mastik_core::Resolved::rebuild(&f.doc);
+    let out = mastik_export::penpot::export(&f.doc, &f.res, "Fixture").unwrap();
+    fn find(v: &Value) -> Option<&Value> {
+        match v {
+            Value::Object(m) if m.get("name").and_then(Value::as_str) == Some("Glow") => {
+                m.get("strokes").and_then(|s| s.get(0))
+            }
+            Value::Object(m) => m.values().find_map(find),
+            Value::Array(a) => a.iter().find_map(find),
+            _ => None,
+        }
+    }
+    let z = unzip(&out.bytes);
+    let stroke = z.json.values().find_map(find).expect("the glow's stroke");
+    assert_eq!(stroke["strokeStyle"], "dashed", "the style: {stroke}");
+    assert_eq!(
+        (&stroke["strokeDash"], &stroke["strokeGap"]),
+        (&Value::from(4.0), &Value::from(4.0)),
+        "{stroke}"
+    );
+}
+
 /// Writing the same document twice gives the same bytes.
 #[test]
 fn the_same_document_writes_the_same_file() {

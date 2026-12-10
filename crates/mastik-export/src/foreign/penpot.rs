@@ -701,7 +701,14 @@ impl Writer<'_> {
             v["hidden"] = json!(true);
         }
         match st.dashes.as_slice() {
-            [] | [_] => v["strokeStyle"] = json!("solid"),
+            [] => v["strokeStyle"] = json!("solid"),
+            // One entry is read doubled, as SVG and the strokers read it: on and
+            // off alike.
+            [d] => {
+                v["strokeStyle"] = json!("dashed");
+                v["strokeDash"] = json!(d);
+                v["strokeGap"] = json!(d);
+            }
             // Penpot's dotted pattern is its own: round dots at width + 5.
             [on, gap] if *on == 0.0 => {
                 v["strokeStyle"] = json!("dotted");
