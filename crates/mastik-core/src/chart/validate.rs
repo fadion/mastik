@@ -1,12 +1,23 @@
 //! The rules a chart description and a chart's place in the document keep.
 
 use super::{
-    At, Axis, BarShape, Chart, Highlighted, MAX_CELL_CHARS, MAX_COLUMNS, MAX_PALETTE_GROUP,
-    MAX_REFERENCES, MAX_ROWS, MAX_TEXT_CHARS, NumberFormat, Options, RoleText, Stacking,
+    At, Axis, BarShape, Chart, Highlighted, MAX_AXIS_VALUE, MAX_CELL_CHARS, MAX_COLUMNS,
+    MAX_PALETTE_GROUP, MAX_REFERENCES, MAX_ROWS, MAX_TEXT_CHARS, NumberFormat, Options, RoleText,
+    Stacking,
 };
 use crate::id::NodeId;
 use crate::node::{Node, NodeKind};
 use rustc_hash::{FxHashMap, FxHashSet};
+
+/// Whether a typed axis range can be drawn: both ends within
+/// [`MAX_AXIS_VALUE`], the low below the high, and a span no thinner than a
+/// billionth of its ends, or every value divided by it overflows to infinity.
+fn typed_range_ok((lo, hi): (f64, f64)) -> bool {
+    lo.abs() <= MAX_AXIS_VALUE
+        && hi.abs() <= MAX_AXIS_VALUE
+        && lo < hi
+        && hi - lo >= 1e-9 * lo.abs().max(hi.abs()).max(1.0)
+}
 
 /// Why a description is refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -63,7 +74,7 @@ impl Chart {
                 return Err(ChartRule::References);
             }
             let at_ok = |a: &At| match a {
-                At::Value(v) => v.is_finite(),
+                At::Value(v) => v.is_finite() && v.abs() <= MAX_AXIS_VALUE,
                 At::Category(c) => name(c),
                 _ => true,
             };
@@ -186,8 +197,7 @@ impl Options {
         };
         let axis = |a: &Axis| {
             text(&a.title)
-                && a.range
-                    .is_none_or(|(lo, hi)| (hi - lo).is_finite() && lo < hi)
+                && a.range.is_none_or(typed_range_ok)
                 && a.tick_count.is_none_or(|n| (1..=100).contains(&n))
                 && format(&a.format)
                 && a.line_width > 0.0

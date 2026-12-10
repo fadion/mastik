@@ -579,8 +579,10 @@ it applies to; switching kind keeps the others' values.
   columns 45° and then thins them to every *n*th when they would touch, and keeps every other
   axis's flat; a set angle beside the plot thins a bar chart's category labels by their turned
   height),
-  a title, and for a value axis its range (Auto or a typed min and max, refused when its width
-  overflows a number), *Start at zero* (always
+  a title, and for a value axis its range (Auto or a typed min and max, refused past
+  `chart::MAX_AXIS_VALUE` either way or when its width is thinner than a billionth of its ends;
+  a reference's typed value keeps the same magnitude cap, so a range it widens stays finite),
+  *Start at zero* (always
   on for columns and bars, whose length is the value), the tick count (Auto aims for five on
   1-2-5 steps), side (left or right, top or bottom), number format and line width
   (`Axis::line_width`, for its line, baseline and tick marks). Gridlines per axis: on or off,

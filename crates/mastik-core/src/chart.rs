@@ -118,6 +118,10 @@ pub struct Chart {
 
 /// The most references a chart holds.
 pub const MAX_REFERENCES: usize = 16;
+/// The largest magnitude a typed value on the value axis may have — a
+/// reference's or a typed range's end — so the scale's 1-2-5 rounding of a
+/// range they widen stays finite.
+pub const MAX_AXIS_VALUE: f64 = 1e300;
 /// The most colours a *From variables* palette holds.
 pub const MAX_PALETTE_GROUP: usize = MAX_COLUMNS;
 

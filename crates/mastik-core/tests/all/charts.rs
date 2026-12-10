@@ -357,8 +357,20 @@ fn a_description_out_of_shape_is_refused() {
     twice.mapping.series.push(ColumnId(1));
     let mut wide = sample();
     wide.options.value_axis.range = Some((-1e308, 1e308));
+    // flip: `typed_range_ok` without its span floor → `thin` is not refused.
+    let mut thin = sample();
+    thin.options.value_axis.range = Some((0.0, 5e-324));
+    // flip: `validate_annotations` without the magnitude cap → `far` is not refused.
+    let mut far = sample();
+    far.references = vec![mastik_core::chart::Reference {
+        id: 1,
+        at: mastik_core::chart::At::Value(1.7e308),
+        ..Default::default()
+    }];
     for (chart, rule) in [
         (wide, ChartRule::BadOption),
+        (thin, ChartRule::BadOption),
+        (far, ChartRule::BadReference),
         (ragged, ChartRule::RaggedRow),
         (unknown, ChartRule::UnknownColumn),
         (twice, ChartRule::DuplicateSeries),
