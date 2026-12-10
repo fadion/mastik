@@ -220,7 +220,8 @@ fn bar_marks(chart: &Chart, data: &Data, ax: &Axes, totals: &[f64], out: &mut Ou
     // Totals over a stack; a 100% chart's would all read 100%.
     let totals_on = o.values.totals && stacking == Stacking::Stacked;
     let (n_cat, n_ser) = (data.categories.len(), data.series.len());
-    let value_share = |v: f64| ax.t.t(v);
+    // Held to the plot: past a typed range a bar ends at the plot's edge.
+    let value_share = |v: f64| ax.t.t(v).clamp(0.0, 1.0);
     let shown = |c: usize, v: f64| -> f64 {
         match stacking {
             Stacking::Percent if totals[c] > 0.0 => v / totals[c],
@@ -483,7 +484,7 @@ fn bar_marks(chart: &Chart, data: &Data, ax: &Axes, totals: &[f64], out: &mut Ou
             if matches!(position, ValuePosition::Inside | ValuePosition::End)
                 && let Some(s) = data.series.iter().find(|s| s.column.0 == series)
             {
-                out.ink_inside(o, &s.fill);
+                out.ink_inside(o, &bar_fill(o, data, s, c, raw));
             }
         }
     }

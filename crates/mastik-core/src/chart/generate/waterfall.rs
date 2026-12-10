@@ -157,11 +157,13 @@ pub(super) fn waterfall(
     );
     let band = ax.band;
     let group = band * (1.0 - (o.bars.group_gap / 100.0).clamp(0.0, 0.95));
+    // Held to the plot: past a typed range a step ends at the plot's edge.
+    let share = |v: f64| ax.t.t(v).clamp(0.0, 1.0);
     // A step's box, as shares of the plot (across, along) and in plot units.
     let place = |c: usize, a: f64, b: f64| -> (Rect, Insets) {
         let a0 = c as f64 * band + (band - group) / 2.0;
         let a1 = a0 + group;
-        let (s0, s1) = (ax.t.t(a.min(b)), ax.t.t(a.max(b)));
+        let (s0, s1) = (share(a.min(b)), share(a.max(b)));
         let (x0, x1, y0, y1) = if horizontal {
             (s0, s1, a0 / across_len, a1 / across_len)
         } else {
@@ -234,11 +236,11 @@ pub(super) fn waterfall(
             let (a, b) = (boxes[i], boxes[i + 1]);
             let mut p = kurbo::BezPath::new();
             if horizontal {
-                let x = ax.t.t(end) * plot.width;
+                let x = share(end) * plot.width;
                 p.move_to((x, a.y1));
                 p.line_to((x, b.y0));
             } else {
-                let y = (1.0 - ax.t.t(end)) * plot.height;
+                let y = (1.0 - share(end)) * plot.height;
                 p.move_to((a.x1, y));
                 p.line_to((b.x0, y));
             }

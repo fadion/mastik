@@ -166,6 +166,9 @@ pub(super) fn scatter(
             LayoutItem::default(),
             fill_insets(),
         );
+        if let Some(p) = out.parts.last_mut() {
+            p.clip = ax.cut;
+        }
         for (x, y, size, row) in &c.points {
             let at = Point::new(xt.t(*x) * plot.width, (1.0 - ax.t.t(*y)) * plot.height);
             // A bubble's area follows its size, so its side follows the root.

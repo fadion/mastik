@@ -465,6 +465,7 @@ pub(super) fn axes(
     let along = if horizontal { body.width } else { body.height } * 0.8;
     let mut axis_va = va.clone();
     axis_va.start_at_zero = zero || va.start_at_zero;
+    let (spec_lo, spec_hi) = (lo, hi);
     // An Auto range takes in each typed value-axis reference that asks to be.
     let (mut lo, mut hi) = (lo, hi);
     if va.range.is_none() {
@@ -485,6 +486,13 @@ pub(super) fn axes(
     }
     let t = ticks_for(&axis_va, lo, hi, along, label_h);
     out.extents[0] = Some((t.min, t.max));
+    // What the marks span, zero included where they stand on it.
+    let (mark_lo, mark_hi) = if zero {
+        (spec_lo.min(0.0), spec_hi.max(0.0))
+    } else {
+        (spec_lo, spec_hi)
+    };
+    let mut cut = va.range.is_some() && past_range(&t, mark_lo, mark_hi);
     let tick_text: Vec<String> = t
         .values
         .iter()
@@ -544,6 +552,13 @@ pub(super) fn axes(
         scale::ticks(lo, hi, count, ca.range)
     });
     out.extents[1] = x_ticks.as_ref().map(|t| (t.min, t.max));
+    if let (Some(xt), Some((lo, hi))) = (&x_ticks, x) {
+        cut |= ca.range.is_some() && past_range(xt, lo, hi);
+    }
+    if cut {
+        out.left_out
+            .push("Values past the axis's range are cut at the plot's edge".into());
+    }
     let x_text: Vec<String> = x_ticks.as_ref().map_or_else(Vec::new, |xt| {
         xt.values
             .iter()
@@ -1014,7 +1029,15 @@ pub(super) fn axes(
         x: x_ticks,
         x_text,
         value_fmt,
+        cut,
     }
+}
+
+/// Whether marks spanning `lo..=hi` reach past `t`'s domain, which only a
+/// typed range allows.
+fn past_range(t: &Ticks, lo: f64, hi: f64) -> bool {
+    let slack = (t.max - t.min).abs() * 1e-9;
+    lo < t.min - slack || hi > t.max + slack
 }
 
 impl Axes {

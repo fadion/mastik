@@ -186,10 +186,13 @@ pub(super) fn radar(
         let pts: Vec<(usize, Point)> = (0..n)
             .filter_map(|c| {
                 let v = s.values[c]?;
+                let row = || rows.get(c).map_or(c, |r| *r) + 1;
                 if v < t.min {
-                    let row = rows.get(c).map_or(c, |r| *r) + 1;
                     out.left_out
-                        .push(format!("{}, row {row}: below the axis's start", s.name));
+                        .push(format!("{}, row {}: below the axis's start", s.name, row()));
+                } else if v > t.max {
+                    out.left_out
+                        .push(format!("{}, row {}: past the axis's end", s.name, row()));
                 }
                 Some((c, at(c, radius(v))))
             })

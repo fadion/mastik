@@ -176,6 +176,9 @@ pub(super) fn lines(
             LayoutItem::default(),
             fill_insets(),
         );
+        if let Some(p) = out.parts.last_mut() {
+            p.clip = ax.cut;
+        }
         let runs = runs_of(top, base, stand, l.connect_gaps);
         let mut area_path = None;
 

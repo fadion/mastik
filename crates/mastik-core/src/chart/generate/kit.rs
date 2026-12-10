@@ -125,13 +125,18 @@ impl Out<'_> {
         }
     }
 
-    /// The label just pushed, sitting inside a mark drawn in `mark`, rewritten
-    /// in the ground when that contrasts more with the mark than the text ink
-    /// does (*Inside ink: Auto*); a tie keeps the ink.
+    /// The label just pushed, sitting inside a mark painted from `mark` (as
+    /// [`mark_paint`] draws it, so an *Outline* mark is judged by its tint),
+    /// rewritten in the ground when that contrasts more with the mark than the
+    /// text ink does (*Inside ink: Auto*); a tie keeps the ink.
     pub(super) fn ink_inside(&mut self, o: &super::Options, mark: &BrushSource) {
         if o.values.inside_ink != super::InsideInk::Auto {
             return;
         }
+        let (body, _) = mark_paint(o, mark, &self.ground);
+        let Some(mark) = body.first().map(|f| &f.brush) else {
+            return;
+        };
         let ink = self.text.ink(Role::Value);
         let (Some(m), Some(i), Some(g)) = (
             self.colour_of(mark),

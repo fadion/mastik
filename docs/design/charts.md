@@ -272,7 +272,10 @@ or turned, which value labels fit.
   in the values' format.
 - **Every container is a frame**, unpainted, never a group, because a group takes no insets,
   and unclipped unless its part is drawn to clip (`Part::clip`, which settle writes as
-  `SetClip`: only a line's or area's *Below zero* frame). The tree, bottom to top: *Legend*,
+  `SetClip`: a line's or area's *Below zero* frame, and a line, area or scatter chart's *Series*
+  frames when a mark reaches past a typed range). Past a typed range a bar or waterfall step
+  ends at the plot's edge instead, and the card says once *Values past the axis's range are
+  cut at the plot's edge*. The tree, bottom to top: *Legend*,
   then in the Body *Value axis*, *Category axis*, *Plot* and, with line-end labels, *Line ends*;
   in the Plot, *Ground* (the plot background, a `Rect`, absent without one), *Grid*,
   *References* (the bands), one *Series ‹name›* per series (its bars, its line and area, its
@@ -365,7 +368,8 @@ order unless a column, bar or pie chart sets its *Order* (a waterfall's walk is 
     category gridlines' colour, width and dash.
   - The value axis runs from the centre out and always holds zero, unless a range is typed. A
     value below the axis's start draws at the centre and is said (*‹series›, row N: below the
-    axis's start*).
+    axis's start*); one past its end draws on the outer ring and is said (*… past the axis's
+    end*).
   - One *Series* frame per series: an `Area` while `filled` (at the area opacity) and a closed
     `Line` through its values in its dash, joined across empty cells; a series with fewer than
     two values draws none. Points (`Point`, in the series' own point shape, a circle when

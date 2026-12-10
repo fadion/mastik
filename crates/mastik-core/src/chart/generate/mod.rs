@@ -1137,6 +1137,9 @@ struct Axes {
     x_text: Vec<String>,
     /// The value axis's number format, as its ticks write.
     value_fmt: super::NumberFormat,
+    /// Some mark reaches past a typed range: bars and steps end at the plot's
+    /// edge, and lines and points are drawn in series frames that clip there.
+    cut: bool,
 }
 
 /// One series of a scatter as drawn: a Y column, or one group's rows of the

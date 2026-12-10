@@ -698,6 +698,56 @@ fn an_inside_label_takes_the_ink_that_reads() {
     assert_eq!(label(&text), solid(chrome(false).ink), "Text keeps the ink");
 }
 
+/// An inside label is judged against the bar as drawn: its category's colour,
+/// the below-zero colour, or an *Outline* mark's pale tint.
+/// flip: `bar_marks` passing the series fill to `ink_inside` → fails at
+/// "category"; `ink_inside` judging the brush untinted → fails at "outline".
+#[test]
+fn an_inside_label_reads_against_the_bar_as_drawn() {
+    let solid = |c| crate::variable::BrushSource::Literal(crate::Brush::Solid(c));
+    let navy = solid(peniko::Color::from_rgb8(0x15, 0x22, 0x3B));
+    let yellow = solid(peniko::Color::from_rgb8(0xF5, 0xD3, 0x3F));
+    let (white, ink) = (solid(peniko::Color::WHITE), solid(chrome(false).ink));
+    let mut chart = Chart::sample(ChartKind::Column);
+    chart.mapping.series.truncate(1);
+    chart.options.values.position = crate::chart::ValuePosition::Inside;
+    let col = chart.mapping.series[0];
+    let label = |c: &Chart, i: u32| {
+        part(&draw(c), PartRole::ValueLabel, col.0, i)
+            .expect("a label")
+            .fills[0]
+            .brush
+            .clone()
+    };
+    let dark = crate::chart::with_series_fill(&chart, col, Some(navy.clone()));
+    assert_eq!(label(&dark, 0), white, "white on navy");
+
+    // The first category's bar in yellow, over a navy series.
+    let mut by_cat = dark.clone();
+    by_cat.options.by_category = true;
+    let g = draw(&by_cat);
+    let bar = part(&g, PartRole::Bar, col.0, 0).expect("a bar");
+    let first = bar.name.rsplit(" · ").next().unwrap().to_string();
+    let pale_cat = crate::chart::with_node_fill(&by_cat, &first, Some(yellow.clone()));
+    let g = draw(&pale_cat);
+    let bar = part(&g, PartRole::Bar, col.0, 0).expect("a bar");
+    assert_eq!(bar.fills[0].brush, yellow, "fixture: the bar is yellow");
+    assert_eq!(label(&pale_cat, 0), ink, "category");
+
+    // A navy below-zero bar under a yellow series.
+    let mut loss = crate::chart::with_series_fill(&chart, col, Some(yellow.clone()));
+    let at = loss.table.index_of(col).unwrap();
+    loss.table.rows[0][at] = "-40".into();
+    loss.options.below_zero = Some(navy.clone());
+    assert_eq!(label(&loss, 0), white, "below zero");
+
+    // An outlined navy bar is filled with a pale tint of navy.
+    let mut outline = dark.clone();
+    outline.options.stroke.width = 2.0;
+    outline.options.stroke.style = crate::chart::StrokeStyle::Outline;
+    assert_eq!(label(&outline, 0), ink, "outline");
+}
+
 /// The value axis's tick labels, lowest first.
 fn tick_text(g: &Generated) -> Vec<String> {
     all(g, PartRole::TickLabel, 0)
@@ -1508,6 +1558,106 @@ fn a_radar_names_a_low_value_by_its_table_row() {
             .any(|l| *l == format!("{name}, row 3: below the axis's start")),
         "{:?}",
         g.left_out
+    );
+}
+
+/// A radar value past a typed range's end is drawn on the outer ring and
+/// said, as one below the start is.
+/// flip: `radar` without its past-the-end arm → fails at "past the end".
+#[test]
+fn a_radar_names_a_value_past_the_axis_end() {
+    let mut chart = Chart::sample(ChartKind::Radar);
+    let col = chart.mapping.series[0];
+    let at = chart.table.index_of(col).unwrap();
+    let name = chart.table.columns[at].name.clone();
+    chart.table.rows[2][at] = "400".into();
+    chart.options.value_axis.range = Some((0.0, 1000.0));
+    assert!(
+        !draw(&chart)
+            .left_out
+            .iter()
+            .any(|l| l.contains("past the axis's end")),
+        "inside the range, nothing is said"
+    );
+    chart.options.value_axis.range = Some((0.0, 50.0));
+    let g = draw(&chart);
+    assert!(
+        g.left_out
+            .iter()
+            .any(|l| *l == format!("{name}, row 3: past the axis's end")),
+        "past the end: {:?}",
+        g.left_out
+    );
+}
+
+/// Under a typed value range narrower than the data, bars and waterfall
+/// steps end at the plot's edge, lines and points draw in series frames that
+/// clip there, and the card says so once; a range holding the data cuts and
+/// says nothing.
+/// flip: `bar_marks` without its clamp → fails at "inside the plot";
+/// `axes` never setting `cut` → fails at "clips".
+#[test]
+fn marks_past_a_typed_range_stay_in_the_plot() {
+    let said = "Values past the axis's range are cut at the plot's edge";
+    let plot_of = |g: &Generated| {
+        let s = box_size(part(g, PartRole::Plot, 0, 0).expect("a plot"));
+        kurbo::Rect::from_origin_size(kurbo::Point::ZERO, s).inflate(1e-6, 1e-6)
+    };
+    for kind in [ChartKind::Column, ChartKind::Bar, ChartKind::Waterfall] {
+        let mut chart = Chart::sample(kind);
+        chart.options.value_axis.range = Some((-1e6, 1e6));
+        let g = draw(&chart);
+        assert!(!g.left_out.iter().any(|l| l == said), "{kind:?}: held");
+        // The sample's values run well past 2 and stand on zero, under 1.
+        chart.options.value_axis.range = Some((1.0, 2.0));
+        let g = draw(&chart);
+        let plot = plot_of(&g);
+        let bars: Vec<&Part> = g
+            .parts
+            .iter()
+            .filter(|p| p.key.role == PartRole::Bar)
+            .collect();
+        assert!(!bars.is_empty(), "{kind:?}: bars drawn");
+        for b in bars {
+            let r = drawn_box(b);
+            assert!(
+                plot.contains(r.origin()) && plot.contains(kurbo::Point::new(r.x1, r.y1)),
+                "{kind:?}: {} inside the plot {plot:?}: {r:?}",
+                b.name
+            );
+        }
+        assert_eq!(
+            g.left_out.iter().filter(|l| *l == said).count(),
+            1,
+            "{kind:?}: {:?}",
+            g.left_out
+        );
+    }
+    for kind in [ChartKind::Line, ChartKind::Area, ChartKind::Scatter] {
+        let mut chart = Chart::sample(kind);
+        let frames = |c: &Chart| -> Vec<bool> {
+            draw(c)
+                .parts
+                .iter()
+                .filter(|p| p.key.role == PartRole::Series && p.key.index == 0)
+                .map(|p| p.clip)
+                .collect()
+        };
+        chart.options.value_axis.range = Some((-1e6, 1e6));
+        assert!(frames(&chart).iter().all(|c| !c), "{kind:?}: held");
+        chart.options.value_axis.range = Some((1.0, 2.0));
+        let clips = frames(&chart);
+        assert!(
+            !clips.is_empty() && clips.iter().all(|c| *c),
+            "{kind:?}: clips"
+        );
+        assert!(draw(&chart).left_out.iter().any(|l| l == said));
+    }
+    let mut scatter = Chart::sample(ChartKind::Scatter);
+    scatter.options.category_axis.range = Some((1.0, 2.0));
+    assert!(
+        draw(&scatter).left_out.iter().any(|l| l == said),
+        "a typed X range cuts too"
     );
 }
 
