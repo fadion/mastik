@@ -340,7 +340,9 @@ fn order<'a>(group: &[Member<'a>]) -> Result<Vec<&'a (String, usize)>, String> {
                 // Every key left waits on another: walk back until one repeats,
                 // then name the loop's step the latest tree made, the move that
                 // closed it.
-                let mut k = (0..keys.len()).find(|&k| !placed[k]).expect("a key is left");
+                let mut k = (0..keys.len())
+                    .find(|&k| !placed[k])
+                    .expect("a key is left");
                 let mut steps: Vec<(usize, usize, usize)> = Vec::new();
                 let start = loop {
                     let (a, tree) = held(&placed, k).expect("every key left is held");

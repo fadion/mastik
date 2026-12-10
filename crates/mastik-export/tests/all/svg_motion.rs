@@ -243,7 +243,10 @@ fn at_no_places_a_keyed_opacity_keeps_its_value() {
         .lines()
         .find(|l| l.contains("<g class=") && l.contains("--m-color:"))
         .expect("the dot's group");
-    assert!(dot.contains(r#"opacity="0.5""#), "the design attribute: {dot}");
+    assert!(
+        dot.contains(r#"opacity="0.5""#),
+        "the design attribute: {dot}"
+    );
     assert!(dot.contains("--m-op:0.5"), "the design variable: {dot}");
     assert!(svg.contains("{ --m-op: 0.5;"), "the keyframe:\n{svg}");
 }

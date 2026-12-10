@@ -872,8 +872,13 @@ fn a_bound_opacity_goes_out_as_drawn() {
         .into_iter()
         .find(|(_, l)| s(l, "name") == "Glow")
         .expect("the glow");
-    let opacity = glow["style"]["contextSettings"]["opacity"].as_f64().unwrap();
-    assert!((opacity - 0.6).abs() < 1e-6, "the written opacity: {opacity}");
+    let opacity = glow["style"]["contextSettings"]["opacity"]
+        .as_f64()
+        .unwrap();
+    assert!(
+        (opacity - 0.6).abs() < 1e-6,
+        "the written opacity: {opacity}"
+    );
     let mut ids = IdSource::new(0x9E);
     let back = mastik_core::sketch_in::read(&mut Zip::of(out.bytes), &mut ids, &mut Pictures)
         .expect("read back");

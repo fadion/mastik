@@ -1431,10 +1431,7 @@ fn two_decorations_that_agree_export_the_shared_value() {
         .expect("decorate the text twice");
     f.res = Resolved::rebuild(&f.doc);
     let out = mastik_export::svg::svg(&f.doc, &f.res, f.doc.first_page(), None);
-    assert!(
-        out.contains("text-decoration-color:#008000"),
-        "{out}"
-    );
+    assert!(out.contains("text-decoration-color:#008000"), "{out}");
     assert!(out.contains("text-decoration-style:dashed"), "{out}");
 }
 
@@ -1778,7 +1775,10 @@ fn a_dashed_rounded_rect_starts_its_dashes_where_the_canvas_does() {
     };
     let out = svg_with(16.0);
     assert!(!out.contains("<rect"), "no rounded rect:\n{out}");
-    assert!(out.contains(r#"d="M0,16"#), "the outline starts on the arc:\n{out}");
+    assert!(
+        out.contains(r#"d="M0,16"#),
+        "the outline starts on the arc:\n{out}"
+    );
     assert!(out.contains("stroke-dasharray"), "{out}");
     let out = svg_with(0.0);
     assert!(out.contains("<rect"), "a square one stays a rect:\n{out}");
@@ -2517,7 +2517,10 @@ fn text_whose_picture_is_missing_exports_no_placeholder() {
     assert!(!out.contains(&ground), "no ground:\n{out}");
     assert!(!out.contains("mi-"), "no placeholder clip:\n{out}");
     assert!(out.contains("<text"), "the text is still there:\n{out}");
-    assert!(!out.contains(r##"fill="#000000""##), "and not black:\n{out}");
+    assert!(
+        !out.contains(r##"fill="#000000""##),
+        "and not black:\n{out}"
+    );
 }
 
 /// **Text is framed by its layout box, not by the ink.** The scene walk frames an

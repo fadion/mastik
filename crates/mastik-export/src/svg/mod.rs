@@ -1255,7 +1255,10 @@ fn emit_shape(
     // Text painted with a missing picture draws nothing there, as in the scene
     // walk: the placeholder is for fills of shapes only.
     let is_text = matches!(node.kind(), NodeKind::Text { .. });
-    let unpainted = is_text && fills.iter().any(|(_, f)| missing_picture(doc, f.brush.drawn()));
+    let unpainted = is_text
+        && fills
+            .iter()
+            .any(|(_, f)| missing_picture(doc, f.brush.drawn()));
     if is_text {
         fills.retain(|(_, f)| !missing_picture(doc, f.brush.drawn()));
     }

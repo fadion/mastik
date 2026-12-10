@@ -795,5 +795,8 @@ fn a_bound_opacity_goes_out_as_drawn() {
         .find(|v| s(v, "name") == "Glow")
         .expect("the glow");
     let opacity = glow["opacity"].as_f64().unwrap_or(1.0);
-    assert!((opacity - 0.6).abs() < 1e-6, "the written opacity: {opacity}");
+    assert!(
+        (opacity - 0.6).abs() < 1e-6,
+        "the written opacity: {opacity}"
+    );
 }

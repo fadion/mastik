@@ -913,7 +913,12 @@ fn a_new_style_at_a_renamed_ones_old_path_does_not_take_it() {
     let r = reviewed(&mut d, &v);
     apply(&mut d, &r, &[]);
     assert_eq!(d.doc.styles().get(id).unwrap().name, "Surface/Panel");
-    assert!(d.doc.styles().iter().any(|s| s.name == "Surface/Card" && s.id != id));
+    assert!(
+        d.doc
+            .styles()
+            .iter()
+            .any(|s| s.name == "Surface/Card" && s.id != id)
+    );
 }
 
 /// A file starting with a byte-order mark, as Windows PowerShell's `>` writes

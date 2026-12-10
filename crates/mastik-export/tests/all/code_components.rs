@@ -1309,10 +1309,7 @@ fn a_component_never_takes_a_vue_built_ins_name() {
     paths.sort();
     assert_eq!(
         paths,
-        [
-            "components/KeepAlive2.vue",
-            "components/Transition2.vue",
-        ]
+        ["components/KeepAlive2.vue", "components/Transition2.vue",]
     );
     let app = file(&out, "App.vue");
     assert!(app.contains("<Transition2"), "{app}");
