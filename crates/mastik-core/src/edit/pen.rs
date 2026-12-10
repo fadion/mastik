@@ -1249,12 +1249,18 @@ pub fn rewrite_path(
     // Both sides go to the pen's canonical form first: the `pen_anchors` → `pen_path`
     // round trip adds a `LineTo` to the ordinary SVG spelling of a closed shape, so
     // comparing raw would rewrite on a bare click. The forms differ only in
-    // zero-length segments and zero radii, so a match never drops an edit.
+    // zero-length segments and zero radii, so a match never drops an edit. They
+    // are compared in world space, each through the same arithmetic: a world that
+    // is not an integer translation does not round-trip, so the local path read
+    // back would differ from the stored one by an ulp.
     let canonical = current.map(|(c, r)| {
-        let subs = pen_anchors(c, r);
-        (pen_path(&subs), pen_radii(&subs))
+        let mut subs = pen_anchors(c, r);
+        let radii = pen_radii(&subs);
+        map_subpaths(&mut subs, node_world);
+        (pen_path(&subs), radii)
     });
-    if canonical.is_some_and(|(c, r)| c.elements() == path.elements() && r == corner_radii) {
+    let drawn = pen_path(subpaths);
+    if canonical.is_some_and(|(c, r)| c.elements() == drawn.elements() && r == corner_radii) {
         return Transaction(vec![]);
     }
     Transaction(vec![Operation::SetGeometry {

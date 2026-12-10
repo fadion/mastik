@@ -95,3 +95,32 @@ fn a_radius_actually_set_still_plans_a_write() {
         }
     ));
 }
+
+/// A click that changed nothing on a turned path at a fractional place plans
+/// nothing, though its points do not survive the trip to world space and back;
+/// an anchor really moved still writes.
+/// flip: `rewrite_path` comparing the path mapped back to local space → fails at
+/// "a turned path".
+#[test]
+fn a_no_op_over_a_turned_fractional_path_plans_nothing() {
+    let mut stored = BezPath::new();
+    stored.move_to((0.1, 0.3));
+    stored.curve_to((10.7, 0.2), (20.3, 5.9), (30.1, 0.7));
+    stored.line_to((15.3, 20.9));
+    let world = Affine::translate((0.25, 17.3)) * Affine::rotate(0.3);
+    let mut subpaths = pen_anchors(&stored, &[]);
+    map_subpaths(&mut subpaths, world);
+    let mut back = pen_path(&subpaths);
+    back.apply_affine(world.inverse());
+    assert_ne!(
+        back.elements(),
+        stored.elements(),
+        "the fixture: the round trip must move, or there is nothing here to guard"
+    );
+    let tx = rewrite_path(a_node(), world, &subpaths, Some((&stored, &[])));
+    assert_eq!(tx, Transaction(vec![]), "a turned path");
+
+    subpaths[0].anchors[1].at += kurbo::Vec2::new(1.0, 0.0);
+    let tx = rewrite_path(a_node(), world, &subpaths, Some((&stored, &[])));
+    assert_eq!(tx.0.len(), 1, "a real move was swallowed: {tx:?}");
+}
