@@ -102,6 +102,10 @@ pub enum VaultRule {
     /// A node inside the vault links, swaps or binds to a node outside it (§15
     /// D1036 (1)).
     LinksOut,
+    /// Two vault mains or sets carry one [`Origin::key`]: an instance placed by
+    /// origin would link to whichever the lookup met last, and an update syncs
+    /// only one of them.
+    DuplicateOrigin,
 }
 
 impl std::fmt::Display for VaultRule {
@@ -114,6 +118,7 @@ impl std::fmt::Display for VaultRule {
             Self::KitId => "names a kit whose id is malformed",
             Self::State => "opens a vault that is open, or closes one that is not empty",
             Self::LinksOut => "is in the vault and refers to a node outside it",
+            Self::DuplicateOrigin => "carries the kit origin another vault main carries",
         })
     }
 }
@@ -126,6 +131,10 @@ impl std::fmt::Display for VaultRule {
 /// - every node under it carries an [`Origin`] whose kit is a well-formed id, and
 ///   no other node carries one;
 /// - each of its children is a main or a component set — what a kit publishes;
+/// - no two of its mains or sets carry one [`Origin::key`], so an instance
+///   placed by origin and an update's sync each have one main to land on. A
+///   layer may: a main held back from an update keeps a layer the kit moved
+///   out of it, beside the fresh copy its new parent gets;
 /// - **nothing in it links, swaps or binds to a node outside it** (§15 D1036
 ///   (1)): a frozen copy that pointed at a live node of the document was written
 ///   by every edit of that node, and reverted by the next update. A reference to
@@ -155,6 +164,7 @@ pub fn check(
         return Err((v, VaultRule::OutsideVault));
     }
     let mut inside: FxHashSet<NodeId> = FxHashSet::default();
+    let mut keys: FxHashSet<(&str, NodeId)> = FxHashSet::default();
     let mut stack: Vec<NodeId> = vn.children.clone();
     for c in &vn.children {
         let Some(child) = nodes.get(c) else {
@@ -175,6 +185,9 @@ pub fn check(
             None => return Err((id, VaultRule::NoOrigin)),
             Some(o) if !crate::meta::DocumentMeta::is_wellformed_id(&o.kit) => {
                 return Err((id, VaultRule::KitId));
+            }
+            Some(o) if (n.component || n.set.is_some()) && !keys.insert(o.key()) => {
+                return Err((id, VaultRule::DuplicateOrigin));
             }
             Some(_) => {}
         }

@@ -604,6 +604,23 @@ fn the_vault_keeps_its_rules() {
         ),
         VaultRule::LinksOut
     );
+    // A second vault node carrying the copy's origin.
+    let twin = ids.mint();
+    let origin = d.get(copy).unwrap().origin().unwrap().clone();
+    assert_eq!(
+        refused(
+            &mut d,
+            vec![
+                create(twin, vault, 1, frame(10.0, 10.0), "Twin"),
+                main_on(twin),
+                Operation::SetOrigin {
+                    id: twin,
+                    origin: Some(origin),
+                },
+            ]
+        ),
+        VaultRule::DuplicateOrigin
+    );
 }
 
 /// A consumer and a kit both save and load byte-identically (invariant 9): the
@@ -2174,6 +2191,91 @@ fn a_main_combined_into_a_set_keeps_its_instances() {
         .collect();
     assert_eq!(names.len(), 3, "Large, Small and the one Icon: {names:?}");
     assert_eq!(vault_children(&d), [set], "no second Icon beside the set");
+}
+
+/// The vault nodes of `d` whose origin names kit L's node `x`.
+fn held_as(d: &Document, x: NodeId) -> Vec<NodeId> {
+    d.node_ids()
+        .filter(|id| {
+            d.get(*id)
+                .and_then(|n| n.origin())
+                .is_some_and(|o| o.key() == (L_ID, x))
+        })
+        .collect()
+}
+
+/// **A held main a newer publish nests in a set the document lacks is not
+/// minted twice.** D placed *Icon*; the kit moves *Icon* into *Button* and
+/// publishes; D places *Large* from that publish before accepting it. *Button*
+/// is copied without *Icon*, which stays D's one *Icon*, and the accept then
+/// moves it into the set as it does for a lone main combined into one.
+///
+/// Flip, run: `vendor` without `without_held` fails at the insert's commit,
+/// refused `DuplicateOrigin`.
+#[test]
+fn a_held_main_moved_into_an_unheld_set_is_not_vendored_twice() {
+    let mut k = kit();
+    let (mut d, mut ids) = consumer();
+    let inst = insert(&mut d, &mut ids, &k, k.icon);
+    let main = d.get(inst).unwrap().link().unwrap();
+    let (icon, set) = (k.icon, k.set);
+    edit_and_publish(
+        &mut k,
+        vec![Operation::Reparent {
+            id: icon,
+            new_parent: set,
+            index: 2,
+        }],
+    );
+    let version = k.doc.meta().kit.as_ref().unwrap().version;
+    let root = d.first_page();
+    let (tx, large) = kit::insert(&d, &mut ids, L_ID, version, published(&k), k.large, root)
+        .expect("the insert builds");
+    d.apply(&tx).expect("an insert beside a held main commits");
+    assert_eq!(held_as(&d, icon), [main], "one Icon in the vault");
+    assert!(d.get(large).unwrap().link().is_some(), "Large placed");
+
+    let (u, _) = accept(&mut d, &mut ids, &k);
+    assert!(u.made_local.is_empty(), "nothing made local");
+    assert_eq!(d.get(inst).unwrap().link(), Some(main), "the same main");
+    assert_eq!(held_as(&d, icon), [main], "still one Icon");
+    let set = d.get(main).unwrap().parent().unwrap();
+    assert_eq!(vault_children(&d), [set], "Icon moved into the set");
+}
+
+/// A carrying paste does the same: a *Large* copied from a document that took
+/// the publish nesting *Icon* in *Button*, pasted where *Icon* is held alone,
+/// copies *Button* without a second *Icon*.
+///
+/// Flip, run: `adopt` without `without_held` fails at the paste's commit,
+/// refused `DuplicateOrigin`.
+#[test]
+fn a_carrying_paste_reuses_a_held_main_below_another_top() {
+    let mut k = kit();
+    let (mut f, mut fids) = consumer();
+    let held = insert(&mut f, &mut fids, &k, k.icon);
+    let held = f.get(held).unwrap().link().unwrap();
+    let (icon, set) = (k.icon, k.set);
+    edit_and_publish(
+        &mut k,
+        vec![Operation::Reparent {
+            id: icon,
+            new_parent: set,
+            index: 2,
+        }],
+    );
+    let version = k.doc.meta().kit.as_ref().unwrap().version;
+    let mut d = Document::new(IdSource::new(0xDD).mint());
+    let mut dids = IdSource::new(0xDE);
+    let root = d.first_page();
+    let (tx, large) =
+        kit::insert(&d, &mut dids, L_ID, version, published(&k), k.large, root).unwrap();
+    d.apply(&tx).unwrap();
+    assert_eq!(held_as(&d, icon).len(), 1, "D holds Icon inside Button");
+
+    let pasted = paste_across(&d, large, &mut f, &mut fids);
+    assert!(f.get(pasted).unwrap().link().is_some(), "still an instance");
+    assert_eq!(held_as(&f, icon), [held], "one Icon in F's vault");
 }
 
 /// **A main's instances are the document's, never the vault's** (§15 D1023):

@@ -18,11 +18,42 @@ pub(super) fn source_origin(src: &Document, kit: &str, version: u32, n: &Node) -
     }
 }
 
+/// `template` — a captured subtree, top first — without each main below the top
+/// that `held` answers for, and that main's own subtree: the document already
+/// holds it elsewhere, so a copy of it would put one origin on two vault mains
+/// (`VaultRule::DuplicateOrigin`).
+fn without_held(template: Vec<Node>, held: impl Fn(&Node) -> bool) -> Vec<Node> {
+    let Some(top) = template.first().map(|n| n.id) else {
+        return template;
+    };
+    let mut dropped: FxHashSet<NodeId> = FxHashSet::default();
+    // Preorder, so a parent is decided before its children.
+    for n in &template {
+        let main = n.component || n.set.is_some();
+        if n.id != top && (main && held(n) || n.parent.is_some_and(|p| dropped.contains(&p))) {
+            dropped.insert(n.id);
+        }
+    }
+    if dropped.is_empty() {
+        return template;
+    }
+    template
+        .into_iter()
+        .filter(|n| !dropped.contains(&n.id))
+        .map(|mut n| {
+            n.children.retain(|c| !dropped.contains(c));
+            n
+        })
+        .collect()
+}
+
 /// The ops that vendor `main` — a main or a variant of `kit`'s published state —
 /// into `doc`'s vault, with every kit main it reaches (§5.3e), and the id in
-/// `doc` that `main`'s copy has. Nothing is vendored twice: a main `doc` already
-/// holds, matched by its [`Origin::key`], is reused, whatever version it is at —
-/// bringing it up to date is an update's job, not an insert's.
+/// `doc` that `main`'s copy has. Nothing is vendored twice: a node `doc` already
+/// holds, matched by its [`Origin::key`], is reused, whatever version it is at
+/// and wherever it sits — a held main a later publish moved into an unheld set
+/// stays where it is, and the set is copied without it. Bringing it up to date,
+/// and moving it in, is an update's job, not an insert's.
 ///
 /// A variant is vendored with its whole set. Every node is minted a fresh id
 /// here (§15 D1010); links, swaps and bound layers that pointed across mains in
@@ -60,6 +91,7 @@ pub fn vendor(
             continue;
         }
         let template = src.capture_subtree(t).ok_or(KitError::Incomplete(t))?;
+        let template = without_held(template, |n| find(doc, &held, &key(n)).is_some());
         for r in refs_out(&template) {
             let rt = top_of(src, r).ok_or(KitError::Incomplete(r))?;
             if queued.insert(rt) {
@@ -349,8 +381,9 @@ pub fn carried(doc: &Document, subtrees: &[Vec<Node>]) -> Vec<Vec<Node>> {
 /// Bring carried vault mains into `doc` (§15 D1012): the ops that vendor each
 /// one `doc` does not already hold, and the map from every carried id to the
 /// id it has in `doc` — the held copy's, matched by [`Origin::key`], or a fresh
-/// one. A paste back into the document it came from maps every id to itself and
-/// emits nothing.
+/// one. A held main carried inside an unheld one is reused where it is held. A
+/// paste back into the document it came from maps every id to itself and emits
+/// nothing.
 ///
 /// A carried node with no origin, or whose top `doc` holds without it (another
 /// version, which grew or lost a layer), is left out of the map, and whatever
@@ -402,10 +435,18 @@ pub fn adopt(
         {
             continue;
         }
-        let Some((mut copy, _)) = crate::document::remap_subtree(template, ids) else {
+        // A carried node held below another top — a main the carrying document's
+        // newer publish moved into this set — is reused where it is held.
+        for n in template {
+            if let Some(h) = landed(n) {
+                map.insert(n.id, h);
+            }
+        }
+        let template = without_held(template.clone(), |n| landed(n).is_some());
+        let Some((mut copy, _)) = crate::document::remap_subtree(&template, ids) else {
             continue;
         };
-        for (c, t) in copy.iter_mut().zip(template) {
+        for (c, t) in copy.iter_mut().zip(&template) {
             c.origin = t.origin.clone();
             map.insert(t.id, c.id);
         }

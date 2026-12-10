@@ -668,7 +668,7 @@ impl std::fmt::Display for TreeBreak {
 ///   instance of itself;
 /// - where a chart may sit, and no guide in `guide_owners` on one of its parts;
 /// - the vault's: an origin on every vault node and on nothing else, a main or
-///   a set at each of its children.
+///   a set at each of its children, no origin on two of its mains.
 ///
 /// Whole-document rather than over the dirtied nodes, because a write dirties
 /// the node it writes, not the instance or chart below it that it breaks.
