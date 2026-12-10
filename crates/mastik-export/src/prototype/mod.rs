@@ -17,6 +17,7 @@ pub mod flow_map;
 
 use mastik_core::prototype::{FlowRef, PlayExport};
 use mastik_core::take::{Keep, take};
+use mastik_core::variable;
 use mastik_core::{Document, ImageEntry, ImageSource, NodeId, Operation, Resolved, Transaction};
 use std::collections::{BTreeSet, HashSet};
 use std::io::Write;
@@ -457,9 +458,43 @@ pub struct FontFile {
 /// layout drew from: whole, whatever its licence, since a viewer types into
 /// text fields. Fallbacks count, since a run is the face that drew it; the
 /// bundled Inter does not, since the player carries it.
+///
+/// Play can switch a collection's mode, so a text whose family or weight a
+/// variable binds is laid out in each mode of that variable's collection too,
+/// and those faces go in beside the mode the file opens in.
 pub fn fonts_used(doc: &Document, res: &Resolved) -> Vec<FontFile> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
+    collect_fonts(doc, res, &mut seen, &mut out);
+    let t = doc.variables();
+    let mut switched: Vec<mastik_core::variable::CollectionId> = Vec::new();
+    for n in doc.node_ids().filter_map(|id| doc.get(id)) {
+        let vars = n.text_vars();
+        for slot in [variable::TEXT_FAMILY, variable::TEXT_WEIGHT] {
+            if let Some(c) = vars[slot].and_then(|v| t.collection_of(v))
+                && c.modes.len() > 1
+                && !switched.contains(&c.id)
+            {
+                switched.push(c.id);
+            }
+        }
+    }
+    for c in switched {
+        let modes: Vec<mastik_core::ModeId> = t
+            .collection(c)
+            .map(|c| c.modes.iter().map(|m| m.id).collect())
+            .unwrap_or_default();
+        for mode in modes {
+            let mut d = in_mode(doc, c, mode);
+            let r = Resolved::settled(&mut d);
+            collect_fonts(&d, &r, &mut seen, &mut out);
+        }
+    }
+    out
+}
+
+/// The font files `res` laid `doc`'s text out in, past those in `seen`.
+fn collect_fonts(doc: &Document, res: &Resolved, seen: &mut HashSet<u64>, out: &mut Vec<FontFile>) {
     let ids: BTreeSet<NodeId> = doc.node_ids().collect();
     for layout in ids.iter().filter_map(|id| res.text_layout(*id)) {
         for run in &layout.runs {
@@ -472,7 +507,32 @@ pub fn fonts_used(doc: &Document, res: &Resolved) -> Vec<FontFile> {
             });
         }
     }
-    out
+}
+
+/// `doc` with every page's top-level frames set to `mode` of collection `c`, as
+/// a *Set mode* in play would draw them.
+fn in_mode(
+    doc: &Document,
+    c: mastik_core::variable::CollectionId,
+    mode: mastik_core::ModeId,
+) -> Document {
+    let t = doc.variables();
+    let owner = variable::ModeOwner::Collection(c);
+    let ops: Vec<Operation> = doc
+        .page_ids()
+        .filter_map(|p| doc.get(p))
+        .flat_map(|p| p.children().to_vec())
+        .filter_map(|id| doc.get(id))
+        .filter(|n| matches!(n.kind(), mastik_core::NodeKind::Artboard { .. }))
+        .map(|n| Operation::SetModes {
+            id: n.id(),
+            modes: variable::with_mode(t, n.modes(), owner, Some(mode)),
+        })
+        .collect();
+    let mut d = doc.clone();
+    // A refusal leaves the document as it opens, whose faces are in already.
+    let _ = d.apply(&Transaction(ops));
+    d
 }
 
 /// The longest CSS a layer carries for inspect mode. A frame's is its whole
@@ -558,7 +618,7 @@ pub struct Parts<'a> {
     pub videos: u64,
 }
 
-/// What the file's size is made of, in bytes on disk: the five shares sum to
+/// What the file's size is made of, in bytes on disk: the six shares sum to
 /// [`Parts::estimate`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Breakdown {
@@ -571,11 +631,14 @@ pub struct Breakdown {
     pub video: u64,
     /// The document without its pictures.
     pub document: u64,
+    /// What inspect mode shows: the layers' CSS and the files their export
+    /// settings write ([`Parts::css`], [`Parts::files`]).
+    pub inspect: u64,
 }
 
 impl Breakdown {
     pub fn total(&self) -> u64 {
-        self.player + self.fonts + self.images + self.video + self.document
+        self.player + self.fonts + self.images + self.video + self.document + self.inspect
     }
 }
 
@@ -652,22 +715,26 @@ impl<'a> Parts<'a> {
         let total = self.estimate();
         let pictures: u64 = self.pictures.iter().map(|(_, n)| n).sum();
         let fonts: Vec<&[u8]> = self.fonts.iter().map(|f| f.bytes.as_slice()).collect();
+        let css: Vec<&[u8]> = self.css.iter().map(|(_, c)| c.as_bytes()).collect();
+        let files: u64 = self.files.iter().map(|f| f.bytes.len() as u64).sum();
         let weights = [
             gz_len(&[self.player.wasm, self.player.glue.as_bytes()]),
             gz_len(&fonts),
             pictures.saturating_sub(self.videos),
             self.videos,
             gz_len(&[&self.document]).saturating_sub(pictures),
+            if css.is_empty() { 0 } else { gz_len(&css) } + files,
         ];
         let sum: u64 = weights.iter().sum::<u64>().max(1);
         let share = |w: u64| (u128::from(total) * u128::from(w) / u128::from(sum)) as u64;
-        let [_, fonts, images, video, document] = weights.map(share);
+        let [_, fonts, images, video, document, inspect] = weights.map(share);
         Breakdown {
-            player: total - fonts - images - video - document,
+            player: total - fonts - images - video - document - inspect,
             fonts,
             images,
             video,
             document,
+            inspect,
         }
     }
 

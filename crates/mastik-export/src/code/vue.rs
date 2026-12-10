@@ -70,12 +70,27 @@ pub fn vue_of_with(
         .map(|c| {
             let mut bodies: Vec<Element> = c.bodies.iter().map(|(_, e)| e.clone()).collect();
             let (uses, _) = super::references(bodies.iter());
-            let taken: HashSet<String> = uses
-                .iter()
-                .filter_map(|u| roots.get(u.as_str()))
-                .flatten()
-                .map(|c| c.to_string())
-                .collect();
+            // A slot draws whatever another file passes it, rendered in this
+            // file's scope, so every component's root is one it may hold.
+            let mut slot = false;
+            for b in &bodies {
+                b.each(&mut |e| slot |= e.instance.as_ref().is_some_and(|i| i.slot.is_some()));
+            }
+            let taken: HashSet<String> = match slot {
+                true => all
+                    .iter()
+                    .filter(|o| o.name != c.name && !pages.iter().any(|p| p.name == o.name))
+                    .filter_map(|o| roots.get(o.name.as_str()))
+                    .flatten()
+                    .map(|c| c.to_string())
+                    .collect(),
+                false => uses
+                    .iter()
+                    .filter_map(|u| roots.get(u.as_str()))
+                    .flatten()
+                    .map(|c| c.to_string())
+                    .collect(),
+            };
             avoid(&mut bodies, &taken, &globals);
             bodies
         })

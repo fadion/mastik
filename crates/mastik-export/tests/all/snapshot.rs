@@ -1918,3 +1918,58 @@ fn motion_says_a_layers_tracks_and_its_owners_timeline() {
     assert_eq!(t["timeline"]["length_ms"], 1200);
     assert!(node(f.text).motion.is_none(), "absent when empty");
 }
+
+/// A stroke says where it sits, which sides it draws, its dashes, caps and
+/// join, and a layer its fill rule, each absent at the default, so a reader
+/// does not take a bottom-only dashed border for a solid outline.
+/// flip: `node_snapshot` leaving the stroke's `sides` out → fails at "the
+/// bottom only".
+#[test]
+fn a_stroke_and_a_fill_rule_say_what_they_draw() {
+    use mastik_core::kurbo::{Cap, Join};
+    use mastik_core::{FillRule, Operation, Stroke, StrokeAlign, StrokeSides, Transaction};
+    let plain = common::fixture();
+    let mut f = common::fixture();
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetStrokes {
+                id: f.rect,
+                strokes: keyed_by_position([Stroke {
+                    width: 2.0,
+                    align: StrokeAlign::Inside,
+                    sides: StrokeSides::Bottom,
+                    dashes: vec![4.0, 2.0],
+                    dash_offset: 1.0,
+                    cap: Cap::Round,
+                    join: Join::Bevel,
+                    ..Stroke::default()
+                }]),
+            },
+            Operation::SetFillRule {
+                id: f.rect,
+                rule: FillRule::EvenOdd,
+            },
+        ]))
+        .unwrap();
+    f.res = mastik_core::Resolved::rebuild(&f.doc);
+    let json = |d: &mastik_core::Document, r: &mastik_core::Resolved, id| {
+        let snap = snapshot(d, r);
+        let n = snap.nodes.iter().find(|n| n.id == wire(id)).unwrap();
+        serde_json::to_value(n).unwrap()
+    };
+    let n = json(&f.doc, &f.res, f.rect);
+    let s = &n["strokes"][0];
+    assert_eq!(s["sides"], "Bottom", "the bottom only: {s}");
+    assert_eq!(s["align"], "Inside", "{s}");
+    assert_eq!(s["dashes"], serde_json::json!([4.0, 2.0]), "{s}");
+    assert_eq!(s["dash_offset"], 1.0, "{s}");
+    assert_eq!((&s["cap"], &s["join"]), (&"Round".into(), &"Bevel".into()));
+    assert_eq!(n["fill_rule"], "EvenOdd");
+    let n = json(&plain.doc, &plain.res, plain.rect);
+    assert!(n.get("fill_rule").is_none(), "absent at the default: {n}");
+    if let Some(s) = n["strokes"].get(0) {
+        for k in ["sides", "align", "dashes", "dash_offset", "end_cap"] {
+            assert!(s.get(k).is_none(), "{k} absent at the default: {s}");
+        }
+    }
+}

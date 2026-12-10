@@ -286,18 +286,30 @@ impl Prepared {
 }
 
 /// `doc` with every top-level frame of `page` that sets no mode of collection
-/// `c` set to `mode`, the modes it sets of others kept.
+/// `c` set to `mode`, the modes it sets of others kept. A frame whose width
+/// picks its mode of `c`, by the collection's widths or a query of its own, is
+/// drawn in that one mode only and left to it: a pin would beat the width.
 fn in_mode(doc: &Document, page: NodeId, c: CollectionId, mode: ModeId) -> Document {
     let mut d = doc.clone();
     let t = doc.variables();
     let owner = variable::ModeOwner::Collection(c);
+    let by_width = |n: &mastik_core::Node| {
+        n.query_of(t, owner).is_some()
+            || doc
+                .width_pick(n.id())
+                .is_some_and(|m| t.collection_of_mode(m).is_some_and(|x| x.id == c))
+    };
     let ops: Vec<Operation> = doc
         .get(page)
         .map(|p| p.children().to_vec())
         .unwrap_or_default()
         .into_iter()
         .filter_map(|id| doc.get(id))
-        .filter(|n| matches!(n.kind(), NodeKind::Artboard { .. }) && n.mode_of(t, owner).is_none())
+        .filter(|n| {
+            matches!(n.kind(), NodeKind::Artboard { .. })
+                && n.mode_of(t, owner).is_none()
+                && !by_width(n)
+        })
         .map(|n| Operation::SetModes {
             id: n.id(),
             modes: variable::with_mode(t, n.modes(), owner, Some(mode)),

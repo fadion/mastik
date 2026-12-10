@@ -244,23 +244,30 @@ fn square_bytes(side: u32) -> usize {
     side as usize * side as usize * 4
 }
 
-/// Paint `bg` behind the artwork, in place, leaving the result fully opaque.
+/// Paint `bg` behind the artwork, in place: fully opaque where `bg` is, and
+/// keeping `bg`'s own alpha where it is translucent.
 ///
 /// Straight alpha in and out, so plain `src-over` arithmetic, not the
 /// premultiplied shortcut.
 pub(crate) fn composite_under(r: &mut Raster, bg: mastik_core::peniko::Color) {
     let c = bg.to_rgba8();
-    let (br, bgc, bb) = (c.r as u32, c.g as u32, c.b as u32);
+    let (br, bgc, bb, ba) = (c.r as u32, c.g as u32, c.b as u32, c.a as u32);
     for px in r.rgba.as_chunks_mut::<4>().0 {
         let a = px[3] as u32;
         if a == 255 {
             continue;
         }
-        let inv = 255 - a;
-        px[0] = ((px[0] as u32 * a + br * inv) / 255) as u8;
-        px[1] = ((px[1] as u32 * a + bgc * inv) / 255) as u8;
-        px[2] = ((px[2] as u32 * a + bb * inv) / 255) as u8;
-        px[3] = 255;
+        // The background's share of the result, out of 255 · 255.
+        let under = ba * (255 - a);
+        let out = a * 255 + under;
+        if out == 0 {
+            continue;
+        }
+        let mix = |ink: u8, b: u32| ((ink as u32 * a * 255 + b * under + out / 2) / out) as u8;
+        px[0] = mix(px[0], br);
+        px[1] = mix(px[1], bgc);
+        px[2] = mix(px[2], bb);
+        px[3] = ((out + 127) / 255) as u8;
     }
 }
 

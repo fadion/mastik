@@ -60,7 +60,14 @@ impl Walk<'_> {
             let mut props: HashSet<(NodeId, PropKind)> = HashSet::new();
             for p in self.params(main).iter() {
                 match self.fields(at, &p.kind) {
-                    Some(f) => props.extend(f),
+                    Some(f) => {
+                        // A use passes one value; layers of one property that
+                        // differ here, one hidden on its own, cannot be it.
+                        if !agree(doc, f.iter().copied()) {
+                            return Some(OVERRIDES.into());
+                        }
+                        props.extend(f);
+                    }
                     None => return Some(OVERRIDES.into()),
                 }
             }
@@ -163,6 +170,21 @@ impl Walk<'_> {
             for c in doc.get(*t)?.children() {
                 if self.pictures_bound(*c, &bound) {
                     return Some("its main draws a property's layer as a picture".into());
+                }
+            }
+            // The component reads a property's default off one layer and draws
+            // every layer bound to it so.
+            let inside = mastik_core::build::subtree_nodes(doc, &[*t]);
+            for p in doc.get(owner)?.props() {
+                let held = inside
+                    .iter()
+                    .filter(|id| p.bound.contains(id))
+                    .map(|id| (*id, p.kind));
+                if !agree(doc, held) {
+                    return Some(format!(
+                        "the layers its property “{}” is bound to differ in its main",
+                        p.name
+                    ));
                 }
             }
         }
@@ -1156,4 +1178,16 @@ fn prop_name(name: &str) -> String {
         out.push_str("Prop");
     }
     out
+}
+
+/// Whether the layers of one property each hold the same value of its field,
+/// as one prop or one default can say.
+fn agree(doc: &Document, fields: impl IntoIterator<Item = (NodeId, PropKind)>) -> bool {
+    let mut values = fields
+        .into_iter()
+        .map(|(id, k)| variant::field_value(doc, id, k));
+    let Some(first) = values.next() else {
+        return true;
+    };
+    values.all(|v| v == first)
 }

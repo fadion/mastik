@@ -260,11 +260,23 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
             ..FileCtx::default()
         },
         text_names,
-        // The page's name, and the component types React and Vue import.
+        // The page's name, the component types React and Vue import, and Vue's
+        // built-in components, which its template compiler resolves a tag to
+        // before any import.
         components: components.then(|| Components {
-            names: ["app", "component", "componenttype"]
-                .map(String::from)
-                .into(),
+            names: [
+                "app",
+                "component",
+                "componenttype",
+                "transition",
+                "transitiongroup",
+                "keepalive",
+                "teleport",
+                "suspense",
+                "basetransition",
+            ]
+            .map(String::from)
+            .into(),
             ..Default::default()
         }),
         ..Walk::bare(doc, res)

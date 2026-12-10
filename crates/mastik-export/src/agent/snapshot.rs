@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 /// would misdescribe the document or an untouched document's bytes change. It is
 /// independent of the save schema (`mastik_core::io::CURRENT_SCHEMA_VERSION`).
 /// What each version added is `docs/design/export.md`'s *Snapshot* table.
-pub const SNAPSHOT_VERSION: u32 = 32;
+pub const SNAPSHOT_VERSION: u32 = 33;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
@@ -142,6 +142,10 @@ pub struct NodeSnapshot {
     /// The fills, visible entries only, bottom first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fills: Vec<FillSummary>,
+    /// How a fill reads overlapping subpaths, `"EvenOdd"` leaving a ring's hole
+    /// open; absent at `"NonZero"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill_rule: Option<mastik_core::FillRule>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub strokes: Vec<StrokeSummary>,
     /// The effect stack (§5.3a), visible entries only, in compositing order — the
@@ -919,6 +923,29 @@ pub struct StrokeSummary {
     /// fractions of its length, as stored; absent on the whole outline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trim: Option<[f64; 2]>,
+    /// Where it sits on a closed outline, `"Inside"` or `"Outside"`; absent
+    /// centred.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<mastik_core::StrokeAlign>,
+    /// The sides of a box it draws, as the model stores them (`"Bottom"`, or a
+    /// width per side); absent on the whole outline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sides: Option<mastik_core::StrokeSides>,
+    /// Its dash pattern, alternating on and off lengths; absent when solid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dashes: Option<Vec<f64>>,
+    /// How far along the outline the pattern starts; absent at 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dash_offset: Option<f64>,
+    /// Its ends' cap by the model's name (`"Round"`); absent at `"Butt"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cap: Option<String>,
+    /// The end's cap where it differs from the start's; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_cap: Option<String>,
+    /// Its corners' join (`"Round"`, `"Bevel"`); absent at `"Miter"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub join: Option<String>,
 }
 
 /// Project a document + resolved layer into the public snapshot schema.
@@ -1075,6 +1102,7 @@ fn node_snapshot(
                 paint: paint_summary(doc, &doc.resolve_brush(id, &f.brush)),
             })
             .collect(),
+        fill_rule: Some(node.fill_rule()).filter(|r| *r != mastik_core::FillRule::NonZero),
         strokes: node
             .paint()
             .strokes
@@ -1103,6 +1131,20 @@ fn node_snapshot(
                     None => "custom".to_string(),
                 }),
                 trim: (!s.trim.is_full()).then_some([s.trim.start, s.trim.end]),
+                align: Some(s.align).filter(|a| *a != mastik_core::StrokeAlign::Center),
+                sides: Some(s.sides).filter(|s| !s.is_all()),
+                dashes: (!s.dashes.is_empty())
+                    .then(|| s.dashes.iter().copied().map(round4).collect()),
+                dash_offset: Some(s.dash_offset)
+                    .filter(|o| *o != 0.0 && !s.dashes.is_empty())
+                    .map(round4),
+                cap: Some(s.cap)
+                    .filter(|c| *c != mastik_core::kurbo::Cap::Butt)
+                    .map(|c| format!("{c:?}")),
+                end_cap: s.end_cap.filter(|c| *c != s.cap).map(|c| format!("{c:?}")),
+                join: Some(s.join)
+                    .filter(|j| *j != mastik_core::kurbo::Join::Miter)
+                    .map(|j| format!("{j:?}")),
             })
             .collect(),
         effects: doc

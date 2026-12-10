@@ -966,7 +966,6 @@ impl Walk<'_> {
         // resolving keeps every item in place.
         let stored = node.paint();
         let mut pixelated = false;
-        let mut pictured = false;
         // A keyed colour or width is written through its custom property, its
         // design value set beside it.
         use mastik_core::motion::Property as Animated;
@@ -1002,7 +1001,6 @@ impl Walk<'_> {
                         self.assets.push((layer.path.clone(), bytes));
                     }
                     pixelated |= layer.pixelated;
-                    pictured = true;
                     Some((layer.css, false))
                 }
                 BrushSource::Literal(_) => match f.brush.drawn() {
@@ -1017,7 +1015,6 @@ impl Walk<'_> {
                                 label(node),
                                 crate::mesh::AS_PICTURE
                             ));
-                            pictured = true;
                         }
                         // A gradient's keyed stop colours go through their
                         // properties; under its own opacity a stop's value
@@ -1049,6 +1046,9 @@ impl Walk<'_> {
         for (name, colour) in designs.into_iter().chain(stop_designs) {
             el.set(name, colour);
         }
+        // A picture, mesh or gradient is laid out against the whole box; a lone
+        // colour fills it wherever it is laid.
+        let framed = layers.iter().any(|(_, solid)| !*solid);
         if let [(only, _)] = layers.as_slice() {
             el.set("background", only.clone());
         } else if !layers.is_empty() {
@@ -1163,9 +1163,9 @@ impl Walk<'_> {
             })
         } else {
             el.set("box-sizing", "border-box");
-            // A picture or a mesh is framed on the whole box, not inside the
-            // borders.
-            if pictured {
+            // A picture, mesh or gradient is framed on the whole box, not inside
+            // the borders, which CSS's `padding-box` origin would shift it into.
+            if framed {
                 el.set("background-origin", "border-box");
             }
             let [t, r, b, l] = side_widths(sides, s.width);

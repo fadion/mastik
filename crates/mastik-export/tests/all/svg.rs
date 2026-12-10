@@ -1022,13 +1022,14 @@ fn the_mitre_limit_reaches_the_file_only_when_it_is_not_the_default() {
     assert!(out.contains(r#"stroke-miterlimit="1.5""#), "{out}");
 }
 
-/// A decoration's colour, thickness and line style reach the file, where the
-/// writer used to emit `text-decoration="underline"` and drop all three.
-///
-/// **The attribute order is asserted, not incidental.** `text-decoration` is a
-/// shorthand: its omitted parts reset to their initial values, so a shorthand
-/// written *after* the longhands silently undoes them, and the mistake is
-/// invisible in the source and in the output alike.
+/// A decoration's colour, thickness and line style reach the file as CSS in the
+/// run's `style`, since SVG has no presentation attribute for them and a browser
+/// drops an unknown attribute; the lines stay the `text-decoration` attribute,
+/// which `style` outranks, so it cannot reset them. A negative thickness is
+/// floored to an explicit 0, as the canvas draws no line.
+/// flip: `decoration_css`'s refinements written as attributes → fails at "the
+/// colour the picker sets"; its thickness floor removed → fails at "no negative
+/// thickness".
 #[test]
 fn a_decorations_colour_thickness_and_style_are_exported() {
     use mastik_core::peniko::Color;
@@ -1055,50 +1056,36 @@ fn a_decorations_colour_thickness_and_style_are_exported() {
     f.res = Resolved::rebuild(&f.doc);
     let out = mastik_export::svg::svg(&f.doc, &f.res, f.doc.first_page(), None);
 
+    let style = out
+        .split(r#"style=""#)
+        .skip(1)
+        .find(|s| s.starts_with("text-decoration"))
+        .and_then(|s| s.split('"').next())
+        .expect("the decorations in a style");
     assert!(
-        out.contains(r##"text-decoration-color="#ff0000""##),
+        style.contains("text-decoration-color:#ff0000"),
         "the colour the picker sets:\n{out}"
     );
+    // `px`, not a bare `3`: a unitless length is invalid CSS here.
     assert!(
-        // `px`, not a bare `3`: this is CSS's property, not SVG's, and a unitless
-        // length there is invalid and drops the whole declaration.
-        out.contains(r#"text-decoration-thickness="3px""#),
+        style.contains("text-decoration-thickness:3px"),
         "the thickness, with a unit:\n{out}"
     );
     assert!(
-        out.contains(r#"text-decoration-style="wavy""#),
+        style.contains("text-decoration-style:wavy"),
         "the line style verbatim:\n{out}"
     );
-    let line = out.find("text-decoration=").expect("the line list");
-    let colour = out.find("text-decoration-color").unwrap();
     assert!(
-        line < colour,
-        "the shorthand must precede the longhands or it resets them:\n{out}"
+        out.contains(r#"text-decoration="underline""#),
+        "the lines as the attribute:\n{out}"
+    );
+    assert!(
+        !out.contains("text-decoration-color="),
+        "no refinement as an attribute:\n{out}"
     );
 
-    // ⚠️ **A negative thickness is floored here too** — §15 D546.
-    // `core::text::decoration_ink` ends its resolve with `.max(0.0)`, so the
-    // canvas drew nothing for a negative; this writer had no counterpart and
-    // emitted `-5px` verbatim, so the file and the screen disagreed about whether
-    // there was a line — and re-importing gave a third answer, because `svg_in`
-    // reads no decoration thickness at all and it came back as "the font
-    // decides".
-    //
-    // ⚠️ **This assertion bites, and the comment here said it would not.**
-    // `canonical_decoration` clamps at the model since D546, and the first draft
-    // of this test claimed the fixture therefore stored `0.0` already and was
-    // only pinning that the writer *agrees*. The flip says otherwise: removing
-    // the writer's `.max(0.0)` fails this test. **The model clamp is reached
-    // from `TextStyle::set`, and the op layer does not go through it** —
-    // `op_set_text_style` is `mem::replace(s, Box::new(style.clone()))`, and
-    // `CreateNode` is the same. The *panel* is safe because
-    // `panels::typography::char_attrs_tx` calls `set` on a local style before
-    // building its op; this fixture builds `Operation::SetTextStyle` by hand and
-    // walks straight past. So the negative really is in the document and the
-    // writer really is the thing that floors it.
-    //
-    // *Recorded rather than tidied: the claim was written from reading and the
-    // flip was what corrected it.*
+    // The op layer stores a negative thickness as given (`TextStyle::set`'s clamp
+    // is not on its path), so the writer is what floors it.
     f.doc
         .apply(&Transaction(vec![Operation::SetTextStyle {
             id: f.text,
@@ -1121,7 +1108,7 @@ fn a_decorations_colour_thickness_and_style_are_exported() {
         "no negative thickness may reach the file — the canvas draws none:\n{out}"
     );
     assert!(
-        out.contains(r#"text-decoration-thickness="0px""#),
+        out.contains("text-decoration-thickness:0px"),
         "and it is written as an explicit 0, which is \"no line\" — dropping the \
          attribute would mean \"the font decides\" and put the line back:\n{out}"
     );
@@ -1281,7 +1268,7 @@ fn an_em_decoration_thickness_is_resolved_to_user_units() {
     f.res = Resolved::rebuild(&f.doc);
     let out = mastik_export::svg::svg(&f.doc, &f.res, f.doc.first_page(), None);
     assert!(
-        out.contains(r#"text-decoration-thickness="2px""#),
+        out.contains("text-decoration-thickness:2px"),
         "5% of 40:\n{out}"
     );
     assert!(
@@ -1334,7 +1321,7 @@ fn an_underlines_offset_is_exported_negated_unless_a_strikethrough_shares_the_ru
 
     let out = decorated(raised, None);
     assert!(
-        out.contains(r#"text-underline-offset="-2px""#),
+        out.contains("text-underline-offset:-2px"),
         "a stored +2 is 2px *above* the baseline, which CSS spells -2px:\n{out}"
     );
     // An em offset resolves against the font size, as the thickness does.
@@ -1346,7 +1333,7 @@ fn an_underlines_offset_is_exported_negated_unless_a_strikethrough_shares_the_ru
         None,
     );
     assert!(
-        out.contains(r#"text-underline-offset="-2px""#),
+        out.contains("text-underline-offset:-2px"),
         "10% of 20:\n{out}"
     );
     // And the case the limit was recorded for: two decorations, one property.
@@ -1444,11 +1431,8 @@ fn two_decorations_that_agree_export_the_shared_value() {
         .expect("decorate the text twice");
     f.res = Resolved::rebuild(&f.doc);
     let out = mastik_export::svg::svg(&f.doc, &f.res, f.doc.first_page(), None);
-    assert!(
-        out.contains(r##"text-decoration-color="#008000""##),
-        "{out}"
-    );
-    assert!(out.contains(r#"text-decoration-style="dashed""#), "{out}");
+    assert!(out.contains("text-decoration-color:#008000"), "{out}");
+    assert!(out.contains("text-decoration-style:dashed"), "{out}");
 }
 
 /// A translucent decoration colour has nowhere but the hex to put its alpha:
@@ -1477,7 +1461,7 @@ fn a_translucent_decoration_colour_carries_its_alpha_in_the_hex() {
     f.res = Resolved::rebuild(&f.doc);
     let out = mastik_export::svg::svg(&f.doc, &f.res, f.doc.first_page(), None);
     assert!(
-        out.contains(r##"text-decoration-color="#ff000080""##),
+        out.contains("text-decoration-color:#ff000080"),
         "eight-digit hex, since there is no text-decoration-color-opacity:\n{out}"
     );
 }
@@ -1747,6 +1731,57 @@ fn a_fitted_dash_on_two_subpaths_is_two_paths_with_two_patterns() {
         "no split when there is no fit to disagree about:\n{out}"
     );
     let _ = BezPath::new();
+}
+
+/// A dashed rounded rect lays its pattern from where the canvas's outline starts,
+/// on the top-left arc, not from a `<rect>`'s start on its top edge; a dashed
+/// square one stays a `<rect>`, which starts where the canvas does.
+/// flip: `write_element` leaving a dashed rounded box a `<rect rx>` → fails at
+/// "no rounded rect".
+#[test]
+fn a_dashed_rounded_rect_starts_its_dashes_where_the_canvas_does() {
+    use mastik_core::kurbo::{RoundedRectRadii, Size};
+    use mastik_core::{IdSource, NodeKind, Operation, Resolved, Stroke, Transaction};
+    let svg_with = |radius: f64| {
+        let mut ids = IdSource::new(0xDA55);
+        let root = ids.mint();
+        let mut doc = mastik_core::Document::new(root);
+        let node = ids.mint();
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: node,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(200.0, 120.0),
+                    corner_radii: RoundedRectRadii::from_single_radius(radius),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetStrokes {
+                id: node,
+                strokes: keyed_by_position([Stroke {
+                    width: 2.0,
+                    dashes: vec![12.0, 8.0],
+                    ..Default::default()
+                }]),
+            },
+        ]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        mastik_export::svg::svg(&doc, &res, doc.first_page(), None)
+    };
+    let out = svg_with(16.0);
+    assert!(!out.contains("<rect"), "no rounded rect:\n{out}");
+    assert!(
+        out.contains(r#"d="M0,16"#),
+        "the outline starts on the arc:\n{out}"
+    );
+    assert!(out.contains("stroke-dasharray"), "{out}");
+    let out = svg_with(0.0);
+    assert!(out.contains("<rect"), "a square one stays a rect:\n{out}");
 }
 
 /// **An unpainted text node exports black, as the canvas draws it.** It exported
@@ -2453,6 +2488,41 @@ fn an_image_with_no_table_entry_exports_as_the_placeholder() {
     );
 }
 
+/// Text painted with a missing picture draws nothing, as the canvas and the PNG
+/// do: no placeholder ground, no placeholder clip, and not the black of text with
+/// no fill.
+/// flip: `emit_shape` keeping a text's missing fill → fails at "no ground".
+#[test]
+fn text_whose_picture_is_missing_exports_no_placeholder() {
+    use mastik_core::{Fill, ImageId, Operation, Resolved, Transaction};
+    let mut f = common::fixture();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetFills {
+            id: f.text,
+            fills: keyed_by_position([Fill {
+                brush: mastik_core::image::image_brush(ImageId("missing".into())).into(),
+                visible: true,
+            }]),
+        }]))
+        .expect("a fill pointing at nothing");
+    f.res = Resolved::rebuild(&f.doc);
+    let out = svg_of(&f.doc, &f.res, &[f.text]);
+    let ground = mastik_core::image::missing_placeholder(mastik_core::kurbo::Rect::new(
+        0.0, 0.0, 80.0, 40.0,
+    ))
+    .unwrap()
+    .ground
+    .to_rgba8();
+    let ground = format!("#{:02x}{:02x}{:02x}", ground.r, ground.g, ground.b);
+    assert!(!out.contains(&ground), "no ground:\n{out}");
+    assert!(!out.contains("mi-"), "no placeholder clip:\n{out}");
+    assert!(out.contains("<text"), "the text is still there:\n{out}");
+    assert!(
+        !out.contains(r##"fill="#000000""##),
+        "and not black:\n{out}"
+    );
+}
+
 /// **Text is framed by its layout box, not by the ink.** The scene walk frames an
 /// image-filled text node against `layout.bounds()`, so the words read as cut out
 /// of one picture; this writer reaches for glyph outlines everywhere else, and
@@ -3104,7 +3174,7 @@ fn an_underline_that_switched_skipping_off_says_so() {
         "the underline arm must actually decorate something:\n{out}"
     );
     assert!(
-        out.contains(r#"text-decoration-skip-ink="none""#),
+        out.contains("text-decoration-skip-ink:none"),
         "the underline asked for a continuous bar, which CSS spells `none`:\n{out}"
     );
     // The control: the same fixture with the flag left alone writes nothing, so the
@@ -3130,7 +3200,7 @@ fn an_underline_that_switched_skipping_off_says_so() {
     // underline's: the strikethrough has no opinion to be outvoted by.
     let out = decorated(unbroken, Some(Decoration::default()));
     assert!(
-        out.contains(r#"text-decoration-skip-ink="none""#),
+        out.contains("text-decoration-skip-ink:none"),
         "the underline's word carries even beside a strikethrough:\n{out}"
     );
 }

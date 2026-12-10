@@ -544,8 +544,9 @@ impl Writer<'_> {
         if node.proportions_locked() {
             s["proportionLock"] = json!(true);
         }
-        if node.opacity() < 1.0 {
-            s["opacity"] = json!(node.opacity());
+        let opacity = doc.drawn_opacity_of(node);
+        if opacity < 1.0 {
+            s["opacity"] = json!(opacity);
         }
         match node.blend() {
             BlendMode::Normal | BlendMode::PassThrough => {}

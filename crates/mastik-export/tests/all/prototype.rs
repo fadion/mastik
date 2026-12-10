@@ -1439,7 +1439,76 @@ fn the_fonts_go_in_whole_with_their_alias() {
     assert_eq!(fonts[0].bytes, emoji, "the whole file");
 }
 
-/// The breakdown's four shares add up to the estimate, and a large player
+/// A text whose family a variable binds goes in with the face of every mode
+/// play can switch to, not only the mode the file opens in.
+///
+/// flip: `fonts_used` reading the opening mode alone → fails at "the other
+/// mode's face".
+#[test]
+fn a_family_a_mode_switches_goes_in_too() {
+    use mastik_core::variable::{
+        Cell, CollectionId, Mode, TEXT_FAMILY, VarKind, Variable, text_vars_at,
+    };
+    let emoji = include_bytes!("../../../mastik-app/assets/fonts/NotoEmoji.ttf");
+    assert!(
+        mastik_core::text::register_fonts_as(emoji.to_vec(), "Mode Digits"),
+        "fixture: registered under an alias"
+    );
+    assert!(
+        mastik_core::text::face_covers(emoji, 0, '1'),
+        "fixture: a digit"
+    );
+    let mut ids = IdSource::new(0x70);
+    let page = ids.mint();
+    let mut doc = Document::new(page);
+    let [board, digit] = [ids.mint(), ids.mint()];
+    let (plain, fancy, family) = (ids.mint_mode(), ids.mint_mode(), ids.mint_var());
+    let mode = |id, name: &str, index| Operation::AddMode {
+        collection: CollectionId::FIRST,
+        mode: Mode {
+            id,
+            name: name.into(),
+        },
+        index,
+        cells: vec![],
+    };
+    doc.apply(&Transaction(vec![
+        frame(board, page, "Board"),
+        text(digit, board, "1", "Inter"),
+        mode(plain, "Plain", 0),
+        mode(fancy, "Fancy", 1),
+        Operation::AddVariable {
+            var: Variable {
+                id: family,
+                name: "font".into(),
+                kind: VarKind::String,
+                cells: [
+                    (plain, Cell::String("Inter".into())),
+                    (fancy, Cell::String("Mode Digits".into())),
+                ]
+                .into(),
+                scope: None,
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        },
+    ]))
+    .expect("seed");
+    let bind = mastik_core::build::bind_text_ops(&doc, digit, text_vars_at(TEXT_FAMILY, family));
+    doc.apply(&Transaction(bind)).expect("bound");
+    let res = mastik_core::Resolved::settled(&mut doc);
+    let fonts = mastik_export::prototype::fonts_used(&doc, &res);
+    assert!(
+        fonts
+            .iter()
+            .any(|f| f.alias.as_deref() == Some("Mode Digits")),
+        "the other mode's face: {:?}",
+        fonts.iter().map(|f| &f.alias).collect::<Vec<_>>()
+    );
+}
+
+/// The breakdown's shares add up to the estimate, and a large player
 /// outweighs a small document.
 ///
 /// flip: `breakdown` giving the player the document's weight → fails at "the player leads".
@@ -1473,8 +1542,42 @@ fn the_breakdown_adds_up_to_the_estimate() {
     );
 }
 
+/// The files a layer's export settings write for inspect mode are a share of
+/// their own, not booked to the player; the shares still add up.
+///
+/// flip: `breakdown` without the inspect weight → fails at "inspect has a share".
+#[test]
+fn inspect_files_have_their_own_share_of_the_breakdown() {
+    let mut f = fixture();
+    choose(&mut f.doc, vec![f.main]);
+    let spec = mastik_core::ExportSpec::new(
+        mastik_core::ExportFormat::Png,
+        mastik_core::ExportScale::Times(2.0),
+    );
+    let home = f.doc.get(f.flows_page).unwrap().children()[0];
+    f.doc
+        .apply(&Transaction(vec![Operation::SetExports {
+            id: home,
+            exports: keyed_by_position([spec]),
+        }]))
+        .unwrap();
+    let wasm = vec![7u8; 50_000];
+    let parts = Parts::of(
+        &f.doc,
+        Player {
+            wasm: &wasm,
+            glue: GLUE,
+        },
+    )
+    .expect("parts");
+    assert!(!parts.files.is_empty(), "the fixture writes a file");
+    let b = parts.breakdown();
+    assert_eq!(b.total(), parts.estimate(), "adds up");
+    assert!(b.inspect > 0, "inspect has a share: {b:?}");
+}
+
 /// A video's MP4 is the breakdown's video share, and its still, a PNG, is
-/// among the images; the five shares still add up to the estimate.
+/// among the images; the shares still add up to the estimate.
 ///
 /// flip: `breakdown` weighing every picture as an image → fails at "its own line".
 #[test]

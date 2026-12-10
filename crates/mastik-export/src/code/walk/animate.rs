@@ -705,7 +705,7 @@ impl Walk<'_> {
             let mut notes = Vec::new();
             // A visibility track is hidden too wherever an ancestor's hides it.
             let within = match t.property {
-                Property::Visible => self.visibility_within(node).0,
+                Property::Visible => self.visibility_within(node, timeline.length_ms).0,
                 _ => None,
             };
             let track = within.as_ref().unwrap_or(&t.value);
@@ -925,7 +925,8 @@ impl Walk<'_> {
                 el.set(prop, through);
             }
             P::Visible => {
-                let (_, folded, apart) = self.visibility_within(node);
+                // Only the ancestors folded in are read, which no length changes.
+                let (_, folded, apart) = self.visibility_within(node, u32::MAX);
                 let shown = doc.shown(node.id()) && folded.iter().all(|n| doc.shown(*n));
                 let design = match shown {
                     true => "visible",
@@ -957,10 +958,11 @@ impl Walk<'_> {
     /// CSS draws a visible element inside a hidden one. Also the ancestors folded
     /// in, and the nearest one keying visibility on another clock, which cannot
     /// be. `None` for the track when `node`'s own does not play on the timeline
-    /// around it.
+    /// around it, `length_ms` long.
     pub(super) fn visibility_within(
         &self,
         node: &Node,
+        length_ms: u32,
     ) -> (
         Option<mastik_core::motion::Track>,
         Vec<NodeId>,
@@ -974,7 +976,7 @@ impl Walk<'_> {
         };
         let (folded, nodes, apart) =
             motion::visibility_fold(doc, node, self.file.shown, &own.value, false, |_| true);
-        (Some(motion::all_shown(&folded)), nodes, apart)
+        (Some(motion::all_shown(&folded, length_ms)), nodes, apart)
     }
 
     /// Whether a timeline plays a visibility track on `node`.

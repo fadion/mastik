@@ -1254,7 +1254,9 @@ impl<'a> Plan<'a> {
     }
 
     /// Each variable token's variable: by id, then by path in the collection
-    /// it lands in, else a new one.
+    /// it lands in, else a new one. Every id claim outranks every path claim,
+    /// whatever their order in the file, so a token renamed in code keeps its
+    /// variable when a new token takes its old path.
     fn match_tokens(&mut self, ids: &mut IdSource) {
         let (file, t, landing) = (self.file, self.doc.variables(), &self.landing);
         let mut by_path: HashMap<(CollectionId, Vec<String>), VarId> = HashMap::new();
@@ -1269,6 +1271,13 @@ impl<'a> Plan<'a> {
                 }
             }
         }
+        let claimed: BTreeSet<VarId> = file
+            .tokens
+            .iter()
+            .filter(|tk| matches!(tk.body, Body::Var { .. }))
+            .filter_map(|tk| tk.id.map(VarId))
+            .filter(|id| t.get(*id).is_some())
+            .collect();
         let mut taken: BTreeSet<VarId> = BTreeSet::new();
         let mut target: Vec<Option<Target>> = vec![None; file.tokens.len()];
         let mut fresh = BTreeMap::new();
@@ -1281,14 +1290,17 @@ impl<'a> Plan<'a> {
                 .id
                 .map(VarId)
                 .filter(|id| !taken.contains(id) && t.get(*id).is_some());
+            // Keyed as the document's side is: a string or boolean token keeps
+            // its variable's raw name, which may hold what a path cannot.
+            let path = token_path(&tk.name.join("/"));
             let found = by_id
                 .or_else(|| {
                     by_path
-                        .get(&(landing[tk.collection], tk.name.clone()))
+                        .get(&(landing[tk.collection], path.clone()))
                         .copied()
-                        .filter(|id| !taken.contains(id))
+                        .filter(|id| !taken.contains(id) && !claimed.contains(id))
                 })
-                .or_else(|| kit_by_path.get(&tk.name).copied());
+                .or_else(|| kit_by_path.get(&path).copied());
             let id = match found.and_then(|id| t.get(id)) {
                 Some(v) if v.kind != kind => {
                     // Still the file's, so not offered for removal as well.
@@ -1591,6 +1603,18 @@ impl<'a> Plan<'a> {
         let mut style_plan: Vec<Option<usize>> = vec![None; file.tokens.len()];
         let mut kit_tokens: BTreeSet<usize> = BTreeSet::new();
         let mut style_taken: BTreeSet<StyleId> = BTreeSet::new();
+        // Every id claim outranks every path claim, as for variables.
+        let claimed: BTreeSet<StyleId> = file
+            .tokens
+            .iter()
+            .filter_map(|tk| match &tk.body {
+                Body::Style { slot, .. } => tk
+                    .id
+                    .map(StyleId)
+                    .filter(|id| doc.styles().get(*id).is_some_and(|s| s.slot() == *slot)),
+                _ => None,
+            })
+            .collect();
         for (i, tk) in file.tokens.iter().enumerate() {
             let Body::Style { slot, name, value } = &tk.body else {
                 continue;
@@ -1605,7 +1629,7 @@ impl<'a> Plan<'a> {
             let held = by_id.or_else(|| {
                 style_by_path
                     .get(&key)
-                    .filter(|id| !style_taken.contains(id))
+                    .filter(|id| !style_taken.contains(id) && !claimed.contains(id))
                     .and_then(|id| doc.styles().get(*id))
             });
             if held.is_some_and(|s| s.origin.is_some())

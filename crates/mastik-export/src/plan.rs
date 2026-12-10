@@ -210,9 +210,10 @@ pub fn row_files(
     )
 }
 
-/// The most characters a cell gives a file name: well under the 255 a name
-/// may hold, with room for the suffix, the extension and a de-collision.
-pub const ROW_NAME_CAP: usize = 200;
+/// The most UTF-8 bytes [`sanitize_segment`] leaves a file or folder name:
+/// under the 255 bytes ext4 and APFS allow a name (and so the 255 UTF-16 units
+/// NTFS does), with room for a suffix, the extension and a de-collision.
+pub const SEGMENT_BYTES: usize = 200;
 
 /// Row `n` (from 1) of `rows` as a file name, zero-padded to the count's width
 /// so the files sort in row order: `01` – `24`, `001` – `240`.
@@ -221,13 +222,12 @@ pub fn row_number(n: usize, rows: usize) -> String {
     format!("{n:0width$}")
 }
 
-/// A cell as a file name: trimmed, cut at [`ROW_NAME_CAP`] characters and
-/// sanitized as a layer's name is, a `/` a folder only under
+/// A cell as a file name: trimmed and sanitized as a layer's name is, so cut at
+/// [`SEGMENT_BYTES`], a `/` a folder only under
 /// [`PlanOptions::folders_from_names`]. `None` when nothing of it is usable,
 /// for the caller's row number to stand in.
 pub fn row_cell_name(cell: &str, opts: &PlanOptions) -> Option<String> {
-    let cell: String = cell.trim().chars().take(ROW_NAME_CAP).collect();
-    let parts = segments(&cell, opts);
+    let parts = segments(cell.trim(), opts);
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
@@ -658,7 +658,8 @@ pub fn format_capped(scale: f64, w: f64, h: f64, format: ExportFormat) -> f64 {
 /// approximating it with a colour (§7's model-completeness gate).
 ///
 /// JPEG's white is resolved here, not in the encoder: the stored setting stays
-/// `Transparent` and only its meaning for a format with no alpha is white.
+/// `Transparent` and only its meaning for a format with no alpha is white. A
+/// translucent colour for such a format is laid over that white.
 pub fn background_color(doc: &Document, node: NodeId, spec: &ExportSpec) -> Option<Color> {
     let asked = match spec.background {
         ExportBackground::Transparent => None,
@@ -666,10 +667,19 @@ pub fn background_color(doc: &Document, node: NodeId, spec: &ExportSpec) -> Opti
         ExportBackground::Frame => frame_background(doc, node),
     };
     match (asked, spec.format.keeps_alpha()) {
-        (Some(c), _) => Some(c),
+        (Some(c), true) => Some(c),
+        (Some(c), false) => Some(over_white(c)),
         (None, true) => None,
         (None, false) => Some(Color::WHITE),
     }
+}
+
+/// `c` laid over opaque white: what a format with no alpha draws for it.
+fn over_white(c: Color) -> Color {
+    let p = c.to_rgba8();
+    let a = u32::from(p.a);
+    let mix = |v: u8| ((u32::from(v) * a + 255 * (255 - a) + 127) / 255) as u8;
+    Color::from_rgb8(mix(p.r), mix(p.g), mix(p.b))
 }
 
 /// The solid background of the nearest enclosing frame, if it has one.
@@ -708,7 +718,13 @@ fn frame_background(doc: &Document, node: NodeId) -> Option<Color> {
                 return None;
             };
             // `to_rgba8().a` is the committed byte, as in the written file.
-            return (visible.len() == 1 || c.to_rgba8().a == 255).then_some(*c);
+            let opaque = c.to_rgba8().a == 255;
+            // A frame's own translucent fill is already in its pixels: laid under
+            // them again it would draw twice as dense.
+            if id == node && !opaque {
+                return None;
+            }
+            return (visible.len() == 1 || opaque).then_some(*c);
         }
     }
     None
@@ -744,17 +760,23 @@ fn segments(name: &str, opts: &PlanOptions) -> Vec<String> {
 }
 
 /// `s` as one file or folder name the strictest filesystem takes: separators and
-/// Windows' forbidden characters as `-`, no trailing dot or space, a device name
-/// prefixed with `_`. Empty when nothing of it is usable.
+/// Windows' forbidden characters as `-`, at most [`SEGMENT_BYTES`] bytes, no
+/// trailing dot or space, a device name prefixed with `_`. Empty when nothing of
+/// it is usable.
 pub fn sanitize_segment(s: &str) -> String {
-    let mut out: String = s
-        .chars()
-        .map(|c| match c {
+    let mut out = String::new();
+    for c in s.chars() {
+        let c = match c {
             '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '-',
             c if (c as u32) < 0x20 => '-',
             c => c,
-        })
-        .collect();
+        };
+        // Filesystems count a name in bytes or UTF-16 units, not characters.
+        if out.len() + c.len_utf8() > SEGMENT_BYTES {
+            break;
+        }
+        out.push(c);
+    }
     // A trailing dot or space is legal to write on Windows and then not there.
     while out.ends_with('.') || out.ends_with(' ') {
         out.pop();
@@ -1089,6 +1111,23 @@ mod tests {
         assert_eq!(sanitize_segment("con.png"), "_con.png");
         // Not reserved: the device names are whole segments, not prefixes.
         assert_eq!(sanitize_segment("console"), "console");
+    }
+
+    /// A name is capped in the bytes filesystems count, at a character boundary,
+    /// so a long cell of CJK text or a paragraph-long layer name plans a file that
+    /// can be written; a short name is unchanged.
+    /// flip: `sanitize_segment` without the byte cap → fails at the CJK cell.
+    #[test]
+    fn a_long_name_is_cut_to_what_a_filesystem_holds() {
+        let cjk = "证".repeat(90);
+        let cell = row_cell_name(&cjk, &PlanOptions::default()).unwrap();
+        assert!(cell.len() <= SEGMENT_BYTES, "{} bytes", cell.len());
+        assert!(cell.chars().all(|c| c == '证'), "cut at a boundary");
+        let paragraph = format!("{}. ", "word ".repeat(60));
+        let stem = path_stem(&paragraph, &PlanOptions::default());
+        assert!(stem.len() <= SEGMENT_BYTES, "{} bytes", stem.len());
+        assert!(!stem.ends_with(' ') && !stem.ends_with('.'), "{stem:?}");
+        assert_eq!(sanitize_segment("Button"), "Button");
     }
 
     /// The slash rule is opt-in; off, a `/` is replaced rather than left as a folder.

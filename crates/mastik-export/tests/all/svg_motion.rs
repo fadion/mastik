@@ -228,6 +228,29 @@ fn an_animated_file_plays_its_keys_in_css() {
     assert_eq!(out.held, vec!["Card: radius".to_string()]);
 }
 
+/// At no decimal places, the unitless motion values keep their own precision, as
+/// the still file's do: the keyed dot's design opacity and its 0.5 key.
+/// flip: `Layer::opacity` and `plan`'s design written through `fmt` → fails at
+/// the design attribute; `css_value`'s unitless arm through `fmt` → fails at
+/// the keyframe.
+#[test]
+fn at_no_places_a_keyed_opacity_keeps_its_value() {
+    let (doc, res, board) = fixture(true);
+    let mut at_zero = spec(SvgMotion::Animated);
+    at_zero.precision = 0;
+    let svg = svg_spec(&doc, &res, board, &at_zero).svg;
+    let dot = svg
+        .lines()
+        .find(|l| l.contains("<g class=") && l.contains("--m-color:"))
+        .expect("the dot's group");
+    assert!(
+        dot.contains(r#"opacity="0.5""#),
+        "the design attribute: {dot}"
+    );
+    assert!(dot.contains("--m-op:0.5"), "the design variable: {dot}");
+    assert!(svg.contains("{ --m-op: 0.5;"), "the keyframe:\n{svg}");
+}
+
 /// A board on a 1 s timeline holding *Menu*, a frame hidden at its design and
 /// keyed shown at 500 ms, and inside it *Badge*, shown at its design, keyed
 /// hidden at 800 ms and shown again at 1000 ms. Answers the document, the board

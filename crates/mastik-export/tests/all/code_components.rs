@@ -930,6 +930,49 @@ fn a_swap_property_is_a_component_prop() {
     );
 }
 
+/// A layer of a component with a slot keeps off the root class of every
+/// component another file may pass to the slot: Vue renders the passed root in
+/// the slot's file's scope, so a shared class would style it.
+/// flip: `vue_of_with` taking only the file's own uses → fails at "the rect
+/// renamed".
+#[test]
+fn a_slots_file_keeps_off_the_roots_passed_to_it() {
+    let (mut doc, inst) = swap_card();
+    let card = mastik_core::component::main_of(&doc, inst).unwrap();
+    let mut ids = IdSource::new(0x5B);
+    let rect = ids.mint();
+    let at = doc.get(card).unwrap().children().len();
+    let mut tx = Transaction(vec![
+        create(
+            rect,
+            (card, at),
+            NodeKind::Rect {
+                size: Size::new(10.0, 10.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            (60.0, 10.0),
+            "Heart",
+        ),
+        paint(rect, BLUE),
+    ]);
+    mastik_core::propagate::owed(&doc, &mut tx, &mut ids);
+    doc.apply(&tx).unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = vue_of(&doc, &res, &[inst]);
+    let card = file(&out, "components/Card.vue");
+    assert!(card.contains("class=\"heart-"), "the rect renamed: {card}");
+    assert!(
+        !card.contains("class=\"heart\""),
+        "kept off the passed root: {card}"
+    );
+    let app = file(&out, "App.vue");
+    assert!(
+        app.contains(":icon=\"Heart\""),
+        "the use passes Heart: {app}"
+    );
+}
+
 /// A *Button* main with a *Label* text property, a *Card* main showing the
 /// Button slot inside it, which labels it *OK*, and two instances of Card: one
 /// labelling its Button *Buy*, one leaving it.
@@ -1292,6 +1335,30 @@ fn component_files_are_apart_on_every_filesystem() {
     );
 }
 
+/// A main named as one of Vue's built-in components takes a number, since Vue's
+/// compiler resolves such a tag to its built-in before any import.
+/// flip: `page`'s reserved names without Vue's built-ins → `Transition.vue`.
+#[test]
+fn a_component_never_takes_a_vue_built_ins_name() {
+    let (doc, uses) = named_mains(&["Transition", "Keep alive"]);
+    let res = Resolved::rebuild(&doc);
+    let out = vue_of(&doc, &res, &uses);
+    let mut paths: Vec<String> = out
+        .files
+        .iter()
+        .map(|f| f.path.clone())
+        .filter(|p| p.starts_with("components/"))
+        .collect();
+    paths.sort();
+    assert_eq!(
+        paths,
+        ["components/KeepAlive2.vue", "components/Transition2.vue",]
+    );
+    let app = file(&out, "App.vue");
+    assert!(app.contains("<Transition2"), "{app}");
+    assert!(!app.contains("<Transition "), "{app}");
+}
+
 /// A property whose name is a word strict code reserves, or the CSS module's
 /// binding, gets the `Prop` suffix.
 ///
@@ -1607,4 +1674,59 @@ fn a_buttons_nested_frame_keeps_its_pictures_uses_and_guards() {
     assert!(vue.contains("<path"), "the path's body: {vue}");
     assert!(vue.contains("<Icon "), "the use's tag: {vue}");
     assert!(vue.contains("<svg v-if=\"showGlyph\""), "the guard: {vue}");
+}
+
+/// A boolean bound to two layers that an instance, or the main itself, shows
+/// one of and hides the other of cannot be one prop: the instance is written
+/// as its layers, where it draws as the canvas does.
+/// flip: `why_inline_uncached` without the agreement check → fails at "the
+/// instance"; `unwritable` without it → fails at "the main".
+#[test]
+fn a_property_whose_layers_disagree_is_not_a_prop() {
+    let build = || {
+        let mut ids = IdSource::new(0xC1);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let main = card(&mut doc, &mut ids, root, (0.0, 0.0), None);
+        let (tx, _) = variant::define(
+            &doc,
+            &mut ids,
+            main[0],
+            "Show",
+            PropKind::Boolean,
+            vec![main[1], main[2]],
+        )
+        .expect("a property");
+        doc.apply(&tx).unwrap();
+        let copy = card(&mut doc, &mut ids, root, (0.0, 100.0), Some(main));
+        (doc, main, copy)
+    };
+    let hide = |doc: &mut Document, id| {
+        doc.apply(&Transaction(vec![Operation::SetVisible {
+            id,
+            visible: false,
+        }]))
+        .unwrap();
+    };
+    let (mut doc, _, copy) = build();
+    let res = Resolved::rebuild(&doc);
+    assert!(
+        react_of(&doc, &res, &[copy[0]]).inlined.is_empty(),
+        "fixture: a use"
+    );
+    hide(&mut doc, copy[2]);
+    let res = Resolved::rebuild(&doc);
+    let out = react_of(&doc, &res, &[copy[0]]);
+    assert_eq!(out.inlined.len(), 1, "the instance: {:?}", out.inlined);
+
+    let (mut doc, main, copy) = build();
+    hide(&mut doc, main[2]);
+    hide(&mut doc, copy[2]);
+    let res = Resolved::rebuild(&doc);
+    let out = react_of(&doc, &res, &[copy[0]]);
+    assert!(
+        out.inlined.iter().any(|w| w.contains("differ in its main")),
+        "the main: {:?}",
+        out.inlined
+    );
 }

@@ -37,7 +37,7 @@ pub use defs::STILLED;
 use defs::*;
 use filter::*;
 use spell::*;
-pub(crate) use spell::{escape_xml, fmt, fmt_matrix, fmt_places, path_d};
+pub(crate) use spell::{escape_xml, fmt, fmt_matrix, fmt_places, fmt_unit, path_d};
 pub(crate) use text::face_alias;
 use text::*;
 
@@ -1251,7 +1251,17 @@ fn emit_shape(
     }
     let paint = mastik_core::paint_box::node_paint(doc, res, id)
         .unwrap_or_else(|| doc.resolved_paint(id, node.paint()));
-    let fills: Vec<(usize, &Fill)> = visible_fills(&paint).collect();
+    let mut fills: Vec<(usize, &Fill)> = visible_fills(&paint).collect();
+    // Text painted with a missing picture draws nothing there, as in the scene
+    // walk: the placeholder is for fills of shapes only.
+    let is_text = matches!(node.kind(), NodeKind::Text { .. });
+    let unpainted = is_text
+        && fills
+            .iter()
+            .any(|(_, f)| missing_picture(doc, f.brush.drawn()));
+    if is_text {
+        fills.retain(|(_, f)| !missing_picture(doc, f.brush.drawn()));
+    }
     let strokes: Vec<(usize, &Stroke)> = visible_strokes(&paint).collect();
     let derived = res.boolean_path(id);
     let shape = outline(node, res, id);
@@ -1322,7 +1332,7 @@ fn emit_shape(
         Some((i, f)) => paint_attr("fill", f.brush.drawn(), id, &format!("fill-{i}"), defs),
         // Text with no ink at all is black, as in the scene walk; with a stroke
         // the letters stay hollow.
-        None if matches!(node.kind(), NodeKind::Text { .. }) && strokes.is_empty() => {
+        None if is_text && strokes.is_empty() && !unpainted => {
             solid_attr("fill", Color::BLACK, defs)
         }
         None => r#" fill="none""#.to_string(),
@@ -1855,9 +1865,9 @@ fn outline_shape(kind: &NodeKind) -> (&'static str, String) {
     ("path", format!(r#" d="{d}""#))
 }
 
-/// [`box_shape`], or the outline as a `<path>` where a keyed trim's dash runs
-/// along it: a `<rect>`'s path starts on its top edge, the canvas's outline a
-/// corner's arc earlier.
+/// [`box_shape`], or the outline as a `<path>` where a dash pattern or a keyed
+/// trim's dash runs along it: a `<rect>`'s path starts on its top edge, the
+/// canvas's outline a corner's arc earlier.
 fn trimmed_box_shape(kind: &NodeKind, trimmed: bool) -> (&'static str, String) {
     match trimmed {
         true => outline_shape(kind),
@@ -1896,7 +1906,10 @@ fn write_element(
         }
         false => (fill, stroke),
     };
-    let trimmed = joined.contains(r#"pathLength="1""#);
+    // A keyed trim and a dash pattern are both laid from where the outline
+    // starts, which on a rounded `<rect>` is not where the canvas starts it.
+    let trimmed = joined.contains(r#"pathLength="1""#)
+        || (joined.contains(r#" stroke-dasharray=""#) && box_shape(kind).1.contains(" rx="));
     match kind {
         // An unfilled shape's `derived` is its stroke's cut path
         // (`trimmed_stroke`): a trimmed stroke draws a stretch of the outline,

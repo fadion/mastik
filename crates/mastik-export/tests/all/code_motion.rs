@@ -2176,6 +2176,69 @@ fn a_visibility_track_inside_a_hidden_ancestor_is_folded() {
     );
 }
 
+/// An ancestor's visibility key past the timeline's end never plays, so the
+/// fold leaves it out as the player does, and the child shows from the start.
+/// flip: `all_shown` sampling keys past the length → fails at "shown at 0%".
+#[test]
+fn a_visibility_key_past_the_end_does_not_fold() {
+    let mut f = dressed();
+    let child = |f: &Fixture, of: NodeId, name: &str| {
+        f.doc
+            .get(of)
+            .unwrap()
+            .children()
+            .iter()
+            .copied()
+            .find(|c| f.doc.get(*c).unwrap().name() == name)
+            .unwrap()
+    };
+    let panel = child(&f, f.board, "Panel");
+    let inner = child(&f, panel, "Inner");
+    let length = f.doc.get(f.board).unwrap().timeline().unwrap().length_ms;
+    let n = Value::Number;
+    let lin = Ease::Curve(Easing::Linear);
+    let mut panel_tracks: Vec<Track> = f
+        .doc
+        .get(panel)
+        .unwrap()
+        .tracks()
+        .iter()
+        .map(|t| t.value.clone())
+        .collect();
+    panel_tracks.push(track(Property::Visible, &[(length + 500, n(0.0), lin)]));
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetTracks {
+                id: panel,
+                tracks: keyed_by_position(panel_tracks),
+            },
+            Operation::SetTracks {
+                id: inner,
+                tracks: keyed_by_position([track(
+                    Property::Visible,
+                    &[(0, n(1.0), lin), (length * 6 / 10, n(0.0), lin)],
+                )]),
+            },
+        ]))
+        .unwrap();
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    let frames = css
+        .split("@keyframes inner-vis {")
+        .nth(1)
+        .and_then(|s| s.split("\n}").next())
+        .expect("the inner layer's keyframes");
+    assert!(
+        frames.contains("0% { --m-vis: visible"),
+        "shown at 0%: {frames}"
+    );
+    assert!(
+        frames.contains("60%, 100% { --m-vis: hidden; }"),
+        "{frames}"
+    );
+}
+
 /// In a staggered list, a row's root and a layer inside it both play on the
 /// row's clock, which carries the stagger, so the inside's visibility folds
 /// with the root's in every row.
@@ -2506,4 +2569,69 @@ fn the_dressed_page_at_rest_is_the_design() {
         .expect("the check runs");
     assert!(found.holds(), "the design at rest: {found:?}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A fill keyed before it was bound to a variable holds the variable's colour,
+/// as the player does: no property animates it and the background is the token.
+/// flip: `fill_props` without the binding check → fails at "no animated colour".
+#[test]
+fn a_fill_bound_after_it_was_keyed_holds_its_variable() {
+    use mastik_core::variable::CollectionId;
+    use mastik_core::{BrushSource, Cell, Mode, VarKind, Variable};
+    let mut f = fixture(true);
+    let card = f
+        .doc
+        .get(f.board)
+        .unwrap()
+        .children()
+        .iter()
+        .copied()
+        .find(|&id| f.doc.get(id).unwrap().name() == "Card")
+        .unwrap();
+    let mut ids = IdSource::new(0x41);
+    let (mode, brand) = (ids.mint_mode(), ids.mint_var());
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::AddMode {
+                collection: CollectionId::FIRST,
+                mode: Mode {
+                    id: mode,
+                    name: "Light".into(),
+                },
+                index: 0,
+                cells: vec![],
+            },
+            Operation::AddVariable {
+                var: Variable {
+                    id: brand,
+                    name: "brand".into(),
+                    kind: VarKind::Color,
+                    cells: [(mode, Cell::Color(Color::from_rgba8(60, 120, 240, 255)))].into(),
+                    scope: None,
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+            Operation::SetFills {
+                id: card,
+                fills: keyed_by_position([Fill {
+                    brush: BrushSource::Bound {
+                        var: brand,
+                        alpha: 1.0,
+                    },
+                    visible: true,
+                }]),
+            },
+        ]))
+        .unwrap();
+    assert!(mastik_core::keying::bound(
+        f.doc.get(card).unwrap(),
+        Property::Fill(ItemId::positional(0))
+    ));
+    f.res = Resolved::rebuild(&f.doc);
+    let out = html::html_of_with(&f.doc, &f.res, &[f.board], &Options::default());
+    let css = file(&out, "styles.css");
+    assert!(!css.contains("--m-color"), "no animated colour:\n{css}");
+    assert!(css.contains("var(--brand"), "the token:\n{css}");
 }

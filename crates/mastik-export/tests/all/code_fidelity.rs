@@ -729,6 +729,43 @@ fn a_per_side_stroke_matches_the_canvas() {
     holds("per-side", &doc, &res);
 }
 
+/// A gradient under per-side borders is laid on the whole box, as the canvas lays
+/// it, not inside the borders where CSS's default origin puts it.
+/// flip: `paint` setting `background-origin` for pictures only → fails at the
+/// origin.
+#[test]
+fn a_gradient_under_per_side_borders_is_laid_on_the_whole_box() {
+    let mut d = Doc::new();
+    let f = d.frame(None, 0.0, 0.0, 120.0, 100.0, "Board");
+    let rect = d.rect(f, 20.0, 20.0, 80.0, 60.0, 0.0);
+    d.fill(
+        rect,
+        ramp(
+            GradientKind::Linear(LinearGradientPosition {
+                start: Point::new(0.0, 0.0),
+                end: Point::new(0.0, 60.0),
+            }),
+            Extend::Pad,
+        ),
+    );
+    let top_only = StrokeSides::Custom {
+        top: 8.0,
+        right: 0.0,
+        bottom: 0.0,
+        left: 0.0,
+    };
+    d.stroke(rect, 8.0, StrokeAlign::Inside, top_only);
+    let (doc, res) = d.done();
+    let export = html_of(&doc, &res, &[f]);
+    let css = String::from_utf8(export.file("styles.css").unwrap().to_vec()).unwrap();
+    assert!(css.contains("border-top: 8px solid"), "borders:\n{css}");
+    assert!(
+        css.contains("background-origin: border-box"),
+        "the origin:\n{css}"
+    );
+    holds("per-side-gradient", &doc, &res);
+}
+
 /// A frame's stroke paints over its children, at each alignment: on a clipping
 /// frame with a full-bleed child, and on one that does not clip, whose child
 /// reaches past its edges.

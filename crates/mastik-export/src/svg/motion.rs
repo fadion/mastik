@@ -14,7 +14,7 @@
 //! reduced motion, the file draws the still picture.
 
 use crate::css_motion::{self as cm, Anim, Motion, Reads, Rule};
-use crate::svg::fmt;
+use crate::svg::fmt_unit;
 use mastik_core::SvgStrokes as ExportStrokes;
 use mastik_core::kurbo::{Affine, Point};
 use mastik_core::motion::{Property, Timeline, Track};
@@ -169,7 +169,7 @@ pub(crate) fn plan(
         }
         // Two owners' opacities multiply; the design rides on the one around.
         if let Some((design, vars)) = &layer.opacity {
-            let d = fmt(f64::from(*design));
+            let d = fmt_unit(f64::from(*design));
             match vars.as_slice() {
                 [only] => layer.values.push((only, d)),
                 [first, rest @ ..] => {
@@ -290,7 +290,8 @@ impl Layer {
                 }
                 Property::Visible => {
                     // Hidden at the design where an ancestor folded in hides it.
-                    let (_, folded, apart) = visibility_within(ctx, t, main_side);
+                    let (_, folded, apart) =
+                        visibility_within(ctx, t, main_side, timeline.length_ms);
                     if let Some(a) = apart.and_then(|a| doc.get(a)) {
                         let line = format!(
                             "{name}: visibility, shown while “{}” around it is hidden, \
@@ -367,7 +368,7 @@ impl Layer {
                                 [(cm::TRIM_START, s.trim.start), (cm::TRIM_END, s.trim.end)]
                             {
                                 if !self.values.iter().any(|(n, _)| *n == v) {
-                                    self.values.push((v, fmt(design)));
+                                    self.values.push((v, fmt_unit(design)));
                                 }
                             }
                             Some(match property {
@@ -410,7 +411,7 @@ impl Layer {
             };
             // A visibility track is hidden too wherever an ancestor's hides it.
             let folded = match property {
-                Property::Visible => visibility_within(ctx, t, main_side).0,
+                Property::Visible => visibility_within(ctx, t, main_side, timeline.length_ms).0,
                 _ => None,
             };
             let track = folded.as_ref().unwrap_or(&t.value);
@@ -533,7 +534,7 @@ impl Layer {
     pub(crate) fn opacity(&self) -> Option<(String, String)> {
         let (design, vars) = self.opacity.as_ref()?;
         let attr = match *design < 1.0 {
-            true => format!(r#" opacity="{}""#, fmt(f64::from(*design))),
+            true => format!(r#" opacity="{}""#, fmt_unit(f64::from(*design))),
             false => String::new(),
         };
         Some((format!("opacity:{}", product(vars)), attr))
@@ -555,7 +556,7 @@ impl Layer {
     /// width, takes from its variable.
     pub(crate) fn width_style(&self, index: usize, factor: f64) -> Option<String> {
         let (i, v) = self.width?;
-        (i == index).then(|| match fmt(factor).as_str() {
+        (i == index).then(|| match fmt_unit(factor).as_str() {
             "1" => format!("stroke-width:var({v})"),
             f => format!("stroke-width:calc(var({v}) * {f})"),
         })
@@ -653,18 +654,20 @@ fn shown_main(doc: &Document, id: NodeId) -> Option<NodeId> {
 /// through a hidden ancestor's; `None` with none folded. Also the ancestors
 /// folded in, whose design hides the layer's too, and the first ancestor
 /// keying visibility on another clock, which the file cannot fold. A root's
-/// `main_side` track plays on its own clock, which no ancestor shares.
+/// `main_side` track plays on its own clock, which no ancestor shares. The
+/// timeline is `length_ms` long.
 fn visibility_within(
     ctx: &Ctx,
     own: &Keyed<Track>,
     main_side: bool,
+    length_ms: u32,
 ) -> (Option<Track>, Vec<NodeId>, Option<NodeId>) {
     let (folded, nodes, apart) =
         cm::visibility_fold(ctx.doc, ctx.node, ctx.shown, &own.value, main_side, |p| {
             ctx.ids.contains(&p)
         });
     (
-        (folded.len() > 1).then(|| cm::all_shown(&folded)),
+        (folded.len() > 1).then(|| cm::all_shown(&folded, length_ms)),
         nodes,
         apart,
     )

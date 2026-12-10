@@ -860,3 +860,310 @@ fn a_texture_is_left_out_and_reported() {
         out.approximated
     );
 }
+
+/// A layer whose opacity is bound goes out at the opacity it draws, not at the
+/// binding's literal 0, and reads back so.
+/// flip: `effects_style` reading `Node::opacity` → fails at the written opacity.
+#[test]
+fn a_bound_opacity_goes_out_as_drawn() {
+    let f = rich::opacity_bound("Glow", 60.0);
+    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let (_, glow) = layers(&unzip(&out.bytes))
+        .into_iter()
+        .find(|(_, l)| s(l, "name") == "Glow")
+        .expect("the glow");
+    let opacity = glow["style"]["contextSettings"]["opacity"]
+        .as_f64()
+        .unwrap();
+    assert!(
+        (opacity - 0.6).abs() < 1e-6,
+        "the written opacity: {opacity}"
+    );
+    let mut ids = IdSource::new(0x9E);
+    let back = mastik_core::sketch_in::read(&mut Zip::of(out.bytes), &mut ids, &mut Pictures)
+        .expect("read back");
+    let drawn = back.doc.drawn_opacity(named(&back.doc, "Glow"));
+    assert!((drawn - 0.6).abs() < 1e-6, "read back: {drawn}");
+}
+
+/// A horizontal line's gradient stroke goes out as a gradient border, its ramp
+/// along the line, though its frame has no height.
+/// flip: `Paint::to_fraction` refusing a frame flat on one axis → fails at "one
+/// border".
+#[test]
+fn a_gradient_on_a_flat_line_goes_out() {
+    use mastik_core::kurbo::Point;
+    use mastik_core::peniko::{Color, Gradient};
+    let mut f = fixture();
+    let screen = named(&f.doc, "Screen");
+    let line = IdSource::new(0x11E).mint();
+    let ramp = Gradient::new_linear(Point::new(0.0, 0.0), Point::new(300.0, 0.0)).with_stops([
+        (0.0_f32, Color::from_rgba8(0, 0, 0, 255)),
+        (1.0_f32, Color::from_rgba8(0, 0, 0, 0)),
+    ]);
+    f.doc
+        .apply(&mastik_core::Transaction(vec![
+            mastik_core::Operation::CreateNode {
+                id: line,
+                parent: screen,
+                index: 0,
+                kind: NodeKind::Line {
+                    end: Point::new(300.0, 0.0),
+                },
+                transform: Some(mastik_core::kurbo::Affine::translate((20.0, 50.0))),
+                name: Some("Divider".into()),
+            },
+            mastik_core::Operation::SetStrokes {
+                id: line,
+                strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
+                    brush: mastik_core::Brush::Gradient(ramp.into()).into(),
+                    width: 2.0,
+                    ..Default::default()
+                }]),
+            },
+        ]))
+        .unwrap();
+    f.res = mastik_core::Resolved::rebuild(&f.doc);
+    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let (_, divider) = layers(&unzip(&out.bytes))
+        .into_iter()
+        .find(|(_, l)| s(l, "name") == "Divider")
+        .expect("the divider");
+    let borders = divider["style"]["borders"].as_array().unwrap();
+    assert_eq!(borders.len(), 1, "one border: {divider}");
+    assert_eq!(borders[0]["fillType"], 1, "a gradient: {divider}");
+    let g = &borders[0]["gradient"];
+    assert_eq!(g["stops"].as_array().map(Vec::len), Some(2), "{g}");
+}
+
+/// A bulleted text's paragraph spacing and gutter go out as Sketch's paragraph
+/// style holds them, and the bullets, which it cannot hold, are reported.
+/// flip: `run_attributes` writing alignment and line height alone → fails at
+/// "the spacing"; `text` not reporting a marker → fails at "the list".
+#[test]
+fn a_lists_spacing_and_gutter_go_out_and_its_bullets_are_reported() {
+    use mastik_core::{Length, ListMarker, ParagraphStyle};
+    let mut f = fixture();
+    let title = named(&f.doc, "Title");
+    f.doc
+        .apply(&mastik_core::Transaction(vec![
+            mastik_core::Operation::SetParagraphStyle {
+                id: title,
+                paragraph: ParagraphStyle {
+                    spacing: Length::Px(8.0),
+                    indent_start: Length::Px(16.0),
+                    marker: Some(ListMarker::Disc),
+                    ..ParagraphStyle::default()
+                },
+                spans: None,
+            },
+        ]))
+        .unwrap();
+    f.res = mastik_core::Resolved::rebuild(&f.doc);
+    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    assert!(
+        out.approximated
+            .iter()
+            .any(|s| s == "Lists, written as plain paragraphs"),
+        "the list: {:?}",
+        out.approximated
+    );
+    let (_, text) = layers(&unzip(&out.bytes))
+        .into_iter()
+        .find(|(_, l)| s(l, "name") == "Title")
+        .expect("the title");
+    let p = &text["attributedString"]["attributes"][0]["attributes"]["paragraphStyle"];
+    assert_eq!(p["paragraphSpacing"], 8.0, "the spacing: {p}");
+    assert_eq!(
+        (&p["headIndent"], &p["firstLineHeadIndent"]),
+        (&16.0.into(), &16.0.into())
+    );
+}
+
+/// A star turned a quarter, which goes out with its turn in its points, keeps
+/// its shadow falling where the canvas puts it, and its picture fill, which
+/// Sketch lays upright, is reported.
+/// flip: `effects_style` writing a baked layer's offset as stored → fails at
+/// "the turned offset".
+#[test]
+fn a_turned_stars_shadow_turns_with_it() {
+    use mastik_core::kurbo::{Affine, Size, Vec2};
+    let mut f = fixture();
+    let screen = named(&f.doc, "Screen");
+    let star = IdSource::new(0x57A).mint();
+    let shadow =
+        mastik_core::Effect::new(mastik_core::EffectKind::DropShadow(mastik_core::Shadow {
+            offset: Vec2::new(0.0, 8.0),
+            blur: 4.0,
+            spread: 0.0,
+            color: mastik_core::peniko::Color::from_rgba8(0, 0, 0, 80),
+            blend: mastik_core::BlendMode::Normal,
+        }));
+    f.doc
+        .apply(&mastik_core::Transaction(vec![
+            mastik_core::Operation::CreateNode {
+                id: star,
+                parent: screen,
+                index: 0,
+                kind: NodeKind::Star {
+                    size: Size::new(40.0, 40.0),
+                    points: 5,
+                    inner_ratio: 0.5,
+                    corner_radius: 0.0,
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(
+                    Affine::translate((100.0, 100.0)) * Affine::rotate(std::f64::consts::FRAC_PI_2),
+                ),
+                name: Some("Star".into()),
+            },
+            mastik_core::Operation::SetEffects {
+                id: star,
+                effects: mastik_core::item::keyed_by_position([shadow]),
+            },
+            mastik_core::Operation::SetFills {
+                id: star,
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
+                    brush: mastik_core::image::image_brush(mastik_core::ImageId(
+                        "test:photo".into(),
+                    ))
+                    .into(),
+                    visible: true,
+                }]),
+            },
+        ]))
+        .unwrap();
+    f.res = mastik_core::Resolved::rebuild(&f.doc);
+    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let (_, written) = layers(&unzip(&out.bytes))
+        .into_iter()
+        .find(|(_, l)| s(l, "name") == "Star")
+        .expect("the star");
+    let sh = &written["style"]["shadows"][0];
+    let (x, y) = (
+        sh["offsetX"].as_f64().unwrap(),
+        sh["offsetY"].as_f64().unwrap(),
+    );
+    assert!(
+        (x + 8.0).abs() < 1e-6 && y.abs() < 1e-6,
+        "the turned offset: ({x}, {y})"
+    );
+    assert!(
+        out.approximated
+            .iter()
+            .any(|s| s == "Pictures in turned shapes, upright"),
+        "{:?}",
+        out.approximated
+    );
+}
+
+/// A frame's border is its last layer, over its children and outside a nested
+/// frame's clip; a mask inside a nested clipping frame keeps the frame's clip
+/// over the layers above it, in a group the clip rect masks whole.
+/// flip: `frame_paint` writing the borders on the clip rect → fails at "the
+/// board's border last"; the nested frame's children left unwrapped → fails at
+/// "the content group".
+#[test]
+fn a_frames_border_is_over_its_children_and_a_mask_keeps_its_clip() {
+    use mastik_core::kurbo::{Affine, Size};
+    use mastik_core::{Operation, Stroke, Transaction, item::keyed_by_position};
+    let mut f = fixture();
+    let (screen, row) = (named(&f.doc, "Screen"), named(&f.doc, "Row"));
+    let mut ids = IdSource::new(0xB0D);
+    let (cut, above) = (ids.mint(), ids.mint());
+    let at = f.doc.get(row).unwrap().children().len();
+    let border = || {
+        keyed_by_position([Stroke {
+            width: 2.0,
+            ..Stroke::default()
+        }])
+    };
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetStrokes {
+                id: screen,
+                strokes: border(),
+            },
+            Operation::SetStrokes {
+                id: row,
+                strokes: border(),
+            },
+            Operation::SetClip {
+                id: row,
+                clip: true,
+            },
+            Operation::CreateNode {
+                id: cut,
+                parent: row,
+                index: at,
+                kind: NodeKind::Ellipse {
+                    size: Size::new(20.0, 20.0),
+                    arc: Default::default(),
+                },
+                transform: Some(Affine::translate((-5.0, -5.0))),
+                name: Some("Cut".into()),
+            },
+            Operation::SetMask {
+                id: cut,
+                mask: true,
+            },
+            Operation::CreateNode {
+                id: above,
+                parent: row,
+                index: at + 1,
+                kind: NodeKind::Rect {
+                    size: Size::new(20.0, 20.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((-5.0, -5.0))),
+                name: Some("Above".into()),
+            },
+        ]))
+        .unwrap();
+    f.res = mastik_core::Resolved::rebuild(&f.doc);
+    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let all = layers(&unzip(&out.bytes));
+    let board = &all
+        .iter()
+        .find(|(_, l)| s(l, "name") == "Screen" && s(l, "_class") == "artboard")
+        .expect("the screen")
+        .1;
+    let last = board["layers"].as_array().unwrap().last().unwrap();
+    assert_eq!(s(last, "name"), "Border", "the board's border last: {last}");
+    assert_eq!(last["style"]["fills"], serde_json::json!([]));
+    assert!(!last["style"]["borders"].as_array().unwrap().is_empty());
+    assert!(
+        out.approximated
+            .iter()
+            .any(|s| s == "Board borders, cut at the board's edge"),
+        "{:?}",
+        out.approximated
+    );
+    let group = &all
+        .iter()
+        .find(|(_, l)| s(l, "name") == "Row" && s(l, "_class") == "group")
+        .expect("the row")
+        .1;
+    let kids = group["layers"].as_array().unwrap();
+    assert_eq!(
+        kids.iter().map(|k| s(k, "name")).collect::<Vec<_>>(),
+        ["Clip", "Border"],
+        "the border past the clip"
+    );
+    let clipped = kids[0]["layers"].as_array().unwrap();
+    assert_eq!(clipped[0]["hasClippingMask"], Value::Bool(true));
+    assert_eq!(clipped[0]["style"]["borders"], serde_json::json!([]));
+    assert_eq!(s(&clipped[1], "name"), "Content", "the content group");
+
+    let mut ids = IdSource::new(0x9E);
+    let back = mastik_core::sketch_in::read(&mut Zip::of(out.bytes), &mut ids, &mut Pictures)
+        .expect("read back");
+    let doc = back.doc;
+    let content = named(&doc, "Content");
+    assert!(doc.governing_mask(content).is_some(), "the row's clip");
+    assert_eq!(
+        doc.governing_mask(named(&doc, "Above")),
+        Some(named(&doc, "Cut"))
+    );
+}

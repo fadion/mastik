@@ -256,7 +256,7 @@ impl Writer<'_> {
                 mastik_core::style::StyleValue::Text(ts) => {
                     let id = uuid(&["text style", &format!("{:?}", st.id)]);
                     let typed = mastik_core::style::type_part(ts);
-                    let attrs = run_attributes(&typed, Color::BLACK, TextAlign::Start);
+                    let attrs = run_attributes(&typed, Color::BLACK, &Default::default());
                     let mut value = style(&format!("{id}/value"), Vec::new(), Vec::new());
                     value["textStyle"] = json!({
                         "_class": "textStyle", "verticalAlignment": 0, "encodedAttributes": attrs,
@@ -311,13 +311,15 @@ impl Writer<'_> {
             m["allowsOverrides"] = json!(true);
             m["overrideProperties"] = json!([]);
             let mut layers = Vec::new();
+            let mut over = None;
             if let NodeKind::Artboard { .. } = self.res.used_kind_of(node) {
-                layers = self.board_paint(&mut m, main, node, inner, size);
+                (layers, over) = self.board_paint(&mut m, main, node, inner, size);
                 if !node.clip() {
                     self.approximate("Frames that do not clip, clipped as artboards");
                 }
             }
             layers.extend(self.children(main, inner, Container::Inner));
+            layers.extend(over);
             m["layers"] = Value::Array(layers);
             if node.set().is_some() || !node.variant().is_empty() {
                 self.approximate("Variants, as separate symbols");
@@ -399,11 +401,12 @@ impl Writer<'_> {
                     let mut a = base(&lid, node.name(), "artboard", p.frame);
                     board(&mut a);
                     let inner = Affine::translate(-p.frame.origin().to_vec2()) * space;
-                    let mut layers = self.board_paint(&mut a, id, node, inner, *size);
+                    let (mut layers, over) = self.board_paint(&mut a, id, node, inner, *size);
                     if !node.clip() {
                         self.approximate("Frames that do not clip, clipped as artboards");
                     }
                     layers.extend(self.children(id, inner, Container::Inner));
+                    layers.extend(over);
                     a["layers"] = Value::Array(layers);
                     a
                 } else {
@@ -416,12 +419,30 @@ impl Writer<'_> {
                     let inner = Affine::translate(-extent.origin().to_vec2()) * space;
                     let mut g = base(&lid, node.name(), "group", extent);
                     group(&mut g);
-                    let (bg, _) = self.frame_paint(id, node, inner, *size, node.clip());
-                    let mut layers = bg;
-                    layers.extend(self.children(id, inner, Container::Inner));
+                    let clip = node.clip();
+                    let (mut layers, over) = self.frame_paint(id, node, inner, *size, clip);
+                    let children = self.children(id, inner, Container::Inner);
+                    // The clip rect masks the run above it up to the next mask: a
+                    // mask among the children would end that run, so they go in
+                    // a group of their own, which the clip rect masks whole.
+                    let masks = clip && children.iter().any(|c| c["hasClippingMask"] == true);
+                    let whole = Rect::from_origin_size(Point::ZERO, extent.size());
+                    match masks {
+                        true => layers.push(wrapped(id, "Content", whole, children)),
+                        false => layers.extend(children),
+                    }
+                    // The border is drawn over the children and outside the clip:
+                    // past the mask run, which only a group's end closes.
+                    match (over, clip) {
+                        (Some(over), true) => {
+                            layers = vec![wrapped(id, "Clip", whole, layers), over];
+                        }
+                        (Some(over), false) => layers.push(over),
+                        (None, _) => {}
+                    }
                     g["layers"] = Value::Array(layers);
                     // The paint layer carries the paint; the group the rest.
-                    g["style"] = self.effects_style(id, node, &lid);
+                    g["style"] = self.effects_style(id, node, &lid, Some(world));
                     self.flags(&mut g, id, node);
                     return Some(g);
                 }
@@ -554,7 +575,8 @@ impl Writer<'_> {
             let st = self.style_of(id, node, &lid, (&space_kind, world), &layer);
             layer["style"] = st;
         } else if !matches!(kind, NodeKind::Text { .. }) {
-            layer["style"] = self.effects_style(id, node, &lid);
+            // A group, and a frame written as one, are written unturned.
+            layer["style"] = self.effects_style(id, node, &lid, Some(world));
         }
         self.flags(&mut layer, id, node);
         Some(layer)
@@ -673,8 +695,10 @@ impl Writer<'_> {
         Some(world.transform_rect_bbox(local))
     }
 
-    /// A frame's paint as a layer of its own — the rect that, below a page's
-    /// top, also clips the frame when `clip` — and whether it paints anything.
+    /// A frame's paint as layers of its own: its fills on a rect under its
+    /// children, which below a page's top also clips the frame when `clip`, and
+    /// its borders on a rect over them, as the canvas strokes a frame over its
+    /// children. Either is absent when it would draw nothing.
     fn frame_paint(
         &mut self,
         id: NodeId,
@@ -682,25 +706,64 @@ impl Writer<'_> {
         inner: Affine,
         size: Size,
         clip: bool,
-    ) -> (Vec<Value>, bool) {
+    ) -> (Vec<Value>, Option<Value>) {
+        let paint = mastik_core::paint_box::node_paint(self.doc, self.res, id);
+        let fills = paint
+            .as_ref()
+            .is_some_and(|p| p.fills.iter().any(|f| f.visible));
+        let borders = paint
+            .as_ref()
+            .is_some_and(|p| p.strokes.iter().any(|s| s.visible));
+        let under = (fills || clip)
+            .then(|| self.frame_rect(id, node, inner, size, "paint", node.name()))
+            .flatten()
+            .map(|mut r| {
+                r["style"]["borders"] = json!([]);
+                r["style"]
+                    .as_object_mut()
+                    .map(|s| s.remove("borderOptions"));
+                // An outline mask that also paints: Sketch draws its fill under
+                // what it clips, which is the frame's own fill under its content.
+                if clip {
+                    r["hasClippingMask"] = json!(true);
+                    r["clippingMaskMode"] = json!(0);
+                }
+                r
+            });
+        let over = borders
+            .then(|| self.frame_rect(id, node, inner, size, "border", "Border"))
+            .flatten()
+            .map(|mut r| {
+                r["style"]["fills"] = json!([]);
+                r
+            });
+        (under.into_iter().collect(), over)
+    }
+
+    /// A rect over frame `id`'s box carrying its fills and borders, for
+    /// [`Self::frame_paint`] to keep one or the other of; `None` for a node
+    /// that is no frame.
+    fn frame_rect(
+        &mut self,
+        id: NodeId,
+        node: &Node,
+        inner: Affine,
+        size: Size,
+        role: &str,
+        name: &str,
+    ) -> Option<Value> {
         let NodeKind::Artboard {
             corner_radii,
             corner_smoothing,
             ..
         } = self.res.used_kind_of(node)
         else {
-            return (Vec::new(), false);
+            return None;
         };
-        let paints = mastik_core::paint_box::node_paint(self.doc, self.res, id).is_some_and(|p| {
-            p.fills.iter().any(|f| f.visible) || p.strokes.iter().any(|s| s.visible)
-        });
-        if !paints && !clip {
-            return (Vec::new(), false);
-        }
         let world = inner * self.res.world_transform(id).unwrap_or(Affine::IDENTITY);
         let p = place(world, size);
-        let lid = uuid(&["paint", &id.to_wire()]);
-        let mut r = base(&lid, node.name(), "rectangle", p.frame);
+        let lid = uuid(&[role, &id.to_wire()]);
+        let mut r = base(&lid, name, "rectangle", p.frame);
         p.write(&mut r);
         let k = p.scale.x.min(p.scale.y);
         r["points"] = json!([
@@ -718,17 +781,13 @@ impl Writer<'_> {
         }
         let st = self.paint_style(id, node, &lid, (&Paint::Box(size), world), &r);
         r["style"] = st;
-        // An outline mask that also paints: Sketch draws its fill under what it
-        // clips, which is the frame's own fill under its content.
-        if clip {
-            r["hasClippingMask"] = json!(true);
-            r["clippingMaskMode"] = json!(0);
-        }
-        (vec![r], paints)
+        Some(r)
     }
 
     /// A frame's paint where an artboard or a master holds it: one solid fill as
-    /// the board's background colour, anything more as a layer at its bottom.
+    /// the board's background colour, anything more as a layer at its bottom,
+    /// and its borders as a layer for its top. The board clips what it holds,
+    /// so a border's half outside the board is cut, reported.
     fn board_paint(
         &mut self,
         board: &mut Value,
@@ -736,16 +795,25 @@ impl Writer<'_> {
         node: &Node,
         inner: Affine,
         size: Size,
-    ) -> Vec<Value> {
+    ) -> (Vec<Value>, Option<Value>) {
         if let Some(c) = self.solid_background(id, node) {
             board["hasBackgroundColor"] = json!(true);
             board["backgroundColor"] = color(c, None);
             if s(board, "_class") == "symbolMaster" {
                 board["includeBackgroundColorInInstance"] = json!(true);
             }
-            return Vec::new();
+            return (Vec::new(), None);
         }
-        self.frame_paint(id, node, inner, size, false).0
+        let (under, over) = self.frame_paint(id, node, inner, size, false);
+        let outside = mastik_core::paint_box::node_paint(self.doc, self.res, id).is_some_and(|p| {
+            p.strokes
+                .iter()
+                .any(|s| s.visible && s.align != StrokeAlign::Inside)
+        });
+        if outside {
+            self.approximate("Board borders, cut at the board's edge");
+        }
+        (under, over)
     }
 
     /// A frame's one visible solid fill, when that is its whole paint.
@@ -918,7 +986,7 @@ impl Writer<'_> {
         i["scale"] = json!(1);
         i["verticalSpacing"] = json!(0);
         i["horizontalSpacing"] = json!(0);
-        i["style"] = self.effects_style(id, node, &lid);
+        i["style"] = self.effects_style(id, node, &lid, None);
         self.flags(&mut i, id, node);
         Some(i)
     }
@@ -933,7 +1001,9 @@ impl Writer<'_> {
         place: (&Paint, Affine),
         layer: &Value,
     ) -> Value {
-        let mut st = self.effects_style(id, node, lid);
+        // A layer whose gradients are measured in its frame is written unturned.
+        let baked = matches!(place.0, Paint::Frame).then_some(place.1);
+        let mut st = self.effects_style(id, node, lid, baked);
         self.paint_into(&mut st, id, node, place, layer);
         st
     }
@@ -1057,15 +1127,28 @@ impl Writer<'_> {
         })
     }
 
-    /// A layer's style with no paint: effects, opacity and blend.
-    fn effects_style(&mut self, id: NodeId, node: &Node, lid: &str) -> Value {
+    /// A layer's style with no paint: effects, opacity and blend. `baked` is
+    /// the layer's own space → the space it is written in, for a layer written
+    /// unturned with its turn in its points: a shadow's offset is in the
+    /// layer's own space and turns with it, so it goes out turned the same.
+    fn effects_style(
+        &mut self,
+        id: NodeId,
+        node: &Node,
+        lid: &str,
+        baked: Option<Affine>,
+    ) -> Value {
+        let turned = |v: Vec2| match baked {
+            Some(a) => (a * Point::new(v.x, v.y)) - (a * Point::ZERO),
+            None => v,
+        };
         let mut st = style(&format!("{lid}/style"), Vec::new(), Vec::new());
         let blend = match node.blend() {
             BlendMode::Normal | BlendMode::PassThrough => 0,
             b => blend_code(b),
         };
         st["contextSettings"] = json!({
-            "_class": "graphicsContextSettings", "blendMode": blend, "opacity": node.opacity(),
+            "_class": "graphicsContextSettings", "blendMode": blend, "opacity": self.doc.drawn_opacity_of(node),
         });
         let effects = self.doc.resolved_effects(id, node.effects());
         let (mut shadows, mut inner) = (Vec::new(), Vec::new());
@@ -1080,14 +1163,15 @@ impl Writer<'_> {
                         EffectKind::InnerShadow(_) => "innerShadow",
                         _ => "shadow",
                     };
+                    let offset = turned(sh.offset);
                     let v = json!({
                         "_class": class,
                         "isEnabled": e.visible,
                         "blurRadius": sh.blur,
                         "color": color(sh.color, None),
                         "contextSettings": context(1.0),
-                        "offsetX": sh.offset.x,
-                        "offsetY": sh.offset.y,
+                        "offsetX": offset.x,
+                        "offsetY": offset.y,
                         "spread": sh.spread,
                     });
                     match class {
@@ -1207,6 +1291,14 @@ impl Writer<'_> {
                 }
                 if !img.image.orient.is_default() {
                     self.approximate("Picture flips and turns, left out");
+                }
+                // Sketch lays a picture upright over the frame; on a layer
+                // written unturned, its turn is in the points alone.
+                if to_frac.is_some_and(|a| {
+                    let c = a.as_coeffs();
+                    c[1].abs() > 1e-9 || c[2].abs() > 1e-9
+                }) {
+                    self.approximate("Pictures in turned shapes, upright");
                 }
             }
             // The tiles over the frame, as one picture stretched over it.
@@ -1387,11 +1479,22 @@ impl Writer<'_> {
         let runs = spans.runs(default, content.len());
         let paras = para_spans.runs(paragraph, content.len());
         let mut attributes = Vec::new();
+        for (_, p) in &paras {
+            if p.marker.is_some() {
+                self.approximate("Lists, written as plain paragraphs");
+            }
+            if !p.indent_end.is_zero() {
+                self.approximate("Paragraph end indents, left out");
+            }
+            if p.direction == mastik_core::TextDirection::Rtl {
+                self.approximate("Right-to-left paragraphs, set left to right");
+            }
+        }
         for (range, run) in &runs {
-            let align = paras
+            let para = paras
                 .iter()
                 .find(|(r, _)| r.start <= range.start && range.start < r.end.max(r.start + 1))
-                .map_or(paragraph.align, |(_, p)| p.align);
+                .map_or(paragraph, |(_, p)| p);
             if !run.variations.is_empty() || !run.features.is_empty() {
                 self.approximate("OpenType features and variable axes, left out");
             }
@@ -1406,7 +1509,7 @@ impl Writer<'_> {
             }
             let location = utf16_len(&content[..range.start]);
             let length = utf16_len(&content[range.clone()]);
-            let mut attrs = run_attributes(run, run.color.unwrap_or(ink), align);
+            let mut attrs = run_attributes(run, run.color.unwrap_or(ink), para);
             attrs["textStyleVerticalAlignmentKey"] = json!(vertical(block.vertical_align));
             attributes.push(json!({
                 "_class": "stringAttribute",
@@ -1434,8 +1537,8 @@ impl Writer<'_> {
             point(Point::new(local.width(), local.height()))
         ));
         let first = runs.first().map_or(default.as_ref(), |(_, r)| r);
-        let mut st = self.effects_style(id, node, &uuid(&["node", &id.to_wire()]));
-        let mut encoded = run_attributes(first, first.color.unwrap_or(ink), paragraph.align);
+        let mut st = self.effects_style(id, node, &uuid(&["node", &id.to_wire()]), None);
+        let mut encoded = run_attributes(first, first.color.unwrap_or(ink), paragraph);
         encoded["textStyleVerticalAlignmentKey"] = json!(vertical(block.vertical_align));
         st["textStyle"] = json!({
             "_class": "textStyle",
@@ -1463,10 +1566,13 @@ enum Paint {
 impl Paint {
     /// The paint's own space → fractions of the frame Sketch measures gradients
     /// in. `to_frame` maps a layer written in its container's space from its
-    /// local space into that container.
+    /// local space into that container. A frame flat on one axis, a straight
+    /// line's, keeps that axis in units: a fraction along nothing is any number,
+    /// and the ramp runs along the other axis. `None` only for a point.
     fn to_fraction(&self, frame: Rect, to_frame: Affine) -> Option<Affine> {
         let onto = |w: f64, h: f64| {
-            (w > 1e-9 && h > 1e-9).then(|| Affine::scale_non_uniform(1.0 / w, 1.0 / h))
+            let per = |v: f64| if v > 1e-9 { 1.0 / v } else { 1.0 };
+            (w > 1e-9 || h > 1e-9).then(|| Affine::scale_non_uniform(per(w), per(h)))
         };
         match self {
             Paint::Box(size) => onto(size.width, size.height),
@@ -1581,6 +1687,17 @@ fn board(l: &mut Value) {
 
 fn group(l: &mut Value) {
     l["hasClickThrough"] = json!(false);
+}
+
+/// `layers` in a plain group over `frame` of their container, for frame `id`'s
+/// `role`: a group's end closes a mask's run in Sketch as in Mastik.
+fn wrapped(id: NodeId, role: &str, frame: Rect, layers: Vec<Value>) -> Value {
+    let lid = uuid(&[role, &id.to_wire()]);
+    let mut g = base(&lid, role, "group", frame);
+    group(&mut g);
+    g["style"] = style(&format!("{lid}/style"), Vec::new(), Vec::new());
+    g["layers"] = Value::Array(layers);
+    g
 }
 
 /// A shape layer's own fields; `smooth` asks for Sketch's smooth corners.
@@ -1732,16 +1849,36 @@ fn vertical(v: VerticalAlign) -> i64 {
 }
 
 /// A run's type as Sketch's string attributes.
-fn run_attributes(t: &TextStyle, ink: Color, align: TextAlign) -> Value {
+fn run_attributes(t: &TextStyle, ink: Color, p: &mastik_core::ParagraphStyle) -> Value {
     let mut paragraph = json!({
         "_class": "paragraphStyle",
-        "alignment": match align {
+        "alignment": match p.align {
             TextAlign::End | TextAlign::Right => 1,
             TextAlign::Center => 2,
             TextAlign::Justify => 3,
             TextAlign::Start | TextAlign::Left => 0,
         },
     });
+    // Ours is the space before a paragraph but the first, Sketch's the space
+    // after one: the same gaps between paragraphs.
+    let spacing = p.spacing.resolve(t.font_size);
+    if spacing != 0.0 {
+        paragraph["paragraphSpacing"] = json!(spacing);
+    }
+    // The block indent holds every line, a level stepping it once more; the
+    // first-line indent moves the first line, or every other one when hanging.
+    let start = p.indent_start.resolve(t.font_size) * (1.0 + f64::from(p.level));
+    let indent = p.indent.resolve(t.font_size);
+    let (first, rest) = match p.hanging {
+        true => (start, start + indent),
+        false => (start + indent, start),
+    };
+    if first != 0.0 {
+        paragraph["firstLineHeadIndent"] = json!(first);
+    }
+    if rest != 0.0 {
+        paragraph["headIndent"] = json!(rest);
+    }
     let line = match t.line_height {
         Some(Length::Em(m)) => Some(m * t.font_size),
         Some(Length::Px(px)) => Some(px),

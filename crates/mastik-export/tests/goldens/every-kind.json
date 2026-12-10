@@ -1,5 +1,5 @@
 {
-  "snapshot_version": 32,
+  "snapshot_version": 33,
   "pages": [
     {
       "id": "601d:1",
@@ -953,7 +953,14 @@
             "color": "#141e3c",
             "alpha": 1.0
           },
-          "width": 2.5
+          "width": 2.5,
+          "dashes": [
+            6.0,
+            3.0
+          ],
+          "dash_offset": 1.0,
+          "cap": "Round",
+          "join": "Round"
         }
       ],
       "effects": [
@@ -1275,7 +1282,8 @@
             "alpha": 1.0
           },
           "width": 6.0,
-          "profile": "taper_start"
+          "profile": "taper_start",
+          "end_cap": "Round"
         }
       ]
     },
@@ -1466,7 +1474,8 @@
             "color": "#0a4632",
             "alpha": 1.0
           },
-          "width": 3.0
+          "width": 3.0,
+          "align": "Outside"
         }
       ]
     },
