@@ -81,8 +81,10 @@ impl MastikApp {
         brush: &Brush,
     ) -> Option<Transaction> {
         let img = paint::image_of(brush)?;
+        // A moving picture's poster is a Settings choice, not framing.
         let placed = mastik_core::ImageRef {
             adjust: img.adjust,
+            poster: img.poster,
             ..mastik_core::ImageRef::new(img.id.clone())
         };
         let mut tx = Transaction::default();

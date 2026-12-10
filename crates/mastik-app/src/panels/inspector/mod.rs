@@ -9912,10 +9912,11 @@ mod slot_decision_tests {
     }
 
     /// *Reset crop* puts a cropped, turned picture back as placed: its framing at
-    /// the defaults with the adjustments kept, the box the whole picture where it
-    /// was drawn at its own shape, and the Aspect back to Free; one undo step.
+    /// the defaults with the adjustments and poster kept, the box the whole
+    /// picture where it was drawn at its own shape, and the Aspect back to Free;
+    /// one undo step.
     /// flip: `crop_reset_tx` keeping the box → fails at "the box is the whole
-    /// picture".
+    /// picture"; dropping the poster → fails at "framing reset".
     #[test]
     fn reset_crop_puts_the_picture_back_as_placed() {
         let ctx = crate::theme::test_context();
@@ -9928,6 +9929,7 @@ mod slot_decision_tests {
         let image = mastik_core::ImageId("reset".into());
         let mut picture = mastik_core::ImageRef::new(image.clone());
         picture.adjust.exposure = 0.3;
+        picture.poster = 0.8;
         let placed = picture.clone();
         picture = picture.reoriented(OrientOp::Turn);
         picture.fit = mastik_core::ImageFit::Crop;
