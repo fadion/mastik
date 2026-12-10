@@ -390,6 +390,10 @@ pub fn spacing(scope: &Scope<'_>, step: f64) -> Vec<Finding> {
     for &parent in &scope.layers {
         let Some(n) = doc.get(parent) else { continue };
         if let Some(display) = doc.resolved_display(parent) {
+            // A copy laid out as its main is is the main's finding.
+            if n.link().is_some_and(|s| same_spacing(doc, s, parent)) {
+                continue;
+            }
             let bound = n.spacing_vars();
             for (k, v) in display.spacing().into_iter().enumerate() {
                 if v > 0.0 && bound[k].is_none() && !on_step(v, step) {
@@ -662,6 +666,12 @@ fn raw_matches(scope: &Scope<'_>) -> Raw {
         let (colours, numbers) = moded.as_ref().unwrap_or(&unmoded);
         let styles = n.styles();
         let paint = n.paint();
+        // A copy's field equal to its source's is the main's choice, matched
+        // there: binding it on the copy would only make it an override.
+        let source = n.link().and_then(|s| doc.get(s));
+        let inherited = |same: &dyn Fn(&mastik_core::Node) -> bool| source.is_some_and(same);
+        let fills_inherited = inherited(&|s| s.paint().fills == paint.fills);
+        let strokes_inherited = inherited(&|s| s.paint().strokes == paint.strokes);
         let solid = |shown: bool, brush: &mastik_core::variable::BrushSource| match brush.literal()
         {
             Some(Brush::Solid(c)) if shown => Some(*c),
@@ -677,11 +687,21 @@ fn raw_matches(scope: &Scope<'_>) -> Raw {
             .iter()
             .filter_map(|i| solid(i.visible, &i.brush))
             .collect();
-        for (solids, field, styled, what) in [
-            (fills, Field::Fill, styles.fills.is_some(), "fill"),
-            (strokes, Field::Stroke, styles.strokes.is_some(), "stroke"),
+        for (solids, field, skipped, what) in [
+            (
+                fills,
+                Field::Fill,
+                styles.fills.is_some() || fills_inherited,
+                "fill",
+            ),
+            (
+                strokes,
+                Field::Stroke,
+                styles.strokes.is_some() || strokes_inherited,
+                "stroke",
+            ),
         ] {
-            if styled {
+            if skipped {
                 continue;
             }
             for c in solids {
@@ -707,6 +727,7 @@ fn raw_matches(scope: &Scope<'_>) -> Raw {
         }
         if matches!(n.kind(), NodeKind::Rect { .. } | NodeKind::Artboard { .. })
             && n.corner_vars().iter().all(Option::is_none)
+            && !inherited(&|s| s.kind().corner_radii() == n.kind().corner_radii())
             && let Some(r) = scope.kind(id).and_then(NodeKind::corner_radii)
             && r.top_left > 0.0
             && [r.top_right, r.bottom_right, r.bottom_left]
@@ -726,7 +747,9 @@ fn raw_matches(scope: &Scope<'_>) -> Raw {
                 id,
             );
         }
-        if let Some(d) = doc.resolved_display(id) {
+        if let Some(d) = doc.resolved_display(id)
+            && !inherited(&|s| same_spacing(doc, s.id(), id))
+        {
             let bound = n.spacing_vars();
             for (k, x) in d.spacing().into_iter().enumerate() {
                 if x <= 0.0 || bound[k].is_some() {
@@ -754,16 +777,31 @@ fn raw_matches(scope: &Scope<'_>) -> Raw {
             }
             let fits = match &style.value {
                 S::Fills(f) => {
-                    styles.fills.is_none() && !f.is_empty() && values(f) == values(&paint.fills)
+                    styles.fills.is_none()
+                        && !fills_inherited
+                        && !f.is_empty()
+                        && values(f) == values(&paint.fills)
                 }
                 S::Strokes(s) => {
-                    styles.strokes.is_none() && !s.is_empty() && values(s) == values(&paint.strokes)
+                    styles.strokes.is_none()
+                        && !strokes_inherited
+                        && !s.is_empty()
+                        && values(s) == values(&paint.strokes)
                 }
                 S::Effects(e) => {
-                    styles.effects.is_none() && !e.is_empty() && values(e) == values(n.effects())
+                    styles.effects.is_none()
+                        && !inherited(&|s| s.effects() == n.effects())
+                        && !e.is_empty()
+                        && values(e) == values(n.effects())
                 }
                 S::Text(t) => {
                     styles.text.is_none()
+                        && !inherited(&|s| match (s.kind(), n.kind()) {
+                            (NodeKind::Text { style: a, .. }, NodeKind::Text { style: b, .. }) => {
+                                mastik_core::style::type_part(a) == mastik_core::style::type_part(b)
+                            }
+                            _ => false,
+                        })
                         && match n.kind() {
                             // The whole type, as applying the style writes it:
                             // everything but the colour and the language.
@@ -778,6 +816,7 @@ fn raw_matches(scope: &Scope<'_>) -> Raw {
                 // A chart at the style's whole look, as applying it writes it.
                 S::Chart(o) => {
                     styles.chart.is_none()
+                        && !inherited(&|s| s.chart() == n.chart())
                         && n.chart().is_some_and(|c| c.options.look() == o.look())
                 }
             };
@@ -1298,6 +1337,16 @@ pub fn every_page(doc: &Document, current: NodeId) -> Vec<NodeId> {
 /// Whether `id` is a copy, whose values are its main's choices, counted there.
 fn is_copy(doc: &Document, id: NodeId) -> bool {
     doc.get(id).is_some_and(|n| n.link().is_some())
+}
+
+/// Whether layers `a` and `b` lay out with the same gaps and padding, bound
+/// alike: a copy's spacing equal to its source's is the main's.
+fn same_spacing(doc: &Document, a: NodeId, b: NodeId) -> bool {
+    let spacing = |id: NodeId| {
+        let n = doc.get(id)?;
+        Some((doc.resolved_display(id)?.spacing(), n.spacing_vars()))
+    };
+    spacing(a).is_some_and(|x| Some(x) == spacing(b))
 }
 
 /// [`Health::overall`] alone for `scope`: the coverage pass without the checks,
@@ -1939,6 +1988,91 @@ mod tests {
             "the instance's own: {found:?}"
         );
         assert_eq!(health(&scope, 4.0).dangling.ids, vec![wired]);
+    }
+
+    /// A copy whose raw fill or off-scale gap is its main's is not named, as
+    /// binding it there would only make it an override; a copy that overrides
+    /// the fill with a variable's colour still is.
+    ///
+    /// flip: `raw_matches` reading a copy's fills whatever its source holds →
+    /// fails at "no plain copy"; `spacing` without the copy check → fails at
+    /// "no off-scale copy".
+    #[test]
+    fn a_copy_holding_its_mains_values_is_not_named() {
+        let mut ids = IdSource::new(0xc09);
+        let page = ids.mint();
+        let mut doc = Document::new(page);
+        let p = page.to_wire();
+        let steps = vec![
+            json!({ "verb": "add_variable", "args": { "kind": "color", "name": "Brand",
+                "value": { "color": "#3366cc" } } }),
+            json!({ "verb": "add_variable", "args": { "kind": "color", "name": "Accent",
+                "value": { "color": "#00ff00" } } }),
+            layer(&p, "home", 300.0, 0.0, frame(400.0, 300.0, "#ffffff")),
+            layer(&p, "card", 0.0, 0.0, frame(100.0, 60.0, "#3366cc")),
+            json!({ "verb": "set_display", "args": { "nodes": ["@card"],
+                "display": { "Flex": { "gap": 7 } } } }),
+            layer("@card", "dot", 0.0, 0.0, rect(10.0, 10.0, "#000000", 0.0)),
+            layer("@card", "dash", 0.0, 0.0, rect(10.0, 10.0, "#000000", 0.0)),
+            json!({ "verb": "make_component", "args": { "nodes": ["@card"] }, "as": "main" }),
+        ];
+        let made = mastik_core::verbs::run_script(
+            &mut doc,
+            &mut ids,
+            mastik_core::verbs::Lent::default(),
+            &Value::Array(steps.clone()),
+        )
+        .expect("the fixture builds");
+        let l: std::collections::HashMap<String, String> = steps
+            .iter()
+            .zip(made)
+            .filter_map(|(s, m)| Some((s["as"].as_str()?.to_owned(), m.first()?.clone())))
+            .collect();
+        let tail = vec![
+            json!({ "verb": "create_instance", "args": { "main": l["main"],
+                "parent": l["home"], "x": 0, "y": 0 }, "as": "plain" }),
+            json!({ "verb": "create_instance", "args": { "main": l["main"],
+                "parent": l["home"], "x": 0, "y": 100 }, "as": "own" }),
+        ];
+        let made = mastik_core::verbs::run_script(
+            &mut doc,
+            &mut ids,
+            mastik_core::verbs::Lent::default(),
+            &Value::Array(tail),
+        )
+        .expect("two instances");
+        let plain = NodeId::from_wire(&made[0][0]).unwrap();
+        let own = NodeId::from_wire(&made[1][0]).unwrap();
+        doc.apply(&mastik_core::Transaction(vec![
+            mastik_core::Operation::SetFills {
+                id: own,
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
+                    brush: Brush::Solid(Color::from_rgb8(0, 255, 0)).into(),
+                    visible: true,
+                }]),
+            },
+        ]))
+        .unwrap();
+        let home = NodeId::from_wire(&l["home"]).unwrap();
+        let res = Resolved::rebuild(&doc);
+        let scope = Scope::new(&doc, &res, &[home]);
+        let raw: Vec<Finding> = raw_values(&scope)
+            .into_iter()
+            .filter(|f| f.code == "raw_value")
+            .collect();
+        assert!(
+            !raw.iter().any(|f| f.ids.contains(&plain)),
+            "no plain copy: {raw:?}"
+        );
+        assert!(
+            raw.iter().any(|f| f.ids.contains(&own)),
+            "the override: {raw:?}"
+        );
+        let off: Vec<Finding> = spacing(&scope, 4.0)
+            .into_iter()
+            .filter(|f| f.code == "off_scale")
+            .collect();
+        assert!(off.is_empty(), "no off-scale copy: {off:?}");
     }
 
     /// A component set none of whose variants is shown counts once, as the set;
