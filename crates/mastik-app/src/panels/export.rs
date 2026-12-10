@@ -1397,7 +1397,7 @@ impl MastikApp {
             return Some((format!("{} has no rows: nothing to export", set.name), true));
         }
         if mastik_core::list::row_targets_with(doc, id, &set.table, &per_row.fill).is_empty() {
-            let layer = doc.get(id).map_or("", |n| n.name());
+            let layer = crate::private::layer(doc, id);
             return Some((format!("No column fills anything in {layer}"), true));
         }
         if spec.rows_as_pages() {
@@ -1958,7 +1958,7 @@ impl MastikApp {
             })
         };
         let filled: Vec<Option<ColumnId>> = slots.iter().map(|(s, _)| column_of(s)).collect();
-        let layer = doc.get(id).map_or(String::new(), |n| n.name().to_string());
+        let layer = crate::private::layer(doc, id).into_owned();
         let count = filled.iter().flatten().count();
         if !self.card_fold_noted(
             ui,
@@ -6123,6 +6123,62 @@ mod code_export_tests {
             app.export_size_label(&spec, Some(frame)),
             super::super::list::MISSING_TABLE
         );
+    }
+
+    /// In private mode a row writing a file per table row names its layer as the
+    /// rest of the panel does, by kind and place: neither the *Fill · ‹layer›*
+    /// fold nor the "No column fills anything in …" line draws the real name.
+    ///
+    /// flip: `per_row_fill` titling its fold with `n.name()` → fails at
+    /// "masked".
+    #[test]
+    fn a_row_per_table_row_masks_its_layer_in_private_mode() {
+        let ctx = crate::theme::test_context();
+        let mut app = per_row_settings_app(&ctx, 2);
+        let page = app.session.doc.first_page();
+        let frame = app.session.doc.get(page).expect("the page").children()[0];
+        assert!(app.session.commit(Transaction(vec![Operation::SetName {
+            id: frame,
+            name: "Acme launch".into(),
+        }])));
+        let texts = |ctx: &egui::Context, app: &mut crate::app::MastikApp| {
+            let mut out = pass_at(ctx, app, 900.0, Vec::new());
+            for _ in 0..4 {
+                out = pass_at(ctx, app, 900.0, Vec::new());
+            }
+            let mut v = Vec::new();
+            for c in &out.shapes {
+                if let egui::Shape::Text(t) = &c.shape {
+                    v.push(t.galley.text().to_owned());
+                }
+            }
+            v
+        };
+        let spec = app.session.doc.get(frame).unwrap().exports()[0]
+            .value
+            .clone();
+        let named = |v: &[String]| v.iter().any(|t| t.contains("Acme launch"));
+        let open = texts(&ctx, &mut app);
+        assert!(
+            open.iter().any(|t| t == "Fill \u{b7} Acme launch"),
+            "the fixture: the fold names the frame: {open:?}"
+        );
+        assert_eq!(
+            app.export_size_label(&spec, Some(frame)),
+            "No column fills anything in Acme launch",
+            "the fixture: so does the size line"
+        );
+        app.set_private(true);
+        let masked = texts(&ctx, &mut app);
+        let line = app.export_size_label(&spec, Some(frame));
+        let word = crate::private::layer(&app.session.doc, frame).into_owned();
+        app.set_private(false);
+        assert!(!named(&masked), "masked: {masked:?}");
+        assert!(
+            masked.iter().any(|t| *t == format!("Fill \u{b7} {word}")),
+            "the fold names it {word:?}: {masked:?}"
+        );
+        assert_eq!(line, format!("No column fills anything in {word}"));
     }
 
     /// An icon row's words: the size line, the menu's ranges, the frames caption and
