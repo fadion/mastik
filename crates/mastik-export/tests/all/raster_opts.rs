@@ -133,6 +133,54 @@ fn a_background_fills_the_transparent_parts_and_nothing_else() {
     );
 }
 
+/// A translucent background keeps its alpha under the empty parts, and a format
+/// with no alpha lays it over white; a frame's own translucent fill is not laid
+/// under itself a second time.
+/// flip: `composite_under` writing alpha 255 → fails at "the empty corner";
+/// `background_color` passing a translucent colour on to JPEG → fails at "over
+/// white".
+#[test]
+fn a_translucent_background_keeps_its_alpha() {
+    let (mut doc, _, frame, rect) = frame_with_a_small_rect();
+    let half = Color::from_rgba8(255, 0, 0, 128);
+    let res = Resolved::rebuild(&doc);
+    let filled = raster_of(
+        &doc,
+        &res,
+        &[frame],
+        &RasterOpts {
+            background: Some(half),
+            ..RasterOpts::default()
+        },
+    )
+    .expect("bounds");
+    assert_eq!(px(&filled, 0, 0), [255, 0, 0, 128], "the empty corner");
+    assert_eq!(px(&filled, 200, 150), [220, 30, 40, 255], "the ink");
+
+    doc.apply(&Transaction(vec![Operation::SetFills {
+        id: frame,
+        fills: keyed_by_position([Fill {
+            brush: Brush::Solid(half).into(),
+            visible: true,
+        }]),
+    }]))
+    .unwrap();
+    let mut png = ExportSpec::new(ExportFormat::Png, ExportScale::Times(1.0));
+    png.background = mastik_core::ExportBackground::Frame;
+    let mut jpeg = png.clone();
+    jpeg.format = ExportFormat::Jpeg;
+    use mastik_export::plan::background_color;
+    assert_eq!(background_color(&doc, rect, &png), Some(half), "a child");
+    assert_eq!(
+        background_color(&doc, frame, &png),
+        None,
+        "the frame's own fill is in its pixels already"
+    );
+    let white = Some(Color::from_rgb8(255, 127, 127));
+    assert_eq!(background_color(&doc, rect, &jpeg), white, "over white");
+    assert_eq!(background_color(&doc, frame, &jpeg), Some(Color::WHITE));
+}
+
 /// Trim drops the transparent margin a fixed-size subject leaves round its ink.
 #[test]
 fn a_trim_shrinks_to_the_ink() {

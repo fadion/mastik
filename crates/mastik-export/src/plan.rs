@@ -658,7 +658,8 @@ pub fn format_capped(scale: f64, w: f64, h: f64, format: ExportFormat) -> f64 {
 /// approximating it with a colour (§7's model-completeness gate).
 ///
 /// JPEG's white is resolved here, not in the encoder: the stored setting stays
-/// `Transparent` and only its meaning for a format with no alpha is white.
+/// `Transparent` and only its meaning for a format with no alpha is white. A
+/// translucent colour for such a format is laid over that white.
 pub fn background_color(doc: &Document, node: NodeId, spec: &ExportSpec) -> Option<Color> {
     let asked = match spec.background {
         ExportBackground::Transparent => None,
@@ -666,10 +667,19 @@ pub fn background_color(doc: &Document, node: NodeId, spec: &ExportSpec) -> Opti
         ExportBackground::Frame => frame_background(doc, node),
     };
     match (asked, spec.format.keeps_alpha()) {
-        (Some(c), _) => Some(c),
+        (Some(c), true) => Some(c),
+        (Some(c), false) => Some(over_white(c)),
         (None, true) => None,
         (None, false) => Some(Color::WHITE),
     }
+}
+
+/// `c` laid over opaque white: what a format with no alpha draws for it.
+fn over_white(c: Color) -> Color {
+    let p = c.to_rgba8();
+    let a = u32::from(p.a);
+    let mix = |v: u8| ((u32::from(v) * a + 255 * (255 - a) + 127) / 255) as u8;
+    Color::from_rgb8(mix(p.r), mix(p.g), mix(p.b))
 }
 
 /// The solid background of the nearest enclosing frame, if it has one.
@@ -708,7 +718,13 @@ fn frame_background(doc: &Document, node: NodeId) -> Option<Color> {
                 return None;
             };
             // `to_rgba8().a` is the committed byte, as in the written file.
-            return (visible.len() == 1 || c.to_rgba8().a == 255).then_some(*c);
+            let opaque = c.to_rgba8().a == 255;
+            // A frame's own translucent fill is already in its pixels: laid under
+            // them again it would draw twice as dense.
+            if id == node && !opaque {
+                return None;
+            }
+            return (visible.len() == 1 || opaque).then_some(*c);
         }
     }
     None
