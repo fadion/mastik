@@ -979,3 +979,80 @@ fn a_lists_spacing_and_gutter_go_out_and_its_bullets_are_reported() {
         (&16.0.into(), &16.0.into())
     );
 }
+
+/// A star turned a quarter, which goes out with its turn in its points, keeps
+/// its shadow falling where the canvas puts it, and its picture fill, which
+/// Sketch lays upright, is reported.
+/// flip: `effects_style` writing a baked layer's offset as stored → fails at
+/// "the turned offset".
+#[test]
+fn a_turned_stars_shadow_turns_with_it() {
+    use mastik_core::kurbo::{Affine, Size, Vec2};
+    let mut f = fixture();
+    let screen = named(&f.doc, "Screen");
+    let star = IdSource::new(0x57A).mint();
+    let shadow =
+        mastik_core::Effect::new(mastik_core::EffectKind::DropShadow(mastik_core::Shadow {
+            offset: Vec2::new(0.0, 8.0),
+            blur: 4.0,
+            spread: 0.0,
+            color: mastik_core::peniko::Color::from_rgba8(0, 0, 0, 80),
+            blend: mastik_core::BlendMode::Normal,
+        }));
+    f.doc
+        .apply(&mastik_core::Transaction(vec![
+            mastik_core::Operation::CreateNode {
+                id: star,
+                parent: screen,
+                index: 0,
+                kind: NodeKind::Star {
+                    size: Size::new(40.0, 40.0),
+                    points: 5,
+                    inner_ratio: 0.5,
+                    corner_radius: 0.0,
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(
+                    Affine::translate((100.0, 100.0)) * Affine::rotate(std::f64::consts::FRAC_PI_2),
+                ),
+                name: Some("Star".into()),
+            },
+            mastik_core::Operation::SetEffects {
+                id: star,
+                effects: mastik_core::item::keyed_by_position([shadow]),
+            },
+            mastik_core::Operation::SetFills {
+                id: star,
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
+                    brush: mastik_core::image::image_brush(mastik_core::ImageId(
+                        "test:photo".into(),
+                    ))
+                    .into(),
+                    visible: true,
+                }]),
+            },
+        ]))
+        .unwrap();
+    f.res = mastik_core::Resolved::rebuild(&f.doc);
+    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let (_, written) = layers(&unzip(&out.bytes))
+        .into_iter()
+        .find(|(_, l)| s(l, "name") == "Star")
+        .expect("the star");
+    let sh = &written["style"]["shadows"][0];
+    let (x, y) = (
+        sh["offsetX"].as_f64().unwrap(),
+        sh["offsetY"].as_f64().unwrap(),
+    );
+    assert!(
+        (x + 8.0).abs() < 1e-6 && y.abs() < 1e-6,
+        "the turned offset: ({x}, {y})"
+    );
+    assert!(
+        out.approximated
+            .iter()
+            .any(|s| s == "Pictures in turned shapes, upright"),
+        "{:?}",
+        out.approximated
+    );
+}

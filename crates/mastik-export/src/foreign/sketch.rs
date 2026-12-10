@@ -421,7 +421,7 @@ impl Writer<'_> {
                     layers.extend(self.children(id, inner, Container::Inner));
                     g["layers"] = Value::Array(layers);
                     // The paint layer carries the paint; the group the rest.
-                    g["style"] = self.effects_style(id, node, &lid);
+                    g["style"] = self.effects_style(id, node, &lid, Some(world));
                     self.flags(&mut g, id, node);
                     return Some(g);
                 }
@@ -554,7 +554,8 @@ impl Writer<'_> {
             let st = self.style_of(id, node, &lid, (&space_kind, world), &layer);
             layer["style"] = st;
         } else if !matches!(kind, NodeKind::Text { .. }) {
-            layer["style"] = self.effects_style(id, node, &lid);
+            // A group, and a frame written as one, are written unturned.
+            layer["style"] = self.effects_style(id, node, &lid, Some(world));
         }
         self.flags(&mut layer, id, node);
         Some(layer)
@@ -918,7 +919,7 @@ impl Writer<'_> {
         i["scale"] = json!(1);
         i["verticalSpacing"] = json!(0);
         i["horizontalSpacing"] = json!(0);
-        i["style"] = self.effects_style(id, node, &lid);
+        i["style"] = self.effects_style(id, node, &lid, None);
         self.flags(&mut i, id, node);
         Some(i)
     }
@@ -933,7 +934,9 @@ impl Writer<'_> {
         place: (&Paint, Affine),
         layer: &Value,
     ) -> Value {
-        let mut st = self.effects_style(id, node, lid);
+        // A layer whose gradients are measured in its frame is written unturned.
+        let baked = matches!(place.0, Paint::Frame).then_some(place.1);
+        let mut st = self.effects_style(id, node, lid, baked);
         self.paint_into(&mut st, id, node, place, layer);
         st
     }
@@ -1057,8 +1060,21 @@ impl Writer<'_> {
         })
     }
 
-    /// A layer's style with no paint: effects, opacity and blend.
-    fn effects_style(&mut self, id: NodeId, node: &Node, lid: &str) -> Value {
+    /// A layer's style with no paint: effects, opacity and blend. `baked` is
+    /// the layer's own space → the space it is written in, for a layer written
+    /// unturned with its turn in its points: a shadow's offset is in the
+    /// layer's own space and turns with it, so it goes out turned the same.
+    fn effects_style(
+        &mut self,
+        id: NodeId,
+        node: &Node,
+        lid: &str,
+        baked: Option<Affine>,
+    ) -> Value {
+        let turned = |v: Vec2| match baked {
+            Some(a) => (a * Point::new(v.x, v.y)) - (a * Point::ZERO),
+            None => v,
+        };
         let mut st = style(&format!("{lid}/style"), Vec::new(), Vec::new());
         let blend = match node.blend() {
             BlendMode::Normal | BlendMode::PassThrough => 0,
@@ -1080,14 +1096,15 @@ impl Writer<'_> {
                         EffectKind::InnerShadow(_) => "innerShadow",
                         _ => "shadow",
                     };
+                    let offset = turned(sh.offset);
                     let v = json!({
                         "_class": class,
                         "isEnabled": e.visible,
                         "blurRadius": sh.blur,
                         "color": color(sh.color, None),
                         "contextSettings": context(1.0),
-                        "offsetX": sh.offset.x,
-                        "offsetY": sh.offset.y,
+                        "offsetX": offset.x,
+                        "offsetY": offset.y,
                         "spread": sh.spread,
                     });
                     match class {
@@ -1207,6 +1224,14 @@ impl Writer<'_> {
                 }
                 if !img.image.orient.is_default() {
                     self.approximate("Picture flips and turns, left out");
+                }
+                // Sketch lays a picture upright over the frame; on a layer
+                // written unturned, its turn is in the points alone.
+                if to_frac.is_some_and(|a| {
+                    let c = a.as_coeffs();
+                    c[1].abs() > 1e-9 || c[2].abs() > 1e-9
+                }) {
+                    self.approximate("Pictures in turned shapes, upright");
                 }
             }
             // The tiles over the frame, as one picture stretched over it.
@@ -1445,7 +1470,7 @@ impl Writer<'_> {
             point(Point::new(local.width(), local.height()))
         ));
         let first = runs.first().map_or(default.as_ref(), |(_, r)| r);
-        let mut st = self.effects_style(id, node, &uuid(&["node", &id.to_wire()]));
+        let mut st = self.effects_style(id, node, &uuid(&["node", &id.to_wire()]), None);
         let mut encoded = run_attributes(first, first.color.unwrap_or(ink), paragraph);
         encoded["textStyleVerticalAlignmentKey"] = json!(vertical(block.vertical_align));
         st["textStyle"] = json!({
