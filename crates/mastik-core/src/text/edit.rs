@@ -263,7 +263,11 @@ impl TextEdit {
         self.reshape(at + s.len());
     }
 
-    /// Delete the selection, or the cluster before the caret.
+    /// Delete the selection, or the cluster logically before the caret.
+    ///
+    /// Deletion ranges are logical, never the visual caret movers': at a soft
+    /// break or in RTL text a visual step does not cross the cluster behind the
+    /// caret.
     pub fn backspace(&mut self) {
         let range = self.selected_range();
         if !range.is_empty() {
@@ -271,13 +275,15 @@ impl TextEdit {
             return;
         }
         let focus = self.selection.focus();
-        let prev = focus.previous_visual(&self.shaped.layout).index();
-        if prev < focus.index() {
+        let [before, _] = focus.logical_clusters(&self.shaped.layout);
+        if let Some(prev) = before.map(|c| c.text_range().start)
+            && prev < focus.index()
+        {
             self.replace(prev..focus.index(), "");
         }
     }
 
-    /// Delete the selection, or the cluster after the caret.
+    /// Delete the selection, or the cluster logically after the caret.
     pub fn delete_forward(&mut self) {
         let range = self.selected_range();
         if !range.is_empty() {
@@ -285,8 +291,10 @@ impl TextEdit {
             return;
         }
         let focus = self.selection.focus();
-        let next = focus.next_visual(&self.shaped.layout).index();
-        if next > focus.index() {
+        let [_, after] = focus.logical_clusters(&self.shaped.layout);
+        if let Some(next) = after.map(|c| c.text_range().end)
+            && next > focus.index()
+        {
             self.replace(focus.index()..next, "");
         }
     }
@@ -299,7 +307,7 @@ impl TextEdit {
             return;
         }
         let focus = self.selection.focus();
-        let prev = focus.previous_visual_word(&self.shaped.layout).index();
+        let prev = focus.previous_logical_word(&self.shaped.layout).index();
         if prev < focus.index() {
             self.replace(prev..focus.index(), "");
         }
@@ -771,6 +779,61 @@ mod edit_tests {
             e.content()
         );
         assert!(e.content().starts_with("one two"));
+    }
+
+    /// Backspace and Delete pick their range logically, not by visual caret
+    /// motion: at the start of a soft-wrapped line Backspace takes the space
+    /// before it, at the end of the line above Delete takes the next line's
+    /// first letter, and in RTL and
+    /// mixed text Backspace takes the last letter. Flip: `fn backspace` back on
+    /// `previous_visual` → the wrapped and RTL cases stay unchanged.
+    #[test]
+    fn deletion_ranges_are_logical_at_soft_breaks_and_in_rtl() {
+        let wrapped = || {
+            TextEdit::new(
+                "aaaa bbbb",
+                TextParts {
+                    style: TextStyle {
+                        font_size: 20.0,
+                        ..TextStyle::default()
+                    },
+                    sizing: TextSizing::AutoHeight(70.0),
+                    ..TextParts::default()
+                },
+            )
+        };
+        let mut e = wrapped();
+        assert_eq!(
+            e.shaped.layout.lines().count(),
+            2,
+            "the fixture: bbbb wraps"
+        );
+        e.move_line_start(false);
+        e.backspace();
+        assert_eq!(e.content(), "aaaabbbb", "Home then Backspace on line 2");
+
+        let mut e = wrapped();
+        e.move_up(false);
+        e.move_line_end(false);
+        e.delete_forward();
+        assert_eq!(
+            e.content(),
+            "aaaa bbb",
+            "End on line 1 sits past its trailing space; Delete takes the first b"
+        );
+
+        let mut e = editor("ابت");
+        e.backspace();
+        assert_eq!(e.content(), "اب");
+        e.move_line_start(false);
+        e.delete_forward();
+        assert_eq!(e.content(), "ب");
+
+        let mut e = editor("abc ابت");
+        e.backspace();
+        assert_eq!(e.content(), "abc اب");
+        e.delete_word_back();
+        assert_eq!(e.content(), "abc ");
     }
 
     #[test]
