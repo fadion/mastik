@@ -1730,21 +1730,7 @@ impl MastikApp {
             };
             let before = effects.clone();
             if let Some(entry) = effects.get_mut(index) {
-                let shadow = |k: &EffectKind| {
-                    matches!(k, EffectKind::DropShadow(_) | EffectKind::InnerShadow(_))
-                };
-                // The spread slot is a shadow's spread but a progressive blur's end
-                // radius, so its binding stays only within one family.
-                let spread_kept = shadow(&entry.kind) == shadow(&kind);
-                entry.kind = entry.kind.retyped(&kind);
-                let numbers = entry.value.numbers();
-                for (slot, number) in numbers.iter().enumerate() {
-                    if number.is_none()
-                        || (slot == mastik_core::effect::EFFECT_SPREAD && !spread_kept)
-                    {
-                        entry.vars[slot] = None;
-                    }
-                }
+                retype_effect(&mut entry.value, &kind);
                 let glyph = effect_glyph(&entry.kind);
                 let mut tx = self.effects_tx(subjects, &before, &effects, |_, _| {});
                 let fills = self.see_through_ops(subjects, &kind);
@@ -1784,6 +1770,62 @@ impl MastikApp {
                 Some(Operation::SetFills { id: *id, fills })
             })
             .collect()
+    }
+}
+
+/// `effect` retyped to `kind` with the bindings that still mean something: a
+/// slot keeps its variable only where `EffectKind::retyped` carried that slot's
+/// number across, so a sharpen never draws at a bound blur's radius. The spread
+/// slot is a shadow's spread but a progressive blur's end, so its binding also
+/// stays only within one family.
+fn retype_effect(effect: &mut mastik_core::effect::Effect, kind: &EffectKind) {
+    let shadow =
+        |k: &EffectKind| matches!(k, EffectKind::DropShadow(_) | EffectKind::InnerShadow(_));
+    let spread_kept = shadow(&effect.kind) == shadow(kind);
+    let was = effect.numbers();
+    effect.kind = effect.kind.retyped(kind);
+    for (slot, number) in effect.numbers().iter().enumerate() {
+        if number.is_none()
+            || *number != was[slot]
+            || (slot == mastik_core::effect::EFFECT_SPREAD && !spread_kept)
+        {
+            effect.vars[slot] = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod effect_retype_tests {
+    use super::retype_effect;
+    use mastik_core::effect::{EFFECT_BLUR, Effect, EffectKind, Shadow};
+
+    /// A bound blur's variable follows a retype that carries the blur across,
+    /// and is dropped by one to Sharpen, which takes its own radius.
+    /// flip: `retype_effect` keeping a slot whose number changed → fails at
+    /// "a sharpen's own radius".
+    #[test]
+    fn a_retype_keeps_only_the_bindings_it_carries() {
+        let var = mastik_core::IdSource::new(0xEF).mint_var();
+        let mut shadow = Effect::new(EffectKind::DropShadow(Shadow {
+            blur: 0.0,
+            ..Shadow::default()
+        }));
+        shadow.vars[EFFECT_BLUR] = Some(var);
+
+        let mut blur = shadow.clone();
+        retype_effect(&mut blur, &EffectKind::layer_blur(4.0));
+        assert_eq!(
+            blur.vars[EFFECT_BLUR],
+            Some(var),
+            "a blur keeps the blur's variable"
+        );
+
+        let mut sharpen = shadow.clone();
+        let to = EffectKind::all_defaults()[3].clone();
+        assert!(matches!(to, EffectKind::Sharpen { .. }), "fixture");
+        retype_effect(&mut sharpen, &to);
+        assert_eq!(sharpen.vars[EFFECT_BLUR], None, "a sharpen's own radius");
+        assert!(matches!(sharpen.kind, EffectKind::Sharpen { radius, .. } if radius > 0.0));
     }
 }
 
