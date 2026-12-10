@@ -175,18 +175,30 @@ fn target_of(doc: &Document, c: NodeId, op: &Operation) -> Option<NodeId> {
     }
 }
 
-/// Whether `op` (an override of `c`) is one a component property drives.
-fn is_property(op: &Operation, c: NodeId, bound: &FxHashSet<(NodeId, PropKind)>) -> bool {
-    match op {
-        Operation::SetVisible { .. } | Operation::SetVisibleVar { .. } => {
-            bound.contains(&(c, PropKind::Boolean))
+/// The kind of component property `op` (an override of `c`, its main-side
+/// value) belongs to where one drives it, else `None`. A text's bindings are the
+/// Text property's only where the copy differs in its content's slot alone: the
+/// other slots bind the style's literals, which are fields, and are pushed with
+/// them.
+fn property_of(
+    doc: &Document,
+    op: &Operation,
+    c: NodeId,
+    bound: &FxHashSet<(NodeId, PropKind)>,
+) -> Option<PropKind> {
+    let kind = match op {
+        Operation::SetVisible { .. } | Operation::SetVisibleVar { .. } => PropKind::Boolean,
+        Operation::SetText { .. } => PropKind::Text,
+        Operation::SetTextVars { vars, .. } => {
+            let mine = doc.get(c)?.text_vars();
+            let content_only = (0..mine.len())
+                .all(|k| k == crate::variable::TEXT_CONTENT || mine[k] == vars[k]);
+            content_only.then_some(PropKind::Text)?
         }
-        Operation::SetText { .. } | Operation::SetTextVars { .. } => {
-            bound.contains(&(c, PropKind::Text))
-        }
-        Operation::SetSwap { .. } => bound.contains(&(c, PropKind::Swap)),
-        _ => false,
-    }
+        Operation::SetSwap { .. } => PropKind::Swap,
+        _ => return None,
+    };
+    bound.contains(&(c, kind)).then_some(kind)
 }
 
 /// The field `reset` writes, pushed: the target's own value with **the parts
@@ -302,15 +314,15 @@ fn push_override(
     }
 }
 
-/// Each overridden field under `root`, with whether a property drives it.
-fn overridden(doc: &Document, root: NodeId) -> Vec<(NodeId, reset::Override, bool)> {
+/// Each overridden field under `root`, with the property that drives it, if any.
+fn overridden(doc: &Document, root: NodeId) -> Vec<(NodeId, reset::Override, Option<PropKind>)> {
     let bound = crate::variant::property_fields(doc, root);
     reset::scope_nodes(doc, root)
         .into_iter()
         .flat_map(|c| {
             let bound = &bound;
             reset::overrides(doc, c).into_iter().map(move |o| {
-                let prop = is_property(&o.reset, c, bound);
+                let prop = property_of(doc, &o.reset, c, bound);
                 (c, o, prop)
             })
         })
@@ -387,16 +399,17 @@ pub fn pushable(doc: &Document, root: NodeId) -> Pushable {
         return Pushable::default();
     }
     let mut out = Pushable::default();
-    let mut props: FxHashSet<(NodeId, std::mem::Discriminant<Operation>)> = FxHashSet::default();
+    // One property counts once, though its text and its binding are two ops.
+    let mut props: FxHashSet<(NodeId, PropKind)> = FxHashSet::default();
     for (c, o, prop) in overridden(doc, root) {
         if !reaches(doc, c, &o.reset, &home) {
             continue;
         }
         match prop {
-            true => {
-                props.insert((c, std::mem::discriminant(&o.reset)));
+            Some(kind) => {
+                props.insert((c, kind));
             }
-            false => out.fields += o.units,
+            None => out.fields += o.units,
         }
     }
     out.properties = props.len();
@@ -434,7 +447,7 @@ pub fn push(doc: &Document, kind: Kind, root: NodeId, ids: &mut IdSource) -> Vec
     let fields = |doc: &Document, ids: &mut IdSource, props: bool| -> Vec<Operation> {
         let mut out = Vec::new();
         for (c, o, prop) in overridden(doc, root) {
-            if prop == props {
+            if prop.is_some() == props {
                 out.extend(push_override(doc, c, &o.reset, &home, ids));
             }
         }

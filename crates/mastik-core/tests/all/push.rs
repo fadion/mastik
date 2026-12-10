@@ -600,6 +600,70 @@ fn a_pushed_boolean_property_hides_the_main_layer() {
     assert!(!f.doc.get(jt).unwrap().visible(), "j followed");
 }
 
+/// A text-property layer whose copy binds its size pushes that binding as a
+/// field, beside the style literal it binds: the main's label draws the
+/// variable, never the placeholder 0 unbound.
+/// flip: `property_of` taking every `SetTextVars` as the Text property's →
+/// fails at "no property".
+#[test]
+fn a_text_propertys_style_binding_is_pushed_with_its_literal() {
+    use mastik_core::variable::TEXT_SIZE;
+    let mut f = fixture();
+    let item = f.ids.mint_item();
+    let mode = f.ids.mint_mode();
+    let size = f.ids.mint_var();
+    let mut tx = Transaction(vec![
+        Operation::SetProperties {
+            id: f.m,
+            props: vec![Keyed::new(
+                item,
+                Property {
+                    name: "Title".into(),
+                    kind: PropKind::Text,
+                    bound: vec![f.t],
+                    filter: String::new(),
+                    preferred: Vec::new(),
+                },
+            )],
+        },
+        Operation::AddMode {
+            collection: mastik_core::variable::CollectionId::FIRST,
+            mode: mastik_core::Mode {
+                id: mode,
+                name: "Light".into(),
+            },
+            index: 0,
+            cells: vec![],
+        },
+        Operation::AddVariable {
+            var: mastik_core::Variable {
+                id: size,
+                name: "size".into(),
+                kind: mastik_core::VarKind::Number,
+                cells: [(mode, mastik_core::Cell::Number(32.0))].into(),
+                scope: None,
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        },
+    ]);
+    mastik_core::propagate::owed(&f.doc, &mut tx, &mut f.ids);
+    f.doc.apply(&tx).unwrap();
+    let mut own = [None; 7];
+    own[TEXT_SIZE] = Some(size);
+    let ops = mastik_core::build::bind_text_ops(&f.doc, f.it, own);
+    f.edit(ops);
+    let p = push::pushable(&f.doc, f.i);
+    assert_eq!(p.properties, 0, "no property: {p:?}");
+    f.push(Kind::Fields);
+    assert_eq!(
+        f.doc.get(f.t).unwrap().text_vars()[TEXT_SIZE],
+        Some(size),
+        "the size binding"
+    );
+}
+
 /// *Push all* leaves the instance equal to its main but for what it removed:
 /// a field, a local layer and an order pushed in one transaction.
 #[test]
