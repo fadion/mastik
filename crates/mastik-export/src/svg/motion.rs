@@ -14,7 +14,7 @@
 //! reduced motion, the file draws the still picture.
 
 use crate::css_motion::{self as cm, Anim, Motion, Reads, Rule};
-use crate::svg::fmt;
+use crate::svg::fmt_unit;
 use mastik_core::SvgStrokes as ExportStrokes;
 use mastik_core::kurbo::{Affine, Point};
 use mastik_core::motion::{Property, Timeline, Track};
@@ -169,7 +169,7 @@ pub(crate) fn plan(
         }
         // Two owners' opacities multiply; the design rides on the one around.
         if let Some((design, vars)) = &layer.opacity {
-            let d = fmt(f64::from(*design));
+            let d = fmt_unit(f64::from(*design));
             match vars.as_slice() {
                 [only] => layer.values.push((only, d)),
                 [first, rest @ ..] => {
@@ -367,7 +367,7 @@ impl Layer {
                                 [(cm::TRIM_START, s.trim.start), (cm::TRIM_END, s.trim.end)]
                             {
                                 if !self.values.iter().any(|(n, _)| *n == v) {
-                                    self.values.push((v, fmt(design)));
+                                    self.values.push((v, fmt_unit(design)));
                                 }
                             }
                             Some(match property {
@@ -533,7 +533,7 @@ impl Layer {
     pub(crate) fn opacity(&self) -> Option<(String, String)> {
         let (design, vars) = self.opacity.as_ref()?;
         let attr = match *design < 1.0 {
-            true => format!(r#" opacity="{}""#, fmt(f64::from(*design))),
+            true => format!(r#" opacity="{}""#, fmt_unit(f64::from(*design))),
             false => String::new(),
         };
         Some((format!("opacity:{}", product(vars)), attr))
@@ -555,7 +555,7 @@ impl Layer {
     /// width, takes from its variable.
     pub(crate) fn width_style(&self, index: usize, factor: f64) -> Option<String> {
         let (i, v) = self.width?;
-        (i == index).then(|| match fmt(factor).as_str() {
+        (i == index).then(|| match fmt_unit(factor).as_str() {
             "1" => format!("stroke-width:var({v})"),
             f => format!("stroke-width:calc(var({v}) * {f})"),
         })

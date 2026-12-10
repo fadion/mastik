@@ -67,9 +67,9 @@ pub(crate) fn fmt(v: f64) -> String {
 
 /// [`fmt`] at [`MAX_PRECISION`](mastik_core::export::MAX_PRECISION) whatever the
 /// spec's precision: for unitless numbers (opacities, stop offsets, colour
-/// matrices, a miter limit, a text path's offset), where a rounding error scales
-/// with what they multiply.
-pub(super) fn fmt_unit(v: f64) -> String {
+/// matrices, a miter limit, a text path's offset, a keyed scale or trim), where a
+/// rounding error scales with what they multiply.
+pub(crate) fn fmt_unit(v: f64) -> String {
     fmt_fixed(v, mastik_core::export::MAX_PRECISION as usize)
 }
 

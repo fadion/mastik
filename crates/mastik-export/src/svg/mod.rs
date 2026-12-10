@@ -37,7 +37,7 @@ pub use defs::STILLED;
 use defs::*;
 use filter::*;
 use spell::*;
-pub(crate) use spell::{escape_xml, fmt, fmt_matrix, fmt_places, path_d};
+pub(crate) use spell::{escape_xml, fmt, fmt_matrix, fmt_places, fmt_unit, path_d};
 pub(crate) use text::face_alias;
 use text::*;
 

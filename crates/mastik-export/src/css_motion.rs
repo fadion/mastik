@@ -634,7 +634,7 @@ pub(crate) fn css_value(property: Property, value: Value) -> String {
             | Property::TrimStart(_)
             | Property::TrimEnd(_),
             Value::Number(v),
-        ) => fmt(v),
+        ) => crate::svg::fmt_unit(v),
         (Property::Visible, Value::Number(v)) => match v >= 0.5 {
             true => "visible".into(),
             false => "hidden".into(),
