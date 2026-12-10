@@ -61,8 +61,13 @@ pub fn insert_subtrees_as(
     let mut ops = Vec::with_capacity(placements.len() * 2);
     let mut created = Vec::with_capacity(placements.len());
     let mut names = CopyNames::default();
-    // Every copied layer's new id, across all placements.
-    let mut copied: FxHashMap<NodeId, NodeId> = FxHashMap::default();
+    // Every copied layer's new id, by round: a placement that repeats a source
+    // layer already placed starts a new round (*Paste to replace* over several
+    // targets places the clipboard once per target), so a copy's references
+    // follow the copies of its own round, not the last one made.
+    let mut copied: Vec<FxHashMap<NodeId, NodeId>> = vec![FxHashMap::default()];
+    // The round of each `InsertSubtree`, by its index in `ops`.
+    let mut round_of: FxHashMap<usize, usize> = FxHashMap::default();
 
     for placement in placements {
         let Some((mut nodes, new_root)) = crate::document::remap_subtree(&placement.nodes, ids)
@@ -70,13 +75,22 @@ pub fn insert_subtrees_as(
             continue;
         };
         let instance = crate::component::settle_copy(doc, &placement.nodes, &mut nodes, mains);
-        copied.extend(
-            placement
-                .nodes
-                .iter()
-                .zip(&nodes)
-                .map(|(s, c)| (s.id, c.id)),
-        );
+        if placement
+            .nodes
+            .iter()
+            .any(|s| copied.last().is_some_and(|m| m.contains_key(&s.id)))
+        {
+            copied.push(FxHashMap::default());
+        }
+        if let Some(round) = copied.last_mut() {
+            round.extend(
+                placement
+                    .nodes
+                    .iter()
+                    .zip(&nodes)
+                    .map(|(s, c)| (s.id, c.id)),
+            );
+        }
         // A variant copied into its own set — *Add variant*, *Duplicate as
         // component* — keeps each layer's key, so its layers pair with their source's.
         let template_root = placement.nodes.iter().find(|n| {
@@ -104,6 +118,7 @@ pub fn insert_subtrees_as(
         });
         let done = added.entry(placement.parent).or_default();
         let shift = done.iter().filter(|i| **i <= base_index).count();
+        round_of.insert(ops.len(), copied.len() - 1);
         ops.push(Operation::InsertSubtree {
             nodes,
             parent: placement.parent,
@@ -124,10 +139,11 @@ pub fn insert_subtrees_as(
     // navigating to frame B, a path and its brush duplicated as two layers) follows
     // the copy too. Not on a linked layer: its references name its main's layers,
     // and its link is remapped only within its own template.
-    for op in &mut ops {
+    for (at, op) in ops.iter_mut().enumerate() {
         if let Operation::InsertSubtree { nodes, .. } = op {
+            let round = round_of.get(&at).and_then(|r| copied.get(*r));
             for n in nodes.iter_mut().filter(|n| n.link.is_none()) {
-                let mut f = |id| copied.get(&id).copied().unwrap_or(id);
+                let mut f = |id| round.and_then(|m| m.get(&id)).copied().unwrap_or(id);
                 if !n.reactions.is_empty() {
                     n.reactions = crate::prototype::map_layers(&n.reactions, &mut f);
                 }

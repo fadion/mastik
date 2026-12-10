@@ -653,6 +653,36 @@ fn a_path_and_its_brush_duplicated_together_link_the_copies() {
     assert_eq!(link_of(&f, path_copy).of, leaf_copy);
 }
 
+/// A path and its brush placed twice in one paste (*Paste to replace* over two
+/// targets): each path's copy draws with the brush copied beside it, not the
+/// last one made.
+/// flip: `insert_subtrees_as` keeping one map across every placement → fails
+/// at "the first round".
+#[test]
+fn a_pair_placed_twice_links_each_round_to_its_own_brush() {
+    let mut f = Fixture::new();
+    f.link(Mode::Art(Art::DEFAULT));
+    let once = || mastik_core::build::duplicate_placements(&f.doc, &[f.path, f.leaf]);
+    let placements: Vec<_> = once().into_iter().chain(once()).collect();
+    let (tx, made) =
+        mastik_core::build::insert_subtrees(&f.doc, &mut f.ids, &placements, Default::default());
+    f.edit(tx.0);
+    assert_eq!(made.len(), 4, "two rounds of two");
+    let round = |r: usize| {
+        let pair = &made[2 * r..2 * r + 2];
+        let path = *pair
+            .iter()
+            .find(|m| f.doc.get(**m).is_some_and(|n| n.brush().is_some()))
+            .expect("the path's copy");
+        let leaf = *pair.iter().find(|m| **m != path).unwrap();
+        (path, leaf)
+    };
+    let (p1, l1) = round(0);
+    let (p2, l2) = round(1);
+    assert_eq!(link_of(&f, p1).of, l1, "the first round");
+    assert_eq!(link_of(&f, p2).of, l2, "the second round");
+}
+
 /// A brushed path pinned by insets in a row, baked when its brush is deleted:
 /// the bake's group stays out of the flow, so the next item keeps its place.
 /// flip: `bake` without its insets carry → fails at "the next item stays".
