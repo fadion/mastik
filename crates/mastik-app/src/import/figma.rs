@@ -46,12 +46,9 @@ pub(crate) fn fetch_figma(
                 .and_then(|s| s.trim().parse().ok());
             return Err(status_failed(status, wait));
         }
-        let bytes = resp
-            .body_mut()
-            .with_config()
-            .limit(FIGMA_LIMIT.saturating_sub(used))
-            .read_to_vec()
-            .map_err(|e| format!("Figma's answer did not arrive whole: {e}"))?;
+        let bytes =
+            crate::infra::net::read_capped(resp.body_mut(), FIGMA_LIMIT.saturating_sub(used))
+                .map_err(|e| format!("Figma's answer did not arrive whole: {e}"))?;
         used += bytes.len() as u64;
         Ok(bytes)
     };

@@ -70,15 +70,8 @@ pub(super) fn agent() -> ureq::Agent {
 }
 
 pub(super) fn download(agent: &ureq::Agent, url: &str) -> Option<Vec<u8>> {
-    agent
-        .get(url)
-        .call()
-        .ok()?
-        .body_mut()
-        .with_config()
-        .limit(64 * 1024 * 1024)
-        .read_to_vec()
-        .ok()
+    let mut resp = agent.get(url).call().ok()?;
+    crate::infra::net::read_capped(resp.body_mut(), 64 * 1024 * 1024).ok()
 }
 
 /// Fetch + parse the Fontsource catalog, keeping only Google Fonts families and

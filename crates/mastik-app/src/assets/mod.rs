@@ -294,6 +294,11 @@ fn get(
         if n == 0 {
             break;
         }
+        // Counted decoded: `limit` counts wire bytes, under ureq's gzip decoder
+        // (`infra::net::read_capped`).
+        if (out.len() + n) as u64 > MAX_BYTES {
+            return Err(None);
+        }
         out.extend_from_slice(&buf[..n]);
         let so_far = out.len() as u64;
         // Every quarter megabyte: a message per read would flood the frame.
