@@ -205,6 +205,9 @@ pub enum SvgError {
     NotSvg,
     /// Elements nested past [`MAX_XML_DEPTH`], refused before the XML parser runs.
     TooDeep,
+    /// Entities expanding past [`MAX_ENTITY_BYTES`] or
+    /// [`MAX_ENTITY_EXPANSIONS`], refused before the XML parser runs.
+    TooLarge,
 }
 
 impl std::fmt::Display for SvgError {
@@ -213,6 +216,7 @@ impl std::fmt::Display for SvgError {
             SvgError::NotXml => "not well-formed XML",
             SvgError::NotSvg => "not an SVG document",
             SvgError::TooDeep => "nested too deeply to read",
+            SvgError::TooLarge => "its entities expand past what can be read",
         })
     }
 }
@@ -320,6 +324,115 @@ fn nests_deeper_than(svg: &str, limit: usize) -> bool {
     false
 }
 
+/// The most text a document's declared entities may expand to, in bytes, before
+/// [`import`] refuses it unparsed.
+pub const MAX_ENTITY_BYTES: u64 = 1 << 20;
+
+/// The most entity references a document may expand, counting those inside
+/// other entities' values once per expansion.
+pub const MAX_ENTITY_EXPANSIONS: u64 = 10_000;
+
+/// Whether `svg`'s declared entities expand past [`MAX_ENTITY_BYTES`] or
+/// [`MAX_ENTITY_EXPANSIONS`], read from the text without parsing it.
+///
+/// `roxmltree` limits only references per top-level reference, so a body that
+/// repeats one has no bound overall, and it appends each expansion to the text
+/// node by copying it whole: a 10 KB file ran for hours. Conservative in the
+/// direction that refuses; a reference loop counts as past the budget.
+fn entities_expand_past(svg: &str) -> bool {
+    // Name → value, and the declarations' own spans, whose references count
+    // only through the entities that use them.
+    let mut values: rustc_hash::FxHashMap<&str, &str> = rustc_hash::FxHashMap::default();
+    let mut spans = Vec::new();
+    let mut from = 0;
+    while let Some(off) = svg[from..].find("<!ENTITY") {
+        let start = from + off;
+        let rest = svg[start + 8..].trim_start();
+        let name_end = rest.find(|c: char| c.is_whitespace()).unwrap_or(rest.len());
+        let name = &rest[..name_end];
+        let after = rest[name_end..].trim_start();
+        let value_at = svg.len() - after.len();
+        let end = match after.chars().next() {
+            Some(q @ ('"' | '\'')) => match after[1..].find(q) {
+                Some(close) => {
+                    if !name.starts_with('%') {
+                        values.insert(name, &after[1..1 + close]);
+                    }
+                    value_at + 1 + close + 1
+                }
+                None => return false,
+            },
+            // External (`SYSTEM`, `PUBLIC`): never resolved.
+            _ => value_at,
+        };
+        spans.push(start..end);
+        from = end;
+    }
+    if values.is_empty() {
+        return false;
+    }
+
+    /// `(bytes, expansions)` an entity's value stands for, saturating.
+    fn weigh<'a>(
+        name: &'a str,
+        values: &rustc_hash::FxHashMap<&'a str, &'a str>,
+        memo: &mut rustc_hash::FxHashMap<&'a str, (u64, u64)>,
+        open: &mut Vec<&'a str>,
+    ) -> (u64, u64) {
+        if let Some(&w) = memo.get(name) {
+            return w;
+        }
+        let Some(value) = values.get(name) else {
+            return (0, 0);
+        };
+        if open.contains(&name) {
+            return (u64::MAX, u64::MAX);
+        }
+        open.push(name);
+        let (mut bytes, mut expansions) = (value.len() as u64, 0u64);
+        for (r, len) in references(value) {
+            if values.contains_key(r) {
+                let (b, e) = weigh(r, values, memo, open);
+                bytes = bytes.saturating_add(b).saturating_sub(len);
+                expansions = expansions.saturating_add(e).saturating_add(1);
+            }
+        }
+        open.pop();
+        memo.insert(name, (bytes, expansions));
+        (bytes, expansions)
+    }
+    /// Each `&name;` in `text`, with the reference's own length.
+    fn references(text: &str) -> impl Iterator<Item = (&str, u64)> {
+        text.match_indices('&').filter_map(move |(i, _)| {
+            let rest = &text[i + 1..];
+            let end = rest.find(';')?;
+            let name = &rest[..end];
+            (!name.is_empty() && !name.starts_with('#') && !name.contains(char::is_whitespace))
+                .then_some((name, end as u64 + 2))
+        })
+    }
+
+    let mut memo = rustc_hash::FxHashMap::default();
+    let (mut bytes, mut expansions) = (0u64, 0u64);
+    for (i, _) in svg.match_indices('&') {
+        if spans.iter().any(|s| s.contains(&i)) {
+            continue;
+        }
+        let Some((name, _)) = references(&svg[i..]).next() else {
+            continue;
+        };
+        if values.contains_key(name) {
+            let (b, e) = weigh(name, &values, &mut memo, &mut Vec::new());
+            bytes = bytes.saturating_add(b);
+            expansions = expansions.saturating_add(e).saturating_add(1);
+            if bytes > MAX_ENTITY_BYTES || expansions > MAX_ENTITY_EXPANSIONS {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// The deepest element nesting in an entity value, stepped as [`nests_deeper_than`]
 /// does but without the doctype arm.
 fn markup_depth(fragment: &str) -> usize {
@@ -394,8 +507,9 @@ pub fn import<'s>(
     // `None` where the caller has nowhere to put pictures; an `<image>` is then skipped.
     images: Option<&'s mut dyn ImageSink>,
 ) -> Result<Import, SvgError> {
-    // SVG 1.1 files open with a `<!DOCTYPE>`; roxmltree bounds entity expansion and
-    // never resolves an external one, and `nodes_limit` is the second belt.
+    // SVG 1.1 files open with a `<!DOCTYPE>`; roxmltree never resolves an external
+    // entity, `entities_expand_past` bounds the internal ones, and `nodes_limit`
+    // is the second belt.
     let opts = roxmltree::ParsingOptions {
         allow_dtd: true,
         nodes_limit: 500_000,
@@ -403,6 +517,9 @@ pub fn import<'s>(
     // Depth first: `nodes_limit` bounds how many nodes, never how deep.
     if nests_deeper_than(svg, MAX_XML_DEPTH) {
         return Err(SvgError::TooDeep);
+    }
+    if entities_expand_past(svg) {
+        return Err(SvgError::TooLarge);
     }
     let doc = roxmltree::Document::parse_with_options(svg, opts).map_err(|_| SvgError::NotXml)?;
     let root = doc.root_element();
@@ -4103,6 +4220,39 @@ mod tests {
             import(&nested(2_000), &mut ids, root, 0, None).map(|_| ())
         });
         assert_eq!(answer, Err(SvgError::TooDeep));
+    }
+
+    /// A body repeating an entity that expands 254-fold is refused before the
+    /// parser, which would copy the growing text node on every expansion; three
+    /// repeats still import, as do Illustrator's namespace entities.
+    /// flip: `entities_expand_past`'s body-reference loop counting nothing →
+    /// fails at "past the budget" (skipping the check in `import` instead runs
+    /// for hours). The byte and expansion caps each refuse this fixture alone.
+    #[test]
+    fn entities_expanding_past_the_budget_are_refused_before_the_parser() {
+        let svg = |repeats: usize| {
+            format!(
+                "<!DOCTYPE svg [<!ENTITY a \"{}\"><!ENTITY b \"{}\">]>\
+                 <svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/>\
+                 <text>{}</text></svg>",
+                "x".repeat(1_000),
+                "&a;".repeat(254),
+                "&b;".repeat(repeats)
+            )
+        };
+        let read = |text: &str| {
+            let mut ids = IdSource::new(1);
+            let root = ids.mint();
+            import(text, &mut ids, root, 0, None).map(|_| ())
+        };
+        assert!(entities_expand_past(&svg(3_000)), "past the budget");
+        let started = std::time::Instant::now();
+        assert_eq!(read(&svg(3_000)), Err(SvgError::TooLarge));
+        assert!(started.elapsed().as_secs() < 2, "refused at once");
+        assert_eq!(read(&svg(3)), Ok(()), "a small expansion still imports");
+        let illustrator = "<!DOCTYPE svg [<!ENTITY ns_svg \"http://www.w3.org/2000/svg\">]>\
+                           <svg xmlns=\"&ns_svg;\"><rect width=\"1\" height=\"1\"/></svg>";
+        assert_eq!(read(illustrator), Ok(()));
     }
 
     /// At `MAX_XML_DEPTH` the document still imports on the main thread's stack, with what lies past `MAX_SVG_NESTING` skipped and reported.
