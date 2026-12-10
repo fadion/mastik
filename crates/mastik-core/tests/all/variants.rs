@@ -2522,6 +2522,50 @@ fn a_name_path_leaves_a_later_siblings_keyed_layer() {
     );
 }
 
+/// `define_property` with no name steps its default name past the set's variant
+/// properties, which reserve theirs, and says the name it chose: the text
+/// property on *Label* is *Label text 2* where a variant property is *Label
+/// text*.
+/// flip: `define_property` keeping `rebind`'s default name → fails at "the name
+/// said" (the commit's settle renames it all the same).
+#[test]
+fn a_default_property_name_steps_past_a_variant_propertys() {
+    use mastik_core::verbs::{self, Ctx};
+    let mut f = fixture();
+    let tx = variant::add_property(&f.doc, f.s, "Label text", "Plain").unwrap();
+    f.commit(tx.0);
+    let res = Resolved::rebuild(&f.doc);
+    let done = verbs::call(
+        &mut Ctx {
+            doc: &f.doc,
+            res: &res,
+            ids: &mut f.ids,
+            images: None,
+            contrast: None,
+        },
+        "define_property",
+        &serde_json::json!({ "node": f.label.to_wire(), "kind": "text" }),
+    )
+    .expect("define_property");
+    assert_eq!(
+        done.said.as_deref(),
+        Some("named \"Label text 2\""),
+        "the name said"
+    );
+    let mut tx = done.tx;
+    mastik_core::propagate::owed(&f.doc, &mut tx, &mut f.ids);
+    f.doc.apply(&tx).expect("it commits");
+    let names: Vec<String> = f
+        .doc
+        .get(f.s)
+        .unwrap()
+        .props()
+        .iter()
+        .map(|p| p.name.clone())
+        .collect();
+    assert_eq!(names, ["Label text 2"]);
+}
+
 /// A set read by `get_tree` and inserted back keeps each variant layer's lineage
 /// key, remapped to the new set's layers, so a switch on an instance of the copy
 /// still pairs a renamed layer and keeps its override.

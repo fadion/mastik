@@ -296,12 +296,15 @@ pub(super) fn define_property(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, V
         .map(|m| crate::swap::suggested_filter(m.name()))
         .unwrap_or_default();
     let mut next = crate::variant::rebind(&props, kind, node_id, pick, n.name(), &filter);
+    // A set's variant properties reserve their names too.
+    let reserved: Vec<String> = ctx
+        .doc
+        .get(owner)
+        .and_then(|o| o.set())
+        .map(|s| s.props.iter().map(|p| p.name.clone()).collect())
+        .unwrap_or_default();
     if let (Some(item), Some(name)) = (item, a.text("name").map(str::trim)) {
-        let reserved = ctx
-            .doc
-            .get(owner)
-            .and_then(|o| o.set())
-            .is_some_and(|s| s.props.iter().any(|p| p.name == name));
+        let reserved = reserved.iter().any(|r| r == name);
         if name.is_empty() || reserved || next.iter().any(|p| p.id != item && p.name == name) {
             return Err(a.invalid(
                 "name",
@@ -311,6 +314,19 @@ pub(super) fn define_property(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, V
         if let Some(p) = next.iter_mut().find(|p| p.id == item) {
             p.value.name = name.to_owned();
         }
+    } else if let Some(item) = item
+        && let Some(i) = next.iter().position(|p| p.id == item)
+        && reserved.contains(&next[i].value.name)
+    {
+        // The default name stepped past the variant properties' as past the
+        // component properties' ("Icon 2").
+        let base = next[i].value.name.clone();
+        let taken = |n: &str| reserved.iter().any(|r| r == n) || next.iter().any(|p| p.name == n);
+        let name = (2..)
+            .map(|k| format!("{base} {k}"))
+            .find(|n| !taken(n))
+            .expect("an unbounded range");
+        next[i].value.name = name;
     }
     // The name `set_instance_property` takes it by, which `rebind` chose.
     let named = item
