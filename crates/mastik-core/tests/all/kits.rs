@@ -3220,6 +3220,63 @@ fn a_layer_moved_out_of_a_held_main_stays_in_it() {
     );
 }
 
+/// **A removed main only a held-back vault main nests is kept, at the new
+/// version, and made local once.** D holds *Card*, which nests *Icon*; the kit
+/// deletes *Icon*. Accepted with *Card* held back, *Icon* has no instance of
+/// D's to reveal: it stays the vault's frozen copy, moved to the new version so
+/// the kit is not offered again for it. Accepting *Card* later makes it local
+/// once, and a third update finds nothing more to make local.
+///
+/// Flip, run — two defences: `update_in_order` without the `only_nested`
+/// filter fails *"kept for Card"*; `close` without the version stamp fails
+/// *"one Icon, at the new version"*, the kit still offered.
+#[test]
+fn a_removed_main_a_held_main_nests_is_made_local_once() {
+    let mut k = kit();
+    let (mut d, mut ids) = consumer();
+    insert(&mut d, &mut ids, &k, k.card);
+    let card_d = copy_of(&d, k.card);
+    let icon = k.icon;
+    edit_and_publish(&mut k, vec![Operation::DeleteNode { id: icon }]);
+    let version = k.doc.meta().kit.as_ref().unwrap().version;
+    let page = d.first_page();
+    let commit = |d: &mut Document, ids: &mut IdSource, u: kit::Update| {
+        let mut tx = u.tx;
+        mastik_core::propagate::owed(d, &mut tx, ids);
+        d.apply(&tx).expect("the update commits");
+    };
+    let u = kit::update_holding(
+        &d,
+        &mut ids,
+        page,
+        &[(L_ID, version, published(&k))],
+        &[card_d],
+    )
+    .unwrap();
+    assert!(u.made_local.is_empty(), "kept for Card: {:?}", u.made_local);
+    commit(&mut d, &mut ids, u);
+    let versions: Vec<u32> = held_as(&d, icon)
+        .iter()
+        .map(|n| d.get(*n).unwrap().origin().unwrap().version)
+        .collect();
+    assert_eq!(versions, [version], "one Icon, at the new version");
+
+    let local_icons = |d: &Document| {
+        d.node_ids()
+            .filter(|n| {
+                !d.in_vault(*n)
+                    && d.get(*n)
+                        .is_some_and(|n| n.component() && n.name() == "Icon")
+            })
+            .count()
+    };
+    for round in 0..2 {
+        let u = kit::update_all(&d, &mut ids, page, &[(L_ID, version, published(&k))]).unwrap();
+        commit(&mut d, &mut ids, u);
+        assert_eq!(local_icons(&d), 1, "one local Icon after round {round}");
+    }
+}
+
 /// A publish leaves out of a main the prototype actions whose targets lie
 /// outside it and names each, dropping a reaction left with none; a change of
 /// state inside it is kept, and a consumer's vendored copy, inserted and then

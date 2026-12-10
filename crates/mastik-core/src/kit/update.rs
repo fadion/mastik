@@ -223,7 +223,10 @@ fn update_in_order(
     point_later(&mut b, kits, &mut tally.changed)?;
     point_later_reactions(&mut b, kits, &mut tally.changed)?;
     let needs = needs_of(&b, &tally.changed, std::mem::take(&mut tally.lifted));
-    let ops = close(&mut b, ids, page, &tally.made_local, kits)?;
+    tally
+        .made_local
+        .retain(|t| !only_nested(&b.scratch, *t, kits));
+    let ops = close(&mut b, ids, page, &tally.made_local, kits, &h.nodes)?;
     Ok(Update {
         tx: Transaction(ops),
         updated: tally.updated,
@@ -645,18 +648,82 @@ fn needs_of(
     needs
 }
 
+/// Whether `t`, a vault top an update would make local, is nested by another
+/// vault main and used by nothing outside the vault, while the kit that owns it
+/// no longer publishes it. Such a main has no instance to reveal it for: it
+/// stays in the vault as the kit's frozen copy, as the copy *Make local* leaves
+/// behind for the mains nesting it would.
+fn only_nested(doc: &Document, t: NodeId, kits: &[(&str, u32, &Published)]) -> bool {
+    let removed = doc
+        .get(t)
+        .and_then(|n| n.origin.as_ref())
+        .and_then(|o| {
+            let (_, _, p) = kits.iter().find(|(k, _, _)| *k == o.kit)?;
+            Some(p.document().get(o.node).is_none())
+        })
+        .unwrap_or(false);
+    let Some(vault) = doc.vault().filter(|_| removed) else {
+        return false;
+    };
+    let inside: FxHashSet<NodeId> = doc.subtree_ids(t).into_iter().collect();
+    let mut nested = false;
+    for n in doc.node_map().values().filter(|n| !inside.contains(&n.id)) {
+        let bound = n.props.iter().flat_map(|p| p.value.bound.iter());
+        if n.link
+            .iter()
+            .chain(&n.swap)
+            .chain(bound)
+            .any(|r| inside.contains(r))
+        {
+            if !doc.in_vault(n.id) || n.id == vault {
+                return false;
+            }
+            nested = true;
+        }
+    }
+    nested
+}
+
 /// [`update_in_order`]'s last pass: the mains the kits no longer publish made
 /// local, and the pictures the update brings put first. Answers every op of
-/// the update.
+/// the update. Nothing in `held`, the nodes of the tops held back, is touched.
 fn close<'a>(
     b: &mut Builder<'a>,
     ids: &mut IdSource,
     page: NodeId,
     made_local: &[NodeId],
     kits: &[(&'a str, u32, &'a Published)],
+    held: &FxHashSet<NodeId>,
 ) -> Result<Vec<Operation>, KitError> {
     for op in make_local(&b.scratch, ids, page, made_local).0 {
         b.push(op)?;
+    }
+    // A vault node an accepted publish no longer holds — a removed main kept
+    // for the vault mains nesting it ([`only_nested`]), or the copy made local
+    // leaves behind for them — is the kit's frozen copy at this version, so the
+    // kit is not offered again for it.
+    let stale: Vec<(NodeId, Origin)> = b
+        .scratch
+        .vault()
+        .map(|v| b.scratch.subtree_ids(v))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|n| !held.contains(n))
+        .filter_map(|n| {
+            let o = b.scratch.get(n)?.origin.as_ref()?;
+            let &(_, version, p) = kits.iter().find(|(k, _, _)| *k == o.kit)?;
+            (o.version != version && p.document().get(o.node).is_none()).then(|| {
+                let mut o = o.clone();
+                o.version = version;
+                (n, o)
+            })
+        })
+        .collect();
+    for (id, origin) in stale {
+        b.push(Operation::SetOrigin {
+            id,
+            origin: Some(origin),
+        })?;
     }
     // 🚨 **The pictures the update brings, first in the transaction.** Only
     // `vendor` added images, so a fill a sync set to a new picture, or a layer it
