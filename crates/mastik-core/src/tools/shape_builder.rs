@@ -78,9 +78,10 @@ fn part(doc: &Document, id: NodeId) -> Part {
         return Part::Out;
     }
     // In a layout every new or reshaped layer would be laid out anew, moving the
-    // pieces and their siblings.
+    // pieces and their siblings; through plain groups too, as a group's box is
+    // its children's.
     if crate::component::instance_root(doc, id).is_some()
-        || crate::container::parent_lays_out(&crate::resolve::DocView(doc), id)
+        || crate::container::lays_out_above(&crate::resolve::DocView(doc), id)
     {
         return Part::Out;
     }
