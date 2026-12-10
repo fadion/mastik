@@ -216,6 +216,10 @@ pub(super) fn run_attrs(
             .collect();
         css.push(format!("font-feature-settings:{}", tags.join(", ")));
     }
+    let decoration = decoration_css(style);
+    if let Some((_, refinements)) = &decoration {
+        css.extend(refinements.iter().cloned());
+    }
     if !css.is_empty() {
         let css = css.join(";");
         let attr = escape_xml(&css).replace("&apos;", "'");
@@ -249,6 +253,17 @@ pub(super) fn run_attrs(
             fmt(style.word_spacing.resolve(style.font_size))
         );
     }
+    if let Some((names, _)) = decoration {
+        let _ = write!(out, r#" text-decoration="{names}""#);
+    }
+    out
+}
+
+/// A run's decorations: the lines, for the `text-decoration` presentation
+/// attribute, and the refinements as CSS declarations, since SVG has no
+/// presentation attribute for any of them and a browser drops one written as
+/// an attribute. `None` with no decoration.
+fn decoration_css(style: &mastik_core::TextStyle) -> Option<(String, Vec<String>)> {
     let names: Vec<&str> = [
         style.underline.map(|_| "underline"),
         style.strikethrough.map(|_| "line-through"),
@@ -257,17 +272,15 @@ pub(super) fn run_attrs(
     .flatten()
     .collect();
     if names.is_empty() {
-        return out;
+        return None;
     }
     let each: Vec<Decoration> = [style.underline, style.strikethrough]
         .into_iter()
         .flatten()
         .collect();
-    let _ = write!(out, r#" text-decoration="{}""#, names.join(" "));
-    // The three refinements come after the shorthand, which resets its omitted
-    // parts. Each is written only when every decoration on the run agrees (CSS
-    // gives an element one colour, thickness and style). They are presentation
-    // attributes, so a reader ignoring the family ignores all three.
+    let mut css = Vec::new();
+    // Each is written only when every decoration on the run agrees (CSS gives an
+    // element one colour, thickness and style).
     if let Some(c) = agreed(&each, |d| d.color).flatten() {
         // No `text-decoration-color-opacity` exists, so alpha rides in CSS Color
         // 4's eight-digit hex, only when not opaque.
@@ -277,44 +290,41 @@ pub(super) fn run_attrs(
         } else {
             format!("#{:02x}{:02x}{:02x}{:02x}", rgba.r, rgba.g, rgba.b, rgba.a)
         };
-        let _ = write!(out, r#" text-decoration-color="{hex}""#);
+        css.push(format!("text-decoration-color:{hex}"));
     }
     if let Some(t) = agreed(&each, |d| d.thickness).flatten() {
         // `px`: CSS's unitless length is invalid, unlike `letter-spacing`'s.
         // Floored as the canvas floors it (`core::text::decoration_ink`); the
         // model's clamp is not reached from the op layer, so this is load-bearing:
         // removing it fails `a_decorations_colour_thickness_and_style_are_exported`.
-        let _ = write!(
-            out,
-            r#" text-decoration-thickness="{}px""#,
+        css.push(format!(
+            "text-decoration-thickness:{}px",
             fmt(t.resolve(style.font_size).max(0.0))
-        );
+        ));
     }
     // Solid is CSS's initial value as well as ours; writing it is noise.
     if let Some(s) = agreed(&each, |d| d.style).filter(|s| *s != LineStyle::Solid) {
-        let _ = write!(out, r#" text-decoration-style="{}""#, line_style_css(s));
+        css.push(format!("text-decoration-style:{}", line_style_css(s)));
     }
     // Skip-ink, only when switched off: CSS's initial `auto` is what the canvas does.
     // Read off the underline alone (it never applies to a `line-through`). `auto`
     // agrees in kind, not pixels; exactness would mean a `<path>` from
     // `DecorationInk::gaps`, at the cost of the `text-decoration-*` family.
     if style.underline.is_some_and(|d| !d.skip_ink) {
-        let _ = write!(out, r#" text-decoration-skip-ink="none""#);
+        css.push("text-decoration-skip-ink:none".into());
     }
     // `text-underline-offset` is underline-only, so a run with both decorations
     // drops it. The sign flips: ours is positive up from the baseline, CSS's
-    // positive outward, so a stored `+2` exports as `-2px`. It is not a
-    // sub-property of `text-decoration`, so order does not matter.
+    // positive outward, so a stored `+2` exports as `-2px`.
     if style.strikethrough.is_none()
         && let Some(offset) = style.underline.and_then(|d| d.offset)
     {
-        let _ = write!(
-            out,
-            r#" text-underline-offset="{}px""#,
+        css.push(format!(
+            "text-underline-offset:{}px",
             fmt(-offset.resolve(style.font_size))
-        );
+        ));
     }
-    out
+    Some((names.join(" "), css))
 }
 
 /// The value every decoration on one element agrees on, or `None` when they
