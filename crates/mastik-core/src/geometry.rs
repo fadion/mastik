@@ -1794,9 +1794,9 @@ fn stroke_points(kind: &NodeKind, paint: &Paint, path: &BezPath) -> Option<Rect>
         if reach <= 0.0 || !(mitred || square) {
             continue;
         }
-        // A dash may end anywhere along the outline, so a square cap can stand at
-        // any point, turned any way: half a diagonal past the outline.
-        if square && !s.dashes.is_empty() {
+        // A dash or a trim may end anywhere along the outline, so a square cap can
+        // stand at any point, turned any way: half a diagonal past the outline.
+        if square && (!s.dashes.is_empty() || !s.trim.is_full()) {
             let grow = reach * std::f64::consts::SQRT_2;
             let b = path.bounding_box().inflate(grow, grow);
             add(b.origin());
@@ -2028,14 +2028,16 @@ pub fn world_ink_of_parts(
             }
         }
         // Square corners and straight sides: the grown box already holds every
-        // mitre, and a closed solid stroke has no caps. A per-side or dashed one
-        // ends on the outline, a corner's arc among it, where a square cap stands
-        // turned: half its diagonal past its centre line.
+        // mitre, and a closed solid stroke has no caps. A per-side, dashed or
+        // trimmed one ends on the outline, a corner's arc among it, where a square
+        // cap stands turned: half its diagonal past its centre line.
         NodeKind::Rect { .. } | NodeKind::Artboard { .. } => {
             for s in paint.strokes.iter().filter(|s| {
                 s.visible
                     && s.has_cap(Cap::Square)
-                    && (!s.dashes.is_empty() || effective_sides(kind, s) != StrokeSides::All)
+                    && (!s.dashes.is_empty()
+                        || !s.trim.is_full()
+                        || effective_sides(kind, s) != StrokeSides::All)
             }) {
                 let w = effective_sides(kind, s).max_width(s.width);
                 let grow =
