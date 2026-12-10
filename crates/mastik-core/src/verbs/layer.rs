@@ -207,7 +207,9 @@ pub(super) fn set_geometry(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
     let mut geometry = a.model::<GeometryPatch>("geometry")?;
     let negative = match &geometry {
         GeometryPatch::TextSizing(TextSizing::AutoHeight(w)) => *w < 0.0,
-        GeometryPatch::TextSizing(TextSizing::Fixed(s)) => s.width < 0.0 || s.height < 0.0,
+        GeometryPatch::TextSizing(TextSizing::Fixed(s)) | GeometryPatch::Size(s) => {
+            s.width < 0.0 || s.height < 0.0
+        }
         _ => false,
     };
     if negative {

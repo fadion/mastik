@@ -1298,6 +1298,28 @@ fn set_geometry_refuses_a_rounded_paths_drawn_outline() {
     assert_eq!(points, [(0.0, 0.0), (50.0, 0.0), (40.0, 40.0)]);
 }
 
+/// `set_geometry` refuses a negative size for any kind, as `set_size` does.
+/// flip: `set_geometry`'s negative test asking text sizing alone → the size
+/// commits and `refused_param` panics on it.
+#[test]
+fn set_geometry_refuses_a_negative_size() {
+    let (mut doc, mut ids, page) = blank();
+    let r = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": rect(120.0, 80.0) }),
+    )[0];
+    let args = json!({
+        "node": r.to_wire(),
+        "geometry": { "Size": { "width": -120.0, "height": 80.0 } },
+    });
+    assert_eq!(
+        refused_param(&doc, &mut ids, "set_geometry", args),
+        "geometry"
+    );
+}
+
 /// `repeat` makes a group of the original and its copies round the point, named
 /// for the count.
 #[test]
