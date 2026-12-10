@@ -825,7 +825,7 @@ impl MastikApp {
         if let Some(resp) = field
             && (crate::ui::interacting(&resp) || (fresh && resp.has_focus()))
         {
-            if resp.dragged() || resp.has_focus() {
+            if ui::engaged(&resp) {
                 card.pump(ctx);
             } else {
                 card.settle();

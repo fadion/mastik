@@ -639,7 +639,7 @@ impl MastikApp {
                                     })
                                     .inner;
                                     scrubbing |= resp.dragged();
-                                    marking[axis] = resp.dragged() || resp.has_focus();
+                                    marking[axis] = ui::engaged(&resp);
                                     match flowing {
                                         true => resp.on_disabled_hover_text(LAYOUT_SPACES),
                                         false => resp.on_hover_text(
@@ -684,7 +684,7 @@ impl MastikApp {
                                     })
                                     .inner;
                                     scrubbing |= resp.dragged();
-                                    marking[axis] = resp.dragged() || resp.has_focus();
+                                    marking[axis] = ui::engaged(&resp);
                                     match flowing {
                                         true => resp.on_disabled_hover_text(
                                             "The frame's grid keeps its own gaps",

@@ -237,7 +237,7 @@ impl MastikApp {
                     // A row is shown while its button is hovered or focused, or a
                     // field of its scrubbed or typed in.
                     let mut row = |which: Row, fields: &[&egui::Response], b: egui::Response| {
-                        let engaged = fields.iter().any(|f| f.dragged() || f.has_focus());
+                        let engaged = fields.iter().any(|f| ui::engaged(f));
                         scrubbing |= fields.iter().any(|f| f.dragged());
                         if engaged || b.hovered() || b.has_focus() {
                             hot = Some(which);

@@ -174,7 +174,14 @@ fn scrub_cursor(resp: &egui::Response) {
 ///
 /// Settling each pass's delta on its own would drop a slow field's slivers: at
 /// 0.05 a point, a hand moving under ten points a frame never reaches a whole unit.
-fn scrub_strip(ctx: &egui::Context, strip: &egui::Response, scrub: &Scrub, value: &mut f64) {
+/// Until the gesture travels it writes nothing, so a still press held past egui's
+/// click window does not round a stored fraction. Whether the gesture has travelled.
+fn scrub_strip(
+    ctx: &egui::Context,
+    strip: &egui::Response,
+    scrub: &Scrub,
+    value: &mut f64,
+) -> bool {
     let id = strip.id.with("precise");
     // Only while it still settles to the shown value, so a value changed from
     // elsewhere mid-gesture restarts the count from what is there.
@@ -184,12 +191,18 @@ fn scrub_strip(ctx: &egui::Context, strip: &egui::Response, scrub: &Scrub, value
             .data(|d| d.get_temp::<f64>(id))
             .filter(|p| scrub.settle(*p) == *value),
     };
+    if carried.is_none() && strip.drag_delta().x == 0.0 {
+        // Nor is an earlier gesture's count left to be picked up.
+        ctx.data_mut(|d| d.remove::<f64>(id));
+        return false;
+    }
     let speed = scrub_speed_for_value(ctx, scrub.speed);
     // Clamped, so travel past a bound is not owed back before the value moves.
     let precise = (carried.unwrap_or(*value) + f64::from(strip.drag_delta().x) * speed)
         .clamp(*scrub.range.start(), *scrub.range.end());
     ctx.data_mut(|d| d.insert_temp(id, precise));
     *value = scrub.settle(precise);
+    true
 }
 
 /// Teleport the pointer to the far side of the window if a live scrub has run it into
@@ -811,8 +824,7 @@ pub fn badge_field(
     let before = *value;
     let mut nudged = false;
     if lead_resp.dragged() {
-        scrub_strip(ui.ctx(), &lead_resp, &scrub, value);
-        nudged = true;
+        nudged = scrub_strip(ui.ctx(), &lead_resp, &scrub, value);
         wrap_scrub(ui.ctx());
     }
 
@@ -855,7 +867,8 @@ pub fn badge_field(
     if resp.dragged() {
         wrap_scrub(ui.ctx());
     }
-    if resp.dragged() || resp.drag_stopped() {
+    // Only a value the drag moved: a still press past the click window is a drag too.
+    if (resp.dragged() || resp.drag_stopped()) && *value != before {
         let settled = scrub.settle(*value);
         if settled != *value {
             *value = settled;
@@ -1035,8 +1048,7 @@ fn value_field_f64_marked(
             };
             let mut nudged = false;
             if lead_resp.dragged() {
-                scrub_strip(ui.ctx(), &lead_resp, &scrub, value);
-                nudged = true;
+                nudged = scrub_strip(ui.ctx(), &lead_resp, &scrub, value);
                 wrap_scrub(ui.ctx());
             }
 
@@ -1089,7 +1101,9 @@ fn value_field_f64_marked(
                 wrap_scrub(ui.ctx());
             }
             // `settle` also re-clamps, since a rounded value can step outside a bound.
-            if resp.dragged() || resp.drag_stopped() {
+            // Only a value the drag moved: a still press past the click window is a
+            // drag too.
+            if (resp.dragged() || resp.drag_stopped()) && *value != before {
                 let settled = scrub.settle(*value);
                 if settled != *value {
                     *value = settled;
@@ -1862,6 +1876,71 @@ mod scrub_tests {
         }
         field(&ctx, vec![button(to, false)]);
         v
+    }
+
+    /// A press on a whole field holding 10.37, held still for a second and let go:
+    /// the value it ends on, and whether any frame reported it changed.
+    fn held_still(start_in_prefix: bool) -> (f64, bool) {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let mut v = 10.37_f64;
+        let mut time = 0.0;
+        let mut changed = false;
+        let mut field = |ctx: &egui::Context, events: Vec<egui::Event>| {
+            time += 1.0 / 60.0;
+            let mut rect = egui::Rect::NOTHING;
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let resp = value_field(
+                        ui,
+                        egui::vec2(120.0, 28.0),
+                        Prefix::Icon(icon::LINE_SEGMENT),
+                        &mut v,
+                        Scrub::whole(0.5),
+                        |d| d.custom_formatter(number(2)),
+                    );
+                    changed |= resp.changed();
+                    rect = resp.rect;
+                },
+            );
+            rect
+        };
+        field(&ctx, Vec::new());
+        let rect = field(&ctx, Vec::new());
+        let at = match start_in_prefix {
+            true => egui::pos2(rect.left() + 3.0, rect.center().y),
+            false => rect.right_center() - egui::vec2(20.0, 0.0),
+        };
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        field(&ctx, vec![egui::Event::PointerMoved(at), button(true)]);
+        // Past egui's `max_click_duration` (0.8 s), when a still press becomes a drag.
+        for _ in 0..60 {
+            field(&ctx, Vec::new());
+        }
+        field(&ctx, vec![button(false)]);
+        field(&ctx, Vec::new());
+        (v, changed)
+    }
+
+    /// A still press held past the click window neither rounds a stored fraction
+    /// nor reports a change, on the digits or on the prefix.
+    /// flip: the digits' settle running on a drag that did not move the value →
+    /// fails at "digits"; `scrub_strip` writing before the gesture travels → fails
+    /// at "prefix".
+    #[test]
+    fn a_still_press_leaves_a_fraction_alone() {
+        assert_eq!(held_still(false), (10.37, false), "digits");
+        assert_eq!(held_still(true), (10.37, false), "prefix");
     }
 
     /// A scrub starting on the prefix strip lands where one starting on the digits does; the two are different arithmetic paths.

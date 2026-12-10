@@ -917,7 +917,7 @@ impl MastikApp {
                 )
                 .0;
                 let v = v.round();
-                if resp.dragged() || resp.has_focus() {
+                if crate::ui::engaged(&resp) {
                     held = Some(match axis {
                         true => mastik_core::kurbo::Vec2::new(v, live.y),
                         false => mastik_core::kurbo::Vec2::new(live.x, v),

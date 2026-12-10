@@ -287,13 +287,32 @@ pub fn escaped(resp: &egui::Response) -> bool {
 
 /// One frame of a valve's engagement latch, as [`valve`] reads it. Every
 /// preview→commit valve (`edit_valve`, `multi_valve`, `char_valve`) reads this one
-/// latch, so they agree on when an edit starts and ends.
+/// latch, so they agree on when an edit starts, whether it is one, and when it ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Valve {
     /// The control is held: dragged, or focused.
     pub engaged: bool,
     /// The control was engaged last frame and is not now: the edit ended.
     pub fell: bool,
+    /// The user moved the value since the control was engaged, this frame
+    /// included. A focus, a still press and a window blur move nothing, so a
+    /// field whose transaction is lossy (seeded from a rounded or mixed reading)
+    /// writes nothing until it is really edited.
+    pub moved: bool,
+}
+
+impl Valve {
+    /// Whether the valve shows the edit this frame.
+    pub fn previews(self) -> bool {
+        self.engaged && self.moved
+    }
+}
+
+/// What a valve latch keeps between frames: engaged, and moved while engaged.
+#[derive(Clone, Copy, Default)]
+struct Latch {
+    engaged: bool,
+    moved: bool,
 }
 
 /// Where a control's valve latch lives in `Context::data`.
@@ -301,46 +320,98 @@ fn valve_id(id: egui::Id) -> egui::Id {
     id.with("valve-latch")
 }
 
-/// Read and advance the valve latch of the control `resp`, engaged while it is
-/// dragged or focused. Call it once a frame, before anything can bail: a frame that
-/// skips it never sees the edge.
-pub fn valve(resp: &egui::Response) -> Valve {
-    valve_engaged(resp, resp.dragged() || resp.has_focus())
+/// Whether the control `resp` is held for a valve: dragged, or holding the
+/// keyboard focus. The focus is `Memory`'s, not [`egui::Response::has_focus`],
+/// which also asks whether the window is focused: switching windows mid-typing
+/// would end the edit and commit the half-typed number.
+pub fn engaged(resp: &egui::Response) -> bool {
+    resp.dragged() || resp.ctx.memory(|m| m.has_focus(resp.id))
 }
 
-/// [`valve`] for a control that says itself when it is held (a slider engaged by
-/// its press, whose keys commit on their own).
-pub fn valve_engaged(resp: &egui::Response, engaged: bool) -> Valve {
+/// Whether the user moved the control `resp`'s value this frame by hand: a drag
+/// that travelled, or a keystroke that edits its text while it holds the focus.
+/// Not `changed()`, which a still press past the click window, a reparse on
+/// defocus or a clamp of a stored value also report; and a keystroke counts even
+/// when it lands on the number already there (`0` typed over a keyword's hidden 0).
+pub fn moved_by_hand(resp: &egui::Response) -> bool {
+    if resp.dragged() && resp.drag_delta() != egui::Vec2::ZERO {
+        return true;
+    }
+    resp.ctx.memory(|m| m.has_focus(resp.id)) && resp.ctx.input(|i| i.events.iter().any(edits_text))
+}
+
+/// Whether `e` edits a focused field's text or steps its number. The caret keys,
+/// `Tab`, `Enter` and `Escape` only move through it or leave it.
+fn edits_text(e: &egui::Event) -> bool {
+    match e {
+        egui::Event::Text(t) => !t.is_empty(),
+        egui::Event::Paste(_) | egui::Event::Cut | egui::Event::Ime(egui::ImeEvent::Commit(_)) => {
+            true
+        }
+        egui::Event::Key {
+            key, pressed: true, ..
+        } => matches!(
+            key,
+            egui::Key::Backspace | egui::Key::Delete | egui::Key::ArrowUp | egui::Key::ArrowDown
+        ),
+        _ => false,
+    }
+}
+
+/// Read and advance the valve latch of the control `resp`: engaged while
+/// [`engaged`], moved once [`moved_by_hand`]. Call it once a frame, before
+/// anything can bail: a frame that skips it never sees the edge.
+pub fn valve(resp: &egui::Response) -> Valve {
+    valve_latch(resp, engaged(resp), moved_by_hand(resp))
+}
+
+/// [`valve`] for a control whose press is already a value (a colour plane, a
+/// strip, a slider that jumps to the pointer): held down on it counts as moved.
+pub fn valve_pressed(resp: &egui::Response) -> Valve {
+    let moved = moved_by_hand(resp) || resp.is_pointer_button_down_on();
+    valve_latch(resp, engaged(resp), moved)
+}
+
+/// The latch itself, told whether the control is engaged and moved this frame,
+/// for a control that says so itself (the axis slider, engaged by its press).
+pub fn valve_latch(resp: &egui::Response, engaged: bool, moved: bool) -> Valve {
     // Read and written in one accessor: nesting two deadlocks.
     let was = resp.ctx.data_mut(|d| {
         let id = valve_id(resp.id);
-        let was = d.get_temp::<bool>(id).unwrap_or(false);
-        d.insert_temp(id, engaged);
+        let was = d.get_temp::<Latch>(id).unwrap_or_default();
+        let moved = engaged && (was.moved || moved);
+        d.insert_temp(id, Latch { engaged, moved });
         was
     });
     Valve {
         engaged,
-        fell: was && !engaged,
+        fell: was.engaged && !engaged,
+        moved: was.moved || moved,
     }
 }
 
-/// Whether the control `id` held its valve as of its last frame: an edit the
+/// Whether the control `id` held a moved edit as of its last frame: one the
 /// valve would commit on its next falling edge.
 pub fn valve_held(ctx: &egui::Context, id: egui::Id) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(valve_id(id)))
-        .unwrap_or(false)
+    ctx.data(|d| d.get_temp::<Latch>(valve_id(id)))
+        .is_some_and(|l| l.engaged && l.moved)
 }
 
 /// Drop the control `id`'s valve latch, for a control that stops being drawn
 /// while held: a latch left set would commit on the frame the id next runs.
 pub fn forget_valve(ctx: &egui::Context, id: egui::Id) {
-    ctx.data_mut(|d| d.remove::<bool>(valve_id(id)));
+    ctx.data_mut(|d| d.remove::<Latch>(valve_id(id)));
 }
 
-/// Set the control `id`'s valve latch as held, for a test of a door that reads it.
+/// Set the control `id`'s valve latch as holding a moved edit, for a test of a
+/// door that reads it.
 #[cfg(test)]
 pub fn hold_valve(ctx: &egui::Context, id: egui::Id) {
-    ctx.data_mut(|d| d.insert_temp(valve_id(id), true));
+    let held = Latch {
+        engaged: true,
+        moved: true,
+    };
+    ctx.data_mut(|d| d.insert_temp(valve_id(id), held));
 }
 
 #[cfg(test)]

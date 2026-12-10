@@ -89,7 +89,7 @@ impl MastikApp {
                     ui::Scrub::whole(0.2).range(1.0..=n as f64),
                     |d| d.custom_formatter(ui::number(0)),
                 );
-                if resp.dragged() || resp.has_focus() {
+                if ui::engaged(&resp) {
                     let pass = ui.ctx().cumulative_pass_nr();
                     self.poster_hold = Some((img.id.clone(), pass));
                 }
@@ -160,7 +160,7 @@ impl MastikApp {
                     ui::Scrub::whole(0.2).range(0.0..=last.floor()),
                     |d| d.custom_formatter(ui::number(0)),
                 );
-                if resp.dragged() || resp.has_focus() {
+                if ui::engaged(&resp) {
                     let pass = ui.ctx().cumulative_pass_nr();
                     self.poster_hold = Some((img.id.clone(), pass));
                 }

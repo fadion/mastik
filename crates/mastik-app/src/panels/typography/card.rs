@@ -803,7 +803,7 @@ impl MastikApp {
             if !ui.ctx().data(|d| d.get_temp::<bool>(key)).unwrap_or(false) {
                 return;
             }
-            if !(resp.dragged() || resp.has_focus()) {
+            if !ui::engaged(&resp) {
                 ui.ctx().data_mut(|d| d.insert_temp(key, false));
             }
         }

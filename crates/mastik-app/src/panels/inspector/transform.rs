@@ -597,14 +597,16 @@ impl MastikApp {
             self.multi_transform_drag = None;
             return;
         }
-        // Noted every frame, not only on commit, so the chrome hides during the scrub.
-        self.note_edit(Some(resp), &tx);
-        if valve.engaged {
+        // Noted every moved frame, not only on commit, so the chrome hides during the scrub.
+        if valve.moved {
+            self.note_edit(Some(resp), &tx);
+        }
+        if valve.previews() {
             self.session.set_preview(&tx);
         } else if valve.fell {
             // Escape abandons the edit; `cancel_gesture` cannot cover this, its gate
             // runs before the panels.
-            if !ui::escaped(resp) {
+            if valve.moved && !ui::escaped(resp) {
                 self.commit_edit(tx);
             }
             // Not `clear_preview`, which would also drop a live text session's content.
@@ -1558,7 +1560,7 @@ impl MastikApp {
         let (resp, act) = field.inner;
         let resp =
             resp.on_hover_text("Scale at the playhead — type, strokes and radii grow with it");
-        let engaged = resp.dragged() || resp.has_focus();
+        let engaged = ui::engaged(&resp);
         ui.data_mut(|d| match engaged {
             true => {
                 d.insert_temp(held, pct);

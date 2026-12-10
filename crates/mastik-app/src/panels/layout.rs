@@ -193,7 +193,7 @@ fn mixed_if(d: egui::DragValue<'_>, mixed: bool) -> egui::DragValue<'_> {
 /// the value shown (a mixed selection's first, a keyword's resolved size) to every
 /// subject. One accessor for the read and the write — nested `data_mut` deadlocks.
 pub(crate) fn edited(resp: &egui::Response, moved: bool) -> bool {
-    let engaged = resp.dragged() || resp.has_focus();
+    let engaged = ui::engaged(resp);
     let id = resp.id.with("layout-field-edited");
     resp.ctx.data_mut(|d| {
         let now = d.get_temp::<bool>(id).unwrap_or(false) || moved;

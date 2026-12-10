@@ -2298,7 +2298,7 @@ impl MastikApp {
             self.note_live_edit(true);
             return false;
         }
-        self.valve_slot(resp, node, slot, brush)
+        self.valve_slot_pressed(resp, node, slot, brush)
     }
 }
 /// A mouse drag starting on a focused picker control gives up the focus, so the

@@ -594,7 +594,7 @@ impl MastikApp {
                             |d| d.custom_formatter(ui::number(0)),
                         )
                         .on_hover_text("Teeth on each segment");
-                        resp.dragged() || resp.has_focus()
+                        ui::engaged(&resp)
                     });
                     // One row in either state, so the card keeps its height: an
                     // area shrinks but never grows back.

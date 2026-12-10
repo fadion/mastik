@@ -114,10 +114,11 @@ impl MastikApp {
     ///
     /// "Ends" is a transition: the valve commits on the frame the control stops being
     /// engaged, since a typed `DragValue` reports `changed()` per keystroke and
-    /// `lost_focus()` twice. The latch is [`crate::ui::valve`], which `multi_valve` and
-    /// `char_valve` read too; `valve_condition_gate` enforces it. The commit goes
-    /// through [`Self::commit_edit`], so a valved edit meets the same refusals as a
-    /// click.
+    /// `lost_focus()` twice. It previews and commits only once the user moved the
+    /// value, so a caller may hand it a lossy transaction every frame. The latch is
+    /// [`crate::ui::valve`], which `multi_valve` and `char_valve` read too;
+    /// `valve_condition_gate` enforces it. The commit goes through
+    /// [`Self::commit_edit`], so a valved edit meets the same refusals as a click.
     ///
     /// `Escape` cancels through [`Self::cancel_gesture`]. Returns whether this frame
     /// committed.
@@ -125,14 +126,27 @@ impl MastikApp {
         // The latch is updated before anything can bail, so a cancelled frame spends the
         // transition instead of committing on the next one.
         let valve = crate::ui::valve(resp);
+        self.edit_valve_as(resp, valve, tx)
+    }
+
+    /// [`Self::edit_valve`] on a latch the caller read, for a control whose press is
+    /// already a value ([`crate::ui::valve_pressed`]).
+    pub(crate) fn edit_valve_as(
+        &mut self,
+        resp: &egui::Response,
+        valve: crate::ui::Valve,
+        tx: Transaction,
+    ) -> bool {
         // The scrub was called off; the button is still down, but the edit is over.
         if self.gesture_cancelled {
             return false;
         }
         // Every valved edit arms the chrome hide; a drag's count starts at release.
-        self.note_edit(Some(resp), &tx);
+        if valve.moved {
+            self.note_edit(Some(resp), &tx);
+        }
         let mut committed = false;
-        if valve.engaged {
+        if valve.previews() {
             self.session.set_preview(&tx);
             self.preview_guide(&tx);
             self.preview_grid(&tx);
@@ -144,7 +158,7 @@ impl MastikApp {
             self.in_flight.grid_paint = None;
             self.in_flight.backdrop_paint = None;
             // `Escape` abandons the edit (egui does not revert a `DragValue` on it).
-            if !crate::ui::escaped(resp) {
+            if valve.moved && !crate::ui::escaped(resp) {
                 committed = self.commit_edit(tx);
             }
             // Not `clear_preview`, which would also drop a live text session's preview.
@@ -420,8 +434,9 @@ mod edit_note_tests {
     }
 }
 
-/// Greps the workspace for the superseded commit expression (`lost_focus()` with
-/// `changed()`), which compiles and passes every other gate.
+/// Greps the sources for the valve expressions the shared latch superseded
+/// (`lost_focus()` with `changed()`; `dragged() || has_focus()`), which compile
+/// and pass every other gate.
 #[cfg(test)]
 mod valve_condition_gate {
     use std::path::{Path, PathBuf};
@@ -509,6 +524,38 @@ mod valve_condition_gate {
              `changed()`, which is the expression §15 D316 removed. Use the \
              engagement latch, or mark the line `{OK}` if it is a gate rather \
              than a commit condition:\n  {}",
+            hits.join("\n  ")
+        );
+    }
+
+    /// No control decides it is held from `dragged() || has_focus()`:
+    /// `Response::has_focus` is false while the window is unfocused, so a valve
+    /// reading it ends the edit and commits a half-typed number when the user
+    /// switches windows. `ui::engaged` reads `Memory`'s focus instead.
+    #[test]
+    fn engagement_is_read_through_ui_engaged() {
+        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        rs_files(&src_dir, &mut files);
+        assert!(files.len() > 100, "the sweep found {} files", files.len());
+        let mut hits = Vec::new();
+        for path in &files {
+            let Ok(src) = std::fs::read_to_string(path) else {
+                continue;
+            };
+            let code = without_comments(&src);
+            for (at, _) in code.match_indices("dragged() ||") {
+                let to = (at + 60).min(code.len());
+                if code.get(at..to).is_some_and(|w| w.contains("has_focus()")) {
+                    let line = code[..at].matches('\n').count() + 1;
+                    hits.push(format!("{}:{line}", path.display()));
+                }
+            }
+        }
+        assert!(
+            hits.is_empty(),
+            "read a control's engagement with `ui::engaged`, not from \
+             `Response::has_focus`:\n  {}",
             hits.join("\n  ")
         );
     }
@@ -687,5 +734,315 @@ mod edit_valve_report_tests {
             (app.session.doc.get(id).unwrap().opacity() - 1.0).abs() < 1e-9,
             "and the opacity is untouched"
         );
+    }
+}
+
+/// The valve commits only what the user moved: a focus, a still press or a
+/// window blur is not an edit.
+#[cfg(test)]
+mod valve_moved_tests {
+    use super::MastikApp;
+    use crate::ui::{self, Prefix, Scrub};
+    use mastik_core::kurbo::Size;
+    use mastik_core::{Document, IdSource, NodeId, NodeKind, Operation, Transaction};
+
+    /// The opacity the fixture stores: a fraction the field shows rounded.
+    const STORED: f32 = 0.3737;
+
+    fn app_with_a_rect(ctx: &egui::Context) -> (MastikApp, NodeId) {
+        let mut app = MastikApp::headless(ctx);
+        let mut ids = IdSource::new(0xE8);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let rect = ids.mint();
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: rect,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(10.0, 10.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetOpacity {
+                id: rect,
+                opacity: STORED,
+            },
+        ]))
+        .expect("a rect");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(rect);
+        (app, rect)
+    }
+
+    /// The frames a test drives, on a clock it advances a sixtieth of a second each.
+    struct Clock {
+        time: f64,
+    }
+
+    impl Clock {
+        /// One frame of a `value_field` over the rect's opacity in percent whose
+        /// transaction writes the *whole* percent: lossy unless the number moved,
+        /// as a field seeded from a rounded or mixed reading is. Answers the rect.
+        fn frame(
+            &mut self,
+            ctx: &egui::Context,
+            app: &mut MastikApp,
+            id: NodeId,
+            events: Vec<egui::Event>,
+            focused: bool,
+        ) -> egui::Rect {
+            self.time += 1.0 / 60.0;
+            let mut rect = egui::Rect::NOTHING;
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(280.0, 300.0),
+                    )),
+                    time: Some(self.time),
+                    focused,
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let shown = app.session.display_node(id).map_or(1.0, |n| n.opacity());
+                    let mut pct = f64::from(shown) * 100.0;
+                    let resp = ui::value_field(
+                        ui,
+                        egui::vec2(120.0, ui::CONTROL_H),
+                        Prefix::Text("O"),
+                        &mut pct,
+                        Scrub::whole(0.5).range(0.0..=100.0),
+                        |d| d,
+                    );
+                    let tx = Transaction(vec![Operation::SetOpacity {
+                        id,
+                        opacity: (pct.round() / 100.0) as f32,
+                    }]);
+                    app.edit_valve(&resp, tx);
+                    rect = resp.rect;
+                },
+            );
+            rect
+        }
+
+        fn idle(&mut self, ctx: &egui::Context, app: &mut MastikApp, id: NodeId, n: usize) {
+            for _ in 0..n {
+                self.frame(ctx, app, id, Vec::new(), true);
+            }
+        }
+    }
+
+    fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        }
+    }
+
+    fn opacity(app: &MastikApp, id: NodeId) -> f32 {
+        app.session.doc.get(id).expect("the rect").opacity()
+    }
+
+    /// The fixture laid out, the pointer over the field's digits.
+    fn settled(ctx: &egui::Context) -> (MastikApp, NodeId, Clock, egui::Pos2) {
+        crate::theme::install(ctx);
+        let (mut app, id) = app_with_a_rect(ctx);
+        let mut clock = Clock { time: 0.0 };
+        let mut at = egui::Pos2::ZERO;
+        for _ in 0..2 {
+            at = clock
+                .frame(ctx, &mut app, id, Vec::new(), true)
+                .right_center()
+                - egui::vec2(20.0, 0.0);
+        }
+        clock.frame(ctx, &mut app, id, vec![egui::Event::PointerMoved(at)], true);
+        (app, id, clock, at)
+    }
+
+    /// A click into the field and a click away writes nothing and previews nothing,
+    /// though the field's transaction is lossy.
+    /// flip: `ui::moved_by_hand` counting a focused field as moved → fails at "nothing
+    /// previewed".
+    #[test]
+    fn a_click_in_and_out_commits_nothing() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id, mut clock, at) = settled(&ctx);
+        let depth0 = app.session.history.undo_depth();
+        clock.frame(&ctx, &mut app, id, vec![button(at, true)], true);
+        clock.frame(&ctx, &mut app, id, vec![button(at, false)], true);
+        clock.idle(&ctx, &mut app, id, 2);
+        assert!(
+            ctx.memory(|m| m.focused()).is_some(),
+            "the fixture reached a focused field"
+        );
+        assert!(!app.session.has_gesture_preview(), "nothing previewed");
+        let away = egui::pos2(5.0, 260.0);
+        clock.frame(&ctx, &mut app, id, vec![button(away, true)], true);
+        clock.frame(&ctx, &mut app, id, vec![button(away, false)], true);
+        clock.idle(&ctx, &mut app, id, 2);
+        assert_eq!(opacity(&app, id), STORED, "nothing committed");
+        assert_eq!(app.session.history.undo_depth(), depth0, "and no step");
+    }
+
+    /// A press held still past egui's click window becomes a drag without moving;
+    /// it neither rounds the stored value nor commits a step.
+    /// flip: `ui::moved_by_hand` counting a drag that did not travel → fails at "kept"
+    /// (the field's own half is `a_still_press_leaves_a_fraction_alone`).
+    #[test]
+    fn a_still_press_held_past_the_click_window_commits_nothing() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id, mut clock, at) = settled(&ctx);
+        let depth0 = app.session.history.undo_depth();
+        clock.frame(&ctx, &mut app, id, vec![button(at, true)], true);
+        // Past `max_click_duration` (0.8 s) with the pointer still.
+        for _ in 0..60 {
+            clock.frame(&ctx, &mut app, id, Vec::new(), true);
+        }
+        clock.frame(&ctx, &mut app, id, vec![button(at, false)], true);
+        clock.idle(&ctx, &mut app, id, 2);
+        assert_eq!(opacity(&app, id), STORED, "the stored fraction is kept");
+        assert_eq!(app.session.history.undo_depth(), depth0, "and no step");
+    }
+
+    /// The same still press through the prefix strip.
+    /// flip: `ui::moved_by_hand` counting a drag that did not travel → fails at "kept".
+    #[test]
+    fn a_still_press_on_the_prefix_commits_nothing() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id, mut clock, _) = settled(&ctx);
+        let rect = clock.frame(&ctx, &mut app, id, Vec::new(), true);
+        // The answered rect is the number's unioned with the strip's.
+        let prefix = rect.left_center() + egui::vec2(3.0, 0.0);
+        let depth0 = app.session.history.undo_depth();
+        clock.frame(
+            &ctx,
+            &mut app,
+            id,
+            vec![egui::Event::PointerMoved(prefix)],
+            true,
+        );
+        clock.frame(&ctx, &mut app, id, vec![button(prefix, true)], true);
+        for _ in 0..60 {
+            clock.frame(&ctx, &mut app, id, Vec::new(), true);
+        }
+        clock.frame(&ctx, &mut app, id, vec![button(prefix, false)], true);
+        clock.idle(&ctx, &mut app, id, 2);
+        assert_eq!(opacity(&app, id), STORED, "the stored fraction is kept");
+        assert_eq!(app.session.history.undo_depth(), depth0, "and no step");
+    }
+
+    /// Switching windows while a number is half typed commits nothing; `Escape`
+    /// on return abandons all of it.
+    /// flip: `ui::engaged` reading `Response::has_focus` → fails at "no step on the blur".
+    #[test]
+    fn a_window_blur_mid_typing_commits_nothing() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id, mut clock, at) = settled(&ctx);
+        let depth0 = app.session.history.undo_depth();
+        clock.frame(&ctx, &mut app, id, vec![button(at, true)], true);
+        clock.frame(&ctx, &mut app, id, vec![button(at, false)], true);
+        clock.idle(&ctx, &mut app, id, 1);
+        clock.frame(
+            &ctx,
+            &mut app,
+            id,
+            vec![egui::Event::Text("5".into())],
+            true,
+        );
+        assert!(app.session.has_gesture_preview(), "the keystroke previews");
+        clock.frame(
+            &ctx,
+            &mut app,
+            id,
+            vec![egui::Event::WindowFocused(false)],
+            false,
+        );
+        clock.frame(&ctx, &mut app, id, Vec::new(), false);
+        assert_eq!(
+            app.session.history.undo_depth(),
+            depth0,
+            "no step on the blur"
+        );
+        clock.frame(
+            &ctx,
+            &mut app,
+            id,
+            vec![egui::Event::WindowFocused(true)],
+            true,
+        );
+        clock.frame(
+            &ctx,
+            &mut app,
+            id,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }],
+            true,
+        );
+        clock.idle(&ctx, &mut app, id, 2);
+        assert_eq!(opacity(&app, id), STORED, "Escape abandoned the number");
+        assert_eq!(app.session.history.undo_depth(), depth0, "and no step");
+    }
+
+    /// The control: a typed number still lands as one step.
+    #[test]
+    fn a_typed_number_commits_once() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id, mut clock, at) = settled(&ctx);
+        let depth0 = app.session.history.undo_depth();
+        clock.frame(&ctx, &mut app, id, vec![button(at, true)], true);
+        clock.frame(&ctx, &mut app, id, vec![button(at, false)], true);
+        clock.idle(&ctx, &mut app, id, 1);
+        for ch in "50".chars() {
+            clock.frame(
+                &ctx,
+                &mut app,
+                id,
+                vec![egui::Event::Text(ch.to_string())],
+                true,
+            );
+        }
+        let away = egui::pos2(5.0, 260.0);
+        clock.frame(&ctx, &mut app, id, vec![button(away, true)], true);
+        clock.frame(&ctx, &mut app, id, vec![button(away, false)], true);
+        clock.idle(&ctx, &mut app, id, 2);
+        assert_eq!(opacity(&app, id), 0.5, "the typed number landed");
+        assert_eq!(app.session.history.undo_depth() - depth0, 1, "as one step");
+    }
+
+    /// The control: a scrub that travels still lands as one step.
+    #[test]
+    fn a_scrub_commits_once() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id, mut clock, at) = settled(&ctx);
+        let depth0 = app.session.history.undo_depth();
+        clock.frame(&ctx, &mut app, id, vec![button(at, true)], true);
+        for dx in 1..=10 {
+            let to = at + egui::vec2(dx as f32 * 4.0, 0.0);
+            clock.frame(
+                &ctx,
+                &mut app,
+                id,
+                vec![egui::Event::PointerMoved(to)],
+                true,
+            );
+        }
+        let end = at + egui::vec2(40.0, 0.0);
+        clock.frame(&ctx, &mut app, id, vec![button(end, false)], true);
+        clock.idle(&ctx, &mut app, id, 2);
+        assert_ne!(opacity(&app, id), STORED, "the scrub moved the number");
+        assert_eq!(app.session.history.undo_depth() - depth0, 1, "as one step");
     }
 }

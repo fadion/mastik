@@ -502,11 +502,11 @@ impl MastikApp {
         // or the preview shows the saved timing for a frame.
         let held = numbers
             .iter()
-            .find(|(r, ..)| r.dragged() || r.has_focus())
+            .find(|(r, ..)| crate::ui::engaged(r))
             .map(|(.., next)| *next);
         for (resp, rid, v, next) in numbers {
             self.proto_hold(rid, v, &resp);
-            let engaged = resp.dragged() || resp.has_focus();
+            let engaged = crate::ui::engaged(&resp);
             if next != t
                 && !engaged
                 && interacting(&resp)

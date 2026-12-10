@@ -6568,7 +6568,9 @@ mod headless_app_tests {
                     } else {
                         r.surrender_focus();
                     }
-                    app.edit_valve(&r, tx.clone());
+                    // Moved, as a field being typed into is.
+                    let valve = crate::ui::valve_latch(&r, focused, true);
+                    app.edit_valve_as(&r, valve, tx.clone());
                 },
             );
         };

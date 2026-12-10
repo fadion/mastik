@@ -550,6 +550,30 @@ impl MastikApp {
         slot: PaintSlot,
         brush: Brush,
     ) -> bool {
+        self.valve_slot_by(resp, id, slot, brush, ui::valve)
+    }
+
+    /// [`Self::valve_slot`] for a control whose press is already a value (a plane,
+    /// a strip): held down on it counts as moved ([`ui::valve_pressed`]).
+    pub(crate) fn valve_slot_pressed(
+        &mut self,
+        resp: &egui::Response,
+        id: NodeId,
+        slot: PaintSlot,
+        brush: Brush,
+    ) -> bool {
+        self.valve_slot_by(resp, id, slot, brush, ui::valve_pressed)
+    }
+
+    /// [`Self::valve_slot`], reading the valve's latch with `read`.
+    fn valve_slot_by(
+        &mut self,
+        resp: &egui::Response,
+        id: NodeId,
+        slot: PaintSlot,
+        brush: Brush,
+        read: fn(&egui::Response) -> ui::Valve,
+    ) -> bool {
         // A character attribute has its own valve: a live editing session is the
         // preview and commits at its end (§9.3).
         if let Some(cs) = slot.char_scoped() {
@@ -563,7 +587,7 @@ impl MastikApp {
             if resp.dragged() {
                 self.arm_pref_colour_scrub(p);
             }
-            if resp.dragged() || resp.has_focus() || resp.changed() {
+            if ui::engaged(resp) || resp.changed() {
                 self.write_pref_colour(p, &brush);
             }
             return resp.drag_stopped() || ui::defocus_commits(resp);
@@ -572,7 +596,7 @@ impl MastikApp {
         self.name_slot_step(id, slot);
         // Asked of the valve, not predicted from the response: a prediction would
         // retarget on every keystroke of a typed colour.
-        let committing = self.edit_valve(resp, tx);
+        let committing = self.edit_valve_as(resp, read(resp), tx);
         // An idle frame's name must not wait for some other commit to take it.
         self.session.forget_step_name();
         // A Group Colors row is keyed by the colour it replaces; once that commits,

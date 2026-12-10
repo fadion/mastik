@@ -42,7 +42,8 @@ impl MastikApp {
 
     /// [`Self::char_valve`], told whether the control is engaged when it says so
     /// itself: a control whose keys commit on their own (the axis slider) is
-    /// engaged by its press alone. `None` is [`ui::valve`]'s own reading.
+    /// engaged by its press alone, and its press counts as moved. `None` is
+    /// [`ui::valve`]'s own reading.
     pub(super) fn char_valve_engaged(
         &mut self,
         resp: &egui::Response,
@@ -63,7 +64,12 @@ impl MastikApp {
         // guard would withhold the release-frame commit. The engagement is read before
         // the `gesture_cancelled` bail so a cancelled frame spends the transition.
         let valve = match engaged {
-            Some(engaged) => ui::valve_engaged(resp, engaged),
+            // Such a control's press is a value: the slider jumps to it.
+            Some(engaged) => ui::valve_latch(
+                resp,
+                engaged,
+                ui::moved_by_hand(resp) || resp.is_pointer_button_down_on(),
+            ),
             None => ui::valve(resp),
         };
         if self.gesture_cancelled {
@@ -89,13 +95,15 @@ impl MastikApp {
                 None => tx,
             }
         };
-        // Every frame, as `edit_valve` does.
-        self.note_edit(Some(resp), &tx);
-        if valve.engaged {
+        // Every moved frame, as `edit_valve` does.
+        if valve.moved {
+            self.note_edit(Some(resp), &tx);
+        }
+        if valve.previews() {
             self.session.set_preview(&tx);
         } else if valve.fell {
             // `Escape` abandons a typed value; egui merely surrenders focus.
-            if !ui::escaped(resp) {
+            if valve.moved && !ui::escaped(resp) {
                 self.session.name_step(step, glyph);
                 self.commit_edit(tx.clone());
                 self.text_session_restyled_after(&tx);

@@ -2381,7 +2381,7 @@ impl MastikApp {
                             0 => mastik_core::kurbo::Vec2::new(v, y),
                             _ => mastik_core::kurbo::Vec2::new(x, v),
                         };
-                        if resp.dragged() || resp.has_focus() {
+                        if crate::ui::engaged(&resp) {
                             held = Some((action, at));
                         }
                         let position = OverlayPosition::Manual { x: at.x, y: at.y };
@@ -2430,7 +2430,7 @@ impl MastikApp {
         }
         for (resp, rid, v, next) in numbers {
             self.proto_hold(rid, v, &resp);
-            let engaged = resp.dragged() || resp.has_focus();
+            let engaged = crate::ui::engaged(&resp);
             if next != o
                 && !engaged
                 && interacting(&resp)

@@ -534,7 +534,7 @@ impl MastikApp {
         }
         if self.gesture_cancelled {
             self.proto.scrub = None;
-        } else if resp.dragged() || resp.has_focus() {
+        } else if ui::engaged(resp) {
             self.proto.scrub = Some((rid, v));
         } else if self.proto.scrub.is_some_and(|(i, _)| i == rid) {
             self.proto.scrub = None;

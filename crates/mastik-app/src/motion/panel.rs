@@ -1403,7 +1403,7 @@ impl MastikApp {
                             _ => "Where on the scroll the timeline ends; the keys stretch over the range",
                         });
                         self.hold_scrub(ui, held[i], &resp, ends[i]);
-                        engaged |= resp.dragged() || resp.has_focus();
+                        engaged |= ui::engaged(&resp);
                     }
                     let [f, to2] = ends.map(f64::round);
                     ((f, to2) != (from, to) && to2 > f && !engaged).then_some((
@@ -2402,7 +2402,7 @@ impl MastikApp {
         resp: &egui::Response,
         value: f64,
     ) {
-        if (resp.dragged() || resp.has_focus()) && !self.gesture_cancelled {
+        if ui::engaged(resp) && !self.gesture_cancelled {
             ui.data_mut(|d| d.insert_temp(id, value));
             self.in_flight.held_scrub = Some(id);
         } else {
