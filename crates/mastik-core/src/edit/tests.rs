@@ -833,6 +833,50 @@ fn dragging_the_top_of_a_trimmed_label_holds_the_bottom_the_handles_drew() {
     );
 }
 
+/// A side drag on a trimmed auto label widens it without moving it: the new
+/// auto-height box draws at the same inset again, so it takes no shift.
+/// flip: `resize_to_handle` adding the inset to every shift → fails at "stays",
+/// one trim lower.
+#[test]
+fn a_side_drag_on_a_trimmed_label_keeps_its_top() {
+    let (mut doc, _res, _group, text) = group_with_text(TextSizing::Auto);
+    doc.apply(&Transaction(vec![Operation::SetBlockStyle {
+        id: text,
+        block: crate::BlockStyle {
+            trim: crate::BoxTrim::CapToBaseline,
+            ..Default::default()
+        },
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let drawn = crate::query::local_box(&doc, &res, text).unwrap();
+    assert!(drawn.min_y() > 0.1, "fixture: trimmed");
+    let top = res.world_transform(text).unwrap() * Point::new(0.0, drawn.min_y());
+    let right = res.world_transform(text).unwrap() * Point::new(drawn.max_x() + 40.0, 0.0);
+    let tx = resize_to_handle(
+        &doc,
+        &res,
+        text,
+        Handle::Right,
+        right,
+        Resize::geometry(false, false),
+    );
+    doc.apply(&tx).unwrap();
+    assert!(
+        matches!(sizing_of(&doc, text), TextSizing::AutoHeight(_)),
+        "fixture: a side drag keeps the height its own"
+    );
+    let res = Resolved::rebuild(&doc);
+    let after = crate::query::local_box(&doc, &res, text).unwrap();
+    let now = res.world_transform(text).unwrap() * Point::new(0.0, after.min_y());
+    assert!(
+        (now.y - top.y).abs() < 0.01,
+        "stays: {} then {}",
+        top.y,
+        now.y
+    );
+}
+
 #[test]
 fn resize_from_bottom_right_only_changes_size() {
     let (mut doc, res, rect) = artboard_with_rect();

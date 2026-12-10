@@ -222,8 +222,17 @@ pub fn resize_to_handle(
     };
 
     let geometry_moved_itself = matches!(geometry, GeometryPatch::TextPath(_));
+    // A trimmed auto text draws its new box at the same inset again, so only a
+    // box that becomes fixed (drawn from (0, 0)) takes the inset into its place.
+    let lands_inset = match &geometry {
+        GeometryPatch::TextSizing(s) => !matches!(s, TextSizing::Fixed(_)),
+        _ => false,
+    };
+    let shift = match lands_inset {
+        true => origin.to_vec2(),
+        false => origin.to_vec2() + inset,
+    };
     let mut ops = vec![Operation::SetGeometry { id, geometry }];
-    let shift = origin.to_vec2() + inset;
     // The flip reflects about the new box's own centre, composed on the right (it lives
     // in the node's new local space). Not on the rail arm: its flip is `on_path_flip`.
     let mirror = |on: bool, centre: f64| -> Affine {
