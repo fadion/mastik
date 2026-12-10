@@ -1396,6 +1396,58 @@ fn a_layer_leaving_a_frame_escapes_the_clip_without_changing_z_order() {
     );
 }
 
+/// A layer leaving a frame draws outside the frame's effect and blend layers
+/// too, so it is neither cut at the frame's shadow box nor casts its shadow;
+/// a sibling staying in still draws inside them.
+/// flip: `paint_node_pass` popping only the clip for an escaping child → fails
+/// at "outside the frame's effect layer".
+#[test]
+fn a_layer_leaving_a_frame_leaves_its_effect_and_blend_layers() {
+    let mut f = fixture();
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetEffects {
+                id: f.artboard,
+                effects: keyed_by_position([Effect::new(
+                    EffectKind::DropShadow(Shadow::default()),
+                )]),
+            },
+            Operation::SetBlend {
+                id: f.artboard,
+                blend: mastik_core::BlendMode::Multiply,
+            },
+        ]))
+        .expect("a shadowed, multiplied frame");
+    let res = Resolved::rebuild(&f.doc);
+    let tx = build::move_by_world(&f.doc, &res, &[f.rect], Vec2::new(700.0, 0.0)).unwrap();
+    let mut leaving = RenderOverrides::from_transaction(&f.doc, &res, &tx).unwrap();
+    leaving.escape_clip(f.rect);
+    let moved = leaving
+        .world_transform(&f.doc, &res, f.rect)
+        .expect("the moved rect has a world transform")
+        .as_coeffs();
+    // The layers open at each fill: `true` for the frame's effect or Multiply
+    // layer (the page's own isolating layer is a Normal blend).
+    let mut stack: Vec<bool> = Vec::new();
+    let (mut at_moved, mut others) = (None, Vec::new());
+    for call in record(&f.doc, &res, &leaving) {
+        match call {
+            Call::Effect(..) | Call::Blend(mastik_core::BlendMode::Multiply) => stack.push(true),
+            Call::Blend(_) => stack.push(false),
+            Call::Push(..) | Call::MaskPush | Call::LuminancePush => stack.push(false),
+            Call::Pop => {
+                stack.pop();
+            }
+            Call::Fill(t, ..) if t == moved => at_moved = Some(stack.contains(&true)),
+            Call::Fill(..) => others.push(stack.contains(&true)),
+            _ => {}
+        }
+    }
+    assert!(stack.is_empty(), "every layer popped");
+    assert_eq!(at_moved, Some(false), "outside the frame's effect layer");
+    assert!(others.contains(&true), "the frame's own ink still inside");
+}
+
 /// Escaping moves *where* a node is drawn, never *what*: same transform, same path,
 /// same brush, one fill either way.
 #[test]

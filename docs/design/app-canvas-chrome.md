@@ -14,9 +14,11 @@ Part of §9.4.
   (`escape_clip_ghosts`).
 - Set **exactly when the release would reparent**, through the drop's own `move_destination` /
   `frame_covering`: still clipped means the drop stays in the frame.
-- **Z-order is untouched**: the parent's clip layer is closed and reopened around the child. The walk
-  tracks whether the layer is open; consequence — a semi-transparent frame composites in two pieces
-  while a child leaves.
+- **Z-order is untouched**: the parent's clip layer is closed and reopened around the child, and so
+  are its blend, effect and outer opacity layers, so the leaving child is not cut at the frame's
+  effect box and takes neither its shadow nor its blend (a shadow pass leaves it out). The walk
+  tracks which layers are open; consequence — a semi-transparent, shadowed or blended frame
+  composites in pieces while a child leaves.
 - Driven from the **gesture**, never derived from "has a transform override" (a resize has one and
   must stay clipped).
 

@@ -1354,8 +1354,12 @@ fn paint_node_pass<P: ScenePainter>(
     // The clip layer closes and reopens around a child leaving the frame
     // (`RenderOverrides::escape_clip`), which must draw unclipped yet in its own
     // z-place. A mask run closes and reopens with it, inside it (mask first out,
-    // last in) or the pops unwind in the wrong order.
+    // last in) or the pops unwind in the wrong order. The blend, effect and outer
+    // opacity layers close around it too, outermost last, so the leaving child
+    // is neither cut at the effect box nor takes the frame's shadow or blend; the
+    // frame then composites in pieces while it leaves.
     let mut open = false;
+    let mut outer = true;
     let mut mask = MaskRun::default();
     let reopen = |painter: &mut P, open: &mut bool, mask: &mut MaskRun| {
         if layers.needs_clip() && !*open {
@@ -1455,7 +1459,20 @@ fn paint_node_pass<P: ScenePainter>(
             Slot::Ghost(ghost) => {
                 if ov.ghosts_escape_clip() {
                     close(painter, &mut open, &mut mask);
+                    // A shadow pass casts the frame's shadows; a leaving layer
+                    // casts none of them.
+                    if layers.shadows {
+                        continue;
+                    }
+                    if outer {
+                        layers.pop_outer(painter);
+                        outer = false;
+                    }
                 } else {
+                    if !outer {
+                        layers.push_outer(painter);
+                        outer = true;
+                    }
                     reopen(painter, &mut open, &mut mask);
                 }
                 let top = matches!(node.kind(), NodeKind::Root);
@@ -1493,7 +1510,18 @@ fn paint_node_pass<P: ScenePainter>(
         }
         if ov.escapes_clip(child) {
             close(painter, &mut open, &mut mask);
+            if layers.shadows {
+                continue;
+            }
+            if outer {
+                layers.pop_outer(painter);
+                outer = false;
+            }
         } else {
+            if !outer {
+                layers.push_outer(painter);
+                outer = true;
+            }
             reopen(painter, &mut open, &mut mask);
         }
         paint_node(doc, res, ov, child, world, view, base, edges, painter, walk);
@@ -1513,6 +1541,11 @@ fn paint_node_pass<P: ScenePainter>(
         }
     } else {
         close(painter, &mut open, &mut mask);
+    }
+    // The frame's stroke and rims draw inside its outer layers, which the last
+    // child may have left closed.
+    if !outer {
+        layers.push_outer(painter);
     }
     if !stopped
         && frame_stroke
