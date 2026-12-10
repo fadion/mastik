@@ -925,6 +925,37 @@ fn a_frame_fits_its_content_and_its_children_stay_put() {
     );
 }
 
+/// A frame its parent's layout places keeps its corner, which the layout owns,
+/// and only takes the union's far corner as its size: its child stays put.
+/// flip: `fit_frame` moving a flowed frame to the union's corner → fails at "c
+/// stayed put".
+#[test]
+fn a_flowed_frame_fits_to_its_contents_far_corner() {
+    let mut f = Fixture::new();
+    let row = f.add(f.artboard, artboard(), (0.0, 0.0));
+    let inner = f.add(row, artboard(), (0.0, 0.0));
+    f.commit(Transaction(vec![
+        Operation::SetDisplay {
+            id: row,
+            display: Some(mastik_core::container::Display::Flex(Default::default())),
+        },
+        Operation::SetGeometry {
+            id: inner,
+            geometry: mastik_core::GeometryPatch::Size(Size::new(200.0, 200.0)),
+        },
+    ]));
+    let c = f.add(inner, rect(20.0, 20.0), (50.0, 50.0));
+    let before = f.world_origin(c);
+    let tx = build::fit_frame(&f.doc, &f.resolved(), inner).expect("a 200 frame fits");
+    f.commit(tx);
+    approx(f.world_origin(c), before, "c stayed put");
+    assert!(
+        matches!(f.doc.get(inner).unwrap().kind(),
+            NodeKind::Artboard { size, .. } if *size == Size::new(70.0, 70.0)),
+        "to the far corner"
+    );
+}
+
 /// §5.3: an `Artboard` hangs off the root, another `Artboard` or a group, and never
 /// sits under a boolean or a mask (§15 D870, D876). So a selection **inside a
 /// group** frames where it stands, and one **inside a mask** cannot — the refusal

@@ -913,7 +913,8 @@ pub fn convert_container_refusal(doc: &Document, id: NodeId) -> Option<&'static 
 /// drawn: the frame moves to the union's corner and takes its size, and every
 /// child moves back by that corner, as [`frame`] places a new one. A pinned child's
 /// insets follow at commit (`keep_insets`). A slice lends no bounds, and a masked
-/// run counts only as far as its mask shows it.
+/// run counts only as far as its mask shows it. A frame its parent's layout
+/// places cannot move, so it only grows or shrinks to the union's far corner.
 ///
 /// `None` for anything but a frame without a layout (one with a layout sizes
 /// itself, through `fit-content`), a frame with nothing to measure, and a frame
@@ -927,6 +928,11 @@ pub fn fit_frame(doc: &Document, res: &Resolved, id: NodeId) -> Option<Transacti
         return None;
     }
     let union = crate::query::children_box(doc, res, node)?;
+    // The layout owns a flowed frame's place, so its corner stays where it is.
+    let union = match is_flex_item(doc, id) {
+        true => kurbo::Rect::new(0.0, 0.0, union.x1, union.y1),
+        false => union,
+    };
     let size = kurbo::Size::new(union.width().max(1.0), union.height().max(1.0));
     let NodeKind::Artboard { size: now, .. } = res.used_kind(doc, id).unwrap_or(node.kind()) else {
         return None;
