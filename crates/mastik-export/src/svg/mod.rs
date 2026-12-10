@@ -1875,8 +1875,8 @@ fn write_element(
     node: &Node,
     // The node's used kind; every size and outline below is read from it.
     kind: &NodeKind,
-    // A path that stands in for the kind's own element: a `Boolean`'s result, or
-    // outlined text's glyphs. `None` for every other node.
+    // A path that stands in for the kind's own element: a `Boolean`'s result,
+    // outlined text's glyphs, or an unfilled shape's cut stroke. `None` otherwise.
     derived: Option<&BezPath>,
     pad: &str,
     t: &str,
@@ -1898,6 +1898,23 @@ fn write_element(
     };
     let trimmed = joined.contains(r#"pathLength="1""#);
     match kind {
+        // An unfilled shape's `derived` is its stroke's cut path
+        // (`trimmed_stroke`): a trimmed stroke draws a stretch of the outline,
+        // which the kind's own element cannot say.
+        NodeKind::Rect { .. }
+        | NodeKind::Polygon { .. }
+        | NodeKind::Star { .. }
+        | NodeKind::Ellipse { .. }
+        | NodeKind::Line { .. }
+        | NodeKind::Path { .. }
+            if let Some(cut) = derived =>
+        {
+            let _ = writeln!(
+                out,
+                r#"{pad}<path{t} d="{d}"{fill}{stroke}{op}/>"#,
+                d = path_d(cut)
+            );
+        }
         NodeKind::Rect { .. } => {
             let (tag, attrs) = trimmed_box_shape(kind, trimmed);
             let _ = writeln!(out, r#"{pad}<{tag}{t}{attrs}{fill}{stroke}{op}/>"#);

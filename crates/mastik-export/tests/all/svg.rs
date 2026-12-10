@@ -5891,3 +5891,75 @@ fn two_posters_of_one_gif_draw_two_frames_in_a_png() {
         "the second layer's poster"
     );
 }
+
+/// An unfilled rectangle, ellipse and line with a trimmed stroke each write the
+/// stretch the stroke draws as a `<path>`, not their whole outline.
+///
+/// flip: `write_element` without its cut-stroke arm → fails at "a stretch,
+/// not the whole".
+#[test]
+fn an_unfilled_shapes_trimmed_stroke_is_written_as_its_stretch() {
+    use mastik_core::kurbo::{Affine, Point, Size};
+    use mastik_core::{IdSource, NodeKind, Stroke, Trim};
+    let kinds = [
+        (
+            NodeKind::Rect {
+                size: Size::new(100.0, 60.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            "<rect",
+        ),
+        (
+            NodeKind::Ellipse {
+                size: Size::new(80.0, 80.0),
+                arc: Default::default(),
+            },
+            "<ellipse",
+        ),
+        (
+            NodeKind::Line {
+                end: Point::new(100.0, 0.0),
+            },
+            "<line",
+        ),
+    ];
+    for (kind, element) in kinds {
+        let mut ids = IdSource::new(0x7A);
+        let root = ids.mint();
+        let mut doc = mastik_core::Document::new(root);
+        let id = ids.mint();
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id,
+                parent: root,
+                index: 0,
+                kind,
+                transform: Some(Affine::IDENTITY),
+                name: None,
+            },
+            Operation::SetFills {
+                id,
+                fills: Vec::new(),
+            },
+            Operation::SetStrokes {
+                id,
+                strokes: keyed_by_position([Stroke {
+                    width: 8.0,
+                    trim: Trim {
+                        start: 0.0,
+                        end: 0.25,
+                    },
+                    ..Stroke::default()
+                }]),
+            },
+        ]))
+        .expect("an unfilled shape with a trimmed stroke");
+        let res = Resolved::rebuild(&doc);
+        let out = svg_of(&doc, &res, &[id]);
+        assert!(
+            !out.contains(element) && out.contains("<path"),
+            "a stretch, not the whole {element}:\n{out}"
+        );
+    }
+}
