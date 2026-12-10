@@ -293,6 +293,32 @@ fn a_pattern_source_is_kept() {
     );
 }
 
+/// A hidden live brush is kept: a path draws it all the same, and deleting it
+/// would bake that path in front of the clean-up's own edits.
+/// flip: `hidden_layers` not asking `brushes` → fails at the `assert_eq`.
+#[test]
+fn a_hidden_live_brush_is_kept() {
+    let mut f = Fixture::new();
+    let frame = f.frame;
+    let brush = f.painted(frame, &[(BLUE, true)]);
+    let path = f.add(frame, rect());
+    f.commit(vec![
+        Operation::SetVisible {
+            id: brush,
+            visible: false,
+        },
+        Operation::SetBrush {
+            id: path,
+            brush: Some(mastik_core::live_brush::BrushLink::new(
+                brush,
+                mastik_core::apply_brush::Mode::Art(mastik_core::apply_brush::Art::DEFAULT),
+            )),
+        },
+    ]);
+    let p = f.plan(&only(&[Rule::HiddenLayers]));
+    assert_eq!(kept(&p, Rule::HiddenLayers, brush), Some(Kept::Brush));
+}
+
 /// Guides start off; on, the page's go, and locked guides are kept.
 #[test]
 fn guides_go_when_asked_and_stay_while_locked() {
