@@ -1516,10 +1516,17 @@ impl MastikApp {
                 .session
                 .fail("Restore failed: the current state could not be kept as a version");
         }
-        // The file's identity, whatever the copy says.
+        // The file's identity, whatever the copy says: its id, its kit mark and
+        // published state (a kit's version going back would hide its next
+        // publishes from every consumer holding a newer one), and its project,
+        // which only a move changes.
+        let now = self.session.doc.meta();
         let mut meta = doc.meta().clone();
-        meta.id = self.session.doc.meta().id.clone();
+        meta.id = now.id.clone();
+        meta.kit = now.kit.clone();
+        meta.project = now.project.clone();
         doc.set_meta(meta);
+        doc.set_published(self.session.doc.published().cloned());
         // A restore is not an open: the user keeps looking where they were.
         let (page, camera) = (self.session.page, self.session.camera);
         self.adopt_opened(&path, doc);
@@ -1546,7 +1553,8 @@ mod tests {
     /// id, keeps the view where it was, and keeps the state it replaced as the
     /// newest version, so restoring that one comes back.
     /// flip: `restore_version` without its pin of the current state → fails at the
-    /// version count; without putting the camera back → fails at "and is not homed".
+    /// version count; without putting the camera back → fails at "and is not homed";
+    /// without carrying the kit mark → fails at "same kit version".
     #[test]
     fn a_restore_keeps_the_state_it_replaces_as_the_newest_version() {
         let ctx = crate::theme::test_context();
@@ -1567,6 +1575,15 @@ mod tests {
         let path = app.session.path.clone().unwrap();
         let id = app.session.doc.meta().id.clone().unwrap();
         rename(&mut app, "Second");
+        // Made a kit at v5 and moved to a project after the pin: the file's
+        // identity, which the restore keeps.
+        let mut meta = app.session.doc.meta().clone();
+        meta.kit = Some(mastik_core::meta::KitMark {
+            version: 5,
+            ..Default::default()
+        });
+        meta.project = Some("p-later".into());
+        app.session.doc.set_meta(meta);
         // Unsaved work at the moment of the restore: it must survive too.
         let first = app.document_versions();
         assert_eq!(first.len(), 1, "the fixture: one pin");
@@ -1590,6 +1607,13 @@ mod tests {
             Some(id.as_str()),
             "same id"
         );
+        let meta = app.session.doc.meta();
+        assert_eq!(
+            meta.kit.as_ref().map(|k| k.version),
+            Some(5),
+            "same kit version"
+        );
+        assert_eq!(meta.project.as_deref(), Some("p-later"), "same project");
         assert!(!app.session.is_dirty(), "saved at once");
         let on_disk = mastik_core::io::load(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(on_disk.meta().name.as_deref(), Some("First"));
