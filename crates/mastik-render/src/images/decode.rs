@@ -50,26 +50,11 @@ pub fn decode(bytes: &[u8], format: ImageFormat) -> Result<ImageData, DecodeErro
     if !signature_is_accepted(bytes) {
         return Err(DecodeError::Corrupt);
     }
-    let (decoded, icc) = read(bytes, None)
-        .or_else(|_| read(bytes, Some(hinted)))
-        .map_err(|_| DecodeError::Corrupt)?;
+    let (decoded, icc) = match read(bytes, None) {
+        Err(DecodeError::Corrupt) => read(bytes, Some(hinted))?,
+        other => other?,
+    };
     let (width, height) = (decoded.width(), decoded.height());
-    if width > MAX_EDGE || height > MAX_EDGE {
-        return Err(DecodeError::TooLarge { width, height });
-    }
-    if width == 0 || height == 0 {
-        return Err(DecodeError::Corrupt);
-    }
-    // Before the expansion: `into_rgba8` is where the memory is spent and where
-    // an allocation failure would abort the process (§15 D449).
-    let bytes = u64::from(width) * u64::from(height) * 4;
-    if bytes > MAX_DECODED_BYTES {
-        return Err(DecodeError::TooMuchPixelData {
-            width,
-            height,
-            bytes,
-        });
-    }
     let rgba = match icc.as_deref().and_then(to_srgb) {
         Some(convert) => convert.apply(decoded),
         None => decoded.into_rgba8().into_raw(),
@@ -86,20 +71,53 @@ pub fn decode(bytes: &[u8], format: ImageFormat) -> Result<ImageData, DecodeErro
 
 /// `bytes` decoded as `format`, or as their signature says when `None`, with the
 /// ICC profile they carry. `load_from_memory`'s two steps, keeping the profile.
+///
+/// The header's size is weighed before anything is decoded: `from_decoder`
+/// allocates the decoder's whole buffer and `ImageReader`'s `max_alloc` is never
+/// consulted on this path, so a 68-byte PNG claiming 65535² would otherwise ask
+/// for 34 GB, and a failed allocation aborts.
 fn read(
     bytes: &[u8],
     format: Option<image::ImageFormat>,
-) -> image::ImageResult<(image::DynamicImage, Option<Vec<u8>>)> {
+) -> Result<(image::DynamicImage, Option<Vec<u8>>), DecodeError> {
     use image::ImageDecoder;
+    let corrupt = |_: image::ImageError| DecodeError::Corrupt;
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes));
     match format {
         Some(f) => reader.set_format(f),
-        None => reader = reader.with_guessed_format()?,
+        None => {
+            reader = reader
+                .with_guessed_format()
+                .map_err(|_| DecodeError::Corrupt)?;
+        }
     }
-    let mut decoder = reader.into_decoder()?;
+    let mut decoder = reader.into_decoder().map_err(corrupt)?;
+    weigh(decoder.dimensions(), decoder.total_bytes())?;
     // A profile that cannot be read is no profile: the pixels are taken as sRGB.
     let icc = decoder.icc_profile().ok().flatten();
-    Ok((image::DynamicImage::from_decoder(decoder)?, icc))
+    let decoded = image::DynamicImage::from_decoder(decoder).map_err(corrupt)?;
+    Ok((decoded, icc))
+}
+
+/// Refuse a picture of `width`×`height` whose decoder buffer is `buffer` bytes,
+/// before either that buffer or its RGBA8 expansion is allocated (§15 D449).
+/// The buffer may be twice the RGBA cap, for 16-bit RGBA.
+pub(super) fn weigh((width, height): (u32, u32), buffer: u64) -> Result<(), DecodeError> {
+    if width > MAX_EDGE || height > MAX_EDGE {
+        return Err(DecodeError::TooLarge { width, height });
+    }
+    if width == 0 || height == 0 {
+        return Err(DecodeError::Corrupt);
+    }
+    let bytes = u64::from(width) * u64::from(height) * 4;
+    if bytes > MAX_DECODED_BYTES || buffer > 2 * MAX_DECODED_BYTES {
+        return Err(DecodeError::TooMuchPixelData {
+            width,
+            height,
+            bytes,
+        });
+    }
+    Ok(())
 }
 
 /// A conversion from a picture's own RGB profile to sRGB.

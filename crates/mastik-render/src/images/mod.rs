@@ -62,9 +62,10 @@ pub const MAX_EDGE: u32 = u16::MAX as u32;
 
 /// The most RGBA a single picture may expand to (§15 D449).
 ///
-/// No other cap is in decoded RGBA bytes of a live image: `image`'s `max_alloc`
-/// bounds the decoder's own buffer (`into_rgba8` quadruples grayscale, and its
-/// allocation failure aborts), [`MAX_EDGE`] counts edge pixels, and
+/// No other cap is in decoded RGBA bytes of a live image. `decode` weighs it, and
+/// the decoder's own buffer, from the header before either is allocated
+/// (`into_rgba8` quadruples grayscale, and an allocation failure aborts);
+/// [`MAX_EDGE`] counts edge pixels, and
 /// [`DECODED_BYTES`] weighs only stale entries. It cannot go below a 50 MP camera
 /// file (240 MB of RGBA), so it bounds the unbounded tail, not an 8000×8000.
 pub const MAX_DECODED_BYTES: u64 = DECODED_BYTES as u64;
@@ -933,6 +934,48 @@ mod tests {
 
     fn id(s: &str) -> ImageId {
         ImageId(s.into())
+    }
+
+    /// A PNG whose header claims `w`×`h`, with its CRC put right, over
+    /// `png_2x2`'s four pixels of data.
+    fn png_claiming(w: u32, h: u32) -> Vec<u8> {
+        let mut bytes = png_2x2();
+        bytes[16..20].copy_from_slice(&w.to_be_bytes());
+        bytes[20..24].copy_from_slice(&h.to_be_bytes());
+        // CRC-32 over the chunk type and data, bytes 12..29.
+        let mut crc = 0xFFFF_FFFFu32;
+        for &b in &bytes[12..29] {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        bytes[29..33].copy_from_slice(&(!crc).to_be_bytes());
+        bytes
+    }
+
+    /// A header claiming more pixels than the cap is refused from the header,
+    /// before the decoder's buffer is allocated.
+    /// flip: `read` not calling `weigh` → fails at the error kind, as the 324 MB
+    /// buffer is allocated and the short data then reads as `Corrupt`.
+    #[test]
+    fn a_header_too_large_is_refused_before_the_decode() {
+        assert!(
+            decode(&png_claiming(2, 2), ImageFormat::Png).is_ok(),
+            "fixture: the CRC is right"
+        );
+        assert!(matches!(
+            decode(&png_claiming(9000, 9000), ImageFormat::Png),
+            Err(DecodeError::TooMuchPixelData {
+                width: 9000,
+                height: 9000,
+                ..
+            })
+        ));
     }
 
     /// A uniform grayscale PNG, `w` × `h`: it compresses to almost nothing and
@@ -2377,6 +2420,26 @@ mod tests {
         assert_eq!(m.frame_count(), count, "every frame the headers count");
         assert!((m.length() - length).abs() < 1e-9, "over the same length");
         assert_eq!(&m.frame(2).unwrap().data.data()[..4], &GREEN);
+    }
+
+    /// A GIF frame larger than the logical screen does not play, so its
+    /// descriptor's size is never allocated.
+    /// flip: `gif_headers` skipping its area check → fails at "a frame past
+    /// the screen".
+    #[test]
+    fn a_gif_frame_larger_than_its_screen_does_not_play() {
+        let mut bytes = gif(&[(RED, 100), (GREEN, 100)]);
+        let second = (0..bytes.len() - 2)
+            .filter(|&p| bytes[p] == 0x21 && bytes[p + 1] == 0xF9)
+            .map(|p| p + 8)
+            .nth(1)
+            .expect("two frames");
+        assert_eq!(bytes[second], 0x2C, "fixture: an image descriptor");
+        assert!(gif_timing(&bytes).is_some(), "control: it plays");
+        bytes[second + 5..second + 7].copy_from_slice(&8000u16.to_le_bytes());
+        bytes[second + 7..second + 9].copy_from_slice(&8000u16.to_le_bytes());
+        assert_eq!(gif_timing(&bytes), None, "a frame past the screen");
+        assert!(decode_frames(&bytes, ImageFormat::Gif).is_none());
     }
 
     /// Every drawing reader agrees whether a GIF plays: a GIF whose last frame

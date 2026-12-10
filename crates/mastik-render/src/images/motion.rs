@@ -218,7 +218,10 @@ impl ImageStore {
 /// A GIF's frame count, length in seconds and size, read from its frame
 /// headers without decoding pixels: frames counted up to the first that does
 /// not read whole, a delay of 10 ms or less read as [`GIF_FLOOR_DELAY`].
-/// `None` for bytes that are no GIF.
+/// `None` for bytes that are no GIF. The size is `(0, 0)` when a frame is larger
+/// in area than the logical screen: the decoder allocates each frame at its own
+/// descriptor's size, so a 16×16 GIF with an 8000×8000 frame would otherwise
+/// pass every screen-sized bound.
 fn gif_headers(bytes: &[u8]) -> Option<(u64, f64, (u32, u32))> {
     if !bytes.starts_with(b"GIF8") {
         return None;
@@ -226,9 +229,13 @@ fn gif_headers(bytes: &[u8]) -> Option<(u64, f64, (u32, u32))> {
     let mut options = gif::DecodeOptions::new();
     options.skip_frame_decoding(true);
     let mut decoder = options.read_info(std::io::Cursor::new(bytes)).ok()?;
-    let size = (u32::from(decoder.width()), u32::from(decoder.height()));
+    let mut size = (u32::from(decoder.width()), u32::from(decoder.height()));
     let (mut frames, mut length) = (0u64, 0.0);
     while let Ok(Some(frame)) = decoder.read_next_frame() {
+        let area = u64::from(frame.width) * u64::from(frame.height);
+        if area > u64::from(size.0) * u64::from(size.1) {
+            size = (0, 0);
+        }
         frames += 1;
         length += match frame.delay {
             0 | 1 => GIF_FLOOR_DELAY,
