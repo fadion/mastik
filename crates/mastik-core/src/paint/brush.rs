@@ -213,8 +213,8 @@ fn is_one(a: &f32) -> bool {
     *a == 1.0
 }
 
-/// Clamp a gradient's stop offsets up to the running maximum, in place
-/// (§15 D455).
+/// Clamp a gradient's stop offsets up to the running maximum and down to 1, in
+/// place.
 ///
 /// **This is SVG's rule**: each offset must be at least the previous, and a
 /// smaller one is corrected up. It is **not a sort**: `[0, 0.8, 0.2, 1]` clamps to
@@ -241,12 +241,13 @@ pub fn make_stops_monotonic(stops: &mut [peniko::ColorStop]) {
 /// Shared with the app's gradient chips (`ui::paint_ramp`), which would otherwise
 /// hold a second copy of the rule and paint a descending ramp mirrored.
 ///
-/// `hi` is the running maximum and is updated; the return is the offset to use.
-/// `NaN` takes the running maximum (`f32::max` answers the non-NaN operand) so the
-/// ramp stays readable; it should never arrive (`Brush::is_finite`, §15
-/// D451) and both callers are drawing.
+/// `hi` is the running maximum and is updated; the return is the offset to use,
+/// held to `1` at most: past it vello's GPU ramp mixes on, its CPU ramp refuses
+/// the gradient and SVG clamps, three pictures. `NaN` takes the running maximum
+/// (`f32::max` answers the non-NaN operand) so the ramp stays readable; it should
+/// never arrive (`Brush::is_finite`) and both callers are drawing.
 pub fn monotonic_offset(hi: &mut f32, offset: f32) -> f32 {
-    *hi = hi.max(offset);
+    *hi = hi.max(offset).min(1.0);
     *hi
 }
 

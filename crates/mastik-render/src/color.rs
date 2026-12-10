@@ -108,10 +108,12 @@ pub fn brush_to_backend(
         // squash for an imported ellipse (§15 D412). Stop offsets are made
         // monotonic here (§15 D455) because neither backend normalises and a
         // descending ramp disappears into its first stop's colour. A ramp mixed in
-        // Oklab is restated as sRGB stops, since vello's GPU ramp only mixes in sRGB.
+        // Oklab is restated as sRGB stops, since vello's GPU ramp only mixes in sRGB,
+        // and inset ends are held, since it reads no first offset.
         mastik_core::Brush::Gradient(g) => {
             let mut ramp = g.gradient.clone();
             mastik_core::image::mix_in_srgb(&mut ramp);
+            hold_the_ends(&mut ramp.stops);
             // The ramp's opacity is multiplied into the stops here (§15 D767), since
             // `peniko::Gradient` has no alpha field; stored as a multiplier, it
             // stays reversible.
@@ -145,6 +147,31 @@ pub fn brush_to_backend(
             },
         )),
         mastik_core::Brush::Pattern(_) => None,
+    }
+}
+
+/// `stops` with a copy of the first at 0 and of the last at 1 when the ramp's
+/// ends are inset. vello's GPU ramp starts its first segment at 0 whatever the
+/// first offset, where its CPU ramp and SVG hold the end colours out to the ends.
+fn hold_the_ends(stops: &mut peniko::ColorStops) {
+    if let Some(&first) = stops.first()
+        && first.offset > 0.0
+    {
+        stops.insert(
+            0,
+            peniko::ColorStop {
+                offset: 0.0,
+                ..first
+            },
+        );
+    }
+    if let Some(&last) = stops.last()
+        && last.offset < 1.0
+    {
+        stops.push(peniko::ColorStop {
+            offset: 1.0,
+            ..last
+        });
     }
 }
 
@@ -264,6 +291,41 @@ mod tests {
         };
         assert_eq!(out.interpolation_cs, ColorSpaceTag::Srgb);
         assert!(out.stops.len() > 2, "the ramp was restated, not relabelled");
+    }
+
+    /// A ramp whose first stop is inset reaches the backends red at 0 and at the
+    /// stop, as the CPU ramp and SVG draw it, and one past 1 ends at 1.
+    ///
+    /// flip: `brush_to_backend` without `hold_the_ends` → fails at "held at 0";
+    /// `monotonic_offset` without its `min(1.0)` → fails at "ends at 1".
+    #[test]
+    fn an_inset_ramp_holds_its_end_colours() {
+        use peniko::color::{AlphaColor, Srgb};
+        let (red, blue) = (
+            AlphaColor::<Srgb>::new([1.0, 0.0, 0.0, 1.0]),
+            AlphaColor::<Srgb>::new([0.0, 0.0, 1.0, 1.0]),
+        );
+        let ramp = |stops: [(f32, AlphaColor<Srgb>); 2]| {
+            let g = peniko::Gradient::new_linear((0.0, 0.0), (1.0, 0.0)).with_stops(stops);
+            let brush = mastik_core::Brush::Gradient(g.into());
+            let Some((Brush::Gradient(out), _)) = brush_to_backend(
+                &brush,
+                &crate::images::ImageStore::default(),
+                Resolution::Source,
+                kurbo::Affine::IDENTITY,
+            ) else {
+                panic!("a gradient resolves to a gradient");
+            };
+            out.stops
+                .iter()
+                .map(|s| (s.offset, s.color.to_alpha_color::<Srgb>()))
+                .collect::<Vec<_>>()
+        };
+        let inset = ramp([(0.3, red), (1.0, blue)]);
+        assert_eq!(inset[0], (0.0, red), "held at 0: {inset:?}");
+        assert_eq!(inset[1], (0.3, red), "red to the stop: {inset:?}");
+        let past = ramp([(0.0, red), (1.5, blue)]);
+        assert_eq!(past.last(), Some(&(1.0, blue)), "ends at 1: {past:?}");
     }
 
     /// The image arm of the brush conversion resolves through the store and a
