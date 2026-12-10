@@ -12,6 +12,15 @@ pub(super) fn loosened<'v>(p: &Param, v: &'v Value) -> std::borrow::Cow<'v, Valu
         ParamKind::Model("DtcgFile") => std::borrow::Cow::Borrowed(v),
         ParamKind::Model(model) => {
             let mut v = v.clone();
+            // Some clients send a parameter with no schema type as JSON text.
+            // Parsed first, so a tree's `like`s sent as text are found below.
+            if let Value::String(s) = &v
+                && model != "PropValue"
+                && let Ok(parsed) = serde_json::from_str::<Value>(s.trim())
+                && (parsed.is_object() || parsed.is_array() || parsed.is_string())
+            {
+                v = parsed;
+            }
             if model == "Tree" {
                 fn unlike(v: &mut Value) {
                     if let Value::Object(map) = v {
@@ -22,14 +31,6 @@ pub(super) fn loosened<'v>(p: &Param, v: &'v Value) -> std::borrow::Cow<'v, Valu
                     }
                 }
                 unlike(&mut v);
-            }
-            // Some clients send a parameter with no schema type as JSON text.
-            if let Value::String(s) = &v
-                && model != "PropValue"
-                && let Ok(parsed) = serde_json::from_str::<Value>(s.trim())
-                && (parsed.is_object() || parsed.is_array() || parsed.is_string())
-            {
-                v = parsed;
             }
             if as_written(model) {
                 return std::borrow::Cow::Owned(v);

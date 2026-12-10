@@ -359,6 +359,34 @@ fn a_model_parameter_sent_as_json_text_is_read() {
         &json!({ "parent": page.to_wire(), "kind": kind }),
     );
     assert!(done.is_ok(), "{done:?}");
+
+    // A tree sent as text keeps its `like`s for the verb, not the check.
+    // flip: `loosened` stripping `like`s before parsing the text → refused.
+    let mut doc = doc;
+    let sample = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": { "Rect": { "size": { "width": 10, "height": 10 } } } }),
+    )
+    .created[0];
+    run(
+        &mut doc,
+        &mut ids,
+        "set_fills",
+        json!({ "nodes": [sample.to_wire()], "fills": ["#12352a"] }),
+    );
+    let tree = format!(
+        r#"{{"kind": {{"Rect": {{"size": {{"width": 10, "height": 10}}}}}}, "like": "{}"}}"#,
+        sample.to_wire()
+    );
+    let done = answer(
+        &doc,
+        &mut ids,
+        "insert_subtree",
+        &json!({ "parent": page.to_wire(), "tree": tree }),
+    );
+    assert!(done.is_ok(), "a tree as text with a like: {done:?}");
 }
 
 /// A stroke as a bare colour or with `color`, a fill with `color` and `opacity`,
