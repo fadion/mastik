@@ -650,6 +650,7 @@ pub fn convert_container(
     if pivot.is_some() {
         ops.push(Operation::SetPivot { id: new, pivot });
     }
+    ops.extend(users_retargeted(doc, id, new));
     ops.push(Operation::DeleteNode { id });
     Ok((Transaction(ops), new))
 }
@@ -1917,6 +1918,19 @@ pub(crate) fn replace_with_path(
             brush: node.brush(),
         });
     }
+    ops.extend(users_retargeted(doc, id, new));
+    // Not carried: *Lock* (it would refuse the tidying that follows) and the
+    // proportion lock (a path has no authored box).
+    ops.push(Operation::DeleteNode { id });
+    ops.push(Operation::Reorder { id: new, index: at });
+    Ok((Transaction(ops), new))
+}
+
+/// Every layer that names `id` as its live brush or as a pattern's source, made
+/// to name `new`: what a builder replacing `id` by a fresh layer writes, so the
+/// users keep following it rather than drawing nothing once `id` is deleted.
+fn users_retargeted(doc: &Document, id: NodeId, new: NodeId) -> Vec<Operation> {
+    let mut ops = Vec::new();
     for user in doc.nodes_iter() {
         if let Some(link) = user.brush().filter(|l| l.of == id)
             && user.id() != id
@@ -1927,7 +1941,6 @@ pub(crate) fn replace_with_path(
             });
         }
     }
-    // And every pattern tiling it, so the fill keeps its source.
     let tiles_it = |b: &crate::BrushSource| matches!(b.literal(), Some(crate::Brush::Pattern(p)) if p.source == id);
     let mut to_new = |s: NodeId| if s == id { new } else { s };
     for user in doc.nodes_iter().filter(|u| u.id() != id) {
@@ -1953,11 +1966,7 @@ pub(crate) fn replace_with_path(
             });
         }
     }
-    // Not carried: *Lock* (it would refuse the tidying that follows) and the
-    // proportion lock (a path has no authored box).
-    ops.push(Operation::DeleteNode { id });
-    ops.push(Operation::Reorder { id: new, index: at });
-    Ok((Transaction(ops), new))
+    ops
 }
 
 /// Several layers, replaced by the union of their outlines.
