@@ -1065,7 +1065,7 @@ impl Writer<'_> {
             b => blend_code(b),
         };
         st["contextSettings"] = json!({
-            "_class": "graphicsContextSettings", "blendMode": blend, "opacity": node.opacity(),
+            "_class": "graphicsContextSettings", "blendMode": blend, "opacity": self.doc.drawn_opacity_of(node),
         });
         let effects = self.doc.resolved_effects(id, node.effects());
         let (mut shadows, mut inner) = (Vec::new(), Vec::new());

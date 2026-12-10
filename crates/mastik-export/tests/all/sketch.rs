@@ -860,3 +860,23 @@ fn a_texture_is_left_out_and_reported() {
         out.approximated
     );
 }
+
+/// A layer whose opacity is bound goes out at the opacity it draws, not at the
+/// binding's literal 0, and reads back so.
+/// flip: `effects_style` reading `Node::opacity` → fails at the written opacity.
+#[test]
+fn a_bound_opacity_goes_out_as_drawn() {
+    let f = rich::opacity_bound("Glow", 60.0);
+    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let (_, glow) = layers(&unzip(&out.bytes))
+        .into_iter()
+        .find(|(_, l)| s(l, "name") == "Glow")
+        .expect("the glow");
+    let opacity = glow["style"]["contextSettings"]["opacity"].as_f64().unwrap();
+    assert!((opacity - 0.6).abs() < 1e-6, "the written opacity: {opacity}");
+    let mut ids = IdSource::new(0x9E);
+    let back = mastik_core::sketch_in::read(&mut Zip::of(out.bytes), &mut ids, &mut Pictures)
+        .expect("read back");
+    let drawn = back.doc.drawn_opacity(named(&back.doc, "Glow"));
+    assert!((drawn - 0.6).abs() < 1e-6, "read back: {drawn}");
+}

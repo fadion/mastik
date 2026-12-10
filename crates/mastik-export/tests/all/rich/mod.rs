@@ -888,6 +888,32 @@ pub fn named(doc: &Document, name: &str) -> NodeId {
     found[0]
 }
 
+/// The fixture with layer `name`'s opacity bound to a new number variable
+/// holding `percent`, its literal left at the 0 a binding writes.
+pub fn opacity_bound(name: &str, percent: f64) -> Fixture {
+    let mut f = fixture();
+    let id = named(&f.doc, name);
+    let mode = f.doc.variables().default_mode().expect("a mode");
+    let var = IdSource::new(0xB0B).mint_var();
+    let mut ops = vec![Operation::AddVariable {
+        var: Variable {
+            id: var,
+            name: "Muted".into(),
+            kind: VarKind::Number,
+            cells: [(mode, Cell::Number(percent))].into(),
+            scope: None,
+            origin: None,
+            forked: None,
+            description: String::new(),
+        },
+    }];
+    ops.extend(mastik_core::build::bind_opacity_ops(&f.doc, id, var));
+    f.doc.apply(&Transaction(ops)).unwrap();
+    assert_eq!(f.doc.get(id).unwrap().opacity(), 0.0, "the literal is 0");
+    f.res = Resolved::rebuild(&f.doc);
+    f
+}
+
 /// Whether `name`'s box in `back`, read from a file, is where it is in `f`:
 /// each corner of its own box on the page, in order, so a turn of the wrong
 /// sign or a mirror shows where the bounds alone would not.
