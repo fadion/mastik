@@ -793,20 +793,8 @@ impl MastikApp {
             None => None,
         };
         let Some(next) = next else { return };
-        // A Mixed field writes only once its number has moved, or a click in and out
-        // would put the first layer's value on every other.
-        if mixed {
-            let key = resp.id.with("line-height-moved");
-            if resp.changed() {
-                ui.ctx().data_mut(|d| d.insert_temp(key, true));
-            }
-            if !ui.ctx().data(|d| d.get_temp::<bool>(key)).unwrap_or(false) {
-                return;
-            }
-            if !ui::engaged(&resp) {
-                ui.ctx().data_mut(|d| d.insert_temp(key, false));
-            }
-        }
+        // A Mixed field holds the first layer's value: the valve writes it only once
+        // the number has moved, so a click in and out leaves every other alone.
         self.char_valve(&resp, subject, CharAttr::LineHeight(Some(next)));
     }
 

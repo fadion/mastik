@@ -3600,6 +3600,69 @@ mod several_layer_tests {
             "the third lost its spacing"
         );
     }
+
+    /// A click into the Mixed *Size* field over 20, 20 and 32 and `Enter` writes
+    /// nothing and previews nothing: the field holds the first layer's 20, and a
+    /// bare focus would give it to the third.
+    /// flip: `ui::moved_by_hand` counting a focused field as moved → fails at
+    /// "nothing previewed".
+    #[test]
+    fn a_click_through_a_mixed_size_writes_nothing() {
+        let (ctx, mut app, texts) = three();
+        let frame = |app: &mut MastikApp, events: Vec<egui::Event>| {
+            let subject = TypeSubject::several(app, &texts).expect("a subject");
+            let mut rect = egui::Rect::NOTHING;
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(280.0, 600.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.set_width(240.0);
+                    rect = app
+                        .type_size_field(ui, &subject, egui::vec2(120.0, 28.0), None)
+                        .0
+                        .rect;
+                },
+            );
+            rect
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(&mut app, Vec::new());
+        let at = frame(&mut app, Vec::new()).center();
+        frame(
+            &mut app,
+            vec![egui::Event::PointerMoved(at), button(at, true)],
+        );
+        frame(&mut app, vec![button(at, false)]);
+        frame(&mut app, Vec::new());
+        let focused = ctx.memory(|m| m.focused()).is_some();
+        assert!(!app.session.has_gesture_preview(), "nothing previewed");
+        frame(
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }],
+        );
+        frame(&mut app, Vec::new());
+        let sizes: Vec<f64> = texts.iter().map(|id| style(&app, *id).font_size).collect();
+        assert_eq!(sizes, [20.0, 20.0, 32.0], "sizes kept");
+        assert_eq!(app.session.history.undo_depth(), 0, "and no step");
+        assert!(focused, "the fixture: the click reached the field");
+    }
 }
 
 /// The screen the panel tests lay a `Ui` out in, 400×600.
