@@ -1749,6 +1749,54 @@ fn a_fitted_dash_on_two_subpaths_is_two_paths_with_two_patterns() {
     let _ = BezPath::new();
 }
 
+/// A dashed rounded rect lays its pattern from where the canvas's outline starts,
+/// on the top-left arc, not from a `<rect>`'s start on its top edge; a dashed
+/// square one stays a `<rect>`, which starts where the canvas does.
+/// flip: `write_element` leaving a dashed rounded box a `<rect rx>` → fails at
+/// "no rounded rect".
+#[test]
+fn a_dashed_rounded_rect_starts_its_dashes_where_the_canvas_does() {
+    use mastik_core::kurbo::{RoundedRectRadii, Size};
+    use mastik_core::{IdSource, NodeKind, Operation, Resolved, Stroke, Transaction};
+    let svg_with = |radius: f64| {
+        let mut ids = IdSource::new(0xDA55);
+        let root = ids.mint();
+        let mut doc = mastik_core::Document::new(root);
+        let node = ids.mint();
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: node,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(200.0, 120.0),
+                    corner_radii: RoundedRectRadii::from_single_radius(radius),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetStrokes {
+                id: node,
+                strokes: keyed_by_position([Stroke {
+                    width: 2.0,
+                    dashes: vec![12.0, 8.0],
+                    ..Default::default()
+                }]),
+            },
+        ]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        mastik_export::svg::svg(&doc, &res, doc.first_page(), None)
+    };
+    let out = svg_with(16.0);
+    assert!(!out.contains("<rect"), "no rounded rect:\n{out}");
+    assert!(out.contains(r#"d="M0,16"#), "the outline starts on the arc:\n{out}");
+    assert!(out.contains("stroke-dasharray"), "{out}");
+    let out = svg_with(0.0);
+    assert!(out.contains("<rect"), "a square one stays a rect:\n{out}");
+}
+
 /// **An unpainted text node exports black, as the canvas draws it.** It exported
 /// `fill="none"` — present in the file, counted in the viewBox, invisible. The
 /// condition is the one §15 D145 sharpened: no fill *and no stroke*, so outlined type

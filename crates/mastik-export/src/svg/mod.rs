@@ -1862,9 +1862,9 @@ fn outline_shape(kind: &NodeKind) -> (&'static str, String) {
     ("path", format!(r#" d="{d}""#))
 }
 
-/// [`box_shape`], or the outline as a `<path>` where a keyed trim's dash runs
-/// along it: a `<rect>`'s path starts on its top edge, the canvas's outline a
-/// corner's arc earlier.
+/// [`box_shape`], or the outline as a `<path>` where a dash pattern or a keyed
+/// trim's dash runs along it: a `<rect>`'s path starts on its top edge, the
+/// canvas's outline a corner's arc earlier.
 fn trimmed_box_shape(kind: &NodeKind, trimmed: bool) -> (&'static str, String) {
     match trimmed {
         true => outline_shape(kind),
@@ -1903,7 +1903,10 @@ fn write_element(
         }
         false => (fill, stroke),
     };
-    let trimmed = joined.contains(r#"pathLength="1""#);
+    // A keyed trim and a dash pattern are both laid from where the outline
+    // starts, which on a rounded `<rect>` is not where the canvas starts it.
+    let trimmed = joined.contains(r#"pathLength="1""#)
+        || (joined.contains(r#" stroke-dasharray=""#) && box_shape(kind).1.contains(" rx="));
     match kind {
         // An unfilled shape's `derived` is its stroke's cut path
         // (`trimmed_stroke`): a trimmed stroke draws a stretch of the outline,
