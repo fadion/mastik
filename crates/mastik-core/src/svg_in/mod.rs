@@ -767,9 +767,30 @@ fn element_name(el: roxmltree::Node<'_, '_>) -> Option<String> {
 /// positive. Shared by [`declared_size`] and [`view_transform`] so a zero or negative
 /// size cannot produce a singular or flipped transform.
 fn declared_pair(root: roxmltree::Node<'_, '_>) -> Option<Size> {
-    let w = root.attribute("width").and_then(parse_len)?;
-    let h = root.attribute("height").and_then(parse_len)?;
+    let w = root.attribute("width").and_then(parse_abs_len)?;
+    let h = root.attribute("height").and_then(parse_abs_len)?;
     (w > 0.0 && h > 0.0).then(|| Size::new(w, h))
+}
+
+/// A root length in px, CSS's absolute units converted at 96 px to the inch
+/// (Inkscape writes `mm`, matplotlib and dvisvgm `pt`); a relative unit
+/// (`%`, `em`) has no box to resolve against and is refused, as in
+/// [`parse_len`].
+fn parse_abs_len(v: &str) -> Option<f64> {
+    let v = v.trim();
+    const UNITS: [(&str, f64); 5] = [
+        ("in", 96.0),
+        ("cm", 96.0 / 2.54),
+        ("mm", 96.0 / 25.4),
+        ("pt", 4.0 / 3.0),
+        ("pc", 16.0),
+    ];
+    for (unit, px) in UNITS {
+        if let Some(n) = v.strip_suffix(unit) {
+            return parse_len(n).map(|n| n * px);
+        }
+    }
+    parse_len(v)
 }
 
 fn view_box(root: roxmltree::Node<'_, '_>) -> Option<kurbo::Rect> {
@@ -1199,6 +1220,43 @@ mod tests {
                </svg>"#,
         );
         assert!(out.approximated.is_empty(), "{:?}", out.approximated);
+    }
+
+    /// A root sized in an absolute unit lands at its CSS pixel size, as a
+    /// browser draws it: Inkscape's A4 in `mm`, matplotlib's figure in `pt`.
+    /// flip: `declared_pair` reading through `parse_len` → fails at "mm".
+    #[test]
+    fn a_root_in_absolute_units_lands_at_its_pixel_size() {
+        for (w, h, vb, want, why) in [
+            ("210mm", "297mm", "0 0 210 297", (793.7, 1122.5), "mm"),
+            (
+                "460.8pt",
+                "345.6pt",
+                "0 0 460.8 345.6",
+                (614.4, 460.8),
+                "pt",
+            ),
+            ("2in", "1in", "0 0 2 1", (192.0, 96.0), "in"),
+        ] {
+            let (doc, out) = imported(&format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="{vb}">
+                     <rect x="0" y="0" width="{}" height="{}"/>
+                   </svg>"#,
+                vb.split(' ').nth(2).unwrap(),
+                vb.split(' ').nth(3).unwrap(),
+            ));
+            let size = out.size.expect("a size");
+            assert!(
+                (size.width - want.0).abs() < 0.1 && (size.height - want.1).abs() < 0.1,
+                "{why}: {size:?}"
+            );
+            let id = *shapes(&doc, &out).last().unwrap();
+            let b = world_box(&doc, id);
+            assert!(
+                (b.width() - want.0).abs() < 0.1,
+                "{why}: the drawing fills it: {b:?}"
+            );
+        }
     }
 
     /// A non-positive `width`/`height` is no declaration to either reader, so the
