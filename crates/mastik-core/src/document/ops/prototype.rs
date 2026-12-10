@@ -61,7 +61,9 @@ impl Document {
         if let Some(t) = timeline {
             t.check().map_err(OpError::BadMotion)?;
             let main = self.nodes.get(&id).is_some_and(|n| n.component());
-            if matches!(t.drive, crate::motion::Drive::View(_)) && !main {
+            // Not while restoring: an undo puts back the timeline a file or an
+            // import left on a frame, or the step could never be undone.
+            if !self.restoring && matches!(t.drive, crate::motion::Drive::View(_)) && !main {
                 return Err(OpError::BadMotion(crate::motion::MotionError::ViewOnScreen));
             }
         }

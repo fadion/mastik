@@ -162,6 +162,48 @@ fn a_drive_round_trips_and_the_door_checks_it() {
     ));
 }
 
+/// A frame left holding an in-view timeline (a main made a plain frame, as an
+/// import with *Components* off does) can be changed to play over time and the
+/// change undone: the undo puts the view drive back.
+///
+/// flip: `op_set_timeline` refusing in view while restoring → fails at "undone".
+#[test]
+fn an_in_view_timeline_left_on_a_frame_undoes() {
+    use mastik_core::motion::{Drive, ViewRange};
+    let (mut doc, _, screen, _) = screen();
+    let in_view = Timeline {
+        drive: Drive::View(ViewRange::Cover),
+        ..Timeline::default()
+    };
+    doc.apply(&Transaction(vec![
+        Operation::SetComponent {
+            id: screen,
+            component: true,
+        },
+        Operation::SetTimeline {
+            id: screen,
+            timeline: Some(in_view),
+        },
+        Operation::SetComponent {
+            id: screen,
+            component: false,
+        },
+    ]))
+    .expect("fixture: a frame holding an in-view timeline");
+    let mut history = History::default();
+    history
+        .commit(
+            &mut doc,
+            Transaction(vec![Operation::SetTimeline {
+                id: screen,
+                timeline: Some(Timeline::default()),
+            }]),
+        )
+        .expect("over time is taken");
+    assert!(history.undo(&mut doc).is_ok_and(|u| u.is_some()), "undone");
+    assert_eq!(doc.get(screen).unwrap().timeline(), Some(&in_view));
+}
+
 /// A view range's progress follows CSS's block view timeline: a 100 px card in
 /// a 400 px view enters over its own height, crosses over both, and is fully in
 /// view between.
