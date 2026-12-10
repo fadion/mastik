@@ -575,8 +575,11 @@ impl MastikApp {
                     let resp = resp.on_hover_text("How far each other row slides across");
                     if live {
                         let mut next = p.clone();
+                        // Not clamped: a stored offset past a whole row is valid, and
+                        // the field's range already bounds what a scrub or a typed
+                        // number writes.
                         next.layout = PatternLayout::OffsetRows {
-                            offset: (pct / 100.0).clamp(0.0, 1.0),
+                            offset: pct / 100.0,
                         };
                         self.valve_slot(&resp, node, slot, Brush::Pattern(next));
                     }
@@ -741,6 +744,115 @@ mod tests {
             "a member"
         );
         assert_eq!(app.pattern_refusal(page, other), None, "a layer outside");
+    }
+
+    /// A click into the picker's Offset over a stored offset outside 0..1 (125%,
+    /// drawn as a quarter) and `Enter` writes nothing. Two defences: the valve's
+    /// moved latch, and the Offset writing its number unclamped.
+    /// flip: `ui::moved_by_hand` counting a focused field as moved, with the
+    /// Offset clamping to 0..1 → fails at "offset kept"; either alone stays green.
+    #[test]
+    fn a_click_through_an_offset_past_a_whole_row_writes_nothing() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let page = app.session.doc.first_page();
+        let [source, user] = std::array::from_fn(|_| app.session.ids.mint());
+        let mut ops = Vec::new();
+        for (i, id) in [source, user].into_iter().enumerate() {
+            ops.push(Operation::CreateNode {
+                id,
+                parent: page,
+                index: i,
+                kind: NodeKind::Rect {
+                    size: Size::new(20.0, 20.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            });
+            ops.push(Operation::SetFills {
+                id,
+                fills: keyed_by_position([Fill {
+                    brush: mastik_core::peniko::Color::BLACK.into(),
+                    visible: true,
+                }]),
+            });
+        }
+        assert!(app.commit_edit(Transaction(ops)));
+        let solid = app.slot_brush(user, PaintSlot::Fill(0)).expect("a fill");
+        app.write_pattern_source(user, PaintSlot::Fill(0), &solid, source);
+        let offset_of = |app: &MastikApp| match app.slot_brush(user, PaintSlot::Fill(0)) {
+            Some(Brush::Pattern(p)) => match p.layout {
+                PatternLayout::OffsetRows { offset } => offset,
+                other => panic!("offset rows, not {other:?}"),
+            },
+            other => panic!("a pattern, not {other:?}"),
+        };
+        let Some(Brush::Pattern(mut p)) = app.slot_brush(user, PaintSlot::Fill(0)) else {
+            panic!("the pattern landed");
+        };
+        p.layout = PatternLayout::OffsetRows { offset: 1.25 };
+        app.write_slot(user, PaintSlot::Fill(0), Brush::Pattern(p));
+        assert_eq!(offset_of(&app), 1.25, "the fixture's offset");
+        app.session.selection.set_one(user);
+        app.doc_now.picker = Some(super::super::picker::Picker::new(
+            user,
+            PaintSlot::Fill(0),
+            egui::pos2(400.0, 300.0),
+        ));
+        let depth = app.session.history.undo_depth();
+        let frame = |app: &mut MastikApp, events: Vec<egui::Event>| {
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1200.0, 900.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| app.picker_ui(ui.ctx()),
+            )
+        };
+        for _ in 0..2 {
+            frame(&mut app, Vec::new());
+        }
+        let out = frame(&mut app, Vec::new());
+        let mut at = None;
+        for c in &out.shapes {
+            if let egui::Shape::Text(t) = &c.shape
+                && t.galley.text().starts_with("125")
+            {
+                at = Some(t.visual_bounding_rect().center());
+            }
+        }
+        let at = at.expect("the Offset field reads 125");
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(&mut app, vec![egui::Event::PointerMoved(at), button(true)]);
+        frame(&mut app, vec![button(false)]);
+        frame(&mut app, Vec::new());
+        let focused = ctx.memory(|m| m.focused()).is_some();
+        frame(
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }],
+        );
+        frame(&mut app, Vec::new());
+        assert_eq!(offset_of(&app), 1.25, "offset kept");
+        assert_eq!(app.session.history.undo_depth(), depth, "and no step");
+        assert!(focused, "the fixture: the click reached the field");
     }
 }
 
