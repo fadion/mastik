@@ -26,8 +26,10 @@
 //! conflict.
 
 use crate::io::{self, IoError};
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Map, Value};
 use std::collections::HashSet;
+use std::hash::Hash;
 
 /// The keys whose list of strings is an ordered set of ids rather than a list
 /// of values by position.
@@ -207,10 +209,17 @@ fn merge3(
     }
 }
 
-/// Whether `a` and `b` are one-key objects naming different keys, or either
-/// names a different key from `o`'s: an enum switched variant, one value whole.
+/// Whether `a` and `b` are one-key objects naming different variants, or either
+/// names a different variant from `o`'s: an enum switched variant, one value
+/// whole. A variant's tag is PascalCase, as the diff reads it; a lowercase key is
+/// a struct with every other field at its skipped default, merged key by key.
 fn variant_differs(o: Option<&Value>, a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
-    let tag = |m: &Map<String, Value>| (m.len() == 1).then(|| m.keys().next().cloned()).flatten();
+    let tag = |m: &Map<String, Value>| {
+        (m.len() == 1)
+            .then(|| m.keys().next().cloned())
+            .flatten()
+            .filter(|k| k.starts_with(|c: char| c.is_ascii_uppercase()))
+    };
     let (ta, tb) = (tag(a), tag(b));
     let to = o.and_then(Value::as_object).and_then(tag);
     match (ta, tb) {
@@ -261,10 +270,11 @@ fn distinct_strings(list: &[Value]) -> bool {
 }
 
 fn id_of(v: &Value) -> String {
-    v.get("id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string()
+    id_str(v).to_string()
+}
+
+fn id_str(v: &Value) -> &str {
+    v.get("id").and_then(Value::as_str).unwrap_or_default()
 }
 
 /// Lists of records merged by id: the ids in [`merge_order`]'s order, each
@@ -276,19 +286,25 @@ fn merge_records(
     path: &str,
     conflicts: &mut Vec<String>,
 ) -> Vec<Value> {
-    let ids = |l: &[Value]| l.iter().map(id_of).collect::<Vec<_>>();
-    let find =
-        |l: &'_ [Value], id: &str| -> Option<Value> { l.iter().find(|v| id_of(v) == id).cloned() };
+    // Indexed once: a page's layers run to tens of thousands of records.
+    fn ids(l: &[Value]) -> Vec<&str> {
+        l.iter().map(id_str).collect()
+    }
+    fn index(l: &[Value]) -> FxHashMap<&str, &Value> {
+        l.iter().map(|v| (id_str(v), v)).collect()
+    }
     let (oi, ai, bi) = (ids(o), ids(a), ids(b));
+    let (ox, ax, bx) = (index(o), index(a), index(b));
     // Every id any side holds, so a record removed by one side and changed by
     // the other is found: `merge_order` leaves such an id out.
     let (mut order, clash) = merge_order(&oi, &ai, &bi);
     if clash {
         conflicts.push(order_conflict_line(path));
     }
-    for id in ai.iter().chain(&bi) {
-        if !order.contains(id) {
-            order.push(id.clone());
+    let mut placed: FxHashSet<&str> = order.iter().copied().collect();
+    for &id in ai.iter().chain(&bi) {
+        if placed.insert(id) {
+            order.push(id);
         }
     }
     order
@@ -296,9 +312,9 @@ fn merge_records(
         .filter_map(|id| {
             let here = format!("{path}[{id}]");
             merge3(
-                find(o, &id).as_ref(),
-                find(a, &id).as_ref(),
-                find(b, &id).as_ref(),
+                ox.get(id).copied(),
+                ax.get(id).copied(),
+                bx.get(id).copied(),
                 &here,
                 conflicts,
             )
@@ -312,51 +328,77 @@ fn merge_records(
 /// The order comes from the side that reordered, ours when neither or both did;
 /// the other side's removals are taken out of it and its additions put in
 /// (`rebase`).
-pub fn merge_order(o: &[String], a: &[String], b: &[String]) -> (Vec<String>, bool) {
+///
+/// Linear in the lists, through hash sets: a page may hold tens of thousands of
+/// layers.
+pub fn merge_order<T: Eq + Hash + Clone>(o: &[T], a: &[T], b: &[T]) -> (Vec<T>, bool) {
     if a == o {
         return (b.to_vec(), false);
     }
     if b == o || a == b {
         return (a.to_vec(), false);
     }
-    let shared = |l: &[String]| -> Vec<String> {
-        l.iter()
-            .filter(|id| o.contains(id) && a.contains(id) && b.contains(id))
-            .cloned()
-            .collect()
-    };
-    let (so, sa, sb) = (shared(o), shared(a), shared(b));
+    let (os, sa_set, sb_set): (FxHashSet<&T>, FxHashSet<&T>, FxHashSet<&T>) =
+        (o.iter().collect(), a.iter().collect(), b.iter().collect());
+    let in_all = |id: &&T| os.contains(id) && sa_set.contains(id) && sb_set.contains(id);
+    let (so, sa, sb): (Vec<&T>, Vec<&T>, Vec<&T>) = (
+        o.iter().filter(in_all).collect(),
+        a.iter().filter(in_all).collect(),
+        b.iter().filter(in_all).collect(),
+    );
     if sb != so && sa == so {
-        (rebase(o, b, a), false)
+        (rebase(&os, b, a, &sa_set), false)
     } else {
-        (rebase(o, a, b), sb != so && sa != sb)
+        (rebase(&os, a, b, &sb_set), sb != so && sa != sb)
     }
 }
 
 /// `lead`'s order less what `other` removed from `o`, with what `other` added
 /// put after the id it follows in `other` — first when nothing does, last when
-/// only additions follow it.
-fn rebase(o: &[String], lead: &[String], other: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = lead
+/// only additions follow it. `o_set` and `other_set` are `o`'s and `other`'s ids.
+fn rebase<T: Eq + Hash + Clone>(
+    o_set: &FxHashSet<&T>,
+    lead: &[T],
+    other: &[T],
+    other_set: &FxHashSet<&T>,
+) -> Vec<T> {
+    let kept: Vec<&T> = lead
         .iter()
-        .filter(|id| !(o.contains(id) && !other.contains(id)))
-        .cloned()
+        .filter(|id| !(o_set.contains(id) && !other_set.contains(id)))
         .collect();
+    let held: FxHashSet<&T> = kept.iter().copied().collect();
+    // An addition goes after the nearest id before it in `other` that the result
+    // holds, a kept id or an earlier addition: so each run of additions hangs
+    // after one kept id, or first, or last when no id of `o` follows it.
+    let last_of_o = other.iter().rposition(|id| o_set.contains(id));
+    let (mut first, mut last) = (Vec::new(), Vec::new());
+    let mut after: FxHashMap<&T, Vec<&T>> = FxHashMap::default();
+    let mut anchor: Option<&T> = None;
     for (k, id) in other.iter().enumerate() {
-        if o.contains(id) || out.contains(id) {
+        if held.contains(id) {
+            anchor = Some(id);
             continue;
         }
-        let at = if other[k + 1..].iter().all(|next| !o.contains(next)) {
-            out.len()
+        if o_set.contains(id) {
+            continue;
+        }
+        if last_of_o.is_none_or(|l| k > l) {
+            last.push(id);
+        } else if let Some(x) = anchor {
+            after.entry(x).or_default().push(id);
         } else {
-            other[..k]
-                .iter()
-                .rev()
-                .find_map(|prev| out.iter().position(|x| x == prev))
-                .map_or(0, |p| p + 1)
-        };
-        out.insert(at, id.clone());
+            first.push(id);
+        }
     }
+    let mut out: Vec<T> = Vec::with_capacity(kept.len() + first.len() + last.len());
+    out.extend(first.into_iter().cloned());
+    for id in kept {
+        out.push(id.clone());
+        if let Some(run) = after.get(id) {
+            out.extend(run.iter().copied().cloned());
+        }
+    }
+    out.extend(last.into_iter().cloned());
     out
 }
 
