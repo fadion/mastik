@@ -152,6 +152,16 @@ struct AxisInsets {
 }
 
 impl AxisInsets {
+    /// Whether these insets stretch a box along this axis: both set, no auto
+    /// margin between them, and a box that `can_stretch` there. Structural, so a
+    /// stretch that happens to give the stored size still counts.
+    fn stretches(self, can_stretch: bool) -> bool {
+        can_stretch
+            && self.start.is_some()
+            && self.end.is_some()
+            && !(self.auto_start || self.auto_end)
+    }
+
     /// Where the box starts and how long it is along this axis, in a container
     /// `extent` long, for a box `size` long whose position with no insets would
     /// be `implicit`. The whole of CSS's absolute-positioning rule for one axis,
@@ -482,17 +492,23 @@ pub fn place(
         insets
             .vertical()
             .resolve(frame.height, bx.height(), implicit.y, stretchy.1);
-    let stretched = (w != bx.width(), h != bx.height());
+    // Which axes the insets stretch, read from the insets rather than from a
+    // size change: a stretch that lands on the stored size still sets the ratio
+    // aside, as the export's `aspect-ratio` does.
+    let by_insets = (
+        insets.horizontal().stretches(stretchy.0),
+        insets.vertical().stretches(stretchy.1),
+    );
     // The derived side placed again at its new size: an end inset reads it.
     match ratio.filter(|r| r.is_valid()).map(|r| (r, r.side)) {
-        Some((r, RatioSide::Height)) if stretched.0 && !stretched.1 => {
+        Some((r, RatioSide::Height)) if by_insets.0 && !by_insets.1 => {
             h = r.applied(Size::new(w, h)).height;
             y = insets
                 .vertical()
                 .resolve(frame.height, h, implicit.y, false)
                 .0;
         }
-        Some((r, RatioSide::Width)) if stretched.1 && !stretched.0 => {
+        Some((r, RatioSide::Width)) if by_insets.1 && !by_insets.0 => {
             w = r.applied(Size::new(w, h)).width;
             x = insets
                 .horizontal()

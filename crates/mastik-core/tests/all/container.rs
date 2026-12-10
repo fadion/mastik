@@ -906,6 +906,47 @@ fn a_ratio_layer_stretched_on_one_axis_derives_the_other() {
     );
 }
 
+/// A ratio layer pinned on all four sides is drawn by its insets whether or not
+/// the stretched height lands on its stored one, as the export's `top`/`bottom`
+/// draw it. flip: `container::place` deciding the ratio by a size change →
+/// 800 × 450 at frame 800 × 600, failing at "insets win".
+#[test]
+fn a_ratio_layer_stretched_on_both_axes_takes_its_insets() {
+    use mastik_core::container::{AspectRatio, RatioSide};
+    let mut s = Scene::new();
+    let f = s.add(s.root, frame(400.0, 600.0), (0.0, 0.0));
+    let r = s.add(f, rect(400.0, 225.0), (0.0, 0.0));
+    let mut item = *s.doc.get(r).unwrap().item();
+    item.aspect_ratio = Some(AspectRatio {
+        ratio: 16.0 / 9.0,
+        side: RatioSide::Height,
+    });
+    s.commit(vec![Operation::SetLayoutItem { id: r, item }]);
+    let px = |v: f64| Some(LengthPct::Px(v));
+    s.pin(
+        r,
+        Insets {
+            left: px(0.0),
+            right: px(0.0),
+            top: px(0.0),
+            bottom: px(375.0),
+            ..Default::default()
+        },
+    );
+    s.resize(f, 800.0, 600.0);
+    let b = s.bounds(r);
+    assert!(
+        (b.width() - 800.0).abs() < 1e-6 && (b.height() - 225.0).abs() < 1e-6,
+        "insets win: {b:?}"
+    );
+    s.resize(f, 800.0, 601.0);
+    let taller = s.bounds(r);
+    assert!(
+        (taller.height() - 226.0).abs() < 1e-6,
+        "one px more frame is one px more layer: {taller:?}"
+    );
+}
+
 /// A layer moved out past a stretched group's box grows the box without moving
 /// anything already drawn: the pinned group takes new insets.
 /// flip: `keep_stretched` skipping the groups above → fails at "the rect has
