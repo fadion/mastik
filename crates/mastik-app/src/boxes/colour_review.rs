@@ -386,7 +386,11 @@ impl MastikApp {
             }
             Some(Act::Select(ids)) => self.select_colour_users(ids),
             Some(Act::Merge(g)) => {
-                if r.new_var {
+                // A bound target has its variable: the kept *new variable*
+                // choice is masked there, as the footer's button masks it.
+                let (group, target) = r.to_merge(&r.seen.groups[g]);
+                let bound = !r.seen.census[group.members[target]].is_raw();
+                if r.new_var && !bound {
                     r.naming = Some(("color/".into(), true));
                 } else {
                     self.merge_group(g, None);
@@ -1435,6 +1439,42 @@ mod tests {
         }
         assert!(f.app.colour_review.naming.is_none(), "the footer is back");
         assert!(f.app.colour_review.new_var, "the button keeps the choice");
+    }
+
+    /// With *Merge into a new variable…* kept, a group whose target is already
+    /// bound merges into that variable on the button, as the button says.
+    /// flip: `Act::Merge` reading `new_var` without the footer's bound mask →
+    /// fails at "merged into the variable".
+    #[test]
+    fn a_bound_target_merges_whatever_choice_is_kept() {
+        let ctx = crate::theme::test_context();
+        let mut f = fixture(&ctx);
+        f.app.open_colour_review();
+        run(&mut f.app, &ctx);
+        f.app.colour_review_act(&ctx, Some(Act::Choose(true)));
+        f.app
+            .colour_review_act(&ctx, Some(Act::Name("color/accent".into())));
+        f.app.colour_review_act(&ctx, Some(Act::Create(0)));
+        let var = f
+            .app
+            .session
+            .doc
+            .variables()
+            .iter()
+            .find(|v| v.name == "color/accent")
+            .map(|v| v.id)
+            .expect("created");
+        assert!(f.app.colour_review.new_var, "fixture: the choice is kept");
+        let c = add_rects(&mut f.app, &[C])[0];
+        f.app.prefs.colour_review = Threshold::Close;
+        run(&mut f.app, &ctx);
+        let (g, _) = member(&f.app, C);
+        f.app.colour_review_act(&ctx, Some(Act::Merge(g)));
+        assert_eq!(
+            fill(&f.app, c),
+            BrushSource::Bound { var, alpha: 1.0 },
+            "merged into the variable"
+        );
     }
 
     /// The card opens on the selection when there is one, and it and Find take
