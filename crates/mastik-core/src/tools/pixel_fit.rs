@@ -36,6 +36,9 @@ pub struct Fitted {
     pub text: usize,
     pub turned: usize,
     pub locked: usize,
+    /// Layers an auto layout places: the commit door drops a move, so a fit
+    /// would only grow them.
+    pub laid_out: usize,
 }
 
 /// `v` on the nearest whole unit, a tie going down: a whole shape fitted this way
@@ -263,6 +266,10 @@ fn fit_layer(place: &Place, id: NodeId, ops: &mut Vec<Operation>, fitted: &mut F
             return;
         }
         _ => {}
+    }
+    if crate::build::is_flex_item(doc, id) {
+        fitted.laid_out += 1;
+        return;
     }
     let Some(world) = place.world(id) else {
         return;
@@ -701,6 +708,30 @@ mod tests {
         assert_eq!(naming(&tx, locked), 0, "the locked rect is left alone");
         assert!(naming(&tx, free) > 0, "its sibling fits");
         assert_eq!(fitted.locked, 1);
+    }
+
+    /// An item an auto layout places is skipped and counted, not grown: the
+    /// commit door would drop its move and keep only the size.
+    /// flip: `fit_layer` without its flow-item arm → fails at "left to its layout".
+    #[test]
+    fn a_layout_item_is_left_to_its_layout() {
+        let (doc, [g, item]) = doc_of(|root, [g, item]| {
+            vec![
+                group(g, root, Affine::IDENTITY),
+                Operation::SetDisplay {
+                    id: g,
+                    display: Some(crate::container::Display::Flex(crate::container::Flex {
+                        padding: [0.0, 0.0, 0.0, 10.5],
+                        ..Default::default()
+                    })),
+                },
+                rect_at(item, g, 0, Affine::IDENTITY, Size::new(20.4, 20.0)),
+            ]
+        });
+        let res = Resolved::rebuild(&doc);
+        let (tx, fitted) = fit(&doc, &res, &[g]);
+        assert_eq!(naming(&tx, item), 0, "left to its layout");
+        assert_eq!(fitted.laid_out, 1);
     }
 
     /// A slice under a turned frame is neither fitted nor counted as turned.

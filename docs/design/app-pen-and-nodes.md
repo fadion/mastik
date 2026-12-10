@@ -572,7 +572,9 @@ pushing a square's corner, not `GRID_FOUR`, which is the View menu's grid.
   quarter turn, or sheared, `square_to_the_page`), is skipped and counted, since no move of its points
   lines it up with the pixels. A locked layer, one inside a selected group included, is skipped and
   counted (`query::is_effectively_locked`), as *Fill with content* and *Clean up* skip it. A slice,
-  which draws nothing, is left alone uncounted. An auto-layout child gets no special case.
+  which draws nothing, is left alone uncounted. A layer an auto layout places
+  (`build::is_flex_item`) is skipped and counted, *N layers placed by a layout*: the commit door
+  drops its move, so a fit would only grow it, press after press.
 - One undo step, *Pixel-fit*. The status line (the app's `pixel_fit::message`) says what moved and
   what was skipped: *Moved 7 points onto the pixel grid; skipped 1 text layer and 1 rotated layer*,
   *Already on the pixel grid*, *Pixel-fit skipped 2 text layers*, *…skipped 1 text layer, 2 rotated

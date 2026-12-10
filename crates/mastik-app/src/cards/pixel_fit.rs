@@ -19,6 +19,12 @@ pub(crate) fn message(fitted: &Fitted) -> String {
     if fitted.locked > 0 {
         skipped.push(crate::ui::count(fitted.locked, "locked layer"));
     }
+    if fitted.laid_out > 0 {
+        skipped.push(format!(
+            "{} placed by a layout",
+            crate::ui::count(fitted.laid_out, "layer")
+        ));
+    }
     let skipped = match skipped.split_last() {
         Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
         _ => skipped.join(""),
@@ -201,7 +207,7 @@ mod tests {
                 moved,
                 text,
                 turned,
-                locked: 0,
+                ..Fitted::default()
             })
         };
         assert_eq!(say(0, 0, 0), "Already on the pixel grid");
@@ -217,10 +223,12 @@ mod tests {
             text: 1,
             turned: 2,
             locked: 1,
+            laid_out: 3,
         });
         assert_eq!(
             all,
-            "Pixel-fit skipped 1 text layer, 2 rotated layers and 1 locked layer"
+            "Pixel-fit skipped 1 text layer, 2 rotated layers, 1 locked layer and 3 layers \
+             placed by a layout"
         );
     }
 }
