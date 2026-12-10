@@ -89,7 +89,8 @@ impl MastikApp {
     /// Settings' rows ([`ui::labelled_row`], [`ui::whole_row`],
     /// [`ui::choice_row`]) so every control sits in its value column.
     pub(crate) fn library_rows(&self, ui: &mut egui::Ui, d: &mut LibrarySettings) -> LibraryRows {
-        let resolved_now = self.library.root.display().to_string();
+        // The hint is what an empty field means: the default folder.
+        let default_root = self.library_target("").1.display().to_string();
         let stranded = &self.stranded;
         let mut retry = false;
         let mut scrubbing = false;
@@ -122,13 +123,14 @@ impl MastikApp {
                     ui,
                     egui::vec2(w, ui::CONTROL_H),
                     &mut d.base_folder,
-                    &resolved_now,
+                    &default_root,
                 )
                 .on_hover_text("Where the library keeps its documents");
             });
-            // The migrate switch exists only once the path has changed; its caption
-            // changes with it so *off* is stated.
-            if d.base_folder.trim() != resolved_now && !d.base_folder.trim().is_empty() {
+            // The migrate switch exists only once *Save* would change the folder (an
+            // empty field is the default folder); its caption changes with it so
+            // *off* is stated.
+            if self.library_moves_to(&self.library_target(&d.base_folder).1) {
                 ui.add_space(ui::CARD_ROW_GAP);
                 if ui::switch_row(ui, "Move my existing files there", d.migrate).clicked() {
                     d.migrate = !d.migrate;
@@ -355,6 +357,23 @@ impl MastikApp {
         self.prefs.save();
     }
 
+    /// What *Save* makes of the typed *Base folder*: the preference it stores
+    /// (`None` for an empty field, the default) and the folder that resolves to.
+    pub(crate) fn library_target(&self, typed: &str) -> (Option<PathBuf>, PathBuf) {
+        let typed = typed.trim();
+        let requested = (!typed.is_empty()).then(|| PathBuf::from(typed));
+        let root =
+            crate::library::root(requested.as_deref()).unwrap_or_else(|| self.library.root.clone());
+        (requested, root)
+    }
+
+    /// Whether `target` is another folder than the library's: the same folder
+    /// spelled another way (case, a link, a short name) is no move.
+    pub(crate) fn library_moves_to(&self, target: &std::path::Path) -> bool {
+        target != self.library.root
+            && !crate::library::relocate::same_dir(target, &self.library.root)
+    }
+
     /// Write the settings draft into preferences, moving the library if asked.
     pub(crate) fn apply_library_settings(&mut self) {
         let Some(d) = self.library_settings.take() else {
@@ -370,14 +389,7 @@ impl MastikApp {
         self.prefs.dashboard_sort = d.default_sort.id().to_string();
         self.prefs.reopen_last = d.reopen_last;
 
-        let typed = d.base_folder.trim();
-        let requested = if typed.is_empty() {
-            None
-        } else {
-            Some(PathBuf::from(typed))
-        };
-        let new_root =
-            crate::library::root(requested.as_deref()).unwrap_or_else(|| self.library.root.clone());
+        let (requested, new_root) = self.library_target(&d.base_folder);
         // The folder is made first and its failure refuses the change: a path naming an
         // existing file must be adopted neither by the migration nor by `prefs.base_folder`.
         let creatable = new_root == self.library.root || std::fs::create_dir_all(&new_root).is_ok();
@@ -388,7 +400,7 @@ impl MastikApp {
                  The library folder is unchanged.",
                 new_root.display()
             ));
-        } else if new_root != self.library.root {
+        } else if self.library_moves_to(&new_root) {
             let old_root = self.library.root.clone();
             self.prefs.base_folder = requested;
             // `clear` ends the cover renderer, a second worker aimed at the old root, so

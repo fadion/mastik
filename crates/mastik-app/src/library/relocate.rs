@@ -111,7 +111,10 @@ impl Moved {
 /// re-opens the library afterwards; nothing here touches app state.
 pub fn relocate(from: &Path, to: &Path) -> Moved {
     let mut moved = Moved::default();
-    if from == to || !from.exists() {
+    // The same folder spelled another way (case, a link, a short name) is no
+    // move: run on it, every document would be renamed against itself and
+    // `projects.json` deleted as its own source.
+    if from == to || !from.exists() || same_dir(from, to) {
         return moved;
     }
     if std::fs::create_dir_all(to).is_err() {
@@ -321,20 +324,46 @@ fn merge_projects(from: &Path, to: &Path, moved: &mut Moved) {
     let _ = std::fs::remove_file(from.join(PROJECTS_FILE));
 }
 
+/// Whether `a` and `b` are one existing directory, by canonical path.
+pub(crate) fn same_dir(a: &Path, b: &Path) -> bool {
+    matches!(
+        (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+        (Ok(x), Ok(y)) if x == y
+    )
+}
+
 /// Move one file, falling back to copy-and-delete across volumes.
 ///
 /// Returns whether the file is now at `to`. A copy that succeeds and a delete that
 /// fails still counts as moved: the data is safe, and the leftover is a stale
-/// duplicate.
+/// duplicate. The copy is written as every record is (`atomic`): to a temp name,
+/// synced, then renamed, so a crash or a full disk never leaves a torn file
+/// under the real name, and the source goes only once the copy is on disk.
 fn move_file(from: &Path, to: &PathBuf) -> bool {
     if std::fs::rename(from, to).is_ok() {
         return true;
     }
-    if std::fs::copy(from, to).is_err() {
-        return false;
+    copy_durably(from, to).is_ok() && {
+        let _ = std::fs::remove_file(from);
+        true
     }
-    let _ = std::fs::remove_file(from);
-    true
+}
+
+/// `from` copied to `to` through a synced temp file beside it; on any error the
+/// temp is removed and nothing is left under `to`'s name.
+fn copy_durably(from: &Path, to: &Path) -> std::io::Result<()> {
+    let (temp, mut file) = crate::infra::atomic::create_temp_for(to)?;
+    let written = (|| {
+        let mut source = std::fs::File::open(from)?;
+        std::io::copy(&mut source, &mut file)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temp, to)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
 }
 
 #[cfg(test)]
@@ -999,6 +1028,41 @@ mod tests {
         let missing = std::env::temp_dir().join("mastik-reloc-does-not-exist");
         let _ = std::fs::remove_dir_all(&missing);
         assert_eq!(relocate(&missing, &dir), Moved::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The library's own folder spelled another way is no move: nothing is
+    /// renamed and `projects.json` stays.
+    /// flip: `relocate` without its `same_dir` term → fails at the first
+    /// assertion, the document renamed to `landing-1` against itself.
+    #[test]
+    fn the_same_folder_spelled_another_way_is_no_move() {
+        let dir = temp("alias");
+        std::fs::create_dir_all(dir.join("x")).unwrap();
+        let mut doc = blank();
+        let path = store::file_document(&dir, None, "Landing", &mut doc).unwrap();
+        std::fs::write(dir.join(PROJECTS_FILE), b"{\"projects\":[]}").unwrap();
+        let alias = dir.join("x").join("..");
+        assert_ne!(alias, dir, "fixture: a different spelling");
+        assert_eq!(relocate(&dir, &alias), Moved::default());
+        assert!(dir.join(PROJECTS_FILE).exists(), "the project list stays");
+        assert!(path.exists(), "the document keeps its name");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A copy that fails leaves no file under the real name and no temp beside
+    /// it, and the source stays.
+    #[test]
+    fn a_failed_durable_copy_leaves_nothing_behind() {
+        let dir = temp("torn");
+        let to = dir.join("landing.mastik");
+        assert!(copy_durably(&dir.join("missing.mastik"), &to).is_err());
+        assert!(!to.exists(), "nothing under the real name");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "and no temp");
+        let from = dir.join("source.mastik");
+        std::fs::write(&from, b"bytes").unwrap();
+        assert!(move_file(&from, &to), "control: a whole copy moves");
+        assert_eq!(std::fs::read(&to).unwrap(), b"bytes");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
