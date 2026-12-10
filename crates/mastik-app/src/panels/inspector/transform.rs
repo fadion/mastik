@@ -1541,6 +1541,15 @@ impl MastikApp {
         )
         .and_then(|v| v.number())
         .unwrap_or(1.0);
+        let now_y = crate::motion::value_at(
+            &self.session.doc,
+            cx.owner,
+            id,
+            MotionProperty::ScaleY,
+            f64::from(cx.at),
+        )
+        .and_then(|v| v.number())
+        .unwrap_or(now);
         let held = egui::Id::unique(("motion-scale-held", id));
         let was_held = ui.data(|d| d.get_temp::<f64>(held));
         let mut pct = was_held.unwrap_or(now * 100.0);
@@ -1582,7 +1591,7 @@ impl MastikApp {
                 &mut self.session.ids,
                 cx,
                 id,
-                [(pct / 100.0).max(0.01); 2],
+                scaled_axes([now, now_y], pct),
             )
             .unwrap_or_else(|why| {
                 self.session.info(why);
@@ -1603,6 +1612,17 @@ impl MastikApp {
         };
         let tx = edit::rotate_node(doc, res, id, pivot, angle);
         self.commit_edit(tx);
+    }
+}
+
+/// The scale each axis keys when one layer's Motion *Scale*, which reads x, is
+/// set to `pct`: both axes by the same factor, so a track whose axes differ keeps
+/// its proportion. A zero x keys both at the percentage.
+pub(super) fn scaled_axes(now: [f64; 2], pct: f64) -> [f64; 2] {
+    let x = (pct / 100.0).max(0.01);
+    match now[0].abs() > 1e-9 {
+        true => [x, (now[1] * x / now[0]).max(0.01)],
+        false => [x; 2],
     }
 }
 

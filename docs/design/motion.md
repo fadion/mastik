@@ -1099,7 +1099,8 @@ where it did. A nested copy is not moved, since its place follows its source's.
   the stop the picker has selected, else the first.
 - **Transform's *Scale*** (the third of the angle row) is, off the design time and for a layer on
   the scope's timeline, the layer's scale at the playhead, x and y together
-  (`motion_scale_field`). At the design time it scales the selection as outside Motion mode,
+  (`motion_scale_field`): it reads x, and keys both axes by the factor the typed or scrubbed
+  percentage puts on x, so a track whose axes differ keeps its proportion (`scaled_axes`). At the design time it scales the selection as outside Motion mode,
   since there a layer's scale is its size (`inspector.md`, *Transform*). Over several layers off
   the design time it stays a percentage back at 100 once applied, and keys each outermost layer's
   scale at the playhead to its scale there times that percentage, about its own origin, in one

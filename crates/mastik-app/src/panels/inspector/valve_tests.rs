@@ -226,6 +226,22 @@ fn typing_the_shown_radius_over_uneven_corners_sets_all_four() {
     );
 }
 
+/// One layer's Motion *Scale* over a track keyed 100% × 200% keys 150% as
+/// 150% × 300%: each axis by the field's factor.
+/// flip: `scaled_axes` answering the percentage for both axes → fails at "y in
+/// proportion".
+#[test]
+fn a_motion_scale_keeps_a_non_uniform_track_in_proportion() {
+    let [x, y] = super::transform::scaled_axes([1.0, 2.0], 150.0);
+    assert_eq!(x, 1.5, "x as typed");
+    assert_eq!(y, 3.0, "y in proportion");
+    assert_eq!(
+        super::transform::scaled_axes([0.0, 2.0], 150.0),
+        [1.5, 1.5],
+        "a zero x has no factor to keep"
+    );
+}
+
 /// A stroke of `colour` keyed at position 0.
 pub(super) fn stroke_of(
     colour: mastik_core::peniko::Color,
