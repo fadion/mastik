@@ -4778,6 +4778,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// Taking up private mode over a results page leaves it, so the top bar's
+    /// field no longer shows the query the heading hides.
+    /// flip: `follow_private` keeping `dash.search_page` → fails at "the query".
+    #[test]
+    fn private_mode_leaves_the_results_page() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "private-results");
+        app.dash.search_page = Some("Acme layoffs".into());
+        let shows = |runs: &[(egui::Pos2, egui::Vec2, String)]| {
+            runs.iter().any(|(_, _, t)| t.contains("Acme layoffs"))
+        };
+        assert!(
+            shows(&galleys(&mut app, &ctx)),
+            "the fixture: the field holds the query"
+        );
+        app.set_private(true);
+        let runs = galleys(&mut app, &ctx);
+        app.set_private(false);
+        assert!(!shows(&runs), "the query: {runs:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A narrow list drops *Created*, then *Opened*, rather than eliding every
     /// column, and *Name* keeps at least its floor while it can.
     /// flip: `list_columns` dropping *Opened* first → fails at "Created goes first".

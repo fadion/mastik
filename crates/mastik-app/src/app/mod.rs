@@ -4093,7 +4093,8 @@ impl MastikApp {
     }
 
     /// Private mode taken up: the switch set, and turning it on closes whatever is
-    /// showing a real name to edit.
+    /// showing a real name to edit, and the library's results page, whose field
+    /// holds a query that may name one.
     fn follow_private(&mut self, on: bool) {
         crate::private::set(on);
         if on {
@@ -4104,6 +4105,7 @@ impl MastikApp {
             self.cancel_page_rename();
             self.rename_entry = None;
             self.dash.edit_project = None;
+            self.dash.search_page = None;
         }
         self.session.info(if on {
             "Private mode — names are hidden"
