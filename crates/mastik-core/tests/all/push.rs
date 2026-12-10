@@ -747,6 +747,40 @@ fn a_fields_push_carries_that_field_alone() {
     }
 }
 
+/// One field of a style is pushed alone though the copy also overrides a field
+/// the main leaves at its skipped default: the size mark's push leaves the
+/// main's line height auto.
+/// flip: `changed_from` recursing only over objects of the same keys → fails at
+/// "the line height".
+#[test]
+fn a_style_fields_push_leaves_a_skipped_default_alone() {
+    let mut f = fixture();
+    let style = |size, line_height| TextStyle {
+        font_family: "Inter".into(),
+        font_size: size,
+        line_height,
+        ..Default::default()
+    };
+    let tall = Some(mastik_core::Length::Em(1.2));
+    f.edit(vec![Operation::SetTextStyle {
+        id: f.it,
+        style: style(20.0, tall),
+        spans: None,
+    }]);
+    let size_reset = Operation::SetTextStyle {
+        id: f.it,
+        style: style(12.0, tall),
+        spans: None,
+    };
+    let ops = push::fields(&f.doc, &[size_reset], &mut f.ids);
+    f.commit(ops);
+    let NodeKind::Text { style, .. } = f.doc.get(f.t).unwrap().kind() else {
+        unreachable!()
+    };
+    assert_eq!(style.font_size, 20.0, "the size");
+    assert_eq!(style.line_height, None, "the line height");
+}
+
 /// A track of `property` from 0 to `to` over 400 ms.
 fn track(
     ids: &mut IdSource,

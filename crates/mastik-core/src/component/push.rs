@@ -219,48 +219,57 @@ fn field_push(
     ) else {
         return mine.retargeted(target);
     };
-    match serde_json::from_value::<Operation>(changed_from(&r, &m, t)) {
+    let pushed = changed_from(Some(&r), Some(&m), Some(t)).unwrap_or(m);
+    match serde_json::from_value::<Operation>(pushed) {
         Ok(op) => op.retargeted(target),
         Err(_) => mine.retargeted(target),
     }
 }
 
-/// `theirs` with each part where `reset` and `mine` differ taken from `mine`:
-/// objects part by part, a run of numbers (a transform's coefficients) number by
-/// number, anything else — a keyed list, a string — whole.
+/// `theirs` with each part where `reset` and `mine` differ taken from `mine`, a
+/// part absent (a field skipped at its default) being a value too: objects part
+/// by part over every key any of the three holds, a run of plain values (a
+/// transform's coefficients, a binding array's slots) one by one, anything else —
+/// a keyed list, a variant switched — whole.
 fn changed_from(
-    reset: &serde_json::Value,
-    mine: &serde_json::Value,
-    theirs: serde_json::Value,
-) -> serde_json::Value {
+    reset: Option<&serde_json::Value>,
+    mine: Option<&serde_json::Value>,
+    theirs: Option<serde_json::Value>,
+) -> Option<serde_json::Value> {
     use serde_json::Value;
     if reset == mine {
         return theirs;
     }
     match (reset, mine, theirs) {
-        (Value::Object(r), Value::Object(m), Value::Object(mut t))
-            if r.keys().eq(m.keys()) && m.keys().all(|k| t.contains_key(k)) =>
+        (Some(Value::Object(r)), Some(Value::Object(m)), Some(Value::Object(t)))
+            if !crate::json_tree::variant_changed(r, m)
+                && !crate::json_tree::variant_changed(r, &t) =>
         {
-            for (k, mv) in m {
-                let tv = t.remove(k).unwrap_or(Value::Null);
-                t.insert(k.clone(), changed_from(&r[k], mv, tv));
+            let mut out = serde_json::Map::new();
+            for k in crate::json_tree::union_keys(&[r, m, &t]) {
+                if let Some(v) = changed_from(r.get(k), m.get(k), t.get(k).cloned()) {
+                    out.insert(k.clone(), v);
+                }
             }
-            Value::Object(t)
+            Some(Value::Object(out))
         }
-        (Value::Array(r), Value::Array(m), Value::Array(t))
+        (Some(Value::Array(r)), Some(Value::Array(m)), Some(Value::Array(t)))
             if r.len() == m.len()
                 && m.len() == t.len()
-                && m.iter().chain(r).chain(&t).all(Value::is_number) =>
+                && m.iter()
+                    .chain(r)
+                    .chain(&t)
+                    .all(|v| !v.is_object() && !v.is_array()) =>
         {
-            Value::Array(
+            Some(Value::Array(
                 r.iter()
                     .zip(m)
                     .zip(t)
                     .map(|((r, m), t)| if r == m { t } else { m.clone() })
                     .collect(),
-            )
+            ))
         }
-        _ => mine.clone(),
+        _ => mine.cloned(),
     }
 }
 
