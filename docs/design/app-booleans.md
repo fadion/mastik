@@ -557,7 +557,9 @@ path, the brush or the options change. *Bake into paths* instead computes it onc
   kept at the group's bottom, shown under its own name with its strokes and link dropped, while
   it has a visible fill, and deleted otherwise. A brush that draws nothing just drops the link.
   A mask's group takes the mask flag, mode and inversion, and a kept path drops its own, so the
-  layers above stay clipped by what the path drew. In an auto layout the group takes the path's
+  layers above stay clipped by what the path drew. The group wears the path's opacity, blend and
+  effects with their bindings, and a kept path is reset, since the live brush draws its ink inside
+  the path's own layers, under all three, fill and ink together. In an auto layout the group takes the path's
   item properties and insets: a pinned path's group stays out of the flow where it is drawn, so
   its siblings keep their places; an in-flow path's group takes its slot at the ink's box.
 - **Writers that cannot draw it live** take `live_brush::baked_view`, a copy of the document with

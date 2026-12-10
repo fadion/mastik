@@ -181,9 +181,10 @@ pub fn broken(doc: &Document, res: &Resolved, id: NodeId) -> Option<Refusal> {
 }
 
 /// `id`'s live brush baked as *Apply brush* bakes it: the `Brushed · ‹brush›`
-/// group in its place, the path kept at the group's bottom while a fill of its
-/// own shows (its strokes and link dropped, as they drew nothing), deleted
-/// otherwise. Answers the edit and the group; a brush that draws nothing
+/// group in its place, wearing the path's opacity, blend and effects, the path
+/// kept at the group's bottom while a fill of its own shows (its strokes and
+/// link dropped, as they drew nothing), deleted otherwise. Answers the edit and
+/// the group; a brush that draws nothing
 /// answers only the link dropped, the strokes drawing again.
 pub fn bake(
     doc: &Document,
@@ -237,6 +238,7 @@ pub fn bake(
             item: *node.item(),
         });
     }
+    ops.extend(carried_layer(node, id, group, filled));
     if filled {
         ops.push(unlink);
         ops.push(Operation::SetStrokes {
@@ -250,6 +252,62 @@ pub fn bake(
         ops.push(Operation::DeleteNode { id });
     }
     Some((ops, Some(group)))
+}
+
+/// `node`'s opacity, blend and effects, with their bindings, moved onto `group`:
+/// the live brush draws its ink inside the layer's own layers, so they apply
+/// over fill and ink together. A `kept` path is reset, or they would apply twice
+/// to its fill.
+fn carried_layer(node: &crate::Node, id: NodeId, group: NodeId, kept: bool) -> Vec<Operation> {
+    use crate::BlendMode;
+    let mut ops = Vec::new();
+    let (opacity, var) = (node.opacity(), node.opacity_var());
+    if opacity != 1.0 || var.is_some() {
+        ops.push(Operation::SetOpacity { id: group, opacity });
+        if kept {
+            ops.push(Operation::SetOpacity { id, opacity: 1.0 });
+        }
+    }
+    if var.is_some() {
+        ops.push(Operation::SetOpacityVar { id: group, var });
+        if kept {
+            ops.push(Operation::SetOpacityVar { id, var: None });
+        }
+    }
+    if !matches!(node.blend(), BlendMode::Normal | BlendMode::PassThrough) {
+        ops.push(Operation::SetBlend {
+            id: group,
+            blend: node.blend(),
+        });
+        if kept {
+            ops.push(Operation::SetBlend {
+                id,
+                blend: BlendMode::Normal,
+            });
+        }
+    }
+    if !node.effects().is_empty() {
+        ops.push(Operation::SetEffects {
+            id: group,
+            effects: node.effects().to_vec(),
+        });
+        if kept {
+            ops.push(Operation::SetEffects {
+                id,
+                effects: Vec::new(),
+            });
+        }
+    }
+    if let Some(style) = node.styles().effects {
+        ops.push(Operation::SetEffectsStyle {
+            id: group,
+            style: Some(style),
+        });
+        if kept {
+            ops.push(Operation::SetEffectsStyle { id, style: None });
+        }
+    }
+    ops
 }
 
 /// The bakes `tx` owes: every layer whose brush it deletes, unless the layer
