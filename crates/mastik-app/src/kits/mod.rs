@@ -208,7 +208,7 @@ impl MastikApp {
             _ => return,
         }
         self.session.doc.set_meta(meta);
-        self.session.mark_unsaved();
+        self.session.touched();
         if !self.save_file(false) {
             return;
         }
@@ -439,7 +439,7 @@ pub(crate) fn mark_kit(s: &mut crate::session::EditorSession) -> Result<(), &'st
     }
     meta.kit.get_or_insert_with(KitMark::default).sharing = true;
     s.doc.set_meta(meta);
-    s.mark_unsaved();
+    s.touched();
     Ok(())
 }
 
@@ -453,7 +453,7 @@ pub(crate) fn unmark_kit(s: &mut crate::session::EditorSession) -> Result<(), &'
     };
     kit.sharing = false;
     s.doc.set_meta(meta);
-    s.mark_unsaved();
+    s.touched();
     Ok(())
 }
 
