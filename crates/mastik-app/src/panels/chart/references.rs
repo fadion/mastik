@@ -92,6 +92,34 @@ pub(super) fn reference_places(
     (options, lit)
 }
 
+/// The series a statistic's *Of* dropdown offers, every series shown first,
+/// with `of` lit: a series the chart does not draw (hidden, or no longer mapped)
+/// is listed last, as [`reference_places`] lists a place, so the face says
+/// what the reference reads.
+pub(super) fn stat_of_options(
+    chart: &Chart,
+    of: Option<chart::ColumnId>,
+) -> (Vec<(Option<chart::ColumnId>, String)>, usize) {
+    let mut series: Vec<(Option<chart::ColumnId>, String)> =
+        vec![(None, "Every series shown".into())];
+    for c in chart.shown_series() {
+        if let Some(col) = chart.table.column(c) {
+            series.push((Some(c), col.name.clone()));
+        }
+    }
+    let lit = series
+        .iter()
+        .position(|(c, _)| *c == of)
+        .unwrap_or_else(|| {
+            let name = of
+                .and_then(|c| chart.table.column(c))
+                .map_or("A series", |c| c.name.as_str());
+            series.push((of, format!("{name} (not drawn)")));
+            series.len() - 1
+        });
+    (series, lit)
+}
+
 /// The smallest reference id from 1 that `chart` holds none under: ids come
 /// from a file or the MCP as any `u32`, so one past the greatest can overflow.
 pub(super) fn fresh_reference_id(chart: &Chart) -> u32 {
@@ -610,15 +638,8 @@ impl MastikApp {
                 );
             }
             At::Stat { stat, of } if !to => {
-                let mut series: Vec<(Option<chart::ColumnId>, String)> =
-                    vec![(None, "Every series shown".into())];
-                for c in &chart.mapping.series {
-                    if let Some(col) = chart.table.column(*c) {
-                        series.push((Some(*c), col.name.clone()));
-                    }
-                }
+                let (series, lit) = stat_of_options(chart, of);
                 let names: Vec<&str> = series.iter().map(|(_, n)| n.as_str()).collect();
-                let lit = series.iter().position(|(c, _)| *c == of).unwrap_or(0);
                 let cols: Vec<Option<chart::ColumnId>> = series.iter().map(|(c, _)| *c).collect();
                 self.chart_menu(
                     ui,

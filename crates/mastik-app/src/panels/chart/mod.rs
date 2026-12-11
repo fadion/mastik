@@ -2921,6 +2921,36 @@ mod tests {
         assert_eq!(options[lit].1, "Value", "a scatter's X takes it");
     }
 
+    /// A statistic's *Of* lists the series drawn, and lights a hidden or
+    /// unmapped series as not drawn rather than reading *Every series shown*.
+    /// flip: `stat_of_options` lighting row 0 for a series it lacks → fails at
+    /// *"hidden"*.
+    #[test]
+    fn a_statistic_of_a_series_not_drawn_reads_so() {
+        use super::references::stat_of_options;
+        let mut c = Chart::sample(ChartKind::Column);
+        let b = c.mapping.series[1];
+        let name = c.table.column(b).unwrap().name.clone();
+        let (options, lit) = stat_of_options(&c, Some(b));
+        assert_eq!(options[lit].1, name, "drawn");
+        c.series.retain(|s| s.column != b);
+        c.series.push(chart::SeriesStyle {
+            column: b,
+            fill: None,
+            visible: false,
+            dash: Default::default(),
+            point: None,
+        });
+        let (options, lit) = stat_of_options(&c, Some(b));
+        assert_eq!(options[lit].1, format!("{name} (not drawn)"), "hidden");
+        assert!(!options[..lit].iter().any(|(o, _)| *o == Some(b)));
+        c.series.iter_mut().for_each(|s| s.visible = true);
+        c.mapping.series.retain(|s| *s != b);
+        let (options, lit) = stat_of_options(&c, Some(b));
+        assert_eq!(options[lit].1, format!("{name} (not drawn)"), "unmapped");
+        assert_eq!(stat_of_options(&c, None).1, 0, "every series shown");
+    }
+
     /// *Totals at* lists a repeated category once, and a total the data no
     /// longer names, so it can be turned off.
     /// flip: `totals_listed` without the stale totals → fails at "Q4 listed".
