@@ -605,6 +605,42 @@ fn detaching_corners_keeps_what_they_draw() {
     }
 }
 
+/// Detaching one corner, the inspector's per-corner chip, writes that corner's
+/// drawn radius and leaves its bound neighbour bound.
+/// flip: `detach_corner_ops` writing slot 1 into `bottom_right` → fails at the
+/// top-right radius.
+#[test]
+fn detaching_one_corner_keeps_what_that_corner_draws() {
+    let mut f = fixture();
+    let ops = mastik_core::build::bind_corners_ops(
+        &f.doc,
+        f.rect,
+        [None, Some(f.radius), Some(f.radius), None],
+    );
+    f.doc.apply(&Transaction(ops)).unwrap();
+    let before = match f.doc.get(f.rect).unwrap().kind() {
+        NodeKind::Rect { corner_radii, .. } => *corner_radii,
+        _ => unreachable!(),
+    };
+    let tx = mastik_core::build::bind_field_ops(
+        &f.doc,
+        &[f.rect],
+        mastik_core::build::BoundField::Corner(1),
+        None,
+    );
+    f.doc.apply(&tx).unwrap();
+    let node = f.doc.get(f.rect).unwrap();
+    assert_eq!(node.corner_vars(), [None, None, Some(f.radius), None]);
+    let NodeKind::Rect { corner_radii, .. } = node.kind() else {
+        unreachable!()
+    };
+    assert_eq!(corner_radii.top_right, 4.0, "the detached corner's number");
+    assert_eq!(
+        corner_radii.bottom_right, before.bottom_right,
+        "the bound neighbour untouched"
+    );
+}
+
 /// **A save holds the table, the bindings and the frame's mode, and reads back
 /// equal**; saving twice gives the same bytes (invariant 9).
 #[test]

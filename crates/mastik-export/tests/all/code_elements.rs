@@ -87,6 +87,40 @@ fn file(out: &CodeExport, path: &str) -> String {
     String::from_utf8(out.file(path).unwrap().to_vec()).unwrap()
 }
 
+/// A list's stroke, drawn as a box over its children, is no item: three items
+/// write three `li`s.
+/// flip: `Walk::items` making the outline box an item → fails at the count.
+#[test]
+fn a_lists_stroke_is_no_item() {
+    let (mut doc, _, made) = doc_of(
+        &[
+            (0, frame(), "Links"),       // 1
+            (1, text("One"), "One"),     // 2
+            (1, text("Two"), "Two"),     // 3
+            (1, text("Three"), "Three"), // 4
+        ],
+        &[(1, H::List)],
+    );
+    doc.apply(&Transaction(vec![Operation::SetStrokes {
+        id: made[1],
+        strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
+            brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
+            width: 2.0,
+            align: mastik_core::StrokeAlign::Inside,
+            ..Default::default()
+        }]),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let out = Target::Html.export(&doc, &res, &[made[0]]);
+    let html = file(&out, "index.html");
+    assert_eq!(html.matches("<li ").count(), 3, "{html}");
+    assert!(
+        html.contains("aria-hidden=\"true\""),
+        "the outline is hidden: {html}"
+    );
+}
+
 /// A list's plain children are its `li`s and the rest are wrapped in one that
 /// draws no box; a link takes its address; a button its type and phrasing
 /// content; a heading holds its paragraph as a span.

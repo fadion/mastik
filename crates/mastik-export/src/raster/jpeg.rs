@@ -80,4 +80,18 @@ mod tests {
         let high = super::encode_rgba8(&rgba, 64, 64, 95).len();
         assert!(low < high, "quality 20 gave {low} bytes, quality 95 {high}");
     }
+
+    /// A flat block's colour comes back as it went in, each channel in its place.
+    /// flip: `encode_rgba8` taking `px[1..]` → fails at the red channel.
+    #[test]
+    fn the_colours_come_back_in_their_channels() {
+        let rgba: Vec<u8> = [220u8, 30, 40, 255].repeat(16 * 16);
+        let jpg = super::encode_rgba8(&rgba, 16, 16, 95);
+        let back = image::load_from_memory(&jpg).unwrap().to_rgb8();
+        for px in back.pixels() {
+            for (got, want) in px.0.iter().zip([220u8, 30, 40]) {
+                assert!(got.abs_diff(want) <= 8, "{:?}", px.0);
+            }
+        }
+    }
 }

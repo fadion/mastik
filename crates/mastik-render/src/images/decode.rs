@@ -101,8 +101,9 @@ fn read(
 
 /// Refuse a picture of `width`×`height` whose decoder buffer is `buffer` bytes,
 /// before either that buffer or its RGBA8 expansion is allocated (§15 D449).
-/// The buffer may be twice the RGBA cap, for 16-bit RGBA.
-pub(super) fn weigh((width, height): (u32, u32), buffer: u64) -> Result<(), DecodeError> {
+/// The buffer may be twice the RGBA cap, for 16-bit RGBA. A paste asks it of
+/// the clipboard's size before encoding anything.
+pub fn weigh((width, height): (u32, u32), buffer: u64) -> Result<(), DecodeError> {
     if width > MAX_EDGE || height > MAX_EDGE {
         return Err(DecodeError::TooLarge { width, height });
     }

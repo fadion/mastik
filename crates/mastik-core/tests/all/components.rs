@@ -349,6 +349,28 @@ fn an_instance_of_a_main_cannot_land_where_it_would_close_a_cycle() {
         can_hold_instance_of(&f.doc, mid, card),
         "a main it does not use"
     );
+
+    // `can_hold`, asked of an instance of Mid already on the page. Its nested
+    // copy of Card is an instance root of its own, so the refusal comes from
+    // that copy; `can_hold`'s walk of what each main uses does not decide it,
+    // and removing the walk leaves this green.
+    let place = mastik_core::Placement {
+        nodes: f.doc.capture_subtree(mid).unwrap(),
+        parent: f.root,
+        index: None,
+    };
+    let (tx, made) =
+        mastik_core::build::insert_subtrees(&f.doc, &mut f.ids, &[place], Default::default());
+    f.doc.apply(&tx).expect("a loose instance of Mid lands");
+    let loose = made[0];
+    assert!(
+        !mastik_core::component::can_hold(&f.doc, card, loose),
+        "moved a level down"
+    );
+    assert!(
+        mastik_core::component::can_hold(&f.doc, other, loose),
+        "moved into an unrelated main"
+    );
 }
 
 /// `n` mains `M0…M(n-1)` under the root, each `Mk` holding one frame linked to

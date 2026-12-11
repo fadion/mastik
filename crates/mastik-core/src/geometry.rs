@@ -2888,6 +2888,27 @@ mod tests {
         }
     }
 
+    /// A smoothed path turning both ways, an L with one reflex corner, has no
+    /// kink anywhere: each corner's arc sweeps the way its corner turns.
+    /// flip: `smoothed_corner`'s `sign` held at 1.0 → kinks at the reflex corner.
+    #[test]
+    fn a_smoothed_path_turning_both_ways_has_no_kinks() {
+        let mut path = BezPath::new();
+        path.move_to((0.0, 0.0));
+        for p in [
+            (100.0, 0.0),
+            (100.0, 50.0),
+            (50.0, 50.0),
+            (50.0, 100.0),
+            (0.0, 100.0),
+        ] {
+            path.line_to(p);
+        }
+        path.close_path();
+        let out = round_corners_smoothed(&path, &[10.0; 6], 0.6);
+        assert!(kinks(&out).is_empty(), "kinks at {:?}", kinks(&out));
+    }
+
     /// The picking allowance reaches a few units outward from the edge, not far
     /// outside it; three distances are asserted so a canvas-wide allowance fails.
     #[test]

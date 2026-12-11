@@ -83,6 +83,38 @@ fn an_arc_joins_the_drag_s_ends_at_every_sweep() {
     }
 }
 
+/// Under a mirroring parent an arc bulges to the same side of the drag on
+/// screen as under a plain one.
+/// flip: `create_arc` not negating the sweep for a mirrored parent → fails at the side.
+#[test]
+fn an_arc_bulges_the_same_way_under_a_mirrored_parent() {
+    let (a, b) = (Point::new(100.0, 100.0), Point::new(200.0, 100.0));
+    let side = |parent_world: Affine| {
+        let mut ids = crate::IdSource::new(1);
+        let tx = create_arc(
+            ids.mint(),
+            ids.mint(),
+            0,
+            parent_world,
+            a,
+            b,
+            90.0,
+            solid_stroke(Color::BLACK, 2.0),
+        );
+        let (_, world) = made(&tx, parent_world);
+        let mid = world.segments().map(|s| s.eval(0.5)).fold(a, |far, p| {
+            match (p - a).cross(b - a).abs() > (far - a).cross(b - a).abs() {
+                true => p,
+                false => far,
+            }
+        });
+        (mid - a).cross(b - a).signum()
+    };
+    let plain = side(Affine::translate((5.0, 0.0)));
+    assert_ne!(plain, 0.0, "the fixture bulges");
+    assert_eq!(side(Affine::scale_non_uniform(-1.0, 1.0)), plain);
+}
+
 /// The sweep ladder runs one step short of a whole turn either way, through 5°
 /// on each side of the straight line and never onto it.
 #[test]

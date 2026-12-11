@@ -599,14 +599,17 @@ fn a_masters_group_is_pinned_only_when_its_layers_scale_with_it() {
 
 /// A mask's own fill is drawn under what it clips, as Sketch draws it: the mask
 /// paints nothing in Mastik, so an unmasking copy just above it carries the fill.
-/// flip: skip the copy in `children` → fails at the layer count.
+/// The copy's reading counts no report row a second time.
+/// flip: skip the copy in `children` → fails at the layer count; let the copy
+/// count into the report → fails at "one layer".
 #[test]
 fn a_masks_fill_is_drawn_under_what_it_clips() {
     let mut mask = rectangle(
         "K",
         0.0,
         0.0,
-        json!({ "fills": [fill(color(0.8, 0.8, 0.8))] }),
+        json!({ "fills": [fill(color(0.8, 0.8, 0.8))],
+                "blur": { "isEnabled": true, "type": 1, "radius": 4 } }),
     );
     mask["hasClippingMask"] = json!(true);
     mask["name"] = json!("Mask");
@@ -627,6 +630,12 @@ fn a_masks_fill_is_drawn_under_what_it_clips() {
         [masks[0], masks[1], one(&r.doc, "Rect")],
         "under the clipped layer"
     );
+    let blur = r
+        .report
+        .iter()
+        .find(|u| u.what == "Motion and zoom blur")
+        .expect("the blur is reported");
+    assert_eq!(blur.count, "1 layer", "one layer");
 }
 
 /// An alpha mask (`clippingMaskMode` 1) masks by its paint's alpha and gets no

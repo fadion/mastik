@@ -495,12 +495,16 @@ impl Builder<'_> {
                         o.remove("exportOptions");
                         o.remove("flow");
                     }
+                    // The mask's own reading counted its report rows; the copy
+                    // counts into a tally that is dropped, so each row is once.
+                    let counted = std::mem::take(&mut self.session.tally);
                     if self.layer(&ink, parent, at, master) {
                         at += 1;
                         if let Some(size) = master_box {
                             self.pin(str_of(&ink, "do_objectID"), &ink, size);
                         }
                     }
+                    self.session.tally = counted;
                 }
             }
         }

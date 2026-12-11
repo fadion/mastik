@@ -335,7 +335,8 @@ fn a_number_sent_to_a_cell_is_written_in_its_shortest_form() {
 /// Every cell edit of a linked table is refused naming its file; a row past
 /// the end is refused with the row count; a name matching no table, or two,
 /// is refused listing the tables.
-/// flip: `edit_table` without `refuse_linked` → fails at "unlink it first".
+/// flip: `edit_table` without `refuse_linked` → fails at "unlink it first";
+/// `set_table` without it → fails at "set_table".
 #[test]
 fn table_edits_are_refused_in_words() {
     let (mut doc, mut ids, _) = blank();
@@ -406,6 +407,14 @@ fn table_edits_are_refused_in_words() {
         why.contains("People is linked to people.csv: unlink it first"),
         "{why}"
     );
+    // `set_table` writes the whole table, and is refused the same way.
+    let why = refused(
+        &doc,
+        &mut ids,
+        "set_table",
+        json!({ "table": "People", "columns": ["Name"], "rows": [["Zoe"]] }),
+    );
+    assert!(why.contains("unlink it first"), "set_table: {why}");
     run(
         &mut h,
         &mut doc,
@@ -486,8 +495,11 @@ fn a_list_follows_its_table_and_holds_it() {
 /// `set_list` sets the rows mode, a filter reading a variable by name (stored
 /// as its id) and a sort, and moves the list onto another table keeping the
 /// fill on the column of its name, saying how many rows it draws.
+/// It refuses a `first` outside the rows a list draws and an unknown test word,
+/// and takes a test's snake_case word.
 /// flip: `set_list` storing the filter value as written → fails at "stored by id";
-/// `set_list` without its `said` → fails at "what it draws".
+/// `set_list` without its `said` → fails at "what it draws"; `test_op` without
+/// its snake_case comparison → `run` panics at `empty`.
 #[test]
 fn set_list_edits_the_list_card() {
     let (mut doc, mut ids, page) = blank();
@@ -569,6 +581,38 @@ fn set_list_edits_the_list_card() {
         json!({ "node": l.to_wire(), "rows": { "row": 0 } }),
     );
     assert!(why.contains("rows count from 1"), "{why}");
+    // `first` is held to the rows a list draws, and a test's word may be the
+    // snake_case form as well as the card's.
+    let drawn = mastik_core::list::MAX_DRAWN as u64;
+    for first in [0, drawn + 1] {
+        let why = refused(
+            &doc,
+            &mut ids,
+            "set_list",
+            json!({ "node": l.to_wire(), "rows": { "first": first } }),
+        );
+        assert!(why.contains("`first` is 1 to"), "{first}: {why}");
+    }
+    let tests = |op: &str| json!({ "tests": [{ "column": "Role", "op": op, "value": "x" }] });
+    run(
+        &mut h,
+        &mut doc,
+        &mut ids,
+        "set_list",
+        json!({ "node": l.to_wire(), "filter": tests("empty") }),
+    );
+    assert_eq!(
+        doc.get(l).unwrap().list().unwrap().filter.tests[0].op,
+        mastik_core::list::TestOp::Empty,
+        "the snake_case word, which the card writes `is empty`"
+    );
+    let why = refused(
+        &doc,
+        &mut ids,
+        "set_list",
+        json!({ "node": l.to_wire(), "filter": tests("nearly") }),
+    );
+    assert!(why.contains("`nearly` is no test"), "{why}");
 
     // The stagger, alone, and refused past its bound.
     run(
