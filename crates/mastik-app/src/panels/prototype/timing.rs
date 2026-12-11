@@ -207,6 +207,17 @@ impl MastikApp {
             return out;
         }
         let smart = t.kind == TransitionKind::SmartAnimate;
+        // Where the player takes no side, the row stays and says why: a state
+        // change morphs and a scroll goes to its target, whatever the kind, and
+        // an overlay opens at once under smart animate.
+        let sideless = picture.and_then(|p| match p.family {
+            pic::Family::State => Some("A state change morphs: it goes no way"),
+            pic::Family::Scroll => Some("A scroll goes to its target: it takes no side"),
+            pic::Family::Overlay { .. } if smart => {
+                Some("An overlay opens at once under smart animate")
+            }
+            _ => None,
+        });
         // A dissolve goes no way, so it has no direction row.
         if t.kind.is_directional() || smart {
             // A move reads no side as left, and shows it so.
@@ -224,11 +235,12 @@ impl MastikApp {
                 ui::SEGMENT_CELL_H,
                 DIRECTIONS.len(),
                 cur,
-                |i| i != 0 || smart,
-                |i| match (i, smart) {
-                    (0, true) => "New layers fade in, gone ones fade out",
-                    (0, false) => "A move, push or slide needs a side",
-                    (_, true) => "The side new layers enter from",
+                |i| sideless.is_none() && (i != 0 || smart),
+                |i| match (sideless, i, smart) {
+                    (Some(why), ..) => why,
+                    (None, 0, true) => "New layers fade in, gone ones fade out",
+                    (None, 0, false) => "A move, push or slide needs a side",
+                    (None, _, true) => "The side new layers enter from",
                     _ => "The side it moves toward",
                 },
                 |p, i, r, on| ui::segment_label(p, r, DIRECTIONS[i].1, on),
