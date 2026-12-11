@@ -1642,10 +1642,23 @@ impl Walk<'_> {
 
     /// A list's children as its items: one written as a plain box becomes the
     /// `li`; any other (an element of its own, a picture, a use) is wrapped in
-    /// one that draws no box of its own.
+    /// one that draws no box of its own. The export's own drawing aids (an
+    /// outline box, a video) are no items and are hidden from assistive
+    /// technology.
     pub(super) fn items(&mut self, list: &mut Element) {
         for c in &mut list.children {
             let Child::Element(e) = c else { continue };
+            // The outline box is keyed `usize::MAX`, the video `usize::MAX - 1`; a
+            // layer with no name keys a small step, so is still an item.
+            if e.key
+                .as_ref()
+                .is_some_and(|(name, step)| name.is_empty() && *step >= usize::MAX - 1)
+            {
+                if !e.attrs.iter().any(|(k, _)| *k == "aria-hidden") {
+                    e.attrs.push(("aria-hidden", "true".into()));
+                }
+                continue;
+            }
             if e.tag == "div" && e.markup.is_none() && e.instance.is_none() {
                 e.tag = "li";
                 continue;

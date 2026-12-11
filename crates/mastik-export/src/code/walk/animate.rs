@@ -67,8 +67,8 @@ impl Walk<'_> {
             }
             if el.instance.is_none() && scope.screen != Some(node.id()) {
                 self.report.motion(format!(
-                    "{who}: its use sits in an element setting its mode, so its own keys \
-                     are left out"
+                    "{who}: its use sits in an element of its own (for its mode or its \
+                     visibility), so its own keys are left out"
                 ));
             }
             return;

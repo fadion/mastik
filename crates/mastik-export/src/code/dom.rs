@@ -155,14 +155,16 @@ pub(crate) struct Live {
     pub spread: String,
 }
 
-impl Live {
-    fn quote(v: &str, syntax: Syntax) -> String {
-        match syntax {
-            Syntax::Jsx => super::jsx::js_string(v),
-            _ => super::jsx::single_quoted(v),
-        }
+/// `v` as a string in an expression: JSX's double-quoted, Vue's single-quoted,
+/// since the template puts the expression in a double-quoted attribute.
+fn quote(v: &str, syntax: Syntax) -> String {
+    match syntax {
+        Syntax::Jsx => super::jsx::js_string(v),
+        _ => super::jsx::single_quoted(v),
     }
+}
 
+impl Live {
     /// `disabled`, or forced Disabled, as an expression.
     fn disabled_expr(&self, syntax: Syntax) -> String {
         match &self.disabled_value {
@@ -170,7 +172,7 @@ impl Live {
                 "{} || {} === {}",
                 self.disabled,
                 self.prop,
-                Self::quote(v, syntax)
+                quote(v, syntax)
             ),
             None => self.disabled.clone(),
         }
@@ -181,7 +183,7 @@ impl Live {
     fn state_expr(&self, syntax: Syntax) -> String {
         format!(
             "{p} === {} ? undefined : {p}",
-            Self::quote(&self.rest, syntax),
+            quote(&self.rest, syntax),
             p = self.prop
         )
     }
@@ -322,10 +324,7 @@ pub(crate) enum Show {
 
 /// `when` as a condition: JSX's double-quoted strings, Vue's single-quoted ones.
 pub(crate) fn condition(when: &[(String, String)], syntax: Syntax) -> String {
-    let quote = |v: &str| match syntax {
-        Syntax::Jsx => super::jsx::js_string(v),
-        _ => super::jsx::single_quoted(v),
-    };
+    let quote = |v: &str| quote(v, syntax);
     let terms: Vec<String> = when
         .iter()
         .filter_map(|(p, v)| {
@@ -1053,10 +1052,7 @@ pub(crate) fn vue_text(t: &str) -> String {
 fn arg_expr(arg: &Arg, syntax: Syntax) -> String {
     match arg {
         Arg::Bool(b) => b.to_string(),
-        Arg::Text(t) => match syntax {
-            Syntax::Jsx => super::jsx::js_string(t),
-            _ => super::jsx::single_quoted(t),
-        },
+        Arg::Text(t) => quote(t, syntax),
         Arg::Component(c) => c.clone(),
         Arg::Var {
             name,

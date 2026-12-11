@@ -267,6 +267,23 @@ fn kill_left(child: &std::process::Child, profile: &Path) {
     let _ = profile;
 }
 
+/// `path` as a `file:///` URL, with `%`, `#` and `?` encoded: a temp folder under
+/// a user named `dev#2` would otherwise end the path at a fragment.
+fn file_url(path: &Path) -> String {
+    let mut out = String::from("file:///");
+    let text = path.to_string_lossy().replace('\\', "/");
+    for c in text.trim_start_matches('/').chars() {
+        match c {
+            '%' => out.push_str("%25"),
+            '#' => out.push_str("%23"),
+            '?' => out.push_str("%3F"),
+            ' ' => out.push_str("%20"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// `dir/index.html` screenshotted at `width`×`height` CSS px, one device pixel each.
 ///
 /// Headless Chrome's viewport is narrower and shorter than `--window-size` (at least
@@ -274,13 +291,7 @@ fn kill_left(child: &std::process::Child, profile: &Path) {
 /// viewport is painted, so the window is oversized and the shot cropped to the page.
 pub fn screenshot(browser: &Path, dir: &Path, width: u32, height: u32) -> Result<Image, String> {
     let shot = dir.join("shot.png");
-    let url = format!(
-        "file:///{}",
-        dir.join("index.html")
-            .to_string_lossy()
-            .replace('\\', "/")
-            .trim_start_matches('/')
-    );
+    let url = file_url(&dir.join("index.html"));
     let args = [
         "--disable-gpu".to_string(),
         "--hide-scrollbars".to_string(),
@@ -844,6 +855,19 @@ mod tests {
     use mastik_core::kurbo::{Affine, Size};
     use mastik_core::peniko::Color;
     use mastik_core::{Brush, Fill, IdSource, Operation, Transaction, item::keyed_by_position};
+
+    /// A path holding `#`, `%` or `?` stays one path in the URL, not a fragment
+    /// or a query.
+    /// flip: `file_url` leaving `#` as it is → fails at the user folder.
+    #[test]
+    fn a_file_url_encodes_what_would_end_its_path() {
+        let url = file_url(Path::new("C:\\Users\\dev#2\\Temp\\100%a?b\\index.html"));
+        assert_eq!(url, "file:///C:/Users/dev%232/Temp/100%25a%3Fb/index.html");
+        assert_eq!(
+            file_url(Path::new("/tmp/x/index.html")),
+            "file:///tmp/x/index.html"
+        );
+    }
 
     /// Two filled 40×40 rects, "Left" at x 0 and "Right" over it at x 30.
     fn two_rects() -> (Document, Resolved, [NodeId; 2]) {
