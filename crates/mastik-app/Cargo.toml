@@ -73,12 +73,8 @@ ruzstd.workspace = true
 # Spell check's word breaks (`spell::words`).
 unicode-segmentation.workspace = true
 
-# Three uses, the workspace root's comment naming each feature and whose it is:
-# the desktop cursor position a Windows file drag never sends (`GetCursorPos`,
-# `canvas::os_cursor_desktop_px`, §15 D241); the library's local dates
-# (`library::clock::local_offset`, §15 D384); and `mastik.com`'s job object, which
-# ends the `mastik.exe` it started when it ends itself (`src/bin/mastik-cli.rs`,
-# §15 D971). The crate is compiled here by `winit` regardless.
+# The Win32 calls std does not make; the workspace root's comment names each
+# feature and every user of it. The crate is compiled here by `winit` regardless.
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
 # Spell check's COM checker (`spell::windows`); `windows-sys` has no COM interfaces.

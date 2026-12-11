@@ -3,9 +3,7 @@
 //! download of whatever is newer, without asking; and a chip in the top bar that
 //! offers the one thing the user is asked — a restart to apply it.
 //!
-//! Ported from Schemaic's `update` (its `schemaic-core` decisions and its
-//! `schemaic-app` Velopack glue), which has shipped this through several
-//! releases. **The decisions are the first half of this file and are tested**:
+//! **The decisions are the first half of this file and are tested**:
 //! whether to check at all ([`check_gate`]), whether to check *again*
 //! ([`should_recheck`]), what the chip says ([`UpdateState::label`]) and which
 //! progress ticks may move the state ([`UpdateState::with_progress`]). The second
@@ -179,13 +177,10 @@ pub(crate) struct Updater {
     /// been called off since. Read once, by [`Self::on_exit`].
     ///
     /// 🚨 **A flag, and Velopack's updater is not launched until the close has
-    /// happened** (§15 D970). It used to be launched at the click: the updater
-    /// waits sixty seconds for this process and then applies regardless,
-    /// ending every Mastik process on Windows — so a user who answered the
-    /// unsaved-work card *Cancel*, or took over a minute to answer it, had the
-    /// window killed under them, and the cancelled close this field's
-    /// predecessor (`handed_over`) was built to survive was the one it could
-    /// not.
+    /// happened.** The updater waits sixty seconds for this process and then
+    /// applies regardless, ending every Mastik process on Windows: launched any
+    /// earlier, a close called off at the unsaved-work card, or answered slowly,
+    /// would have the window killed under the user.
     restart_on_exit: bool,
     /// `None` for an updater that never checks — a headless app's.
     live: Option<Live>,

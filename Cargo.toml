@@ -12,15 +12,13 @@ version = "0.20.0"
 license = "MIT"
 repository = "https://github.com/fadion/mastik"
 
-# All *shared* external versions are pinned here and referenced from crates via
-# `<dep>.workspace = true`; a dependency used by exactly one crate is declared in
-# that crate's manifest, with its reasoning on it. Versions were taken from the
-# current registry at scaffold time, not guessed (§2).
-#
-# Five external versions live in one crate's manifest instead, each with its
-# reason there: `base64`, `roxmltree` and `flo_curves` (`=0.8.1`, the boolean
-# solver the `panic = "abort"` note below is about) in `mastik-core`, `ring` in
-# `mastik-app`, and `pollster` as a dev-dependency of `mastik-render`.
+# Most external versions are pinned here and referenced from crates via
+# `<dep>.workspace = true`. A crate may also declare one in its own manifest, with
+# its reasoning on it; a version declared so in several crates (`base64`, `gif`,
+# `roxmltree`, `moxcms`) is bumped in all of them together, or the lock splits it.
+# `flo_curves` (`=0.8.1`, the boolean solver the `panic = "abort"` note below is
+# about) is one, in `mastik-core`. Versions were taken from the current registry
+# at scaffold time, not guessed (§2).
 #
 # INTEROP PINS (do not bump independently):
 #   * wgpu is pinned to exactly what vello 0.12 AND egui-wgpu 0.38 both require
@@ -155,61 +153,49 @@ log = "0.4"
 # below does on Windows. Already compiled on both through `wgpu-hal`, `dirs` and
 # `velopack` among others, so this declares an edge rather than a tree.
 libc = "0.2"
-# `GetCursorPos`, and nothing else. A Windows file drag carries no position at
-# any point — winit's `IDropTarget` is handed the cursor point by the OS and
-# discards it — so the desktop cursor is the only way that gesture can be aimed
-# (§15 D184, D241). **Already in the lock at exactly this version through
-# `winit`**, whose own 25-entry feature list carries `Win32_Foundation` and
-# `Win32_UI_WindowsAndMessaging`, so those two declare an edge rather than adding
-# a tree — the same reasoning the `image` and `arboard` notes above record.
-# Windows-only, by `[target.'cfg(windows)']` in `mastik-app`.
+# The Win32 calls std does not make, for `mastik-app` (Windows-only, by
+# `[target.'cfg(windows)']` there) and the Job Object `mastik-ai` asks for. The
+# crate is in the lock at this version through `winit`, so it declares an edge
+# rather than a tree; each feature is a module of `extern` declarations and no
+# code. Each is named by its users, every one of them, so a reader trimming the
+# list knows what goes with a line:
 #
-# ⚠️ **Named rather than counted, and that is the fix rather than the style.** This
-# read *"carries the first two named here"* until 2026-09-06, which contradicted
-# the ⚠️ four lines below it: the features are declared alphabetically, so "the
-# first two" claims `Win32_System_Time` is one winit already asks for, and it is
-# precisely the one it does not. A reader trimming this block to the edge-only
-# lines would have kept `Win32_System_Time` and dropped
-# `Win32_UI_WindowsAndMessaging` — which is where `GetCursorPos` lives, the one
-# call the whole block exists for. The sentence was true when the list held two
-# entries and D384's local-time work inserted the third *in the middle*, which is
-# CLAUDE.md's "anchor above" hazard reaching a manifest.
+# **`Win32_Foundation` and `Win32_UI_WindowsAndMessaging`**: `GetCursorPos`, the
+# desktop cursor a Windows file drag never sends (winit's `IDropTarget` discards
+# the point), so it is the only way that gesture can be aimed
+# (`canvas::os_cursor_desktop_px`).
 #
-# ⚠️ **`Win32_System_Time` is the one feature here `winit` does *not* already
-# ask for**, so it is the only line in this block that turns something on rather
-# than naming it. It costs a module of `extern` declarations and no code:
-# `GetDynamicTimeZoneInformation` and `SystemTimeToTzSpecificLocalTimeEx`, which
-# are how the *Created* column reads a local date whose offset is right for the
-# instant being shown rather than for today (`library::clock::local_offset`).
-# Windows keeps the zone's *history* and this is the API that asks it; the
-# alternative was a date-library dependency with its own copy of the tz database.
+# **`Win32_System_Time`**: the library's local dates
+# (`library::clock::local_offset`). `GetDynamicTimeZoneInformation` and
+# `SystemTimeToTzSpecificLocalTimeEx` give the offset right for the instant shown
+# rather than for today; the alternative was a date-library dependency with its
+# own copy of the tz database.
 #
-# **`Win32_Security`, `Win32_System_JobObjects` and `Win32_System_Threading` are
-# `mastik.com`'s** (`src/bin/mastik-cli.rs`, §15 D971): a job object that ends the
-# `mastik.exe` it started when the console twin itself ends, so Ctrl+C at the
-# prompt stops an export rather than leaving it writing. Three modules of
-# `extern` declarations — `CreateJobObjectW`'s signature names a `Security`
-# type and the extended limit struct a `Threading` one — and no code.
+# **`Win32_System_JobObjects`**, with `Win32_Security` and
+# `Win32_System_Threading` for the types its signatures name: a job object that
+# ends a child when its parent ends — `mastik.com`'s `mastik.exe`
+# (`src/bin/mastik-cli.rs`), the reader child (`reader.rs`), and `mastik-ai`'s
+# harnesses. `Security` and `Threading` are also the one window's user check
+# (`one_window.rs`) and the resource meter's CPU time (`meter.rs`).
 #
-# **`Win32_System_Registry` and `Win32_UI_Shell` are the `.mastik` file type's**
-# (`file_type.rs`): the per-user registration Velopack's install hook writes, and
+# **`Win32_System_Registry` and `Win32_UI_Shell`**: the `.mastik` file type
+# (`file_type.rs`), the per-user registration Velopack's install hook writes and
 # the shell notice that makes Explorer read it.
 #
-# **`Win32_Security_Credentials` is the Figma token's** (`keychain.rs`): the
-# Credential Manager entry *Import files* keeps it in when asked to remember it.
+# **`Win32_Security_Credentials`**: the keychain (`keychain.rs`), the Credential
+# Manager entries for the Figma token and the photo services' keys.
 #
-# **`Win32_System_ProcessStatus` is the resource meter's** (`meter.rs`): the
-# process's working set, beside `Threading`'s `GetProcessTimes` for its CPU time —
-# two calls, where a system-information crate would add a second Windows binding
-# tree to the lock.
+# **`Win32_System_ProcessStatus`**: the resource meter's working set (`meter.rs`),
+# where a system-information crate would add a second Windows binding tree.
 #
-# **`Win32_Storage_FileSystem`, `Win32_System_IO` and `Win32_System_Pipes` are the
-# one window's** (`one_window.rs`): the named pipe a later launch hands its file
-# over, which std can connect to but not create.
+# **`Win32_Storage_FileSystem`, `Win32_System_IO` and `Win32_System_Pipes`**: the
+# one window (`one_window.rs`), the named pipe a later launch hands its file over,
+# which std can connect to but not create.
 #
 # **`Win32_NetworkManagement_IpHelper`, `Win32_NetworkManagement_Ndis` and
-# `Win32_Networking_WinSock` are the phone share's** (`phone.rs`): the adapter list
-# that picks the Wi-Fi's address over a VPN tunnel's, which std cannot enumerate.
+# `Win32_Networking_WinSock`**: the phone share (`modes/phone/lan.rs`), the
+# adapter list that picks the Wi-Fi's address over a VPN tunnel's, which std
+# cannot enumerate.
 windows-sys = { version = "0.52.0", features = [
   "Win32_Foundation",
   "Win32_NetworkManagement_IpHelper",
