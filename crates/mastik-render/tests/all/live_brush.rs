@@ -422,3 +422,80 @@ fn a_brushed_layers_filters_filter_its_ink() {
     );
     assert_eq!(f.green, copies, "every copy under the filter");
 }
+
+/// Counts the isolation groups the walk opens (`push_blend_layer(Normal)`).
+#[derive(Default)]
+struct Isolations(usize);
+
+impl ScenePainter for Isolations {
+    fn has_image(&self, _id: &mastik_core::ImageId) -> bool {
+        true
+    }
+    fn fill_path(
+        &mut self,
+        _: Affine,
+        _: &BezPath,
+        _: &Brush,
+        _: Option<mastik_core::Framing>,
+        _: ClipRule,
+    ) {
+    }
+    fn stroke_path(&mut self, _: Affine, _: &BezPath, _: &StrokePaint<'_>) {}
+    fn draw_text(&mut self, _: Affine, _: &TextRun<'_>) {}
+    fn push_layer(&mut self, _: Affine, _: Option<&BezPath>, _: ClipRule, _: f32) {}
+    fn push_mask_layer(&mut self) {}
+    fn push_blend_layer(&mut self, mode: mastik_core::BlendMode) {
+        if mode == mastik_core::BlendMode::Normal {
+            self.0 += 1;
+        }
+    }
+    fn pop_layer(&mut self) {}
+}
+
+/// A top-level frame holding a layer brushed with a blending brush is isolated,
+/// as one holding a blending layer is, so it looks the same on the canvas as
+/// exported alone: the page and the frame each open one isolation group.
+/// flip: `holds_blend` without its brushed term → fails at "the frame too".
+#[test]
+fn a_frame_holding_a_blending_brush_is_isolated() {
+    let (mut doc, path, leaf) = fixture();
+    let frame = IdSource::new(0x509).mint();
+    let root = doc.first_page();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: frame,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(500.0, 200.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        },
+        Operation::Reparent {
+            id: path,
+            new_parent: frame,
+            index: 0,
+        },
+        link(path, leaf),
+        Operation::SetBlend {
+            id: leaf,
+            blend: mastik_core::BlendMode::Multiply,
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    assert!(
+        res.brush_ink(path).is_some(),
+        "the fixture: the path is brushed"
+    );
+    let vp = Viewport {
+        view: Rect::new(-50.0, -50.0, 550.0, 550.0),
+        pixel_size: (600, 600),
+    };
+    let mut f = Isolations::default();
+    scene::build(&doc, &res, &vp, &RenderOverrides::default(), root, &mut f);
+    assert_eq!(f.0, 2, "the page, and the frame too");
+}
