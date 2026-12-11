@@ -103,6 +103,17 @@ impl EditorSession {
         self.save.saved_step = None;
     }
 
+    /// Record an edit made outside history (document meta such as the tokens
+    /// link): dirty, and a new revision.
+    ///
+    /// The revision is what [`Self::finish_save`] and the crash-snapshot gate
+    /// compare, so without it a write queued just before the edit would count
+    /// the session clean when it lands, and caches keyed on it would stay stale.
+    pub fn touched(&mut self) {
+        self.revision = super::next_revision();
+        self.mark_unsaved();
+    }
+
     /// Record that the current document state is what is on disk.
     pub fn mark_saved(&mut self, path: PathBuf) {
         self.path = Some(path);

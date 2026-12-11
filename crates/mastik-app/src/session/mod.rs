@@ -593,6 +593,17 @@ impl EditorSession {
         std::mem::take(&mut self.first_visit)
     }
 
+    /// Give `selection` back to `page`: made current at once when it is the
+    /// current page, else written into its parked view for when it is gone back
+    /// to. A page never parked has no camera to keep, so it takes nothing.
+    pub fn give_back_selection(&mut self, page: NodeId, selection: Selection) {
+        if page == self.page {
+            self.selection = selection;
+        } else if let Some((_, parked)) = self.parked.get_mut(&page) {
+            *parked = selection;
+        }
+    }
+
     /// Keep [`Self::page`] a page after the document changed under it: an undo
     /// that removes the current page lands on the first one. Parked views of
     /// pages that are gone are dropped.
@@ -2001,16 +2012,20 @@ mod tests {
     }
 
     /// A deleted key is pruned with the rest of the selection, so an undo/redo
-    /// cycle cannot leave a designation pointing at a node that is gone.
+    /// cycle cannot leave a designation pointing at a node that is gone. Three
+    /// layers, so the two left would still show a key that survived.
+    /// flip: drop the `key.take_if` in `Selection::retain_existing` → fails at the
+    /// key assertion.
     #[test]
     fn a_deleted_key_is_pruned() {
         let mut s = EditorSession::new();
-        let (a, b) = (add_rect(&mut s), add_rect(&mut s));
-        s.selection.set(vec![a, b]);
+        let (a, b, c) = (add_rect(&mut s), add_rect(&mut s), add_rect(&mut s));
+        s.selection.set(vec![a, b, c]);
         s.selection.set_key(b);
+        assert_eq!(s.selection.key(), Some(b), "the fixture has a key");
 
         assert!(s.commit(Transaction(vec![Operation::DeleteNode { id: b }])));
-        s.selection.retain_existing(&s.doc.clone(), s.page);
+        assert_eq!(s.selection.len(), 2, "two layers are left");
         assert_eq!(s.selection.key(), None);
     }
 

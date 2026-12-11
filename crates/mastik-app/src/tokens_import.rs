@@ -222,7 +222,7 @@ impl MastikApp {
         };
         let (name, _) = where_label(Path::new(&link.path));
         self.session.doc.set_tokens_link(None);
-        self.session.mark_unsaved();
+        self.session.touched();
         self.session.info(format!("Unlinked “{name}”"));
     }
 
@@ -429,7 +429,7 @@ impl MastikApp {
                 };
                 if held.as_ref() != Some(&link) {
                     self.session.doc.set_tokens_link(Some(link));
-                    self.session.mark_unsaved();
+                    self.session.touched();
                 }
                 if said.is_none() {
                     said = Some(format!("Linked “{name}”"));
@@ -437,7 +437,7 @@ impl MastikApp {
             }
         } else if same {
             self.session.doc.set_tokens_link(None);
-            self.session.mark_unsaved();
+            self.session.touched();
             said.get_or_insert_with(|| format!("Unlinked “{name}”"));
         }
         self.tokens_watch.key = None;

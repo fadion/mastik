@@ -2506,6 +2506,50 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A failed open begun from the editor goes back to the tab in front, not to
+    /// the library.
+    /// flip: `land_open` always going to the library on a fresh failure → fails
+    /// at "still in the editor".
+    #[test]
+    fn a_failed_open_from_the_editor_goes_back_to_its_tab() {
+        let ctx = crate::theme::test_context();
+        let root = temp_root("open-fail-editor");
+        let mut app = app_at(&ctx, &root);
+        let a = file(&root, "a");
+        app.open_path(&a);
+        let tab = app.tab_of_path(&a).expect("fixture: a is open");
+        assert_eq!(app.front_tab(), Some(tab), "fixture: a in front");
+        let broken = root.join("broken.mastik");
+        std::fs::write(&broken, b"not a document").unwrap();
+        app.begin_open(&broken);
+        app.settle_open();
+        assert_eq!(app.view, View::Editor, "still in the editor");
+        assert_eq!(app.front_tab(), Some(tab), "on the tab it came from");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Asking again for a document whose read is in flight, from the library,
+    /// shows its tab, so the read lands in front.
+    /// flip: `begin_open`'s same-path return without showing the tab → fails at
+    /// "shown again".
+    #[test]
+    fn asking_again_for_a_reading_document_shows_its_tab() {
+        let ctx = crate::theme::test_context();
+        let root = temp_root("open-again");
+        let mut app = app_at(&ctx, &root);
+        app.view = View::Dashboard;
+        let a = file(&root, "a");
+        app.begin_open(&a);
+        let tab = app.tab_of_path(&a).expect("a tab at once");
+        app.show_library();
+        assert_eq!(app.front_tab(), None, "fixture: back on the library");
+        app.begin_open(&a);
+        assert_eq!(app.front_tab(), Some(tab), "shown again");
+        app.settle_open();
+        assert_eq!(app.tabs.active, Some(tab), "and the read lands in it");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A library file trashed while open closes its tab, whether in front, parked
     /// or not yet read, and leaves none for `Ctrl+Shift+T`; other tabs stay.
     /// flip: `open_file_trashed` closing only unread tabs → fails at "b's tab stays".

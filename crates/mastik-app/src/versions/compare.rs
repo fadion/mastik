@@ -720,12 +720,13 @@ impl MastikApp {
         }));
     }
 
+    /// End the compare: back from a version-only page, and the selection it took
+    /// aside given back to the page it opened on, current or parked.
     pub(crate) fn leave_compare(&mut self) {
         self.come_back();
-        if let Some(c) = self.session.compare.take()
-            && c.selection.0 == self.session.page
-        {
-            self.session.selection = c.selection.1;
+        if let Some(c) = self.session.compare.take() {
+            let (page, selection) = c.selection;
+            self.session.give_back_selection(page, selection);
         }
     }
 
@@ -2619,6 +2620,93 @@ mod tests {
         assert_eq!(
             f.app.session.camera.center, camera.center,
             "its camera back"
+        );
+        let _ = std::fs::remove_file(&f.version);
+    }
+
+    /// Leaving a compare from a page only the version has gives back the open
+    /// document's camera and the selection the compare took aside.
+    ///
+    /// flip: `leave_compare` without `come_back` → fails at "its camera back";
+    /// without giving the selection back → fails at "its selection back".
+    #[test]
+    fn leaving_from_a_version_only_page_gives_back_the_view_and_selection() {
+        let ctx = crate::theme::test_context();
+        let mut f = fixture(&ctx, "leave-away");
+        let [archive, note] = [(); 2].map(|_| f.app.session.ids.mint());
+        assert!(f.app.session.commit(Transaction(vec![
+            Operation::AddPage {
+                id: archive,
+                index: 2,
+                name: "Archive".into(),
+                ground: None,
+                draft: false,
+                modes: Vec::new(),
+                flows: Vec::new(),
+                play: Default::default(),
+            },
+            boxed(note, archive, "Note", (-3000.0, 800.0), false),
+        ])));
+        std::fs::write(
+            &f.version,
+            mastik_core::io::save(&f.app.session.doc).unwrap(),
+        )
+        .unwrap();
+        assert!(f.app.session.commit(Transaction(vec![
+            Operation::DeleteNode { id: note },
+            Operation::RemovePage { id: archive },
+        ])));
+        for _ in 0..2 {
+            whole_frame(&ctx, &mut f.app, Vec::new());
+        }
+        f.app.session.selection.set(vec![f.card]);
+        let camera = f.app.session.camera;
+        open(&mut f);
+        assert!(f.app.session.selection.is_empty(), "taken aside");
+        f.app.step_compare(1);
+        whole_frame(&ctx, &mut f.app, Vec::new());
+        assert_eq!(f.app.compare_page(), archive, "fixture: away");
+        f.app.leave_compare();
+        assert_eq!(f.app.compare_page(), f.first);
+        assert_eq!(
+            f.app.session.camera.center, camera.center,
+            "its camera back"
+        );
+        assert_eq!(
+            f.app.session.selection.ids(),
+            [f.card],
+            "its selection back"
+        );
+        let _ = std::fs::remove_file(&f.version);
+    }
+
+    /// A compare left on another page than it opened on gives the selection it
+    /// took aside back to the opening page, for when that page is gone back to.
+    ///
+    /// flip: `give_back_selection` without its parked arm → fails at "given back
+    /// on its own page".
+    #[test]
+    fn leaving_on_another_page_keeps_the_opening_pages_selection() {
+        let ctx = crate::theme::test_context();
+        let mut f = fixture(&ctx, "leave-other");
+        for _ in 0..2 {
+            whole_frame(&ctx, &mut f.app, Vec::new());
+        }
+        f.app.session.selection.set(vec![f.card]);
+        open(&mut f);
+        whole_frame(
+            &ctx,
+            &mut f.app,
+            vec![key(egui::Key::Enter, egui::Modifiers::SHIFT)],
+        );
+        assert_eq!(f.app.session.page, f.second, "fixture: on the other page");
+        f.app.leave_compare();
+        assert!(f.app.session.selection.is_empty(), "nothing here");
+        f.app.go_to_page(f.first);
+        assert_eq!(
+            f.app.session.selection.ids(),
+            [f.card],
+            "given back on its own page"
         );
         let _ = std::fs::remove_file(&f.version);
     }

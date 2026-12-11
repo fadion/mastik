@@ -774,6 +774,9 @@ pub(crate) struct Opening {
     /// Whether the tab was made for this read, so a failure closes it again rather
     /// than leaving a tab for a file the user never had open.
     fresh: bool,
+    /// Whether the read began with the editor in front, so a fresh tab's failure
+    /// goes back to the active tab rather than to the library.
+    from_editor: bool,
     rx: std::sync::mpsc::Receiver<Result<Opened, String>>,
     pub at: std::time::Instant,
 }
@@ -2378,7 +2381,8 @@ impl MastikApp {
 
     /// Hide or show the whole selection — `Ctrl+Shift+H` (`docs/shortcuts.md` §4).
     /// One switch for the set ([`Self::set_switch`]). `session.commit` rather than
-    /// [`Self::commit_edit`], whose only addition is the inspector's chrome hide.
+    /// [`Self::commit_edit`], to skip its inspector chrome hide; its other addition,
+    /// the filled-column refusal, is asked here by hand.
     fn toggle_hidden(&mut self) {
         let ids = build::outermost(&self.session.doc, self.session.selection.ids());
         let visible = self.hide_switch_shows();
@@ -7452,6 +7456,38 @@ mod library_wiring_tests {
         app.session.mark_unsaved();
         assert!(app.save_file(false), "no clash after its own autosave");
         assert_eq!(app.session.clash, crate::session::Clash::Clear);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// *Unlink* made while an autosave of the linked document is in flight leaves
+    /// the session dirty when that write lands: the file still holds the link.
+    ///
+    /// flip: `unlink_tokens` calling `mark_unsaved` instead of `touched` → fails at
+    /// the dirty assertion.
+    #[test]
+    fn an_unlink_during_an_autosave_stays_unsaved() {
+        let ctx = crate::theme::test_context();
+        let root = temp_root("unlink-autosave");
+        let mut app = app_at(&ctx, root.clone());
+        assert!(app.save_file(false));
+        app.session
+            .doc
+            .set_tokens_link(Some(mastik_core::meta::TokensLink {
+                path: root.join("tokens.json").to_string_lossy().into_owned(),
+                applied: serde_json::Value::Null,
+                into: None,
+            }));
+        app.session.mark_unsaved();
+        arm_autosave(&mut app);
+        app.autosave_tick(&ctx);
+        assert!(app.session.is_saving(), "fixture: the write is in flight");
+        app.unlink_tokens();
+        assert!(app.session.doc.tokens_link().is_none(), "fixture: unlinked");
+        app.disk_settle();
+        assert!(
+            app.session.is_dirty(),
+            "the landed write held the link, so the session is not clean"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

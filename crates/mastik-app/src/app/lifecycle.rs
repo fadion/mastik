@@ -14,8 +14,13 @@ impl MastikApp {
         self.disk_settle();
         let path = match self.session.path.clone() {
             Some(p) => p,
+            // The filed path is recorded at once, so a failure of the write below
+            // retries at this file rather than filing a second copy of the id.
             None => match self.file_untitled() {
-                Some(p) => p,
+                Some(p) => {
+                    self.session.path = Some(p.clone());
+                    p
+                }
                 None => return false,
             },
         };
@@ -269,7 +274,9 @@ impl MastikApp {
 
     /// Block until the writer's queue is empty, then apply it. Only where there is no
     /// next frame (a close), where this frame writes the same file itself
-    /// ([`Self::save_file`]), or where the library folder is about to move.
+    /// ([`Self::save_file`]), where the library folder is about to move, or where
+    /// the session leaves the fields (a tab parked or discarded), since a result
+    /// landing after the swap would be applied to the incoming session.
     pub(crate) fn disk_settle(&mut self) {
         let Some(writer) = self.writer.as_mut() else {
             return;
@@ -554,7 +561,11 @@ impl MastikApp {
             self.activate_tab(id);
             return;
         }
-        if self.opening.as_ref().is_some_and(|o| o.path == path) {
+        // Asked for again while its read is in flight: its tab is shown, so the
+        // read lands in front rather than being dropped behind the library.
+        if let Some(o) = self.opening.as_ref().filter(|o| o.path == path) {
+            self.tabs.shown = Some(o.tab);
+            self.leave_library_for_editor();
             return;
         }
         let id = found.unwrap_or_else(|| {
@@ -591,6 +602,7 @@ impl MastikApp {
                     path: path.to_path_buf(),
                     tab: id,
                     fresh,
+                    from_editor: self.view == View::Editor,
                     rx,
                     at: std::time::Instant::now(),
                 });
@@ -630,8 +642,9 @@ impl MastikApp {
 
     /// What a finished read does. A tab no longer in front stays only a path, read
     /// again when it is shown, so a slow file never pulls the window away from what
-    /// the user went to. A failed read closes a tab made for it, back to the
-    /// library it came from, and leaves any other tab saying why.
+    /// the user went to. A failed read closes a tab made for it, back to where the
+    /// open began (the library, or the tab in front), and leaves any other tab
+    /// saying why.
     fn land_open(&mut self, o: Opening, loaded: Result<Opened, String>) {
         let in_front = self.front_tab() == Some(o.tab);
         // An agent may have opened the file into the tab while it read: that
@@ -646,7 +659,10 @@ impl MastikApp {
             Ok(_) => {}
             Err(why) if o.fresh => {
                 if in_front {
-                    self.view = View::Dashboard;
+                    match self.tabs.active.filter(|_| o.from_editor) {
+                        Some(back) => self.tabs.shown = Some(back),
+                        None => self.view = View::Dashboard,
+                    }
                 }
                 self.discard_tab(o.tab);
                 // Never open, so nothing for `Ctrl+Shift+T` to bring back.
@@ -1007,6 +1023,8 @@ impl MastikApp {
     /// keeping where the user was — the page, the camera, the folds, the layers
     /// still in the file selected and the kit's way back to its document.
     pub(super) fn follow_disk(&mut self) -> Result<(), String> {
+        // Left first, so the selection a compare took aside is the one kept.
+        self.leave_compare();
         self.remember_view();
         let selected = self.session.selection.ids().to_vec();
         let collapsed = self.layers.collapsed.clone();

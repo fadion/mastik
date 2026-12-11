@@ -1,5 +1,6 @@
-//! The cards that take the popover lane beside the inspector — Repeat, Blend,
-//! Apply brush and Warp — held in one slot, so opening one puts the last away.
+//! The cards that hold the one lane slot, so opening one puts the last away:
+//! Repeat, Blend and Apply brush in the popover lane beside the inspector, and
+//! Warp, whose bar takes the path bar's place instead.
 
 use super::MastikApp;
 
