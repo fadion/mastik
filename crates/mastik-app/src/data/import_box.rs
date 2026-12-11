@@ -50,6 +50,13 @@ pub(crate) struct ChartImport {
     table: bool,
 }
 
+impl ChartImport {
+    /// The link the box's file would keep, under the header choice shown now.
+    fn link_now(&self) -> DataLink {
+        link_of(&self.path.to_string_lossy(), self.stat, Some(self.header))
+    }
+}
+
 /// The import box's *Fill* section, while it makes a list: which column fills
 /// each of the template's properties, by the column's name so a header switch
 /// that reads the table again keeps it.
@@ -95,6 +102,18 @@ pub(crate) fn link_pill(ui: &mut egui::Ui, text: &str, tip: &str) -> bool {
 /// The stat a link stores: modified seconds and size.
 pub(super) fn stat_of(path: &Path) -> Option<(u64, u64)> {
     crate::data::link::on_disk(path)
+}
+
+/// The link a read of `path` stores: the stat taken before the read and the
+/// header choice it was read under. Every door that links a file builds it here.
+pub(super) fn link_of(path: &str, stat: Option<(u64, u64)>, header: Option<bool>) -> DataLink {
+    let (modified, size) = stat.unwrap_or_default();
+    DataLink {
+        path: path.to_string(),
+        size,
+        modified,
+        header,
+    }
 }
 
 /// Whether a dropped `.json` opens with `[`, the one JSON shape a table reads; a
@@ -214,14 +233,34 @@ pub(crate) fn kind_for(table: &chart::Table) -> ChartKind {
 impl MastikApp {
     /// A new chart of `chart`'s description centred on `at`, at the click size, in
     /// whatever frame is drawn there; selected, with the data window on it. Undo
-    /// step *Insert chart*.
+    /// step *Insert chart*. A spot inside a component, an instance or a mask is
+    /// refused in the chart tool's words.
     pub(crate) fn insert_chart_at(&mut self, at: mastik_core::kurbo::Point, chart: Chart) {
+        let id = self.session.ids.mint();
+        let tx = self.insert_chart_tx(id, at, chart);
+        if self.chart_insert_barred(&tx) {
+            return self.session.fail(crate::canvas::create::CHART_BARRED);
+        }
+        self.session.name_step("Insert chart", icon::CHART);
+        if self.commit_edit(tx) {
+            self.session.selection.set_one(id);
+            self.open_chart_data(id, (0, 0));
+        }
+    }
+
+    /// The transaction placing `chart` as `id` centred on `at`, at the click
+    /// size, in whatever frame is drawn there.
+    fn insert_chart_tx(
+        &self,
+        id: NodeId,
+        at: mastik_core::kurbo::Point,
+        chart: Chart,
+    ) -> Transaction {
         let (w, h) = crate::tools::CHART_CLICK_SIZE;
         let half = mastik_core::kurbo::Vec2::new(w / 2.0, h / 2.0);
         let (parent, parent_world) = self.draw_target(at);
-        let id = self.session.ids.mint();
         let index = self.child_count(parent);
-        let tx = mastik_core::edit::create_chart(
+        mastik_core::edit::create_chart(
             id,
             parent,
             index,
@@ -230,12 +269,20 @@ impl MastikApp {
             at + half,
             mastik_core::chart::starting_ground(&self.session.doc, parent),
             chart,
-        );
-        self.session.name_step("Insert chart", icon::CHART);
-        if self.commit_edit(tx) {
-            self.session.selection.set_one(id);
-            self.open_chart_data(id, (0, 0));
-        }
+        )
+    }
+
+    /// Whether `tx` would be refused for placing a chart inside a component, an
+    /// instance or a mask: tried on a copy, so the rule stays the core's alone.
+    fn chart_insert_barred(&self, tx: &Transaction) -> bool {
+        let mut trial = self.session.doc.clone();
+        matches!(
+            trial.apply(tx),
+            Err(mastik_core::OpError::ChartPlacement(
+                _,
+                mastik_core::chart::PlacementRule::InComponent
+            ))
+        )
     }
 
     /// The data set chart `id` reads, while the document has it.
@@ -559,15 +606,7 @@ impl MastikApp {
 
     /// The import box's *Make list*, from the box `t` and its Fill section `l`.
     fn make_list_from_box(&mut self, t: &ChartImport, l: &ListImport) {
-        let link = (t.link && t.linkable).then(|| {
-            let (modified, size) = t.stat.unwrap_or_default();
-            DataLink {
-                path: t.path.to_string_lossy().into_owned(),
-                size,
-                modified,
-                header: Some(t.header),
-            }
-        });
+        let link = (t.link && t.linkable).then(|| t.link_now());
         let fill: Vec<(mastik_core::list::Target, Option<String>)> = l
             .rows
             .iter()
@@ -667,15 +706,7 @@ impl MastikApp {
             if let Some(l) = t.list.take() {
                 return self.make_list_from_box(&t, &l);
             }
-            let link = (t.link && t.linkable).then(|| {
-                let (modified, size) = t.stat.unwrap_or_default();
-                DataLink {
-                    path: t.path.to_string_lossy().into_owned(),
-                    size,
-                    modified,
-                    header: Some(t.header),
-                }
-            });
+            let link = (t.link && t.linkable).then(|| t.link_now());
             if t.table {
                 return self.add_table_from_import(&t.path, t.read.table.clone(), link);
             }
@@ -848,14 +879,8 @@ impl MastikApp {
                 let header = self.link_header(*id);
                 let (_, parsed) = by_header.iter().find(|(h, _)| *h == header)?;
                 let chart = self.session.doc.get(*id)?.chart()?;
-                let (modified, size) = parsed.stat.unwrap_or_default();
                 let next = Chart {
-                    source: Some(DataLink {
-                        path: path.to_string(),
-                        size,
-                        modified,
-                        header,
-                    }),
+                    source: Some(link_of(path, parsed.stat, header)),
                     ..chart.with_table(parsed.read.table.clone())
                 };
                 Some(Operation::SetChart {
@@ -992,32 +1017,13 @@ impl MastikApp {
         // Onto an instance that can be a list's template, *Make a list*'s box. A
         // `.json` holding anything but an array (a tokens file) stays the tokens
         // import's.
-        if target.is_none()
-            && (format != table_io::Format::Json || json_holds_an_array(file))
-            && let Some(instance) = at.and_then(|p| self.list_drop_target(p))
-        {
-            let bytes = file.bytes.as_ref().map(|b| b.to_vec());
-            if bytes
-                .as_ref()
-                .is_some_and(|b| b.len() as u64 > crate::data::link::MAX_READ)
-            {
-                let max = crate::data::link::MAX_READ;
-                self.session.fail(format!(
-                    "Cannot import {name}: larger than {} MB",
-                    max / (1024 * 1024)
-                ));
-                return true;
+        let instance = match target {
+            None if format != table_io::Format::Json || json_holds_an_array(file) => {
+                at.and_then(|p| self.list_drop_target(p))
             }
-            let bytes = if file.path.is_some() { None } else { bytes };
-            self.session.selection.set_one(instance);
-            self.read_list_file(path, bytes, |path, linkable| Then::List {
-                instance,
-                path,
-                linkable,
-            });
-            return true;
-        }
-        if target.is_none() && format == table_io::Format::Json {
+            _ => None,
+        };
+        if target.is_none() && instance.is_none() && format == table_io::Format::Json {
             return false;
         }
         // A browser drop's bytes, refused past the read limit before they are
@@ -1039,12 +1045,28 @@ impl MastikApp {
                 return true;
             }
         };
+        if let Some(instance) = instance {
+            self.session.selection.set_one(instance);
+            self.read_list_file(path, bytes, |path, linkable| Then::List {
+                instance,
+                path,
+                linkable,
+            });
+            return true;
+        }
         if let Some(id) = target {
             self.session.selection.set_one(id);
             self.open_chart_import(id, path, bytes);
             return true;
         }
         let p = at.unwrap_or_else(|| self.viewport_centre());
+        // Refused before the read, as the chart tool refuses at the press.
+        let id = self.session.ids.mint();
+        let trial = self.insert_chart_tx(id, p, Chart::sample(ChartKind::Column));
+        if self.chart_insert_barred(&trial) {
+            self.session.fail(crate::canvas::create::CHART_BARRED);
+            return true;
+        }
         let linkable = bytes.is_none();
         let source = match bytes {
             Some(b) => Source::Bytes(b),
@@ -1072,15 +1094,7 @@ impl MastikApp {
         let mut c = Chart::sample(kind);
         c.mapping = chart::Mapping::guess(kind, &read.table);
         c.table = read.table;
-        c.source = path.map(|p| {
-            let (modified, size) = parsed.stat.unwrap_or_default();
-            DataLink {
-                path: p.to_string_lossy().into_owned(),
-                size,
-                modified,
-                header: None,
-            }
-        });
+        c.source = path.map(|p| link_of(&p.to_string_lossy(), parsed.stat, None));
         self.insert_chart_at(at, c);
     }
 }
@@ -1639,6 +1653,148 @@ mod tests {
         assert!(app.drop_chart_data(&big, "big.csv", None));
         assert!(app.charts.read.is_none(), "refused before reading");
         assert!(app.session.status().text.contains("larger than 16 MB"));
+    }
+
+    /// A table file dropped inside a main component is refused before it is
+    /// read, in the chart tool's words.
+    /// flip: `drop_chart_data` without its `chart_insert_barred` trial → fails at "refused before reading".
+    #[test]
+    fn a_table_dropped_inside_a_main_is_refused_in_the_tool_words() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        app.choose_tool(crate::tools::Tool::Frame);
+        app.click_create(mastik_core::kurbo::Point::new(-5000.0, -5000.0), false);
+        let main = *app.session.selection.ids().first().expect("the frame");
+        app.create_component();
+        assert!(
+            app.session.doc.get(main).is_some_and(|n| n.component()),
+            "fixture: a main"
+        );
+        let at = app.session.resolved.world_bounds(main).unwrap().center();
+        let csv = crate::import::Incoming {
+            name: "sales.csv".into(),
+            bytes: Some(b"Category,Revenue\nQ1,10\n".to_vec().into()),
+            path: None,
+        };
+        assert!(app.drop_chart_data(&csv, "sales.csv", Some(at)));
+        assert!(app.charts.read.is_none(), "refused before reading");
+        assert_eq!(
+            app.session.status().text,
+            crate::canvas::create::CHART_BARRED
+        );
+    }
+
+    /// A dropped table takes its door by what is under it: bare canvas makes a
+    /// chart from a `.csv` and leaves a `.json` to the tokens review; a chart
+    /// under the pointer opens its own import box.
+    /// flip: `drop_chart_data` answering `true` for a bare-canvas `.json` → fails at "the tokens review's".
+    #[test]
+    fn a_dropped_table_takes_the_door_under_it() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let bare = mastik_core::kurbo::Point::new(-9000.0, -9000.0);
+        let json = crate::import::Incoming {
+            name: "tokens.json".into(),
+            bytes: Some(b"{\"color\": {}}".to_vec().into()),
+            path: None,
+        };
+        assert!(
+            !app.drop_chart_data(&json, "tokens.json", Some(bare)),
+            "the tokens review's"
+        );
+        let path = temp_csv("door", "Category,Revenue\nQ1,10\n");
+        let csv = crate::import::Incoming {
+            name: "door.csv".into(),
+            bytes: None,
+            path: Some(path.clone()),
+        };
+        assert!(app.drop_chart_data(&csv, "door.csv", Some(bare)));
+        assert!(
+            app.reading(|t| matches!(t, Then::Insert { linkable: true, .. })),
+            "a new chart, linked to the file"
+        );
+        app.settle_chart_read();
+        let chart = *app.session.selection.ids().first().expect("the chart");
+        assert!(
+            app.session
+                .doc
+                .get(chart)
+                .is_some_and(|n| n.chart().is_some())
+        );
+        let on = app.session.resolved.world_bounds(chart).unwrap().center();
+        assert!(app.drop_chart_data(&csv, "door.csv", Some(on)));
+        assert!(
+            app.reading(|t| matches!(t, Then::Import { chart: c, .. } if *c == chart)),
+            "the chart's own import box"
+        );
+        app.settle_chart_read();
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// Unlinking a chart keeps its table, and an *Update* landing after the
+    /// unlink writes nothing.
+    /// flip: `replace_linked_tables` taking every chart that linked the path at the click → fails at "stays unlinked".
+    #[test]
+    fn an_update_landing_after_chart_unlink_writes_nothing() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        app.insert_chart_at(
+            mastik_core::kurbo::Point::new(-4000.0, 0.0),
+            Chart::sample(ChartKind::Column),
+        );
+        let id = *app.session.selection.ids().first().expect("the chart");
+        let path = temp_csv("unlink", "Category,Revenue\nQ1,10\nQ2,12\n");
+        app.open_chart_import(id, path.clone(), None);
+        app.settle_chart_read();
+        pass(&ctx, &mut app, Vec::new());
+        pass(&ctx, &mut app, vec![enter()]);
+        let link = app.session.doc.get(id).and_then(|n| n.chart()).unwrap();
+        let link = link.source.clone().expect("linked");
+        std::fs::write(&path, "Category,Revenue\nQ1,10\nQ2,12\nQ3,15\n").unwrap();
+        app.charts.watch.cadence.look_now();
+        app.watch_chart_links(&ctx);
+        assert_eq!(app.chart_link_state(id), Some(LinkState::Changed));
+        app.update_linked_charts(&link.path);
+        app.unlink_chart_data(id);
+        let depth = app.session.history.undo_depth();
+        app.settle_chart_read();
+        let chart = app.session.doc.get(id).and_then(|n| n.chart()).unwrap();
+        assert!(chart.source.is_none(), "stays unlinked");
+        assert_eq!(chart.table.rows.len(), 2, "the table kept");
+        assert_eq!(app.session.history.undo_depth(), depth, "no step");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// A linked file reads *Current* until the watch has looked, *Missing* once
+    /// it is gone.
+    /// flip: `link_state` reading an unstat'd path as `Missing` → fails at "current before the first look".
+    #[test]
+    fn a_linked_file_that_disappears_reads_as_missing() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        app.insert_chart_at(
+            mastik_core::kurbo::Point::new(-4000.0, 0.0),
+            Chart::sample(ChartKind::Column),
+        );
+        let id = *app.session.selection.ids().first().expect("the chart");
+        let path = temp_csv("missing", "Category,Revenue\nQ1,10\n");
+        app.open_chart_import(id, path.clone(), None);
+        app.settle_chart_read();
+        pass(&ctx, &mut app, Vec::new());
+        pass(&ctx, &mut app, vec![enter()]);
+        assert_eq!(
+            app.chart_link_state(id),
+            Some(LinkState::Current),
+            "current before the first look"
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        app.charts.watch.cadence.look_now();
+        app.watch_chart_links(&ctx);
+        assert_eq!(app.chart_link_state(id), Some(LinkState::Missing));
     }
 
     /// A link stores the file's stat as it was read, so a change made while

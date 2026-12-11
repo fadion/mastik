@@ -566,13 +566,7 @@ pub(crate) fn split_refused<'a>(
 
 /// The link a data set read from `path` keeps, from the read's stat.
 fn link_for(path: &Path, parsed: &Parsed, header: Option<bool>) -> DataLink {
-    let (modified, size) = parsed.stat.unwrap_or_default();
-    DataLink {
-        path: path.to_string_lossy().into_owned(),
-        size,
-        modified,
-        header,
-    }
+    crate::data::import_box::link_of(&path.to_string_lossy(), parsed.stat, header)
 }
 
 impl MastikApp {

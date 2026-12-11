@@ -5,6 +5,10 @@
 
 use super::*;
 
+/// The refusal of a chart placed inside a component, an instance or a mask, in
+/// the words every door that places a chart uses.
+pub(crate) const CHART_BARRED: &str = "A chart cannot go inside a component, an instance or a mask";
+
 impl MastikApp {
     /// A world point rounded to the pixel grid, when the grid is on, so a shape is
     /// born on whole pixels. Only the grid, not alignment snapping.
@@ -180,8 +184,7 @@ impl MastikApp {
         // the press, in the tool's words, rather than refused at the release.
         if shape == Tool::Chart && self.chart_barred_here(world) {
             self.doc_now.drag = Drag::None;
-            self.session
-                .fail("A chart cannot go inside a component, an instance or a mask");
+            self.session.fail(CHART_BARRED);
         }
     }
 
@@ -257,7 +260,7 @@ impl MastikApp {
     /// tools whose click answers [`ClickCreate::DefaultBox`]. Synthesizes a
     /// short-lived `Drag::Create` for the release's tail, not a second creation
     /// path. The press is the top-left corner, or the centre with Alt.
-    pub(super) fn click_create(&mut self, world: Point, alt: bool) {
+    pub(crate) fn click_create(&mut self, world: Point, alt: bool) {
         self.begin_create(self.pixel_point(world));
         let Drag::Create {
             id, start, shape, ..

@@ -45,7 +45,7 @@ use mastik_core::{
 use mastik_render::gpu::Region;
 use mastik_render::{RenderOverrides, VelloGpuRenderer};
 
-mod create;
+pub(crate) mod create;
 mod crop;
 mod cursor_pick;
 mod drag;
