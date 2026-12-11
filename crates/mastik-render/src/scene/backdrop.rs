@@ -77,7 +77,9 @@ fn previewed_box(
         return Some(Rect::from_origin_size(Point::ORIGIN, size));
     }
     if let NodeKind::Boolean { .. } = node.kind() {
-        let path = path.or_else(|| ov.boolean_path(id)).or_else(|| res.boolean_path(id));
+        let path = path
+            .or_else(|| ov.boolean_path(id))
+            .or_else(|| res.boolean_path(id));
         return path.filter(|p| !p.is_empty()).map(|p| p.bounding_box());
     }
     let children = ov.children_of(id).unwrap_or(node.children());

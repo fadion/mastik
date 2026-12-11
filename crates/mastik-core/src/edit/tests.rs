@@ -4985,7 +4985,11 @@ fn a_scale_past_the_size_clamp_keeps_the_lengths_in_proportion() {
     let NodeKind::Text { style, .. } = doc.get(text).unwrap().kind() else {
         panic!("not text")
     };
-    assert_eq!(style.font_size, crate::typography::MIN_FONT_SIZE, "the fixture: clamped");
+    assert_eq!(
+        style.font_size,
+        crate::typography::MIN_FONT_SIZE,
+        "the fixture: clamped"
+    );
     let Some(crate::Length::Px(lh)) = style.line_height else {
         panic!("a px line height: {:?}", style.line_height)
     };

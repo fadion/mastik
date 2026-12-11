@@ -3329,7 +3329,10 @@ mod tests {
         let c = mastik_core::variable::CollectionId::FIRST;
         let owner = mastik_core::variable::ModeOwner::Collection(c);
         let ops = mastik_core::variable::query_ops(&s.doc, home, owner, true).unwrap();
-        assert!(s.commit(Transaction(ops)), "the fixture: Home picks by width");
+        assert!(
+            s.commit(Transaction(ops)),
+            "the fixture: Home picks by width"
+        );
         let var = s.doc.variables().by_name("Badge").unwrap().id;
 
         let set = DataSet {

@@ -1736,7 +1736,11 @@ fn a_grid_in_a_stretched_group_is_laid_at_its_share() {
             ..Default::default()
         },
     }]);
-    assert_eq!(s.bounds(g).width(), 400.0, "the fixture: drawn at its share");
+    assert_eq!(
+        s.bounds(g).width(),
+        400.0,
+        "the fixture: drawn at its share"
+    );
     let laid = mastik_core::build::drop_grid(&s.doc, &s.res, g).expect("a grid");
     assert_eq!(
         laid.columns.spans,

@@ -2002,8 +2002,16 @@ mod tests {
             visible_of: &visible,
             nested: &nested,
         };
-        assert_eq!(evaluate_node(top, BoolOp::Subtract, &view), None, "∅ − rect");
-        assert_eq!(evaluate_node(top, BoolOp::Intersect, &view), None, "∅ ∩ rect");
+        assert_eq!(
+            evaluate_node(top, BoolOp::Subtract, &view),
+            None,
+            "∅ − rect"
+        );
+        assert_eq!(
+            evaluate_node(top, BoolOp::Intersect, &view),
+            None,
+            "∅ ∩ rect"
+        );
         assert!(
             evaluate_node(top, BoolOp::Union, &view).is_some(),
             "control: ∅ ∪ rect is the rect"

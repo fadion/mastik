@@ -1163,9 +1163,7 @@ fn paint_node_pass<P: ScenePainter>(
     {
         painted.paint.to_mut().fills.clear();
     }
-    if previewed
-        && !masking
-        && drawn_too_large(&painted, node.children().is_empty(), world, device)
+    if previewed && !masking && drawn_too_large(&painted, node.children().is_empty(), world, device)
     {
         return;
     }

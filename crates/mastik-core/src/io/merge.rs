@@ -70,7 +70,11 @@ pub fn merge(base: &[u8], ours: &[u8], theirs: &[u8]) -> Result<Merged, IoError>
     };
     let sides = (
         o.as_ref()
-            .map(|o| serde_json::to_vec(o).map_err(IoError::from).and_then(|b| io::load(&b)))
+            .map(|o| {
+                serde_json::to_vec(o)
+                    .map_err(IoError::from)
+                    .and_then(|b| io::load(&b))
+            })
             .transpose(),
         io::load(&serde_json::to_vec(&a)?),
         io::load(&serde_json::to_vec(&b)?),
@@ -107,7 +111,11 @@ pub fn merge(base: &[u8], ours: &[u8], theirs: &[u8]) -> Result<Merged, IoError>
 /// - **A styled layer** takes its style's merged value (`style::settle`).
 /// - **A chart** changed on both sides is marked stale, so `chart::settle`
 ///   makes its parts again from the merged description when it is next resolved.
-fn rederive(doc: &mut crate::Document, base: Option<&crate::Document>, sides: [&crate::Document; 2]) {
+fn rederive(
+    doc: &mut crate::Document,
+    base: Option<&crate::Document>,
+    sides: [&crate::Document; 2],
+) {
     use crate::component::reset;
     use crate::op::{Operation, Transaction};
     let added: Vec<(crate::NodeId, &crate::Document)> = {
