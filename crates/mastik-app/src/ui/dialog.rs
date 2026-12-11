@@ -481,7 +481,11 @@ pub fn card_foot(
         let rect = egui::Rect::from_min_size(at, galley.size());
         ui.painter().galley(at, galley, theme::text::faint());
         if cut {
-            let resp = ui.interact(rect, ui.id().with("card-foot-note"), egui::Sense::hover());
+            let resp = ui.interact(
+                rect,
+                ui.auto_id_with("card-foot-note"),
+                egui::Sense::hover(),
+            );
             ui::say_whole_if_cut(resp, true, note);
         }
     })
