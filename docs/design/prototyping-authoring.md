@@ -134,7 +134,7 @@ dot's drag in `canvas/mod.rs` (`Drag::Link`).
   | *On long press* | *Hold* (ms, new at 500, 100 to 10 000) | *On long press* |
   | *On swipe* | a *Left · Right · Up · Down* `ui::segmented` | *On swipe left* |
   | *On drop* | a dropdown behind `icon::CROSSHAIR_SIMPLE`, unlabelled as a trigger's other choices are (a number takes a prefix; a choice says what it holds by its glyph and tooltip): *Anywhere*, and under *Release* *Snaps* also the drawn point by its name (`drawn_point`) and each snap point; its face names the trigger's point as the head does, offered or not | *On drop anywhere*, *On drop at Closed*, *On drop at a missing snap point* |
-  | *When scrolled past* | a frame dropdown (the scrolling frames at or above the layer, nearest first, then the rest of its screen's); *Past* (px, new at 100); which way, a *Down · Up · Either* `ui::segmented` (*Right · Left · Either* on a sideways frame) | *When Feed scrolls past 240*, *… going up*, *… either way* |
+  | *When scrolled past* | a frame dropdown (the scrolling frames at or above the layer, nearest first, then the rest of its screen's); *Past* (px, new at 100); which way, a *Down · Up · Either* `ui::segmented` (*Right · Left · Either* on a sideways frame) | *When Feed scrolls past 240*, *… going up*, *… either way*; the frame named as the holder reads it (`resolve_target`), so a copy's head names its own |
 - ***Key…* captures the next key**: a focused field, *Press a key*, takes the next plain or
   `Shift`-ed key as the trigger (its `egui::Key` name). A `Ctrl` or `Alt` chord is refused, those
   staying the editor's while playing; `Escape` or a click away gives up.
@@ -209,7 +209,7 @@ dot's drag in `canvas/mod.rs` (`Drag::Link`).
   action as one *Remove action* step (`remove_open_action`, routed in `app::dispatch` ahead of
   `delete_selection`), not the layer that click selected. A screen action picks a top-level frame, each
   page's under its eyebrow, and *Navigate to* adds *Keep scroll position*, a `ui::switch_row`
-  (*Back* has none: it keeps scroll as the navigation it undoes did); *Scroll to* a layer of the holder's screen; *Change to* a variant of the instance's
+  (*Back* has none: it keeps scroll as the navigation it undoes did); *Scroll to* a layer of the holder's screen, its dropdown lighting the target as the holder reads it (`resolve_target`: on a copy, the copy's layer); *Change to* a variant of the instance's
   set (`state_instance`; inside a main variant the instance is that main, which each of its
   instances reads as itself through `resolve_target`, so a looping state is authored on the
   main), its dropdown led by `CHANGE_STATE` and naming the instance at its face's right end
@@ -289,7 +289,9 @@ dot's drag in `canvas/mod.rs` (`Drag::Link`).
   brace and what follows with `{name}`, the caret after it, or, for a step that names nothing
   whole yet (a table, a row, a column before its total), with the brace left open on that step and
   a dot, so the next step's list opens (`picked`).
-  A press on the list keeps the field's focus and its draft. `Escape` closes the list alone,
+  A press on the list keeps the field's focus and its draft. An action field's draft is keyed by
+  the layer holding the action as well as the action's id (`DraftKey`): an instance's copy shares
+  its main's action ids, so a draft typed on one never shows in, or commits to, the other. `Escape` closes the list alone,
   the field keeping its focus and text, and the list stays shut until the text changes; the
   action's popover goes on the next press.
 - **An action's tile heads its transition rows** (`action_tile`, `action_picture`) for *Navigate
@@ -330,7 +332,10 @@ dot's drag in `canvas/mod.rs` (`Drag::Link`).
   *Move out*, *Push* and *Slide* (`TransitionKind::is_directional`) and *Smart animate*, a
   direction segment of *None* and the four sides. *None* is live for *Smart animate* alone, whose
   unpaired layers fade under it and slide in from a side otherwise (`play.md`, *Motion*).
-  *Dissolve* goes no way and has no direction row. Picking *Smart animate* sets *None*; picking a
+  *Dissolve* goes no way and has no direction row. Where the player takes no side, the row stays
+  but every cell is disabled with the reason as its tooltip: *Change to* (*A state change morphs:
+  it goes no way*), *Scroll to* (*A scroll goes to its target: it takes no side*), and an overlay
+  action under *Smart animate* (*An overlay opens at once under smart animate*). Picking *Smart animate* sets *None*; picking a
   move, push or slide while *None* is set sets the left side. Then *Curve* | *Spring*. A curve is
   an easing from the CSS set or *Custom curve* with its four cubic-bezier numbers (both X within
   0..1), and a *Duration*, the easing's face and rows wearing their curves (`ui::paint_ease_thumb`);
@@ -456,8 +461,9 @@ dot's drag in `canvas/mod.rs` (`Drag::Link`).
   as *Set mode*'s less those another row names, its mode, and `×`) and starting values
   (`flow_values`: the variable, those another row sets disabled, a new pick starting at its
   value in its collection's first mode; the value typed as the variable's kind reads it, a
-  number, text, `true` / `false`, a colour, or `{name}` for another variable of that kind,
-  refused and ringed when it does not read; and `×`), or with neither *Starts with every mode
+  number, text, `true` / `false`, a colour, or `{name}` for another variable of that kind, shown
+  and typed as `{<wire id>}` when another variable shares the name, as expressions do (`play.md`,
+  *Expressions*), refused and ringed when it does not read; and `×`), or with neither *Starts with every mode
   and value as the frame reads them; add one with +*. The `+` opens one menu
   (`flow_start_menu`, `flow_start_choices`): *Start in a mode*, each switchable collection
   noting the mode it would start at (one the start frame does not read now), then *Start with a

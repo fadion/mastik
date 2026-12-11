@@ -128,8 +128,10 @@ keeps every key, Escape included (`Playing::take_keys` asks `text_edit_focused` 
     version the phone plays where it is (`Player::rebase`), built on a worker one at a time,
     so the window never waits on the trim, layout and save. One needing fonts the page lacks,
     or the first *Run script* in a document shared without one (the player is looked up again
-    once, for the scripts player where it is built), packs a new page and sends `reload`; the
-    page is packed for nothing else. The reloaded page keeps the phone's id (`sessionStorage`), so it is
+    once, for the scripts player where it is built), packs a new page and sends `reload`. So does play restarting on another flow or frame from the
+    bar's flow menu: the share's opening follows it (`Sharing::set_opening`), and the next version
+    goes out as a new page for that opening, so a phone opens on what the app plays and an edit is
+    not trimmed to a flow play has left. The page is packed for nothing else. The reloaded page keeps the phone's id (`sessionStorage`), so it is
     still one phone. The phone toasts *Updated from Mastik*, and when sharing stops dims its last
     frame under *Mastik stopped sharing*. A dropped stream (a sleep, a Wi-Fi blip) reconnects by
     itself; the page ends only on `stop`, on a dead token, or after ten failed reconnects while

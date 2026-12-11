@@ -90,7 +90,7 @@ longer list.
 - The model is unaffected either way: `CharAttr::Features` carries any tag.
 - Each row shows a friendly name (the registry's, or the font's own for the two font-defined ranges). On hover it says what the feature does and shows the tag.
 - What the list can offer is bounded by the font file. A web font is a subset and offers fewer features.
-- **Multi-value `cvXX`.** A `cvXX` with more than one named value gets a full-width dropdown under its name, with *Off* first, instead of a switch. `FeatureSetting::value` answers both on/off and which value.
+- **Multi-value `cvXX`.** A `cvXX` with more than one named value gets a full-width dropdown under its name, with *Off* first, instead of a switch. `FeatureSetting::value` answers both on/off and which value. Over runs that disagree its face reads *Mixed*, no row is lit and the name sits in the off tier; any pick, the first run's value included, applies to all.
 - **Samples.** A switch row (`ui::switch_row_sampled`) carries a before → after in the layer's face, from `specimen::SAMPLES` (every `ssXX` shares one entry, every `cvXX` another). A tag with no sample shows the tag in faint mono instead, unless the row's name already is the tag. A multi-value row has no sample.
 
 **Decoration.** One three-cell drawn track: none, underline, strikethrough. The model holds both lines

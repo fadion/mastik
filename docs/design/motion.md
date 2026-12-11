@@ -814,7 +814,8 @@ the exported page and a take's video (`play.md`).
   fields. Its top-bar switch
   (`icon::MOTION`) sits after undo and redo with a rule each side, before Prototype mode and
   *Play*; it and Prototype mode exclude each other, since Prototype mode swaps the inspector's
-  cards.
+  cards. Turning one on while the other is on says both in one status sentence (*Motion mode on,
+  Prototype mode off*, *Prototype mode on, Motion mode off*).
 - **Its state is the session's, never saved** (`motion::Motion`, and whether it is on in
   `EditorSession::workspace`): the scope, the playhead in
   ms, playing, *Auto-key* (off at first), *Onion skin* (off at first), what a resize keys, the
@@ -975,7 +976,9 @@ where it did. A nested copy is not moved, since its place follows its source's.
   - *The crumb*, in the names column at the names' own inset (`CARD_MARGIN_X` + `NAME_LEAD`): a
     `ui::crumb` of the owner and the selected layer in `text::muted()`, or *No scope* with no scope,
     the body's empty note saying what to select.
-  - *The controls*: play / pause, *Loop* (the timeline's repeat, once or forever), the playhead's
+  - *The controls*: play / pause, *Loop* (the timeline's repeat, once or forever; its tooltip
+    names the repeat, an *n times* one included, and what a click makes it: *Plays 3 times — click
+    to play forever*, *Plays forever — click to play once*), the playhead's
     place, the length menu, a `ui::rule`, then three toggles: *Auto-key* (`ui::field_button` with
     `icon::RECORD`, the Danger face while on), *Onion skin* (`icon::ONION_SKIN`, On while on) and
     what a resize keys, a two-glyph `ui::segmented` of `icon::RESIZE` (scale) and
@@ -1075,8 +1078,9 @@ where it did. A nested copy is not moved, since its place follows its source's.
 - **A nested instance whose main has keys shows a read-only bar drawn from its clock**
   (`instance_bar`): from its delay, each pass at its speed with a tick where the next begins,
   labelled *plays Main · 1.60 s · forever · +270 ms · 2×*. A negative delay starts it part-way
-  in, so the bar starts at 0 and its first pass ends early. A held clock shows one frame
-  throughout: its bar spans the lane with no ticks, *… · held at 0.27 s*. A double-click on it
+  in, so the bar starts at 0 and its first pass ends early. In a list row the bar starts later
+  by the row's stagger (`list::stagger_of`), as the row plays it. A held clock shows one frame
+  throughout, stagger or none: its bar spans the lane with no ticks, *… · held at 0.27 s*. A double-click on it
   goes to its main.
   A use of a main that follows the scroll or the view plays as it scrolls, not on this clock: its
   bar spans the lane with no ticks, *plays Main · in view · as it enters* or *plays Main · with
