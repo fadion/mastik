@@ -180,7 +180,7 @@ fn step_name(
         "set_chart_data" if writes_table() => ("Edit table", icon::TABLE),
         "rename_table" => ("Rename table", icon::PENCIL_SIMPLE),
         "delete_table" => ("Delete table", icon::TRASH),
-        "unlink_table" => ("Unlink data file", icon::LINK_SIMPLE),
+        "unlink_table" => ("Unlink data file", icon::LINK_BREAK),
         "make_list" => ("Make list", icon::TABLE),
         _ => return None,
     };

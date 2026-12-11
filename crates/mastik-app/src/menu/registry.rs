@@ -860,7 +860,7 @@ impl Item {
             Item::EditChartData => s("Edit data…", icon::TABLE, None, Group::Head),
             Item::ImportChartData => s("Import chart data…", icon::IMPORT, None, Group::Head),
             Item::UpdateChartData => s("Update chart data", icon::IMPORT, None, Group::Head),
-            Item::UnlinkChartData => s("Unlink data file", icon::LINK_SIMPLE, None, Group::Head),
+            Item::UnlinkChartData => s("Unlink data file", icon::LINK_BREAK, None, Group::Head),
             Item::FlattenChart => s("Flatten chart", icon::STACK_SIMPLE, None, Group::Structure),
             // Renamed for the mark under the pointer by `Row::label`.
             Item::HighlightCategory => s("Highlight category", icon::CHART, None, Group::Head),

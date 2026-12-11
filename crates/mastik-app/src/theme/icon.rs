@@ -14,15 +14,22 @@ pub const CARET_LEFT: &str = "\u{e138}";
 pub const CARETS_OUT: &str = "\u{f041}";
 /// *Collapse all*: [`CARETS_OUT`]'s carets each flipped, pointing together.
 pub const CARETS_IN: &str = "\u{f042}";
-// The contrast check's glyphs: a passing count, a layer it could not measure,
-// a badge waiting on a remeasure, and a non-text finding.
+/// A check that passed: the contrast check's passing count, the combs' smooth
+/// joins, an import's fetched line.
 pub const CHECK_CIRCLE: &str = "\u{e184}";
+/// A layer the contrast check could not measure.
 pub const PROHIBIT: &str = "\u{e3de}";
+/// Loading: the app-wide spinner, and a contrast badge waiting on a remeasure.
 pub const CIRCLE_NOTCH: &str = "\u{eb44}";
+/// Shapes as a kind of thing: the contrast check's non-text finding, the
+/// Credits card's *Icons*, the assets panel's empty state.
 pub const SHAPES: &str = "\u{ec5e}";
 pub const MAGNIFYING_GLASS: &str = "\u{e30c}";
 pub const MAGNIFYING_GLASS_PLUS: &str = "\u{e310}";
 pub const FRAME: &str = "\u{e626}";
+/// A gathering of layers: a group's and the root's kind, *Zoom to selection*,
+/// *Select inverse* and the *In selection* filter. Grouping itself is
+/// [`SELECTION_PLUS`].
 pub const SELECTION: &str = "\u{e69a}";
 /// Contrast, wherever it is checked: View's *Check contrast*, the contrast
 /// bar, *Fix contrast*.
@@ -482,7 +489,8 @@ pub const UPLOAD_SIMPLE: &str = "\u{e4c0}";
 /// updates* and the *Update kit* step — and the app's *Restart to update*.
 pub const ARROW_CIRCLE_DOWN: &str = "\u{e028}";
 /// Every detach, row and step — *Detach instance*, a variable or a style
-/// detached, *Detach from path*, *Make local*, *Unlink tokens file*: "no
+/// detached, *Detach from path*, *Make local*, *Unlink tokens file*, *Unlink
+/// data file*: "no
 /// longer from" what it was tied to.
 pub const LINK_BREAK: &str = "\u{e2e4}";
 /// *Go to main component*, everywhere it is offered — the menu row, the
@@ -680,12 +688,15 @@ pub const EXPORT_SYNC: &str = "\u{f02a}";
 pub const BROOM: &str = "\u{ec54}";
 /// *Join*, on the path bar and in the context menu — two ends plugged together.
 pub const PLUGS_CONNECTED: &str = "\u{eb5a}";
-/// The path bar's *Simplify*.
+/// Clean-up: *Clean up…* and its step, and the path bar's and the Clean up
+/// card's *Simplify*.
 pub const MAGIC_WAND: &str = "\u{e6b6}";
-/// The path bar's *Offset* — the outline pushed out on every side. Not
-/// [`ZOOM_FIT`].
+/// Moving out along every side: a layer moved (*Move*, *Nudge*, *Move layer*,
+/// the X and Y fields), and the path bar's *Offset*, the outline pushed out on
+/// every side. Not [`ZOOM_FIT`].
 pub const ARROWS_OUT_CARDINAL: &str = "\u{e0a4}";
-/// A History row's *Resize*.
+/// A box grown to a size: a History row's *Resize*, the type card's *Sizing*,
+/// and the player's *Fullscreen*.
 pub const ARROWS_OUT: &str = "\u{e0a2}";
 /// A History row's *Fill*.
 pub const PAINT_BUCKET: &str = "\u{e392}";

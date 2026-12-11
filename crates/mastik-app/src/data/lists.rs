@@ -1281,8 +1281,7 @@ impl MastikApp {
         if now.source.is_none() {
             return;
         }
-        self.session
-            .name_step("Unlink data file", icon::LINK_SIMPLE);
+        self.session.name_step("Unlink data file", icon::LINK_BREAK);
         self.commit_edit(Transaction(vec![Operation::SetDataSet {
             id: set,
             set: Some(Box::new(DataSet {
