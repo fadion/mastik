@@ -86,31 +86,8 @@ pub(super) fn pie(
 ) -> Result<(), Refusal> {
     let o = &chart.options;
     let so = &o.slices;
-    let body_key = key(PartRole::Body, 0, 0);
-    out.frame(
-        body_key,
-        None,
-        "Body",
-        Rect::from_origin_size(body_at, body),
-        None,
-        body_item(row),
-    );
-    let side = body.width.min(body.height).max(0.0);
-    let frame = Rect::from_center_size(
-        Rect::from_origin_size(Point::ZERO, body).center(),
-        (side, side),
-    );
-    let pie_key = key(PartRole::PieFrame, 0, 0);
-    // Centred at its own size: the pie keeps round as the body resizes.
-    out.frame_pinned(
-        pie_key,
-        Some(body_key),
-        "Pie",
-        frame,
-        None,
-        LayoutItem::default(),
-        centred(50.0, 50.0),
-    );
+    let body_key = out.body_frame(body, body_at, row);
+    let (pie_key, side) = out.square_frame(body_key, body, "Pie");
     let outside = o.values.position != ValuePosition::Off && o.values.pie_outside;
     let centre = Point::new(side / 2.0, side / 2.0);
     // One slice of at most 100 is a progress ring: its share of 100, over a

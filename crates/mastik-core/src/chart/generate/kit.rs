@@ -73,6 +73,85 @@ impl Out<'_> {
         self.parts.last_mut().expect("pushed").display = display;
     }
 
+    /// The Body frame with nothing laid out in it, at `body_at` and `body` big,
+    /// for the kinds that draw straight into it; `row` when the legend sits
+    /// beside it.
+    pub(super) fn body_frame(&mut self, body: Size, body_at: Point, row: bool) -> PartKey {
+        let k = key(PartRole::Body, 0, 0);
+        self.frame(
+            k,
+            None,
+            "Body",
+            Rect::from_origin_size(body_at, body),
+            None,
+            body_item(row),
+        );
+        k
+    }
+
+    /// A square frame named `name` in the Body, as wide as the body's shorter
+    /// side and centred at its own size, so what is drawn in it keeps its
+    /// proportions as the body resizes. Its key and its side.
+    pub(super) fn square_frame(
+        &mut self,
+        body_key: PartKey,
+        body: Size,
+        name: &str,
+    ) -> (PartKey, f64) {
+        let side = body.width.min(body.height).max(0.0);
+        let frame = Rect::from_center_size(
+            Rect::from_origin_size(Point::ZERO, body).center(),
+            (side, side),
+        );
+        let k = key(PartRole::PieFrame, 0, 0);
+        self.frame_pinned(
+            k,
+            Some(body_key),
+            name,
+            frame,
+            None,
+            LayoutItem::default(),
+            centred(50.0, 50.0),
+        );
+        (k, side)
+    }
+
+    /// A point mark of `shape`, `size` across, centred at `centre` in a parent
+    /// `within` big and pinned there by its centre's share of it, so it keeps
+    /// its place and its size as the parent resizes.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn point(
+        &mut self,
+        key: PartKey,
+        parent: PartKey,
+        name: String,
+        shape: super::PointShape,
+        centre: Point,
+        size: f64,
+        (fills, strokes): (Vec<Fill>, Vec<Stroke>),
+        opacity: f32,
+        within: Size,
+    ) {
+        let bx = Rect::from_center_size(centre, (size, size));
+        self.parts.push(Part {
+            key,
+            parent: Some(parent),
+            name,
+            kind: point_kind(shape, bx.size()),
+            transform: Affine::translate(bx.origin().to_vec2()),
+            fills,
+            strokes,
+            opacity,
+            insets: centred(
+                centre.x / within.width.max(1e-9) * 100.0,
+                centre.y / within.height.max(1e-9) * 100.0,
+            ),
+            display: None,
+            item: LayoutItem::default(),
+            clip: false,
+        });
+    }
+
     /// A text label in role `role`'s type, its box's corner at `at`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn label(

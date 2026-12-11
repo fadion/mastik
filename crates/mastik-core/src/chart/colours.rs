@@ -130,7 +130,7 @@ fn mark_places(chart: &Chart) -> Option<Vec<(String, usize)>> {
     let rows = || {
         t.rows
             .iter()
-            .filter(move |r| cat.is_none_or(|c| !r[c].trim().is_empty()))
+            .filter(move |r| super::generate::row_read(cat, r))
     };
     let mut out: Vec<(String, usize)> = Vec::new();
     match chart.kind {

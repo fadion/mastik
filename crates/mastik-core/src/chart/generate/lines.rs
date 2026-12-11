@@ -302,25 +302,17 @@ pub(super) fn lines(
         if !points_on {
             for run in runs.iter().filter(|r| r.len() == 1) {
                 let (c, v) = run[0];
-                let p = at(c, v);
-                let bx = Rect::from_center_size(p, (l.width, l.width));
-                out.parts.push(Part {
-                    key: key(PartRole::Point, s.column.0, c as u32),
-                    parent: Some(series_key),
-                    name: format!("{} · {}", s.name, data.categories[c]),
-                    kind: point_kind(super::PointShape::Circle, bx.size()),
-                    transform: Affine::translate(bx.origin().to_vec2()),
-                    fills: fill(s.fill.clone()),
-                    strokes: Vec::new(),
-                    opacity: 1.0,
-                    insets: centred(
-                        p.x / plot.width.max(1e-9) * 100.0,
-                        p.y / plot.height.max(1e-9) * 100.0,
-                    ),
-                    display: None,
-                    item: LayoutItem::default(),
-                    clip: false,
-                });
+                out.point(
+                    key(PartRole::Point, s.column.0, c as u32),
+                    series_key,
+                    format!("{} · {}", s.name, data.categories[c]),
+                    super::PointShape::Circle,
+                    at(c, v),
+                    l.width,
+                    (fill(s.fill.clone()), Vec::new()),
+                    1.0,
+                    plot,
+                );
             }
         }
         if points_on {
@@ -329,9 +321,7 @@ pub(super) fn lines(
             let shape = style.and_then(|st| st.point).unwrap_or_default();
             for run in &runs {
                 for (c, v) in run.iter().filter(|(c, _)| top[*c].is_some()) {
-                    let p = at(*c, *v);
-                    let bx = Rect::from_center_size(p, (size, size));
-                    let (fills, strokes) = if hollow {
+                    let paint = if hollow {
                         (
                             fill(o.plot.fill.clone().unwrap_or_else(|| out.ground.clone())),
                             vec![line_stroke(
@@ -343,23 +333,17 @@ pub(super) fn lines(
                     } else {
                         mark_paint(o, &s.fill, &out.ground)
                     };
-                    out.parts.push(Part {
-                        key: key(PartRole::Point, s.column.0, *c as u32),
-                        parent: Some(series_key),
-                        name: format!("{} · {}", s.name, data.categories[*c]),
-                        kind: point_kind(shape, bx.size()),
-                        transform: Affine::translate(bx.origin().to_vec2()),
-                        fills,
-                        strokes,
-                        opacity: 1.0,
-                        insets: centred(
-                            p.x / plot.width.max(1e-9) * 100.0,
-                            p.y / plot.height.max(1e-9) * 100.0,
-                        ),
-                        display: None,
-                        item: LayoutItem::default(),
-                        clip: false,
-                    });
+                    out.point(
+                        key(PartRole::Point, s.column.0, *c as u32),
+                        series_key,
+                        format!("{} · {}", s.name, data.categories[*c]),
+                        shape,
+                        at(*c, *v),
+                        size,
+                        paint,
+                        1.0,
+                        plot,
+                    );
                 }
             }
         }

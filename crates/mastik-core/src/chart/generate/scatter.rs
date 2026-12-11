@@ -177,26 +177,18 @@ pub(super) fn scatter(
                 Some(s) if largest > 0.0 => (p.max_size * (s.abs() / largest).sqrt()).max(1.0),
                 _ => p.size,
             };
-            let bx = Rect::from_center_size(at, (d, d));
-            let kind = point_kind(c.shape, bx.size());
-            let (fills, strokes) = mark_paint(o, &c.fill, &out.ground);
-            out.parts.push(Part {
-                key: key(PartRole::Point, c.id, *row as u32),
-                parent: Some(series_key),
-                name: format!("{} · row {}", c.name, row + 1),
-                kind,
-                transform: Affine::translate(bx.origin().to_vec2()),
-                fills,
-                strokes,
-                opacity: p.opacity as f32,
-                insets: centred(
-                    at.x / plot.width.max(1e-9) * 100.0,
-                    at.y / plot.height.max(1e-9) * 100.0,
-                ),
-                display: None,
-                item: LayoutItem::default(),
-                clip: false,
-            });
+            let paint = mark_paint(o, &c.fill, &out.ground);
+            out.point(
+                key(PartRole::Point, c.id, *row as u32),
+                series_key,
+                format!("{} · row {}", c.name, row + 1),
+                c.shape,
+                at,
+                d,
+                paint,
+                p.opacity as f32,
+                plot,
+            );
         }
     }
     ax.reference_lines(chart, data, out);
