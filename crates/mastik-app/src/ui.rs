@@ -1619,6 +1619,55 @@ mod tests {
         assert!(focused, "the press focused the field");
     }
 
+    /// A press on a glyph field's or a colour field's lead — the inset and the
+    /// glyph or chip — focuses its edit, as one in a text field's inset does.
+    /// flip: `lead_focuses` doing nothing → fails at "the glyph's lead".
+    #[test]
+    fn a_press_on_a_fields_lead_focuses_it() {
+        for kind in ["the glyph's lead", "the chip's lead"] {
+            let ctx = crate::theme::test_context();
+            crate::theme::install(&ctx);
+            let mut text = String::new();
+            let mut pass = |events: Vec<egui::Event>| {
+                let mut field = None;
+                let _ = ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let size = egui::vec2(200.0, CONTROL_H);
+                        let resp = match kind {
+                            "the glyph's lead" => {
+                                let glyph = GlyphField::new(icon::MAGNIFYING_GLASS, "Address");
+                                text_field_glyph(ui, size, &mut text, glyph).0
+                            }
+                            _ => colour_text_field(ui, size, &mut text, egui::Color32::RED),
+                        };
+                        field = Some((resp.rect, resp.has_focus()));
+                    },
+                );
+                field.expect("drawn")
+            };
+            let (rect, _) = pass(Vec::new());
+            // Three points in from the field's hairline, left of the edit.
+            let at = egui::pos2(rect.left() - 6.0, rect.center().y);
+            for _ in 0..3 {
+                pass(vec![egui::Event::PointerMoved(at)]);
+            }
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            pass(vec![button(true)]);
+            pass(vec![button(false)]);
+            let (_, focused) = pass(Vec::new());
+            assert!(focused, "{kind}");
+        }
+    }
+
     /// A dropdown whose choice is too long for it keeps its width in a row with
     /// room to spare, its face cut to fit.
     /// flip: `fitted_combo` without `.truncate()` → fails at "kept its width".

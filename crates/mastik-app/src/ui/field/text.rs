@@ -276,9 +276,29 @@ pub fn colour_text_field(
                 .font(font)
                 .char_limit(COLOUR_CHAR_LIMIT),
         );
+        lead_focuses(ui, &resp);
         select_all_on_focus(ui, &resp, text);
         resp
     })
+}
+
+/// Makes a press on a field's lead — its [`FIELD_PAD_X`] inset and any glyph
+/// or chip after it, up to the edit — focus `edit`, as a press in a
+/// [`text_field`]'s inset does. Called inside the field's row, whose `max_rect`
+/// starts after the inset. The bare `CLICK` flag adds no tab stop.
+fn lead_focuses(ui: &mut egui::Ui, edit: &egui::Response) {
+    let band = egui::Rect::from_min_max(
+        egui::pos2(ui.max_rect().left() - FIELD_PAD_X, edit.rect.top()),
+        egui::pos2(edit.rect.left(), edit.rect.bottom()),
+    );
+    if band.width() > 0.0
+        && edit.enabled()
+        && ui
+            .interact(band, edit.id.with("lead"), egui::Sense::CLICK)
+            .clicked()
+    {
+        edit.request_focus();
+    }
 }
 
 /// A [`colour_text_field`]'s chip, the size the type card's colour row draws.
@@ -530,6 +550,7 @@ pub fn text_field_glyph(
         let resp = ui
             .add_enabled_ui(!field.locked, |ui| pad.add(ui, room, edit))
             .inner;
+        lead_focuses(ui, &resp);
         let clicked = field.button.is_some_and(|(glyph, tip)| {
             icon_button(ui, glyph, FIELD_BUTTON, FIELD_BUTTON_GLYPH_PT, false, true)
                 .on_hover_text(tip)
@@ -665,6 +686,7 @@ pub fn suggest_field(
             .font(font.clone())
             .hint_text(egui::RichText::new(hint).size(pt));
         let out = pad.show(ui, room, edit);
+        lead_focuses(ui, &out.response.response);
         let open = list.open;
         let chevron = icon_button(
             ui,
@@ -1097,6 +1119,7 @@ pub fn secret_field(
                 .font(font)
                 .hint_text(egui::RichText::new(hint).size(pt)),
         );
+        lead_focuses(ui, &edit);
         let glyph = if *shown { icon::EYE_SLASH } else { icon::EYE };
         if icon_button(ui, glyph, SECRET_EYE_BOX, 14.0, false, true)
             .on_hover_text(if *shown { tips.1 } else { tips.0 })
