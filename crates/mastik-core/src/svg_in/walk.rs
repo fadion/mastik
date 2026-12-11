@@ -228,16 +228,28 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         match el.tag_name().name() {
             // Containers. `<a>` is a group; its href is not held.
             "g" | "a" | "svg" => {
+                let mut transform = element_transform(el);
+                // A nested `<svg>` (the root is read apart) sets a viewport at
+                // its `x`/`y` and fits its `viewBox` into it, as the root does;
+                // the viewport's clip is not held.
+                if el.tag_name().name() == "svg" {
+                    let x = el.attribute("x").and_then(parse_len).unwrap_or(0.0);
+                    let y = el.attribute("y").and_then(parse_len).unwrap_or(0.0);
+                    transform = transform * Affine::translate((x, y)) * super::view_transform(el);
+                    if el.has_attribute("width") || el.has_attribute("height") {
+                        self.approximate("nested svg (not clipped)");
+                    }
+                }
                 let id = self.ids.mint();
                 self.push(Operation::CreateNode {
                     id,
                     parent,
                     index,
                     kind: NodeKind::Group,
-                    transform: Some(element_transform(el)),
+                    transform: Some(transform),
                     name: element_name(el),
                 });
-                self.chrome(el, id, style.current, None);
+                self.chrome(el, id, style.current, false, None);
                 self.children(el, id, &style);
                 Some(id)
             }
@@ -255,7 +267,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                     transform: Some(element_transform(el)),
                     name: element_name(el),
                 });
-                self.chrome(el, id, style.current, None);
+                self.chrome(el, id, style.current, false, None);
                 let branches: Vec<_> = el.children().filter(roxmltree::Node::is_element).collect();
                 let passes = |b: &roxmltree::Node<'_, '_>| {
                     b.attribute("requiredExtensions")
@@ -307,7 +319,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                     transform: Some(element_transform(el) * Affine::translate((x, y))),
                     name: element_name(el),
                 });
-                self.chrome(el, id, style.current, None);
+                self.chrome(el, id, style.current, false, None);
                 self.use_depth += 1;
                 // A `<symbol>` contributes its contents; anything else, itself.
                 if matches!(target.tag_name().name(), "symbol" | "svg") {
@@ -699,21 +711,24 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 rule: FillRule::EvenOdd,
             });
         }
-        self.chrome(el, id, style.current, None);
+        self.chrome(el, id, style.current, style.hidden, None);
         id
     }
 
     /// The two properties every element carries and neither inherits: its own
     /// opacity, and whether it is drawn at all.
     ///
-    /// `display="none"` becomes a hidden layer rather than nothing. `over` is the
-    /// `<text>` a positioned `<tspan>` hangs under: its properties compose with the
-    /// `<tspan>`'s (opacity multiplies, either `display` or `visibility` hides).
+    /// `display="none"` becomes a hidden layer rather than nothing; `invisible`
+    /// is the inherited `visibility`, which a container passes as `false`, since a
+    /// child may show itself again. `over` is the `<text>` a positioned `<tspan>`
+    /// hangs under: its properties compose with the `<tspan>`'s (opacity
+    /// multiplies, either's `display` hides).
     pub(super) fn chrome(
         &mut self,
         el: roxmltree::Node<'_, 'input>,
         id: NodeId,
         current: Color,
+        invisible: bool,
         over: Option<roxmltree::Node<'_, 'input>>,
     ) {
         // Reads borrow `self.gradients`, writes `self.ops`: read both first.
@@ -723,10 +738,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             over.filter(|o| *o != el)
                 .and_then(|o| property(o, name, css))
         };
-        let hides = |v: Option<&str>, name: &str| match name {
-            "display" => v == Some("none"),
-            _ => v == Some("hidden"),
-        };
+        let hides = |v: Option<&str>| v.map(str::trim) == Some("none");
         // A product (50% inside 50% is 25%), with `None` when stated on neither.
         let opacity = match (
             prop("opacity").and_then(parse_len),
@@ -735,10 +747,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             (None, None) => None,
             (a, b) => Some(a.unwrap_or(1.0) * b.unwrap_or(1.0)),
         };
-        let hidden = hides(prop("display"), "display")
-            || hides(prop("visibility"), "visibility")
-            || hides(outer("display"), "display")
-            || hides(outer("visibility"), "visibility");
+        let hidden = invisible || hides(prop("display")) || hides(outer("display"));
         // The run's own `filter` wins over the outer element's: the model holds one
         // effect stack per node.
         let filter = prop("filter").or_else(|| outer("filter")).map(|v| {
