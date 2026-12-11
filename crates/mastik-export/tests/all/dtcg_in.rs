@@ -523,6 +523,55 @@ fn a_string_variable_named_with_a_dot_matches_its_namesake() {
     assert_eq!(d.doc.variables().ids_named("label.text"), [theirs]);
 }
 
+/// Two modes of one name, filed under `Dark` and `Dark 2`, land in another
+/// document as two modes each holding its own value, and read back as no change.
+///
+/// flip: `Plan::land` mapping each mode by its name rather than its key → fails
+/// at the second mode's value.
+#[test]
+fn two_modes_of_one_name_land_apart() {
+    let mut f = common::fixture();
+    let mut ids = IdSource::new(0xE3);
+    let (one, two) = (ids.mint_mode(), ids.mint_mode());
+    let n = ids.mint_var();
+    let mode = |id, index| Operation::AddMode {
+        collection: mastik_core::variable::CollectionId::FIRST,
+        mode: Mode {
+            id,
+            name: "Dark".into(),
+        },
+        index,
+        cells: vec![],
+    };
+    f.doc
+        .apply(&Transaction(vec![
+            mode(one, 0),
+            mode(two, 1),
+            add_var(
+                n,
+                "n",
+                VarKind::Number,
+                vec![(one, Cell::Number(1.0)), (two, Cell::Number(2.0))],
+            ),
+        ]))
+        .unwrap();
+    let file = parse(&tokens(&f.doc, None).json).unwrap();
+
+    let mut into = Document::new(ids.mint());
+    let at = into.variables().first_collection().id;
+    let r = review(&into, &file, at, &mut ids).unwrap();
+    let ops = r.ops(&into, &vec![true; r.rows.len()]).unwrap();
+    into.apply(&Transaction(ops)).unwrap();
+    let c = into.variables().first_collection();
+    let modes: Vec<_> = c.modes.iter().filter(|m| m.name == "Dark").collect();
+    assert_eq!(modes.len(), 2, "{:?}", c.modes);
+    let v = into.variables().by_name("n").expect("n came in");
+    assert_eq!(v.cells.get(&modes[0].id), Some(&Cell::Number(1.0)));
+    assert_eq!(v.cells.get(&modes[1].id), Some(&Cell::Number(2.0)));
+    let again = review(&into, &file, at, &mut ids).unwrap();
+    assert!(again.rows.is_empty(), "{:?}", names(&again));
+}
+
 /// A changed `$value`, a new token, a token gone and a mode the document lacks:
 /// each is its own row, the removal unticked and saying what reads it.
 #[test]
