@@ -917,6 +917,7 @@ impl MastikApp {
         };
         let detach = match (n, styled) {
             (1, _) | (_, 0) => "Detach style".to_string(),
+            (_, 1) => "Detach style from 1 layer".to_string(),
             (_, k) => format!("Detach style from {k} layers"),
         };
         let rows = [
@@ -1700,7 +1701,7 @@ mod tests {
         open(&mut app);
         frame(&ctx, &mut app, vec![]);
         let shapes = frame(&ctx, &mut app, vec![]);
-        let detach = at(&shapes, "Detach style from 1 layers").expect("the row");
+        let detach = at(&shapes, "Detach style from 1 layer").expect("the row");
         let depth = app.session.history.undo_depth();
         click(&mut app, detach);
         assert_eq!(fill_style(&app, a), None, "detached");
