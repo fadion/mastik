@@ -945,6 +945,91 @@ fn gradients_match_the_canvas() {
     holds("gradients", &doc, &res);
 }
 
+/// A gradient under a brush transform, reflected, or mixed in Oklab draws as
+/// the canvas does: a skewed linear, a concentric radial scaled to an ellipse,
+/// a turned sweep, a reflected linear and an Oklab ramp.
+///
+/// flip: `css::gradient_through` negating the transform's skew in the linear
+/// arm → fails at the skewed rect's cells.
+#[test]
+fn gradient_transforms_match_the_canvas() {
+    let with = |kind, extend, transform: Affine, oklab: bool| {
+        let mut b = ramp(kind, extend);
+        if let Brush::Gradient(g) = &mut b {
+            g.transform = transform;
+            if oklab {
+                g.gradient.interpolation_cs = mastik_core::peniko::color::ColorSpaceTag::Oklab;
+            }
+        }
+        b
+    };
+    let linear =
+        |start: Point, end: Point| GradientKind::Linear(LinearGradientPosition { start, end });
+    let mut d = Doc::new();
+    let f = d.frame(None, 0.0, 0.0, 420.0, 100.0, "Board");
+    let skewed = d.rect(f, 10.0, 10.0, 70.0, 80.0, 0.0);
+    d.fill(
+        skewed,
+        with(
+            linear(Point::new(0.0, 0.0), Point::new(40.0, 30.0)),
+            Extend::Pad,
+            Affine::new([1.0, 0.4, 0.3, 1.0, 5.0, 5.0]),
+            false,
+        ),
+    );
+    let ellipse = d.rect(f, 90.0, 10.0, 70.0, 80.0, 0.0);
+    d.fill(
+        ellipse,
+        with(
+            GradientKind::Radial(RadialGradientPosition {
+                start_center: Point::new(0.0, 0.0),
+                start_radius: 0.0,
+                end_center: Point::new(0.0, 0.0),
+                end_radius: 1.0,
+            }),
+            Extend::Pad,
+            Affine::translate((35.0, 40.0)) * Affine::scale_non_uniform(30.0, 45.0),
+            false,
+        ),
+    );
+    let turned = d.rect(f, 170.0, 10.0, 80.0, 80.0, 0.0);
+    d.fill(
+        turned,
+        with(
+            GradientKind::Sweep(SweepGradientPosition {
+                center: Point::new(0.0, 0.0),
+                start_angle: 0.0,
+                end_angle: std::f32::consts::TAU,
+            }),
+            Extend::Pad,
+            Affine::translate((40.0, 40.0)) * Affine::rotate(0.7),
+            false,
+        ),
+    );
+    let reflected = d.rect(f, 260.0, 10.0, 70.0, 80.0, 0.0);
+    d.fill(
+        reflected,
+        with(
+            linear(Point::new(0.0, 10.0), Point::new(0.0, 35.0)),
+            Extend::Reflect,
+            Affine::IDENTITY,
+            false,
+        ),
+    );
+    let oklab = d.rect(f, 340.0, 10.0, 70.0, 80.0, 0.0);
+    d.fill(
+        oklab,
+        with(
+            linear(Point::new(0.0, 0.0), Point::new(70.0, 0.0)),
+            Extend::Pad,
+            Affine::IDENTITY,
+            true,
+        ),
+    );
+    let (doc, res) = d.done();
+    holds("gradient-transforms", &doc, &res);
+}
+
 /// A full-turn sweep started at six o'clock goes all the way round from there.
 ///
 /// flip: `css::gradient` writing the sweep's stops at absolute angles under a
