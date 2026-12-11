@@ -5,12 +5,13 @@ use super::*;
 
 /// Every layer whose own fields read `var` — the browser's usage count and its
 /// *Select n layers* (D1038 G), in id order. Not through an alias: a layer bound
-/// to *button/bg* uses *button/bg*, whatever that names.
+/// to *button/bg* uses *button/bg*, whatever that names. Never a kit's vault
+/// main, which nobody draws or selects.
 pub fn users(doc: &crate::Document, var: VarId) -> Vec<NodeId> {
     let mut out: Vec<NodeId> = doc
         .node_map()
         .values()
-        .filter(|n| reads(n, &[var]) && !chart_part(doc, n.id))
+        .filter(|n| reads(n, &[var]) && !chart_part(doc, n.id) && !doc.in_vault(n.id))
         .map(|n| n.id)
         .collect();
     out.sort();

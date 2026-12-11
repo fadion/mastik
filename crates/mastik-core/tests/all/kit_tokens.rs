@@ -406,6 +406,35 @@ fn a_second_insert_reuses_the_held_variables() {
     assert_eq!(d.variables().kits().len(), 1);
 }
 
+/// A kit variable's users are the layers on the canvas, never the vault mains
+/// that read it too.
+/// flip: `variable::users` without its `in_vault` filter → fails at *"the
+/// instance's dot alone"*.
+#[test]
+fn a_kit_variables_users_leave_out_the_vault() {
+    let k = kit();
+    let (mut d, mut ids, _) = consumer(&[]);
+    let inst = insert(&mut d, &mut ids, &k, k.icon);
+    let v = d.variables().iter().next().unwrap().id;
+    let vault = d.vault().expect("the fixture: a vault");
+    let reads = |id: NodeId| {
+        d.get(id)
+            .is_some_and(|n| n.paint().fills.iter().any(|f| f.brush.var() == Some(v)))
+    };
+    let mut held = vec![vault];
+    let mut vault_reads = false;
+    while let Some(id) = held.pop() {
+        vault_reads |= reads(id);
+        held.extend(d.get(id).unwrap().children());
+    }
+    assert!(vault_reads, "the fixture: the vault main reads it too");
+    assert_eq!(
+        mastik_core::variable::users(&d, v),
+        [first_child(&d, inst)],
+        "the instance's dot alone"
+    );
+}
+
 /// **An update rewrites what D holds of the kit**: L adds a mode and
 /// recolours `brand`'s *Day*; the instance follows. Then L stops binding its
 /// mains to `brand`, which no longer travels — and D's own layer bound to it
