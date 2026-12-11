@@ -545,6 +545,142 @@ fn leaving_a_hover_that_navigated_comes_back() {
     assert!(p.history().is_empty());
 }
 
+/// A *while pressing* navigation to the screen itself goes nowhere, so its end
+/// takes back no navigation another trigger made meanwhile.
+///
+/// flip: the `Navigate` arm recording `Undo::Screen` for the screen itself →
+/// fails at "the key's navigation stays".
+#[test]
+fn a_while_navigation_to_the_screen_itself_puts_nothing_back() {
+    let (mut fx, a, b, _) = two_screens(Transition::INSTANT);
+    let card = fx.rect(a, "Card", 100.0, 50.0, 40.0, 40.0);
+    fx.on(
+        card,
+        Trigger::PressWhile,
+        vec![Action::Navigate {
+            to: a,
+            transition: Transition::INSTANT,
+            keep_scroll: false,
+        }],
+    );
+    fx.on(
+        a,
+        Trigger::Key {
+            key: "N".into(),
+            shift: false,
+        },
+        vec![Action::Navigate {
+            to: b,
+            transition: Transition::INSTANT,
+            keep_scroll: false,
+        }],
+    );
+    let mut p = fx.play(a);
+    let at = Point::new(110.0, 60.0);
+    p.input(Input::PointerMove(at));
+    p.input(Input::PointerDown(at));
+    assert_eq!(p.screen(), a, "fixture: pressing goes nowhere");
+    assert!(key(&mut p, "N", false));
+    assert_eq!(p.screen(), b, "fixture: the key navigated");
+    p.input(Input::PointerUp(at));
+    assert_eq!(p.screen(), b, "the key's navigation stays");
+}
+
+/// *Back* after a live edit took away the frame between two visits of the
+/// screen passes over the screen's own visit: no transition from the screen
+/// to itself.
+///
+/// flip: `Player::back` popping the screen's own visit → fails at "no screen
+/// animation".
+#[test]
+fn back_passes_over_a_visit_of_the_screen_itself() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let x = fx.frame("X", 300.0, 200.0, 100.0);
+    fx.rect(a, "Box", 10.0, 10.0, 20.0, 20.0);
+    let smart = linear(TransitionKind::SmartAnimate, 100);
+    let to = |to| Action::Navigate {
+        to,
+        transition: smart,
+        keep_scroll: false,
+    };
+    fx.on(
+        a,
+        Trigger::Key {
+            key: "N".into(),
+            shift: false,
+        },
+        vec![to(x)],
+    );
+    fx.on(
+        x,
+        Trigger::Key {
+            key: "N".into(),
+            shift: false,
+        },
+        vec![to(a)],
+    );
+    let mut p = fx.play(a);
+    assert!(key(&mut p, "N", false));
+    p.tick(200.0);
+    assert!(key(&mut p, "N", false));
+    p.tick(200.0);
+    assert_eq!((p.screen(), p.history().len()), (a, 2), "fixture: A, X, A");
+    let tx = Transaction(vec![Operation::DeleteNode { id: x }]);
+    fx.doc.apply(&tx).unwrap();
+    p.apply_edit(&tx).unwrap();
+    p.back();
+    assert_eq!(p.screen(), a);
+    assert!(p.history().is_empty(), "nothing left to go back to");
+    assert!(!p.is_animating(), "no screen animation");
+}
+
+/// *Swap overlay* takes the top overlay away as closing it does: swapped back
+/// at once, an overlay first opened with a dissolve is not drawn still fading.
+///
+/// flip: the `SwapOverlay` arm keeping the popped frame's opening animation →
+/// fails at "drawn whole".
+#[test]
+fn a_swapped_away_overlay_leaves_its_opening_behind() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let one = fx.frame("One", 300.0, 60.0, 40.0);
+    let two = fx.frame("Two", 400.0, 60.0, 40.0);
+    fx.on(
+        a,
+        Trigger::Click,
+        vec![Action::OpenOverlay {
+            overlay: one,
+            settings: OverlaySettings::default(),
+            transition: linear(TransitionKind::Dissolve, 300),
+        }],
+    );
+    for (from, to) in [(one, two), (two, one)] {
+        fx.on(
+            from,
+            Trigger::Key {
+                key: "S".into(),
+                shift: false,
+            },
+            vec![Action::SwapOverlay {
+                overlay: to,
+                settings: OverlaySettings::default(),
+                transition: Transition::INSTANT,
+            }],
+        );
+    }
+    let mut p = fx.play(a);
+    click(&mut p, 150.0, 90.0);
+    p.tick(100.0);
+    assert!(key(&mut p, "S", false));
+    assert_eq!(p.overlays(), vec![two], "fixture: swapped");
+    p.tick(50.0);
+    assert!(key(&mut p, "S", false));
+    assert_eq!(p.overlays(), vec![one], "fixture: swapped back");
+    let top = p.scene().layers.last().cloned().unwrap();
+    assert_eq!(top.opacity, 1.0, "drawn whole");
+}
+
 /// A *while hovering* navigation comes back though *Back*'s history is full,
 /// its oldest visit dropped as the hover navigates.
 ///
