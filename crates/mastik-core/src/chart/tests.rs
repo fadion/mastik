@@ -870,7 +870,23 @@ fn a_slice_too_thin_to_draw_takes_no_label() {
         assert!(part(&g, PartRole::ValueLabel, 0, 1).is_some());
         assert!(part(&g, PartRole::ValueLabel, 0, 0).is_none(), "no label");
         assert!(part(&g, PartRole::LeaderLine, 0, 0).is_none(), "no leader");
+        assert!(g.left_out.iter().any(|n| n.contains("too thin")), "said");
     }
+    // Eight equal slices at the widest pad leave nothing drawn, and say so.
+    let rows: Vec<[String; 2]> = (0..8).map(|i| [format!("c{i}"), "1".into()]).collect();
+    let rows: Vec<Vec<&str>> = rows
+        .iter()
+        .map(|r| vec![r[0].as_str(), r[1].as_str()])
+        .collect();
+    let rows: Vec<&[&str]> = rows.iter().map(Vec::as_slice).collect();
+    let mut c = on_rows(ChartKind::Pie, &rows);
+    c.options.slices.pad_angle = 45.0;
+    let g = draw(&c);
+    assert!(all(&g, PartRole::Slice, 0).is_empty(), "the fixture");
+    assert_eq!(
+        g.left_out.iter().filter(|n| n.contains("too thin")).count(),
+        8
+    );
 }
 
 /// A zero on top of a stack is not its end: the segment under it keeps the
@@ -1131,8 +1147,14 @@ fn grouping_leaves_a_pie_a_pie() {
     let mut c = on_rows(ChartKind::Pie, &[&["a", "30"], &["b", "40"]]);
     c.options.slices.group_below = Some(60.0);
     let g = draw(&c);
-    assert!(part(&g, PartRole::Ground, 0, 0).is_none(), "no track");
+    assert!(part(&g, PartRole::Track, 0, 0).is_none(), "no track");
     assert_eq!(all(&g, PartRole::Slice, 0).len(), 2);
+    // One slice alone is a progress ring: its track, and its share as a percent.
+    let ring = draw(&on_rows(ChartKind::Pie, &[&["a", "40"]]));
+    assert!(
+        part(&ring, PartRole::Track, 0, 0).is_some(),
+        "a ring's track"
+    );
 }
 
 /// Each statistic reads what its axis draws: on stacked columns each stack's

@@ -175,11 +175,14 @@ pub(super) fn pie(
         };
         let mid = a + sweep / 2.0;
         a += sweep;
-        // A slice too thin to draw past its padding takes no label either; a
-        // lone slice (a ring at nothing) keeps its own.
+        // A slice too thin to draw past its padding takes no label either, and
+        // is said; a lone slice (a ring at nothing) keeps its own.
         if a1 <= a0 {
             if slices.len() == 1 {
                 mids.push((mid, s, text));
+            } else {
+                out.left_out
+                    .push(format!("{}: too thin to draw past the slice gap", s.name));
             }
             continue;
         }
