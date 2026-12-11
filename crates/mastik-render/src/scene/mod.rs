@@ -1063,6 +1063,9 @@ fn paint_node_pass<P: ScenePainter>(
     // below.
     let masking = node.mask() || walk.in_mask.get() > 0;
     let previewed = ov.moved(id) || walk.grown(doc, ov, id);
+    // The size skips judge the device the asking walk draws to: a measure's own
+    // grid is far finer, and would drop a layer the walk draws.
+    let device = painter.flatten_base(base);
     let own_box = match node.kind() {
         NodeKind::Artboard { .. } => Some(res.world_bounds(id)),
         NodeKind::Boolean { .. } => Some(res.inner_ink(id)),
@@ -1073,7 +1076,7 @@ fn paint_node_pass<P: ScenePainter>(
         && !masking
         && !previewed
         && (res.ink_overflows(doc, id)
-            || own_box.is_some_and(|b| too_large(b, base * walk.tile.get())))
+            || own_box.is_some_and(|b| too_large(b, device * walk.tile.get())))
     {
         return;
     }
@@ -1160,7 +1163,10 @@ fn paint_node_pass<P: ScenePainter>(
     {
         painted.paint.to_mut().fills.clear();
     }
-    if previewed && !masking && drawn_too_large(&painted, node.children().is_empty(), world) {
+    if previewed
+        && !masking
+        && drawn_too_large(&painted, node.children().is_empty(), world, device)
+    {
         return;
     }
 

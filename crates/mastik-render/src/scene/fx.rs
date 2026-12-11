@@ -259,7 +259,13 @@ pub(super) fn too_large(ink: Rect, base: Affine) -> bool {
 /// The size skip for a previewed layer, measured from what it draws this frame
 /// rather than the committed cache: a frame's own box, a boolean's outline or a
 /// leaf's parts, before effects. Ink that cannot be measured counts as too large.
-pub(super) fn drawn_too_large(painted: &Painted<'_>, leaf: bool, world: Affine) -> bool {
+/// `device` is world → the device pixels judged ([`ScenePainter::flatten_base`]).
+pub(super) fn drawn_too_large(
+    painted: &Painted<'_>,
+    leaf: bool,
+    world: Affine,
+    device: Affine,
+) -> bool {
     // Whether the layer has an extent at all, apart from its measured ink: the
     // ink helpers answer `None` both for nothing to draw and for an overflow.
     let (extent, ink) = match painted.kind {
@@ -280,7 +286,7 @@ pub(super) fn drawn_too_large(painted: &Painted<'_>, leaf: bool, world: Affine) 
         ),
         _ => return false,
     };
-    extent && ink.is_none_or(|b| too_large(b, painted.base))
+    extent && ink.is_none_or(|b| too_large(b, device))
 }
 
 /// The colour matrices of `stack`'s `Filters` rows when applying them to

@@ -7626,3 +7626,59 @@ fn a_pinned_layer_inside_a_resized_pinned_frame_previews_at_the_new_edge() {
         assert_preview_matches_commit(&doc, &tx, &format!("ids of actor {actor}"));
     }
 }
+
+/// A shadowed group's preview measure keeps a child 500,000 units wide, which
+/// the walk draws at the screen's scale: the size skips judge the asking walk's
+/// device, not the measure's finer grid, where it passes the device limit.
+/// flip: `paint_node_pass` judging `too_large` by its own `base` → fails at
+/// "preview diverged from commit", the effect layer cut to the small rect.
+#[test]
+fn a_huge_child_of_a_previewed_effect_group_stays_in_its_buffer() {
+    let mut ids = IdSource::new(0x604);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let (g, big, small) = (ids.mint(), ids.mint(), ids.mint());
+    let rect = |id, index, w: f64, at: (f64, f64)| Operation::CreateNode {
+        id,
+        parent: g,
+        index,
+        kind: NodeKind::Rect {
+            size: Size::new(w, 100.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate(at)),
+        name: None,
+    };
+    let fill = |id| Operation::SetFills {
+        id,
+        fills: keyed_by_position([Fill {
+            brush: Brush::Solid(Color::from_rgba8(10, 20, 30, 255)).into(),
+            visible: true,
+        }]),
+    };
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: g,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Group,
+            transform: None,
+            name: None,
+        },
+        rect(big, 0, 500_000.0, (-250_000.0, 0.0)),
+        rect(small, 1, 20.0, (100.0, 300.0)),
+        fill(big),
+        fill(small),
+        Operation::SetEffects {
+            id: g,
+            effects: keyed_by_position([Effect::new(EffectKind::DropShadow(Shadow::default()))]),
+        },
+    ]))
+    .unwrap();
+    let tx = Transaction(vec![Operation::SetTransform {
+        id: small,
+        transform: Affine::translate((110.0, 300.0)),
+    }]);
+    assert_preview_matches_commit(&doc, &tx, "the small rect nudged");
+}

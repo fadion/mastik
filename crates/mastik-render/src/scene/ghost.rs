@@ -141,7 +141,7 @@ pub(super) fn paint_ghost<P: ScenePainter>(
     // A copy too large to draw is skipped, as the walk skips the layer it will
     // become; never a mask or anything inside one, whose skip would erase what
     // it masks.
-    if !masking && !ghost.mask && ghost_too_large(ghost, world, base) {
+    if !masking && !ghost.mask && ghost_too_large(ghost, world, painter.flatten_base(base)) {
         return;
     }
     // Not in the document yet, so a bound paint reads in the default mode, but
