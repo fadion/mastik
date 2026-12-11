@@ -1285,6 +1285,44 @@ mod tests {
         );
     }
 
+    /// A stand-in takes its hidden layer's layout slot, so in a flex or grid
+    /// parent it sits where the layer sat rather than flowing as a new child.
+    /// flip: `preview` without its `SetLayoutItem` carry → fails at "the slot".
+    #[test]
+    fn a_stand_in_takes_its_layers_layout_slot() {
+        use crate::kurbo::Affine;
+        let (mut doc, ids) = fixture(&[
+            (NodeKind::Group, Affine::IDENTITY, None),
+            (rect(100.0, 40.0), Affine::IDENTITY, Some(0)),
+        ]);
+        let (group, leaf) = (ids[0], ids[1]);
+        let item = crate::container::LayoutItem {
+            grow: 2.0,
+            ..Default::default()
+        };
+        doc.apply(&Transaction(vec![Operation::SetLayoutItem {
+            id: leaf,
+            item,
+        }]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        let w = Warp {
+            bounds: bounds(&doc, &res, &[leaf]).unwrap(),
+            envelope: Envelope::Preset {
+                preset: Preset::Bulge,
+                bend: 0.3,
+                vertical: false,
+            },
+        };
+        let tx = preview(&doc, &res, &mut IdSource::new(90), &[leaf], &w).unwrap();
+        let mut shown = doc.clone();
+        shown.apply(&tx).unwrap();
+        let kids = shown.get(group).unwrap().children().to_vec();
+        assert_eq!(kids.len(), 2, "the fixture: a stand-in beside the leaf");
+        let ghost = kids[1];
+        assert_eq!(*shown.get(ghost).unwrap().item(), item, "the slot");
+    }
+
     /// While the envelope is open, a mask's stand-in is a mask with its mode, and
     /// each stand-in sits directly over its own layer, over the path below it.
     ///
