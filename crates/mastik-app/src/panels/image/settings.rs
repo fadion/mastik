@@ -17,6 +17,16 @@ const POSTER_CELL_GAP: f32 = 2.0;
 /// shows round it.
 const POSTER_CELL_INSET: f32 = 2.0;
 
+/// What a Poster field shows: its number, scrub and unit, its tooltip, and
+/// whether the poster is already the first frame.
+struct PosterField<'a> {
+    value: f64,
+    scrub: ui::Scrub,
+    of: &'a str,
+    tip: &'a str,
+    at_first: bool,
+}
+
 impl MastikApp {
     /// The image card's Poster rows for a moving picture: a strip of up to
     /// [`POSTER_CELLS`] evenly spaced frames, the poster lit, then a frame field
@@ -71,43 +81,22 @@ impl MastikApp {
                     }
                 }
             });
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                let half = egui::vec2((inner - ui::CARD_COL_GAP) / 2.0, ui::CONTROL_H);
-                let mut number = (shown + 1) as f64;
-                let of = format!("of {n}");
-                let (resp, _) = ui::value_field_suffixed(
-                    ui,
-                    half,
-                    ui::Prefix::Icon(icon::IMAGE),
-                    Some(ui::Suffix {
-                        text: &of,
-                        clickable: false,
-                        tooltip: "",
-                    }),
-                    &mut number,
-                    ui::Scrub::whole(0.2).range(1.0..=n as f64),
-                    |d| d.custom_formatter(ui::number(0)),
-                );
-                if ui::engaged(&resp) {
-                    let pass = ui.ctx().cumulative_pass_nr();
-                    self.poster_hold = Some((img.id.clone(), pass));
-                }
-                let at = (number.round().max(1.0) as usize - 1).min(n - 1);
-                self.session.name_step("Poster frame", icon::IMAGE);
-                let resp = resp.on_hover_text("The frame shown wherever nothing moves");
-                self.valve_slot(&resp, id, slot, set_frame(at));
-                let first = shown == 0;
-                let button =
-                    ui::label_button(ui, "First frame", half, ui::FieldButton::enabled_if(!first))
-                        .on_hover_text(match first {
-                            true => "The poster is already the first frame",
-                            false => "Make the first frame the poster again",
-                        });
-                if button.clicked() && !first {
-                    picked = Some(0);
-                }
-            });
+            let first = self.poster_field_row(
+                ui,
+                inner,
+                (id, slot, img),
+                PosterField {
+                    value: (shown + 1) as f64,
+                    scrub: ui::Scrub::whole(0.2).range(1.0..=n as f64),
+                    of: &format!("of {n}"),
+                    tip: "The frame shown wherever nothing moves",
+                    at_first: shown == 0,
+                },
+                |number| set_frame((number.round().max(1.0) as usize - 1).min(n - 1)),
+            );
+            if first {
+                picked = Some(0);
+            }
         });
         if let Some(i) = picked {
             self.session.name_step("Poster frame", icon::IMAGE);
@@ -136,55 +125,82 @@ impl MastikApp {
                 r.poster = ((t * fps).round() / fps).clamp(0.0, last)
             })
         };
-        let mut first = false;
-        ui.scope(|ui| {
-            ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
-            ui::block_eyebrow(ui, "Poster");
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                let half = egui::vec2((inner - ui::CARD_COL_GAP) / 2.0, ui::CONTROL_H);
-                let mut seconds = img.poster;
-                let of = format!("s of {}", crate::app::spoken_length(v.length));
-                let (resp, _) = ui::value_field_suffixed(
+        let first = ui
+            .scope(|ui| {
+                ui.spacing_mut().item_spacing.y = ui::SECTION_LABEL_GAP;
+                ui::block_eyebrow(ui, "Poster");
+                self.poster_field_row(
                     ui,
-                    half,
-                    ui::Prefix::Icon(icon::IMAGE),
-                    Some(ui::Suffix {
-                        text: &of,
-                        clickable: false,
-                        tooltip: "",
-                    }),
-                    &mut seconds,
-                    // Whole seconds: a poster picked to the tenth is not a choice
-                    // anyone makes, and `at` snaps the second to a frame.
-                    ui::Scrub::whole(0.2).range(0.0..=last.floor()),
-                    |d| d.custom_formatter(ui::number(0)),
-                );
-                if ui::engaged(&resp) {
-                    let pass = ui.ctx().cumulative_pass_nr();
-                    self.poster_hold = Some((img.id.clone(), pass));
-                }
-                self.session.name_step("Poster frame", icon::IMAGE);
-                let resp = resp.on_hover_text("The moment shown wherever nothing moves");
-                self.valve_slot(&resp, id, slot, at(seconds.round()));
-                let at_first = img.poster == 0.0;
-                let button = ui::label_button(
-                    ui,
-                    "First frame",
-                    half,
-                    ui::FieldButton::enabled_if(!at_first),
+                    inner,
+                    (id, slot, img),
+                    PosterField {
+                        value: img.poster,
+                        // Whole seconds: a poster picked to the tenth is not a
+                        // choice anyone makes, and `at` snaps the second to a frame.
+                        scrub: ui::Scrub::whole(0.2).range(0.0..=last.floor()),
+                        of: &format!("s of {}", crate::app::spoken_length(v.length)),
+                        tip: "The moment shown wherever nothing moves",
+                        at_first: img.poster == 0.0,
+                    },
+                    |seconds| at(seconds.round()),
                 )
-                .on_hover_text(match at_first {
-                    true => "The poster is already the first frame",
-                    false => "Make the first frame the poster again",
-                });
-                first = button.clicked() && !at_first;
-            });
-        });
+            })
+            .inner;
         if first {
             self.session.name_step("Poster frame", icon::IMAGE);
             self.write_slot(id, slot, at(0.0));
         }
+    }
+
+    /// The Poster rows' field and *First frame*, a GIF's and a video's alike:
+    /// the field scrubs the poster through `to_brush` (holding the picture on
+    /// what it shows while engaged), and the button answers whether it was
+    /// pressed, its write left to the caller.
+    fn poster_field_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        inner: f32,
+        (id, slot, img): (NodeId, PaintSlot, &mastik_core::ImageRef),
+        field: PosterField<'_>,
+        to_brush: impl Fn(f64) -> Brush,
+    ) -> bool {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+            let half = egui::vec2((inner - ui::CARD_COL_GAP) / 2.0, ui::CONTROL_H);
+            let mut value = field.value;
+            let (resp, _) = ui::value_field_suffixed(
+                ui,
+                half,
+                ui::Prefix::Icon(icon::IMAGE),
+                Some(ui::Suffix {
+                    text: field.of,
+                    clickable: false,
+                    tooltip: "",
+                }),
+                &mut value,
+                field.scrub,
+                |d| d.custom_formatter(ui::number(0)),
+            );
+            if ui::engaged(&resp) {
+                let pass = ui.ctx().cumulative_pass_nr();
+                self.poster_hold = Some((img.id.clone(), pass));
+            }
+            self.session.name_step("Poster frame", icon::IMAGE);
+            let resp = resp.on_hover_text(field.tip);
+            self.valve_slot(&resp, id, slot, to_brush(value));
+            let button = ui::label_button(
+                ui,
+                "First frame",
+                half,
+                ui::FieldButton::enabled_if(!field.at_first),
+            )
+            .on_hover_text(match field.at_first {
+                true => "The poster is already the first frame",
+                false => "Make the first frame the poster again",
+            });
+            button.clicked() && !field.at_first
+        })
+        .inner
     }
 
     /// What `paint::with_fit` needs to seed a crop: the frame this picture is
