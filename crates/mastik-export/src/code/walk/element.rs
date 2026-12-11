@@ -1177,12 +1177,15 @@ impl Walk<'_> {
             if let Some(name) = keyed_width {
                 el.set(name, px(s.width));
             }
-            for (w, prop) in [
+            for (i, (w, prop)) in [
                 (t, "border-top"),
                 (r, "border-right"),
                 (b, "border-bottom"),
                 (l, "border-left"),
-            ] {
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 if w > 0.0 {
                     let width = match (bound, keyed_width) {
                         (Some(var), _) => self.tokens.px_floored(var),
@@ -1190,6 +1193,7 @@ impl Walk<'_> {
                         (None, None) => px(w),
                     };
                     el.set(prop, format!("{width} solid {c}"));
+                    el.side_borders[i] = Some(width);
                 }
             }
             None
@@ -1298,15 +1302,7 @@ impl Walk<'_> {
         // Per-side borders, which an absolute child sits inside: the poster is
         // framed on the border box, so the video is too, clipped to the padding
         // box so the borders still draw over it, as the canvas strokes the fill.
-        let border = |prop: &str| {
-            el.style
-                .iter()
-                .find(|(p, _)| *p == prop)
-                .and_then(|(_, v)| v.split(" solid ").next())
-                .map(str::to_string)
-        };
-        let [t, r, b, l] =
-            ["border-top", "border-right", "border-bottom", "border-left"].map(border);
+        let [t, r, b, l] = el.side_borders.clone();
         let bordered = [&t, &r, &b, &l].iter().any(|w| w.is_some());
         // `calc()` takes no unitless 0.
         let less = |at: String, w: &Option<String>| match w {

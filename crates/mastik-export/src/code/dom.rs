@@ -66,6 +66,10 @@ pub(crate) struct Element {
     /// What the element is drawn with as it first appears, which a transition
     /// leaves (`@starting-style`).
     pub starting: Vec<(&'static str, String)>,
+    /// The widths of its per-side borders as written, top, right, bottom and
+    /// left, `None` where a side has none: a `<video>` laid inside is framed by
+    /// them.
+    pub side_borders: [Option<String>; 4],
 }
 
 /// A text style written as a global class, which every text using it wears.
