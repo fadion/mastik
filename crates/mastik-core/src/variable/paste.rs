@@ -162,7 +162,10 @@ pub fn carried_with_kits(
                 });
             }
         }
-        for &m in &n.modes {
+        // A width query's modes as well: a frame never pins a mode of a
+        // collection it queries, so they are carried by no pin.
+        let queried = n.queries.iter().flat_map(|q| q.keys().copied());
+        for m in n.modes.iter().copied().chain(queried) {
             if !out.modes.iter().any(|c| c.id == m)
                 && let Some(c) = doc.variables().collection_of_mode(m)
                 && let Some(mode) = c.modes.iter().find(|x| x.id == m)
@@ -286,7 +289,7 @@ pub fn land(doc: &crate::Document, carried: &Carried, nodes: Vec<crate::Node>) -
                 };
                 n.styles.set(slot, to);
             }
-            if !n.reads_variables() && n.modes.is_empty() {
+            if !n.reads_variables() && n.modes.is_empty() && n.queries.is_empty() {
                 return n;
             }
             let twin = carried.detached.iter().find(|d| d.id == n.id);

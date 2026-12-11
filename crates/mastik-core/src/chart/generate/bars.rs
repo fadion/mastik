@@ -35,21 +35,8 @@ pub(super) fn bars(
     // the values themselves.
     let mut lo = 0.0f64;
     let mut hi = 0.0f64;
-    let totals: Vec<f64> = (0..n_cat)
-        .map(|c| {
-            data.series
-                .iter()
-                .filter_map(|s| s.values[c])
-                .map(f64::abs)
-                .sum::<f64>()
-        })
-        .collect();
-    let shown = |c: usize, v: f64| -> f64 {
-        match stacking {
-            Stacking::Percent if totals[c] > 0.0 => v / totals[c],
-            _ => v,
-        }
-    };
+    let totals = category_totals(data);
+    let shown = |c: usize, v: f64| share(&totals, stacking, c, v);
     for c in 0..n_cat {
         let (mut up, mut down) = (0.0, 0.0);
         for s in &data.series {
@@ -209,6 +196,30 @@ fn lollipop(
     }
 }
 
+/// Each category's total of its values' sizes, which a 100% chart reads each
+/// value as its share of.
+pub(super) fn category_totals(data: &Data) -> Vec<f64> {
+    (0..data.categories.len())
+        .map(|c| {
+            data.series
+                .iter()
+                .filter_map(|s| s.values[c])
+                .map(f64::abs)
+                .sum::<f64>()
+        })
+        .collect()
+}
+
+/// Value `v` of category `c` as a chart stacked `stacking` draws it: on a 100%
+/// chart its share of the category's total in `totals`, unless that total is
+/// zero; else itself.
+pub(super) fn share(totals: &[f64], stacking: Stacking, c: usize, v: f64) -> f64 {
+    match stacking {
+        Stacking::Percent if totals[c] > 0.0 => v / totals[c],
+        _ => v,
+    }
+}
+
 /// Column and bar marks: one series frame of bars each, and the value labels.
 fn bar_marks(chart: &Chart, data: &Data, ax: &Axes, totals: &[f64], out: &mut Out) {
     let o = &chart.options;
@@ -222,12 +233,7 @@ fn bar_marks(chart: &Chart, data: &Data, ax: &Axes, totals: &[f64], out: &mut Ou
     let (n_cat, n_ser) = (data.categories.len(), data.series.len());
     // Held to the plot: past a typed range a bar ends at the plot's edge.
     let value_share = |v: f64| ax.t.t(v).clamp(0.0, 1.0);
-    let shown = |c: usize, v: f64| -> f64 {
-        match stacking {
-            Stacking::Percent if totals[c] > 0.0 => v / totals[c],
-            _ => v,
-        }
-    };
+    let shown = |c: usize, v: f64| share(totals, stacking, c, v);
     let band = ax.band;
     let group_gap = (o.bars.group_gap / 100.0).clamp(0.0, 0.95);
     let group = band * (1.0 - group_gap);
@@ -444,11 +450,7 @@ fn bar_marks(chart: &Chart, data: &Data, ax: &Axes, totals: &[f64], out: &mut Ou
         };
         let flags: Vec<bool> = (0..values_parts.len()).map(outermost).collect();
         for ((series, c, raw, bx, up), outer) in values_parts.into_iter().zip(flags) {
-            let shown_v = if stacking == Stacking::Percent && totals[c] > 0.0 {
-                raw / totals[c]
-            } else {
-                raw
-            };
+            let shown_v = share(totals, stacking, c, raw);
             let mut f = vf.clone();
             if stacking == Stacking::Percent {
                 f.percent = true;

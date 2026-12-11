@@ -461,7 +461,59 @@ fn moving_a_variable_keeps_its_bindings() {
         .expect("names are unique per collection, not across");
     assert_eq!(
         variable::move_ops(&f.doc, &[twin], CollectionId::FIRST),
-        Err("radius/md".to_string())
+        Err("radius/md is already in Colour.".to_string())
+    );
+}
+
+/// **A move that would make an alias chain loop is refused naming it**: `a`
+/// and `b` alias each other in different modes of one collection, which is no
+/// loop, but moved apart a layer can read Light in one and Dark in the other.
+/// flip: `move_ops` returning `move_into`'s plan unchecked → fails at
+/// *"refused"*.
+#[test]
+fn a_move_that_would_loop_is_refused_naming_the_chain() {
+    let mut f = fixture();
+    let theme = f.ids.mint_collection();
+    let (l2, d2) = (f.ids.mint_mode(), f.ids.mint_mode());
+    let (a, b) = (f.ids.mint_var(), f.ids.mint_var());
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::AddCollection {
+                collection: Collection {
+                    id: theme,
+                    name: "Theme".into(),
+                    modes: vec![mode(l2, "Light"), mode(d2, "Dark")],
+                    breakpoints: None,
+                },
+                index: 2,
+            },
+            Operation::AddVariable {
+                var: var(
+                    b,
+                    "b",
+                    VarKind::Color,
+                    vec![(f.light, Cell::Color(WHITE)), (f.dark, Cell::Color(NAVY))],
+                ),
+            },
+            Operation::AddVariable {
+                var: var(
+                    a,
+                    "a",
+                    VarKind::Color,
+                    vec![(f.light, Cell::Alias(b)), (f.dark, Cell::Color(NAVY))],
+                ),
+            },
+            Operation::SetVariableCell {
+                id: b,
+                mode: f.dark,
+                cell: Cell::Alias(a),
+            },
+        ]))
+        .expect("one collection reads one mode: no loop");
+    assert_eq!(
+        variable::move_ops(&f.doc, &[b], theme),
+        Err("Moving b to Theme would make its aliases loop through a.".to_string()),
+        "refused"
     );
 }
 

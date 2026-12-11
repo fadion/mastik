@@ -5,7 +5,9 @@ use super::*;
 
 /// Every layer whose own fields read `var` — the browser's usage count and its
 /// *Select n layers* (D1038 G), in id order. Not through an alias: a layer bound
-/// to *button/bg* uses *button/bg*, whatever that names.
+/// to *button/bg* uses *button/bg*, whatever that names. A kit's vault mains
+/// are counted, for the kit summary's readers; a count shown to a person or an
+/// agent filters them out with `Document::in_vault`.
 pub fn users(doc: &crate::Document, var: VarId) -> Vec<NodeId> {
     let mut out: Vec<NodeId> = doc
         .node_map()

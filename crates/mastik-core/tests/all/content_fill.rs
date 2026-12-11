@@ -244,6 +244,63 @@ fn each_row_of_a_list_is_a_record_whose_values_agree() {
     assert_eq!(names.len(), 3, "a different person a row: {names:?}");
 }
 
+/// Instances of one main are records whatever they are named: three cards
+/// named *Alice*, *Bob* and *Carol* each build their email from their own name.
+/// flip: `record_roots` keying an instance by its name like any frame → fails
+/// at "three records".
+#[test]
+fn instances_of_one_main_are_records() {
+    let mut f = Fixture::new();
+    let card = f.add(f.page, frame(), "Card");
+    f.add(card, text("Name", TextSizing::Auto, None), "Name");
+    f.add(
+        card,
+        text("email@example.com", TextSizing::Auto, None),
+        "Email",
+    );
+    f.commit(vec![Operation::SetComponent {
+        id: card,
+        component: true,
+    }]);
+    let list = f.add(f.page, frame(), "Team");
+    let mut cards = Vec::new();
+    for name in ["Alice", "Bob", "Carol"] {
+        let (tx, made) = mastik_core::build::insert_subtrees(
+            &f.doc,
+            &mut f.ids,
+            &[mastik_core::Placement {
+                nodes: f.doc.capture_subtree(card).unwrap(),
+                parent: list,
+                index: None,
+            }],
+            Default::default(),
+        );
+        f.doc.apply(&tx).expect("an instance");
+        f.commit(vec![Operation::SetName {
+            id: made[0],
+            name: name.into(),
+        }]);
+        cards.push(made[0]);
+    }
+    assert_eq!(
+        mastik_core::component::main_of(&f.doc, cards[0]),
+        Some(card),
+        "the fixture: instances"
+    );
+    let plan = f.plan(&[list], &Options::default());
+    assert_eq!(plan.filled_records().len(), 3, "three records");
+    for c in cards {
+        let name = Fixture::text_of(&plan, f.child(c, "Name"));
+        let email = Fixture::text_of(&plan, f.child(c, "Email"));
+        let given = name.split(' ').next().unwrap().to_lowercase();
+        let first = given.chars().next().unwrap();
+        assert!(
+            email.starts_with(&given) || email.starts_with(&format!("{first}.")),
+            "{email} is built from {name}"
+        );
+    }
+}
+
 /// A chart's labels are its regeneration's to write, so a fill over a selection
 /// holding a chart plans none of them and its edit commits.
 /// flip: `gather` descending into a chart frame → fails at "no part planned".

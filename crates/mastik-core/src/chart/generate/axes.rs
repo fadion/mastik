@@ -78,18 +78,8 @@ fn stat_of(chart: &Chart, data: &Data, stat: super::Stat, of: Option<ColumnId>) 
         _ => Stacking::Apart,
     };
     let stacked = stacking == Stacking::Stacked;
-    let shares = stacking == Stacking::Percent;
-    let total = |c: usize| -> f64 {
-        data.series
-            .iter()
-            .filter_map(|s| s.values[c])
-            .map(f64::abs)
-            .sum()
-    };
-    let shown = |c: usize, v: f64| match total(c) {
-        t if shares && t > 0.0 => v / t,
-        _ => v,
-    };
+    let totals = category_totals(data);
+    let shown = |c: usize, v: f64| share(&totals, stacking, c, v);
     let values = |s: &SeriesData| -> Vec<f64> {
         s.values
             .iter()

@@ -239,7 +239,7 @@ fn read(chart: &Chart) -> Data {
     let mut rows = Vec::new();
     for (i, r) in t.rows.iter().enumerate() {
         match cat {
-            Some(c) if r[c].trim().is_empty() => {
+            Some(_) if !row_read(cat, r) => {
                 left_out.push(format!("Row {}: no category", i + 1));
             }
             Some(c) => rows.push((i, r[c].trim().to_string())),
@@ -595,7 +595,7 @@ pub fn generate_on(
         }
         ChartKind::Sankey => {
             let mut left = Vec::new();
-            sankey(chart, &mut left, body, body_at, &mut out)?;
+            sankey(chart, &mut left, body, body_at, row, &mut out)?;
             sankey_left = left;
         }
         ChartKind::Scatter => {
@@ -1150,6 +1150,13 @@ fn read_rows(chart: &Chart) -> Vec<usize> {
     let t = &chart.table;
     let cat = chart.mapping.category.and_then(|c| t.index_of(c));
     (0..t.rows.len())
-        .filter(|r| cat.is_none_or(|c| !t.rows[*r][c].trim().is_empty()))
+        .filter(|r| row_read(cat, &t.rows[*r]))
         .collect()
+}
+
+/// Whether table row `r` is one the generator reads: it has a category in
+/// column `cat`, or the chart maps none. The one rule [`read`], [`read_rows`]
+/// and the palette's places share.
+pub(in crate::chart) fn row_read(cat: Option<usize>, r: &[String]) -> bool {
+    cat.is_none_or(|c| !r[c].trim().is_empty())
 }

@@ -270,6 +270,83 @@ fn a_layout_style_round_trips_and_its_deletes_detach() {
     }
 }
 
+/// A layout style's bound direction: the variable is used while only the style
+/// reads it, a number there is refused, and deleting it detaches the style to
+/// the word it drew.
+/// flip: `detach_vars` leaving a flex direction's binding → the delete is
+/// refused at *"detach, then remove"*.
+#[test]
+fn a_layout_styles_bound_direction_detaches_to_its_word() {
+    use mastik_core::variable::{Field, Scope};
+    let mut f = fixture();
+    let mode = f.doc.variables().first_collection().modes[0].id;
+    let flow = f.ids.mint_var();
+    f.doc
+        .apply(&Transaction(vec![Operation::AddVariable {
+            var: Variable {
+                id: flow,
+                name: "flow".into(),
+                kind: VarKind::String,
+                cells: [(mode, Cell::String("row".into()))].into(),
+                scope: Some(Scope::of([Field::FlexDirection])),
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        }]))
+        .expect("a direction string");
+    let bind = mastik_core::build::bind_flow_ops(&f.doc, f.a, 0, Some(flow));
+    f.doc
+        .apply(&Transaction(bind))
+        .expect("the direction bound");
+    let s = styled(&mut f);
+    let direction_var = |doc: &Document| match &doc.styles().get(s).unwrap().value {
+        mastik_core::style::StyleValue::Layout(l) => match &l.display {
+            Display::Flex(x) => (x.direction, x.direction_var),
+            other => panic!("{other:?}"),
+        },
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(direction_var(&f.doc).1, Some(flow), "the style binds it");
+
+    // Only the style reads it once its users are unbound from it.
+    let mut g = Document::clone(&f.doc);
+    for id in [f.a, f.b] {
+        let unbind = mastik_core::build::bind_flow_ops(&g, id, 0, None);
+        g.apply(&Transaction(unbind)).expect("unbound");
+    }
+    assert!(
+        !mastik_core::kit_tokens::unused_variables(&g).contains(&flow),
+        "read by the style"
+    );
+
+    let mut bad = f.doc.styles().get(s).unwrap().clone();
+    bad.id = f.ids.mint_style();
+    if let mastik_core::style::StyleValue::Layout(l) = &mut bad.value
+        && let Display::Flex(x) = &mut l.display
+    {
+        x.direction_var = Some(f.md);
+    }
+    bad.name = "Stack/Number".into();
+    let id = bad.id;
+    let added = f
+        .doc
+        .clone()
+        .apply(&Transaction(vec![Operation::AddStyle { style: bad }]))
+        .map(|_| ());
+    assert!(
+        matches!(
+            added,
+            Err(OpError::Styles(mastik_core::style::StyleRule::BadVariable(x))) if x == id
+        ),
+        "a number on a direction: {added:?}"
+    );
+
+    let tx = Transaction(mastik_core::variable::remove_ops(&f.doc, &[flow]));
+    f.doc.apply(&tx).expect("detach, then remove");
+    assert_eq!(direction_var(&f.doc), (FlexDirection::Row, None));
+}
+
 /// **An *Edit* through a user judges a bound gap as the commit's spacing pass
 /// would** (§15 D1075's amendment, reading (b)): with *Stack/Column*'s row gap
 /// bound to `space/md` (12), `a`'s display written with the gap it draws, 12,

@@ -2921,6 +2921,69 @@ mod tests {
         assert_eq!(options[lit].1, "Value", "a scatter's X takes it");
     }
 
+    /// A statistic's *Of* lists the series drawn, and lights a hidden or
+    /// unmapped series as not drawn rather than reading *Every series shown*.
+    /// flip: `stat_of_options` lighting row 0 for a series it lacks → fails at
+    /// *"hidden"*.
+    #[test]
+    fn a_statistic_of_a_series_not_drawn_reads_so() {
+        use super::references::stat_of_options;
+        let mut c = Chart::sample(ChartKind::Column);
+        let b = c.mapping.series[1];
+        let name = c.table.column(b).unwrap().name.clone();
+        let (options, lit) = stat_of_options(&c, Some(b));
+        assert_eq!(options[lit].1, name, "drawn");
+        c.series.retain(|s| s.column != b);
+        c.series.push(chart::SeriesStyle {
+            column: b,
+            fill: None,
+            visible: false,
+            dash: Default::default(),
+            point: None,
+        });
+        let (options, lit) = stat_of_options(&c, Some(b));
+        assert_eq!(options[lit].1, format!("{name} (not drawn)"), "hidden");
+        assert!(!options[..lit].iter().any(|(o, _)| *o == Some(b)));
+        c.series.iter_mut().for_each(|s| s.visible = true);
+        c.mapping.series.retain(|s| *s != b);
+        let (options, lit) = stat_of_options(&c, Some(b));
+        assert_eq!(options[lit].1, format!("{name} (not drawn)"), "unmapped");
+        assert_eq!(stat_of_options(&c, None).1, 0, "every series shown");
+    }
+
+    /// The popover's *Kind* and *Axis* picks never leave a line at an axis end,
+    /// where it has no place to type: a band turned line lands on the value
+    /// axis's middle, and a line moved to the category axis on its first
+    /// category; a band moved keeps the axis's two ends.
+    /// flip: `with_axis` not placing the line → fails at *"the first category"*.
+    #[test]
+    fn the_kind_and_axis_picks_place_a_line() {
+        use super::references::{with_axis, with_kind};
+        use chart::{At, RefAxis, RefKind};
+        let mids = (At::Value(50.0), At::Category("Jan".into()));
+        let mut band = chart::Reference {
+            id: 1,
+            kind: RefKind::Band,
+            at: At::AxisStart,
+            to: At::AxisEnd,
+            ..chart::Reference::default()
+        };
+        let mut moved = band.clone();
+        with_axis(&mut moved, RefAxis::Category, &mids);
+        assert_eq!(
+            (moved.at, moved.to),
+            (At::AxisStart, At::AxisEnd),
+            "a band's ends"
+        );
+        with_kind(&mut band, RefKind::Line, &mids);
+        assert_eq!(band.at, At::Value(50.0), "the value axis's middle");
+        with_axis(&mut band, RefAxis::Category, &mids);
+        assert_eq!(band.at, At::Category("Jan".into()), "the first category");
+        let before = band.clone();
+        with_axis(&mut band, RefAxis::Category, &mids);
+        assert_eq!(band, before, "the axis it is on is no change");
+    }
+
     /// *Totals at* lists a repeated category once, and a total the data no
     /// longer names, so it can be turned off.
     /// flip: `totals_listed` without the stale totals → fails at "Q4 listed".

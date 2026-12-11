@@ -179,18 +179,46 @@ pub fn duplicate_collection_ops(
 /// `to`'s modes taken from the source's mode of the same name, else from the
 /// source's default. The ids stay, so bindings and aliases keep pointing at
 /// them, and nothing draws differently in a frame whose modes match. `Err` with
-/// the first name `to` already holds; a variable already in `to` is passed by,
-/// and nothing moves into a collection with no mode.
+/// the sentence to show: the first name `to` already holds, or a moved alias
+/// that would loop — a chain legal while its ends read one collection's mode
+/// can loop once they read two. A variable already in `to` is passed by, and
+/// nothing moves into a collection with no mode.
 pub fn move_ops(
     doc: &crate::Document,
     vars: &[VarId],
     to: CollectionId,
 ) -> Result<Vec<crate::Operation>, String> {
     let t = doc.variables();
-    match t.collection(to) {
-        Some(target) => move_into(t, vars, target),
-        None => Ok(Vec::new()),
+    let Some(target) = t.collection(to) else {
+        return Ok(Vec::new());
+    };
+    let ops = move_into(t, vars, target)
+        .map_err(|name| format!("{name} is already in {}.", target.name))?;
+    let mut moved = t.clone();
+    for op in &ops {
+        if let crate::Operation::SetVariable { var } = op {
+            moved.vars.insert(var.id, var.clone());
+        }
     }
+    for op in &ops {
+        let crate::Operation::SetVariable { var } = op else {
+            continue;
+        };
+        for (mode, cell) in &var.cells {
+            if let Some(through) = cell.target()
+                && moved.would_loop(var.id, *mode, through)
+            {
+                let name = |v: VarId| moved.get(v).map_or("", |v| v.name.as_str()).to_string();
+                return Err(format!(
+                    "Moving {} to {} would make its aliases loop through {}.",
+                    var.name,
+                    target.name,
+                    name(through)
+                ));
+            }
+        }
+    }
+    Ok(ops)
 }
 
 /// [`move_ops`] into `target`, which `t` may not hold yet (a collection the

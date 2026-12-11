@@ -1671,6 +1671,81 @@ fn a_flex_frame_stretched_by_its_insets_lays_out_in_its_drawn_width() {
     assert_eq!(s.bounds(r).x0, 550.0, "and it follows the frame");
 }
 
+/// A wrapping row pinned left and right and hugging its height hugs again at
+/// the stretched width: six 80-wide rects in a 600-wide frame make one line,
+/// 50 tall, not the three lines they made at the stored 200.
+/// flip: `pin_root` holding both axes whatever `definite` says → fails at
+/// *"one line"*.
+#[test]
+fn a_pinned_wrapping_row_hugs_again_at_its_stretched_width() {
+    let mut s = Scene::new();
+    let outer = s.add(s.root, frame(600.0, 400.0), (0.0, 0.0));
+    let row = s.add(outer, frame(200.0, 50.0), (0.0, 0.0));
+    let rects: Vec<NodeId> = (0..6)
+        .map(|_| s.add(row, rect(80.0, 50.0), (0.0, 0.0)))
+        .collect();
+    s.display(
+        row,
+        Some(Display::Flex(Flex {
+            wrap: mastik_core::container::FlexWrap::Wrap,
+            align_items: AlignItems::Start,
+            ..Default::default()
+        })),
+    );
+    s.item(row, |i| {
+        i.height = mastik_core::container::Dimension::FitContent
+    });
+    s.commit(vec![Operation::SetInsets {
+        id: row,
+        insets: mastik_core::Insets {
+            left: Some(mastik_core::LengthPct::Px(0.0)),
+            right: Some(mastik_core::LengthPct::Px(0.0)),
+            ..Default::default()
+        },
+    }]);
+    assert_eq!(s.bounds(row).width(), 600.0, "the fixture: stretched");
+    assert_eq!(s.bounds(row).height(), 50.0, "one line");
+    assert_eq!(
+        s.bounds(rects[5]).y0,
+        0.0,
+        "the last rect on the first line"
+    );
+}
+
+/// A pinned row with a stored max width lays its items in the width it is
+/// drawn at: an 800-wide stretch centres the rect at 400, not in the 400 the
+/// limit would have laid it in.
+/// flip: `pin_root` leaving the root's max width → fails at *"centred"*,
+/// 200 against 400.
+#[test]
+fn a_pinned_row_lays_its_items_in_its_drawn_width_past_its_limit() {
+    let mut s = Scene::new();
+    let outer = s.add(s.root, frame(800.0, 200.0), (0.0, 0.0));
+    let row = s.add(outer, frame(300.0, 100.0), (0.0, 0.0));
+    let r = s.add(row, rect(50.0, 50.0), (0.0, 0.0));
+    s.display(
+        row,
+        Some(Display::Flex(Flex {
+            justify_content: mastik_core::container::JustifyContent::Center,
+            align_items: AlignItems::Start,
+            ..Default::default()
+        })),
+    );
+    s.item(row, |i| {
+        i.max_width = mastik_core::container::Dimension::Px(400.0);
+    });
+    s.commit(vec![Operation::SetInsets {
+        id: row,
+        insets: mastik_core::Insets {
+            left: Some(mastik_core::LengthPct::Px(0.0)),
+            right: Some(mastik_core::LengthPct::Px(0.0)),
+            ..Default::default()
+        },
+    }]);
+    assert_eq!(s.bounds(row).width(), 800.0, "the fixture: stretched");
+    assert_eq!(s.bounds(r).center().x, 400.0, "centred");
+}
+
 /// **A drag in a single-line row reorders by the main axis alone, whatever the
 /// items' heights** (§15 D934). In a row aligned to the start, `a` is 20 tall and
 /// `b` 100: "same line" was asked of each sibling's own cross extent, and `a`'s

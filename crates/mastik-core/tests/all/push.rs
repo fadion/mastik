@@ -778,6 +778,77 @@ fn a_pushed_swap_relinks_the_mains_nested_instance() {
     let _ = (s1, h1, label, root);
 }
 
+/// A swapped copy whose swap target is locked still pushes its swap into its
+/// slot's main, and nothing it changed inside the locked main lands there.
+/// flip: `push::inside` keeping a blocked main → fails at *"the locked main
+/// untouched"*.
+#[test]
+fn a_swapped_copy_pushes_past_a_locked_swap_target() {
+    let mut ids = IdSource::new(0xB8);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let [star, s1, heart, h1, button] = [(); 5].map(|_| ids.mint());
+    doc.apply(&Transaction(vec![
+        create(star, root, 0, frame(24.0, 24.0), "Icons / Star"),
+        create(s1, star, 0, rect(), "Shape"),
+        create(heart, root, 1, frame(24.0, 24.0), "Icons / Heart"),
+        create(h1, heart, 0, rect(), "Shape"),
+        create(button, root, 2, frame(120.0, 40.0), "Button"),
+        Operation::SetComponent {
+            id: star,
+            component: true,
+        },
+        Operation::SetComponent {
+            id: heart,
+            component: true,
+        },
+    ]))
+    .unwrap();
+    let n = instance(&mut doc, &mut ids, star, button);
+    doc.apply(&Transaction(vec![Operation::SetComponent {
+        id: button,
+        component: true,
+    }]))
+    .unwrap();
+    let b1 = instance(&mut doc, &mut ids, button, root);
+    let r = doc
+        .get(b1)
+        .unwrap()
+        .children()
+        .iter()
+        .copied()
+        .find(|c| doc.get(*c).and_then(|x| x.link()) == Some(n))
+        .unwrap();
+    let mut tx = swap::swap(&doc, r, heart).unwrap();
+    mastik_core::propagate::owed(&doc, &mut tx, &mut ids);
+    doc.apply(&tx).unwrap();
+    let shape = doc.get(r).unwrap().children()[0];
+    doc.apply(&Transaction(vec![
+        Operation::SetFills {
+            id: shape,
+            fills: fills_of(90),
+        },
+        Operation::SetLocked {
+            id: heart,
+            locked: true,
+        },
+    ]))
+    .unwrap();
+    assert_eq!(push::blocked(&doc, r), None, "its slot's main takes it");
+    let ops = push::push(&doc, Kind::All, r, &mut ids);
+    assert!(
+        ops.iter()
+            .any(|op| matches!(op, Operation::SetLink { id, .. } if *id == n)),
+        "the slot relinked: {ops:?}"
+    );
+    assert!(
+        !ops.iter()
+            .any(|op| op.overwrites().is_some_and(|i| i == heart || i == h1)),
+        "the locked main untouched: {ops:?}"
+    );
+    let _ = s1;
+}
+
 /// A kit instance cannot push: its main lives in the vault. Read here only as
 /// the predicate's contract on a document with no vault — no kit, no block.
 #[test]

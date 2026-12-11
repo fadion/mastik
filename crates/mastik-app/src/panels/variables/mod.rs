@@ -1998,6 +1998,57 @@ mod tests {
         assert!(br.edit.is_some(), "the field stays open to be fixed");
     }
 
+    /// A typed `--name` aliases the cell's own collection's variable of that
+    /// name before another collection's namesake.
+    /// flip: `parse_cell` asking the whole table before the cell's collection →
+    /// fails at *"its own collection's"*.
+    #[test]
+    fn a_typed_alias_prefers_the_cells_own_collection() {
+        use mastik_core::variable::{Collection, Mode};
+        let (_ctx, mut app) = app();
+        app.toggle_var_browser();
+        app.var_act(Act::NewVar(VarKind::Color));
+        let light = app.session.doc.variables().default_mode().unwrap();
+        let ids = &mut app.session.ids;
+        let (brand, bm) = (ids.mint_collection(), ids.mint_mode());
+        let (theirs, ours, accent) = (ids.mint_var(), ids.mint_var(), ids.mint_var());
+        let colour = |id, name: &str, mode, c| Operation::AddVariable {
+            var: mastik_core::Variable {
+                id,
+                name: name.into(),
+                kind: VarKind::Color,
+                cells: [(mode, Cell::Color(c))].into(),
+                scope: None,
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        };
+        assert!(app.commit_edit(Transaction(vec![
+            Operation::AddCollection {
+                collection: Collection {
+                    id: brand,
+                    name: "Brand".into(),
+                    modes: vec![Mode {
+                        id: bm,
+                        name: "Default".into(),
+                    }],
+                    breakpoints: None,
+                },
+                index: 1,
+            },
+            colour(theirs, "primary", light, Color::WHITE),
+            colour(ours, "primary", bm, Color::BLACK),
+            colour(accent, "accent", bm, Color::BLACK),
+        ])));
+        app.var_act(Act::Cell(accent, bm, "--primary".into(), None));
+        assert_eq!(
+            app.session.doc.variables().get(accent).unwrap().cells[&bm],
+            Cell::Alias(ours),
+            "its own collection's"
+        );
+    }
+
     /// **A refused value keeps its field through a `Tab`** — the next mode's
     /// cell opens only once the value has landed. Were the commit and the next
     /// cell's edit two acts, the second would replace the refused field and clear
@@ -2087,6 +2138,50 @@ mod tests {
             fill.brush.var(),
             Some(v.id),
             "one undo restores the binding"
+        );
+    }
+
+    /// A user binding the colour at half alpha keeps it at half, so the status
+    /// names no opaque value it does not draw.
+    /// flip: the delete's status naming a value whatever the users' alphas →
+    /// fails at *"no value named"*.
+    #[test]
+    fn deleting_a_variable_bound_at_an_alpha_names_no_value() {
+        let (_ctx, mut app) = app();
+        app.toggle_var_browser();
+        app.var_act(Act::NewVar(VarKind::Color));
+        let v = the_only_var(&app);
+        let rect = app.session.ids.mint();
+        let root = app.session.doc.first_page();
+        assert!(app.commit_edit(Transaction(vec![
+            Operation::CreateNode {
+                id: rect,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(10.0, 10.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetFills {
+                id: rect,
+                fills: keyed_by_position([Fill {
+                    brush: BrushSource::Bound {
+                        var: v.id,
+                        alpha: 0.5
+                    },
+                    visible: true,
+                }]),
+            },
+        ])));
+        app.var_act(Act::Delete(vec![v.id], v.name.clone()));
+        assert_eq!(
+            app.session.status().text,
+            "Deleted colour 1. 1 layer was detached.",
+            "no value named"
         );
     }
 

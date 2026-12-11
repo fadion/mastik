@@ -379,6 +379,32 @@ fn the_binding_round_trips() {
     assert_eq!(mastik_core::io::save(&back).unwrap(), bytes);
 }
 
+/// A binding read back as `bind_variable`'s field binds the same place again:
+/// each gap and padding side by its bit, and the direction by its slot — what
+/// the snapshot hands an agent to write back.
+/// flip: `Place::bound_field` writing a spacing place as its index, not its bit
+/// → fails at *"spacing place 0"*.
+#[test]
+fn a_bindings_field_binds_its_place_again() {
+    let read = |doc: &Document, id: NodeId| -> Vec<build::BoundField> {
+        mastik_core::binding::bindings(doc.get(id).unwrap())
+            .filter_map(|(p, _)| p.bound_field())
+            .collect()
+    };
+    for k in 0..6u8 {
+        let mut f = fixture();
+        let field = build::BoundField::Spacing(1 << k);
+        let tx = build::bind_field_ops(&f.doc, &[f.cards], field, Some(f.width));
+        f.doc.apply(&tx).expect("bound");
+        assert_eq!(read(&f.doc, f.cards), [field], "spacing place {k}");
+    }
+    let mut f = fixture();
+    let field = build::BoundField::Flow(0);
+    let tx = build::bind_field_ops(&f.doc, &[f.cards], field, Some(f.flow));
+    f.doc.apply(&tx).expect("bound");
+    assert_eq!(read(&f.doc, f.cards), [field], "the direction");
+}
+
 /// A bound width some mode's direction stretches: binding the direction detaches
 /// it, though the mode in force draws a row where the width is the tile's own;
 /// and no width binds back while the direction is bound.

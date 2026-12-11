@@ -406,6 +406,38 @@ fn a_second_insert_reuses_the_held_variables() {
     assert_eq!(d.variables().kits().len(), 1);
 }
 
+/// A kit variable's users count the vault mains that read it, which the kit
+/// summary keeps a removed variable for; a count shown to a person leaves them
+/// out by `in_vault`, and only the instance's dot is then left.
+/// flip: `variable::users` filtering the vault itself → fails at *"the vault
+/// main counted"*.
+#[test]
+fn a_kit_variables_users_count_the_vault_mains() {
+    let k = kit();
+    let (mut d, mut ids, _) = consumer(&[]);
+    let inst = insert(&mut d, &mut ids, &k, k.icon);
+    let v = d.variables().iter().next().unwrap().id;
+    let vault = d.vault().expect("the fixture: a vault");
+    let reads = |id: NodeId| {
+        d.get(id)
+            .is_some_and(|n| n.paint().fills.iter().any(|f| f.brush.var() == Some(v)))
+    };
+    let mut held = vec![vault];
+    let mut vault_reads = false;
+    while let Some(id) = held.pop() {
+        vault_reads |= reads(id);
+        held.extend(d.get(id).unwrap().children());
+    }
+    assert!(vault_reads, "the fixture: the vault main reads it too");
+    let users = mastik_core::variable::users(&d, v);
+    assert!(
+        users.iter().any(|u| d.in_vault(*u)),
+        "the vault main counted"
+    );
+    let shown: Vec<NodeId> = users.into_iter().filter(|u| !d.in_vault(*u)).collect();
+    assert_eq!(shown, [first_child(&d, inst)], "the instance's dot alone");
+}
+
 /// **An update rewrites what D holds of the kit**: L adds a mode and
 /// recolours `brand`'s *Day*; the instance follows. Then L stops binding its
 /// mains to `brand`, which no longer travels — and D's own layer bound to it

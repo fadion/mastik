@@ -92,6 +92,72 @@ pub(super) fn reference_places(
     (options, lit)
 }
 
+/// The series a statistic's *Of* dropdown offers, every series shown first,
+/// with `of` lit: a series the chart does not draw (hidden, or no longer mapped)
+/// is listed last, as [`reference_places`] lists a place, so the face says
+/// what the reference reads.
+pub(super) fn stat_of_options(
+    chart: &Chart,
+    of: Option<chart::ColumnId>,
+) -> (Vec<(Option<chart::ColumnId>, String)>, usize) {
+    let mut series: Vec<(Option<chart::ColumnId>, String)> =
+        vec![(None, "Every series shown".into())];
+    for c in chart.shown_series() {
+        if let Some(col) = chart.table.column(c) {
+            series.push((Some(c), col.name.clone()));
+        }
+    }
+    let lit = series
+        .iter()
+        .position(|(c, _)| *c == of)
+        .unwrap_or_else(|| {
+            let name = of
+                .and_then(|c| chart.table.column(c))
+                .map_or("A series", |c| c.name.as_str());
+            series.push((of, format!("{name} (not drawn)")));
+            series.len() - 1
+        });
+    (series, lit)
+}
+
+/// A line `r` left at an axis end, moved where it can be typed: `mids`' value
+/// axis middle, or its first category (a scatter's X middle). A band keeps its
+/// ends.
+fn line_placed(r: &mut chart::Reference, mids: &(chart::At, chart::At)) {
+    if r.kind == chart::RefKind::Line && matches!(r.at, chart::At::AxisStart | chart::At::AxisEnd) {
+        r.at = match r.axis {
+            chart::RefAxis::Value => mids.0.clone(),
+            chart::RefAxis::Category => mids.1.clone(),
+        };
+    }
+}
+
+/// The popover's *Kind* pick: `r` made a `kind`, a line placed by
+/// [`line_placed`].
+pub(super) fn with_kind(
+    r: &mut chart::Reference,
+    kind: chart::RefKind,
+    mids: &(chart::At, chart::At),
+) {
+    r.kind = kind;
+    line_placed(r, mids);
+}
+
+/// The popover's *Axis* pick: `r` moved to `axis`, its ends reset to the
+/// axis's, a line then placed by [`line_placed`]. The axis it is on is no change.
+pub(super) fn with_axis(
+    r: &mut chart::Reference,
+    axis: chart::RefAxis,
+    mids: &(chart::At, chart::At),
+) {
+    if r.axis != axis {
+        r.axis = axis;
+        r.at = chart::At::AxisStart;
+        r.to = chart::At::AxisEnd;
+        line_placed(r, mids);
+    }
+}
+
 /// The smallest reference id from 1 that `chart` holds none under: ids come
 /// from a file or the MCP as any `u32`, so one past the greatest can overflow.
 pub(super) fn fresh_reference_id(chart: &Chart) -> u32 {
@@ -386,17 +452,8 @@ impl MastikApp {
                 })
                 .map_or(chart::At::AxisStart, |n| chart::At::Category(n.into()))
         };
-        let line_at = move |r: &mut chart::Reference| {
-            if r.kind == chart::RefKind::Line
-                && matches!(r.at, chart::At::AxisStart | chart::At::AxisEnd)
-            {
-                r.at = match r.axis {
-                    chart::RefAxis::Value => value_mid.clone(),
-                    chart::RefAxis::Category => category_first.clone(),
-                };
-            }
-        };
-        let line_at_kind = line_at.clone();
+        let mids = (value_mid, category_first);
+        let mids_kind = mids.clone();
         // The kind strip heads the popover, with the × beside it, as the colour
         // picker's tabs have.
         let mut closed = false;
@@ -414,12 +471,7 @@ impl MastikApp {
                         (chart::RefKind::Band, "Band"),
                     ],
                     r.kind,
-                    move |c, v| {
-                        with(c, &|r| {
-                            r.kind = v;
-                            line_at_kind(r);
-                        })
-                    },
+                    move |c, v| with(c, &|r| with_kind(r, v, &mids_kind)),
                 );
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -437,16 +489,7 @@ impl MastikApp {
             "Reference axis",
             axes,
             r.axis,
-            move |c, v| {
-                with(c, &|r| {
-                    if r.axis != v {
-                        r.axis = v;
-                        r.at = chart::At::AxisStart;
-                        r.to = chart::At::AxisEnd;
-                        line_at(r);
-                    }
-                })
-            },
+            move |c, v| with(c, &|r| with_axis(r, v, &mids)),
         );
         self.chart_reference_at(ui, id, chart, &r, false);
         // Only a band has a far end; the popover settles its height as the kind changes.
@@ -610,15 +653,8 @@ impl MastikApp {
                 );
             }
             At::Stat { stat, of } if !to => {
-                let mut series: Vec<(Option<chart::ColumnId>, String)> =
-                    vec![(None, "Every series shown".into())];
-                for c in &chart.mapping.series {
-                    if let Some(col) = chart.table.column(*c) {
-                        series.push((Some(*c), col.name.clone()));
-                    }
-                }
+                let (series, lit) = stat_of_options(chart, of);
                 let names: Vec<&str> = series.iter().map(|(_, n)| n.as_str()).collect();
-                let lit = series.iter().position(|(c, _)| *c == of).unwrap_or(0);
                 let cols: Vec<Option<chart::ColumnId>> = series.iter().map(|(c, _)| *c).collect();
                 self.chart_menu(
                     ui,

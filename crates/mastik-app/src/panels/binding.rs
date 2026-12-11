@@ -1834,23 +1834,31 @@ impl MastikApp {
         }
         // **A content chip typed over is the text typed** (§15 D1069), detached
         // first as a number's is, its spans gone with the string they indexed.
+        // Unbound, the buffer is the plain row's, and writes what that row writes.
         if field.lost_focus()
             && let FieldKey::Content { id } = key
         {
             self.vars.retype = None;
             if ui::defocus_commits(&field) && !rt.text.starts_with("--") {
-                let mut ops = match self.field_var(key) {
-                    Some(_) => self.detach_tx(key).0,
-                    None => Vec::new(),
+                let ops = match self.field_var(key) {
+                    Some(_) => {
+                        let mut ops = self.detach_tx(key).0;
+                        ops.push(Operation::SetText {
+                            id,
+                            content: rt.text.clone(),
+                            spans: Default::default(),
+                            para_spans: Default::default(),
+                        });
+                        ops
+                    }
+                    None => content_write(&self.session.doc, id, rt.text.clone())
+                        .into_iter()
+                        .collect(),
                 };
-                ops.push(Operation::SetText {
-                    id,
-                    content: rt.text.clone(),
-                    spans: Default::default(),
-                    para_spans: Default::default(),
-                });
-                self.session.name_step("Edit text", icon::TEXT_T);
-                self.commit_edit(Transaction(ops));
+                if !ops.is_empty() {
+                    self.session.name_step("Edit text", icon::TEXT_T);
+                    self.commit_edit(Transaction(ops));
+                }
             }
             return;
         }
@@ -2217,6 +2225,68 @@ pub(crate) fn caret_to_end(ctx: &egui::Context, id: egui::Id, text: &str) {
         .cursor
         .set_char_range(Some(egui::text::CCursorRange::one(end)));
     state.store(ctx, id);
+}
+
+/// The content text layer `id` draws: its variable's string where its content
+/// is bound, else its own. `None` for a layer that is no text.
+pub(crate) fn shown_content(doc: &mastik_core::Document, id: NodeId) -> Option<String> {
+    let Some(mastik_core::NodeKind::Text { content, .. }) = doc.get(id).map(|n| n.kind()) else {
+        return None;
+    };
+    Some(match doc.resolved_kind(id).map(|k| k.into_owned()) {
+        Some(mastik_core::NodeKind::Text { content, .. }) => content,
+        _ => content.clone(),
+    })
+}
+
+/// The one edit typing `text` over text layer `id`'s content makes: its spans
+/// and paragraph spans re-based by the common head and tail, so a run over the
+/// rest keeps its style. `None` when `text` is what the layer already draws, or
+/// `id` is no text. The Type card's *Content* row writes this, and so does its
+/// `--` buffer backed out of while unbound.
+pub(crate) fn content_write(
+    doc: &mastik_core::Document,
+    id: NodeId,
+    text: String,
+) -> Option<Operation> {
+    let Some(mastik_core::NodeKind::Text {
+        content,
+        style,
+        spans,
+        para_spans,
+        paragraph,
+        ..
+    }) = doc.get(id).map(|n| n.kind())
+    else {
+        return None;
+    };
+    if shown_content(doc, id).as_deref() == Some(text.as_str()) {
+        return None;
+    }
+    let (old, new) = (content.as_bytes(), text.as_bytes());
+    let mut head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    while !content.is_char_boundary(head) || !text.is_char_boundary(head) {
+        head -= 1;
+    }
+    let room = old.len().min(new.len()) - head;
+    let mut tail = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take(room)
+        .take_while(|(a, b)| a == b)
+        .count();
+    while !content.is_char_boundary(old.len() - tail) || !text.is_char_boundary(new.len() - tail) {
+        tail -= 1;
+    }
+    let removed = old.len() - head - tail;
+    let inserted = new.len() - head - tail;
+    Some(Operation::SetText {
+        id,
+        spans: spans.replaced(head, removed, inserted, style),
+        para_spans: para_spans.edited(head, removed, inserted, paragraph),
+        content: text,
+    })
 }
 
 /// A group header's height in the colour picker's *Variables* face and the style
@@ -4492,6 +4562,99 @@ mod tests {
         );
     }
 
+    /// A `--` typed into an unbound *Content* row and backed out of writes what
+    /// the plain row writes: nothing for the text it holds, and a change with its
+    /// spans re-based, a bold word kept bold.
+    /// flip: the retype's unbound content write a bare `SetText` with no spans →
+    /// fails at *"no step for no change"*.
+    #[test]
+    fn an_unbound_content_retype_keeps_its_spans() {
+        use mastik_core::typography::{CharAttr, Span, Spans};
+        let (ctx, mut app, ..) = fixture();
+        crate::theme::install(&ctx);
+        let style = mastik_core::TextStyle::default();
+        let bold = Spans::from_parts(
+            vec![Span {
+                start: 6,
+                end: 11,
+                attr: CharAttr::Weight(700),
+            }],
+            &style,
+        );
+        let id = app.session.ids.mint();
+        let root = app.session.doc.first_page();
+        app.commit_edit(Transaction(vec![Operation::CreateNode {
+            id,
+            parent: root,
+            index: 0,
+            kind: mastik_core::NodeKind::Text {
+                content: "Hello world".into(),
+                style: Box::new(style),
+                spans: bold.clone(),
+                para_spans: Default::default(),
+                paragraph: Default::default(),
+                block: Default::default(),
+                sizing: mastik_core::TextSizing::Auto,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            },
+            transform: None,
+            name: None,
+        }]));
+        let key = FieldKey::Content { id };
+        let enter = || {
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }]
+        };
+        let retype = |app: &mut MastikApp, text: &str| {
+            app.vars.retype = Some(Retype {
+                key,
+                text: text.into(),
+                focus: true,
+            });
+            for events in [vec![], enter()] {
+                let input = egui::RawInput {
+                    events,
+                    ..Default::default()
+                };
+                let _ = ctx.run_ui(input, |ui| {
+                    if let Some(rt) = app.vars.retype.clone() {
+                        app.number_retype(ui, key, rt, 160.0);
+                    }
+                });
+            }
+        };
+        let spans = |app: &MastikApp| match app.session.doc.get(id).unwrap().kind() {
+            mastik_core::NodeKind::Text { spans, content, .. } => (content.clone(), spans.clone()),
+            _ => unreachable!(),
+        };
+        let steps = app.session.history.undo_depth();
+        retype(&mut app, "Hello world");
+        assert_eq!(
+            app.session.history.undo_depth(),
+            steps,
+            "no step for no change"
+        );
+        assert_eq!(spans(&app).1, bold, "the bold kept");
+        retype(&mut app, "Hi world");
+        let (content, now) = spans(&app);
+        assert_eq!(content, "Hi world");
+        assert_eq!(
+            now.as_slice()
+                .iter()
+                .map(|s| (s.start, s.end))
+                .collect::<Vec<_>>(),
+            [(3, 8)],
+            "the bold follows its word"
+        );
+    }
+
     /// **Opacity binds through the field's verbs, a write through the commit
     /// door detaches it and says so, and a number typed over the chip is a
     /// percentage** (§15 D1072): bound to *radius/md* (6) the rect draws at 6%,
@@ -4746,7 +4909,8 @@ mod tests {
     /// field's retype floors at 0; an offset may not be.
     ///
     /// Flip, run: the retype's effect arm writing the floored `r` in place of
-    /// `raw` fails *"and writes the negative X typed"* at 0.
+    /// `raw` fails *"and writes the negative X typed"* at 0; `settle_edit`
+    /// without its `effect_numbers_cut` reading fails *"and says so"*.
     #[test]
     fn an_effect_number_binds_detaches_and_retypes_negative() {
         let (ctx, mut app, rect, _, radius) = fixture();

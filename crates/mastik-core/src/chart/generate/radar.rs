@@ -19,15 +19,7 @@ pub(super) fn radar(
     let o = &chart.options;
     let ro = &o.radar;
     let l = &o.lines;
-    let body_key = key(PartRole::Body, 0, 0);
-    out.frame(
-        body_key,
-        None,
-        "Body",
-        Rect::from_origin_size(body_at, body),
-        None,
-        body_item(row),
-    );
+    let body_key = out.body_frame(body, body_at, row);
     let n = data.categories.len();
     if n < *super::RADAR_SPOKES.start() {
         out.left_out.push(format!(
@@ -50,22 +42,7 @@ pub(super) fn radar(
             what: "points",
         });
     }
-    let side = body.width.min(body.height).max(0.0);
-    let frame = Rect::from_center_size(
-        Rect::from_origin_size(Point::ZERO, body).center(),
-        (side, side),
-    );
-    let radar_key = key(PartRole::PieFrame, 0, 0);
-    // Centred at its own size, so it stays regular as the body resizes.
-    out.frame_pinned(
-        radar_key,
-        Some(body_key),
-        "Radar",
-        frame,
-        None,
-        LayoutItem::default(),
-        centred(50.0, 50.0),
-    );
+    let (radar_key, side) = out.square_frame(body_key, body, "Radar");
     let sq = Size::new(side, side);
     let centre = Point::new(side / 2.0, side / 2.0);
     // The square shrinks until the longest label fits around the outer ring.
@@ -239,8 +216,7 @@ pub(super) fn radar(
         );
         if l.points != super::PointStyle::None {
             for (c, q) in &pts {
-                let bx = Rect::from_center_size(*q, (l.point_size, l.point_size));
-                let (fills, strokes) = if l.points == super::PointStyle::Hollow {
+                let paint = if l.points == super::PointStyle::Hollow {
                     (
                         fill(out.ground.clone()),
                         vec![line_stroke(
@@ -258,20 +234,17 @@ pub(super) fn radar(
                     .find(|st| st.column == s.column)
                     .and_then(|st| st.point)
                     .unwrap_or_default();
-                out.parts.push(Part {
-                    key: key(PartRole::Point, s.column.0, *c as u32),
-                    parent: Some(series_key),
-                    name: format!("{} · {}", s.name, data.categories[*c]),
-                    kind: point_kind(shape, bx.size()),
-                    transform: Affine::translate(bx.origin().to_vec2()),
-                    fills,
-                    strokes,
-                    opacity: 1.0,
-                    insets: centred(q.x / side.max(1e-9) * 100.0, q.y / side.max(1e-9) * 100.0),
-                    display: None,
-                    item: LayoutItem::default(),
-                    clip: false,
-                });
+                out.point(
+                    key(PartRole::Point, s.column.0, *c as u32),
+                    series_key,
+                    format!("{} · {}", s.name, data.categories[*c]),
+                    shape,
+                    *q,
+                    l.point_size,
+                    paint,
+                    1.0,
+                    sq,
+                );
             }
         }
     }

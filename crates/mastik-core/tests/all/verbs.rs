@@ -8196,6 +8196,58 @@ fn trace_image_needs_a_renderer() {
     );
 }
 
+/// A frame's guides travel in its tree: inserted back, the copy owns a guide
+/// at the same axis, position and colour under a new id, and a page's guides
+/// are no part of a frame's read. A layer binding that travels elsewhere is
+/// refused naming where.
+/// flip: `tree_ops` without its guides loop → fails at *"the copy's guide"*.
+#[test]
+fn a_frames_guides_travel_in_its_tree() {
+    let (mut doc, mut ids, page) = blank();
+    let args = json!({ "parent": page.to_wire(), "kind": frame(300.0, 200.0), "name": "Board" });
+    let board = run(&mut doc, &mut ids, "create_node", args)[0];
+    let guide = json!([{ "axis": "vertical", "position": 100, "color": "#0a84ff" }]);
+    let args = json!({ "owner": board.to_wire(), "guides": guide });
+    run(&mut doc, &mut ids, "set_guides", args);
+    let on_page = json!([{ "axis": "horizontal", "position": 40 }]);
+    let args = json!({ "owner": page.to_wire(), "guides": on_page });
+    run(&mut doc, &mut ids, "set_guides", args);
+
+    let read = verbs::tree(&doc, board).expect("the board");
+    assert_eq!(read["guides"].as_array().map(Vec::len), Some(1), "its own");
+    let args = json!({ "parent": page.to_wire(), "tree": read });
+    let copy = run(&mut doc, &mut ids, "insert_subtree", args)[0];
+    let of = |owner: NodeId| -> Vec<_> {
+        doc.guides()
+            .iter()
+            .filter(|g| g.owner == owner)
+            .cloned()
+            .collect()
+    };
+    let (was, now) = (of(board), of(copy));
+    assert_eq!(now.len(), 1, "the copy's guide");
+    assert_eq!(
+        (now[0].axis, now[0].position, now[0].color),
+        (was[0].axis, was[0].position, was[0].color)
+    );
+    assert_ne!(now[0].id, was[0].id, "a new id");
+
+    let args = json!({ "kind": "number", "name": "r", "value": 6 });
+    run(&mut doc, &mut ids, "add_variable", args);
+    let var = serde_json::to_value(doc.variables().iter().next().unwrap().id).unwrap();
+    for (field, says) in [
+        (json!({ "Fill": 0 }), "travels in that item"),
+        (json!({ "Flow": 0 }), "travels in its `display`"),
+        (json!({ "Corner": 9 }), "names no such place"),
+    ] {
+        let mut tree = verbs::tree(&doc, board).unwrap();
+        tree["bindings"] = json!([{ "field": field, "variable": var }]);
+        let args = json!({ "parent": page.to_wire(), "tree": tree });
+        let why = refused_why(&doc, &mut ids, "insert_subtree", args);
+        assert!(why.contains(says), "{field}: {why}");
+    }
+}
+
 /// A board holding a main and its instance, read with `tree` and inserted back,
 /// is a main and its instance again: the copy's links point at the new main,
 /// its property at the new label, and the style, the binding, the pivot, the

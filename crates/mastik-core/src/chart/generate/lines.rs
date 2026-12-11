@@ -302,25 +302,17 @@ pub(super) fn lines(
         if !points_on {
             for run in runs.iter().filter(|r| r.len() == 1) {
                 let (c, v) = run[0];
-                let p = at(c, v);
-                let bx = Rect::from_center_size(p, (l.width, l.width));
-                out.parts.push(Part {
-                    key: key(PartRole::Point, s.column.0, c as u32),
-                    parent: Some(series_key),
-                    name: format!("{} · {}", s.name, data.categories[c]),
-                    kind: point_kind(super::PointShape::Circle, bx.size()),
-                    transform: Affine::translate(bx.origin().to_vec2()),
-                    fills: fill(s.fill.clone()),
-                    strokes: Vec::new(),
-                    opacity: 1.0,
-                    insets: centred(
-                        p.x / plot.width.max(1e-9) * 100.0,
-                        p.y / plot.height.max(1e-9) * 100.0,
-                    ),
-                    display: None,
-                    item: LayoutItem::default(),
-                    clip: false,
-                });
+                out.point(
+                    key(PartRole::Point, s.column.0, c as u32),
+                    series_key,
+                    format!("{} · {}", s.name, data.categories[c]),
+                    super::PointShape::Circle,
+                    at(c, v),
+                    l.width,
+                    (fill(s.fill.clone()), Vec::new()),
+                    1.0,
+                    plot,
+                );
             }
         }
         if points_on {
@@ -329,9 +321,7 @@ pub(super) fn lines(
             let shape = style.and_then(|st| st.point).unwrap_or_default();
             for run in &runs {
                 for (c, v) in run.iter().filter(|(c, _)| top[*c].is_some()) {
-                    let p = at(*c, *v);
-                    let bx = Rect::from_center_size(p, (size, size));
-                    let (fills, strokes) = if hollow {
+                    let paint = if hollow {
                         (
                             fill(o.plot.fill.clone().unwrap_or_else(|| out.ground.clone())),
                             vec![line_stroke(
@@ -343,23 +333,17 @@ pub(super) fn lines(
                     } else {
                         mark_paint(o, &s.fill, &out.ground)
                     };
-                    out.parts.push(Part {
-                        key: key(PartRole::Point, s.column.0, *c as u32),
-                        parent: Some(series_key),
-                        name: format!("{} · {}", s.name, data.categories[*c]),
-                        kind: point_kind(shape, bx.size()),
-                        transform: Affine::translate(bx.origin().to_vec2()),
-                        fills,
-                        strokes,
-                        opacity: 1.0,
-                        insets: centred(
-                            p.x / plot.width.max(1e-9) * 100.0,
-                            p.y / plot.height.max(1e-9) * 100.0,
-                        ),
-                        display: None,
-                        item: LayoutItem::default(),
-                        clip: false,
-                    });
+                    out.point(
+                        key(PartRole::Point, s.column.0, *c as u32),
+                        series_key,
+                        format!("{} · {}", s.name, data.categories[*c]),
+                        shape,
+                        at(*c, *v),
+                        size,
+                        paint,
+                        1.0,
+                        plot,
+                    );
                 }
             }
         }
@@ -500,19 +484,24 @@ fn curve(path: &mut kurbo::BezPath, pts: &[Point], curve: super::Curve) {
                     (d[i - 1] + d[i]) / 2.0
                 };
             }
+            // Each segment's limit is read from the unlimited tangents and each
+            // point takes the tighter of its two segments': the same whichever
+            // way the points run, so an area's floor drawn right to left is the
+            // curve of the band below it.
+            let mut limit = vec![1.0_f64; n];
             for i in 0..n - 1 {
-                if d[i] == 0.0 {
-                    m[i] = 0.0;
-                    m[i + 1] = 0.0;
-                    continue;
-                }
-                let (a, b) = (m[i] / d[i], m[i + 1] / d[i]);
-                let s = a * a + b * b;
-                if s > 9.0 {
-                    let t = 3.0 / s.sqrt();
-                    m[i] = t * a * d[i];
-                    m[i + 1] = t * b * d[i];
-                }
+                let t = if d[i] == 0.0 {
+                    0.0
+                } else {
+                    let (a, b) = (m[i] / d[i], m[i + 1] / d[i]);
+                    let s = a * a + b * b;
+                    if s > 9.0 { 3.0 / s.sqrt() } else { 1.0 }
+                };
+                limit[i] = limit[i].min(t);
+                limit[i + 1] = limit[i + 1].min(t);
+            }
+            for (m, l) in m.iter_mut().zip(&limit) {
+                *m *= l;
             }
             for i in 0..n - 1 {
                 let (p0, p1) = (pts[i], pts[i + 1]);
@@ -523,6 +512,49 @@ fn curve(path: &mut kurbo::BezPath, pts: &[Point], curve: super::Curve) {
                     (p1.x, p1.y),
                 );
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A smooth curve run backwards is the same curve: its control points are
+    /// the forward run's reversed, where neighbouring segments both hit the
+    /// tangent limit (0, 1, 7, 43).
+    /// flip: limiting each segment in turn from the tangents the one before
+    /// it limited → fails at *"the same curve"*.
+    #[test]
+    fn a_smooth_curve_is_the_same_either_way() {
+        let pts: Vec<Point> = [0.0, 1.0, 7.0, 43.0]
+            .iter()
+            .enumerate()
+            .map(|(i, v)| Point::new(i as f64 * 100.0, -v * 5.0))
+            .collect();
+        let points = |p: &kurbo::BezPath| -> Vec<Point> {
+            p.elements()
+                .iter()
+                .flat_map(|e| match *e {
+                    kurbo::PathEl::CurveTo(a, b, c) => vec![a, b, c],
+                    kurbo::PathEl::MoveTo(a) => vec![a],
+                    _ => Vec::new(),
+                })
+                .collect()
+        };
+        let (mut there, mut back) = (kurbo::BezPath::new(), kurbo::BezPath::new());
+        curve(&mut there, &pts, super::super::Curve::Smooth);
+        let rev: Vec<Point> = pts.iter().rev().copied().collect();
+        curve(&mut back, &rev, super::super::Curve::Smooth);
+        let mut back = points(&back);
+        back.reverse();
+        let there = points(&there);
+        assert_eq!(there.len(), back.len());
+        for (a, b) in there.iter().zip(&back) {
+            assert!(
+                (*a - *b).hypot() < 1e-9,
+                "the same curve: {a:?} against {b:?}"
+            );
         }
     }
 }

@@ -140,6 +140,16 @@ impl Insets {
             auto_end: self.margin_auto.bottom,
         }
     }
+
+    /// Which axes these insets stretch a `kind` along, read from the insets
+    /// rather than from a size change: both set, no auto margin between them.
+    pub(crate) fn stretched_axes(&self, kind: &NodeKind) -> (bool, bool) {
+        let stretchy = inset_stretch(kind);
+        (
+            self.horizontal().stretches(stretchy.0),
+            self.vertical().stretches(stretchy.1),
+        )
+    }
 }
 
 /// One axis of [`Insets`]: the start and end insets and their auto margins.
@@ -495,10 +505,7 @@ pub fn place(
     // Which axes the insets stretch, read from the insets rather than from a
     // size change: a stretch that lands on the stored size still sets the ratio
     // aside, as the export's `aspect-ratio` does.
-    let by_insets = (
-        insets.horizontal().stretches(stretchy.0),
-        insets.vertical().stretches(stretchy.1),
-    );
+    let by_insets = insets.stretched_axes(kind);
     // The derived side placed again at its new size: an end inset reads it.
     match ratio.filter(|r| r.is_valid()).map(|r| (r, r.side)) {
         Some((r, RatioSide::Height)) if by_insets.0 && !by_insets.1 => {

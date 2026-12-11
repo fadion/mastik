@@ -444,8 +444,9 @@ fn display_cell(p: &egui::Painter, i: usize, rect: egui::Rect, on: bool) {
 
 // --- why a layer is out of the flow ------------------------------------------------
 
-/// Why a child of a container is not laid out by it — `container::in_flow`'s three
-/// answers, in the order the card names them.
+/// Why a child of a container is not laid out by it — `container::in_flow`'s
+/// answers for a layer the Item card shows (a slice never is), in the order the
+/// card names them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OutOfFlow {
     /// Pinned by insets: `position: absolute`.
@@ -475,13 +476,15 @@ impl MastikApp {
     }
 
     /// The selected layers whose parent lays its children out — a frame or a group
-    /// with a `display` — in document order, in the flow or out of it.
+    /// with a `display` — in document order, in the flow or out of it. A slice is
+    /// left out: it is never in the flow and nothing the card offers applies.
     pub(super) fn item_subjects(&self) -> Vec<NodeId> {
         let doc = &self.session.doc;
         mastik_core::build::in_document_order(doc, self.session.selection.ids())
             .into_iter()
             .filter(|id| {
                 doc.get(*id)
+                    .filter(|n| !matches!(n.kind(), mastik_core::NodeKind::Slice { .. }))
                     .and_then(|n| n.parent())
                     .and_then(|p| doc.get(p))
                     .is_some_and(|p| p.display().is_some() && container::is_container(p.kind()))
@@ -3098,6 +3101,53 @@ mod tests {
         assert!(s.app.session.doc.get(s.b).unwrap().visible());
     }
 
+    /// *Unpin* keeps a layer stretched by its insets at the width it was drawn
+    /// at, and brings back only the subjects out of the flow for the same reason;
+    /// a mask's way back makes it an ordinary layer in the flow.
+    /// flip: `back_into_flow` unpinning without `baked_ops` → fails at *"the
+    /// width it was drawn at"*.
+    #[test]
+    fn the_way_back_keeps_a_stretched_width_and_its_own_reason() {
+        let mut s = scene();
+        let pin = |id| Operation::SetInsets {
+            id,
+            insets: Insets {
+                left: Some(LengthPct::Px(0.0)),
+                right: Some(LengthPct::Px(0.0)),
+                ..Default::default()
+            },
+        };
+        s.app.session.commit(Transaction(vec![
+            pin(s.a),
+            Operation::SetVisible {
+                id: s.b,
+                visible: false,
+            },
+        ]));
+        let width = drawn(&s.app, s.a).width();
+        assert_eq!(width, 400.0, "the fixture: stretched across the frame");
+        s.app.back_into_flow(&[s.a, s.b], OutOfFlow::Absolute);
+        let stored = s.app.session.doc.get(s.a).unwrap().kind().box_size();
+        assert_eq!(
+            stored.map(|z| z.width),
+            Some(width),
+            "the width it was drawn at"
+        );
+        assert!(
+            !s.app.session.doc.get(s.b).unwrap().visible(),
+            "the hidden one left hidden"
+        );
+
+        s.app.session.commit(Transaction(vec![Operation::SetMask {
+            id: s.a,
+            mask: true,
+        }]));
+        assert_eq!(s.app.out_of_flow(s.a), Some(OutOfFlow::Mask));
+        s.app.back_into_flow(&[s.a], OutOfFlow::Mask);
+        assert!(!s.app.session.doc.get(s.a).unwrap().mask());
+        assert_eq!(s.app.out_of_flow(s.a), None, "in the flow again");
+    }
+
     /// One card drawn headlessly in the inspector column's 284, with real pointer
     /// events — the harness the field-scrub tests share. `card` is which card:
     /// `inspector_container` or `inspector_item`.
@@ -3807,6 +3857,25 @@ mod tests {
             "a rect is no container"
         );
         assert_eq!(s.app.item_subjects(), vec![s.a, s.b]);
+        // A slice in the frame is never in its flow, so the Item card leaves it
+        // out rather than offer it flex rows the layout never reads.
+        // flip: `item_subjects` without its slice filter → fails here.
+        let slice = IdSource::new(0x51).mint();
+        s.app
+            .session
+            .commit(Transaction(vec![Operation::CreateNode {
+                id: slice,
+                parent: s.frame,
+                index: 2,
+                kind: NodeKind::Slice {
+                    size: Size::new(20.0, 20.0),
+                },
+                transform: None,
+                name: None,
+            }]));
+        s.app.session.selection.set(vec![s.a, slice]);
+        assert_eq!(s.app.item_subjects(), vec![s.a], "the slice left out");
+        s.app.session.selection.set(vec![s.a, s.b]);
 
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);

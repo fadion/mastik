@@ -2385,3 +2385,156 @@ fn a_bands_typed_far_end_is_a_typed_value() {
     };
     assert_eq!(line.typed_values().count(), 0, "a line has no far end");
 }
+
+/// An area's below-zero copy draws exactly over the run it repaints: its frame
+/// starts at the baseline, and the line and area copies sit where the
+/// originals do once the frame's offset is taken back.
+/// flip: the copies drawn without the frame's offset taken back → fails at
+/// *"over the line"*.
+#[test]
+fn below_zero_copies_draw_over_the_run_they_repaint() {
+    let solid = |c| crate::variable::BrushSource::Literal(crate::Brush::Solid(c));
+    let mut chart = Chart::sample(ChartKind::Area);
+    chart.table.rows[2][3] = "-11".into();
+    chart.options.below_zero = Some(solid(peniko::Color::from_rgb8(0xC0, 0x39, 0x2B)));
+    let profit = chart.mapping.series[2].0;
+    let g = draw(&chart);
+    let frame = part(&g, PartRole::Series, profit, 1).expect("a clipped frame");
+    let series = part(&g, PartRole::Series, profit, 0).expect("the series frame");
+    let top = frame.transform.translation().y;
+    let height = box_size(series).height;
+    assert_eq!(
+        frame.insets.top,
+        Some(crate::container::LengthPct::Percent(top / height * 100.0)),
+        "pinned at the baseline's share"
+    );
+    let near = |a: kurbo::Rect, b: kurbo::Rect| {
+        (a.x0 - b.x0).abs() < 1e-6
+            && (a.y0 - b.y0).abs() < 1e-6
+            && (a.x1 - b.x1).abs() < 1e-6
+            && (a.y1 - b.y1).abs() < 1e-6
+    };
+    for (role, what) in [
+        (PartRole::Line, "over the line"),
+        (PartRole::Area, "over the area"),
+    ] {
+        let original = part(&g, role, profit, 0).expect("the original");
+        let copy = part(&g, role, profit, 1).expect("the copy");
+        assert!(
+            near(world_box(&g, copy), world_box(&g, original)),
+            "{what}: {:?} against {:?}",
+            world_box(&g, copy),
+            world_box(&g, original)
+        );
+    }
+}
+
+/// A legend at each side sits on that side of the body, and at the top or the
+/// left it comes first among the parts, the order a reflowed layout reads.
+/// flip: `generate_on` reading *Top* as not first → fails at *"above"*.
+#[test]
+fn a_legend_sits_on_its_side_of_the_body() {
+    use crate::chart::LegendPosition as P;
+    for at in [P::Top, P::Bottom, P::Left, P::Right] {
+        let mut chart = Chart::sample(ChartKind::Column);
+        chart.options.legend.position = at;
+        let g = draw(&chart);
+        let legend = part(&g, PartRole::Legend, 0, 0).expect("a legend");
+        let body = part(&g, PartRole::Body, 0, 0).expect("a body");
+        let (l, b) = (world_box(&g, legend), world_box(&g, body));
+        let (side, holds) = match at {
+            P::Top => ("above", l.y1 <= b.y0),
+            P::Bottom => ("below", l.y0 >= b.y1),
+            P::Left => ("left of", l.x1 <= b.x0),
+            _ => ("right of", l.x0 >= b.x1),
+        };
+        assert!(holds, "{side} the body: {l:?} against {b:?}");
+        let index = |k: PartKey| g.parts.iter().position(|p| p.key == k).unwrap();
+        let first = index(legend.key) < index(body.key);
+        assert_eq!(first, matches!(at, P::Top | P::Left), "{side}: its order");
+    }
+}
+
+/// A Sankey's alignments place a fixture's nodes in the columns each rule
+/// names: A→B→C→D with a source S→D and a short sink B→E. Every flow runs
+/// left to right.
+/// flip: *Right* reading depth for height → fails at *"Right"*.
+#[test]
+fn each_sankey_alignment_places_its_columns() {
+    use crate::chart::FlowAlign as A;
+    let rows: &[&[&str]] = &[
+        &["A", "B", "10"],
+        &["B", "C", "6"],
+        &["C", "D", "6"],
+        &["S", "D", "3"],
+        &["B", "E", "4"],
+    ];
+    for (align, want) in [
+        (A::Left, [0, 2]),
+        (A::Right, [2, 3]),
+        (A::Justify, [0, 3]),
+        (A::Centre, [2, 2]),
+    ] {
+        let mut c = on_rows(ChartKind::Sankey, rows);
+        c.options.flows.align = align;
+        let g = draw(&c);
+        let x = |name: &str| {
+            let n = all(&g, PartRole::SankeyNode, 0)
+                .into_iter()
+                .find(|p| p.name == format!("Node · {name}"))
+                .unwrap_or_else(|| panic!("node {name}"));
+            world_box(&g, n).x0
+        };
+        let mut columns: Vec<f64> = ["A", "B", "C", "D"].iter().map(|n| x(n)).collect();
+        columns.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+        assert_eq!(columns.len(), 4, "{align:?}: A to D across four columns");
+        let column = |name: &str| {
+            columns
+                .iter()
+                .position(|c| (c - x(name)).abs() < 1e-6)
+                .unwrap_or(usize::MAX)
+        };
+        assert_eq!([column("S"), column("E")], want, "{align:?}");
+        for f in all(&g, PartRole::Flow, 0) {
+            let b = world_box(&g, f);
+            assert!(b.x1 > b.x0, "{align:?}: {} runs left to right", f.name);
+        }
+    }
+}
+
+/// A horizontal waterfall walks left to right: *COGS* starts at *Revenue*'s
+/// right end and floats left of it, and each connector stands at the end of the
+/// step before it, from that bar to the next.
+/// flip: the connector's horizontal arm placed as the vertical one's → fails
+/// at *"at Revenue's end"*.
+#[test]
+fn a_horizontal_waterfall_walks_across() {
+    let mut chart = Chart::sample(ChartKind::Waterfall);
+    chart.options.waterfall.horizontal = true;
+    let col = chart.mapping.series[0].0;
+    let g = draw(&chart);
+    let steps = all(&g, PartRole::Bar, col);
+    let named = |n: &str| {
+        *steps
+            .iter()
+            .find(|p| p.name == format!("Step {n}"))
+            .unwrap()
+    };
+    let (rev, cogs) = (
+        world_box(&g, named("Revenue")),
+        world_box(&g, named("COGS")),
+    );
+    assert!(
+        (cogs.x1 - rev.x1).abs() < 0.5,
+        "COGS starts at Revenue's end"
+    );
+    assert!(cogs.x0 > rev.x0 + 1.0, "COGS floats");
+    assert!(cogs.y0 >= rev.y1, "the next step sits below");
+    let connector = part(&g, PartRole::Connector, 0, 0).expect("a connector");
+    let c = world_box(&g, connector);
+    assert!((c.x0 - rev.x1).abs() < 0.5, "at Revenue's end: {c:?}");
+    assert!(
+        (c.y0 - rev.y1).abs() < 0.5 && (c.y1 - cogs.y0).abs() < 0.5,
+        "from Revenue to COGS: {c:?}"
+    );
+}

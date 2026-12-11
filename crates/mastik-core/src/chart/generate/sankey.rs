@@ -37,6 +37,7 @@ pub(super) fn sankey(
     left: &mut Vec<String>,
     body: Size,
     body_at: Point,
+    row: bool,
     out: &mut Out,
 ) -> Result<(), Refusal> {
     let o = &chart.options;
@@ -45,7 +46,7 @@ pub(super) fn sankey(
     let m = &chart.mapping;
     let at = |c: Option<ColumnId>| c.and_then(|c| t.index_of(c));
     let (Some(fc), Some(tc), Some(vc)) = (at(m.from), at(m.to), at(m.value)) else {
-        body_frame(out, body, body_at);
+        out.body_frame(body, body_at, row);
         return Ok(());
     };
 
@@ -334,7 +335,7 @@ pub(super) fn sankey(
         down[d] += flows[k].value * ky;
     }
 
-    let body_key = body_frame(out, body, body_at);
+    let body_key = out.body_frame(body, body_at, row);
     let flows_key = key(PartRole::Flows, 0, 0);
     out.frame_pinned(
         flows_key,
@@ -467,21 +468,6 @@ fn flow_gradient(from: &BrushSource, to: &BrushSource, x0: f64, x1: f64) -> Brus
     let gradient =
         peniko::Gradient::new_linear((x0, 0.0), (x1, 0.0)).with_stops([stop(0.0, a), stop(1.0, b)]);
     BrushSource::Literal(crate::Brush::Gradient(crate::GradientBrush::from(gradient)))
-}
-
-/// The Body frame with nothing laid out in it, for the kinds that draw straight
-/// into it.
-fn body_frame(out: &mut Out, body: Size, body_at: Point) -> PartKey {
-    let k = key(PartRole::Body, 0, 0);
-    out.frame(
-        k,
-        None,
-        "Body",
-        Rect::from_origin_size(body_at, body),
-        None,
-        body_item(false),
-    );
-    k
 }
 
 /// The nodes of a loop among `flows`, in the order it runs, if there is one.
