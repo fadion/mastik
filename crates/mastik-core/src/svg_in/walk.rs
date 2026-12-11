@@ -867,7 +867,12 @@ pub(super) fn parse_transform(v: &str) -> Affine {
         if !crate::limits::affine_is_invertible(t) {
             continue;
         }
-        out *= t;
+        // Each factor is finite, their product need not be (`scale(1e200)
+        // scale(1e200)`); a step that overflows is dropped as a singular one is.
+        let next = out * t;
+        if crate::limits::affine_is_invertible(next) {
+            out = next;
+        }
     }
     out
 }

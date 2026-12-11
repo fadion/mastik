@@ -35,7 +35,13 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             .and_then(|tp| tp.attribute("startOffset"))
             .map(str::trim)
             .and_then(|v| match v.strip_suffix('%') {
-                Some(p) => p.trim().parse::<f64>().ok().map(|n| n / 100.0),
+                // `NaN%` parses; the model refuses it.
+                Some(p) => p
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|n| n.is_finite())
+                    .map(|n| n / 100.0),
                 None => {
                     // `0` is `0%` in every unit there is, so it costs no report.
                     let zero = v.parse::<f64>().is_ok_and(|n| n == 0.0);
