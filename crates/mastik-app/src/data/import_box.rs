@@ -983,6 +983,24 @@ impl MastikApp {
             .then_some(root)
     }
 
+    /// The chart a table file dropped at `p` would fill: the topmost under it.
+    pub(crate) fn chart_drop_target(&self, p: mastik_core::kurbo::Point) -> Option<NodeId> {
+        mastik_core::query::hit_test(
+            &self.session.resolved,
+            &self.session.doc,
+            self.session.page,
+            p,
+            0.0,
+        )
+        .into_iter()
+        .find(|id| {
+            self.session
+                .doc
+                .get(*id)
+                .is_some_and(|n| n.chart().is_some())
+        })
+    }
+
     /// A lone table file dropped on the window: onto a chart it opens the
     /// import box for that chart; onto an instance, *Make a list*'s box (a
     /// `.json` only when it holds an array); onto bare canvas a `.csv` or `.tsv`
@@ -996,22 +1014,7 @@ impl MastikApp {
         let Some(format) = table_io::Format::of_name(name) else {
             return false;
         };
-        let target = at.and_then(|p| {
-            mastik_core::query::hit_test(
-                &self.session.resolved,
-                &self.session.doc,
-                self.session.page,
-                p,
-                0.0,
-            )
-            .into_iter()
-            .find(|id| {
-                self.session
-                    .doc
-                    .get(*id)
-                    .is_some_and(|n| n.chart().is_some())
-            })
-        });
+        let target = at.and_then(|p| self.chart_drop_target(p));
         let path = file.path.clone().unwrap_or_else(|| PathBuf::from(name));
         // Onto an instance that can be a list's template, *Make a list*'s box. A
         // `.json` holding anything but an array (a tokens file) stays the tokens

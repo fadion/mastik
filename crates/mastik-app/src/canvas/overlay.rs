@@ -2509,7 +2509,7 @@ impl MastikApp {
             mastik_core::chart::table_io::Format::of_name(&name).map(|_| name)
         });
         if files == 1
-            && let Some(name) = data_file
+            && let Some(name) = &data_file
             && let Some(instance) = at.and_then(|p| self.list_drop_target(p))
         {
             let stroke = egui::Stroke::new(HOVER_RING_PX, color::SELECT);
@@ -2533,6 +2533,28 @@ impl MastikApp {
                     &format!("Make a list from {name}"),
                 );
             }
+            return;
+        }
+        // Any other lone data file is never a picture: `take_dropped_images` gives
+        // it to `drop_chart_data` (a chart under it, or a new one) or, a `.json`,
+        // to the tokens review.
+        if files == 1
+            && let Some(name) = data_file
+        {
+            let chart = at.and_then(|p| self.chart_drop_target(p));
+            let anchor = chart.and_then(|id| {
+                let stroke = egui::Stroke::new(HOVER_RING_PX, color::SELECT);
+                self.stroke_outlines(painter, id, rect, ppp, stroke, self.outline_view(stroke));
+                self.session.preview_world_bounds(id).map(|b| b.center())
+            });
+            let world = anchor.or(at).unwrap_or_else(|| self.viewport_centre());
+            let chart = chart.map(|id| crate::private::layer(&self.session.doc, id).into_owned());
+            paint_drop_label(
+                painter,
+                self.canvas_inner(rect),
+                self.to_screen(world, rect, ppp),
+                &data_drop_label(&name, chart.as_deref()),
+            );
             return;
         }
         let replacing = at
@@ -2627,6 +2649,55 @@ impl MastikApp {
         ps.iter()
             .map(|p| self.to_screen(world * *p, rect, ppp))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod drop_indicator_tests {
+    use super::*;
+
+    /// A data file hovering over a selected rectangle is announced as the chart
+    /// it makes, not as a picture replacing the rectangle's fill. flip:
+    /// `draw_drop_indicator` without its data-file arm → fails at "a chart".
+    #[test]
+    fn a_hovering_table_is_not_a_picture() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, _) = crate::canvas::headless_app_tests::app_with_two_rects(&ctx);
+        app.session.selection.set_one(a);
+        app.canvas_px = (800, 600);
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        app.canvas_rect = rect;
+        let centre = app
+            .session
+            .resolved
+            .world_bounds(a)
+            .expect("drawn")
+            .center();
+        let at = app.to_screen(centre, rect, 1.0);
+        let mut said = Vec::new();
+        for _ in 0..2 {
+            let out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(rect),
+                    events: vec![egui::Event::PointerMoved(at)],
+                    hovered_files: vec![egui::HoveredFile {
+                        path: Some("C:/data/sales.csv".into()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                |ui| app.draw_drop_indicator(ui, ui.painter(), rect, 1.0),
+            );
+            said = out
+                .shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect();
+        }
+        assert_eq!(said, ["Make a chart from sales.csv"], "a chart");
     }
 }
 

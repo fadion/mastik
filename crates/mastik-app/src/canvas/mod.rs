@@ -2591,6 +2591,17 @@ fn drop_label(files: usize, svgs: usize, pdfs: usize, replacing: Option<&str>) -
     }
 }
 
+/// What releasing one data file named `name` would do: fill the chart named
+/// `chart` under it, open a `.json` in the tokens review, or make a chart.
+fn data_drop_label(name: &str, chart: Option<&str>) -> String {
+    let json = name.to_ascii_lowercase().ends_with(".json");
+    match chart {
+        Some(chart) => format!("Import data into {chart}"),
+        None if json => format!("Review tokens in {name}"),
+        None => format!("Make a chart from {name}"),
+    }
+}
+
 /// Whether a file hovering over the window is PDF, by its name or MIME type. An
 /// Illustrator `.ai` counts: the import reads it as the PDF it carries.
 fn hovers_pdf(file: &egui::HoveredFile) -> bool {
