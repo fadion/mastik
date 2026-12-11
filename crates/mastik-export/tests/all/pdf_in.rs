@@ -54,6 +54,25 @@ fn glyphs_merge_into_one_path_per_line_and_paint() {
     assert!(!out.contains("#g0\""), "no glyph use is left: {out}");
 }
 
+/// A glyph painted by a gradient or pattern stays a `<use>`: its paint server
+/// is laid out in the `<use>`'s space, which a merged outline would leave.
+/// flip: `merged_glyphs` merging a `url(` paint → fails at "stays a use".
+#[test]
+fn a_glyph_painted_by_a_paint_server_is_not_merged() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 400 100">
+<defs><path id="g0" d="M0,0 L1000,0 L1000,1000 Z"/>
+<linearGradient id="v0" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs>
+<use xlink:href="#g0" transform="matrix(0.012 0 0 -0.012 100 92)" fill="url(#v0)"/>
+<use xlink:href="#g0" transform="matrix(0.012 0 0 -0.012 120 92)" fill="url(#v0)"/>
+</svg>"##;
+    let out = merged_glyphs(svg).expect("parses");
+    assert_eq!(
+        out.matches(r##"xlink:href="#g0""##).count(),
+        2,
+        "stays a use: {out}"
+    );
+}
+
 /// Stroked glyphs under a half scale merge with their stroke halved, as the
 /// outline leaves the `<use>`'s units; under a squash no one width redraws the
 /// stroke, so those glyphs stay `<use>`s. flip: copy the run's attributes as
@@ -187,11 +206,10 @@ fn stroked_glyph(width: u32) -> Vec<u8> {
     ])
 }
 
-/// A stroked glyph's line widens its box in the page's units, not the
-/// outline's 1,000 an em: a line wide enough to take its shading past the
-/// pixel budget leaves the page out, a thin one is drawn. flip: inflate the
-/// outline's box before placing it in `Cost::draw_glyph_run` → fails at
-/// `TooLarge`, the wide stroke read.
+/// A stroked glyph's line widens its shading's box: a line wide enough to take
+/// it past the pixel budget leaves the page out, a thin one is drawn. flip:
+/// `Cost::draw_glyph_run` passing no width for a stroke → fails at `TooLarge`,
+/// the wide stroke read.
 #[test]
 fn a_stroked_glyph_is_budgeted_at_its_lines_width() {
     let thin = import(stroked_glyph(10)).expect("reads");
@@ -203,6 +221,52 @@ fn a_stroked_glyph_is_budgeted_at_its_lines_width() {
         Some(PdfInError::TooLarge),
         "its only page left out"
     );
+}
+
+/// A 100-point page under `content`, with a function-based shading `P0`,
+/// Helvetica as `F` and a one-pixel image mask as `Im`.
+fn shaded_page(content: &str) -> Vec<u8> {
+    pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /Font << /F 8 0 R >> /Pattern << /P0 5 0 R >> /XObject << /Im 9 0 R >> >> /Contents 4 0 R >>".to_vec(),
+        stream("", content),
+        b"<< /PatternType 2 /Shading 6 0 R >>".to_vec(),
+        b"<< /ShadingType 1 /ColorSpace /DeviceGray /Function 7 0 R >>".to_vec(),
+        stream(
+            "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]",
+            "{ pop pop 0.5 }",
+        ),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+        stream(
+            "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ImageMask true /BitsPerComponent 1",
+            "0",
+        ),
+    ])
+}
+
+/// Two rasters `hayro-svg` sizes past what the placed shape suggests are
+/// budgeted as it sizes them: a stroked glyph's shading from the outline's own
+/// 1,000 units an em under the page's transform, and a stencil's pattern over
+/// the stencil's whole box. flip: `Cost::draw_glyph_run` sizing a stroke from
+/// the placed outline → fails at "a stroked glyph"; `Cost::draw_image` not
+/// reading a stencil's paint → fails at "a stencil".
+#[test]
+fn rasters_hayro_sizes_from_the_unplaced_shape_are_budgeted() {
+    let glyph = "50 0 0 50 0 0 cm /Pattern CS /P0 SCN 0.01 w BT /F 0.24 Tf 1 Tr 0 0 Td (H) Tj ET";
+    assert_eq!(
+        import(shaded_page(glyph)).err(),
+        Some(PdfInError::TooLarge),
+        "a stroked glyph"
+    );
+    let stencil = "/Pattern cs /P0 scn q 20000 0 0 20000 0 0 cm /Im Do Q";
+    assert_eq!(
+        import(shaded_page(stencil)).err(),
+        Some(PdfInError::TooLarge),
+        "a stencil"
+    );
+    let small = "/Pattern cs /P0 scn q 50 0 0 50 0 0 cm /Im Do Q";
+    assert!(import(shaded_page(small)).is_ok(), "a small stencil reads");
 }
 
 /// A PDF of one page per side in `sides`, each drawing a picture that declares

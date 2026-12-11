@@ -296,18 +296,30 @@ impl<'a> hayro_svg::hayro_interpret::Device<'a> for Cost {
         use hayro_svg::hayro_interpret::DrawMode;
         use hayro_svg::hayro_interpret::font::Glyph;
         use mastik_core::kurbo::Shape;
-        let stroke = match mode {
+        let (fill, stroke) = match mode {
             DrawMode::Invisible => return,
-            DrawMode::Fill(_) => None,
-            DrawMode::Stroke(s) | DrawMode::FillAndStroke(_, s) => Some(s.line_width),
+            DrawMode::Fill(_) => (true, None),
+            DrawMode::Stroke(s) => (false, Some(s.line_width)),
+            DrawMode::FillAndStroke(_, s) => (true, Some(s.line_width)),
         };
         for glyph in run.glyphs() {
             match &**glyph {
-                // Placed in text space before a stroke's width widens it, as
-                // `hayro-svg` strokes it: the outline's own units are 1000 an em.
+                // As `hayro-svg` sizes each paint: a fill alone from the outline
+                // placed in text space; once a stroke is drawn, both paints from
+                // the outline as it is, 1000 units an em, under the page's
+                // transform alone.
                 Glyph::Outline(g) => {
-                    let bbox = (glyph.transform() * g.outline()).bounding_box();
-                    self.paint(&props.paint, bbox, props.transform, stroke);
+                    let outline = g.outline();
+                    let bbox = match stroke {
+                        None => (glyph.transform() * outline).bounding_box(),
+                        Some(_) => outline.bounding_box(),
+                    };
+                    if fill {
+                        self.paint(&props.paint, bbox, props.transform, None);
+                    }
+                    if stroke.is_some() {
+                        self.paint(&props.paint, bbox, props.transform, stroke);
+                    }
                 }
                 Glyph::Type3(g) => self.nested(|c| {
                     g.interpret(c, props.transform, glyph.transform(), &props.paint);
@@ -321,7 +333,30 @@ impl<'a> hayro_svg::hayro_interpret::Device<'a> for Cost {
         image: hayro_svg::hayro_interpret::Image<'a, '_>,
         props: hayro_svg::hayro_interpret::ImageDrawProps<'a>,
     ) {
-        self.pictures += f64::from(image.width()) * f64::from(image.height());
+        let pixels = f64::from(image.width()) * f64::from(image.height());
+        self.pictures += pixels;
+        // A stencil painted with a pattern is its rect filled with the pattern,
+        // as `hayro-svg` draws it; read only when the stencil itself is within
+        // the budget, since reading it decodes it.
+        if let hayro_svg::hayro_interpret::Image::Stencil(s) = &image
+            && pixels <= MAX_PICTURE_PIXELS
+        {
+            s.with_stencil(
+                |luma, paint| {
+                    let (sx, sy) = luma.scale_factors;
+                    let at =
+                        props.transform * Affine::scale_non_uniform(f64::from(sx), f64::from(sy));
+                    let rect = mastik_core::kurbo::Rect::new(
+                        0.0,
+                        0.0,
+                        f64::from(luma.width),
+                        f64::from(luma.height),
+                    );
+                    self.paint(paint, rect, at, None);
+                },
+                None,
+            );
+        }
         if let Some(mask) = props.soft_mask {
             self.mask(&mask);
         }
@@ -371,6 +406,15 @@ pub fn merged_glyphs(svg: &str) -> Option<String> {
             let (Some(first), Some(last)) = (run.first(), run.last()) else {
                 return;
             };
+            // A paint server resolves in the `<use>`'s space, which `hayro-svg`
+            // maps the page into through the glyph's own transform: out of the
+            // `<use>`, a gradient would be sampled in the wrong place.
+            if first.3.iter().any(|(k, v)| {
+                matches!(k.as_str(), "fill" | "stroke") && v.trim_start().starts_with("url(")
+            }) {
+                run.clear();
+                return;
+            }
             // A stroke's lengths are in the `<use>`'s units; the merged outline
             // leaves them, so they scale with it, which only a similarity allows.
             let Some(attrs) = stroke_scaled(&first.3, first.2) else {
