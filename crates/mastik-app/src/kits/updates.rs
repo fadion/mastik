@@ -581,7 +581,6 @@ impl MastikApp {
         let instances: Vec<NodeId> = mains
             .iter()
             .flat_map(|m| mastik_core::component::instances_of(doc, *m))
-            .filter(|i| !doc.in_vault(*i))
             .collect();
         let kit = doc
             .get(top)
@@ -901,10 +900,7 @@ impl MastikApp {
             .iter()
             .filter_map(|m| {
                 doc.get(*m)?;
-                let here = mastik_core::component::instances_of(doc, *m)
-                    .into_iter()
-                    .filter(|i| !doc.in_vault(*i))
-                    .count();
+                let here = mastik_core::component::instances_of(doc, *m).len();
                 (here > 0).then(|| (crate::private::layer(doc, *m).into_owned(), here))
             })
             .collect();

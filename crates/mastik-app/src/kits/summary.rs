@@ -227,13 +227,12 @@ fn detached(doc: &Document, users: Vec<NodeId>, reads: impl Fn(NodeId) -> bool) 
 
 use mastik_core::kit::vault_top;
 
-/// The instances of `mains` outside the vault, and how many of them carry
-/// overrides.
+/// The instances of `mains` (never one in the vault, which `instances_of` does
+/// not list), and how many of them carry overrides.
 fn instances_outside(doc: &Document, mains: &[NodeId]) -> (usize, usize) {
     let all: Vec<NodeId> = mains
         .iter()
         .flat_map(|m| mastik_core::component::instances_of(doc, *m))
-        .filter(|i| !doc.in_vault(*i))
         .collect();
     let drifted = all
         .iter()
