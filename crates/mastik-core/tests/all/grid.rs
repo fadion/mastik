@@ -1856,6 +1856,21 @@ fn an_automatic_repeat_needs_fixed_sizes_and_is_alone() {
              Make it px, %, or a minmax with a px end"
         )
     );
+    // Numbered by entry, as the card lists them, past a repeat of two sizes.
+    // flip: `auto_repeat_refusal` counting each repeat's sizes → fails at "track 2".
+    let px_size = |v| TrackSize::Breadth(TrackBreadth::Px(v));
+    let after_repeat = vec![
+        Track::Repeat {
+            repeat: RepeatCount::Count(2),
+            tracks: vec![px_size(100.0), px_size(50.0)],
+        },
+        fr(1.0),
+        fill.clone(),
+    ];
+    assert!(
+        auto_repeat_refusal(&after_repeat).is_some_and(|w| w.contains("track 2, 1fr")),
+        "track 2"
+    );
     let two = vec![fill.clone(), auto_repeat(AutoRepeat::Fit, min160())];
     assert!(matches!(set(&mut s, two.clone()), Err(OpError::BadLayout)));
     assert_eq!(

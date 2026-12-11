@@ -562,6 +562,29 @@ fn the_verb_fills_in_the_locale_given() {
     assert!(content.ends_with(".nl"), "a Dutch domain: {content}");
 }
 
+/// `fill_content`'s `kind` names a text kind; a shape's kind is refused rather
+/// than dropped for each text's own name.
+/// flip: the verb taking `kind` unchecked → fails at "refused".
+#[test]
+fn the_verb_refuses_a_shapes_kind() {
+    let mut f = Fixture::new();
+    let (list, _) = f.team();
+    let res = Resolved::rebuild(&f.doc);
+    let done = verbs::call(
+        &mut Ctx {
+            doc: &f.doc,
+            res: &res,
+            ids: &mut f.ids,
+            images: None,
+            contrast: None,
+        },
+        "fill_content",
+        &json!({ "nodes": [list.to_wire()], "kind": "avatar" }),
+    );
+    let why = done.expect_err("refused").to_string();
+    assert!(why.contains("shape"), "{why}");
+}
+
 /// The verb fills by column name from the table it names, from `from_row` on,
 /// and refuses a table no one has, listing the tables.
 /// flip: the verb ignoring `table` → fails at "refused".

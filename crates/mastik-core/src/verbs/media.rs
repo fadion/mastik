@@ -114,9 +114,15 @@ pub(super) fn fill_content(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
             .or_else(|| fill::locales().first())
             .ok_or(VerbError::Nothing("no locale is shipped"))?,
     };
+    // `kind` names one text kind for every text layer; a shape's kind would be
+    // dropped there and each text read by its name instead.
+    let content = a.choice("kind").and_then(Kind::from_key);
+    if content.is_some_and(|k| !k.is_text()) {
+        return Err(a.invalid("kind", "a shape's kind, not a text's"));
+    }
     let opts = Options {
         locale: locale.tag.clone(),
-        content: a.choice("kind").and_then(Kind::from_key),
+        content,
         records: a.bool("records").unwrap_or(true),
         avatars: match a.choice("avatars") {
             Some("pattern") => Some(AvatarStyle::Pattern),

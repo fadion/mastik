@@ -426,11 +426,11 @@ pub fn auto_repeat_refusal(tracks: &[Track]) -> Option<String> {
     if autos.next().is_some() {
         return Some("One repeat per axis can be automatic".into());
     }
+    // Numbered by entry, as the card lists them (a repeat is one entry).
     let (n, s) = tracks
         .iter()
-        .flat_map(Track::sizes)
         .enumerate()
-        .find(|(_, s)| !s.is_fixed())?;
+        .find_map(|(i, t)| t.sizes().iter().find(|s| !s.is_fixed()).map(|s| (i, s)))?;
     Some(format!(
         "{} needs every track to have a fixed size — track {}, {}, has none. Make it px, %, \
          or a minmax with a px end",
