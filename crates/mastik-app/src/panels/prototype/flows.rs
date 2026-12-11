@@ -144,7 +144,12 @@ pub(super) fn flow_note(doc: &Document, f: &Flow) -> String {
 /// A variable's cell as typed into a starting value's field: a number, the
 /// text, `true` or `false`, a hex colour, `{name}` or `not {name}`.
 pub(super) fn cell_shown(doc: &Document, cell: &Cell) -> String {
-    let var_name = |v: &VarId| doc.variables().get(*v).map_or("?", |x| x.name.as_str());
+    // A name another variable shares shows as the id, which reads back.
+    let var_name = |v: &VarId| {
+        doc.variables()
+            .expr_name(*v)
+            .unwrap_or_else(|| v.0.to_wire())
+    };
     match cell {
         Cell::Number(n) => format!("{n}"),
         Cell::String(s) => s.clone(),
@@ -294,8 +299,9 @@ pub(super) fn flow_start_menu(
 
 /// A flow's starting value for `var` read from `typed` as the variable's kind
 /// reads: a finite number, the text as typed, exactly `true` or `false`, a
-/// colour (its typed alpha kept), or `{name}` for another variable of the same
-/// kind (`not {name}` a boolean's opposite). `None` when it does not read.
+/// colour (its typed alpha kept), or `{name}` (or `{id}`, for a name another
+/// shares) for another variable of the same kind (`not {name}` a boolean's
+/// opposite). `None` when it does not read.
 pub(super) fn flow_value_read(doc: &Document, var: VarId, typed: &str) -> Option<Cell> {
     let vars = doc.variables();
     let kind = vars.get(var)?.kind;
@@ -309,7 +315,7 @@ pub(super) fn flow_value_read(doc: &Document, var: VarId, typed: &str) -> Option
         .and_then(|r| r.strip_suffix('}'))
         .and_then(|n| match vars.ids_named(n)[..] {
             [one] => vars.get(one),
-            _ => None,
+            _ => mastik_core::NodeId::from_wire(n).and_then(|id| vars.get(VarId(id))),
         })
         .filter(|v| v.kind == kind && v.id != var)
         .map(|v| match not {

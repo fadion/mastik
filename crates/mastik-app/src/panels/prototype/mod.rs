@@ -1057,6 +1057,60 @@ mod tests {
         );
     }
 
+    /// A starting value aliasing a variable whose name another shares shows
+    /// its id, and that reads back to the same variable.
+    /// flip: `cell_shown` showing the bare name → fails at "not the shared
+    /// name"; `flow_value_read` without the id form → fails at "reads back".
+    #[test]
+    fn a_starting_alias_to_a_shared_name_reads_back() {
+        use mastik_core::variable::{Collection, Mode, Variable};
+        let ctx = crate::theme::test_context();
+        let mut f = fixture(&ctx);
+        let ids = &mut f.app.session.ids;
+        let [a, b] = [(); 2].map(|_| ids.mint_mode());
+        let [title, one, two] = [(); 3].map(|_| ids.mint_var());
+        let [ca, cb] = [(); 2].map(|_| ids.mint_collection());
+        let collection = |id, mode, name: &str| Operation::AddCollection {
+            collection: Collection {
+                id,
+                name: name.into(),
+                modes: vec![Mode {
+                    id: mode,
+                    name: "Mode".into(),
+                }],
+                breakpoints: None,
+            },
+            index: 0,
+        };
+        let var = |id, mode, name: &str| Operation::AddVariable {
+            var: Variable {
+                id,
+                name: name.into(),
+                kind: VarKind::String,
+                cells: [(mode, Cell::String("a".into()))].into(),
+                scope: None,
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        };
+        assert!(f.app.session.commit(Transaction(vec![
+            collection(ca, a, "One"),
+            collection(cb, b, "Two"),
+            var(title, a, "Title"),
+            var(one, a, "Label"),
+            var(two, b, "Label"),
+        ])));
+        let doc = &f.app.session.doc;
+        let shown = cell_shown(doc, &Cell::Alias(two));
+        assert_ne!(shown, "{Label}", "not the shared name");
+        assert_eq!(
+            flow_value_read(doc, title, &shown),
+            Some(Cell::Alias(two)),
+            "reads back"
+        );
+    }
+
     /// A picker's targets on a screen holding a list keep the template and
     /// leave out its copies, whose ids every regeneration replaces.
     /// flip: `pickable_under` without its `copy_owner` filter → fails at "no
