@@ -365,22 +365,24 @@ impl MastikApp {
 
     /// Land a finished rewrite. A crop or a reduce lands only on the document
     /// it was asked of, since an edit in between could have moved the layer or
-    /// the picture it read; a retouch lands on its own document as it now is,
-    /// waiting while another tab is in front.
+    /// the picture it read; a retouch lands on its own document as it now is.
+    /// Either waits while another tab is in front.
     pub(crate) fn poll_pictures(&mut self) {
         let Some(pending) = self.picture_job.take() else {
             return;
         };
-        if matches!(pending.target.kind, Rewrite::Retouch(_)) && pending.tab != self.tabs.active {
+        if pending.tab != self.tabs.active {
             // Pictures are named by their content, so another document can
-            // show the same one: the retouch must not land there.
+            // show the same one: a rewrite must not land there, and its own
+            // document is checked once it is in front again.
             if pending.tab.is_some_and(|t| self.tabs.get(t).is_some()) {
                 self.picture_job = Some(pending);
                 return;
             }
-            return self
-                .session
-                .info("The retouch was not applied — its document closed first");
+            return self.session.info(match pending.target.kind {
+                Rewrite::Retouch(_) => "The retouch was not applied — its document closed first",
+                _ => "The picture was left as it was — its document closed first",
+            });
         }
         let landed = match pending.job.poll() {
             Ok(None) => {
@@ -1279,6 +1281,42 @@ mod tests {
             app.session.status().text,
             "The retouch was not applied — its document closed first"
         );
+    }
+
+    /// An *Apply crop* landing while another tab is in front waits for its own,
+    /// then lands there, its document unchanged meanwhile.
+    /// flip: `poll_pictures` holding only a retouch → fails at "held for a".
+    #[test]
+    fn a_crop_waits_for_its_own_tab() {
+        let ctx = crate::theme::test_context();
+        let (mut app, rect, old) = app_with(
+            &ctx,
+            mastik_core::ImageFit::Fill,
+            mastik_core::image::whole_crop(),
+        );
+        let doc = app.session.doc.clone();
+        let a = app.tabs.active.expect("the starter tab");
+        let px = image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 200, 30, 255]));
+        app.picture_job = Some(PictureJob {
+            job: Job::done(Some(encode(&px, Out::Png).expect("encodes"))),
+            tab: app.tabs.active,
+            target: Target {
+                layer: rect,
+                fill: 0,
+                picture: old.clone(),
+                revision: app.session.revision(),
+                kind: Rewrite::ApplyCrop,
+            },
+        });
+        let b = app.tab_for_adopting(None);
+        app.session.adopt_document(doc, None);
+        assert_ne!(a, b, "fixture: b in front");
+        app.poll_pictures();
+        assert_eq!(shown(&app, rect).id, old, "b untouched");
+        assert!(app.picture_job.is_some(), "held for a");
+        app.activate_tab(a);
+        app.poll_pictures();
+        assert_ne!(shown(&app, rect).id, old, "landed in a");
     }
 
     /// `picture_weight` reads the largest drawn size across every layer showing
