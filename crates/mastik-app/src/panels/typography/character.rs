@@ -275,6 +275,9 @@ impl MastikApp {
             .is_some_and(|p| p.node == subject.id && p.slot == slot.paint_slot());
         let shown = own.unwrap_or_else(|| subject.text_color());
         let ramp = own.is_none().then(|| subject.text_ramp()).flatten();
+        // Runs of different colours: the swatch says so, and a typed colour equal to
+        // the first run's still writes, as it makes the others that colour.
+        let mixed = slot == CharSlot::Color && subject.mixed(kind);
         // Committed at once.
         let mut now: Option<Option<Color>> = None;
         // Valved: a scrub is one undo step.
@@ -294,6 +297,7 @@ impl MastikApp {
                         ui::COLOUR_CHIP,
                         theme::color::field(),
                         match &ramp {
+                            _ if mixed => ui::Swatch::Mixed,
                             Some(stops) => ui::Swatch::Ramp(stops),
                             None => ui::Swatch::Solid(ui::color_to_egui(shown)),
                         },
@@ -320,7 +324,7 @@ impl MastikApp {
                             // A typed alpha sets the opacity; a colour without one keeps it.
                             // Compared as bytes, so a click through the field writes nothing.
                             match crate::colour_text::parse(&text) {
-                                Some(_) if crate::colour_text::matches(&text, shown) => {}
+                                Some(_) if !mixed && crate::colour_text::matches(&text, shown) => {}
                                 Some(t) => {
                                     let c = t.color(shown.components[3]);
                                     self.remember_colour(c);
