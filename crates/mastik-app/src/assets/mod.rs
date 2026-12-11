@@ -312,6 +312,51 @@ fn get(
     Ok(out)
 }
 
+/// Page `page` of `service`'s photos for `query`, asked on a worker, for the
+/// panel and agents alike. The key is `known`, the session's, else the
+/// keychain's.
+fn search_page(
+    service: &'static ServiceSpec,
+    query: &str,
+    page: u32,
+    orientation: Orientation,
+    known: Option<Option<String>>,
+) -> Searched {
+    let key = known.unwrap_or_else(|| {
+        service
+            .key_label
+            .and_then(|_| crate::platform::keychain::read_account(&service.account()))
+    });
+    let (url, auth) = photos::request(service, query, page, orientation, key.as_deref())?;
+    let body = get(&agent(), &url, auth.as_deref(), |_, _| {})
+        .map_err(|e| e.map_or(PhotoError::Unreachable, photos::status_error))?;
+    photos::read_page(service, &body, page).ok_or(PhotoError::Unreachable)
+}
+
+/// The photo at `url` downloaded and read as a picture named `name`, for the
+/// panel and agents alike. A failed download says why, and for an agent
+/// (`advise`) what to do next.
+fn download_photo(agent: &ureq::Agent, url: &str, name: String, advise: bool) -> Fetched {
+    let bytes = get(agent, url, None, |_, _| {}).map_err(|status| {
+        let (why, next) = match status {
+            Some(s) => (format!("its source answered HTTP {s}"), "place another"),
+            None => (
+                format!(
+                    "the connection failed or the file passed {} MB",
+                    MAX_BYTES / (1024 * 1024)
+                ),
+                "try again, or place another",
+            ),
+        };
+        match advise {
+            true => format!("The photo could not be downloaded: {why}; {next}"),
+            false => format!("The photo could not be downloaded: {why}"),
+        }
+    })?;
+    crate::app::read_picture(bytes, None, Some(name))
+        .map_err(|_| "The photo could not be read".to_string())
+}
+
 /// Read a set from the cache, downloading each package that is not there.
 fn load_set(
     agent: &ureq::Agent,
@@ -663,19 +708,9 @@ impl Assets {
         let token = self.token;
         let query = query.to_string();
         let known = session_key(service, keys);
-        let work: Box<dyn FnOnce() -> Done + Send> = Box::new(move || {
-            let key = known.unwrap_or_else(|| {
-                service
-                    .key_label
-                    .and_then(|_| crate::platform::keychain::read_account(&service.account()))
-            });
-            let page = photos::request(service, &query, page, orientation, key.as_deref())
-                .and_then(|(url, auth)| {
-                    let body = get(&agent(), &url, auth.as_deref(), |_, _| {})
-                        .map_err(|e| e.map_or(PhotoError::Unreachable, photos::status_error))?;
-                    photos::read_page(service, &body, page).ok_or(PhotoError::Unreachable)
-                });
-            Done::Photos { token, page }
+        let work: Box<dyn FnOnce() -> Done + Send> = Box::new(move || Done::Photos {
+            token,
+            page: search_page(service, &query, page, orientation, known),
         });
         let failed = Done::Photos {
             token,
@@ -718,14 +753,7 @@ impl Assets {
                 if live.load(Ordering::Relaxed) != token {
                     break;
                 }
-                reads.push(
-                    get(&agent, &url, None, |_, _| {})
-                        .map_err(|_| "The photo could not be downloaded".to_string())
-                        .and_then(|bytes| {
-                            crate::app::read_picture(bytes, None, Some(name))
-                                .map_err(|_| "The photo could not be read".to_string())
-                        }),
-                );
+                reads.push(download_photo(&agent, &url, name, false));
             }
             Done::Fetched { token, reads }
         });
@@ -821,18 +849,7 @@ impl Assets {
             page: Err(PhotoError::Unreachable),
         };
         let work: Box<dyn FnOnce() -> Done + Send> = Box::new(move || {
-            let key_text = known.unwrap_or_else(|| {
-                service
-                    .key_label
-                    .and_then(|_| crate::platform::keychain::read_account(&service.account()))
-            });
-            let page = photos::request(service, &key.1, 1, key.2, key_text.as_deref()).and_then(
-                |(url, auth)| {
-                    let body = get(&agent(), &url, auth.as_deref(), |_, _| {})
-                        .map_err(|e| e.map_or(PhotoError::Unreachable, photos::status_error))?;
-                    photos::read_page(service, &body, 1).ok_or(PhotoError::Unreachable)
-                },
-            );
+            let page = search_page(service, &key.1, 1, key.2, known);
             Done::AgentPhotos { key, page }
         });
         self.run(work, failed);
@@ -909,24 +926,9 @@ impl Assets {
             url: url.clone(),
             read: Err("The photo could not be read".to_string()),
         };
-        let work: Box<dyn FnOnce() -> Done + Send> = Box::new(move || {
-            Done::AgentPhoto {
-            read: get(&agent(), &url, None, |_, _| {})
-                .map_err(|status| match status {
-                    Some(s) => format!(
-                        "The photo could not be downloaded: its source answered HTTP {s}; place another"
-                    ),
-                    None => format!(
-                        "The photo could not be downloaded: the connection failed or the file passed {} MB; try again, or place another",
-                        MAX_BYTES / (1024 * 1024)
-                    ),
-                })
-                .and_then(|bytes| {
-                    crate::app::read_picture(bytes, None, Some(name))
-                        .map_err(|_| "The photo could not be read".to_string())
-                }),
+        let work: Box<dyn FnOnce() -> Done + Send> = Box::new(move || Done::AgentPhoto {
+            read: download_photo(&agent(), &url, name, true),
             url,
-        }
         });
         self.run(work, failed);
         false
@@ -1010,6 +1012,31 @@ fn joined(mut shown: Page, next: Result<Page, PhotoError>) -> Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A photo that does not download says why to the panel and to an agent
+    /// alike, and only the agent is told what to do next.
+    /// flip: `download_photo` without its reason for the panel → fails at "the
+    /// panel is told why".
+    #[test]
+    fn a_failed_photo_download_says_why_to_both_doors() {
+        // Nothing listens on port 1, so the connection fails at once.
+        let url = "http://127.0.0.1:1/photo.jpg";
+        let said = |advise| match download_photo(&agent(), url, "Photo".into(), advise) {
+            Err(e) => e,
+            Ok(_) => panic!("a photo downloaded from nowhere"),
+        };
+        let panel = said(false);
+        assert!(
+            panel.contains("the connection failed"),
+            "the panel is told why: {panel}"
+        );
+        assert!(!panel.contains("place another"), "{panel}");
+        let agent_said = said(true);
+        assert!(
+            agent_said.starts_with(&panel) && agent_said.ends_with("try again, or place another"),
+            "{agent_said}"
+        );
+    }
 
     /// A job that panics lands its failed form, and the pool keeps every
     /// worker: more panics than workers still leave a later job to run.
