@@ -186,6 +186,11 @@ pub(super) fn mask_geometry(
                 .iter()
                 .filter(|c| !doc.get(**c).is_some_and(|n| n.mask()))
                 .filter_map(|c| mask_geometry(doc, res, ov, *c))
+                .chain(
+                    ov.landing_ghosts_of(id)
+                        .filter(|g| !g.node.mask)
+                        .filter_map(|g| ghost_mask_geometry(&g.node)),
+                )
                 .collect();
             mastik_core::boolean::evaluate(mastik_core::BoolOp::Union, &inner)
         }

@@ -7445,3 +7445,106 @@ fn a_previewed_charts_parts_read_their_charts_mode() {
         .collect();
     assert_eq!(fills, vec![Brush::Solid(blue)], "the colour");
 }
+
+/// The transaction an Alt-drag of `of` commits: its copy put at the end of
+/// `parent`, `by` to the side of the original.
+fn copy_into(
+    doc: &Document,
+    ids: &mut IdSource,
+    of: NodeId,
+    parent: NodeId,
+    by: Vec2,
+) -> Transaction {
+    let template = doc.capture_subtree(of).expect("capture");
+    let (nodes, new_root) = mastik_core::document::remap_subtree(&template, ids).expect("remap");
+    let base = nodes
+        .iter()
+        .find(|n| n.id() == new_root)
+        .map(|n| n.transform())
+        .unwrap();
+    let index = doc.get(parent).unwrap().children().len();
+    Transaction(vec![
+        Operation::InsertSubtree {
+            nodes,
+            parent,
+            index,
+        },
+        Operation::SetTransform {
+            id: new_root,
+            transform: Affine::translate(by) * base,
+        },
+    ])
+}
+
+/// A copy dropped into a group with a background blur joins the outline the
+/// blur shows through, as it does once committed.
+///
+/// flip: `backdrop_shape`'s group arm without the landing ghosts → fails at the
+/// backdrop's outline.
+#[test]
+fn a_copy_dropped_into_a_blurred_group_joins_its_backdrop() {
+    let mut f = fixture();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetEffects {
+            id: f.group,
+            effects: keyed_by_position([Effect::new(EffectKind::BackgroundBlur {
+                radius: 6.0,
+                ramp: None,
+            })]),
+        }]))
+        .unwrap();
+    let tx = copy_into(&f.doc, &mut f.ids, f.inner, f.group, Vec2::new(80.0, 0.0));
+    assert_preview_matches_commit(&f.doc, &tx, "a copy in a blurred group");
+}
+
+/// A copy of a member dropped into a group used as a shape mask widens the
+/// clip at once, as the commit's mask does.
+///
+/// flip: `mask_geometry`'s group arm without the landing ghosts → fails at the
+/// shape mask's clip.
+#[test]
+fn a_copy_dropped_into_a_shape_mask_group_widens_the_clip() {
+    let mut f = fixture();
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetMask {
+                id: f.group,
+                mask: true,
+            },
+            Operation::SetMaskMode {
+                id: f.group,
+                mode: mastik_core::MaskMode::Shape,
+            },
+        ]))
+        .unwrap();
+    let tx = copy_into(&f.doc, &mut f.ids, f.inner, f.group, Vec2::new(120.0, 85.0));
+    assert_preview_matches_commit(&f.doc, &tx, "a copy in a shape mask");
+}
+
+/// A glass inside a clipping frame being resized reads its backdrop up to the
+/// frame's previewed edge, as it does once the resize lands.
+///
+/// flip: `clip_box` sizing by the committed kind → fails at the backdrop's clip.
+#[test]
+fn a_glass_in_a_resized_frame_reads_to_its_new_edge() {
+    let mut f = fixture();
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetEffects {
+                id: f.rect,
+                effects: keyed_by_position([Effect::new(EffectKind::Glass(
+                    mastik_core::Glass::default(),
+                ))]),
+            },
+            Operation::SetTransform {
+                id: f.rect,
+                transform: Affine::translate((720.0, 90.0)),
+            },
+        ]))
+        .unwrap();
+    let tx = Transaction(vec![Operation::SetGeometry {
+        id: f.artboard,
+        geometry: GeometryPatch::Size(Size::new(1000.0, 600.0)),
+    }]);
+    assert_preview_matches_commit(&f.doc, &tx, "a glass in a widened frame");
+}

@@ -530,6 +530,17 @@ impl RenderOverrides {
             .filter(move |g| g.parent == parent)
     }
 
+    /// The ghosts the preview's own edit hangs off `parent` that the commit
+    /// leaves there: what an outline made of `parent`'s children (a group's
+    /// shape mask, its backdrop) takes in. Never the view's, nor ones leaving
+    /// the parent's clip, which land elsewhere.
+    pub fn landing_ghosts_of(&self, parent: NodeId) -> impl Iterator<Item = &Ghost> {
+        let leaving = self.escaping_ghosts;
+        self.ghosts
+            .iter()
+            .filter(move |g| !leaving && g.parent == parent)
+    }
+
     /// The ghosts a view installs rather than an edit: the chrome ghost and
     /// the onion skin.
     fn view_ghosts(&self) -> impl Iterator<Item = &Ghost> {
