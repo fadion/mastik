@@ -1023,7 +1023,9 @@ pub(crate) fn codex_mcp_overrides(exe: &str, args: &[String], allowed: &[String]
 }
 
 /// A TOML basic string. Every separator in a Windows path is an escape
-/// introducer, so quoting alone would change the path.
+/// introducer, so quoting alone would change the path; every other control
+/// character is escaped too, as TOML allows none raw (a Unix file name may hold
+/// one).
 fn toml_str(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
@@ -1033,6 +1035,7 @@ fn toml_str(s: &str) -> String {
             '"' => out.push_str("\\\""),
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
             _ => out.push(c),
         }
     }
@@ -1452,6 +1455,15 @@ fn parse_settings(current: &str) -> Option<serde_json::Map<String, serde_json::V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A TOML basic string escapes every control character, not only the
+    /// newline and the tab, so a path holding one stays a valid value.
+    /// flip: drop `toml_str`'s `is_control` arm → fails at the escaped literal.
+    #[test]
+    fn a_toml_string_escapes_every_control_character() {
+        assert_eq!(toml_str("a\rb\u{7f}\u{1b}"), r#""a\u000Db\u007F\u001B""#);
+        assert_eq!(toml_str("C:\\a\tb\n"), r#""C:\\a\tb\n""#);
+    }
 
     fn spec() -> TurnSpec {
         TurnSpec {
