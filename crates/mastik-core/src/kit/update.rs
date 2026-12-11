@@ -1083,7 +1083,7 @@ impl Builder<'_> {
     fn here(&self, x: NodeId) -> Option<NodeId> {
         let src = self.published.document();
         let o = source_origin(src, self.kit, self.version, src.get(x)?);
-        find(&self.scratch, &held_index(&self.scratch), &(o.kit, o.node))
+        find(&self.scratch, &held_index(&self.scratch), &o.owned_key())
     }
 
     /// Vendor every main published `x` reaches that the scratch does not hold —
