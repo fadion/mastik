@@ -2685,6 +2685,99 @@ fn a_state_that_reorders_does_not_pair() {
     assert_eq!(found[0].layer, Some(f.kids(hover)[0]));
 }
 
+/// A state whose rest variant is gone is named, with the rest it lacks.
+/// flip: `unpaired_states` passing a state with no rest by → fails at *"one
+/// unpaired"*.
+#[test]
+fn a_state_with_no_rest_says_so() {
+    let mut f = fixture();
+    with_states(&mut f);
+    let res = Resolved::rebuild(&f.doc);
+    let (tx, hover) = variant::add_variant(&f.doc, &res, &mut f.ids, f.s, Some(f.large)).unwrap();
+    f.commit(tx.0);
+    f.commit(
+        variant::set_values(&f.doc, hover, strs(&["Large", "Hover"]))
+            .unwrap()
+            .0,
+    );
+    let tx = variant::tie_state(&f.doc, f.s, 1, 1, Some(variant::Interaction::Hover)).unwrap();
+    f.commit(tx.0);
+    assert!(
+        variant::unpaired_states(&f.doc, f.s).is_empty(),
+        "the control: Large, Default is its rest"
+    );
+    f.commit(vec![Operation::DeleteNode { id: f.large }]);
+    let found = variant::unpaired_states(&f.doc, f.s);
+    assert_eq!(found.len(), 1, "one unpaired: {found:?}");
+    assert_eq!(found[0].variant, hover);
+    assert_eq!(found[0].why, "no variant is Large, Default to pair with");
+    assert_eq!(found[0].layer, None);
+}
+
+/// A main arriving in a set keeps the values it brought where they fit and
+/// takes a property's first value where one does not: *Nope, Pressed* lands as
+/// *Small, Pressed*, not at the first free combination.
+/// flip: `settle` sending a variant that fits in part to `first_free` → fails
+/// at *"kept where it fits"*.
+#[test]
+fn a_main_arriving_keeps_the_values_that_fit() {
+    let mut f = fixture();
+    with_states(&mut f);
+    let m = f.ids.mint();
+    f.commit(vec![
+        create(m, f.root, 1, frame(50.0, 50.0), "Loose"),
+        Operation::SetComponent {
+            id: m,
+            component: true,
+        },
+        Operation::Reparent {
+            id: m,
+            new_parent: f.s,
+            index: 2,
+        },
+        Operation::SetVariant {
+            id: m,
+            values: strs(&["Nope", "Pressed"]),
+        },
+    ]);
+    assert_eq!(
+        f.doc.get(m).unwrap().variant(),
+        strs(&["Small", "Pressed"]),
+        "kept where it fits"
+    );
+}
+
+/// A main bringing a component property named as one of the set's variant
+/// properties joins with its property renamed, not refused.
+/// flip: the merge's rename leaving the variant properties' names out → the
+/// commit is refused.
+#[test]
+fn a_brought_property_named_as_a_variant_property_is_renamed() {
+    let mut f = fixture();
+    let tx = variant::add_value(&f.doc, f.s, 0, "Huge").unwrap();
+    f.commit(tx.0);
+    let [m, t] = [(); 2].map(|_| f.ids.mint());
+    f.commit(vec![
+        create(m, f.root, 1, frame(50.0, 50.0), "Loose"),
+        create(t, m, 0, text("Go"), "Label"),
+        Operation::SetComponent {
+            id: m,
+            component: true,
+        },
+    ]);
+    let (tx, item) =
+        variant::define(&f.doc, &mut f.ids, m, "Size", PropKind::Text, vec![t]).unwrap();
+    f.commit(tx.0);
+    f.commit(vec![Operation::Reparent {
+        id: m,
+        new_parent: f.s,
+        index: 2,
+    }]);
+    let props = f.doc.get(f.s).unwrap().props();
+    let brought = props.iter().find(|p| p.id == item).expect("brought");
+    assert_eq!(brought.name, "Size 2");
+}
+
 /// A state's layer pairs with rest's by the key either side recorded: here rest
 /// is the copy and the state the original, renamed, so its reorder is still
 /// caught.
