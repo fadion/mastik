@@ -307,6 +307,9 @@ pub(crate) struct DashboardState {
     /// The project the open search is narrowed to (`Ctrl+K` inside a project),
     /// shown as a chip; set by each door that opens the search.
     pub(crate) search_scope: Option<String>,
+    /// The project filter a scoped *Show all* set, which lasts only as long as
+    /// its results page ([`Self::leave_results`]).
+    pub(crate) scope_filter: Option<String>,
     pub(crate) list_view: bool,
     /// How many columns the file grid was last laid in, for the arrow keys; `0`
     /// before the first frame, which `arrow_target` reads as one.
@@ -396,8 +399,19 @@ impl DashboardState {
     /// from outside the library alike, so none lands on an old search.
     pub(crate) fn go_to(&mut self, nav: Nav) {
         self.nav = nav;
-        self.search_page = None;
+        self.leave_results();
         self.search = None;
+    }
+
+    /// Close the results page, taking back the project filter a scoped *Show
+    /// all* set for it, unless the person has picked another since.
+    pub(crate) fn leave_results(&mut self) {
+        self.search_page = None;
+        if let Some(scoped) = self.scope_filter.take()
+            && self.filter.as_ref() == Some(&scoped)
+        {
+            self.filter = None;
+        }
     }
 }
 
@@ -5205,6 +5219,45 @@ mod tests {
             app.dash.search.as_deref(),
             Some(""),
             "and keeps the search open"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A scoped *Show all* filters its results page to the project, and the
+    /// filter goes with the page: *All files* afterwards lists the unfiled
+    /// document. A filter the person picked is kept.
+    /// flip: `leave_results` not taking back `scope_filter` → fails at "the
+    /// filter went with the page".
+    #[test]
+    fn a_scoped_show_alls_filter_ends_with_its_results_page() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "scoped-filter");
+        seed(&mut app, "p-1", "Web shop", None);
+        seed_file(&mut app, &root, "p-1", "Wallet");
+        let mut doc = mastik_core::Document::new(app.session.ids.mint());
+        store::file_document(&root, None, "Loose", &mut doc).unwrap();
+        app.library.refresh();
+
+        app.dash.nav = Nav::Project("p-1".into());
+        app.dash.search_scope = Some("p-1".into());
+        app.open_results("w");
+        assert_eq!(
+            app.dash.filter.as_deref(),
+            Some("p-1"),
+            "the page is scoped"
+        );
+        app.dash.go_to(Nav::All);
+        assert_eq!(app.dash.filter, None, "the filter went with the page");
+        assert_eq!(app.visible_entries().len(), 2, "the unfiled one is listed");
+
+        app.dash.filter = Some("p-1".into());
+        app.dash.search_page = Some("w".into());
+        app.dash.go_to(Nav::All);
+        assert_eq!(
+            app.dash.filter.as_deref(),
+            Some("p-1"),
+            "the control: a picked filter stays"
         );
         let _ = std::fs::remove_dir_all(&root);
     }
