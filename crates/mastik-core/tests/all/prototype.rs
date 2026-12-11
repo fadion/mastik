@@ -165,7 +165,7 @@ fn the_door_refuses_each_unusable_reaction_and_play() {
     // Every action that carries a transition, timed by `timing`.
     let timed_all = |timing: Timing| {
         let t = || Transition {
-            timing: timing.clone(),
+            timing,
             ..Transition::default()
         };
         [
@@ -232,7 +232,7 @@ fn the_door_refuses_each_unusable_reaction_and_play() {
             "a massless spring",
         ),
     ] {
-        for action in timed_all(timing.clone()) {
+        for action in timed_all(timing) {
             let kind = format!("{action:?}");
             let r = on(&mut ids, Trigger::Click, vec![action]);
             assert_eq!(
