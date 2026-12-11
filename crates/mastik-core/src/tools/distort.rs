@@ -342,6 +342,33 @@ mod tests {
         assert_eq!(z.subpaths[0].anchors.len(), 7);
     }
 
+    /// Pucker under a selection bends only the segments between selected points.
+    /// flip: the Pucker / Bloat arm without its `in_scope` filter → fails at "the
+    /// other sides stay".
+    #[test]
+    fn pucker_under_a_selection_bends_only_its_segments() {
+        let input = square();
+        let p = distort(
+            &input,
+            &[(0, 0), (0, 1)],
+            Filter::PuckerBloat { amount: -1.0 },
+            false,
+        );
+        let (was, now) = (&input[0].anchors, &p.subpaths[0].anchors);
+        assert_ne!(
+            (now[0].out, now[1].back),
+            (was[0].out, was[1].back),
+            "the top bends"
+        );
+        for (a, b) in [(1, 2), (2, 3), (3, 0)] {
+            assert_eq!(
+                (now[a].out, now[b].back),
+                (was[a].out, was[b].back),
+                "the other sides stay"
+            );
+        }
+    }
+
     /// Roughen and Zig-zag drop the corner radius of every anchor a changed
     /// segment touches and keep the rest's; Pucker / Bloat keeps every one.
     /// Roughen under a selection leaves the anchors off it where they were, and
