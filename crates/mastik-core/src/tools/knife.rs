@@ -295,8 +295,8 @@ fn on(ring: &Ring) -> Option<Point> {
 }
 
 /// The piece `rings` (outer ring first) cut along `chord`: two pieces when the
-/// chord runs from the outer ring back to it, the same piece with a hole joined to
-/// a ring when it runs between the two, and `None` when it cannot be placed.
+/// chord runs from one ring back to it, the same piece with a hole joined to a
+/// ring when it runs between the two, and `None` when it cannot be placed.
 fn cut_piece(rings: &[Ring], chord: &[Point]) -> Option<Vec<Vec<Ring>>> {
     let (a, b) = (*chord.first()?, *chord.last()?);
     let find = |p: Point| {
@@ -308,11 +308,41 @@ fn cut_piece(rings: &[Ring], chord: &[Point]) -> Option<Vec<Vec<Ring>>> {
     let ((ra, pa), (rb, pb)) = (find(a)?, find(b)?);
     let at = |r: usize, (i, t): (usize, f64)| rings[r][i].eval(t);
     let (a, b) = (at(ra, pa), at(rb, pb));
-    if ra == rb {
-        // Across one hole and back: not a cut through the piece.
-        if ra != 0 {
-            return None;
+    if ra == rb && ra != 0 {
+        // Out of a hole through the solid and back into it: the chord and one
+        // arc of the hole close a new piece, and the other arc and the chord
+        // take the hole's place, grown by it. A kept chord lies in the solid,
+        // so the loop that does not hold the hole is the smaller one. Each
+        // runs the hole's arc in the hole's direction, which turns the new
+        // piece the outline's way and the grown hole the hole's.
+        let hole = &rings[ra];
+        let mut one = chord_segs(chord, a, b);
+        one.extend(arc(hole, pb, pa));
+        let mut back: Vec<Point> = chord.to_vec();
+        back.reverse();
+        let mut two = chord_segs(&back, b, a);
+        two.extend(arc(hole, pa, pb));
+        let size = |r: &Ring| kurbo::Shape::area(&path_of(std::slice::from_ref(r))).abs();
+        let (piece, grown) = match size(&one) <= size(&two) {
+            true => (one, two),
+            false => (two, one),
+        };
+        let outline = path_of(std::slice::from_ref(&piece));
+        let mut cut = vec![piece];
+        let mut rest = Vec::with_capacity(rings.len());
+        for (r, ring) in rings.iter().enumerate() {
+            if r == ra {
+                rest.push(grown.clone());
+            } else if r != 0 && on(ring).is_some_and(|p| crate::geometry::winding(&outline, p) != 0)
+            {
+                cut.push(ring.clone());
+            } else {
+                rest.push(ring.clone());
+            }
         }
+        return Some(vec![rest, cut]);
+    }
+    if ra == rb {
         let ring = &rings[0];
         let mut one = chord_segs(chord, a, b);
         one.extend(arc(ring, pb, pa));
@@ -539,5 +569,44 @@ mod tests {
                 area(half)
             );
         }
+    }
+
+    /// A line out of a ring's hole, through the solid and back into the hole
+    /// parts off the piece between it and the hole's edge.
+    ///
+    /// flip: `cut_piece` refusing a chord with both ends on one hole → fails at
+    /// "two pieces".
+    #[test]
+    fn a_line_out_of_a_hole_and_back_parts_a_piece() {
+        let mut ring = kurbo::Circle::new((0.0, 0.0), 50.0).to_path(1e-3);
+        let hole = kurbo::Circle::new((0.0, 0.0), 30.0).to_path(1e-3);
+        let mut reversed = BezPath::new();
+        for seg in hole.segments().collect::<Vec<_>>().into_iter().rev() {
+            let r = seg.reverse();
+            if reversed.elements().is_empty() {
+                reversed.move_to(r.start());
+            }
+            match r {
+                PathSeg::Line(l) => reversed.line_to(l.p1),
+                PathSeg::Quad(q) => reversed.quad_to(q.p1, q.p2),
+                PathSeg::Cubic(c) => reversed.curve_to(c.p1, c.p2, c.p3),
+            }
+        }
+        reversed.close_path();
+        ring.extend(reversed.iter());
+        let full = area(&ring);
+        let trail = [
+            Point::new(0.0, 0.0),
+            Point::new(40.0, 0.0),
+            Point::new(28.3, 28.3),
+            Point::new(0.0, 40.0),
+            Point::new(0.0, 0.0),
+        ];
+        let cut = pieces(&ring, &trail).unwrap();
+        assert_eq!(cut.len(), 2, "two pieces");
+        let total: f64 = cut.iter().map(area).sum();
+        assert!((total - full).abs() < full * 1e-6, "{total} against {full}");
+        let small = cut.iter().map(area).fold(f64::MAX, f64::min);
+        assert!(small > 0.0 && small < full / 4.0, "a crescent: {small}");
     }
 }

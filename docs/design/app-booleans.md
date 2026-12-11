@@ -329,12 +329,13 @@ armed after each cut.
   the stretches between two crossings of the outline
   that run inside it, are cut along exactly by surgery on the rings rather than by a boolean
   (flo_curves mishandles operands sharing an edge, which every piece and the cut side would). A
-  chord from a ring back to it splits it in two, each loop taking the holes inside it; a chord to
-  a hole first joins the hole to the ring along it both ways (a keyhole), so a ring cut through
-  both sides comes apart. A chord that crosses an earlier one is applied in parts, cut where it
+  chord from a ring back to it splits it in two, each loop taking the holes inside it; a chord
+  from a hole back to it parts off the piece between it and the hole's edge, the hole growing by
+  the rest of the loop; a chord to a hole first joins the hole to the ring along it both ways (a
+  keyhole), so a ring cut through both sides comes apart. A chord that crosses an earlier one is applied in parts, cut where it
   crosses (`split_at_crossings`), so a freehand line looping back over itself cuts along both
-  passes. A line that stops inside a shape cuts nothing there; a chord between two points of one
-  hole is left alone, and so is a run along the outline itself (a line down a shape's edge or the
+  passes. A line that stops inside a shape cuts nothing there, and nor does a run along the
+  outline itself (a line down a shape's edge or the
   seam two shapes share), whose piece would have no area (`MIN_PIECE_AREA` drops any such piece too).
 - **What lands**: each shape the line parts keeps its id, look, name and slot for its first piece,
   as a path (a primitive becomes one, `reshaped`); the other pieces land just above it, looking
