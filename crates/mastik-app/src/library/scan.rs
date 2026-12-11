@@ -234,14 +234,23 @@ pub fn scan(root: &Path) -> Vec<Entry> {
 /// directory listing is still read in full, so a file added, removed or renamed
 /// outside the app is seen as before.
 pub fn scan_cached(root: &Path, cache: &mut MetaCache) -> Vec<Entry> {
+    scan_cached_passing(root, cache).0
+}
+
+/// [`scan_cached`], and whether it could not read a document it could name
+/// ([`passed_over`]): that document is still there, so its absence from the list
+/// is no evidence it is gone. One whose name is not Unicode is never read, and
+/// does not count.
+pub fn scan_cached_passing(root: &Path, cache: &mut MetaCache) -> (Vec<Entry>, bool) {
     let mut probe = Probe {
         prev: std::mem::take(&mut cache.0),
         next: HashMap::new(),
     };
-    let mut out = Vec::new();
-    collect(root, true, &mut out, &mut Vec::new(), &mut probe);
+    let (mut out, mut passed) = (Vec::new(), Vec::new());
+    collect(root, true, &mut out, &mut passed, &mut probe);
     cache.0 = probe.next;
-    out
+    let unread = passed.iter().any(|p| p.to_str().is_some());
+    (out, unread)
 }
 
 /// What [`scan_cached`] read out of each document, by path, so the next scan can
