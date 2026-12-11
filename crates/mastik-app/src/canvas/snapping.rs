@@ -235,7 +235,9 @@ impl MastikApp {
             else {
                 continue;
             };
-            let Some(world) = self.session.resolved.world_transform(id) else {
+            // The preview's place, with the preview's box above: the lines are where
+            // `draw_layout_grids` draws them, a flex relayout included.
+            let Some(world) = self.session.preview_world_transform(id) else {
                 continue;
             };
             // Axis-aligned: straight or mirrored, or a quarter turn that swaps the axes.

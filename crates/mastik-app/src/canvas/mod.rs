@@ -10982,6 +10982,58 @@ mod join_and_grid_snap_tests {
             );
         }
     }
+
+    /// A frame the preview has moved snaps on its grid where the preview draws
+    /// it, box and place both. flip: `layout_grid_lines` reading the committed
+    /// world transform → fails at "where it is drawn".
+    #[test]
+    fn a_layout_grid_snaps_where_the_preview_draws_it() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = IdSource::new(0x704);
+        let root = app.session.doc.first_page();
+        let (frame, other) = (ids.mint(), ids.mint());
+        let mut grid = mastik_core::LayoutGrid::new(mastik_core::GridAxis::Columns);
+        grid.count = 2;
+        grid.gutter = 20.0;
+        grid.margin = 10.0;
+        grid.align = mastik_core::GridAlign::Stretch;
+        let rect = |id, x: f64| Operation::CreateNode {
+            id,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: mastik_core::kurbo::Size::new(200.0, 200.0),
+                corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((x, 0.0))),
+            name: None,
+        };
+        assert!(app.session.commit(Transaction(vec![
+            rect(frame, 100.0),
+            rect(other, 1000.0),
+            Operation::SetLayoutGrids {
+                id: frame,
+                grids: mastik_core::item::keyed_by_position([grid]),
+            },
+        ])));
+        app.switches.layout_grids = true;
+        app.switches.snap_guides = true;
+        app.session
+            .set_preview(&Transaction(vec![Operation::SetTransform {
+                id: frame,
+                transform: Affine::translate((150.0, 0.0)),
+            }]));
+        let xs = app.snapping(&[other]).guides.x;
+        // 200 wide at 150: columns of 80 at 10 and 110.
+        for x in [160.0, 240.0, 260.0, 340.0] {
+            assert!(
+                xs.iter().any(|v| (v - x).abs() < 1e-9),
+                "where it is drawn {x}: {xs:?}"
+            );
+        }
+    }
 }
 
 #[cfg(test)]
