@@ -681,18 +681,16 @@ impl Player {
         }
         let mut used = false;
         // An input instance flips its variable, unless it is disabled.
-        let checkbox = press.chain.iter().find_map(|id| {
-            let input = self.doc.get(*id)?.play().input.clone()?;
-            if self.disabled(*id) {
-                return None;
-            }
-            input.property.is_some().then_some(input.var)
+        // Read at the input, where what it shows is read, not at the screen.
+        let checkbox = press.chain.iter().copied().find(|id| {
+            self.doc
+                .get(*id)
+                .and_then(|n| n.play().input.as_ref())
+                .is_some_and(|i| i.property.is_some())
+                && !self.disabled(*id)
         });
-        if let Some(var) = checkbox
-            && let Some(Value::Boolean(b)) = self.doc.resolve_var(self.screen, var)
-        {
-            self.set_play(var, Value::Boolean(!b));
-            used = true;
+        if let Some(input) = checkbox {
+            used |= self.flip(input);
         }
         used |= self.click(&press.chain);
         if !used && self.hand.focus.is_none() {

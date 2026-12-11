@@ -518,6 +518,57 @@ fn an_instance_holds_its_mains_targets_and_reads_its_own_layers() {
     );
 }
 
+/// A detached instance's reactions name its own layers, which they read as
+/// while linked, not the main's, which a target in the main's form would read
+/// as once the link is cut.
+///
+/// flip: `propagate::owed` without the `rehomed_cuts` pass → fails at "its own
+/// panel".
+#[test]
+fn a_detached_instance_keeps_its_targets_on_its_own_layers() {
+    let (mut doc, mut ids, a, _) = two_frames();
+    let page = doc.pages()[0].id;
+    let (button, panel) = (ids.mint(), ids.mint());
+    doc.apply(&Transaction(vec![
+        frame(button, a, 0, "Button"),
+        frame(panel, a, 1, "Panel"),
+        Operation::SetComponent {
+            id: a,
+            component: true,
+        },
+    ]))
+    .expect("a main");
+    let reactions = vec![on(
+        &mut ids,
+        Trigger::Click,
+        vec![Action::ScrollTo {
+            layer: panel,
+            transition: Transition::INSTANT,
+        }],
+    )];
+    doc.apply(&set(button, reactions)).expect("taken");
+    let (tx, instance) =
+        mastik_core::build::place_instance(&doc, &mut ids, a, page, None).expect("placed");
+    doc.apply(&tx).expect("instance");
+    let copy = |doc: &Document, name: &str| {
+        mastik_core::build::subtree_nodes(doc, &[instance])
+            .into_iter()
+            .find(|id| doc.get(*id).unwrap().name() == name)
+            .unwrap()
+    };
+    let (copy_button, copy_panel) = (copy(&doc, "Button"), copy(&doc, "Panel"));
+    let res = mastik_core::Resolved::rebuild(&doc);
+    let mut tx = mastik_core::component::detach(&doc, &res, instance).expect("detaches");
+    mastik_core::propagate::owed(&doc, &mut tx, &mut ids);
+    doc.apply(&tx).expect("detached");
+    assert_eq!(doc.get(copy_button).unwrap().link(), None, "fixture: cut");
+    let scrolls_to = match &doc.get(copy_button).unwrap().reactions()[0].actions[0].value {
+        Action::ScrollTo { layer, .. } => *layer,
+        other => panic!("not a scroll: {other:?}"),
+    };
+    assert_eq!(scrolls_to, copy_panel, "its own panel");
+}
+
 /// Copying a frame holding a main and an instance of it leaves the instance
 /// copy holding the main's reactions as they are, not pointed at the main's
 /// copy, so they are no override and read as its own layers.

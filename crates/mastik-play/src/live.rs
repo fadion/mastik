@@ -39,16 +39,21 @@ impl Player {
             true => doc.apply_restoring(tx),
             false => doc.apply(tx),
         };
-        apply(&mut self.base)?;
-        match apply(&mut self.doc) {
-            Ok(out) => {
+        let based = apply(&mut self.base)?;
+        self.end_take();
+        // The editor's commit carries what its instances owe as the document
+        // links them; an instance play switched follows another main, so an
+        // edit reaching it, or either main, is taken by switching it again.
+        let switched = self.switched_reached(&based.dirty);
+        match (!switched).then(|| apply(&mut self.doc)) {
+            Some(Ok(out)) => {
                 self.res.update(&self.doc, &out.dirty);
                 let settled = self.res.settle(&mut self.doc);
                 self.outbox.dirty.extend(out.dirty.0);
                 self.outbox.dirty.extend(settled.0);
                 self.put_play_back();
             }
-            Err(_) => self.reclone(),
+            _ => self.reclone(),
         }
         self.carry_tables(played);
         self.prepare();
@@ -67,6 +72,7 @@ impl Player {
         let played = self.played_tables();
         let began = self.start_frame();
         self.base = doc.clone();
+        self.end_take();
         self.reclone();
         self.carry_tables(played);
         self.prepare();
@@ -80,6 +86,30 @@ impl Player {
         crate::player::resolve_start(&self.base, self.start)
             .ok()
             .map(|(_, frame, _, _)| frame)
+    }
+
+    /// Whether `dirty`, what an edit changed in the base, reaches an instance
+    /// play switched to another main than the base links it to: inside the
+    /// instance, its main in the base, or the main play switched it to.
+    fn switched_reached(&self, dirty: &mastik_core::DirtySet) -> bool {
+        self.states.iter().any(|(&instance, &main)| {
+            let Some(was) = self.base.get(instance).and_then(|n| n.link()) else {
+                return false;
+            };
+            was != main
+                && mastik_core::build::subtree_nodes(&self.base, &[instance, was, main])
+                    .iter()
+                    .any(|id| dirty.0.contains(id))
+        })
+    }
+
+    /// A take under way ends unkept, with a notice: replayed on the document
+    /// as it is at export, its inputs would not reach what the run reached
+    /// across the edit.
+    fn end_take(&mut self) {
+        if self.recording.take().is_some() {
+            self.outbox.notices.push(Notice::TakeEnded);
+        }
     }
 
     /// The copy's first frame, in page order.

@@ -316,6 +316,25 @@ pub(super) fn ink_of(
             ),
         }
     }
+    // A clipping frame this preview leaves as committed holds whatever changes
+    // inside it in its own box. Where its committed ink already covers that
+    // box (a frame with a fill), the ink answers without a walk of what it
+    // holds, and no walk would answer less. A frame with effects, which may read
+    // its contents, and anything escaping a clip are walked.
+    if let Top::Node(id) = item
+        && let Some(n) = doc.get(id)
+        && matches!(n.kind(), NodeKind::Artboard { .. })
+        && n.clip()
+        && n.effects().is_empty()
+        && ov.get(id).is_none()
+        && !ov.any_escapes_clip()
+        && ov.outline().is_none()
+        && doc.shown(id)
+        && let (Some(ink), Some(own)) = (res.ink_bounds(id), res.world_bounds(id))
+        && ink.union(own) == ink
+    {
+        return Some(device_box(vp, ink).inflate(1.0, 1.0));
+    }
     let base = device_base(vp);
     let at = (page_world, &[vp.view][..], base);
     let mut bounds = BoundsPainter {

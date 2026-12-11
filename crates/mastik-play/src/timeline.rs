@@ -183,6 +183,27 @@ impl Player {
         }
     }
 
+    /// A list in `frame` has been made again in play: its new `copies` are
+    /// posed, and while `frame` is shown each instance among them runs on the
+    /// frame's clock, so the rows stay in step with the timeline around them.
+    pub(crate) fn take_up_timelines(&mut self, copies: &[NodeId], frame: Option<NodeId>) {
+        let doc = &self.doc;
+        self.timelines.clocks.retain(|id, _| doc.get(*id).is_some());
+        self.find_tracks();
+        let Some(frame) = frame else { return };
+        let clock = self
+            .timelines
+            .clocks
+            .get(&frame)
+            .copied()
+            .unwrap_or(Clock::Running { start: self.now });
+        for &copy in copies {
+            for owner in self.owners_in(copy) {
+                self.timelines.clocks.insert(owner, clock);
+            }
+        }
+    }
+
     /// `root` if it owns a timeline, and every instance root under it.
     fn owners_in(&self, root: NodeId) -> Vec<NodeId> {
         mastik_core::build::subtree_nodes(&self.doc, &[root])

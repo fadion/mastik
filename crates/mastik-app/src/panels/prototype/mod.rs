@@ -4300,6 +4300,106 @@ mod tests {
         })
     }
 
+    /// A list frame's *Pinned* rows list its pinned template once, not each
+    /// copy the next regeneration remakes.
+    ///
+    /// flip: `pinned_children` without the `copy_owner` test → fails at "the
+    /// template only".
+    #[test]
+    fn a_lists_pinned_rows_name_its_template_only() {
+        use mastik_core::chart::{Column, ColumnId, Table};
+        use mastik_core::list::{DataSet, Source};
+        let ctx = crate::theme::test_context();
+        let mut f = fixture(&ctx);
+        let set = DataSet {
+            id: f.app.session.ids.mint_data_set(),
+            name: "rows".into(),
+            table: Table {
+                columns: vec![Column {
+                    id: ColumnId(0),
+                    name: "title".into(),
+                }],
+                rows: vec![vec!["A".into()], vec!["B".into()], vec!["C".into()]],
+            },
+            source: None,
+            pictures: Vec::new(),
+        };
+        let pin = Operation::SetPlay {
+            id: f.inst,
+            play: LayerPlay {
+                pin: Pin::Sticky,
+                ..LayerPlay::default()
+            },
+        };
+        assert!(f.app.session.commit(Transaction(vec![pin])));
+        let s = &mut f.app.session;
+        let (tx, l) =
+            mastik_core::list::make(&s.doc, &s.resolved, &mut s.ids, f.inst, Source::New(set))
+                .unwrap();
+        assert!(f.app.session.commit(tx));
+        let doc = &f.app.session.doc;
+        let n = doc.get(l).unwrap();
+        assert_eq!(
+            n.list().unwrap().copies.len(),
+            2,
+            "fixture: two copies made"
+        );
+        let pinned: Vec<NodeId> = layer_play::pinned_children(doc, n)
+            .into_iter()
+            .map(|(id, _, _)| id)
+            .collect();
+        assert_eq!(pinned, vec![f.inst], "the template only");
+    }
+
+    /// *Key…* takes Enter as the trigger, though the field's own Enter ends its
+    /// focus in the same frame; a key read with a click away still gives up.
+    ///
+    /// flip: `key_capture` giving up on a lost focus before reading the key →
+    /// fails at "Enter is the trigger".
+    #[test]
+    fn key_capture_takes_enter() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut f = fixture(&ctx);
+        one_action(&mut f, Action::Back);
+        f.app.session.selection.set_one(f.add);
+        f.app.proto.capture = Some((f.add, item(10)));
+        for _ in 0..3 {
+            draw(&mut f.app, &ctx);
+        }
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1400.0, 2400.0),
+            )),
+            events: vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }],
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(input, |ui| {
+            ui.set_max_width(280.0);
+            f.app.inspector_ui(ui)
+        });
+        let trigger = f.app.session.doc.get(f.add).unwrap().reactions()[0]
+            .value
+            .trigger
+            .clone();
+        assert_eq!(
+            trigger,
+            Trigger::Key {
+                key: "Enter".into(),
+                shift: false
+            },
+            "Enter is the trigger"
+        );
+        assert_eq!(f.app.proto.capture, None, "the capture ends");
+    }
+
     /// An action carried to the bottom of its list lands last on the release, in
     /// one step; a cancelled carry lands nothing.
     /// flip: `action_rows` leaving `to` at `from` (no `forward_landing`) → fails

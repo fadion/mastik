@@ -631,6 +631,52 @@ fn a_detached_design_is_settled_at_the_new_design_time() {
     assert!((n.opacity() - 1.0).abs() < 1e-6, "the opacity there");
 }
 
+/// A detach that lands a scale off 1 at the new design time cannot refuse, so
+/// it says so among what it could not carry; an x track does not.
+///
+/// flip: `detach_tracks` without its `design_breaks` check → fails at "the
+/// scale is said".
+#[test]
+fn a_detach_says_a_scale_no_design_holds_at_the_new_design_time() {
+    let mut f = fixture();
+    let (main, dot) = (f.ids.mint(), f.ids.mint());
+    let grow = numbers(&mut f.ids, Property::ScaleX, &[(0, 0.8), (600, 1.0)]);
+    let x = numbers(&mut f.ids, Property::X, &[(0, -12.0), (600, 0.0)]);
+    f.doc
+        .apply(&Transaction(vec![
+            node(main, f.page, frame_kind(), "Badge"),
+            node(dot, main, rect_kind(), "Dot"),
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTimeline {
+                id: main,
+                timeline: Some(Timeline {
+                    length_ms: 600,
+                    design_ms: 600,
+                    ..Timeline::default()
+                }),
+            },
+            Operation::SetTracks {
+                id: dot,
+                tracks: vec![grow, x],
+            },
+        ]))
+        .unwrap();
+    let (tx, use_) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, main, f.screen, None).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let (_, dropped) = mastik_core::keying::detach_tracks(&f.doc, &res, use_);
+    let said: Vec<&String> = dropped
+        .iter()
+        .filter(|d| d.contains("at the design time"))
+        .collect();
+    assert_eq!(said.len(), 1, "the scale is said: {dropped:?}");
+    assert!(said[0].starts_with("Dot's"), "{dropped:?}");
+}
+
 /// A main `name` on the page holding a dot whose X is keyed at `keys`, and an
 /// instance of it on the screen with `clock`: the main, the instance and the
 /// instance's dot.

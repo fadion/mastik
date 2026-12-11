@@ -94,8 +94,11 @@ Mask card, and how a failed boolean draws. Part of §9.4.
   subtree contributes as an operand, in its parent's space", over a `with_committed_view` callback.
 - `kind_of` matters: a resize changes geometry, so `RenderOverrides` answers with `drawn_kind` (ghost,
   override, then the **used** kind).
-- `RenderOverrides::reevaluate_booleans` seeds from: a moved node's parent chain; a ghost's parent
-  itself (an Alt-drag copy inside a boolean joins it); and a parent the preview reorders.
+- `RenderOverrides::reevaluate_booleans` seeds from: the parent chain of each node the preview
+  gives its own transform, kind, visibility, insets, layout item, frame or stretch (not of the
+  layers merely under a moved one, which keep their outlines against it, so a dragged group's
+  booleans are not evaluated again); a ghost's parent itself (an Alt-drag copy inside a boolean
+  joins it); and a parent the preview reorders.
   `operand_children` reads the walk's own order, `RenderOverrides::merged_children`: ghosts **at their
   `Ghost::index`** as the commit inserts them (the fold is order-sensitive beyond the first operand),
   starting from `RenderOverrides::children_of` where the preview reorders.

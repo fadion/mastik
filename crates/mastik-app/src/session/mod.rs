@@ -164,6 +164,10 @@ pub struct EditorSession {
     /// `motion::playhead_ops` posed, kept so a preview composes over it and a
     /// cleared one falls back to it.
     playhead: Option<Transaction>,
+    /// The document as the playhead draws it, settled, for `as_drawn`: kept
+    /// with the revision and pose it was made at, so a resize dragged in Motion
+    /// mode copies and settles the document once, not on every pointer move.
+    as_drawn: std::sync::Mutex<Option<preview::Drawn>>,
     /// The file backing this document, if it has been saved or opened.
     pub path: Option<PathBuf>,
     /// [`Self::path`] as this session last read or wrote it (`library::disk`).
@@ -383,6 +387,7 @@ impl EditorSession {
             workspace: Workspace::Design,
             motion: Default::default(),
             playhead: None,
+            as_drawn: Default::default(),
             path,
             disk: None,
             clash: Clash::Clear,
@@ -1391,6 +1396,57 @@ mod tests {
             shown,
             s.resolved.world_bounds(copy).unwrap(),
         );
+    }
+
+    /// A copy's layer pinned on one axis previews a main's diagonal move on
+    /// the other axis too, and one pinned on both its turn, as the commit
+    /// places them from the transform it writes.
+    ///
+    /// flip: `relayout` placing a pinned layer from the document's transform
+    /// → fails at "pinned left only" and at "turned".
+    #[test]
+    fn a_pinned_copy_previews_its_unpinned_axis_and_its_turn() {
+        use mastik_core::{Insets, LengthPct};
+        let left = Insets {
+            left: Some(LengthPct::Px(20.0)),
+            ..Default::default()
+        };
+        let (mut s, a, copy) = main_and_instance(None, left);
+        let tx = Transaction(vec![Operation::SetTransform {
+            id: a,
+            transform: Affine::translate((55.0, 35.0)),
+        }]);
+        s.set_preview(&tx);
+        let shown = s.preview_world_transform(copy).expect("preview");
+        assert!(s.commit(tx));
+        let landed = s.resolved.world_transform(copy).unwrap();
+        assert!(
+            (shown.translation() - landed.translation()).hypot() < 1e-6,
+            "pinned left only: {shown:?} vs {landed:?}"
+        );
+
+        let both = Insets {
+            left: Some(LengthPct::Px(20.0)),
+            top: Some(LengthPct::Px(20.0)),
+            ..Default::default()
+        };
+        let (mut s, a, copy) = main_and_instance(None, both);
+        let at = s.doc.get(a).unwrap().transform();
+        let tx = Transaction(vec![Operation::SetTransform {
+            id: a,
+            transform: at * Affine::rotate(0.5),
+        }]);
+        s.set_preview(&tx);
+        let shown = s.preview_world_transform(copy).expect("preview");
+        assert!(s.commit(tx));
+        let landed = s.resolved.world_transform(copy).unwrap();
+        let off = shown
+            .as_coeffs()
+            .iter()
+            .zip(landed.as_coeffs())
+            .map(|(p, q)| (p - q).abs())
+            .fold(0.0, f64::max);
+        assert!(off < 1e-6, "turned: {shown:?} vs {landed:?}");
     }
 
     /// A copy holding a ratio of its own previews a main's resize held to it,

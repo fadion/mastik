@@ -206,7 +206,11 @@ out both ends. A timeline's pose is a patch too, laid down before every other
   full. The player keeps every screen's scroll
   offsets for the run; `Player::show` resets those of the frames inside the destination unless
   the action keeps scroll (`keep_scroll`), and *Back* to a screen keeps them when the navigation
-  that left it did (`Visit::keep`). Navigating to the screen itself does nothing.
+  that left it did (`Visit::keep`). Navigating to the screen itself does nothing. A gesture begun
+  on the screen left ends with it: a held click never fires, a held press neither long-presses
+  nor clicks, and a following layer still settling comes to rest without its *Drop*. A *Frame
+  opens* navigation runs inside the one that showed its frame and lands its own smart animate;
+  the outer one does not measure it again.
 - **Back** closes the top overlay when one is open, by the reverse of its opening transition;
   otherwise it pops the history by the reverse of the transition that left that frame (a move in
   becomes a move out from the other side; a push or slide comes from the other side).
@@ -217,7 +221,9 @@ out both ends. A timeline's pose is a patch too, laid down before every other
   the timeline poses on it and above it, `Player::drawn_rect`, which a hover's area reads too),
   which the overlay
   keeps (`Overlay::anchor`); a swap reads it before the top overlay goes, since the layer may be
-  in it.
+  in it. Opening a frame already open brings it to the top, opened again, rather than stacking it
+  twice; at most `MAX_OVERLAYS` (64) stand open, and one past it is not opened, with a `Loop`
+  notice.
 - **Scroll to** scrolls the nearest scrolling frame holding the layer until the layer's top-left is
   at the frame's, as far as the content allows.
 - **Change state** is `variant::switch` committed on the copy, so ids survive. An authored change
@@ -295,7 +301,9 @@ out both ends. A timeline's pose is a patch too, laid down before every other
   A write makes its lists again with new copies, so the rest of the reaction, and the layer's
   further reactions, run on the layer at the holder's place in the row drawing the same table row
   (`Player::row_path`, `Player::still`). *Add row at start* and *Delete row* move the table rows
-  after them, and the row is followed through the move. Once the row is deleted, or a filter or a
+  after them, and the row is followed through the move; so is the opened row, which *Opened row*
+  and every *Opened row* list keep naming (a deleted opened row leaves the row after it opened).
+  Once the row is deleted, or a filter or a
   sort takes it out of the list, the actions left that act on the row (*This row*, *Change to*,
   *Set mode*, *Scroll to*, *Conditional*, *Run script*) are skipped with `Missing` and the rest
   still run, so *Delete row; Back* goes back; the reactions left do not run. Nothing lands on the
@@ -303,7 +311,9 @@ out both ends. A timeline's pose is a patch too, laid down before every other
   opening does (`take_up_copies`): their inputs and scroll effects are found, and in a shown frame
   their *After* reactions start, at least `MIN_LOOP_MS` out, so a looping row state goes on
   looping and a row *After* that writes its own table lets time move. Every copy's *After* starts
-  again from then, one that already ran included.
+  again from then, one that already ran included. The new copies' tracks are found too, and in a
+  shown frame each instance among them takes the frame's clock, so the rows stay in step with the
+  timeline around them and their stagger plays on.
 
 ## Inputs
 
@@ -446,7 +456,10 @@ or no scrolling frame above, means no effect (`effect_now`).
 `Err` there means the shell passed the wrong document and nothing changes), then to the played
 copy. Edits are absolute, so one the copy takes can write over play's own choices: after it, each
 node whose modes no longer hold what *Set mode* gave it is given those modes again, its other
-collections' modes as the edit left them, and the screen its play size (`put_play_back`). When the copy refuses it — play changed something the edit touches — the copy is cloned again
+collections' modes as the edit left them, and the screen its play size (`put_play_back`). When the copy refuses it — play changed something the edit touches — or the edit reaches an
+instance play switched to another main (inside it, its main in the document, or the main it
+shows: the commit carries what the instance owes as the document links it,
+`switched_reached`), the copy is cloned again
 from the base and play state carried across by id: the screen, history, overlays, play values,
 scroll offsets, each instance re-switched to the main play left it on, and the modes *Set mode*
 gave. Motions under way end, but timeline clocks, kept by owner id, run on; a drag's settle ends
@@ -476,7 +489,9 @@ the run did. A video draws the whole screen, so it shows the poses the stage's s
 the scroll.
 `Replay::new(doc, take, actor)` plays it on a fresh copy, giving those opening inputs at
 once so its first frame is laid out as the run's; `advance(ms)` gives each input due in that span at its own time, so a replay stepped frame
-by frame for a video reaches exactly the state the run had at each time.
+by frame for a video reaches exactly the state the run had at each time. A take replays on one
+document, so a live edit (`apply_edit`, `apply_restoring` or `rebase`) reaching a run being
+recorded ends the take unkept, with a `TakeEnded` notice, and play goes on.
 
 **Video** (`mastik_export::video::video(doc, take, actor, options, progress)`) replays a take on
 a fresh copy at a fixed rate (1 to 60 frames a second), a frame at every frame time from the start
@@ -506,7 +521,7 @@ held in memory, and a cancel or failure leaves the chosen path as it was.
 `Missing`, `Expression` and `TableFull` (*Add row* on a table holding the most rows a table
 can) are said once per action; `Script` and `ScriptNeedsInput` per run;
 `ScriptsOff` and `Loop` once; `Fallback` (screen, overlay, variable) once per live edit that caused
-it; `ScrollFrameGone { layer }`, a scroll trigger whose frame is gone and so never fires, once per
+it; `TakeEnded` once per take a live edit ended; `ScrollFrameGone { layer }`, a scroll trigger whose frame is gone and so never fires, once per
 reaction, the first time its screen scrolls. The app and the page word it *A scroll trigger
 watches a frame that is gone; it never fires*; the page, as with every notice but `ScriptsOff`,
 says it to the console.

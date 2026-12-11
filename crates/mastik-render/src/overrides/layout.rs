@@ -306,13 +306,20 @@ impl RenderOverrides {
                 .get(id)
                 .and_then(|o| o.insets)
                 .unwrap_or(*node.insets());
+            // Placed from this preview's transform where it has one, as the
+            // commit places from the transform it writes: a copy's followed turn,
+            // or its move on an axis no inset pins.
+            let stored = self
+                .get(id)
+                .and_then(|o| o.transform)
+                .unwrap_or_else(|| node.transform());
             // A pinned plain group or boolean is placed by its contents' box and
             // stretches them (`container::place_group`).
             if mastik_core::container::placed_by_contents(node.kind(), node.display()) {
                 let view = PreviewView { doc, ov: self, res };
                 if let Some(c) = mastik_core::container::atomic_box(&view, id, node.kind())
                     && let Some((local, s)) =
-                        mastik_core::container::place_group(&insets, size, node.transform(), c)
+                        mastik_core::container::place_group(&insets, size, stored, c)
                 {
                     let e = self.entry(id);
                     e.transform = Some(local);
@@ -380,17 +387,12 @@ impl RenderOverrides {
                 .and_then(|o| o.item)
                 .unwrap_or(*node.item())
                 .aspect_ratio;
-            let (local, kind) = match mastik_core::container::place(
-                &insets,
-                size,
-                node.transform(),
-                &base,
-                ratio,
-            ) {
-                Some((local, kind)) => (local, kind.unwrap_or_else(|| base.clone())),
-                // Unpinned by this preview: back to where the document puts it.
-                None => (node.transform(), base.clone()),
-            };
+            let (local, kind) =
+                match mastik_core::container::place(&insets, size, stored, &base, ratio) {
+                    Some((local, kind)) => (local, kind.unwrap_or_else(|| base.clone())),
+                    // Unpinned by this preview: where the transform it writes puts it.
+                    None => (stored, base.clone()),
+                };
             // Against what would be drawn now, so an absorbed kind at the stored size
             // is always replaced by the placed one.
             let now = self
@@ -434,8 +436,13 @@ impl RenderOverrides {
                 mastik_core::container::atomic_box(&view, id, node.kind())
             })
             .flatten();
+        // This preview's transform where it has one, as `relayout` places from.
+        let stored = self
+            .get(id)
+            .and_then(|o| o.transform)
+            .unwrap_or_else(|| node.transform());
         let Some((local, kind, inner)) =
-            mastik_core::container::place_in_stretch(s, node.transform(), &base, contents)
+            mastik_core::container::place_in_stretch(s, stored, &base, contents)
         else {
             return;
         };
@@ -623,14 +630,15 @@ impl mastik_core::container::LayoutView for PreviewView<'_> {
     }
     /// The committed pass's measurement where this preview leaves the node's kind
     /// alone, so a per-frame re-lay does not re-shape every text item. A node this
-    /// preview gives a kind of its own is measured afresh.
+    /// preview gives a kind of its own is measured from the layout the preview
+    /// shaped for exactly that kind, else afresh.
     fn measured(&self, id: NodeId, kind: &NodeKind) -> Option<kurbo::Rect> {
         if self.ov.get(id).and_then(|o| o.kind.as_ref()).is_none()
             && let Some(b) = self.res.remembered_text_box(id, kind)
         {
             return b;
         }
-        mastik_core::geometry::local_bounds(kind, None)
+        mastik_core::geometry::local_bounds(kind, self.shaped_for(id, kind))
     }
     fn content_widths(&self, id: NodeId, kind: &NodeKind) -> Option<(f64, f64)> {
         if self.ov.get(id).and_then(|o| o.kind.as_ref()).is_none()
@@ -646,7 +654,21 @@ impl mastik_core::container::LayoutView for PreviewView<'_> {
         {
             return b;
         }
+        if let Some(layout) = self.shaped_for(id, kind) {
+            return layout.baselines.first().map(|b| b - layout.origin.y);
+        }
         let layout = mastik_core::text::layout(mastik_core::node::TextRef::of(kind)?);
         layout.baselines.first().map(|b| b - layout.origin.y)
+    }
+}
+
+impl PreviewView<'_> {
+    /// The layout this preview shaped for `id`, when it was shaped for `kind`
+    /// whole, sizing included: a wrapped measure must not read an unwrapped one.
+    fn shaped_for(&self, id: NodeId, kind: &NodeKind) -> Option<&TextLayout> {
+        let o = self.ov.get(id)?;
+        (o.kind.as_ref() == Some(kind))
+            .then_some(o.text.as_ref())
+            .flatten()
     }
 }

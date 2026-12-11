@@ -1027,6 +1027,9 @@ fn lerp_brush(a: &Brush, b: &Brush, t: f64, fade: f32) -> Option<Brush> {
                 .into(),
             ..like.gradient.clone()
         },
+        // The colour's alpha is in its stops: the ramp's own opacity, which
+        // multiplies over them, is the other end's only.
+        opacity: 1.0,
         ..like.clone()
     };
     let (x, y) = match (a, b) {
@@ -1336,6 +1339,31 @@ mod tests {
             .to_alpha_color::<mastik_core::peniko::color::Srgb>();
         assert!((first.components[0] - 0.5).abs() < 1e-6);
         assert!((first.components[2] - 0.5).abs() < 1e-6);
+    }
+
+    /// A colour read as a ramp brings opacity 1 to the fade, not the other
+    /// end's: a ramp at 0.4 is met from 1 and left at 1.
+    ///
+    /// flip: `lerp_brush`'s `flat` keeping the ramp's opacity → fails at `t = 0`.
+    #[test]
+    fn a_colour_fades_into_a_dim_gradient_from_full_opacity() {
+        let red = Color::from_rgb8(255, 0, 0);
+        let Brush::Gradient(mut g) = linear(100.0, &[(0.0, red), (1.0, red)]) else {
+            unreachable!()
+        };
+        g.opacity = 0.4;
+        let b = Brush::Gradient(g);
+        let opacity = |a: &Brush, b: &Brush, t: f64| match lerp_brush(a, b, t, t as f32) {
+            Some(Brush::Gradient(g)) => g.opacity,
+            _ => panic!("a colour and a ramp move"),
+        };
+        let solid = Brush::Solid(red);
+        assert!((opacity(&solid, &b, 0.0) - 1.0).abs() < 1e-6, "t = 0");
+        assert!((opacity(&solid, &b, 0.5) - 0.7).abs() < 1e-6, "half way");
+        assert!(
+            (opacity(&b, &solid, 1.0) - 1.0).abs() < 1e-6,
+            "back to the colour"
+        );
     }
 
     /// Two glasses move every number half way, the rim's too, and a fraction

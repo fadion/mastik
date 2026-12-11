@@ -692,6 +692,38 @@ mod tests {
             "reverse starts at the end"
         );
         assert_eq!(timeline_at(&first, 1000.0, 1500.0), At::Design);
+        let last = clock(Repeat::Once, Direction::Normal, Ends::Last);
+        assert_eq!(
+            timeline_at(&last, 1000.0, -50.0),
+            At::Design,
+            "the design before"
+        );
+        assert_eq!(
+            timeline_at(&last, 1000.0, 1500.0),
+            At::Ms(1000.0),
+            "the last key after"
+        );
+    }
+
+    /// Back and forth, reversed: the first pass runs back, the second forward.
+    #[test]
+    fn alternate_reverse_runs_back_first() {
+        let alt = clock(Repeat::Times(2), Direction::AlternateReverse, Ends::Both);
+        assert_eq!(
+            timeline_at(&alt, 1000.0, 250.0),
+            At::Ms(750.0),
+            "the first pass runs back"
+        );
+        assert_eq!(
+            timeline_at(&alt, 1000.0, 1250.0),
+            At::Ms(250.0),
+            "the second runs forward"
+        );
+        assert_eq!(
+            timeline_at(&alt, 1000.0, 5000.0),
+            At::Ms(1000.0),
+            "two passes end forward"
+        );
     }
 
     /// Repeats, alternation, delay and speed follow CSS's arithmetic.

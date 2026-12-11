@@ -568,7 +568,8 @@ pub fn design_ms_of(doc: &Document, id: NodeId, by_parent: bool) -> u32 {
 
 /// The route layer `id` travels along layer `path`'s outline, in `id`'s
 /// parent's space: where layout put both. `None` when the path is gone or has
-/// no outline, which readers skip.
+/// no outline, or the parent's transform is singular and has no inverse to
+/// read the path through; readers skip it.
 pub fn route(
     doc: &Document,
     res: &Resolved,
@@ -577,7 +578,10 @@ pub fn route(
 ) -> Option<Rc<crate::motion::Route>> {
     let outline = res.shape_path(path)?;
     let parent = doc.get(id)?.parent()?;
-    let to_parent = res.world_transform(parent)?.inverse() * res.world_transform(path)?;
+    let parent_world = res
+        .world_transform(parent)
+        .filter(|t| crate::build::affine_is_invertible(*t))?;
+    let to_parent = parent_world.inverse() * res.world_transform(path)?;
     // Measuring a long route is the cost of every frame a layer travels it:
     // keep the last measure of each, reused while its outline and transform
     // stand as they were.
@@ -1190,7 +1194,7 @@ pub fn settle_checked(
 
 /// The instances of the main root `id` moved by what settling its main-side
 /// `tracks` at `design_ms` re-zeroes into its design, each by the offsets and
-/// rotation it follows and no other, in its own parent's space and about its own
+/// rotation it follows or gains and no other, in its own parent's space and about its own
 /// pivot. The re-zeroed tracks reach each instance over its placement, which
 /// never follows its main's, so without this every instance would play
 /// displaced. A nested copy is not moved: its place follows its source's.
@@ -1235,9 +1239,18 @@ pub fn carried_to_instances(
                 .and_then(|at| states.get(at))
                 == Some(&crate::reset::ItemState::Follows)
         };
+        // A track the main gains reaches every instance with no main-side
+        // track of that property of its own, as propagation gives it.
+        let gains = |item: crate::ItemId, property: Property| {
+            !main.tracks().iter().any(|t| t.id == item)
+                && !n
+                    .tracks()
+                    .iter()
+                    .any(|t| !t.by_parent && t.property == property)
+        };
         let (mut moved, mut turned) = (Vec2::ZERO, 0.0);
         for (item, property, at) in &zeroed {
-            if !follows(*item) {
+            if !follows(*item) && !gains(*item, *property) {
                 continue;
             }
             match property {
@@ -1431,9 +1444,11 @@ pub fn stranded_dropped(doc: &Document, tx: &Transaction) -> Vec<String> {
 /// is what goes. Answers the operations and what could not be carried, one
 /// phrase each: the drive; a repeat, a direction, a start or ends the timeline
 /// around plays its own way; a negative delay; keys the speed puts at one time;
-/// keys moved past the end of the timeline around; and a root property both
-/// owners key, whose main's track goes. Each layer is settled at the design time
-/// of the timeline around, which its tracks now play on.
+/// keys moved past the end of the timeline around; a root property both
+/// owners key, whose main's track goes; and a track no design holds at the new
+/// design time (`design_breaks`), whose stored design then differs from what the
+/// track plays there. Each layer is settled at the design time of the timeline
+/// around, which its tracks now play on.
 pub fn detach_tracks(
     doc: &Document,
     res: &Resolved,
@@ -1527,6 +1542,17 @@ pub fn detach_tracks(
                     moved = true;
                     tracks.push(Keyed::new(t.id, retime(&t.value)));
                 }
+            }
+        }
+        // A detach cannot be refused, so a track no design could hold at the
+        // design time it lands at (a scale off 1, a laid-out offset) is said.
+        for t in tracks.iter().filter(|t| t.by_parent == nested) {
+            if design_breaks(doc, id, t, design_ms).is_some() {
+                drop(format!(
+                    "{}'s {} at the design time",
+                    n.name(),
+                    t.property.word()
+                ));
             }
         }
         // A nested root's own side is the one on the timeline around.

@@ -1715,6 +1715,141 @@ fn dragging_an_operand_reshapes_the_boolean_in_the_preview() {
     );
 }
 
+/// Hiding a boolean's operand in a preview re-cuts the boolean without it, as
+/// the commit does, though no move reports it.
+///
+/// flip: `reevaluate_booleans` seeded from the moved nodes only → fails at
+/// "preview diverged from commit".
+#[test]
+fn hiding_an_operand_reshapes_the_boolean_in_the_preview() {
+    let (doc, _, _, a2) = boolean_fixture(mastik_core::BoolOp::Subtract);
+    assert_preview_matches_commit(
+        &doc,
+        &Transaction(vec![Operation::SetVisible {
+            id: a2,
+            visible: false,
+        }]),
+        "an operand hidden",
+    );
+}
+
+/// A layer dragged inside a filled clipping frame the preview leaves as
+/// committed damages the frame's committed box, taken without walking what it
+/// holds, and that box covers what the walk measures before and after.
+///
+/// flip: `ink_of` walking every top → fails at "the frame's own box".
+#[test]
+fn a_drag_inside_a_clipping_frame_damages_its_committed_box() {
+    let mut ids = IdSource::new(0xD0);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let (frame, dot) = (ids.mint(), ids.mint());
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: frame,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(200.0, 120.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((10.0, 10.0))),
+            name: None,
+        },
+        Operation::SetClip {
+            id: frame,
+            clip: true,
+        },
+        Operation::SetFills {
+            id: frame,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(Color::WHITE).into(),
+                visible: true,
+            }]),
+        },
+        Operation::CreateNode {
+            id: dot,
+            parent: frame,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(20.0, 20.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((5.0, 5.0))),
+            name: None,
+        },
+        Operation::SetFills {
+            id: dot,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(Color::BLACK).into(),
+                visible: true,
+            }]),
+        },
+    ]))
+    .expect("a frame and a dot");
+    let res = Resolved::rebuild(&doc);
+    let vp = Viewport {
+        view: Rect::new(0.0, 0.0, 400.0, 300.0),
+        pixel_size: (400, 300),
+    };
+    let tx = build::move_by_world(&doc, &res, &[dot], Vec2::new(150.0, 80.0)).unwrap();
+    let ov = RenderOverrides::from_transaction(&doc, &res, &tx).expect("a preview");
+    let none = RenderOverrides::default();
+    let page = doc.first_page();
+    let users = mastik_core::pattern::users(&doc);
+    let rects = scene::damage(&doc, &res, &vp, page, &users, &none, &ov).expect("bounded");
+    let own = scene::device_box(&vp, res.ink_bounds(frame).unwrap()).inflate(1.0, 1.0);
+    assert!(
+        rects.iter().all(|r| *r == own),
+        "the frame's own box: {rects:?}"
+    );
+    // A layer named escaping, though none is, has the frame walked.
+    let mut walking = ov.clone();
+    walking.escape_clip(IdSource::new(0xD1).mint());
+    let walked = scene::damage(&doc, &res, &vp, page, &users, &none, &walking).expect("bounded");
+    assert!(!walked.is_empty(), "fixture: the walk measured");
+    for r in walked {
+        assert!(own.union(r) == own, "covers the walk's {r:?}");
+    }
+}
+
+/// Dragging a group that holds a boolean leaves the boolean's outline as
+/// committed, its operands unmoved against it, and draws it where the commit
+/// does.
+///
+/// flip: `reevaluate_booleans` seeded from every moved node's parent → fails at
+/// "not evaluated again".
+#[test]
+fn dragging_a_group_holding_a_boolean_does_not_evaluate_it_again() {
+    let (mut doc, b, _, _) = boolean_fixture(mastik_core::BoolOp::Union);
+    let mut ids = IdSource::new(0xB002);
+    let g = ids.mint();
+    let root = doc.first_page();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: g,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Group,
+            transform: None,
+            name: None,
+        },
+        Operation::Reparent {
+            id: b,
+            new_parent: g,
+            index: 0,
+        },
+    ]))
+    .expect("a group around the boolean");
+    let res = Resolved::rebuild(&doc);
+    let tx = build::move_by_world(&doc, &res, &[g], Vec2::new(40.0, 10.0)).unwrap();
+    let ov = RenderOverrides::from_transaction(&doc, &res, &tx).expect("representable");
+    assert!(ov.boolean_path(b).is_none(), "not evaluated again");
+    assert_preview_matches_commit(&doc, &tx, "a group dragged");
+}
+
 /// **A resize reshapes the boolean live, sizes included.**
 ///
 /// The reported symptom, in three photos: dragging a corner handle moved the
@@ -1825,6 +1960,74 @@ fn a_ghost_boolean_previews_its_own_result_and_not_its_operands() {
     assert!(
         fills.iter().all(|b| *b == blue),
         "and both are the boolean's own paint: {fills:?}"
+    );
+}
+
+/// An Alt-drag's copy, carried frame after frame with only its place changing,
+/// shapes its text once for the gesture, not once per frame.
+/// flip: `ghost_subtree` building its ghost afresh on every call → fails at
+/// "the next frames shape nothing".
+#[test]
+fn a_carried_copy_shapes_its_text_once() {
+    let mut ids = IdSource::new(0xC3A0);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let label = ids.mint();
+    doc.apply(&Transaction(vec![Operation::CreateNode {
+        id: label,
+        parent: root,
+        index: 0,
+        kind: NodeKind::Text {
+            content: "A label carried".into(),
+            style: Box::new(TextStyle::default()),
+            spans: Default::default(),
+            para_spans: Default::default(),
+            paragraph: Default::default(),
+            block: Default::default(),
+            sizing: TextSizing::Auto,
+            on_path: None,
+            on_path_flip: false,
+            on_path_offset: 0.0,
+        },
+        transform: None,
+        name: None,
+    }]))
+    .expect("a label");
+    let res = Resolved::rebuild(&doc);
+    let template = doc.capture_subtree(label).expect("capture");
+    let (nodes, copy) = mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
+    let frame = |x: f64| {
+        Transaction(vec![
+            Operation::InsertSubtree {
+                nodes: nodes.clone(),
+                parent: root,
+                index: 1,
+            },
+            Operation::SetTransform {
+                id: copy,
+                transform: Affine::translate((x, 0.0)),
+            },
+        ])
+    };
+    let at = mastik_core::text::shapes();
+    RenderOverrides::from_transaction(&doc, &res, &frame(10.0)).expect("a preview");
+    assert!(
+        mastik_core::text::shapes() > at,
+        "fixture: the first frame shapes the copy"
+    );
+    let at = mastik_core::text::shapes();
+    for x in [20.0, 30.0, 40.0] {
+        let ov = RenderOverrides::from_transaction(&doc, &res, &frame(x)).expect("a preview");
+        assert_eq!(
+            ov.ghosts_of(root).next().map(|g| g.node.transform),
+            Some(Affine::translate((x, 0.0))),
+            "placed where this frame puts it"
+        );
+    }
+    assert_eq!(
+        mastik_core::text::shapes() - at,
+        0,
+        "the next frames shape nothing"
     );
 }
 

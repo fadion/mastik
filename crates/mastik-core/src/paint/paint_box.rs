@@ -145,6 +145,15 @@ pub fn carry_into(doc: &Document, id: NodeId, by: Affine, ops: &mut Vec<Operatio
 fn carry_slots(doc: &Document, id: NodeId, by: Affine, ops: &mut Vec<Operation>, slots: [bool; 2]) {
     let Some(node) = doc.get(id) else { return };
     let paint = node.paint();
+    // Only a literal gradient of the layer's own is ever carried, so a layer
+    // with none is left without scanning the transaction: a resize of a group
+    // of thousands of plain shapes stays linear.
+    let gradient = |b: &BrushSource| matches!(b, BrushSource::Literal(Brush::Gradient(_)));
+    if !paint.fills.iter().any(|f| gradient(&f.brush))
+        && !paint.strokes.iter().any(|s| gradient(&s.brush))
+    {
+        return;
+    }
     let held = |list: &[Keyed<crate::node::Fill>], item: &Keyed<crate::node::Fill>| {
         list.iter()
             .any(|f| f.id == item.id && f.brush == item.brush)

@@ -206,7 +206,9 @@ fn an_in_view_timeline_left_on_a_frame_undoes() {
 
 /// A view range's progress follows CSS's block view timeline: a 100 px card in
 /// a 400 px view enters over its own height, crosses over both, and is fully in
-/// view between.
+/// view between; a subject taller than its view takes CSS's min and max.
+/// flip: `ViewRange::progress`'s `Contain` as `(height, view)` → fails at
+/// "tall: contain starts".
 #[test]
 fn a_view_range_measures_as_css_does() {
     use mastik_core::motion::ViewRange;
@@ -221,6 +223,14 @@ fn a_view_range_measures_as_css_does() {
     assert_eq!(at(ViewRange::Exit, 0.0), 0.0);
     assert_eq!(at(ViewRange::Exit, -50.0), 0.5);
     assert_eq!(at(ViewRange::Exit, -100.0), 1.0);
+    // A subject taller than its view: contained while it covers the view,
+    // entered once the view is full, exited from its top at the view's.
+    let tall = |r: ViewRange, top: f64| r.progress(top, 600.0, 400.0);
+    assert_eq!(tall(ViewRange::Contain, 0.0), 0.0, "tall: contain starts");
+    assert_eq!(tall(ViewRange::Contain, -200.0), 1.0, "tall: contain ends");
+    assert_eq!(tall(ViewRange::Enter, 0.0), 1.0, "tall: entered");
+    assert_eq!(tall(ViewRange::Exit, -200.0), 0.0, "tall: exit starts");
+    assert_eq!(tall(ViewRange::Exit, -600.0), 1.0, "tall: exit ends");
 }
 
 /// A file holding a track the door would refuse loads, without that track.

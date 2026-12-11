@@ -39,7 +39,30 @@ pub(crate) fn frame_barred(nodes: &[mastik_core::Node], above_ok: bool) -> bool 
 /// `None` if the list is not a single well-formed tree: no root, more than one
 /// root, or a child id the list does not contain — the conditions `Document::apply`
 /// rejects the op for.
+///
+/// The last list's ghost is kept: an Alt-drag carries the same captured nodes,
+/// under ids minted for that gesture, on every frame, and only the root's
+/// transform beside them changes, so its text is shaped and its booleans cut
+/// once per gesture rather than per pointer move.
 pub(crate) fn ghost_subtree(doc: &Document, nodes: &[mastik_core::Node]) -> Option<GhostNode> {
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<(Vec<mastik_core::Node>, Option<GhostNode>)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    if let Some(kept) = LAST.with_borrow(|last| {
+        last.as_ref()
+            .filter(|(was, _)| was.as_slice() == nodes)
+            .map(|(_, g)| g.clone())
+    }) {
+        return kept;
+    }
+    let built = build_subtree(doc, nodes);
+    LAST.with_borrow_mut(|last| *last = Some((nodes.to_vec(), built.clone())));
+    built
+}
+
+/// [`ghost_subtree`], built afresh.
+fn build_subtree(doc: &Document, nodes: &[mastik_core::Node]) -> Option<GhostNode> {
     let by_id: FxHashMap<NodeId, &mastik_core::Node> = nodes.iter().map(|n| (n.id(), n)).collect();
     // The root is the one node whose parent is outside the list.
     let mut roots = nodes
@@ -114,7 +137,11 @@ pub fn ghost_posed(
                 .or_else(|| res.used_local(doc, id))
                 .unwrap_or_else(|| node.transform()),
             text,
-            path: res.boolean_path(id).cloned(),
+            // As the pose re-evaluated it, when its operands moved there.
+            path: pose
+                .boolean_path(id)
+                .or_else(|| res.boolean_path(id))
+                .cloned(),
             rule: node.fill_rule(),
             kind,
             paint,

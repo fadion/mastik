@@ -1904,3 +1904,63 @@ pub fn resolve_target(doc: &Document, holder: NodeId, target: NodeId) -> NodeId 
         .unwrap_or(holder);
     crate::propagate::counterpart(doc, root, up).unwrap_or(up)
 }
+
+/// The reactions and play settings `tx` owes the layers it cuts loose and keeps
+/// (a detach, a member moved out of its instance, components unmade): each
+/// target they store in their source's form written as the layer it read as
+/// before the cut, read on `doc`, so it still names the layer's own copy. A
+/// layer is cut loose when the last link `tx` writes it is none; one whose
+/// reactions or play `tx` states itself is left as stated.
+pub fn rehomed_cuts(doc: &Document, tx: &crate::Transaction) -> Vec<crate::Operation> {
+    use crate::Operation;
+    let deleted: Vec<NodeId> =
+        tx.0.iter()
+            .filter_map(|op| match op {
+                Operation::DeleteNode { id } => Some(*id),
+                _ => None,
+            })
+            .collect();
+    let gone: rustc_hash::FxHashSet<NodeId> = crate::build::subtree_nodes(doc, &deleted)
+        .into_iter()
+        .collect();
+    let last_link = |id: NodeId| {
+        tx.0.iter().rev().find_map(|op| match op {
+            Operation::SetLink { id: at, link } if *at == id => Some(*link),
+            _ => None,
+        })
+    };
+    let states = |id: NodeId, play: bool| {
+        tx.0.iter().any(|op| match op {
+            Operation::SetReactions { id: at, .. } => !play && *at == id,
+            Operation::SetPlay { id: at, .. } => play && *at == id,
+            _ => false,
+        })
+    };
+    let mut seen = rustc_hash::FxHashSet::default();
+    let mut out = Vec::new();
+    for op in &tx.0 {
+        let Operation::SetLink { id, link: None } = *op else {
+            continue;
+        };
+        if gone.contains(&id) || !seen.insert(id) || last_link(id) != Some(None) {
+            continue;
+        }
+        let Some(n) = doc.get(id).filter(|n| n.link.is_some()) else {
+            continue;
+        };
+        let mut home = |t: NodeId| resolve_target(doc, id, t);
+        if !states(id, false) {
+            let reactions = map_layers(n.reactions(), &mut home);
+            if reactions != n.reactions() {
+                out.push(Operation::SetReactions { id, reactions });
+            }
+        }
+        if !states(id, true) {
+            let play = n.play().map_layers(&mut home);
+            if play != *n.play() {
+                out.push(Operation::SetPlay { id, play });
+            }
+        }
+    }
+    out
+}

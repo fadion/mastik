@@ -6,6 +6,20 @@ use super::*;
 /// The span of the offset a new scroll effect covers, in units.
 pub(super) const NEW_EFFECT_SPAN: f64 = 160.0;
 
+/// The children of frame `n` its *Pinned* rows list, each with its name and
+/// pin. A list's copies stand for its template's row, as the layers panel
+/// lists them: one the next regeneration remakes is never picked.
+pub(super) fn pinned_children(doc: &Document, n: &mastik_core::Node) -> Vec<(NodeId, String, Pin)> {
+    n.children()
+        .iter()
+        .filter_map(|c| doc.get(*c))
+        .filter(|c| {
+            c.play().pin != Pin::Scrolls && mastik_core::list::copy_owner(doc, c.id()).is_none()
+        })
+        .map(|c| (c.id(), name(doc, c.id()), c.play().pin))
+        .collect()
+}
+
 /// A scroll effect property's name, its field's unit, and the factor its
 /// stored value is shown at (opacity and scale as percentages).
 pub(super) fn scroll_prop_words(p: ScrollProp) -> (&'static str, &'static str, f64) {
@@ -131,14 +145,8 @@ impl MastikApp {
                 .unwrap_or_default(),
             false => Vec::new(),
         };
-        let pinned: Vec<(NodeId, String, Pin)> = match frame {
-            true => n
-                .children()
-                .iter()
-                .filter_map(|c| doc.get(*c))
-                .filter(|c| c.play().pin != Pin::Scrolls)
-                .map(|c| (c.id(), name(doc, c.id()), c.play().pin))
-                .collect(),
+        let pinned = match frame {
+            true => pinned_children(doc, n),
             false => Vec::new(),
         };
         if !frame && parent.is_none() && !text && !instance {

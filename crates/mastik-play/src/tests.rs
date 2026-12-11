@@ -545,6 +545,142 @@ fn leaving_a_hover_that_navigated_comes_back() {
     assert!(p.history().is_empty());
 }
 
+/// A *while pressing* navigation to the screen itself goes nowhere, so its end
+/// takes back no navigation another trigger made meanwhile.
+///
+/// flip: the `Navigate` arm recording `Undo::Screen` for the screen itself →
+/// fails at "the key's navigation stays".
+#[test]
+fn a_while_navigation_to_the_screen_itself_puts_nothing_back() {
+    let (mut fx, a, b, _) = two_screens(Transition::INSTANT);
+    let card = fx.rect(a, "Card", 100.0, 50.0, 40.0, 40.0);
+    fx.on(
+        card,
+        Trigger::PressWhile,
+        vec![Action::Navigate {
+            to: a,
+            transition: Transition::INSTANT,
+            keep_scroll: false,
+        }],
+    );
+    fx.on(
+        a,
+        Trigger::Key {
+            key: "N".into(),
+            shift: false,
+        },
+        vec![Action::Navigate {
+            to: b,
+            transition: Transition::INSTANT,
+            keep_scroll: false,
+        }],
+    );
+    let mut p = fx.play(a);
+    let at = Point::new(110.0, 60.0);
+    p.input(Input::PointerMove(at));
+    p.input(Input::PointerDown(at));
+    assert_eq!(p.screen(), a, "fixture: pressing goes nowhere");
+    assert!(key(&mut p, "N", false));
+    assert_eq!(p.screen(), b, "fixture: the key navigated");
+    p.input(Input::PointerUp(at));
+    assert_eq!(p.screen(), b, "the key's navigation stays");
+}
+
+/// *Back* after a live edit took away the frame between two visits of the
+/// screen passes over the screen's own visit: no transition from the screen
+/// to itself.
+///
+/// flip: `Player::back` popping the screen's own visit → fails at "no screen
+/// animation".
+#[test]
+fn back_passes_over_a_visit_of_the_screen_itself() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let x = fx.frame("X", 300.0, 200.0, 100.0);
+    fx.rect(a, "Box", 10.0, 10.0, 20.0, 20.0);
+    let smart = linear(TransitionKind::SmartAnimate, 100);
+    let to = |to| Action::Navigate {
+        to,
+        transition: smart,
+        keep_scroll: false,
+    };
+    fx.on(
+        a,
+        Trigger::Key {
+            key: "N".into(),
+            shift: false,
+        },
+        vec![to(x)],
+    );
+    fx.on(
+        x,
+        Trigger::Key {
+            key: "N".into(),
+            shift: false,
+        },
+        vec![to(a)],
+    );
+    let mut p = fx.play(a);
+    assert!(key(&mut p, "N", false));
+    p.tick(200.0);
+    assert!(key(&mut p, "N", false));
+    p.tick(200.0);
+    assert_eq!((p.screen(), p.history().len()), (a, 2), "fixture: A, X, A");
+    let tx = Transaction(vec![Operation::DeleteNode { id: x }]);
+    fx.doc.apply(&tx).unwrap();
+    p.apply_edit(&tx).unwrap();
+    p.back();
+    assert_eq!(p.screen(), a);
+    assert!(p.history().is_empty(), "nothing left to go back to");
+    assert!(!p.is_animating(), "no screen animation");
+}
+
+/// *Swap overlay* takes the top overlay away as closing it does: swapped back
+/// at once, an overlay first opened with a dissolve is not drawn still fading.
+///
+/// flip: the `SwapOverlay` arm keeping the popped frame's opening animation →
+/// fails at "drawn whole".
+#[test]
+fn a_swapped_away_overlay_leaves_its_opening_behind() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let one = fx.frame("One", 300.0, 60.0, 40.0);
+    let two = fx.frame("Two", 400.0, 60.0, 40.0);
+    fx.on(
+        a,
+        Trigger::Click,
+        vec![Action::OpenOverlay {
+            overlay: one,
+            settings: OverlaySettings::default(),
+            transition: linear(TransitionKind::Dissolve, 300),
+        }],
+    );
+    for (from, to) in [(one, two), (two, one)] {
+        fx.on(
+            from,
+            Trigger::Key {
+                key: "S".into(),
+                shift: false,
+            },
+            vec![Action::SwapOverlay {
+                overlay: to,
+                settings: OverlaySettings::default(),
+                transition: Transition::INSTANT,
+            }],
+        );
+    }
+    let mut p = fx.play(a);
+    click(&mut p, 150.0, 90.0);
+    p.tick(100.0);
+    assert!(key(&mut p, "S", false));
+    assert_eq!(p.overlays(), vec![two], "fixture: swapped");
+    p.tick(50.0);
+    assert!(key(&mut p, "S", false));
+    assert_eq!(p.overlays(), vec![one], "fixture: swapped back");
+    let top = p.scene().layers.last().cloned().unwrap();
+    assert_eq!(top.opacity, 1.0, "drawn whole");
+}
+
 /// A *while hovering* navigation comes back though *Back*'s history is full,
 /// its oldest visit dropped as the hover navigates.
 ///
@@ -927,6 +1063,52 @@ fn a_timer_fires_at_its_time() {
     assert_eq!(p.screen(), b);
     // The dissolve started at 500, not at the tick's 550.
     assert_eq!(p.scene().layers[1].opacity, 0.5, "started at its due");
+}
+
+/// A click held for a double click, and a long press still held, end with the
+/// screen they began on: a timer's navigation in between leaves them unfired.
+///
+/// flip: `Player::show` keeping `hand.tap` → fails at "the held click";
+/// keeping the press's long presses → fails at "the long press".
+#[test]
+fn a_held_gesture_ends_with_its_screen() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let b = fx.frame("B", 300.0, 200.0, 100.0);
+    let c = fx.frame("C", 600.0, 200.0, 100.0);
+    let to = |to| Action::Navigate {
+        to,
+        transition: Transition::INSTANT,
+        keep_scroll: false,
+    };
+    fx.on(a, Trigger::After { ms: 2000 }, vec![to(b)]);
+    let l = fx.rect(a, "L", 10.0, 10.0, 50.0, 30.0);
+    fx.on(l, Trigger::Click, vec![to(c)]);
+    fx.on(l, Trigger::DoubleClick, vec![to(c)]);
+    let mut p = fx.play(a);
+    p.tick(1900.0);
+    click(&mut p, 20.0, 20.0);
+    assert_eq!(p.screen(), a, "fixture: held for a second click");
+    p.tick(100.0);
+    assert_eq!(p.screen(), b, "fixture: the timer navigated");
+    p.tick(300.0);
+    assert_eq!(p.screen(), b, "the held click");
+
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let b = fx.frame("B", 300.0, 200.0, 100.0);
+    let c = fx.frame("C", 600.0, 200.0, 100.0);
+    fx.on(a, Trigger::After { ms: 100 }, vec![to(b)]);
+    let l = fx.rect(a, "L", 10.0, 10.0, 50.0, 30.0);
+    fx.on(l, Trigger::LongPress { ms: 500 }, vec![to(c)]);
+    let mut p = fx.play(a);
+    let at = Point::new(20.0, 20.0);
+    p.input(Input::PointerMove(at));
+    p.input(Input::PointerDown(at));
+    p.tick(150.0);
+    assert_eq!(p.screen(), b, "fixture: the timer navigated");
+    p.tick(600.0);
+    assert_eq!(p.screen(), b, "the long press");
 }
 
 /// An `After` does not fire once its frame has closed: a splash's timer is
@@ -1504,6 +1686,91 @@ fn swap_overlay_replaces_the_top_and_navigating_closes_it() {
     click(&mut p, 135.0, 85.0);
     assert_eq!(p.screen(), b, "fixture: navigated");
     assert!(p.overlays().is_empty(), "navigating closes the overlay");
+}
+
+/// An overlay that opens itself after nothing stays one overlay, opened again,
+/// and the stack holds at most `MAX_OVERLAYS` frames.
+///
+/// flip: `Player::open_overlay` pushing a frame already open → fails at "one
+/// overlay".
+#[test]
+fn an_overlay_opening_itself_stays_one_overlay() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let x = fx.frame("X", 300.0, 60.0, 40.0);
+    let open = |overlay| Action::OpenOverlay {
+        overlay,
+        settings: OverlaySettings::default(),
+        transition: Transition::INSTANT,
+    };
+    fx.on(a, Trigger::Click, vec![open(x)]);
+    fx.on(x, Trigger::After { ms: 0 }, vec![open(x)]);
+    let mut p = fx.play(a);
+    click(&mut p, 150.0, 90.0);
+    assert_eq!(p.overlays(), vec![x], "fixture: open");
+    for _ in 0..100 {
+        p.tick(16.0);
+    }
+    assert_eq!(p.overlays(), vec![x], "one overlay");
+    let frames: Vec<_> = (0..crate::player::MAX_OVERLAYS + 2)
+        .map(|i| fx.frame("O", 1000.0 + 100.0 * i as f64, 20.0, 20.0))
+        .collect();
+    let mut p = fx.play(a);
+    for f in &frames {
+        p.open_overlay(
+            *f,
+            OverlaySettings::default(),
+            Point::ZERO,
+            Transition::INSTANT,
+        );
+    }
+    assert_eq!(p.overlays().len(), crate::player::MAX_OVERLAYS, "capped");
+    assert!(p.take_notices().contains(&Notice::Loop), "said");
+}
+
+/// A *Frame opens* navigation's smart animate is measured from the frame it
+/// leaves for: the outer navigation does not land it on its own frame.
+///
+/// flip: `Player::show` landing the screen animation without asking whose it
+/// is → fails at "measured from B".
+#[test]
+fn a_frame_opens_redirect_smart_animates_from_its_own_frame() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let b = fx.frame("B", 300.0, 200.0, 100.0);
+    let c = fx.frame("C", 1000.0, 200.0, 100.0);
+    let go = fx.rect(a, "Go", 0.0, 0.0, 20.0, 20.0);
+    fx.rect(b, "Box", 0.0, 0.0, 20.0, 20.0);
+    let box_c = fx.rect(c, "Box", 100.0, 40.0, 20.0, 20.0);
+    fx.on(
+        go,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: b,
+            transition: Transition::INSTANT,
+            keep_scroll: false,
+        }],
+    );
+    fx.on(
+        b,
+        Trigger::FrameOpens,
+        vec![Action::Navigate {
+            to: c,
+            transition: linear(TransitionKind::SmartAnimate, 100),
+            keep_scroll: false,
+        }],
+    );
+    let mut p = fx.play(a);
+    click(&mut p, 5.0, 5.0);
+    assert_eq!(p.screen(), c, "fixture: redirected");
+    p.tick(50.0);
+    let s = p.scene();
+    let moved = s.patches.iter().find(|x| x.node == box_c).cloned();
+    assert_eq!(
+        moved.and_then(|x| x.transform).map(|t| t.translation()),
+        Some(Vec2::new(50.0, 20.0)),
+        "measured from B"
+    );
 }
 
 /// *Close overlay* plays its own transition, and *Back* the reverse of the one
@@ -2418,6 +2685,98 @@ fn a_checkbox_input_writes_and_shows_its_variable() {
     assert_eq!(p.focused(), Some(boxed));
     assert!(key(&mut p, " ", false));
     assert_eq!(p.doc.get(boxed).unwrap().link(), Some(on), "Space flips");
+}
+
+/// A click flips an input's boolean as the input reads it: in a frame set to
+/// another mode than the screen's, the first click unchecks a box shown
+/// checked.
+///
+/// flip: `pointer_up` reading the variable at the screen, or `changed_since`
+/// syncing the inputs only on a change the screen reads → fails at "the first
+/// click unchecks".
+#[test]
+fn a_click_flips_an_input_by_its_own_mode() {
+    let mut fx = Fx::new();
+    let light = fx.mode;
+    let dark = fx.ids.mint_mode();
+    fx.apply(vec![Operation::AddMode {
+        collection: CollectionId::FIRST,
+        mode: Mode {
+            id: dark,
+            name: "Dark".into(),
+        },
+        index: 1,
+        cells: vec![],
+    }]);
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let panel = fx.node(a, "Panel", frame_kind(100.0, 100.0), (0.0, 0.0));
+    fx.apply(vec![Operation::SetModes {
+        id: panel,
+        modes: vec![dark],
+    }]);
+    let set = fx.frame("Checkbox", 600.0, 200.0, 100.0);
+    let off = fx.node(set, "Off", frame_kind(20.0, 20.0), (0.0, 0.0));
+    let on = fx.node(set, "On", frame_kind(20.0, 20.0), (40.0, 0.0));
+    fx.apply(vec![
+        Operation::SetComponent {
+            id: off,
+            component: true,
+        },
+        Operation::SetComponent {
+            id: on,
+            component: true,
+        },
+        Operation::SetVariantSet {
+            id: set,
+            set: Some(VariantSet {
+                props: vec![VariantProp::new("Checked", vec!["Off".into(), "On".into()])],
+            }),
+        },
+        Operation::SetVariant {
+            id: off,
+            values: vec!["Off".into()],
+        },
+        Operation::SetVariant {
+            id: on,
+            values: vec!["On".into()],
+        },
+    ]);
+    let boxed = place(&mut fx, off, panel, (0.0, 0.0));
+    let agreed = fx.ids.mint_var();
+    fx.apply(vec![Operation::AddVariable {
+        var: Variable {
+            id: agreed,
+            name: "agreed".into(),
+            kind: VarKind::Boolean,
+            cells: [(light, Cell::Boolean(false)), (dark, Cell::Boolean(true))].into(),
+            scope: None,
+            origin: None,
+            forked: None,
+            description: String::new(),
+        },
+    }]);
+    fx.play_settings(
+        boxed,
+        LayerPlay {
+            input: Some(Bound {
+                var: agreed,
+                property: Some("Checked".into()),
+            }),
+            ..LayerPlay::default()
+        },
+    );
+    let mut p = fx.play(a);
+    assert_eq!(
+        p.doc.get(boxed).unwrap().link(),
+        Some(on),
+        "fixture: shown checked"
+    );
+    click(&mut p, 5.0, 5.0);
+    assert_eq!(
+        p.doc.get(boxed).unwrap().link(),
+        Some(off),
+        "the first click unchecks"
+    );
 }
 
 /// An instance of `main` placed in `parent` at `at`.
@@ -3744,6 +4103,61 @@ fn a_live_edit_carries_states_modes_and_overlays_and_falls_back() {
     assert_eq!(number(&p, m), 5.0, "an edited start keeps the play value");
 }
 
+/// An instance play switched follows its new main through a live edit: an
+/// edit of the main it left does not reach it, and one of the main it shows
+/// does, though the editor's commit carries neither for it.
+///
+/// flip: `Player::follow` applying the commit to the copy whatever it reaches
+/// → fails at "not the main it left".
+#[test]
+fn a_switched_instance_follows_its_new_main_through_a_live_edit() {
+    let (mut fx, a, instance, [rest, hover, _]) = button_set();
+    let go = fx.rect(a, "Go", 150.0, 50.0, 40.0, 40.0);
+    fx.on(
+        go,
+        Trigger::Click,
+        vec![Action::ChangeState {
+            instance,
+            to: hover,
+            transition: Transition::INSTANT,
+        }],
+    );
+    let mut p = fx.play(a);
+    click(&mut p, 160.0, 60.0);
+    assert_eq!(
+        p.doc.get(instance).unwrap().link(),
+        Some(hover),
+        "fixture: switched"
+    );
+    let fill = |c: Color| {
+        mastik_core::item::keyed_by_position([mastik_core::Fill {
+            brush: mastik_core::Brush::Solid(c).into(),
+            visible: true,
+        }])
+    };
+    let edit = |fx: &mut Fx, p: &mut Player, id, c| {
+        let mut tx = Transaction(vec![Operation::SetFills { id, fills: fill(c) }]);
+        mastik_core::propagate::owed(&fx.doc, &mut tx, &mut fx.ids);
+        fx.doc.apply(&tx).unwrap();
+        p.apply_edit(&tx).unwrap();
+    };
+    let shown = |p: &Player| p.doc.get(instance).unwrap().paint().fills.len();
+    edit(&mut fx, &mut p, rest, Color::from_rgb8(255, 0, 0));
+    assert_eq!(
+        fx.doc.get(instance).unwrap().paint().fills.len(),
+        1,
+        "fixture: the editor's instance took it"
+    );
+    assert_eq!(shown(&p), 0, "not the main it left");
+    edit(&mut fx, &mut p, hover, Color::from_rgb8(0, 255, 0));
+    assert_eq!(shown(&p), 1, "the main it shows");
+    assert_eq!(
+        p.doc.get(instance).unwrap().link(),
+        Some(hover),
+        "still switched"
+    );
+}
+
 /// A document sent whole is played in place of the old one, keeping the
 /// screen and the play values; a later one without the screen falls back.
 ///
@@ -3818,6 +4232,30 @@ fn a_take_replays_to_the_same_state() {
     assert_eq!(r.history(), p.history());
     assert_eq!(number(r, n), number(&p, n));
     assert_eq!(r.scene(), p.scene(), "the same scene");
+}
+
+/// A live edit made while a take records ends the take unkept, with a notice,
+/// and play goes on; a document rebased under a recording does the same.
+///
+/// flip: `Player::follow` not ending the take → fails at "ended by the edit".
+#[test]
+fn a_live_edit_ends_a_take_unkept() {
+    let (mut fx, a, _, button) = two_screens(Transition::INSTANT);
+    let mut p = fx.play(a);
+    p.record();
+    p.tick(100.0);
+    let tx = Transaction(vec![Operation::SetTransform {
+        id: button,
+        transform: Affine::translate((100.0, 10.0)),
+    }]);
+    fx.doc.apply(&tx).unwrap();
+    p.apply_edit(&tx).unwrap();
+    assert!(!p.is_recording(), "ended by the edit");
+    assert!(p.take_notices().contains(&Notice::TakeEnded), "said");
+    assert_eq!(p.stop_recording(), None, "nothing kept");
+    p.record();
+    p.rebase(&fx.doc);
+    assert!(!p.is_recording(), "ended by a rebase");
 }
 
 /// A take opens with the play size and hand it was recorded with, and records
@@ -5380,6 +5818,91 @@ fn a_row_picked_in_the_state_card_opens() {
     assert_eq!(p.opened_rows()[0].open, "C", "the open row's label");
 }
 
+/// *Add row at start* and *Delete row* before the opened row keep the opened
+/// row on its record: the list and *Opened row* still name it.
+///
+/// flip: `shift_rows` leaving the opened row where it was → fails at "still
+/// C after the add".
+#[test]
+fn the_opened_row_follows_its_record_through_an_add_and_a_delete() {
+    use mastik_core::chart::{Column, ColumnId, Table};
+    use mastik_core::list::{DataSet, List, Rows, Source};
+    use mastik_core::prototype::{CellWrite, RowEnd, WhichRow};
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 200.0);
+    let main = fx.frame("Row", 600.0, 180.0, 30.0);
+    fx.apply(vec![Operation::SetComponent {
+        id: main,
+        component: true,
+    }]);
+    let item = row_instance(&mut fx, main, a);
+    let set = DataSet {
+        id: fx.ids.mint_data_set(),
+        name: "rows".into(),
+        table: Table {
+            columns: vec![Column {
+                id: ColumnId(0),
+                name: "title".into(),
+            }],
+            rows: vec![vec!["A".into()], vec!["B".into()], vec!["C".into()]],
+        },
+        source: None,
+        pictures: Vec::new(),
+    };
+    let data = set.id;
+    let l = listed(&mut fx, item, Source::New(set));
+    let opened = List {
+        rows: Rows::Opened,
+        ..fx.doc.get(l).unwrap().list().unwrap().clone()
+    };
+    fx.apply(vec![Operation::SetList {
+        id: l,
+        list: Some(Box::new(opened)),
+    }]);
+    let add = fx.rect(a, "Add", 150.0, 150.0, 20.0, 20.0);
+    fx.on(
+        add,
+        Trigger::Click,
+        vec![Action::AddRow {
+            table: data,
+            at: RowEnd::Start,
+            cells: vec![CellWrite {
+                column: ColumnId(0),
+                to: Expr("'New'".into()),
+            }],
+        }],
+    );
+    let delete = fx.rect(a, "Delete", 175.0, 150.0, 20.0, 20.0);
+    fx.on(
+        delete,
+        Trigger::Click,
+        vec![Action::DeleteRow {
+            table: data,
+            row: WhichRow::FirstWhere {
+                when: Expr(format!(
+                    "{} == 'A'",
+                    read(mastik_core::prototype::expr::Ref::Row(ColumnId(0))).0
+                )),
+            },
+        }],
+    );
+    let mut p = fx.play(a);
+    p.input(Input::OpenRow { data, row: 2 });
+    assert_eq!(p.opened_rows()[0].open, "C", "fixture: C opened");
+    click(&mut p, 155.0, 155.0);
+    assert_eq!(p.opened_rows()[0].open, "C", "still C after the add");
+    assert_eq!(p.opened_rows()[0].current, 3);
+    click(&mut p, 180.0, 155.0);
+    assert_eq!(
+        p.opened_rows()[0].rows,
+        ["New", "B", "C"],
+        "fixture: A gone"
+    );
+    assert_eq!(p.opened_rows()[0].open, "C", "still C after the delete");
+    let list = p.document().get(l).unwrap().list().unwrap();
+    assert_eq!(list.opened, 2, "the list shows it");
+}
+
 /// A list filtered by a variable is drawn again on the copy when the variable
 /// changes, and hides its template while no row passes.
 /// flip: `changed` not calling `refilter` → fails at "narrowed".
@@ -5702,6 +6225,83 @@ fn a_cart_adds_edits_and_totals_rows_in_play() {
     assert_eq!(drawn(&p), 0);
     assert_eq!(number(&p, total), 0.0, "a reset is a change too");
     assert!(p.tables().is_empty());
+}
+
+/// A chart over a table no list reads draws the row *Add row* writes at once:
+/// its description follows before the settle that makes its parts again.
+///
+/// flip: `Player::commit` applying the chart's follow after its settle → fails
+/// at "made again".
+#[test]
+fn a_chart_follows_a_row_written_in_play() {
+    use mastik_core::chart::{Chart, ChartKind, Column, ColumnId, Table};
+    use mastik_core::list::DataSet;
+    use mastik_core::prototype::{CellWrite, RowEnd};
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 400.0, 400.0);
+    let set = DataSet {
+        id: fx.ids.mint_data_set(),
+        name: "Sales".into(),
+        table: Table {
+            columns: vec![
+                Column {
+                    id: ColumnId(0),
+                    name: "Category".into(),
+                },
+                Column {
+                    id: ColumnId(1),
+                    name: "Sales".into(),
+                },
+            ],
+            rows: vec![vec!["Linen".into(), "4".into()]],
+        },
+        source: None,
+        pictures: Vec::new(),
+    };
+    let data = set.id;
+    let chart = fx.node(a, "Chart", frame_kind(300.0, 200.0), (0.0, 0.0));
+    let onto = Chart::sample(ChartKind::Column).reading(set.id, &set.table);
+    fx.apply(vec![
+        Operation::SetDataSet {
+            id: data,
+            set: Some(Box::new(set)),
+        },
+        Operation::SetChart {
+            id: chart,
+            chart: Some(Box::new(onto)),
+        },
+    ]);
+    let add = fx.rect(a, "Add", 350.0, 350.0, 40.0, 40.0);
+    fx.on(
+        add,
+        Trigger::Click,
+        vec![Action::AddRow {
+            table: data,
+            at: RowEnd::End,
+            cells: vec![
+                CellWrite {
+                    column: ColumnId(0),
+                    to: Expr("'Wool'".into()),
+                },
+                CellWrite {
+                    column: ColumnId(1),
+                    to: Expr("7".into()),
+                },
+            ],
+        }],
+    );
+    let mut p = fx.play(a);
+    let drawn = |p: &Player| p.document().get(chart).unwrap().chart().unwrap().clone();
+    assert!(
+        drawn(&p).generated.is_some(),
+        "fixture: made as play starts"
+    );
+    let parts = drawn(&p).parts.len();
+    click(&mut p, 360.0, 360.0);
+    let c = drawn(&p);
+    assert_eq!(c.table.rows.len(), 2, "fixture: the row followed");
+    assert!(c.generated.is_some(), "made again");
+    assert!(c.parts.len() > parts, "with the new row's bar");
 }
 
 /// A row action copying a cell writes it as written, a bare read in

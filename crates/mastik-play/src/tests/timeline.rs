@@ -1299,6 +1299,30 @@ fn a_lists_stagger_plays_each_row_late_by_its_place() {
     assert_eq!(inside(&p, rows[2]), Some(5.0), "its inside lags too");
 }
 
+/// A list made again in play keeps its new rows on the timeline: they fade
+/// in step with the screen's clock, and their own clocks run with it.
+///
+/// flip: `take_up_copies` not taking up the new copies' timelines → fails at
+/// "row 1 still posed".
+#[test]
+fn a_list_made_again_in_play_keeps_its_rows_on_the_timeline() {
+    let (fx, a, rows) = staggered_rows();
+    let l = fx.doc.get(rows[0]).unwrap().parent().unwrap();
+    let mut p = fx.play(a);
+    p.tick(200.0);
+    p.regenerate_list(l);
+    p.tick(50.0);
+    let now: Vec<NodeId> = std::iter::once(rows[0])
+        .chain(p.doc.get(l).unwrap().list().unwrap().copies.clone())
+        .collect();
+    assert_ne!(now[1], rows[1], "fixture: new copies");
+    let fades: Vec<Option<f32>> = now.iter().map(|r| drawn(&p, *r).0).collect();
+    assert!(close(fades[1], 0.3), "row 1 still posed: {fades:?}");
+    assert!(close(fades[2], 0.1), "row 2 still posed: {fades:?}");
+    let dot = p.doc.get(now[2]).unwrap().children()[0];
+    assert_eq!(drawn(&p, dot).1.map(|v| v.x), Some(5.0), "its own clock");
+}
+
 /// Play keeps ticking until the last row of a staggered list ends its run,
 /// and stops once it has.
 ///

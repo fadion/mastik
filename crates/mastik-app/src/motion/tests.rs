@@ -939,6 +939,75 @@ fn onion_skin_copies_the_layer_posed_at_each_key() {
     );
 }
 
+/// Onion skin draws a boolean whose operand is keyed in the shape the pose
+/// re-evaluates at each key, not its committed one.
+///
+/// flip: `ghost_posed` reading the boolean's committed outline → fails at "the
+/// posed outline".
+#[test]
+fn onion_skin_draws_a_boolean_at_each_keys_shape() {
+    use mastik_core::BoolOp;
+    use mastik_core::kurbo::Shape;
+    let mut f = fixture();
+    let (boolean, wide) = (f.ids.mint(), f.ids.mint());
+    let screen = f.screen;
+    apply(
+        &mut f,
+        Transaction(vec![
+            Operation::CreateNode {
+                id: boolean,
+                parent: screen,
+                index: 0,
+                kind: NodeKind::Boolean { op: BoolOp::Union },
+                transform: Some(Affine::translate((200.0, 200.0))),
+                name: Some("Shape".into()),
+            },
+            Operation::CreateNode {
+                id: wide,
+                parent: boolean,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(20.0, 20.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::IDENTITY),
+                name: Some("Bar".into()),
+            },
+        ]),
+    );
+    let w = numbers(&mut f.ids, Property::Width, &[(0, 20.0), (600, 80.0)]);
+    // The boolean's own keys, at the same times, are what onion skin shows.
+    let x = numbers(&mut f.ids, Property::X, &[(0, 0.0), (600, 10.0)]);
+    apply(
+        &mut f,
+        Transaction(vec![
+            Operation::SetTracks {
+                id: wide,
+                tracks: vec![w],
+            },
+            Operation::SetTracks {
+                id: boolean,
+                tracks: vec![x],
+            },
+        ]),
+    );
+    let committed = f.res.boolean_path(boolean).expect("fixture: evaluated");
+    assert!(
+        (committed.bounding_box().width() - 20.0).abs() < 1e-6,
+        "fixture: committed at 20 wide"
+    );
+    let ghosts = onion_ghosts(&f.doc, &f.res, f.screen, 300, &[boolean]);
+    assert!(!ghosts.is_empty(), "fixture: onion copies");
+    let posed = ghosts.iter().any(|g| {
+        g.node
+            .path
+            .as_ref()
+            .is_some_and(|p| p.bounding_box().width() > 50.0)
+    });
+    assert!(posed, "the posed outline");
+}
+
 /// The Y track's value at `ms` on the fixture's card.
 fn y_at(f: &F, ms: f64) -> f64 {
     value_at(&f.doc, f.screen, f.card, Property::Y, ms)
@@ -1257,6 +1326,55 @@ fn auto_key_on_a_timeline_designed_at_its_end_keys_the_design_there() {
     assert_eq!(f.doc.get(card).unwrap().opacity(), 1.0, "the design stays");
 }
 
+/// A length short of the design time takes the design time to its end and
+/// re-derives the stored design there in the same step; a scale off 100% there
+/// is refused, as moving the design time is.
+///
+/// flip: `timeline_change` writing the timeline alone → fails at "the design
+/// follows the design time".
+#[test]
+fn a_length_short_of_the_design_time_rederives_the_design() {
+    let mut f = fixture();
+    designed_at_end(&mut f);
+    let t = linear(numbers(
+        &mut f.ids,
+        Property::Opacity,
+        &[(0, 0.0), (1000, 1.0)],
+    ));
+    track(&mut f, t);
+    let short = mastik_core::motion::Timeline {
+        length_ms: 500,
+        design_ms: 500,
+        ..keying::timeline_of(&f.doc, f.screen)
+    };
+    let tx = timeline_change(&f.doc, &f.res, f.screen, short).unwrap();
+    apply(&mut f, tx);
+    let o = f.doc.get(f.card).unwrap().opacity();
+    assert!(
+        (o - 0.5).abs() < 1e-6,
+        "the design follows the design time: {o}"
+    );
+    assert_eq!(keying::timeline_of(&f.doc, f.screen).design_ms, 500);
+
+    let mut f = fixture();
+    designed_at_end(&mut f);
+    let t = linear(numbers(
+        &mut f.ids,
+        Property::ScaleX,
+        &[(0, 0.5), (1000, 1.0)],
+    ));
+    track(&mut f, t);
+    let short = mastik_core::motion::Timeline {
+        length_ms: 500,
+        design_ms: 500,
+        ..keying::timeline_of(&f.doc, f.screen)
+    };
+    assert!(
+        timeline_change(&f.doc, &f.res, f.screen, short).is_err(),
+        "a scale off 100% refused"
+    );
+}
+
 /// On a timeline designed at its end, a move at the playhead keys the keyed x
 /// there and keeps the track zero at 1000 ms; Auto-key's new y track takes its
 /// zero key at 1000 ms too. The design does not move.
@@ -1495,6 +1613,37 @@ fn clearing_an_instance_roots_around_key_settles_its_own_side() {
     );
     let now = f.doc.get(instance).unwrap().transform().translation();
     assert!((now.x - was.x - 40.0).abs() < 1e-6, "{was:?} → {now:?}");
+}
+
+/// A move at the playhead of an instance whose main flips it there keys no
+/// scale: the drawn −1 over the main's −1 is the own side's 1.
+///
+/// flip: `rewrite_transform` dividing by the other side's scale held to at
+/// least 1e-9 → fails at "no scale keyed".
+#[test]
+fn a_move_of_an_instance_its_main_flips_keys_no_scale() {
+    let mut f = fixture();
+    let flip = linear(numbers(
+        &mut f.ids,
+        Property::ScaleX,
+        &[(0, 1.0), (500, -1.0)],
+    ));
+    let instance = instance_keyed(&mut f, vec![flip]);
+    let at = cx(&f, 500, true);
+    let design = f.doc.get(instance).unwrap().transform();
+    edit(
+        &mut f,
+        Transaction(vec![Operation::SetTransform {
+            id: instance,
+            transform: Affine::translate((10.0, 0.0)) * design,
+        }]),
+        at,
+    );
+    let s = side_key(&f, instance, Property::ScaleX, true, 500);
+    assert!(
+        s.is_none_or(|s| (s - 1.0).abs() < 1e-6),
+        "no scale keyed: {s:?}"
+    );
 }
 
 /// Clearing, moving, retiming or toggling off a key so a laid-out layer's x is
