@@ -193,6 +193,44 @@ fn a_previewed_brush_fill_redraws_its_copies() {
     assert_eq!(seen.red, copies + 1, "every copy in the previewed colour");
 }
 
+/// A brushed path only moved, or its brush only moved, draws its committed ink
+/// rather than one bent again; a path turned has its ink bent again.
+/// flip: `RenderOverrides::rebrush` bending every reached link again → fails at
+/// "the committed ink, moved".
+#[test]
+fn a_moved_brushed_path_keeps_its_committed_ink() {
+    let (mut doc, path, leaf) = fixture();
+    doc.apply(&Transaction(vec![link(path, leaf)])).unwrap();
+    let res = Resolved::rebuild(&doc);
+    let committed = res.brush_ink(path).expect("ink").clone();
+    let ink_of = |ov: &RenderOverrides| {
+        ov.brush_of(path)
+            .flatten()
+            .and_then(|b| b.ink.clone())
+            .expect("a previewed ink")
+    };
+    for (id, what) in [(path, "path"), (leaf, "brush")] {
+        let tx = Transaction(vec![Operation::SetTransform {
+            id,
+            transform: Affine::translate((30.0, 20.0)) * doc.get(id).unwrap().transform(),
+        }]);
+        let ov = RenderOverrides::from_transaction(&doc, &res, &tx).expect("previewable");
+        assert!(
+            std::sync::Arc::ptr_eq(&ink_of(&ov), &committed),
+            "the committed ink, moved: the {what}"
+        );
+    }
+    let tx = Transaction(vec![Operation::SetTransform {
+        id: path,
+        transform: Affine::rotate(0.3),
+    }]);
+    let ov = RenderOverrides::from_transaction(&doc, &res, &tx).expect("previewable");
+    assert!(
+        !std::sync::Arc::ptr_eq(&ink_of(&ov), &committed),
+        "a turn bends it again"
+    );
+}
+
 /// Outline mode traces the path, not the ink.
 #[test]
 fn outline_mode_traces_the_path_not_the_ink() {

@@ -329,21 +329,45 @@ impl RenderOverrides {
             if !written && !link.as_ref().is_some_and(reached) {
                 continue;
             }
+            // The ink is kept in the layer's own space, bent from the brush's
+            // own outline, so a link only moved (layer and brush each shaped as
+            // committed, turned and scaled as committed) draws its committed ink.
+            let kept = !written
+                && link.is_some_and(|l| {
+                    self.only_moved(doc, res, user) && self.only_moved(doc, res, l.of)
+                });
             // A link that shows takes the strokes' place, drawing or not.
             let drawn = link.filter(|l| l.shows_in(doc)).map(|l| PreviewBrush {
                 of: l.of,
-                ink: mastik_core::live_brush::ink_with(
-                    doc,
-                    user,
-                    l,
-                    &|n| self.world_transform(doc, res, n),
-                    &|n| self.drawn_path(doc, res, n),
-                )
-                .map(Arc::new),
+                ink: match kept {
+                    true => res.brush_ink(user).cloned(),
+                    false => mastik_core::live_brush::ink_with(
+                        doc,
+                        user,
+                        l,
+                        &|n| self.world_transform(doc, res, n),
+                        &|n| self.drawn_path(doc, res, n),
+                    )
+                    .map(Arc::new),
+                },
             });
             self.brushes.insert(user, drawn);
             self.moved.insert(user);
         }
+    }
+
+    /// Whether this preview at most moves `id`: its outline as committed, and its
+    /// world transform the committed one but for its translation.
+    fn only_moved(&self, doc: &Document, res: &Resolved, id: NodeId) -> bool {
+        if self.boolean.contains_key(&id) || self.get(id).is_some_and(|o| o.kind.is_some()) {
+            return false;
+        }
+        let (Some(now), Some(was)) = (self.world_transform(doc, res, id), res.world_transform(id))
+        else {
+            return false;
+        };
+        let (a, b) = (now.as_coeffs(), was.as_coeffs());
+        a[..4].iter().zip(&b[..4]).all(|(p, q)| p == q)
     }
 
     /// `id`'s outline in its own space as this preview draws it.
