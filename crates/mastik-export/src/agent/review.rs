@@ -890,9 +890,11 @@ pub fn near_duplicate_colours(scope: &Scope<'_>) -> Vec<Finding> {
 }
 
 /// `radius`: an even corner radius close to one more layers use but not it, 7
-/// beside 8, which is rarely meant.
+/// beside 8, which is rarely meant. A radius bound to a variable counts toward
+/// the layers using it but is never named: the scale chose it.
 pub fn radii(scope: &Scope<'_>) -> Vec<Finding> {
-    let mut by: BTreeMap<i64, Vec<NodeId>> = BTreeMap::new();
+    // Each radius's layers written raw, and how many layers use it in all.
+    let mut by: BTreeMap<i64, (Vec<NodeId>, usize)> = BTreeMap::new();
     for id in scope.own() {
         let Some(r) = scope.kind(id).and_then(NodeKind::corner_radii) else {
             continue;
@@ -903,18 +905,27 @@ pub fn radii(scope: &Scope<'_>) -> Vec<Finding> {
                 .iter()
                 .all(|c| (c - r.top_left).abs() < 1e-6)
         {
-            by.entry((r.top_left * 100.0).round() as i64)
-                .or_default()
-                .push(id);
+            let entry = by.entry((r.top_left * 100.0).round() as i64).or_default();
+            entry.1 += 1;
+            let bound = scope
+                .doc
+                .get(id)
+                .is_some_and(|n| n.corner_vars().iter().any(Option::is_some));
+            if !bound {
+                entry.0.push(id);
+            }
         }
     }
     let mut out = Vec::new();
-    for (&v, ids) in &by {
+    for (&v, (ids, all)) in &by {
+        if ids.is_empty() {
+            continue;
+        }
         let r = v as f64 / 100.0;
         let near = by
             .iter()
-            .filter(|(w, others)| **w != v && others.len() > ids.len())
-            .map(|(w, others)| (*w as f64 / 100.0, others.len()))
+            .filter(|(w, (_, n))| **w != v && *n > *all)
+            .map(|(w, (_, n))| (*w as f64 / 100.0, *n))
             .filter(|(w, _)| (w - r).abs() <= 2.0_f64.max(0.2 * w))
             .max_by_key(|(_, n)| *n);
         if let Some((w, n)) = near {
@@ -1774,6 +1785,70 @@ mod tests {
         assert!(!pale.contains(&vec![l["readable"]]), "dark on white reads");
         let answer = to_json(&scope, &found);
         assert!(answer["checked"].as_u64().unwrap() > 20);
+    }
+
+    /// Radii bound to a scale's steps, 4 beside 6, are never named; a raw 7
+    /// beside five layers bound to 8 still is, the bound ones counting.
+    ///
+    /// flip: `radii` naming bound layers as raw → fails at "no bound layer
+    /// named".
+    #[test]
+    fn a_radius_bound_to_a_variable_is_never_named() {
+        let mut ids = IdSource::new(0x5e9);
+        let page = ids.mint();
+        let mut doc = Document::new(page);
+        let p = page.to_wire();
+        let mut steps = Vec::new();
+        for (name, value) in [("radius/sm", 4), ("radius/md", 6), ("radius/lg", 8)] {
+            steps.push(json!({ "verb": "add_variable", "args": { "kind": "number",
+                "name": name, "value": { "number": value } }, "as": name }));
+        }
+        let place = |label: String, r: f64, steps: &mut Vec<Value>| {
+            let x = steps.len() as f64 * 50.0;
+            steps.push(layer(&p, &label, x, 0.0, rect(40.0, 40.0, "#dddddd", r)));
+        };
+        for i in 0..2 {
+            place(format!("sm{i}"), 4.0, &mut steps);
+        }
+        for i in 0..5 {
+            place(format!("md{i}"), 6.0, &mut steps);
+            place(format!("lg{i}"), 8.0, &mut steps);
+        }
+        place("raw".into(), 7.0, &mut steps);
+        let made = mastik_core::verbs::run_script(
+            &mut doc,
+            &mut ids,
+            mastik_core::verbs::Lent::default(),
+            &Value::Array(steps.clone()),
+        )
+        .expect("the fixture builds");
+        let l: std::collections::HashMap<&str, String> = steps
+            .iter()
+            .zip(made)
+            .filter_map(|(s, m)| Some((s["as"].as_str()?, m.first()?.clone())))
+            .collect();
+        let var = |name: &str| doc.variables().iter().find(|v| v.name == name).unwrap().id;
+        let mut ops = Vec::new();
+        for (prefix, v) in [
+            ("sm", "radius/sm"),
+            ("md", "radius/md"),
+            ("lg", "radius/lg"),
+        ] {
+            let v = var(v);
+            for (label, wire) in &l {
+                if label.starts_with(prefix) {
+                    let id = NodeId::from_wire(wire).unwrap();
+                    ops.extend(mastik_core::build::bind_corners_ops(&doc, id, [Some(v); 4]));
+                }
+            }
+        }
+        doc.apply(&Transaction(ops)).unwrap();
+        let res = Resolved::rebuild(&doc);
+        let scope = Scope::new(&doc, &res, &[page]);
+        let found = radii(&scope);
+        let raw = NodeId::from_wire(&l["raw"]).unwrap();
+        let named: Vec<&[NodeId]> = found.iter().map(|f| f.ids.as_slice()).collect();
+        assert_eq!(named, [[raw].as_slice()], "no bound layer named: {found:?}");
     }
 
     /// A 1600 × 20 line of type over stripes is judged busy, though its ground
