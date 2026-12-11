@@ -2,7 +2,7 @@
 //! user's learned words, which every app shares.
 
 use super::{Backend, bcp47, closest};
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2_app_kit::NSSpellChecker;
 use objc2_foundation::{NSLocale, NSRange, NSString};
 
@@ -19,7 +19,14 @@ pub(super) struct MacOs {
 }
 
 impl MacOs {
+    /// Every call into AppKit runs in a pool of its own (`autoreleasepool`): the
+    /// worker thread lives as long as the app, and what the framework autoreleases
+    /// would otherwise pile up in the thread's pool until it exits.
     pub(super) fn new() -> Option<Self> {
+        autoreleasepool(|_| Self::read())
+    }
+
+    fn read() -> Option<Self> {
         let checker = NSSpellChecker::sharedSpellChecker();
         let (mut tags, mut names) = (Vec::new(), Vec::new());
         for name in checker.availableLanguages().iter() {
@@ -70,6 +77,26 @@ impl Backend for MacOs {
     /// checked together accept everything. The checker's own language when the
     /// list is empty.
     fn system_tags(&mut self) -> Vec<String> {
+        autoreleasepool(|_| self.read_system_tags())
+    }
+
+    fn check(&mut self, dict: &str, word: &str) -> bool {
+        autoreleasepool(|_| accepts(&self.checker, dict, word))
+    }
+
+    fn suggest(&mut self, dict: &str, word: &str) -> Vec<String> {
+        autoreleasepool(|_| self.guesses(dict, word))
+    }
+
+    /// Learned words are not per language on macOS.
+    fn add(&mut self, _dict: &str, word: &str) {
+        autoreleasepool(|_| self.checker.learnWord(&NSString::from_str(word)));
+    }
+}
+
+impl MacOs {
+    /// `Backend::system_tags`, inside its pool.
+    fn read_system_tags(&self) -> Vec<String> {
         let tags: Vec<String> = NSLocale::preferredLanguages()
             .iter()
             .filter_map(|n| bcp47(&n.to_string()))
@@ -83,11 +110,8 @@ impl Backend for MacOs {
         }
     }
 
-    fn check(&mut self, dict: &str, word: &str) -> bool {
-        accepts(&self.checker, dict, word)
-    }
-
-    fn suggest(&mut self, dict: &str, word: &str) -> Vec<String> {
+    /// `Backend::suggest`, inside its pool.
+    fn guesses(&self, dict: &str, word: &str) -> Vec<String> {
         let s = NSString::from_str(word);
         let lang = NSString::from_str(dict);
         self.checker
@@ -99,11 +123,6 @@ impl Backend for MacOs {
             )
             .map(|a| a.iter().map(|g| g.to_string()).collect())
             .unwrap_or_default()
-    }
-
-    /// Learned words are not per language on macOS.
-    fn add(&mut self, _dict: &str, word: &str) {
-        self.checker.learnWord(&NSString::from_str(word));
     }
 }
 
