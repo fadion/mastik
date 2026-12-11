@@ -17,7 +17,9 @@ of its commands.
   *Play* are one act, so the `PLAY` glyph keeps one meaning.
 - **Scripts first.** When any *Run script* names a document script this machine has not shown
   for its current source, a card lists each script's source before play starts, with *Play* and
-  *Cancel*; *Play* marks them seen, as Command Mode's first-run disclosure does.
+  *Cancel*; *Play* marks them seen, as Command Mode's first-run disclosure does. A document read in
+  again under a running player (changed on disk, reopened) is asked the same before play restarts
+  on it: one with a script unseen stops play and shows the card.
 - A player's copy is the document it was started from. It stops when that document's tab
   closes.
 

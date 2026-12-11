@@ -1436,6 +1436,21 @@ impl crate::app::MastikApp {
         }
     }
 
+    /// Each script a *Run script* of the document names whose current source
+    /// this machine has not shown, by name and source.
+    fn unseen_scripts(&self) -> Vec<(String, String)> {
+        let doc = &self.session.doc;
+        scripts_played(doc)
+            .into_iter()
+            .filter_map(|id| {
+                let s = doc.script(id)?;
+                let key = crate::prefs::disclosure_key(doc.meta().id.as_deref(), id);
+                let seen = key.is_some_and(|k| self.prefs.disclosed(&k, &s.source));
+                (!seen).then(|| (s.name.clone(), s.source.clone()))
+            })
+            .collect()
+    }
+
     /// Play from `start` in `place`, the scripts the person has not seen run
     /// here shown first.
     pub(crate) fn play_at(
@@ -1445,16 +1460,7 @@ impl crate::app::MastikApp {
         place: Place,
         from_present: bool,
     ) {
-        let doc = &self.session.doc;
-        let unseen: Vec<(String, String)> = scripts_played(doc)
-            .into_iter()
-            .filter_map(|id| {
-                let s = doc.script(id)?;
-                let key = crate::prefs::disclosure_key(doc.meta().id.as_deref(), id);
-                let seen = key.is_some_and(|k| self.prefs.disclosed(&k, &s.source));
-                (!seen).then(|| (s.name.clone(), s.source.clone()))
-            })
-            .collect();
+        let unseen = self.unseen_scripts();
         if !unseen.is_empty() {
             self.modals.play_disclosure = Some(Owed {
                 start,
@@ -1600,8 +1606,21 @@ impl crate::app::MastikApp {
         }
         let now = ctx.input(|i| i.time);
         if !self.session.history.keeps_journal() {
-            // The session read another document in: play it again from the start.
+            // The session read another document in: play it again from the start,
+            // its scripts this machine has not shown shown first, as at Play.
             self.session.history.keep_journal(true);
+            if !self.unseen_scripts().is_empty() {
+                let Some(p) = self.playing.as_ref() else {
+                    return;
+                };
+                let (start, place, from_present) = (p.start, p.place, p.from_present);
+                self.stop_playing(ctx);
+                self.play_at(ctx, start, place, from_present);
+                return;
+            }
+            let Some(p) = self.playing.as_mut() else {
+                return;
+            };
             match Player::new(
                 &self.session.doc,
                 p.start,
@@ -2473,6 +2492,55 @@ mod tests {
         doc.apply(&Transaction(ops)).expect("the fixture applies");
         app.session.adopt_document(doc, None);
         (app, [a, b, rect])
+    }
+
+    /// A document read in again under a running player whose *Run script*
+    /// names a script this machine has not shown stops play and shows the
+    /// script first, as Play does.
+    ///
+    /// flip: `follow_document`'s reload arm building the player without asking
+    /// `unseen_scripts` → fails at "the scripts are shown first".
+    #[test]
+    fn a_document_read_in_under_play_shows_its_scripts_first() {
+        use mastik_core::script::Script;
+        let ctx = crate::theme::test_context();
+        let (mut app, [_, _, rect]) = fixture(&ctx, false);
+        app.play(&ctx, Place::Over, false);
+        whole_frame(&ctx, &mut app, Vec::new());
+        assert!(app.playing.is_some(), "fixture: playing");
+        let mut doc = app.session.doc.clone();
+        let script = app.session.ids.mint_script();
+        doc.apply(&Transaction(vec![
+            Operation::AddScript {
+                script: Script {
+                    id: script,
+                    name: "S".into(),
+                    source: "print(1)".into(),
+                },
+                index: 0,
+            },
+            Operation::SetReactions {
+                id: rect,
+                reactions: vec![Keyed::new(
+                    app.session.ids.mint_item(),
+                    Reaction {
+                        trigger: Trigger::Click,
+                        actions: vec![Keyed::new(
+                            app.session.ids.mint_item(),
+                            Action::RunScript { script },
+                        )],
+                    },
+                )],
+            },
+        ]))
+        .expect("a script and its reaction");
+        app.session.adopt_document(doc, None);
+        whole_frame(&ctx, &mut app, Vec::new());
+        assert!(
+            app.modals.play_disclosure.is_some(),
+            "the scripts are shown first"
+        );
+        assert!(app.playing.is_none(), "play waits for them");
     }
 
     /// Play starts on the selected frame, else the page's first flow, else the
