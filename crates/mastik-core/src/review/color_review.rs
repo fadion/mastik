@@ -85,11 +85,11 @@ impl Swatch {
         self.var.is_none()
     }
 
-    fn key(&self) -> Key {
-        match self.var {
-            None => Key::Raw(bytes(self.color)),
-            Some(var) => Key::Bound(var, bytes(self.color)[3]),
-        }
+    /// A raw swatch's key, the one a merge rewrites by; `None` for a bound one,
+    /// which a merge never writes away (and whose drawn colour is not the
+    /// binding's alpha `each_place` keys it on).
+    fn raw_key(&self) -> Option<Key> {
+        self.is_raw().then(|| Key::Raw(bytes(self.color)))
     }
 }
 
@@ -373,7 +373,7 @@ pub fn merge(
     let from: Vec<Key> = group
         .merged(census, target)
         .into_iter()
-        .map(|m| census[m].key())
+        .filter_map(|m| census[m].raw_key())
         .collect();
     rewrite(doc, roots, &from, into)
 }
@@ -420,8 +420,7 @@ pub fn merge_into_new(
     let from: Vec<Key> = group
         .members
         .iter()
-        .filter(|&&m| census[m].is_raw())
-        .map(|&m| census[m].key())
+        .filter_map(|&m| census[m].raw_key())
         .collect();
     let mut merged = rewrite(
         doc,
