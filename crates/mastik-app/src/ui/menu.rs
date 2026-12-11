@@ -174,23 +174,26 @@ pub fn menu_row(ui: &mut egui::Ui, row: MenuRow<'_>, height: f32) -> egui::Respo
         _ => row.glyph,
     };
     let bare = row.glyph.is_empty() && row.checked.is_none() && row.mark.is_none();
-    let glyph_at = egui::pos2(rect.left() + 8.0 + 7.5, rect.center().y);
+    let glyph_at = egui::pos2(
+        rect.left() + MENU_ROW_INSET + MENU_GLYPH_COL / 2.0,
+        rect.center().y,
+    );
     if !glyph.is_empty() {
         p.text(
             glyph_at,
             egui::Align2::CENTER_CENTER,
             glyph,
-            theme::icon_font(15.0),
+            theme::icon_font(MENU_GLYPH_COL),
             glyph_col,
         );
     } else if let Some(mark) = row.mark {
         mark(
             p,
-            egui::Rect::from_center_size(glyph_at, egui::vec2(15.0, 15.0)),
+            egui::Rect::from_center_size(glyph_at, egui::Vec2::splat(MENU_GLYPH_COL)),
             glyph_col,
         );
     }
-    let label_x = if bare { 8.0 } else { MENU_LABEL_X };
+    let label_x = if bare { MENU_ROW_INSET } else { MENU_LABEL_X };
     let tail = match (row.accel, row.note) {
         (Some(accel), _) => Some(crate::input::keys(accel)),
         (None, note) => note.map(std::borrow::Cow::Borrowed),
@@ -205,13 +208,13 @@ pub fn menu_row(ui: &mut egui::Ui, row: MenuRow<'_>, height: f32) -> egui::Respo
                 &tail,
                 egui::FontId::proportional(CAPTION_PT),
                 accel_col,
-                (rect.width() - label_x - 8.0) / 2.0,
+                (rect.width() - label_x - MENU_ROW_INSET) / 2.0,
             );
             tail_cut = cut;
             let w = galley.size().x;
             p.galley(
                 egui::pos2(
-                    rect.right() - 8.0 - w,
+                    rect.right() - MENU_ROW_INSET - w,
                     rect.center().y - galley.size().y / 2.0,
                 ),
                 galley,
@@ -228,7 +231,7 @@ pub fn menu_row(ui: &mut egui::Ui, row: MenuRow<'_>, height: f32) -> egui::Respo
         row.label,
         egui::FontId::proportional(SMALL_PT),
         label_col,
-        rect.width() - label_x - 8.0 - accel_w,
+        rect.width() - label_x - MENU_ROW_INSET - accel_w,
     );
     p.galley(
         egui::pos2(
@@ -278,9 +281,12 @@ pub fn menu_selected_ink(ui: &egui::Ui) -> egui::Color32 {
 /// it off the card's right edge too.
 pub const MENU_ROW_INSET: f32 = 8.0;
 
-/// Where a [`menu_row`]'s label starts after its glyph: the inset, the 15pt glyph
+/// A [`menu_row`]'s glyph column, and the glyph's size in it.
+pub const MENU_GLYPH_COL: f32 = 15.0;
+
+/// Where a [`menu_row`]'s label starts after its glyph: the inset, the glyph
 /// column, 9pt of air. A list row with a box in the glyph's place uses it too.
-pub const MENU_LABEL_X: f32 = MENU_ROW_INSET + 15.0 + 9.0;
+pub const MENU_LABEL_X: f32 = MENU_ROW_INSET + MENU_GLYPH_COL + 9.0;
 
 /// The width of the `Ui` inside a popup menu whose [`menu_row`]s say `labels`,
 /// as wide as its longest row and no wider (`glyph` keeps their glyph column).
@@ -452,7 +458,7 @@ pub fn popup_rule(ui: &mut egui::Ui) {
 /// and below, so it neither touches the card's edge nor crowds the rows.
 pub fn menu_note(ui: &mut egui::Ui, text: &str) {
     egui::Frame::NONE
-        .inner_margin(egui::Margin::symmetric(8, 4))
+        .inner_margin(egui::Margin::symmetric(MENU_ROW_INSET as i8, 4))
         .show(ui, |ui| {
             ui.add(
                 egui::Label::new(
@@ -529,7 +535,7 @@ pub const KEYCAP_GAP: f32 = 3.0;
 /// lines up with the rows' text rather than touching the card's edge.
 pub fn menu_eyebrow(ui: &mut egui::Ui, label: &str) {
     egui::Frame::NONE
-        .inner_margin(egui::Margin::symmetric(8, 4))
+        .inner_margin(egui::Margin::symmetric(MENU_ROW_INSET as i8, 4))
         .show(ui, |ui| {
             ui.label(eyebrow(label));
         });
@@ -1601,6 +1607,33 @@ mod context_menu_chrome_tests {
             left(icon::CHECK).is_some(),
             "the tick shows on the checked row"
         );
+    }
+
+    /// A bare row's label and a row's note both keep `MENU_ROW_INSET` from the
+    /// card's ends, the inset the width measures count. flip: `MENU_ROW_INSET`
+    /// retuned to 10 with `menu_row` insetting a literal 8 → fails at "the inset".
+    #[test]
+    fn a_rows_ends_keep_the_menu_inset() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let mut rect = egui::Rect::NOTHING;
+        let out = ctx.run_ui(Default::default(), |ui| {
+            ui.set_width(200.0);
+            rect = menu_row(ui, MenuRow::new("", "Bare").note("Tail"), MENU_ROW_H).rect;
+        });
+        let galley = |s: &str| {
+            out.shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text() == s => {
+                    Some(egui::Rect::from_min_size(t.pos, t.galley.size()))
+                }
+                _ => None,
+            })
+        };
+        let bare = galley("Bare").expect("the label");
+        let tail = galley("Tail").expect("the note");
+        assert_eq!(bare.left() - rect.left(), MENU_ROW_INSET, "the inset");
+        assert!((rect.right() - tail.right() - MENU_ROW_INSET).abs() < 1e-3);
     }
 
     /// The chosen row of a dropdown is lit even when it is dimmed, so the menu
