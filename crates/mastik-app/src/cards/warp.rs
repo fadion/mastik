@@ -610,6 +610,7 @@ mod tests {
     }
 
     /// A selection change or an edit under the envelope closes it.
+    /// flip: `tend_warp` without its revision test → fails at "an edit closes it".
     #[test]
     fn the_envelope_closes_when_the_selection_changes() {
         let ctx = crate::theme::test_context();
@@ -620,6 +621,18 @@ mod tests {
         app.session.selection.set_one(rect);
         app.tend_warp();
         assert!(app.warp.is_none());
+
+        let (mut app, rect, _) = app_with_two(&ctx);
+        app.open_warp();
+        app.tend_warp();
+        assert!(app.warp.is_some(), "fixture: open");
+        assert!(app.session.commit(Transaction(vec![Operation::SetName {
+            id: rect,
+            name: "Renamed".into(),
+        }])));
+        app.tend_warp();
+        assert!(app.warp.is_none(), "an edit closes it");
+        assert!(!app.session.has_gesture_preview(), "and its preview");
     }
 
     /// Nothing selected refuses with the row's own sentence.

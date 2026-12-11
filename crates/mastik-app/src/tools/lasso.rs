@@ -98,3 +98,45 @@ fn fill_spans(pts: &[egui::Pos2], fill: egui::Color32) -> egui::Mesh {
     }
     mesh
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether a span of `mesh` covers `p`.
+    fn covers(mesh: &egui::Mesh, p: egui::Pos2) -> bool {
+        mesh.vertices.chunks(4).any(|q| {
+            let r = egui::Rect::from_points(&q.iter().map(|v| v.pos).collect::<Vec<_>>());
+            r.contains(p)
+        })
+    }
+
+    fn pts(xy: &[(f32, f32)]) -> Vec<egui::Pos2> {
+        xy.iter().map(|&(x, y)| egui::pos2(x, y)).collect()
+    }
+
+    /// The tint is read non-zero, as the selection is: a loop drawn round twice
+    /// is filled, and an L's notch is not. flip: `fill_spans` filling on an odd
+    /// winding (`w % 2 != 0`) → fails at "round twice".
+    #[test]
+    fn the_tint_is_the_area_the_loop_selects() {
+        let red = egui::Color32::RED;
+        let square = [(0.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0)];
+        let twice: Vec<_> = square.iter().chain(square.iter()).copied().collect();
+        let mesh = fill_spans(&pts(&twice), red);
+        assert!(covers(&mesh, egui::pos2(10.0, 10.5)), "round twice");
+
+        let l = pts(&[
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 20.0),
+            (30.0, 20.0),
+            (30.0, 30.0),
+            (0.0, 30.0),
+        ]);
+        let mesh = fill_spans(&l, red);
+        assert!(covers(&mesh, egui::pos2(5.0, 10.5)), "the upright");
+        assert!(covers(&mesh, egui::pos2(25.0, 25.5)), "the foot");
+        assert!(!covers(&mesh, egui::pos2(20.0, 10.5)), "the notch is empty");
+    }
+}
