@@ -1804,6 +1804,25 @@ mod tests {
         );
     }
 
+    /// A clamped transform clamps to itself: a scale that rounds a coefficient
+    /// an ulp past the limit is held to it, so a save, a load or an undo moves
+    /// nothing.
+    /// flip: `clamp_affine` without its per-coefficient clamp → fails at
+    /// "within" for this value.
+    #[test]
+    fn clamping_a_transform_twice_moves_nothing() {
+        use crate::limits::{GEOMETRY_LIMIT, clamp_affine};
+        let t = Affine::new([26025969.84851452, 0.0, 0.0, 13012984.92425726, 0.0, 0.0]);
+        let once = clamp_affine(t);
+        assert!(
+            once.as_coeffs()[..4]
+                .iter()
+                .all(|v| v.abs() <= GEOMETRY_LIMIT),
+            "within: {once:?}"
+        );
+        assert_eq!(clamp_affine(once), once, "idempotent");
+    }
+
     /// The pivot arm's twin for **paint** (§15 D831): `op_set_fills` and
     /// `op_set_strokes` ask `Brush::is_finite` (§15 D451), and so must this
     /// door, which a paste reaches.
