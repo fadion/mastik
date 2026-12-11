@@ -55,6 +55,15 @@ const SAMPLES_MAX: f64 = 40_000.0;
 /// or a wheel deals once at its end rather than every frame of it.
 const REST_S: f64 = 0.15;
 
+/// A document's leap labels, kept with its tab while it is parked
+/// ([`MastikApp::take_label_book`]).
+#[derive(Default)]
+pub(crate) struct LabelBook {
+    labels: HashMap<String, NodeId>,
+    seen_at: HashMap<NodeId, u64>,
+    tick: u64,
+}
+
 /// Pick's state on the app. The labels outlive a deal: they are handles the
 /// bar's lines read until the next deal replaces them.
 #[derive(Default)]
@@ -398,6 +407,23 @@ impl MastikApp {
         self.navigate.clear_pending();
     }
 
+    /// Take the label book away with a tab being parked, so the lines in its
+    /// command log name the same layers when it comes back.
+    pub(crate) fn take_label_book(&mut self) -> LabelBook {
+        LabelBook {
+            labels: std::mem::take(&mut self.navigate.labels),
+            seen_at: std::mem::take(&mut self.navigate.seen_at),
+            tick: self.navigate.tick,
+        }
+    }
+
+    /// Put a parked tab's label book back as it comes forward.
+    pub(crate) fn put_label_book(&mut self, book: LabelBook) {
+        self.navigate.labels = book.labels;
+        self.navigate.seen_at = book.seen_at;
+        self.navigate.tick = self.navigate.tick.max(book.tick);
+    }
+
     /// Forget the layers the labels hold as another document comes forward,
     /// which may share their ids.
     pub(crate) fn forget_navigate_layers(&mut self) {
@@ -699,7 +725,18 @@ impl MastikApp {
             .command_bar
             .as_ref()
             .map_or_else(|| self.navigate.line.clone(), |b| b.text.clone());
-        let held = words(&line);
+        // The labels the log's last line names are held too: `.` runs it again.
+        let last = self
+            .session
+            .command_log
+            .last_line()
+            .unwrap_or_default()
+            .to_owned();
+        let held: HashSet<String> = words(&line)
+            .into_iter()
+            .chain(words(&last))
+            .map(str::to_lowercase)
+            .collect();
         let doc = &self.session.doc;
         let seen = &self.navigate.seen_at;
         let (label, _) = self

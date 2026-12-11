@@ -91,6 +91,8 @@ pub(crate) struct Parked {
     last_autosave: Instant,
     collapsed: crate::panels::layers::Folds,
     kit_return: Option<(PathBuf, String)>,
+    /// Its leap labels, which its command log's lines name.
+    labels: crate::navigate::LabelBook,
 }
 
 impl Parked {
@@ -105,6 +107,7 @@ impl Parked {
             last_autosave: Instant::now(),
             collapsed: Default::default(),
             kit_return: None,
+            labels: Default::default(),
         }
     }
 }
@@ -478,6 +481,7 @@ impl MastikApp {
             last_autosave: self.last_autosave,
             collapsed: std::mem::take(&mut self.layers.collapsed),
             kit_return: self.doc_now.kit_return.take(),
+            labels: self.take_label_book(),
         };
         if let Some(tab) = self.tabs.get_mut(id) {
             tab.body = Body::Parked(Box::new(parked));
@@ -508,6 +512,7 @@ impl MastikApp {
         // After `leave_document`, which empties both.
         self.layers.collapsed = p.collapsed;
         self.doc_now.kit_return = p.kit_return;
+        self.put_label_book(p.labels);
         self.doc_now.pages = crate::pages::PagesState::showing(self.session.page);
         self.tabs.active = Some(id);
         true
