@@ -556,3 +556,169 @@ pub fn land(doc: &crate::Document, carried: &Carried, nodes: Vec<crate::Node>) -
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::container::{Dimension, Display, Flex, FlexDirection, FlexWrap};
+    use crate::effect::{Effect, EffectKind, Shadow};
+    use crate::item::keyed_by_position;
+    use crate::{Brush, Fill, IdSource, NodeKind, Operation, Stroke, Transaction};
+
+    /// A frame bound in every family `land` detaches field by field (stroke
+    /// paint and width, effect numbers, size limits, gaps and padding, flex
+    /// direction and wrap, width and height, visibility, chart colours), with
+    /// stored numbers
+    /// unlike its twin's; and that twin, holding what the source drew. Two
+    /// slots where a family has several, so a slot swap shows.
+    fn bound_and_twin() -> (crate::Node, crate::Node) {
+        let mut ids = IdSource::new(0xA5);
+        let mut doc = crate::Document::new(ids.mint());
+        let frame = ids.mint();
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id: frame,
+            parent: doc.first_page(),
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: crate::kurbo::Size::new(10.0, 10.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: Some("Card".into()),
+        }]))
+        .unwrap();
+        let mut n = doc.get(frame).unwrap().clone();
+        let v = ids.mint_var();
+        let solid = |c| BrushSource::Literal(Brush::Solid(c));
+        n.paint.fills = keyed_by_position([Fill {
+            brush: solid(Color::from_rgb8(255, 0, 0)),
+            visible: true,
+        }]);
+        n.paint.strokes = keyed_by_position([Stroke {
+            brush: BrushSource::Bound { var: v, alpha: 1.0 },
+            width: 1.0,
+            width_var: Some(v),
+            ..Stroke::default()
+        }]);
+        let mut shadow = Effect::new(EffectKind::DropShadow(Shadow::default()));
+        shadow.vars[1] = Some(v);
+        shadow.vars[2] = Some(v);
+        n.effects = keyed_by_position([shadow]);
+        n.item.limit_vars[1] = Some(v);
+        n.item.limit_vars[2] = Some(v);
+        n.display = Some(Display::Flex(Flex {
+            direction_var: Some(v),
+            wrap_var: Some(v),
+            ..Flex::default()
+        }));
+        n.spacing_vars[1] = Some(v);
+        n.spacing_vars[4] = Some(v);
+        n.size_vars = [Some(v), Some(v)];
+        n.visible_var = Some(v);
+        let mut chart = crate::chart::Chart::sample(crate::chart::ChartKind::Column);
+        let bound = BrushSource::Bound { var: v, alpha: 1.0 };
+        chart.options.value_axis.colour = Some(bound.clone());
+        chart.highlight.muted = Some(bound);
+        n.chart = Some(Box::new(chart));
+
+        let mut twin = n.clone();
+        twin.paint.strokes[0].value.brush = solid(Color::from_rgb8(0, 0, 255));
+        twin.paint.strokes[0].value.width = 7.0;
+        twin.effects[0].value.set_number(1, 11.0);
+        twin.effects[0].value.set_number(2, 12.0);
+        *twin.item.limit_mut(1) = Dimension::Px(21.0);
+        *twin.item.limit_mut(2) = Dimension::Px(22.0);
+        let mut flex = Flex {
+            direction: FlexDirection::Column,
+            wrap: FlexWrap::Wrap,
+            ..Flex::default()
+        };
+        let mut drawn = Display::Flex(flex);
+        drawn.set_spacing([0.0, 31.0, 0.0, 0.0, 34.0, 0.0]);
+        if let Display::Flex(f) = drawn {
+            flex = f;
+        }
+        twin.display = Some(Display::Flex(flex));
+        if let Some(size) = twin.kind.box_size_mut() {
+            *size = crate::kurbo::Size::new(41.0, 42.0);
+        }
+        twin.visible = false;
+        if let Some(c) = twin.chart.as_mut() {
+            c.options.value_axis.colour = Some(solid(Color::from_rgb8(0, 51, 0)));
+            c.highlight.muted = Some(solid(Color::from_rgb8(0, 52, 0)));
+        }
+        (n, twin)
+    }
+
+    /// Pasted into a document with no variable of the name, every binding of
+    /// every family detaches to the value its twin drew, slot by slot, and lets
+    /// go of its variable.
+    /// flip: each family's fallback keeping the stored value or taking the
+    /// wrong slot or list → fails at that family's assertion (all nine run).
+    #[test]
+    fn a_paste_without_the_variable_detaches_every_family_to_the_twin() {
+        let (n, twin) = bound_and_twin();
+        let bare = crate::Document::new(IdSource::new(0xB6).mint());
+        let carried = Carried {
+            detached: vec![twin],
+            ..Carried::default()
+        };
+        let landed = land(&bare, &carried, vec![n]).pop().unwrap();
+        let s = &landed.paint.strokes[0].value;
+        assert_eq!(
+            s.brush,
+            BrushSource::Literal(Brush::Solid(Color::from_rgb8(0, 0, 255))),
+            "stroke paint"
+        );
+        assert_eq!((s.width, s.width_var), (7.0, None), "stroke width");
+        let e = &landed.effects[0].value;
+        assert_eq!(
+            e.numbers()[1..3],
+            [Some(11.0), Some(12.0)],
+            "effect numbers"
+        );
+        assert_eq!(e.vars, [None; 4], "effect vars");
+        assert_eq!(
+            (landed.item.limit(1), landed.item.limit(2)),
+            (Dimension::Px(21.0), Dimension::Px(22.0)),
+            "limits"
+        );
+        assert_eq!(landed.item.limit_vars, [None; 4], "limit vars");
+        let Some(Display::Flex(f)) = landed.display else {
+            panic!("a flex frame");
+        };
+        let s = Display::Flex(f).spacing();
+        assert_eq!((s[1], s[4]), (31.0, 34.0), "spacing");
+        assert_eq!(landed.spacing_vars, [None; 6], "spacing vars");
+        assert_eq!(
+            (f.direction, f.wrap, f.direction_var, f.wrap_var),
+            (FlexDirection::Column, FlexWrap::Wrap, None, None),
+            "flex direction and wrap"
+        );
+        let size = landed.kind.box_size().unwrap();
+        assert_eq!((size.width, size.height), (41.0, 42.0), "size");
+        assert_eq!(landed.size_vars, [None, None], "size vars");
+        assert_eq!(
+            (landed.visible, landed.visible_var),
+            (false, None),
+            "visibility"
+        );
+        let c = landed.chart.as_deref().expect("its chart");
+        assert_eq!(
+            (
+                c.options.value_axis.colour.clone(),
+                c.highlight.muted.clone()
+            ),
+            (
+                Some(BrushSource::Literal(Brush::Solid(Color::from_rgb8(
+                    0, 51, 0
+                )))),
+                Some(BrushSource::Literal(Brush::Solid(Color::from_rgb8(
+                    0, 52, 0
+                )))),
+            ),
+            "chart colours"
+        );
+    }
+}

@@ -4028,6 +4028,20 @@ fn clipboard_text_is_foreign_ours_or_refused() {
     );
 }
 
+/// A copy whose text picked up a trailing line break on the way still reads.
+/// flip: `clip::read` splitting before it trims → fails at "\n".
+#[test]
+fn a_copy_with_a_trailing_line_break_reads() {
+    let (doc, root) = rich_document();
+    let frame = doc.get(root).unwrap().children()[0];
+    let captured = vec![doc.capture_subtree(frame).unwrap()];
+    let text = io::clip::write(&captured, &[], None, "One").unwrap();
+    for end in ["\n", "\r\n"] {
+        let read = io::clip::read(&format!("{text}{end}"));
+        assert!(matches!(read, Some(Ok(_))), "{end:?}");
+    }
+}
+
 /// **A fence inside the payload does not break the payload** (§15 D833).
 ///
 /// 🚨 **This test asserted that and did not test it.** It passed `FENCE` as the

@@ -34,6 +34,12 @@ pub(super) fn set_point(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
     if radius.is_some_and(|r| r < 0.0) {
         return Err(a.invalid("radius", "a radius is not negative"));
     }
+    if !crate::limits::affine_is_invertible(world) {
+        return Err(a.invalid(
+            "node",
+            "the path is drawn flattened to a line, so its points cannot be placed",
+        ));
+    }
     let to_local = world.inverse();
     // Absent coordinates fall back to `now`, in the layer's space.
     let place = |x: &'static str, y: &'static str, now: kurbo::Point| {

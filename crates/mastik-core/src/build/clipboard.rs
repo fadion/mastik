@@ -293,13 +293,12 @@ pub fn slice_selection(
         .into_iter()
         .find(|a| ids.iter().all(|i| above(*i).contains(a)))?;
     // A slice under a boolean would be one of its operands, and one under a turned
-    // or skewed container would export the box of its turned box.
+    // or skewed container would export the box of its turned box; one under a
+    // flattened container could not be placed in it at all.
     let square = |p: NodeId| {
-        let [_, b, c, ..] = res
-            .world_transform(p)
-            .unwrap_or(Affine::IDENTITY)
-            .as_coeffs();
-        b.abs() < 1e-9 && c.abs() < 1e-9
+        let t = res.world_transform(p).unwrap_or(Affine::IDENTITY);
+        let [_, b, c, ..] = t.as_coeffs();
+        b.abs() < 1e-9 && c.abs() < 1e-9 && crate::limits::affine_is_invertible(t)
     };
     while matches!(doc.get(parent)?.kind(), NodeKind::Boolean { .. }) || !square(parent) {
         parent = doc.get(parent)?.parent()?;

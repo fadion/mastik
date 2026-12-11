@@ -45,7 +45,10 @@ pub fn clamp_affine(t: Affine) -> Affine {
     } else {
         1.0
     };
-    Affine::new([a * k, b * k, c * k, d * k, clamp_coord(e), clamp_coord(f)])
+    // Each product held too: `x * (L / x)` can round an ulp past `L`, and a
+    // second clamp would then shift every coefficient.
+    let s = |v: f64| clamp_coord(v * k);
+    Affine::new([s(a), s(b), s(c), s(d), clamp_coord(e), clamp_coord(f)])
 }
 
 /// Whether `t` can be inverted without manufacturing a value the file cannot

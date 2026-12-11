@@ -9,7 +9,7 @@ use crate::resolve::Resolved;
 use kurbo::{Affine, Point, Vec2};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::{affine_is_finite, local_for_world, outermost};
+use super::{affine_is_finite, outermost, try_local_for_world};
 
 // --- arrangement: align, distribute, z-order ------------------------------
 
@@ -605,7 +605,7 @@ pub fn flip_about(
             let world = res.world_transform(id)?;
             Some(Operation::SetTransform {
                 id,
-                transform: local_for_world(doc, res, id, mirror * world),
+                transform: try_local_for_world(doc, res, id, mirror * world)?,
             })
         })
         .collect();
@@ -885,11 +885,12 @@ pub(crate) fn push_offset(
     if delta.hypot() < 1e-9 {
         return;
     }
-    let Some(world) = res.world_transform(id) else {
+    // A member under a flattened parent stays; the rest still move.
+    let Some(transform) = res
+        .world_transform(id)
+        .and_then(|world| try_local_for_world(doc, res, id, Affine::translate(delta) * world))
+    else {
         return;
     };
-    ops.push(Operation::SetTransform {
-        id,
-        transform: local_for_world(doc, res, id, Affine::translate(delta) * world),
-    });
+    ops.push(Operation::SetTransform { id, transform });
 }

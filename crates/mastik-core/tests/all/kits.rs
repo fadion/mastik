@@ -291,6 +291,35 @@ fn the_vault_is_never_resolved_nor_picked() {
     assert!(hits.contains(&inst) && hits.iter().all(|h| !d.in_vault(*h)));
 }
 
+/// A vendored main's description and documentation link are the vault's too:
+/// a write to either is refused, as a write to its paint is.
+/// flip: `Transaction::subjects` without its `SetDocLink` arm → fails at "a doc
+/// link"; without its `SetDescription` arm → fails at "a description".
+#[test]
+fn a_vendored_mains_description_and_doc_link_are_refused() {
+    let k = kit();
+    let (mut d, mut ids) = consumer();
+    insert(&mut d, &mut ids, &k, k.icon);
+    let main = vault_children(&d)[0];
+    let refused = |op: Operation| mastik_core::kit::refuse_vault(&d, &Transaction(vec![op]));
+    assert!(
+        refused(Operation::SetDocLink {
+            id: main,
+            url: "https://example.com".into(),
+        })
+        .is_err(),
+        "a doc link"
+    );
+    assert!(
+        refused(Operation::SetDescription {
+            of: mastik_core::op::Described::Node(main),
+            text: "x".into(),
+        })
+        .is_err(),
+        "a description"
+    );
+}
+
 /// A second insert of the same main reuses the vendored copy: one copy in the
 /// vault, two instances of it.
 #[test]

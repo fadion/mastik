@@ -199,7 +199,12 @@ pub fn read(text: &str) -> Option<Result<Payload, IoError>> {
     if !text.contains(FENCE) {
         return None;
     }
-    let json = text.rsplit_once('\n').map_or("", |(_, last)| last);
+    // Trimmed first: a chat box or editor on the way may end the text with a
+    // line break, which would leave the last line empty.
+    let json = text
+        .trim_end()
+        .rsplit_once('\n')
+        .map_or("", |(_, last)| last);
     Some(parse(json.trim()))
 }
 
