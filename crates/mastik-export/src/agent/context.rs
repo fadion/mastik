@@ -376,11 +376,15 @@ pub fn design_context(doc: &Document, res: &Resolved, asked: NodeId) -> Result<V
                 paint(c, "text");
                 hex(c)
             }
+            // The top fill that inks is what the text draws: a colour, else
+            // no colour to name.
             None => drawn
                 .fills
                 .iter()
+                .rev()
                 .filter(|f| f.visible)
-                .find_map(|f| solid(f.brush.drawn()))
+                .find(|f| inks(f.brush.drawn()))
+                .and_then(|f| solid(f.brush.drawn()))
                 .map_or_else(String::new, hex),
         };
         let key = (
@@ -442,14 +446,14 @@ pub fn design_context(doc: &Document, res: &Resolved, asked: NodeId) -> Result<V
     );
     // Radii and effects are tallied by their JSON text, and read back from it.
     let parsed = |k: &str| serde_json::from_str::<Value>(k).unwrap_or(Value::Null);
-    let (radius_list, _) = capped(
+    let (radius_list, radius_more) = capped(
         radii
             .ranked()
             .into_iter()
             .map(|(r, n)| json!({ "radius": parsed(&r), "count": n }))
             .collect(),
     );
-    let (shadow_list, _) = capped(
+    let (shadow_list, shadow_more) = capped(
         shadows
             .ranked()
             .into_iter()
@@ -460,18 +464,16 @@ pub fn design_context(doc: &Document, res: &Resolved, asked: NodeId) -> Result<V
             })
             .collect(),
     );
-    let names = |t: &Tally<String>| -> Vec<String> {
-        t.ranked()
-            .into_iter()
-            .take(LISTED)
-            .map(|(k, _)| k)
-            .collect()
+    let names = |t: &Tally<String>| -> (Vec<Value>, usize) {
+        capped(t.ranked().into_iter().map(|(k, _)| json!(k)).collect())
     };
-    let font_list: Vec<Value> = fonts
-        .ranked()
-        .into_iter()
-        .map(|(f, n)| json!({ "family": f, "count": n }))
-        .collect();
+    let (font_list, font_more) = capped(
+        fonts
+            .ranked()
+            .into_iter()
+            .map(|(f, n)| json!({ "family": f, "count": n }))
+            .collect(),
+    );
 
     let (sections, column) = sections_and_column(doc, res, root);
     let root_node = doc.get(root).ok_or("the root is gone")?;
@@ -496,16 +498,25 @@ pub fn design_context(doc: &Document, res: &Resolved, asked: NodeId) -> Result<V
     if text_more > 0 {
         answer["text_more"] = json!(text_more);
     }
-    if colour_more > 0 {
-        answer["colours_more"] = json!(colour_more);
-    }
-    let vars = names(&variables);
+    let (vars, vars_more) = names(&variables);
     if !vars.is_empty() {
         answer["variables"] = json!(vars);
     }
-    let st = names(&named_styles);
+    let (st, styles_more) = names(&named_styles);
     if !st.is_empty() {
         answer["styles"] = json!(st);
+    }
+    for (key, more) in [
+        ("colours_more", colour_more),
+        ("radii_more", radius_more),
+        ("shadows_more", shadow_more),
+        ("fonts_more", font_more),
+        ("variables_more", vars_more),
+        ("styles_more", styles_more),
+    ] {
+        if more > 0 {
+            answer[key] = json!(more);
+        }
     }
     Ok(answer)
 }
@@ -524,6 +535,8 @@ fn sections_and_column(doc: &Document, res: &Resolved, root: NodeId) -> (Vec<Val
     let mut lefts: Tally<i64> = Tally::new();
     let mut rights: Tally<i64> = Tally::new();
     let mut held = 0;
+    // The sections there are, listed or not, so `more` counts only those.
+    let mut found = 0;
     for &c in r.children() {
         let Some(cn) = doc.get(c) else { continue };
         if !doc.shown(c) || cn.mask() {
@@ -532,6 +545,7 @@ fn sections_and_column(doc: &Document, res: &Resolved, root: NodeId) -> (Vec<Val
         let Some(b) = own_box(doc, res, c) else {
             continue;
         };
+        found += 1;
         if sections.len() < SECTIONS {
             sections.push(json!({ "id": c.to_wire(), "name": cn.name(), "box": rect_json(b) }));
         }
@@ -551,8 +565,8 @@ fn sections_and_column(doc: &Document, res: &Resolved, root: NodeId) -> (Vec<Val
             rights.add(kb.x1.round() as i64);
         }
     }
-    let more = r.children().len().saturating_sub(SECTIONS);
-    if more > 0 && sections.len() == SECTIONS {
+    let more = found - sections.len();
+    if more > 0 {
         sections.push(json!({ "more": more }));
     }
     let column = match (lefts.ranked().first(), rights.ranked().first()) {
@@ -619,10 +633,10 @@ fn gaps(doc: &Document, res: &Resolved, root: NodeId) -> Vec<Value> {
     out
 }
 
-/// The first of `brushes` that puts ink down, as `#rrggbb` when it is a
-/// colour and as its kind otherwise.
-fn first_ink<'a>(mut brushes: impl Iterator<Item = &'a Brush>) -> Option<String> {
-    brushes.find(|b| inks(b)).map(|b| match b {
+/// The topmost of `brushes`, listed bottom to top as a paint stacks them, that
+/// puts ink down, as `#rrggbb` when it is a colour and as its kind otherwise.
+fn first_ink<'a>(brushes: impl DoubleEndedIterator<Item = &'a Brush>) -> Option<String> {
+    brushes.rev().find(|b| inks(b)).map(|b| match b {
         Brush::Solid(c) => hex(*c),
         Brush::Gradient(_) => "gradient".to_owned(),
         Brush::Mesh(_) => "mesh gradient".to_owned(),
@@ -1686,6 +1700,68 @@ mod tests {
             "{} bytes",
             out.to_string().len()
         );
+    }
+
+    /// A text style's colour and a control's fill are the top fill, the one
+    /// drawn, of a stack of two.
+    ///
+    /// flip: `first_ink` without its `rev` → fails at the control's fill.
+    #[test]
+    fn design_context_names_the_top_fill_of_a_stack() {
+        let two = |a: (u8, u8, u8), b: (u8, u8, u8)| {
+            let mut v = fill(a.0, a.1, a.2);
+            v.as_array_mut()
+                .unwrap()
+                .extend(fill(b.0, b.1, b.2).as_array().unwrap().clone());
+            v
+        };
+        let (s, _) = with(json!({
+            "kind": frame(800.0, 400.0), "name": "Page", "fills": fill(255, 255, 255),
+            "children": [{
+                "kind": NodeKind::Artboard {
+                    size: Size::new(140.0, 44.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                "name": "Button", "transform": at(40.0, 40.0),
+                "fills": two((255, 255, 255), (0x25, 0x63, 0xeb)),
+                "children": [{
+                    "kind": text("Go", 16.0, 600, TextSizing::Fixed(Size::new(120.0, 24.0)), BlockStyle::default()),
+                    "name": "Label", "transform": at(10.0, 10.0),
+                    "fills": two((0x11, 0x11, 0x11), (0xfe, 0xfe, 0xfe)),
+                }],
+            }],
+        }));
+        let out = design_context(&s, &json!({})).unwrap();
+        assert_eq!(out["text"][0]["colour"], json!("#fefefe"), "{out}");
+        let control = &out["controls"][0];
+        assert_eq!(control["fill"], json!("#2563eb"), "{out}");
+        assert_eq!(control["label"]["colour"], json!("#fefefe"), "{out}");
+    }
+
+    /// Every list stops at 24 and counts the rest, and the sections' `more`
+    /// counts only shown sections, never a hidden child.
+    ///
+    /// flip: `sections_and_column` counting `more` over every child → fails at
+    /// the sections' `more`.
+    #[test]
+    fn design_context_counts_what_its_lists_leave_out() {
+        let mut children: Vec<Value> = (1..=45)
+            .map(|r| json!({ "kind": rect(60.0, 60.0, f64::from(r)), "fills": fill(0x99, 0x99, 0x99) }))
+            .collect();
+        children
+            .extend((0..10).map(|_| json!({ "kind": rect(20.0, 20.0, 0.0), "visible": false })));
+        let (s, _) = with(json!({
+            "kind": frame(800.0, 400.0), "name": "Page", "fills": fill(255, 255, 255),
+            "children": children,
+        }));
+        let out = design_context(&s, &json!({})).unwrap();
+        let radii = out["radii"].as_array().unwrap();
+        assert_eq!(radii.len(), LISTED, "{out}");
+        assert_eq!(out["radii_more"], json!(45 - LISTED), "{out}");
+        let sections = out["sections"].as_array().unwrap();
+        assert_eq!(sections.len(), SECTIONS + 1);
+        assert_eq!(sections[SECTIONS], json!({ "more": 45 - SECTIONS }));
     }
 
     /// A progressive blur's effect spec says where it runs (`end`, `angle`) past
