@@ -2391,12 +2391,7 @@ fn slider_knob(p: &egui::Painter, track: egui::Rect, t: f32, fill: egui::Color32
 /// themselves. [`crate::ui::Swatch::Picture`] and the layers row fold
 /// `ImageSampler::alpha` in likewise.
 pub(super) fn ramp(brush: &Brush) -> Vec<(f32, egui::Color32)> {
-    let opacity = match brush {
-        Brush::Gradient(g) => g.opacity.clamp(0.0, 1.0),
-        Brush::Pattern(p) => p.opacity.clamp(0.0, 1.0),
-        Brush::Mesh(m) => m.opacity.clamp(0.0, 1.0),
-        Brush::Solid(_) | Brush::Image(_) => 1.0,
-    };
+    let opacity = paint::brush_opacity(brush);
     stop_colours(brush)
         .into_iter()
         .map(|(off, c)| (off, c.gamma_multiply(opacity)))
