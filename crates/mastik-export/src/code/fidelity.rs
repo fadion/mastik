@@ -210,15 +210,16 @@ fn headless_within(
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        kill_left(&child, &profile);
         // Windows has no group: the tree is walked from the browser, which must
-        // still be alive (and unreaped, so its pid is not reused) when it is.
+        // still be alive (and unreaped, so its pid is not reused) when it is, so
+        // before the profile sweep, which stops the browser too.
         #[cfg(windows)]
         let _ = std::process::Command::new("taskkill")
             .args(["/T", "/F", "/PID", &child.id().to_string()])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
+        kill_left(&child, &profile);
         let _ = child.kill();
         let _ = child.wait();
     }
@@ -1242,6 +1243,54 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(!alive(), "the leftover is killed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// On Windows, a browser that never ends is killed at the deadline with what
+    /// it started, though that names no profile on its command line: the tree is
+    /// walked from the browser while it still lives.
+    /// flip: `headless_within` sweeping the profile before `taskkill /T` → fails
+    /// at "the tree is killed", the browser gone before its tree is walked.
+    #[cfg(windows)]
+    #[test]
+    fn a_hung_browser_is_killed_with_its_tree_on_windows() {
+        // A loopback address no other test pings marks the stand-in's processes.
+        const MARK: &str = "127.0.0.57";
+        let dir = std::env::temp_dir().join(format!("mastik-headless-hung-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let browser = dir.join("browser.cmd");
+        std::fs::write(
+            &browser,
+            format!(
+                "@echo off\r\nstart \"\" /b ping -n 60 {MARK} > nul\r\nping -n 60 {MARK} > nul\r\n"
+            ),
+        )
+        .unwrap();
+        let left = || {
+            let script = format!(
+                "@(Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -and \
+                 $_.CommandLine.Contains('{MARK}') -and $_.ProcessId -ne $PID }}).Count"
+            );
+            let out = std::process::Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout)
+                .trim()
+                .parse::<usize>()
+                .unwrap()
+        };
+        let got = headless_within(&browser, &dir, &[], Duration::from_secs(3));
+        assert!(
+            got.as_ref().is_err_and(|e| e.contains("did not finish")),
+            "{got:?}"
+        );
+        let waited = Instant::now();
+        while left() > 0 && waited.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert_eq!(left(), 0, "the tree is killed");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
