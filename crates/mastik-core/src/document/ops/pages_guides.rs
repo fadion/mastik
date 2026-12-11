@@ -6,6 +6,7 @@ use crate::guide::{Guide, GuideId};
 use crate::id::NodeId;
 use crate::image::{ImageEntry, ImageId};
 use crate::item::Keyed;
+use crate::limits::color_is_finite;
 use crate::node::NodeKind;
 use crate::op::{DirtySet, OpError, Operation};
 use peniko::Color;
@@ -28,6 +29,9 @@ impl Document {
         id: NodeId,
         ground: Option<Color>,
     ) -> Result<Operation, OpError> {
+        if ground.is_some_and(|c| !color_is_finite(c)) {
+            return Err(OpError::NonFinite);
+        }
         let old = std::mem::replace(&mut self.page_mut(id)?.ground, ground);
         Ok(Operation::SetPageGround { id, ground: old })
     }
@@ -90,6 +94,9 @@ impl Document {
         }
         if !play.transition.timing.is_usable() {
             return Err(OpError::BadPlay);
+        }
+        if ground.is_some_and(|c| !color_is_finite(c)) {
+            return Err(OpError::NonFinite);
         }
         let mut root = root_node(id, name.to_string());
         root.modes = modes.to_vec();
@@ -162,7 +169,7 @@ impl Document {
         // `op_set_guide_position`, `op_set_guide_scope`): the loader refuses a
         // non-finite one, so any door that does not saves a file that will not
         // reopen.
-        if !guide.position.is_finite() {
+        if !guide.position.is_finite() || guide.color.is_some_and(|c| !color_is_finite(c)) {
             return Err(OpError::NonFinite);
         }
         self.check_guide_owner(guide.owner)?;
@@ -264,6 +271,9 @@ impl Document {
         id: GuideId,
         color: Option<Color>,
     ) -> Result<Operation, OpError> {
+        if color.is_some_and(|c| !color_is_finite(c)) {
+            return Err(OpError::NonFinite);
+        }
         let guide = self.guide_mut(id)?;
         let old = std::mem::replace(&mut guide.color, color);
         Ok(Operation::SetGuideColor { id, color: old })

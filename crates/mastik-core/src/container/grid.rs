@@ -203,6 +203,14 @@ impl LayoutGrid {
         }
     }
 
+    /// Whether the grid's lengths and colour are finite (`OpError::NonFinite`).
+    pub fn is_finite(&self) -> bool {
+        self.gutter.is_finite()
+            && self.margin.is_finite()
+            && self.size.is_finite()
+            && crate::limits::color_is_finite(self.color)
+    }
+
     /// What the panel's row says this grid is: `"12 columns"`, `"5 rows"`.
     pub fn summary(&self) -> String {
         let noun = match (self.axis, self.count) {

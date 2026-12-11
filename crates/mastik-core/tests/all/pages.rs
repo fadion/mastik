@@ -136,6 +136,38 @@ fn only_an_empty_page_that_is_not_the_last_is_removable() {
     );
 }
 
+/// *Delete page* takes a page holding a page-wide guide and a frame with a
+/// guide of its own, and its inverse brings back the page, the frame and both
+/// guides as they were.
+/// flip: `page::delete` without its `RemoveGuide`s → fails at the commit.
+#[test]
+fn deleting_a_page_takes_its_guides_and_undo_restores_them() {
+    let (mut doc, mut ids, [_, second, _, b]) = two_pages();
+    let mut guide = |owner, position| Guide {
+        id: GuideId(ids.mint()),
+        axis: GuideAxis::Horizontal,
+        position,
+        color: None,
+        owner,
+    };
+    let (wide, scoped) = (guide(second, 5.0), guide(b, 12.0));
+    doc.apply(&Transaction(vec![
+        Operation::AddGuide { guide: wide },
+        Operation::AddGuide { guide: scoped },
+    ]))
+    .unwrap();
+    let before = doc.clone();
+    let tx = mastik_core::page::delete(&doc, second).unwrap();
+    let out = doc.apply(&tx).expect("the delete commits");
+    assert!(!doc.is_page(second) && doc.get(b).is_none());
+    assert!(doc.guides().is_empty(), "both guides went with it");
+    doc.apply(&out.inverse).unwrap();
+    assert_eq!(
+        doc, before,
+        "the inverse restores the page, frame and guides"
+    );
+}
+
 /// `MovePage` reorders and inverts to the old index; a page or the vault is not
 /// a node any structural operation may move.
 #[test]

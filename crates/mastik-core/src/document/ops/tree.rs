@@ -319,6 +319,7 @@ impl Document {
                 || !n.effects.iter().all(|e| e.is_finite())
                 || !n.paint.fills.iter().all(|f| f.brush.is_finite())
                 || !n.paint.strokes.iter().all(|s| s.value.is_finite())
+                || !n.grids.iter().all(|g| g.is_finite())
             {
                 return Err(OpError::NonFinite);
             }

@@ -206,6 +206,24 @@ fn a_page_has_one_main() {
     assert!(element::refusal(&f.doc, f.card, HtmlElement::Footer).is_some());
 }
 
+/// Each top-level frame is its own HTML document, so a second one may hold a
+/// main of its own.
+/// flip: `top_of` returning the page → fails at the second frame's `None`.
+#[test]
+fn each_top_level_frame_holds_its_own_main() {
+    let mut f = fixture();
+    let page = f.doc.first_page();
+    let other = IdSource::new(0xE2).mint();
+    f.doc
+        .apply(&Transaction(vec![
+            create(other, page, 1, frame(), "Other"),
+            set(f.content, HtmlElement::Main),
+        ]))
+        .unwrap();
+    assert_eq!(element::refusal(&f.doc, other, HtmlElement::Main), None);
+    assert!(element::refusal(&f.doc, f.card, HtmlElement::Main).is_some());
+}
+
 /// A main sits only inside plain boxes: a list or a link around it is refused
 /// as a landmark is, and neither may be set around one.
 /// flip: `bars_main` listing only the landmarks → fails at "inside a list".

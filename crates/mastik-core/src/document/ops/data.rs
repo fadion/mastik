@@ -43,6 +43,9 @@ impl Document {
         at: Option<[f64; 2]>,
         ground: Option<peniko::Color>,
     ) -> Result<Operation, OpError> {
+        if ground.is_some_and(|c| !crate::limits::color_is_finite(c)) {
+            return Err(OpError::NonFinite);
+        }
         let node = self.nodes.get_mut(&id).ok_or(OpError::NoSuchNode(id))?;
         let chart = node.chart.as_mut().ok_or(OpError::WrongKindForOp)?;
         let old = std::mem::replace(&mut chart.parts, parts.to_vec());
