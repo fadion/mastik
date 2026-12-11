@@ -156,6 +156,12 @@ struct On {
     prior: Tool,
     /// Whether the canvas has the keys (Pick) rather than the field (Type).
     picking: bool,
+    /// What arming the select tool under the bar would throw away, given back
+    /// with [`Self::prior`]: the Image tool's queued pictures and videos, and
+    /// the tool the eyedropper hands back to.
+    images: Vec<crate::app::LoadedImage>,
+    videos: usize,
+    returns_to: Tool,
 }
 
 /// What a deal depends on: the page, the scope a click picks in, the view and
@@ -342,12 +348,18 @@ impl MastikApp {
     /// armed, and a fresh deal is made this frame.
     pub(crate) fn begin_bar_session(&mut self) {
         let prior = self.tool;
+        let images = std::mem::take(&mut self.pending_images);
+        let videos = std::mem::take(&mut self.pending_videos);
+        let returns_to = self.dropper.returns_to;
         if self.tool != Tool::Select {
             self.choose_tool(Tool::Select);
         }
         self.navigate.on = Some(On {
             prior,
             picking: false,
+            images,
+            videos,
+            returns_to,
         });
         self.navigate.clear_pending();
         self.navigate.dealt_for = None;
@@ -367,6 +379,14 @@ impl MastikApp {
             let kept = self.session.selection.clone();
             self.choose_tool(on.prior);
             self.session.selection = kept;
+            match on.prior {
+                Tool::Image => {
+                    self.pending_images = on.images;
+                    self.pending_videos = on.videos;
+                }
+                Tool::Eyedropper => self.dropper.returns_to = on.returns_to,
+                _ => {}
+            }
         }
     }
 
@@ -1525,6 +1545,41 @@ mod tests {
         );
         assert_eq!(f.app.tool, Tool::Rect, "the tool from before");
         assert_eq!(selected(&f.app), [f.b], "the selection kept");
+    }
+
+    /// The bar opened over a loaded Image tool gives it back loaded, and over the
+    /// eyedropper gives back the tool it hands on to.
+    /// flip: `end_bar_session` not putting back `On::images` → fails at "the
+    /// pictures kept".
+    #[test]
+    fn closing_the_bar_gives_a_loaded_tool_back_loaded() {
+        let ctx = crate::theme::test_context();
+        let mut f = fixture(&ctx);
+        f.app.choose_tool(Tool::Image);
+        let picture = crate::app::LoadedImage {
+            id: mastik_core::ImageId("a-photo".into()),
+            entry: mastik_core::ImageEntry {
+                source: mastik_core::ImageSource::Embedded(vec![0u8; 8].into()),
+                format: mastik_core::ImageFormat::Png,
+                width: 20,
+                height: 10,
+            },
+            intrinsic: mastik_core::kurbo::Size::new(20.0, 10.0),
+            name: None,
+        };
+        f.app.pending_images = vec![picture.clone(), picture];
+        f.app.begin_bar_session();
+        assert!(f.app.pending_images.is_empty(), "the fixture: Select armed");
+        f.app.end_bar_session();
+        assert_eq!(f.app.tool, Tool::Image);
+        assert_eq!(f.app.pending_images.len(), 2, "the pictures kept");
+
+        f.app.choose_tool(Tool::Rect);
+        f.app.choose_tool(Tool::Eyedropper);
+        f.app.begin_bar_session();
+        f.app.end_bar_session();
+        assert_eq!(f.app.tool, Tool::Eyedropper);
+        assert_eq!(f.app.dropper.returns_to, Tool::Rect, "the hand-back kept");
     }
 
     /// Inside a string the backtick is Luau's: it types rather than picks.
