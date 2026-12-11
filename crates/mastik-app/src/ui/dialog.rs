@@ -467,13 +467,23 @@ pub fn card_foot(
     why_not: Option<&str>,
 ) -> Option<usize> {
     card_foot_with(ui, w, buttons, why_not, |ui, row| {
-        ui.painter().text(
-            row.left_center(),
-            egui::Align2::LEFT_CENTER,
+        // Cut short of the buttons, the whole note on hover, so a long one never
+        // runs under *Cancel*.
+        let room = row.width() - footer_row_w(ui, buttons) - FOOTER_ROW_GAP;
+        let (galley, cut) = ui::cut_line(
+            ui.painter(),
             note,
             egui::FontId::proportional(ui::CAPTION_PT),
             theme::text::faint(),
+            room,
         );
+        let at = egui::pos2(row.left(), row.center().y - galley.size().y / 2.0);
+        let rect = egui::Rect::from_min_size(at, galley.size());
+        ui.painter().galley(at, galley, theme::text::faint());
+        if cut {
+            let resp = ui.interact(rect, ui.id().with("card-foot-note"), egui::Sense::hover());
+            ui::say_whole_if_cut(resp, true, note);
+        }
     })
 }
 
@@ -487,7 +497,10 @@ pub fn card_foot_with(
     lead: impl FnOnce(&mut egui::Ui, egui::Rect),
 ) -> Option<usize> {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, CANVAS_CARD_FOOT_H), egui::Sense::hover());
-    let row = rect.shrink2(egui::vec2(CANVAS_CARD_PAD, 10.0));
+    let row = rect.shrink2(egui::vec2(
+        CANVAS_CARD_PAD,
+        (CANVAS_CARD_FOOT_H - ui::CONTROL_H) / 2.0,
+    ));
     lead(ui, row);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -994,4 +1007,50 @@ fn keep_inside(rect: egui::Rect, delta: egui::Vec2, bound: egui::Rect) -> egui::
 /// height short of [`CANVAS_POPUP_TOP`] at either end.
 pub fn canvas_popup_room(canvas: egui::Rect) -> f32 {
     (canvas.height() - 2.0 * CANVAS_POPUP_TOP).max(160.0)
+}
+
+#[cfg(test)]
+mod card_foot_tests {
+    use super::*;
+
+    /// A long note in a card's footer is cut short of its buttons.
+    /// flip: `card_foot` painting its note uncut → fails at "short of the
+    /// buttons".
+    #[test]
+    fn a_long_footer_note_stops_short_of_the_buttons() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let note = "cannot trim the document to its flows: a reason that runs on and on";
+        let buttons = [
+            ("Cancel", FieldButton::Off),
+            ("Export…", FieldButton::Primary),
+        ];
+        let mut first = egui::Rect::NOTHING;
+        let out = ctx.run_ui(Default::default(), |ui| {
+            let left = ui.cursor().left();
+            let w = 380.0;
+            let _ = card_foot(ui, w, note, &buttons, None);
+            first = egui::Rect::from_min_max(
+                egui::pos2(left + w - CANVAS_CARD_PAD - footer_row_w(ui, &buttons), 0.0),
+                egui::pos2(left + w, 1000.0),
+            );
+        });
+        let reach = out
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text().starts_with("cannot") => {
+                    Some(t.visual_bounding_rect().right())
+                }
+                _ => None,
+            })
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(reach.is_finite(), "the fixture: the note is drawn");
+        assert!(
+            reach <= first.left(),
+            "short of the buttons: {reach} vs {}",
+            first.left()
+        );
+    }
 }
