@@ -222,8 +222,10 @@ compose both, but for a React or Vue use (*Two owners in code*).
   `detach_instance`, `delete_node` and `ungroup` (`component::Detached::said`, and
   `keying::stranded_dropped` before a delete or ungroup commits): the drive, its repeat, its
   direction, its start, its ends, a negative delay (taken as 0), keys the speed puts at one time
-  (merged), keys moved past the end of the timeline around (kept, never played), and a root
-  property both owners key, whose main's track goes. Each layer is
+  (merged), keys moved past the end of the timeline around (kept, never played), a root
+  property both owners key, whose main's track goes, and a track no design holds at the new
+  design time (*Dot's scale at the design time*: a scale off 100% or a laid-out offset, which
+  `keying::design_breaks` refuses at every other door and a detach cannot). Each layer is
   then settled (`settle_node`) at the design time of the timeline it lands on, since its main's
   design time no longer applies: an offset re-zeroed there with the design moved by it, an
   absolute field set to its track's value there. A nested root settles its own side only.
@@ -932,7 +934,8 @@ beside it. It refuses, by `set_timeline`'s rule (`keying::design_breaks`), a tra
 changes that no design could hold at the design time: a scale off 100%, or an x or y off 0 on a
 layer its layout places. The status line says why and names the layer. And on a main root it
 moves each instance by what the re-zeroing moved into the main root, counting only the offset
-and rotation tracks that instance follows, in its own parent's space and about its own pivot
+and rotation tracks that instance follows, or gains as a new track of the main's where it has
+none of that property of its own, in its own parent's space and about its own pivot
 (`keying::carried_to_instances`): a root's placement never follows, so every instance plays
 where it did. A nested copy is not moved, since its place follows its source's.
 

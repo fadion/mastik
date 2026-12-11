@@ -10383,6 +10383,74 @@ fn moving_a_mains_design_time_leaves_its_instances_drawn_in_place() {
     }
 }
 
+/// A main's new x track keyed off 0 at the design time re-zeroes the main's
+/// design and carries its instance with it: the instance plays from its place
+/// less 40 to its place, as the main does.
+///
+/// flip: `carried_to_instances` moving an instance only by the tracks it
+/// already follows → fails at "at 0 ms".
+#[test]
+fn a_mains_new_offset_track_carries_its_instances() {
+    use mastik_core::motion::{Timeline, compose, eval::pose};
+    let (mut doc, mut ids, page) = blank();
+    let main = ids.mint();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: main,
+            parent: page,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(100.0, 60.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((10.0, 10.0))),
+            name: Some("Card".into()),
+        },
+        Operation::SetComponent {
+            id: main,
+            component: true,
+        },
+        Operation::SetTimeline {
+            id: main,
+            timeline: Some(Timeline::default()),
+        },
+    ]))
+    .unwrap();
+    let (tx, inst) =
+        mastik_core::build::place_instance(&doc, &mut ids, main, page, None).expect("placed");
+    doc.apply(&tx).unwrap();
+    doc.apply(&Transaction(vec![Operation::SetTransform {
+        id: inst,
+        transform: Affine::translate((300.0, 40.0)),
+    }]))
+    .unwrap();
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": main.to_wire(), "property": "X", "keys": [
+            { "ms": 0, "value": -40 }, { "ms": 400, "value": 0 },
+        ] }),
+    );
+    let drawn_x = |doc: &Document, ms: f64| {
+        let res = Resolved::rebuild(doc);
+        let n = doc.get(inst).unwrap();
+        let pivot = mastik_core::keying::pivot_of(doc, &res, inst);
+        compose(n.transform(), pivot, &pose(n.tracks(), false, ms))
+            .translation()
+            .x
+    };
+    assert!(
+        !doc.get(inst).unwrap().tracks().is_empty(),
+        "fixture: the instance takes the track"
+    );
+    let x = drawn_x(&doc, 0.0);
+    assert!((x - 260.0).abs() < 1e-6, "at 0 ms: {x}");
+    let x = drawn_x(&doc, 400.0);
+    assert!((x - 300.0).abs() < 1e-6, "at 400 ms: {x}");
+}
+
 /// `set_instance_motion` writes an instance's clock in part over its own, a
 /// `null` setting following the timeline's and `clock: null` every one; it
 /// refuses a layer that is no instance and the door's checks.
