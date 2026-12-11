@@ -249,17 +249,7 @@ fn hook_runs(args: &[String]) -> bool {
     }
 }
 
-/// Whether a first argument is a document to open rather than a subcommand: a
-/// `.mastik` name, or any file that exists. Anything else stays "unknown command",
-/// so a typo of `export` is refused, not opened.
-fn names_a_document(arg: &str) -> bool {
-    let path = std::path::Path::new(arg);
-    !arg.starts_with('-')
-        && (path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("mastik"))
-            || path.is_file())
-}
+use cli::document_arg::names_a_document;
 
 /// The command line as strings, or the refusal for one that is not Unicode.
 ///

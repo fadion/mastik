@@ -608,7 +608,10 @@ layers being asked about, and is one more kind of surface.
 - **One conversation per document**, kept per machine in `<machine data>/chats/<document id>.json`
   (by a hash of the path when the id is not a plain name), never in the `.mastik` file: a chat is the
   person's, not the work's. It is written through `atomic::write`; when the document's id or path
-  changes, the old file is removed only once the new one is written. At most 100 messages, cut
+  changes, the old file is removed only once the new one is written. A file that does not parse
+  (another build's) is set aside as `<name>.json.<seconds>.unreadable` when read, so the empty
+  thread it reads as never removes it; a kept proposal that does not read costs its card alone.
+  At most 100 messages, cut
   from the front to start at a question, with each *Ask again* re-pointed at its question's new
   place (one whose question was cut keeps its words and loses the button), and a turn still
   streaming is not saved. A tool row keeps its result as the row shows it (a line count, *image*,

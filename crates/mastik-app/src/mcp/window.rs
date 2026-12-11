@@ -211,6 +211,14 @@ impl Documents for MastikApp {
         if behind {
             return self.write_behind(path);
         }
+        // The active tab behind the library has no autosave or snapshot tick (the
+        // dashboard runs none), so its edit is written now, as a tab behind's is.
+        if self.view == crate::app::View::Dashboard
+            && self.session.is_dirty()
+            && self.session.path.is_some()
+        {
+            self.save_file(false);
+        }
         // A family an agent named loads as one the person picked does; a tab
         // behind loads its families when it comes to the front.
         self.ensure_document_fonts();
@@ -431,6 +439,41 @@ mod tests {
         };
         assert!(!p.session.is_dirty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An agent's edit to the active document while the library is in front is
+    /// written at once: the dashboard runs no autosave or snapshot tick.
+    /// flip: `committed` leaving the active tab to its autosave → fails at
+    /// "written".
+    #[test]
+    fn an_agents_edit_behind_the_library_is_written() {
+        let dir = std::env::temp_dir().join(format!("mastik-mcp-dash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("brief.mastik");
+        let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
+        let doc = mastik_core::Document::new(ids.mint());
+        let page = doc.first_page().to_wire();
+        std::fs::write(&file, mastik_core::io::save(&doc).unwrap()).unwrap();
+        let before = std::fs::read(&file).unwrap();
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let mut engine = Engine::default();
+        let document = json!({ "document": file.display().to_string() });
+        call(&mut engine, &mut app, "use_document", document);
+        app.activate_tab(app.tab_of_path(&file).unwrap());
+        app.go_to_dashboard();
+        let kind = mastik_core::verbs::example("NodeKind").unwrap();
+        call(
+            &mut engine,
+            &mut app,
+            "create_node",
+            json!({ "parent": page, "kind": kind, "name": "Chart" }),
+        );
+        app.disk_settle();
+        let after = std::fs::read(&file).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_ne!(after, before, "written");
+        assert!(!app.session.is_dirty(), "and clean");
     }
 
     /// An agent's write to the tab in front ends the person's text edit first,

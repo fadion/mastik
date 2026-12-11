@@ -156,8 +156,22 @@ pub(crate) struct Kept {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Saved {
     pub msgs: Vec<Msg>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "readable_proposals"
+    )]
     pub proposals: Vec<Kept>,
+}
+
+/// The kept proposals that read, each on its own: one written at a document
+/// format this build no longer reads costs its card, not the thread.
+fn readable_proposals<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Kept>, D::Error> {
+    let raw = Vec::<serde_json::Value>::deserialize(d)?;
+    Ok(raw
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
 }
 
 /// A file in either form: the thread with its proposals, or the bare list of
@@ -315,18 +329,31 @@ fn path_hash(p: &Path) -> u64 {
     h
 }
 
-/// Read a saved chat; an unreadable one reads as empty.
+/// Read a saved chat; an unreadable one reads as empty. A file there that does
+/// not parse (another build's, say) is set aside as
+/// `<name>.json.<seconds>.unreadable` first, so the empty thread's next [`save`], which removes the file, cannot
+/// delete a chat this session never read.
 pub(crate) fn load(file: &Path) -> Saved {
-    let read = std::fs::read(file)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<OnDisk>(&b).ok());
-    match read {
-        Some(OnDisk::Saved(s)) => s,
-        Some(OnDisk::Msgs(msgs)) => Saved {
+    let Ok(bytes) = std::fs::read(file) else {
+        return Saved::default();
+    };
+    match serde_json::from_slice::<OnDisk>(&bytes) {
+        Ok(OnDisk::Saved(s)) => s,
+        Ok(OnDisk::Msgs(msgs)) => Saved {
             msgs,
             proposals: Vec::new(),
         },
-        None => Saved::default(),
+        Err(e) => {
+            // Stamped, so a second one never lands on the first.
+            let at = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            let mut aside = file.as_os_str().to_owned();
+            aside.push(format!(".{at}.unreadable"));
+            log::warn!(target: "mastik", "a chat file did not read, kept aside: {e}");
+            let _ = std::fs::rename(file, aside);
+            Saved::default()
+        }
     }
 }
 
@@ -544,6 +571,39 @@ mod tests {
         assert_eq!(loaded.msgs, vec![person("q")]);
         assert!(loaded.proposals.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A kept proposal this build cannot read costs its card, not the thread;
+    /// a file that does not parse at all is set aside before the empty thread's
+    /// save could remove it.
+    /// flip: `Saved::proposals` read whole → fails at "the messages load";
+    /// `load` not setting the file aside → fails at "kept aside".
+    #[test]
+    fn an_unreadable_chat_is_kept_and_a_bad_proposal_skipped() {
+        let dir = std::env::temp_dir().join(format!(
+            "mastik-thread-bad-{}",
+            crate::infra::ids::random_actor()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("t.json");
+        std::fs::write(
+            &file,
+            r#"{"msgs":[{"Person":{"text":"q","chips":[]}}],"proposals":[{"proposal":{"before":[{"bogus":1}]}}]}"#,
+        )
+        .unwrap();
+        let loaded = load(&file);
+        assert_eq!(loaded.msgs, vec![person("q")], "the messages load");
+        assert!(loaded.proposals.is_empty());
+        std::fs::write(&file, r#"{"msgs":[{"FromAnotherBuild":{}}]}"#).unwrap();
+        let loaded = load(&file);
+        assert!(loaded.msgs.is_empty());
+        save(&file, &loaded).unwrap();
+        let aside = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().ends_with(".unreadable"));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(aside, "kept aside");
     }
 
     /// The oldest messages go past the cap, and the thread starts at a question.

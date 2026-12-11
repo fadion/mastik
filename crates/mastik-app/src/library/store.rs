@@ -365,6 +365,15 @@ pub fn same_as_newest_version(root: &Path, entry: &Entry) -> bool {
     )
 }
 
+/// Delete every pinned version of the document `id`: it was deleted for good, and
+/// its pins are whole copies of it. The caller checks no live document carries
+/// the id ([`super::history::forget_purged`]).
+pub fn forget_versions(root: &Path, id: &str) {
+    if ids::is_minted(id) {
+        let _ = std::fs::remove_dir_all(root.join(VERSIONS_DIR).join(id));
+    }
+}
+
 /// A document's pinned versions, newest first — *Version history…*'s list
 /// (`versions/mod.rs`).
 pub fn versions(root: &Path, id: &str) -> Vec<PathBuf> {

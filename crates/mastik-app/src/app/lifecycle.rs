@@ -83,7 +83,7 @@ impl MastikApp {
         // The document may have just been filed; the entry carries the version's id.
         self.library.refresh();
         let entry = self.library.entry_at(&path).cloned()?;
-        // A pin adds a version and may prune the oldest.
+        // A pin adds a version, so the card lists again.
         self.versions.list = None;
         match crate::library::store::pin_version(&self.library.root, &entry) {
             Ok(pinned) => pinned,
@@ -226,14 +226,16 @@ impl MastikApp {
         let key = match self.recovery.key.clone() {
             Some(key) => key,
             None => {
-                // The document's id (minted for a never-filed one), so the snapshot
-                // matches back to its file.
-                let key = self
-                    .session
-                    .doc
-                    .meta()
-                    .id
-                    .clone()
+                // The document's id, so the snapshot matches back to its file in
+                // the library. Minted instead for a never-filed document, and for
+                // a copy that shares the id with another (one outside the library,
+                // or one whose id a tab behind already files under): keyed by the
+                // id, the two would overwrite and delete each other's snapshot,
+                // and recovery would put one's work into the other's file.
+                let filed =
+                    (self.session.path.as_ref()).is_some_and(|p| p.starts_with(&self.library.root));
+                let key = (self.session.doc.meta().id.clone())
+                    .filter(|id| filed && !self.snapshot_key_held(id))
                     .unwrap_or_else(recovery::mint_key);
                 self.recovery.key = Some(key.clone());
                 key
@@ -426,6 +428,20 @@ impl MastikApp {
             Ok(d) => d,
             Err(e) => return self.session.fail(format!("Recovery failed: {e}")),
         };
+        // A tab behind holding unsaved changes to the same file (an agent's) is
+        // newer work than the snapshot: it is not replaced, and the snapshot
+        // waits for the next launch.
+        let behind_unsaved = (pending.target.as_deref())
+            .and_then(|p| self.tab_of_path(p))
+            .and_then(|id| self.tabs.get(id))
+            .is_some_and(
+                |t| matches!(&t.body, crate::tabs::Body::Parked(p) if p.session.is_dirty()),
+            );
+        if behind_unsaved {
+            return self.session.fail(
+                "Not recovered: its tab holds newer unsaved changes; save or close them first",
+            );
+        }
         self.tab_for_adopting(pending.target.as_deref());
         // The snapshot of the state being replaced, dropped before the adopt
         // overwrites `recovery.key`, or it is offered at every launch forever. Only
@@ -618,8 +634,15 @@ impl MastikApp {
     /// library it came from, and leaves any other tab saying why.
     fn land_open(&mut self, o: Opening, loaded: Result<Opened, String>) {
         let in_front = self.front_tab() == Some(o.tab);
+        // An agent may have opened the file into the tab while it read: that
+        // session is newer than these bytes, and is shown instead.
+        let unloaded = matches!(
+            self.tabs.get(o.tab).map(|t| &t.body),
+            Some(crate::tabs::Body::Unloaded { .. })
+        );
         match loaded {
-            Ok(opened) if in_front => self.adopt_opened_with(&o.path, opened),
+            Ok(opened) if in_front && unloaded => self.adopt_opened_with(&o.path, opened),
+            Ok(_) if in_front => self.activate_tab(o.tab),
             Ok(_) => {}
             Err(why) if o.fresh => {
                 if in_front {

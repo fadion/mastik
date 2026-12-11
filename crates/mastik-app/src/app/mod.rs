@@ -2607,6 +2607,7 @@ impl MastikApp {
         self.in_flight.effect_drag = None;
         self.in_flight.action_drag = None;
         self.in_flight.flow_drag = None;
+        self.doc_now.pages.cancel_drag();
         self.in_flight.held_scrub = None;
         // Released where their panel was not drawn: nothing of theirs lands later.
         // An edge or well band drag still held owned the preview its valve never
@@ -3520,12 +3521,17 @@ impl MastikApp {
             if name.to_ascii_lowercase().ends_with(".json") {
                 match (&file.path, &file.bytes) {
                     (Some(path), _) => self.open_tokens_import(path.clone(), false),
-                    (None, Some(bytes)) => self.open_tokens_text(
-                        std::path::PathBuf::from(&name),
-                        String::from_utf8_lossy(bytes).into_owned(),
-                        false,
-                        false,
-                    ),
+                    // Decoded as every other door decodes a tokens file, a
+                    // UTF-16 one by its byte-order mark.
+                    (None, Some(bytes)) => match crate::data::link::tokens_text(bytes.to_vec()) {
+                        Ok(text) => self.open_tokens_text(
+                            std::path::PathBuf::from(&name),
+                            text,
+                            false,
+                            false,
+                        ),
+                        Err(e) => self.session.info(format!("Could not read “{name}”: {e}")),
+                    },
                     (None, None) => {}
                 }
                 return;
@@ -6549,6 +6555,123 @@ mod library_wiring_tests {
         app.prefs.base_folder = Some(root.clone());
         app.library = Library::open(root);
         app
+    }
+
+    /// An agent's session opened into a tab while the person's read of it was on
+    /// its way is not replaced by that read: its unsaved edit is what shows.
+    /// flip: `land_open` adopting the read whatever the tab holds → fails at "the
+    /// agent's edit".
+    #[test]
+    fn a_read_landing_under_an_agents_session_leaves_it() {
+        use crate::mcp::Documents;
+        use mastik_core::{Operation, Transaction};
+        let ctx = crate::theme::test_context();
+        let root = temp_root("agent-under-read");
+        let mut app = app_at(&ctx, root.clone());
+        let mut doc = mastik_core::Document::new(mastik_core::IdSource::new(9).mint());
+        let path = crate::library::store::file_document(&root, None, "Brief", &mut doc).unwrap();
+        app.begin_open(&path);
+        assert!(app.opening.is_some(), "fixture: the read is on its way");
+        let opened = Documents::open(&mut app, &path.to_string_lossy()).expect("opens");
+        let s = Documents::session(&mut app, &opened).expect("its session");
+        let page = s.doc.first_page();
+        assert!(s.commit(Transaction(vec![Operation::SetName {
+            id: page,
+            name: "By the agent".into(),
+        }])));
+        app.settle_open();
+        let name = app.session.doc.get(page).map(|n| n.name().to_string());
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(name.as_deref(), Some("By the agent"), "the agent's edit");
+    }
+
+    /// *Recover* does not replace a tab behind that holds unsaved changes to the
+    /// same file: that work is newer than the snapshot.
+    /// flip: `recover` without the parked-dirty refusal → fails at "the agent's
+    /// edit kept".
+    #[test]
+    fn recovering_over_unsaved_work_behind_is_refused() {
+        use crate::mcp::Documents;
+        use mastik_core::{Operation, Transaction};
+        let ctx = crate::theme::test_context();
+        let root = temp_root("recover-over-agent");
+        let mut app = app_at(&ctx, root.clone());
+        let mut doc = mastik_core::Document::new(mastik_core::IdSource::new(9).mint());
+        let path = crate::library::store::file_document(&root, None, "Brief", &mut doc).unwrap();
+        let snapshot = root.join("snapshot.mastik");
+        std::fs::write(&snapshot, mastik_core::io::save(&doc).unwrap()).unwrap();
+        let opened = Documents::open(&mut app, &path.to_string_lossy()).expect("opens");
+        let s = Documents::session(&mut app, &opened).expect("its session");
+        let page = s.doc.first_page();
+        assert!(s.commit(Transaction(vec![Operation::SetName {
+            id: page,
+            name: "By the agent".into(),
+        }])));
+        app.recover(&crate::library::recovery::Pending {
+            key: "k".into(),
+            path: snapshot,
+            name: "Brief".into(),
+            target: Some(opened.clone()),
+            written: None,
+        });
+        let kept = Documents::session(&mut app, &opened)
+            .and_then(|s| s.doc.get(page).map(|n| n.name().to_string()));
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(
+            kept.as_deref(),
+            Some("By the agent"),
+            "the agent's edit kept"
+        );
+    }
+
+    /// A copy outside the library that carries a library document's id keys its
+    /// crash snapshot apart: saving the copy leaves the original's snapshot.
+    /// flip: `recovery_tick` keying by the id whatever the path → fails at "kept".
+    #[test]
+    fn a_copy_sharing_an_id_keys_its_snapshot_apart() {
+        use mastik_core::{Operation, Transaction};
+        let ctx = crate::theme::test_context();
+        let root = temp_root("shared-id");
+        let outside = temp_root("shared-id-outside");
+        let mut app = app_at(&ctx, root.clone());
+        let mut doc = mastik_core::Document::new(mastik_core::IdSource::new(9).mint());
+        let original =
+            crate::library::store::file_document(&root, None, "Brief", &mut doc).unwrap();
+        let id = doc.meta().id.clone().expect("filed, so it has an id");
+        let copy = outside.join("brief.mastik");
+        std::fs::copy(&original, &copy).unwrap();
+        let rename = |app: &mut MastikApp, name: &str| {
+            let page = app.session.doc.first_page();
+            assert!(app.session.commit(Transaction(vec![Operation::SetName {
+                id: page,
+                name: name.into(),
+            }])));
+        };
+        app.begin_open(&original);
+        app.settle_open();
+        rename(&mut app, "Original's work");
+        app.recovery_tick(&ctx);
+        app.disk_settle();
+        let snapshot = root
+            .join(crate::library::recovery::RECOVERY_DIR)
+            .join(format!("{id}.mastik"));
+        assert!(snapshot.exists(), "fixture: the original's snapshot");
+        // Changed outside, so leaving the tab cannot save it: it parks unsaved.
+        let mut other = mastik_core::Document::new(mastik_core::IdSource::new(10).mint());
+        other.set_meta(doc.meta().clone());
+        std::fs::write(&original, mastik_core::io::save(&other).unwrap()).unwrap();
+        app.begin_open(&copy);
+        app.settle_open();
+        assert!(snapshot.exists(), "fixture: parked unsaved");
+        rename(&mut app, "Copy's work");
+        app.recovery_tick(&ctx);
+        app.save_file(false);
+        app.recovery_tick(&ctx);
+        app.disk_settle();
+        let kept = snapshot.exists();
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+        assert!(kept, "kept");
     }
 
     /// Opening a document drops the per-corner and smoothing disclosures, whose `NodeId`s

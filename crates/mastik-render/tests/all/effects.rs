@@ -481,6 +481,58 @@ fn a_filters_row_changes_the_layers_colour_and_not_its_extent() {
     );
 }
 
+/// A finite factor past `f32`, or a hue of a thousand turns, keeps the matrix
+/// finite and the layer drawn: a contrast of 1e39 is a hard threshold, not a
+/// hole.
+/// flip: `filter_matrix` casting a factor to `f32` as it is → fails at "finite".
+#[test]
+fn a_huge_filter_factor_keeps_the_layer_drawn() {
+    for f in [
+        Filters {
+            contrast: 1e39,
+            ..Filters::default()
+        },
+        Filters {
+            brightness: 1e20,
+            contrast: 1e20,
+            ..Filters::default()
+        },
+        Filters {
+            saturation: 1e39,
+            ..Filters::default()
+        },
+        Filters {
+            hue: 1e39,
+            ..Filters::default()
+        },
+    ] {
+        let m = mastik_render::effects::filter_matrix(&f);
+        assert!(m.iter().all(|v| v.is_finite()), "finite: {f:?} {m:?}");
+        let (px, w) = render(vec![Effect::new(EffectKind::Filters(f))]);
+        assert_eq!(at(&px, w, 50, 50).3, 255, "drawn: {f:?}");
+    }
+}
+
+/// A blur too small to move a pixel moves none: its kernel is finite and the
+/// layer stays as it is, where `2σ²` underflowing once made every tap `NaN`
+/// and the buffer opaque white.
+/// flip: `kernel_radius` without the underflow guard → fails at "finite".
+#[test]
+fn a_vanishing_blur_leaves_the_layer_as_it_is() {
+    let k = mastik_render::effects::kernel(1e-24);
+    assert!(k.iter().all(|v| v.is_finite()), "finite: {k:?}");
+    assert!((k.iter().sum::<f32>() - 1.0).abs() < 1e-6, "sums to one");
+    let (plain, w) = render(Vec::new());
+    for (what, effect) in [
+        ("a layer blur", Effect::new(EffectKind::layer_blur(1e-25))),
+        ("a shadow", red_shadow(4.0, 1e-25)),
+    ] {
+        let (px, _) = render(vec![effect]);
+        assert_eq!(at(&px, w, 50, 50), at(&plain, w, 50, 50), "{what}");
+        assert_eq!(at(&px, w, 5, 5).3, 0, "nothing far outside: {what}");
+    }
+}
+
 /// **Spread grows the shadow's silhouette before it is blurred**, so a positive
 /// spread with no blur and no offset shows the shadow as a hard border sticking
 /// out all round the layer.

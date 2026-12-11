@@ -44,11 +44,17 @@ impl Surface<'_> {
 /// **Composed in the order brightness → contrast → saturation → hue.** Matrix
 /// composition does not commute, so the canvas, raster export and SVG file must
 /// all pick this order.
+///
+/// A factor is held to [`MAX_FILTER_FACTOR`] and the hue taken modulo a turn
+/// first: a finite `f64` past `f32` (or a product of two) would make the matrix
+/// `NaN`, which draws the layer transparent. Past the cap every 8-bit channel
+/// already saturates, so the picture is the same.
 pub fn filter_matrix(f: &Filters) -> [f32; 20] {
     use mastik_core::color_matrix::{IDENTITY, compose, diagonal, hue_rotate, saturate};
-    let b = f.brightness as f32;
+    let held = |v: f64| v.clamp(-MAX_FILTER_FACTOR, MAX_FILTER_FACTOR) as f32;
+    let b = held(f.brightness);
     let mut m = compose(&diagonal(b, b, b), &IDENTITY);
-    let c = f.contrast as f32;
+    let c = held(f.contrast);
     // The offset that keeps 0.5 fixed: `c * x + (0.5 - 0.5 * c)`.
     let mut contrast = diagonal(c, c, c);
     for row in 0..3 {
@@ -56,10 +62,15 @@ pub fn filter_matrix(f: &Filters) -> [f32; 20] {
     }
     m = compose(&contrast, &m);
     // The luminance weights are the spec's sRGB ones, not NTSC 0.299/0.587/0.114.
-    m = compose(&saturate(f.saturation as f32), &m);
-    m = compose(&hue_rotate((f.hue as f32).to_radians()), &m);
+    m = compose(&saturate(held(f.saturation)), &m);
+    m = compose(&hue_rotate(((f.hue % 360.0) as f32).to_radians()), &m);
     m
 }
+
+/// The largest a [`Filters`] factor counts for in [`filter_matrix`]: a contrast
+/// or brightness of 256 already takes the nearest 8-bit step off mid-grey to an
+/// end, and the products of three such stay well inside `f32`.
+pub const MAX_FILTER_FACTOR: f64 = 1e6;
 
 /// Apply a colour matrix in place.
 ///
@@ -115,9 +126,11 @@ pub fn matrix_colour(
 /// **Capped at `crate::budget::MAX_KERNEL_RADIUS`, and both backends' blurs
 /// go through here**, so one guard bounds [`kernel`]'s allocation and `coarsen`'s
 /// walk on both (a `stdDeviation="1e30"` import would otherwise panic or hang).
-/// `NaN` and the infinities come out as `0` and the cap respectively.
+/// `NaN` and the infinities come out as `0` and the cap respectively, and so
+/// does a deviation so small that the gaussian's `2σ²` underflows: it moves no
+/// pixel, and would divide by zero.
 pub fn kernel_radius(sigma: f32) -> usize {
-    if sigma.is_nan() || sigma <= 0.0 {
+    if sigma.is_nan() || sigma <= 0.0 || !(2.0 * sigma * sigma).is_normal() {
         return 0;
     }
     let r = (f64::from(sigma) * mastik_core::effect::BLUR_CUTOFF).ceil();
@@ -131,6 +144,10 @@ pub fn kernel_radius(sigma: f32) -> usize {
 /// the formula.
 pub fn kernel(sigma: f32) -> Vec<f32> {
     let r = kernel_radius(sigma);
+    // No blur: the formula would divide zero by zero.
+    if r == 0 {
+        return vec![1.0];
+    }
     let mut k = Vec::with_capacity(2 * r + 1);
     let denom = 2.0 * sigma * sigma;
     for i in 0..=2 * r {

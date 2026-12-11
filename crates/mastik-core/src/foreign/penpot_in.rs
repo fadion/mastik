@@ -26,7 +26,7 @@ use crate::export::{ExportFormat, ExportScale, ExportSpec};
 pub use crate::foreign::Read;
 use crate::foreign::{
     Archive, EXPORT_FORMATS, EXPORT_NAMES, MAIN_MISSING, MAIN_UNMATCHED, Names, PICTURES_UNREAD,
-    Part, Row, Session, UNKNOWN_LAYERS, arr, b_of, either_str, num, solid, str_of,
+    Part, Row, Session, UNKNOWN_LAYERS, arr, b_of, either_str, num, str_of,
 };
 use crate::id::{IdSource, NodeId};
 use crate::image::ImageSink;
@@ -557,10 +557,13 @@ impl Builder<'_> {
         }
         self.style(id, &shape, kind, size);
         self.exports(id, &shape);
-        if let Some(c) = ink {
+        if let Some(brush) = ink {
             self.session.push(Operation::SetFills {
                 id,
-                fills: keyed_by_position([solid(c)]),
+                fills: keyed_by_position([Fill {
+                    brush,
+                    visible: true,
+                }]),
             });
             // Bound to its typography while the first run is still drawn as it.
             let content = shape.get("content").unwrap_or(&Value::Null);
@@ -889,10 +892,21 @@ impl Builder<'_> {
         })
     }
 
-    /// A text shape's node and the ink its first run draws in: its paragraphs
-    /// joined by line breaks, the first run as the default and later runs as spans.
-    fn text_kind(&mut self, shape: &Value) -> (NodeKind, Color) {
+    /// A text shape's node and the paint its first run draws in, read as a
+    /// shape's fill is (a colour, a library colour, a gradient or a picture): its
+    /// paragraphs joined by line breaks, the first run as the default and later
+    /// runs as spans. A later run's own colour is a span; a later run's gradient
+    /// or picture has no span to go in, and is counted.
+    fn text_kind(&mut self, shape: &Value) -> (NodeKind, BrushSource) {
         let content = shape.get("content").cloned().unwrap_or(Value::Null);
+        let size = box_size(shape);
+        let ink = paragraphs(&content)
+            .first()
+            .and_then(|p| kids(p).first())
+            .and_then(|leaf| arr(leaf, "fills").first().cloned())
+            .and_then(|f| self.brush(&f, "fill", size))
+            .unwrap_or_else(|| crate::Brush::Solid(Color::BLACK).into());
+        let mut unpainted = 0;
         let mut text = String::new();
         let mut runs: Vec<(std::ops::Range<usize>, TextStyle, Option<Color>)> = Vec::new();
         let mut align = TextAlign::Start;
@@ -921,7 +935,16 @@ impl Builder<'_> {
                     .families
                     .entry(style.font_family.clone())
                     .or_default() += 1;
-                let colour = arr(leaf, "fills").first().and_then(|f| {
+                let fill = arr(leaf, "fills").first();
+                let painted = fill.is_some_and(|f| {
+                    ["fillColorGradient", "fillImage"]
+                        .iter()
+                        .any(|k| f.get(*k).is_some_and(Value::is_object))
+                });
+                if painted && !runs.is_empty() {
+                    unpainted += 1;
+                }
+                let colour = fill.filter(|_| !painted).and_then(|f| {
                     f.get("fillColor")
                         .and_then(Value::as_str)
                         .map(|c| hex(c, opacity(f, "fillOpacity")))
@@ -929,8 +952,19 @@ impl Builder<'_> {
                 runs.push((start..text.len(), style, colour));
             }
         }
+        if unpainted > 0 {
+            self.session.count(
+                Row {
+                    what: "Gradient and picture fills on later text runs",
+                    unit: "runs",
+                    how: "Drawn in the text's first fill",
+                    part: Part::Layers,
+                },
+                unpainted,
+            );
+        }
         let default = runs.first().map(|r| r.1.clone()).unwrap_or_default();
-        let ink = runs.first().and_then(|r| r.2).unwrap_or(Color::BLACK);
+        let first = runs.first().and_then(|r| r.2);
         let mut spans = CharSpans::default();
         for (range, style, colour) in &runs {
             for attr in [
@@ -946,10 +980,9 @@ impl Builder<'_> {
             ] {
                 spans.set(range.clone(), attr, &default);
             }
-            let c = colour.filter(|c| *c != ink);
+            let c = colour.filter(|c| Some(*c) != first);
             spans.set(range.clone(), CharAttr::Color(c), &default);
         }
-        let size = box_size(shape);
         let kind = NodeKind::Text {
             content: text,
             style: Box::new(default),

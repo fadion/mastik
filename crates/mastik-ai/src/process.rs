@@ -627,6 +627,48 @@ mod tests {
         let _ = child.wait();
     }
 
+    /// What the child starts belongs to the session too (the MCP proxy a
+    /// harness runs connects as its grandchild), and stops belonging once the
+    /// session ends.
+    /// flip: `owns` asking only for the child itself (the parent walk off
+    /// Windows, the job on it) → fails at "the grandchild".
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_childs_child_belongs_to_its_session() {
+        use std::io::BufRead;
+        let tracker = Tracker::new();
+        let mut cmd = match cfg!(windows) {
+            true => {
+                let mut c = Command::new("powershell");
+                c.args([
+                    "-NoProfile",
+                    "-Command",
+                    "$p = Start-Process ping -ArgumentList '-n','30','127.0.0.1' \
+                     -PassThru -WindowStyle Hidden; $p.Id; Wait-Process -Id $p.Id",
+                ]);
+                c
+            }
+            false => {
+                let mut c = Command::new("sh");
+                c.args(["-c", "sleep 30 & echo $!; wait"]);
+                c
+            }
+        };
+        cmd.stdout(std::process::Stdio::piped());
+        let mut child = tracker.spawn(&mut cmd).expect("spawn");
+        let mut line = String::new();
+        let out = child.stdout.take().expect("piped");
+        std::io::BufReader::new(out).read_line(&mut line).unwrap();
+        let grandchild: u32 = line.trim().parse().expect("its pid");
+        let owned = tracker.owns(grandchild);
+        tracker.end();
+        let after = tracker.owns(grandchild);
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(owned, "the grandchild");
+        assert!(!after, "not once the session ended");
+    }
+
     /// A child's `PWD` names its own working folder, never one it inherited.
     /// flip: `Tracker::spawn` without the `PWD` match → fails at `PWD is the folder`.
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]

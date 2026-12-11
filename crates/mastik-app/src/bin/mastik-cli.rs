@@ -11,13 +11,15 @@
 //! launching the window. It is an ordinary PE file: the extension is the whole
 //! mechanism, the trick `devenv.com` has used for years.
 //!
-//! **No logic of its own**, so nothing here can disagree with `mastik`'s argument
-//! parsing. Built on every platform so that it never breaks unnoticed; on Linux
+//! **One decision of its own**: whether the command line opens the window
+//! ([`opens_the_window`], over the parser's own `names_a_document`). The window
+//! is started and left: the prompt comes back, and closing the terminal does not
+//! end it. Built on every platform so that it never breaks unnoticed; on Linux
 //! and macOS `mastik` has a console already and this is not shipped.
 //!
-//! **It supervises the child as a console program's own process would be**
-//! (§15 D971): the child's exit code passes through whole ([`exit_code`]), and
-//! the child is ended with this process ([`tie_to_this_process`]).
+//! **Any other command it supervises as a console program's own process would
+//! be**: the child's exit code passes through whole ([`exit_code`]), and the
+//! child is ended with this process ([`tie_to_this_process`]).
 #![deny(rustdoc::broken_intra_doc_links, rustdoc::invalid_html_tags)]
 
 use std::process::Command;
@@ -25,6 +27,9 @@ use std::process::Command;
 #[cfg(windows)]
 #[path = "../platform/kill_on_exit.rs"]
 mod kill_on_exit;
+
+#[path = "../cli/document_arg.rs"]
+mod document_arg;
 
 fn main() {
     let app = match std::env::current_exe() {
@@ -35,23 +40,49 @@ fn main() {
         }),
         Err(e) => {
             eprintln!("mastik: cannot find the mastik binary beside this one: {e}");
-            std::process::exit(1);
+            std::process::exit(LAUNCH_FAILED);
         }
     };
-    let mut child = match Command::new(&app).args(std::env::args_os().skip(1)).spawn() {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let mut child = match Command::new(&app).args(&args).spawn() {
         Ok(child) => child,
         Err(e) => {
             eprintln!("mastik: cannot run {}: {e}", app.display());
-            std::process::exit(1);
+            std::process::exit(LAUNCH_FAILED);
         }
     };
+    // The window is not this prompt's to hold, nor to end: closing the terminal
+    // would kill it with no chance to save, and the updater it starts on quit.
+    let texts: Vec<String> = args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    if opens_the_window(&texts) {
+        std::process::exit(0);
+    }
     tie_to_this_process(&child);
     match child.wait() {
         Ok(status) => std::process::exit(exit_code(status.code())),
         Err(e) => {
             eprintln!("mastik: lost {}: {e}", app.display());
-            std::process::exit(1);
+            std::process::exit(LAUNCH_FAILED);
         }
+    }
+}
+
+/// The code for a command that could not run at all: 2, as the CLI's own
+/// refusals use, since `diff`, `merge` and `check` read 1 as an answer (the
+/// documents differ, a conflict, a document failed).
+const LAUNCH_FAILED: i32 = 2;
+
+/// Whether `mastik` reads `args` as opening the window: nothing, `gui` with at
+/// most a document, or a document alone; a help flag anywhere prints instead.
+fn opens_the_window(args: &[String]) -> bool {
+    match args {
+        [] => true,
+        [gui] => gui == "gui" || document_arg::names_a_document(gui),
+        [gui, file] => gui == "gui" && document_arg::names_a_document(file),
+        _ => false,
     }
 }
 
@@ -119,5 +150,22 @@ mod tests {
         assert_eq!(exit_code(Some(access_violation)), access_violation);
         assert_ne!(exit_code(Some(access_violation)), 0);
         assert_eq!(exit_code(None), 1, "a signal is a failure");
+    }
+
+    /// The window's command lines are left to run; every other is supervised.
+    /// flip: `opens_the_window` answering false → fails at the bare launch.
+    #[test]
+    fn only_the_windows_command_lines_are_let_go() {
+        let of = |args: &[&str]| {
+            opens_the_window(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
+        };
+        assert!(of(&[]), "a bare launch");
+        assert!(of(&["gui"]));
+        assert!(of(&["design.mastik"]));
+        assert!(of(&["gui", "design.mastik"]));
+        assert!(!of(&["export", "design.mastik", "--png"]));
+        assert!(!of(&["design.mastik", "--help"]), "help prints");
+        assert!(!of(&["gui", "--help"]));
+        assert!(!of(&["serve"]));
     }
 }

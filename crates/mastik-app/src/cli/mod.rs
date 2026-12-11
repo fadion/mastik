@@ -6,6 +6,7 @@
 mod args;
 pub(crate) mod check;
 pub(crate) mod doc;
+pub(crate) mod document_arg;
 pub(crate) mod export;
 pub(crate) mod inspect;
 pub(crate) mod kit;

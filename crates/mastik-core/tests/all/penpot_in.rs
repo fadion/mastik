@@ -253,6 +253,34 @@ fn text_leaves_become_a_default_and_spans() {
     assert_eq!(r.families.get("Work Sans"), Some(&3));
 }
 
+/// A text whose first run is filled with a gradient comes in filled with it,
+/// not black; a later run's gradient, which has no span to go in, is counted.
+/// flip: `text_kind` reading only `fillColor` for the ink → fails at "a gradient".
+#[test]
+fn a_texts_gradient_fill_comes_in() {
+    let mut t = shape("T", "text", ROOT, (0.0, 0.0, 200.0, 40.0));
+    let gradient = json!({ "fillColorGradient": {
+        "type": "linear", "startX": 0.0, "startY": 0.0, "endX": 1.0, "endY": 0.0, "width": 1.0,
+        "stops": [{ "offset": 0, "color": "#ff0000" }, { "offset": 1, "color": "#0000ff" }],
+    }});
+    let leaf = |text: &str| json!({ "text": text, "fontFamily": "Work Sans", "fontSize": "16", "fills": [gradient] });
+    t["content"] = json!({ "type": "root", "children": [{ "type": "paragraph-set", "children": [
+        { "type": "paragraph", "children": [leaf("Hello "), leaf("world")] },
+    ]}]});
+    let r = import(export(&["T"], vec![t], &[]));
+    let fill = solid(&r.doc, one(&r.doc, "T"));
+    assert!(
+        matches!(fill, BrushSource::Literal(mastik_core::Brush::Gradient(_))),
+        "a gradient: {fill:?}"
+    );
+    let rows: Vec<&str> = r.report.iter().map(|u| u.what).collect();
+    assert_eq!(
+        rows,
+        ["Gradient and picture fills on later text runs"],
+        "counted"
+    );
+}
+
 /// A library colour is a colour variable a fill naming it is bound to.
 #[test]
 fn a_library_colour_is_a_variable_its_fills_are_bound_to() {
@@ -667,8 +695,9 @@ fn an_old_or_foreign_archive_is_refused() {
 }
 
 /// A shape's interactions come in as reactions — a click navigating by a push
-/// with its duration, direction and easing, an overlay after a delay — one with
-/// no counterpart counted; the page's flow comes in as one.
+/// with its duration, direction and easing, an overlay after a delay with its
+/// position, shade and outside click — one with no counterpart counted; the
+/// page's flow comes in as one.
 ///
 /// flip: `penpot_transition` reading the animation's type in kebab-case alone →
 /// fails at "the push".
@@ -681,7 +710,8 @@ fn interactions_come_in_as_reactions_and_flows_as_flows() {
           "animation": { "animationType": "push", "duration": 250, "easing": "ease-in",
                          "direction": "right" } },
         { "eventType": "after-delay", "delay": 600, "actionType": "open-overlay",
-          "destination": "sheet" },
+          "destination": "sheet", "overlayPosType": "top-left", "closeClickOutside": false,
+          "backgroundOverlay": true },
         { "eventType": "mouse-leave", "actionType": "prev-screen" },
         { "eventType": "mouse-up", "actionType": "prev-screen" },
     ]);
@@ -723,10 +753,19 @@ fn interactions_come_in_as_reactions_and_flows_as_flows() {
         other => panic!("{other:?}"),
     }
     assert_eq!(reactions[1].value.trigger, Trigger::After { ms: 600 });
-    assert!(matches!(
-        reactions[1].value.actions[0].value,
-        Action::OpenOverlay { overlay, .. } if overlay == one(doc, "sheet")
-    ));
+    let Action::OpenOverlay {
+        overlay, settings, ..
+    } = &reactions[1].value.actions[0].value
+    else {
+        panic!("an overlay");
+    };
+    assert_eq!(*overlay, one(doc, "sheet"));
+    assert_eq!(
+        (settings.position, settings.close_outside),
+        (mastik_core::prototype::OverlayPosition::TopLeft, false),
+        "the overlay's own settings"
+    );
+    assert!(settings.backdrop.is_some(), "its shade");
     let page = doc.page_of(one(doc, "home")).unwrap();
     let flows = &doc.page(page).unwrap().flows;
     assert_eq!(flows.len(), 1);

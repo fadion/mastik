@@ -20,9 +20,9 @@ use std::mem::Discriminant;
 
 /// The shape of a commit: which operation, on which node, in which order.
 ///
-/// Two commits may merge only if their shapes are **equal**: the second edit then
-/// overwrote exactly the fields the first did, so the first inverse still
-/// restores both. A shape is `None` for a transaction containing an operation
+/// Two commits may merge only if the second's shape is **within** the first's:
+/// the second edit then overwrote only fields the first did, so the first inverse
+/// still restores both. A shape is `None` for a transaction containing an operation
 /// that is not a plain overwrite (`Operation::shape_key`); a create or reparent
 /// is never folded away.
 ///
@@ -264,9 +264,11 @@ impl History {
     ///
     /// The merge keeps the older inverse and drops the new one: `A` then `B`
     /// overwriting the same fields leaves `B`'s state, and `A`'s inverse already
-    /// restores what was there before either. That needs the *same* fields of the
-    /// *same* nodes, which [`Shape`] checks; anything else becomes a fresh step.
-    /// The caller decides when a run continues.
+    /// restores what was there before either. That needs every field `B` writes
+    /// to be one `A` wrote, on the same node, which [`Shape`] checks; anything
+    /// else becomes a fresh step. `B` may write fewer: a run's first edit often
+    /// carries what it owed once (a flex hold, a binding detached), which the
+    /// later ones need not repeat. The caller decides when a run continues.
     pub fn commit_into_run(
         &mut self,
         doc: &mut Document,
@@ -284,7 +286,16 @@ impl History {
         note: StepNote,
     ) -> Result<DirtySet, OpError> {
         let shape = shape(&tx);
-        if shape.is_none() || shape != self.run || !self.can_undo() {
+        let within = match (&shape, &self.run) {
+            (Some(s), Some(run)) if s == run => true,
+            (Some(s), Some(run)) => {
+                let wrote: std::collections::HashSet<_> = run.iter().collect();
+                s.iter().all(|k| wrote.contains(k))
+            }
+            _ => false,
+        };
+        // The run keeps its first shape, the larger: a later edit is held to it.
+        if !within || !self.can_undo() {
             return self.commit_noted(doc, tx, note);
         }
         // This edit's inverse is discarded: it would restore where the previous
@@ -978,6 +989,40 @@ mod tests {
         history.undo(&mut doc).unwrap();
         history.undo(&mut doc).unwrap();
         assert_eq!(doc.get(root).unwrap().children().len(), 1, "both undone");
+    }
+
+    /// A run whose first edit wrote more than the later ones (what it owed once)
+    /// is still one step, and its undo restores all of it; a later edit writing
+    /// more than the first is a step of its own.
+    /// flip: `commit_into_run_noted` merging equal shapes only → fails at "one
+    /// step".
+    #[test]
+    fn a_later_edit_writing_less_than_the_first_merges() {
+        let (mut doc, mut history, rect) = doc_with_rect();
+        let depth = history.undo_depth();
+        let fade = |o: f32| Operation::SetOpacity {
+            id: rect,
+            opacity: o,
+        };
+        let mut first = move_to(rect, 1.0);
+        first.0.push(fade(0.5));
+        history.commit_into_run(&mut doc, first).unwrap();
+        for x in [2.0, 3.0] {
+            history.commit_into_run(&mut doc, move_to(rect, x)).unwrap();
+        }
+        assert_eq!(history.undo_depth(), depth + 1, "one step");
+        let mut more = move_to(rect, 4.0);
+        more.0.push(fade(0.2));
+        more.0.push(Operation::SetVisible {
+            id: rect,
+            visible: false,
+        });
+        history.commit_into_run(&mut doc, more).unwrap();
+        assert_eq!(history.undo_depth(), depth + 2, "more is a step of its own");
+        history.undo(&mut doc).unwrap();
+        history.undo(&mut doc).unwrap();
+        assert_eq!(x_of(&doc, rect), 0.0);
+        assert_eq!(doc.get(rect).unwrap().opacity(), 1.0, "all of it restored");
     }
 
     /// A different field or node is a different edit and does not merge.

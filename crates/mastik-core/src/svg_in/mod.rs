@@ -2069,6 +2069,34 @@ mod tests {
         assert_eq!(out.skipped, vec!["filter"]);
     }
 
+    /// A glow (a blur merged under the unblurred source) and the neon form (two
+    /// blurs and the source) are skipped and reported, not read as a blurred
+    /// layer.
+    /// flip: the `feMerge` arm of `effects_of` accepting any merge → fails at the
+    /// glow's emptiness assertion.
+    #[test]
+    fn a_glow_is_skipped_rather_than_read_as_a_blur() {
+        for def in [
+            r#"<filter id="f"><feGaussianBlur stdDeviation="2.5" result="b"/>
+                 <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+               </filter>"#,
+            r#"<filter id="f"><feGaussianBlur stdDeviation="2" result="a"/>
+                 <feGaussianBlur stdDeviation="6" result="b"/>
+                 <feMerge><feMergeNode in="b"/><feMergeNode in="a"/>
+                   <feMergeNode in="SourceGraphic"/></feMerge>
+               </filter>"#,
+        ] {
+            let (doc, out) = imported(&format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg">
+                     <defs>{def}</defs>
+                     <rect width="50" height="20" filter="url(#f)"/>
+                   </svg>"##
+            ));
+            assert!(stack_of(&doc, &out).is_empty(), "{def}");
+            assert_eq!(out.skipped, vec!["filter"], "{def}");
+        }
+    }
+
     /// An unequal `stdDeviation` pair is averaged and reported; an equal pair is silent.
     #[test]
     fn an_uneven_gaussian_blur_is_averaged_and_reported() {

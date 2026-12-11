@@ -88,10 +88,13 @@ fn is_false(b: &bool) -> bool {
 /// search misses: a drive prefix, a UNC root, and `.`/`..` in any position. A
 /// backslash is refused outright on every platform, because elsewhere `components`
 /// treats `\` as an ordinary character, and the same record read on Windows would
-/// be a nested path or a drive.
+/// be a nested path or a drive. A leading `.` is refused too: the library's own
+/// folders (`.trash`, `.versions`, `.recovery`) are dot-named, and the scan skips
+/// them, so a project there would file its documents into the trash.
 pub fn is_folder_stem(s: &str) -> bool {
     let mut parts = Path::new(s).components();
     !s.contains('\\')
+        && !s.starts_with('.')
         && matches!(parts.next(), Some(std::path::Component::Normal(_)))
         && parts.next().is_none()
 }
@@ -472,8 +475,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A `folder` that is not a single path component is dropped on the way in,
-    /// so nothing downstream can join it.
+    /// A `folder` that is not a single path component, or names one of the
+    /// library's own dot-folders, is dropped on the way in, so nothing
+    /// downstream can join it.
     ///
     /// `dir` is the assertion rather than the field, because the escape is the
     /// loss: `store::file_document` writes into `project.dir(root)` and
@@ -482,7 +486,8 @@ mod tests {
     /// `Path::components`.
     ///
     /// flip: removing `.map(Project::sanitized)` from `Projects::read` → fails at
-    /// the first `dir` assertion.
+    /// the first `dir` assertion; `is_folder_stem` without the dot check → fails
+    /// at `.trash`.
     #[test]
     fn a_project_folder_that_escapes_the_root_is_refused() {
         let root = temp_root("escape");
@@ -498,6 +503,8 @@ mod tests {
             r"\\server\share",
             "/etc",
             "",
+            ".trash",
+            ".versions",
         ] {
             let mut projects = sample();
             projects.projects[0].folder = Some(bad.into());

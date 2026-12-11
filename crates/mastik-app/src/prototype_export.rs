@@ -101,6 +101,8 @@ struct Heavy {
     drawn_w: u32,
     /// 2× as drawn, the size *Downscale to 2×* makes it.
     target: (u32, u32),
+    /// A moving picture, which the file carries as it is: no downscale is offered.
+    moving: bool,
 }
 
 /// The card's state while it is open.
@@ -558,13 +560,15 @@ impl MastikApp {
                 h.size.1,
                 h.drawn_w
             );
-            if ui::note_line(
-                ui,
-                icon::WARNING,
-                color::warn(),
-                &text,
-                Some("Downscale to 2×"),
-            ) {
+            // A moving picture ships as it is, so the line says why instead.
+            let (text, act) = if h.moving {
+                (format!("{text}. {}", crate::pictures::MOVING), None)
+            } else {
+                (text, Some("Downscale to 2×"))
+            };
+            if ui::note_line(ui, icon::WARNING, color::warn(), &text, act)
+                && !card.downscale.iter().any(|(id, _)| *id == h.id)
+            {
                 card.downscale.push((h.id.clone(), h.target));
             }
         }
@@ -611,6 +615,7 @@ impl MastikApp {
                 size: (entry.width, entry.height),
                 drawn_w: at(entry.width, 1.0),
                 target: (at(entry.width, 2.0), at(entry.height, 2.0)),
+                moving: crate::pictures::moves(entry),
             });
         }
         out
@@ -974,6 +979,81 @@ mod tests {
             app.modals.proto_export.as_ref().map(|c| c.output),
             Some(Output::Video),
             "a video opens"
+        );
+    }
+
+    /// A moving picture drawn far below its size is listed as heavy but offered
+    /// no downscale, which the file would not carry out; a still one is.
+    /// flip: `heavy_pictures` not asking `pictures::moves` → fails at "a GIF".
+    #[test]
+    fn a_moving_picture_is_offered_no_downscale() {
+        use mastik_core::{ImageEntry, ImageFormat, ImageSource, Operation, Transaction};
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let mut gif = Vec::new();
+        {
+            let mut enc = image::codecs::gif::GifEncoder::new(&mut gif);
+            for px in [[255, 0, 0, 255], [0, 255, 0, 255]] {
+                let f = image::RgbaImage::from_pixel(2, 2, image::Rgba(px));
+                let delay = image::Delay::from_numer_denom_ms(100, 1);
+                enc.encode_frame(image::Frame::from_parts(f, 0, 0, delay))
+                    .unwrap();
+            }
+        }
+        let png = crate::app::rgba_to_png(&[0, 255, 0, 255], (1, 1)).unwrap();
+        let parent = app.session.doc.first_page();
+        let mut ops = Vec::new();
+        for (name, bytes, format) in [
+            ("moving", gif, ImageFormat::Gif),
+            ("still", png, ImageFormat::Png),
+        ] {
+            let id = ImageId(name.into());
+            ops.push(Operation::AddImage {
+                id: id.clone(),
+                entry: ImageEntry {
+                    source: ImageSource::Embedded(bytes.into()),
+                    format,
+                    width: 4000,
+                    height: 4000,
+                },
+            });
+            let layer = app.session.ids.mint();
+            ops.push(Operation::CreateNode {
+                id: layer,
+                parent,
+                index: 0,
+                kind: mastik_core::NodeKind::Rect {
+                    size: mastik_core::kurbo::Size::new(10.0, 10.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some(name.into()),
+            });
+            ops.push(Operation::SetFills {
+                id: layer,
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
+                    brush: mastik_core::image::image_brush(id).into(),
+                    visible: true,
+                }]),
+            });
+        }
+        assert!(app.session.commit(Transaction(ops)));
+        let carried = [
+            (ImageId("moving".into()), 1000),
+            (ImageId("still".into()), 1000),
+        ];
+        let heavy = app.heavy_pictures(&carried);
+        let moving: Vec<(&str, bool)> = heavy.iter().map(|h| (&*h.id.0, h.moving)).collect();
+        assert_eq!(
+            moving.len(),
+            2,
+            "both drawn far below their size: {moving:?}"
+        );
+        assert!(moving.contains(&("moving", true)), "a GIF: {moving:?}");
+        assert!(
+            moving.contains(&("still", false)),
+            "a still picture: {moving:?}"
         );
     }
 }

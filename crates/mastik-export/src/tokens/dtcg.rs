@@ -68,12 +68,21 @@ enum Read {
 /// `$value`s of its collection — each other collection's, and every one's when
 /// `mode` is `None` or not one of the document's, its default.
 pub fn tokens(doc: &Document, mode: Option<ModeId>) -> Tokens {
+    tokens_in(doc, mode.as_slice())
+}
+
+/// [`tokens`] with a mode per collection: each collection's `$value`s are those
+/// of the one of `modes` it holds, else its default's. Collections often share a
+/// mode's name (*Light*, *Dark*), and one name asks for it in all of them.
+pub fn tokens_in(doc: &Document, modes: &[ModeId]) -> Tokens {
     let t = doc.variables();
     let value_modes = t
         .collections()
         .iter()
         .filter_map(|c| {
-            let m = mode.filter(|m| c.has(*m)).or_else(|| c.default_mode())?;
+            let m = (modes.iter().copied())
+                .find(|m| c.has(*m))
+                .or_else(|| c.default_mode())?;
             Some((c.id, m))
         })
         .collect();

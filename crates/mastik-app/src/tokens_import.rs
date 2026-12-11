@@ -62,6 +62,8 @@ pub(crate) struct TokensImport {
     from_link: bool,
     /// Why Apply is off, asked again whenever a box changes.
     why_not: Option<String>,
+    /// The document's revision the review was taken at.
+    revision: u64,
 }
 
 /// When the linked file was last looked at, and what its look found.
@@ -278,23 +280,16 @@ impl MastikApp {
             .and_then(|l| l.into)
             .filter(|c| from_link && self.session.doc.variables().collection(*c).is_some())
             .unwrap_or_else(|| self.shown_collection());
-        let mut review =
-            match dtcg_in::review(&self.session.doc, &file, into, &mut self.session.ids) {
-                Ok(r) => r,
-                Err(r) => {
-                    self.session.info(format!("“{name}” cannot be read: {r}"));
-                    return;
-                }
-            };
+        let review = match self.tokens_review(&file, into, from_link) {
+            Ok(r) => r,
+            Err(r) => {
+                self.session.info(format!("“{name}” cannot be read: {r}"));
+                return;
+            }
+        };
         let same = held
             .as_ref()
             .is_some_and(|l| Path::new(&l.path) == path.as_path());
-        if from_link
-            && let Some(l) = &held
-            && let Ok(old) = dtcg_in::parse(&l.applied.to_string())
-        {
-            review.since(&file, &old);
-        }
         self.palette = None;
         self.context_menu = None;
         self.open_menu = crate::app::TopMenu::None;
@@ -311,9 +306,69 @@ impl MastikApp {
             linkable,
             from_link,
             why_not: None,
+            revision: self.session.revision(),
         };
         t.why_not = self.tokens_why_not(&t);
         self.modals.tokens_import = Some(t);
+    }
+
+    /// The review of `file` landing in `into` against the document as it is now;
+    /// a linked review shows only what changed since the link was applied.
+    fn tokens_review(
+        &mut self,
+        file: &dtcg_in::File,
+        into: mastik_core::variable::CollectionId,
+        from_link: bool,
+    ) -> Result<Review, String> {
+        let mut review = dtcg_in::review(&self.session.doc, file, into, &mut self.session.ids)
+            .map_err(|r| r.to_string())?;
+        if from_link
+            && let Some(l) = self.session.doc.tokens_link()
+            && let Ok(old) = dtcg_in::parse(&l.applied.to_string())
+        {
+            review.since(file, &old);
+        }
+        Ok(review)
+    }
+
+    /// Take the review again when the document moved under it (an agent's edit,
+    /// an undo), so Apply writes over the variables as they are now and not as
+    /// they were when it opened; a row keeps its tick by what it is. `false`
+    /// when the file no longer lands, which closes the review, saying why.
+    fn refresh_tokens_review(&mut self, t: &mut TokensImport) -> bool {
+        let revision = self.session.revision();
+        if t.revision == revision {
+            return true;
+        }
+        t.revision = revision;
+        let (name, _) = where_label(&t.path);
+        let fresh = dtcg_in::parse(&t.text)
+            .map_err(|r| r.to_string())
+            .and_then(|file| self.tokens_review(&file, t.into, t.from_link));
+        let review = match fresh {
+            Ok(r) => r,
+            Err(r) => {
+                self.session.info(format!("“{name}” cannot be read: {r}"));
+                return false;
+            }
+        };
+        let key = |r: &Row| (r.change, r.group.clone(), r.name.clone());
+        let old: Vec<_> = (t.review.rows.iter().map(key))
+            .zip(t.ticked.iter().copied())
+            .collect();
+        t.ticked = review
+            .rows
+            .iter()
+            .map(|r| {
+                let k = key(r);
+                old.iter()
+                    .find(|(o, _)| *o == k)
+                    .map_or(r.ticked, |(_, on)| *on)
+            })
+            .collect();
+        t.review = review;
+        t.why_not = self.tokens_why_not(t);
+        true
     }
 
     /// Whether a compare holds the document read-only, saying so: the guard for
@@ -460,7 +515,7 @@ impl MastikApp {
         let Some(mut t) = self.modals.tokens_import.take() else {
             return;
         };
-        if ui::modal_escaped(ctx) {
+        if ui::modal_escaped(ctx) || !self.refresh_tokens_review(&mut t) {
             return;
         }
         let enter = ui::card_enter(ctx);
@@ -1108,6 +1163,47 @@ mod tests {
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
+    /// An edit made while the review is open (an agent's) survives Apply: the
+    /// review is taken again against the document as it now is.
+    /// flip: `tokens_import_ui` not calling `refresh_tokens_review` → fails at
+    /// "the agent's description".
+    #[test]
+    fn an_edit_made_while_the_review_is_open_survives_apply() {
+        let (ctx, mut app) = app();
+        let path = temp_file("stale", FILE);
+        app.open_tokens_import(path.clone(), false);
+        apply(&mut app);
+        std::fs::write(&path, FILE.replace("#6d8cd9", "#ff0000")).unwrap();
+        app.open_tokens_import(path.clone(), false);
+        let mut var = app
+            .session
+            .doc
+            .variables()
+            .by_name("brand/500")
+            .unwrap()
+            .clone();
+        var.description = "set by an agent".into();
+        let before = var.cells.clone();
+        assert!(
+            app.session
+                .commit(Transaction(vec![mastik_core::Operation::SetVariable {
+                    var
+                }]))
+        );
+        let canvas = egui::Rect::from_min_size(egui::pos2(0.0, 40.0), egui::vec2(1200.0, 760.0));
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            app.tokens_import_ui(ui.ctx(), canvas)
+        });
+        apply(&mut app);
+        let var = app.session.doc.variables().by_name("brand/500").unwrap();
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        assert_eq!(
+            var.description, "set by an agent",
+            "the agent's description"
+        );
+        assert_ne!(var.cells, before, "the file's colour lands too");
+    }
+
     /// A linked file edited elsewhere is counted on the next look, and its pill's
     /// review opens on it. That the review keeps only what the file changed is
     /// `dtcg_in`'s `since`, pinned in that crate's tests.
@@ -1468,6 +1564,26 @@ mod tests {
             .as_ref()
             .expect("the review opened");
         assert!(!t.linkable && !t.link);
+    }
+
+    /// A UTF-16 tokens file dropped from a browser opens as it does from disk.
+    /// flip: the bytes arm of `take_dropped_images` decoding as UTF-8 → fails at
+    /// "the review opened".
+    #[test]
+    fn a_dropped_utf16_json_opens_the_review() {
+        let (ctx, mut app) = app();
+        let mut bytes = vec![0xFF, 0xFE];
+        bytes.extend(FILE.encode_utf16().flat_map(u16::to_le_bytes));
+        let input = egui::RawInput {
+            dropped_files: vec![crate::import::drop_bytes("tokens.json", bytes)],
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(input, |ui| app.take_dropped_images(ui.ctx()));
+        assert!(
+            app.modals.tokens_import.is_some(),
+            "the review opened: {:?}",
+            app.session.status().text
+        );
     }
 
     /// A file that is not tokens is refused on the status line, and nothing opens.

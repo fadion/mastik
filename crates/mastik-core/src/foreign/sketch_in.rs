@@ -212,9 +212,55 @@ struct Pending {
 /// A shared layer style split into the slots Mastik styles one at a time.
 #[derive(Default)]
 struct LayerStyle {
-    fills: Option<(StyleId, Vec<Fill>)>,
-    strokes: Option<(StyleId, Vec<Stroke>)>,
+    fills: Option<BoxedStyle<Fill>>,
+    strokes: Option<BoxedStyle<Stroke>>,
     effects: Option<(StyleId, Vec<Effect>)>,
+}
+
+/// A fill or border style, whose gradients Sketch keeps relative to each user's
+/// box: read in the unit box, and written at [`STYLE_BOX`] until its first user
+/// rewrites it at that user's size, since a Mastik style's gradient is in pixels.
+struct BoxedStyle<T> {
+    id: StyleId,
+    unit: Vec<T>,
+    /// The index of the `AddStyle` among the session's ops.
+    op: usize,
+    sized: bool,
+}
+
+/// The box a shared style no layer uses keeps its gradients in.
+const STYLE_BOX: Size = Size::new(100.0, 100.0);
+
+/// `b`, read in the unit box, as [`gradient`] reads it in a box `size` across.
+fn brush_at(b: &BrushSource, size: Size) -> BrushSource {
+    let BrushSource::Literal(crate::Brush::Gradient(g)) = b else {
+        return b.clone();
+    };
+    let box_ = Affine::scale_non_uniform(size.width.max(1e-9), size.height.max(1e-9));
+    let mut g = g.clone();
+    match &mut g.gradient.kind {
+        peniko::GradientKind::Linear(p) => {
+            (p.start, p.end) = (box_ * p.start, box_ * p.end);
+        }
+        _ => g.transform = box_ * g.transform,
+    }
+    BrushSource::Literal(crate::Brush::Gradient(g))
+}
+
+fn fills_at(fills: &[Fill], size: Size) -> Vec<Fill> {
+    let at = |f: &Fill| Fill {
+        brush: brush_at(&f.brush, size),
+        ..f.clone()
+    };
+    fills.iter().map(at).collect()
+}
+
+fn strokes_at(strokes: &[Stroke], size: Size) -> Vec<Stroke> {
+    let at = |s: &Stroke| Stroke {
+        brush: brush_at(&s.brush, size),
+        ..s.clone()
+    };
+    strokes.iter().map(at).collect()
 }
 
 struct Builder<'a> {
@@ -312,22 +358,28 @@ impl Builder<'_> {
             let fills = self.fills(value, size);
             if !fills.is_empty() {
                 let id = self.session.ids.mint_style();
-                self.add_style(
+                let op = self.session.ops.len();
+                let stored = keyed_by_position(fills_at(&fills, STYLE_BOX));
+                self.add_style(id, &name, StyleValue::Fills(stored));
+                out.fills = Some(BoxedStyle {
                     id,
-                    &name,
-                    StyleValue::Fills(keyed_by_position(fills.clone())),
-                );
-                out.fills = Some((id, fills));
+                    unit: fills,
+                    op,
+                    sized: false,
+                });
             }
             let strokes = self.strokes(value, size);
             if !strokes.is_empty() {
                 let id = self.session.ids.mint_style();
-                self.add_style(
+                let op = self.session.ops.len();
+                let stored = keyed_by_position(strokes_at(&strokes, STYLE_BOX));
+                self.add_style(id, &name, StyleValue::Strokes(stored));
+                out.strokes = Some(BoxedStyle {
                     id,
-                    &name,
-                    StyleValue::Strokes(keyed_by_position(strokes.clone())),
-                );
-                out.strokes = Some((id, strokes));
+                    unit: strokes,
+                    op,
+                    sized: false,
+                });
             }
             let effects = self.effects(value);
             if !effects.is_empty() {
@@ -895,10 +947,7 @@ impl Builder<'_> {
         let Some(style) = layer.get("style") else {
             return;
         };
-        let shared = self.layer_styles.get(str_of(layer, "sharedStyleID"));
-        let (fill_style, stroke_style) = shared
-            .map(|s| (s.fills.clone(), s.strokes.clone()))
-            .unwrap_or_default();
+        let shared = str_of(layer, "sharedStyleID").to_owned();
         let fills = self.fills(style, size);
         if !fills.is_empty() {
             self.session.push(Operation::SetFills {
@@ -906,11 +955,26 @@ impl Builder<'_> {
                 fills: keyed_by_position(fills.clone()),
             });
         }
-        if let Some((s, value)) = fill_style
-            && value == fills
+        // Bound where the style, in this layer's box, is what it draws; the
+        // style's first user gives its gradients their size.
+        if let Some(s) = self
+            .layer_styles
+            .get_mut(&shared)
+            .and_then(|s| s.fills.as_mut())
+            && fills_at(&s.unit, size) == fills
         {
-            self.session
-                .push(Operation::SetFillStyle { id, style: Some(s) });
+            // Once the styles are committed (an instance's copy) the op is gone,
+            // and the style keeps `STYLE_BOX`.
+            if !s.sized {
+                s.sized = true;
+                if let Some(Operation::AddStyle { style }) = self.session.ops.get_mut(s.op)
+                    && style.id == s.id
+                {
+                    style.value = StyleValue::Fills(keyed_by_position(fills.clone()));
+                }
+            }
+            let style = Some(s.id);
+            self.session.push(Operation::SetFillStyle { id, style });
         }
         let strokes = self.strokes(style, size);
         if !strokes.is_empty() {
@@ -919,11 +983,22 @@ impl Builder<'_> {
                 strokes: keyed_by_position(strokes.clone()),
             });
         }
-        if let Some((s, value)) = stroke_style
-            && value == strokes
+        if let Some(s) = self
+            .layer_styles
+            .get_mut(&shared)
+            .and_then(|s| s.strokes.as_mut())
+            && strokes_at(&s.unit, size) == strokes
         {
-            self.session
-                .push(Operation::SetStrokeStyle { id, style: Some(s) });
+            if !s.sized {
+                s.sized = true;
+                if let Some(Operation::AddStyle { style }) = self.session.ops.get_mut(s.op)
+                    && style.id == s.id
+                {
+                    style.value = StyleValue::Strokes(keyed_by_position(strokes.clone()));
+                }
+            }
+            let style = Some(s.id);
+            self.session.push(Operation::SetStrokeStyle { id, style });
         }
         if num(style, "windingRule") as i64 == 1 && !fills.is_empty() {
             self.session.push(Operation::SetFillRule {

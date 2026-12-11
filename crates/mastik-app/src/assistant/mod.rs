@@ -1107,7 +1107,11 @@ impl MastikApp {
                         false => ToolState::Done,
                     };
                     t.result = result_of(&text, is_error, image);
-                    if t.name == "propose_edit" && !is_error {
+                    // `call` is a door to the level's other tools; its row
+                    // names the one it ran.
+                    let proposes =
+                        t.name == "propose_edit" || (t.name == "call" && t.arg == "propose_edit");
+                    if proposes && !is_error {
                         t.proposal = proposal_in(&text);
                         proposed = t.proposal;
                     }
@@ -1841,6 +1845,59 @@ mod tests {
         assert_eq!(now, None, "revoked");
     }
 
+    /// A chat's grant ends at once, on this frame, when the document in front
+    /// changes, private mode starts or the assistant is turned off.
+    /// flip: `assistant_follow_document` without its `end_session` → fails at
+    /// "another document"; `assistant_pass`'s private arm without it → fails at
+    /// "private mode".
+    #[test]
+    fn a_chat_s_grant_ends_with_its_document_private_mode_and_the_switch() {
+        use crate::mcp::access::{Grants, Level};
+        let ctx = crate::theme::test_context();
+        type Door = (&'static str, fn(&mut MastikApp));
+        let doors: [Door; 3] = [
+            ("another document", |app| {
+                app.assistant.doc = Some((
+                    app.tabs.active,
+                    Some("another".into()),
+                    Some(PathBuf::from("another.mastik")),
+                ));
+            }),
+            ("private mode", |app| app.prefs.private = true),
+            ("turned off", |app| {
+                app.prefs.assistant.agent = String::new()
+            }),
+        ];
+        for (door, change) in doors {
+            let mut app = MastikApp::headless(&ctx);
+            app.prefs.assistant.agent = ai::Harness::Codex.key().into();
+            let grants = Grants::default();
+            let key = client_key(11);
+            grants.grant(&key, Level::Edit, Arc::new(|_| false));
+            app.assistant_follow_document();
+            app.assistant.live = Some(Live {
+                session: ai::Session::idle(ai::Harness::Codex),
+                started: Started {
+                    harness: ai::Harness::Codex,
+                    program: None,
+                    model: String::new(),
+                    effort: String::new(),
+                    instructions: String::new(),
+                    level: Level::Edit,
+                    doc: None,
+                },
+                key: key.clone(),
+                grants: Some(grants.clone()),
+                replay: String::new(),
+                context: None,
+            });
+            change(&mut app);
+            app.assistant_pass(&ctx);
+            let (_, now) = grants.resolve(Some(&key), None).expect("a key");
+            assert_eq!(now, None, "{door}");
+        }
+    }
+
     /// The proxy knows a chat's own key, and only that, as an assistant's.
     #[test]
     fn a_chat_s_key_reads_as_an_assistant_s() {
@@ -2138,6 +2195,35 @@ mod tests {
         assert!(matches!(app.assistant.msgs[n - 1], Msg::Agent { .. }));
         app.assistant.replay_for("claude");
         assert_eq!(app.assistant.msgs.len(), 4, "said once per thread");
+    }
+
+    /// A proposal made through `call` gets its card as a direct one does: the
+    /// row names the tool `call` ran.
+    /// flip: `assistant_event` reading a proposal only off a `propose_edit` row
+    /// → fails at "the card".
+    #[test]
+    fn a_proposal_made_through_call_gets_its_card() {
+        let ctx = crate::theme::test_context();
+        let mut app = app_asking(&ctx);
+        app.assistant_event(ai::Event::ToolCall {
+            id: "t1".into(),
+            name: "call".into(),
+            input: json!({ "tool": "propose_edit", "args": { "title": "Tidy", "calls": [] } }),
+        });
+        app.assistant_event(ai::Event::ToolResult {
+            id: "t1".into(),
+            text: r#"{"proposal": 5, "changes": []}"#.into(),
+            is_error: false,
+            image: false,
+        });
+        let Some(Msg::Agent { parts, .. }) = app.assistant.msgs.get(1) else {
+            panic!("the agent's message");
+        };
+        let proposal = parts.iter().find_map(|p| match p {
+            Part::Tool(t) => Some(t.proposal),
+            _ => None,
+        });
+        assert_eq!(proposal, Some(Some(5)), "the card");
     }
 
     /// A harness that exits signed out leaves a note saying how to sign in,

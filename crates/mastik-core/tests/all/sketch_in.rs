@@ -871,6 +871,47 @@ fn swatches_and_shared_styles_become_variables_and_styles() {
     );
 }
 
+/// A shared style holding a gradient binds the layer drawing it, and its
+/// gradient spans that layer's box, not one pixel.
+/// flip: `paint` comparing the style's unit-box fills with the layer's → fails
+/// at "bound".
+#[test]
+fn a_gradient_shared_style_binds_and_spans_its_users_box() {
+    let gradient = json!({
+        "_class": "fill", "isEnabled": true, "fillType": 1,
+        "gradient": {
+            "gradientType": 0, "from": "{0.5, 0}", "to": "{0.5, 1}",
+            "stops": [
+                { "position": 0, "color": color(1.0, 0.0, 0.0) },
+                { "position": 1, "color": color(0.0, 0.0, 1.0) },
+            ],
+        },
+    });
+    let style = json!({ "fills": [gradient] });
+    let extra = json!({
+        "layerStyles": { "objects": [{ "do_objectID": "LS", "name": "Hero", "value": style }] },
+    });
+    let mut hero = rectangle("A", 0.0, 0.0, style.clone());
+    hero["name"] = json!("Hero");
+    hero["frame"] = frame(0.0, 0.0, 200.0, 100.0);
+    hero["sharedStyleID"] = json!("LS");
+    let r = import(sketch(&[("P", "Page", json!([hero]))], extra, &[]));
+    let doc = &r.doc;
+    let bound = doc.get(one(doc, "Hero")).unwrap().styles().fills;
+    let style = doc.styles().iter().next().expect("the style");
+    assert_eq!(bound, Some(style.id), "bound");
+    let mastik_core::style::StyleValue::Fills(fills) = &style.value else {
+        panic!("a fill style: {:?}", style.value);
+    };
+    let Some(mastik_core::Brush::Gradient(g)) = fills[0].value.brush.literal() else {
+        panic!("a gradient");
+    };
+    let mastik_core::peniko::GradientKind::Linear(p) = g.gradient.kind else {
+        panic!("linear");
+    };
+    assert_eq!((p.start.y, p.end.y), (0.0, 100.0), "the user's box");
+}
+
 /// A picture is read once into the table and drawn as an image fill.
 #[test]
 fn a_bitmap_is_a_rect_showing_its_picture() {

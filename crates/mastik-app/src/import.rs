@@ -1079,8 +1079,12 @@ impl MastikApp {
         match door {
             Door::Drop { at, alone } => {
                 let mut selected = Vec::new();
+                // The pictures' step, which the drop's vector files join.
+                let mut steps = 0;
                 if reported {
+                    let depth = self.session.history.undo_depth();
                     self.drop_images_at(pictures, at, alone);
+                    steps = self.session.history.undo_depth().saturating_sub(depth);
                     selected.extend_from_slice(self.session.selection.ids());
                     // A video's cost to the file is never hidden; a drop that
                     // replaced a picture says so first.
@@ -1092,7 +1096,7 @@ impl MastikApp {
                         });
                     }
                 }
-                self.place_vectors(vector, at, selected, reported);
+                self.place_vectors(vector, at, selected, reported, steps);
             }
             // What was not drawn arms the tool; drawn videos landed above.
             Door::Place { .. } => {
@@ -1107,7 +1111,7 @@ impl MastikApp {
                     });
                     prepared.clear();
                 }
-                self.place_vectors(vector, None, Vec::new(), reported);
+                self.place_vectors(vector, None, Vec::new(), reported, 0);
             }
             Door::Paste { at } => {
                 for image in &pictures {
@@ -1148,13 +1152,16 @@ impl MastikApp {
     /// Place read SVG and PDF files as layers, cascaded from `at` as dropped
     /// pictures are, and select them beside `selected` (what the same import placed
     /// already). Each file says what it made, after the pictures' report when
-    /// `reported` says one was written.
+    /// `reported` says one was written. One import is one undo step: each file
+    /// commits as its own, and they are joined with the `steps` the same import
+    /// made already (the pictures').
     fn place_vectors(
         &mut self,
         files: Vec<(String, Vector)>,
         at: Option<Point>,
         mut selected: Vec<NodeId>,
         reported: bool,
+        mut steps: usize,
     ) {
         if files.is_empty() {
             return;
@@ -1163,10 +1170,12 @@ impl MastikApp {
         for (i, (name, file)) in files.into_iter().enumerate() {
             let step = crate::app::DROP_CASCADE * i as f64;
             let at = at.map(|p| p + Vec2::new(step, step));
+            let depth = self.session.history.undo_depth();
             let (kind, outcome) = match file {
                 Vector::Svg(out) => ("SVG", self.place_svg(out, at, None)),
                 Vector::Pdf(read) => ("PDF", self.place_pdf(read, at)),
             };
+            steps += self.session.history.undo_depth().saturating_sub(depth);
             match outcome {
                 SvgImport::Placed(made) => {
                     said.push(format!("Imported “{name}” — {made}"));
@@ -1174,6 +1183,9 @@ impl MastikApp {
                 }
                 _ => failed.push(format!("“{name}” could not be read as {kind}")),
             }
+        }
+        if steps > 1 {
+            self.session.history.join_last(steps);
         }
         if !failed.is_empty() {
             self.session.fail(failed.join("; "));
@@ -1761,6 +1773,51 @@ mod tests {
             .expect("a picture layer");
         let frames = app.canvas.images().motion(&id).map(|m| m.frame_count());
         assert_eq!(frames, Some(2), "frames from the worker");
+    }
+
+    /// One drop of a picture and two SVGs is one undo step, which one undo takes
+    /// back whole.
+    /// flip: `place_vectors` passing no `fold` → fails at "one step".
+    #[test]
+    fn a_drop_of_several_files_is_one_undo_step() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let before = page_nodes(&app).len();
+        let depth = app.session.history.undo_depth();
+        let svg = |fill: &str| -> Option<Arc<[u8]>> {
+            let text = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="{fill}"/></svg>"#
+            );
+            Some(Arc::from(text.into_bytes()))
+        };
+        let png = crate::app::rgba_to_png(&[0, 255, 0, 255], (1, 1)).unwrap();
+        let files = vec![
+            Incoming {
+                name: "a.svg".into(),
+                bytes: svg("red"),
+                path: None,
+            },
+            Incoming {
+                name: "photo.png".into(),
+                bytes: Some(Arc::from(png)),
+                path: None,
+            },
+            Incoming {
+                name: "b.svg".into(),
+                bytes: svg("blue"),
+                path: None,
+            },
+        ];
+        let door = Door::Drop {
+            at: None,
+            alone: false,
+        };
+        app.start_import(&ctx, files, door);
+        app.settle_imports();
+        assert!(page_nodes(&app).len() >= before + 3, "the three landed");
+        assert_eq!(app.session.history.undo_depth(), depth + 1, "one step");
+        assert!(app.session.undo());
+        assert_eq!(page_nodes(&app).len(), before, "one undo takes it all");
     }
 
     /// A 2×2 GIF of two frames, red then green, 100 ms each.

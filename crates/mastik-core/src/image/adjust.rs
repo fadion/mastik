@@ -77,13 +77,21 @@ impl CurvePoints {
     }
 
     /// Whether these points describe a curve: every coordinate inside `0..=1`,
-    /// and inputs strictly rising strictly inside the ends.
+    /// and inputs rising strictly inside the ends, each at least `f32::EPSILON`
+    /// past the one before (the ends included): a slope over a smaller gap
+    /// overflows, and the curve would be `NaN`.
     fn is_usable(&self) -> bool {
         let pts = self.as_slice();
+        let inputs = std::iter::once(0.0)
+            .chain(pts.iter().map(|p| p[0]))
+            .chain(std::iter::once(1.0));
+        let rising = inputs
+            .clone()
+            .zip(inputs.skip(1))
+            .all(|(a, b)| b - a >= f32::EPSILON);
         pts.iter()
             .all(|p| p.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)))
-            && pts.iter().all(|p| p[0] > 0.0 && p[0] < 1.0)
-            && pts.windows(2).all(|w| w[0][0] < w[1][0])
+            && rising
     }
 
     /// The curve through `(0, 0)`, these points and `(1, 1)` at `t`: a monotone
@@ -124,7 +132,11 @@ impl CurvePoints {
             // circle of radius 3.
             let (a, b) = (m0 / d, m1 / d);
             let r = a * a + b * b;
-            if r > 9.0 {
+            // Past `f32` (a segment rising next to nothing between far steeper
+            // tangents) the bound's limit is flat.
+            if !r.is_finite() {
+                (m0, m1) = (0.0, 0.0);
+            } else if r > 9.0 {
                 let tau = 3.0 / r.sqrt();
                 (m0, m1) = (tau * a * d, tau * b * d);
             }
@@ -2080,6 +2092,26 @@ mod adjust_tests {
             k.set(&mut a, 0.5);
             let json = serde_json::to_string(&a).unwrap();
             assert_eq!(json, format!(r#"{{"{}":0.5}}"#, k.key()), "{}", k.label());
+        }
+    }
+
+    /// A curve whose inputs sit closer than a slope can divide by is refused,
+    /// and one rising by next to nothing between steep neighbours stays finite.
+    /// flip: `CurvePoints::is_usable` asking only that inputs rise → fails at
+    /// "refused"; `eval` without the overflow arm → fails at "finite".
+    #[test]
+    fn a_curve_the_arithmetic_cannot_hold_is_refused_or_stays_finite() {
+        let read = |json: &str| serde_json::from_str::<ImageAdjust>(json).expect("reads");
+        let tiny = read(r#"{"curve":[[1e-45,0.0],[3e-45,0.5]]}"#);
+        assert!(tiny.pipeline().is_none(), "refused");
+        let fine = read(r#"{"curve":[[0.01,0.0],[0.02,0.5]]}"#);
+        assert!(fine.pipeline().is_some(), "a curve 0.01 apart draws");
+        // The middle segment rises by a subnormal into a steep one.
+        let odd = read(r#"{"curve":[[0.5,0.0],[0.6,1e-45]]}"#);
+        assert!(odd.pipeline().is_some(), "fixture: drawn");
+        for i in 0..=100 {
+            let y = odd.curve.eval(i as f32 / 100.0);
+            assert!(y.is_finite(), "finite at {i}: {y}");
         }
     }
 }

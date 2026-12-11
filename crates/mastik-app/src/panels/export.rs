@@ -2998,6 +2998,8 @@ impl MastikApp {
             replaced,
             to_folder,
             failed,
+            unwritten,
+            failed_file,
             where_,
             head,
             asker,
@@ -3060,6 +3062,19 @@ impl MastikApp {
             n => format!("{head} \u{b7} {n} rows overflow their box"),
         };
         match failed {
+            // A folder export that wrote some still says what it wrote and
+            // replaced, and where: those files changed though one did not.
+            Some(e) if to_folder && written > 0 => {
+                // A file is named after its layer, which private mode masks.
+                let file = match failed_file {
+                    Some(f) if !crate::private::on() => format!("“{}”: ", file_name_of(&f)),
+                    _ => String::new(),
+                };
+                self.session.fail(format!(
+                    "{head} \u{b7} {unwritten} could not be written ({file}{e}) → {}",
+                    where_.display()
+                ));
+            }
             Some(e) => self.session.fail(format!("{whose}Could not write: {e}")),
             None if to_folder => self.session.info(format!("{head} → {}", where_.display())),
             None => self.session.info(head),
@@ -3110,6 +3125,15 @@ impl MastikApp {
         }
         let known = self.prefs.export_dir.clone().filter(|d| d.is_dir());
         let files = self.export_plan(&subjects);
+        // Settings that plan nothing (a table with no rows) are not a refusal
+        // of size, and a save says nothing about them.
+        if files.is_empty() {
+            if how == ExportAll::Asking {
+                self.session
+                    .info("Nothing to export: the export settings plan no files");
+            }
+            return;
+        }
         match export_destination(known, how) {
             ExportRoute::Write(dir) => self.write_export(files, Destination::Folder(dir)),
             ExportRoute::SayNoDestination => self
@@ -5262,6 +5286,123 @@ mod export_all_scope_tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// *Export all* over settings that plan no file (one file per row of a table
+    /// with no rows) says so, not that nothing had a size.
+    /// flip: `export_all` writing an empty plan → fails at "no size".
+    #[test]
+    fn export_all_over_an_empty_plan_says_why() {
+        use mastik_core::list::DataSet;
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = crate::app::MastikApp::headless(&ctx);
+        let parent = app.session.doc.first_page();
+        let (rect, table) = (app.session.ids.mint(), app.session.ids.mint_data_set());
+        assert!(app.session.commit(mastik_core::Transaction(vec![
+            mastik_core::Operation::CreateNode {
+                id: rect,
+                parent,
+                index: 0,
+                kind: mastik_core::NodeKind::Rect {
+                    size: mastik_core::kurbo::Size::new(40.0, 30.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some("Badge".into()),
+            },
+            mastik_core::Operation::SetDataSet {
+                id: table,
+                set: Some(Box::new(DataSet {
+                    id: table,
+                    name: "People".into(),
+                    table: mastik_core::chart::Table::default(),
+                    source: None,
+                    pictures: Vec::new(),
+                })),
+            },
+            mastik_core::Operation::SetExports {
+                id: rect,
+                exports: mastik_core::item::keyed_by_position([ExportSpec {
+                    per_row: Some(mastik_core::PerRow::new(table)),
+                    ..ExportSpec::new(ExportFormat::Png, ExportScale::Times(1.0))
+                }]),
+            },
+        ])));
+        let dir = std::env::temp_dir().join(format!("mastik-empty-plan-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        app.prefs.export_dir = Some(dir.clone());
+        app.export_all(ExportAll::Asking);
+        app.settle_exports();
+        let status = app.session.status().text.clone();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!status.contains("size"), "no size: {status:?}");
+        assert!(status.contains("Nothing to export"), "{status:?}");
+    }
+
+    /// A folder export one of whose files cannot be written still reports what
+    /// it wrote and replaced, which file failed, and the folder.
+    ///
+    /// flip: `land_export` failing with the bare error for a folder → fails at
+    /// "the replaced count".
+    #[test]
+    fn a_folder_export_that_fails_part_way_says_what_it_wrote() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = crate::app::MastikApp::headless(&ctx);
+        let parent = app.session.doc.first_page();
+        let mut ops = Vec::new();
+        for name in ["Icon", "Badge"] {
+            let id = app.session.ids.mint();
+            ops.push(mastik_core::Operation::CreateNode {
+                id,
+                parent,
+                index: 0,
+                kind: mastik_core::NodeKind::Rect {
+                    size: mastik_core::kurbo::Size::new(40.0, 30.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some(name.into()),
+            });
+            ops.push(mastik_core::Operation::SetExports {
+                id,
+                exports: mastik_core::item::keyed_by_position([ExportSpec::new(
+                    ExportFormat::Png,
+                    ExportScale::Times(1.0),
+                )]),
+            });
+        }
+        assert!(app.session.commit(mastik_core::Transaction(ops)));
+        let dir = std::env::temp_dir().join(format!("mastik-part-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = app.export_plan(&app.exportable_layers());
+        let names: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
+        assert_eq!(names.len(), 2, "fixture: two files {names:?}");
+        // One target already there, to be replaced; the other a folder, which
+        // no file write can replace.
+        std::fs::write(dir.join(&names[0]), b"old").unwrap();
+        std::fs::create_dir_all(dir.join(&names[1])).unwrap();
+
+        app.write_export(files, Destination::Folder(dir.clone()));
+        app.settle_exports();
+        let status = app.session.status().text.clone();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            status.contains("(1 replaced)"),
+            "the replaced count: {status:?}"
+        );
+        assert!(
+            status.contains("1 could not be written") && status.contains(names[1].as_str()),
+            "the failed file: {status:?}"
+        );
+        assert!(
+            status.contains(&dir.display().to_string()),
+            "the folder: {status:?}"
+        );
     }
 
     /// *Cancel* stops an export from writing: the worker, held at its turn here,

@@ -246,16 +246,20 @@ impl Library {
     /// [`LocalIndex::retain_known`] drops every id the scan did not see, which is
     /// right after a delete and catastrophic after an unplugged drive: every star
     /// on the machine would be lost once the index is next saved. An empty list is
-    /// not evidence the documents are gone; only a folder that was listed is.
+    /// not evidence the documents are gone; only a folder that was listed is. A
+    /// document the scan found and could not read (an online-only file while
+    /// offline, one a sync client holds) is the same non-evidence one level down,
+    /// so its refresh sweeps nothing.
     ///
     /// The read is a second syscall rather than part of [`scan::scan`]'s result,
     /// since every other error that walk meets is right to drop.
     pub fn refresh(&mut self) {
         let readable = scan::readable(&self.root);
-        self.entries = scan::scan_cached(&self.root, &mut self.metas);
+        let (entries, unread) = scan::scan_cached_passing(&self.root, &mut self.metas);
+        self.entries = entries;
         self.refresh_trash();
         self.root_unavailable = !readable && !self.local.is_empty();
-        if !readable {
+        if !readable || unread {
             return;
         }
         let live: HashSet<String> = self
@@ -976,5 +980,42 @@ mod tests {
         lib.refresh();
         assert!(!lib.root_unavailable);
         assert!(lib.may_write(), "the first save is what creates the folder");
+    }
+
+    /// A document the scan cannot read for one refresh keeps its star: that
+    /// refresh sweeps nothing, and the next, once it reads, finds it starred.
+    /// flip: `refresh` sweeping when the scan read every document but this one
+    /// (`|| unread` dropped) → fails at "still starred".
+    #[test]
+    #[cfg(windows)]
+    fn a_document_unread_for_one_refresh_keeps_its_star() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = temp_root("held-star");
+        let mut doc = mastik_core::Document::new(mastik_core::IdSource::new(7).mint());
+        let held = crate::library::store::file_document(&root, None, "Held", &mut doc).unwrap();
+        let id = doc.meta().id.clone().expect("a filed document has an id");
+        let mut local = LocalIndex::default();
+        local.toggle_star(&id);
+        let mut lib = Library {
+            root: root.clone(),
+            projects: Default::default(),
+            entries: Vec::new(),
+            trashed: Vec::new(),
+            metas: Default::default(),
+            local,
+            projects_unreadable: false,
+            root_unavailable: false,
+        };
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&held)
+            .unwrap();
+        lib.refresh();
+        assert!(lib.entries.is_empty(), "fixture: the scan cannot read it");
+        drop(lock);
+        lib.refresh();
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(lib.local.is_starred(&id), "still starred");
     }
 }

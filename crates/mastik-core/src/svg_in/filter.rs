@@ -49,9 +49,13 @@ pub(super) fn effects_of<'a>(
         effects: Vec::new(),
         uneven: false,
     };
+    // What an `feMerge` is checked against: a shadow read, and a blur of the
+    // drawing read.
+    let (mut shadowed, mut blurred) = (false, false);
     let mut i = 0;
     while i < prims.len() {
         let p = prims[i];
+        shadowed |= starts_shadow(p) || p.has_tag_name("feDropShadow");
         if starts_shadow(p) {
             let (shadow, inner, next) = shadow_chain(&prims, i, css, current, &mut out.uneven)?;
             out.effects.push(crate::effect::Effect::new(if inner {
@@ -81,6 +85,7 @@ pub(super) fn effects_of<'a>(
             // A shadow's blur was consumed by `shadow_chain`; this one blurs the drawing.
             let (dev, uneven) = deviation_of(p.attribute("stdDeviation")?)?;
             out.uneven |= uneven;
+            blurred |= dev > 0.0;
             if let Some(amount) = prims.get(i + 1).and_then(|c| sharpen_amount(p, *c))
                 && dev > 0.0
             {
@@ -108,7 +113,17 @@ pub(super) fn effects_of<'a>(
             // filter with no primitives renders nothing.
             i += 1;
         } else if p.has_tag_name("feMerge") {
-            // Assembly, not an effect: its inputs were read already.
+            // Assembly, not an effect: its inputs were read already. Only the
+            // writer's merge is: one stacking shadows with the drawing as the
+            // stack left it. A merge with no shadow, or one laying the unblurred
+            // source beside a blur (a glow), would read as a blurred layer.
+            let source = p
+                .children()
+                .filter(|n| n.has_tag_name("feMergeNode"))
+                .any(|n| n.attribute("in") == Some("SourceGraphic"));
+            if !shadowed || (blurred && source) {
+                return None;
+            }
             i += 1;
         } else {
             return None;

@@ -12,7 +12,8 @@ use crate::id::{IdSource, NodeId};
 use crate::item::Keyed;
 use crate::op::Operation;
 use crate::prototype::{
-    Action, Direction, Easing, Flow, Reaction, Timing, Transition, TransitionKind, Trigger,
+    Action, Direction, Easing, Flow, OverlayPosition, OverlaySettings, Reaction, Timing,
+    Transition, TransitionKind, Trigger,
 };
 use rustc_hash::FxHashMap;
 use serde_json::Value;
@@ -26,7 +27,7 @@ pub(crate) struct Link {
 /// One action of a [`Link`], a layer it names by the file's own id.
 pub(crate) enum Step {
     Navigate(String, Transition),
-    Overlay(String, Transition),
+    Overlay(String, OverlaySettings, Transition),
     Swap(String, Transition),
     ScrollTo(String, Transition),
     Close(Transition),
@@ -78,11 +79,13 @@ pub(crate) fn reaction_ops(
                         transition,
                         keep_scroll: false,
                     }),
-                    Step::Overlay(f, transition) => to(&f).map(|overlay| Action::OpenOverlay {
-                        overlay,
-                        settings: Default::default(),
-                        transition,
-                    }),
+                    Step::Overlay(f, settings, transition) => {
+                        to(&f).map(|overlay| Action::OpenOverlay {
+                            overlay,
+                            settings,
+                            transition,
+                        })
+                    }
                     Step::Swap(f, transition) => to(&f).map(|overlay| Action::SwapOverlay {
                         overlay,
                         settings: Default::default(),
@@ -267,7 +270,7 @@ fn figma_step(a: &Value) -> Option<Step> {
             let t = figma_transition(a.get("transition"))?;
             match str_of(a, "navigation") {
                 "NAVIGATE" | "" => Some(Step::Navigate(to, t)),
-                "OVERLAY" => Some(Step::Overlay(to, t)),
+                "OVERLAY" => Some(Step::Overlay(to, OverlaySettings::default(), t)),
                 "SWAP" => Some(Step::Swap(to, t)),
                 "SCROLL_TO" => Some(Step::ScrollTo(to, t)),
                 _ => None,
@@ -390,7 +393,9 @@ pub(crate) fn penpot(shape: &Value, tally: &mut Tally) -> Vec<Link> {
         };
         let step = match keyword(i, "actionType", "action-type") {
             "navigate" => to().map(|d| Step::Navigate(d, t)),
-            "open-overlay" | "toggle-overlay" => to().map(|d| Step::Overlay(d, t)),
+            "open-overlay" | "toggle-overlay" => {
+                to().map(|d| Step::Overlay(d, penpot_overlay(i, tally), t))
+            }
             "close-overlay" => Some(Step::Close(t)),
             "prev-screen" => Some(Step::Back),
             "open-url" => Some(Step::Url(str_of(i, "url").to_owned())),
@@ -405,6 +410,45 @@ pub(crate) fn penpot(shape: &Value, tally: &mut Tally) -> Vec<Link> {
         }
     }
     out
+}
+
+/// A Penpot overlay interaction's settings: its preset position, its shade
+/// (Mastik's own, black at 40%) and whether a click outside closes it, which
+/// Penpot leaves off unless asked. A position set by hand is measured from the
+/// frame in Penpot and from the opening layer here, so it is centred and counted.
+fn penpot_overlay(i: &Value, tally: &mut Tally) -> OverlaySettings {
+    let position = match keyword(i, "overlayPosType", "overlay-pos-type") {
+        "top-left" => OverlayPosition::TopLeft,
+        "top-center" => OverlayPosition::TopCentre,
+        "top-right" => OverlayPosition::TopRight,
+        "bottom-left" => OverlayPosition::BottomLeft,
+        "bottom-center" => OverlayPosition::BottomCentre,
+        "bottom-right" => OverlayPosition::BottomRight,
+        "manual" => {
+            tally.count(
+                Row {
+                    what: "Overlay positions set by hand",
+                    unit: "",
+                    how: "Centred",
+                    part: Part::Layers,
+                },
+                1,
+            );
+            OverlayPosition::Centre
+        }
+        _ => OverlayPosition::Centre,
+    };
+    let flag = |camel: &str, kebab: &str| {
+        either(i, camel, kebab)
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
+    OverlaySettings {
+        position,
+        backdrop: flag("backgroundOverlay", "background-overlay")
+            .then(|| crate::peniko::Color::from_rgba8(0, 0, 0, 102)),
+        close_outside: flag("closeClickOutside", "close-click-outside"),
+    }
 }
 
 fn penpot_transition(a: Option<&Value>) -> Transition {
@@ -477,7 +521,7 @@ pub(crate) fn sketch(flow: &Value, overlay: &dyn Fn(&str) -> bool) -> Option<Lin
     };
     let step = match to {
         "back" => Step::Back,
-        _ if overlay(to) => Step::Overlay(to.to_owned(), t),
+        _ if overlay(to) => Step::Overlay(to.to_owned(), OverlaySettings::default(), t),
         _ => Step::Navigate(to.to_owned(), t),
     };
     Some(Link {

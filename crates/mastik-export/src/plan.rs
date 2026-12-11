@@ -781,10 +781,12 @@ pub fn sanitize_segment(s: &str) -> String {
     while out.ends_with('.') || out.ends_with(' ') {
         out.pop();
     }
+    // Trimmed before the device test, or ` CON` would come out as `CON`.
+    let mut out = out.trim_start().to_string();
     if is_device_name(&out) {
         out.insert(0, '_');
     }
-    out.trim_start().to_string()
+    out
 }
 
 /// Whether Windows reads the file name `name` as a device, whatever its
@@ -1103,12 +1105,19 @@ mod tests {
     }
 
     /// The Windows-forbidden set, including the trailing dot the filesystem drops.
+    /// flip: `sanitize_segment` testing for a device before trimming → fails at
+    /// " CON".
     #[test]
     fn a_name_that_windows_would_refuse_is_repaired() {
         assert_eq!(sanitize_segment("a:b?c"), "a-b-c");
         assert_eq!(sanitize_segment("trailing."), "trailing");
         assert_eq!(sanitize_segment("NUL"), "_NUL");
         assert_eq!(sanitize_segment("con.png"), "_con.png");
+        assert_eq!(
+            sanitize_segment(" CON"),
+            "_CON",
+            "a leading space trimmed first"
+        );
         // Not reserved: the device names are whole segments, not prefixes.
         assert_eq!(sanitize_segment("console"), "console");
     }
