@@ -5621,7 +5621,7 @@ mod headless_app_tests {
 
     /// An open path — (0,0) → (100,0) → (100,100) — selected, with the Node tool
     /// armed and the pen bias on, which is what `pen_scope` asks for.
-    fn app_editing_an_open_path(ctx: &egui::Context) -> (MastikApp, NodeId) {
+    pub(crate) fn app_editing_an_open_path(ctx: &egui::Context) -> (MastikApp, NodeId) {
         let (mut app, a, _) = app_with_two_rects(ctx);
         // Clear of the rects, so "nothing under the pointer" is a reachable state.
         let mut p = mastik_core::kurbo::BezPath::new();
@@ -5871,6 +5871,7 @@ mod headless_app_tests {
             id,
             at: (0, 0),
             side: Side::Out,
+            press: Point::ZERO,
         };
         assert_eq!(
             app.node_cursor(anchor, none),
@@ -8340,6 +8341,45 @@ mod space_mid_gesture_tests {
         assert!(
             !app.doc_now.pen.as_ref().is_some_and(|p| p.shaping),
             "the release ends the pull"
+        );
+    }
+
+    /// A node-tool handle grab released where it was pressed edits nothing and
+    /// leaves no step: the handle follows the pointer's travel, not the pointer.
+    /// flip: `node_input`'s handle arm aiming at the pointer with no travel gate
+    /// → fails at "a still click edits nothing".
+    #[test]
+    fn a_still_click_on_a_handle_edits_nothing() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = crate::canvas::headless_app_tests::app_editing_an_open_path(&ctx);
+        app.canvas_px = (800, 600);
+        app.session.camera.center = mastik_core::kurbo::Point::new(1100.0, 1000.0);
+        app.session.camera.zoom = 1.0;
+        let anchor = mastik_core::kurbo::Point::new(1100.0, 1000.0);
+        // Clear of the handle's snap to its anchor, so a pull to the pointer
+        // would bend the line; the drag is set by hand below, past the pick.
+        let press = anchor + mastik_core::kurbo::Vec2::new(20.0, -20.0);
+        let at = app.to_screen(press, AREA, 1.0);
+        let before = app.session.doc.get(id).unwrap().kind().clone();
+        let depth = app.session.history.undo_depth();
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
+        // Armed by hand, no press frame: a press off the path would deselect it.
+        app.doc_now.drag = Drag::Handle {
+            id,
+            at: (0, 1),
+            side: mastik_core::edit::Side::Out,
+            press,
+        };
+        frame(&ctx, &mut app, vec![button(at, false)]);
+        assert_eq!(
+            app.session.doc.get(id).unwrap().kind(),
+            &before,
+            "a still click edits nothing"
+        );
+        assert_eq!(
+            app.session.history.undo_depth(),
+            depth,
+            "and leaves no step"
         );
     }
 }

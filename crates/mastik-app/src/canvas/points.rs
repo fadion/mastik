@@ -123,8 +123,25 @@ impl MastikApp {
                     self.session.commit(tx);
                 }
             }
-            Drag::Handle { id, at, side } => {
-                let tx = self.handle_tx(id, at, side, world, alt, shift);
+            Drag::Handle {
+                id,
+                at,
+                side,
+                press,
+            } => {
+                // A press that never travelled is a click on the dot: no edit.
+                if !self.gesture_travelled(world - press) {
+                    if released {
+                        self.doc_now.drag = Drag::None;
+                        self.session.clear_gesture_preview();
+                    }
+                    return;
+                }
+                let from = self
+                    .edited_subpaths(id)
+                    .and_then(|(_, s)| Some(s.get(at.0)?.anchors.get(at.1)?.handle(side)))
+                    .unwrap_or(press);
+                let tx = self.handle_tx(id, at, side, from + (world - press), alt, shift);
                 self.session.set_preview(&tx);
                 if released {
                     self.doc_now.drag = Drag::None;
@@ -157,6 +174,14 @@ impl MastikApp {
                 box_,
                 grab,
             } => {
+                // A press that never travelled scales nothing.
+                if !self.gesture_travelled(world - grab) {
+                    if released {
+                        self.doc_now.drag = Drag::None;
+                        self.session.clear_gesture_preview();
+                    }
+                    return;
+                }
                 let (at, _) = self.snapped_point_box(id, handle, grab, world);
                 let tx = self.point_box_tx(id, handle, box_, at, shift, alt);
                 self.session.set_preview(&tx);
@@ -320,7 +345,12 @@ impl MastikApp {
         }
         match self.node_grab(world) {
             Some(NodeGrab::Handle(at, side)) => {
-                self.doc_now.drag = Drag::Handle { id, at, side };
+                self.doc_now.drag = Drag::Handle {
+                    id,
+                    at,
+                    side,
+                    press: world,
+                };
             }
             // `Ctrl`+drag pulls handles out of the anchor, mirrored unless `Alt`.
             Some(NodeGrab::Anchor(at)) if ctrl => {
@@ -329,6 +359,7 @@ impl MastikApp {
                     id,
                     at,
                     side: Side::Out,
+                    press: world,
                 };
             }
             // No `Alt`+click removal: a destructive click is one slipped modifier away.

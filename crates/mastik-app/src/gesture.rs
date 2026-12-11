@@ -270,12 +270,15 @@ pub enum Drag {
     },
     /// Dragging one handle of one anchor, with the node tool.
     ///
-    /// Absolute, unlike [`Drag::Points`]: a handle *is* the pointer position.
-    /// Alt breaks the pair, read live every frame, as in the pen (§15 D114).
+    /// The handle follows the pointer's travel from `press`, from where the
+    /// committed handle stood, so a press beside the dot does not jump it there,
+    /// and a press that never travels edits nothing. Alt breaks the pair, read
+    /// live every frame, as in the pen.
     Handle {
         id: NodeId,
         at: PointRef,
         side: Side,
+        press: Point,
     },
     /// Moving a point of the pen's run in flight, `Ctrl` held at the press: the
     /// anchor at `index`, `grab` from the pointer, or with `side` one of its
