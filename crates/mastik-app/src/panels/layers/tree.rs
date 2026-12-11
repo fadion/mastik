@@ -520,11 +520,29 @@ mod autoscroll_ownership_tests {
     };
 
     /// A headless app holding `n` rects at the root, enough to overflow the 120pt
-    /// viewport.
+    /// viewport, with a live drag of the first.
     pub(super) fn app_with_rows(ctx: &egui::Context, n: usize) -> MastikApp {
+        let (mut app, made) = rects(ctx, n, 31);
+        // A live drag, the precondition for an autoscroller.
+        app.layers.drag = Some(LayerDrag {
+            ids: vec![made[0]],
+            target: None,
+            grab: (20.0, 0),
+            level: 0,
+            lit: None,
+            spring: None,
+            refused: None,
+        });
+        app
+    }
+
+    /// A headless app holding `n` rects at the root, ids minted from `seed`, and
+    /// their ids in model order: bottom of the stack first, which the panel
+    /// draws last.
+    pub(super) fn rects(ctx: &egui::Context, n: usize, seed: u64) -> (MastikApp, Vec<NodeId>) {
         theme::install(ctx);
         let mut app = MastikApp::headless(ctx);
-        let mut ids = mastik_core::IdSource::new(31);
+        let mut ids = mastik_core::IdSource::new(seed);
         let root = ids.mint();
         let mut doc = mastik_core::Document::new(root);
         let mut ops = Vec::new();
@@ -547,17 +565,7 @@ mod autoscroll_ownership_tests {
         }
         doc.apply(&Transaction(ops)).expect("the rows");
         app.session.adopt_document(doc, None);
-        // A live drag, the precondition for an autoscroller.
-        app.layers.drag = Some(LayerDrag {
-            ids: vec![made[0]],
-            target: None,
-            grab: (20.0, 0),
-            level: 0,
-            lit: None,
-            spring: None,
-            refused: None,
-        });
-        app
+        (app, made)
     }
 
     /// One frame of `layers_tree` inside a scroll area, with the pointer parked at
@@ -672,46 +680,13 @@ mod drag_start_sync_tests {
     //! panel (`layers.synced_selection`), or the recentre moves the tree under a
     //! held pointer; and the drag ends on the primary button (§15 D581).
 
+    use super::autoscroll_ownership_tests::VIEW;
     use super::*;
     use crate::app::MastikApp;
-    use mastik_core::kurbo::Size;
 
-    const VIEW: egui::Rect = egui::Rect {
-        min: egui::Pos2::ZERO,
-        max: egui::Pos2::new(300.0, 120.0),
-    };
-
-    /// A headless app holding `n` rects at the root, and their ids in model
-    /// order — bottom of the stack first, which the panel draws last.
+    /// `n` rects at the root with no drag, `ids[0]` the last row drawn.
     fn app_with_rows(ctx: &egui::Context, n: usize) -> (MastikApp, Vec<NodeId>) {
-        theme::install(ctx);
-        let mut app = MastikApp::headless(ctx);
-        let mut ids = mastik_core::IdSource::new(37);
-        let root = ids.mint();
-        let mut doc = mastik_core::Document::new(root);
-        let mut ops = Vec::new();
-        let mut made = Vec::new();
-        for i in 0..n {
-            let id = ids.mint();
-            made.push(id);
-            ops.push(Operation::CreateNode {
-                id,
-                parent: root,
-                index: i,
-                kind: NodeKind::Rect {
-                    size: Size::new(10.0, 10.0),
-                    corner_radii: Default::default(),
-                    corner_smoothing: 0.0,
-                },
-                transform: None,
-                name: None,
-            });
-        }
-        doc.apply(&Transaction(ops)).expect("the rows");
-        app.session.adopt_document(doc, None);
-        // `made` is in model order; the panel draws reversed, so `ids[0]` is the
-        // last row.
-        (app, made)
+        super::autoscroll_ownership_tests::rects(ctx, n, 37)
     }
 
     /// One frame of `layers_tree` inside a scroll area. Returns the offset the
