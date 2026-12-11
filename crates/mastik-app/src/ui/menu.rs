@@ -433,24 +433,18 @@ pub fn paint_menu_sep(p: &egui::Painter, band: egui::Rect, ppp: f32) {
 
 /// A full-width hairline parting one group of rows in a dropdown from the next.
 ///
-/// [`rule`] transposed, including the device-pixel snap. The gaps subtract
-/// `item_spacing.y` back out so they stay absolute.
+/// `menu_sep`'s air, ink and weight, in a column whose `item_spacing.y` is not
+/// zero: the gaps subtract it back out so they stay absolute, and the rule is
+/// whole device pixels at a device-snapped top, as [`paint_menu_sep`] paints.
 pub fn popup_rule(ui: &mut egui::Ui) {
-    // `menu_sep`'s air and ink, measured from the neighbouring row, for a
-    // column whose `item_spacing.y` is not zero.
-    const ABOVE: f32 = SEP_ABOVE;
-    const BELOW: f32 = SEP_BELOW;
     let spacing = ui.spacing().item_spacing.y;
-    ui.add_space(ABOVE - spacing);
+    ui.add_space(SEP_ABOVE - spacing);
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::empty());
-    let ppp = ui.ctx().pixels_per_point();
-    let y = hairline_in_column(rect.center().y, ppp, 1.0);
-    ui.painter().line_segment(
-        [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
-        egui::Stroke::new(1.0, sep_ink()),
-    );
-    ui.add_space(BELOW - spacing);
+    // The band `paint_menu_sep` reads: its top `SEP_ABOVE` over the rule.
+    let band = rect.translate(egui::vec2(0.0, -SEP_ABOVE));
+    paint_menu_sep(ui.painter(), band, ui.ctx().pixels_per_point());
+    ui.add_space(SEP_BELOW - spacing);
 }
 
 /// A sentence inside a menu card, as a confirmation says what goes: wrapped, in
@@ -2136,13 +2130,19 @@ mod hairline_weight_tests {
 
     /// The height `menu_sep` paints, in points, at `ppp`.
     fn painted_rule(ppp: f32) -> f32 {
+        painted_by(ppp, menu_sep)
+    }
+
+    /// The height of the rule `draw` paints, in points, at `ppp`.
+    fn painted_by(ppp: f32, draw: fn(&mut egui::Ui)) -> f32 {
         let ctx = crate::theme::test_context();
         theme::install(&ctx);
         ctx.set_pixels_per_point(ppp);
         let _ = ctx.run_ui(Default::default(), |_| {});
         let out = ctx.run_ui(Default::default(), |ui| {
             ui.set_max_width(200.0);
-            menu_sep(ui);
+            ui.spacing_mut().item_spacing.y = 6.0;
+            draw(ui);
         });
         out.shapes
             .iter()
@@ -2179,6 +2179,19 @@ mod hairline_weight_tests {
                 "at ppp {ppp} the rule paints {painted}pt = {device} device pixels \
                  where a nominal 1pt snaps to {want} — off by this much it no \
                  longer matches MENU_BORDER 5pt away in the same card"
+            );
+        }
+    }
+
+    /// A dropdown's group rule weighs what a menu's separator does at every
+    /// scale. flip: `popup_rule` filling its 1pt band → fails at ppp 1.25.
+    #[test]
+    fn a_popup_rule_weighs_a_menu_separator() {
+        for ppp in [1.0_f32, 1.25, 1.5, 2.0] {
+            let (popup, sep) = (painted_by(ppp, popup_rule), painted_rule(ppp));
+            assert!(
+                (popup - sep).abs() < 1e-4,
+                "at ppp {ppp}: {popup} against {sep}"
             );
         }
     }
