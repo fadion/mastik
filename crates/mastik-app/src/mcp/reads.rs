@@ -632,7 +632,13 @@ pub(super) fn variables(doc: &Document) -> Value {
                     .collect();
                 entry["resolved"] = Value::Object(resolved);
             }
-            entry["users"] = json!(mastik_core::variable::users(doc, v.id).len());
+            // The layers a person sees: a kit's frozen vault mains are left out,
+            // as the browser's count leaves them.
+            let users = mastik_core::variable::users(doc, v.id)
+                .into_iter()
+                .filter(|u| !doc.in_vault(*u))
+                .count();
+            entry["users"] = json!(users);
             entry
         })
         .collect();
