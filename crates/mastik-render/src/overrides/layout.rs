@@ -267,7 +267,19 @@ impl RenderOverrides {
             }
         }
         let mut seen: FxHashSet<NodeId> = FxHashSet::default();
-        while let Some(id) = queue.pop_front() {
+        // Shallowest first, each child queued deeper than its parent: a layer is
+        // placed after every queued container above it, so never against a box
+        // that container is about to change.
+        let mut ready = std::collections::BinaryHeap::new();
+        loop {
+            ready.extend(
+                queue
+                    .drain(..)
+                    .map(|id| std::cmp::Reverse((doc.ancestors(id).count(), id))),
+            );
+            let Some(std::cmp::Reverse((_, id))) = ready.pop() else {
+                break;
+            };
             if placed.contains(&id) || !seen.insert(id) {
                 continue;
             }

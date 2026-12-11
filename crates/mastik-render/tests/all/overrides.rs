@@ -7548,3 +7548,81 @@ fn a_glass_in_a_resized_frame_reads_to_its_new_edge() {
     }]);
     assert_preview_matches_commit(&f.doc, &tx, "a glass in a widened frame");
 }
+
+/// A right-pinned button in a header pinned across a frame being widened is
+/// placed against the header's new width, whichever of the two the preview
+/// meets first: the ids vary, and with them the order the overrides are read.
+///
+/// flip: `relayout` popping its queue in the order it filled it → fails for an
+/// id order that reaches the button before the header.
+#[test]
+fn a_pinned_layer_inside_a_resized_pinned_frame_previews_at_the_new_edge() {
+    let px = |v: f64| Some(mastik_core::LengthPct::Px(v));
+    for actor in 1..40 {
+        let mut ids = IdSource::new(actor);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let [outer, header, button] = [(); 3].map(|_| ids.mint());
+        let frame = |w: f64, h: f64| NodeKind::Artboard {
+            size: Size::new(w, h),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        };
+        let create = |id, parent, kind, at: (f64, f64)| Operation::CreateNode {
+            id,
+            parent,
+            index: 0,
+            kind,
+            transform: Some(Affine::translate(at)),
+            name: None,
+        };
+        doc.apply(&Transaction(vec![
+            create(outer, root, frame(200.0, 100.0), (0.0, 0.0)),
+            create(header, outer, frame(200.0, 40.0), (0.0, 0.0)),
+            create(
+                button,
+                header,
+                NodeKind::Rect {
+                    size: Size::new(20.0, 20.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                (170.0, 10.0),
+            ),
+            Operation::SetFills {
+                id: button,
+                fills: keyed_by_position([Fill {
+                    brush: Brush::Solid(Color::from_rgba8(200, 60, 60, 255)).into(),
+                    visible: true,
+                }]),
+            },
+            Operation::SetInsets {
+                id: header,
+                insets: mastik_core::Insets {
+                    left: px(0.0),
+                    right: px(0.0),
+                    ..Default::default()
+                },
+            },
+            Operation::SetInsets {
+                id: button,
+                insets: mastik_core::Insets {
+                    right: px(10.0),
+                    ..Default::default()
+                },
+            },
+        ]))
+        .unwrap();
+        let tx = Transaction(vec![
+            Operation::SetGeometry {
+                id: outer,
+                geometry: GeometryPatch::Size(Size::new(400.0, 100.0)),
+            },
+            Operation::SetGeometry {
+                id: button,
+                geometry: GeometryPatch::CornerRadius(4.0),
+            },
+        ]);
+        assert_preview_matches_commit(&doc, &tx, &format!("ids of actor {actor}"));
+    }
+}
