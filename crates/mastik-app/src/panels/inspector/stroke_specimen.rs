@@ -80,9 +80,14 @@ pub(super) fn miter_note(s: &Stroke) -> String {
 
 /// The offset a sideways drag of `dx` points leaves, from `from`: the pattern
 /// follows the pointer, at the strip's zoom, in the offset field's half steps.
+/// The step is snapped, not the result, so a press that has not moved leaves a
+/// stored 1.3 at 1.3 rather than writing 1.5.
 pub(super) fn slid_offset(from: f64, dx: f32, zoom: f64) -> f64 {
-    let v = from - f64::from(dx) / zoom;
-    ((v * 2.0).round() / 2.0).clamp(-ui::MAX_STROKE_WIDTH, ui::MAX_STROKE_WIDTH)
+    let step = (f64::from(dx) / zoom * 2.0).round() / 2.0;
+    if step == 0.0 {
+        return from;
+    }
+    (from - step).clamp(-ui::MAX_STROKE_WIDTH, ui::MAX_STROKE_WIDTH)
 }
 
 /// A number as the stroke fields print it.
@@ -477,12 +482,21 @@ mod tests {
         );
     }
 
-    /// Dragging right slides the pattern forward along the path, at the zoom.
+    /// Dragging right slides the pattern forward along the path, at the zoom, and
+    /// a press that has not moved leaves an offset off the half steps alone.
+    /// flip: `slid_offset` rounding the result rather than the step → fails at
+    /// "a still press keeps 1.3".
     #[test]
     fn a_drag_slides_the_offset_against_the_pointer_at_the_zoom() {
         assert_eq!(slid_offset(0.0, 10.0, 2.0), -5.0);
         assert_eq!(slid_offset(3.0, -3.0, 2.0), 4.5);
         assert_eq!(slid_offset(0.0, 0.3, 2.0), 0.0, "half steps, as the field");
+        assert_eq!(slid_offset(1.3, 0.0, 2.0), 1.3, "a still press keeps 1.3");
+        assert_eq!(
+            slid_offset(1.3, -1.0, 2.0),
+            1.8,
+            "and a drag moves it by steps"
+        );
     }
 
     /// A stroke too wide for the strip is drawn fitted.
