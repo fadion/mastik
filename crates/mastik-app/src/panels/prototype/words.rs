@@ -29,6 +29,8 @@ pub(crate) fn trigger_label(doc: &Document, holder: NodeId, t: &Trigger) -> Stri
             at,
             going,
         } => {
+            // Read as the holder reads it: on a copy, the copy's frame.
+            let id = &mastik_core::prototype::resolve_target(doc, holder, *id);
             let frame = match doc.get(*id) {
                 Some(n) => n.name().to_owned(),
                 None => "a missing frame".into(),
