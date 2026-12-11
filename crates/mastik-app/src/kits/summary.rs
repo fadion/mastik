@@ -709,6 +709,149 @@ mod tests {
         }
     }
 
+    fn fill_style(id: mastik_core::style::StyleId, name: &str, color: Color) -> Operation {
+        Operation::AddStyle {
+            style: mastik_core::style::Style {
+                id,
+                name: name.into(),
+                value: mastik_core::style::StyleValue::Fills(keyed_by_position([Fill {
+                    brush: color.into(),
+                    visible: true,
+                }])),
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        }
+    }
+
+    /// **The summary names a kit's style changes**: v2 renames `Card` to
+    /// `Panel` (the name the update leaves), adds `Glow` on Dot (its kit read
+    /// from the update's `AddStyle`, as the document holds none) and removes
+    /// `Edge`, which a layer on the consumer's page is bound to, detaching it.
+    /// flip: the rename arm reading the held name → fails at "renamed";
+    /// dropping the `AddStyle` lookup → fails at "added".
+    #[test]
+    fn the_summary_names_a_kits_style_changes() {
+        let mut ids = IdSource::new(0xBD);
+        let root = ids.mint();
+        let mut kit = mastik_core::Document::new(root);
+        let [icon, dot, badge] = [(); 3].map(|_| ids.mint());
+        let [card, edge, glow] = [(); 3].map(|_| ids.mint_style());
+        let frame = |id, parent, index, name: &str| Operation::CreateNode {
+            id,
+            parent,
+            index,
+            kind: NodeKind::Artboard {
+                size: Size::new(24.0, 24.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: Some(name.into()),
+        };
+        kit.apply(&Transaction(vec![
+            fill_style(card, "Card", WHITE),
+            fill_style(edge, "Edge", NAVY),
+            frame(icon, root, 0, "Icon"),
+            frame(dot, icon, 0, "Dot"),
+            Operation::SetFillStyle {
+                id: icon,
+                style: Some(card),
+            },
+            Operation::SetComponent {
+                id: icon,
+                component: true,
+            },
+            frame(badge, root, 1, "Badge"),
+            Operation::SetFillStyle {
+                id: badge,
+                style: Some(edge),
+            },
+            Operation::SetComponent {
+                id: badge,
+                component: true,
+            },
+        ]))
+        .unwrap();
+        kit.set_meta(DocumentMeta {
+            id: Some(KIT.into()),
+            name: Some("Atlas".into()),
+            kit: Some(KitMark::default()),
+            ..DocumentMeta::default()
+        });
+        mastik_core::kit::publish(&mut kit, None, 1);
+
+        let mut d = mastik_core::Document::new(ids.mint());
+        let droot = d.first_page();
+        for main in [icon, badge] {
+            let (tx, _) = mastik_core::kit::insert(
+                &d,
+                &mut ids,
+                KIT,
+                1,
+                kit.published().unwrap(),
+                main,
+                droot,
+            )
+            .unwrap();
+            d.apply(&tx).unwrap();
+        }
+        let held_edge = d.styles().by_origin((KIT, edge)).expect("the fixture").id;
+        let page = ids.mint();
+        d.apply(&Transaction(vec![
+            frame(page, droot, 0, "Page"),
+            Operation::SetFillStyle {
+                id: page,
+                style: Some(held_edge),
+            },
+        ]))
+        .unwrap();
+
+        kit.apply(&Transaction(vec![
+            Operation::SetStyleName {
+                id: card,
+                name: "Panel".into(),
+            },
+            fill_style(glow, "Glow", DUSK),
+            Operation::SetFillStyle {
+                id: dot,
+                style: Some(glow),
+            },
+            Operation::SetFillStyle {
+                id: badge,
+                style: None,
+            },
+            Operation::RemoveStyle { id: edge },
+        ]))
+        .unwrap();
+        mastik_core::kit::publish(&mut kit, None, 2);
+        let u = mastik_core::kit::update_all(
+            &d,
+            &mut ids,
+            d.first_page(),
+            &[(KIT, 2, kit.published().unwrap())],
+        )
+        .unwrap();
+        let s = summary(&d, &u);
+
+        let [k] = &s.kits[..] else {
+            panic!("one kit: {s:?}")
+        };
+        let names = |t: &[Token]| t.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&k.changed), ["Panel"], "renamed");
+        assert_eq!(names(&k.added), ["Glow"], "added");
+        let [removed] = &k.removed[..] else {
+            panic!("Edge removed: {:?}", k.removed)
+        };
+        assert_eq!(
+            (removed.name.as_str(), removed.detach),
+            ("Edge", 1),
+            "the page's layer detaches"
+        );
+        assert!(headline(k).ends_with("3 styles"), "{}", headline(k));
+    }
+
     /// **The summary names what the update changes**: v2 turns `brand`
     /// white → navy, adds `gap` (Dot's corner) and removes `old` — which a layer
     /// on the consumer's page is bound to, and Badge's instance reads only as
