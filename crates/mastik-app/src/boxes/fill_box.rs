@@ -220,7 +220,6 @@ impl FillBox {
         }
         let mut found = false;
         for set in doc.data_sets() {
-            let Some(link) = &set.source else { continue };
             let rows: Vec<Vec<String>> = (taken.iter())
                 .filter(|(d, _)| *d == set.id)
                 .filter_map(|(_, r)| set.table.rows.get(*r).cloned())
@@ -232,27 +231,11 @@ impl FillBox {
                 columns: set.table.columns.clone(),
                 rows,
             };
-            let columns: Vec<_> = table.columns.iter().map(|c| c.id).collect();
-            let dir = std::path::Path::new(&link.path).parent();
             let every: Vec<usize> = (0..table.rows.len()).collect();
-            let (images, pairs) =
-                crate::data::lists::read_pictures_in(doc, dir, &table, &columns, &every);
-            for op in images {
-                let mastik_core::Operation::AddImage { id, .. } = &op else {
-                    continue;
-                };
-                let held = (self.read.iter()).any(
-                    |o| matches!(o, mastik_core::Operation::AddImage { id: had, .. } if had == id),
-                );
-                if !held {
-                    self.read.push(op);
-                }
-            }
-            for (cell, id) in pairs {
-                let known = set.picture(doc, &cell).is_some()
-                    || (self.opts.pictures.iter()).any(|(s, c, _)| *s == set.id && *c == cell);
+            for (s, cell, id) in read_beside_rows(doc, set, &table, &every, &mut self.read) {
+                let known = (self.opts.pictures.iter()).any(|(had, c, _)| *had == s && *c == cell);
                 if !known {
-                    self.opts.pictures.push((set.id, cell, id));
+                    self.opts.pictures.push((s, cell, id));
                     found = true;
                 }
             }
@@ -676,32 +659,43 @@ fn names_picture(
 fn read_beside(doc: &Document) -> (Vec<mastik_core::Operation>, Vec<Beside>) {
     let (mut ops, mut beside) = (Vec::new(), Vec::new());
     for set in doc.data_sets() {
-        let Some(link) = &set.source else { continue };
-        let dir = std::path::Path::new(&link.path).parent();
-        let columns: Vec<_> = set.table.columns.iter().map(|c| c.id).collect();
         let rows = crate::data::lists::drawn_rows(doc, Some(set.id), &set.table, None);
-        let (images, pairs) =
-            crate::data::lists::read_pictures_in(doc, dir, &set.table, &columns, &rows);
-        for op in images {
-            let new = !ops.iter().any(|o| match (o, &op) {
-                (
-                    mastik_core::Operation::AddImage { id: a, .. },
-                    mastik_core::Operation::AddImage { id: b, .. },
-                ) => a == b,
-                _ => false,
-            });
-            if new {
-                ops.push(op);
-            }
-        }
-        beside.extend(
-            pairs
-                .into_iter()
-                .filter(|(cell, _)| set.picture(doc, cell).is_none())
-                .map(|(cell, id)| (set.id, cell, id)),
-        );
+        beside.extend(read_beside_rows(doc, set, &set.table, &rows, &mut ops));
     }
     (ops, beside)
+}
+
+/// The pictures the cells of `table` (`set`'s, or some of its rows) name beside
+/// `set`'s linked file in `rows`, which the set does not map yet: each new
+/// picture's `AddImage` pushed onto `held` unless it holds one of that id, and
+/// the (table, cell, picture) triples. Nothing for an unlinked set.
+fn read_beside_rows(
+    doc: &Document,
+    set: &mastik_core::list::DataSet,
+    table: &mastik_core::chart::Table,
+    rows: &[usize],
+    held: &mut Vec<mastik_core::Operation>,
+) -> Vec<Beside> {
+    use mastik_core::Operation;
+    let Some(link) = &set.source else {
+        return Vec::new();
+    };
+    let dir = std::path::Path::new(&link.path).parent();
+    let columns: Vec<_> = table.columns.iter().map(|c| c.id).collect();
+    let (images, pairs) = crate::data::lists::read_pictures_in(doc, dir, table, &columns, rows);
+    for op in images {
+        let Operation::AddImage { id, .. } = &op else {
+            continue;
+        };
+        if !(held.iter()).any(|o| matches!(o, Operation::AddImage { id: had, .. } if had == id)) {
+            held.push(op);
+        }
+    }
+    pairs
+        .into_iter()
+        .filter(|(cell, _)| set.picture(doc, cell).is_none())
+        .map(|(cell, id)| (set.id, cell, id))
+        .collect()
 }
 
 /// A table column as a row's combo names it, *People · Name*: joined by the
