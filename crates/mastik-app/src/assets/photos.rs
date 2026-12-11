@@ -190,6 +190,19 @@ pub(crate) enum PhotoError {
     Unreachable,
 }
 
+impl PhotoError {
+    /// The error's heading for `service`, the one wording the panel's empty
+    /// state and the agent's answer share; each says its own second line.
+    pub(crate) fn heading(&self, service: &str) -> String {
+        match self {
+            PhotoError::NoKey => format!("{service} needs a key"),
+            PhotoError::Refused => format!("{service} refused the key"),
+            PhotoError::Limited => format!("{service}'s hourly limit is reached"),
+            PhotoError::Unreachable => format!("Cannot reach {service}"),
+        }
+    }
+}
+
 /// How many photos a page asks for.
 pub(crate) const PER_PAGE: u32 = 30;
 /// Openverse's page: it refuses more than 20 to a request without a key.
