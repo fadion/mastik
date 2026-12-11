@@ -60,13 +60,22 @@
 //! mastik tokens import <file> <tokens.json> [--collection <name>] [--removals] [-o out]
 //!                                apply a tokens.json once, written over the
 //!                                document unless -o
+//! mastik inspect <file> outline|context|components|variables|styles|tables|prototype …
+//!                                a document's parts as JSON (cli::inspect)
+//! mastik kit update <file>... [--kit <name|id>] [--library <folder>] [--dry-run]
+//!                                the kits' waiting updates, taken into documents
+//! mastik run <script.json|script.luau> [--in <file>] … -o <out>
+//!                                a JSON batch or a Luau script, applied to a
+//!                                document (cli::run)
 //! mastik serve                    headless: documents behind the MCP endpoint (§8.2)
-//! mastik mcp-proxy [--client <key>] [--document <path>]
+//! mastik mcp-proxy [--client <key>] [--document <path>] [--tools core|all]
 //!                                the MCP server an agent harness configures
 //!                                (§8.1); a key (else MASTIK_MCP_CLIENT) keeps
 //!                                the client's document and revisions across
 //!                                its processes, a document is used from the start
 //! ```
+//!
+//! `mastik help <command>` prints the full usage of each, from `COMMANDS`.
 //!
 //! `mastik reader` is left out above: it is the app's own child, reading another
 //! tool's file off standard input (`reader`).
@@ -382,8 +391,8 @@ fn open_in_window(file: &str) -> Result<Command, String> {
     })
 }
 
-/// `mastik mcp-proxy [--client <key>] [--document <path>]`; the key falls back to
-/// `MASTIK_MCP_CLIENT`.
+/// `mastik mcp-proxy [--client <key>] [--document <path>] [--tools core|all]`; the
+/// key falls back to `MASTIK_MCP_CLIENT`.
 fn parse_mcp_proxy(args: &[String]) -> Result<Command, String> {
     const USAGE: &str = MCP_PROXY_USAGE;
     let (mut client, mut document, mut tools) = (None, None, None);

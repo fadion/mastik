@@ -101,7 +101,7 @@ pub struct Context<'a> {
     pub state: LayerState,
     /// Whether the document holds any guide at all — what makes *Clear all guides* offered.
     pub any_guides: bool,
-    /// Each of the six View switches this menu can show, as it stands.
+    /// Each View switch this menu can show, as it stands.
     pub view: ViewState,
     /// Whether focus mode is on — read by *Rename*, whose field focus mode
     /// hides. Not in [`ViewState`]: no context menu draws a

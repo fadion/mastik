@@ -56,9 +56,9 @@ mod tests {
         NodeId { actor: 1, seq }
     }
 
-    /// R4: opening a context menu clears every floating thing except image
-    /// editing's card, the one member by which this set and
-    /// `MastikApp::a_popover_is_open` differ.
+    /// R4: opening a context menu clears every floating thing but image editing's
+    /// card and the lane cards; `open_context_menu` says how this set differs from
+    /// `MastikApp::a_popover_is_open`.
     #[test]
     fn opening_a_context_menu_clears_every_floating_thing() {
         let ctx = crate::theme::test_context();
@@ -76,6 +76,7 @@ mod tests {
             action: mastik_core::ItemId(id(5)),
         });
         app.tool = crate::tools::Tool::ImageEdit;
+        app.lane = Some(crate::app::LaneCard::Brush);
 
         app.open_context_menu(&ctx, Target::Canvas, None);
 
@@ -99,6 +100,11 @@ mod tests {
             app.tool,
             crate::tools::Tool::ImageEdit,
             "and image editing is not a floating thing somebody opened"
+        );
+        assert_eq!(
+            app.lane,
+            Some(crate::app::LaneCard::Brush),
+            "a lane card stays up beside a menu"
         );
     }
 

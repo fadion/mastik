@@ -338,8 +338,9 @@ fn close_of(c: char) -> Option<char> {
     }
 }
 
-/// Whether the caret at `at` sits in a string or a comment on its line: an
-/// odd count of a quote before it, or a `--` outside quotes.
+/// Whether the caret at `at` sits in a string or a comment on its line, as
+/// `caret_in`'s scan of the line before it reads one (escapes and backtick
+/// strings honoured, quotes inside a comment ignored).
 fn in_string_or_comment(text: &str, at: usize) -> bool {
     caret_in(text, at) != In::Code
 }
