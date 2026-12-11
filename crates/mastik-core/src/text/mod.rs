@@ -1453,6 +1453,40 @@ mod tests {
         );
     }
 
+    /// Many short underlined runs each test only the glyphs near their own
+    /// band, not the whole text's.
+    ///
+    /// flip: `skip_ink` handing every band the whole `placed` list → fails at
+    /// "near its band".
+    #[test]
+    fn each_underline_band_tests_only_its_neighbours() {
+        let d = style(24.0);
+        let mut spans = CharSpans::default();
+        let n = 200;
+        for i in 0..n {
+            let thickness = Length::Px(if i % 2 == 0 { 1.0 } else { 2.0 });
+            let line = Decoration {
+                thickness: Some(thickness),
+                ..Decoration::default()
+            };
+            spans.set(i..i + 1, CharAttr::Underline(Some(line)), &d);
+        }
+        let p = TextParts {
+            style: d,
+            spans,
+            sizing: TextSizing::Auto,
+            ..TextParts::default()
+        };
+        skip_ink::GLYPHS_TESTED.with(|c| c.set(0));
+        let tl = layout(p.as_ref(&"g".repeat(n)));
+        assert!(tl.decorations.len() >= n / 2, "the fixture: a band a run");
+        let tested = skip_ink::GLYPHS_TESTED.with(std::cell::Cell::get);
+        assert!(
+            tested < n * 8,
+            "near its band: {tested} tests for {n} glyphs"
+        );
+    }
+
     /// A strikethrough is never skipped: a line-through is meant to cross the letters.
     ///
     /// flip: `extract` pushing the strikethrough index into `underlines` → fails at the empty-gaps assertion

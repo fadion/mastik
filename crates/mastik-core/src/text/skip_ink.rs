@@ -16,6 +16,13 @@ const SKIP_SPECK: f64 = 0.5;
 /// an x-interval widened by a thickness each side.
 const SKIP_TOLERANCE: f64 = 0.125;
 
+#[cfg(test)]
+thread_local! {
+    /// How many placed glyphs [`raw_crossings`] has tested against a band on
+    /// this thread, so a test can pin that each band reads only its neighbours.
+    pub(super) static GLYPHS_TESTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Break each underline band around the glyph ink it would otherwise cross, like
 /// CSS `text-decoration-skip-ink: auto`. Underlines only: [`extract()`] passes the
 /// indices of the bands that skip. The gaps are x-intervals cached in the layout, so
@@ -77,8 +84,21 @@ pub(super) fn skip_ink(runs: &[GlyphRun], decorations: &mut [DecorationInk], und
     if placed.is_empty() {
         return;
     }
+    // By placed left edge, so each band reads only the glyphs that can reach it:
+    // a text of many short underlined runs would otherwise test every band
+    // against every glyph.
+    let left = |&(i, dx, _): &(usize, f64, f64)| inks[i].bounds.x0 + dx;
+    placed.sort_by(|a, b| left(a).total_cmp(&left(b)));
+    let widest = inks
+        .iter()
+        .map(|g| g.bounds.width())
+        .filter(|w| w.is_finite())
+        .fold(0.0, f64::max);
     for &i in underlines {
-        let gaps = crossings(&inks, &placed, &decorations[i]);
+        let band = decorations[i].band;
+        let from = placed.partition_point(|p| left(p) < band.x0 - widest);
+        let to = placed.partition_point(|p| left(p) < band.x1);
+        let gaps = crossings(&inks, &placed[from..to.max(from)], &decorations[i]);
         decorations[i].gaps = gaps;
     }
 }
@@ -266,6 +286,8 @@ fn raw_crossings(
     let mut spans: Vec<(f64, f64)> = Vec::new();
     let mut hits: Vec<f64> = Vec::new();
     for &(i, dx, dy) in placed {
+        #[cfg(test)]
+        GLYPHS_TESTED.with(|n| n.set(n.get() + 1));
         let glyph = &inks[i];
         let (gx0, gy0) = (glyph.bounds.x0 + dx, glyph.bounds.y0 + dy);
         let (gx1, gy1) = (glyph.bounds.x1 + dx, glyph.bounds.y1 + dy);
