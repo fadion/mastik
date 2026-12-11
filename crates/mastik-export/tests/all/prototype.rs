@@ -274,6 +274,38 @@ fn a_navigation_in_a_branch_reaches_its_page() {
     );
 }
 
+/// A script's `play.go` naming a frame on another page by its id reaches that
+/// page, so the trim keeps it.
+/// flip: `reached_from` without its script scan → fails at "reached by a script".
+#[test]
+fn a_script_going_to_a_frame_by_id_reaches_its_page() {
+    let mut f = fixture();
+    let home = f.doc.get(f.flows_page).unwrap().children()[0];
+    let orphan = f.doc.get(f.unreached_page).unwrap().children()[0];
+    let mut ids = IdSource::new(0x7C);
+    let script = mastik_core::script::ScriptId(ids.mint());
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::AddScript {
+                script: mastik_core::script::Script {
+                    id: script,
+                    name: "Go on".into(),
+                    source: format!("play.go(\"{}\");", orphan.to_wire()),
+                },
+                index: 0,
+            },
+            Operation::SetReactions {
+                id: home,
+                reactions: click(&mut ids, Action::RunScript { script }),
+            },
+        ]))
+        .expect("the script");
+    assert!(
+        reached_pages(&f.doc, &[f.main]).contains(&f.unreached_page),
+        "reached by a script"
+    );
+}
+
 /// The trimmed document keeps only the reached pages and the chosen flow, names
 /// it as the flow the file opens on, drops the picture only an unreached page
 /// showed, and loads back as it was saved.

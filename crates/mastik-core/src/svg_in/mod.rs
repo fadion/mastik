@@ -819,7 +819,12 @@ fn view_transform(root: roxmltree::Node<'_, '_>) -> Affine {
     let s = (w / vb.width()).min(h / vb.height());
     let dx = (w - vb.width() * s) * 0.5;
     let dy = (h - vb.height() * s) * 0.5;
-    Affine::translate((dx, dy)) * Affine::scale(s) * Affine::translate((-vb.x0, -vb.y0))
+    let fit = Affine::translate((dx, dy)) * Affine::scale(s) * Affine::translate((-vb.x0, -vb.y0));
+    // A viewBox too small to divide by fits nothing: its origin only, as above.
+    match crate::limits::affine_is_invertible(fit) {
+        true => fit,
+        false => Affine::translate((-vb.x0, -vb.y0)),
+    }
 }
 
 /// The inherited half of SVG's presentation attributes; `opacity`, `transform` and
@@ -966,6 +971,25 @@ mod tests {
         let out = import(svg, &mut ids, root, 0, None).expect("valid SVG");
         doc.apply(&out.tx).expect("the transaction applies");
         (doc, out)
+    }
+
+    /// Arithmetic on finite numbers that overflows, a transform product, a
+    /// `viewBox` fit, a radial radius past `f32` and a `NaN%` start offset, is
+    /// dropped or held rather than refused by the commit.
+    /// flip: `parse_transform` keeping a product that overflows → `imported`
+    /// panics at the commit.
+    #[test]
+    fn overflowing_arithmetic_does_not_fail_the_import() {
+        for svg in [
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><g transform="scale(1e200) scale(1e200)"><rect width="10" height="10"/></g></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 1e-310 1e-310"><rect width="10" height="10"/></svg>"#,
+            r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="g" r="1e39"><stop offset="0" stop-color="#f00"/></radialGradient></defs><rect width="10" height="10" fill="url(#g)"/></svg>"##,
+            r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><path id="p" d="M0 0 L100 0"/></defs><text><textPath href="#p" startOffset="NaN%">Hi</textPath></text></svg>"##,
+        ] {
+            let (doc, _) = imported(svg);
+            let bytes = crate::io::save(&doc).expect("it saves");
+            crate::io::load(&bytes).unwrap_or_else(|e| panic!("{svg}: {e}"));
+        }
     }
 
     /// A huge finite dash offset scaled by the `viewBox` fit stays finite, so

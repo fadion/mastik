@@ -73,8 +73,8 @@ pub(crate) fn layer_name(el: &Element) -> &str {
 /// Set each layer's key in `other` to its counterpart's in `default`, under a
 /// paired parent: by lineage key, whichever side recorded it, else by name path;
 /// a counterpart must be the only one found and not yet taken. A layer that
-/// pairs with nothing keeps a key of its own — its lineage's where it recorded
-/// one, so the same layer pairs across the other trees.
+/// pairs with nothing keeps a key of its own — its lineage's, so an original and
+/// the copies that record it pair across the other trees.
 pub(crate) fn pair(default: &Element, other: &mut Element) {
     let layers = other
         .children
@@ -130,8 +130,10 @@ pub(crate) fn pair(default: &Element, other: &mut Element) {
                     o.key = Some((format!("{}\u{0}{}", key.0, k.to_wire()), 0));
                 }
             }
+            // Recorded or the layer's own id: an original and a copy that
+            // records it share `k`, so they pair across the other trees.
             [] => {
-                if let Some((k, true)) = o.lineage {
+                if let Some((k, _)) = o.lineage {
                     o.key = Some((format!("{}\u{0}{}", key.0, k.to_wire()), 0));
                 }
             }
@@ -617,5 +619,32 @@ mod tests {
             .collect();
         assert_eq!(keys[0], ("Icon".to_string(), 1), "paired by lineage");
         assert_ne!(keys[0], keys[1], "one key each: {keys:?}");
+    }
+
+    /// A layer the default lacks, added to one variant and copied into another,
+    /// pairs between those two: the original keys by its own id, which the copy
+    /// records.
+    /// flip: `pair` keying only a recorded lineage → fails at "one key".
+    #[test]
+    fn a_layer_copied_between_two_variants_pairs_with_its_original() {
+        let id = |n: u64| mastik_core::NodeId::from_wire(&format!("1:{n}")).unwrap();
+        let with_badge = |class: &str, own: u64, recorded: Option<u64>| {
+            let mut root = Element::new("div", class.into());
+            let mut e = Element::new("div", format!("{class}-badge"));
+            e.key = Some(("Badge".to_string(), 0));
+            e.lineage = Some((id(recorded.unwrap_or(own)), recorded.is_some()));
+            root.children.push(Child::Element(Box::new(e)));
+            root
+        };
+        let default = Element::new("div", "small".into());
+        let mut large = with_badge("large", 5, None);
+        let mut huge = with_badge("huge", 9, Some(5));
+        pair(&default, &mut large);
+        pair(&default, &mut huge);
+        let key = |e: &Element| match &e.children[0] {
+            Child::Element(b) => b.key.clone(),
+            _ => None,
+        };
+        assert_eq!(key(&large), key(&huge), "one key");
     }
 }

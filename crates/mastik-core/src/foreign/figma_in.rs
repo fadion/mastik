@@ -625,7 +625,7 @@ impl Builder<'_> {
                 clip: kind != "SECTION" && b_of(n, "clipsContent"),
             });
         }
-        let opacity = n.get("opacity").and_then(Value::as_f64).unwrap_or(1.0);
+        let opacity = unit_of(n, "opacity");
         if opacity < 1.0 {
             self.session.push(Operation::SetOpacity {
                 id,
@@ -796,7 +796,7 @@ impl Builder<'_> {
 
     /// A paint: a colour, a gradient in the box of `size`, or a picture.
     fn brush(&mut self, p: &Value, size: Size) -> Option<BrushSource> {
-        let opacity = p.get("opacity").and_then(Value::as_f64).unwrap_or(1.0) as f32;
+        let opacity = unit_of(p, "opacity") as f32;
         let kind = str_of(p, "type");
         match kind {
             "SOLID" => Some(
@@ -949,6 +949,11 @@ impl Builder<'_> {
     }
 
     fn strokes(&mut self, n: &Value, size: Size) -> Vec<Stroke> {
+        // No stroke, nothing to count: `split` reads one node's parts up to
+        // three times, and only a centred stroke part keeps its strokes.
+        if arr(n, "strokes").is_empty() {
+            return Vec::new();
+        }
         let width = n.get("strokeWeight").and_then(Value::as_f64).unwrap_or(1.0);
         if n.get("individualStrokeWeights")
             .is_some_and(Value::is_object)
@@ -1468,7 +1473,9 @@ fn arc(n: &Value) -> EllipseArc {
     let Some(a) = n.get("arcData") else {
         return EllipseArc::default();
     };
-    let (start, end) = (num(a, "startingAngle"), num(a, "endingAngle"));
+    // Held far past any turn before `to_degrees`, which a huge angle overflows.
+    let angle = |k: &str| num(a, k).clamp(-1e6, 1e6);
+    let (start, end) = (angle("startingAngle"), angle("endingAngle"));
     let ratio = num(a, "innerRadius").clamp(0.0, 0.99);
     let (from, sweep) = if end < start {
         (end, (start - end).to_degrees())
@@ -1619,8 +1626,17 @@ fn text_ink(fills: &[Value]) -> Option<Color> {
     (str_of(f, "type") == "SOLID").then(|| {
         f.get("color")
             .map_or(Color::BLACK, colour)
-            .multiply_alpha(f.get("opacity").and_then(Value::as_f64).unwrap_or(1.0) as f32)
+            .multiply_alpha(unit_of(f, "opacity") as f32)
     })
+}
+
+/// The opacity-like number `k` of `v`, 1 when absent, held to `0..=1`: a wild
+/// value would otherwise reach an operation that refuses the whole import.
+fn unit_of(v: &Value, k: &str) -> f64 {
+    v.get(k)
+        .and_then(Value::as_f64)
+        .unwrap_or(1.0)
+        .clamp(0.0, 1.0)
 }
 
 /// A Figma colour, channels in `0..=1`.
@@ -1630,7 +1646,10 @@ fn colour(c: &Value) -> Color {
         ch("r"),
         ch("g"),
         ch("b"),
-        c.get("a").and_then(Value::as_f64).unwrap_or(1.0) as f32,
+        c.get("a")
+            .and_then(Value::as_f64)
+            .unwrap_or(1.0)
+            .clamp(0.0, 1.0) as f32,
     ])
 }
 

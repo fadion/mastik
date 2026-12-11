@@ -5871,6 +5871,29 @@ fn freehand_outline_smooths_a_loop_and_keeps_its_corners() {
             c + Vec2::new(a.cos(), a.sin()) * (r + wobble(i))
         })
         .collect();
+    // The same ring closed with two kept corners starts at the first, and its
+    // stretch from the last corner round to the first is still the circle.
+    // flip: `freehand_outline`'s last run ending at `n - 1` rather than
+    // wrapping to the first corner → fails at "the closing stretch".
+    let cornered = build::freehand_outline(&ring, true, &[30, 90], 1.5);
+    assert!(
+        matches!(cornered.elements().first(), Some(PathEl::MoveTo(p)) if *p == ring[30]),
+        "starts at the first corner"
+    );
+    assert!(matches!(
+        cornered.elements().last(),
+        Some(PathEl::ClosePath)
+    ));
+    for s in cornered.segments() {
+        for t in [0.25, 0.5, 0.75] {
+            let d = (s.eval(t) - c).hypot();
+            assert!(
+                (d - r).abs() < 3.0,
+                "the closing stretch, on the circle: {d}"
+            );
+        }
+    }
+
     let out = build::freehand_outline(&ring, true, &[], 1.5);
     let segs: Vec<PathSeg> = out.segments().collect();
     assert!(segs.len() <= 10, "a few curves, got {}", segs.len());

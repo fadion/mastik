@@ -103,6 +103,20 @@ pub fn reached_pages(doc: &Document, flows: &[FlowRef]) -> Vec<NodeId> {
     reached_from(doc, &seeds)
 }
 
+/// The frames `source` names by their wire id (`play.go("1a:2f")`): every run
+/// of hex digits and colons that reads as the id of a frame in `doc`.
+fn frames_named_by_id(doc: &Document, source: &str) -> Vec<NodeId> {
+    source
+        .split(|c: char| !(c.is_ascii_hexdigit() || c == ':'))
+        .filter(|t| t.contains(':'))
+        .filter_map(NodeId::from_wire)
+        .filter(|id| {
+            doc.get(*id)
+                .is_some_and(|n| matches!(n.kind(), mastik_core::NodeKind::Artboard { .. }))
+        })
+        .collect()
+}
+
 /// The pages `seeds` reach, themselves included, in document order:
 /// [`reached_pages`]' walk from pages rather than flows.
 fn reached_from(doc: &Document, seeds: &[NodeId]) -> Vec<NodeId> {
@@ -132,6 +146,20 @@ fn reached_from(doc: &Document, seeds: &[NodeId]) -> Vec<NodeId> {
                         let target = mastik_core::prototype::resolve_target(doc, id, target);
                         reach(doc.page_of(target), &mut queue);
                     }
+                }
+                // A script's `play.go` may name a frame on any page by its id.
+                let mut scripts = Vec::new();
+                mastik_core::prototype::each_action(&reaction.value.actions, &mut |a| {
+                    if let mastik_core::prototype::Action::RunScript { script } = a {
+                        scripts.push(*script);
+                    }
+                });
+                for frame in scripts
+                    .into_iter()
+                    .filter_map(|s| doc.script(s))
+                    .flat_map(|s| frames_named_by_id(doc, &s.source))
+                {
+                    reach(doc.page_of(frame), &mut queue);
                 }
             }
         }

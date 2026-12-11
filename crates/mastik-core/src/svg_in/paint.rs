@@ -282,7 +282,9 @@ impl<'a, 'input> Gradients<'a, 'input> {
             } else {
                 let (cx, cy) = (num("cx", 0.5), num("cy", 0.5));
                 // A radius below 0 is no circle; held at 0, as the door holds it.
-                let r = num("r", 0.5).max(0.0);
+                // Held to the model's length limit too: the brush stores it as
+                // an `f32`, and the paint's arithmetic must stay finite.
+                let r = num("r", 0.5).clamp(0.0, crate::limits::GEOMETRY_LIMIT);
                 peniko::GradientKind::Radial(peniko::RadialGradientPosition {
                     // `fx`/`fy` (the focal point) default to the centre.
                     start_center: peniko::kurbo::Point::new(num("fx", cx), num("fy", cy)),

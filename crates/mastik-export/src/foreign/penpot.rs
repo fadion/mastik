@@ -1545,10 +1545,13 @@ enum PaintSpace {
 impl PaintSpace {
     /// Local space → fractions of the box Penpot measures gradients in.
     fn to_fraction(&self) -> Option<Affine> {
+        // A straight horizontal or vertical line's box has no extent on one
+        // axis; that axis is measured in units instead, so its paint is kept.
         let onto = |r: &Rect| {
+            let span = |len: f64| if len > 1e-9 { len } else { 1.0 };
             let (w, h) = (r.width(), r.height());
-            (w > 1e-9 && h > 1e-9).then(|| {
-                Affine::scale_non_uniform(1.0 / w, 1.0 / h)
+            (w > 1e-9 || h > 1e-9).then(|| {
+                Affine::scale_non_uniform(1.0 / span(w), 1.0 / span(h))
                     * Affine::translate(-r.origin().to_vec2())
             })
         };
