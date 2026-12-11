@@ -393,21 +393,32 @@ impl MastikApp {
         self.layers.collapsed.extend(containers);
     }
 
-    /// Every node in the tree that has children, root excluded — the things a
-    /// caret can fold.
+    /// Every row in the tree that has rows under it, root excluded — the things a
+    /// caret can fold. Walked as `flatten` lists rows: a chart's parts and a
+    /// list's copies have none, so neither is a container.
     fn tree_containers(&self) -> Vec<NodeId> {
         let root = self.session.page;
-        mastik_core::build::subtree_nodes(&self.session.doc, &[root])
-            .into_iter()
-            .filter(|id| {
-                *id != root
-                    && self
-                        .session
-                        .doc
-                        .get(*id)
-                        .is_some_and(|n| n.chart().is_none() && !n.children().is_empty())
-            })
-            .collect()
+        let doc = &self.session.doc;
+        let mut out = Vec::new();
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            let Some(node) = doc.get(id) else { continue };
+            if node.chart().is_some() {
+                continue;
+            }
+            let copies: &[NodeId] = node.list().map_or(&[], |l| l.copies.as_slice());
+            let rows: Vec<NodeId> = node
+                .children()
+                .iter()
+                .copied()
+                .filter(|c| !copies.contains(c))
+                .collect();
+            if id != root && !rows.is_empty() {
+                out.push(id);
+            }
+            stack.extend(rows);
+        }
+        out
     }
 
     /// Whether every container in the tree is folded — what the collapse-all
@@ -1197,6 +1208,36 @@ mod collapse_all_tests {
             !app.tree_is_all_collapsed(),
             "and back, on the same definition"
         );
+    }
+
+    /// A list's copies have no rows, so fresh copies (a regenerated list's new
+    /// ids) leave a folded tree reading folded. flip: `tree_containers` walking
+    /// every node with children → fails at "still folded".
+    #[test]
+    fn a_lists_copies_are_no_containers() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _, list, _) = crate::panels::list::tests::a_list(&ctx);
+        app.collapse_all();
+        assert!(app.tree_is_all_collapsed(), "fixture: folded");
+        let copies = app
+            .session
+            .doc
+            .get(list)
+            .unwrap()
+            .list()
+            .unwrap()
+            .copies
+            .clone();
+        assert!(
+            copies
+                .iter()
+                .any(|c| { !app.session.doc.get(*c).unwrap().children().is_empty() }),
+            "fixture: a copy holds layers"
+        );
+        for c in &copies {
+            app.layers.collapsed.remove(c);
+        }
+        assert!(app.tree_is_all_collapsed(), "still folded");
     }
 }
 
