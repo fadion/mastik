@@ -339,12 +339,16 @@ impl MastikApp {
             .collect();
         if self.switches.snap_shapes {
             // The rest of a row may be off-screen; a gap copied from it still counts.
+            // A layer the playhead poses is left out: its stored place is not where
+            // it is drawn, and `shape_targets` has it where it is.
             let view = self.session.camera.viewport(self.canvas_px).view;
+            let mut skip = moving.clone();
+            skip.extend(self.session.posed());
             snapping.beyond = snap::beyond(
                 &self.session.doc,
                 &self.session.resolved,
                 self.session.page,
-                &moving,
+                &skip,
                 view,
                 bounds + delta,
                 SNAP_TARGET_LIMIT,
