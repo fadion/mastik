@@ -1497,6 +1497,37 @@ fn clearing_an_instance_roots_around_key_settles_its_own_side() {
     assert!((now.x - was.x - 40.0).abs() < 1e-6, "{was:?} → {now:?}");
 }
 
+/// A move at the playhead of an instance whose main flips it there keys no
+/// scale: the drawn −1 over the main's −1 is the own side's 1.
+///
+/// flip: `rewrite_transform` dividing by the other side's scale held to at
+/// least 1e-9 → fails at "no scale keyed".
+#[test]
+fn a_move_of_an_instance_its_main_flips_keys_no_scale() {
+    let mut f = fixture();
+    let flip = linear(numbers(
+        &mut f.ids,
+        Property::ScaleX,
+        &[(0, 1.0), (500, -1.0)],
+    ));
+    let instance = instance_keyed(&mut f, vec![flip]);
+    let at = cx(&f, 500, true);
+    let design = f.doc.get(instance).unwrap().transform();
+    edit(
+        &mut f,
+        Transaction(vec![Operation::SetTransform {
+            id: instance,
+            transform: Affine::translate((10.0, 0.0)) * design,
+        }]),
+        at,
+    );
+    let s = side_key(&f, instance, Property::ScaleX, true, 500);
+    assert!(
+        s.is_none_or(|s| (s - 1.0).abs() < 1e-6),
+        "no scale keyed: {s:?}"
+    );
+}
+
 /// Clearing, moving, retiming or toggling off a key so a laid-out layer's x is
 /// off 0 at the design time is refused with the layer named, as moving the
 /// design time is: its layout keeps no design offset, so settling would lose

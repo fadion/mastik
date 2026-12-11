@@ -866,7 +866,16 @@ fn rewrite_transform(
         (theta - angle_d).to_degrees() - other.rotation,
         old.rotation,
     );
-    let (sa, sd) = (sa / other.scale.x.max(1e-9), sd / other.scale.y.max(1e-9));
+    // Divided by the signed scale: a flip on the other side is a scale of −1.
+    // Over a vanishing one, the own scale stays as it was.
+    let over = |s: f64, other: f64, was: f64| match other.abs() < 1e-9 {
+        true => was,
+        false => s / other,
+    };
+    let (sa, sd) = (
+        over(sa, other.scale.x, old.scale.x),
+        over(sd, other.scale.y, old.scale.y),
+    );
     for (p, v, was) in [
         (Property::X, off.x, old.offset.x),
         (Property::Y, off.y, old.offset.y),
