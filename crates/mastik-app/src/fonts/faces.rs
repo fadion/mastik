@@ -214,15 +214,25 @@ pub(super) fn load_face(agent: &ureq::Agent, spec: &FaceSpec) -> Result<Vec<u8>,
             Ok(_) => Err(FaceFailure::Decode),
         },
         FaceSource::Web { url, cache } => {
-            if let Ok(bytes) = std::fs::read(cache)
-                && is_sfnt(&bytes)
-            {
-                touch(cache);
-                return Ok(bytes);
+            if let Ok(bytes) = std::fs::read(cache) {
+                if is_whole_sfnt(&bytes) {
+                    touch(cache);
+                    return Ok(bytes);
+                }
+                // A file cut short would be trusted, and touched fresh, on every
+                // launch: drop it so the download below replaces it.
+                let _ = std::fs::remove_file(cache);
             }
             let raw = download(agent, url).ok_or(FaceFailure::Fetch)?;
             let bytes = sfnt_from(raw).ok_or(FaceFailure::Decode)?;
-            let _ = std::fs::write(cache, &bytes);
+            // Through a temporary name, so a kill or a full disk mid-write leaves no
+            // half file under the cache's name.
+            let part = cache.with_extension("part");
+            if std::fs::write(&part, &bytes).is_ok() {
+                let _ = std::fs::rename(&part, cache);
+            } else {
+                let _ = std::fs::remove_file(&part);
+            }
             Ok(bytes)
         }
     }
@@ -353,4 +363,50 @@ pub(super) fn is_sfnt(bytes: &[u8]) -> bool {
             | Some(b"true")
             | Some(b"ttcf") // collection
     )
+}
+
+/// Whether `bytes` is sfnt and every table its directory names lies inside it.
+///
+/// [`is_sfnt`] reads four bytes, which a cache file cut short by a full disk or a
+/// kill mid-write still has; its tables would then draw blank or not register.
+pub(super) fn is_whole_sfnt(bytes: &[u8]) -> bool {
+    if !is_sfnt(bytes) {
+        return false;
+    }
+    let u32_at = |o: usize| {
+        bytes
+            .get(o..o + 4)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    // A collection's header lists the offset of each font's own directory.
+    let starts: Option<Vec<usize>> = if bytes.starts_with(b"ttcf") {
+        let Some(n) = u32_at(8) else {
+            return false;
+        };
+        (0..n as usize)
+            .map(|i| u32_at(12 + 4 * i).map(|o| o as usize))
+            .collect()
+    } else {
+        Some(vec![0])
+    };
+    let Some(starts) = starts else {
+        return false;
+    };
+    starts.into_iter().all(|start| {
+        let Some(tables) = bytes
+            .get(start + 4..start + 6)
+            .map(|b| u16::from_be_bytes([b[0], b[1]]))
+        else {
+            return false;
+        };
+        (0..usize::from(tables)).all(|i| {
+            let record = start + 12 + 16 * i;
+            match (u32_at(record + 8), u32_at(record + 12)) {
+                (Some(offset), Some(len)) => {
+                    u64::from(offset) + u64::from(len) <= bytes.len() as u64
+                }
+                _ => false,
+            }
+        })
+    })
 }

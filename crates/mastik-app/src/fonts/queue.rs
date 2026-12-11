@@ -78,6 +78,23 @@ impl Queue {
         }
     }
 
+    /// Move the job for face `key` from the preview or prefetch lane to the end of the
+    /// urgent one: a family picked while its face waits as speculation. A job already
+    /// urgent, or already taken by a worker, stays where it is.
+    pub fn promote(&self, key: &str) {
+        if let Ok(mut lanes) = self.lanes.lock() {
+            let lanes = &mut *lanes;
+            for lane in [&mut lanes.preview, &mut lanes.prefetch] {
+                if let Some(i) = lane.iter().position(|j| j.face.key == key)
+                    && let Some(job) = lane.remove(i)
+                {
+                    lanes.urgent.push_back(job);
+                    return;
+                }
+            }
+        }
+    }
+
     /// Block until there is a job, or `None` once the service is dropped.
     pub fn pop(&self) -> Option<Job> {
         let mut lanes = self.lanes.lock().ok()?;
@@ -96,6 +113,15 @@ impl Queue {
             }
             lanes = self.ready.wait(lanes).ok()?;
         }
+    }
+
+    /// Jobs waiting in every lane.
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.lanes
+            .lock()
+            .map(|l| l.urgent.len() + l.preview.len() + l.prefetch.len())
+            .unwrap_or(0)
     }
 
     pub fn stop(&self) {
@@ -213,6 +239,25 @@ mod tests {
             "the prefetch lane lost jobs to a scroll; it is not the bounded lane"
         );
         assert_eq!(*prefetched[0], "p-0", "and it kept its editorial order");
+    }
+
+    /// A promoted preview is served first and a later scroll cannot push it out.
+    /// flip: `promote` doing nothing → fails at "the backlog evicted a job" (at 47).
+    #[test]
+    fn a_promoted_preview_is_served_first_and_never_evicted() {
+        let queue = Queue::default();
+        queue.push_preview(job("picked"));
+        queue.push_prefetch(job("p-0"));
+        queue.promote("picked");
+        for i in 0..PREVIEW_BACKLOG {
+            assert!(
+                queue.push_preview(job(&format!("scroll-{i}"))).is_none(),
+                "the backlog evicted a job at {i}"
+            );
+        }
+        let served = drain(&queue);
+        assert_eq!(served[0], "picked", "served first");
+        assert_eq!(served.len(), PREVIEW_BACKLOG + 2);
     }
 
     #[test]
