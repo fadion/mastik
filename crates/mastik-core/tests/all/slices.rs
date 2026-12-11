@@ -141,6 +141,30 @@ fn export_all_leaves_out_a_hidden_slice_only() {
     );
 }
 
+/// The layers *Export all*, `mastik export` and `run_exports` write: a group's
+/// spec and one on a layer nested in it both, in document order, and nothing
+/// once no layer carries settings.
+/// flip: `exportable_layers` sorting through `in_document_order` → fails at the
+/// list, the nested rect dropped.
+#[test]
+fn exportable_layers_keep_a_nested_spec_in_document_order() {
+    let (mut doc, page, group, rect, _) = fixture();
+    assert!(!build::exports_any(&doc, [page]), "nothing set to export");
+    let png = mastik_core::ExportSpec::new(
+        mastik_core::ExportFormat::Png,
+        mastik_core::ExportScale::Times(1.0),
+    );
+    let ops = [rect, group]
+        .map(|id| Operation::SetExports {
+            id,
+            exports: mastik_core::item::keyed_by_position([png.clone()]),
+        })
+        .to_vec();
+    doc.apply(&Transaction(ops)).expect("settings");
+    assert!(build::exports_any(&doc, [page]));
+    assert_eq!(build::exportable_layers(&doc, [page]), vec![group, rect]);
+}
+
 /// *Slice selection* fits the selection's bounds rounded out to whole units, goes
 /// just above the topmost selected layer in their common parent, and takes a lone
 /// layer's name.

@@ -342,6 +342,40 @@ pub fn exported_in_bulk(doc: &Document, id: NodeId) -> bool {
     })
 }
 
+/// Every layer at or under `roots` that [`exported_in_bulk`] takes, in no
+/// particular order.
+fn bulk_exports(
+    doc: &Document,
+    roots: impl IntoIterator<Item = NodeId>,
+) -> impl Iterator<Item = NodeId> {
+    let mut stack: Vec<NodeId> = roots.into_iter().collect();
+    std::iter::from_fn(move || {
+        while let Some(id) = stack.pop() {
+            let Some(node) = doc.get(id) else { continue };
+            stack.extend(node.children().iter().copied());
+            if exported_in_bulk(doc, id) {
+                return Some(id);
+            }
+        }
+        None
+    })
+}
+
+/// Every layer at or under `roots` set to export, in document order: what
+/// *Export all*, `mastik export` and an agent's `run_exports` write, over
+/// [`Document::gathered_pages`] or one page. A nested layer's spec is kept, being
+/// deliberate ([`all_in_document_order`]).
+pub fn exportable_layers(doc: &Document, roots: impl IntoIterator<Item = NodeId>) -> Vec<NodeId> {
+    let found: Vec<NodeId> = bulk_exports(doc, roots).collect();
+    all_in_document_order(doc, &found)
+}
+
+/// Whether [`exportable_layers`] of `roots` would hold anything, stopping at the
+/// first.
+pub fn exports_any(doc: &Document, roots: impl IntoIterator<Item = NodeId>) -> bool {
+    bulk_exports(doc, roots).next().is_some()
+}
+
 /// `ids` in document order, keeping a member that sits inside another.
 ///
 /// [`in_document_order`] without its `outermost` filter, which is wrong for the

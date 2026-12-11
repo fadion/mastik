@@ -357,28 +357,6 @@ fn human_bytes(n: usize) -> String {
     crate::settings::human_bytes(n as u64)
 }
 
-/// Every layer in `doc` set up to export, in document order: what *Export all*
-/// and an agent's `run_exports` render. A draft page's layers are left out.
-pub(crate) fn exportable_layers_of(doc: &mastik_core::Document) -> Vec<NodeId> {
-    let mut out = Vec::new();
-    let mut stack: Vec<NodeId> = doc.gathered_pages().collect();
-    while let Some(id) = stack.pop() {
-        let Some(node) = doc.get(id) else {
-            continue;
-        };
-        if mastik_core::build::exported_in_bulk(doc, id) {
-            out.push(id);
-        }
-        // The walk's order is discarded: `all_in_document_order` below re-sorts
-        // from the root.
-        stack.extend(node.children().iter().copied());
-    }
-    // `all_in_document_order`, not `in_document_order` (§15 D516): the latter
-    // drops any id with an ancestor in the set, but an export spec on a nested
-    // layer is a deliberate instruction.
-    mastik_core::build::all_in_document_order(doc, &out)
-}
-
 impl MastikApp {
     /// The layers an export acts on: the selection, in document order.
     ///
@@ -3080,22 +3058,12 @@ impl MastikApp {
     /// Whether *Export all* would take anything — what dims it on the canvas menu,
     /// the inspector and the document menu's *Export ▸*.
     ///
-    /// Asks [`mastik_core::build::exported_in_bulk`], as
-    /// [`Self::exportable_layers`] does, so a hidden slice's settings do not light
-    /// a row that then refuses. Stops at the first one: the menu asks every frame.
+    /// [`mastik_core::build::exports_any`], the walk [`Self::exportable_layers`]
+    /// reads, so a hidden slice's settings do not light a row that then refuses.
+    /// Stops at the first one: the menu asks every frame.
     pub(crate) fn document_exports_anything(&self) -> bool {
         let doc = &self.session.doc;
-        let mut stack: Vec<NodeId> = doc.gathered_pages().collect();
-        while let Some(id) = stack.pop() {
-            let Some(node) = doc.get(id) else {
-                continue;
-            };
-            if mastik_core::build::exported_in_bulk(doc, id) {
-                return true;
-            }
-            stack.extend(node.children().iter().copied());
-        }
-        false
+        mastik_core::build::exports_any(doc, doc.gathered_pages())
     }
 
     /// Every layer in the document that is set up to export, in document order.
@@ -3103,7 +3071,8 @@ impl MastikApp {
     /// The whole document, not the selection: the export settings on the layers
     /// already say which they are. A draft page's layers are left out.
     pub(crate) fn exportable_layers(&self) -> Vec<NodeId> {
-        exportable_layers_of(&self.session.doc)
+        let doc = &self.session.doc;
+        mastik_core::build::exportable_layers(doc, doc.gathered_pages())
     }
 
     /// Re-run every export in the document, into the folder the last one went to.

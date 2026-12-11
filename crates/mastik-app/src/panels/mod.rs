@@ -51,10 +51,10 @@ pub(crate) use component::{ITEM_SLOT_W, item_slot_menu_tipped};
 /// A main's documentation link: the card's edit buffer, the link a main shows,
 /// and the one door that opens it.
 pub(crate) use component::{doc_link_of, open_doc_link};
-pub(crate) use export::{ExportAll, ExportNumber, ExportUi, PREVIEW as EXPORT_PREVIEW_FOLD};
 /// What an SVG export could not say exactly, worded once for every surface that
 /// reports it — the export card and *Copy as SVG* (§15 D780).
-pub(crate) use export::{exportable_layers_of, fidelity_clauses};
+pub(crate) use export::fidelity_clauses;
+pub(crate) use export::{ExportAll, ExportNumber, ExportUi, PREVIEW as EXPORT_PREVIEW_FOLD};
 #[cfg(test)]
 pub(crate) use image::CropShape;
 pub(crate) use image::{CropAspect, IMAGE_FOLDED, ImageCard, image_fold_key};
