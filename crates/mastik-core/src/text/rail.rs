@@ -89,6 +89,14 @@ impl PathWarp {
                 len += l;
             }
         }
+        // A closed rail wraps, so its offset is reduced to one lap before it is
+        // scaled: a huge offset times the length would overflow to NaN glyphs.
+        // An open rail lands nothing past either end, so ±2 laps suffice.
+        let closed = matches!(path.elements().last(), Some(PathEl::ClosePath));
+        let offset = match closed {
+            true if offset.is_finite() => offset.rem_euclid(1.0),
+            _ => offset.clamp(-2.0, 2.0),
+        };
         // `shape` skips alignment on a rail, so it is applied here; `Justify` acts as `Start`.
         let start = offset * len
             + match align {
@@ -514,6 +522,31 @@ mod rail_session_tests {
             "{}",
             out.elements().len()
         );
+    }
+
+    /// A huge offset on a closed rail warps as its remainder within one lap, every
+    /// point finite.
+    /// flip: `PathWarp::of` scaling the offset unreduced → fails at "finite".
+    #[test]
+    fn a_huge_offset_on_a_closed_rail_wraps() {
+        let mut square = Rect::new(0.0, 0.0, 100.0, 100.0).to_path(0.1);
+        if !matches!(square.elements().last(), Some(PathEl::ClosePath)) {
+            square.close_path();
+        }
+        let band = Rect::new(0.0, -1.0, 10.0, 1.0).to_path(0.1);
+        let warped = |offset: f64| {
+            PathWarp::of(&square, false, offset, 0.0, TextAlign::Start, 10.0)
+                .expect("a rail")
+                .warp(&band)
+        };
+        let huge = warped(1e307);
+        let points: Vec<Point> = huge
+            .elements()
+            .iter()
+            .filter_map(|e| e.end_point())
+            .collect();
+        assert!(points.iter().all(|p| p.is_finite()), "finite");
+        assert_eq!(huge, warped(0.0), "1e307 laps is a whole number of them");
     }
 
     /// The centre of the first quad a caret draws as.

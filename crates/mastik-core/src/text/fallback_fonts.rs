@@ -272,10 +272,17 @@ pub fn han_subset(locale: Option<&str>, others: &BTreeSet<Subset>) -> Subset {
     match lang {
         "ja" => return Subset::Japanese,
         "ko" => return Subset::Korean,
-        "zh" => {
-            let traditional = ["hant", "tw", "hk", "mo"]
-                .iter()
-                .any(|t| tag.split(['-', '_']).any(|p| p == *t));
+        // Cantonese is written in Traditional unless its script says otherwise.
+        "zh" | "yue" => {
+            let has = |t: &str| tag.split(['-', '_']).any(|p| p == t);
+            // A script subtag decides; only without one does the region.
+            let traditional = if has("hans") {
+                false
+            } else if has("hant") {
+                true
+            } else {
+                lang == "yue" || ["tw", "hk", "mo"].iter().any(|t| has(t))
+            };
             return if traditional {
                 Subset::ChineseTraditional
             } else {
@@ -672,6 +679,17 @@ mod tests {
             set(&[Subset::ChineseSimplified])
         );
         assert_eq!(subsets_in("ひらがなと漢字", None), set(&[Subset::Japanese]));
+        // A script subtag outranks the region; Cantonese defaults to Traditional.
+        // flip: `han_subset` letting a region win over `hans` → fails at "zh-Hans-HK".
+        assert_eq!(
+            subsets_in("漢字", Some("zh-Hans-HK")),
+            set(&[Subset::ChineseSimplified]),
+            "zh-Hans-HK"
+        );
+        assert_eq!(
+            subsets_in("漢字", Some("yue")),
+            set(&[Subset::ChineseTraditional])
+        );
     }
 
     #[test]

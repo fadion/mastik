@@ -117,13 +117,17 @@ pub fn register_font_data(fonts: &[FontData]) {
 /// Every font blob registered with this thread's shaping engine, once each (a
 /// collection file once, not once per face), the bundled Inter left out: what a
 /// worker hands to [`register_font_data`] to measure as this thread would,
-/// families the document does not use yet included.
+/// families the document does not use yet included. In family-name order, the
+/// same every run.
 pub fn registered_font_data() -> Vec<FontData> {
     ENGINE.with(|engine| {
         let engine = &mut *engine.borrow_mut();
         let bundled = engine.bundled;
         let collection = &mut engine.font_cx.collection;
-        let names: Vec<String> = collection.family_names().map(str::to_owned).collect();
+        // Sorted: the collection's map is seeded per process, and a reader that
+        // takes the first face covering a character must pick the same one each run.
+        let mut names: Vec<String> = collection.family_names().map(str::to_owned).collect();
+        names.sort();
         let mut seen = std::collections::HashSet::new();
         let mut out = Vec::new();
         for name in names {
