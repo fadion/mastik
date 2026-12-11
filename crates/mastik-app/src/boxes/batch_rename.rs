@@ -2729,6 +2729,48 @@ mod tests {
         );
     }
 
+    /// Enter while a new plan is still being matched renames nothing: the box
+    /// still holds the previous settings' plan, which is not the one asked for.
+    /// flip: the `Act::Rename` arm without `why_not.is_none()` → fails at
+    /// "renames nothing", the old plan committed.
+    #[test]
+    fn enter_while_matching_renames_nothing() {
+        let (ctx, mut app) = app();
+        let none = egui::Modifiers::NONE;
+        let a = named(&mut app, "Rect a");
+        pass(&ctx, &mut app, Vec::new(), none);
+        app.open_batch_rename(&ctx, None);
+        {
+            let b = app.batch_rename.as_mut().unwrap();
+            b.s.find = "Rect".into();
+            b.s.template = "X".into();
+        }
+        settle(&ctx, &mut app);
+        assert!(
+            !app.batch_rename.as_ref().unwrap().plan.changes.is_empty(),
+            "fixture: a plan that renames"
+        );
+        // The worker's answers stop arriving, so the new plan never lands.
+        let (_held, rx) = std::sync::mpsc::channel();
+        {
+            let b = app.batch_rename.as_mut().unwrap();
+            b.matcher.rx = rx;
+            b.s.find = "zzz".into();
+        }
+        pass(&ctx, &mut app, Vec::new(), none);
+        assert!(
+            !app.batch_rename.as_ref().unwrap().done,
+            "fixture: still matching"
+        );
+        pass(&ctx, &mut app, vec![key(egui::Key::Enter, none)], none);
+        assert_eq!(
+            app.session.doc.get(a).unwrap().name(),
+            "Rect a",
+            "renames nothing"
+        );
+        assert!(app.batch_rename.is_some(), "the box stays open");
+    }
+
     /// The canvas stays live under the box: no modal is up, and a layer made
     /// with the box open is in its next plan, as a new match is in Find's.
     /// flip: `refresh_batch_rename` never retaking the snapshot → fails at
