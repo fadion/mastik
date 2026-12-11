@@ -217,9 +217,12 @@ pub fn selection_refusal(doc: &Document, res: &Resolved, selection: &[NodeId]) -
     }
 }
 
-/// Why `brush` cannot be the shape a brush is made of, if it cannot.
+/// Why `brush` cannot be the shape a brush is made of, if it cannot. A layer the
+/// document no longer holds (deleted since it was picked) is no brush at all.
 pub fn brush_refusal(doc: &Document, res: &Resolved, brush: NodeId) -> Option<Refusal> {
-    let node = doc.get(brush)?;
+    let Some(node) = doc.get(brush) else {
+        return Some(Refusal::Count);
+    };
     if matches!(node.kind(), NodeKind::Text { .. }) {
         return Some(Refusal::Text);
     }

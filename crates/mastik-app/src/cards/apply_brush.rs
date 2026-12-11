@@ -1262,6 +1262,23 @@ mod tests {
         assert_eq!(link.map(|l| l.of), Some(leaf), "linked");
     }
 
+    /// A brush shape the document no longer holds (deleted after it was picked)
+    /// is refused: *Apply* writes no link to it.
+    /// flip: `apply_brush::brush_refusal` answering `None` for a missing layer →
+    /// fails at "no link to a missing shape".
+    #[test]
+    fn a_picked_shape_that_is_gone_is_not_applied() {
+        let ctx = crate::theme::test_context();
+        let (mut app, path, _) = path_and_leaf(&ctx);
+        app.session.selection.set_one(path);
+        app.open_brush();
+        let gone = app.session.ids.mint();
+        app.brush.brush = Some(gone);
+        app.commit_brush();
+        let link = app.session.doc.get(path).and_then(|n| n.brush());
+        assert_eq!(link, None, "no link to a missing shape");
+    }
+
     /// More than two layers are refused with the row's sentence, and no card opens.
     #[test]
     fn a_selection_without_a_path_is_refused_by_name() {
