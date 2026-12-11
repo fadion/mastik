@@ -129,13 +129,12 @@ pub(in crate::panels) struct Drawn {
     pub regions: Vec<(Part, egui::Rect)>,
 }
 
+/// A generated chart's parts, each key with the layer it made.
+type Parts = Vec<(mastik_core::chart::PartKey, NodeId)>;
+
 /// A document holding `chart`'s sample, `size` points big on `ground`,
 /// generated and settled: the document, the chart's frame and its parts.
-fn generated(
-    chart: &Chart,
-    ground: Color,
-    size: egui::Vec2,
-) -> Option<(Document, NodeId, Vec<(mastik_core::chart::PartKey, NodeId)>)> {
+fn generated(chart: &Chart, ground: Color, size: egui::Vec2) -> Option<(Document, NodeId, Parts)> {
     let mut sample = chart.clone();
     sample.parts = Vec::new();
     sample.generated = None;
