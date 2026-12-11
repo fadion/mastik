@@ -1273,7 +1273,8 @@ impl MastikApp {
     /// Lean the dragged side, holding the one facing it still.
     ///
     /// A skew always goes into the transform: a shape or group leans on its own
-    /// local box, a multi-selection about the upright union as one parallelogram.
+    /// local box, a multi-selection on the frame its handles stand on as one
+    /// parallelogram.
     pub(super) fn skew_tx(
         &self,
         target: Target,
@@ -1293,19 +1294,32 @@ impl MastikApp {
                 None => (Transaction(Vec::new()), Affine::IDENTITY),
             },
             Target::Selection => {
-                let roots = build::outermost(doc, self.session.selection.ids());
-                let Some(union) = roots
-                    .iter()
-                    .filter_map(|id| res.world_bounds(*id))
-                    .reduce(|a, b| a.union(b))
-                else {
-                    return (Transaction(Vec::new()), Affine::IDENTITY);
-                };
-                // One shear for the shapes and the frame drawn round them.
-                let Some(shear) = edit::side_shear(union, handle, drag, snap_to_steps) else {
-                    return (Transaction(Vec::new()), Affine::IDENTITY);
-                };
-                (edit::skew_selection(doc, res, &roots, shear), shear)
+                // Leaned in the frame the handles stand on, turned or leaned
+                // before, and posed by the playhead as the chrome draws it, the
+                // moves carried back onto the committed layers, as a resize is.
+                let mut lean = Affine::IDENTITY;
+                let tx = self.session.as_drawn(|doc, res| {
+                    let roots = build::outermost(doc, self.session.selection.ids());
+                    let Some(sel) = self
+                        .session
+                        .selection_resize_box_in(doc, res)
+                        .filter(|s| build::affine_is_invertible(s.frame))
+                    else {
+                        return Transaction(Vec::new());
+                    };
+                    let to_frame = sel.frame.inverse();
+                    let drag = edit::SideDrag {
+                        press: to_frame * press,
+                        at: to_frame * world,
+                    };
+                    // One shear for the shapes and the frame drawn round them.
+                    let Some(s) = edit::side_shear(sel.extent, handle, drag, snap_to_steps) else {
+                        return Transaction(Vec::new());
+                    };
+                    lean = sel.frame * s * to_frame;
+                    edit::skew_selection(doc, res, &roots, lean)
+                });
+                (tx, lean)
             }
         }
     }
@@ -1384,13 +1398,17 @@ impl MastikApp {
                 continue;
             }
             // What a clipping frame hides is not there to take: the layer's
-            // bounds are cut to the clip first.
-            let clip = mastik_core::query::clip_box(doc, res, child);
-            let shown_bounds = res.world_bounds(child).and_then(|b| match clip {
-                Some(c) if overlaps(b, c) => Some(b.intersect(c)),
-                Some(_) => None,
-                None => Some(b),
-            });
+            // bounds are cut to the clip first. Both where the playhead draws
+            // them, as a click takes a layer where it is drawn.
+            let clip = self.session.playhead_clip_box(child);
+            let shown_bounds = self
+                .session
+                .playhead_bounds(child)
+                .and_then(|b| match clip {
+                    Some(c) if overlaps(b, c) => Some(b.intersect(c)),
+                    Some(_) => None,
+                    None => Some(b),
+                });
             // A box takes a layer by its bounds, a lasso by its shape, which a
             // clip narrows only to its box's reach.
             let inside = match lasso {
@@ -1398,6 +1416,13 @@ impl MastikApp {
                     let reach = trail.iter().fold(None::<KRect>, |r, &p| {
                         Some(r.map_or(KRect::from_points(p, p), |r| r.union_pt(p)))
                     });
+                    // The loop carried onto the committed layer, as a click's
+                    // point is.
+                    let carried: Option<Vec<Point>> = self
+                        .session
+                        .unposing(child)
+                        .map(|u| trail.iter().map(|p| u * *p).collect());
+                    let trail = carried.as_deref().unwrap_or(trail);
                     shown_bounds.zip(reach).is_some_and(|(b, r)| overlaps(b, r))
                         && mastik_core::query::touches_loop(res, doc, child, trail, flatness)
                 }
@@ -1405,8 +1430,8 @@ impl MastikApp {
             };
             // Locks are filtered in `marquee_candidates`. Visibility is the node's
             // own flag only, so a layer in a hidden group stays selectable
-            // (`context-menus.md` §5.9).
-            let selectable = doc.shown(child);
+            // (`context-menus.md` §5.9), as the playhead shows it.
+            let selectable = self.session.shown_at_playhead(child);
             if inside && selectable {
                 picked.push(child);
             }
@@ -1449,11 +1474,14 @@ impl MastikApp {
         self.root_artboards()
             .into_iter()
             .filter(|&f| {
-                !crate::app::is_chart(doc, f) && doc.shown(f) && self.may_select_in_bulk(f)
+                !crate::app::is_chart(doc, f)
+                    && self.session.shown_at_playhead(f)
+                    && self.may_select_in_bulk(f)
             })
             .filter(|&f| {
+                // Where the playhead draws it, as the band is drawn over it.
                 let (Some(w), Some(b)) = (
-                    res.world_transform(f),
+                    self.session.drawn_world(f),
                     mastik_core::query::local_box(doc, res, f),
                 ) else {
                     return false;

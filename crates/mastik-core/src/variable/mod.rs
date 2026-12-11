@@ -1303,6 +1303,21 @@ impl BrushSource {
             *m = m.repaired();
         }
     }
+    /// A literal gradient made drawable ([`crate::Brush::repaired_gradient`]),
+    /// for the loader; every other brush is left as it is.
+    pub fn repair_gradient(&mut self) {
+        if let Some(b) = self.literal_mut() {
+            *b = b.repaired_gradient();
+        }
+    }
+    /// Whether every backend draws it alike ([`crate::Brush::is_drawable`]); a
+    /// bound brush is its variable's, checked at its own door.
+    pub fn is_drawable(&self) -> bool {
+        match self {
+            BrushSource::Literal(b) => b.is_drawable(),
+            BrushSource::Bound { .. } => true,
+        }
+    }
     /// Whether every number in it is finite (invariant 8, §15 D451).
     pub fn is_finite(&self) -> bool {
         match self {

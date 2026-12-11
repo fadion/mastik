@@ -4771,3 +4771,82 @@ fn a_drop_targets_a_posed_layer_where_it_is_drawn() {
         "not where it is stored"
     );
 }
+
+/// A marquee takes a posed layer where the playhead draws it, as a click
+/// does, and a lasso round the drawn layer takes it too.
+///
+/// flip: `apply_marquee` reading the committed bounds → fails at "selected
+/// where drawn".
+#[test]
+fn a_marquee_selects_a_posed_layer_where_it_is_drawn() {
+    use crate::gesture::MarqueeMode;
+    use mastik_core::kurbo::Point;
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    f.app.session.clear_preview();
+    assert!((drawn_x(&f) - 60.0).abs() < 1e-6, "the fixture is posed");
+    let base = crate::session::Selection::default();
+    let band = |f: &mut F, a: (f64, f64), b: (f64, f64)| {
+        f.app.session.selection.clear();
+        f.app
+            .apply_marquee(a.into(), b.into(), MarqueeMode::Replace, &base, None);
+        f.app.session.selection.contains(f.card)
+    };
+    assert!(
+        band(&mut f, (125.0, 40.0), (165.0, 60.0)),
+        "selected where drawn"
+    );
+    assert!(
+        !band(&mut f, (0.0, 40.0), (50.0, 60.0)),
+        "not where it is stored"
+    );
+    let ring: Vec<Point> = [(125.0, 40.0), (175.0, 40.0), (175.0, 70.0), (125.0, 70.0)]
+        .map(Point::from)
+        .to_vec();
+    f.app.session.selection.clear();
+    f.app.apply_marquee(
+        Point::new(125.0, 40.0),
+        Point::new(175.0, 70.0),
+        MarqueeMode::Replace,
+        &base,
+        Some(&ring),
+    );
+    assert!(
+        f.app.session.selection.contains(f.card),
+        "lassoed where drawn"
+    );
+}
+
+/// The Align card's visual-centre mark stands where the playhead draws its
+/// layer, and follows the playhead as it moves.
+///
+/// flip: `visual_centre_marks` leaving the committed centre where it is →
+/// fails at "where drawn"; its cache keyed without the playhead → fails there
+/// too, the committed mark kept.
+#[test]
+fn a_visual_centre_mark_stands_where_the_layer_is_drawn() {
+    let mut f = fixture();
+    f.app.align_visual = true;
+    f.app.session.selection.set_one(f.card);
+    let committed = f.app.visual_centre_marks();
+    assert_eq!(committed.len(), 1, "fixture: one mark");
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    f.app.session.clear_preview();
+    let marks = f.app.visual_centre_marks();
+    assert!(
+        (marks[0].x - committed[0].x - 40.0).abs() < 1e-6,
+        "where drawn: {marks:?} from {committed:?}"
+    );
+    f.app.motion_seek(250.0);
+    f.app.session.refresh_playhead();
+    f.app.session.clear_preview();
+    let marks = f.app.visual_centre_marks();
+    assert!(
+        (marks[0].x - committed[0].x - 20.0).abs() < 1e-6,
+        "follows the playhead: {marks:?}"
+    );
+}

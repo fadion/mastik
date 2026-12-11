@@ -4671,6 +4671,43 @@ fn a_short_mesh_in_a_file_opens_repaired() {
     assert_eq!(m.points[0].colour, Color::from_rgb8(9, 8, 7));
 }
 
+/// A gradient with no stop, or a radial one with a radius below 0, that a
+/// file holds opens repaired: a clear colour for the empty ramp, the radius
+/// held at 0.
+/// flip: the loader without `repair_gradient` → fails at "a clear colour".
+#[test]
+fn an_undrawable_gradient_opens_repaired() {
+    let (mut doc, _root) = rich_document();
+    let board = doc.get(doc.first_page()).unwrap().children()[0];
+    let mut empty = mastik_core::peniko::Gradient::new_linear((0.0, 0.0), (10.0, 0.0));
+    empty.stops = Default::default();
+    let mut inverted = mastik_core::peniko::Gradient::new_radial((5.0, 5.0), 4.0)
+        .with_stops([Color::BLACK, Color::WHITE]);
+    if let mastik_core::peniko::GradientKind::Radial(p) = &mut inverted.kind {
+        p.end_radius = -4.0;
+    }
+    let set = |g: mastik_core::peniko::Gradient| {
+        Transaction(vec![Operation::SetFills {
+            id: board,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Gradient(g.into()).into(),
+                visible: true,
+            }]),
+        }])
+    };
+    for (g, empty) in [(empty, true), (inverted, false)] {
+        doc.apply_restoring(&set(g))
+            .expect("a file's value, put back");
+        let loaded = io::load(&io::save(&doc).unwrap()).expect("opens");
+        let fills = values(&loaded.get(board).unwrap().paint().fills);
+        let brush = fills[0].brush.literal().expect("a literal fill");
+        match empty {
+            true => assert_eq!(brush, &Brush::Solid(Color::TRANSPARENT), "a clear colour"),
+            false => assert!(brush.is_drawable(), "the radius held: {brush:?}"),
+        }
+    }
+}
+
 /// A picture's negative poster in a file is read as the first frame, so the
 /// layer's delete still undoes.
 /// flip: `poster_in_range` passing the value through → fails at the poster's

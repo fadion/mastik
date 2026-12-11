@@ -27,14 +27,20 @@ impl MastikApp {
 
     /// The visual centres of the layers the Align card's centre buttons would move
     /// by weight: the outermost selected, less the key layer, whose centre is the
-    /// target. Weighed again only when the document, the selection or its key
-    /// changes, and not at all past [`VISUAL_MARKS_MAX`] layers to weigh.
+    /// target, each where the playhead draws its layer, as the act measures it.
+    /// Weighed again only when the document, its text's shaping, the playhead,
+    /// the selection or its key changes, and not at all past
+    /// [`VISUAL_MARKS_MAX`] layers to weigh.
     pub(crate) fn visual_centre_marks(&mut self) -> Vec<Point> {
         let rev = self.session.revision();
+        let shaped = self.session.shaped();
+        let pose = self.session.motion_at();
         let ids = self.session.selection.ids().to_vec();
         let key = self.session.selection.key();
         if let Some(m) = &self.visual_marks
             && m.rev == rev
+            && m.shaped == shaped
+            && m.pose == pose
             && m.ids == ids
             && m.key == key
         {
@@ -48,12 +54,20 @@ impl MastikApp {
             false => members
                 .iter()
                 .filter(|id| Some(**id) != target)
-                .filter_map(|id| mastik_core::centroid::visual_centre(doc, res, *id))
-                .map(|c| c.at())
+                .filter_map(|id| {
+                    let at = mastik_core::centroid::visual_centre(doc, res, *id)?.at();
+                    // Carried from the committed layer to where it is drawn.
+                    Some(match self.session.unposing(*id) {
+                        Some(u) => u.inverse() * at,
+                        None => at,
+                    })
+                })
                 .collect(),
         };
         self.visual_marks = Some(VisualMarks {
             rev,
+            shaped,
+            pose,
             ids,
             key,
             marks: marks.clone(),

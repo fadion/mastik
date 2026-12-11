@@ -603,7 +603,7 @@ opposite side stays put (`canvas::skew_tx` → `edit::skew_to_handle` / `edit::s
 - **Modifier.** `Handles::armed` takes a `skewing` flag and re-reads the side bands, so one statement of handle priority (D14) decides cursor, gesture and hover outline. Ctrl is read at the press.
 - **Measured from the press.** `Drag::Skew` carries the press point, so the grabbed point follows the pointer and a second skew starts from zero.
 - **No pointer snapping** (the pointer stands for an angle); Shift snaps to 15°. **Clamped** to ±89° (`edit::MAX_SKEW`); a wild drag pins at the limit.
-- **Single node, shape or group:** the lean is in the node's own frame on its local box, no recursion. **Multi-selection:** a world-axis lean about the shared upright union; the selection frame is drawn from the same shear (`edit::side_shear`).
+- **Single node, shape or group:** the lean is in the node's own frame on its local box, no recursion. **Multi-selection:** a lean in the frame its handles stand on (`selection_resize_box_in`, turned or leaned before), taken back to world axes, worked out on the document as the playhead draws it (`as_drawn`) as a resize is; the selection frame is drawn from the same shear (`edit::side_shear`).
 - **Cursor** points along the side (`Handles::screen_tangent`, the outward normal turned a quarter turn in the box's frame). §15 D52.
 
 ### Resize snapping and Alt

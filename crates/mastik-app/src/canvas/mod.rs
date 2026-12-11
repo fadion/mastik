@@ -110,10 +110,13 @@ fn visual_marks_weight(doc: &mastik_core::Document, res: &Resolved, members: &[N
     weight
 }
 
-/// The visual centres the canvas marks, with the document revision, selection
-/// and key layer they were weighed for.
+/// The visual centres the canvas marks, with the document revision, its text's
+/// shaping, the playhead's place, the selection and key layer they were weighed
+/// for.
 pub(crate) struct VisualMarks {
     rev: u64,
+    shaped: u64,
+    pose: Option<(NodeId, u32)>,
     ids: Vec<NodeId>,
     key: Option<NodeId>,
     marks: Vec<Point>,
@@ -5188,6 +5191,71 @@ mod headless_app_tests {
             dly < 0.01 && dry < 0.01,
             "and the top edge stays at its own height: {dly}, {dry}"
         );
+    }
+
+    /// A turned set leans on the frame its handles stand on: dragging its top
+    /// side along itself slides that side along its own line and holds the
+    /// facing side, as an upright set does.
+    /// flip: `skew_tx` shearing the upright union in world axes → fails at the
+    /// held side.
+    #[test]
+    fn a_turned_selection_leans_on_its_own_frame() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, b) = app_with_two_rects(&ctx);
+        app.canvas_px = (800, 600);
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
+        app.session.selection.set(vec![a, b]);
+        let union = app
+            .session
+            .resolved
+            .world_bounds(a)
+            .unwrap()
+            .union(app.session.resolved.world_bounds(b).unwrap());
+        let turn = Affine::rotate_about(std::f64::consts::FRAC_PI_3, union.center());
+        app.session.selection.set_frame(turn);
+        let corners = |app: &MastikApp| {
+            let h = app.selection_handles(area, 1.0).expect("a set has handles");
+            h.corners.to_vec()
+        };
+        let at = |cs: &[(Handle, egui::Pos2)], h: Handle| {
+            cs.iter().find(|(k, _)| *k == h).expect("the corner").1
+        };
+        let before = corners(&app);
+        // The top side's middle, dragged 40 along the frame's own x axis.
+        let top = at(&before, Handle::TopLeft).lerp(at(&before, Handle::TopRight), 0.5);
+        let press = app.to_world(top, area, 1.0);
+        let along = turn * Point::new(1.0, 0.0) - turn * Point::ZERO;
+        let (tx, lean) = app.skew_tx(
+            Target::Selection,
+            Handle::Top,
+            press,
+            press + along * 40.0,
+            false,
+        );
+        assert!(!tx.0.is_empty(), "fixture: a lean");
+        app.session.set_preview(&tx);
+        app.doc_now.drag = Drag::Skew {
+            target: Target::Selection,
+            handle: Handle::Top,
+            press,
+            lean,
+        };
+        let after = corners(&app);
+        for h in [Handle::BottomLeft, Handle::BottomRight] {
+            let (p0, p1) = (at(&before, h), at(&after, h));
+            assert!(
+                (p1 - p0).length() < 0.01,
+                "{h:?} is on the held side and moved: {p0:?} -> {p1:?}"
+            );
+        }
+        let slide = |h: Handle| at(&after, h) - at(&before, h);
+        let (l, r) = (slide(Handle::TopLeft), slide(Handle::TopRight));
+        assert!(
+            (l - r).length() < 0.01 && l.length() > 1.0,
+            "the top pair slides together: {l:?} {r:?}"
+        );
+        let cross = l.x as f64 * along.y - l.y as f64 * along.x;
+        assert!(cross.abs() < 0.05, "along its own line: {l:?}");
     }
 
     /// A turning set's frame turns with it, keeping its 300×100 size, through

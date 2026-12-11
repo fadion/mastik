@@ -1893,11 +1893,13 @@ fn gradient(g: &Value, size: Size, alpha: f32) -> crate::Brush {
             )
         }
     };
+    // A file's ramp with no stop is read as it is drawn, not refused.
     crate::Brush::Gradient(GradientBrush {
         gradient: gradient.with_stops(stops.as_slice()),
         transform,
         opacity: alpha,
     })
+    .repaired_gradient()
 }
 
 fn color(c: &Value) -> Color {

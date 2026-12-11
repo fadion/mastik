@@ -869,6 +869,10 @@ the exported page and a take's video (`play.md`).
   (`EditorSession::as_drawn`), so they act on the boxes the person sees. What they measure is
   read there too: the align target, the visual centres, a set's placed origin (kept on the drawn
   box after a Flip), and a multi-selection's resize box, whose handles stand on the drawn set.
+  A marquee and a lasso take layers where they are drawn too: each box and its clip as the
+  playhead places them (`playhead_bounds`, `playhead_clip_box`), a lasso's loop carried onto the
+  committed layer (`unposing`), visibility as the playhead shows it, and a frame held whole by its
+  drawn box.
 - **Snapping follows the pose too** (`EditorSession::playhead_bounds`): a layer the playhead
   poses, and everything under it, is a snap target where it is drawn (`canvas::shape_targets`),
   and a move's own box starts from where the playhead draws the selection (`snapped_move`). The
