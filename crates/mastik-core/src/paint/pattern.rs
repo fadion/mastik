@@ -143,15 +143,21 @@ impl PatternPaint {
         let cover = cover + r;
         let step = self.step(size);
         let rel = cover - self.origin.to_vec2();
-        let r0 = ((rel.y0 - size.height) / step.y).floor() as i64;
-        let r1 = (rel.y1 / step.y).ceil() as i64;
+        let r0 = ((rel.y0 - size.height) / step.y).floor();
+        let r1 = (rel.y1 / step.y).ceil();
         // One step more on the left takes in a slid row's first tile.
-        let c0 = ((rel.x0 - size.width) / step.x).floor() as i64 - 1;
-        let c1 = (rel.x1 / step.x).ceil() as i64;
-        let count = (r1 - r0 + 1).saturating_mul(c1 - c0 + 1);
-        if count <= 0 || count as usize > MAX_TILES * 2 {
+        let c0 = ((rel.x0 - size.width) / step.x).floor() - 1.0;
+        let c1 = (rel.x1 / step.x).ceil();
+        // Counted in `f64` before any cast: a far origin or a vanishing tile puts
+        // the indices past `i64`, where the cast saturates and the sums overflow.
+        const FAR: f64 = 1e15;
+        let count = (r1 - r0 + 1.0) * (c1 - c0 + 1.0);
+        // `contains` is false for `NaN`, which therefore places nothing too.
+        let near = [r0, r1, c0, c1].iter().all(|v| (-FAR..=FAR).contains(v));
+        if !near || !(1.0..=(MAX_TILES * 2) as f64).contains(&count) {
             return None;
         }
+        let (r0, r1, c0, c1) = (r0 as i64, r1 as i64, c0 as i64, c1 as i64);
         let mut out = Vec::new();
         for r in r0..=r1 {
             let shift = self.row_shift(r, step);
@@ -390,6 +396,25 @@ mod tests {
             .expect("a few tiles");
         assert_eq!(places.len(), 6);
         assert!(places.contains(&Point::new(20.0, 10.0)));
+    }
+
+    /// A far origin and a vanishing tile, both valid, place nothing rather than
+    /// overflowing the tile indices.
+    /// flip: `places` without its `FAR` bound → fails at the far origin.
+    #[test]
+    fn a_far_origin_or_a_vanishing_tile_places_nothing() {
+        let cover = Rect::new(-50.0, -50.0, 50.0, 50.0);
+        let far = PatternPaint {
+            origin: Point::new(1e300, 0.0),
+            ..PatternPaint::new(NodeId::NOWHERE)
+        };
+        assert!(far.is_valid());
+        assert_eq!(far.places(Size::new(10.0, 10.0), Insets::ZERO, cover), None);
+        let p = PatternPaint::new(NodeId::NOWHERE);
+        assert_eq!(
+            p.places(Size::new(1e-300, 1e-300), Insets::ZERO, cover),
+            None
+        );
     }
 
     /// Offset rows slide every other row by the fraction of a step.

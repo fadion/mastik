@@ -194,6 +194,46 @@ fn hit_test_uses_exact_geometry_not_bounds() {
     assert!(!hit_test(&res, &doc, doc.first_page(), Point::new(5.0, 5.0), 0.0).contains(&ellipse));
 }
 
+/// A clipping frame cuts its content to the outline it draws, so a child is
+/// not hit where a rounded corner cuts it away.
+/// flip: `clipped_away_at` asking the frame's click target → fails at the corner.
+#[test]
+fn a_rounded_clip_cuts_away_the_click_target_of_its_content() {
+    let mut ids = IdSource::new(3);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let (frame, photo) = (ids.mint(), ids.mint());
+    create(
+        &mut doc,
+        frame,
+        root,
+        0,
+        NodeKind::Artboard {
+            size: Size::new(200.0, 200.0),
+            corner_radii: RoundedRectRadii::from_single_radius(60.0),
+            corner_smoothing: 0.0,
+        },
+        Affine::IDENTITY,
+    );
+    create(
+        &mut doc,
+        photo,
+        frame,
+        0,
+        rect(100.0, 100.0),
+        Affine::translate((-20.0, -20.0)),
+    );
+    doc.apply(&Transaction(vec![Operation::SetClip {
+        id: frame,
+        clip: true,
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let hits = |x, y| hit_test(&res, &doc, doc.first_page(), Point::new(x, y), 0.0);
+    assert!(hits(50.0, 50.0).contains(&photo), "the control");
+    assert!(!hits(5.0, 5.0).contains(&photo), "cut away by the corner");
+}
+
 #[test]
 fn nodes_in_view_matches_brute_force() {
     let mut ids = IdSource::new(4);
@@ -1947,6 +1987,16 @@ fn fitting_a_dash_pattern_divides_the_outline_a_whole_number_of_times() {
     // Degenerate inputs answer rather than divide by zero.
     assert_eq!(fitted_dashes(&[0.0, 0.0], 100.0), vec![0.0, 0.0]);
     assert_eq!(fitted_dashes(&[5.0], 0.0), vec![5.0]);
+
+    // An odd pattern repeats doubled, so the doubled period is what must fit:
+    // 41 half-periods of 10 into 410 would end on ink and merge at the seam.
+    // flip: `fitted_dashes` summing the pattern as given → fails here.
+    let odd = fitted_dashes(&[10.0], 410.0);
+    let n = 410.0 / (2.0 * odd[0]);
+    assert!(
+        (n - n.round()).abs() < 1e-9,
+        "{odd:?} fits {n} doubled periods"
+    );
 }
 
 /// Bounds have to allow for the widest side, and for nothing at all when every
