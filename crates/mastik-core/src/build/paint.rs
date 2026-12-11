@@ -414,6 +414,26 @@ pub fn coloured_texts(doc: &Document, ids: &[NodeId]) -> Vec<NodeId> {
         .collect()
 }
 
+/// The ops clearing the style colour of each of [`coloured_texts`] of `ids`,
+/// so the fills a write gives them are what they draw: the same clearing the
+/// MCP's `set` and a play script make beside a fill write.
+pub fn clear_text_colours(doc: &Document, ids: &[NodeId]) -> Vec<Operation> {
+    coloured_texts(doc, ids)
+        .into_iter()
+        .filter_map(|id| match doc.get(id)?.kind() {
+            NodeKind::Text { style, .. } => Some(Operation::SetTextStyle {
+                id,
+                style: crate::TextStyle {
+                    color: None,
+                    ..style.as_ref().clone()
+                },
+                spans: None,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The nodes a bulk paint edit over `ids` actually writes to.
 ///
 /// A group is organisation, so an edit passes through it; a frame has paint of its
@@ -831,6 +851,9 @@ fn retop_all(
             }
         }
     }
+    if target == PaintTarget::Fill {
+        ops.extend(clear_text_colours(doc, ids));
+    }
     Transaction(ops)
 }
 
@@ -1231,6 +1254,8 @@ pub fn properties_of(doc: &Document, id: NodeId) -> Option<Properties> {
 /// [`set_effects_all`], [`set_opacity_all`] and [`set_blend_all`] (outermost
 /// members alone), composed;
 /// each drops targets that already agree, so pasting a layer's own properties is empty.
+/// A text's style colour is cleared ([`clear_text_colours`]), or it would draw over
+/// the pasted fills.
 ///
 /// A bound paint is kept where this document has the variable, else rebound to
 /// this document's variable of the same name and kind ([`crate::variable::rebind`]),
@@ -1306,6 +1331,7 @@ pub fn paste_properties(
         })
         .collect();
     let mut ops = set_fills_all(doc, ids, &fills, src).0;
+    ops.extend(clear_text_colours(doc, ids));
     ops.extend(set_strokes_all(doc, ids, &strokes, src).0);
     ops.extend(set_effects_all(doc, ids, &effects, src).0);
     match props
