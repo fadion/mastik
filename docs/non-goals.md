@@ -63,7 +63,7 @@ it as a gap. Open work is in `roadmap.md`, and multiplayer is one of its conside
 
 ## Text
 
-- **Rich text runs** (check — character spans exist; this may mean only a separate runs model).
+- **A second rich-text runs model** beside the character and paragraph spans (`text.md` *Spans*).
 - **Vertical writing mode** — and its OpenType tags stay withheld (§15 D279).
 - **Hyphenation** — declined on price, not blocked (§15 D399).
 - **Tab stops, columns, widow/orphan control** — own builds nobody has asked for (§15 D825).

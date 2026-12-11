@@ -130,15 +130,18 @@ scoped, copied, drawn and inspected, and the canvas's press-priority ladder. Sna
 
 ## Press priority on the canvas
 
-An armed pan, then **any selection chrome** (`MastikApp::chrome_claims`), then the ruler bar (claims a
-press from every tool), then guide lines (Select tool only). A gesture already in flight keeps the
+An armed pan, then **any selection chrome** (`canvas::owner · chrome_at`), then the ruler bar (claims
+a press from every tool), then guide lines (Select tool only). A gesture already in flight keeps the
 pointer.
 
-- `chrome_claims(point)` walks the same rungs as `canvas::begin_select_drag`'s press ladder: pivot
-  marker, prototype mode's link dots (`link_knob_at`), the edited gradient's handles and guide (`gradient_claims`), line endpoints, rail handle, box handles, a container's spacing band (`spacing_at`), then a loose selection's gap band or centre dot (`loose_at`).
-  It takes the point as a parameter: hover position here, `press_origin` there.
-- A new rung in `begin_select_drag` owes `chrome_claims` a term; tests sweep strips of points to bind
-  the two.
+- `chrome_at(point)` answers the chrome a press there takes, in `canvas::begin_select_drag`'s order:
+  pivot marker, prototype mode's link dots (`link_knob_at`), the edited gradient's handles and guide
+  (`gradient_claims`), line endpoints, rail handle, box handles, a container's spacing band
+  (`spacing_at`), then a loose selection's gap band or centre dot (`loose_at`). `pointer_owner`
+  asks it for the cursor and the guides yield to it, so press and cursor read one ladder. It takes
+  the point as a parameter: hover position here, `press_origin` there.
+- A new rung in `begin_select_drag` owes `chrome_at` a term; tests
+  (`a_guide_does_not_steal_a_press_the_chrome_claims`) sweep strips of points to bind the two.
 - Everything is decided on the press, from `press_origin`, not at drag-start.
 
 ### Spacing band drag (§5.3c draws the bands)

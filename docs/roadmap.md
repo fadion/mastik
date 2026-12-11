@@ -71,9 +71,8 @@ Ideas worth weighing, not yet decided or scheduled.
 
 ## Parked decisions
 
-- Rich text model migration (`runs: Vec<(Range, TextStyle)>`, `architecture.md` §5.4).
 - History cap / snapshot compaction for huge delete inverses.
-- Font embedding for non-Google local fonts (`architecture.md` §5.4a).
+- Font embedding for non-Google local fonts (`text.md` §5.4a).
 - **Justify-all** — blocked upstream in parley (`align_impl`, `pub(crate)` internals); trigger is a
   parley patch (§15 D825).
 - MCP transport hardening (auth, TCP/remote).
