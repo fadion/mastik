@@ -1695,6 +1695,7 @@ impl MastikApp {
             |i, d| i.basis = d,
             main,
             row,
+            true,
             &[SizeMode::Auto, SizeMode::Px, SizeMode::Percent],
             None,
         );
@@ -1802,6 +1803,7 @@ impl MastikApp {
                     put,
                     along,
                     horizontal,
+                    false,
                     &[SizeMode::Auto, SizeMode::Px, SizeMode::Percent],
                     key,
                 );
@@ -2929,6 +2931,69 @@ mod tests {
             "b keeps its own"
         );
         assert_eq!(drawn(&p.app, b).width(), b0, "and is drawn where it was");
+    }
+
+    /// A basis unit picked over items of a row and of a column converts each along
+    /// its own container's main axis.
+    /// flip: `dimension_row` converting every subject along the first's axis
+    /// (`along_main` ignored) → fails at "c's basis is its height".
+    #[test]
+    fn a_basis_unit_picked_across_containers_converts_each_along_its_own_axis() {
+        let mut s = scene();
+        let (column, c) = (s.app.session.ids.mint(), s.app.session.ids.mint());
+        let root = s.app.session.doc.first_page();
+        assert!(s.app.session.commit(Transaction(vec![
+            Operation::CreateNode {
+                id: column,
+                parent: root,
+                index: 1,
+                kind: NodeKind::Artboard {
+                    size: Size::new(200.0, 400.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((600.0, 0.0))),
+                name: None,
+            },
+            Operation::CreateNode {
+                id: c,
+                parent: column,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(60.0, 30.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetDisplay {
+                id: column,
+                display: Some(Display::Flex(Flex {
+                    direction: FlexDirection::Column,
+                    align_items: AlignItems::Start,
+                    ..Default::default()
+                })),
+            },
+        ])));
+        set_item(&mut s.app, s.a, |i| i.basis = Dimension::Px(40.0));
+        set_item(&mut s.app, c, |i| i.basis = Dimension::Percent(10.0));
+        let c0 = drawn(&s.app, c);
+        assert_eq!(
+            (c0.width(), c0.height()),
+            (60.0, 40.0),
+            "the fixture: 10% of the column's height"
+        );
+        let a = s.a;
+        let mut p = Panel::new(s.app, MastikApp::inspector_item);
+        p.app.session.selection.set(vec![a, c]);
+        pick_unit(&mut p, "Flex basis", "px");
+        assert_eq!(
+            p.app.session.doc.get(c).unwrap().item().basis,
+            Dimension::Px(40.0),
+            "c's basis is its height"
+        );
+        assert_eq!(drawn(&p.app, c), c0, "and c is drawn where it was");
     }
 
     /// W's `px` writes the picked axis only: a stretched `a` keeps its stored height.

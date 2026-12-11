@@ -262,7 +262,8 @@ impl MastikApp {
     /// from the unit converts each subject's specified length in its own container
     /// ([`specified_along`]) — so switching the unit moves nothing.
     /// `drawn` is the first subject's drawn length, where a scrub under a keyword
-    /// starts. `key`, a limit's binding: bound, the row is its chip.
+    /// starts. `key`, a limit's binding: bound, the row is its chip. `along_main`
+    /// converts each subject along its own flex container's main axis, for a basis.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn dimension_row(
         &mut self,
@@ -275,6 +276,7 @@ impl MastikApp {
         put: impl Fn(&mut LayoutItem, Dimension) + Copy,
         drawn: Option<f64>,
         horizontal: bool,
+        along_main: bool,
         modes: &[SizeMode],
         key: Option<super::binding::FieldKey>,
     ) {
@@ -340,6 +342,19 @@ impl MastikApp {
                     let node = doc.get(*id)?;
                     let mut item = *node.item();
                     let was = get(&item);
+                    // A basis runs along its own container's main axis, which a
+                    // selection across containers does not share.
+                    let horizontal = match along_main {
+                        true => node
+                            .parent()
+                            .and_then(|p| doc.get(p))
+                            .and_then(|p| match p.display() {
+                                Some(Display::Flex(f)) => Some(f.direction.is_row()),
+                                _ => None,
+                            })
+                            .unwrap_or(horizontal),
+                        false => horizontal,
+                    };
                     let extent = node
                         .parent()
                         .and_then(|p| self.content_extent(p, horizontal));
