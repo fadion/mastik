@@ -167,6 +167,34 @@ fn an_item_write_keeps_what_it_carries_and_detaches_a_new_value() {
     assert_eq!(width(&f.doc, f.rect), 60.0, "the number written");
 }
 
+/// The chip's *Detach* writes the px the limit lays out at in the mode in force,
+/// not the bound literal `Px(0)`.
+/// flip: `detach_limit_ops_in` writing `item.limit(k)` → fails at the min width.
+#[test]
+fn detaching_a_limit_keeps_the_px_it_lays_out_at() {
+    let mut f = fixture();
+    bind(&mut f);
+    f.doc
+        .apply(&Transaction(vec![Operation::SetModes {
+            id: f.frame,
+            modes: vec![f.dark],
+        }]))
+        .unwrap();
+    let tx = mastik_core::build::bind_field_ops(
+        &f.doc,
+        &[f.rect],
+        mastik_core::build::BoundField::Limit(0),
+        None,
+    );
+    f.doc.apply(&tx).expect("detached");
+    let item = *f.doc.get(f.rect).unwrap().item();
+    assert_eq!(
+        (item.min_width, item.limit_vars[0]),
+        (Dimension::Px(140.0), None),
+        "Dark's 140, unbound"
+    );
+}
+
 /// **A delete detaches the limit to the px it laid out at**, and a save keeps a
 /// binding.
 #[test]
