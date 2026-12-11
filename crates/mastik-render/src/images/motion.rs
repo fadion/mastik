@@ -52,10 +52,22 @@ impl Motion {
         }
     }
 
+    /// What the frames hold: their pixels and each frame's own keeping.
     pub(super) fn bytes(&self) -> usize {
-        self.frames.iter().map(|f| f.data.data().len()).sum()
+        (self.frames.iter())
+            .map(|f| f.data.data().len() + FRAME_OVERHEAD as usize)
+            .sum()
     }
 }
+
+/// What a decoded frame holds besides its pixels (its buffer's two heap blocks
+/// and its start), counted against the budget so a GIF of millions of 1×1
+/// frames weighs what it holds.
+pub(super) const FRAME_OVERHEAD: u64 = 128;
+
+/// The most frames a GIF plays: at the fastest delay browsers honour, over a
+/// quarter of an hour. One past it draws as its still.
+const MAX_GIF_FRAMES: u64 = 10_000;
 
 /// The shortest a GIF frame shows, in seconds: a delay of 10 ms or less reads
 /// as 100 ms, as browsers draw it, so a GIF written with no delay plays here at
@@ -247,16 +259,18 @@ fn gif_headers(bytes: &[u8]) -> Option<(u64, f64, (u32, u32))> {
 
 /// A GIF's frame count and length in seconds when it plays; `None` for one
 /// that draws as a still of its first frame. The one answer to "does this GIF
-/// play?", which every drawing reader shares: more than one frame
-/// ([`gif_headers`]), a size within [`MAX_EDGE`], and all of them composited
-/// at that size within [`MAX_DECODED_BYTES`].
+/// play?", which every drawing reader shares: more than one frame and no more
+/// than [`MAX_GIF_FRAMES`] ([`gif_headers`]), a size within [`MAX_EDGE`], and
+/// all of them composited at that size, each with its keeping, within
+/// [`MAX_DECODED_BYTES`].
 pub fn gif_timing(bytes: &[u8]) -> Option<(usize, f64)> {
     let (frames, length, (w, h)) = gif_headers(bytes)?;
     if w == 0 || h == 0 || w > MAX_EDGE || h > MAX_EDGE {
         return None;
     }
-    let held = frames * u64::from(w) * u64::from(h) * 4;
-    (frames > 1 && held <= MAX_DECODED_BYTES).then_some((frames as usize, length))
+    let held = frames * (u64::from(w) * u64::from(h) * 4 + FRAME_OVERHEAD);
+    (frames > 1 && frames <= MAX_GIF_FRAMES && held <= MAX_DECODED_BYTES)
+        .then_some((frames as usize, length))
 }
 
 /// Whether `bytes` are a GIF of more than one frame, whether or not it plays
@@ -292,7 +306,7 @@ pub fn decode_frames(bytes: &[u8], format: ImageFormat) -> Option<Motion> {
         if width == 0 || height == 0 || width > MAX_EDGE || height > MAX_EDGE {
             return None;
         }
-        held += u64::from(width) * u64::from(height) * 4;
+        held += u64::from(width) * u64::from(height) * 4 + FRAME_OVERHEAD;
         if held > MAX_DECODED_BYTES {
             return None;
         }

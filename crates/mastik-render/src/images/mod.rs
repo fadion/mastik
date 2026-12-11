@@ -2382,7 +2382,11 @@ mod tests {
         assert_eq!(at(&store, 0.0), RED);
         assert_eq!(store.bytes_held(), one, "the first poster decodes nothing");
         assert_eq!(at(&store, 0.15), GREEN, "a later poster");
-        assert_eq!(store.bytes_held(), one + 3 * one, "its frames, once drawn");
+        assert_eq!(
+            store.bytes_held(),
+            one + 3 * (one + motion::FRAME_OVERHEAD as usize),
+            "its frames, once drawn"
+        );
         store.set_time(Some(0.35));
         assert!(
             store.motion(&id("g")).is_some(),
@@ -2494,6 +2498,33 @@ mod tests {
         assert!(moves(&big, ImageFormat::Gif), "its frames kept");
         let one = gif(&[(RED, 100)]);
         assert!(!moves(&one, ImageFormat::Gif), "one frame is a still");
+    }
+
+    /// A GIF of more frames than any real one plays as its still, however
+    /// little each frame weighs; and a frame's keeping counts toward what a
+    /// moving picture holds.
+    /// flip: `gif_timing` without the frame cap → fails at "past the cap".
+    #[test]
+    fn a_gif_of_too_many_frames_draws_as_a_still() {
+        let tiny = |frames: usize| {
+            let mut out = Vec::new();
+            let mut enc = gif::Encoder::new(&mut out, 1, 1, &[0, 0, 0, 255, 0, 0]).unwrap();
+            for i in 0..frames {
+                let mut f = gif::Frame::from_indexed_pixels(1, 1, vec![(i % 2) as u8], None);
+                f.delay = 10;
+                enc.write_frame(&f).unwrap();
+            }
+            drop(enc);
+            out
+        };
+        assert!(gif_timing(&tiny(100)).is_some(), "control: it plays");
+        assert_eq!(gif_timing(&tiny(10_001)), None, "past the cap");
+        let m = decode_frames(&tiny(100), ImageFormat::Gif).expect("it moves");
+        assert!(
+            m.bytes() >= 100 * 128,
+            "each frame's keeping: {}",
+            m.bytes()
+        );
     }
 
     /// A video of one second at 10 fps whose frame `i` is solid grey `i * 20`.
