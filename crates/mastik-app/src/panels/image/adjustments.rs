@@ -1,7 +1,6 @@
 //! The image card's Adjustments rows: one metered amount and its reset, shared
 //! with the Balance fold.
 
-use crate::theme::icon;
 use crate::ui::{self, Prefix, Scrub};
 use eframe::egui;
 
@@ -62,22 +61,8 @@ pub(in crate::panels) fn image_amount_row(
             },
         )
         .on_hover_text(row.hint);
-        // Dimmed at rest; re-asked after the click because a dim `icon_button`
-        // still senses one.
-        let reset = ui::icon_button(
-            ui,
-            icon::ARROW_COUNTER_CLOCKWISE,
-            ui::CONTROL_H,
-            ui::RESET_GLYPH_PT,
-            false,
-            !at_rest,
-        )
-        .on_hover_text(match at_rest {
-            true => format!("{} is already at rest", row.label),
-            false => format!("Reset {}", row.label.to_lowercase()),
-        })
-        .clicked()
-            && !at_rest;
+        let live = format!("Reset {} to rest", row.label.to_lowercase());
+        let reset = ui::reset_button(ui, ui::CONTROL_H, !at_rest, (&live, "Already at rest"));
         (resp, (shown / scale) as f32, reset)
     })
     .inner

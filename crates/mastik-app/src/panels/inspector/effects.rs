@@ -1606,25 +1606,12 @@ impl MastikApp {
                                             channel.set(fs, write);
                                         }
                                     });
-                                    // A reset per channel; re-asked after the click
-                                    // because a dim `icon_button` still senses one.
-                                    if icon_button(
-                                        ui,
-                                        icon::ARROW_COUNTER_CLOCKWISE,
-                                        CELL,
-                                        ui::RESET_GLYPH_PT,
-                                        false,
-                                        !at_rest,
-                                    )
-                                    .on_hover_text(match at_rest {
-                                        true => format!("{} is already at rest", channel.label()),
-                                        false => {
-                                            format!("Reset {}", channel.label().to_lowercase())
-                                        }
-                                    })
-                                    .clicked()
-                                        && !at_rest
-                                    {
+                                    let live = format!(
+                                        "Reset {} to rest",
+                                        channel.label().to_lowercase()
+                                    );
+                                    let tips = (live.as_str(), "Already at rest");
+                                    if ui::reset_button(ui, CELL, !at_rest, tips) {
                                         let mut next = f;
                                         channel.set(&mut next, channel.neutral());
                                         filters_reset = Some(next);
