@@ -1361,6 +1361,86 @@ fn line_ends_read_as_their_markers_and_count_once_a_layer() {
     assert!(row.count.starts_with("1 "), "one layer: {}", row.count);
 }
 
+/// A library's pieces come in as local ones: an instance of a library symbol
+/// links to its master on a *Library symbols* page, a layer styled by a library
+/// style is bound to it, and a page the document lists but the file lacks and
+/// a mask chain broken early are each reported.
+///
+/// flip: `read` taking the library symbol's `originalMaster` → fails at the
+/// instance's link.
+#[test]
+fn a_librarys_symbols_and_styles_come_in_as_local_ones() {
+    let lib_master = json!({
+        "_class": "symbolMaster", "do_objectID": "LM", "name": "Lib button", "isVisible": true,
+        "symbolID": "L", "frame": frame(0.0, 0.0, 40.0, 20.0),
+        "layers": [rectangle("LR", 0.0, 0.0, json!({ "fills": [fill(color(0.0, 1.0, 0.0))] }))],
+    });
+    let original = json!({
+        "_class": "symbolMaster", "do_objectID": "OM", "name": "Original", "isVisible": true,
+        "symbolID": "O", "frame": frame(0.0, 0.0, 40.0, 20.0), "layers": [],
+    });
+    let instance = json!({
+        "_class": "symbolInstance", "do_objectID": "I", "name": "Use", "isVisible": true,
+        "symbolID": "L", "frame": frame(100.0, 0.0, 40.0, 20.0),
+    });
+    let mut styled = rectangle(
+        "S",
+        0.0,
+        50.0,
+        json!({ "fills": [fill(color(1.0, 0.0, 0.0))] }),
+    );
+    styled["name"] = json!("Styled");
+    styled["sharedStyleID"] = json!("FS");
+    let mut mask = rectangle("M", 0.0, 100.0, json!({}));
+    mask["name"] = json!("Mask");
+    mask["hasClippingMask"] = json!(true);
+    let mut breaker = rectangle(
+        "B",
+        0.0,
+        100.0,
+        json!({ "fills": [fill(color(0.0, 0.0, 1.0))] }),
+    );
+    breaker["name"] = json!("Breaker");
+    breaker["shouldBreakMaskChain"] = json!(true);
+    let extra = json!({
+        "pages": [{ "_ref": "pages/P" }, { "_ref": "pages/Gone" }],
+        "foreignSymbols": [{ "symbolMaster": lib_master, "originalMaster": original }],
+        "foreignLayerStyles": [{ "localSharedStyle": {
+            "do_objectID": "FS", "name": "Lib fill",
+            "value": { "fills": [fill(color(1.0, 0.0, 0.0))] },
+        }}],
+    });
+    let r = import(sketch(
+        &[("P", "Page", json!([instance, styled, mask, breaker]))],
+        extra,
+        &[],
+    ));
+    let doc = &r.doc;
+    let main = one(doc, "Lib button");
+    let page = doc.page_of(main).unwrap();
+    assert_eq!(doc.get(page).unwrap().name(), "Library symbols");
+    assert_eq!(doc.get(one(doc, "Use")).unwrap().link(), Some(main));
+    assert!(
+        doc.get(one(doc, "Styled"))
+            .unwrap()
+            .styles()
+            .fills
+            .is_some(),
+        "bound to the library's style"
+    );
+    for row in [
+        "Library symbols",
+        "Pages missing from the file",
+        "Mask chains broken early",
+    ] {
+        assert!(
+            r.report.iter().any(|u| u.what == row),
+            "{row}: {:?}",
+            r.report
+        );
+    }
+}
+
 /// A rectangle of `w` × `h` at the origin, named `name`, filled by `gradient`.
 fn gradient_rect(name: &str, w: f64, h: f64, gradient: Value) -> Value {
     json!({
