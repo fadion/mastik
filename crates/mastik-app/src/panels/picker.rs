@@ -764,7 +764,7 @@ impl MastikApp {
                     }
                     _ if to != kind || bound.is_some() => {
                         let next = paint::convert(brush, to, box_size);
-                        self.write_slot(node, slot, next);
+                        self.convert_slot(node, slot, to, next);
                     }
                     _ => {}
                 }
@@ -2700,6 +2700,64 @@ mod tests {
             Some(1),
             "selected"
         );
+    }
+
+    /// A selection's shared fill turned radial is framed on each layer's own box.
+    /// flip: `convert_slot` writing the picker's one conversion to every target
+    /// (`write_slot`) → fails at "centred on its own box".
+    #[test]
+    fn a_selections_kind_switch_frames_each_layer() {
+        use mastik_core::{
+            Document, Fill, IdSource, NodeKind, Operation, PaintTarget, Transaction,
+        };
+        let ctx = crate::theme::test_context();
+        let mut app = crate::app::MastikApp::headless(&ctx);
+        let mut ids = IdSource::new(0x6D4);
+        let root = ids.mint();
+        let (a, b) = (ids.mint(), ids.mint());
+        let mut doc = Document::new(root);
+        let size = Size::new(400.0, 50.0);
+        let red = Brush::Solid(Color::from_rgba8(255, 0, 0, 255));
+        let mut ops = Vec::new();
+        for id in [a, b] {
+            ops.push(Operation::CreateNode {
+                id,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size,
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            });
+            ops.push(Operation::SetFills {
+                id,
+                fills: mastik_core::item::keyed_by_position([Fill {
+                    brush: red.clone().into(),
+                    visible: true,
+                }]),
+            });
+        }
+        doc.apply(&Transaction(ops)).expect("build");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set(vec![a, b]);
+        let page = app.session.page;
+        let slot = PaintSlot::Selection(PaintTarget::Fill, 0);
+        let converted = paint::convert(&red, PaintKind::Radial, Size::new(100.0, 100.0));
+        app.convert_slot(page, slot, PaintKind::Radial, converted);
+        for id in [a, b] {
+            let fill = app.session.doc.get(id).unwrap().paint().fills[0]
+                .brush
+                .clone();
+            let brush = fill.literal().cloned().expect("a literal");
+            assert_eq!(
+                paint::radial_centre(&brush, size),
+                Some((0.5, 0.5)),
+                "centred on its own box"
+            );
+        }
     }
 
     /// A colour typed over a selection's shared strokes names its step as the

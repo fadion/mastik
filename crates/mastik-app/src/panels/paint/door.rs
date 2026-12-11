@@ -473,6 +473,60 @@ impl MastikApp {
             },
         }
     }
+    /// Turn a slot's paint into kind `to`, as one undo step. `converted` is the
+    /// picker's conversion on its own box; a selection's slots instead convert each
+    /// target's paint on that layer's own box, as a gradient's geometry is framed
+    /// on the box it fills.
+    pub(crate) fn convert_slot(
+        &mut self,
+        id: NodeId,
+        slot: PaintSlot,
+        to: paint::PaintKind,
+        converted: Brush,
+    ) {
+        let (target, index) = match slot {
+            PaintSlot::Selection(target, i) => (target, Some(i)),
+            PaintSlot::SelectionAll(target) => (target, None),
+            _ => return self.write_slot(id, slot, converted),
+        };
+        let doc = &self.session.doc;
+        let mut ops = Vec::new();
+        for at in mastik_core::build::paint_targets(doc, self.session.selection.ids()) {
+            let Some(node) = doc.get(at) else { continue };
+            let size = self
+                .local_box(at)
+                .unwrap_or(mastik_core::kurbo::Size::new(100.0, 100.0));
+            let each = |b: &mastik_core::BrushSource| {
+                let drawn = doc.resolve_brush(at, b).into_owned();
+                let next = self.stored_on_box(at, b, paint::convert(&drawn, to, size));
+                mastik_core::build::edited_brush(doc, at, b, |_| next.clone())
+            };
+            let wanted = |k: usize| index.is_none_or(|i| i == k);
+            match target {
+                PaintTarget::Fill => {
+                    let mut fills = node.paint().fills.clone();
+                    for (_, f) in fills.iter_mut().enumerate().filter(|(k, _)| wanted(*k)) {
+                        f.brush = each(&f.brush);
+                    }
+                    if fills != node.paint().fills {
+                        ops.push(Operation::SetFills { id: at, fills });
+                    }
+                }
+                PaintTarget::Stroke => {
+                    let mut strokes = node.paint().strokes.clone();
+                    for (_, s) in strokes.iter_mut().enumerate().filter(|(k, _)| wanted(*k)) {
+                        s.brush = each(&s.brush);
+                    }
+                    if strokes != node.paint().strokes {
+                        ops.push(Operation::SetStrokes { id: at, strokes });
+                    }
+                }
+            }
+        }
+        self.name_slot_step(id, slot);
+        self.commit_edit(Transaction(ops));
+        self.retarget_after(slot, &converted);
+    }
     /// Commit a slot edit as one undo step. For discrete choices (a kind tab, a
     /// swatch); drags go through [`Self::valve_slot`].
     pub(crate) fn write_slot(&mut self, id: NodeId, slot: PaintSlot, brush: Brush) {
