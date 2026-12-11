@@ -995,15 +995,10 @@ impl Walk<'_> {
     /// it, a picture of a hidden layer draws nothing, and a component's use is
     /// drawn by the component, which is not hidden.
     pub(super) fn hidden_unwritable(&self, node: &Node, place: Place) -> Option<&'static str> {
-        let id = node.id();
         if matches!(place, Place::Flow { .. }) {
             return Some("in a layout's flow, where CSS would keep its room");
         }
-        let used = self.components.is_some()
-            && node.link().is_some()
-            && component::instance_root(self.doc, id) == Some(id)
-            && self.why_inline(id).is_none();
-        if used {
+        if self.is_use(node) {
             return Some("as a component's use, which keeps the component's own visibility");
         }
         self.css_blocker(node)

@@ -4,6 +4,20 @@
 use super::*;
 
 impl Walk<'_> {
+    /// Whether `node` is an instance root that could be written as its
+    /// component's use: components are on and it is its own instance's root.
+    pub(super) fn use_root(&self, node: &Node) -> bool {
+        self.components.is_some()
+            && node.link().is_some()
+            && component::instance_root(self.doc, node.id()) == Some(node.id())
+    }
+
+    /// Whether `node` is written as its component's use: a [`Self::use_root`]
+    /// with nothing making it inline.
+    pub(super) fn is_use(&self, node: &Node) -> bool {
+        self.use_root(node) && self.why_inline(node.id()).is_none()
+    }
+
     /// Why the instance at `root` cannot be a use of its main's component, or
     /// `None` when it can: when every value it differs from its main in is a
     /// property's, up the chain of copies to the main, apart from its root's
@@ -204,10 +218,7 @@ impl Walk<'_> {
             return false;
         };
         // A use is its own component's to write.
-        if n.link().is_some()
-            && component::instance_root(doc, id) == Some(id)
-            && self.why_inline(id).is_none()
-        {
+        if self.is_use(n) {
             return false;
         }
         if self.css_blocker(n).is_none() {
