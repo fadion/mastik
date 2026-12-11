@@ -17,7 +17,9 @@ impl MastikApp {
     pub(super) fn type_paragraph_tab(&mut self, ui: &mut egui::Ui, subject: &TypeSubject) {
         let p = subject.paragraph.clone();
         let shown = subject.shown_paragraph();
-        let font_size = subject.font_size();
+        // The size every paragraph length resolves at when drawn: the node default, not
+        // the selection's run, or a unit switch would change the drawn length.
+        let font_size = subject.style.font_size;
         let spacing_mark = self.para_mark(
             subject.id,
             |p| (p.spacing, p.indent, p.hanging, p.indent_start, p.indent_end),
@@ -353,7 +355,7 @@ impl MastikApp {
         if !subject.para_ragged(ParaAttrKind::Marker) && current == next {
             return;
         }
-        let attrs = marker_attrs(next, shown.indent_start, subject.font_size());
+        let attrs = marker_attrs(next, shown.indent_start, subject.style.font_size);
         self.apply_para_attrs(subject, attrs);
     }
 
