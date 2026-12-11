@@ -517,7 +517,8 @@ mod tests {
     /// An export writes only once every export asked before it has written, even
     /// when it finishes rendering first.
     ///
-    /// flip: `Turn::wait` returning at once → fails at "held behind the earlier".
+    /// flip: `Turn::wait` returning at once → fails at "held behind the earlier";
+    /// `Drop for Turn` without its `wait` → fails at "still held behind the first".
     #[test]
     fn exports_write_in_the_order_asked() {
         let mut turns = ExportTurns::default();
@@ -529,8 +530,13 @@ mod tests {
         });
         let held = rx.recv_timeout(std::time::Duration::from_millis(200));
         assert!(held.is_err(), "held behind the earlier");
+        // A later export that ends early (cancelled, nothing to write) passes
+        // the turn on only after its own came: the third is still held.
+        let early = std::thread::spawn(move || drop(second));
+        let held = rx.recv_timeout(std::time::Duration::from_millis(200));
+        assert!(held.is_err(), "still held behind the first");
         drop(first);
-        drop(second);
+        early.join().unwrap();
         rx.recv().expect("its turn came");
         worker.join().unwrap();
     }
