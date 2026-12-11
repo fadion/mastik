@@ -1894,15 +1894,40 @@ pub struct CopiedFrom {
     pub points: Vec<Keyed<DragPoint>>,
     /// The instance a *Change to* of its own switches ([`state_instance`]).
     pub own: Option<NodeId>,
+    /// The other ids its *Change to* actions store for [`Self::own`]: an
+    /// instance carries its main's reactions as the main wrote them, naming the
+    /// main, which reads as the instance only from the instance itself.
+    pub own_stored: Vec<NodeId>,
 }
 
 impl CopiedFrom {
     /// What re-homing needs of layer `from`, as it stands in `doc`.
     pub fn of(doc: &Document, from: NodeId) -> Self {
+        let own = state_instance(doc, from);
+        let mut own_stored = Vec::new();
+        if let (Some(own), Some(n)) = (own, doc.get(from)) {
+            for r in n.reactions() {
+                each_action(&r.actions, &mut |a| {
+                    if let Action::ChangeState { instance, .. } = a
+                        && *instance != own
+                        && !own_stored.contains(instance)
+                        && resolve_target(doc, from, *instance) == own
+                    {
+                        own_stored.push(*instance);
+                    }
+                });
+            }
+        }
         Self {
             points: snap_points(doc, from),
-            own: state_instance(doc, from),
+            own,
+            own_stored,
         }
+    }
+
+    /// Whether a *Change to* storing `instance` switches the layer's own instance.
+    fn is_own(&self, instance: NodeId) -> bool {
+        self.own == Some(instance) || self.own_stored.contains(&instance)
     }
 }
 
@@ -1979,11 +2004,10 @@ pub fn rehomed(
         };
         *p = there.id;
     }
-    let own = from.own;
     let target = state_instance(doc, to);
     fn walk(
         list: &[Keyed<Action>],
-        own: Option<NodeId>,
+        from: &CopiedFrom,
         target: &dyn Fn(NodeId) -> Option<NodeId>,
     ) -> Option<Vec<Keyed<Action>>> {
         list.iter()
@@ -1993,7 +2017,7 @@ pub fn rehomed(
                         instance,
                         to,
                         transition,
-                    } if Some(*instance) == own => Action::ChangeState {
+                    } if from.is_own(*instance) => Action::ChangeState {
                         instance: target(*to)?,
                         to: *to,
                         transition: *transition,
@@ -2007,11 +2031,11 @@ pub fn rehomed(
                             .map(|b| {
                                 Some(Branch {
                                     when: b.when.clone(),
-                                    actions: walk(&b.actions, own, target)?,
+                                    actions: walk(&b.actions, from, target)?,
                                 })
                             })
                             .collect::<Option<_>>()?,
-                        otherwise: walk(otherwise, own, target)?,
+                        otherwise: walk(otherwise, from, target)?,
                     },
                     other => other.clone(),
                 };
@@ -2021,7 +2045,7 @@ pub fn rehomed(
     }
     // `to`'s instance, when the variant it switches to is one of its states.
     let switch = |variant: NodeId| target.filter(|t| states_of(doc, *t).contains(&variant));
-    let actions = walk(&r.actions, own, &switch).ok_or(PasteRefused::NotInstance { layer: to })?;
+    let actions = walk(&r.actions, from, &switch).ok_or(PasteRefused::NotInstance { layer: to })?;
     Ok(Reaction { trigger, actions })
 }
 

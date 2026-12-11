@@ -4136,12 +4136,15 @@ mod tests {
     /// Pasted interactions take the target's own instance for a *Change to* of
     /// the source's, and its snap point of the same name for *On drop at*; a
     /// target with neither refuses the paste and keeps what it had, its name
-    /// masked in private mode; the source deleted since the copy still re-homes.
+    /// masked in private mode; the source deleted since the copy still re-homes;
+    /// copied from an instance, whose *Change to* names its main, it still
+    /// switches the target's own.
     ///
     /// flip: `rehomed` keeping the copied instance → fails at "switches its
     /// own"; keeping the copied point → fails at "its own point"; the panel
-    /// wording `in_doc` → fails at "masked". The gone-source case has no flip
-    /// of its own: only `CopiedFrom` is kept, so nothing re-reads the source.
+    /// wording `in_doc` → fails at "masked"; `CopiedFrom::is_own` ignoring
+    /// `own_stored` → fails at "an instance's own". The gone-source case has no
+    /// flip of its own: only `CopiedFrom` is kept, so nothing re-reads the source.
     #[test]
     fn pasted_interactions_take_the_targets_own_instance_and_point() {
         use mastik_core::prototype::{DragPoint, Follow, LayerPlay};
@@ -4294,6 +4297,41 @@ mod tests {
                 at: DropAt::Point(item(60))
             }),
             "its own point, the source gone"
+        );
+
+        // Copied from an instance of Default, whose *Change to* names the main
+        // as the main wrote it, pasted onto an instance of Hovered.
+        let mut place = |main| {
+            let (tx, made) = mastik_core::build::place_instance(
+                &f.app.session.doc,
+                &mut f.app.session.ids,
+                main,
+                root,
+                None,
+            )
+            .expect("placed");
+            assert!(f.app.session.commit(tx));
+            made
+        };
+        let (i, j) = (place(rest), place(hover));
+        assert!(
+            matches!(
+                read(&f, i).first().map(|r| r.value.actions[0].value.clone()),
+                Some(Action::ChangeState { instance, .. }) if instance == rest
+            ),
+            "the fixture: the instance carries its main's own"
+        );
+        f.app.session.selection.set_one(i);
+        f.app.copy_interactions();
+        f.app.session.selection.set_one(j);
+        f.app.paste_interactions();
+        let pasted = read(&f, j);
+        assert!(
+            matches!(
+                pasted.last().map(|r| r.value.actions[0].value.clone()),
+                Some(Action::ChangeState { instance, .. }) if instance == j
+            ),
+            "an instance's own switches the target's: {pasted:?}"
         );
     }
 
