@@ -286,6 +286,57 @@ fn back_after_a_push_with_no_side_comes_from_the_other_side() {
     }
 }
 
+/// A quarter of the way through, *move in* brings the new screen over the old
+/// one, *move out* takes the old one off over the new, and *slide* moves the
+/// old one a share of the way beneath the new; *Back* after a *move in*
+/// takes the screen off the way it came, on top.
+///
+/// flip: `reversed` keeping `MoveIn` → fails at "back moves out on top";
+/// `scene` without the `MoveOut` swap → fails at "move out: the old on top".
+#[test]
+fn move_in_move_out_and_slide_draw_their_screens() {
+    // Where the old screen A and the new B are drawn, and which is on top.
+    let quarter = |kind| {
+        let (fx, a, b, _) = two_screens(linear(kind, 100));
+        let mut p = fx.play(a);
+        click(&mut p, 20.0, 20.0);
+        p.tick(25.0);
+        let s = p.scene();
+        let at = |f| s.layers.iter().find(|l| l.frame == f).map(|l| l.at);
+        (at(a), at(b), s.layers[1].frame == b)
+    };
+    let p = |x: f64| Some(Point::new(x, 0.0));
+    assert_eq!(
+        quarter(TransitionKind::MoveIn),
+        (p(0.0), p(150.0), true),
+        "move in: the new enters on top"
+    );
+    assert_eq!(
+        quarter(TransitionKind::MoveOut),
+        (p(-50.0), p(0.0), false),
+        "move out: the old on top"
+    );
+    assert_eq!(
+        quarter(TransitionKind::Slide),
+        (p(-15.0), p(150.0), true),
+        "slide: the old moves a share beneath"
+    );
+
+    let (mut fx, a, b, _) = two_screens(linear(TransitionKind::MoveIn, 100));
+    fx.on(b, Trigger::Click, vec![Action::Back]);
+    let mut pl = fx.play(a);
+    click(&mut pl, 20.0, 20.0);
+    pl.tick(200.0);
+    click(&mut pl, 150.0, 80.0);
+    pl.tick(25.0);
+    let s = pl.scene();
+    assert_eq!(
+        (s.layers[1].frame, s.layers[1].at),
+        (b, Point::new(50.0, 0.0)),
+        "back moves out on top, the way it came"
+    );
+}
+
 /// A navigation to a frame that is not there is skipped, and said once.
 ///
 /// flip: `Player::notice_once` pushing every time → fails at "said once".
@@ -1036,6 +1087,65 @@ fn a_key_fires_its_reaction() {
         "the Shift-ed key is not taken"
     );
     assert_eq!(number(&p, n), 1.0, "plain only");
+}
+
+/// A frame's *Frame opens* reactions run each time it opens, as the screen
+/// and as an overlay, once each.
+///
+/// flip: `on_open` not running the frame's `FrameOpens` reactions → fails at
+/// "ran as the overlay opened".
+#[test]
+fn a_frame_opening_runs_its_reactions() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let b = fx.frame("B", 300.0, 200.0, 100.0);
+    let n = fx.var("n", VarKind::Number, Cell::Number(0.0));
+    let key = |k: &str| Trigger::Key {
+        key: k.into(),
+        shift: false,
+    };
+    fx.on(
+        b,
+        Trigger::FrameOpens,
+        vec![Action::SetVariable {
+            var: n,
+            change: VarChange::Increment { by: 1.0 },
+        }],
+    );
+    fx.on(
+        a,
+        key("N"),
+        vec![Action::Navigate {
+            to: b,
+            transition: Transition::INSTANT,
+            keep_scroll: false,
+        }],
+    );
+    fx.on(
+        a,
+        key("O"),
+        vec![Action::OpenOverlay {
+            overlay: b,
+            settings: OverlaySettings::default(),
+            transition: Transition::INSTANT,
+        }],
+    );
+    let press = |p: &mut Player, k: &str| {
+        p.input(Input::Key {
+            key: k.into(),
+            shift: false,
+        })
+    };
+    let mut p = fx.play(a);
+    assert_eq!(number(&p, n), 0.0, "the fixture: A opened, not B");
+    assert!(press(&mut p, "O"));
+    p.tick(100.0);
+    assert_eq!(number(&p, n), 1.0, "ran as the overlay opened");
+    let mut p = fx.play(a);
+    assert!(press(&mut p, "N"));
+    p.tick(100.0);
+    assert_eq!(p.screen(), b, "the fixture: B is the screen");
+    assert_eq!(number(&p, n), 1.0, "ran as the screen opened, once");
 }
 
 /// An `After` reaction runs at its time after its frame opens.
