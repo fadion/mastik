@@ -530,3 +530,34 @@ fn a_v14_sets_element_moves_onto_its_roots() {
     let loaded = io::load(serde_json::to_string(&value).unwrap().as_bytes()).unwrap();
     assert_eq!(loaded.get(rest2).unwrap().element(), None, "unmarked");
 }
+
+/// A v14 kit's published set moves its element onto its variants as the
+/// document's does.
+///
+/// flip: `migrate_14_to_15` without `set_element_onto_roots` on the published
+/// document → fails at "the published variant".
+#[test]
+fn a_v14_kits_published_set_element_moves_onto_its_roots() {
+    let (mut doc, _, [rest, hover]) = set_of_two(true);
+    let clear = [rest, hover]
+        .map(|id| Operation::SetElement { id, element: None })
+        .to_vec();
+    doc.apply(&Transaction(clear)).unwrap();
+    let frozen = mastik_core::kit::freeze(&doc).expect("a set to publish");
+    doc.set_published(Some(frozen));
+    let mut v: serde_json::Value = serde_json::from_slice(&io::save(&doc).unwrap()).unwrap();
+    v["schema_version"] = 14.into();
+    v["published"]["document"]["schema_version"] = 14.into();
+    let loaded = io::load(&serde_json::to_vec(&v).unwrap()).unwrap();
+    assert_eq!(
+        loaded.get(rest).unwrap().element(),
+        Some(HtmlElement::Button),
+        "fixture: the document's variant"
+    );
+    let snapshot = loaded.published().expect("published").document();
+    assert_eq!(
+        snapshot.get(rest).unwrap().element(),
+        Some(HtmlElement::Button),
+        "the published variant"
+    );
+}
