@@ -249,6 +249,16 @@ fn fold_operands(op: BoolOp, operands: &[BezPath]) -> Option<BezPath> {
     if op == BoolOp::Exclude {
         return exclude_of(operands);
     }
+    // An empty operand is the empty set: it empties an intersection and a
+    // subtraction's base, and leaves a union or a cutter as it was.
+    let empty_set = match op {
+        BoolOp::Intersect => operands.iter().any(BezPath::is_empty),
+        BoolOp::Subtract => operands.first().is_some_and(BezPath::is_empty),
+        BoolOp::Union | BoolOp::Exclude => false,
+    };
+    if empty_set {
+        return None;
+    }
     let mut live = operands.iter().filter(|p| !p.is_empty());
     let mut acc: Vec<SimpleBezierPath> = to_flo(live.next()?);
 
@@ -852,7 +862,9 @@ pub fn evaluate_node(id: crate::NodeId, op: BoolOp, view: &Operands<'_>) -> Opti
 /// The recursion is where the kinds are decided:
 ///
 /// - A **shape** contributes its outline. The ordinary case.
-/// - A **nested boolean** contributes its own result, via `nested`.
+/// - A **nested boolean** contributes its own result, via `nested`. One that
+///   evaluated to nothing contributes the empty set (an empty path), not nothing:
+///   it empties an `Intersect` above it, or a `Subtract` it is the base of.
 /// - A **group** contributes the *union* of what is inside it. Not a
 ///   concatenation: a set of subpaths is read even-odd, so appending two
 ///   overlapping members would punch a hole where they cross instead of merging
@@ -870,13 +882,15 @@ pub fn operand_of(id: crate::NodeId, view: &Operands<'_>) -> Option<BezPath> {
     // The kind as the caller sees it, so a pending resize is part of the answer.
     let kind = (view.kind_of)(id)?;
     let own = match &kind {
-        NodeKind::Boolean { .. } => (view.nested)(id),
+        NodeKind::Boolean { .. } => Some((view.nested)(id).unwrap_or_default()),
         NodeKind::Group | NodeKind::Root => {
             let inner: Vec<BezPath> = (view.children_of)(id)
                 .into_iter()
                 .filter_map(|c| operand_of(c, view))
                 .collect();
-            evaluate(BoolOp::Union, &inner)
+            // Members that union to nothing are the empty set, as a nested
+            // boolean's empty result is; a group with no member that counts is absent.
+            evaluate(BoolOp::Union, &inner).or_else(|| (!inner.is_empty()).then(BezPath::new))
         }
         // `Artboard` included: a frame's box is its outline, from `local_path`.
         kind => crate::geometry::local_path(kind),
@@ -1951,6 +1965,53 @@ mod tests {
         assert!(
             evaluate_node(top, BoolOp::Union, &view).is_some(),
             "control: the same booleans at scale 1"
+        );
+    }
+
+    /// A nested boolean that evaluated to nothing is the empty set one level up:
+    /// it empties a `Subtract` it is the base of and an `Intersect` it is in, while
+    /// a hidden one is still absent.
+    /// flip: `operand_of`'s boolean arm back to `(view.nested)(id)` → fails at
+    /// "∅ − rect".
+    #[test]
+    fn an_emptied_nested_boolean_is_the_empty_set_above_it() {
+        let mut ids = crate::IdSource::new(0xB2);
+        let (top, inner, rect) = (ids.mint(), ids.mint(), ids.mint());
+        let local = |_| kurbo::Affine::IDENTITY;
+        let kind = |id: crate::NodeId| match id == inner {
+            true => Some(crate::node::NodeKind::Boolean {
+                op: BoolOp::Intersect,
+            }),
+            false => Some(crate::node::NodeKind::Rect {
+                size: kurbo::Size::new(10.0, 10.0),
+                corner_radii: kurbo::RoundedRectRadii::from_single_radius(0.0),
+                corner_smoothing: 0.0,
+            }),
+        };
+        let children = |id: crate::NodeId| match id == top {
+            true => vec![inner, rect],
+            false => vec![],
+        };
+        let shown = std::cell::Cell::new(true);
+        let visible = |id: crate::NodeId| id != inner || shown.get();
+        let nested = |_| None;
+        let view = Operands {
+            local_of: &local,
+            kind_of: &kind,
+            children_of: &children,
+            visible_of: &visible,
+            nested: &nested,
+        };
+        assert_eq!(evaluate_node(top, BoolOp::Subtract, &view), None, "∅ − rect");
+        assert_eq!(evaluate_node(top, BoolOp::Intersect, &view), None, "∅ ∩ rect");
+        assert!(
+            evaluate_node(top, BoolOp::Union, &view).is_some(),
+            "control: ∅ ∪ rect is the rect"
+        );
+        shown.set(false);
+        assert!(
+            evaluate_node(top, BoolOp::Subtract, &view).is_some(),
+            "a hidden base is absent, so the rect is the base"
         );
     }
 
