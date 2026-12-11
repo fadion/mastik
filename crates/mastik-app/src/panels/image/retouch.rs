@@ -14,6 +14,14 @@ pub(crate) fn retouch_area(id: NodeId) -> egui::Id {
     egui::Id::unique(("image-retouch", id))
 }
 
+/// The retouch card's tooltips, here so its body stays within rustfmt's width.
+const SIZE_TIP: &str = "The brush across, in the picture's pixels — [ and ] step it";
+const HARDNESS_TIP: &str = "How much of the brush paints at full strength before its edge softens";
+const ALIGNED_TIP: &str =
+    "Keep the source the same distance from the brush from one dab to the next";
+const APPLY_TIP: &str = "Write the dabs into the picture — undo brings it back";
+const DISCARD_TIP: &str = "Throw the dabs away and keep the picture as it was";
+
 impl MastikApp {
     /// The card in the retouch mode, where the image card stands. *Aligned*
     /// shows under Clone only, and `settle_size` places the card as it changes.
@@ -34,7 +42,9 @@ impl MastikApp {
                     ui.set_width(inner);
                     ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
                     close |= ui::popover_head(ui, "Retouch");
-                    let Some(r) = self.retouch.as_mut() else { return };
+                    let Some(r) = self.retouch.as_mut() else {
+                        return;
+                    };
                     let picked = Brush::ALL.iter().position(|b| *b == r.brush).unwrap_or(0);
                     if let Some(i) = ui::segmented(
                         ui,
@@ -50,7 +60,8 @@ impl MastikApp {
                         ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                         let half = (inner - ui::CARD_COL_GAP) / 2.0;
                         let mut size = f64::from(r.size);
-                        let (lo, hi) = (f64::from(*SIZE_RANGE.start()), f64::from(*SIZE_RANGE.end()));
+                        let lo = f64::from(*SIZE_RANGE.start());
+                        let hi = f64::from(*SIZE_RANGE.end());
                         let resp = ui::value_field(
                             ui,
                             egui::vec2(half, ui::CONTROL_H),
@@ -59,7 +70,7 @@ impl MastikApp {
                             Scrub::whole(0.25).range(lo..=hi),
                             |d| d.custom_formatter(ui::number(0)),
                         )
-                        .on_hover_text("The brush across, in the picture's pixels — [ and ] step it");
+                        .on_hover_text(SIZE_TIP);
                         scrubbing |= resp.dragged();
                         r.size = size as f32;
                         let mut hard = f64::from(r.hardness) * 100.0;
@@ -71,13 +82,13 @@ impl MastikApp {
                             Scrub::whole(0.25).range(0.0..=100.0),
                             |d| d.suffix("%").custom_formatter(ui::number(0)),
                         )
-                        .on_hover_text("How much of the brush paints at full strength before its edge softens");
+                        .on_hover_text(HARDNESS_TIP);
                         scrubbing |= resp.dragged();
                         r.hardness = (hard / 100.0) as f32;
                     });
                     if r.brush == Brush::Clone
                         && ui::switch_row(ui, "Aligned", r.aligned)
-                            .on_hover_text("Keep the source the same distance from the brush from one dab to the next")
+                            .on_hover_text(ALIGNED_TIP)
                             .clicked()
                     {
                         r.aligned = !r.aligned;
@@ -88,7 +99,8 @@ impl MastikApp {
                             0 => "No dabs yet".to_string(),
                             n => ui::count_as(n, "dab", "dabs"),
                         };
-                        ui.label(egui::RichText::new(dabs).size(ui::SMALL_PT).color(theme::text::muted()));
+                        let muted = theme::text::muted();
+                        ui.label(egui::RichText::new(dabs).size(ui::SMALL_PT).color(muted));
                         // Shared pictures say so in amber, as Reduce picture's note does.
                         if r.layers > 1 {
                             ui.label(
@@ -104,14 +116,16 @@ impl MastikApp {
                     let any = r.dabs() > 0;
                     ui.scope(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        apply |= menu_action(ui, any, icon::BANDAIDS, "Apply dabs", &|on| match on {
-                            true => "Write the dabs into the picture — undo brings it back".into(),
-                            false => "Nothing painted yet".into(),
-                        });
-                        discard |= menu_action(ui, any, icon::ARROW_COUNTER_CLOCKWISE, "Discard dabs", &|on| match on {
-                            true => "Throw the dabs away and keep the picture as it was".into(),
-                            false => "Nothing painted yet".into(),
-                        });
+                        let tip = |done: &'static str| {
+                            move |on: bool| match on {
+                                true => done.into(),
+                                false => "Nothing painted yet".into(),
+                            }
+                        };
+                        let undo = icon::ARROW_COUNTER_CLOCKWISE;
+                        apply |=
+                            menu_action(ui, any, icon::BANDAIDS, "Apply dabs", &tip(APPLY_TIP));
+                        discard |= menu_action(ui, any, undo, "Discard dabs", &tip(DISCARD_TIP));
                     });
                 });
             })

@@ -3,6 +3,11 @@
 
 use super::*;
 
+/// The card's longest tooltips, here so its body stays within rustfmt's width.
+const LAID_OUT_TIP: &str = "Placed by its container's layout — drag it on the canvas to reorder";
+const LOCK_TIP: &str =
+    "Lock proportions — W and H scale together, and handles resize proportionally";
+
 impl MastikApp {
     /// One row of a Transform card, identified by name rather than position.
     ///
@@ -1098,66 +1103,68 @@ impl MastikApp {
             let basis = [world[0], world[1], world[2], world[3], 0.0, 0.0];
             let row = egui::vec2(fw, ui::CONTROL_H);
             // Inert for an in-flow item, whose container places it.
-            let xy = ui::disable_unless(ui, !laid_out, |ui| ui.horizontal(|ui| {
-                let mut x = shown.x;
-                let key_x = app.key_mark(id, MotionProperty::X);
-                let (rx, act_x) = ui::value_field_keyed(
-                    ui,
-                    row,
-                    Prefix::Text("X"),
-                    None,
-                    key_x,
-                    marks.x.as_ref().map(Mark::field),
-                    &mut x,
-                    Scrub::whole(0.5),
-                    |d| d.custom_formatter(ui::number(2)),
-                );
-                if let (true, Some(m)) = (act_x.reset, &marks.x) {
-                    app.commit_reset(m.tx.clone());
-                }
-                app.motion_field_act(id, MotionProperty::X, act_x);
-                // A world-space nudge, so the corner lands on the typed number whatever the basis.
-                let tx = app.place_at(
-                    id,
-                    Affine::translate(Vec2::new(x - shown.x, 0.0)) * Affine::new(world),
-                );
-                app.named_valve("Move", icon::ARROWS_OUT_CARDINAL, &rx, tx);
-                if ui::interacting(&rx) {
-                    app.reveal_selection();
-                }
-                let mut y = shown.y;
-                let key_y = app.key_mark(id, MotionProperty::Y);
-                let (ry, act_y) = ui::value_field_keyed(
-                    ui,
-                    row,
-                    Prefix::Text("Y"),
-                    None,
-                    key_y,
-                    marks.y.as_ref().map(Mark::field),
-                    &mut y,
-                    Scrub::whole(0.5),
-                    |d| d.custom_formatter(ui::number(2)),
-                );
-                if let (true, Some(m)) = (act_y.reset, &marks.y) {
-                    app.commit_reset(m.tx.clone());
-                }
-                app.motion_field_act(id, MotionProperty::Y, act_y);
-                let ty = app.place_at(
-                    id,
-                    Affine::translate(Vec2::new(0.0, y - shown.y)) * Affine::new(world),
-                );
-                app.named_valve("Move", icon::ARROWS_OUT_CARDINAL, &ry, ty);
-                if ui::interacting(&ry) {
-                    app.reveal_selection();
-                }
-            }));
+            let xy = ui::disable_unless(ui, !laid_out, |ui| {
+                ui.horizontal(|ui| {
+                    let mut x = shown.x;
+                    let key_x = app.key_mark(id, MotionProperty::X);
+                    let (rx, act_x) = ui::value_field_keyed(
+                        ui,
+                        row,
+                        Prefix::Text("X"),
+                        None,
+                        key_x,
+                        marks.x.as_ref().map(Mark::field),
+                        &mut x,
+                        Scrub::whole(0.5),
+                        |d| d.custom_formatter(ui::number(2)),
+                    );
+                    if let (true, Some(m)) = (act_x.reset, &marks.x) {
+                        app.commit_reset(m.tx.clone());
+                    }
+                    app.motion_field_act(id, MotionProperty::X, act_x);
+                    // A world-space nudge, so the corner lands on the typed number whatever the basis.
+                    let tx = app.place_at(
+                        id,
+                        Affine::translate(Vec2::new(x - shown.x, 0.0)) * Affine::new(world),
+                    );
+                    app.named_valve("Move", icon::ARROWS_OUT_CARDINAL, &rx, tx);
+                    if ui::interacting(&rx) {
+                        app.reveal_selection();
+                    }
+                    let mut y = shown.y;
+                    let key_y = app.key_mark(id, MotionProperty::Y);
+                    let (ry, act_y) = ui::value_field_keyed(
+                        ui,
+                        row,
+                        Prefix::Text("Y"),
+                        None,
+                        key_y,
+                        marks.y.as_ref().map(Mark::field),
+                        &mut y,
+                        Scrub::whole(0.5),
+                        |d| d.custom_formatter(ui::number(2)),
+                    );
+                    if let (true, Some(m)) = (act_y.reset, &marks.y) {
+                        app.commit_reset(m.tx.clone());
+                    }
+                    app.motion_field_act(id, MotionProperty::Y, act_y);
+                    let ty = app.place_at(
+                        id,
+                        Affine::translate(Vec2::new(0.0, y - shown.y)) * Affine::new(world),
+                    );
+                    app.named_valve("Move", icon::ARROWS_OUT_CARDINAL, &ry, ty);
+                    if ui::interacting(&ry) {
+                        app.reveal_selection();
+                    }
+                })
+            });
             if laid_out {
                 ui.interact(
                     xy.response.rect,
                     ui.scope_id().with("xy-laid-out"),
                     egui::Sense::hover(),
                 )
-                .on_hover_text("Placed by its container's layout — drag it on the canvas to reorder");
+                .on_hover_text(LAID_OUT_TIP);
             }
             if let Some(size) = size0 {
                 // A text's sizing mode decides what a typed number means.
@@ -1274,7 +1281,8 @@ impl MastikApp {
                         // Bound, the field is a chip; only an axis the user sets takes a binding.
                         let axis = usize::from(!horizontal);
                         let key = super::super::binding::FieldKey::Size { id, axis };
-                        let bindable = mastik_core::build::bindable_size_axes(&app.session.doc, id)[axis];
+                        let doc = &app.session.doc;
+                        let bindable = mastik_core::build::bindable_size_axes(doc, id)[axis];
                         let held = if horizontal { &marks.w } else { &marks.h };
                         if (bindable || app.field_var(key).is_some())
                             && app.bound_field_ui(ui, key, slot.x, held)
@@ -1374,7 +1382,7 @@ impl MastikApp {
                         } else if locked {
                             "Unlock proportions — Shift while dragging a handle also releases it"
                         } else {
-                            "Lock proportions — W and H scale together, and handles resize proportionally"
+                            LOCK_TIP
                         })
                         .clicked()
                         && both_px
