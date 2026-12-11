@@ -344,7 +344,10 @@ impl MastikApp {
             self.commit_reset(m.tx.clone());
             return;
         }
-        if let Some(family) = family_actually_changed(chosen, &current, mixed) {
+        // `ragged`, not `mixed`: re-picking the shown family over spans of another
+        // is "make it all this", which a whole-node write does.
+        let ragged = mixed || subject.ragged(CharAttrKind::Family);
+        if let Some(family) = family_actually_changed(chosen, &current, ragged) {
             self.fonts.ensure_loaded(&family);
             // Axis and feature tags mean something different in the next typeface.
             self.apply_char_attrs(
