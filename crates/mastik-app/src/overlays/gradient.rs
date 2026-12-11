@@ -594,7 +594,9 @@ impl MastikApp {
             let last = stops.len() - 1;
             self.session.name_step("Remove stop", icon::X);
             self.write_slot(m.id, *slot, paint::with_stops(brush, stops));
-            let keep = self.gradient_stop().min(last);
+            let keep = paint::removed_index(i, self.gradient_stop())
+                .unwrap_or(i)
+                .min(last);
             self.select_gradient_stop(keep);
         }
         true
@@ -1507,6 +1509,32 @@ mod canvas_tests {
             app.context_menu.is_none(),
             "the dot kept the button from the menu"
         );
+    }
+
+    /// Removing a stop below the selected one keeps the same stop selected.
+    /// flip: the removal clamping the old index (`stop.min(last)`) → fails at
+    /// "the same stop".
+    #[test]
+    fn removing_a_stop_below_keeps_the_selected_one() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with_a_ramp(&ctx);
+        let primary = egui::PointerButton::Primary;
+        click(&ctx, &mut app, Point::new(100.0, 50.0), primary);
+        click(&ctx, &mut app, Point::new(150.0, 50.0), primary);
+        let stops = paint::stops_of(&fill(&app, id));
+        assert_eq!(stops.len(), 4, "fixture: two stops added {stops:?}");
+        assert_eq!(app.doc_now.picker.as_ref().unwrap().stop, 2, "fixture");
+        let chosen = stops[2];
+        click(
+            &ctx,
+            &mut app,
+            Point::new(100.0, 50.0),
+            egui::PointerButton::Secondary,
+        );
+        let stops = paint::stops_of(&fill(&app, id));
+        assert_eq!(stops.len(), 3, "removed");
+        let at = app.doc_now.picker.as_ref().unwrap().stop;
+        assert_eq!(stops[at], chosen, "the same stop");
     }
 
     /// The box's corner handle does not arm while the gradient's are up: a drag

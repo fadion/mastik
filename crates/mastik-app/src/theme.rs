@@ -254,6 +254,9 @@ fn install_style_into(style: &mut egui::Style) {
     // fill, so a translucent one shows the fields under a dropdown.
     v.window_stroke = Stroke::new(1.0, color::card().blend(color::divider()));
     v.window_corner_radius = CornerRadius::same(6);
+    // egui's own popups (a `ComboBox`'s list, `Popup::menu`, a tooltip) round as
+    // `ui::menu_frame` does, so a flyout hung off one matches it.
+    v.menu_corner_radius = CornerRadius::same(crate::ui::BUTTON_R);
     // egui's default is darker and tighter than a menu's.
     v.popup_shadow = crate::ui::MENU_SHADOW;
 
@@ -261,7 +264,7 @@ fn install_style_into(style: &mut egui::Style) {
     v.selection.bg_fill = color::accent_800();
     v.selection.stroke = Stroke::new(1.0, color::accent_300());
 
-    let r5 = CornerRadius::same(5);
+    let r5 = CornerRadius::same(crate::ui::BUTTON_R);
     let w = &mut v.widgets;
 
     // Non-interactive (labels, separators): no fill, faint divider strokes.

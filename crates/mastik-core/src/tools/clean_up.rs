@@ -676,6 +676,10 @@ impl Run<'_> {
                 .any(|n| build::exported_in_bulk(&self.sim, *n))
             {
                 Some(Kept::Export)
+            } else if within.iter().any(|n| {
+                self.targets.contains(n) || self.sim.get(*n).is_some_and(|n| n.in_prototype())
+            }) {
+                Some(Kept::Prototype)
             } else if within.iter().any(|n| self.tiled.contains(n)) {
                 Some(Kept::Pattern)
             } else if within.iter().any(|n| self.brushes.contains(n)) {

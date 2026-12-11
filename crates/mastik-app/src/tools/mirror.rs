@@ -148,14 +148,14 @@ pub(crate) fn mark_mirrored(tx: &mut Transaction, mirror: PathMirror) {
     }
 }
 
-/// What a run drawn mirrored says when its frame's turn leaves the path no axis
-/// to be saved mirrored by.
-pub(crate) const SAVED_PLAIN: &str =
-    "Mirrored, saved as a plain path: the frame is turned, so point edits will not mirror";
+/// What a run drawn mirrored says when its frame's turn or skew leaves the path
+/// no axis to be saved mirrored by.
+pub(crate) const SAVED_PLAIN: &str = "Mirrored, saved as a plain path: the frame is turned or skewed, so point edits will not \
+     mirror";
 
 /// The symmetry `frame` drew with as the path's own, in a parent placed by
 /// `parent_world`: a world axis that lies along a local one (the parent turned by
-/// a quarter turn or none) is kept as that axis, and a centre's copies wherever
+/// a quarter turn or none, and not skewed) is kept as that axis, and a centre's copies wherever
 /// the parent keeps angles (turned, mirrored or scaled evenly). `true` beside it
 /// when the rule could not be kept, for the status to say.
 pub(crate) fn local_mirror(frame: &Frame, parent_world: Affine) -> (PathMirror, bool) {
@@ -169,6 +169,13 @@ pub(crate) fn local_mirror(frame: &Frame, parent_world: Affine) -> (PathMirror, 
             true => (PathMirror::around(frame.copies, frame.reflect), false),
             false => (PathMirror::NONE, true),
         };
+    }
+    // A reflection carries into the parent only while its axes stay at right
+    // angles there: a skewed parent bends the mirror's normal off its line.
+    let [a, b, c, d, _, _] = parent_world.as_coeffs();
+    let (u, v) = (a.hypot(b), c.hypot(d));
+    if (a * c + b * d).abs() > 1e-6 * u * v {
+        return (PathMirror::NONE, true);
     }
     let inv = parent_world.inverse();
     let mut out = PathMirror::NONE;
@@ -1830,6 +1837,19 @@ mod tests {
         assert!(m.is_none() && dropped);
         let (m, dropped) = local_mirror(&switch(Axes::Both), Affine::translate((5.0, 5.0)));
         assert!(m.vertical && m.horizontal && !dropped);
+    }
+
+    /// A skewed parent keeps no axis, said, though its horizontal still runs
+    /// along local x; a parent stretched along its axes keeps both. flip:
+    /// `local_mirror` without its right-angle test → fails at "skewed".
+    #[test]
+    fn a_skewed_parent_saves_the_run_plain() {
+        let skew = Affine::new([1.0, 0.0, 0.5, 1.0, 0.0, 0.0]);
+        let (m, dropped) = local_mirror(&switch(Axes::Horizontal), skew);
+        assert!(m.is_none() && dropped, "skewed: {m:?}");
+        let stretched = Affine::scale_non_uniform(2.0, 1.0);
+        let (m, dropped) = local_mirror(&switch(Axes::Both), stretched);
+        assert!(m.vertical && m.horizontal && !dropped, "stretched: {m:?}");
     }
 
     /// The switch's frame drawing with `axes`, six copies under a centre.

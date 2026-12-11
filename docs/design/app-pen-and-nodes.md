@@ -403,7 +403,8 @@ of Pen and Pencil it shows) and free to overlap the ruler (`crate::path_bar`; ev
   Clean up's). It runs on the UI thread: nothing in it refits.
   - The filters move the editor's anchors in world space, so sizes are world units, and answer
     ordinary anchors, so nothing stays live. With anchors selected only segments with both ends
-    selected change; with none, every segment. *Roughen* adds points evenly by arc length
+    selected change; with none, every segment. An *Apply* that added points drops the point
+    selection, since the anchors renumber; one that added none keeps it. *Roughen* adds points evenly by arc length
     (`ROUGHEN_DENSITY` per unit at full detail, at most `MAX_ADDED_PER_SEGMENT` a segment), then
     moves each of them and each anchor in scope up to the size, evenly over a disc, from
     `content_fill`'s splitmix stream seeded by the card's seed: the preview shows the seed *Apply*

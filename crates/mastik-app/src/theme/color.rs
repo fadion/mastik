@@ -428,8 +428,12 @@ pub const COMPONENT_DIM: Color32 =
 pub const COMPONENT_INK: Color32 = Color32::from_rgb(0x1e, 0x12, 0x3d);
 /// [`COMPONENT_INK`] faded, for the secondary words on a main's chip — its
 /// instance count.
-pub const COMPONENT_INK_DIM: Color32 =
-    Color32::from_rgba_unmultiplied_const(0x1e, 0x12, 0x3d, 0xa6);
+pub const COMPONENT_INK_DIM: Color32 = Color32::from_rgba_unmultiplied_const(
+    COMPONENT_INK.r(),
+    COMPONENT_INK.g(),
+    COMPONENT_INK.b(),
+    0xa6,
+);
 
 /// [`SELECT`] at an alpha, premultiplied. Derived so retuning the hue carries
 /// every tier with it.

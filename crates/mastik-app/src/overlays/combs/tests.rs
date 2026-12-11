@@ -380,6 +380,43 @@ fn a_path_of_lines_draws_no_comb() {
     assert!(drawn.is_empty(), "nothing drawn");
 }
 
+/// A rough join between segments with no curvature is still ringed, though no
+/// tooth is drawn. flip: `draw_combs` returning when the comb has no scale →
+/// fails at "ringed".
+#[test]
+fn a_rough_join_between_straight_segments_is_ringed() {
+    let path = vec![PenSubpath {
+        anchors: vec![
+            anchor((-100.0, 0.0), (0.0, 0.0), (10.0, 0.0)),
+            anchor((0.0, 0.0), (-10.0, 0.0), (9.99, 0.4995)),
+            anchor((100.0, 5.0), (-9.99, -0.4995), (0.0, 0.0)),
+        ],
+        closed: false,
+    }];
+    let c = comb(&path, 64);
+    assert_eq!(c.fitted(1.0), None, "fixture: no curvature to fit");
+    assert_eq!(c.joins.len(), 1, "fixture: the bend is flagged");
+
+    let ctx = crate::theme::test_context();
+    let (mut app, _) = app_editing(&ctx, &path);
+    app.prefs.combs.on = true;
+    app.canvas_px = (800, 600);
+    app.session.camera.center = Point::ZERO;
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+    let drawn = ctx
+        .run_ui(Default::default(), |ui| {
+            app.draw_combs(ui.painter(), rect, 1.0)
+        })
+        .shapes;
+    let rings = drawn
+        .iter()
+        .filter(|c| {
+            matches!(&c.shape, egui::Shape::Circle(s) if s.stroke.color == crate::theme::color::danger())
+        })
+        .count();
+    assert_eq!(rings, 1, "ringed");
+}
+
 /// Fixed keeps the scale it was fixed at: settled at the session's start, it
 /// stays put when a zoom would refit Fitted's, and the percentage scales it.
 /// flip: `comb_scale` returning Fitted's under Fixed → fails at "not refitted".

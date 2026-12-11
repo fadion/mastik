@@ -305,6 +305,14 @@ fn light_from(deg: f64) -> &'static str {
     FROM[((deg.rem_euclid(360.0) / 45.0).round() as usize) % 8]
 }
 
+/// Whether a layer drawn through `xf` carries its effect's directions away from
+/// the layer-space words: any turn, a half turn and a mirror included, since a
+/// shadow's offset goes through the whole linear part.
+fn turned(xf: Affine) -> bool {
+    let c = xf.as_coeffs();
+    c[1].abs() > 1e-9 || c[2].abs() > 1e-9 || c[0] < 0.0 || c[3] < 0.0
+}
+
 /// What a readout needs beyond the effect.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Said {
@@ -365,9 +373,12 @@ pub(super) fn readout(kind: &EffectKind, said: Said) -> String {
                     true => "Straight under the layer, a glow".to_owned(),
                     false => format!("Thrown {}", dirs.join(" and ")),
                 };
-                let light = match lit.is_empty() {
-                    true => String::new(),
-                    false => format!(", as if lit from the {}", lit.join(" ")),
+                // Thrown straight up or down, the light is above or below, no side.
+                let light = match (lit.as_slice(), x == 0.0) {
+                    ([], _) => String::new(),
+                    (["upper"], true) => ", as if lit from above".to_owned(),
+                    (["lower"], true) => ", as if lit from below".to_owned(),
+                    _ => format!(", as if lit from the {}", lit.join(" ")),
                 };
                 format!("{head}, {soft}{spread}{light}")
             }
@@ -474,10 +485,9 @@ pub(super) fn readout(kind: &EffectKind, said: Said) -> String {
                 return NOTHING.to_owned();
             }
             let mut parts = Vec::new();
-            match f.brightness {
-                b if b > 1.0 => parts.push(format!("brighter {}%", pct(b))),
-                b if b < 1.0 => parts.push(format!("darker {}%", pct(b))),
-                _ => {}
+            // A level, as contrast and saturation are: 20% is a fifth as bright.
+            if f.brightness != 1.0 {
+                parts.push(format!("brightness {}%", pct(f.brightness)));
             }
             if f.contrast != 1.0 {
                 parts.push(format!("contrast {}%", pct(f.contrast)));
@@ -1434,19 +1444,25 @@ impl MastikApp {
                 false,
             );
             if offset != s.offset {
-                self.write_effect_kind(subjects, index, |k| {
-                    if let EffectKind::DropShadow(s) | EffectKind::InnerShadow(s) = k {
+                self.edit_effect_at(subjects, index, |_, _, e| {
+                    if let EffectKind::DropShadow(s) | EffectKind::InnerShadow(s) =
+                        &mut e.value.kind
+                    {
                         s.offset = offset;
                     }
+                    true
                 });
             }
         }
         if reseed {
             self.session.name_step("Another seed", icon::DICE);
-            self.write_effect_kind(subjects, index, |k| match k {
-                EffectKind::Noise(n) => n.seed = another_seed(n.seed),
-                EffectKind::Texture(t) => t.seed = another_seed(t.seed),
-                _ => {}
+            self.edit_effect_at(subjects, index, |_, _, e| {
+                match &mut e.value.kind {
+                    EffectKind::Noise(n) => n.seed = another_seed(n.seed),
+                    EffectKind::Texture(t) => t.seed = another_seed(t.seed),
+                    _ => {}
+                }
+                true
             });
         }
         let hover = resp.hover_pos().filter(|p| !on_corner(*p));
@@ -1478,13 +1494,9 @@ impl MastikApp {
         ctx.data_mut(|d| d.insert_temp(state_id(), st));
 
         // --- the sentence -------------------------------------------------------------
-        let turned = {
-            let c = xf.as_coeffs();
-            c[1].abs() > 1e-9 || c[2].abs() > 1e-9
-        };
         let said = Said {
             flat_behind: flat,
-            turned: turned && tools.handles == Handles::Offset,
+            turned: turned(xf) && tools.handles == Handles::Offset,
         };
         let mut sentence = readout(&shown_kind, said);
         if subjects.len() > 1 {
@@ -1510,27 +1522,6 @@ impl MastikApp {
                     .map_or_else(|| "a variable".to_owned(), |v| v.name.clone()),
             )
         })
-    }
-
-    /// Write effect `index` with `edit` applied to its kind on every subject, as one
-    /// step.
-    fn write_effect_kind(
-        &mut self,
-        subjects: &[NodeId],
-        index: usize,
-        edit: impl FnOnce(&mut EffectKind),
-    ) {
-        let Some(mut effects) = subjects
-            .first()
-            .and_then(|id| self.session.display_node(*id))
-            .map(|n| n.effects().to_vec())
-        else {
-            return;
-        };
-        if let Some(entry) = effects.get_mut(index) {
-            edit(&mut entry.value.kind);
-            self.write_effects(subjects, effects);
-        }
     }
 }
 
@@ -1793,7 +1784,7 @@ mod tests {
         assert_eq!(at(5.0, -1.0, true), 0.0, "Shift holds eighths");
     }
 
-    /// Each kind's sentence, in the shapes the boards give.
+    /// Each kind's sentence, for a representative value of each.
     #[test]
     fn each_kind_says_what_it_does() {
         let said = Said::default();
@@ -1874,7 +1865,20 @@ mod tests {
         });
         assert_eq!(
             readout(&filters, said),
-            "Brighter 110%, saturation 45%, hue turned 20°."
+            "Brightness 110%, saturation 45%, hue turned 20°."
+        );
+        let dimmed = EffectKind::Filters(mastik_core::Filters {
+            brightness: 0.2,
+            ..Default::default()
+        });
+        assert_eq!(readout(&dimmed, said), "Brightness 20%.");
+        assert_eq!(
+            readout(&shadow(0.0, 4.0, 0.0), said),
+            "Thrown 4 down, hard-edged, as if lit from above."
+        );
+        assert_eq!(
+            readout(&shadow(0.0, -4.0, 0.0), said),
+            "Thrown 4 up, hard-edged, as if lit from below."
         );
         let turned = Said {
             turned: true,
@@ -1884,6 +1888,18 @@ mod tests {
             readout(&shadow(0.0, 0.0, 0.0), turned),
             "Straight under the layer, a glow, hard-edged, turned with the layer."
         );
+    }
+
+    /// A half turn and a mirror carry a shadow's offset as a quarter turn does,
+    /// so each counts as turned; an upright layer does not. flip: `turned`
+    /// reading the off-diagonals alone → fails at "a half turn".
+    #[test]
+    fn a_half_turn_or_a_mirror_is_turned() {
+        assert!(!turned(Affine::translate((5.0, 9.0))), "upright");
+        assert!(turned(Affine::rotate(std::f64::consts::FRAC_PI_2)));
+        assert!(turned(Affine::rotate(std::f64::consts::PI)), "a half turn");
+        assert!(turned(Affine::FLIP_Y), "a mirror");
+        assert!(turned(Affine::FLIP_X), "a mirror");
     }
 
     /// The row's tooltip carries every number the short summary leaves out.
@@ -2579,38 +2595,5 @@ mod tests {
         }
         assert_eq!(pop.app.session.history.undo_depth(), depth, "and no step");
         assert!(focused, "the fixture: the click reached the field");
-    }
-
-    #[test]
-    #[ignore = "a timing probe, run by hand in release"]
-    fn probe_render_cost() {
-        let ctx = crate::theme::test_context();
-        let mut app = MastikApp::headless(&ctx);
-        let rect = card(&mut app, vec![shadow(4.0, 8.0, 16.0)]);
-        let effects = app.session.doc.get(rect).expect("card").effects().to_vec();
-        for ground in [Ground::Light, Ground::Behind, Ground::Picture] {
-            let scene = Scene {
-                doc: &app.session.doc,
-                res: &app.session.resolved,
-                images: app.canvas.images(),
-                subject: rect,
-                effects: &effects,
-                index: 0,
-                ground,
-                ground_rgb: [255; 3],
-                framing: Framing::new(egui::vec2(248.0, 136.0), Point::new(100.0, 70.0), 1.0),
-                px: (496, 272),
-            };
-            let t = std::time::Instant::now();
-            for _ in 0..10 {
-                let _ = draw(&scene, true, true);
-            }
-            println!("{ground:?}: {:?} per draw", t.elapsed() / 10);
-        }
-        let t = std::time::Instant::now();
-        for _ in 0..10 {
-            let _ = thumb_rgba(&shadow(0.0, 8.0, 16.0), 40, [233; 3]);
-        }
-        println!("thumb: {:?}", t.elapsed() / 10);
     }
 }

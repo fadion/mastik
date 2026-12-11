@@ -299,8 +299,9 @@ impl MastikApp {
             ui.input(|i| i.events.clone())
         };
         // Clipboard events carry no modifiers, so the frame's are read: `!alt`
-        // because `AltGr+C` arrives as `Event::Copy` (`docs/shortcuts.md` §L2),
-        // `!shift` because `Ctrl+Shift+C` (centre paragraph) does too.
+        // because `AltGr+C` arrives as `Event::Copy` (`docs/shortcuts.md` §L2).
+        // Copy keeps `!shift` so `Ctrl+Shift+C` (centre paragraph) can never copy;
+        // Cut takes Shift, since Windows' `Shift+Delete` arrives as `Event::Cut`.
         let (alt, shift) = ui.input(|i| (i.modifiers.alt, i.modifiers.shift));
         let mut changed = false;
         let mut finish = false;
@@ -323,7 +324,7 @@ impl MastikApp {
                 egui::Event::Copy if !alt && !shift => {
                     copied = non_empty(s.editor.selected_text()).map(|t| (t, "Copied text"))
                 }
-                egui::Event::Cut if !alt && !shift => {
+                egui::Event::Cut if !alt => {
                     if let Some(text) = s.editor.cut() {
                         copied = Some((text, "Cut"));
                         changed = true;

@@ -914,8 +914,7 @@ impl MastikApp {
             source: None,
             ..chart.clone()
         };
-        self.session
-            .name_step("Unlink data file", icon::LINK_SIMPLE);
+        self.session.name_step("Unlink data file", icon::LINK_BREAK);
         self.commit_edit(Transaction(vec![Operation::SetChart {
             id,
             chart: Some(Box::new(next)),

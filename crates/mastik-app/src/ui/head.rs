@@ -1003,8 +1003,8 @@ pub(crate) fn drawn_centre(y: f32, h: f32, ppp: f32) -> f32 {
     ((y - h / 2.0) * ppp).round() / ppp + h / 2.0
 }
 
-/// A [`section_head_badged`] badge: an 18-pt accent chip, accent 18% under 10-pt
-/// accent-100 text, 6 pt either side, a 4-pt corner. The player bar's count of
+/// A [`section_head_badged`] badge: an 18-pt accent chip, accent 18% under
+/// [`CAPTION_PT`] accent-100 text, 6 pt either side, a 4-pt corner. The player bar's count of
 /// phones following wears it too, after its button.
 pub fn head_badge(ui: &mut egui::Ui, word: &str) {
     let galley = ui.painter().layout_no_wrap(
@@ -1151,8 +1151,8 @@ pub fn paint_crumb(
 const CRUMB_GAP: f32 = 4.0;
 
 /// Between one labelled section and the next inside a popover: [`CARD_ROW_GAP`],
-/// the pitch the inspector stacks every row at. `popup_rule`'s 5 above plus 4
-/// below plus its hairline comes to the same.
+/// the pitch the inspector stacks every row at. A `popup_rule` parts sections
+/// 1 pt wider: its 5 above, its hairline and its 4 below come to 10.
 pub const POPOVER_SECTION_GAP: f32 = CARD_ROW_GAP;
 
 /// Between a small-caps eyebrow and the control it names: tighter than

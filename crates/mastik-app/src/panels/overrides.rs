@@ -348,11 +348,7 @@ pub(super) fn combo_dot(p: &egui::Painter, face: egui::Rect) {
 /// A number as a mark's tooltip names it — two decimals at most, trailing zeros
 /// dropped: *Reset to main · 168*.
 pub(super) fn mark_num(v: f64) -> String {
-    let s = format!("{v:.2}");
-    match s.trim_end_matches('0').trim_end_matches('.') {
-        "-0" => "0".to_owned(),
-        s => s.to_owned(),
-    }
+    crate::ui::number_text(v)
 }
 
 #[cfg(test)]

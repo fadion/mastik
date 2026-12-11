@@ -7004,8 +7004,8 @@ mod headless_app_tests {
     }
 
     /// `Ctrl+Shift+C` centres the paragraph without writing the clipboard; the bare
-    /// `Ctrl+C` control still copies.
-    /// flip: drop `&& !shift` from the two arms → fails at the first assertion.
+    /// `Ctrl+C` control still copies; Shift with a cut event cuts.
+    /// flip: drop `&& !shift` from the Copy arm → fails at the first assertion.
     #[test]
     fn ctrl_shift_c_centres_the_paragraph_without_copying() {
         let ctx = crate::theme::test_context();
@@ -7089,6 +7089,28 @@ mod headless_app_tests {
             "control: a bare Ctrl+C still copies out of a text session, which is \
              the thing D217 added and the plausible wrong fix would remove"
         );
+
+        // Windows' `Shift+Delete` arrives as `Event::Cut` with Shift held.
+        // flip: the `Event::Cut` arm refusing Shift → fails at "Shift+Delete cuts".
+        let input = crate::input::with_modifiers(
+            egui::RawInput {
+                screen_rect: Some(area),
+                events: vec![egui::Event::Cut],
+                ..Default::default()
+            },
+            egui::Modifiers::SHIFT,
+        );
+        let out = ctx.run_ui(input, |ui| {
+            let resp = ui.interact(
+                area,
+                egui::Id::unique("cut-probe"),
+                egui::Sense::click_and_drag(),
+            );
+            app.text_mode_input(ui, &resp, area, 1.0);
+        });
+        assert_eq!(out.platform_output.commands.len(), 1, "Shift+Delete cuts");
+        let s = app.doc_now.text.as_ref().expect("the session is live");
+        assert!(s.editor.selected_text().is_empty(), "and the text went");
     }
 
     /// Drawing the inspector commits and previews nothing, over a layer with paint.

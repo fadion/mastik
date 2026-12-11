@@ -12,7 +12,10 @@ enum AlignCell {
     Spread(&'static str, Axis, &'static str),
     Rule,
 }
-/// The Align row's button box: 24 wide, 22 tall.
+/// The Align row's button box, its own size because no `IconButton` role fits:
+/// eight cells and two rules share the column's width, so a cell is narrower
+/// than `CONTROL_H`, and the row stands alone in its card, lining up with no
+/// field beside it.
 const ALIGN_CELL: egui::Vec2 = egui::vec2(24.0, 22.0);
 
 impl MastikApp {
@@ -95,9 +98,20 @@ impl MastikApp {
                         AlignCell::To(glyph, axis, at, tip) => {
                             let lit = visual && at == Edge::Mid;
                             let button = match lit {
-                                true => ui::icon_button_lit(ui, glyph, ALIGN_CELL, 15.0, can_align),
+                                true => ui::icon_button_lit(
+                                    ui,
+                                    glyph,
+                                    ALIGN_CELL,
+                                    ui::CONTROL_GLYPH_PT,
+                                    can_align,
+                                ),
                                 false => ui::icon_button_sized(
-                                    ui, glyph, ALIGN_CELL, 15.0, false, can_align,
+                                    ui,
+                                    glyph,
+                                    ALIGN_CELL,
+                                    ui::CONTROL_GLYPH_PT,
+                                    false,
+                                    can_align,
                                 ),
                             };
                             let tip = match (lit, axis) {
@@ -135,7 +149,7 @@ impl MastikApp {
                                 ui,
                                 glyph,
                                 ALIGN_CELL,
-                                15.0,
+                                ui::CONTROL_GLYPH_PT,
                                 false,
                                 can_distribute,
                             )

@@ -275,7 +275,7 @@ impl MastikApp {
                 ui::CONTROL_H,
                 ui::FieldButton::Disabled,
             )
-            .on_hover_text("One stroke at a time: dash, cap, join and ends");
+            .on_hover_text("One stroke at a time: dash, trim, width, cap, join and ends");
             ui::field_button(
                 ui,
                 icon::SIDES_SEPARATE,
@@ -291,7 +291,8 @@ impl MastikApp {
         }
     }
     /// One stroke's second row: where the width sits relative to the outline, the
-    /// width itself, and the button holding dash, cap and join.
+    /// width itself, the sides button and the options button
+    /// ([`Self::stroke_menu_popup`]).
     ///
     /// Returns the stroke as edited, or `None`; the caller owns the list and
     /// writes it.
@@ -415,7 +416,7 @@ impl MastikApp {
             ui::CONTROL_H,
             ui::FieldButton::on_if(open),
         )
-        .on_hover_text("Dash, cap, join and ends")
+        .on_hover_text("Dash, trim, width, cap, join and ends")
     }
     /// The sides selector under one stroke's properties row, and — on `Custom` —
     /// the four per-side widths. Rows in the card, not a popup, so the values read
@@ -962,7 +963,8 @@ impl MastikApp {
         out
     }
 
-    /// One stroke's dash, cap and join, behind the sliders button.
+    /// One stroke's options, behind the sliders button: the dash modes, the
+    /// specimen, trim, the width profile, cap, join and ends.
     ///
     /// An `Area`, so opening it does not push the strokes below down.
     fn stroke_menu_popup(

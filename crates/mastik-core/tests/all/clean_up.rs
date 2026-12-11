@@ -1224,3 +1224,44 @@ fn a_layer_a_reaction_names_is_kept() {
     );
     assert!(f.doc.contains(anchor) && f.doc.contains(group));
 }
+
+/// A hidden layer a reaction names is kept as in the prototype, so the
+/// reaction still finds it. flip: `Run::hidden_layers` without its prototype
+/// arm → fails at "kept".
+#[test]
+fn a_hidden_layer_a_reaction_names_is_kept() {
+    use mastik_core::Keyed;
+    use mastik_core::prototype::{Action, Reaction, Transition, Trigger};
+    let mut f = Fixture::new();
+    let frame = f.frame;
+    let target = f.painted(frame, &[(RED, true)]);
+    let button = f.painted(frame, &[(BLUE, true)]);
+    let reaction = Reaction {
+        trigger: Trigger::Click,
+        actions: vec![Keyed::new(
+            f.ids.mint_item(),
+            Action::ScrollTo {
+                layer: target,
+                transition: Transition::default(),
+            },
+        )],
+    };
+    let key = f.ids.mint_item();
+    f.commit(vec![
+        Operation::SetReactions {
+            id: button,
+            reactions: vec![Keyed::new(key, reaction)],
+        },
+        Operation::SetVisible {
+            id: target,
+            visible: false,
+        },
+    ]);
+    let p = f.run(&only(&[Rule::HiddenLayers]));
+    assert_eq!(
+        kept(&p, Rule::HiddenLayers, target),
+        Some(Kept::Prototype),
+        "kept"
+    );
+    assert!(f.doc.contains(target));
+}

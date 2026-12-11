@@ -1221,6 +1221,8 @@ impl MastikApp {
                     .unwrap_or((stops.clone(), i));
                 let t = ((pos.x - bar.min.x) / bar.width()).clamp(0.0, 1.0);
                 let (next, at) = moved_stop(&from, grabbed, t);
+                // Named as the canvas names the same drag.
+                self.session.name_step("Gradient", icon::PAINT_BUCKET);
                 self.valve_slot(&resp, node, slot, paint::with_stops(brush, next));
                 self.select_stop(at);
                 if resp.drag_stopped() {
@@ -1245,6 +1247,7 @@ impl MastikApp {
             next.push((t, paint::sample_of(brush, t)));
             next.sort_by(|a, b| a.0.total_cmp(&b.0));
             let index = next.iter().position(|s| s.0 == t).unwrap_or(0);
+            self.session.name_step("Add stop", icon::PLUS);
             self.write_slot(node, slot, paint::with_stops(brush, next));
             if let Some(pk) = &mut self.doc_now.picker {
                 pk.stop = index;
@@ -1254,9 +1257,12 @@ impl MastikApp {
             let mut next = stops.clone();
             next.remove(i);
             let last = next.len().saturating_sub(1);
+            self.session.name_step("Remove stop", icon::X);
             self.write_slot(node, slot, paint::with_stops(brush, next));
             if let Some(pk) = &mut self.doc_now.picker {
-                pk.stop = pk.stop.min(last);
+                // The selected stop stays selected: one removed below it moves it
+                // down an index.
+                pk.stop = paint::removed_index(i, pk.stop).unwrap_or(i).min(last);
                 pk.hex = None;
             }
         }
@@ -2385,12 +2391,7 @@ fn slider_knob(p: &egui::Painter, track: egui::Rect, t: f32, fill: egui::Color32
 /// themselves. [`crate::ui::Swatch::Picture`] and the layers row fold
 /// `ImageSampler::alpha` in likewise.
 pub(super) fn ramp(brush: &Brush) -> Vec<(f32, egui::Color32)> {
-    let opacity = match brush {
-        Brush::Gradient(g) => g.opacity.clamp(0.0, 1.0),
-        Brush::Pattern(p) => p.opacity.clamp(0.0, 1.0),
-        Brush::Mesh(m) => m.opacity.clamp(0.0, 1.0),
-        Brush::Solid(_) | Brush::Image(_) => 1.0,
-    };
+    let opacity = paint::brush_opacity(brush);
     stop_colours(brush)
         .into_iter()
         .map(|(off, c)| (off, c.gamma_multiply(opacity)))

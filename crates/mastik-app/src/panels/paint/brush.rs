@@ -142,7 +142,8 @@ pub fn stops_of(brush: &Brush) -> Vec<(f32, Color)> {
 ///
 /// Both picture chips fold this in: the inspector's paint-row chip
 /// ([`crate::ui::Swatch::Picture`]) from a `&Brush`, and the layers panel's row from
-/// an `&ImageBrush` via [`image_brush_alpha`], which holds the one clamp. Not folded
+/// an `&ImageBrush` via [`image_brush_alpha`], which holds the one clamp
+/// ([`alpha_of`] reads it too). Not folded
 /// into [`stops_of`]'s picture arm, a placeholder grey for an undecodable picture.
 pub fn image_alpha(brush: &Brush) -> f32 {
     match brush {
@@ -204,28 +205,32 @@ pub fn with_stops(brush: &Brush, mut stops: Vec<(f32, Color)>) -> Brush {
 /// finite value in the `#[serde(default)]` opacity (and an out-of-range stop alpha),
 /// which egui's `clamp_existing_to_range` would turn into a write on a bare click.
 pub fn alpha_of(brush: &Brush) -> f32 {
-    // The sampler's multiplier: `stops_of` returns a placeholder grey whose alpha
-    // would report 100% for a faded photograph.
-    if let Brush::Image(img) = brush {
-        return img.sampler.alpha.clamp(0.0, 1.0);
+    match brush {
+        // The sampler's multiplier: `stops_of` returns a placeholder grey whose
+        // alpha would report 100% for a faded photograph.
+        Brush::Image(img) => image_brush_alpha(img),
+        // The ramp's own multiplier: a ramp at 30% still has a stop at full alpha.
+        // The inspector's *Mixed* guard (`pct != paint::alpha_of(brush) * 100.0`)
+        // reads this accessor, so it must be the one that knows the field.
+        Brush::Gradient(_) | Brush::Pattern(_) | Brush::Mesh(_) => brush_opacity(brush),
+        Brush::Solid(_) => stops_of(brush)
+            .iter()
+            .map(|(_, c)| c.components[3])
+            .fold(0.0_f32, f32::max)
+            .clamp(0.0, 1.0),
     }
-    // The ramp's own multiplier: a ramp at 30% still has a stop at full alpha. The
-    // inspector's *Mixed* guard (`pct != paint::alpha_of(brush) * 100.0`) reads this
-    // accessor, so it must be the one that knows the field.
-    if let Brush::Gradient(g) = brush {
-        return g.opacity.clamp(0.0, 1.0);
+}
+
+/// A brush's own opacity multiplier, clamped into `0..=1`: a gradient's, a
+/// pattern's or a mesh's; `1.0` for a solid, whose alpha is its colour's, and for
+/// a picture, whose is its sampler's ([`image_brush_alpha`]).
+pub fn brush_opacity(brush: &Brush) -> f32 {
+    match brush {
+        Brush::Gradient(g) => g.opacity.clamp(0.0, 1.0),
+        Brush::Pattern(p) => p.opacity.clamp(0.0, 1.0),
+        Brush::Mesh(m) => m.opacity.clamp(0.0, 1.0),
+        Brush::Solid(_) | Brush::Image(_) => 1.0,
     }
-    if let Brush::Pattern(p) = brush {
-        return p.opacity.clamp(0.0, 1.0);
-    }
-    if let Brush::Mesh(m) = brush {
-        return m.opacity.clamp(0.0, 1.0);
-    }
-    stops_of(brush)
-        .iter()
-        .map(|(_, c)| c.components[3])
-        .fold(0.0_f32, f32::max)
-        .clamp(0.0, 1.0)
 }
 
 /// Set a brush's opacity.
@@ -329,9 +334,13 @@ fn mesh_from(brush: &Brush, box_size: Size) -> Brush {
             _ => stops[0].1,
         }
     });
-    if let Brush::Gradient(g) = brush {
-        mesh.opacity = g.opacity;
-        mesh.smooth = g.gradient.interpolation_cs != ColorSpaceTag::Srgb;
+    match brush {
+        Brush::Gradient(g) => {
+            mesh.opacity = g.opacity;
+            mesh.smooth = g.gradient.interpolation_cs != ColorSpaceTag::Srgb;
+        }
+        Brush::Pattern(p) => mesh.opacity = p.opacity,
+        _ => {}
     }
     Brush::Mesh(mesh)
 }
@@ -1227,6 +1236,17 @@ mod tests {
         let sweep = convert(&radial, PaintKind::Sweep, BOX);
         assert!(smooth_of(&sweep));
         assert_eq!(ends_of(&sweep), Extend::Pad, "a sweep has no ends");
+    }
+
+    /// A pattern turned into a mesh keeps its opacity, as it does turned into a
+    /// gradient. flip: `mesh_from` without its pattern arm → fails at "kept".
+    #[test]
+    fn a_pattern_turned_into_a_mesh_keeps_its_opacity() {
+        let mut p =
+            mastik_core::pattern::PatternPaint::new(mastik_core::NodeId { actor: 1, seq: 1 });
+        p.opacity = 0.3;
+        let mesh = convert(&Brush::Pattern(p), PaintKind::Mesh, BOX);
+        assert!((alpha_of(&mesh) - 0.3).abs() < 1e-6, "kept");
     }
 
     /// A mesh switched to a gradient keeps its opacity and its mixing, and one

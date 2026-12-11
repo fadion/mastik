@@ -384,19 +384,19 @@ fn spacing_candidates(
     // Match the rhythm: the gap between the nearest box on a side and the next one
     // clear of it is what the gap to the nearest wants to become. The targets hold a
     // frame's children and a group's members beside it, so the box after the nearest
-    // is often inside it, with no gap between them; those are passed over.
+    // is often inside it, with no gap between them; those are passed over, as is a
+    // box clear of it in another band, which makes no gap with it.
     for (side, sign) in [(&before, 1.0), (&after, -1.0)] {
         let Some((near, true)) = side.first() else {
             continue;
         };
         let (n_lo, n_hi) = along(near);
-        let Some((next, _)) = side.iter().skip(1).find(|(t, _)| {
+        let Some(rhythm) = side.iter().skip(1).find_map(|(t, _)| {
             let (t_lo, t_hi) = along(t);
-            t_hi <= n_lo || t_lo >= n_hi
+            (t_hi <= n_lo || t_lo >= n_hi)
+                .then(|| measure::gap(*near, *t, axis))
+                .flatten()
         }) else {
-            continue;
-        };
-        let Some(rhythm) = measure::gap(*near, *next, axis) else {
             continue;
         };
         if rhythm.distance() <= MIN_GAP {
@@ -1793,6 +1793,23 @@ mod tests {
         assert!((snap.adjust.x + 3.0).abs() < 1e-9, "{:?}", snap.adjust);
         assert!(((moving + snap.adjust).min_x() - 400.0).abs() < 1e-9);
         // Both the gap it copied and the gap it made.
+        assert_eq!(gaps_of(&snap), vec![100.0, 100.0]);
+    }
+
+    /// The rhythm comes from the first box past the nearest that shares its band;
+    /// one clear of it in another band is passed over. flip: `spacing_candidates`
+    /// taking the first box clear of the nearest whatever its band → fails at the
+    /// adjust.
+    #[test]
+    fn a_box_in_another_band_lends_no_rhythm() {
+        let row = [
+            r(0.0, 0.0, 100.0, 40.0),
+            r(120.0, 60.0, 150.0, 100.0), // below the row's band
+            r(200.0, 0.0, 300.0, 40.0),
+        ];
+        let moving = r(403.0, 0.0, 453.0, 100.0);
+        let snap = snap_rect(moving, FREE, &shapes(&row, 1.0));
+        assert!((snap.adjust.x + 3.0).abs() < 1e-9, "{:?}", snap.adjust);
         assert_eq!(gaps_of(&snap), vec![100.0, 100.0]);
     }
 

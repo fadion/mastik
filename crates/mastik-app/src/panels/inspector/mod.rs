@@ -1647,7 +1647,7 @@ impl MastikApp {
                 let fw =
                     (ui.available_width() - 2.0 * ui::CONTROL_H - ui::CARD_COL_GAP * 3.0) / 2.0;
                 // The layer's own opacity field, chip and all.
-                app.opacity_field(ui, id, opacity0, fw, &None);
+                app.opacity_field(ui, id, opacity0, fw, &marks.opacity);
 
                 let enabled = radius0.is_some();
                 ui.add_enabled_ui(enabled, |ui| {
@@ -1847,7 +1847,7 @@ impl MastikApp {
             ),
             Some(b) => (
                 crate::private::layer(doc, link.of).into_owned(),
-                ui::kind_glyph(b.kind()).0,
+                ui::node_glyph(b).0,
                 doc.in_vault(link.of)
                     .then_some("The brush is a kit's own layer, so the strokes draw"),
             ),
@@ -3005,12 +3005,13 @@ impl MastikApp {
     /// Remove every selected guide, as one transaction.
     ///
     /// Refuses, out loud, while the guides are hidden: the selection survives
-    /// hiding, so `Delete` would destroy a guide with no line on screen.
-    pub(crate) fn remove_selected_guides(&mut self) {
+    /// hiding, so `Delete` would destroy a guide with no line on screen. Answers
+    /// whether any guide went.
+    pub(crate) fn remove_selected_guides(&mut self) -> bool {
         if !self.guides_on() {
             self.session
                 .info("Guides are hidden — show them to delete one".to_string());
-            return;
+            return false;
         }
         let ops: Vec<Operation> = self
             .session
@@ -3029,7 +3030,9 @@ impl MastikApp {
                 1 => "Guide removed".to_string(),
                 n => format!("Removed {n} guides"),
             });
+            return true;
         }
+        false
     }
     // --- panels -----------------------------------------------------------
     /// A floating, collapsible panel headed by `card`'s title. `card` doubles as
