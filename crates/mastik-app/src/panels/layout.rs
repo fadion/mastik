@@ -5878,6 +5878,37 @@ mod tests {
         );
     }
 
+    /// The Item card's *Grid area* pick puts an item in an area as one *Grid
+    /// area* step, and *None* takes it out.
+    ///
+    /// flip: `grid_item_rows`' pick writing `None` whatever was picked → fails
+    /// at "in the area".
+    #[test]
+    fn the_grid_area_pick_puts_an_item_in_an_area_and_takes_it_out() {
+        let s = areas_scene();
+        let b = s.b;
+        let mut p = Panel::new(s.app, MastikApp::inspector_item);
+        p.app.session.selection.set(vec![b]);
+        p.run("GRID AREA");
+        let face = p.run("None");
+        p.click(face);
+        let head = *p.runs("head").last().expect("the list's row");
+        p.click(head);
+        let area = |p: &Panel| p.app.session.doc.get(b).unwrap().item().grid_area;
+        assert_eq!(
+            area(&p),
+            Some(mastik_core::container::AreaName::new("head")),
+            "in the area"
+        );
+        let step = p.app.session.history.done().last().unwrap();
+        assert_eq!(step.note.label, "Grid area");
+        let face = *p.runs("head").first().expect("the face");
+        p.click(face);
+        let none = *p.runs("None").last().expect("the list's row");
+        p.click(none);
+        assert_eq!(area(&p), None, "out again");
+    }
+
     /// A grid item's card has its lines and self-alignments in place of flex's rows,
     /// and a line is typed as CSS: a column start `2` and end `span 2` land as
     /// `2 / span 2`.
