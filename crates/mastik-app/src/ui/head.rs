@@ -1588,6 +1588,33 @@ mod block_eyebrow_tests {
 }
 
 #[cfg(test)]
+mod bold_tests {
+    use super::*;
+
+    /// `bold` reaches Inter's weight axis: the same word lays out wider.
+    /// flip: `bold` returning its text unchanged → fails at the comparison.
+    #[test]
+    fn bold_text_is_heavier() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut widths = (0.0, 0.0);
+        for _ in 0..2 {
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                let w = |rt: egui::RichText| {
+                    egui::WidgetText::from(rt)
+                        .into_galley(ui, None, f32::INFINITY, egui::TextStyle::Body)
+                        .size()
+                        .x
+                };
+                let plain = egui::RichText::new("Claude").size(SMALL_PT);
+                widths = (w(plain.clone()), w(bold(plain)));
+            });
+        }
+        assert!(widths.1 > widths.0, "bold is wider: {widths:?}");
+    }
+}
+
+#[cfg(test)]
 mod fold_rule_tests {
     use super::*;
 
