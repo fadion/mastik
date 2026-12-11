@@ -713,6 +713,11 @@ fn read_color(path: &[String], j: &J) -> Result<Color, Refusal> {
         J::Obj(_) => {
             let space = j.get("colorSpace").and_then(J::str).unwrap_or("srgb");
             let alpha = j.get("alpha").and_then(J::num).unwrap_or(1.0);
+            // A 0–255 alpha some generators write would land an out-of-range
+            // colour; every spelling refuses it alike.
+            if !(0.0..=1.0).contains(&alpha) {
+                return refuse(path, format!("an alpha of {alpha} is not between 0 and 1"));
+            }
             let parts: Vec<String> = match j.get("components") {
                 Some(J::Arr(c)) if c.len() == 3 => c
                     .iter()
@@ -729,7 +734,11 @@ fn read_color(path: &[String], j: &J) -> Result<Color, Refusal> {
                     _ => None,
                 })
             {
-                return Ok(Color::new([r as f32, g as f32, b as f32, alpha as f32]));
+                let rgb = [r as f32, g as f32, b as f32];
+                if !rgb.iter().all(|c| c.is_finite()) {
+                    return refuse(path, "a colour component is too large to hold");
+                }
+                return Ok(Color::new([rgb[0], rgb[1], rgb[2], alpha as f32]));
             }
             let written = match (space, parts.as_slice()) {
                 (_, [a, b, c]) => match space {

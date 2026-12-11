@@ -672,6 +672,17 @@ fn unreadable_files_are_refused_with_a_path() {
     );
     let r = parse(r#"{"a": {"$value": "{b}"}}"#).unwrap_err();
     assert_eq!(r.to_string(), "a: the token has no $type");
+    // An sRGB object is held to the ranges every other spelling is.
+    let r = parse(
+        r#"{"c": {"$type": "color", "$value": {"colorSpace": "srgb", "components": [1, 0, 0], "alpha": 255}}}"#,
+    )
+    .unwrap_err();
+    assert_eq!(r.to_string(), "c: an alpha of 255 is not between 0 and 1");
+    let r = parse(
+        r#"{"c": {"$type": "color", "$value": {"colorSpace": "srgb", "components": [1e39, 0, 0]}}}"#,
+    )
+    .unwrap_err();
+    assert_eq!(r.to_string(), "c: a colour component is too large to hold");
     let mut d = doc();
     let dangling = parse(r#"{"a": {"$type": "color", "$value": "{nowhere.at.all}"}}"#).unwrap();
     let into = d.doc.variables().first_collection().id;
