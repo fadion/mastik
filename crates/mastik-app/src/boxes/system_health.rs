@@ -702,6 +702,28 @@ mod tests {
         assert!(app.system_health.is_some());
     }
 
+    /// A counted layer that is locked is not selected, and the status says so.
+    /// flip: `bulk_pick` keeping locked layers → fails at "not selected".
+    #[test]
+    fn a_locked_counted_layer_is_said_not_selected() {
+        let ctx = crate::theme::test_context();
+        let (mut app, gone) = fixture(&ctx);
+        assert!(app.session.commit(mastik_core::Transaction(vec![
+            mastik_core::Operation::SetLocked {
+                id: gone,
+                locked: true,
+            }
+        ])));
+        app.session.selection.set(Vec::new());
+        app.open_system_health();
+        run(&mut app, &ctx);
+        let mut c = app.system_health.take().unwrap();
+        app.open_row(&mut c, Row::Detached);
+        assert!(app.session.selection.is_empty(), "not selected");
+        let said = app.session.status().text.clone();
+        assert!(said.contains("locked"), "{said}");
+    }
+
     /// Opened on a selection, the card reads the selection, and a row's
     /// *Select* does not narrow it to what it selected.
     ///
