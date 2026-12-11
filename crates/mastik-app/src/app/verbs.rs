@@ -81,6 +81,25 @@ impl MastikApp {
         let Some(d) = self.delete_layers() else {
             return;
         };
+        // What the two early sentences add of the rest: a main's instances the
+        // delete detached, the motion they dropped, and the guides that went.
+        let rest = {
+            let mut rest = String::new();
+            if d.detached > 0 {
+                rest.push_str(&format!(
+                    " · {} detached{}",
+                    crate::ui::count(d.detached, "instance"),
+                    playing_without(&d.lost)
+                ));
+            }
+            if d.guides > 0 {
+                rest.push_str(&format!(
+                    " · {} removed",
+                    crate::ui::count(d.guides, "guide")
+                ));
+            }
+            rest
+        };
         if unsourced > 0 {
             let what = match &d.name {
                 Some(name) => format!("“{name}”"),
@@ -94,9 +113,9 @@ impl MastikApp {
                 0 => String::new(),
                 n => format!(" · baked the {} it brushed", crate::ui::count(n, "layer")),
             };
-            return self
-                .session
-                .info(format!("Deleted {what} — {fills}{baked} · Ctrl+Z to undo"));
+            return self.session.info(format!(
+                "Deleted {what} — {fills}{baked}{rest} · Ctrl+Z to undo"
+            ));
         }
         if baked > 0 {
             let what = match &d.name {
@@ -104,7 +123,7 @@ impl MastikApp {
                 None => crate::ui::count(d.count, "layer"),
             };
             return self.session.info(format!(
-                "Deleted {what} · baked the {} it brushed",
+                "Deleted {what} · baked the {} it brushed{rest}",
                 crate::ui::count(baked, "layer")
             ));
         }
