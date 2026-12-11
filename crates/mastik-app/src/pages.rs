@@ -1408,12 +1408,12 @@ mod tests {
 
     /// Selecting a missing family's layers selects those on this page only.
     ///
-    /// flip: `select_font_users` without its page filter → fails at the selection.
+    /// flip: `select_on_page` without its page filter → fails at the selection.
     #[test]
     fn a_missing_fonts_layers_are_selected_on_this_page_only() {
         let ctx = crate::theme::test_context();
         let (mut app, [_, _, a, b]) = two_pages(&ctx);
-        app.select_font_users(vec![a, b]);
+        app.select_on_page(vec![a, b]);
         assert_eq!(app.session.selection.ids(), &[a]);
         assert_eq!(app.session.status().text, "1 more on other pages");
     }

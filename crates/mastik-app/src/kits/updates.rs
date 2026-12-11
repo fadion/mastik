@@ -627,7 +627,7 @@ impl MastikApp {
             Some(0) => {
                 self.kits.review.menu = None;
                 self.open_menu = TopMenu::None;
-                self.select_font_users(instances);
+                self.select_on_page(instances);
             }
             Some(_) => {
                 self.kits.review.menu = None;

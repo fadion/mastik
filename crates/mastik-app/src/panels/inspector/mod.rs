@@ -1084,9 +1084,11 @@ impl MastikApp {
             .collect()
     }
 
-    /// Select the text layers set in a missing family: those on this page, since
-    /// a selection never spans pages, with the rest counted on the status line.
-    pub(crate) fn select_font_users(&mut self, mut ids: Vec<NodeId>) {
+    /// Select `ids` from a list that may reach every page (a missing family's
+    /// layers, a brush's users, a kit's instances): those that may be selected in
+    /// bulk and are on this page, since a selection never spans pages, with the
+    /// rest counted on the status line.
+    pub(crate) fn select_on_page(&mut self, mut ids: Vec<NodeId>) {
         ids.retain(|id| self.may_select_in_bulk(*id));
         let page = self.session.page;
         let before = ids.len();
@@ -1173,7 +1175,7 @@ impl MastikApp {
             },
         );
         if let Some(ids) = select {
-            self.select_font_users(ids);
+            self.select_on_page(ids);
         }
         if let Some((from, to)) = pick {
             self.fonts.ensure_loaded(&to);
@@ -1975,8 +1977,9 @@ impl MastikApp {
             if open.is_empty() {
                 return self.session.info("The layers it brushes are locked");
             }
-            self.session.selection.set(open);
-            if act != 0 {
+            // On this page only, the rest counted: a selection never spans pages.
+            self.select_on_page(open);
+            if act != 0 && !self.session.selection.ids().is_empty() {
                 self.bake_brushes();
             }
         }
