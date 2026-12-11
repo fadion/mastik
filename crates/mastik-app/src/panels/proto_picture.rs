@@ -1377,11 +1377,11 @@ pub(super) fn paint_dragging(
                 pts.clone(),
                 egui::Stroke::new(1.0, faint_ink(points_f)),
             ));
-            // Let go between the first two: it stays there, goes back to the
-            // first, or snaps to the nearer, the second.
+            // Let go between the first two, past the middle: it stays there,
+            // goes back to the first, or snaps to the nearer, the second.
             let lift = egui::vec2(0.0, 20.0);
             let (a, b) = (pts[0], pts[1]);
-            let ghost_at = a + (b - a) * 0.4 - lift;
+            let ghost_at = a + (b - a) * 0.6 - lift;
             let goal = points_settle(d.release, a - lift, ghost_at, b - lift);
             let ghost = egui::Rect::from_center_size(ghost_at, layer);
             let held = egui::Rect::from_center_size(goal, layer);
@@ -1488,18 +1488,19 @@ pub(super) fn paint_dragging(
 }
 
 /// Where the *Snap points* drawing settles the layer let go at `let_go` between
-/// `start` and `nearer`, as the player's release does: it stays, goes back to
-/// where it is drawn, or snaps to the nearer point.
+/// the points `start` and `next`, as the player's release does: it stays, goes
+/// back to where it is drawn, or snaps to whichever point is nearer.
 fn points_settle(
     release: Release,
     start: egui::Pos2,
     let_go: egui::Pos2,
-    nearer: egui::Pos2,
+    next: egui::Pos2,
 ) -> egui::Pos2 {
     match release {
         Release::Stays => let_go,
         Release::Returns => start,
-        Release::Snaps => nearer,
+        Release::Snaps if let_go.distance(next) < let_go.distance(start) => next,
+        Release::Snaps => start,
     }
 }
 
@@ -1929,19 +1930,21 @@ mod tests {
 
     /// Under *Snap points* the drawing settles the layer where the player's
     /// release leaves it: where let go, back at the start, or on the nearer.
-    /// flip: `points_settle` answering the nearer point for every release →
-    /// fails at "stays where let go".
+    /// flip: `points_settle` answering the second point for every snap →
+    /// fails at "nearer the start".
     #[test]
     fn snap_points_settle_where_the_release_leaves_the_layer() {
-        let (start, let_go, nearer) = (
+        let (start, let_go, next) = (
             egui::pos2(0.0, 0.0),
-            egui::pos2(40.0, 0.0),
+            egui::pos2(60.0, 0.0),
             egui::pos2(100.0, 0.0),
         );
-        let at = |r| points_settle(r, start, let_go, nearer);
-        assert_eq!(at(Release::Stays), let_go, "stays where let go");
-        assert_eq!(at(Release::Returns), start, "goes back");
-        assert_eq!(at(Release::Snaps), nearer, "snaps to the nearer");
+        let at = |r, let_go| points_settle(r, start, let_go, next);
+        assert_eq!(at(Release::Stays, let_go), let_go, "stays where let go");
+        assert_eq!(at(Release::Returns, let_go), start, "goes back");
+        assert_eq!(at(Release::Snaps, let_go), next, "snaps to the nearer");
+        let early = egui::pos2(40.0, 0.0);
+        assert_eq!(at(Release::Snaps, early), start, "nearer the start");
     }
 
     /// Snapping between two points names both.
