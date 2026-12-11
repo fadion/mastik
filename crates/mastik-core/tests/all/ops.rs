@@ -1341,6 +1341,18 @@ fn an_export_scale_that_cannot_be_a_size_is_refused() {
         }]));
         assert_eq!(out.is_ok(), ok, "{places} places");
     }
+    // A JPEG's quality is 1 to 100, both ends taken.
+    for (quality, ok) in [(0, false), (1, true), (100, true), (101, false)] {
+        let jpeg = ExportSpec {
+            quality,
+            ..ExportSpec::new(ExportFormat::Jpeg, ExportScale::Times(1.0))
+        };
+        let out = doc.apply(&Transaction(vec![Operation::SetExports {
+            id: frame,
+            exports: keyed_by_position([jpeg]),
+        }]));
+        assert_eq!(out.is_ok(), ok, "quality {quality}");
+    }
 
     // And a file that carries one loses the row rather than the document.
     //
@@ -1366,6 +1378,50 @@ fn an_export_scale_that_cannot_be_a_size_is_refused() {
         Some(1),
         "the unusable spec is dropped and the usable one survives"
     );
+
+    // The loader drops a row past the quality or precision bound the same way.
+    let jpeg = ExportSpec {
+        quality: 77,
+        ..ExportSpec::new(ExportFormat::Jpeg, ExportScale::Times(1.0))
+    };
+    let svg = ExportSpec {
+        precision: 3,
+        ..ExportSpec::new(ExportFormat::Svg, ExportScale::Times(1.0))
+    };
+    doc.apply(&Transaction(vec![Operation::SetExports {
+        id: frame,
+        exports: keyed_by_position([jpeg, svg, spec(ExportScale::Times(2.0))]),
+    }]))
+    .expect("three ordinary export rows");
+    let saved: serde_json::Value =
+        serde_json::from_slice(&mastik_core::io::save(&doc).unwrap()).unwrap();
+    /// Set the first `key` holding `from` anywhere in `v` to `to`.
+    fn reset(v: &mut serde_json::Value, key: &str, from: u64, to: u64) -> bool {
+        match v {
+            serde_json::Value::Object(m) => {
+                if m.get(key).and_then(serde_json::Value::as_u64) == Some(from) {
+                    m.insert(key.into(), to.into());
+                    return true;
+                }
+                m.values_mut().any(|v| reset(v, key, from, to))
+            }
+            serde_json::Value::Array(a) => a.iter_mut().any(|v| reset(v, key, from, to)),
+            _ => false,
+        }
+    }
+    for (key, from, to) in [("quality", 77, 0), ("precision", 3, 9)] {
+        let mut edited = saved.clone();
+        assert!(
+            reset(&mut edited, key, from, to),
+            "the fixture writes {key}"
+        );
+        let back = mastik_core::io::load(&serde_json::to_vec(&edited).unwrap()).unwrap();
+        assert_eq!(
+            back.get(frame).map(|n| n.exports().len()),
+            Some(2),
+            "{key} {to} is dropped and the other rows survive"
+        );
+    }
 }
 
 /// **Deleting a frame without its guides is refused, rather than producing a

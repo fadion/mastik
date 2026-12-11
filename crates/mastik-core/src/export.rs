@@ -345,6 +345,15 @@ impl ExportScale {
         if f.is_finite() { f.max(1e-4) } else { 1.0 }
     }
 
+    /// A multiplier of `n`, narrowed to `f32` before it is tested, so a value the
+    /// narrowing makes infinite or zero is `None` rather than a spec the
+    /// operation refuses.
+    pub fn times(n: f64) -> Option<Self> {
+        Some(n as f32)
+            .filter(|n| n.is_finite() && *n > 0.0)
+            .map(Self::Times)
+    }
+
     /// What this reads as on the row: `2x`, `512w`, `0.5x`.
     pub fn label(self) -> String {
         match self {

@@ -17,6 +17,12 @@ pub fn affine_is_finite(t: Affine) -> bool {
     t.as_coeffs().iter().all(|c| c.is_finite())
 }
 
+/// Whether every channel of a stored colour is finite (`OpError::NonFinite`):
+/// a `NaN` channel saves as `null` and the file does not reopen.
+pub fn color_is_finite(c: peniko::Color) -> bool {
+    c.components.iter().all(|f| f.is_finite())
+}
+
 /// The largest magnitude a stored length or coordinate may have: a node's size,
 /// a path's points, a transform's coefficients, a pivot.
 ///

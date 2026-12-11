@@ -2523,6 +2523,23 @@ fn set_scope_narrows_a_variable_and_detaches_its_users() {
     assert_eq!(scope(&doc), None);
 }
 
+/// A boolean's scope is refused at the verb, as the panel disables it, not by
+/// the commit's table check.
+/// flip: `set_scope` without its boolean arm → the verb answers, `refused_param` panics.
+#[test]
+fn set_scope_refuses_a_boolean() {
+    let (mut doc, mut ids, _) = blank();
+    let made = script(
+        &mut doc,
+        &mut ids,
+        json!([
+            { "verb": "add_variable", "args": { "kind": "boolean", "name": "shown" }, "as": "b" },
+        ]),
+    );
+    let args = json!({ "variable": made[0][0], "scope": ["visible"] });
+    assert_eq!(refused_param(&doc, &mut ids, "set_scope", args), "scope");
+}
+
 /// A document holding a kit's number variable `kit/radius` in the kit's mode
 /// `Light`; answers the variable and the mode.
 fn kit_variable(
@@ -4120,6 +4137,51 @@ fn fix_contrast_binds_a_variable_and_refuses_what_it_cannot_fix() {
         "the fill is bound to the variable"
     );
     assert!(doc.get(page).is_some());
+}
+
+/// A `fix_contrast` that fixes one layer and not another says which it left.
+/// flip: `fix_contrast` answering `Done::ops` without `saying` → fails at `said`.
+#[test]
+fn fix_contrast_names_what_it_left_beside_what_it_fixed() {
+    let (mut doc, mut ids, _) = blank();
+    let fills = |brush: Brush| {
+        serde_json::to_value(vec![Fill {
+            brush: brush.into(),
+            visible: true,
+        }])
+        .unwrap()
+    };
+    let pale = fills(Brush::Solid(Color::from_rgb8(0xcc, 0xcc, 0xcc)));
+    let gradient = fills(Brush::Gradient(
+        mastik_core::peniko::Gradient::new_linear((0.0, 0.0), (1.0, 0.0)).into(),
+    ));
+    let script = json!([
+        { "verb": "create_node", "args": { "parent": "@page", "kind": rect(10.0, 10.0), "name": "Pale" }, "as": "p" },
+        { "verb": "set_fills", "args": { "nodes": ["@p"], "fills": pale } },
+        { "verb": "create_node", "args": { "parent": "@page", "kind": rect(10.0, 10.0), "name": "Sky" }, "as": "g" },
+        { "verb": "set_fills", "args": { "nodes": ["@g"], "fills": gradient } },
+    ]);
+    let made = verbs::run_script(&mut doc, &mut ids, Lent::default(), &script)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let res = Resolved::rebuild(&doc);
+    let mut probe = OnWhite { needs: 3.0 };
+    let done = verbs::call(
+        &mut Ctx {
+            doc: &doc,
+            res: &res,
+            ids: &mut ids,
+            images: None,
+            contrast: Some(&mut probe),
+        },
+        "fix_contrast",
+        &json!({ "nodes": [made[0][0], made[2][0]] }),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert!(!done.tx.0.is_empty(), "the pale layer is fixed");
+    assert_eq!(
+        done.said.as_deref(),
+        Some("could not fix Sky (gradient fill)")
+    );
 }
 
 /// A sink that takes any picture; its id is the byte length.
@@ -7864,6 +7926,34 @@ fn set_guides_keeps_adds_and_removes() {
     let stranger = json!([{ "id": "7e5b:999", "axis": "vertical", "position": 1 }]);
     let args = json!({ "owner": page.to_wire(), "guides": stranger });
     assert_eq!(refused_param(&doc, &mut ids, "set_guides", args), "guides");
+    let mut flipped = vertical.clone();
+    flipped["axis"] = json!("horizontal");
+    let args = json!({ "owner": page.to_wire(), "guides": [flipped] });
+    assert_eq!(
+        refused_param(&doc, &mut ids, "set_guides", args),
+        "guides",
+        "a kept id keeps its axis"
+    );
+    let mut again = vertical.clone();
+    again["position"] = json!(20);
+    let args = json!({ "owner": page.to_wire(), "guides": [vertical.clone(), again] });
+    assert_eq!(
+        refused_param(&doc, &mut ids, "set_guides", args),
+        "guides",
+        "one id listed twice"
+    );
+    let r = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": rect(10.0, 10.0) }),
+    )[0];
+    let args = json!({ "owner": r.to_wire(), "guides": [] });
+    assert_eq!(
+        refused_param(&doc, &mut ids, "set_guides", args),
+        "owner",
+        "a rectangle holds no guides"
+    );
     let args = json!({ "owner": page.to_wire(), "guides": verbs::guides_value(&doc, page) });
     assert!(
         matches!(
@@ -7872,6 +7962,57 @@ fn set_guides_keeps_adds_and_removes() {
         ),
         "the same list writes nothing"
     );
+}
+
+/// `boolean` makes the operation each of its words names, and `set_clip` sets
+/// and clears a frame's clip.
+/// flip: `boolean` without its `"exclude"` arm → fails at "exclude".
+#[test]
+fn boolean_makes_each_named_op_and_set_clip_toggles() {
+    use mastik_core::BoolOp;
+    for (word, op) in [
+        ("union", BoolOp::Union),
+        ("subtract", BoolOp::Subtract),
+        ("intersect", BoolOp::Intersect),
+        ("exclude", BoolOp::Exclude),
+    ] {
+        let (mut doc, mut ids, page) = blank();
+        let shape = |ids: &mut IdSource, doc: &mut Document| {
+            run(
+                doc,
+                ids,
+                "create_node",
+                json!({ "parent": page.to_wire(), "kind": rect(10.0, 10.0) }),
+            )[0]
+        };
+        let (a, b) = (shape(&mut ids, &mut doc), shape(&mut ids, &mut doc));
+        let made = run(
+            &mut doc,
+            &mut ids,
+            "boolean",
+            json!({ "nodes": [a.to_wire(), b.to_wire()], "op": word }),
+        );
+        assert!(
+            matches!(doc.get(made[0]).unwrap().kind(), NodeKind::Boolean { op: o } if *o == op),
+            "{word}"
+        );
+    }
+    let (mut doc, mut ids, page) = blank();
+    let f = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame(40.0, 40.0) }),
+    )[0];
+    for clip in [false, true] {
+        run(
+            &mut doc,
+            &mut ids,
+            "set_clip",
+            json!({ "nodes": [f.to_wire()], "clip": clip }),
+        );
+        assert_eq!(doc.get(f).unwrap().clip(), clip);
+    }
 }
 
 /// `set_canvas_colour` sets a page's ground opaque and clears it without one.

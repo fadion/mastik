@@ -13,12 +13,16 @@ impl Document {
     /// the frame, and the node is marked anyway so a panel sees the edit.
     /// **No kind gate**: the list is inert on a layer the app offers no grids for,
     /// and refusing would make the model's answer depend on which panel asked.
+    /// Refused when a grid's number is not finite ([`OpError::NonFinite`]).
     pub(in crate::document) fn op_set_grids(
         &mut self,
         id: NodeId,
         grids: &[Keyed<crate::container::grid::LayoutGrid>],
         dirty: &mut DirtySet,
     ) -> Result<Operation, OpError> {
+        if !grids.iter().all(|g| g.is_finite()) {
+            return Err(OpError::NonFinite);
+        }
         let node = self.nodes.get_mut(&id).ok_or(OpError::NoSuchNode(id))?;
         let old = std::mem::replace(&mut node.grids, grids.to_vec());
         dirty.0.insert(id);

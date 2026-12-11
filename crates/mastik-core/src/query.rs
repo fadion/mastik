@@ -703,9 +703,19 @@ fn clipped_away_at(
 ) -> bool {
     doc.ancestors(id).any(|a| {
         doc.get(a).is_some_and(|node| {
-            node.clip() && node.kind().clips_children() && !hits_own_shape(res, doc, a, at(a), 0.0)
+            node.clip() && node.kind().clips_children() && !inside_clip(doc, res, a, at(a))
         })
     })
+}
+
+/// Whether the world point `p` is inside the clip frame `id` draws: its own
+/// outline, rounded corners and all, without its stroke, as the scene walk
+/// clips to it.
+fn inside_clip(doc: &Document, res: &Resolved, id: NodeId, p: Point) -> bool {
+    let (Some(world), Some(kind)) = (res.world_transform(id), res.used_kind(doc, id)) else {
+        return false;
+    };
+    geometry::local_path(kind).is_some_and(|path| path.contains(world.inverse() * p))
 }
 
 /// The world box the frames clipping `id` leave it, as an axis-aligned box: the

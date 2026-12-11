@@ -414,6 +414,10 @@ pub(super) fn set_scope(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
     let kind = t.get(id).map(|v| v.kind);
     let scope = match a.model_opt::<Vec<String>>("scope")? {
         None => None,
+        // A boolean has no scope: visibility is its one field.
+        Some(_) if kind == Some(crate::variable::VarKind::Boolean) => {
+            return Err(a.invalid("scope", "A boolean binds visibility only"));
+        }
         Some(words) => {
             let mut fields = Vec::new();
             for w in &words {

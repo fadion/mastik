@@ -224,6 +224,31 @@ fn edit_table_edits_in_one_step() {
     assert!(doc == before, "one undo takes the edit back");
 }
 
+/// A number too long to write out in a cell keeps its exponent form rather than
+/// being refused for its length; an ordinary one is written in full.
+/// flip: `CellIn::text` writing every float as Rust does → fails at `run`.
+#[test]
+fn a_huge_number_cell_keeps_its_exponent() {
+    let (mut doc, mut ids, _) = blank();
+    let mut h = History::default();
+    let set = people(&mut h, &mut doc, &mut ids, json!([["Ana", "31"]]));
+    run(
+        &mut h,
+        &mut doc,
+        &mut ids,
+        "edit_table",
+        json!({
+            "table": "People",
+            "set": [{ "row": 1, "column": "Age", "value": 1e300 }],
+            "add": [{ "Name": "Ben", "Age": 1.5e3 }],
+        }),
+    );
+    assert_eq!(
+        cells(&doc, set),
+        vec![vec!["Ana", "1e+300"], vec!["Ben", "1500"]]
+    );
+}
+
 /// `edit_table` deleting a middle column takes its cell out of every row, the
 /// other cells staying under their columns, a `set` naming the columns as they
 /// stand after the delete, and a list reading the table keeps its fill; one

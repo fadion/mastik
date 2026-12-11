@@ -55,10 +55,11 @@ pub const DEFAULT_SHARPEN_AMOUNT: f64 = 0.6;
 /// pixel or two, so a blur's [`DEFAULT_BLUR_RADIUS`] would draw a halo.
 pub const DEFAULT_SHARPEN_RADIUS: f64 = 1.5;
 
-/// Whether no blur in `effect` is past [`MAX_BLUR`], and a sharpen's amount is
-/// within `0..=`[`MAX_SHARPEN`].
+/// Whether every blur in `effect` is within `0..=`[`MAX_BLUR`], and a sharpen's
+/// amount within `0..=`[`MAX_SHARPEN`]. A negative radius is refused: each
+/// renderer would give it its own reading.
 pub fn blur_within_cap(effect: &Effect) -> bool {
-    let ok = |r: f64| r <= MAX_BLUR;
+    let ok = |r: f64| (0.0..=MAX_BLUR).contains(&r);
     match &effect.kind {
         EffectKind::DropShadow(s) | EffectKind::InnerShadow(s) => ok(s.blur),
         EffectKind::LayerBlur { radius, ramp } | EffectKind::BackgroundBlur { radius, ramp } => {
@@ -74,17 +75,13 @@ pub fn blur_within_cap(effect: &Effect) -> bool {
     }
 }
 
-/// Lowers every blur in `effect` past [`MAX_BLUR`] to it, holds a sharpen's
+/// Holds every blur in `effect` within `0..=`[`MAX_BLUR`], a sharpen's
 /// amount within `0..=`[`MAX_SHARPEN`], and reads a shadow's
 /// Pass through as Normal: what the loader does with a file written before the
 /// cap or by another tool, so a loaded document never holds a value
 /// `Document::apply` refuses.
 pub(crate) fn clamp_blur(effect: &mut Effect) {
-    let clamp = |r: &mut f64| {
-        if *r > MAX_BLUR {
-            *r = MAX_BLUR;
-        }
-    };
+    let clamp = |r: &mut f64| *r = r.clamp(0.0, MAX_BLUR);
     match &mut effect.kind {
         EffectKind::DropShadow(s) | EffectKind::InnerShadow(s) => {
             clamp(&mut s.blur);
@@ -105,7 +102,10 @@ pub(crate) fn clamp_blur(effect: &mut Effect) {
         }
         EffectKind::Noise(n) => *n = n.clamped(),
         EffectKind::Texture(t) => *t = t.clamped(),
-        EffectKind::Glass(g) => *g = g.clamped(),
+        EffectKind::Glass(g) => {
+            *g = g.clamped();
+            clamp(&mut g.blur);
+        }
         EffectKind::Filters(_) => {}
     }
 }
@@ -394,6 +394,8 @@ impl Effect {
     /// silent no-op is deliberate: a row can be retyped between the frame a field
     /// was drawn and the frame its drag ends, and a write must not invent a slot.
     pub fn set_number(&mut self, slot: usize, x: f64) {
+        // A blur is written within the range `blur_within_cap` holds it to.
+        let x = Self::number_read(slot, x);
         match &mut self.kind {
             EffectKind::DropShadow(s) | EffectKind::InnerShadow(s) => match slot {
                 EFFECT_X => s.offset.x = x,
@@ -2029,6 +2031,21 @@ mod tests {
             blur_within_cap(&negative),
             "a negative amount loads as none"
         );
+    }
+
+    /// A negative blur radius is refused, loads as none, and is written as none,
+    /// so no renderer gives it a reading of its own.
+    /// flip: `blur_within_cap` without its lower bound → fails at "refused".
+    #[test]
+    fn a_negative_blur_is_refused_and_loads_as_none() {
+        let mut e = Effect::new(EffectKind::layer_blur(-40.0));
+        assert!(!blur_within_cap(&e), "refused");
+        clamp_blur(&mut e);
+        assert_eq!(e.numbers()[EFFECT_BLUR], Some(0.0), "loads as none");
+        assert!(blur_within_cap(&e));
+        let mut shadow = Effect::new(EffectKind::DropShadow(Shadow::default()));
+        shadow.set_number(EFFECT_BLUR, -5.0);
+        assert_eq!(shadow.numbers()[EFFECT_BLUR], Some(0.0), "written as none");
     }
 
     /// A glass saves under its own tag with every field, rim nested, loads back

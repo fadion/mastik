@@ -488,6 +488,50 @@ fn a_component_is_not_converted() {
     );
 }
 
+/// A frame that owns a guide, or whose border would land under a mask among its
+/// children, is refused rather than offered and then failing at the commit or
+/// clipping the border.
+/// flip: either arm of `convert_container_refusal` removed → fails at its assertion.
+#[test]
+fn a_frame_with_guides_or_a_bordered_mask_stays_a_frame() {
+    let mut f = Fixture::new();
+    let guided = f.add(f.artboard, artboard(), (0.0, 0.0));
+    f.add(guided, rect(10.0, 10.0), (0.0, 0.0));
+    assert!(build::can_convert_container(&f.doc, guided), "the control");
+    let guide = mastik_core::Guide {
+        id: mastik_core::GuideId(f.ids.mint()),
+        axis: mastik_core::GuideAxis::Vertical,
+        position: 5.0,
+        color: None,
+        owner: guided,
+    };
+    f.commit(Transaction(vec![Operation::AddGuide { guide }]));
+    assert!(!build::can_convert_container(&f.doc, guided), "guides");
+
+    let masked = f.add(f.artboard, artboard(), (0.0, 0.0));
+    let mask = f.add(masked, rect(10.0, 10.0), (0.0, 0.0));
+    f.commit(Transaction(vec![Operation::SetMask {
+        id: mask,
+        mask: true,
+    }]));
+    assert!(
+        build::can_convert_container(&f.doc, masked),
+        "a mask under no border is the control"
+    );
+    f.commit(Transaction(vec![Operation::SetStrokes {
+        id: masked,
+        strokes: keyed_by_position([mastik_core::Stroke {
+            brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::BLACK).into(),
+            width: 2.0,
+            ..Default::default()
+        }]),
+    }]));
+    assert!(
+        !build::can_convert_container(&f.doc, masked),
+        "a border over a mask"
+    );
+}
+
 /// A frame's strokes come back over its children and its fills under them, the
 /// order a frame paints in, so an edge-to-edge child cannot cover the stroke.
 /// flip: creating the *Border* rectangle at index 0 in `convert_container` →
@@ -3262,6 +3306,10 @@ fn outlining_a_rect_keeps_its_shape_its_paint_and_its_place() {
                 }),
             )]),
         },
+        Operation::SetHref {
+            id: r,
+            href: "https://example.com/".into(),
+        },
     ]));
     // The fixture: a *rounded* rect, so `local_path` has something to bake and the
     // area assertion below is not the one a square-cornered rect would also pass.
@@ -3306,12 +3354,12 @@ fn outlining_a_rect_keeps_its_shape_its_paint_and_its_place() {
     approx(f.world_origin(made), world_before, "in the same place");
     assert_eq!(values(&node.paint().fills), vec![red], "with its paint");
     assert_eq!(node.name(), "Badge", "and its name");
+    assert_eq!(node.href(), "https://example.com/", "and its link");
     assert_eq!(node.opacity(), 0.5, "and its opacity");
     assert_eq!(
         node.pivot(),
         Some(mastik_core::Pivot::Local(Point::new(0.0, 0.0))),
-        "and the pivot the user placed — dropped until 2026-08-19, which reset the \
-         rotation centre of a layer that had one on purpose"
+        "and the pivot the user placed"
     );
     assert!(
         node.mask(),
@@ -3319,12 +3367,8 @@ fn outlining_a_rect_keeps_its_shape_its_paint_and_its_place() {
          outlining one must not release it and shove the artwork above back to \
          full size with nothing on screen saying why"
     );
-    // **The effect stack, which is the pivot's loss one field later** (§5.3a).
-    // `replace_with_path` carries name, opacity, visibility, pivot and mask and
-    // names lock and proportion-lock as deliberate exclusions; effects were in
-    // neither list when they landed, so *Outline shape*, *Convert to path* and a
-    // one-boolean *Flatten* all silently flattened a shadow away. Found by
-    // reading this function against its own list rather than by anything failing.
+    // The effect stack: *Outline shape*, *Convert to path* and a one-boolean
+    // *Flatten* all go through `replace_with_path`.
     assert_eq!(
         node.effects().len(),
         1,

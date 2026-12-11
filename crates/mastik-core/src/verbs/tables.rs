@@ -30,9 +30,14 @@ impl CellIn {
         match self {
             CellIn::Text(s) => s,
             // An integer as JSON gave it; a float as Rust writes it, which
-            // drops serde's trailing `.0` from a whole one.
+            // drops serde's trailing `.0` from a whole one. Rust never writes an
+            // exponent, so a float too long for a cell keeps serde's `1e+300`.
             CellIn::Number(n) if n.is_i64() || n.is_u64() => n.to_string(),
-            CellIn::Number(n) => n.as_f64().map_or_else(|| n.to_string(), |x| x.to_string()),
+            CellIn::Number(n) => n
+                .as_f64()
+                .map(|x| x.to_string())
+                .filter(|s| s.len() <= MAX_CELL_CHARS)
+                .unwrap_or_else(|| n.to_string()),
             CellIn::Bool(b) => b.to_string(),
         }
     }

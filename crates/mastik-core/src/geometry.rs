@@ -258,7 +258,9 @@ fn round_run(out: &mut BezPath, run: &AnchorRun, radii: &[f64], smoothing: f64) 
     // per-frame path. Lazy rather than a pre-pass, so one rounded corner on a long
     // path does not cost what rounding every corner costs.
     let mut lens: Vec<Option<f64>> = vec![None; ns];
-    if n >= 3 {
+    // An open run needs an interior anchor; a closed one of two anchors has two
+    // real corners (two straight legs back and forth are refused by `fillet`).
+    if n >= 3 || (run.closed && n == 2) {
         for i in 0..n {
             // The two segments meeting at anchor `i`: the one arriving and the
             // one leaving. An open run's endpoints have only one and are skipped.
@@ -1584,9 +1586,10 @@ pub fn subpaths(path: &BezPath) -> Vec<BezPath> {
 ///
 /// Rounds to the *nearest* whole number of periods rather than the floor, so each
 /// dash moves by at most half a period. `length` is one subpath's perimeter (see
-/// [`dash_fit_pieces`]).
+/// [`dash_fit_pieces`]). An odd pattern repeats doubled, as kurbo and SVG read
+/// it, so its period is twice its sum.
 pub fn fitted_dashes(dashes: &[f64], length: f64) -> Vec<f64> {
-    let period: f64 = dashes.iter().sum();
+    let period: f64 = dashes.iter().sum::<f64>() * if dashes.len() % 2 == 1 { 2.0 } else { 1.0 };
     // `is_finite` covers the NaN a bad pattern could sum to; the comparison then
     // only has to reject zero and negative periods, which have no scale.
     if !period.is_finite() || period <= 0.0 || !length.is_finite() || length <= 0.0 {
@@ -3144,6 +3147,29 @@ mod tests {
             far > 120.0,
             "the curved side flattened: nothing reaches past x=120, max was {far:.1}"
         );
+    }
+
+    /// A closed run of two anchors, a D shape, rounds its corners.
+    /// flip: `round_run` gated on `n >= 3` alone → fails at the vertex.
+    #[test]
+    fn a_closed_two_anchor_shape_rounds_its_corners() {
+        let mut path = BezPath::new();
+        path.move_to((0.0, 0.0));
+        path.line_to((100.0, 0.0));
+        path.curve_to((100.0, 55.0), (0.0, 55.0), (0.0, 0.0));
+        path.close_path();
+        let out = round_corners(&path, &[10.0, 10.0]);
+        for v in [Point::new(0.0, 0.0), Point::new(100.0, 0.0)] {
+            assert!(
+                !out.elements().iter().any(|el| matches!(
+                    el,
+                    PathEl::LineTo(p) | PathEl::MoveTo(p) | PathEl::CurveTo(_, _, p)
+                        if (*p - v).hypot() < 1e-6
+                )),
+                "{v:?} should have been rounded away: {:?}",
+                out.elements()
+            );
+        }
     }
 
     /// An endpoint of an open subpath has one adjoining segment, so no corner.

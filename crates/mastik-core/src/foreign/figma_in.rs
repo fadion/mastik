@@ -659,8 +659,7 @@ impl Builder<'_> {
             let scale = match str_of(c, "type") {
                 "WIDTH" if value >= 1.0 => ExportScale::Width(value.round() as u32),
                 "HEIGHT" if value >= 1.0 => ExportScale::Height(value.round() as u32),
-                _ if value.is_finite() && value > 0.0 => ExportScale::Times(value as f32),
-                _ => ExportScale::Times(1.0),
+                _ => ExportScale::times(value).unwrap_or_default(),
             };
             let mut spec = ExportSpec::new(format, scale);
             if spec.take_foreign_suffix(str_of(e, "suffix")) {

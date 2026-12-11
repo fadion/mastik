@@ -887,6 +887,29 @@ mod tests {
         assert_eq!(x_of(&doc, rect), 2.0, "both taken back");
     }
 
+    /// An agent's revert ends its run: the revert and the step it took back stay
+    /// apart, so the history still shows which step was taken back.
+    /// flip: `join_agent_run`'s `plain` forced `true` → fails at the answer.
+    #[test]
+    fn an_agents_revert_ends_its_run() {
+        let (mut doc, mut history, rect) = doc_with_rect();
+        let after = history.last_serial();
+        let by_a = || StepNote {
+            agent: Some("a".to_owned()),
+            ..StepNote::default()
+        };
+        history
+            .commit_noted(&mut doc, move_to(rect, 1.0), by_a())
+            .unwrap();
+        let first = history.last_serial();
+        history.revert(&mut doc, first, by_a()).unwrap();
+        history
+            .commit_noted(&mut doc, move_to(rect, 3.0), by_a())
+            .unwrap();
+        assert_eq!(history.join_agent_run(after, "a"), (1, 0));
+        assert!(history.is_reverted(first), "the revert is still shown");
+    }
+
     /// The document at an earlier top is rebuilt from the done steps, and at a
     /// later one from the undone steps; a serial the history does not hold has
     /// none.

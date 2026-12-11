@@ -252,6 +252,114 @@ fn a_mirrored_paths_axes_round_trip_and_a_plain_path_writes_none() {
     ));
 }
 
+/// A hand-edited mirror axis the path's points do not bear out is dropped on
+/// load, so point editing never mirrors an unmirrored path.
+/// flip: `normalize_kind`'s Path arm keeping `mirror` as read → fails at the lopsided path.
+#[test]
+fn a_mirror_axis_the_points_do_not_bear_out_is_dropped_on_load() {
+    let mut ids = IdSource::new(1);
+    let mut doc = Document::new(ids.mint());
+    let page = doc.first_page();
+    let (mirrored, lopsided) = (ids.mint(), ids.mint());
+    let mut diamond = BezPath::new();
+    diamond.move_to((0.0, -10.0));
+    diamond.line_to((10.0, 0.0));
+    diamond.line_to((0.0, 10.0));
+    diamond.line_to((-10.0, 0.0));
+    diamond.close_path();
+    let mut wedge = BezPath::new();
+    wedge.move_to((0.0, 0.0));
+    wedge.line_to((30.0, 5.0));
+    wedge.line_to((4.0, 20.0));
+    wedge.close_path();
+    let path = |path: &BezPath, vertical| NodeKind::Path {
+        path: path.clone(),
+        corner_radii: Vec::new(),
+        corner_smoothing: 0.0,
+        mirror: mastik_core::symmetry::PathMirror {
+            vertical,
+            ..mastik_core::symmetry::PathMirror::NONE
+        },
+    };
+    let create = |id, index, kind| Operation::CreateNode {
+        id,
+        parent: page,
+        index,
+        kind,
+        transform: None,
+        name: None,
+    };
+    doc.apply(&Transaction(vec![
+        create(mirrored, 0, path(&diamond, true)),
+        create(lopsided, 1, path(&wedge, false)),
+    ]))
+    .unwrap();
+    let mut value: serde_json::Value = serde_json::from_slice(&io::save(&doc).unwrap()).unwrap();
+    let nodes = value["nodes"].as_array_mut().unwrap();
+    let axis = nodes
+        .iter()
+        .find_map(|n| n["kind"]["Path"].get("mirror").cloned())
+        .expect("the mirrored path writes its axis");
+    let wire = lopsided.to_wire();
+    let edited = nodes
+        .iter_mut()
+        .find(|n| n["id"] == serde_json::json!(wire))
+        .unwrap();
+    edited["kind"]["Path"]["mirror"] = axis;
+    let loaded = io::load(&serde_json::to_vec(&value).unwrap()).unwrap();
+    let mirror_of = |id| match loaded.get(id).map(|n| n.kind()) {
+        Some(NodeKind::Path { mirror, .. }) => *mirror,
+        _ => panic!("a path"),
+    };
+    assert!(mirror_of(mirrored).vertical, "a held axis is kept");
+    assert_eq!(mirror_of(lopsided), mastik_core::symmetry::PathMirror::NONE);
+}
+
+/// A loaded data set named `row`, the word an expression reads the acted-on row
+/// by, is renamed to a free name, each in turn.
+/// flip: `into_document` without its `expr::ROW` loop → fails at the names.
+#[test]
+fn a_data_set_named_row_is_renamed_on_load() {
+    use mastik_core::chart::{Column, ColumnId, Table};
+    use mastik_core::list::DataSet;
+    let mut ids = IdSource::new(1);
+    let mut doc = Document::new(ids.mint());
+    let set = |ids: &mut IdSource| DataSet {
+        id: ids.mint_data_set(),
+        name: "Rows".into(),
+        table: Table {
+            columns: vec![Column {
+                id: ColumnId(0),
+                name: "title".into(),
+            }],
+            rows: vec![vec!["One".into()]],
+        },
+        source: None,
+        pictures: Vec::new(),
+    };
+    let (a, b) = (set(&mut ids), set(&mut ids));
+    let (a_id, b_id) = (a.id, b.id);
+    doc.apply(&Transaction(vec![
+        Operation::SetDataSet {
+            id: a_id,
+            set: Some(Box::new(a)),
+        },
+        Operation::SetDataSet {
+            id: b_id,
+            set: Some(Box::new(b)),
+        },
+    ]))
+    .unwrap();
+    let mut value: serde_json::Value = serde_json::from_slice(&io::save(&doc).unwrap()).unwrap();
+    for set in value["data"].as_array_mut().unwrap() {
+        set["name"] = serde_json::json!("row");
+    }
+    let loaded = io::load(&serde_json::to_vec(&value).unwrap()).unwrap();
+    let names: Vec<&str> = loaded.data_sets().iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(names, ["row 2", "row 3"]);
+    assert_eq!(loaded.data_sets()[0].id, a_id, "renamed, not re-minted");
+}
+
 #[test]
 fn save_load_roundtrips() {
     let (doc, _root) = rich_document();
@@ -736,6 +844,74 @@ fn load_rejects_duplicate_child_listing() {
         panic!("fixture has no node with children");
     });
     assert!(matches!(err, IoError::Integrity(msg) if msg.contains("twice")));
+}
+
+/// The page root and a group each name the other as parent and child: every
+/// link points back and both are reachable, so only the root's own check sees
+/// the cycle the unvisited tree walks would recurse around.
+/// flip: `verify_integrity` skipping "root has a parent" → the load is not refused.
+#[test]
+fn load_rejects_a_page_root_with_a_parent() {
+    let err = load_corrupted(|value| {
+        let nodes = value["nodes"].as_array_mut().unwrap();
+        let root = nodes
+            .iter_mut()
+            .find(|n| n["kind"] == serde_json::json!("Root"))
+            .unwrap();
+        let root_id = root["id"].as_str().unwrap().to_owned();
+        root["parent"] = serde_json::json!("ffff:1");
+        root["children"]
+            .as_array_mut()
+            .unwrap()
+            .push("ffff:1".into());
+        nodes.push(loose_group("ffff:1", &root_id, &root_id));
+    });
+    assert!(matches!(err, IoError::Integrity(msg) if msg.contains("root has a parent")));
+}
+
+/// The root lists a group whose parent is a second group, which lists nothing
+/// back: claims are unique and everything is reachable, so only the point-back
+/// check sees that the two groups' parents form a cycle.
+/// flip: `verify_integrity` skipping "does not point back" → the load is not refused.
+#[test]
+fn load_rejects_a_child_that_does_not_point_back() {
+    let err = load_corrupted(|value| {
+        let nodes = value["nodes"].as_array_mut().unwrap();
+        let root = nodes
+            .iter_mut()
+            .find(|n| n["kind"] == serde_json::json!("Root"))
+            .unwrap();
+        root["children"]
+            .as_array_mut()
+            .unwrap()
+            .push("ffff:1".into());
+        nodes.push(loose_group("ffff:1", "ffff:2", "ffff:2"));
+        let mut second = loose_group("ffff:2", "ffff:1", "ffff:1");
+        second["children"] = serde_json::json!([]);
+        nodes.push(second);
+    });
+    assert!(matches!(err, IoError::Integrity(msg) if msg.contains("does not point back")));
+}
+
+/// A second root listed as a layer's child is refused by the loader's kind
+/// check, which no other check sees: the links point back and it is reachable.
+/// flip: `verify_integrity` without its `check_child_kind` call → the load is not refused.
+#[test]
+fn load_rejects_a_child_of_a_kind_its_parent_cannot_hold() {
+    let err = load_corrupted(|value| {
+        let nodes = value["nodes"].as_array_mut().unwrap();
+        let rect = nodes
+            .iter_mut()
+            .find(|n| n["kind"].get("Rect").is_some())
+            .unwrap();
+        let rect_id = rect["id"].as_str().unwrap().to_owned();
+        rect["children"] = serde_json::json!(["ffff:1"]);
+        let mut inside = loose_group("ffff:1", &rect_id, "ffff:1");
+        inside["children"] = serde_json::json!([]);
+        inside["kind"] = serde_json::json!("Root");
+        nodes.push(inside);
+    });
+    assert!(matches!(err, IoError::Integrity(msg) if msg.contains("may not be a child of")));
 }
 
 /// Promote the layer inside the fixture's group to a frame and mark that group
@@ -2474,6 +2650,40 @@ fn a_strokes_trim_is_absent_until_it_is_trimmed() {
     assert_eq!(doc, loaded);
 }
 
+/// A reversed trim stays reversed through the operation and a round trip, and
+/// one past the ends is clamped into them without being turned around.
+/// flip: `Stroke::clamp_lengths` storing the low end first → fails at "stored".
+#[test]
+fn a_reversed_trim_stays_reversed() {
+    use mastik_core::Trim;
+    let (mut doc, _root) = rich_document();
+    let line = doc
+        .node_ids()
+        .find(|id| matches!(doc.get(*id).unwrap().kind(), NodeKind::Line { .. }))
+        .unwrap();
+    let set = |start, end| {
+        Transaction(vec![Operation::SetStrokes {
+            id: line,
+            strokes: keyed_by_position([Stroke {
+                width: 2.0,
+                trim: Trim { start, end },
+                ..Default::default()
+            }]),
+        }])
+    };
+    let reversed = Trim {
+        start: 1.0,
+        end: 0.0,
+    };
+    let trim_of = |doc: &Document| doc.get(line).unwrap().paint().strokes[0].trim;
+    doc.apply(&set(1.0, 0.0)).unwrap();
+    assert_eq!(trim_of(&doc), reversed, "stored");
+    let loaded = io::load(&io::save(&doc).unwrap()).unwrap();
+    assert_eq!(trim_of(&loaded), reversed, "loaded");
+    doc.apply(&set(1.5, -0.5)).unwrap();
+    assert_eq!(trim_of(&doc), reversed, "clamped, still reversed");
+}
+
 /// The **fill rule** is additive on exactly the same terms (§15 D239), and one
 /// thing more: an `Exclude` boolean must write **no key at all**.
 ///
@@ -3183,41 +3393,15 @@ fn an_svg_with_an_infinite_coordinate_still_saves_a_document_that_opens() {
     let _ = mastik_core::Resolved::rebuild(&loaded);
 }
 
-/// The operation layer refuses a non-finite **number**, at every door that
-/// writes one.
+/// The operation layer refuses a non-finite number at each listed door, and
+/// leaves the document untouched. The list is hand-kept: it covers the doors
+/// named here, not every float an operation stores.
 ///
-/// ⚠️ **Invariant 8 puts the check here rather than at the loader, and the
-/// reason is a matter of *when*:** the operation is the last moment the value
-/// can be rejected while the user still has their work. A loader check alone
-/// means the document is already on disk and already unopenable.
-///
-/// **Every arm is a real door, not a sweep for symmetry**: `SetTransform`
-/// (reached from a singular SVG matrix), `SetGeometry` and `CreateNode` (reached
-/// from an SVG path), the three guide writers (a value the loader refuses), and
-/// `SetPivot` (§15 D639) and `SetEffects` (§15 D641 — the one value on this list
-/// that does damage before the file is written).
-///
-/// ⚠️ **"At every door" is a claim about the code and it has been false twice.**
-/// D451 found paint outside it; D639 found the pivot, which is a *coordinate* —
-/// inside the rule as this test's own name states it from the day the rule was
-/// written, and outside the code the whole time. A sentence like the one above
-/// is exactly what no gate reads.
-///
-/// Flip-check, run: removing the guard from `apply_geometry_patch` fails on the
-/// `SetGeometry` assertion; removing it from `op_create` fails on the
-/// `CreateNode` one. **They do not cover each other** — which is the whole
-/// reason both are here: a guard in `op_set_transform` alone closes neither.
-///
-/// ⚠️ **Renamed from `…_a_coordinate_…` on 2026-09-07, because the rule was
-/// wider than the name and the code was narrower than the rule** (§15 D451).
-/// `OpError::NonFinite`'s doc scoped itself to *"a node's geometry, its
-/// transform, or a guide's position"*, and paint went unchecked: a `NaN`
-/// gradient stop offset, a gradient transform, a stroke width and a dash length
-/// all reached the model, were written as `null`, and killed the document on
-/// reload. The four new arms are that door. Flipped per term — the fills guard
-/// fails on *"SetFills (gradient stop offset) must be refused"*, and dropping
-/// only the `dashes` clause fails on *"SetStrokes (dashes)"* rather than on an
-/// earlier case, which is what says each arm is carrying its own weight.
+/// Invariant 8 puts the check at the operation, not the loader: the operation
+/// is the last moment the value can be refused while the user still has their
+/// work. The guards do not cover each other — removing the one in
+/// `apply_geometry_patch` fails on `SetGeometry`, the one in `op_create` on
+/// `CreateNode`, the colour check in `op_set_page_ground` on `SetPageGround`.
 #[test]
 fn no_operation_may_write_a_number_that_is_not_finite() {
     use mastik_core::{GeometryPatch, OpError};
@@ -3435,18 +3619,8 @@ fn no_operation_may_write_a_number_that_is_not_finite() {
                 },
             },
         ),
-        // ⚠️ **The paint half, added 2026-09-07 (§15 D451).** Until then
-        // `OpError::NonFinite` covered *coordinates* — geometry, transforms,
-        // guide positions — and `op_set_fills`/`op_set_strokes` stored whatever
-        // brush they were handed. §2's invariant 8 calls the operation *"the last
-        // place such a value can be refused while the user still has their
-        // work"*, and it was true of coordinates and not of paint: a `NaN` here
-        // reached the model, `serde_json` wrote it as `null`, and the file
-        // answered *"invalid type: null, expected f32"* on the way back in.
-        //
-        // §15 D448 closed the SVG importer's route to this. These four are the
-        // *operation* route, which every other author of a gradient — an MCP
-        // call, a future scrub — comes through.
+        // The paint half: the operation route every author of a gradient or
+        // stroke comes through, apart from the importers' own checks.
         (
             "SetFills (gradient stop offset)",
             Operation::SetFills {
@@ -3517,13 +3691,104 @@ fn no_operation_may_write_a_number_that_is_not_finite() {
                 }]),
             },
         ),
-        // ⚠️ **The pivot half, added 2026-09-09 (§15 D639), and it is a
-        // *coordinate*** — so it was inside the rule this test's name states
-        // from the day the rule was written, and outside the code the whole
-        // time. Both variants are here because the check has to
-        // read through the enum: a `Normalized` fraction and a `Local` point are
-        // different types (`Vec2` and `Point`) and a guard written against one
-        // does not see the other.
+        (
+            "SetStrokes (dash offset)",
+            Operation::SetStrokes {
+                id: rect,
+                strokes: keyed_by_position([Stroke {
+                    brush: Brush::Solid(peniko::color::palette::css::BLACK).into(),
+                    dash_offset: f64::NAN,
+                    ..Default::default()
+                }]),
+            },
+        ),
+        (
+            "SetStrokes (miter limit)",
+            Operation::SetStrokes {
+                id: rect,
+                strokes: keyed_by_position([Stroke {
+                    brush: Brush::Solid(peniko::color::palette::css::BLACK).into(),
+                    miter_limit: f64::INFINITY,
+                    ..Default::default()
+                }]),
+            },
+        ),
+        (
+            "SetStrokes (sides)",
+            Operation::SetStrokes {
+                id: rect,
+                strokes: keyed_by_position([Stroke {
+                    brush: Brush::Solid(peniko::color::palette::css::BLACK).into(),
+                    sides: mastik_core::StrokeSides::Custom {
+                        top: 1.0,
+                        right: f64::NAN,
+                        bottom: 1.0,
+                        left: 1.0,
+                    },
+                    ..Default::default()
+                }]),
+            },
+        ),
+        (
+            "SetLayoutGrids (gutter)",
+            Operation::SetLayoutGrids {
+                id: rect,
+                grids: keyed_by_position([mastik_core::LayoutGrid {
+                    gutter: f64::NAN,
+                    ..mastik_core::LayoutGrid::new(mastik_core::GridAxis::Columns)
+                }]),
+            },
+        ),
+        (
+            "SetLayoutGrids (colour)",
+            Operation::SetLayoutGrids {
+                id: rect,
+                grids: keyed_by_position([mastik_core::LayoutGrid {
+                    color: Color::new([f32::NAN, 0.0, 0.0, 1.0]),
+                    ..mastik_core::LayoutGrid::new(mastik_core::GridAxis::Rows)
+                }]),
+            },
+        ),
+        (
+            "SetGuideColor",
+            Operation::SetGuideColor {
+                id: guide,
+                color: Some(Color::new([0.0, f32::NAN, 0.0, 1.0])),
+            },
+        ),
+        (
+            "SetPageGround",
+            Operation::SetPageGround {
+                id: root,
+                ground: Some(Color::new([0.0, 0.0, f32::INFINITY, 1.0])),
+            },
+        ),
+        (
+            "AddPage (ground)",
+            Operation::AddPage {
+                id: ids.mint(),
+                index: 1,
+                name: "Broken".into(),
+                ground: Some(Color::new([f32::NAN, 0.0, 0.0, 1.0])),
+                draft: false,
+                modes: vec![],
+                flows: vec![],
+                play: Default::default(),
+            },
+        ),
+        (
+            "SetInsets",
+            Operation::SetInsets {
+                id: rect,
+                insets: mastik_core::Insets {
+                    top: Some(mastik_core::LengthPct::Px(f64::NAN)),
+                    ..Default::default()
+                },
+            },
+        ),
+        // Both pivot variants, because the check has to read through the enum:
+        // a `Normalized` fraction and a `Local` point are different types, and a
+        // guard written against one does not see the other.
         (
             "SetPivot (normalized)",
             Operation::SetPivot {
@@ -3538,12 +3803,9 @@ fn no_operation_may_write_a_number_that_is_not_finite() {
                 pivot: Some(Pivot::Local(Point::new(0.0, f64::INFINITY))),
             },
         ),
-        // ⚠️ **The effects half, added 2026-09-09 (§15 D641).** These are the
-        // only arm on this list whose value does damage *before* the file is
-        // saved: an infinite blur radius reaches `effect::escaped` through
-        // `stack_escape`, and `f64::min` swallows it there, so the layer reports
-        // an ink box identical to its geometry and the cull, the export plan and
-        // both buffer boxes believe an unbounded blur reaches nowhere.
+        // The effects arms do damage before the file is saved: an infinite blur
+        // radius is swallowed by `f64::min` in `effect::escaped`, so the cull and
+        // the buffer boxes believe the blur reaches nowhere.
         (
             "SetEffects (blur radius)",
             Operation::SetEffects {
@@ -3592,9 +3854,8 @@ fn no_operation_may_write_a_number_that_is_not_finite() {
             matches!(doc.apply(&Transaction(vec![op])), Err(OpError::NonFinite)),
             "{name} must be refused"
         );
-        // ⚠️ **And refused without leaving anything behind.** `apply` mutates the
-        // document in place as it goes, so "returns Err" and "changed nothing" are two
-        // claims; the bytes are the only witness to the second.
+        // `apply` mutates in place as it goes, so "returns Err" and "changed
+        // nothing" are two claims; the bytes witness the second.
         assert_eq!(
             io::save(&doc).unwrap(),
             before,
