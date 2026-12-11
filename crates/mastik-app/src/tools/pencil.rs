@@ -229,8 +229,11 @@ impl MastikApp {
                 };
                 let id = self.session.ids.mint();
                 let style = self.pencil_style();
-                let near = sub.anchors.first().map(|a| a.at);
-                let run = self.mirror_run(sub);
+                // The frame under the press, which the trail was previewed about,
+                // not the one under the first fitted anchor (a Shift corner may
+                // lie in another frame).
+                let frame = self.mirror_frame(Some(start));
+                let run = self.mirror_run_in(frame, sub);
                 let mut tx = edit::create_paths(
                     id,
                     stroke.parent,
@@ -240,7 +243,7 @@ impl MastikApp {
                     style.clone(),
                 );
                 // Saved mirrored, so point editing keeps it so.
-                if let Some(frame) = self.mirror_frame(near) {
+                if let Some(frame) = frame {
                     let (mirror, dropped) =
                         crate::tools::mirror::local_mirror(&frame, stroke.parent_world);
                     crate::tools::mirror::mark_mirrored(&mut tx, mirror);
