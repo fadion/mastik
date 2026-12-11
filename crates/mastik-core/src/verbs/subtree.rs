@@ -123,6 +123,64 @@ pub(super) fn mint_tree(
     }
 }
 
+/// Each reaction `late` writes on the tree's layers, its targets and trigger
+/// judged as `set_reactions` judges them: a layer the tree holds by what the
+/// tree makes it, any other by the document's.
+pub(super) fn tree_reactions_checked(
+    doc: &Document,
+    a: &Args<'_>,
+    tree: &Tree,
+    minted: &Minted,
+    late: &Late,
+) -> Result<(), VerbError> {
+    use super::prototype::{Target, targets_checked, trigger_checked};
+    fn gather(tree: &Tree, minted: &Minted, out: &mut rustc_hash::FxHashMap<NodeId, Target>) {
+        let new = tree.id.as_deref().and_then(NodeId::from_wire);
+        if let Some(&id) = new.and_then(|read| minted.get(&read)) {
+            out.insert(
+                id,
+                Target {
+                    frame: matches!(tree.kind, Some(NodeKind::Artboard { .. })),
+                    instance: tree.copy_of.is_some(),
+                    main: tree.component == Some(true),
+                    scrolls: false,
+                },
+            );
+        }
+        for child in &tree.children {
+            gather(child, minted, out);
+        }
+    }
+    let mut held = rustc_hash::FxHashMap::default();
+    gather(tree, minted, &mut held);
+    for op in late {
+        if let Operation::SetPlay { id, play } = op
+            && let Some(t) = held.get_mut(id)
+        {
+            t.scrolls = t.frame && play.scroll != crate::prototype::ScrollAxis::None;
+        }
+    }
+    let layer = |id| {
+        held.get(&id)
+            .copied()
+            .or_else(|| doc.get(id).map(Target::of))
+    };
+    for op in late {
+        let Operation::SetReactions { reactions, .. } = op else {
+            continue;
+        };
+        for (i, r) in reactions.iter().enumerate() {
+            let at = format!("reactions[{i}].actions");
+            targets_checked(&layer, &r.value.actions, &at)
+                .and_then(|()| {
+                    trigger_checked(&layer, &r.value.trigger, &format!("reactions[{i}].trigger"))
+                })
+                .map_err(|why| a.invalid("tree", why))?;
+        }
+    }
+    Ok(())
+}
+
 /// Move each list fill in `late` naming a property of a main the tree also
 /// holds onto that property's new item id: the tree writes properties without
 /// theirs, so the new main mints fresh ones, matched to the read main's by
@@ -534,6 +592,8 @@ fn tree_brush(
 /// A tree layer's `reactions`, read as `set_reactions` reads them (a transition
 /// left out is the default of the page the tree goes into) and checked as the
 /// door checks them, each target the tree holds remapped to its new layer.
+/// Their targets and triggers are judged once the whole tree is read
+/// ([`tree_reactions_checked`]), since a target may be a layer of the tree.
 fn tree_reactions(
     ctx: &mut Ctx<'_>,
     a: &Args<'_>,
@@ -556,9 +616,7 @@ fn tree_reactions(
         serde_json::from_value(v).map_err(|e| refused(e.to_string()))?;
     for (i, r) in read.iter_mut().enumerate() {
         let at = format!("reactions[{i}].actions");
-        exprs_stored(ctx.doc, &mut r.value.actions, &at)
-            .and_then(|()| targets_checked(ctx.doc, &r.value.actions, &at))
-            .map_err(|why| a.invalid("tree", why))?;
+        exprs_stored(ctx.doc, &mut r.value.actions, &at).map_err(|why| a.invalid("tree", why))?;
     }
     if let Some(twice) = crate::item::first_duplicate(&read) {
         return Err(refused(format!(

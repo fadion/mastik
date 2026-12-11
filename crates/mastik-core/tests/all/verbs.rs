@@ -9473,7 +9473,7 @@ fn a_main_moving_an_action_between_reactions_lands_past_a_copys_override() {
 /// flip: `targets_checked` not called from `set_reactions` → fails at "Navigate
 /// to a rectangle"; its `ChangeState` arm left out → fails at "Change to a
 /// rectangle"; the arm's `to` check, the `SwapOverlay` arm, the `Conditional`
-/// recursion or `tree_reactions`' call left out → fails at its own assertion;
+/// recursion or `tree_reactions_checked`'s call left out → fails at its own assertion;
 /// `set_flows` without its start check → fails at "a flow".
 #[test]
 fn a_link_to_the_wrong_kind_of_layer_is_refused() {
@@ -9598,6 +9598,103 @@ fn a_link_to_the_wrong_kind_of_layer_is_refused() {
     );
     let why = format!("{:?}", out.err());
     assert!(why.contains("[0].start"), "a flow: {why}");
+}
+
+/// *When scrolled past* is refused watching a layer that does not scroll or at
+/// a point no scroll offset reaches; a frame that is gone is let through.
+///
+/// flip: `set_reactions` without `trigger_checked` → fails at "a rectangle";
+/// `trigger_checked` without its range test → fails at "a negative point".
+#[test]
+fn a_scroll_trigger_that_never_fires_is_refused() {
+    let (mut doc, mut ids, page) = blank();
+    let f = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame(100.0, 100.0) }),
+    )[0];
+    let still = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame(100.0, 100.0) }),
+    )[0];
+    let r = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": f.to_wire(), "kind": rect(10.0, 10.0) }),
+    )[0];
+    run(
+        &mut doc,
+        &mut ids,
+        "set_play",
+        json!({ "nodes": [f.to_wire()], "play": { "scroll": "Vertical" } }),
+    );
+    let answer_of = |doc: &Document, ids: &mut IdSource, frame: &str, at: f64| {
+        let reactions = json!([{ "trigger": { "ScrollPast": { "frame": frame, "at": at } },
+            "actions": ["Back"] }]);
+        format!(
+            "{:?}",
+            answer(
+                doc,
+                ids,
+                "set_reactions",
+                json!({ "nodes": [r.to_wire()], "reactions": reactions }),
+            )
+            .err()
+        )
+    };
+    let why = answer_of(&doc, &mut ids, &r.to_wire(), 200.0);
+    assert!(why.contains("ScrollPast.frame"), "a rectangle: {why}");
+    let why = answer_of(&doc, &mut ids, &still.to_wire(), 200.0);
+    assert!(
+        why.contains("ScrollPast.frame"),
+        "a frame that does not scroll: {why}"
+    );
+    let why = answer_of(&doc, &mut ids, &f.to_wire(), -50.0);
+    assert!(why.contains("ScrollPast.at"), "a negative point: {why}");
+    assert_eq!(answer_of(&doc, &mut ids, &f.to_wire(), 200.0), "None");
+    assert_eq!(answer_of(&doc, &mut ids, "7e5b:999", 200.0), "None", "gone");
+}
+
+/// A tree's reaction naming one of the tree's own layers is judged by what the
+/// tree makes that layer, as `set_reactions` judges a document layer.
+///
+/// flip: `tree_reactions_checked` judging by the document alone → fails at "a
+/// group of the tree".
+#[test]
+fn a_tree_reaction_to_its_own_layer_is_judged_by_that_layer() {
+    let (doc, mut ids, page) = blank();
+    let tree_to = |target: Value| {
+        json!({ "kind": frame(200.0, 200.0), "children": [
+            target,
+            { "kind": rect(10.0, 10.0), "reactions": [{ "trigger": "Click",
+                "actions": [{ "Navigate": { "to": "aa:9" } }] }] },
+        ] })
+    };
+    let group = json!({ "id": "aa:9", "kind": "Group",
+        "children": [{ "kind": rect(10.0, 10.0) }] });
+    let why = format!(
+        "{:?}",
+        answer(
+            &doc,
+            &mut ids,
+            "insert_subtree",
+            json!({ "parent": page.to_wire(), "tree": tree_to(group) }),
+        )
+        .err()
+    );
+    assert!(why.contains("Navigate.to"), "a group of the tree: {why}");
+    let kept = answer(
+        &doc,
+        &mut ids,
+        "insert_subtree",
+        json!({ "parent": page.to_wire(),
+            "tree": tree_to(json!({ "id": "aa:9", "kind": frame(50.0, 50.0) })) }),
+    );
+    assert!(kept.is_ok(), "a frame of the tree: {:?}", kept.err());
 }
 
 /// A flow's or reaction's field it has no place for is refused listing the
