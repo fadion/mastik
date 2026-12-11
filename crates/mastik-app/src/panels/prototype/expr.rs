@@ -3,19 +3,21 @@
 
 use super::*;
 
-/// What a typed field of prototype mode is for.
+/// What a typed field of prototype mode is for. An action's field is keyed by
+/// the layer holding it too: an instance's copy shares its main's action ids,
+/// and a draft typed on one must not show in, or commit to, the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum DraftKey {
     /// *Set variable*'s value (0), or a row action's *Where* (`usize::MAX`).
-    Expr(ItemId, usize),
+    Expr(NodeId, ItemId, usize),
     /// A conditional's branch condition, by its action and [`branch_mark`]: not
     /// by place, so a branch removed, restored or reordered never hands its
     /// draft to another; between empty twins the draft is dropped instead.
-    Branch(ItemId, u64),
+    Branch(NodeId, ItemId, u64),
     /// A row action's cell, by its column.
-    Cell(ItemId, mastik_core::chart::ColumnId),
+    Cell(NodeId, ItemId, mastik_core::chart::ColumnId),
     /// *Open link*'s address.
-    Url(ItemId),
+    Url(NodeId, ItemId),
     /// A flow's name.
     FlowName(ItemId),
     /// A flow's starting value, by the variable it sets.

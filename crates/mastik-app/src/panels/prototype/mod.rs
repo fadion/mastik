@@ -3738,7 +3738,7 @@ mod tests {
             frame(app, vec![press(false)]);
         };
         let refuse = |app: &mut MastikApp, marked: &[Branch]| {
-            let key = DraftKey::Branch(open.action, branch_mark(marked, 1));
+            let key = DraftKey::Branch(open.node, open.action, branch_mark(marked, 1));
             app.proto.draft =
                 Some(ui::Draft::new(&ctx, key, "zz(".into()).refuse("Not read".into()));
         };
@@ -3818,7 +3818,7 @@ mod tests {
         f.app.session.selection.set_one(f.add);
         f.app.popovers.action = Some(open);
         let marked = [branch("1 == 1"), branch("2 == 2"), branch("3 == 3")];
-        let key = DraftKey::Branch(open.action, branch_mark(&marked, 1));
+        let key = DraftKey::Branch(open.node, open.action, branch_mark(&marked, 1));
         f.app.proto.draft = Some(ui::Draft::new(&ctx, key, "zz(".into()).refuse("Not read".into()));
         let frame = |app: &mut MastikApp, events: Vec<egui::Event>| {
             let input = egui::RawInput {

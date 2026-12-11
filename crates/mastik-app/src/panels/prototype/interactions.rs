@@ -1778,7 +1778,7 @@ impl MastikApp {
                     VarChange::Set { to } => {
                         if let Some(e) = self.expr_field(
                             ui,
-                            DraftKey::Expr(k.id, 0),
+                            DraftKey::Expr(id, k.id, 0),
                             to,
                             w,
                             ExprWant::Kind(kind),
@@ -1851,7 +1851,7 @@ impl MastikApp {
                             };
                             if let Some(e) = self.expr_field(
                                 ui,
-                                DraftKey::Branch(k.id, branch_mark(branches, i)),
+                                DraftKey::Branch(id, k.id, branch_mark(branches, i)),
                                 &b.when,
                                 fw,
                                 ExprWant::Kind(Some(VarKind::Boolean)),
@@ -1900,7 +1900,7 @@ impl MastikApp {
                 );
             }
             Action::OpenUrl { url } => {
-                if let Some(u) = self.url_field(ui, k.id, url, w) {
+                if let Some(u) = self.url_field(ui, id, k.id, url, w) {
                     out = Some((
                         Action::OpenUrl { url: u },
                         "Change action",
@@ -2147,7 +2147,7 @@ impl MastikApp {
                 ui::labelled(ui, "Where", |ui| {
                     if let Some(e) = self.expr_field(
                         ui,
-                        DraftKey::Expr(k.id, usize::MAX),
+                        DraftKey::Expr(id, k.id, usize::MAX),
                         when,
                         w,
                         ExprWant::Kind(Some(VarKind::Boolean)),
@@ -2175,7 +2175,7 @@ impl MastikApp {
                     .find(|c| c.column == *col)
                     .map_or_else(Expr::default, |c| c.to.clone());
                 ui::labelled(ui, name, |ui| {
-                    let key = DraftKey::Cell(k.id, *col);
+                    let key = DraftKey::Cell(id, k.id, *col);
                     let reads = Reads::Tables(None);
                     if let Some(e) = self.expr_field(ui, key, &now, w, ExprWant::OrEmpty, reads) {
                         let mut c: Vec<CellWrite> =
@@ -2211,7 +2211,7 @@ impl MastikApp {
             ui::labelled(ui, name, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = COL;
-                    let key = DraftKey::Cell(k.id, c.column);
+                    let key = DraftKey::Cell(id, k.id, c.column);
                     let want = ExprWant::Kind(None);
                     let reads = Reads::Tables(Some(table));
                     if let Some(e) = self.expr_field(ui, key, &c.to, fw, want, reads) {
@@ -2453,15 +2453,17 @@ impl MastikApp {
         out
     }
 
-    /// *Open link*'s address, refused unless it is `http` or `https`.
+    /// *Open link*'s address on `holder`'s action `item`, refused unless it is
+    /// `http` or `https`.
     pub(super) fn url_field(
         &mut self,
         ui: &mut egui::Ui,
+        holder: NodeId,
         item: ItemId,
         url: &str,
         w: f32,
     ) -> Option<String> {
-        let key = DraftKey::Url(item);
+        let key = DraftKey::Url(holder, item);
         let ctx = ui.ctx().clone();
         let live = ui::Draft::live(&mut self.proto.draft, &ctx, key);
         let refused = live.as_ref().and_then(|d| d.refused.clone());
