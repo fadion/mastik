@@ -1516,14 +1516,10 @@ impl MastikApp {
                     ui.spacing_mut().item_spacing.y = SECTION_GAP;
 
                     // --- prefix, then suffix (filename order) ------------------
-                    if let Some(text) = self.name_part_field(
-                        ui,
-                        index,
-                        NamePart::Prefix,
-                        &spec.prefix,
-                        "folder/",
-                        "Put in front of the layer's name. Ending it with / makes a folder",
-                    ) {
+                    let (hint, tip) = prefix_hint(self.prefs.export_folders_from_names);
+                    if let Some(text) =
+                        self.name_part_field(ui, index, NamePart::Prefix, &spec.prefix, hint, tip)
+                    {
                         edit(&mut out, spec).prefix = text;
                     }
                     if let Some(text) = self.name_part_field(
@@ -3276,7 +3272,8 @@ impl MastikApp {
         let Some(path) = rfd::FileDialog::new()
             .set_directory(self.export_start_dir())
             .add_filter("PDF", &["pdf"])
-            .set_file_name(format!("{stem}.pdf"))
+            // A page name can read as a path (`Screens / Mobile`).
+            .set_file_name(dialog_file_name(&stem, "pdf").unwrap_or_else(|| "Frames.pdf".into()))
             .save_file()
         else {
             return;
@@ -3568,8 +3565,30 @@ impl MastikApp {
 /// never a path (`Button / Primary` would be read as a folder), or `None` when
 /// nothing of the name is usable.
 fn code_archive_name(layer: &str) -> Option<String> {
-    let name = mastik_export::plan::sanitize_segment(layer.trim());
-    (!name.is_empty()).then(|| format!("{name}.zip"))
+    dialog_file_name(layer, "zip")
+}
+
+/// The prefix field's hint and tooltip: a trailing `/` makes a folder only while
+/// *Slashes in names make folders* is on, and is written as a dash otherwise.
+fn prefix_hint(folders: bool) -> (&'static str, &'static str) {
+    match folders {
+        true => (
+            "folder/",
+            "Put in front of the layer's name. Ending it with / makes a folder",
+        ),
+        false => (
+            "prefix-",
+            "Put in front of the layer's name. A / is written as a dash while \
+             Slashes in names make folders is off",
+        ),
+    }
+}
+
+/// `name` as a save dialog's file name with extension `ext`: one path segment,
+/// never a path, or `None` when nothing of the name is usable.
+fn dialog_file_name(name: &str, ext: &str) -> Option<String> {
+    let name = mastik_export::plan::sanitize_segment(name.trim());
+    (!name.is_empty()).then(|| format!("{name}.{ext}"))
 }
 
 /// What *Export all* does when it has never been told where to put things.
@@ -4060,8 +4079,8 @@ fn settings_button_state(spec: &ExportSpec, open: bool) -> ui::FieldButton {
         && (has_pixels(spec.format) || spec.text == ExportText::Live)
         && (spec.format != ExportFormat::Svg || {
             let plain = ExportSpec::new(spec.format, spec.scale);
-            (spec.colour, spec.strokes, spec.view, spec.precision)
-                == (plain.colour, plain.strokes, plain.view, plain.precision)
+            (spec.colour, spec.strokes, spec.view, spec.precision, spec.motion)
+                == (plain.colour, plain.strokes, plain.view, plain.precision, plain.motion)
         });
     match (open, at_rest) {
         (true, _) => ui::FieldButton::On,
@@ -5658,6 +5677,21 @@ mod code_export_tests {
         assert_eq!(code_archive_name("a:b?c").as_deref(), Some("a-b-c.zip"));
         assert_eq!(code_archive_name("Con").as_deref(), Some("_Con.zip"));
         assert_eq!(code_archive_name("  "), None);
+        assert_eq!(
+            dialog_file_name("Screens / Mobile", "pdf").as_deref(),
+            Some("Screens - Mobile.pdf"),
+            "the frames PDF's page name"
+        );
+    }
+
+    /// The prefix field promises a folder only while slashes make folders,
+    /// which `plan` honours: off, `hero/` writes `hero-Button.png`.
+    /// flip: `prefix_hint` answering the folder text either way → fails at "off".
+    #[test]
+    fn the_prefix_hint_follows_the_folders_switch() {
+        assert!(prefix_hint(true).1.contains("makes a folder"), "on");
+        assert!(!prefix_hint(false).1.contains("makes a folder"), "off");
+        assert!(!prefix_hint(false).0.contains('/'), "off");
     }
 
     /// A headless app whose new document's frame is selected and exports one SVG,
@@ -6737,6 +6771,10 @@ mod code_export_tests {
             },
             ExportSpec {
                 precision: 0,
+                ..svg.clone()
+            },
+            ExportSpec {
+                motion: SvgMotion::Animated,
                 ..svg.clone()
             },
         ] {
