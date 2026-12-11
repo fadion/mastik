@@ -1904,6 +1904,9 @@ impl MastikApp {
             });
             self.name_slot_step(node, slot);
             self.commit_edit(tx);
+            // A colour that brings the set into agreement deletes the mixed row
+            // the picker stands on: follow it, or the picker closes in hand.
+            self.retarget_mixed_paint(target);
             return;
         }
         let Some(brush) = self.slot_brush(node, slot) else {
@@ -3084,6 +3087,26 @@ mod mixed_hex_tests {
             "control: B goes green at 40%"
         );
         assert_eq!(rgba8(&app, a), [255, 0, 0, 255], "control: A is untouched");
+    }
+
+    /// A colour written over a Mixed row that brings the set into agreement
+    /// moves the picker onto the row that replaced it, rather than closing it.
+    /// flip: `write_slot_rgb`'s `SelectionAll` branch without
+    /// `retarget_mixed_paint` → fails at "the picker stays on row 0".
+    #[test]
+    fn a_colour_that_ends_the_mix_keeps_the_picker_open() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, b) = two_rects(&ctx, (1.0, 1.0));
+        app.session.selection.set(vec![a, b]);
+        let all = PaintSlot::SelectionAll(PaintTarget::Fill);
+        app.doc_now.picker = Some(Picker::new(a, all, egui::pos2(400.0, 300.0)));
+        app.write_slot_rgb(a, all, Color::new([0.0, 1.0, 0.0, 1.0]), None);
+        assert_eq!(rgba8(&app, a), rgba8(&app, b), "the fixture: they agree");
+        assert_eq!(
+            app.doc_now.picker.as_ref().map(|p| p.slot),
+            Some(PaintSlot::Selection(PaintTarget::Fill, 0)),
+            "the picker stays on row 0"
+        );
     }
 
     /// **An opacity typed over a Mixed row leaves each layer its own colour**, the
