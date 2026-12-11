@@ -76,17 +76,7 @@ type Components = HashMap<String, (Vec<(When, Element)>, Env)>;
 
 /// `prefix` before every class under `el`, in its inline SVG's markup too.
 fn prefix(el: &mut Element, prefix: &str) {
-    let old = el.class.clone();
-    for class in el.classes_mut() {
-        class.insert_str(0, prefix);
-    }
-    if let Some(m) = &mut el.markup {
-        *m = m.replacen(
-            &format!("class=\"{old}\""),
-            &format!("class=\"{}\"", el.class),
-            1,
-        );
-    }
+    el.rename_classes(|class| class.insert_str(0, prefix));
     for c in &mut el.children {
         if let Child::Element(e) = c {
             self::prefix(e, prefix);

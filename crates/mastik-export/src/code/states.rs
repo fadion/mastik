@@ -451,17 +451,7 @@ fn insert(
 /// A layer copied from a state's tree into the merged one takes classes of
 /// its own in the component's file, its inline SVG's too.
 fn rename(el: &mut Element, classes: &mut Classes) {
-    let old = el.class.clone();
-    for class in el.classes_mut() {
-        *class = classes.mint(class, "layer");
-    }
-    if let Some(m) = &mut el.markup {
-        *m = m.replacen(
-            &format!("class=\"{old}\""),
-            &format!("class=\"{}\"", el.class),
-            1,
-        );
-    }
+    el.rename_classes(|class| *class = classes.mint(class, "layer"));
     for c in &mut el.children {
         if let Child::Element(e) = c {
             rename(e, classes);

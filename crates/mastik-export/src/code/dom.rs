@@ -682,6 +682,23 @@ impl Element {
         std::iter::once(&mut self.class).chain(self.alts.iter_mut().map(|a| &mut a.class))
     }
 
+    /// Rename each of [`Self::classes`] by `rename`, and an inline SVG's own
+    /// class in its markup with it, which the root `<svg>` writes first. The
+    /// element alone; its children are the caller's to walk.
+    pub fn rename_classes(&mut self, mut rename: impl FnMut(&mut String)) {
+        let old = self.class.clone();
+        self.classes_mut().for_each(&mut rename);
+        if let Some(m) = &mut self.markup
+            && self.class != old
+        {
+            *m = m.replacen(
+                &format!("class=\"{old}\""),
+                &format!("class=\"{}\"", self.class),
+                1,
+            );
+        }
+    }
+
     /// Every class the element may wear: its own, then its alternatives'.
     pub fn classes(&self) -> impl Iterator<Item = &String> {
         std::iter::once(&self.class).chain(self.alts.iter().map(|a| &a.class))
