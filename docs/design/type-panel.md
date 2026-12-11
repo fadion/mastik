@@ -165,7 +165,7 @@ This panel's numeric fields are the exception. They show a dash through `typogra
 
 - Size;
 - the list *Level*;
-- `length_char_field`'s three character lengths;
+- `length_char_field_marked`'s three character lengths;
 - `length_field`'s four paragraph lengths;
 - the variable-axis field;
 - and line height, through its own copy of the formatter.
@@ -199,7 +199,7 @@ start of the field.
 **Reporting.** Every `Length` field reports on a frame where the value changed and again on the
 frame the drag ends. The release frame is the one `edit_valve` commits on.
 
-- There are four copies of the control: `length_field`, `length_char_field`, `optional_length_field` and `type_line_height_field`. Unifying them is declined; `type_line_height_field`'s `auto` shows a resolved px value.
+- There are four copies of the control: `length_field`, `length_char_field_marked`, `optional_length_field` and `type_line_height_field`. Unifying them is declined; `type_line_height_field`'s `auto` shows a resolved px value.
 - The character `Length` fields carry hover text.
 
 **The unit chip.** A clickable unit is a control inside the field.

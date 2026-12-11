@@ -71,7 +71,7 @@ pub struct IdSource { actor: u64, next_seq: u64 } // one per editing session; ac
 
 - Each editing session (GUI, `serve`, an MCP client acting through either) shares the session's `IdSource`. A random 64-bit actor makes cross-session collisions statistically impossible with no coordination — the property multiplayer needs.
 - The document persists no allocator; validation only requires that a created id not already exist. Ids of deleted nodes are never re-minted (monotonic `seq` per actor).
-- Wire form: `"a1b2c3:42"` (actor hex, `:`, seq decimal). `NodeId::from_wire` is wider than `to_wire`: it also accepts a leading `+`, uppercase hex and leading zeroes on either half (an empty half is refused). Each alias parses to the same id, so duplicate checks and cross-references still work. `from_wire_accepts_the_canonical_form_and_six_aliases_of_it` pins this; rejecting aliases would be a compatibility decision, not a repair.
+- Wire form: `"a1b2c3:42"` (actor hex, `:`, seq decimal). `NodeId::from_wire` is wider than `to_wire`: it also accepts a leading `+`, uppercase hex and leading zeroes on either half (an empty half is refused). Each alias parses to the same id, so duplicate checks and cross-references still work. `from_wire_accepts_the_canonical_form_and_five_aliases_of_it` pins this; rejecting aliases would be a compatibility decision, not a repair.
 - `GuideId(NodeId)` is a newtype over the same id, minted from the same `IdSource` (§5.5). One counter means guide and node ids never collide and `reserve_existing_ids` covers both in one walk; the wrapper stops them being passed to each other's functions. Same wire form.
 
 ### 5.3 Node model

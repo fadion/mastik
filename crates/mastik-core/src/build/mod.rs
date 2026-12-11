@@ -39,8 +39,9 @@ pub use paint::*;
 pub use settle::{Settled, settle_edit, styles_detached};
 pub use structure::*;
 
-/// The local transform that puts `id` at `world`, given where its parent sits.
-/// The single place the world→local projection is written (§13 decision 2).
+/// The local transform that puts `id` at `world`, given where its parent sits:
+/// the core's world→local projection. A few app and importer sites write the
+/// same `parent_world.inverse() * world` by hand.
 pub fn local_for_world(doc: &Document, res: &Resolved, id: NodeId, world: Affine) -> Affine {
     parent_world(doc, res, id).inverse() * world
 }

@@ -191,7 +191,7 @@ Part of §9.4.
 - A per-row reset is **dimmed, not absent**, at zero; *Reset adjustments* is a `menu_action` that puts
   every amount back, balance included, the duotone colours to their defaults and all four curves,
   the channels' Levels with them, to straight lines.
-- **The Balance fold** (`panels::image_balance`): a `ui::segmented` tone strip *Shadows · Midtones ·
+- **The Balance fold** (`panels/image/balance.rs`): a `ui::segmented` tone strip *Shadows · Midtones ·
   Highlights*, as wide as a row with its reset, each tone wearing `ui::segment_label_marked`'s dot
   while any of its amounts is off zero, over three signed rows for the picked tone, *Cyan · Red*,
   *Magenta · Green*, *Yellow · Blue* (`BalanceAxis::label`; tooltips `BalanceAxis::hint`, *More red
@@ -202,7 +202,7 @@ Part of §9.4.
   fill's own `PaintSlot::Fill` slot. Its picker closes when the card closes, leaves the Adjustments
   tab or folds Looks.
 
-### Curves tab (`panels::image_curves`)
+### Curves tab (`panels/image/curves.rs`)
 
 - **A channel strip leads**: a `ui::segmented` *RGB · Red · Green · Blue*, each cell wearing
   `ui::segment_label_marked`'s dot while its curve is no longer straight, its points or its Levels
@@ -331,7 +331,7 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
   the mode is already open on it keeps the dabs and says *Already retouching this picture*, and the
   layer menu's row dims with that; opened on another picture, the open one's dabs are discarded
   and said so first.
-- **The card** (`panels::image_retouch`, `retouch_card`): the tab strip gives way to a *Retouch*
+- **The card** (`panels/image/retouch.rs`, `retouch_card`): the tab strip gives way to a *Retouch*
   `ui::popover_head` with its ✕, at the image card's anchor, and the card fits its content. Its `Area`
   is its own (`image::retouch::retouch_area`), not the image card's: an egui `Area` that shrank never
   grows back, so a shared id would clip the image card's tabs after leaving. Then a *Spot heal ·
@@ -419,7 +419,7 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
   engine holds only Inter and an SVG's text naming a family the document uses would read as
   substituted. Meanwhile the status says *Importing logo.svg…*, *Importing 3 files…*, *Pasting image…*
   or *Pasting SVG…*.
-- **`poll_imports` lands it** (editor frame, beside `poll_simplify`) in the order asked: one still
+- **`poll_imports` lands it** (editor frame) in the order asked: one still
   reading holds every later one for its tab, so a quick second paste never lands under a slow first.
   It is held while a gesture is live (`gesture_live`: a drag, a pen run or a pencil stroke, whose end
   would write back a document from before the import or lose its stroke to the landing's tool
