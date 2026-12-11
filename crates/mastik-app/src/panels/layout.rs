@@ -5624,6 +5624,49 @@ mod tests {
         assert_eq!(g.areas[1].columns, [3, 4], "three now");
     }
 
+    /// *Remove* on a track after an automatic repeat takes the lines it lays, as
+    /// the map counts them: the 50px column after two laid 100px ones leaves the
+    /// area on the second column where it was.
+    ///
+    /// flip: `track_row` removing `track_count`'s lines (the repeat counted once)
+    /// → fails at "a stays".
+    #[test]
+    fn removing_a_track_after_a_repeat_keeps_the_areas_before_it() {
+        let s = areas_scene();
+        let frame_id = s.frame;
+        let mut g = grid_of(&s.app, frame_id);
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        g.columns = mastik_core::container::parse_tracks("repeat(auto-fill, 100px) 50px").unwrap();
+        g.areas = mastik_core::container::parse_areas("\". a .\"").unwrap();
+        assert!(
+            p.app
+                .session
+                .commit(Transaction(vec![Operation::SetDisplay {
+                    id: frame_id,
+                    display: Some(Display::Grid(g)),
+                }]))
+        );
+        p.app.session.selection.set(vec![frame_id]);
+        p.run("auto-fill · 100 · 2 now");
+        let at = p.runs("50")[0];
+        p.click(at);
+        let at = p.run("Remove");
+        p.click(at);
+        let g = grid_of(&p.app, frame_id);
+        assert_eq!(
+            mastik_core::container::tracks_css(&g.columns),
+            "repeat(auto-fill, 100px)",
+            "the fixture: the 50px column went"
+        );
+        let cols = |name: &str| {
+            g.areas
+                .iter()
+                .find(|a| a.name.to_string() == name)
+                .map(|a| a.columns)
+        };
+        assert_eq!(cols("a"), Some([2, 3]), "a stays");
+    }
+
     /// An area typed past the template's tracks is drawn on tracks of its own, as
     /// CSS grows the explicit grid to it: a third column beside a two-column
     /// template sits inside the map, and a second row under a one-row template

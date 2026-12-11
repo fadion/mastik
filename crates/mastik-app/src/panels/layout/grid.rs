@@ -1011,7 +1011,8 @@ impl MastikApp {
     /// Entry `i` of a track list, the chip picked on the map (lit there), under
     /// its name with *Remove* beside it: the kind menu, and the kind's fields —
     /// a number beside the menu, a function's two fields on a row of their own,
-    /// nothing for a keyword.
+    /// nothing for a keyword. `laid` is the lines the entry lays out at, an
+    /// automatic repeat's every track, as the map's chips count them.
     fn track_row(
         &mut self,
         ui: &mut egui::Ui,
@@ -1019,6 +1020,7 @@ impl MastikApp {
         rows: bool,
         list: &[Track],
         i: usize,
+        laid: std::ops::Range<usize>,
     ) {
         let gap = ui::CARD_COL_GAP;
         let full = ui.available_width();
@@ -1063,10 +1065,9 @@ impl MastikApp {
         if remove.clicked() {
             let mut l = list.to_vec();
             l.remove(i);
-            // The tracks entry `i` made: every area crossing them shrinks, and
+            // The tracks entry `i` laid: every area crossing them shrinks, and
             // `keep_area_names` sends an emptied one's items back to their lines.
-            let from = track_count(&list[..i]);
-            let to = track_count(&list[..=i]);
+            let (from, to) = (laid.start, laid.end);
             let tx = self.grid_tx(subjects, |g| {
                 with_list(g, rows, &l);
                 g.areas = areas_without_tracks(&g.areas, rows, from, to);

@@ -989,7 +989,14 @@ impl MastikApp {
             match (tracks_agree, picked) {
                 (true, Some(p)) => {
                     let list = list_of(p.rows).clone();
-                    self.track_row(ui, subjects, p.rows, &list, p.entry);
+                    let laid = match p.rows {
+                        true => row_ranges.get(p.entry),
+                        false => col_ranges.get(p.entry),
+                    };
+                    let laid = laid.cloned().unwrap_or_else(|| {
+                        track_count(&list[..p.entry])..track_count(&list[..=p.entry])
+                    });
+                    self.track_row(ui, subjects, p.rows, &list, p.entry, laid);
                 }
                 (true, None) => {
                     ui.allocate_ui(egui::vec2(full, side), |ui| {
