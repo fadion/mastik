@@ -1562,6 +1562,38 @@ mod tests {
         assert_eq!(app.session.history.undo_depth(), depth, "and adds no step");
     }
 
+    /// A page row's drag released where the list is not drawn ends with the
+    /// frame, so the next release over the list moves nothing.
+    /// flip: `end_released_gestures` not cancelling the page drag → fails at
+    /// "nothing moved".
+    #[test]
+    fn a_page_drag_released_off_the_list_moves_nothing_later() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let (mut app, [first, second, ..]) = two_pages(&ctx);
+        section(&ctx, &mut app, vec![]);
+        let rows = section(&ctx, &mut app, vec![]);
+        app.doc_now.pages.drag = Some((first, Some(2)));
+        // The release frame, with the list hidden.
+        app.end_released_gestures();
+        let at = egui::pos2(rows[0].center().x, rows[1].bottom() + 2.0);
+        section(
+            &ctx,
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(at),
+                egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Default::default(),
+                },
+            ],
+        );
+        let order: Vec<NodeId> = app.session.doc.pages().iter().map(|p| p.id).collect();
+        assert_eq!(order, vec![first, second], "nothing moved");
+    }
+
     /// One frame of *Delete page?* alone, its shapes returned.
     fn confirm_frame(
         ctx: &egui::Context,

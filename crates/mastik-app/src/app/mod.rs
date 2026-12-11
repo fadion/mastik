@@ -2584,6 +2584,7 @@ impl MastikApp {
         self.in_flight.effect_drag = None;
         self.in_flight.action_drag = None;
         self.in_flight.flow_drag = None;
+        self.doc_now.pages.cancel_drag();
         self.in_flight.held_scrub = None;
         // Released where their panel was not drawn: nothing of theirs lands later.
         // An edge or well band drag still held owned the preview its valve never
