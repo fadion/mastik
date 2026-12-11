@@ -1373,26 +1373,15 @@ impl<'a> Plan<'a> {
         };
         // A reference into the document rather than the file keeps that variable.
         let mut referenced: BTreeSet<VarId> = BTreeSet::new();
-        // A reference to the document: under a collection's group, its variable of
-        // that path; else `into`'s, else any collection's, else a kit's.
-        let in_doc = |to: &[String]| -> Option<&VarId> {
-            let grouped = file.collections.iter().enumerate().find(|(_, fc)| {
-                fc.key
-                    .as_deref()
-                    .is_some_and(|k| to.first().is_some_and(|p| p == k))
-            });
-            match grouped {
-                Some((k, _)) if to.len() > 1 => by_path.get(&(landing[k], to[1..].to_vec())),
-                _ => by_path
-                    .get(&(into, to.to_vec()))
-                    .or_else(|| {
-                        t.collections()
-                            .iter()
-                            .find_map(|c| by_path.get(&(c.id, to.to_vec())))
-                    })
-                    .or_else(|| kit_by_path.get(to)),
-            }
+        let doc_paths = DocPaths {
+            file,
+            landing,
+            into,
+            t,
+            by_path,
+            kit_by_path,
         };
+        let in_doc = |to: &[String]| doc_paths.var(to);
         let resolve = |path: &[String],
                        to: &[String],
                        kind: VarKind,
@@ -1402,8 +1391,8 @@ impl<'a> Plan<'a> {
                 Some(x) => (x.id, x.kind),
                 None => match in_doc(to) {
                     Some(id) => {
-                        referenced.insert(*id);
-                        (*id, t.get(*id).map_or(kind, |v| v.kind))
+                        referenced.insert(id);
+                        (id, t.get(id).map_or(kind, |v| v.kind))
                     }
                     None => {
                         return refuse(
@@ -1619,6 +1608,10 @@ impl<'a> Plan<'a> {
         let Plan {
             doc,
             file,
+            into,
+            ref landing,
+            ref by_path,
+            ref kit_by_path,
             ref mode_of,
             ref at_path,
             ref vars,
@@ -1645,6 +1638,14 @@ impl<'a> Plan<'a> {
             file,
             at_path,
             wanted: &wanted,
+            in_doc: DocPaths {
+                file,
+                landing,
+                into,
+                t: doc.variables(),
+                by_path,
+                kit_by_path,
+            },
             mode: value_mode,
         };
         let mut styles: Vec<WantedStyle> = Vec::new();
@@ -1965,12 +1966,53 @@ impl<'a> Plan<'a> {
     }
 }
 
+/// The document's variables by token path, for a reference the file does not
+/// hold: one resolver for a variable token's references and a style's.
+struct DocPaths<'a> {
+    file: &'a File,
+    landing: &'a [CollectionId],
+    into: CollectionId,
+    t: &'a variable::Variables,
+    by_path: &'a HashMap<(CollectionId, Vec<String>), VarId>,
+    kit_by_path: &'a HashMap<Vec<String>, VarId>,
+}
+
+impl DocPaths<'_> {
+    /// Under a collection's group, its variable of that path; else `into`'s,
+    /// else any collection's, else a kit's.
+    fn var(&self, to: &[String]) -> Option<VarId> {
+        let grouped = self.file.collections.iter().enumerate().find(|(_, fc)| {
+            fc.key
+                .as_deref()
+                .is_some_and(|k| to.first().is_some_and(|p| p == k))
+        });
+        match grouped {
+            Some((k, _)) if to.len() > 1 => self
+                .by_path
+                .get(&(self.landing[k], to[1..].to_vec()))
+                .copied(),
+            _ => self
+                .by_path
+                .get(&(self.into, to.to_vec()))
+                .or_else(|| {
+                    self.t
+                        .collections()
+                        .iter()
+                        .find_map(|c| self.by_path.get(&(c.id, to.to_vec())))
+                })
+                .or_else(|| self.kit_by_path.get(to))
+                .copied(),
+        }
+    }
+}
+
 /// What a style token's references are read against.
 struct Ctx<'a> {
     doc: &'a Document,
     file: &'a File,
     at_path: &'a HashMap<&'a [String], Target>,
     wanted: &'a HashMap<VarId, &'a Variable>,
+    in_doc: DocPaths<'a>,
     /// The mode a style's literal values are read in: the file's first.
     mode: Option<ModeId>,
 }
@@ -1982,17 +2024,10 @@ impl Ctx<'_> {
         match self.at_path.get(to) {
             Some(x) if x.kind == kind => Some(x.id),
             Some(_) => None,
-            // The document's, by its path — under its collection's group too.
-            None => t
-                .iter()
-                .find(|v| {
-                    let path = token_path(&v.name);
-                    let grouped = t.collection_of(v.id).is_some_and(|c| {
-                        to.first() == Some(&token_path(&c.name).join("_")) && to[1..] == path[..]
-                    });
-                    v.kind == kind && (path == to || grouped)
-                })
-                .map(|v| v.id),
+            None => self
+                .in_doc
+                .var(to)
+                .filter(|id| t.get(*id).is_some_and(|v| v.kind == kind)),
         }
     }
 

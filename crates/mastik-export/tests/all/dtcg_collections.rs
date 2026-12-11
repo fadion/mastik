@@ -162,6 +162,84 @@ fn a_loop_through_another_collection_refuses_the_file() {
     assert!(r.to_string().ends_with("its references loop"), "{r}");
 }
 
+/// **A style's reference to the document reads the variable a variable
+/// token's does**: with `color/primary` in two collections, both resolve in the
+/// collection the file lands in, not the lowest id.
+///
+/// flip: `Ctx::var` taking the first variable of the path in id order → fails
+/// at the shadow's colour.
+#[test]
+fn a_style_and_a_variable_resolve_one_reference_alike() {
+    let mut ids = IdSource::new(0xD73);
+    let mut d = Document::new(ids.mint());
+    let (a1, b1) = (ids.mint_mode(), ids.mint_mode());
+    let b = ids.mint_collection();
+    let (pa, pb) = (ids.mint_var(), ids.mint_var());
+    let blue = Color::from_rgba8(0, 0, 255, 255);
+    d.apply(&Transaction(vec![
+        Operation::SetCollectionName {
+            id: CollectionId::FIRST,
+            name: "Brand A".into(),
+        },
+        Operation::AddMode {
+            collection: CollectionId::FIRST,
+            mode: mode(a1, "A"),
+            index: 0,
+            cells: vec![],
+        },
+        Operation::AddCollection {
+            collection: Collection {
+                id: b,
+                name: "Brand B".into(),
+                modes: vec![mode(b1, "B")],
+                breakpoints: None,
+            },
+            index: 1,
+        },
+        Operation::AddVariable {
+            var: var(
+                pa,
+                "color/primary",
+                VarKind::Color,
+                vec![(a1, Cell::Color(Color::WHITE))],
+                None,
+            ),
+        },
+        Operation::AddVariable {
+            var: var(
+                pb,
+                "color/primary",
+                VarKind::Color,
+                vec![(b1, Cell::Color(blue))],
+                None,
+            ),
+        },
+    ]))
+    .unwrap();
+    let px = |n: f64| serde_json::json!({"value": n, "unit": "px"});
+    let v = serde_json::json!({
+        "button": {"bg": {"$type": "color", "$value": "{color.primary}"}},
+        "card": {"$type": "shadow", "$value": {
+            "color": "{color.primary}",
+            "offsetX": px(0.0), "offsetY": px(2.0), "blur": px(4.0), "spread": px(0.0)
+        }}
+    });
+    let file = parse(&v.to_string()).unwrap();
+    let r = review(&d, &file, b, &mut ids).unwrap();
+    let ops = r.ops(&d, &vec![true; r.rows.len()]).unwrap();
+    d.apply(&Transaction(ops)).unwrap();
+    let bg = d.variables().by_name("button/bg").expect("bg came in");
+    assert_eq!(bg.cells.get(&b1), Some(&Cell::Alias(pb)));
+    let card = d.styles().iter().find(|s| s.name == "card").unwrap();
+    let mastik_core::style::StyleValue::Effects(list) = &card.value else {
+        panic!("a shadow style")
+    };
+    let mastik_core::EffectKind::DropShadow(s) = &list[0].kind else {
+        panic!("a drop shadow")
+    };
+    assert_eq!(s.color, blue);
+}
+
 /// **A linked review of a collection renamed here keeps the modes it adds**:
 /// the file's *Spacing* lands in a new collection, whose modes are rows the
 /// changed token's cells need, so Apply goes through.
