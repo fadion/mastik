@@ -188,6 +188,9 @@ impl SystemHealth {
             Scope::Selection => self.selection.clone(),
             Scope::Page | Scope::Document => Vec::new(),
         };
+        // Read every frame, outside the key: a library rescan moves it without
+        // moving the revision, and the count reads no instances.
+        self.kits = app.kits_waiting(false).len();
         let now = (self.scope, page, rev, selection);
         if self.asked.as_ref() == Some(&now) {
             return;
@@ -196,7 +199,6 @@ impl SystemHealth {
         let roots = self.roots(doc, page);
         let scope = review::Scope::new(doc, &app.session.resolved, &roots);
         self.health = review::health(&scope, review::Options::default().step);
-        self.kits = app.kits_waiting(false).len();
         self.asked = Some(now);
     }
 
@@ -765,6 +767,37 @@ mod tests {
         app.kits.review.off.insert(gone);
         app.open_row(&mut c, Row::Kits);
         assert!(app.kits.review.off.is_empty(), "ticked afresh");
+    }
+
+    /// A kit published while the card is open shows in its row on the next
+    /// frame, though no edit moved the revision.
+    /// flip: `reread` reading `kits` behind its revision key → fails at "seen".
+    #[test]
+    fn a_kit_published_while_open_reaches_the_card() {
+        use crate::kits::updates::tests::{consumer, file_kit, republish};
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let root = crate::kits::picker::tests::temp_root("health-later");
+        let (path, kit, badge, dot) = file_kit(&root);
+        let (mut app, _) = consumer(&ctx, &root, &kit, badge);
+        app.canvas_rect =
+            egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1000.0, 700.0));
+        app.open_system_health();
+        run(&mut app, &ctx);
+        let waiting = |app: &MastikApp| app.system_health.as_ref().unwrap().count(Row::Kits);
+        assert_eq!(waiting(&app), 0, "fixture: up to date");
+        republish(
+            &path,
+            vec![mastik_core::Operation::SetOpacity {
+                id: dot,
+                opacity: 0.5,
+            }],
+            "Softer dot",
+        );
+        app.library.refresh();
+        run(&mut app, &ctx);
+        assert_eq!(waiting(&app), 1, "seen");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// On a pinned *Selection*, *Review* opens Colour review on the roots the
