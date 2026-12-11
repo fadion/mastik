@@ -464,13 +464,17 @@ impl Photo {
         }
     }
 
-    /// The layer name an inserted photo takes.
+    /// The layer name an inserted photo takes: its title, else its author's
+    /// name, else its source's, as the credit falls back.
     pub(crate) fn layer_name(&self) -> String {
         let title = self.title.trim();
         let title: String = title.chars().take(48).collect();
-        match title.is_empty() {
-            true => format!("Photo by {}", self.author.trim()),
-            false => title,
+        let provider = ServiceSpec::by_key(self.service).map_or("", |s| s.name);
+        match (title.is_empty(), self.author.trim()) {
+            (false, _) => title,
+            (true, "") if !provider.is_empty() => format!("Photo via {provider}"),
+            (true, "") => "Photo".to_string(),
+            (true, author) => format!("Photo by {author}"),
         }
     }
 }
@@ -559,6 +563,9 @@ mod tests {
         assert!(!free.required);
         assert_eq!(page.photos[1].size, None);
         assert_eq!(page.photos[1].thumb, "https://o/2.jpg");
+        // With no title and no author, the layer is named after its source.
+        assert_eq!(page.photos[0].layer_name(), "Market stall");
+        assert_eq!(page.photos[1].layer_name(), "Photo via Openverse");
     }
 
     /// Statuses map to the errors that name their cure.
