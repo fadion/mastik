@@ -120,15 +120,13 @@ impl MastikApp {
         s.code.suggest.seen = s.buffer.clone();
         let completion = completion.filter(|_| rows > 0)?;
         s.code.suggest.highlight = s.code.suggest.highlight.min(rows - 1);
-        let none = egui::Modifiers::NONE;
         let changes = s.code.suggest.changes(&s.buffer, &completion);
         let (up, down, take, escape) = ctx.input_mut(|i| {
             (
-                i.consume_key(none, egui::Key::ArrowUp),
-                i.consume_key(none, egui::Key::ArrowDown),
-                i.consume_key(none, egui::Key::Tab)
-                    || (changes && i.consume_key(none, egui::Key::Enter)),
-                i.consume_key(none, egui::Key::Escape),
+                consume_bare(i, egui::Key::ArrowUp),
+                consume_bare(i, egui::Key::ArrowDown),
+                consume_bare(i, egui::Key::Tab) || (changes && consume_bare(i, egui::Key::Enter)),
+                consume_bare(i, egui::Key::Escape),
             )
         });
         if up || down {
@@ -250,6 +248,26 @@ impl MastikApp {
         }
         typed
     }
+}
+
+/// Takes one press of `key` held with no modifier out of this frame's events.
+/// Not `consume_key`, which matches logically and ignores an extra Shift or Alt:
+/// the completion list would take Shift+Tab or Alt+↑ from the editing keys.
+fn consume_bare(i: &mut egui::InputState, key: egui::Key) -> bool {
+    let mut hit = false;
+    i.events.retain(|e| match e {
+        egui::Event::Key {
+            key: k,
+            pressed: true,
+            modifiers,
+            ..
+        } if !hit && *k == key && modifiers.is_none() => {
+            hit = true;
+            false
+        }
+        _ => true,
+    });
+    hit
 }
 
 /// The char index where line `line` (0-based) of `s` starts.

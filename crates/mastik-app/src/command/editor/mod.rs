@@ -2880,6 +2880,26 @@ mod tests {
         assert!(!app.scripts.code.suggest.on(), "and the list shut");
     }
 
+    /// With the list up, `Shift+Tab` is the editing key, not the list's `Tab`: it
+    /// outdents the line and takes no row.
+    /// flip: `script_suggest` taking its keys with `consume_key` → fails at "no
+    /// row taken".
+    #[test]
+    fn shift_tab_with_the_list_up_outdents_rather_than_completes() {
+        use crate::command::tests::{key, pass};
+        let (ctx, mut app) = typing_at_end("local gap_x = 1\n");
+        type_code(&ctx, &mut app, "  gap");
+        assert!(app.scripts.code.suggest.on(), "fixture: the list is up");
+        let shift = egui::Modifiers::SHIFT;
+        pass(&ctx, &mut app, vec![key(egui::Key::Tab, shift)], shift);
+        pass(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
+        assert!(
+            !app.scripts.buffer.ends_with("gap_x"),
+            "no row taken: {:?}",
+            app.scripts.buffer
+        );
+    }
+
     /// `Enter` on a word that already reads as the lit row breaks the line, and
     /// `Escape` shuts the list for the word, leaving the text.
     /// flip: `script_suggest` taking `Enter` when the row would change nothing →
