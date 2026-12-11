@@ -694,7 +694,17 @@ impl NodeDto {
         let list = self
             .list
             .filter(|l| matches!(self.kind, NodeKind::Artboard { .. }) && l.validate(id).is_ok());
-        crate::prototype::check(&self.reactions)
+        // A key the player never sends is dropped with its reaction, not refused:
+        // it could never fire, and the file was written before the door said so.
+        let reactions: Vec<_> = self
+            .reactions
+            .into_iter()
+            .filter(|r| match &r.trigger {
+                crate::prototype::Trigger::Key { key, .. } => crate::prototype::is_player_key(key),
+                _ => true,
+            })
+            .collect();
+        crate::prototype::check(&reactions)
             .map_err(|e| IoError::Integrity(format!("node {id:?}: {e}")))?;
         // Dropped, like `clip`, on a kind it does not apply to.
         let element = self
@@ -800,7 +810,7 @@ impl NodeDto {
                 true => self.href,
                 false => String::new(),
             },
-            reactions: self.reactions,
+            reactions,
             // What the door would refuse is dropped, not the file: a follow or
             // scroll effect whose numbers are not finite.
             play: match self.play.is_usable() {

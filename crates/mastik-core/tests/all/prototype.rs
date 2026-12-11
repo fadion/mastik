@@ -93,6 +93,29 @@ fn a_layers_reactions_round_trip_through_the_file() {
     );
 }
 
+/// A file whose *Key* trigger names a key the player never sends opens, that
+/// reaction dropped and the others kept.
+/// flip: `into_node` keeping every reaction → fails at "loads".
+#[test]
+fn a_file_with_a_dead_key_opens_without_that_reaction() {
+    let (mut doc, mut ids, a, b) = two_frames();
+    let click = on(&mut ids, Trigger::Click, vec![navigate(b)]);
+    let key = on(
+        &mut ids,
+        Trigger::Key {
+            key: "Escape".into(),
+            shift: false,
+        },
+        vec![Action::Back],
+    );
+    doc.apply(&set(a, vec![click.clone(), key])).expect("taken");
+    let text = String::from_utf8(io::save(&doc).unwrap()).unwrap();
+    let edited = text.replace("\"Escape\"", "\"Esc\"");
+    assert_ne!(edited, text, "the fixture: the key is in the file");
+    let loaded = io::load(edited.as_bytes()).expect("loads");
+    assert_eq!(loaded.get(a).unwrap().reactions(), vec![click]);
+}
+
 /// Undoing a `SetReactions` puts back the list it replaced.
 ///
 /// flip: `op_set_reactions` answering the new list as its inverse → fails at
@@ -265,6 +288,27 @@ fn the_door_refuses_each_unusable_reaction_and_play() {
         refused(&mut doc, vec![r]),
         Some(ReactionError::BadScrollPoint)
     );
+    // A key named as the web names it is one the player never sends.
+    let key = |k: &str| Trigger::Key {
+        key: k.into(),
+        shift: false,
+    };
+    let r = on(&mut ids, key("ArrowLeft"), vec![Action::Back]);
+    assert_eq!(
+        refused(&mut doc, vec![r]),
+        Some(ReactionError::UnknownKey("ArrowLeft".into()))
+    );
+    let r = on(&mut ids, key("left"), vec![Action::Back]);
+    assert_eq!(
+        refused(&mut doc, vec![r]),
+        None,
+        "the player's name, any case"
+    );
+    doc.apply(&Transaction(vec![Operation::SetReactions {
+        id: a,
+        reactions: Vec::new(),
+    }]))
+    .unwrap();
     let mut r = on(&mut ids, Trigger::Click, vec![Action::Back]);
     let again = Keyed::new(r.value.actions[0].id, Action::Back);
     r.value

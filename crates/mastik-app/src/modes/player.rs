@@ -2273,6 +2273,25 @@ mod tests {
     use mastik_core::prototype::{Flow, Reaction, Transition, Trigger};
     use mastik_core::{IdSource, Keyed, NodeKind, Operation, Transaction};
 
+    /// Core's list of the keys a *Key* trigger may name is exactly the names
+    /// the player sends, egui's, so the door refuses only keys that never fire.
+    /// flip: a name dropped from `PLAYER_KEYS` → fails at "a key egui sends".
+    #[test]
+    fn the_key_triggers_list_is_the_keys_the_player_sends() {
+        for key in egui::Key::ALL {
+            assert!(
+                mastik_core::prototype::is_player_key(key.name()),
+                "a key egui sends: {}",
+                key.name()
+            );
+        }
+        assert_eq!(
+            mastik_core::prototype::PLAYER_KEYS.len(),
+            egui::Key::ALL.len(),
+            "and no name egui does not send"
+        );
+    }
+
     /// One frame of the whole app, with `events` delivered to it.
     fn whole_frame(ctx: &egui::Context, app: &mut MastikApp, events: Vec<egui::Event>) {
         let _ = frame_out(ctx, app, events);

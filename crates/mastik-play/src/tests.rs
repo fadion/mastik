@@ -1015,7 +1015,7 @@ fn a_key_fires_its_reaction() {
     fx.on(
         a,
         Trigger::Key {
-            key: "ArrowRight".into(),
+            key: "Right".into(),
             shift: false,
         },
         vec![Action::SetVariable {
@@ -1025,12 +1025,12 @@ fn a_key_fires_its_reaction() {
     );
     let mut p = fx.play(a);
     assert!(p.input(Input::Key {
-        key: "ArrowRight".into(),
+        key: "Right".into(),
         shift: false
     }));
     assert!(
         !p.input(Input::Key {
-            key: "ArrowRight".into(),
+            key: "Right".into(),
             shift: true
         }),
         "the Shift-ed key is not taken"

@@ -1292,11 +1292,172 @@ pub enum ReactionError {
     DuplicateAction(ItemId),
     #[error("a scroll trigger's point is a finite number")]
     BadScrollPoint,
+    #[error(
+        "the player sends no key named {0:?}: name it as the player does, such as \
+         Left, Escape, Enter, Space, A or 1"
+    )]
+    UnknownKey(String),
+}
+
+/// Every key name the player can send, egui's `Key::name`, which a *Key*
+/// trigger's name must be one of (case aside, as the player compares).
+pub const PLAYER_KEYS: &[&str] = &[
+    "Down",
+    "Left",
+    "Right",
+    "Up",
+    "Escape",
+    "Tab",
+    "Backspace",
+    "Enter",
+    "Insert",
+    "Delete",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+    "Copy",
+    "Cut",
+    "Paste",
+    "Space",
+    "Colon",
+    "Comma",
+    "Minus",
+    "Period",
+    "Plus",
+    "Equals",
+    "Semicolon",
+    "Backslash",
+    "Slash",
+    "Pipe",
+    "Questionmark",
+    "Exclamationmark",
+    "OpenBracket",
+    "CloseBracket",
+    "OpenCurlyBracket",
+    "CloseCurlyBracket",
+    "Backtick",
+    "Quote",
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H",
+    "I",
+    "J",
+    "K",
+    "L",
+    "M",
+    "N",
+    "O",
+    "P",
+    "Q",
+    "R",
+    "S",
+    "T",
+    "U",
+    "V",
+    "W",
+    "X",
+    "Y",
+    "Z",
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5",
+    "F6",
+    "F7",
+    "F8",
+    "F9",
+    "F10",
+    "F11",
+    "F12",
+    "F13",
+    "F14",
+    "F15",
+    "F16",
+    "F17",
+    "F18",
+    "F19",
+    "F20",
+    "F21",
+    "F22",
+    "F23",
+    "F24",
+    "F25",
+    "F26",
+    "F27",
+    "F28",
+    "F29",
+    "F30",
+    "F31",
+    "F32",
+    "F33",
+    "F34",
+    "F35",
+    "BrowserBack",
+    "BrowserForward",
+    "BrowserRefresh",
+    "BrowserSearch",
+    "BrowserHome",
+    "BrowserFavorites",
+    "BrowserStop",
+    "MediaPlayPause",
+    "MediaTrackNext",
+    "MediaTrackPrevious",
+    "MediaStop",
+    "AudioVolumeMute",
+    "AudioVolumeDown",
+    "AudioVolumeUp",
+    "LaunchMail",
+    "LaunchApp1",
+    "LaunchApp2",
+    "ShiftLeft",
+    "ShiftRight",
+    "ControlLeft",
+    "ControlRight",
+    "AltLeft",
+    "AltRight",
+    "SuperLeft",
+    "SuperRight",
+    "IntlBackslash",
+    "CapsLock",
+    "NumLock",
+    "ScrollLock",
+    "PrintScreen",
+    "Pause",
+    "Menu",
+    "Fn",
+    "Eject",
+    "Help",
+    "Power",
+    "Sleep",
+    "Clear",
+];
+
+/// Whether the player can send a key named `name`.
+pub fn is_player_key(name: &str) -> bool {
+    PLAYER_KEYS.iter().any(|k| k.eq_ignore_ascii_case(name))
 }
 
 /// Checks a layer's reactions as the door takes them: a script only under a
-/// person's act, usable timings, and action ids unique across the layer's
-/// reactions, branches included. Targets are never checked — they may dangle.
+/// person's act, usable timings, a key the player sends, and action ids unique
+/// across the layer's reactions, branches included. Targets are never checked —
+/// they may dangle.
 pub fn check(reactions: &[Keyed<Reaction>]) -> Result<(), ReactionError> {
     let mut seen = FxHashSet::default();
     for r in reactions {
@@ -1304,6 +1465,11 @@ pub fn check(reactions: &[Keyed<Reaction>]) -> Result<(), ReactionError> {
             && !at.is_finite()
         {
             return Err(ReactionError::BadScrollPoint);
+        }
+        if let Trigger::Key { key, .. } = &r.trigger
+            && !is_player_key(key)
+        {
+            return Err(ReactionError::UnknownKey(key.clone()));
         }
         check_list(&r.trigger, &r.actions, &mut seen)?;
     }
