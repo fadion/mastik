@@ -2312,9 +2312,11 @@ fn the_playhead_staggers_a_lists_rows() {
 }
 
 /// A nested instance's bar runs where the player plays it: a negative delay
-/// ends its first pass early, and a held clock spans the lane with no ticks.
+/// ends its first pass early, a list row's stagger starts it late, and a held
+/// clock spans the lane with no ticks.
 /// flip: `instance_span` clamping the delay to 0 → fails at "part-way in";
-/// treating Hold as Once → fails at "held".
+/// treating Hold as Once → fails at "held"; ignoring `late` → fails at "a list
+/// row's stagger plays it late".
 #[test]
 fn an_instance_bar_follows_its_delay_and_hold() {
     use mastik_core::motion::{Clock, Direction, Ends, Repeat};
@@ -2325,7 +2327,7 @@ fn an_instance_bar_follows_its_delay_and_hold() {
         speed: 1.0,
         ends: Ends::default(),
     };
-    let span = |c| panel::instance_span(&c, 1000, 3000.0);
+    let span = |c| panel::instance_span(&c, 1000, 3000.0, 0.0);
     assert_eq!(
         span(clock(-270, Repeat::Once)),
         (-270.0, 730.0, vec![]),
@@ -2349,5 +2351,15 @@ fn an_instance_bar_follows_its_delay_and_hold() {
         span(clock(-270, Repeat::Hold)),
         (0.0, 3000.0, vec![]),
         "held"
+    );
+    assert_eq!(
+        panel::instance_span(&clock(0, Repeat::Once), 1000, 3000.0, 400.0),
+        (400.0, 1400.0, vec![]),
+        "a list row's stagger plays it late"
+    );
+    assert_eq!(
+        panel::instance_span(&clock(0, Repeat::Hold), 1000, 3000.0, 400.0),
+        (0.0, 3000.0, vec![]),
+        "a stagger never moves a hold"
     );
 }

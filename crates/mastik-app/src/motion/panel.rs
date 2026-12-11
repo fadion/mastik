@@ -2233,7 +2233,8 @@ impl MastikApp {
             return Some((bar, main));
         }
         let clock = doc.get(id)?.clock().over(&mt);
-        let (from, to, ticks) = instance_span(&clock, mt.length_ms, len);
+        let late = mastik_core::list::stagger_of(doc, id);
+        let (from, to, ticks) = instance_span(&clock, mt.length_ms, len, late);
         let x_of = |ms: f64| x0 + (ms.clamp(0.0, len) / len.max(1.0)) as f32 * lane_w;
         let bar = egui::Rect::from_min_max(
             egui::pos2(x_of(from), band.top() + 4.0),
@@ -2312,11 +2313,13 @@ impl MastikApp {
 /// plays `clock` over its main's `length_ms`: from its delay to its last pass's
 /// end, and the ms where each later pass begins inside the lane. A negative
 /// delay starts it part-way in, so its first pass ends early; a held clock
-/// shows one frame throughout, so the bar spans the lane with no ticks.
+/// shows one frame throughout, so the bar spans the lane with no ticks. `late`
+/// is a list row's stagger (`list::stagger_of`), which plays it later still.
 pub(super) fn instance_span(
     clock: &mastik_core::motion::Clock,
     length_ms: u32,
     len: f64,
+    late: f64,
 ) -> (f64, f64, Vec<f64>) {
     let pass = f64::from(length_ms) / clock.speed;
     let passes = match clock.repeat {
@@ -2325,7 +2328,7 @@ pub(super) fn instance_span(
         Repeat::Times(n) => f64::from(n.max(1)),
         Repeat::Once => 1.0,
     };
-    let from = f64::from(clock.delay_ms);
+    let from = f64::from(clock.delay_ms) + late;
     let to = from + pass * passes;
     let mut ticks = Vec::new();
     if pass > 0.0 {
