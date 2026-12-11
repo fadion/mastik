@@ -28,8 +28,9 @@ const MARGIN: f64 = 48.0;
 /// The words' size and line height, in points.
 const TEXT_PT: f64 = 10.0;
 const LINE_PT: f64 = 14.0;
-/// How many characters a words line holds before it wraps: Inter at
-/// [`TEXT_PT`] averages under 5.5 points a character across the page's width.
+/// How many columns a words line holds before it wraps: Inter at [`TEXT_PT`]
+/// averages under 5.5 points a character across the page's width, and a wide
+/// character takes two ([`columns`]).
 const WRAP: usize = 88;
 /// The connectors' and badges' colour.
 const INK: &str = "#1f6fff";
@@ -910,30 +911,74 @@ fn words_pages(doc: &Document, plan: &FlowPlan, faces: &mut Faces) -> Vec<String
 /// `text` broken at spaces into lines of at most `width` characters; a word
 /// longer than that is a line of its own.
 fn wrap(text: &str, width: usize) -> Vec<String> {
+    let cols = |s: &str| s.chars().map(columns).sum::<usize>();
     let mut out = Vec::new();
     let mut line = String::new();
     for word in text.split(' ') {
-        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
+        if !line.is_empty() && cols(&line) + 1 + cols(word) > width {
             out.push(std::mem::take(&mut line));
         }
         if !line.is_empty() {
             line.push(' ');
         }
-        line.push_str(word);
+        // A word wider than a line (a name with no spaces, as CJK writes) is
+        // broken where it reaches the edge.
+        for c in word.chars() {
+            if cols(&line) + columns(c) > width && !line.is_empty() {
+                out.push(std::mem::take(&mut line));
+            }
+            line.push(c);
+        }
     }
     out.push(line);
     out
+}
+
+/// How many of [`WRAP`]'s columns `c` takes: two for an East Asian wide
+/// character, which the fallback face draws a full em wide, else one.
+fn columns(c: char) -> usize {
+    let wide = matches!(
+        u32::from(c),
+        0x1100..=0x115F
+            | 0x2E80..=0x303E
+            | 0x3041..=0x33FF
+            | 0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF
+            | 0xA000..=0xA4CF
+            | 0xAC00..=0xD7A3
+            | 0xF900..=0xFAFF
+            | 0xFE30..=0xFE4F
+            | 0xFF00..=0xFF60
+            | 0xFFE0..=0xFFE6
+            | 0x20000..=0x3FFFD
+    );
+    1 + usize::from(wide)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A line breaks at the last space that fits, and a long word stands alone.
+    /// A line breaks at the last space that fits, and a word wider than a line
+    /// breaks at its edge.
     #[test]
     fn words_wrap_at_spaces() {
         assert_eq!(wrap("aa bb cc", 5), vec!["aa bb", "cc"]);
-        assert_eq!(wrap("aaaaaaa b", 3), vec!["aaaaaaa", "b"]);
+        assert_eq!(wrap("aaaaaaa b", 3), vec!["aaa", "aaa", "a b"]);
+    }
+
+    /// An East Asian wide character takes two columns, so a line of CJK names
+    /// breaks at half the characters a Latin one holds, and a long name with no
+    /// spaces is broken rather than run off the page.
+    /// flip: `columns` answering 1 for every character → fails at the first
+    /// line's width.
+    #[test]
+    fn wide_characters_take_two_columns() {
+        let lines = wrap("添加到购物车按钮 x", 10);
+        assert_eq!(lines, vec!["添加到购物", "车按钮 x"]);
+        for line in wrap(&"购".repeat(100), WRAP) {
+            assert!(line.chars().map(columns).sum::<usize>() <= WRAP, "{line}");
+        }
     }
 
     /// Every badge centre the map page draws.
