@@ -19,8 +19,9 @@ pub fn reserve_existing_ids(doc: &Document, ids: &mut IdSource) {
         .filter(|id| id.actor == actor)
         .map(|id| id.seq)
         .max();
+    // Saturating: a file can name the last seq, and past it there is none.
     if let Some(seq) = highest {
-        ids.skip_to(seq + 1);
+        ids.skip_to(seq.saturating_add(1));
     }
 }
 
@@ -183,6 +184,10 @@ pub fn remap_subtree(template: &[Node], ids: &mut IdSource) -> Option<(Vec<Node>
             // ids; a part not copied is dropped, and the next settle makes it.
             chart: n.chart.as_ref().map(|c| {
                 let mut c = c.clone();
+                // A new frame's parts are minted by a new actor, which has
+                // spent nothing: a copied count (a forged one included) would
+                // only push its seqs toward the end of the range.
+                c.minted = 0;
                 c.parts = c
                     .parts
                     .iter()

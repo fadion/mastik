@@ -137,13 +137,15 @@ impl IdSource {
         Self { actor, next_seq: 1 }
     }
 
-    /// Mint the next unique id for this session.
+    /// Mint the next unique id for this session. At the last seq the counter
+    /// stays (a file can name it): the id repeats, and the op that would hold
+    /// two of it is refused `DuplicateId`, rather than the count overflowing.
     pub fn mint(&mut self) -> NodeId {
         let id = NodeId {
             actor: self.actor,
             seq: self.next_seq,
         };
-        self.next_seq += 1;
+        self.next_seq = self.next_seq.saturating_add(1);
         id
     }
 
@@ -178,6 +180,32 @@ mod tests {
         assert_eq!(a.seq, 1);
         assert_eq!(b.seq, 2);
         assert_ne!(a, b);
+    }
+
+    /// A file naming the last seq does not overflow the count: reserving past
+    /// it and minting from it saturate.
+    /// flip: `mint` counting with `+= 1` → panics at the second mint;
+    /// `reserve_existing_ids` adding 1 unsaturated → panics at the reserve.
+    #[test]
+    fn the_last_seq_saturates_rather_than_overflows() {
+        let mut ids = IdSource::new(1);
+        let mut doc = crate::Document::new(ids.mint());
+        let last = NodeId {
+            actor: 1,
+            seq: u64::MAX,
+        };
+        doc.apply(&crate::Transaction(vec![crate::Operation::CreateNode {
+            id: last,
+            parent: doc.first_page(),
+            index: 0,
+            kind: crate::NodeKind::Group,
+            transform: None,
+            name: None,
+        }]))
+        .unwrap();
+        crate::document::reserve_existing_ids(&doc, &mut ids);
+        assert_eq!(ids.mint().seq, u64::MAX);
+        assert_eq!(ids.mint().seq, u64::MAX, "it stays");
     }
 
     #[test]
