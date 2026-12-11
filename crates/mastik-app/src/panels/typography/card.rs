@@ -84,20 +84,8 @@ impl MastikApp {
         if !live && self.bound_field_ui(ui, key, w, mark) {
             return;
         }
-        let Some(mastik_core::NodeKind::Text {
-            content,
-            style,
-            spans,
-            para_spans,
-            paragraph,
-            ..
-        }) = self.session.doc.get(id).map(|n| n.kind().clone())
-        else {
+        let Some(shown) = binding::shown_content(&self.session.doc, id) else {
             return;
-        };
-        let shown = match self.session.doc.resolved_kind(id).map(|k| k.into_owned()) {
-            Some(mastik_core::NodeKind::Text { content, .. }) => content,
-            _ => content.clone(),
         };
         let filled = crate::panels::variants::filled_layer(
             &self.session.doc,
@@ -211,34 +199,12 @@ impl MastikApp {
             }
             return;
         }
-        if ui::defocus_commits(&field) && text != shown && !text.starts_with("--") {
-            let (old, new) = (content.as_bytes(), text.as_bytes());
-            let mut head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
-            while !content.is_char_boundary(head) || !text.is_char_boundary(head) {
-                head -= 1;
-            }
-            let room = old.len().min(new.len()) - head;
-            let mut tail = old
-                .iter()
-                .rev()
-                .zip(new.iter().rev())
-                .take(room)
-                .take_while(|(a, b)| a == b)
-                .count();
-            while !content.is_char_boundary(old.len() - tail)
-                || !text.is_char_boundary(new.len() - tail)
-            {
-                tail -= 1;
-            }
-            let removed = old.len() - head - tail;
-            let inserted = new.len() - head - tail;
+        if ui::defocus_commits(&field)
+            && !text.starts_with("--")
+            && let Some(write) = binding::content_write(&self.session.doc, id, text)
+        {
             self.session.name_step("Edit text", icon::TEXT_T);
-            self.commit_edit(Transaction(vec![Operation::SetText {
-                id,
-                content: text,
-                spans: spans.replaced(head, removed, inserted, &style),
-                para_spans: para_spans.edited(head, removed, inserted, &paragraph),
-            }]));
+            self.commit_edit(Transaction(vec![write]));
         }
         if field.lost_focus() {
             ui.data_mut(|d| d.remove::<String>(edit_id));
