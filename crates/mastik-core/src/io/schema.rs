@@ -708,15 +708,16 @@ impl NodeDto {
             .iter_mut()
             .for_each(|s| s.value.clamp_lengths());
         // A mesh is repaired, not refused: the renderer indexes its points by
-        // its counts, so a short one would panic on every open.
-        paint
-            .fills
-            .iter_mut()
-            .for_each(|f| f.value.brush.repair_mesh());
-        paint
-            .strokes
-            .iter_mut()
-            .for_each(|s| s.value.brush.repair_mesh());
+        // its counts, so a short one would panic on every open. A gradient the
+        // door refuses (no stop, a radius below 0) is repaired as it was drawn.
+        paint.fills.iter_mut().for_each(|f| {
+            f.value.brush.repair_mesh();
+            f.value.brush.repair_gradient();
+        });
+        paint.strokes.iter_mut().for_each(|s| {
+            s.value.brush.repair_mesh();
+            s.value.brush.repair_gradient();
+        });
         let mut insets = self.insets;
         insets.clamp_lengths();
         let mut display = self.display;

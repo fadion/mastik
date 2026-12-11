@@ -301,10 +301,10 @@ mod tests {
     use peniko::Gradient;
 
     fn gradient() -> Brush {
-        Brush::Gradient(GradientBrush::from(Gradient::new_linear(
-            Point::ZERO,
-            Point::new(100.0, 50.0),
-        )))
+        Brush::Gradient(GradientBrush::from(
+            Gradient::new_linear(Point::ZERO, Point::new(100.0, 50.0))
+                .with_stops([peniko::Color::BLACK, peniko::Color::WHITE]),
+        ))
     }
 
     /// A document holding one 100×50 rect filled with `brush`.

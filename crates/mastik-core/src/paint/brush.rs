@@ -92,6 +92,39 @@ impl Brush {
             Brush::Mesh(m) => m.is_valid(),
         }
     }
+
+    /// Whether every backend and the SVG draw the brush alike: not a gradient
+    /// with no stop, which a CPU raster paints black and the rest leave out, nor
+    /// a radial one with a radius below 0.
+    pub fn is_drawable(&self) -> bool {
+        let Brush::Gradient(g) = self else {
+            return true;
+        };
+        let radii = match g.gradient.kind {
+            peniko::GradientKind::Radial(p) => p.start_radius >= 0.0 && p.end_radius >= 0.0,
+            _ => true,
+        };
+        !g.gradient.stops.is_empty() && radii
+    }
+
+    /// The brush made drawable, for the loader: a gradient with no stop is a
+    /// clear colour, as it was drawn, and a radius below 0 is held at 0.
+    pub fn repaired_gradient(&self) -> Brush {
+        match self {
+            Brush::Gradient(g) if g.gradient.stops.is_empty() => {
+                Brush::Solid(peniko::Color::TRANSPARENT)
+            }
+            Brush::Gradient(g) => {
+                let mut g = g.clone();
+                if let peniko::GradientKind::Radial(p) = &mut g.gradient.kind {
+                    p.start_radius = p.start_radius.max(0.0);
+                    p.end_radius = p.end_radius.max(0.0);
+                }
+                Brush::Gradient(g)
+            }
+            other => other.clone(),
+        }
+    }
 }
 
 /// The coordinates a gradient's own kind carries. Exhaustive with no wildcard, so

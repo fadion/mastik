@@ -104,6 +104,12 @@ pub fn brush_to_backend(
 ) -> Option<(Brush, kurbo::Affine)> {
     match brush {
         mastik_core::Brush::Solid(c) => Some((Brush::Solid(*c), kurbo::Affine::IDENTITY)),
+        // A ramp with no stops paints nothing on every backend, as the canvas
+        // and the SVG draw it, where the CPU one's own fallback is black.
+        mastik_core::Brush::Gradient(g) if g.gradient.stops.is_empty() => Some((
+            Brush::Solid(peniko::Color::TRANSPARENT),
+            kurbo::Affine::IDENTITY,
+        )),
         // A gradient carries its own transform: identity for authored ones, a
         // squash for an imported ellipse (§15 D412). Stop offsets are made
         // monotonic here (§15 D455) because neither backend normalises and a
@@ -112,6 +118,12 @@ pub fn brush_to_backend(
         // and inset ends are held, since it reads no first offset.
         mastik_core::Brush::Gradient(g) => {
             let mut ramp = g.gradient.clone();
+            // A radius below 0 is no circle; held at 0 rather than left to a
+            // backend's fallback.
+            if let peniko::GradientKind::Radial(p) = &mut ramp.kind {
+                p.start_radius = p.start_radius.max(0.0);
+                p.end_radius = p.end_radius.max(0.0);
+            }
             mastik_core::image::mix_in_srgb(&mut ramp);
             hold_the_ends(&mut ramp.stops);
             // The ramp's opacity is multiplied into the stops here (§15 D767), since
@@ -291,6 +303,27 @@ mod tests {
         };
         assert_eq!(out.interpolation_cs, ColorSpaceTag::Srgb);
         assert!(out.stops.len() > 2, "the ramp was restated, not relabelled");
+    }
+
+    /// A ramp with no stops reaches the backends as a clear colour, which paints
+    /// nothing as the canvas and the SVG draw it, not the CPU raster's black.
+    ///
+    /// flip: `brush_to_backend` without its empty-ramp arm → fails at "clear".
+    #[test]
+    fn a_ramp_with_no_stops_paints_nothing() {
+        let mut g = peniko::Gradient::new_linear((0.0, 0.0), (1.0, 0.0));
+        g.stops = Default::default();
+        let brush = mastik_core::Brush::Gradient(g.into());
+        let out = brush_to_backend(
+            &brush,
+            &crate::images::ImageStore::default(),
+            Resolution::Source,
+            kurbo::Affine::IDENTITY,
+        );
+        assert!(
+            matches!(out, Some((Brush::Solid(c), _)) if c == peniko::Color::TRANSPARENT),
+            "clear: {out:?}"
+        );
     }
 
     /// A ramp whose first stop is inset reaches the backends red at 0 and at the
