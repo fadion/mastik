@@ -771,9 +771,18 @@ impl MastikApp {
                         .is_some_and(|o| o.kit == w.kit.id)
                 })
             })
-            // One per top: a removed variant's row is its set's.
-            .filter(|c| !matches!(c.change, super::summary::Change::Detached(_)))
-            .filter_map(|c| Some((c.top, c.name.clone(), doc.get(c.top)?.origin()?.version)))
+            // One per top. A removed variant's row names the variant, and may be
+            // its set's only row: it stands for the set, by the set's name.
+            .filter_map(|c| {
+                let top = doc.get(c.top)?;
+                let name = match c.change {
+                    super::summary::Change::Detached(_) => {
+                        crate::private::layer(doc, c.top).into_owned()
+                    }
+                    _ => c.name.clone(),
+                };
+                Some((c.top, name, top.origin()?.version))
+            })
             .fold(Vec::new(), |mut v: Vec<(NodeId, String, u32)>, x| {
                 if !v.iter().any(|y| y.0 == x.0) {
                     v.push(x);
