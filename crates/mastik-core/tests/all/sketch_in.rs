@@ -762,6 +762,43 @@ fn a_symbol_inside_a_masking_group_is_left_empty_and_the_file_reads() {
     assert!(r.doc.get(one(&r.doc, "Free")).unwrap().link().is_some());
 }
 
+/// A document in Display P3 (`colorSpace` 2) has its colour numbers converted
+/// to the sRGB colour they show, with a row; an sRGB document's are kept.
+/// flip: skip `p3_to_srgb` in `read` → fails at "more saturated".
+#[test]
+fn a_display_p3_documents_colours_are_converted_to_srgb() {
+    let page = || {
+        json!([rectangle(
+            "R",
+            0.0,
+            0.0,
+            json!({ "fills": [fill(color(0.8, 0.3, 0.3))] })
+        )])
+    };
+    let r = import(sketch(
+        &[("P", "Page", page())],
+        json!({ "colorSpace": 2 }),
+        &[],
+    ));
+    let c = solid(&r.doc, one(&r.doc, "Rect")).components;
+    assert!(c[0] > 0.82 && c[1] < 0.28, "more saturated in sRGB: {c:?}");
+    assert!(
+        r.report
+            .iter()
+            .any(|u| u.what == "Display P3 colours" && u.count == "1"),
+        "{:?}",
+        r.report.iter().map(|u| u.what).collect::<Vec<_>>()
+    );
+    let r = import(sketch(
+        &[("P", "Page", page())],
+        json!({ "colorSpace": 1 }),
+        &[],
+    ));
+    let c = solid(&r.doc, one(&r.doc, "Rect")).components;
+    assert!((c[0] - 0.8).abs() < 1e-6, "the control: kept: {c:?}");
+    assert!(r.report.is_empty());
+}
+
 /// An override reaching through a nested instance (`ID2/TC_stringValue`) lands
 /// on the copy under that instance's copy in the outer instance, not on its
 /// sibling's, the nested master's own text or another copy. flip: take only the

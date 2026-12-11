@@ -63,7 +63,7 @@ pub fn read(
     ids: &mut IdSource,
     images: &mut dyn ImageSink,
 ) -> Result<Read, SketchError> {
-    let document = json(archive, "document.json")?.ok_or(SketchError::NoDocument)?;
+    let mut document = json(archive, "document.json")?.ok_or(SketchError::NoDocument)?;
     let refs: Vec<String> = arr(&document, "pages")
         .iter()
         .filter_map(|p| p.get("_ref").and_then(Value::as_str))
@@ -80,6 +80,13 @@ pub fn read(
     if pages.is_empty() {
         return Err(SketchError::NoPages);
     }
+    // A document in Display P3 stores its colours' P3 numbers; the model stores
+    // sRGB, so each is converted before anything reads it.
+    let converted = if document.get("colorSpace").and_then(Value::as_i64) == Some(2) {
+        p3_to_srgb(&mut document) + pages.iter_mut().map(p3_to_srgb).sum::<usize>()
+    } else {
+        0
+    };
     let first = ids.mint();
     let mut b = Builder {
         session: Session::new(first, ids, archive, images),
@@ -95,6 +102,17 @@ pub fn read(
         flows: Vec::new(),
         overlays: FxHashSet::default(),
     };
+    if converted > 0 {
+        b.session.count(
+            Row {
+                what: "Display P3 colours",
+                unit: "",
+                how: "Converted to sRGB",
+                part: Part::Layers,
+            },
+            converted,
+        );
+    }
     if lost > 0 {
         b.session.count(
             Row {
@@ -1915,6 +1933,26 @@ fn gradient(g: &Value, size: Size, alpha: f32) -> crate::Brush {
         opacity: alpha,
     })
     .repaired_gradient()
+}
+
+/// Every Sketch colour under `v` rewritten from Display P3 numbers to the sRGB
+/// colour they show, clipped to its gamut; how many there were.
+fn p3_to_srgb(v: &mut Value) -> usize {
+    use peniko::color::{AlphaColor, DisplayP3, Srgb};
+    match v {
+        Value::Array(a) => a.iter_mut().map(p3_to_srgb).sum(),
+        Value::Object(o) if o.get("_class").and_then(Value::as_str) == Some("color") => {
+            let ch = |k: &str| o.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+            let p3 = AlphaColor::<DisplayP3>::new([ch("red"), ch("green"), ch("blue"), 1.0]);
+            let srgb = p3.convert::<Srgb>().components;
+            for (k, x) in ["red", "green", "blue"].into_iter().zip(srgb) {
+                o.insert(k.to_owned(), f64::from(x.clamp(0.0, 1.0)).into());
+            }
+            1
+        }
+        Value::Object(o) => o.values_mut().map(p3_to_srgb).sum(),
+        _ => 0,
+    }
 }
 
 fn color(c: &Value) -> Color {
