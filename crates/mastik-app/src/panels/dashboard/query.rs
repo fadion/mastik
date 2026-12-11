@@ -366,8 +366,10 @@ impl MastikApp {
             .take(SEARCH_MAX)
             .cloned()
             .collect();
-        // Past the cap, a row opens every match on the results page.
-        let show_all = (matched > SEARCH_MAX || projects.len() > SEARCH_MAX).then_some(matched);
+        // Past the cap, a row opens every matching file on the results page.
+        // Projects past it are not counted: the page lists files, and offers
+        // only the best project, so more typing is what finds the rest.
+        let show_all = (matched > SEARCH_MAX).then_some(matched);
         projects.truncate(SEARCH_MAX);
         // Names lead; a rule parts them from content matches when both are there.
         let by_name = files.iter().filter(|m| m.reason.is_none()).count();

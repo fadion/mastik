@@ -85,7 +85,9 @@ pub(crate) fn kits_in(lib: &Library, own: Option<&str>) -> Vec<KitEntry> {
             icons: e.meta.kit.as_ref().is_some_and(|k| k.icons),
         })
         .collect();
-    out.sort_by_key(|k| k.name.to_lowercase());
+    // The id breaks a tie: two kits may share a name, and the map's order is new
+    // on every call.
+    out.sort_by(|a, b| (a.name.to_lowercase(), &a.id).cmp(&(b.name.to_lowercase(), &b.id)));
     out
 }
 

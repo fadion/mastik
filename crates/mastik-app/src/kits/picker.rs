@@ -2063,6 +2063,33 @@ pub(crate) mod tests {
             .map(|s| s.used)
     }
 
+    /// Two kits of one name keep one order, by id, call after call.
+    /// flip: `kits_in` sorting by name alone → fails at "by id" (or within the
+    /// repeats, as the map's order falls).
+    #[test]
+    fn kits_of_one_name_keep_one_order() {
+        let root = temp_root("same-name");
+        file_kit(&root);
+        let mut lib = Library::open(root.clone());
+        assert_eq!(lib.entries.len(), 1, "fixture: one kit");
+        for n in 0..6 {
+            let mut twin = lib.entries[0].clone();
+            twin.meta.id = Some(crate::library::ids::mint());
+            twin.path = root.join(format!("atlas-{n}.mastik"));
+            lib.entries.push(twin);
+        }
+        let first: Vec<String> = kits_in(&lib, None).into_iter().map(|k| k.id).collect();
+        assert_eq!(first.len(), 7, "fixture: seven kits of one name");
+        let mut sorted = first.clone();
+        sorted.sort();
+        assert_eq!(first, sorted, "by id");
+        for _ in 0..20 {
+            let again: Vec<String> = kits_in(&lib, None).into_iter().map(|k| k.id).collect();
+            assert_eq!(again, first);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// **A kit's conflict copy loses, and a document is never its own kit**
     /// (§15 D1011 (10)): a sync client's `Atlas (conflicted copy …)` carries the
     /// same id, and the listing keeps the original whichever the scan met first.

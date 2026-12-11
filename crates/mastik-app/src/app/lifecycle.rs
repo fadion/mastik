@@ -745,8 +745,8 @@ impl MastikApp {
     pub(crate) fn reset_transient_state(&mut self) {
         // A document opens with the contrast check and the simulation off.
         self.doc_now = DocTransient::default();
-        // Skips name the old document's colours.
-        self.colour_review.forget_skips();
+        // Skips and picked targets name the old document's colours.
+        self.colour_review.forget_document();
         self.close_transient_cards();
         // The fields below live in their panes' own state and are cleared by hand; one
         // this list misses dangles rather than collides (`NodeId` carries a random
