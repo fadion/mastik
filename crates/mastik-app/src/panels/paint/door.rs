@@ -11,6 +11,15 @@ use eframe::egui;
 use mastik_core::{Brush, NodeId, NodeKind, Operation, PaintTarget, Transaction};
 
 impl MastikApp {
+    /// The layer a selection's shared paint row is read at: its first paint
+    /// target, through any group, so a binding resolves in the mode in force where
+    /// the paints sit. A selected group holds no paint of its own.
+    pub(crate) fn selection_paint_anchor(&self) -> Option<NodeId> {
+        mastik_core::build::paint_targets(&self.session.doc, self.session.selection.ids())
+            .first()
+            .copied()
+    }
+
     // --- paint slot plumbing ----------------------------------------------
     /// The brush currently in a slot, read through the preview so the picker
     /// tracks a live drag (§9.3). `None` when the slot no longer exists.
@@ -48,22 +57,25 @@ impl MastikApp {
                 return Some(Brush::Solid(colour));
             }
             PaintSlot::Selection(target, i) => {
-                // As drawn, at the first selected layer — the list is shared, and
-                // a binding resolves in the mode in force where it sits.
-                let at = *self.session.selection.ids().first()?;
-                let drawn = |b: &mastik_core::BrushSource| {
-                    self.session.doc.resolve_brush(at, b).into_owned()
+                // As drawn, at the first paint target — the list is shared, and a
+                // binding resolves in the mode in force where it sits. The row's
+                // existence is the committed shared list's; its brush the anchor's
+                // through the preview, so the picker tracks a live drag.
+                let at = self.selection_paint_anchor()?;
+                let shared = match target {
+                    PaintTarget::Fill => self.fills_in_scope(PaintScope::Selection).len(),
+                    PaintTarget::Stroke => self.strokes_in_scope(PaintScope::Selection).len(),
                 };
-                return match target {
-                    PaintTarget::Fill => self
-                        .fills_in_scope(PaintScope::Selection)
-                        .get(i)
-                        .map(|f| drawn(&f.brush)),
-                    PaintTarget::Stroke => self
-                        .strokes_in_scope(PaintScope::Selection)
-                        .get(i)
-                        .map(|s| drawn(&s.brush)),
+                if i >= shared {
+                    return None;
+                }
+                let node = self.session.display_node(at)?;
+                let paint = node.paint();
+                let b = match target {
+                    PaintTarget::Fill => &paint.fills.get(i)?.brush,
+                    PaintTarget::Stroke => &paint.strokes.get(i)?.brush,
                 };
+                return Some(self.session.doc.resolve_brush(at, b).into_owned());
             }
             // Gone once the panel stops being mixed; `retarget_mixed_paint` has
             // usually moved the picker to the real row first.
@@ -330,13 +342,14 @@ impl MastikApp {
                 // differ from the anchor's in another mode.
                 let ids = self.session.selection.ids();
                 let doc = &self.session.doc;
-                let committed = ids.first().and_then(|at| {
-                    let paint = doc.get(*at)?.paint();
+                // The paint target the picker read (`slot_brush`), not a group.
+                let committed = self.selection_paint_anchor().and_then(|at| {
+                    let paint = doc.get(at)?.paint();
                     let b = match target {
                         PaintTarget::Fill => &paint.fills.get(i)?.brush,
                         PaintTarget::Stroke => &paint.strokes.get(i)?.brush,
                     };
-                    Some(doc.resolve_brush(*at, b).into_owned())
+                    Some(doc.resolve_brush(at, b).into_owned())
                 });
                 let rgb = |c: &mastik_core::peniko::Color| {
                     let [r, g, b, _] = c.to_rgba8().to_u8_array();
