@@ -321,6 +321,17 @@ pub(crate) fn mark_names(
             | R::LegendLabel
             | R::LegendItem,
         ) => (None, series_name(key.series)),
+        // These legends key their entries by category place or step kind, not by
+        // column, as core's highlight reads them.
+        (ChartKind::Pie, R::LegendSwatch | R::LegendLabel | R::LegendItem) => {
+            (read.get(key.series as usize).cloned(), None)
+        }
+        (ChartKind::Waterfall, R::LegendSwatch | R::LegendLabel | R::LegendItem) => (None, None),
+        (_, R::LegendSwatch | R::LegendLabel | R::LegendItem)
+            if chart::by_category(chart) && chart::named_marks(chart).is_some() =>
+        {
+            (drawn(key.series), None)
+        }
         (_, R::LegendSwatch | R::LegendLabel | R::LegendItem) if many => {
             (None, series_name(key.series))
         }
@@ -3396,6 +3407,55 @@ mod tests {
         let at = world_of(&app, id, chart::PartRole::Line);
         let (_, series) = mark_names(&app, id, at);
         assert!(series.is_some(), "a radar's line names its series");
+    }
+
+    /// A pie's legend entry names its category, and a waterfall's names nothing:
+    /// neither keys a column.
+    /// flip: `mark_names` without its pie legend arm → fails at "a pie's legend".
+    #[test]
+    fn a_legend_keyed_by_category_names_no_column() {
+        let ctx = crate::theme::test_context();
+        let legend_at = |app: &MastikApp, id: NodeId, series: u32| {
+            let chart = chart_at(app, id);
+            let n = chart
+                .parts
+                .iter()
+                .find(|(k, _)| k.role == chart::PartRole::LegendItem && k.series == series)
+                .map(|(_, n)| *n)
+                .expect("the legend entry is drawn");
+            app.session
+                .resolved
+                .world_bounds(n)
+                .expect("drawn")
+                .center()
+        };
+        let (mut app, id) = charted(&ctx, ChartKind::Pie);
+        pass(&ctx, &mut app);
+        let c = chart_at(&app, id);
+        assert!(
+            c.mapping.series.len() > 1,
+            "the fixture maps several series"
+        );
+        let col = c.table.index_of(c.mapping.category.unwrap()).unwrap();
+        let second = c.table.rows[1][col].trim().to_string();
+        let at = legend_at(&app, id, 1);
+        assert_eq!(
+            mark_names(&app, id, at),
+            (Some(second), None),
+            "a pie's legend"
+        );
+
+        let (mut app, id) = charted(&ctx, ChartKind::Waterfall);
+        let mut chart = chart_at(&app, id);
+        chart.options.legend.position = chart::LegendPosition::Top;
+        app.chart_commit(id, "Legend", chart);
+        pass(&ctx, &mut app);
+        let at = legend_at(&app, id, 1);
+        assert_eq!(
+            mark_names(&app, id, at),
+            (None, None),
+            "a waterfall's legend"
+        );
     }
 
     /// Marks offers the chart's spacing, order, stroke and ground, and Labels
