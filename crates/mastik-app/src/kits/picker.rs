@@ -2320,6 +2320,90 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A locked frame, a main and a flex group used as a boolean's operand each
+    /// refuse an instance's drop; a main still takes a plain layer's.
+    /// flip: `drop_container_at` without `is_effectively_locked` → fails at
+    /// "locked"; without the `instance &&` arm → fails at "a main"; without the
+    /// `Boolean` arm → fails at "an operand".
+    #[test]
+    fn a_drop_is_refused_by_a_locked_frame_a_main_and_an_operand() {
+        use mastik_core::kurbo::{Point, Size};
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = mastik_core::IdSource::new(0xD20);
+        app.session
+            .adopt_document(mastik_core::Document::new(ids.mint()), None);
+        let page = app.session.doc.first_page();
+        let frame = |id, parent, index, at: (f64, f64)| Operation::CreateNode {
+            id,
+            parent,
+            index,
+            kind: mastik_core::NodeKind::Artboard {
+                size: Size::new(100.0, 100.0),
+                corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate(at)),
+            name: None,
+        };
+        let [locked, main, boolean, group, rect] = std::array::from_fn(|_| app.session.ids.mint());
+        assert!(app.session.commit(Transaction(vec![
+            frame(locked, page, 0, (0.0, 0.0)),
+            Operation::SetLocked {
+                id: locked,
+                locked: true,
+            },
+            frame(main, page, 1, (200.0, 0.0)),
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::CreateNode {
+                id: boolean,
+                parent: page,
+                index: 2,
+                kind: mastik_core::NodeKind::Boolean {
+                    op: mastik_core::BoolOp::Union,
+                },
+                transform: Some(Affine::translate((400.0, 0.0))),
+                name: None,
+            },
+            Operation::CreateNode {
+                id: group,
+                parent: boolean,
+                index: 0,
+                kind: mastik_core::NodeKind::Group,
+                transform: None,
+                name: None,
+            },
+            Operation::CreateNode {
+                id: rect,
+                parent: group,
+                index: 0,
+                kind: mastik_core::NodeKind::Rect {
+                    size: Size::new(100.0, 100.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetDisplay {
+                id: group,
+                display: Some(mastik_core::container::Display::Flex(Default::default())),
+            },
+        ])));
+        let at = |x| Point::new(x, 50.0);
+        assert_eq!(app.drop_container_at(at(50.0), true), None, "locked");
+        assert_eq!(app.drop_container_at(at(250.0), true), None, "a main");
+        assert_eq!(
+            app.drop_container_at(at(250.0), false),
+            Some(main),
+            "the control: a main takes a plain layer"
+        );
+        assert_eq!(app.drop_container_at(at(450.0), true), None, "an operand");
+    }
+
     /// **The picker places a kit's component at the viewport's centre, in one
     /// undoable step** (§5.3e; §15 D1014): a set places its default variant —
     /// *Small*, first in reading order — vendored into the vault, the instance
