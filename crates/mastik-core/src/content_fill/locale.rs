@@ -148,3 +148,19 @@ pub fn locale_for(tag: &str) -> Option<&'static Locale> {
         .find(|l| l.tag.eq_ignore_ascii_case(tag))
         .or_else(|| locales().iter().find(|l| primary(&l.tag) == primary(tag)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `\uXXXX` writes the character a trimmed line cannot keep at either end,
+    /// in a format and in a list entry; a bad escape stays as written.
+    /// flip: `unescape` stepping past four hex digits as five → fails at the
+    /// percent format.
+    #[test]
+    fn an_escape_keeps_a_no_break_space_at_either_end() {
+        let (l, _) = parse("@tag xx\n@percent {n}\\u00A0%\n[a]\n\\u202Fx\n\\uZZ\n");
+        assert_eq!(l.format("percent"), "{n}\u{00A0}%");
+        assert_eq!(l.list("a"), ["\u{202F}x", "\\uZZ"]);
+    }
+}
