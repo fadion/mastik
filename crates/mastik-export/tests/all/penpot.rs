@@ -641,6 +641,69 @@ fn a_one_entry_dash_goes_out_dashed() {
     );
 }
 
+/// A horizontal line's gradient stroke goes out, though its box has no height.
+/// flip: `PaintSpace::to_fraction` refusing a box flat on one axis → fails at
+/// "the gradient".
+#[test]
+fn a_flat_lines_gradient_stroke_goes_out() {
+    let mut f = fixture();
+    let glow = named(&f.doc, "Glow");
+    let parent = f.doc.get(glow).unwrap().parent().unwrap();
+    let mut ids = IdSource::new(0x9F);
+    let rule = ids.mint();
+    let gradient = mastik_core::GradientBrush {
+        gradient: mastik_core::peniko::Gradient::new_linear((0.0, 0.0), (100.0, 0.0)).with_stops(
+            [
+                mastik_core::peniko::color::palette::css::RED,
+                mastik_core::peniko::color::palette::css::BLUE,
+            ]
+            .as_slice(),
+        ),
+        transform: mastik_core::kurbo::Affine::IDENTITY,
+        opacity: 1.0,
+    };
+    f.doc
+        .apply(&mastik_core::Transaction(vec![
+            mastik_core::Operation::CreateNode {
+                id: rule,
+                parent,
+                index: 0,
+                kind: NodeKind::Line {
+                    end: mastik_core::kurbo::Point::new(100.0, 0.0),
+                },
+                transform: None,
+                name: Some("Rule".into()),
+            },
+            mastik_core::Operation::SetStrokes {
+                id: rule,
+                strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
+                    brush: mastik_core::Brush::Gradient(gradient).into(),
+                    width: 2.0,
+                    ..Default::default()
+                }]),
+            },
+        ]))
+        .unwrap();
+    f.res = mastik_core::Resolved::rebuild(&f.doc);
+    let out = mastik_export::penpot::export(&f.doc, &f.res, "Fixture").unwrap();
+    fn find(v: &Value) -> Option<&Value> {
+        match v {
+            Value::Object(m) if m.get("name").and_then(Value::as_str) == Some("Rule") => {
+                m.get("strokes").and_then(|s| s.get(0))
+            }
+            Value::Object(m) => m.values().find_map(find),
+            Value::Array(a) => a.iter().find_map(find),
+            _ => None,
+        }
+    }
+    let z = unzip(&out.bytes);
+    let stroke = z.json.values().find_map(find).expect("the rule's stroke");
+    assert!(
+        stroke.get("strokeColorGradient").is_some(),
+        "the gradient: {stroke}"
+    );
+}
+
 /// Writing the same document twice gives the same bytes.
 #[test]
 fn the_same_document_writes_the_same_file() {
