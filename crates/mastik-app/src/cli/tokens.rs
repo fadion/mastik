@@ -144,8 +144,9 @@ pub(crate) fn run_tokens_import(
 }
 
 /// `mastik tokens export`: the DTCG file to `out`, or to stdout, its notes on
-/// stderr. A `mode` the document does not have is refused with the names it does,
-/// and an `out` naming the document.
+/// stderr. `mode` names the mode in every collection that has one of that name;
+/// one the document does not have is refused with the names it does, and an
+/// `out` naming the document.
 pub(crate) fn run_tokens_export(
     file: &str,
     mode: Option<&str>,
@@ -160,23 +161,30 @@ pub(crate) fn run_tokens_export(
     }
     let doc = load_document(file)?;
     let modes: Vec<&mastik_core::Mode> = doc.variables().modes().collect();
-    let mode = match mode {
-        None => None,
-        Some(name) => Some(
-            modes
+    let chosen: Vec<mastik_core::ModeId> = match mode {
+        None => Vec::new(),
+        Some(name) => {
+            let named: Vec<_> = modes
                 .iter()
-                .find(|m| m.name == name)
+                .filter(|m| m.name == name)
                 .map(|m| m.id)
-                .ok_or_else(|| {
-                    let names: Vec<&str> = modes.iter().map(|m| m.name.as_str()).collect();
-                    format!(
-                        "{file} has no mode {name:?}; its modes: {}",
-                        names.join(", ")
-                    )
-                })?,
-        ),
+                .collect();
+            if named.is_empty() {
+                let mut names: Vec<&str> = Vec::new();
+                for m in &modes {
+                    if !names.contains(&m.name.as_str()) {
+                        names.push(&m.name);
+                    }
+                }
+                return Err(format!(
+                    "{file} has no mode {name:?}; its modes: {}",
+                    names.join(", ")
+                ));
+            }
+            named
+        }
     };
-    let tokens = mastik_export::dtcg::tokens(&doc, mode);
+    let tokens = mastik_export::dtcg::tokens_in(&doc, &chosen);
     for note in &tokens.notes {
         eprintln!("note: {note}");
     }
@@ -414,8 +422,11 @@ mod tests {
         }
     }
 
-    /// The CLI writes the file `mastik_export::dtcg` makes, and refuses a mode the
-    /// document does not have, naming the ones it does.
+    /// The CLI writes the file `mastik_export::dtcg` makes, a mode's name read in
+    /// every collection that has it, and refuses a mode the document does not
+    /// have, naming the ones it does.
+    /// flip: `run_tokens_export` taking the first mode of the name → fails at
+    /// "every collection's Dark".
     #[test]
     fn tokens_export_writes_the_file_and_refuses_an_unknown_mode() {
         use mastik_core::{Cell, IdSource, Mode, Operation, Transaction, VarKind, Variable};
@@ -457,6 +468,46 @@ mod tests {
             },
         ]))
         .unwrap();
+        // A second collection with modes of the same names.
+        let (surface, s_light, s_dark, w) = (
+            ids.mint_collection(),
+            ids.mint_mode(),
+            ids.mint_mode(),
+            ids.mint_var(),
+        );
+        doc.apply(&Transaction(vec![
+            Operation::AddCollection {
+                collection: mastik_core::variable::Collection {
+                    id: surface,
+                    name: "Surface".into(),
+                    modes: vec![
+                        Mode {
+                            id: s_light,
+                            name: "Light".into(),
+                        },
+                        Mode {
+                            id: s_dark,
+                            name: "Dark".into(),
+                        },
+                    ],
+                    breakpoints: None,
+                },
+                index: 1,
+            },
+            Operation::AddVariable {
+                var: Variable {
+                    id: w,
+                    name: "radius/card".into(),
+                    kind: VarKind::Number,
+                    cells: [(s_light, Cell::Number(2.0)), (s_dark, Cell::Number(6.0))].into(),
+                    scope: None,
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+        ]))
+        .unwrap();
         let src = dir.join("a.mastik");
         std::fs::write(&src, mastik_core::io::save(&doc).unwrap()).unwrap();
         let out = dir.join("t.json");
@@ -464,7 +515,16 @@ mod tests {
 
         run_tokens_export(src, Some("Dark"), Some(out)).unwrap();
         let written = std::fs::read_to_string(out).unwrap();
-        assert_eq!(written, mastik_export::dtcg::tokens(&doc, Some(dark)).json);
+        assert_eq!(
+            written,
+            mastik_export::dtcg::tokens_in(&doc, &[dark, s_dark]).json,
+            "every collection's Dark"
+        );
+        assert_ne!(
+            written,
+            mastik_export::dtcg::tokens(&doc, Some(dark)).json,
+            "fixture: the second collection's Dark differs from its default"
+        );
         assert_ne!(
             written,
             mastik_export::dtcg::tokens(&doc, None).json,
@@ -472,6 +532,7 @@ mod tests {
         );
         let err = run_tokens_export(src, Some("Dusk"), Some(out)).unwrap_err();
         assert!(err.contains("Dusk") && err.contains("Light"), "{err}");
+        assert_eq!(err.matches("Light").count(), 1, "each name once: {err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
