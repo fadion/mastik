@@ -5519,6 +5519,52 @@ fn a_scroll_effect_follows_the_frame_it_names() {
     assert_eq!(o, Some(0.5), "the card follows the list");
 }
 
+/// The box a layer is drawn at, which places a manual overlay it opens and a
+/// *while hovering* area, takes in a scroll effect's move.
+///
+/// flip: `drawn_rect` leaving out `effect_world` → fails at "moved as drawn".
+#[test]
+fn a_layers_drawn_box_follows_its_scroll_effect() {
+    use mastik_core::prototype::{EffectEnds, ScrollEffect, ScrollProp};
+    let (mut fx, a, card, _) = one_card();
+    let list = fx.node(a, "List", frame_kind(200.0, 50.0), (0.0, 50.0));
+    fx.play_settings(
+        list,
+        LayerPlay {
+            scroll: ScrollAxis::Vertical,
+            ..LayerPlay::default()
+        },
+    );
+    fx.rect(list, "Long", 0.0, 0.0, 10.0, 500.0);
+    fx.play_settings(
+        card,
+        LayerPlay {
+            scroll_effect: Some(ScrollEffect {
+                frame: Some(list),
+                from: 0.0,
+                to: 100.0,
+                props: vec![EffectEnds {
+                    prop: ScrollProp::MoveY,
+                    start: 0.0,
+                    end: 60.0,
+                }],
+            }),
+            ..LayerPlay::default()
+        },
+    );
+    let mut p = fx.play(a);
+    let before = p.drawn_rect(card).expect("a box");
+    p.input(Input::Wheel {
+        at: Point::new(100.0, 75.0),
+        delta: Vec2::new(0.0, 50.0),
+    });
+    let after = p.drawn_rect(card).expect("a box");
+    assert!(
+        (after.y0 - before.y0 - 30.0).abs() < 1e-6,
+        "moved as drawn: {before:?} → {after:?}"
+    );
+}
+
 /// A play size lays the screen out again through its flex: a child that grows
 /// fills the new width, kept across a restart and given back with `None`; the
 /// document is untouched.

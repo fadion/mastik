@@ -1155,8 +1155,9 @@ impl Player {
     }
 
     /// The world box around `id` as drawn now: at the size its tracks give it,
-    /// moved by the scrolls above it, and taken through its pose and those of
-    /// the layers above it. `None` when it has no box or bounds.
+    /// moved by the scrolls above it, and taken through its pose, its scroll
+    /// effect and those of the layers above it, as hit testing takes a point
+    /// back. `None` when it has no box or bounds.
     pub(crate) fn drawn_rect(&self, id: NodeId) -> Option<Rect> {
         let sized = self.size_now(id).and_then(|size| {
             let t = self.res.world_transform(id)?;
@@ -1165,8 +1166,13 @@ impl Player {
         let rect = sized.or_else(|| self.rect(id))? + self.drawn_shift(id);
         let mut posed = Affine::IDENTITY;
         for x in self.doc.self_and_ancestors(id) {
-            if let Some(d) = self.motion_delta(x, self.drawn_shift(x)) {
+            let shift = self.drawn_shift(x);
+            let delta = self.motion_delta(x, shift);
+            if let Some(d) = delta {
                 posed = d * posed;
+            }
+            if let Some(m) = self.effect_world(x, self.rect(x).map(|r| r + shift), shift, delta) {
+                posed = m * posed;
             }
         }
         Some(posed.transform_rect_bbox(rect))

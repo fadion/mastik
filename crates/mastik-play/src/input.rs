@@ -396,6 +396,34 @@ impl Player {
         out
     }
 
+    /// The world move a scroll effect makes of `id` now, `None` when none moves
+    /// it: it moves, scales and turns the layer and what it holds about its
+    /// centre as drawn (`rect`, shifted by `shift`, under the pose `delta`). The
+    /// renderer applies it in the parent's space, so it is carried into the
+    /// world through the parent's shifted world. Singular when that world is.
+    pub(crate) fn effect_world(
+        &self,
+        id: NodeId,
+        rect: Option<Rect>,
+        shift: Vec2,
+        delta: Option<Affine>,
+    ) -> Option<Affine> {
+        let e = self.effect_now(id).filter(|e| e.transforms)?;
+        let r = rect?;
+        let centre = delta.map_or(r.center(), |d| d * r.center());
+        let parent = self
+            .doc
+            .get(id)?
+            .parent()
+            .and_then(|p| self.res.world_transform(p))
+            .unwrap_or(Affine::IDENTITY);
+        let a = Affine::translate(shift) * parent;
+        if a.determinant().abs() < 1e-9 {
+            return Some(Affine::scale(0.0));
+        }
+        Some(a * e.affine(a.inverse() * centre) * a.inverse())
+    }
+
     fn walk(&self, id: NodeId, w: Point, shift: Vec2, out: &mut Vec<NodeId>) -> bool {
         let Some(n) = self.doc.get(id) else {
             return false;
@@ -405,28 +433,11 @@ impl Player {
         }
         let rect = self.rect(id).map(|r| r + shift);
         let delta = self.motion_delta(id, shift);
-        // A scroll effect moves, scales and turns the layer and what it holds
-        // about its centre as drawn, the pose's beneath it: the point is taken
-        // back through it. The renderer applies it in the parent's space, so
-        // it is carried into the world through the parent's (shifted) world.
-        let w = match (self.effect_now(id), rect) {
-            (Some(e), Some(r)) if e.transforms => {
-                let centre = delta.map_or(r.center(), |d| d * r.center());
-                let parent = n
-                    .parent()
-                    .and_then(|p| self.res.world_transform(p))
-                    .unwrap_or(Affine::IDENTITY);
-                let a = Affine::translate(shift) * parent;
-                if a.determinant().abs() < 1e-9 {
-                    return false;
-                }
-                let m = a * e.affine(a.inverse() * centre) * a.inverse();
-                if m.determinant().abs() < 1e-9 {
-                    return false;
-                }
-                m.inverse() * w
-            }
-            _ => w,
+        // A scroll effect: the point is taken back through it.
+        let w = match self.effect_world(id, rect, shift, delta) {
+            Some(m) if m.determinant().abs() < 1e-9 => return false,
+            Some(m) => m.inverse() * w,
+            None => w,
         };
         // So does a timeline's pose, about the layer's pivot.
         let w = match delta {
