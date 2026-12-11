@@ -976,6 +976,18 @@ impl MastikApp {
             *tab == now.0 && ((id.is_some() && *id == now.1) || (path.is_some() && *path == now.2))
         });
         if same {
+            // The live session goes on at the new path: the host's clients move
+            // with it, and the session counts as started there.
+            if let Some((_, _, Some(was))) = &self.assistant.doc
+                && let Some(path) = &now.2
+                && was != path
+                && let Some(host) = &mut self.mcp
+            {
+                host.document_moved(was, path);
+            }
+            if let Some(live) = &mut self.assistant.live {
+                live.started.doc = now.2.clone();
+            }
             let file = thread::file_for(now.1.as_deref(), now.2.as_deref());
             if file != self.assistant.file {
                 // The old file goes only once the new one is written.

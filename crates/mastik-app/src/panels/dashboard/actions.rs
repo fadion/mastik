@@ -353,6 +353,10 @@ impl MastikApp {
                 *path = now.clone();
             }
         }
+        // An agent using the file goes on using it under its new name.
+        if let Some(host) = &mut self.mcp {
+            host.document_moved(was, &now);
+        }
         let Some(session) = self
             .open_sessions()
             .into_iter()

@@ -81,6 +81,11 @@ impl WindowHost {
     pub(crate) fn proposal(&self, id: u64) -> Option<&Proposal> {
         self.engine.proposal(id)
     }
+
+    /// [`Engine::document_moved`].
+    pub(crate) fn document_moved(&mut self, was: &std::path::Path, now: &std::path::Path) {
+        self.engine.document_moved(was, now);
+    }
 }
 
 impl MastikApp {

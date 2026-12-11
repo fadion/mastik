@@ -23,6 +23,15 @@ pub(super) struct Group {
     client: String,
 }
 
+impl Group {
+    /// The group's document now lives at `now`, when it lived at `was`.
+    pub(super) fn moved(&mut self, was: &std::path::Path, now: &std::path::Path) {
+        if self.document == was {
+            self.document = now.to_path_buf();
+        }
+    }
+}
+
 /// The name a group's step takes when `begin` gives none.
 const UNNAMED: &str = "group";
 

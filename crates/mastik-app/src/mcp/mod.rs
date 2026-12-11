@@ -1153,6 +1153,21 @@ mod tests {
         ok(&out)["created"][0].as_str().unwrap().to_owned()
     }
 
+    /// A keyed client using a document goes on using it after a rename moves
+    /// its file, its next call answered rather than told to open it again.
+    /// flip: `Engine::document_moved` doing nothing → fails at "still open".
+    #[test]
+    fn a_renamed_document_stays_in_use() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        let (k, args) = (Some("k"), json!({ "document": "a" }));
+        ok(&keyed(&mut engine, &mut docs, 1, k, "use_document", args));
+        let was = docs.path.clone();
+        docs.path = PathBuf::from("/renamed.mastik");
+        engine.document_moved(&was, &docs.path);
+        let out = keyed(&mut engine, &mut docs, 2, k, "get_outline", json!({}));
+        assert!(!out.is_error, "still open: {:?}", out.content);
+    }
+
     /// A client that asked for short ids is answered in them and writes with
     /// them, a name that reads like one is kept as written, and a fresh host
     /// with no memory of the client, having shown another actor first, reads

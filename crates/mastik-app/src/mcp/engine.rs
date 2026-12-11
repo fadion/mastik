@@ -241,6 +241,20 @@ impl Engine {
         self.proposals.iter().find(|p| p.id == id)
     }
 
+    /// A document renamed or saved elsewhere: every client using it at `was`
+    /// goes on using it at `now`, its open group too, rather than being told
+    /// it is no longer open.
+    pub(crate) fn document_moved(&mut self, was: &std::path::Path, now: &std::path::Path) {
+        for c in self.clients.values_mut() {
+            if c.document.as_deref() == Some(was) {
+                c.document = Some(now.to_path_buf());
+            }
+            if let Some(g) = &mut c.group {
+                g.moved(was, now);
+            }
+        }
+    }
+
     /// [`Self::handle_or_wait`] for a test that wants an answer now: a call that
     /// would wait on a download is refused.
     #[cfg(test)]
