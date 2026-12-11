@@ -505,6 +505,39 @@ mod tests {
         assert!(drawn, "the image draws");
     }
 
+    /// A mirrored stroke commits its image with it, as one *Add path* saved
+    /// mirrored about the frame's vertical axis.
+    /// flip: `finish_pencil` without `mark_mirrored` → fails at "saved mirrored".
+    #[test]
+    fn a_mirrored_stroke_lands_with_its_image_saved_mirrored() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, _) = app_with_a_frame(&ctx);
+        app.session.camera.center = Point::new(200.0, 150.0);
+        app.session.camera.zoom = 1.0;
+        app.session.mirror = crate::tools::mirror::Mirror {
+            axes: crate::tools::mirror::Axes::Vertical,
+            at: Some(Point::new(300.0, 150.0)),
+            ..Default::default()
+        };
+        draw(&mut app, &wave(), |_| false);
+        let (id, _) = app.doc_now.pencil_last.clone().expect("a path landed");
+        let step = app.session.history.done().last().expect("a step");
+        assert_eq!(step.note.label, "Add path");
+        let Some(NodeKind::Path { path, mirror, .. }) = app.session.doc.get(id).map(|n| n.kind())
+        else {
+            panic!("a path");
+        };
+        assert!(mirror.vertical, "saved mirrored");
+        let world = app.session.resolved.world_transform(id).expect("placed");
+        let right = path
+            .elements()
+            .iter()
+            .filter_map(|e| e.end_point())
+            .any(|p| (world * p).x > 330.0);
+        assert!(right, "the image, right of the axis, is in the path");
+    }
+
     /// Press at the first point, drag through the rest, release.
     fn draw(app: &mut MastikApp, trail: &[Point], shift: impl Fn(usize) -> bool) {
         app.pencil_press(trail[0]);
