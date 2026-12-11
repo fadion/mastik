@@ -423,7 +423,15 @@ impl MastikApp {
                         None => {
                             // Asked before the commit, so a refused drop says why.
                             let refused_set = self.drops_into_a_set_of_another_kind(delta);
-                            self.session.name_step("Move", icon::ARROWS_OUT_CARDINAL);
+                            // An in-flow item's drag commits only its new slot, as the
+                            // layers panel's drop does, and is named as that is: the
+                            // shift its layout gives it is no move to transform again.
+                            let moves = built
+                                .0
+                                .iter()
+                                .any(|op| matches!(op, Operation::SetTransform { .. }));
+                            let step = if moves { "Move" } else { "Reorder" };
+                            self.session.name_step(step, icon::ARROWS_OUT_CARDINAL);
                             if self.session.commit(built)
                                 && let Some(why) = refused_set
                             {
