@@ -371,8 +371,8 @@ fn a_cut_parts_a_solid_along_its_drawn_edge_only() {
 /// A shape its parent lays out is left whole: a new piece would join the flow
 /// and move it and its siblings.
 ///
-/// flip: `shape_builder::part` without its `parent_lays_out` test → fails at the
-/// assertion.
+/// flip: `shape_builder::part` asking only `parent_lays_out` → fails at "in a
+/// group".
 #[test]
 fn a_shape_in_a_layout_is_left_whole() {
     let mut f = Fixture::new();
@@ -389,6 +389,11 @@ fn a_shape_in_a_layout_is_left_whole() {
         Point::new(b.center().x, b.y1 + 10.0),
     ];
     assert_eq!(f.cut(&[], &line), knife::Cut::default());
+
+    // In a plain group the layout places, too: the group's box is its children's.
+    let (tx, _) = mastik_core::build::group(&f.doc, &res, &mut f.ids, &[a]).unwrap();
+    f.commit(tx.0);
+    assert_eq!(f.cut(&[], &line), knife::Cut::default(), "in a group");
 }
 
 /// An instance's shape under the line is left whole and reported, so the status

@@ -685,6 +685,69 @@ fn a_verb_on_a_copy_is_refused() {
     call(&mut doc, &mut ids, in_template).expect("the template's layer runs");
 }
 
+/// A copy named by a parameter other than `node`, `nodes` or `parent` is
+/// refused too: a guide's `owner`, and the layers `add_style` applies to (it
+/// only reads `from`).
+/// flip: `refuse_list_copies` asking only `node`, `nodes` and `parent` → fails
+/// at "a guide on a copy".
+#[test]
+fn every_written_node_parameter_refuses_a_copy() {
+    let (mut doc, mut ids, page) = blank();
+    let (_, inst) = row_component(&mut doc, &mut ids, page);
+    let set = data(&mut ids, &[("A", "1"), ("B", "0")]);
+    let res = Resolved::rebuild(&doc);
+    let (tx, l) = list::make(&doc, &res, &mut ids, inst, Source::New(set)).unwrap();
+    let mut history = History::default();
+    commit(&mut history, &mut doc, &mut ids, tx);
+    let copy = doc.get(l).unwrap().list().unwrap().copies[0];
+    let call = |doc: &mut Document, ids: &mut IdSource, verb: &str, args: serde_json::Value| {
+        let res = Resolved::rebuild(doc);
+        verbs::call(
+            &mut Ctx {
+                doc,
+                res: &res,
+                ids,
+                images: None,
+                contrast: None,
+            },
+            verb,
+            &args,
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    };
+    let guide = json!({
+        "owner": copy.to_wire(),
+        "guides": [{ "axis": "vertical", "position": 10.0 }],
+    });
+    assert!(
+        call(&mut doc, &mut ids, "set_guides", guide).is_err(),
+        "a guide on a copy"
+    );
+    let style = json!({ "value": { "fills": ["#ff0000"] }, "nodes": [copy.to_wire()] });
+    assert!(
+        call(&mut doc, &mut ids, "add_style", style).is_err(),
+        "a style applied to a copy"
+    );
+    let from_copy = json!({ "from": copy.to_wire(), "slot": "fills" });
+    call(&mut doc, &mut ids, "add_style", from_copy).expect("a style read from a copy");
+
+    // A guide that reached a copy by another door goes with the copy, so the
+    // list still regenerates (flip: `regenerate` deleting the copies without
+    // `guides_of` → fails at "regenerates").
+    let guide = mastik_core::Guide {
+        id: mastik_core::GuideId(ids.mint()),
+        axis: mastik_core::GuideAxis::Vertical,
+        position: 10.0,
+        color: None,
+        owner: copy,
+    };
+    doc.apply(&Transaction(vec![Operation::AddGuide { guide }]))
+        .expect("a raw guide on a copy");
+    regenerate_again(&mut history, &mut doc, &mut ids, l);
+    assert!(doc.guides().is_empty(), "the guide went with its copy");
+}
+
 /// A list over Ann, Bob and Cy, committed; answers the document, its ids, the
 /// page, the template and the list.
 fn three_rows() -> (Document, IdSource, NodeId, NodeId, NodeId) {

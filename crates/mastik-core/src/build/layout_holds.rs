@@ -554,9 +554,15 @@ fn flow_index(
         .filter(|i| container::in_flow(&view, others[*i]))
         .filter_map(|i| {
             let s = others[i];
+            // The slot, not the drawn box: an item turns about its slot's centre,
+            // and a turned item's bounds overhanging its neighbours' would split
+            // its line.
             let bx = crate::query::local_box(doc, res, s)
                 .zip(res.used_local(doc, s))
-                .map(|(b, t)| crate::geometry::transform_rect(t, b))?;
+                .map(|(b, t)| {
+                    let centre = crate::geometry::transform_rect(t, b).center();
+                    kurbo::Rect::from_center_size(centre, b.size())
+                })?;
             let (main, cross) = if row {
                 ((bx.x0, bx.x1), (bx.y0, bx.y1))
             } else {

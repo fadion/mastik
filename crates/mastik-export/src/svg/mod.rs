@@ -1583,9 +1583,9 @@ fn emit_strokes(
         // Outlined, the stroke is the ink it lays filled with its paint, which
         // already holds its sides, dashes and alignment, so nothing below applies.
         if outlined(defs, res.used_kind_of(node), s)
-            && let Some(ink) = shape
-                .as_ref()
-                .and_then(|shape| mastik_core::build::stroke_ink(res.used_kind_of(node), shape, s))
+            && let Some(ink) = shape.as_ref().and_then(|shape| {
+                mastik_core::build::stroke_ink(res.used_kind_of(node), shape, s, node.fill_rule())
+            })
         {
             let slot = format!("stroke-{i}");
             let box_clip = framing_of(doc, node, res, id, s.brush.drawn()).and_then(|f| f.clip);

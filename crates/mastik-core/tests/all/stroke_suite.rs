@@ -90,7 +90,7 @@ fn stroke_case(kind: &NodeKind, s: &Stroke) -> Vec<String> {
     let reach =
         laid(s.width.max(thinnest)) * 1.5 + (0.05 * bounds.width().max(bounds.height())).min(5.0);
     let area = bounds.inflate(reach, reach);
-    let result = stroke_ink(kind, &path, s);
+    let result = stroke_ink(kind, &path, s, mastik_core::FillRule::NonZero);
     let max = match s.dashes.is_empty() {
         true => MAX_SEGMENTS,
         false => MAX_DASHED_SEGMENTS,
@@ -303,6 +303,9 @@ fn a_stroke_past_i_overlays_range_lays_nothing_not_a_panic() {
         StrokeAlign::Outside,
     ] {
         let s = stroke(1e300, kurbo::Join::Miter, kurbo::Cap::Butt, align);
-        assert!(stroke_ink(&kind, &square, &s).is_none(), "{align:?}");
+        assert!(
+            stroke_ink(&kind, &square, &s, mastik_core::FillRule::NonZero).is_none(),
+            "{align:?}"
+        );
     }
 }

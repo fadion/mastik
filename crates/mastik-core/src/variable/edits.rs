@@ -328,6 +328,8 @@ pub fn duplicate_ops(
         var: Variable {
             id: ids.mint_var(),
             name: copy_name(&taken, &v.name),
+            // The fork of a kit variable is one variable; its copy is not.
+            forked: None,
             ..v.clone()
         },
     })

@@ -226,14 +226,23 @@ impl Radial {
             let turn = turn_about(c, step * f64::from(k));
             for b in &base {
                 let piece = carry(b, turn);
-                // A closed run that is already its own copy comes once.
+                // A closed run that is already its own copy comes once: an exact
+                // copy, one to one with handles, as `across` asks of a mirror's.
+                let near = |u: Vec2, v: Vec2| (u - v).hypot() <= exact;
                 let twin = |q: &PenSubpath| {
+                    let mut used = vec![false; q.anchors.len()];
                     q.closed
                         && q.anchors.len() == piece.anchors.len()
-                        && piece
-                            .anchors
-                            .iter()
-                            .all(|a| q.anchors.iter().any(|b| (a.at - b.at).hypot() <= exact))
+                        && piece.anchors.iter().all(|a| {
+                            let j = (0..q.anchors.len()).find(|j| {
+                                let b = &q.anchors[*j];
+                                !used[*j]
+                                    && (a.at - b.at).hypot() <= exact
+                                    && ((near(a.out, b.out) && near(a.back, b.back))
+                                        || (near(a.out, b.back) && near(a.back, b.out)))
+                            });
+                            j.inspect(|j| used[*j] = true).is_some()
+                        })
                 };
                 if !(piece.closed && pieces.iter().any(twin)) {
                     pieces.push(piece);
@@ -318,4 +327,39 @@ fn weld(mut pieces: Vec<PenSubpath>, exact: f64) -> Vec<PenSubpath> {
         break;
     }
     pieces
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::edit::PenAnchor;
+
+    /// A closed run whose anchors land on its turned copies' anchors is its own
+    /// copy only if the handles match too: one bulging edge takes every copy,
+    /// and a plain square still comes once.
+    /// flip: `turned`'s twin test comparing anchors alone → fails at "a bulge".
+    #[test]
+    fn a_closed_run_is_its_own_copy_only_with_its_handles() {
+        let square = |bulge: Vec2| PenSubpath {
+            anchors: vec![
+                PenAnchor::smooth(Point::new(10.0, 10.0), bulge),
+                PenAnchor::corner(Point::new(-10.0, 10.0)),
+                PenAnchor::corner(Point::new(-10.0, -10.0)),
+                PenAnchor::corner(Point::new(10.0, -10.0)),
+            ],
+            closed: true,
+        };
+        let radial = Radial {
+            at: Point::ZERO,
+            copies: 4,
+            reflect: false,
+            phase: 0.0,
+        };
+        assert_eq!(radial.turned(square(Vec2::ZERO), 1.0).len(), 1, "a square");
+        assert_eq!(
+            radial.turned(square(Vec2::new(0.0, 5.0)), 1.0).len(),
+            4,
+            "a bulge"
+        );
+    }
 }

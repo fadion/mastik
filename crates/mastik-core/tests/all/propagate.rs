@@ -1558,6 +1558,37 @@ fn a_limit_binding_reaches_a_copy_bound_on_another_limit() {
     );
 }
 
+/// **A main binding a corner reaches a copy that binds another corner**: both
+/// bindings on the copy, never the main's placeholder 0 unbound.
+///
+/// flip: `follow` without its `SetCornerVars` arm (the array compared whole) →
+/// fails at *"the main's corner binding reached the copy"*.
+#[test]
+fn a_corner_binding_reaches_a_copy_bound_on_another_corner() {
+    let mut f = fixture();
+    let made = vars(
+        &mut f,
+        vec![
+            (mastik_core::VarKind::Number, mastik_core::Cell::Number(1.0)),
+            (mastik_core::VarKind::Number, mastik_core::Cell::Number(2.0)),
+        ],
+    );
+    let (own, main) = (made[0], made[1]);
+    let ops = mastik_core::build::bind_corners_ops(&f.doc, f.ia, [Some(own), None, None, None]);
+    f.doc
+        .apply(&Transaction(ops))
+        .expect("the copy's corner bound");
+    let ops = mastik_core::build::bind_corners_ops(&f.doc, f.a, [None, Some(main), None, None]);
+    commit_all(&mut f, ops);
+    let vars = f.doc.get(f.ia).unwrap().corner_vars();
+    assert_eq!(
+        vars[1],
+        Some(main),
+        "the main's corner binding reached the copy"
+    );
+    assert_eq!(vars[0], Some(own), "the copy's own binding stays");
+}
+
 /// A main's *Show fill in exports* reaches an untouched copy whole, and *Reset*
 /// writes the main's back onto a copy that set its own.
 /// flip: `propagate::mode` giving `SetFillHiddenInExport` `Mode::Skip` → fails at "follows".

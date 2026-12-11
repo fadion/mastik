@@ -3,8 +3,9 @@
 //! sits centred in its circle.
 //!
 //! Ink is weighed by area in world space: fills with their fill rule, strokes by
-//! the ink they lay ([`crate::build::stroke_ink`]), overlaps counted once, a
-//! masked run cut to its mask and a clipping frame's content cut to the frame.
+//! the ink they lay ([`crate::build::stroke_ink`]) or a live brush's ink in their
+//! place, overlaps counted once, a masked run cut to its mask and a clipping
+//! frame's content cut to the frame.
 //! Partial opacity does not scale the weight, but a paint that draws nothing does
 //! not weigh: a layer at opacity 0, or a fill or stroke wholly transparent, as a
 //! keyline box is. Hidden layers and slices do not count.
@@ -125,11 +126,23 @@ fn collect(doc: &Document, res: &Resolved, id: NodeId, out: &mut Vec<Vec<[f64; 2
             };
             push_read(&rings(&(world * shape.clone())), rule, out);
         }
+        // A live brush draws its ink in place of the strokes.
+        let brushed = crate::live_brush::hides_strokes(doc, id);
         for (s, d) in node.paint().strokes.iter().zip(&paint.strokes) {
-            if let Some(laid) = crate::build::stroke_ink(kind, shape, &d.value)
-                .filter(|_| s.visible && inks(d.value.brush.drawn()))
+            if let Some(laid) = crate::build::stroke_ink(kind, shape, &d.value, node.fill_rule())
+                .filter(|_| !brushed && s.visible && inks(d.value.brush.drawn()))
             {
                 push_read(&rings(&(world * laid)), FillRule::NonZero, out);
+            }
+        }
+        let brush = node.brush().and_then(|l| doc.get(l.of));
+        if let (true, Some(ink), Some(brush)) = (brushed, res.brush_ink(id), brush) {
+            let rule = match brush.fill_rule() {
+                crate::node::FillRule::EvenOdd => FillRule::EvenOdd,
+                crate::node::FillRule::NonZero => FillRule::NonZero,
+            };
+            for place in &ink.places {
+                push_read(&rings(&(world * *place * ink.path.clone())), rule, out);
             }
         }
     }

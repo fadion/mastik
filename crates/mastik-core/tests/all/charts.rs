@@ -1647,3 +1647,33 @@ fn value_labels_survive_a_switch_to_and_from_a_pie() {
         assert_eq!(doc.get(values).unwrap().parent(), Some(plot), "{kind:?}");
     }
 }
+
+/// `set_guides` refuses a chart frame as a guide's owner, as the canvas does: a
+/// chart holds no guides. A plain frame takes one.
+/// flip: `set_guides` without its chart refusal → fails at "the chart".
+#[test]
+fn set_guides_refuses_a_chart() {
+    use mastik_core::verbs::{self, Ctx};
+    let mut f = fixture();
+    let mut ids = IdSource::new(0xC5);
+    let mut call = |doc: &mut Document, owner: NodeId| {
+        let res = mastik_core::Resolved::rebuild(doc);
+        verbs::call(
+            &mut Ctx {
+                doc,
+                res: &res,
+                ids: &mut ids,
+                images: None,
+                contrast: None,
+            },
+            "set_guides",
+            &serde_json::json!({
+                "owner": owner.to_wire(),
+                "guides": [{ "axis": "vertical", "position": 10.0 }],
+            }),
+        )
+        .map(|_| ())
+    };
+    assert!(call(&mut f.doc, f.chart).is_err(), "the chart");
+    call(&mut f.doc, f.card).expect("a plain frame");
+}

@@ -1715,6 +1715,43 @@ fn a_drag_in_one_line_reorders_by_the_main_axis_alone() {
     }
 }
 
+/// A turned item in a wrapping row is read by its slot, not its overhanging
+/// bounds, so it does not split its line: a nudge of the last item is no
+/// reorder, and a drag past one neighbour lands behind it.
+/// flip: `flow_index` reading each sibling's turned bounds → fails at "a
+/// nudge".
+#[test]
+fn a_turned_item_does_not_split_a_wrapping_line() {
+    let mut s = Scene::new();
+    let f = s.add(s.root, frame(400.0, 200.0), (0.0, 0.0));
+    let [_, b, _, d] = [0; 4].map(|_| s.add(f, rect(40.0, 40.0), (0.0, 0.0)));
+    s.display(
+        f,
+        Some(Display::Flex(Flex {
+            column_gap: 0.0,
+            row_gap: 10.0,
+            padding: [20.0; 4],
+            align_items: AlignItems::Start,
+            wrap: mastik_core::container::FlexWrap::Wrap,
+            ..Default::default()
+        })),
+    );
+    s.commit(vec![Operation::SetTransform {
+        id: b,
+        transform: mastik_core::kurbo::Affine::rotate(std::f64::consts::FRAC_PI_4),
+    }]);
+    assert_eq!(
+        mastik_core::build::flex_reorder(&s.doc, &s.res, d, Vec2::new(-10.0, 0.0)),
+        None,
+        "a nudge"
+    );
+    assert_eq!(
+        mastik_core::build::flex_reorder(&s.doc, &s.res, d, Vec2::new(-50.0, 0.0)),
+        Some(Operation::Reorder { id: d, index: 2 }),
+        "past one neighbour"
+    );
+}
+
 /// **A drag that keeps an item's place in the flow is no reorder, beside a
 /// pinned or hidden sibling** (§15 D934). `[a, p, b]` with `p` pinned: `a`
 /// nudged 3 px is still first in the flow, but the index was the one just before

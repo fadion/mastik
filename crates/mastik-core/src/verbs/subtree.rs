@@ -292,12 +292,20 @@ pub(super) fn tree_ops(
     if let Some(locked) = tree.proportions_locked {
         ops.push(Operation::SetProportionsLocked { id, locked });
     }
+    // A pattern tiling a layer the tree holds tiles that layer's copy.
+    let mut to_copy = |s: NodeId| minted.get(&s).copied().unwrap_or(s);
     if let Some(fills) = &tree.fills {
-        let fills = rekeyed(ctx, &[], fills.clone());
+        let mut fills = rekeyed(ctx, &[], fills.clone());
+        for f in &mut fills {
+            crate::pattern::map_source(&mut f.value.brush, &mut to_copy);
+        }
         done.tx.0.push(Operation::SetFills { id, fills });
     }
     if let Some(strokes) = &tree.strokes {
-        let strokes = rekeyed(ctx, &[], strokes.clone());
+        let mut strokes = rekeyed(ctx, &[], strokes.clone());
+        for s in &mut strokes {
+            crate::pattern::map_source(&mut s.value.brush, &mut to_copy);
+        }
         done.tx.0.push(Operation::SetStrokes { id, strokes });
     }
     if let Some(effects) = &tree.effects {
@@ -1064,6 +1072,15 @@ pub fn tree_to(doc: &Document, id: NodeId, depth: Option<usize>) -> Option<Value
     for l in &layers {
         let target = doc.get(*l).and_then(|n| n.play().layer_target());
         referred.extend(target.map(|t| t.to_wire()));
+        // A pattern's source, in a fill or a stroke.
+        if let Some(paint) = doc.get(*l).map(|n| n.paint()) {
+            let brushes = paint.fills.iter().map(|f| &f.brush);
+            for b in brushes.chain(paint.strokes.iter().map(|s| &s.brush)) {
+                if let Some(crate::Brush::Pattern(p)) = b.literal() {
+                    referred.insert(p.source.to_wire());
+                }
+            }
+        }
     }
     referred.extend(cut);
     keep_referred_ids(&mut v, &referred);

@@ -1321,6 +1321,17 @@ fn ink_bounds_hold_a_turned_square_cap_on_a_rect_corner() {
     )
     .unwrap();
     assert!(holds(dashed, laid), "dashed: {dashed:?} must reach as far");
+    // A trim's cut ends stand on the outline as a dash's do.
+    let mut trimmed = paint(StrokeSides::All, Vec::new());
+    trimmed.strokes[0].value.trim = mastik_core::Trim {
+        start: 0.0,
+        end: 0.3,
+    };
+    let trimmed = geometry::world_ink_of_parts(&kind, &trimmed, Affine::IDENTITY, None).unwrap();
+    assert!(
+        holds(trimmed, laid),
+        "trimmed: {trimmed:?} must reach as far"
+    );
 }
 
 /// Alignment needs a closed outline to mean anything. Lines and open paths get

@@ -308,6 +308,35 @@ fn a_switched_variant_is_one_value() {
     assert_eq!(*sizing, TextSizing::AutoHeight(120.0));
 }
 
+/// Two edits to different fields of one struct, each the only field off its
+/// default, merge key by key: a lowercase one-key object is no variant.
+/// flip: `variant_differs` taking any one-key object as a variant → fails at the
+/// conflict count.
+#[test]
+fn one_field_per_side_of_a_struct_merges_by_key() {
+    let f = base();
+    let item = |e: &dyn Fn(&mut mastik_core::container::LayoutItem)| {
+        let mut item = *f.doc.get(f.a).unwrap().item();
+        e(&mut item);
+        Operation::SetLayoutItem { id: f.a, item }
+    };
+    let ours = edited(&f.doc, vec![item(&|i| i.grow = 1.0)]);
+    let theirs = edited(
+        &f.doc,
+        vec![item(&|i| {
+            i.align_self = Some(mastik_core::container::AlignItems::Center)
+        })],
+    );
+    let (doc, conflicts) = merged(&f.doc, &ours, &theirs);
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    let item = doc.get(f.a).unwrap().item();
+    assert_eq!(item.grow, 1.0);
+    assert_eq!(
+        item.align_self,
+        Some(mastik_core::container::AlignItems::Center)
+    );
+}
+
 /// A fill added by one side and another fill recoloured by the other both land:
 /// list items merge by id.
 #[test]
@@ -384,6 +413,10 @@ fn merge_order_cases() {
         ("p q r", "p r", "r q p", "r p"),
         // Both reordered alike, ours added.
         ("p q r", "r q p y", "r q p", "r q p y"),
+        // Ours reordered, theirs added runs after two different ids.
+        ("p q r", "r q p", "p x y q z r", "r q z p x y"),
+        // Ours reordered, theirs added a run at the front.
+        ("p q", "q p", "x y p q", "x y q p"),
     ] {
         let (got, clash) = merge_order(&v(o), &v(a), &v(b));
         assert_eq!(got, v(want), "{o} / {a} / {b}");
@@ -400,6 +433,44 @@ fn merge_order_both_reordered_differently_clashes() {
     let (got, clash) = merge_order(&v("p q r"), &v("q p r"), &v("p r q"));
     assert_eq!(got, v("q p r"));
     assert!(clash);
+}
+
+/// The ordered merge of thousands of ids compares a number of times linear in
+/// them: a page's layers merge through it.
+/// flip: `merge_order` asking `o.contains` of the slice → fails at "comparisons".
+#[test]
+fn merge_order_compares_linearly() {
+    use std::cell::Cell;
+    thread_local!(static EQS: Cell<usize> = const { Cell::new(0) });
+    #[derive(Clone, Debug)]
+    struct Item(usize);
+    impl std::hash::Hash for Item {
+        fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+            self.0.hash(h);
+        }
+    }
+    impl PartialEq for Item {
+        fn eq(&self, other: &Self) -> bool {
+            EQS.with(|c| c.set(c.get() + 1));
+            self.0 == other.0
+        }
+    }
+    impl Eq for Item {}
+    const N: usize = 2_000;
+    let o: Vec<Item> = (0..N).map(Item).collect();
+    let mut a = o.clone();
+    a.remove(5);
+    let mut b = o.clone();
+    let raised = b.remove(10);
+    b.push(raised);
+    b.insert(100, Item(N));
+    EQS.with(|c| c.set(0));
+    let (got, clash) = merge_order(&o, &a, &b);
+    let eqs = EQS.with(Cell::get);
+    assert!(!clash);
+    assert_eq!(got.len(), N);
+    assert_eq!(got[got.len() - 1].0, 10, "theirs' raise");
+    assert!(eqs < 20 * N, "{eqs} comparisons for {N} ids");
 }
 
 /// A tiny embedded picture's table entry.

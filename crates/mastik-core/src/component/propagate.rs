@@ -86,10 +86,7 @@ fn mode(op: &Operation) -> Mode {
         | Operation::SetModes { .. }
         // A main's width queries, followed by its copies as one field.
         | Operation::SetQueries { .. }
-        | Operation::SetCornerVars { .. }
-        | Operation::SetSpacingVars { .. }
         | Operation::SetVisibleVar { .. }
-        | Operation::SetSizeVars { .. }
         | Operation::SetOpacityVar { .. }
         // And a card's style (§15 D1062, D1038): the main's own style is no
         // override, another one or a detach is.
@@ -108,8 +105,11 @@ fn mode(op: &Operation) -> Mode {
         | Operation::SetPlay { .. }
         // An instance's clock, setting by setting.
         | Operation::SetClock { .. }
-        // Slot by slot, beside the text style's fields (`follow`).
-        | Operation::SetTextVars { .. } => Mode::Fields,
+        // Slot by slot, beside the literals they bind (`follow`).
+        | Operation::SetTextVars { .. }
+        | Operation::SetCornerVars { .. }
+        | Operation::SetSpacingVars { .. }
+        | Operation::SetSizeVars { .. } => Mode::Fields,
         Operation::SetFills { .. }
         | Operation::SetStrokes { .. }
         | Operation::SetEffects { .. }
@@ -1993,6 +1993,21 @@ pub(crate) fn follow(
             O::SetTextVars { vars: o, .. },
             O::SetTextVars { vars: c, .. },
         ) => changed(c, slots(o, n, c)).map(|vars| O::SetTextVars { id: m, vars }),
+        (
+            O::SetCornerVars { vars: n, .. },
+            O::SetCornerVars { vars: o, .. },
+            O::SetCornerVars { vars: c, .. },
+        ) => changed(c, slots(o, n, c)).map(|vars| O::SetCornerVars { id: m, vars }),
+        (
+            O::SetSizeVars { vars: n, .. },
+            O::SetSizeVars { vars: o, .. },
+            O::SetSizeVars { vars: c, .. },
+        ) => changed(c, slots(o, n, c)).map(|vars| O::SetSizeVars { id: m, vars }),
+        (
+            O::SetSpacingVars { vars: n, .. },
+            O::SetSpacingVars { vars: o, .. },
+            O::SetSpacingVars { vars: c, .. },
+        ) => changed(c, slots(o, n, c)).map(|vars| O::SetSpacingVars { id: m, vars }),
         // Whole value: the copy follows when its old value is the main's old value,
         // and only if the edit changed anything.
         _ => {

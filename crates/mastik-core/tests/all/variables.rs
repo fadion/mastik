@@ -1904,6 +1904,67 @@ fn an_edit_as_drawn_keeps_a_binding_for_a_percent_and_detaches_for_a_colour() {
     assert_eq!(recoloured, BrushSource::Literal(Brush::Solid(RED)));
 }
 
+/// A `%` raised above a translucent variable's own alpha is a colour the
+/// binding cannot draw, so it detaches to what was asked.
+/// flip: `edited_brush` keeping the binding at a clamped multiplier → fails at
+/// the `assert_eq`.
+#[test]
+fn a_percent_past_the_variables_own_alpha_detaches() {
+    let mut f = fixture();
+    let veil = f.ids.mint_var();
+    let half = NAVY.with_alpha(0.5);
+    f.doc
+        .apply(&Transaction(vec![Operation::AddVariable {
+            var: var(
+                veil,
+                "overlay",
+                VarKind::Color,
+                [(f.light, Cell::Color(half)), (f.dark, Cell::Color(half))],
+            ),
+        }]))
+        .unwrap();
+    bind_fill(&mut f.doc, f.rect, veil, 1.0);
+    let src = f.doc.get(f.rect).unwrap().paint().fills[0].brush.clone();
+    let raised = mastik_core::build::edited_brush(&f.doc, f.rect, &src, |b| match b {
+        Brush::Solid(c) => Brush::Solid(c.with_alpha(0.8)),
+        other => other.clone(),
+    });
+    assert_eq!(
+        raised,
+        BrushSource::Literal(Brush::Solid(NAVY.with_alpha(0.8)))
+    );
+}
+
+/// *Duplicate* on a kit variable's fork makes a plain copy: the fork stays the
+/// one variable marked with that origin, so a later *Make local* finds it.
+/// flip: `duplicate_ops` keeping `forked` → fails at the `forked` assertion.
+#[test]
+fn a_forks_duplicate_is_no_fork() {
+    let mut f = fixture();
+    let fork = f.ids.mint_var();
+    let mut v = var(
+        fork,
+        "Kit/blue",
+        VarKind::Color,
+        [(f.light, Cell::Color(NAVY)), (f.dark, Cell::Color(NAVY))],
+    );
+    v.forked = Some(mastik_core::variable::VarOrigin {
+        kit: "kit".into(),
+        var: f.ids.mint_var(),
+        version: 1,
+    });
+    f.doc
+        .apply(&Transaction(vec![Operation::AddVariable { var: v }]))
+        .unwrap();
+    let Some(Operation::AddVariable { var: copy }) =
+        mastik_core::variable::duplicate_ops(f.doc.variables(), &mut f.ids, fork)
+    else {
+        panic!("a copy")
+    };
+    assert_eq!(copy.forked, None);
+    assert_eq!(copy.kind, VarKind::Color);
+}
+
 /// A number variable `size/w`: 60 in Light, 80 in Dark.
 fn width_var(f: &mut F) -> VarId {
     let w = f.ids.mint_var();

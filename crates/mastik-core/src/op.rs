@@ -1935,6 +1935,10 @@ pub enum OpError {
     /// (§15 D736).
     #[error("a boolean could not be computed, so there is nothing to flatten")]
     BooleanAbandoned,
+    /// An ungroup that would splice a mask among layers it never masked: those
+    /// above the group, or (under a mask of the parent's) the group's own.
+    #[error("ungrouping would let its mask clip the layers above it")]
+    MaskWouldSpill,
     #[error("a page or the vault cannot be deleted, reparented, or reordered as a node")]
     CannotModifyRoot,
     #[error("no such page: {0:?}")]

@@ -169,6 +169,31 @@ fn the_pair_is_lower_path_upper_brush() {
     );
 }
 
+/// A bake refuses a brush that is an operand of the boolean path: the bake
+/// deletes the path, and the brush with it.
+/// flip: `pair_refusal` asking only `path == brush` → fails at the `assert_eq`.
+#[test]
+fn a_bake_refuses_a_brush_inside_its_path() {
+    let mut f = Fixture::new();
+    let top = f.doc.get(f.frame).unwrap().children()[2];
+    let res = Resolved::rebuild(&f.doc);
+    let (tx, b) = mastik_core::build::boolean(
+        &f.doc,
+        &res,
+        &mut f.ids,
+        &[f.leaf, top],
+        mastik_core::BoolOp::Union,
+        None,
+    )
+    .expect("a boolean");
+    f.doc.apply(&tx).expect("it applies");
+    let res = Resolved::rebuild(&f.doc);
+    assert_eq!(
+        apply_brush::refusal(&f.doc, &res, b, f.leaf),
+        Some(Refusal::Same)
+    );
+}
+
 /// An art brush lands as a group named for the brush in the path's slot, one
 /// path inside wearing the brush's fill and spanning the path in world space; the
 /// path goes and the brush stays.

@@ -2203,6 +2203,144 @@ fn resizing_a_group_carries_a_railed_text_with_it() {
     );
 }
 
+/// A railed text whose rail runs left of its origin, doubled with its group,
+/// lands where the doubling puts it: its box is scaled about the origin, not
+/// pinned at its old corner.
+/// flip: `scale_geometry`'s rail arm keeping the drawn box's origin → fails at
+/// "the left edge".
+#[test]
+fn a_railed_text_left_of_its_origin_scales_with_its_group() {
+    use crate::kurbo::BezPath;
+
+    let (mut doc, _, t) = artboard_with_text(TextSizing::Auto);
+    let ab = doc.get(t).unwrap().parent().expect("the artboard");
+    let mut ids = IdSource::new(0x9A12);
+    let (group, rect) = (ids.mint(), ids.mint());
+    let mut rail = BezPath::new();
+    rail.move_to((-200.0, 0.0));
+    rail.curve_to((-160.0, -20.0), (-90.0, 20.0), (-50.0, 0.0));
+    doc.apply(&Transaction(vec![
+        Operation::SetGeometry {
+            id: t,
+            geometry: GeometryPatch::TextPath(Some(rail)),
+        },
+        Operation::SetTransform {
+            id: t,
+            transform: Affine::translate((300.0, 100.0)),
+        },
+        Operation::CreateNode {
+            id: group,
+            parent: ab,
+            index: 1,
+            kind: NodeKind::Group,
+            transform: None,
+            name: None,
+        },
+        Operation::CreateNode {
+            id: rect,
+            parent: group,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(80.0, 40.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((0.0, 120.0))),
+            name: None,
+        },
+        Operation::Reparent {
+            id: t,
+            new_parent: group,
+            index: 0,
+        },
+    ]))
+    .expect("group a railed text with a rect");
+
+    let res = Resolved::rebuild(&doc);
+    let g0 = crate::query::local_box(&doc, &res, group).expect("the group has a box");
+    let world = res.world_transform(group).expect("world");
+    let anchor = world * g0.origin();
+    let left0 = res.world_bounds(t).expect("a box").x0;
+    let target = world * Point::new(g0.x0 + g0.width() * 2.0, g0.y0 + g0.height() * 2.0);
+    let tx = resize_group(
+        &doc,
+        &res,
+        group,
+        g0,
+        Handle::BottomRight,
+        target,
+        Resize::geometry(false, false),
+    );
+    doc.apply(&tx).expect("the group resize applies");
+    let res = Resolved::rebuild(&doc);
+    let left1 = res.world_bounds(t).expect("still a box").x0;
+    let want = anchor.x + (left0 - anchor.x) * 2.0;
+    assert!(
+        (left1 - want).abs() < 1.0,
+        "the left edge: {left1} for {want}"
+    );
+}
+
+/// `resize_to` on a railed text edits the rail, whose box is what is drawn; a
+/// fixed sizing would be inert.
+/// flip: `resize_to` without its rail arm → fails at "the drawn width".
+#[test]
+fn resize_to_edits_a_railed_texts_rail() {
+    use crate::kurbo::BezPath;
+
+    let (mut doc, _, t) = artboard_with_text(TextSizing::Auto);
+    let mut rail = BezPath::new();
+    rail.move_to((0.0, 0.0));
+    rail.curve_to((40.0, -20.0), (110.0, 20.0), (150.0, 0.0));
+    doc.apply(&Transaction(vec![Operation::SetGeometry {
+        id: t,
+        geometry: GeometryPatch::TextPath(Some(rail)),
+    }]))
+    .expect("a railed text");
+    let res = Resolved::rebuild(&doc);
+    let b0 = crate::query::local_box(&doc, &res, t).expect("a box");
+    let want = Size::new(b0.width() * 2.0, b0.height());
+    let tx = resize_to(&doc, &res, t, want);
+    doc.apply(&tx).expect("the resize applies");
+    let res = Resolved::rebuild(&doc);
+    let b1 = crate::query::local_box(&doc, &res, t).expect("a box");
+    assert!(
+        (b1.width() - want.width).abs() < 1.0,
+        "the drawn width: {} for {}",
+        b1.width(),
+        want.width
+    );
+}
+
+/// A mirrored layer set to an angle past a quarter turn stands at the angle it
+/// reads back, and setting the same angle again turns nothing.
+/// flip: `turned_to` without the half-turn wrap for a mirrored basis → fails at
+/// "the second set".
+#[test]
+fn setting_a_mirrored_layers_angle_twice_turns_it_once() {
+    let (mut doc, _, rect) = artboard_with_rect();
+    doc.apply(&Transaction(vec![Operation::SetTransform {
+        id: rect,
+        transform: Affine::translate((100.0, 100.0)) * Affine::FLIP_X,
+    }]))
+    .unwrap();
+    let angle = 120f64.to_radians();
+    let res = Resolved::rebuild(&doc);
+    let tx = turned_to(&doc, &res, rect, angle).expect("a turn");
+    doc.apply(&tx).unwrap();
+    let res = Resolved::rebuild(&doc);
+    let shown = shown_angle(
+        doc.get(rect).unwrap().kind(),
+        res.world_transform(rect).unwrap(),
+    );
+    let off = (shown - angle).rem_euclid(std::f64::consts::PI);
+    assert!(off.min(std::f64::consts::PI - off) < 1e-6, "reads {shown}");
+    assert!(
+        turned_to(&doc, &res, rect, angle).is_none(),
+        "the second set"
+    );
+}
+
 /// A fixed box is not un-fixed by a side drag: an authored height stays authored.
 #[test]
 fn dragging_a_side_of_fixed_text_keeps_it_fixed() {

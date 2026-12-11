@@ -254,6 +254,71 @@ fn a_faded_group_is_not_ungrouped() {
     assert!(f.doc.contains(g));
 }
 
+/// A pattern's source is neither ungrouped as a one-layer group nor deleted as
+/// a hidden layer: a fill tiles it, hidden or not.
+/// flip: `group_kept` not asking `tiled` → fails at "a one-layer source".
+#[test]
+fn a_pattern_source_is_kept() {
+    let mut f = Fixture::new();
+    let frame = f.frame;
+    let a = f.painted(frame, &[(RED, true)]);
+    let (tx, g) = build::group(&f.doc, &Resolved::rebuild(&f.doc), &mut f.ids, &[a]).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let hidden = f.painted(frame, &[(BLUE, true)]);
+    let tiled = f.add(frame, rect());
+    let tile = |source| Fill {
+        brush: Brush::Pattern(mastik_core::pattern::PatternPaint::new(source)).into(),
+        visible: true,
+    };
+    f.commit(vec![
+        Operation::SetVisible {
+            id: hidden,
+            visible: false,
+        },
+        Operation::SetFills {
+            id: tiled,
+            fills: keyed_by_position([tile(g), tile(hidden)]),
+        },
+    ]);
+    let p = f.plan(&only(&[Rule::OneLayerGroups, Rule::HiddenLayers]));
+    assert_eq!(
+        kept(&p, Rule::OneLayerGroups, g),
+        Some(Kept::Pattern),
+        "a one-layer source"
+    );
+    assert_eq!(
+        kept(&p, Rule::HiddenLayers, hidden),
+        Some(Kept::Pattern),
+        "a hidden source"
+    );
+}
+
+/// A hidden live brush is kept: a path draws it all the same, and deleting it
+/// would bake that path in front of the clean-up's own edits.
+/// flip: `hidden_layers` not asking `brushes` → fails at the `assert_eq`.
+#[test]
+fn a_hidden_live_brush_is_kept() {
+    let mut f = Fixture::new();
+    let frame = f.frame;
+    let brush = f.painted(frame, &[(BLUE, true)]);
+    let path = f.add(frame, rect());
+    f.commit(vec![
+        Operation::SetVisible {
+            id: brush,
+            visible: false,
+        },
+        Operation::SetBrush {
+            id: path,
+            brush: Some(mastik_core::live_brush::BrushLink::new(
+                brush,
+                mastik_core::apply_brush::Mode::Art(mastik_core::apply_brush::Art::DEFAULT),
+            )),
+        },
+    ]);
+    let p = f.plan(&only(&[Rule::HiddenLayers]));
+    assert_eq!(kept(&p, Rule::HiddenLayers, brush), Some(Kept::Brush));
+}
+
 /// Guides start off; on, the page's go, and locked guides are kept.
 #[test]
 fn guides_go_when_asked_and_stay_while_locked() {

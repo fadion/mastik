@@ -111,15 +111,15 @@ copies at every depth through the reverse link map, each level compared against 
   op writing its node alone.
 - `propagate::mode`, wildcard-free, picks the comparison:
   - **whole** — transform, geometry, text with spans, the span ops, name, visibility, opacity, blend mode, pivot,
-    clip, fill in exports, mask, mask mode, mask inversion, fill rule, a live brush link, a frame's mode set (`SetModes`, one field for every collection), its width queries (`SetQueries`, likewise; `reset::state_ops` writes them back), the variable bindings (`SetCornerVars`,
-    `SetSpacingVars`, `SetVisibleVar`, `SetSizeVars`, `SetOpacityVar`) and the card
+    clip, fill in exports, mask, mask mode, mask inversion, fill rule, a live brush link, a frame's mode set (`SetModes`, one field for every collection), its width queries (`SetQueries`, likewise; `reset::state_ops` writes them back), the one-slot variable bindings
+    (`SetVisibleVar`, `SetOpacityVar`) and the card
     styles (`SetFillStyle`, `SetStrokeStyle`, `SetEffectsStyle`, `SetTypeStyle`, `SetLayoutStyle`);
   - **fields** — text/paragraph/block style, insets, display, layout item, a layer's prototype
     settings (`SetPlay`): a JSON merge
     (`merge_present`) over the **union** of keys, absence a value of its own, a changed enum variant
     followed whole so two variants never mix. Those rules live in `json_tree`, shared with
-    `reset::leaves`, the chart's carried edit and preset matching. `SetTextVars` and an item's `limit_vars` follow **slot
-    by slot**, as the literals beside them follow field by field: compared whole, a copy binding
+    `reset::leaves`, the chart's carried edit and preset matching. `SetTextVars`, `SetCornerVars`, `SetSizeVars`,
+    `SetSpacingVars` and an item's `limit_vars` follow **slot by slot**, as the literals beside them follow field by field: compared whole, a copy binding
     another slot kept none of the main's new bindings and drew their placeholder literal 0;
   - **items** — the keyed lists, a layer's reactions among them (`prototyping-model.md`);
   - **skip** — locks, links, swaps, variant/property ops, everything structural.

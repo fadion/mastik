@@ -175,18 +175,30 @@ fn target_of(doc: &Document, c: NodeId, op: &Operation) -> Option<NodeId> {
     }
 }
 
-/// Whether `op` (an override of `c`) is one a component property drives.
-fn is_property(op: &Operation, c: NodeId, bound: &FxHashSet<(NodeId, PropKind)>) -> bool {
-    match op {
-        Operation::SetVisible { .. } | Operation::SetVisibleVar { .. } => {
-            bound.contains(&(c, PropKind::Boolean))
+/// The kind of component property `op` (an override of `c`, its main-side
+/// value) belongs to where one drives it, else `None`. A text's bindings are the
+/// Text property's only where the copy differs in its content's slot alone: the
+/// other slots bind the style's literals, which are fields, and are pushed with
+/// them.
+fn property_of(
+    doc: &Document,
+    op: &Operation,
+    c: NodeId,
+    bound: &FxHashSet<(NodeId, PropKind)>,
+) -> Option<PropKind> {
+    let kind = match op {
+        Operation::SetVisible { .. } | Operation::SetVisibleVar { .. } => PropKind::Boolean,
+        Operation::SetText { .. } => PropKind::Text,
+        Operation::SetTextVars { vars, .. } => {
+            let mine = doc.get(c)?.text_vars();
+            let content_only =
+                (0..mine.len()).all(|k| k == crate::variable::TEXT_CONTENT || mine[k] == vars[k]);
+            content_only.then_some(PropKind::Text)?
         }
-        Operation::SetText { .. } | Operation::SetTextVars { .. } => {
-            bound.contains(&(c, PropKind::Text))
-        }
-        Operation::SetSwap { .. } => bound.contains(&(c, PropKind::Swap)),
-        _ => false,
-    }
+        Operation::SetSwap { .. } => PropKind::Swap,
+        _ => return None,
+    };
+    bound.contains(&(c, kind)).then_some(kind)
 }
 
 /// The field `reset` writes, pushed: the target's own value with **the parts
@@ -219,48 +231,57 @@ fn field_push(
     ) else {
         return mine.retargeted(target);
     };
-    match serde_json::from_value::<Operation>(changed_from(&r, &m, t)) {
+    let pushed = changed_from(Some(&r), Some(&m), Some(t)).unwrap_or(m);
+    match serde_json::from_value::<Operation>(pushed) {
         Ok(op) => op.retargeted(target),
         Err(_) => mine.retargeted(target),
     }
 }
 
-/// `theirs` with each part where `reset` and `mine` differ taken from `mine`:
-/// objects part by part, a run of numbers (a transform's coefficients) number by
-/// number, anything else — a keyed list, a string — whole.
+/// `theirs` with each part where `reset` and `mine` differ taken from `mine`, a
+/// part absent (a field skipped at its default) being a value too: objects part
+/// by part over every key any of the three holds, a run of plain values (a
+/// transform's coefficients, a binding array's slots) one by one, anything else —
+/// a keyed list, a variant switched — whole.
 fn changed_from(
-    reset: &serde_json::Value,
-    mine: &serde_json::Value,
-    theirs: serde_json::Value,
-) -> serde_json::Value {
+    reset: Option<&serde_json::Value>,
+    mine: Option<&serde_json::Value>,
+    theirs: Option<serde_json::Value>,
+) -> Option<serde_json::Value> {
     use serde_json::Value;
     if reset == mine {
         return theirs;
     }
     match (reset, mine, theirs) {
-        (Value::Object(r), Value::Object(m), Value::Object(mut t))
-            if r.keys().eq(m.keys()) && m.keys().all(|k| t.contains_key(k)) =>
+        (Some(Value::Object(r)), Some(Value::Object(m)), Some(Value::Object(t)))
+            if !crate::json_tree::variant_changed(r, m)
+                && !crate::json_tree::variant_changed(r, &t) =>
         {
-            for (k, mv) in m {
-                let tv = t.remove(k).unwrap_or(Value::Null);
-                t.insert(k.clone(), changed_from(&r[k], mv, tv));
+            let mut out = serde_json::Map::new();
+            for k in crate::json_tree::union_keys(&[r, m, &t]) {
+                if let Some(v) = changed_from(r.get(k), m.get(k), t.get(k).cloned()) {
+                    out.insert(k.clone(), v);
+                }
             }
-            Value::Object(t)
+            Some(Value::Object(out))
         }
-        (Value::Array(r), Value::Array(m), Value::Array(t))
+        (Some(Value::Array(r)), Some(Value::Array(m)), Some(Value::Array(t)))
             if r.len() == m.len()
                 && m.len() == t.len()
-                && m.iter().chain(r).chain(&t).all(Value::is_number) =>
+                && m.iter()
+                    .chain(r)
+                    .chain(&t)
+                    .all(|v| !v.is_object() && !v.is_array()) =>
         {
-            Value::Array(
+            Some(Value::Array(
                 r.iter()
                     .zip(m)
                     .zip(t)
                     .map(|((r, m), t)| if r == m { t } else { m.clone() })
                     .collect(),
-            )
+            ))
         }
-        _ => mine.clone(),
+        _ => mine.cloned(),
     }
 }
 
@@ -293,15 +314,15 @@ fn push_override(
     }
 }
 
-/// Each overridden field under `root`, with whether a property drives it.
-fn overridden(doc: &Document, root: NodeId) -> Vec<(NodeId, reset::Override, bool)> {
+/// Each overridden field under `root`, with the property that drives it, if any.
+fn overridden(doc: &Document, root: NodeId) -> Vec<(NodeId, reset::Override, Option<PropKind>)> {
     let bound = crate::variant::property_fields(doc, root);
     reset::scope_nodes(doc, root)
         .into_iter()
         .flat_map(|c| {
             let bound = &bound;
             reset::overrides(doc, c).into_iter().map(move |o| {
-                let prop = is_property(&o.reset, c, bound);
+                let prop = property_of(doc, &o.reset, c, bound);
                 (c, o, prop)
             })
         })
@@ -378,16 +399,17 @@ pub fn pushable(doc: &Document, root: NodeId) -> Pushable {
         return Pushable::default();
     }
     let mut out = Pushable::default();
-    let mut props: FxHashSet<(NodeId, std::mem::Discriminant<Operation>)> = FxHashSet::default();
+    // One property counts once, though its text and its binding are two ops.
+    let mut props: FxHashSet<(NodeId, PropKind)> = FxHashSet::default();
     for (c, o, prop) in overridden(doc, root) {
         if !reaches(doc, c, &o.reset, &home) {
             continue;
         }
         match prop {
-            true => {
-                props.insert((c, std::mem::discriminant(&o.reset)));
+            Some(kind) => {
+                props.insert((c, kind));
             }
-            false => out.fields += o.units,
+            None => out.fields += o.units,
         }
     }
     out.properties = props.len();
@@ -425,7 +447,7 @@ pub fn push(doc: &Document, kind: Kind, root: NodeId, ids: &mut IdSource) -> Vec
     let fields = |doc: &Document, ids: &mut IdSource, props: bool| -> Vec<Operation> {
         let mut out = Vec::new();
         for (c, o, prop) in overridden(doc, root) {
-            if prop == props {
+            if prop.is_some() == props {
                 out.extend(push_override(doc, c, &o.reset, &home, ids));
             }
         }

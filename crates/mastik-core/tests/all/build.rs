@@ -377,6 +377,9 @@ fn a_frame_is_the_union_of_its_members_and_moves_none_of_them() {
         f.doc.get(fr).unwrap().paint().fills.is_empty(),
         "framing must not paint anything over what was behind the selection"
     );
+    // Nor cut a stroke or shadow past the members' boxes (flip: `frame` without
+    // its `SetClip` fails here).
+    assert!(!f.doc.get(fr).unwrap().clip(), "framing clips nothing");
     // And it sits at the union's corner, in world space through the artboard's own
     // translation — the check that the corner was measured in the right space.
     approx(
@@ -922,6 +925,37 @@ fn a_frame_fits_its_content_and_its_children_stay_put() {
     );
 }
 
+/// A frame its parent's layout places keeps its corner, which the layout owns,
+/// and only takes the union's far corner as its size: its child stays put.
+/// flip: `fit_frame` moving a flowed frame to the union's corner → fails at "c
+/// stayed put".
+#[test]
+fn a_flowed_frame_fits_to_its_contents_far_corner() {
+    let mut f = Fixture::new();
+    let row = f.add(f.artboard, artboard(), (0.0, 0.0));
+    let inner = f.add(row, artboard(), (0.0, 0.0));
+    f.commit(Transaction(vec![
+        Operation::SetDisplay {
+            id: row,
+            display: Some(mastik_core::container::Display::Flex(Default::default())),
+        },
+        Operation::SetGeometry {
+            id: inner,
+            geometry: mastik_core::GeometryPatch::Size(Size::new(200.0, 200.0)),
+        },
+    ]));
+    let c = f.add(inner, rect(20.0, 20.0), (50.0, 50.0));
+    let before = f.world_origin(c);
+    let tx = build::fit_frame(&f.doc, &f.resolved(), inner).expect("a 200 frame fits");
+    f.commit(tx);
+    approx(f.world_origin(c), before, "c stayed put");
+    assert!(
+        matches!(f.doc.get(inner).unwrap().kind(),
+            NodeKind::Artboard { size, .. } if *size == Size::new(70.0, 70.0)),
+        "to the far corner"
+    );
+}
+
 /// §5.3: an `Artboard` hangs off the root, another `Artboard` or a group, and never
 /// sits under a boolean or a mask (§15 D870, D876). So a selection **inside a
 /// group** frames where it stands, and one **inside a mask** cannot — the refusal
@@ -1041,6 +1075,49 @@ fn ungroup_rejects_non_groups() {
         build::ungroup(&f.doc, &f.resolved(), r),
         Err(OpError::WrongKindForOp)
     ));
+}
+
+/// A mask group with a layer above it is not ungrouped, since its mask would
+/// clip that layer; at the top of its parent it is. A hidden group's children
+/// stay hidden.
+/// flip: `ungroup` without its spill check → fails at "the layer above".
+#[test]
+fn ungroup_keeps_a_mask_from_spilling_and_a_hidden_group_hidden() {
+    let mut f = Fixture::new();
+    let photo = f.add(f.artboard, rect(40.0, 40.0), (0.0, 0.0));
+    let circle = f.add(f.artboard, rect(20.0, 20.0), (10.0, 10.0));
+    let (tx, g) = build::mask(
+        &f.doc,
+        &f.resolved(),
+        &mut f.ids,
+        &[photo, circle],
+        Some(circle),
+    )
+    .unwrap();
+    f.commit(tx);
+    let above = f.add(f.artboard, rect(10.0, 10.0), (100.0, 100.0));
+    assert!(
+        matches!(
+            build::ungroup(&f.doc, &f.resolved(), g),
+            Err(OpError::MaskWouldSpill)
+        ),
+        "the layer above"
+    );
+    f.commit(Transaction(vec![Operation::DeleteNode { id: above }]));
+    let tx = build::ungroup(&f.doc, &f.resolved(), g).expect("nothing above");
+    f.commit(tx);
+    assert_eq!(f.doc.governing_mask(photo), Some(circle));
+
+    let a = f.add(f.artboard, rect(10.0, 10.0), (0.0, 0.0));
+    let (tx, g) = build::group(&f.doc, &f.resolved(), &mut f.ids, &[a]).unwrap();
+    f.commit(tx);
+    f.commit(Transaction(vec![Operation::SetVisible {
+        id: g,
+        visible: false,
+    }]));
+    let tx = build::ungroup(&f.doc, &f.resolved(), g).unwrap();
+    f.commit(tx);
+    assert!(!f.doc.get(a).unwrap().visible(), "a hidden group's child");
 }
 
 /// **Two containers dissolved in one transaction land their children in the
@@ -3363,6 +3440,132 @@ fn outline_stroke_traces_the_ink_each_alignment_draws() {
     }
 }
 
+/// *Outline stroke* on an animated filled layer hands each track to the layer
+/// that now holds its field: the move to the layer and its stroke path, the
+/// opacity to the group, the stroke's colour to the path's fill.
+/// flip: `outline_stroke` without `outlined_tracks` → fails at "the move".
+#[test]
+fn outline_stroke_hands_the_tracks_to_the_parts() {
+    use mastik_core::motion::{Ease, Key, Property, Track, Value};
+    use mastik_core::peniko::Color;
+    let mut f = Fixture::new();
+    let id = f.add(f.artboard, rect(100.0, 100.0), (0.0, 0.0));
+    let stroke = f.ids.mint_item();
+    let track = |ids: &mut IdSource, property, v: [Value; 2]| {
+        let [a, b] = v;
+        let key = |ms, value| Key {
+            ms,
+            value,
+            ease: Ease::default(),
+        };
+        mastik_core::Keyed::new(
+            ids.mint_item(),
+            Track {
+                property,
+                keys: vec![key(0, a), key(400, b)],
+                by_parent: false,
+            },
+        )
+    };
+    let n = |a, b| [Value::Number(a), Value::Number(b)];
+    let colour = [
+        Value::Color(Color::from_rgb8(0, 0, 0)),
+        Value::Color(Color::from_rgb8(255, 0, 0)),
+    ];
+    let tracks = vec![
+        track(&mut f.ids, Property::X, n(0.0, 50.0)),
+        track(&mut f.ids, Property::Opacity, n(1.0, 0.0)),
+        track(&mut f.ids, Property::StrokeColor(stroke), colour),
+    ];
+    f.commit(Transaction(vec![
+        Operation::SetFills {
+            id,
+            fills: keyed_by_position([mastik_core::Fill {
+                brush: mastik_core::Brush::Solid(Color::WHITE).into(),
+                visible: true,
+            }]),
+        },
+        Operation::SetStrokes {
+            id,
+            strokes: vec![mastik_core::Keyed::new(
+                stroke,
+                mastik_core::Stroke {
+                    width: 10.0,
+                    ..Default::default()
+                },
+            )],
+        },
+        Operation::SetTracks { id, tracks },
+    ]));
+    let (tx, g) = build::outline_stroke(&f.doc, &f.resolved(), &mut f.ids, id).unwrap();
+    f.commit(tx);
+    let path = f.children_of(g)[1];
+    let props = |id| -> Vec<Property> {
+        f.doc
+            .get(id)
+            .unwrap()
+            .tracks()
+            .iter()
+            .map(|t| t.property)
+            .collect()
+    };
+    assert_eq!(props(id), [Property::X], "the move");
+    assert_eq!(props(g), [Property::Opacity]);
+    let fill = f.doc.get(path).unwrap().paint().fills[0].id;
+    assert_eq!(props(path), [Property::X, Property::Fill(fill)]);
+}
+
+/// An inside or outside stroke is cut to the shape as its fill reads it: two
+/// same-wound squares read even-odd leave their overlap a hole, where an inside
+/// stroke lays no ink and an outside one does.
+/// flip: `stroke_ink` reading the region non-zero → fails at "inside, in the
+/// hole".
+#[test]
+fn an_aligned_stroke_is_cut_to_the_shape_its_fill_rule_reads() {
+    use mastik_core::kurbo::{BezPath, Shape};
+    use mastik_core::{FillRule, Stroke, StrokeAlign};
+    let mut path = BezPath::new();
+    for x in [0.0, 50.0] {
+        path.move_to((x, 0.0));
+        path.line_to((x + 100.0, 0.0));
+        path.line_to((x + 100.0, 100.0));
+        path.line_to((x, 100.0));
+        path.close_path();
+    }
+    let kind = path_kind(path.clone());
+    let inked = |align, rule, p: (f64, f64)| {
+        let stroke = Stroke {
+            width: 10.0,
+            align,
+            ..Default::default()
+        };
+        let ink = build::stroke_ink(&kind, &path, &stroke, rule).expect("ink");
+        ink.winding(p.into()) != 0
+    };
+    // In the overlap, 3 off the first square's right edge; and in the second
+    // square alone, 3 the other side of it.
+    let (hole, crescent) = ((97.0, 50.0), (103.0, 50.0));
+    let inside = StrokeAlign::Inside;
+    assert!(
+        !inked(inside, FillRule::EvenOdd, hole),
+        "inside, in the hole"
+    );
+    assert!(
+        inked(inside, FillRule::EvenOdd, crescent),
+        "inside, in the shape"
+    );
+    assert!(
+        inked(inside, FillRule::NonZero, hole),
+        "non-zero has no hole"
+    );
+    let outside = StrokeAlign::Outside;
+    assert!(
+        inked(outside, FillRule::EvenOdd, hole),
+        "outside, in the hole"
+    );
+    assert!(!inked(outside, FillRule::EvenOdd, crescent));
+}
+
 /// `build::stroke_ink` covers what `kurbo::stroke`'s expansion fills non-zero — the
 /// renderer's reading — on a concave star, an ellipse and an open, round-capped,
 /// dashed zigzag, sampled on a grid.
@@ -3403,7 +3606,9 @@ fn stroke_ink_covers_what_a_non_zero_expansion_fills() {
             corner_smoothing: 0.0,
             mirror: mastik_core::symmetry::PathMirror::NONE,
         };
-        let ours = mastik_core::build::stroke_ink(&kind, &path, &stroke).unwrap();
+        let ours =
+            mastik_core::build::stroke_ink(&kind, &path, &stroke, mastik_core::FillRule::NonZero)
+                .unwrap();
         let style = kurbo::Stroke {
             width: 8.0,
             join,
@@ -3494,7 +3699,13 @@ fn outline_stroke_keeps_thin_dotted_ink() {
         dashes: vec![0.0, 3.0],
         ..Default::default()
     };
-    let ink = build::stroke_ink(&path_kind(line.clone()), &line, &dotted).expect("dots");
+    let ink = build::stroke_ink(
+        &path_kind(line.clone()),
+        &line,
+        &dotted,
+        mastik_core::FillRule::NonZero,
+    )
+    .expect("dots");
     let dots = mastik_core::geometry::subpaths(&ink);
     assert!(dots.len() >= 6, "every dot: {}", dots.len());
     for dot in &dots {
@@ -4120,6 +4331,52 @@ fn the_key_also_decides_the_paint_the_boolean_inherits() {
         vec![red],
         "the key is the base, so its paint is the one carried up"
     );
+}
+
+/// A group at the bottom lends the boolean, and a flatten's path, the paint of
+/// the bottom-most painted layer in it: a group has none of its own.
+/// flip: `paint_source` answering the base itself → fails at "a boolean".
+#[test]
+fn a_group_at_the_bottom_lends_its_bottom_painted_layers_paint() {
+    use mastik_core::Brush;
+    use mastik_core::Fill;
+    use mastik_core::peniko::Color;
+    let red = Fill {
+        brush: Brush::Solid(Color::from_rgba8(255, 0, 0, 255)).into(),
+        visible: true,
+    };
+    for flattened in [false, true] {
+        let mut f = Fixture::new();
+        let a = f.add(f.artboard, rect(40.0, 40.0), (0.0, 0.0));
+        let b = f.add(f.artboard, rect(40.0, 40.0), (20.0, 0.0));
+        let top = f.add(f.artboard, rect(100.0, 100.0), (40.0, 0.0));
+        f.commit(Transaction(vec![Operation::SetFills {
+            id: a,
+            fills: keyed_by_position([red.clone()]),
+        }]));
+        let (tx, g) = build::group(&f.doc, &f.resolved(), &mut f.ids, &[a, b]).unwrap();
+        f.commit(tx);
+        let (tx, made) = if flattened {
+            build::flatten(&f.doc, &f.resolved(), &mut f.ids, &[g, top])
+        } else {
+            build::boolean(
+                &f.doc,
+                &f.resolved(),
+                &mut f.ids,
+                &[g, top],
+                mastik_core::BoolOp::Union,
+                None,
+            )
+        }
+        .unwrap();
+        f.commit(tx);
+        assert_eq!(
+            values(&f.doc.get(made).unwrap().paint().fills),
+            vec![red.clone()],
+            "{}",
+            if flattened { "a flatten" } else { "a boolean" }
+        );
+    }
 }
 
 /// A key that is not one of the members is not an error and not a silent
@@ -4952,8 +5209,9 @@ fn detaching_a_railed_node_gives_the_curve_back_above_the_text() {
     .expect("a rail");
     f.commit(tx);
 
+    let res = f.resolved();
     let (tx, freed) =
-        mastik_core::build::detach_text_path(&f.doc, &mut f.ids, made).expect("it detaches");
+        mastik_core::build::detach_text_path(&f.doc, &res, &mut f.ids, made).expect("it detaches");
     f.commit(tx);
 
     let path = f.doc.get(freed).expect("the freed layer exists");
@@ -4992,14 +5250,75 @@ fn detaching_a_railed_node_gives_the_curve_back_above_the_text() {
 
     // The two refusals, which share an `OpError` and not a reason.
     let plain = f.add(f.artboard, text_node(), (0.0, 0.0));
+    let res = f.resolved();
     assert!(matches!(
-        mastik_core::build::detach_text_path(&f.doc, &mut f.ids, plain),
+        mastik_core::build::detach_text_path(&f.doc, &res, &mut f.ids, plain),
         Err(OpError::WrongKindForOp)
     ));
     assert!(matches!(
-        mastik_core::build::detach_text_path(&f.doc, &mut f.ids, under),
+        mastik_core::build::detach_text_path(&f.doc, &res, &mut f.ids, under),
         Err(OpError::WrongKindForOp)
     ));
+}
+
+/// Text set on a pinned path whose frame was resized lands where the path is
+/// drawn, not at its stale stored place.
+/// flip: `text_on_new_path` writing the path's stored transform → fails at the
+/// `approx`.
+#[test]
+fn text_on_a_pinned_path_lands_where_the_path_is_drawn() {
+    let mut f = Fixture::new();
+    let frame = f.add(f.artboard, artboard(), (0.0, 0.0));
+    f.commit(Transaction(vec![Operation::SetGeometry {
+        id: frame,
+        geometry: mastik_core::GeometryPatch::Size(Size::new(400.0, 300.0)),
+    }]));
+    let shape = f.add(frame, ellipse(40.0, 40.0), (350.0, 10.0));
+    f.commit(Transaction(vec![Operation::SetInsets {
+        id: shape,
+        insets: mastik_core::Insets {
+            right: Some(mastik_core::LengthPct::Px(10.0)),
+            top: Some(mastik_core::LengthPct::Px(10.0)),
+            ..Default::default()
+        },
+    }]));
+    f.commit(Transaction(vec![Operation::SetGeometry {
+        id: frame,
+        geometry: mastik_core::GeometryPatch::Size(Size::new(600.0, 300.0)),
+    }]));
+    let drawn = f.world_origin(shape);
+    let res = Resolved::rebuild(&f.doc);
+    let (tx, made) = mastik_core::build::text_on_new_path(
+        &f.doc,
+        &res,
+        &mut f.ids,
+        shape,
+        &mastik_core::TextParts::default(),
+        drawn,
+    )
+    .expect("a rail");
+    f.commit(tx);
+    approx(f.world_origin(made), drawn, "where the path was drawn");
+
+    // And back: the text pinned, its frame resized, the rail detached where the
+    // text is drawn.
+    f.commit(Transaction(vec![Operation::SetInsets {
+        id: made,
+        insets: mastik_core::Insets {
+            right: Some(mastik_core::LengthPct::Px(10.0)),
+            top: Some(mastik_core::LengthPct::Px(10.0)),
+            ..Default::default()
+        },
+    }]));
+    f.commit(Transaction(vec![Operation::SetGeometry {
+        id: frame,
+        geometry: mastik_core::GeometryPatch::Size(Size::new(500.0, 300.0)),
+    }]));
+    let drawn = f.world_origin(made);
+    let res = f.resolved();
+    let (tx, freed) = mastik_core::build::detach_text_path(&f.doc, &res, &mut f.ids, made).unwrap();
+    f.commit(tx);
+    approx(f.world_origin(freed), drawn, "where the text was drawn");
 }
 
 /// **A boolean's operand is not a rail, and is not even offered as one.**

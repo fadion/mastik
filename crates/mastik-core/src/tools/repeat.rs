@@ -192,7 +192,8 @@ pub const IN_LAYOUT: &str = "Repeat can't work inside an auto layout";
 pub const GRID_IN_LINE: &str = "Auto layout places these in one line";
 
 /// The frame that lays `members` out as its own items, when they all are one's;
-/// `None` when they stand free, or reach a layout through a group.
+/// `None` when they stand free, reach a layout through a group, or one is pinned
+/// out of its flow (its copies would keep its insets and stack on it).
 pub fn flow_parent(doc: &Document, members: &[NodeId]) -> Option<NodeId> {
     let view = crate::resolve::DocView(doc);
     let parent = doc.get(*members.first()?)?.parent()?;
@@ -201,6 +202,7 @@ pub fn flow_parent(doc: &Document, members: &[NodeId]) -> Option<NodeId> {
         .all(|id| {
             doc.get(*id).and_then(|n| n.parent()) == Some(parent)
                 && crate::container::parent_lays_out(&view, *id)
+                && crate::container::in_flow(&view, *id)
         })
         .then_some(parent)
 }
@@ -397,6 +399,16 @@ pub fn repeat(
                 id: root,
                 transform,
             });
+            // The group bakes the original to its drawn size, where its insets
+            // stop meaning anything; the copy takes the same.
+            if group.is_some() {
+                ops.extend(
+                    build::baked(doc, res, m)
+                        .into_iter()
+                        .filter(|op| !matches!(op, Operation::SetTransform { .. }))
+                        .filter_map(|op| op.retargeted(root)),
+                );
+            }
         }
     }
     Ok((Transaction(ops), group.into_iter().collect()))
@@ -702,6 +714,63 @@ mod tests {
         ]))
         .expect("the fixture");
         (doc, ids, frame, a)
+    }
+
+    /// A layer pinned out of a flex frame's flow is not one of its items: a line
+    /// of it is refused, not laid in as items that keep its insets and stack.
+    /// flip: `flow_parent` not asking `in_flow` → fails at "not an item".
+    #[test]
+    fn a_pinned_layer_is_not_its_flexs_item() {
+        let (mut doc, _, frame, a) = card_doc(Some(Display::Flex(Flex::default())));
+        assert_eq!(flow_parent(&doc, &[a]), Some(frame), "the fixture: an item");
+        doc.apply(&Transaction(vec![Operation::SetInsets {
+            id: a,
+            insets: crate::Insets {
+                top: Some(crate::LengthPct::Px(4.0)),
+                right: Some(crate::LengthPct::Px(4.0)),
+                ..Default::default()
+            },
+        }]))
+        .unwrap();
+        assert_eq!(flow_parent(&doc, &[a]), None, "not an item");
+        assert_eq!(layout_refusal(&doc, &[a], Way::Line), Some(IN_LAYOUT));
+    }
+
+    /// A layer its insets stretch is repeated at the size it is drawn: the
+    /// original is baked to it in the group, and so is every copy.
+    /// flip: `repeat` without the copies' baked size → fails at "as drawn".
+    #[test]
+    fn a_stretched_layer_repeats_at_its_drawn_size() {
+        let (mut doc, mut ids, frame, a) = card_doc(None);
+        doc.apply(&Transaction(vec![
+            Operation::SetInsets {
+                id: a,
+                insets: crate::Insets {
+                    left: Some(crate::LengthPct::Px(10.0)),
+                    right: Some(crate::LengthPct::Px(350.0)),
+                    ..Default::default()
+                },
+            },
+            Operation::SetGeometry {
+                id: frame,
+                geometry: crate::GeometryPatch::Size(Size::new(600.0, 300.0)),
+            },
+        ]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        let drawn = res.world_bounds(a).unwrap().width();
+        assert!((drawn - 240.0).abs() < 1e-6, "the fixture: {drawn}");
+        let line = Pattern::Line(Line {
+            count: 3,
+            gap: 8.0,
+            down: false,
+        });
+        let (tx, picked) = repeat(&doc, &res, &mut ids, &[a], line, Place::Group).unwrap();
+        doc.apply(&tx).unwrap();
+        let kids = doc.get(picked[0]).unwrap().children().to_vec();
+        for b in boxes(&doc, &kids) {
+            assert!((b.width() - drawn).abs() < 1e-6, "as drawn: {b:?}");
+        }
     }
 
     fn boxes(doc: &Document, ids: &[NodeId]) -> Vec<Rect> {

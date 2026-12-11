@@ -148,14 +148,30 @@ fn pixel(b: &Bitmap<'_>, i: usize) -> [u8; 4] {
     [p[0], p[1], p[2], p[3]]
 }
 
-/// Whether a pixel counts at all: more than half opaque.
-fn opaque(p: [u8; 4]) -> bool {
-    p[3] >= 128
+/// The alpha at which a pixel of `b` counts at all: half the most opaque one's,
+/// so a picture shot under its layer's own opacity (a faded photo) traces as it
+/// would at full opacity. 128 for a picture with any fully opaque pixel.
+fn alpha_cut(b: &Bitmap<'_>) -> u8 {
+    let most = b
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| p[3])
+        .max()
+        .unwrap_or(255);
+    most.div_ceil(2).max(1)
+}
+
+/// Whether a pixel counts at all: at least the `cut` of [`alpha_cut`].
+fn opaque(p: [u8; 4], cut: u8) -> bool {
+    p[3] >= cut
 }
 
 /// Sort every pixel into a palette colour, then merge the specks.
 pub fn label(b: Bitmap<'_>, s: &Settings) -> Labels {
     let n = b.width * b.height;
+    let cut = alpha_cut(&b);
     let mut labels = match s.mode {
         Mode::BlackAndWhite { threshold } => Labels {
             width: b.width,
@@ -163,7 +179,7 @@ pub fn label(b: Bitmap<'_>, s: &Settings) -> Labels {
             index: (0..n)
                 .map(|i| {
                     let p = pixel(&b, i);
-                    if opaque(p) && luma(p) < threshold {
+                    if opaque(p, cut) && luma(p) < threshold {
                         0
                     } else {
                         EMPTY
@@ -182,9 +198,10 @@ pub fn label(b: Bitmap<'_>, s: &Settings) -> Labels {
 /// refined by a few rounds of nearest-mean, darkest first.
 fn quantized(b: Bitmap<'_>, count: usize) -> Labels {
     let n = b.width * b.height;
+    let cut = alpha_cut(&b);
     let opaque_px: Vec<[f64; 3]> = (0..n)
         .map(|i| pixel(&b, i))
-        .filter(|p| opaque(*p))
+        .filter(|p| opaque(*p, cut))
         .map(|p| [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])])
         .collect();
     let mut means = variance_cut(&opaque_px, count);
@@ -217,7 +234,7 @@ fn quantized(b: Bitmap<'_>, count: usize) -> Labels {
     let index = (0..n)
         .map(|i| {
             let p = pixel(&b, i);
-            if !opaque(p) {
+            if !opaque(p, cut) {
                 return EMPTY;
             }
             nearest([f64::from(p[0]), f64::from(p[1]), f64::from(p[2])], &means) as u16
@@ -716,6 +733,20 @@ pub fn place(
         parent,
         index: at + 1,
     }];
+    // In a parent that lays out, the group is pinned where its paths lie, out of
+    // the flow: it lies over the picture rather than taking a slot beside it.
+    if crate::container::parent_lays_out(&crate::resolve::DocView(doc), picture)
+        && let Some(b) = crate::Resolved::rebuild(&scratch).world_bounds(group)
+    {
+        ops.push(Operation::SetInsets {
+            id: group,
+            insets: crate::Insets {
+                left: Some(crate::LengthPct::Px(b.x0)),
+                top: Some(crate::LengthPct::Px(b.y0)),
+                ..Default::default()
+            },
+        });
+    }
     if !keep {
         // The trace is still the credited picture, adapted.
         ops.extend(crate::build::carried_credit(doc, &[picture], group));
@@ -818,6 +849,19 @@ mod tests {
             s,
         );
         trace(&l, s)
+    }
+
+    /// A picture shot at 40% opacity traces as it would at full: what counts is
+    /// half the most opaque pixel's alpha, not a fixed half.
+    /// flip: `alpha_cut` answering 128 → fails at "faded".
+    #[test]
+    fn a_faded_picture_traces_as_at_full_opacity() {
+        let faded = [0, 0, 0, 102];
+        let px = raster(40, 40, |x, y| {
+            let inside = (6..34).contains(&x) && (6..34).contains(&y);
+            if inside { faded } else { CLEAR }
+        });
+        assert_eq!(bw(&px, 40, 40, &Settings::default()).paths(), 1, "faded");
     }
 
     /// A black ring on white traces to one path, its outer edge and its hole, whose
@@ -1078,5 +1122,79 @@ mod tests {
                 .count();
             assert_eq!(rings, 2, "each ring holds its own hole");
         }
+    }
+
+    /// A trace of a picture in a flex row lies over the picture, out of the
+    /// flow: its sibling stays where it was.
+    /// flip: `place` without its `SetInsets` → fails at "over the picture".
+    #[test]
+    fn a_trace_in_a_flex_row_lies_over_the_picture() {
+        use crate::container::{Display, Flex};
+        use crate::{Document, IdSource, NodeKind, Operation, Resolved, Transaction};
+        let mut ids = IdSource::new(0x7AC);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let (frame, pic, other) = (ids.mint(), ids.mint(), ids.mint());
+        let rect = |id, index, w| Operation::CreateNode {
+            id,
+            parent: frame,
+            index,
+            kind: NodeKind::Rect {
+                size: crate::kurbo::Size::new(w, 60.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        };
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: frame,
+                parent: doc.first_page(),
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: crate::kurbo::Size::new(400.0, 200.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            rect(pic, 0, 80.0),
+            rect(other, 1, 50.0),
+            Operation::SetDisplay {
+                id: frame,
+                display: Some(Display::Flex(Flex {
+                    column_gap: 10.0,
+                    ..Default::default()
+                })),
+            },
+        ]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        let shown = res.world_bounds(pic).unwrap();
+        let before = res.world_bounds(other).unwrap();
+        let px = raster(80, 60, |x, y| {
+            if (20..60).contains(&x) && (10..50).contains(&y) {
+                BLACK
+            } else {
+                CLEAR
+            }
+        });
+        let s = Settings::default();
+        let traced = bw(&px, 80, 60, &s);
+        let (tx, group) = place(&doc, &res, &mut ids, pic, &traced, shown, 1.0, true).unwrap();
+        doc.apply(&tx).unwrap();
+        let res = Resolved::rebuild(&doc);
+        let g = res.world_bounds(group).unwrap();
+        assert!(
+            shown.inflate(0.5, 0.5).contains_rect(g),
+            "over the picture: {g:?} in {shown:?}"
+        );
+        assert_eq!(
+            res.world_bounds(other).unwrap(),
+            before,
+            "the sibling stays"
+        );
     }
 }

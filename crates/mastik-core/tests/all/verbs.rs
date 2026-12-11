@@ -1298,6 +1298,28 @@ fn set_geometry_refuses_a_rounded_paths_drawn_outline() {
     assert_eq!(points, [(0.0, 0.0), (50.0, 0.0), (40.0, 40.0)]);
 }
 
+/// `set_geometry` refuses a negative size for any kind, as `set_size` does.
+/// flip: `set_geometry`'s negative test asking text sizing alone → the size
+/// commits and `refused_param` panics on it.
+#[test]
+fn set_geometry_refuses_a_negative_size() {
+    let (mut doc, mut ids, page) = blank();
+    let r = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": rect(120.0, 80.0) }),
+    )[0];
+    let args = json!({
+        "node": r.to_wire(),
+        "geometry": { "Size": { "width": -120.0, "height": 80.0 } },
+    });
+    assert_eq!(
+        refused_param(&doc, &mut ids, "set_geometry", args),
+        "geometry"
+    );
+}
+
 /// `repeat` makes a group of the original and its copies round the point, named
 /// for the count.
 #[test]
@@ -7542,6 +7564,52 @@ fn set_mask_on_a_layout_child_keeps_where_it_is_drawn() {
     assert!(doc.get(mid).unwrap().mask());
     assert_eq!(
         Resolved::rebuild(&doc).world_bounds(mid).unwrap(),
+        drawn,
+        "stays where it is drawn"
+    );
+}
+
+/// `set_display` with no display takes the layout away keeping every child
+/// where it is drawn, as the panel's *Remove layout* does.
+/// flip: `set_display` writing a bare `SetDisplay` → fails at "stays where it
+/// is drawn".
+#[test]
+fn removing_a_layout_keeps_the_children_where_drawn() {
+    let (mut doc, mut ids, page) = blank();
+    let f = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame(200.0, 100.0) }),
+    )[0];
+    let made: Vec<NodeId> = (0..3)
+        .map(|_| {
+            run(
+                &mut doc,
+                &mut ids,
+                "create_node",
+                json!({ "parent": f.to_wire(), "kind": rect(40.0, 40.0) }),
+            )[0]
+        })
+        .collect();
+    run(
+        &mut doc,
+        &mut ids,
+        "set_display",
+        json!({ "nodes": [f.to_wire()], "display": { "Flex": { "gap": 20, "padding": 10 } } }),
+    );
+    let last = made[2];
+    let drawn = Resolved::rebuild(&doc).world_bounds(last).unwrap();
+    assert_eq!(drawn.x0, 130.0, "the fixture: laid out by the flex");
+    run(
+        &mut doc,
+        &mut ids,
+        "set_display",
+        json!({ "nodes": [f.to_wire()] }),
+    );
+    assert!(doc.get(f).unwrap().display().is_none());
+    assert_eq!(
+        Resolved::rebuild(&doc).world_bounds(last).unwrap(),
         drawn,
         "stays where it is drawn"
     );

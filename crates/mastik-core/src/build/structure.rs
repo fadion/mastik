@@ -438,6 +438,11 @@ pub fn frame(
         transform: Some(Affine::translate(origin.to_vec2())),
         name: None,
     });
+    // A new frame clips, and the union is of the members' boxes, not their ink.
+    ops.push(Operation::SetClip {
+        id: frame_id,
+        clip: false,
+    });
     for (i, member) in ordered.iter().enumerate() {
         let local = res
             .used_local(doc, *member)
@@ -645,6 +650,7 @@ pub fn convert_container(
     if pivot.is_some() {
         ops.push(Operation::SetPivot { id: new, pivot });
     }
+    ops.extend(users_retargeted(doc, id, new));
     ops.push(Operation::DeleteNode { id });
     Ok((Transaction(ops), new))
 }
@@ -907,7 +913,8 @@ pub fn convert_container_refusal(doc: &Document, id: NodeId) -> Option<&'static 
 /// drawn: the frame moves to the union's corner and takes its size, and every
 /// child moves back by that corner, as [`frame`] places a new one. A pinned child's
 /// insets follow at commit (`keep_insets`). A slice lends no bounds, and a masked
-/// run counts only as far as its mask shows it.
+/// run counts only as far as its mask shows it. A frame its parent's layout
+/// places cannot move, so it only grows or shrinks to the union's far corner.
 ///
 /// `None` for anything but a frame without a layout (one with a layout sizes
 /// itself, through `fit-content`), a frame with nothing to measure, and a frame
@@ -921,6 +928,11 @@ pub fn fit_frame(doc: &Document, res: &Resolved, id: NodeId) -> Option<Transacti
         return None;
     }
     let union = crate::query::children_box(doc, res, node)?;
+    // The layout owns a flowed frame's place, so its corner stays where it is.
+    let union = match is_flex_item(doc, id) {
+        true => kurbo::Rect::new(0.0, 0.0, union.x1, union.y1),
+        false => union,
+    };
     let size = kurbo::Size::new(union.width().max(1.0), union.height().max(1.0));
     let NodeKind::Artboard { size: now, .. } = res.used_kind(doc, id).unwrap_or(node.kind()) else {
         return None;
@@ -1198,7 +1210,7 @@ pub fn boolean(
         name: None,
     });
     // No fill rule: `Node::fill_rule` derives it from the operation.
-    let base = doc.get(ordered[0]).expect("checked above");
+    let base = paint_source(doc, ordered[0]).expect("checked above");
     ops.extend(carried_paint(base, bool_id));
     for (i, member) in ordered.iter().enumerate() {
         ops.push(Operation::Reparent {
@@ -1491,11 +1503,11 @@ pub fn outline_stroke(
     let kind = res.used_kind(doc, id).unwrap_or(node.kind());
     let shape = res.local_path(doc, id).ok_or(OpError::EmptyGeometry)?;
     let drawn = doc.resolved_paint(id, node.paint());
-    let mut inks: Vec<(kurbo::BezPath, crate::BrushSource)> = Vec::new();
+    let mut inks: Vec<(kurbo::BezPath, crate::BrushSource, crate::ItemId)> = Vec::new();
     for (s, d) in node.paint().strokes.iter().zip(&drawn.strokes) {
-        match stroke_ink(kind, &shape, &d.value) {
+        match stroke_ink(kind, &shape, &d.value, node.fill_rule()) {
             _ if !s.visible => {}
-            Some(ink) => inks.push((ink, s.value.brush.clone())),
+            Some(ink) => inks.push((ink, s.value.brush.clone(), s.id)),
             // A stroke with a width that leaves no ink is refused rather than
             // removed from the layer with nothing in its place.
             None if d.value.width > 0.0 => return Err(OpError::EmptyGeometry),
@@ -1513,7 +1525,7 @@ pub fn outline_stroke(
     };
     let has_fill = node.paint().fills.iter().any(|f| f.visible);
     if !has_fill && inks.len() == 1 {
-        let (ink, brush) = inks.into_iter().next().expect("one ink");
+        let (ink, brush, stroke) = inks.into_iter().next().expect("one ink");
         let (mut tx, made) = replace_with_path(doc, ids, id, ink)?;
         // The fills and strokes are repainted below, so their style links go: the
         // commit would otherwise write the styles' lists back over the ink.
@@ -1521,6 +1533,18 @@ pub fn outline_stroke(
             !matches!(op, Operation::SetFillStyle { id, .. }
                 | Operation::SetStrokeStyle { id, .. } if *id == made)
         });
+        // And so do the tracks naming them: the stroke's colour becomes the
+        // path's fill's.
+        for op in &mut tx.0 {
+            if let Operation::SetTracks { id, tracks } = op
+                && *id == made
+            {
+                *tracks = tracks
+                    .iter()
+                    .filter_map(|t| stroke_track_as_fill(t, stroke).or_else(|| kept_by_ink(t)))
+                    .collect();
+            }
+        }
         tx.0.push(Operation::SetFills {
             id: made,
             fills: filled(brush),
@@ -1543,8 +1567,10 @@ pub fn outline_stroke(
     }
     let (mut tx, g) = group(doc, res, ids, &[id])?;
     let local = res.used_local(doc, id).unwrap_or(node.transform());
-    for (i, (ink, brush)) in inks.into_iter().enumerate() {
+    let mut paths = Vec::with_capacity(inks.len());
+    for (i, (ink, brush, stroke)) in inks.into_iter().enumerate() {
         let made = ids.mint();
+        paths.push((stroke, made));
         tx.0.push(Operation::CreateNode {
             id: made,
             parent: g,
@@ -1619,6 +1645,7 @@ pub fn outline_stroke(
             blend: crate::BlendMode::Normal,
         });
     }
+    tx.0.extend(outlined_tracks(node, g, &paths, has_fill));
     if has_fill {
         tx.0.push(Operation::SetStrokes {
             id,
@@ -1630,6 +1657,101 @@ pub fn outline_stroke(
         tx.0.push(Operation::DeleteNode { id });
     }
     Ok((tx, g))
+}
+
+/// The tracks of `node`, outlined into group `group` holding it (when it
+/// `stays`, for its fills) and one path per stroke in `paths`, each on the layer
+/// that now holds its field: what composites the whole (opacity, visibility, the
+/// effects) on the group, the move on the layer and every path, a stroke's colour
+/// on its path's fill, the rest on the layer. A stroke's width or trim goes, its
+/// ink baked.
+fn outlined_tracks(
+    node: &crate::Node,
+    group: NodeId,
+    paths: &[(crate::ItemId, NodeId)],
+    stays: bool,
+) -> Vec<Operation> {
+    use crate::motion::Property as P;
+    if node.tracks().is_empty() {
+        return Vec::new();
+    }
+    let (mut on_layer, mut on_group) = (Vec::new(), Vec::new());
+    let mut on_paths = vec![Vec::new(); paths.len()];
+    for t in node.tracks() {
+        match t.property {
+            P::X | P::Y | P::Rotation | P::ScaleX | P::ScaleY => {
+                on_layer.push(t.clone());
+                on_paths.iter_mut().for_each(|p| p.push(t.clone()));
+            }
+            P::Opacity
+            | P::Visible
+            | P::ShadowX(_)
+            | P::ShadowY(_)
+            | P::ShadowBlur(_)
+            | P::ShadowSpread(_)
+            | P::ShadowColor(_)
+            | P::Blur(_) => on_group.push(t.clone()),
+            P::StrokeColor(s) => {
+                if let Some(i) = paths.iter().position(|(stroke, _)| *stroke == s)
+                    && let Some(fill) = stroke_track_as_fill(t, s)
+                {
+                    on_paths[i].push(fill);
+                }
+            }
+            P::StrokeWidth(_) | P::TrimStart(_) | P::TrimEnd(_) => {}
+            _ => on_layer.push(t.clone()),
+        }
+    }
+    let mut ops = Vec::new();
+    if stays {
+        ops.push(Operation::SetTracks {
+            id: node.id(),
+            tracks: on_layer,
+        });
+    }
+    for (id, tracks) in std::iter::once(group)
+        .chain(paths.iter().map(|(_, p)| *p))
+        .zip(std::iter::once(on_group).chain(on_paths))
+    {
+        if !tracks.is_empty() {
+            ops.push(Operation::SetTracks { id, tracks });
+        }
+    }
+    ops
+}
+
+/// A track of stroke `stroke`'s colour, as the track of the one fill of the path
+/// it was outlined into; `None` for any other track.
+fn stroke_track_as_fill(
+    t: &crate::Keyed<crate::motion::Track>,
+    stroke: crate::ItemId,
+) -> Option<crate::Keyed<crate::motion::Track>> {
+    match t.property {
+        crate::motion::Property::StrokeColor(s) if s == stroke => {
+            let mut t = t.clone();
+            t.value.property = crate::motion::Property::Fill(crate::ItemId::positional(0));
+            Some(t)
+        }
+        _ => None,
+    }
+}
+
+/// A track of a layer replaced by its stroke's ink, if the ink still has its
+/// field: not a stroke's, whose ink is baked, nor a fill's, which the ink's own
+/// fill replaces.
+fn kept_by_ink(
+    t: &crate::Keyed<crate::motion::Track>,
+) -> Option<crate::Keyed<crate::motion::Track>> {
+    use crate::motion::Property as P;
+    match t.property {
+        P::StrokeColor(_)
+        | P::StrokeWidth(_)
+        | P::TrimStart(_)
+        | P::TrimEnd(_)
+        | P::Fill(_)
+        | P::StopColor { .. } => None,
+        _ => Some(t.clone()),
+    }
 }
 
 /// Whether [`outline_text`] would produce anything. Empty or all-space content
@@ -1717,7 +1839,9 @@ pub fn text_on_new_path(
                     on_path_flip: false,
                     on_path_offset: offset,
                 },
-                transform: Some(node.transform()),
+                // Where the path is drawn: a pinned one's stored place is stale
+                // once its parent resized, and the text carries no insets.
+                transform: Some(res.used_local(doc, path).unwrap_or(node.transform())),
                 name: None,
             },
             Operation::DeleteNode { id: path },
@@ -1731,10 +1855,11 @@ pub fn text_on_new_path(
 /// *Detach from path*.
 ///
 /// Makes [`text_on_new_path`] a two-way door. The path carries the text node's
-/// transform (the rail was stored in that space), sits above the text and has no
-/// paint: the layer that carried it was deleted.
+/// transform where it is drawn (the rail was stored in that space), sits above
+/// the text and has no paint: the layer that carried it was deleted.
 pub fn detach_text_path(
     doc: &Document,
+    res: &Resolved,
     ids: &mut IdSource,
     id: NodeId,
 ) -> Result<(Transaction, NodeId), OpError> {
@@ -1764,7 +1889,7 @@ pub fn detach_text_path(
                 corner_smoothing: 0.0,
                 mirror: crate::symmetry::PathMirror::NONE,
             },
-            transform: Some(node.transform()),
+            transform: Some(res.used_local(doc, id).unwrap_or(node.transform())),
             name: None,
         },
         Operation::Reorder {
@@ -1912,6 +2037,19 @@ pub(crate) fn replace_with_path(
             brush: node.brush(),
         });
     }
+    ops.extend(users_retargeted(doc, id, new));
+    // Not carried: *Lock* (it would refuse the tidying that follows) and the
+    // proportion lock (a path has no authored box).
+    ops.push(Operation::DeleteNode { id });
+    ops.push(Operation::Reorder { id: new, index: at });
+    Ok((Transaction(ops), new))
+}
+
+/// Every layer that names `id` as its live brush or as a pattern's source, made
+/// to name `new`: what a builder replacing `id` by a fresh layer writes, so the
+/// users keep following it rather than drawing nothing once `id` is deleted.
+fn users_retargeted(doc: &Document, id: NodeId, new: NodeId) -> Vec<Operation> {
+    let mut ops = Vec::new();
     for user in doc.nodes_iter() {
         if let Some(link) = user.brush().filter(|l| l.of == id)
             && user.id() != id
@@ -1922,7 +2060,6 @@ pub(crate) fn replace_with_path(
             });
         }
     }
-    // And every pattern tiling it, so the fill keeps its source.
     let tiles_it = |b: &crate::BrushSource| matches!(b.literal(), Some(crate::Brush::Pattern(p)) if p.source == id);
     let mut to_new = |s: NodeId| if s == id { new } else { s };
     for user in doc.nodes_iter().filter(|u| u.id() != id) {
@@ -1948,11 +2085,7 @@ pub(crate) fn replace_with_path(
             });
         }
     }
-    // Not carried: *Lock* (it would refuse the tidying that follows) and the
-    // proportion lock (a path has no authored box).
-    ops.push(Operation::DeleteNode { id });
-    ops.push(Operation::Reorder { id: new, index: at });
-    Ok((Transaction(ops), new))
+    ops
 }
 
 /// Several layers, replaced by the union of their outlines.
@@ -2028,7 +2161,7 @@ fn flatten_union(
         transform: None,
         name: Some(name),
     }];
-    let base = doc.get(ordered[0]).expect("checked above");
+    let base = paint_source(doc, ordered[0]).expect("checked above");
     ops.extend(carried_paint(base, new));
     // An icon's parts flattened are still the icon: the first credit among them
     // goes on the union, the one a CC BY set's licence asks to keep.
@@ -2112,6 +2245,21 @@ pub(crate) fn carried_look(doc: &Document, from: NodeId, to: NodeId) -> Vec<Oper
     ops
 }
 
+/// The layer a result built on `base` takes its paint from: `base` itself, or,
+/// for a group, which has no paint of its own, the bottom-most painted layer in
+/// it. A group with nothing painted answers itself.
+fn paint_source(doc: &Document, base: NodeId) -> Option<&Node> {
+    fn painted(doc: &Document, id: NodeId) -> Option<&Node> {
+        let n = doc.get(id)?;
+        if !matches!(n.kind(), NodeKind::Group) {
+            let p = n.paint();
+            return (!p.fills.is_empty() || !p.strokes.is_empty()).then_some(n);
+        }
+        n.children().iter().find_map(|c| painted(doc, *c))
+    }
+    painted(doc, base).or_else(|| doc.get(base))
+}
+
 /// The paint a node built out of others inherits from the one it stands in for; a
 /// fresh node has no fills and would draw nothing.
 fn carried_paint(from: &Node, to: NodeId) -> Vec<Operation> {
@@ -2138,6 +2286,10 @@ fn carried_paint(from: &Node, to: NodeId) -> Vec<Operation> {
 /// A boolean releases through here too; its own fill and stroke vanish and each
 /// operand's own paint comes back.
 ///
+/// A hidden container's children are hidden. One holding a mask is refused
+/// ([`OpError::MaskWouldSpill`]) where the mask would reach layers it never
+/// masked: any above the container, or all of them under a mask of the parent's.
+///
 /// Folded from where things are drawn: the container's used transform into each
 /// child's, and each child's used size written as its own ([`baked`]). For a
 /// layout group neither stored number is a place.
@@ -2156,9 +2308,27 @@ pub fn ungroup(doc: &Document, res: &Resolved, id: NodeId) -> Result<Transaction
         .iter()
         .position(|c| *c == id)
         .ok_or(OpError::MalformedSubtree)?;
+    // A mask masks the siblings above it, so one spliced into the parent would
+    // reach layers the group kept it from; a boolean parent masks nothing.
+    let spills = !matches!(
+        doc.get(parent).map(Node::kind),
+        Some(NodeKind::Boolean { .. })
+    ) && children.iter().any(|c| doc.get(*c).is_some_and(Node::mask))
+        && (doc.get(parent).is_some_and(|p| p.children().len() > at + 1)
+            || doc.governing_mask(id).is_some());
+    if spills {
+        return Err(OpError::MaskWouldSpill);
+    }
 
     let mut ops = Vec::with_capacity(children.len() * 2 + 1);
     for (i, child) in children.iter().enumerate() {
+        // A hidden group's children stay hidden.
+        if !node.visible() {
+            ops.push(Operation::SetVisible {
+                id: *child,
+                visible: false,
+            });
+        }
         let child_local = res
             .used_local(doc, *child)
             .ok_or(OpError::NoSuchNode(*child))?;

@@ -182,6 +182,59 @@ fn outlining_a_pattern_source_keeps_the_fill_on_it() {
     assert_eq!(pattern_of(&f.doc, f.tiled).0, new);
 }
 
+/// A container that is a pattern's source, turned into a frame and back, leaves
+/// the fill tiling the new container each time.
+/// flip: `convert_container` without `users_retargeted` → fails at "the frame".
+#[test]
+fn converting_a_pattern_source_keeps_the_fill_on_it() {
+    let mut f = Fixture::new();
+    let res = Resolved::rebuild(&f.doc);
+    let (tx, g) = mastik_core::build::group(&f.doc, &res, &mut f.ids, &[f.star]).unwrap();
+    f.commit(tx.0);
+    f.commit(vec![Operation::SetFills {
+        id: f.tiled,
+        fills: tiling(g, 1.0),
+    }]);
+    let res = Resolved::rebuild(&f.doc);
+    let (tx, frame) = mastik_core::build::convert_container(&f.doc, &res, &mut f.ids, g).unwrap();
+    f.commit(tx.0);
+    assert_eq!(pattern_of(&f.doc, f.tiled).0, frame, "the frame");
+    let res = Resolved::rebuild(&f.doc);
+    let (tx, back) =
+        mastik_core::build::convert_container(&f.doc, &res, &mut f.ids, frame).unwrap();
+    f.commit(tx.0);
+    assert_eq!(pattern_of(&f.doc, f.tiled).0, back, "the group again");
+}
+
+/// A card read by `get_tree` and inserted back tiles its own copy of the star,
+/// as a duplicate does.
+/// flip: `tree_ops` writing the fills without `map_source` → fails at "its own
+/// star".
+#[test]
+fn a_tree_read_and_inserted_tiles_its_own_copy() {
+    use mastik_core::verbs::{self, Ctx};
+    let mut f = Fixture::new();
+    let read = verbs::tree(&f.doc, f.card).expect("the card");
+    let res = Resolved::rebuild(&f.doc);
+    let done = verbs::call(
+        &mut Ctx {
+            doc: &f.doc,
+            res: &res,
+            ids: &mut f.ids,
+            images: None,
+            contrast: None,
+        },
+        "insert_subtree",
+        &serde_json::json!({ "parent": f.page.to_wire(), "tree": read }),
+    )
+    .expect("insert_subtree");
+    f.commit(done.tx.0);
+    let copy = done.created[0];
+    let (star, tiled) = (named(&f.doc, copy, "Star"), named(&f.doc, copy, "Tiled"));
+    assert_ne!(star, f.star, "the fixture made a copy");
+    assert_eq!(pattern_of(&f.doc, tiled).0, star, "its own star");
+}
+
 /// An instance tiles its own copy of the main's source, and that is no override:
 /// an untouched instance still goes with its main.
 /// flip: `untouched` comparing paint without `paint_at` → fails at "goes too";

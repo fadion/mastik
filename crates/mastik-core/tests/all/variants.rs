@@ -578,6 +578,38 @@ fn renaming_a_property_refuses_a_name_taken_either_way() {
     assert!(variant::rename_property(&f.doc, f.s, 1, "Label text").is_none());
 }
 
+/// A prototype input showing its variable through a variant property follows
+/// the property's rename, and names none once it is deleted.
+/// flip: `list::variant_prop_ops` without its input loop → fails at "renamed".
+#[test]
+fn an_inputs_property_follows_its_rename_and_delete() {
+    let mut f = fixture();
+    two_properties(&mut f);
+    let mut play = f.doc.get(f.i).unwrap().play().clone();
+    play.input = Some(mastik_core::prototype::Input {
+        var: f.ids.mint_var(),
+        property: Some("State".into()),
+    });
+    f.commit(vec![Operation::SetPlay { id: f.i, play }]);
+    let shown = |f: &F| {
+        f.doc
+            .get(f.i)
+            .unwrap()
+            .play()
+            .input
+            .as_ref()
+            .unwrap()
+            .property
+            .clone()
+    };
+    let tx = variant::rename_property(&f.doc, f.s, 1, "Mode").unwrap();
+    f.commit(tx.0);
+    assert_eq!(shown(&f), Some("Mode".into()), "renamed");
+    let tx = variant::delete_property(&f.doc, f.s, 1).unwrap();
+    f.commit(tx.0);
+    assert_eq!(shown(&f), None, "deleted");
+}
+
 /// *Move value* reorders the set's values and leaves the variants' alone. Three
 /// values, so a move is not a swap.
 ///
@@ -2451,6 +2483,95 @@ fn a_switch_pairs_a_renamed_layer_by_its_key() {
     f.commit(tx.0);
     assert_eq!(f.link(ibg), Some(hbg), "paired by key");
     assert_eq!(f.fill(ibg), solid(77));
+}
+
+/// A layer's name path does not take a layer a later sibling's key pairs with:
+/// in the new variant the first text is gone and the second renamed to the
+/// first's name, and the instance's override of the second carries across.
+/// flip: `rewrite`'s name path not skipping a sibling's keyed layer → fails at
+/// "paired by key".
+#[test]
+fn a_name_path_leaves_a_later_siblings_keyed_layer() {
+    let mut f = fixture();
+    let title = f.ids.mint();
+    f.commit(vec![create(title, f.small, 2, text("Title"), "Title")]);
+    let tx = variant::add_value(&f.doc, f.s, 0, "Huge").unwrap();
+    f.commit(tx.0);
+    let res = Resolved::rebuild(&f.doc);
+    let (tx, huge) = variant::add_variant(&f.doc, &res, &mut f.ids, f.s, Some(f.small)).unwrap();
+    f.commit(tx.0);
+    let [_, hlabel, htitle] = f.kids(huge)[..] else {
+        panic!("three layers")
+    };
+    f.commit(vec![
+        Operation::DeleteNode { id: hlabel },
+        Operation::SetName {
+            id: htitle,
+            name: "Label".into(),
+        },
+    ]);
+    let ititle = f.kids(f.i)[2];
+    f.commit(vec![Operation::SetText {
+        id: ititle,
+        content: "Hello".into(),
+        spans: Default::default(),
+        para_spans: Default::default(),
+    }]);
+    let tx = variant::switch(&f.doc, f.i, huge, &mut f.ids).unwrap();
+    f.commit(tx.0);
+    assert_eq!(f.link(ititle), Some(htitle), "paired by key");
+    let NodeKind::Text { content, .. } = f.doc.get(ititle).unwrap().kind() else {
+        panic!("a text")
+    };
+    assert_eq!(content, "Hello");
+    assert!(
+        f.kids(f.i).iter().all(|k| f.link(*k).is_some()),
+        "no stray layer"
+    );
+}
+
+/// `define_property` with no name steps its default name past the set's variant
+/// properties, which reserve theirs, and says the name it chose: the text
+/// property on *Label* is *Label text 2* where a variant property is *Label
+/// text*.
+/// flip: `define_property` keeping `rebind`'s default name → fails at "the name
+/// said" (the commit's settle renames it all the same).
+#[test]
+fn a_default_property_name_steps_past_a_variant_propertys() {
+    use mastik_core::verbs::{self, Ctx};
+    let mut f = fixture();
+    let tx = variant::add_property(&f.doc, f.s, "Label text", "Plain").unwrap();
+    f.commit(tx.0);
+    let res = Resolved::rebuild(&f.doc);
+    let done = verbs::call(
+        &mut Ctx {
+            doc: &f.doc,
+            res: &res,
+            ids: &mut f.ids,
+            images: None,
+            contrast: None,
+        },
+        "define_property",
+        &serde_json::json!({ "node": f.label.to_wire(), "kind": "text" }),
+    )
+    .expect("define_property");
+    assert_eq!(
+        done.said.as_deref(),
+        Some("named \"Label text 2\""),
+        "the name said"
+    );
+    let mut tx = done.tx;
+    mastik_core::propagate::owed(&f.doc, &mut tx, &mut f.ids);
+    f.doc.apply(&tx).expect("it commits");
+    let names: Vec<String> = f
+        .doc
+        .get(f.s)
+        .unwrap()
+        .props()
+        .iter()
+        .map(|p| p.name.clone())
+        .collect();
+    assert_eq!(names, ["Label text 2"]);
 }
 
 /// A set read by `get_tree` and inserted back keeps each variant layer's lineage

@@ -259,7 +259,8 @@ pub struct Verb {
     pub doc: &'static str,
     pub params: &'static [Param],
     /// Whether its `node` or `nodes` is only read from, so a list's copy may be
-    /// named: a style or a component made from its look, a push of its overrides.
+    /// named: a component made from its look, a push of its overrides. Its other
+    /// node parameters are asked as every verb's are ([`READ_PARAMS`]).
     reads_only: bool,
     run: fn(&mut Ctx<'_>, &Args<'_>) -> Result<Done, VerbError>,
 }
@@ -433,20 +434,25 @@ pub fn call(ctx: &mut Ctx<'_>, name: &str, args: &Value) -> Result<Done, VerbErr
     (verb.run)(ctx, &args)
 }
 
-/// Refuse a write that names a layer of a list's copy as its `node`, `nodes` or
-/// `parent`: the copies are made again from the template whenever the list
-/// regenerates, so the edit would land and then be lost without a word. A verb
-/// that [`Verb::reads_only`] its node is let through.
+/// The node parameters every verb only reads: a style's source look, a main to
+/// place, a brush, a page. A list's copy may be named there.
+const READ_PARAMS: &[&str] = &["from", "main", "brush", "page"];
+
+/// Refuse a write that names a layer of a list's copy in any node parameter it
+/// writes through (a guide's `owner`, a joined path's `other` among them): the
+/// copies are made again from the template whenever the list regenerates, so the
+/// edit would land and then be lost without a word, or break the regeneration.
+/// [`READ_PARAMS`] are let through, and so are `node` and `nodes` of a verb that
+/// [`Verb::reads_only`] them.
 fn refuse_list_copies(
     doc: &Document,
     verb: &'static Verb,
     args: &Args<'_>,
 ) -> Result<(), VerbError> {
-    if verb.reads_only {
-        return Ok(());
-    }
     for p in verb.params {
-        if !matches!(p.name, "node" | "nodes" | "parent") || args.get(p.name).is_none() {
+        let read = READ_PARAMS.contains(&p.name)
+            || (verb.reads_only && matches!(p.name, "node" | "nodes"));
+        if read || args.get(p.name).is_none() {
             continue;
         }
         let ids = match p.kind {
@@ -1677,7 +1683,7 @@ pub static VERBS: &[Verb] = &[
             ),
             opt("nodes", NODES, "layers to apply it to"),
         ],
-        reads_only: true,
+        reads_only: false,
         run: style::add_style,
     },
     Verb {

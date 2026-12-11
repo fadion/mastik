@@ -302,6 +302,13 @@ pub(super) fn set_guides(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbEr
     if !ctx.doc.is_page(owner) && !is_frame {
         return Err(a.invalid("owner", "guides belong to a frame or a page"));
     }
+    // A chart's parts are remade from its description, and the chart holds no
+    // guides, as on the canvas.
+    let charted = node(ctx, owner).is_ok_and(|n| n.chart().is_some())
+        || crate::chart::owner(ctx.doc, owner).is_some();
+    if charted {
+        return Err(a.invalid("owner", "a chart holds no guides"));
+    }
     let wanted = a.model::<Vec<GuideIn>>("guides")?;
     nothing_if_empty(
         Transaction(guide_ops(ctx, a, owner, &wanted)?),

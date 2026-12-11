@@ -243,7 +243,32 @@ pub(crate) fn rewrite(
                 }
             })
             .flatten();
-        let found = by_key.or_else(|| by_path_new.get(p).copied());
+        // The name path never takes a layer another old sibling's key pairs with,
+        // whichever of the two comes first.
+        let keyed_by_sibling = |n: NodeId| {
+            let (Some(key), Some(q), Some(np)) = (
+                doc.get(n).map(|n| n.lineage()),
+                parent.and_then(|q| doc.get(q)),
+                doc.get(*new_parent),
+            ) else {
+                return false;
+            };
+            let holders = np
+                .children
+                .iter()
+                .filter(|c| doc.get(**c).is_some_and(|c| c.lineage() == key))
+                .count();
+            holders == 1
+                && q.children
+                    .iter()
+                    .any(|o| o != id && doc.get(*o).is_some_and(|o| o.lineage() == key))
+        };
+        let found = by_key.or_else(|| {
+            by_path_new
+                .get(p)
+                .copied()
+                .filter(|n| !(siblings && keyed_by_sibling(*n)))
+        });
         if let Some(n) = found
             && same_kind(doc, *id, n)
             && taken.insert(n)

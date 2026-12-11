@@ -3,9 +3,18 @@
 
 use super::*;
 
-/// Answers `set_display`.
+/// Answers `set_display`. Taking a layout away keeps every child where it is
+/// drawn, as the panel's *Remove layout* does (`build::remove_layout_ops`).
 pub(super) fn set_display(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
     let display = a.model_opt::<Display>("display")?;
+    if display.is_none() {
+        let ops = a
+            .layers(ctx.doc, "nodes")?
+            .into_iter()
+            .flat_map(|id| crate::build::remove_layout_ops(ctx.doc, ctx.res, id))
+            .collect();
+        return Ok(Done::ops(ops));
+    }
     each(ctx.doc, a, |id| Operation::SetDisplay {
         id,
         display: display.clone(),

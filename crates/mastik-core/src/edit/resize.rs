@@ -451,6 +451,10 @@ pub fn resize_to(doc: &Document, res: &Resolved, id: NodeId, want: Size) -> Tran
         return Transaction::default();
     };
     let geometry = match node.kind() {
+        // On a rail the box is inert: the drag's door edits the rail.
+        NodeKind::Text {
+            on_path: Some(_), ..
+        } => return resize_box_to(doc, res, id, want),
         NodeKind::Text { .. } => GeometryPatch::TextSizing(TextSizing::Fixed(want)),
         k if resizable_size(k).is_some() => GeometryPatch::Size(want),
         _ => return resize_box_to(doc, res, id, want),
@@ -846,8 +850,10 @@ pub(super) fn scale_geometry(
     } = res.used_kind_of(node)
         && let Some(drawn) = railed_box(res.used_kind_of(node), rail)
     {
+        // Scaled about the local origin, as every other arm is: the caller has
+        // already moved the transform's origin, so the box's corner moves too.
         let want = Rect::from_origin_size(
-            drawn.origin(),
+            Point::new(drawn.x0 * csx, drawn.y0 * csy),
             Size::new(drawn.width() * csx, drawn.height() * csy),
         );
         ops.push(Operation::SetGeometry {

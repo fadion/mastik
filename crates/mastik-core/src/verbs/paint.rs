@@ -202,8 +202,13 @@ pub(super) fn fix_contrast(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
             },
         };
         let new_fill = ctx.ids.mint_item();
-        if let Some(tx) = crate::contrast::fix_transaction(ctx.doc, f.id, f, level, fix, new_fill) {
-            ops.extend(tx.0);
+        match crate::contrast::fix_transaction(ctx.doc, f.id, f, level, fix, new_fill) {
+            Some(tx) => ops.extend(tx.0),
+            // Out of its scope, or a bound fill the runs would lose.
+            None if matches!(fix, Fix::Var(_)) => {
+                unfixed.push(named_as(f.id, "the variable cannot be bound there"));
+            }
+            None => {}
         }
     }
     // Nothing changed is "they pass" only when every layer was measured.

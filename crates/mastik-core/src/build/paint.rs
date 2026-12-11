@@ -638,8 +638,14 @@ pub fn edited_brush(
                 let [r, g, b, _] = c.to_rgba8().to_u8_array();
                 [r, g, b]
             };
+            // The multiplier only fades: a `%` above the variable's own alpha is a
+            // colour the binding cannot draw, so it detaches.
             match next {
-                Brush::Solid(n) if rgb(n) == rgb(c) && c.components[3] > 0.0 => {
+                Brush::Solid(n)
+                    if rgb(n) == rgb(c)
+                        && c.components[3] > 0.0
+                        && n.components[3] <= c.components[3] =>
+                {
                     BrushSource::Bound {
                         var: *var,
                         alpha: (n.components[3] / c.components[3]).clamp(0.0, 1.0),
