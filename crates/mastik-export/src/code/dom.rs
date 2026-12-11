@@ -260,9 +260,21 @@ impl Live {
     }
 }
 
-/// `s` as a double-quoted CSS string's content.
-fn css_string(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
+/// `s` as a double-quoted CSS string's content. `<` is escaped too, so the
+/// string cannot close a `<style>` block it is written in, and a newline, which
+/// would end the string.
+pub(crate) fn css_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '<' => out.push_str("\\3c "),
+            '\n' => out.push_str("\\a "),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Variant values a tree or class is drawn for, as `(prop, value)`: every one
@@ -987,7 +999,9 @@ impl Classes {
     }
 }
 
-/// `"Primary Button / Hover"` -> `primary-button-hover`.
+/// `"Primary Button / Hover"` -> `primary-button-hover`: ASCII letters and
+/// digits, each run of anything else one `-`, so always one word (a class, a
+/// `data-mode` word).
 pub(crate) fn slug(name: &str) -> String {
     let mut out = String::new();
     let mut gap = false;

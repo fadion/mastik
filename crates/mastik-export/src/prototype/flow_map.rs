@@ -624,7 +624,7 @@ fn overlay_words(s: &OverlaySettings) -> String {
     out
 }
 
-/// How a move animates, as a parenthesis after it; nothing for *Instant*.
+/// How a move animates, as a parenthesis after it; *(instantly)* for *Instant*.
 fn transition_words(t: &Transition) -> String {
     let kind = match t.kind {
         TransitionKind::Instant => return " (instantly)".into(),

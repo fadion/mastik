@@ -1068,7 +1068,7 @@ fn unique(base: String, taken: &mut HashSet<String>) -> String {
 fn face(s: &TextStyle, base: Option<&TextStyle>) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     let differs = |f: &dyn Fn(&TextStyle) -> String| base.is_none_or(|b| f(b) != f(s));
-    let family = |t: &TextStyle| format!("\"{}\", sans-serif", t.font_family.replace('"', ""));
+    let family = |t: &TextStyle| format!("\"{}\", sans-serif", dom::css_string(&t.font_family));
     if differs(&family) {
         out.push(("font-family", family(s)));
     }
@@ -1136,6 +1136,27 @@ fn face(s: &TextStyle, base: Option<&TextStyle>) -> Vec<(&'static str, String)> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A family name is written as an escaped CSS string: a backslash or quote
+    /// cannot end it, and `</style` cannot form to end a Vue style block.
+    /// flip: `face` writing the family unescaped → fails at `Brand\`.
+    #[test]
+    fn a_family_name_is_escaped_as_a_css_string() {
+        let family_of = |name: &str| {
+            let s = TextStyle {
+                font_family: name.into(),
+                ..Default::default()
+            };
+            face(&s, None)
+                .into_iter()
+                .find(|(k, _)| *k == "font-family")
+                .map(|(_, v)| v)
+                .unwrap()
+        };
+        assert_eq!(family_of("Brand\\"), "\"Brand\\\\\", sans-serif");
+        assert_eq!(family_of("A\"B"), "\"A\\\"B\", sans-serif");
+        assert!(!family_of("x</style>").contains("</style"));
+    }
 
     /// A button's resets all come ahead of the root's own declarations, so a
     /// longhand the root sets is never undone by a reset after it.

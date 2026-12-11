@@ -103,13 +103,10 @@ impl Tokens {
             }
             name
         };
+        // Each a `slug`, so one word of `data-mode`.
         let mut modes = BTreeMap::new();
         for m in t.modes() {
             modes.insert(m.id, unique(slug(&m.name)));
-        }
-        // A word of `data-mode`, so never two words.
-        for name in modes.values_mut() {
-            *name = name.replace(' ', "-");
         }
         for (kit, km) in t.kits() {
             for m in &km.modes {
@@ -165,7 +162,7 @@ impl Tokens {
                 words.push(word.clone());
                 continue;
             }
-            let base = format!("{}-{}", slug(scope), slug(&name)).replace(' ', "-");
+            let base = format!("{}-{}", slug(scope), slug(&name));
             let mut word = base.clone();
             let mut n = 1;
             while self.queries.iter().any(|(w, ..)| *w == word) {

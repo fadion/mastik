@@ -809,13 +809,20 @@ pub fn is_device_name(name: &str) -> bool {
 /// Needed beyond the scale marker, which only separates rows on one layer: two
 /// layers can share a name, and a spec can repeat. The result is ` (2)` before the
 /// extension (Explorer's spelling), compared case-insensitively because
-/// `Icon.png` and `icon.png` are one file on Windows and macOS.
+/// `Icon.png` and `icon.png` are one file on Windows and macOS. Each character
+/// folds through its uppercase, so `ı` meets `i` and `µ` meets `μ` as NTFS's
+/// uppercase table has them meet; folding too much costs only a ` (2)`.
 ///
 /// Scoped to the plan: `taken` never reads the filesystem, so a file already on
 /// disk at a planned path is replaced by the writer. Disclosing that belongs to
-/// the door that writes without a save dialog (§15 D636).
+/// the door that writes without a save dialog.
 pub fn de_collide(wanted: String, taken: &mut Vec<String>) -> String {
-    let key = |s: &str| s.to_lowercase();
+    let key = |s: &str| -> String {
+        s.chars()
+            .flat_map(char::to_uppercase)
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
     if !taken.iter().any(|t| key(t) == key(&wanted)) {
         taken.push(wanted.clone());
         return wanted;
@@ -875,6 +882,30 @@ mod tests {
         }
         assert_eq!(sanitize_segment("com0.png"), "_com0.png");
         assert_eq!(sanitize_segment("Nul.txt"), "_Nul.txt");
+    }
+
+    /// Names one file system folds together are told apart: a case pair, and
+    /// the dotless `ı` and micro sign NTFS's uppercase table folds into `I`
+    /// and `Μ`.
+    /// flip: `de_collide`'s key as `to_lowercase` → fails at `Kılavuz`.
+    #[test]
+    fn names_a_file_system_folds_together_are_told_apart() {
+        let mut taken = Vec::new();
+        assert_eq!(de_collide("Icon.png".into(), &mut taken), "Icon.png");
+        assert_eq!(de_collide("icon.png".into(), &mut taken), "icon (2).png");
+        assert_eq!(de_collide("Kilavuz.png".into(), &mut taken), "Kilavuz.png");
+        assert_eq!(
+            de_collide("Kılavuz.png".into(), &mut taken),
+            "Kılavuz (2).png"
+        );
+        assert_eq!(
+            de_collide("5\u{3bc}m.png".into(), &mut taken),
+            "5\u{3bc}m.png"
+        );
+        assert_eq!(
+            de_collide("5\u{b5}m.png".into(), &mut taken),
+            "5\u{b5}m (2).png"
+        );
     }
 
     /// A document with one 100×50 rect in a frame, both named.

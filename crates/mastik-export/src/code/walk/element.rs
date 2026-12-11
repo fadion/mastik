@@ -1407,7 +1407,7 @@ impl Walk<'_> {
         for (kind, vars, id) in &both {
             if let EffectKind::LayerBlur { radius, .. } = kind {
                 let blur = match vars[EFFECT_BLUR] {
-                    Some(v) => format!("calc({} * 0.5)", self.tokens.px_floored(v)),
+                    Some(v) => format!("calc({} * {half})", self.tokens.px_floored(v)),
                     None => deviation(through(Animated::Blur(*id), px(*radius)), *radius),
                 };
                 parts.push(format!("blur({blur})"));
@@ -1424,7 +1424,7 @@ impl Walk<'_> {
                     None => through(Animated::ShadowY(*id), px(s.offset.y)),
                 };
                 let blur = match vars[EFFECT_BLUR] {
-                    Some(v) => format!("calc({} * 0.5)", self.tokens.px_floored(v)),
+                    Some(v) => format!("calc({} * {half})", self.tokens.px_floored(v)),
                     None => deviation(through(Animated::ShadowBlur(*id), px(s.blur)), s.blur),
                 };
                 let colour = through(Animated::ShadowColor(*id), css::color(s.color, 1.0));
@@ -1438,7 +1438,7 @@ impl Walk<'_> {
         for (kind, vars, id) in &both {
             if let EffectKind::BackgroundBlur { radius, .. } = kind {
                 backdrop.push(match vars[EFFECT_BLUR] {
-                    Some(v) => format!("blur(calc({} * 0.5))", self.tokens.px_floored(v)),
+                    Some(v) => format!("blur(calc({} * {half}))", self.tokens.px_floored(v)),
                     None => format!(
                         "blur({})",
                         deviation(through(Animated::Blur(*id), px(*radius)), *radius)
