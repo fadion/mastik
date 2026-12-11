@@ -606,6 +606,15 @@ impl MastikApp {
             .filter(|bar| bar.text.trim() == line && bar.ai.is_none())
     }
 
+    /// What a run's `:select()` named becomes the selection as a person could
+    /// make it: layers that exist on the page shown, never the page itself, so a
+    /// selection never spans pages.
+    pub(crate) fn select_from_run(&mut self, ids: Vec<mastik_core::NodeId>) {
+        let s = &mut self.session;
+        s.selection.set(ids);
+        s.selection.retain_existing(&s.doc, s.page);
+    }
+
     /// A bar line's run landed: logged with its result, a read's value copied,
     /// what it made selected, and the field cleared if it still holds the line.
     pub(crate) fn bar_line_landed(
@@ -636,7 +645,7 @@ impl MastikApp {
             self.egui_ctx.copy_text(v);
         }
         if let Some(ids) = outcome.selection {
-            self.session.selection.set(ids);
+            self.select_from_run(ids);
         }
         self.session
             .command_log
@@ -1537,6 +1546,21 @@ pub(crate) mod tests {
     use super::bar_paint::{pill_galley, pill_size};
     use super::*;
     use crate::palette::tests::add_rect;
+
+    /// A run's selection keeps the layers a person could select: the page
+    /// itself and a layer gone are dropped.
+    /// flip: `select_from_run` without `retain_existing` → fails at "never the
+    /// page".
+    #[test]
+    fn a_runs_selection_is_never_the_page() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let rect = add_rect(&mut app);
+        let page = app.session.page;
+        let gone = app.session.ids.mint();
+        app.select_from_run(vec![page, rect, gone]);
+        assert_eq!(app.session.selection.ids(), &[rect], "never the page");
+    }
 
     /// Run bar `line` as Enter does, the bar open on it; the error it left in
     /// the field, `None` when it ran.

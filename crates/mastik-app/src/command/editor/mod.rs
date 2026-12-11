@@ -808,7 +808,7 @@ impl MastikApp {
         lines.push((format!("{name} · {said}"), false));
         self.push_output(lines, secs);
         if let Some(ids) = outcome.selection {
-            self.session.selection.set(ids);
+            self.select_from_run(ids);
         }
         self.session.info(format!("{name} · {said}"));
         self.session
