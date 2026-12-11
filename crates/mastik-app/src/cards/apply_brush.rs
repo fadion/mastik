@@ -581,16 +581,29 @@ impl MastikApp {
         })
     }
 
+    /// Why `brush` along `path` cannot be what the card holds: the live link's
+    /// tests, which `card_refusal` closes the card on, and a bake's as well when
+    /// the commit bakes. Never the raw `bake` flag, which *Edit brush* leaves stale.
+    fn held_refusal(
+        &self,
+        doc: &mastik_core::Document,
+        res: &mastik_core::Resolved,
+        path: NodeId,
+        brush: NodeId,
+    ) -> Option<Refusal> {
+        live_brush::refusal(doc, res, path, brush).or_else(|| match self.brush.live() {
+            true => None,
+            false => apply_brush::refusal(doc, res, path, brush),
+        })
+    }
+
     /// Why a target of the card could not take `brush`, the card's own test.
     fn pick_refusal(&self, brush: NodeId) -> Option<Refusal> {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         self.brush
             .targets()
             .into_iter()
-            .find_map(|path| match self.brush.bake {
-                true => apply_brush::refusal(doc, res, path, brush),
-                false => live_brush::refusal(doc, res, path, brush),
-            })
+            .find_map(|path| self.held_refusal(doc, res, path, brush))
     }
 
     /// A click while the canvas waits for a shape: a shape the card can take
@@ -621,10 +634,7 @@ impl MastikApp {
             return;
         };
         let (doc, res) = (&self.session.doc, &self.session.resolved);
-        let refused = match self.brush.bake {
-            true => apply_brush::refusal(doc, res, brush, path),
-            false => live_brush::refusal(doc, res, brush, path),
-        };
+        let refused = self.held_refusal(doc, res, brush, path);
         match refused {
             Some(r) => self.session.info(r.says()),
             None => (self.brush.path, self.brush.brush) = (Some(brush), Some(path)),
@@ -1277,6 +1287,32 @@ mod tests {
         app.commit_brush();
         let link = app.session.doc.get(path).and_then(|n| n.brush());
         assert_eq!(link, None, "no link to a missing shape");
+    }
+
+    /// A bake card is held to the live link's tests too: swapping a pair whose
+    /// path the shape already brushes is refused as a loop, not accepted and
+    /// then closed over.
+    /// flip: `swap_brush` asking the bake test alone → fails at "refused as a
+    /// loop".
+    #[test]
+    fn a_bake_cards_swap_is_held_to_the_live_tests() {
+        let ctx = crate::theme::test_context();
+        let (mut app, path, leaf) = path_and_leaf(&ctx);
+        app.open_brush();
+        app.brush.bake = false;
+        app.commit_brush();
+        let link = app.session.doc.get(path).and_then(|n| n.brush());
+        assert_eq!(link.map(|l| l.of), Some(leaf), "the fixture: linked");
+        app.session.selection.set(vec![path, leaf]);
+        app.open_brush();
+        app.brush.bake = true;
+        app.swap_brush();
+        assert_eq!(
+            app.session.status().text,
+            Refusal::Loop.says(),
+            "refused as a loop"
+        );
+        assert_eq!(app.brush.path, Some(path), "the pair is kept");
     }
 
     /// More than two layers are refused with the row's sentence, and no card opens.
