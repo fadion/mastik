@@ -1024,6 +1024,27 @@ mod tests {
         assert!(feature_label(&face_feature("liga")).values.is_empty());
     }
 
+    /// Over runs that disagree, a choice row's face reads *Mixed*, not the first
+    /// run's value as if the whole selection had it.
+    /// flip: `feature_choice_row` ignoring `mixed` → fails at "reads mixed".
+    #[test]
+    fn a_mixed_choice_row_reads_mixed() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let face = |mixed| {
+            let out = ctx.run_ui(Default::default(), |ui| {
+                feature_choice_row(ui, Tag::parse("cv43").unwrap(), &capital_eng(), 1, mixed);
+            });
+            out.shapes.iter().any(|s| match &s.shape {
+                egui::epaint::Shape::Text(t) => t.galley.job.text == ui::MIXED_WORD,
+                _ => false,
+            })
+        };
+        assert!(face(true), "reads mixed");
+        assert!(!face(false), "a shared value reads as itself");
+    }
+
     /// A choice row is tighter inside than outside, measured off the ink and the control.
     #[test]
     fn a_choice_row_groups_its_label_with_its_control() {
@@ -1038,7 +1059,7 @@ mod tests {
                     .max_rect(egui::Rect::from_min_size(at, egui::vec2(width, 400.0))),
                 |ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    feature_choice_row(ui, Tag::parse("cv43").unwrap(), &capital_eng(), 0);
+                    feature_choice_row(ui, Tag::parse("cv43").unwrap(), &capital_eng(), 0, false);
                     ui::switch_row(ui, "Small caps", false);
                 },
             );
@@ -1090,7 +1111,13 @@ mod tests {
                     egui::UiBuilder::new()
                         .max_rect(egui::Rect::from_min_size(at, egui::vec2(width, 400.0))),
                     |ui| {
-                        feature_choice_row(ui, Tag::parse("cv43").unwrap(), &capital_eng(), 0);
+                        feature_choice_row(
+                            ui,
+                            Tag::parse("cv43").unwrap(),
+                            &capital_eng(),
+                            0,
+                            false,
+                        );
                         ui::switch_row(ui, "Small caps", false);
                     },
                 )

@@ -577,7 +577,11 @@ pub(super) fn feature_choice_row(
     tag: Tag,
     label: &FeatureLabel,
     value: u16,
+    mixed: bool,
 ) -> Option<u16> {
+    // Over runs that disagree, `value` is the first run's: nothing is shown as
+    // set, and picking that value still makes the rest agree.
+    let value = if mixed { None } else { Some(value) };
     let mut pick = None;
     let drawn = ui.scope(|ui| {
         // Every gap is allocated and `item_spacing` is zero: egui pays a widget's
@@ -588,21 +592,30 @@ pub(super) fn feature_choice_row(
             egui::vec2(ui.available_width(), ui::SWITCH_ROW_H),
             egui::Sense::empty(),
         );
-        ui::paint_switch_row_label(ui.painter(), rect, &label.name, value > 0);
+        ui::paint_switch_row_label(
+            ui.painter(),
+            rect,
+            &label.name,
+            value.is_some_and(|v| v > 0),
+        );
         resp.on_hover_text(label.hover.as_str());
         ui.allocate_space(egui::vec2(0.0, CHOICE_LABEL_GAP));
         ui::combo_height(ui);
+        let face = match value {
+            Some(v) => feature_value_label(label, v),
+            None => ui::MIXED_WORD.to_owned(),
+        };
         egui::ComboBox::from_id_salt(("type-feature-value", tag.to_string()))
             .icon(ui::combo_chevron)
             .width(rect.width())
-            .selected_text(ui::combo_text(&feature_value_label(label, value)))
+            .selected_text(ui::combo_text(&face))
             .show_ui(ui, |ui| {
                 ui::menu_rows(ui);
-                if ui.selectable_label(value == 0, FEATURE_OFF).clicked() {
+                if ui.selectable_label(value == Some(0), FEATURE_OFF).clicked() {
                     pick = Some(0);
                 }
                 for (v, name) in feature_values(label) {
-                    if ui.selectable_label(value == v, name).clicked() {
+                    if ui.selectable_label(value == Some(v), name).clicked() {
                         pick = Some(v);
                     }
                 }
@@ -615,7 +628,7 @@ pub(super) fn feature_choice_row(
         drawn.response.rect,
         ui.clip_rect(),
     );
-    pick.filter(|p| *p != value)
+    pick.filter(|p| Some(*p) != value)
 }
 
 /// The gap between an n-way row's name and the dropdown under it; smaller than

@@ -671,13 +671,13 @@ impl MastikApp {
                             continue;
                         }
                         let value = set.iter().find(|f| f.tag == *tag).map_or(0, |f| f.value);
+                        let mixed = subject.feature_mixed(*tag);
                         if label.values.len() > 1 {
-                            if let Some(v) = feature_choice_row(ui, *tag, label, value) {
+                            if let Some(v) = feature_choice_row(ui, *tag, label, value, mixed) {
                                 written = Some((*tag, v));
                             }
                             continue;
                         }
-                        let mixed = subject.feature_mixed(*tag);
                         let (row, slot) = ui::switch_row_sampled(
                             ui,
                             &label.name,
