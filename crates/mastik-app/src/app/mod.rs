@@ -2401,6 +2401,11 @@ impl MastikApp {
             self.session.info(why);
             return;
         }
+        // Named by what it does, over the menu row's default *Hide*, as the eye is.
+        match visible {
+            true => self.session.name_step("Show", icon::EYE),
+            false => self.session.name_step("Hide", icon::EYE_SLASH),
+        }
         self.session.commit(Transaction(ops));
         self.session.info(if visible { "Shown" } else { "Hidden" });
     }
@@ -2416,6 +2421,12 @@ impl MastikApp {
             .collect();
         if ops.is_empty() {
             return;
+        }
+        // Named by what it does, over the menu row's default *Lock*, as the
+        // row's lock is.
+        match locked {
+            true => self.session.name_step("Lock", icon::LOCK_SIMPLE),
+            false => self.session.name_step("Unlock", icon::LOCK_SIMPLE_OPEN),
         }
         self.session.commit(Transaction(ops));
         self.session
@@ -5412,6 +5423,58 @@ mod set_switch_tests {
                 "lock switch over locked={locked:?}"
             );
         }
+    }
+
+    /// The menu rows' step is named for what the switch did: *Show* and *Unlock*
+    /// over the rows' default *Hide* and *Lock*.
+    /// flip: `toggle_hidden` without its `name_step` → fails at "Show".
+    #[test]
+    fn a_switch_step_is_named_by_what_it_did() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let rect = app.session.ids.mint();
+        let page = app.session.page;
+        assert!(app.session.commit(mastik_core::Transaction(vec![
+            mastik_core::Operation::CreateNode {
+                id: rect,
+                parent: page,
+                index: 0,
+                kind: mastik_core::NodeKind::Rect {
+                    size: mastik_core::kurbo::Size::new(10.0, 10.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            mastik_core::Operation::SetVisible {
+                id: rect,
+                visible: false,
+            },
+            mastik_core::Operation::SetLocked {
+                id: rect,
+                locked: true,
+            },
+        ])));
+        app.session.selection.set_one(rect);
+        let last = |app: &MastikApp| {
+            app.session
+                .history
+                .done()
+                .last()
+                .unwrap()
+                .note
+                .label
+                .clone()
+        };
+        let item = crate::menu::Item::ToggleHidden.spec();
+        app.session.name_step(item.label, item.glyph);
+        app.dispatch(&ctx, crate::input::Action::ToggleHidden);
+        assert_eq!(last(&app), "Show");
+        let item = crate::menu::Item::ToggleLocked.spec();
+        app.session.name_step(item.label, item.glyph);
+        app.dispatch(&ctx, crate::input::Action::ToggleLocked);
+        assert_eq!(last(&app), "Unlock");
     }
 }
 
