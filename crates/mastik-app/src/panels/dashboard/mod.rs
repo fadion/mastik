@@ -5223,6 +5223,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// *Move to project* lists the active projects and the archived one the
+    /// document is already in, not another archived one.
+    /// flip: `move_modal` without the document's own archived project → fails at
+    /// "its own archived project".
+    #[test]
+    fn move_to_project_lists_the_active_and_its_own_archived_project() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "move-sheet");
+        seed(&mut app, "p-a", "Old home", None);
+        seed(&mut app, "p-b", "Old other", None);
+        seed(&mut app, "p-c", "Live one", None);
+        let home = app.library.projects.get("p-a").cloned().unwrap();
+        let mut doc = mastik_core::Document::new(app.session.ids.mint());
+        let path = store::file_document(&root, Some(&home), "Alpha", &mut doc).unwrap();
+        for p in &mut app.library.projects.projects {
+            p.archived = p.id != "p-c";
+        }
+        app.library.refresh();
+        app.dash.nav = Nav::All;
+        app.dash.moving = Some(path);
+        let painted: Vec<String> = galleys(&mut app, &ctx)
+            .into_iter()
+            .map(|(_, _, t)| t)
+            .collect();
+        let shows = |t: &str| painted.iter().any(|p| p == t);
+        assert!(shows("Live one"), "an active project: {painted:?}");
+        assert!(shows("Old home"), "its own archived project: {painted:?}");
+        assert!(!shows("Old other"), "another archived one: {painted:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A scoped *Show all* filters its results page to the project, and the
     /// filter goes with the page: *All files* afterwards lists the unfiled
     /// document. A filter the person picked is kept.
