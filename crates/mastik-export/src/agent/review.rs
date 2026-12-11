@@ -145,6 +145,10 @@ const GROUNDS: usize = 150;
 /// The longest side a text's ground is drawn at, in pixels.
 const GROUND_PX: f64 = 240.0;
 
+/// The fewest pixels a ground's short side is drawn at, when the side has as
+/// many units: past `sharp_share`'s four, so a wide line is judged too.
+const GROUND_SHORT_PX: f64 = 8.0;
+
 /// Every check, in the order the findings are listed.
 pub fn review(scope: &Scope<'_>, options: Options) -> Vec<Finding> {
     let mut out = overlaps(scope);
@@ -298,13 +302,18 @@ pub fn busy_grounds(scope: &Scope<'_>) -> Vec<Finding> {
         if view.width() < 1.0 || view.height() < 1.0 {
             continue;
         }
+        // Scaled by the long side, the short side keeping enough pixels to
+        // judge: a wide line of type is a few pixels tall at the long side's.
         let scale = (GROUND_PX / view.width().max(view.height())).min(1.0);
+        let px = |side: f64| {
+            (side * scale)
+                .max(side.min(GROUND_SHORT_PX))
+                .ceil()
+                .max(1.0) as u32
+        };
         let vp = Viewport {
             view,
-            pixel_size: (
-                (view.width() * scale).ceil().max(1.0) as u32,
-                (view.height() * scale).ceil().max(1.0) as u32,
-            ),
+            pixel_size: (px(view.width()), px(view.height())),
         };
         let hide = Transaction(vec![Operation::SetOpacity { id, opacity: 0.0 }]);
         let Some(hidden) = RenderOverrides::from_transaction(doc, res, &hide) else {
@@ -1765,6 +1774,76 @@ mod tests {
         assert!(!pale.contains(&vec![l["readable"]]), "dark on white reads");
         let answer = to_json(&scope, &found);
         assert!(answer["checked"].as_u64().unwrap() > 20);
+    }
+
+    /// A 1600 × 20 line of type over stripes is judged busy, though its ground
+    /// is drawn a few pixels tall at its width's scale; a text over a steep
+    /// black-to-white ramp is not, a gradient changing smoothly.
+    ///
+    /// flip: `busy_grounds` scaling the short side as the long → fails at the
+    /// wide line; `sharp_share`'s step at 0.005 → fails at the ramp.
+    #[test]
+    fn busy_ground_judges_a_wide_line_and_passes_a_gradient() {
+        let mut ids = IdSource::new(0x5e8);
+        let page = ids.mint();
+        let mut doc = Document::new(page);
+        let p = page.to_wire();
+        let mut steps = vec![layer(&p, "wide", 0.0, 0.0, frame(1700.0, 60.0, "#ffffff"))];
+        for i in 0..43 {
+            steps.push(layer(
+                "@wide",
+                &format!("s{i}"),
+                f64::from(i) * 40.0,
+                0.0,
+                rect(20.0, 60.0, "#000000", 0.0),
+            ));
+        }
+        let mut line = text("#ff0000");
+        line["kind"]["Text"]["sizing"] = json!({ "Fixed": { "width": 1600.0, "height": 20.0 } });
+        steps.extend([
+            layer("@wide", "line", 10.0, 20.0, line),
+            layer(&p, "ramp", 0.0, 200.0, frame(200.0, 100.0, "#ffffff")),
+            layer("@ramp", "on_ramp", 10.0, 30.0, text("#ff0000")),
+        ]);
+        let made = mastik_core::verbs::run_script(
+            &mut doc,
+            &mut ids,
+            mastik_core::verbs::Lent::default(),
+            &Value::Array(steps.clone()),
+        )
+        .expect("the fixture builds");
+        let l: std::collections::HashMap<&str, NodeId> = steps
+            .iter()
+            .zip(made)
+            .filter_map(|(s, m)| Some((s["as"].as_str()?, NodeId::from_wire(m.first()?)?)))
+            .collect();
+        let ramp = mastik_core::Brush::Gradient(mastik_core::GradientBrush {
+            gradient: mastik_core::peniko::Gradient::new_linear((0.0, 0.0), (200.0, 0.0))
+                .with_stops(
+                    [
+                        mastik_core::peniko::Color::BLACK,
+                        mastik_core::peniko::Color::WHITE,
+                    ]
+                    .as_slice(),
+                ),
+            transform: mastik_core::kurbo::Affine::IDENTITY,
+            opacity: 1.0,
+        });
+        doc.apply(&Transaction(vec![Operation::SetFills {
+            id: l["ramp"],
+            fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
+                brush: ramp.into(),
+                visible: true,
+            }]),
+        }]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        let wide = res.world_bounds(l["line"]).unwrap();
+        assert_eq!((wide.width(), wide.height()), (1600.0, 20.0), "fixture");
+        let scope = Scope::new(&doc, &res, &[page]);
+        let found = busy_grounds(&scope);
+        let ids: Vec<&[NodeId]> = found.iter().map(|f| f.ids.as_slice()).collect();
+        assert_eq!(ids, [[l["line"]].as_slice()], "{found:?}");
     }
 
     /// `health` counts uses bound against raw, a copy's at its main only, and
