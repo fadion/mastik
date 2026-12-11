@@ -1425,6 +1425,76 @@ mod tests {
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
+    /// The box's *First row is the header* switch reads the file again: off,
+    /// the first row is data in the table the box shows and imports.
+    /// flip: `chart_import_ui` flipping `t.header` without the re-read → fails
+    /// at "the first row is data".
+    #[test]
+    fn the_header_switch_reads_the_table_again() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        app.insert_chart_at(
+            mastik_core::kurbo::Point::new(-4000.0, 0.0),
+            Chart::sample(ChartKind::Column),
+        );
+        let id = *app.session.selection.ids().first().expect("the chart");
+        let path = temp_csv("switch", "Category,Revenue\nQ1,10\n");
+        app.open_chart_import(id, path.clone(), None);
+        app.settle_chart_read();
+        let rows = |app: &MastikApp| {
+            app.modals
+                .chart_import
+                .as_ref()
+                .map(|t| t.read.table.rows.len())
+        };
+        assert_eq!(rows(&app), Some(1), "fixture: the header guessed");
+        let mut frame = eframe::Frame::_new_kittest();
+        let input = |events| egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1320.0, 820.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut out = Vec::new();
+        for _ in 0..3 {
+            out = ctx
+                .run_ui(input(Vec::new()), |ui| {
+                    eframe::App::ui(&mut app, ui, &mut frame)
+                })
+                .shapes;
+        }
+        let at = out
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "First row is the header" => {
+                    Some(t.pos + t.galley.rect.center().to_vec2())
+                }
+                _ => None,
+            })
+            .expect("the switch's row");
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for events in [
+            vec![egui::Event::PointerMoved(at)],
+            vec![press(true)],
+            vec![press(false)],
+            vec![],
+        ] {
+            let _ = ctx.run_ui(input(events), |ui| {
+                eframe::App::ui(&mut app, ui, &mut frame)
+            });
+        }
+        assert_eq!(rows(&app), Some(2), "the first row is data");
+        let _ = std::fs::remove_file(&path);
+    }
+
     /// *Update* reads the file the way the import did: a header turned off in
     /// the box stays off, rather than guessed again.
     /// flip: `update_linked_charts` reading with the header guessed → fails at "the first row is data".
