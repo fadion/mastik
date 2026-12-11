@@ -5255,6 +5255,11 @@ mod tests {
             "auto-fill needs every track to have a fixed size — track 2, 1fr, has none. Make it \
              px, %, or a minmax with a px end",
         );
+        // A list past the track cap says so, not the operation's generic refusal.
+        // flip: `list_tx` without its track-count refusal → fails at the cap's words.
+        p.retype("100px 1fr", "repeat(600, 1fr 2fr)", egui::Key::Enter);
+        assert_eq!(css(&p.app), "100px 1fr", "over the cap");
+        p.run("1200 tracks is more than the 1000 a list may hold");
         p.retype("100px 1fr", "repeat(auto-fill, 100px)", egui::Key::Enter);
         assert_eq!(css(&p.app), "repeat(auto-fill, 100px)");
         p.run("auto-fill · 100 · 3 now");

@@ -484,6 +484,17 @@ fn refuse(ctx: &egui::Context, key: egui::Id, shown: Option<&str>, why: String) 
     ctx.data_mut(|d| d.insert_temp(key.with(REFUSED), r));
 }
 
+/// Why a track list would be refused, in words the CSS line shows: its
+/// automatic repeat ([`auto_repeat_refusal`]) or more tracks than a list
+/// holds. `None` leaves any other refusal to the caller's own words.
+fn list_refusal(tracks: &[Track]) -> Option<String> {
+    let max = mastik_core::container::MAX_TEMPLATE_TRACKS;
+    auto_repeat_refusal(tracks).or_else(|| {
+        let n = mastik_core::container::track_count(tracks);
+        (n > max).then(|| format!("{n} tracks is more than the {max} a list may hold"))
+    })
+}
+
 /// The key of a track list's CSS line, under which a refusal of the list is
 /// shown whichever control made it.
 fn css_key(rows: bool, subjects: &[NodeId]) -> egui::Id {
@@ -708,8 +719,7 @@ impl MastikApp {
                     ui.ctx(),
                     key,
                     shown.as_deref(),
-                    auto_repeat_refusal(&parsed)
-                        .unwrap_or_else(|| "CSS does not accept that list".into()),
+                    list_refusal(&parsed).unwrap_or_else(|| "CSS does not accept that list".into()),
                 ),
                 Err(e) => refuse(ui.ctx(), key, shown.as_deref(), e),
             }
@@ -740,7 +750,7 @@ impl MastikApp {
         was: &[Track],
         now: &[Track],
     ) -> Transaction {
-        if let Some(why) = auto_repeat_refusal(now) {
+        if let Some(why) = list_refusal(now) {
             let shown = tracks_css(was);
             refuse(ctx, css_key(rows, subjects), Some(&shown), why);
             return Transaction(Vec::new());
