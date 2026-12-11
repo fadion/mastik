@@ -57,6 +57,9 @@ struct Stroke {
     start: RgbaImage,
     offset: Option<[f32; 2]>,
     dirty: Option<[u32; 4]>,
+    /// The pointer left the picture since the last stamp: the stroke picks up
+    /// again where it comes back, rather than streaking across from where it left.
+    outside: bool,
 }
 
 /// What one frame's primary button did on the canvas while retouching:
@@ -740,6 +743,7 @@ impl MastikApp {
             start: r.pixels.clone(),
             offset,
             dirty: None,
+            outside: false,
         });
         stamp(r, p);
     }
@@ -748,6 +752,9 @@ impl MastikApp {
     /// the way, a quarter of the size apart.
     pub(crate) fn continue_dab(&mut self, at: Point) {
         let Some(p) = self.retouch_source_at(at) else {
+            if let Some(s) = self.retouch.as_mut().and_then(|r| r.stroke.as_mut()) {
+                s.outside = true;
+            }
             return;
         };
         let tiled = self
@@ -756,9 +763,16 @@ impl MastikApp {
         let Some(r) = self.retouch.as_mut() else {
             return;
         };
-        let Some(last) = r.stroke.as_ref().map(|s| s.last) else {
+        let Some((last, outside)) = r.stroke.as_ref().map(|s| (s.last, s.outside)) else {
             return;
         };
+        if outside {
+            if let Some(s) = r.stroke.as_mut() {
+                s.outside = false;
+            }
+            stamp(r, p);
+            return;
+        }
         let spacing = (r.size * 0.25).max(1.0);
         let wrap = tiled.then(|| (r.pixels.width() as f32, r.pixels.height() as f32));
         for q in dab_steps(last, p, spacing, wrap) {
