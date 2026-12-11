@@ -702,6 +702,29 @@ fn masked_name(ui: &mut egui::Ui, text: &str, width: f32) -> egui::Response {
     resp
 }
 
+/// How wide a card head's name is, edited or masked, so the two line up.
+const HEAD_NAME_W: f32 = 140.0;
+
+/// An identity card's first row for a subject with no name to edit: `glyph`,
+/// then `title` as a heading, then whatever `rest` adds after them.
+fn identity_heading(
+    ui: &mut egui::Ui,
+    glyph: &'static str,
+    title: &str,
+    rest: impl FnOnce(&mut egui::Ui),
+) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = IDENTITY_GAP;
+        identity_glyph(ui, glyph, color::accent_300());
+        ui.label(
+            egui::RichText::new(title)
+                .size(ui::HEAD_PT)
+                .color(theme::text::strong()),
+        );
+        rest(ui);
+    });
+}
+
 /// The kind glyph on an identity card, centred in its cell. Every icon is drawn
 /// centred in its em box, so the card does not step as the subject changes.
 pub(super) fn identity_glyph(ui: &mut egui::Ui, glyph: &'static str, colour: egui::Color32) {
@@ -759,14 +782,7 @@ impl MastikApp {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = IDENTITY_GAP;
                 identity_glyph(ui, icon::FILE, color::accent_300());
-                if crate::private::on() {
-                    let shown = self.shown_page_name(id);
-                    if masked_name(ui, &shown, 140.0).clicked() {
-                        self.session.info(crate::private::DECLINE_RENAME);
-                    }
-                } else {
-                    self.head_name_field(ui, id, &name0, "Rename page");
-                }
+                self.head_name(ui, id, &name0, "Rename page", |app| app.shown_page_name(id));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
                         egui::RichText::new(place)
@@ -946,15 +962,7 @@ impl MastikApp {
             n => format!("{n} guides"),
         };
         identity_card(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = IDENTITY_GAP;
-                identity_glyph(ui, icon::RULER, color::accent_300());
-                ui.label(
-                    egui::RichText::new(title)
-                        .size(ui::HEAD_PT)
-                        .color(theme::text::strong()),
-                );
-            });
+            identity_heading(ui, icon::RULER, &title, |_| {});
             self.guide_actions(ui, guides);
         });
     }
@@ -1248,16 +1256,8 @@ impl MastikApp {
     fn inspector_multi(&mut self, ui: &mut egui::Ui) {
         let n = self.session.selection.len();
         identity_card(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = IDENTITY_GAP;
-                // Not `SELECTION`, which the layers tree spends on a `Group`.
-                identity_glyph(ui, icon::BOUNDING_BOX, color::accent_300());
-                ui.label(
-                    egui::RichText::new(format!("{n} layers"))
-                        .size(ui::HEAD_PT)
-                        .color(theme::text::strong()),
-                );
-            });
+            // Not `SELECTION`, which the layers tree spends on a `Group`.
+            identity_heading(ui, icon::BOUNDING_BOX, &format!("{n} layers"), |_| {});
             self.identity_boolean_row(ui);
             self.inspector_component(ui, super::component::ComponentPart::Identity);
         });
@@ -1481,14 +1481,7 @@ impl MastikApp {
     /// Disabled rather than absent, so they read as "not for this subject".
     fn points_header(&mut self, ui: &mut egui::Ui) {
         identity_card(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = IDENTITY_GAP;
-                identity_glyph(ui, icon::BEZIER_CURVE, color::accent_300());
-                ui.label(
-                    egui::RichText::new("Edit path")
-                        .size(ui::HEAD_PT)
-                        .color(theme::text::strong()),
-                );
+            identity_heading(ui, icon::BEZIER_CURVE, "Edit path", |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let _ =
                         icon_button_as(ui, icon::LOCK_SIMPLE_OPEN, IconButton::Head, false, false)
@@ -1689,6 +1682,26 @@ impl MastikApp {
         });
     }
 
+    /// An identity card head's name: the editable field, or in private mode the
+    /// masked name `shown` gives, whose click says why it does not edit.
+    fn head_name(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: NodeId,
+        name0: &str,
+        step: &str,
+        shown: impl FnOnce(&Self) -> String,
+    ) {
+        if crate::private::on() {
+            let shown = shown(self);
+            if masked_name(ui, &shown, HEAD_NAME_W).clicked() {
+                self.session.info(crate::private::DECLINE_RENAME);
+            }
+        } else {
+            self.head_name_field(ui, id, name0, step);
+        }
+    }
+
     /// An identity card head's name, edited in place: drafted in `name_edit`
     /// and renamed once on defocus as the undo step `step`. An empty name is not
     /// taken.
@@ -1702,7 +1715,7 @@ impl MastikApp {
         let resp = ui.add(
             egui::TextEdit::singleline(&mut name)
                 .frame(egui::Frame::NONE)
-                .desired_width(140.0)
+                .desired_width(HEAD_NAME_W)
                 .font(egui::FontId::proportional(ui::HEAD_PT)),
         );
         // The I-beam is kept: the frameless field has no other cue.
@@ -1735,14 +1748,9 @@ impl MastikApp {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = IDENTITY_GAP;
                 identity_glyph(ui, glyph, color::accent_300());
-                if crate::private::on() {
-                    let shown = crate::private::layer(&self.session.doc, id).into_owned();
-                    if masked_name(ui, &shown, 140.0).clicked() {
-                        self.session.info(crate::private::DECLINE_RENAME);
-                    }
-                } else {
-                    self.head_name_field(ui, id, name0, "Rename");
-                }
+                self.head_name(ui, id, name0, "Rename", |app| {
+                    crate::private::layer(&app.session.doc, id).into_owned()
+                });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let lock = if locked0 {
                         icon::LOCK_SIMPLE
