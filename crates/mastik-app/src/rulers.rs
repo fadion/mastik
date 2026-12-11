@@ -2768,6 +2768,24 @@ mod guide_grab_tests {
         );
     }
 
+    /// Cut on a hidden guide removes nothing and says why, not *Cut*.
+    /// flip: `cut_selection` saying *Cut* whatever `remove_selected_guides`
+    /// answers → fails at "the refusal stands".
+    #[test]
+    fn cutting_a_hidden_guide_says_why_it_stays() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id, _, _) = app_with_guide(&ctx, GuideAxis::Horizontal, 100.0);
+        app.session.selection.set_guide(id);
+        app.switches.guides = false;
+        app.dispatch(&ctx, crate::input::Action::Cut);
+        assert!(app.session.doc.guide(id).is_some(), "the guide stays");
+        assert_eq!(
+            app.session.status().text,
+            "Guides are hidden — show them to delete one",
+            "the refusal stands"
+        );
+    }
+
     /// Focus mode hides the app's panels and leaves the canvas working: the
     /// guide lines stay drawn, pickable, nudgeable and deletable, and the ruler
     /// bars stay, so a guide can still be pulled out of one. Several claims,

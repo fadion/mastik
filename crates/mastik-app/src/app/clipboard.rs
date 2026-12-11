@@ -425,8 +425,10 @@ impl MastikApp {
         }
         self.copy_selection(ctx);
         if guides {
-            self.remove_selected_guides();
-            self.session.info("Cut");
+            // A refused removal keeps its own reason on the status line.
+            if self.remove_selected_guides() {
+                self.session.info("Cut");
+            }
             return;
         }
         self.clipboard.cut_move = None;
