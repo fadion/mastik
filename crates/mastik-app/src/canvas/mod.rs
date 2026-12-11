@@ -440,6 +440,37 @@ mod peek_tests {
         assert!(!app.peeking, "losing focus ends the peek");
     }
 
+    /// A display-scale change over a canvas the same size in points leaves the
+    /// view where it was; only a moved bottom edge shifts it. flip: `canvas_ui`
+    /// measuring the growth in device pixels → fails at "the scale alone".
+    #[test]
+    fn a_scale_change_does_not_move_the_view() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let size = egui::vec2(400.0, 300.0);
+        let frame = |app: &mut MastikApp, ppp: f32| {
+            ctx.set_pixels_per_point(ppp);
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| app.canvas_ui(ui),
+            );
+        };
+        frame(&mut app, 1.0);
+        frame(&mut app, 1.0);
+        let centre = app.session.camera.center;
+        let (rect, px) = (app.canvas_rect, app.canvas_px);
+        // egui settles a new scale over a pass; the window keeps its size in points.
+        frame(&mut app, 1.5);
+        (app.canvas_rect, app.canvas_px, app.session.camera.center) = (rect, px, centre);
+        frame(&mut app, 1.5);
+        assert_eq!(app.canvas_rect, rect, "fixture: the same rect in points");
+        assert_eq!(app.canvas_px, (600, 450), "fixture: the scale moved");
+        assert_eq!(app.session.camera.center, centre, "the scale alone");
+    }
+
     /// A release Shift spells as `|` still ends the peek, and a press made during
     /// it sits out to its release.
     /// flip: `peek_key_held` clearing only on a `Backslash` release → fails at
@@ -1114,7 +1145,7 @@ impl MastikApp {
         let (resp, painter) = ui.allocate_painter(size, egui::Sense::click_and_drag());
         let rect = resp.rect;
         let ppp = ui.ctx().pixels_per_point();
-        let was = (self.canvas_rect, self.canvas_px.1);
+        let was = self.canvas_rect;
         self.canvas_px = (
             ((rect.width() * ppp).round() as u32).max(1),
             ((rect.height() * ppp).round() as u32).max(1),
@@ -1122,8 +1153,9 @@ impl MastikApp {
         // Only the bottom edge moved (the timeline opened, closed or was resized):
         // the panel covers the canvas rather than pushing it, so the world under
         // the top edge stays put. The camera is centred, so it moves half the change.
-        if was.0.min == rect.min && was.0.width() == rect.width() && was.0.height() > 0.0 {
-            let grew = f64::from(self.canvas_px.1) - f64::from(was.1);
+        // Measured in points: a display-scale change alone moves no edge.
+        if was.min == rect.min && was.width() == rect.width() && was.height() > 0.0 {
+            let grew = f64::from(rect.height() - was.height()) * f64::from(ppp);
             self.session.camera.center.y += grew / 2.0 / self.session.camera.zoom;
         }
         self.canvas_ppp = ppp;
