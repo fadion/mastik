@@ -349,9 +349,28 @@ impl MastikApp {
                 // The value the users now hold, named only when every one of them
                 // drew the same: each detaches to what it read in its own mode, and
                 // two frames in two modes leave two values, so the sentence names
-                // a value only in the one-value case.
+                // a value only in the one-value case. Not for a user styled with
+                // it, which takes the style's default-mode value, nor one binding
+                // it at an alpha, which keeps the colour at that alpha.
+                let plain = |id: &NodeId, v: VarId| {
+                    doc.get(*id).is_some_and(|n| {
+                        let styled = n.styles().iter().any(|(_, s)| {
+                            doc.styles().get(s).is_some_and(|s| s.value.vars().contains(&v))
+                        });
+                        let faded = n
+                            .paint()
+                            .fills
+                            .iter()
+                            .map(|f| &f.brush)
+                            .chain(n.paint().strokes.iter().map(|s| &s.brush))
+                            .any(|b| {
+                                matches!(b, mastik_core::BrushSource::Bound { var, alpha } if *var == v && *alpha < 1.0)
+                            });
+                        !styled && !faded
+                    })
+                };
                 let value = match ids.as_slice() {
-                    [one] => {
+                    [one] if layers.iter().all(|n| plain(n, *one)) => {
                         let mut drawn = layers.iter().filter_map(|n| doc.resolve_var(*n, *one));
                         drawn
                             .next()

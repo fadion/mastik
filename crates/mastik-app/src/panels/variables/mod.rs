@@ -2090,6 +2090,50 @@ mod tests {
         );
     }
 
+    /// A user binding the colour at half alpha keeps it at half, so the status
+    /// names no opaque value it does not draw.
+    /// flip: the delete's status naming a value whatever the users' alphas →
+    /// fails at *"no value named"*.
+    #[test]
+    fn deleting_a_variable_bound_at_an_alpha_names_no_value() {
+        let (_ctx, mut app) = app();
+        app.toggle_var_browser();
+        app.var_act(Act::NewVar(VarKind::Color));
+        let v = the_only_var(&app);
+        let rect = app.session.ids.mint();
+        let root = app.session.doc.first_page();
+        assert!(app.commit_edit(Transaction(vec![
+            Operation::CreateNode {
+                id: rect,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(10.0, 10.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetFills {
+                id: rect,
+                fills: keyed_by_position([Fill {
+                    brush: BrushSource::Bound {
+                        var: v.id,
+                        alpha: 0.5
+                    },
+                    visible: true,
+                }]),
+            },
+        ])));
+        app.var_act(Act::Delete(vec![v.id], v.name.clone()));
+        assert_eq!(
+            app.session.status().text,
+            "Deleted colour 1. 1 layer was detached.",
+            "no value named"
+        );
+    }
+
     /// *Unused* finds the document's own styles no layer uses, and *Delete unused*
     /// takes exactly those in one undo step.
     /// flip: `mastik_core::style::unused` ignoring usage → fails at "only the idle
