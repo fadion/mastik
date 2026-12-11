@@ -1641,6 +1641,11 @@ impl Transaction {
                 | Operation::SetFlows { id, .. }
                 | Operation::SetPagePlay { id, .. }
                 | Operation::SetNote { id, .. }
+                | Operation::SetDocLink { id, .. }
+                | Operation::SetDescription {
+                    of: Described::Node(id),
+                    ..
+                }
                 | Operation::AddPage { id, .. }
                 | Operation::RemovePage { id }
                 | Operation::MovePage { id, .. } => Some(*id),
