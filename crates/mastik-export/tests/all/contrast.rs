@@ -166,7 +166,7 @@ fn large_text_needs_three_to_one() {
 /// White type over a dark panel passes, though the frame behind the panel is
 /// white: the backdrop is what is drawn, not the frame's fill.
 ///
-/// flip: `worst_ratio` measuring against the page ground instead of the
+/// flip: `measure` measuring against the page ground instead of the
 /// rendered backdrop → fails at `passes`.
 #[test]
 fn the_backdrop_is_what_is_drawn() {

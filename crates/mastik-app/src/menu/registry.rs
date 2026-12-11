@@ -169,7 +169,7 @@ pub enum Item {
     /// sets, [`Self::MakeListFile`] and [`Self::MakeListNewTable`].
     MakeList,
     /// An instance repeated once per row of this data set, filled by name
-    /// (`list_data`): a row of *Make a list from data ▸*.
+    /// (`make_list_over`): a row of *Make a list from data ▸*.
     MakeListFrom(mastik_core::list::DataSetId),
     /// An instance repeated once per row of a picked data file.
     MakeListFile,

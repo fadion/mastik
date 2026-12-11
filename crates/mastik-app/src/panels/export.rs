@@ -1472,8 +1472,8 @@ impl MastikApp {
         sizing: Option<NodeId>,
         head: &egui::Response,
     ) -> Option<ExportSpec> {
-        // Only `Some` on a frame the edit is finished: the one scrubbable control
-        // holds its in-flight value itself (`export_quality_field`).
+        // Only `Some` on a frame the edit is finished: the scrubbable number fields
+        // hold their in-flight value themselves (`export_number_field`).
         let mut out: Option<ExportSpec> = None;
         let mut close = false;
         let ctx = ui.ctx().clone();

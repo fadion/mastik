@@ -5840,7 +5840,7 @@ fn a_texture_makes_its_layer_a_picture() {
 
 /// A progressive blur, either kind, has no CSS form: the layer is a picture,
 /// and the report says why.
-/// flip: dropping `picture_reason`'s progressive check → fails at the
+/// flip: dropping `css_blocker`'s progressive check → fails at the
 /// background form's report (a lone background blur writes `backdrop-filter`).
 #[test]
 fn a_progressive_blur_is_drawn_as_a_picture() {

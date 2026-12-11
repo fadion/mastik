@@ -3655,7 +3655,7 @@ fn an_aligned_stroke_is_cut_to_the_shape_its_fill_rule_reads() {
 /// `build::stroke_ink` covers what `kurbo::stroke`'s expansion fills non-zero — the
 /// renderer's reading — on a concave star, an ellipse and an open, round-capped,
 /// dashed zigzag, sampled on a grid.
-/// flip: `mitre_wedge` putting the wedge on the inside of the turn → fails at the star.
+/// flip: `Corner::wedge` putting the wedge on the inside of the turn → fails at the star.
 #[test]
 fn stroke_ink_covers_what_a_non_zero_expansion_fills() {
     use mastik_core::kurbo::{self, BezPath, Cap, Join, Shape};

@@ -6590,7 +6590,7 @@ mod tests {
 
     /// A list CSS does not accept (`minmax(1fr, 1fr)` parses, but an `fr` minimum is
     /// refused) is refused under the line with CSS's reason and writes nothing
-    /// (`track_list`'s `is_valid` gate).
+    /// (`track_css_line`'s `is_valid` gate).
     ///
     /// flip: the gate's `is_valid()` forced `true` → fails at *"the reason, under the
     /// line"*; the list and undo depth hold either way, the document refusing it a

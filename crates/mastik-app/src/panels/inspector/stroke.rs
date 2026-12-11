@@ -1961,7 +1961,7 @@ mod stroke_row_tests {
         }
 
         let ctx = context();
-        // Mirrors `image_card`'s own `(inner - ui::CARD_COL_GAP) / 2.0`.
+        // Mirrors `image_edit_card`'s own `(inner - ui::CARD_COL_GAP) / 2.0`.
         let half =
             (ui::menu_inner_w(crate::app::POPOVER_W, ui::POPOVER_PAD) - ui::CARD_COL_GAP) / 2.0;
         let end = ink(&ctx, half, 9_999.99);

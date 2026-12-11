@@ -728,7 +728,7 @@ impl Document {
 /// A frame may sit in a group (§15 D870), which can sit in a boolean or under a
 /// mask at any depth; a boolean's operands are outlines and a frame's box is not
 /// its outline, and a page inside a mask's union would clip other pages. Every
-/// door into the tree asks it: `op_create_node`, `op_insert_subtree`,
+/// door into the tree asks it: `op_create`, `op_insert_subtree`,
 /// `op_reparent`, `op_set_mask` and the loader's `verify_integrity`.
 pub(crate) fn bars_frames(node: &Node) -> bool {
     matches!(node.kind, NodeKind::Boolean { .. }) || node.mask

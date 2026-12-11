@@ -1295,7 +1295,7 @@ mod tests {
     /// An icon lands as the panel's insert does: a group named after it, its
     /// box's corner where asked, credited, as one *Insert icon* step.
     ///
-    /// flip: `place_icon` without the `SetCredit` → fails at "credited".
+    /// flip: `put_icon` without the `SetCredit` → fails at "credited".
     #[test]
     fn an_icon_lands_credited_where_asked() {
         let (mut app, mut engine, file, page, ..) = fixture("icon");

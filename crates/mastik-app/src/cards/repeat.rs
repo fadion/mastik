@@ -1051,7 +1051,7 @@ pub(crate) mod tests {
     /// The ring standing on the canvas is no gesture: a right-click's cancel
     /// leaves it, so the click still opens its menu.
     ///
-    /// flip: `repeat_preview_standing` answering `false` → fails at the first assertion.
+    /// flip: `preview_standing` answering `false` → fails at the first assertion.
     #[test]
     fn a_right_click_does_not_take_the_ring_for_a_gesture() {
         let ctx = crate::theme::test_context();

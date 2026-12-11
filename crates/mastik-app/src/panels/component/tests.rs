@@ -4205,7 +4205,7 @@ fn settled(app: &mut MastikApp, ctx: &egui::Context, id: NodeId) -> egui::FullOu
 /// dropdowns are `CONTROL_H` tall and end at the content edge where the ⋯
 /// ends, the labels end at one x against their controls, the switch starts
 /// where the fields do, and the instance's name sits at the height a main's
-/// does. Flips, run, each alone: `control_height` not called fails *"28 tall"*;
+/// does. Flips, run, each alone: a dropdown left at egui's own height fails *"28 tall"*;
 /// the `- 8.0` back on the variant dropdown fails *"at the content edge"*;
 /// `row_label` back on `label_mark` fails *"one right edge"*; the heading's
 /// `interact_size.y = 0.0` removed fails the name's height.
