@@ -748,8 +748,23 @@ pub fn place(
         });
     }
     if !keep {
-        // The trace is still the credited picture, adapted.
+        // The trace is still the credited picture, adapted. A mask stays a mask,
+        // or the layers it clipped would draw whole; the picture's links and
+        // exports go with it as they would to its outline.
         ops.extend(crate::build::carried_credit(doc, &[picture], group));
+        ops.extend(crate::build::carried_mask(node, group));
+        if !node.exports().is_empty() {
+            ops.push(Operation::SetExports {
+                id: group,
+                exports: node.exports().to_vec(),
+            });
+        }
+        if !node.reactions().is_empty() {
+            ops.push(Operation::SetReactions {
+                id: group,
+                reactions: node.reactions().to_vec(),
+            });
+        }
         ops.push(Operation::DeleteNode { id: picture });
     }
     Ok((crate::Transaction(ops), group))

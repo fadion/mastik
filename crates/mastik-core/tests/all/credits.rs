@@ -540,6 +540,46 @@ fn a_trace_that_replaces_its_picture_keeps_the_credit() {
     assert_eq!(f.doc.get(group).unwrap().credit(), Some(&photo));
 }
 
+/// Tracing a mask picture without keeping it leaves the *Trace* group masking
+/// in its mode, so the layers it clipped stay clipped.
+/// flip: drop `carried_mask` in `trace::place` → fails at "still a mask".
+#[test]
+fn a_trace_that_replaces_a_mask_picture_masks_in_its_place() {
+    use mastik_core::trace;
+    let mut f = F::new();
+    let pic = f.add(f.root, rect());
+    f.add(f.root, rect());
+    f.commit(Transaction(vec![
+        Operation::SetMask {
+            id: pic,
+            mask: true,
+        },
+        Operation::SetMaskMode {
+            id: pic,
+            mode: mastik_core::MaskMode::Alpha,
+        },
+    ]));
+    let mut square = mastik_core::kurbo::BezPath::new();
+    square.move_to((0.0, 0.0));
+    square.line_to((4.0, 0.0));
+    square.line_to((4.0, 4.0));
+    square.close_path();
+    let traced = trace::Traced {
+        layers: vec![trace::Layer {
+            colour: Color::from_rgba8(0, 0, 0, 255),
+            paths: vec![square],
+        }],
+    };
+    let frame = mastik_core::kurbo::Rect::new(5.0, 5.0, 15.0, 15.0);
+    let res = Resolved::rebuild(&f.doc);
+    let (tx, group) =
+        trace::place(&f.doc, &res, &mut f.ids, pic, &traced, frame, 1.0, false).unwrap();
+    f.commit(tx);
+    let g = f.doc.get(group).unwrap();
+    assert!(g.mask(), "still a mask");
+    assert_eq!(g.mask_mode(), mastik_core::MaskMode::Alpha);
+}
+
 /// A credit that will not read — a missing field, a kind from a later build —
 /// is dropped on load, and the document opens.
 #[test]
