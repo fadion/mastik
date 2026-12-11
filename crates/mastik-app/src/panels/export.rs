@@ -6845,4 +6845,29 @@ mod code_export_tests {
         assert_eq!(left.len(), 2, "no part file stays: {left:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// A flow map of a document with no flows writes nothing and says why, not
+    /// that the map could not be made.
+    ///
+    /// flip: `export_flow_map_to` swapping its two failure arms → fails at
+    /// "no flows".
+    #[test]
+    fn a_flow_map_of_no_flows_says_so_and_writes_nothing() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let dir = std::env::temp_dir().join(format!("mastik-flow-map-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("flows.pdf");
+        app.export_flow_map_to(Vec::new(), path.clone());
+        app.settle_exports();
+        let said = app.session.status().text.clone();
+        let wrote = path.exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            said, "Could not write: the document has no flows",
+            "no flows"
+        );
+        assert!(!wrote, "nothing written");
+    }
 }
