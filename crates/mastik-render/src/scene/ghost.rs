@@ -147,6 +147,15 @@ pub(super) fn paint_ghost<P: ScenePainter>(
     // Not in the document yet, so a bound paint reads in the default mode, but
     // for a previewed chart part, which reads in its chart's.
     let paint = doc.resolved_paint(ov.paint_owner(ghost.id), &ghost.paint);
+    // A live brush draws in place of the strokes, over the fills, as on a layer.
+    let paint = match ghost.brush {
+        Some(_) => {
+            let mut p = paint.into_owned();
+            p.strokes.clear();
+            std::borrow::Cow::Owned(p)
+        }
+        None => paint,
+    };
     // Snaps as the node it will become, or the shape twitches on release; the
     // chrome ghost takes the node arm's exemption.
     let shape_world = match snappable_box(&ghost.kind).filter(|_| !ov.unsnapped(ghost.id)) {
@@ -247,6 +256,9 @@ pub(super) fn paint_ghost<P: ScenePainter>(
         painter,
         tiles,
     );
+    if let Some((brush, Some(ink))) = &ghost.brush {
+        paint_brush(doc, ov, *brush, ink, world, base, edges, painter);
+    }
     // A ghost boolean's children are its inputs too: the walk stops, as in
     // `paint_node`.
     if matches!(ghost.kind, NodeKind::Boolean { .. }) {

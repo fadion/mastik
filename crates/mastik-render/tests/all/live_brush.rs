@@ -499,3 +499,48 @@ fn a_frame_holding_a_blending_brush_is_isolated() {
     scene::build(&doc, &res, &vp, &RenderOverrides::default(), root, &mut f);
     assert_eq!(f.0, 2, "the page, and the frame too");
 }
+
+/// A ghost carries its layer's live brush: an Alt-drag copy of a brushed path
+/// draws the brush's copies and no stroke while it is carried, as the commit
+/// draws it, and a ghost of the layer as drawn (onion skin, prototype placing)
+/// holds the committed ink.
+/// flip: `build_ghost` leaving `brush` `None` → fails at "the carried copy";
+/// `ghost_posed` leaving it `None` → fails at "as drawn".
+#[test]
+fn a_ghost_draws_its_live_brush() {
+    let (mut doc, path, leaf) = fixture();
+    doc.apply(&Transaction(vec![link(path, leaf)])).unwrap();
+    let res = Resolved::rebuild(&doc);
+    let mut ids = IdSource::new(0x303);
+    let template = doc.capture_subtree(path).expect("capture");
+    let (nodes, copy) = mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
+    let root = doc.first_page();
+    let index = doc.get(root).unwrap().children().len();
+    let tx = Transaction(vec![
+        Operation::InsertSubtree {
+            nodes,
+            parent: root,
+            index,
+        },
+        Operation::SetTransform {
+            id: copy,
+            transform: Affine::translate((0.0, 100.0)),
+        },
+    ]);
+    let ov = RenderOverrides::from_transaction(&doc, &res, &tx).expect("previewable");
+    let previewed = drawn(&doc, &res, &ov);
+    let mut committed_doc = doc.clone();
+    committed_doc.apply(&tx).unwrap();
+    let committed_res = Resolved::rebuild(&committed_doc);
+    let committed = drawn(&committed_doc, &committed_res, &RenderOverrides::default());
+    assert_eq!(
+        (previewed.green, previewed.strokes),
+        (committed.green, committed.strokes),
+        "the carried copy"
+    );
+
+    let ghost = mastik_render::ghost_as_drawn(&doc, &res, path, 0x304).expect("a ghost");
+    let (of, ink) = ghost.brush.expect("as drawn");
+    assert_eq!(of, leaf);
+    assert_eq!(ink.as_deref(), res.brush_ink(path).map(|i| &**i));
+}

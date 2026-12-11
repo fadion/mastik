@@ -1330,6 +1330,7 @@ mod redraw_tests {
                     mask_mode: Default::default(),
                     mask_inverted: false,
                     frame: None,
+                    brush: None,
                     children: Vec::new(),
                 },
             },

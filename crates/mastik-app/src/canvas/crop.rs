@@ -281,6 +281,7 @@ impl MastikApp {
                     mask_mode: mastik_core::MaskMode::default(),
                     mask_inverted: false,
                     frame: None,
+                    brush: None,
                     children: Vec::new(),
                 },
             },
