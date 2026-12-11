@@ -1161,6 +1161,33 @@ mod canvas_tests {
         );
     }
 
+    /// The first picked point's own colour, written again, reaches the other
+    /// picked points too. flip: `spread_mesh_colour` returning on no change →
+    /// fails at "the other picked point".
+    #[test]
+    fn the_first_points_own_colour_reaches_every_picked_point() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with_a_mesh(&ctx, 2, 2);
+        let first = mesh_of(&app, id).points[0].colour;
+        assert_ne!(
+            mesh_of(&app, id).points[3].colour,
+            first,
+            "fixture: they differ"
+        );
+        if let Some(p) = &mut app.doc_now.picker {
+            p.mesh_points = vec![0, 3];
+        }
+        let brush = Brush::Mesh(mesh_of(&app, id));
+        let stops = crate::panels::paint::stops_of(&brush);
+        let next = crate::panels::paint::with_stops(&brush, stops);
+        app.write_slot(id, PaintSlot::Fill(0), next);
+        assert_eq!(
+            mesh_of(&app, id).points[3].colour,
+            first,
+            "the other picked point"
+        );
+    }
+
     /// An undo drops the picked points, whose indices would name other points
     /// on a mesh of other counts.
     /// flip: `document_rewound` without `clear_mesh_points` → fails at "unpicked".
