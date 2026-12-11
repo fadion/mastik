@@ -268,19 +268,21 @@ impl MastikApp {
     /// Turn prototype mode on or off for the document in front, say so, and
     /// remember it for the document. A view change: the file is untouched.
     pub(crate) fn set_prototype_mode(&mut self, on: bool) {
+        // One sentence: a second `info` in the same pass replaces the first.
+        let mut said = match on {
+            true => "Prototype mode on",
+            false => "Prototype mode off",
+        };
         if self.prototype_mode() != on {
             if on && self.motion_mode() {
-                self.session.info("Motion mode off");
+                said = "Prototype mode on, Motion mode off";
             }
             self.set_workspace(match on {
                 true => Workspace::Prototype,
                 false => Workspace::Design,
             });
         }
-        self.session.info(match on {
-            true => "Prototype mode on",
-            false => "Prototype mode off",
-        });
+        self.session.info(said);
     }
 
     /// Record the front document's prototype mode in the library's local index,
@@ -1165,6 +1167,27 @@ mod tests {
         assert!(!move_to(&mut list, item(4), 0), "dropped in place: no move");
         assert!(move_to(&mut list, item(1), 9), "past the end: last");
         assert_eq!(list.last().map(|k| k.id), Some(item(1)));
+    }
+
+    /// A script inside a conditional's *else* is seen by the trigger guard, so
+    /// a trigger no person starts is refused with the worded status.
+    /// flip: `runs_a_script` without its descent into `nested` → fails at "in
+    /// the else".
+    #[test]
+    fn a_script_in_a_branch_is_seen_by_the_trigger_guard() {
+        use super::interactions::runs_a_script;
+        let mut list = nested();
+        assert!(!runs_a_script(list.iter()), "the fixture runs none");
+        let Action::Conditional { otherwise, .. } = &mut list[1].value else {
+            panic!("fixture: the conditional");
+        };
+        otherwise.push(keyed(
+            6,
+            Action::RunScript {
+                script: mastik_core::ScriptId(item(7).0),
+            },
+        ));
+        assert!(runs_a_script(list.iter()), "in the else");
     }
 
     /// An expression that does not read is refused with the range of the typed

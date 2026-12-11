@@ -166,6 +166,12 @@ pub(super) fn branch_mark(branches: &[Branch], i: usize) -> u64 {
     h.finish()
 }
 
+/// Whether `actions` run a script anywhere, a conditional's branches included,
+/// as `prototype::check` looks for one a trigger no person starts refuses.
+pub(super) fn runs_a_script<'a>(mut actions: impl Iterator<Item = &'a Keyed<Action>>) -> bool {
+    actions.any(|a| matches!(a.value, Action::RunScript { .. }) || runs_a_script(a.value.nested()))
+}
+
 /// An action's tile over its transition's rows, then its readout: played on
 /// the clock of the ease graph keyed `graph`, hovered or not, and said with the
 /// timing the graph last showed, a scrubbed one included. With no graph (a
@@ -503,9 +509,7 @@ impl MastikApp {
                 match t {
                     TriggerPick::Set(t) => {
                         // A script refused under the new trigger goes with it.
-                        let keeps = r.actions.iter().all(|a| {
-                            !matches!(a.value, Action::RunScript { .. }) || t.is_a_persons_act()
-                        });
+                        let keeps = t.is_a_persons_act() || !runs_a_script(r.actions.iter());
                         if keeps {
                             out.write = Some((
                                 with(&|v: &mut Reaction| v.trigger = t.clone()),

@@ -53,6 +53,16 @@ const LENGTH_PRESETS: [u32; 4] = [1, 5, 10, 25];
 /// Why play and loop are off while a timeline follows the scroll.
 const FOLLOWS_SCROLL: &str = "This timeline follows the scroll. Scroll in the player to play it";
 
+/// The Loop button's tip for a timeline repeating `repeat`: what it plays now
+/// and what a click makes it, which is forever, or once from forever.
+pub(super) fn loop_tip(repeat: Repeat) -> String {
+    match repeat {
+        Repeat::Forever => "Plays forever — click to play once".to_owned(),
+        Repeat::Times(n) if n > 1 => format!("Plays {n} times — click to play forever"),
+        _ => "Plays once — click to play forever".to_owned(),
+    }
+}
+
 /// How far `screen` runs past its page's device, down, in px: what the
 /// stage's own scroll can travel. 0 with no device or a screen no taller.
 fn screen_overflow(doc: &mastik_core::Document, screen: NodeId) -> f64 {
@@ -162,17 +172,17 @@ impl MastikApp {
         if self.motion_mode() == on {
             return;
         }
-        if on && self.prototype_mode() {
-            self.session.info("Prototype mode off");
-        }
+        // One sentence: a second `info` in the same pass replaces the first.
+        let said = match on {
+            true if self.prototype_mode() => "Motion mode on, Prototype mode off",
+            true => "Motion mode on",
+            false => "Motion mode off",
+        };
         self.set_workspace(match on {
             true => Workspace::Motion,
             false => Workspace::Design,
         });
-        self.session.info(match on {
-            true => "Motion mode on",
-            false => "Motion mode off",
-        });
+        self.session.info(said);
     }
 
     /// Move the document in front to `to`, with the leave and enter steps of the
@@ -928,11 +938,10 @@ impl MastikApp {
             let why = theirs.as_deref().unwrap_or_default();
             let looping = t.repeat == Repeat::Forever;
             if ui::icon_button_as(ui, icon::LOOP, ui::IconButton::Bar, looping, editable && !scrolled)
-                .on_hover_text(match (scrolled, editable, looping) {
-                    (true, ..) => FOLLOWS_SCROLL,
-                    (false, false, _) if !why.is_empty() => why,
-                    (false, _, true) => "Plays forever — click to play once",
-                    (false, _, false) => "Plays once — click to play forever",
+                .on_hover_text(match (scrolled, editable) {
+                    (true, _) => FOLLOWS_SCROLL.to_owned(),
+                    (false, false) if !why.is_empty() => why.to_owned(),
+                    _ => loop_tip(t.repeat),
                 })
                 .clicked()
                 && editable

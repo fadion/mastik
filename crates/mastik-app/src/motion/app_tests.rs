@@ -83,7 +83,7 @@ fn drawn_x(f: &F) -> f64 {
 }
 
 /// Motion mode's switch sits after undo and redo and before Prototype mode, and
-/// the two modes exclude each other.
+/// the two modes exclude each other, saying both changes in one sentence.
 ///
 /// flip: `set_motion_mode` leaving Prototype mode on → fails at "motion mode
 /// turns prototype mode off".
@@ -110,8 +110,16 @@ fn motion_mode_follows_redo_and_excludes_prototype_mode() {
         !f.app.prototype_mode(),
         "motion mode turns prototype mode off"
     );
+    assert_eq!(
+        f.app.session.status().text,
+        "Motion mode on, Prototype mode off"
+    );
     f.app.set_prototype_mode(true);
     assert!(!f.app.motion_mode(), "prototype mode turns motion mode off");
+    assert_eq!(
+        f.app.session.status().text,
+        "Prototype mode on, Motion mode off"
+    );
 }
 
 /// With the playhead at the end, the card is drawn where its track puts it, and
@@ -4848,5 +4856,23 @@ fn a_visual_centre_mark_stands_where_the_layer_is_drawn() {
     assert!(
         (marks[0].x - committed[0].x - 20.0).abs() < 1e-6,
         "follows the playhead: {marks:?}"
+    );
+}
+
+/// The Loop button names an *n times* timeline's count rather than calling it
+/// once. flip: `loop_tip` without its `Times` arm → fails at "three passes".
+#[test]
+fn the_loop_tip_names_a_repeat_count() {
+    use super::panel::loop_tip;
+    use mastik_core::motion::Repeat;
+    assert_eq!(
+        loop_tip(Repeat::Times(3)),
+        "Plays 3 times — click to play forever",
+        "three passes"
+    );
+    assert_eq!(loop_tip(Repeat::Once), "Plays once — click to play forever");
+    assert_eq!(
+        loop_tip(Repeat::Forever),
+        "Plays forever — click to play once"
     );
 }
