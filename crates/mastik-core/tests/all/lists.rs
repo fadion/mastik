@@ -2018,3 +2018,133 @@ fn a_pasted_chart_takes_its_data_sets_table() {
     );
     assert_eq!(pasted.table, edited.table, "the set's table");
 }
+
+/// Deleting a variant property drops the list fill naming it, so a property
+/// added later under the same name is not filled from a column nobody mapped.
+/// flip: `variant_prop_ops` keeping the fill on a delete → fails at "the fill
+/// goes".
+#[test]
+fn deleting_a_variant_property_drops_the_list_fill_naming_it() {
+    let (mut doc, mut ids, _) = blank();
+    let mut h = History::default();
+    let (_, set, l) = variant_list(&mut doc, &mut ids, &mut h);
+    let old = doc.get(set).unwrap().set().unwrap().props[0].name.clone();
+    let names = |doc: &Document| -> Vec<list::Target> {
+        doc.get(l)
+            .unwrap()
+            .list()
+            .unwrap()
+            .fill
+            .iter()
+            .map(|f| f.target.clone())
+            .collect()
+    };
+    assert!(
+        names(&doc).contains(&list::Target::Variant(old.clone())),
+        "the fixture: the list fills it"
+    );
+    let args = json!({ "node": set.to_wire(), "name": "Size" });
+    edit(&mut h, &mut doc, &mut ids, "add_variant_property", args);
+    let args = json!({ "node": set.to_wire(), "property": old });
+    edit(&mut h, &mut doc, &mut ids, "delete_variant_property", args);
+    let gone = !names(&doc).contains(&list::Target::Variant(old.clone()));
+    assert!(gone, "the fill goes");
+    let args = json!({ "node": set.to_wire(), "name": old });
+    edit(&mut h, &mut doc, &mut ids, "add_variant_property", args);
+    assert!(
+        !names(&doc).contains(&list::Target::Variant(old.clone())),
+        "and stays gone"
+    );
+}
+
+/// Each filter test at, below and above its value: the number tests compare
+/// as numbers (`1,000` read as a thousand), the text tests ignore case, and a
+/// test with no value yet passes every cell.
+/// flip: `TestOp::passes` reading `AtMost` as `<` → fails at *"at most 10"*.
+#[test]
+fn each_filter_test_holds_at_its_boundary() {
+    use list::TestOp as T;
+    let cells = ["9", "10", "10.0", "11", "1,000"];
+    let expect = |op: T| -> [bool; 5] {
+        match op {
+            T::Less => [true, false, false, false, false],
+            T::AtMost => [true, true, true, false, false],
+            T::More => [false, false, false, true, true],
+            T::AtLeast => [false, true, true, true, true],
+            _ => unreachable!(),
+        }
+    };
+    for op in [T::Less, T::AtMost, T::More, T::AtLeast] {
+        let got: Vec<bool> = cells.iter().map(|c| op.passes(c, "10")).collect();
+        assert_eq!(got, expect(op), "{} 10", op.words());
+    }
+    assert!(T::Is.passes("Shirts", "shirts"));
+    assert!(!T::IsNot.passes("Shirts", "shirts"));
+    assert!(T::IsNot.passes("Shirt", "shirts"));
+    assert!(T::Contains.passes("Linen shirt", "Shirt"));
+    assert!(!T::StartsWith.passes("Linen shirt", "Shirt"));
+    assert!(T::StartsWith.passes("Shirt sleeve", "shirt"));
+    assert!(T::Empty.passes("  ", "x") && !T::Empty.passes("a", ""));
+    assert!(T::NotEmpty.passes("a", "") && !T::NotEmpty.passes(" ", "x"));
+    for op in T::ALL
+        .into_iter()
+        .filter(|o| !matches!(o, T::Empty | T::NotEmpty))
+    {
+        assert!(
+            cells.iter().all(|c| op.passes(c, " ")),
+            "{} with no value passes every cell",
+            op.words()
+        );
+    }
+}
+
+/// A data set's table is refused ragged, with a column id twice or a name past
+/// its length, at the operation and at the load.
+/// flip: `validate_table` without its row-length arm → fails at *"ragged"*.
+#[test]
+fn a_data_sets_table_is_refused_ragged_at_both_doors() {
+    let (doc, mut ids, _) = blank();
+    let refused = |set: DataSet| {
+        let tx = Transaction(vec![Operation::InsertDataSet {
+            set: Box::new(set),
+            index: 0,
+        }]);
+        match doc.clone().apply(&tx) {
+            Err(mastik_core::OpError::BadList(rule)) => Some(rule),
+            _ => None,
+        }
+    };
+    let bad = Some;
+    let mut ragged = data(&mut ids, &[("A", "1"), ("B", "2")]);
+    ragged.table.rows[1].pop();
+    assert_eq!(refused(ragged), bad(list::ListRule::BadTable), "ragged");
+    let mut twice = data(&mut ids, &[("A", "1")]);
+    twice.table.columns[1].id = ColumnId(0);
+    assert_eq!(
+        refused(twice),
+        bad(list::ListRule::DuplicateColumn),
+        "a column twice"
+    );
+    let mut long = data(&mut ids, &[("A", "1")]);
+    long.name = "x".repeat(list::MAX_NAME_CHARS + 1);
+    assert_eq!(refused(long), bad(list::ListRule::BadTable), "a long name");
+
+    let mut d = doc.clone();
+    d.apply(&Transaction(vec![Operation::InsertDataSet {
+        set: Box::new(data(&mut ids, &[("A", "1"), ("B", "2")])),
+        index: 0,
+    }]))
+    .expect("a whole table");
+    let bytes = mastik_core::io::save(&d).expect("saves");
+    mastik_core::io::load(&bytes).expect("the control loads");
+    let mut value: Value = serde_json::from_slice(&bytes).unwrap();
+    value["data"][0]["table"]["rows"][1]
+        .as_array_mut()
+        .expect("the saved rows")
+        .pop();
+    let loaded = mastik_core::io::load(&serde_json::to_vec(&value).unwrap());
+    assert!(
+        matches!(loaded, Err(mastik_core::io::IoError::Integrity(_))),
+        "ragged on load: {loaded:?}"
+    );
+}
