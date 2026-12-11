@@ -1106,11 +1106,13 @@ impl MastikApp {
         } else if let Some(next) = set
             && next.check().is_ok()
         {
-            self.session.name_step(step, icon::KEYFRAME);
-            self.commit_edit(Transaction(vec![Operation::SetTimeline {
-                id: owner,
-                timeline: Some(next),
-            }]));
+            match super::timeline_change(&self.session.doc, &self.session.resolved, owner, next) {
+                Ok(tx) => {
+                    self.session.name_step(step, icon::KEYFRAME);
+                    self.commit_edit(tx);
+                }
+                Err(why) => self.session.info(why),
+            }
         }
     }
 

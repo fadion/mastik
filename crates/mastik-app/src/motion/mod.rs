@@ -1766,6 +1766,41 @@ pub(crate) fn retime_design(
     owner: NodeId,
     design_ms: u32,
 ) -> Result<Transaction, String> {
+    let timeline = mastik_core::motion::Timeline {
+        design_ms,
+        ..keying::timeline_of(doc, owner)
+    };
+    retimed(doc, res, owner, timeline)
+}
+
+/// The step giving `owner` the timeline `next` from the header's menus: the
+/// timeline alone, or [`retimed`] when it moves the design time, as a length
+/// short of it does, so the stored design stays what the timeline shows there.
+pub(crate) fn timeline_change(
+    doc: &Document,
+    res: &Resolved,
+    owner: NodeId,
+    next: mastik_core::motion::Timeline,
+) -> Result<Transaction, String> {
+    match next.design_ms == keying::timeline_of(doc, owner).design_ms {
+        true => Ok(Transaction(vec![Operation::SetTimeline {
+            id: owner,
+            timeline: Some(next),
+        }])),
+        false => retimed(doc, res, owner, next),
+    }
+}
+
+/// `owner` given `timeline`, every keyed value in its scope re-derived at its
+/// design time in the same step: [`retime_design`] for a change that moves the
+/// design time with something else, as a length short of it does.
+pub(crate) fn retimed(
+    doc: &Document,
+    res: &Resolved,
+    owner: NodeId,
+    timeline: mastik_core::motion::Timeline,
+) -> Result<Transaction, String> {
+    let design_ms = timeline.design_ms;
     if let Some(why) = members(doc, owner).into_iter().find_map(|(id, _)| {
         let n = doc.get(id)?;
         let side = keying::by_parent_in(doc, id, owner);
@@ -1773,10 +1808,6 @@ pub(crate) fn retime_design(
     }) {
         return Err(format!("The design time cannot move there: {why}"));
     }
-    let timeline = mastik_core::motion::Timeline {
-        design_ms,
-        ..keying::timeline_of(doc, owner)
-    };
     let mut ops = vec![Operation::SetTimeline {
         id: owner,
         timeline: Some(timeline),

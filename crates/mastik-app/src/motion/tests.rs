@@ -1257,6 +1257,55 @@ fn auto_key_on_a_timeline_designed_at_its_end_keys_the_design_there() {
     assert_eq!(f.doc.get(card).unwrap().opacity(), 1.0, "the design stays");
 }
 
+/// A length short of the design time takes the design time to its end and
+/// re-derives the stored design there in the same step; a scale off 100% there
+/// is refused, as moving the design time is.
+///
+/// flip: `timeline_change` writing the timeline alone → fails at "the design
+/// follows the design time".
+#[test]
+fn a_length_short_of_the_design_time_rederives_the_design() {
+    let mut f = fixture();
+    designed_at_end(&mut f);
+    let t = linear(numbers(
+        &mut f.ids,
+        Property::Opacity,
+        &[(0, 0.0), (1000, 1.0)],
+    ));
+    track(&mut f, t);
+    let short = mastik_core::motion::Timeline {
+        length_ms: 500,
+        design_ms: 500,
+        ..keying::timeline_of(&f.doc, f.screen)
+    };
+    let tx = timeline_change(&f.doc, &f.res, f.screen, short).unwrap();
+    apply(&mut f, tx);
+    let o = f.doc.get(f.card).unwrap().opacity();
+    assert!(
+        (o - 0.5).abs() < 1e-6,
+        "the design follows the design time: {o}"
+    );
+    assert_eq!(keying::timeline_of(&f.doc, f.screen).design_ms, 500);
+
+    let mut f = fixture();
+    designed_at_end(&mut f);
+    let t = linear(numbers(
+        &mut f.ids,
+        Property::ScaleX,
+        &[(0, 0.5), (1000, 1.0)],
+    ));
+    track(&mut f, t);
+    let short = mastik_core::motion::Timeline {
+        length_ms: 500,
+        design_ms: 500,
+        ..keying::timeline_of(&f.doc, f.screen)
+    };
+    assert!(
+        timeline_change(&f.doc, &f.res, f.screen, short).is_err(),
+        "a scale off 100% refused"
+    );
+}
+
 /// On a timeline designed at its end, a move at the playhead keys the keyed x
 /// there and keeps the track zero at 1000 ms; Auto-key's new y track takes its
 /// zero key at 1000 ms too. The design does not move.

@@ -980,7 +980,9 @@ where it did. A nested copy is not moved, since its place follows its source's.
     and view head, opening an `egui::Popup::menu`), not a `ComboBox`.
 - **The length is a menu** (`length_menu`) whose face is the length (*1.00 s*): a *Length* field in
   seconds over the presets 1, 5, 10 and 25 s (`LENGTH_PRESETS`), as the zoom menu holds a field
-  over rows. A length short of the design time takes the design time to its end.
+  over rows. A length short of the design time takes the design time to its end, re-deriving
+  every keyed value there in the same step as moving the design time does, and refused in its
+  words where a track could not be held there.
 - **In an instance's scope the timeline's settings** (loop, the length menu, the scroller, fps,
   design time, *Plays*) are disabled, *The timeline's settings are <Main>'s; set how this instance
   plays it on its Motion card*. There, on a main that plays in view, a use with no scrolling frame
