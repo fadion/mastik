@@ -4,7 +4,8 @@
 //!
 //! Shown under Select for one unlocked, shown layer while the pointer is over it
 //! or one of its dots is dragged; hidden during any other drag and while the
-//! layer's shorter side is under [`MIN_SIDE_PX`] on screen. Everything is worked
+//! layer's shorter side is under [`MIN_SIDE_PX`] on screen, unless one of its dots
+//! is already being dragged when the view zooms out. Everything is worked
 //! in the layer's local space, so a rotated layer's dots turn with it.
 //!
 //! A corner dot sits inside its corner, inset by the radius along both edges, or
@@ -162,7 +163,11 @@ impl MastikApp {
         let ppw = self.points_per_world();
         let w = Vec2::new(c[0], c[1]).hypot() * size.width * ppw;
         let h = Vec2::new(c[2], c[3]).hypot() * size.height * ppw;
-        if w.min(h) < MIN_SIDE_PX {
+        // The size gate is for showing the dots and taking a press; a drag
+        // already on this layer keeps its subject however far the view zooms out,
+        // or its release would commit nothing.
+        let dragged = matches!(self.doc_now.drag, Drag::ShapeHandle { id: d, .. } if d == id);
+        if w.min(h) < MIN_SIDE_PX && !dragged {
             return None;
         }
         Some(Subject { id, world, kind })
@@ -647,6 +652,43 @@ mod tests {
             egui::Modifiers::NONE,
         );
         assert_eq!(radii(&app, id), [60.0; 4]);
+    }
+
+    /// A corner drag still commits when the view zooms out mid-drag until the
+    /// shape is under the dots' size gate.
+    /// flip: `shape_subject_with` gating a dragged layer by its on-screen size
+    /// → fails at "the drag commits".
+    #[test]
+    fn a_corner_drag_survives_a_zoom_out_mid_drag() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with(&ctx, square(120.0));
+        let mods = egui::Modifiers::NONE;
+        let at = |app: &MastikApp, w: Point| app.to_screen(w, RECT, 1.0);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: mods,
+        };
+        let (from, to) = (Point::new(112.0, 72.0), Point::new(132.0, 92.0));
+        let start = at(&app, from);
+        frame(&ctx, &mut app, mods, vec![egui::Event::PointerMoved(start)]);
+        frame(&ctx, &mut app, mods, vec![button(start, true)]);
+        for step in 1..=4 {
+            let p = at(&app, from + (to - from) * (step as f64 / 8.0));
+            frame(&ctx, &mut app, mods, vec![egui::Event::PointerMoved(p)]);
+        }
+        app.session.camera.zoom = 0.25;
+        for step in 5..=8 {
+            let p = at(&app, from + (to - from) * (step as f64 / 8.0));
+            frame(&ctx, &mut app, mods, vec![egui::Event::PointerMoved(p)]);
+        }
+        let end = at(&app, to);
+        frame(&ctx, &mut app, mods, vec![button(end, false)]);
+        frame(&ctx, &mut app, mods, Vec::new());
+        assert_eq!(radii(&app, id), [20.0; 4], "the drag commits");
+        let step = app.session.history.done().last().expect("a step");
+        assert_eq!(step.note.label, "Corner radius");
     }
 
     /// A shape under 48 pt on screen shows no dots.
