@@ -1135,6 +1135,56 @@ fn grouping_leaves_a_pie_a_pie() {
     assert_eq!(all(&g, PartRole::Slice, 0).len(), 2);
 }
 
+/// Each statistic reads what its axis draws: on stacked columns each stack's
+/// total (10, 20, 30, 40), on a 100% chart each value's share of its
+/// category's absolute total.
+/// flip: `stat_of`'s Median taking `vs[n / 2]` on an even count → fails at "Median".
+#[test]
+fn every_statistic_reads_what_its_axis_draws() {
+    use crate::chart::{At, Reference, Stat};
+    let text = |g: &Generated, id: u32| match &part(g, PartRole::ReferenceLabel, 0, id)
+        .expect("a label")
+        .kind
+    {
+        crate::node::NodeKind::Text { content, .. } => content.clone(),
+        other => panic!("{other:?}"),
+    };
+    let at = |id: u32, stat: Stat| Reference {
+        id,
+        at: At::Stat { stat, of: None },
+        label: "{value}".into(),
+        ..Reference::default()
+    };
+    let mut c = on_rows(
+        ChartKind::Column,
+        &[
+            &["a", "6", "4"],
+            &["b", "15", "5"],
+            &["c", "32", "-2"],
+            &["d", "30", "10"],
+        ],
+    );
+    c.options.bars.stacking = Stacking::Stacked;
+    c.options.value_axis.range = Some((0.0, 50.0));
+    c.references = vec![
+        at(1, Stat::Max),
+        at(2, Stat::Min),
+        at(3, Stat::Median),
+        at(4, Stat::Average),
+    ];
+    let g = draw(&c);
+    assert_eq!(text(&g, 1), "40", "Max");
+    assert_eq!(text(&g, 2), "10", "Min");
+    assert_eq!(text(&g, 3), "25", "Median");
+    assert_eq!(text(&g, 4), "25", "Average");
+
+    let mut p = on_rows(ChartKind::Column, &[&["a", "6", "-4"], &["b", "5", "5"]]);
+    p.options.bars.stacking = Stacking::Percent;
+    p.references = vec![at(1, Stat::Average)];
+    let g = draw(&p);
+    assert_eq!(text(&g, 1), "30%", "shares of the absolute totals");
+}
+
 /// Cells near `f64::MAX`, grouped or stacked, leave every part's geometry
 /// finite: a cell past `MAX_AXIS_VALUE` is left out as not a number.
 /// flip: `drawn_number` without its bound → fails at "finite".
