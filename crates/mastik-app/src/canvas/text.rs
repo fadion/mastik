@@ -1124,16 +1124,48 @@ mod session_preview_shape_tests {
 
     /// A headless app with one text node open for editing, caret at the end.
     fn app_editing_text(ctx: &egui::Context) -> (MastikApp, NodeId) {
+        app_editing_text_in(ctx, false)
+    }
+
+    /// `app_editing_text`, the text in a frame laid out as a flex row, its
+    /// items centred, when `in_row`.
+    fn app_editing_text_in(ctx: &egui::Context, in_row: bool) -> (MastikApp, NodeId) {
+        use mastik_core::container::{AlignItems, Display, Flex, FlexDirection};
         crate::theme::install(ctx);
         let mut app = MastikApp::headless(ctx);
         let mut ids = mastik_core::IdSource::new(0xA4E);
         let root = ids.mint();
         let mut doc = Document::new(root);
-        let id = ids.mint();
+        let (id, row) = (ids.mint(), ids.mint());
         let parts = crate::fonts::FontService::default_text_parts();
+        if in_row {
+            doc.apply(&Transaction(vec![
+                Operation::CreateNode {
+                    id: row,
+                    parent: root,
+                    index: 0,
+                    kind: NodeKind::Artboard {
+                        size: mastik_core::kurbo::Size::new(400.0, 60.0),
+                        corner_radii: Default::default(),
+                        corner_smoothing: 0.0,
+                    },
+                    transform: None,
+                    name: None,
+                },
+                Operation::SetDisplay {
+                    id: row,
+                    display: Some(Display::Flex(Flex {
+                        direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        ..Default::default()
+                    })),
+                },
+            ]))
+            .expect("the fixture's row");
+        }
         doc.apply(&Transaction(vec![Operation::CreateNode {
             id,
-            parent: root,
+            parent: if in_row { row } else { root },
             index: 0,
             kind: NodeKind::Text {
                 content: "hello world".into(),
@@ -1201,6 +1233,32 @@ mod session_preview_shape_tests {
             laid.size.width > 0.0,
             "and it is a real layout rather than an empty stand-in"
         );
+    }
+
+    /// A keystroke in a text a flex row lays out is measured by the preview's
+    /// layout pass from the layout the preview already holds for its kind: only
+    /// the slot's own sized kind, which the row places it at, is shaped (twice,
+    /// measured and applied), where every measure once shaped it afresh.
+    /// flip: `PreviewView::shaped_for` answering nothing → fails at "the row's
+    /// measures re-shaped it" (12).
+    #[test]
+    fn a_keystroke_in_a_flex_row_is_measured_from_its_preview_layout() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_editing_text_in(&ctx, true);
+        app.doc_now
+            .text
+            .as_mut()
+            .expect("a live session")
+            .editor
+            .insert("x");
+        let at = mastik_core::text::shapes();
+        app.preview_session();
+        assert!(
+            app.session.preview_text_layout(id).is_some(),
+            "the fixture: a preview was built"
+        );
+        let shaped = mastik_core::text::shapes() - at;
+        assert!(shaped <= 2, "the row's measures re-shaped it: {shaped}");
     }
 
     /// Control: a caller with no layout in hand still gets a shaped preview.

@@ -630,14 +630,15 @@ impl mastik_core::container::LayoutView for PreviewView<'_> {
     }
     /// The committed pass's measurement where this preview leaves the node's kind
     /// alone, so a per-frame re-lay does not re-shape every text item. A node this
-    /// preview gives a kind of its own is measured afresh.
+    /// preview gives a kind of its own is measured from the layout the preview
+    /// shaped for exactly that kind, else afresh.
     fn measured(&self, id: NodeId, kind: &NodeKind) -> Option<kurbo::Rect> {
         if self.ov.get(id).and_then(|o| o.kind.as_ref()).is_none()
             && let Some(b) = self.res.remembered_text_box(id, kind)
         {
             return b;
         }
-        mastik_core::geometry::local_bounds(kind, None)
+        mastik_core::geometry::local_bounds(kind, self.shaped_for(id, kind))
     }
     fn content_widths(&self, id: NodeId, kind: &NodeKind) -> Option<(f64, f64)> {
         if self.ov.get(id).and_then(|o| o.kind.as_ref()).is_none()
@@ -653,7 +654,21 @@ impl mastik_core::container::LayoutView for PreviewView<'_> {
         {
             return b;
         }
+        if let Some(layout) = self.shaped_for(id, kind) {
+            return layout.baselines.first().map(|b| b - layout.origin.y);
+        }
         let layout = mastik_core::text::layout(mastik_core::node::TextRef::of(kind)?);
         layout.baselines.first().map(|b| b - layout.origin.y)
+    }
+}
+
+impl PreviewView<'_> {
+    /// The layout this preview shaped for `id`, when it was shaped for `kind`
+    /// whole, sizing included: a wrapped measure must not read an unwrapped one.
+    fn shaped_for(&self, id: NodeId, kind: &NodeKind) -> Option<&TextLayout> {
+        let o = self.ov.get(id)?;
+        (o.kind.as_ref() == Some(kind))
+            .then_some(o.text.as_ref())
+            .flatten()
     }
 }

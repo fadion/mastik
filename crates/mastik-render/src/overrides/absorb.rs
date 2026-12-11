@@ -904,6 +904,13 @@ impl RenderOverrides {
         let text = match &kind {
             NodeKind::Text { .. } => match self.prepared_text.as_ref() {
                 Some((for_id, laid)) if *for_id == id => Some(laid.clone()),
+                // A copy following the edited text to the very same kind takes
+                // its layout, rather than shaping it once per copy.
+                Some((for_id, laid))
+                    if self.get(*for_id).and_then(|o| o.kind.as_ref()) == Some(&kind) =>
+                {
+                    Some(laid.clone())
+                }
                 _ => match doc.get(id).map(|n| n.kind()) {
                     Some(existing) if *existing == kind => res.text_layout(id).cloned(),
                     _ => shaped(&kind),
