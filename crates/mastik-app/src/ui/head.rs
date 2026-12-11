@@ -228,11 +228,28 @@ pub fn fold_rule_noted(
         egui::pos2(rect.left(), rect.top() + air),
         egui::vec2(rect.width(), FOLD_HEAD_H),
     );
-    let word = p.layout_no_wrap(
-        label.to_owned(),
+    // Cut short of the caret and of the count, so a layer's name in the title
+    // never runs under either nor pushes the count off the card.
+    let count_w = match count {
+        0 => 0.0,
+        n => {
+            let digits = p.layout_no_wrap(
+                n.to_string(),
+                egui::FontId::proportional(CAPTION_PT),
+                theme::text::muted(),
+            );
+            CARD_COL_GAP + 8.0 + digits.size().x
+        }
+    };
+    let room = row.right() - FOLD_CARET_PT - CARD_COL_GAP - count_w - row.left();
+    let (word, cut) = cut_line(
+        p,
+        label,
         egui::FontId::proportional(SMALL_PT),
         title_ink,
+        room,
     );
+    let resp = say_whole_if_cut(resp, cut, label);
     let word_top = ((row.center().y - word.size().y / 2.0) * ppp).round() / ppp;
     let word_end = row.left() + word.size().x;
     p.galley(egui::pos2(row.left(), word_top), word, title_ink);
@@ -1535,6 +1552,59 @@ mod block_eyebrow_tests {
             frame(away, Some(true)),
             color::accent_300(),
             "told to, it lights"
+        );
+    }
+}
+
+#[cfg(test)]
+mod fold_rule_tests {
+    use super::*;
+
+    /// A fold rule's long title is cut short of its caret, and its count still
+    /// lands inside the column.
+    /// flip: `fold_rule_noted` laying its title out uncut → fails at "the count
+    /// inside the column" (the uncut title then reaches furthest right).
+    #[test]
+    fn a_long_fold_title_leaves_room_for_its_count_and_caret() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let label = "Fill \u{b7} Hero banner background for the landing page, second draft";
+        let mut column = egui::Rect::NOTHING;
+        let out = ctx.run_ui(Default::default(), |ui| {
+            ui.allocate_ui(egui::vec2(240.0, 100.0), |ui| {
+                ui.set_width(240.0);
+                column = ui.max_rect();
+                fold_rule_noted(ui, label, false, 2, None);
+            });
+        });
+        let texts: Vec<egui::Rect> = out
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => Some(t.visual_bounding_rect()),
+                _ => None,
+            })
+            .collect();
+        let caret = texts
+            .iter()
+            .copied()
+            .max_by(|a, b| a.right().total_cmp(&b.right()))
+            .expect("the caret");
+        let title = texts
+            .iter()
+            .copied()
+            .min_by(|a, b| a.left().total_cmp(&b.left()))
+            .expect("the title");
+        assert!(
+            title.right() <= caret.left(),
+            "short of the caret: {title:?} vs {caret:?}"
+        );
+        let dots = painted_override_dots(&out);
+        assert_eq!(dots.len(), 1, "the count's dot");
+        assert!(
+            dots[0].x < caret.left() && column.contains(dots[0]),
+            "the count inside the column, before the caret"
         );
     }
 }
