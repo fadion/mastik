@@ -258,6 +258,17 @@ impl Sharing {
         self.owed = Some(now);
     }
 
+    /// Play restarted on `opening` at `now`: the phones' page is packed for it
+    /// and goes out as a new page, so a phone opens on what the app plays and an
+    /// edit is not trimmed to a flow or frame play has left.
+    pub(crate) fn set_opening(&mut self, opening: Opening, now: f64) {
+        if opening != self.opening {
+            self.opening = opening;
+            self.stale_page = true;
+            self.owed = Some(now);
+        }
+    }
+
     /// Send the phones `doc` once it has sat still for [`SETTLE`]: as a new
     /// version they play where they are, or as a new page when it needs fonts
     /// the page lacks or a script the page's player cannot run. The version is
@@ -879,6 +890,54 @@ mod tests {
             + 4;
         let sent = mastik_core::io::load(&out[at..]).expect("the document loads");
         assert!(sent.get(other).is_some(), "carries the edit");
+    }
+
+    /// Play restarted on another frame moves the share's opening with it: the
+    /// next version is a new page for that frame, and deleting the frame
+    /// sharing began on no longer stops every later version.
+    ///
+    /// flip: `Sharing::set_opening` leaving the opening as it was → fails at "a
+    /// page for the new opening".
+    #[test]
+    fn a_restart_elsewhere_moves_the_phones_opening() {
+        use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
+        use mastik_core::{IdSource, NodeKind, Operation, Transaction};
+        let mut ids = IdSource::new(0x92);
+        let page = ids.mint();
+        let mut doc = Document::new(page);
+        let (first, second) = (ids.mint(), ids.mint());
+        let make = |id, name: &str| Operation::CreateNode {
+            id,
+            parent: page,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(100.0, 80.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::IDENTITY),
+            name: Some(name.into()),
+        };
+        doc.apply(&Transaction(vec![
+            make(first, "Home"),
+            make(second, "Next"),
+        ]))
+        .expect("two frames");
+        let ctx = crate::theme::test_context();
+        let mut s = Sharing::start_with(
+            &ctx,
+            &doc,
+            Opening::Frame(first),
+            (b"\0asm".to_vec(), "let wasm_bindgen;".into()),
+            Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+        );
+        assert_eq!(s.packed, 1, "control: the first page is packed");
+        s.set_opening(Opening::Frame(second), 10.0);
+        doc.apply(&Transaction(vec![Operation::DeleteNode { id: first }]))
+            .expect("the first frame deleted");
+        s.changed(10.0);
+        s.send_settled(&ctx, &doc, 10.0 + SETTLE);
+        assert_eq!(s.packed, 2, "a page for the new opening");
     }
 
     /// An edit to a document whose text is set in a face other than Inter is

@@ -2041,8 +2041,8 @@ impl crate::app::MastikApp {
 
     fn player_act(&mut self, ctx: &egui::Context, act: BarAct) {
         match act {
-            BarAct::Flow(r) => self.replay_from(Start::Flow(r)),
-            BarAct::Frame(f) => self.replay_from(Start::Frame(f)),
+            BarAct::Flow(r) => self.replay_from(Start::Flow(r), ctx.input(|i| i.time)),
+            BarAct::Frame(f) => self.replay_from(Start::Frame(f), ctx.input(|i| i.time)),
             BarAct::Close => self.stop_playing(ctx),
             BarAct::Detach => self.place_player(ctx, Place::Detached),
             BarAct::Attach => self.place_player(ctx, Place::Over),
@@ -2140,8 +2140,9 @@ impl crate::app::MastikApp {
 
     /// Restart the player on `start`, where it shows: a new copy of the played
     /// document, front or parked, play state dropped as *Restart* drops it, a
-    /// recording under way ended unkept.
-    fn replay_from(&mut self, start: Start) {
+    /// recording under way ended unkept. Phones sharing it open on `start` from
+    /// the next page, sent once it settles from `now`.
+    fn replay_from(&mut self, start: Start, now: f64) {
         let tab = self.playing.as_ref().and_then(|p| p.tab);
         let Some(session) = played_session(&self.session, &self.tabs, tab) else {
             return;
@@ -2158,6 +2159,11 @@ impl crate::app::MastikApp {
                 p.drawn = None;
                 p.draft = None;
                 p.touch = false;
+                // Phones open on what the app plays now.
+                let opening = p.opening();
+                if let Some(s) = p.sharing.as_mut() {
+                    s.set_opening(opening, now);
+                }
             }
             Err(e) => self.session.fail(format!("Cannot play: {e}")),
         }
