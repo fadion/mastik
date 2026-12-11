@@ -62,10 +62,10 @@ it back in words through `get_motion` (`mastik_core::motion::read`; `mcp.md`, *M
   | `StopColor { fill, stop }` | the colour, alpha included, of stop `stop` (its place along the ramp, from 0) of the gradient fill `fill`; a stop added or removed before it moves the place it names. A stop's offset and the gradient's geometry are never keyed: CSS cannot move a stop or turn a gradient |
   | `StrokeWidth(item)` | that stroke's width, 0 to `MAX_STROKE_WIDTH` |
   | `TrimStart(item)`, `TrimEnd(item)` | that stroke's `trim.start` and `trim.end`, 0–1, shown as % |
-  | `Radius` | a frame's or rectangle's corner radius, its four corners linked, ≥ 0 |
-  | `ShadowX`, `ShadowY`, `ShadowBlur`, `ShadowSpread`, `ShadowColor` (item) | that drop or inner shadow's offset, blur (≥ 0), spread and colour |
-  | `Blur(item)` | that even layer or background blur's radius, ≥ 0 |
-  | `Width`, `Height` | the layer's box size, ≥ 0 |
+  | `Radius` | a frame's or rectangle's corner radius, its four corners linked, 0 to `GEOMETRY_LIMIT` |
+  | `ShadowX`, `ShadowY`, `ShadowBlur`, `ShadowSpread`, `ShadowColor` (item) | that drop or inner shadow's offset, blur (0 to `effect::MAX_BLUR`), spread and colour |
+  | `Blur(item)` | that even layer or background blur's radius, 0 to `effect::MAX_BLUR` |
+  | `Width`, `Height` | the layer's box size, 0 to `GEOMETRY_LIMIT` |
   | `Visible` | 1 or 0, always held: `sample` jumps at each key whatever its ease says |
   | `Path { layer, turn }` | how far along `layer`'s outline, 0–1, shown as %; no field stores it (*Motion along a path*) |
 
@@ -1230,7 +1230,8 @@ Motion card (`motion/path.rs`, `motion_path_card`, from `inspector_ui`).
 - **`keying::keyable` asks `field_keyable` before the path's own check.** The *Motion path* card
   probes with the layer as its own path, which always fails `NoPath`, and reads any other refusal
   as the layer's; with the path checked first, a turned layer's `Turned` would never show and the
-  card would offer picks that `set_path` drops. No test pins the order.
+  card would offer picks that `set_path` drops. `the_door_refuses_a_path_that_would_turn` pins
+  the order.
 - **An animated SVG's group transform keeps four places whatever the file's precision**
   (`svg::motion::exact`). The pivot and the design turn are undone inside the same transform, so
   rounding them to the file's precision leaves the pose off its pivot. The composition is pinned

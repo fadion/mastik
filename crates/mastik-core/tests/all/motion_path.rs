@@ -170,7 +170,8 @@ fn a_layer_travels_the_paths_shape_from_its_design() {
 /// per timeline.
 ///
 /// flip: `motion::check` skipping its path-and-turn test → fails at
-/// `PathTurns`.
+/// `PathTurns`; `keyable` checking the path before the field → fails at "the
+/// layer's refusal before the path's".
 #[test]
 fn the_door_refuses_a_path_that_would_turn() {
     let mut f = fixture();
@@ -210,6 +211,13 @@ fn the_door_refuses_a_path_that_would_turn() {
         }]))
         .unwrap();
     assert_eq!(keying::keyable(&f.doc, f.card, p), Err(Refusal::Turned));
+    // The card's self-probe answers the layer's own refusal first: the Motion
+    // path card reads anything but NoPath as the layer's.
+    assert_eq!(
+        keying::keyable(&f.doc, f.card, own),
+        Err(Refusal::Turned),
+        "the layer's refusal before the path's"
+    );
     f.doc
         .apply(&Transaction(vec![Operation::SetTracks {
             id: f.card,

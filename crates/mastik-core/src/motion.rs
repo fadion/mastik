@@ -139,11 +139,12 @@ impl Property {
             | Property::TrimStart(_)
             | Property::TrimEnd(_) => Some(0.0..=1.0),
             Property::StrokeWidth(_) => Some(0.0..=crate::node::MAX_STROKE_WIDTH),
-            Property::Radius
-            | Property::ShadowBlur(_)
-            | Property::Blur(_)
-            | Property::Width
-            | Property::Height => Some(0.0..=f64::MAX),
+            // Each held to what its field's own door takes, so the design
+            // time can always settle what the track holds.
+            Property::ShadowBlur(_) | Property::Blur(_) => Some(0.0..=crate::effect::MAX_BLUR),
+            Property::Radius | Property::Width | Property::Height => {
+                Some(0.0..=crate::limits::GEOMETRY_LIMIT)
+            }
             _ => None,
         }
     }
@@ -1190,6 +1191,16 @@ mod tests {
             check(&[track(Property::Radius, &[(0, -2.0)])]),
             Err(MotionError::Range("radius"))
         );
+        // A blur past what an effect may hold, and a size past the geometry
+        // limit, are refused as their own doors refuse them.
+        let past = crate::effect::MAX_BLUR + 1.0;
+        assert_eq!(
+            check(&[track(Property::Blur(s), &[(0, past)])]),
+            Err(MotionError::Range(Property::Blur(s).word())),
+            "a blur past the cap"
+        );
+        let wide = crate::limits::GEOMETRY_LIMIT * 2.0;
+        assert!(check(&[track(Property::Width, &[(0, wide)])]).is_err());
         assert_eq!(
             check(&[track(Property::Visible, &[(0, 0.5)])]),
             Err(MotionError::NotOnOff)
