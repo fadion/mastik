@@ -113,8 +113,16 @@ pub(super) fn pie(
     );
     let outside = o.values.position != ValuePosition::Off && o.values.pie_outside;
     let centre = Point::new(side / 2.0, side / 2.0);
+    // One slice of at most 100 is a progress ring: its share of 100, over a
+    // track of what is left. Its sweep and its *Percent* label share the total.
+    let ring = slices.len() == 1 && slices[0].value <= 100.0;
+    let total: f64 = if ring {
+        100.0
+    } else {
+        slices.iter().map(|s| s.value).sum()
+    };
     // Room for labels outside: the widest, and a leader line's length.
-    let labels: Vec<String> = slices.iter().map(|s| pie_label(chart, s, slices)).collect();
+    let labels: Vec<String> = slices.iter().map(|s| pie_label(chart, s, total)).collect();
     let widest = labels
         .iter()
         .map(|l| out.text.measure(l, Role::Value).width())
@@ -128,14 +136,6 @@ pub(super) fn pie(
         r * (so.hole / 100.0).clamp(0.0, 0.95)
     } else {
         0.0
-    };
-    // One slice of at most 100 is a progress ring: its share of 100, over a
-    // track of what is left.
-    let ring = slices.len() == 1 && slices[0].value <= 100.0;
-    let total: f64 = if ring {
-        100.0
-    } else {
-        slices.iter().map(|s| s.value).sum()
     };
     let series_key = key(PartRole::Series, 0, 0);
     out.frame_pinned(
@@ -284,16 +284,11 @@ pub(super) fn pie(
 const LEADER: f64 = 16.0;
 
 /// What a slice's label says: its value, its share or its category.
-fn pie_label(chart: &Chart, s: &Slice, slices: &[Slice]) -> String {
+fn pie_label(chart: &Chart, s: &Slice, total: f64) -> String {
     let f = &chart.options.values.format;
     match chart.options.values.pie {
         super::PieLabel::Category => s.name.clone(),
         super::PieLabel::Percent => {
-            // A progress ring's share is of 100, as it is drawn.
-            let total: f64 = match slices {
-                [one] if one.value <= 100.0 => 100.0,
-                _ => slices.iter().map(|s| s.value).sum(),
-            };
             let mut f = f.clone();
             f.percent = true;
             scale::format(s.value / total.max(1e-12), &f, 0)

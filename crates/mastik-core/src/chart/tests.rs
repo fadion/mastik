@@ -1150,7 +1150,17 @@ fn grouping_leaves_a_pie_a_pie() {
     assert!(part(&g, PartRole::Track, 0, 0).is_none(), "no track");
     assert_eq!(all(&g, PartRole::Slice, 0).len(), 2);
     // One slice alone is a progress ring: its track, and its share as a percent.
-    let ring = draw(&on_rows(ChartKind::Pie, &[&["a", "40"]]));
+    let mut one = on_rows(ChartKind::Pie, &[&["a", "40"]]);
+    one.options.values.position = ValuePosition::Inside;
+    one.options.values.pie = crate::chart::PieLabel::Percent;
+    let ring = draw(&one);
+    match &part(&ring, PartRole::ValueLabel, 0, 0)
+        .expect("a label")
+        .kind
+    {
+        crate::node::NodeKind::Text { content, .. } => assert_eq!(content, "40%", "of 100"),
+        other => panic!("{other:?}"),
+    }
     assert!(
         part(&ring, PartRole::Track, 0, 0).is_some(),
         "a ring's track"

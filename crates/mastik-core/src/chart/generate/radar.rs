@@ -30,13 +30,17 @@ pub(super) fn radar(
     );
     let n = data.categories.len();
     if n < *super::RADAR_SPOKES.start() {
-        out.left_out
-            .push("A radar needs at least 3 categories".into());
+        out.left_out.push(format!(
+            "A radar needs at least {} categories",
+            super::RADAR_SPOKES.start()
+        ));
         return Ok(());
     }
     if n > *super::RADAR_SPOKES.end() {
-        out.left_out
-            .push(format!("Too many spokes: {n}, at most 36"));
+        out.left_out.push(format!(
+            "Too many spokes: {n}, at most {}",
+            super::RADAR_SPOKES.end()
+        ));
         return Ok(());
     }
     let marks: usize = data.series.len() * n;
