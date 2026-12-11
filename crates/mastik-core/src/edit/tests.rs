@@ -130,6 +130,66 @@ fn a_crop_cuts_the_stored_pixels_through_the_orientation() {
     );
 }
 
+/// *Apply crop*'s new crop shows the same source pixels on the cut picture as
+/// the old crop showed on the whole one, in each of the eight orientations; a
+/// crop on whole pixels becomes the whole cut.
+/// flip: `crop_after_cut` dividing by the cut's unturned size → fails on the
+/// quarter turns.
+#[test]
+fn a_crop_after_its_cut_shows_the_same_pixels() {
+    let (w, h) = (8u32, 6u32);
+    let source_of = |img: &crate::ImageRef, w: f64, h: f64| {
+        let (ow, oh) = img.orient.oriented_size(w, h);
+        let c = img.crop;
+        let shown = Rect::new(c.x0 * ow, c.y0 * oh, c.x1 * ow, c.y1 * oh);
+        img.orient.affine(w, h).inverse().transform_rect_bbox(shown)
+    };
+    let crops = [
+        crate::image::whole_crop(),
+        Rect::new(0.13, 0.21, 0.71, 0.66),
+        Rect::new(0.0, 0.5, 0.5, 1.0),
+    ];
+    let mut img = crate::ImageRef::new(crate::ImageId("p".into()));
+    for flip in [false, true] {
+        for turns in 0..4 {
+            let mut at = crate::ImageRef::new(crate::ImageId("p".into()));
+            if flip {
+                at = at.reoriented(crate::OrientOp::FlipH);
+            }
+            for _ in 0..turns {
+                at = at.reoriented(crate::OrientOp::Turn);
+            }
+            img.orient = at.orient;
+            for (i, crop) in crops.into_iter().enumerate() {
+                img.crop = crop;
+                let (x, y, cw, ch) = crop_source_px(&img, w, h).unwrap();
+                let after = crate::ImageRef {
+                    crop: crop_after_cut(&img, w, h).unwrap(),
+                    ..img.clone()
+                };
+                let was = source_of(&img, f64::from(w), f64::from(h));
+                let now = source_of(&after, f64::from(cw), f64::from(ch))
+                    + kurbo::Vec2::new(f64::from(x), f64::from(y));
+                let near = (was.x0 - now.x0).abs() < 1e-9
+                    && (was.y0 - now.y0).abs() < 1e-9
+                    && (was.x1 - now.x1).abs() < 1e-9
+                    && (was.y1 - now.y1).abs() < 1e-9;
+                assert!(
+                    near,
+                    "flip {flip}, {turns} turns, crop {i}: {was:?} against {now:?}"
+                );
+                if i != 1 {
+                    assert_eq!(
+                        after.crop,
+                        crate::image::whole_crop(),
+                        "flip {flip}, {turns} turns, crop {i}: the whole cut"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// `repoint_image` moves every fill and stroke showing one picture onto
 /// another, framing kept, and touches nothing else, a vendored main in the
 /// vault included.
