@@ -101,7 +101,10 @@ list's description as it drops a misplaced one.
 - **A cell naming no value takes the component's own**: a variant cell naming no value of its
   property gives the row the default variant's value of it, and an unread boolean or picture
   cell resets the property to the main's. Never the template's: the first row drawn fills the
-  template, so what it shows is the last fill, and the result would depend on history. A combination of
+  template, so what it shows is the last fill, and the result would depend on history. A cell the
+  table no longer has (its column deleted) reads the same, and so does a property or variant the
+  list stopped filling: `regenerate_in_history` reads what the step's `SetList` unfilled off its
+  undo and has every row put it back. A combination of
   values no variant of the set has leaves the row's variant as it was captured.
   `list::unmatched_variant_cells` answers each such cell of the drawn rows (property, row,
   column, cell); the List card counts them (`list::unmatched_variants`, built from it) and the

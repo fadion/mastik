@@ -1521,6 +1521,19 @@ pub fn regenerate<E>(
     doc: &mut Document,
     id: NodeId,
     ids: &mut IdSource,
+    apply: impl FnMut(&mut Document, Transaction) -> Result<(), E>,
+) -> Result<bool, E> {
+    regenerate_unfilling(doc, id, ids, &[], apply)
+}
+
+/// [`regenerate`], with `unfilled`, what the list stopped filling, put back to
+/// the component's own on every row: the template still holds row 1's last fill
+/// of it, which every row would copy.
+fn regenerate_unfilling<E>(
+    doc: &mut Document,
+    id: NodeId,
+    ids: &mut IdSource,
+    unfilled: &[Target],
     mut apply: impl FnMut(&mut Document, Transaction) -> Result<(), E>,
 ) -> Result<bool, E> {
     let mut step = |doc: &mut Document, ids: &mut IdSource, ops: Vec<Operation>| {
@@ -1592,17 +1605,21 @@ pub fn regenerate<E>(
     };
 
     // Each row switched to the variant its cells name, then its text, boolean
-    // and image properties set.
+    // and image properties set. What it stopped filling reads as a missing cell,
+    // which puts back the component's own.
+    let mut fill = list.fill.clone();
+    fill.extend(unfilled.iter().map(|t| Fill {
+        target: t.clone(),
+        column: ColumnId(u32::MAX),
+    }));
     let mut switches = Vec::new();
     for (root, row) in &roots {
-        switches.extend(variant_ops(doc, *root, &list.fill, &|c| cell(*row, c), ids));
+        switches.extend(variant_ops(doc, *root, &fill, &|c| cell(*row, c), ids));
     }
     step(doc, ids, switches)?;
     let mut props = Vec::new();
     for (root, row) in &roots {
-        props.extend(property_ops(doc, *root, &list.fill, &set, &|c| {
-            cell(*row, c)
-        }));
+        props.extend(property_ops(doc, *root, &fill, &set, &|c| cell(*row, c)));
     }
     step(doc, ids, props)?;
     Ok(true)
@@ -1635,14 +1652,14 @@ fn variant_ops<'a>(
         let Target::Variant(name) = &f.target else {
             continue;
         };
-        let (Some(i), Some(c)) = (props.iter().position(|p| p.name == *name), cell(f.column))
-        else {
+        let Some(i) = props.iter().position(|p| p.name == *name) else {
             continue;
         };
-        let value = if props[i].values.iter().any(|v| v == c) {
-            Some(c)
-        } else {
-            default.as_ref().and_then(|d| d.get(i)).map(String::as_str)
+        // A cell the table no longer has (its column deleted, or the fill gone)
+        // reads as one naming no value.
+        let value = match cell(f.column) {
+            Some(c) if props[i].values.iter().any(|v| v == c) => Some(c),
+            _ => default.as_ref().and_then(|d| d.get(i)).map(String::as_str),
         };
         if let (Some(v), Some(w)) = (value, want.get_mut(i)) {
             *w = v.to_string();
@@ -1674,7 +1691,15 @@ fn property_ops<'a>(
         let Target::Prop(item) = &f.target else {
             continue;
         };
-        let (Some(p), Some(c)) = (offered.iter().find(|p| p.id == *item), cell(f.column)) else {
+        let Some(p) = offered.iter().find(|p| p.id == *item) else {
+            continue;
+        };
+        // A cell the table no longer has puts back the component's own, not the
+        // template's: that is row 1's last fill, and would follow history.
+        let Some(c) = cell(f.column) else {
+            if matches!(p.kind, PropKind::Text | PropKind::Boolean | PropKind::Image) {
+                ops.extend(crate::variant::reset_property(doc, &[root], p));
+            }
             continue;
         };
         let value = match p.kind {
@@ -1791,6 +1816,33 @@ pub fn regenerate_in_history(
     dirty: &mut DirtySet,
 ) -> Result<(), crate::op::OpError> {
     let run = history.current_run();
+    // What each list the edit wrote stopped filling, read off the step's undo
+    // before anything joins it.
+    let unfilled: rustc_hash::FxHashMap<NodeId, Vec<Target>> = history
+        .next_undo()
+        .into_iter()
+        .flat_map(|undo| undo.0.iter())
+        .filter_map(|op| {
+            let Operation::SetList {
+                id,
+                list: Some(old),
+            } = op
+            else {
+                return None;
+            };
+            let wrote =
+                tx.0.iter()
+                    .any(|t| matches!(t, Operation::SetList { id: n, .. } if n == id));
+            let now = doc.get(*id).and_then(|n| n.list()).filter(|_| wrote)?;
+            let gone: Vec<Target> = old
+                .fill
+                .iter()
+                .map(|f| f.target.clone())
+                .filter(|t| !now.fill.iter().any(|f| f.target == *t))
+                .collect();
+            (!gone.is_empty()).then_some((*id, gone))
+        })
+        .collect();
     let follow = chart_follow_ops(doc, tx, dirty);
     if !follow.is_empty() {
         let d = history.commit(doc, Transaction(follow))?;
@@ -1798,7 +1850,8 @@ pub fn regenerate_in_history(
         dirty.0.extend(d.0);
     }
     for l in touched(doc, tx, dirty) {
-        regenerate(doc, l, ids, |doc, step| {
+        let gone = unfilled.get(&l).map_or(&[][..], Vec::as_slice);
+        regenerate_unfilling(doc, l, ids, gone, |doc, step| {
             let d = history.commit(doc, step)?;
             history.join_last(2);
             dirty.0.extend(d.0);

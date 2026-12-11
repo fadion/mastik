@@ -432,6 +432,60 @@ fn an_unread_boolean_cell_takes_the_mains_value() {
     assert_eq!(badges(&doc, l), [false, true], "made again");
 }
 
+/// A property the list stops filling, by an unfill or by its column deleted,
+/// shows the component's own value on every row, not row 1's last fill.
+/// flip: `regenerate_in_history` handing no `unfilled` → fails at "unfilled";
+/// `property_ops` skipping a missing cell → fails at "unfilled" too, as an
+/// unfill reads as one.
+#[test]
+fn an_unfilled_property_takes_the_mains_value() {
+    let fixture = || {
+        let (mut doc, mut ids, page) = blank();
+        let (_, inst) = row_component(&mut doc, &mut ids, page);
+        let set = data(&mut ids, &[("Linen", "yes"), ("Wool", "no")]);
+        let res = Resolved::rebuild(&doc);
+        let (tx, l) = list::make(&doc, &res, &mut ids, inst, Source::New(set)).unwrap();
+        let mut history = History::default();
+        commit(&mut history, &mut doc, &mut ids, tx);
+        assert_eq!(titles(&doc, l), ["Linen", "Wool"], "the fixture");
+        (doc, ids, history, l)
+    };
+    let title_fill = |doc: &Document, l| {
+        let x = doc.get(l).unwrap().list().unwrap();
+        x.fill
+            .iter()
+            .find(|f| x.fill.len() == 2 && f.column == ColumnId(0))
+            .cloned()
+            .expect("the fixture: the title column fills Title")
+    };
+
+    let (mut doc, mut ids, mut history, l) = fixture();
+    let gone = title_fill(&doc, l);
+    let mut next = doc.get(l).unwrap().list().unwrap().clone();
+    next.fill.retain(|f| *f != gone);
+    let tx = Transaction(vec![Operation::SetList {
+        id: l,
+        list: Some(Box::new(next)),
+    }]);
+    commit(&mut history, &mut doc, &mut ids, tx);
+    assert_eq!(titles(&doc, l), ["Name", "Name"], "unfilled");
+
+    let (mut doc, mut ids, mut history, l) = fixture();
+    let _ = title_fill(&doc, l);
+    let x = doc.get(l).unwrap().list().unwrap();
+    let mut set = doc.data_set(x.data).unwrap().clone();
+    set.table.columns.remove(0);
+    set.table.rows.iter_mut().for_each(|r| {
+        r.remove(0);
+    });
+    let tx = Transaction(vec![Operation::SetDataSet {
+        id: set.id,
+        set: Some(Box::new(set)),
+    }]);
+    commit(&mut history, &mut doc, &mut ids, tx);
+    assert_eq!(titles(&doc, l), ["Name", "Name"], "column deleted");
+}
+
 /// A list saves and loads with its data set, and a duplicated list keeps its
 /// copies under the new ids.
 #[test]
