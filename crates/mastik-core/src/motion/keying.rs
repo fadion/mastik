@@ -568,7 +568,8 @@ pub fn design_ms_of(doc: &Document, id: NodeId, by_parent: bool) -> u32 {
 
 /// The route layer `id` travels along layer `path`'s outline, in `id`'s
 /// parent's space: where layout put both. `None` when the path is gone or has
-/// no outline, which readers skip.
+/// no outline, or the parent's transform is singular and has no inverse to
+/// read the path through; readers skip it.
 pub fn route(
     doc: &Document,
     res: &Resolved,
@@ -577,7 +578,10 @@ pub fn route(
 ) -> Option<Rc<crate::motion::Route>> {
     let outline = res.shape_path(path)?;
     let parent = doc.get(id)?.parent()?;
-    let to_parent = res.world_transform(parent)?.inverse() * res.world_transform(path)?;
+    let parent_world = res
+        .world_transform(parent)
+        .filter(|t| crate::build::affine_is_invertible(*t))?;
+    let to_parent = parent_world.inverse() * res.world_transform(path)?;
     // Measuring a long route is the cost of every frame a layer travels it:
     // keep the last measure of each, reused while its outline and transform
     // stand as they were.

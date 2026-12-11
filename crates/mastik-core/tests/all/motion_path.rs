@@ -271,6 +271,39 @@ fn a_dangling_path_leaves_the_layer_where_it_stands() {
     assert!(close(drawn_at(&f, 500.0) * pivot, pivot));
 }
 
+/// A follower under a parent whose transform is singular has no route, so
+/// it stands where it is rather than taking a pose that is not a number.
+///
+/// flip: `keying::route` inverting the parent without asking
+/// `affine_is_invertible` → still passes: `Route::new` refuses the outline the
+/// singular inverse makes not a number, a second defence this test cannot
+/// tell from the first.
+#[test]
+fn a_follower_under_a_singular_parent_has_no_route() {
+    let mut f = fixture();
+    let screen = f.doc.get(f.card).unwrap().parent().unwrap();
+    let group = f.ids.mint();
+    f.doc
+        .apply(&Transaction(vec![
+            node(group, screen, NodeKind::Group, (0.0, 0.0), "Flat"),
+            Operation::Reparent {
+                id: f.card,
+                new_parent: group,
+                index: 0,
+            },
+            Operation::SetTransform {
+                id: group,
+                transform: Affine::scale_non_uniform(0.0, 1.0),
+            },
+        ]))
+        .expect("a flat group");
+    let res = Resolved::rebuild(&f.doc);
+    assert!(
+        keying::route(&f.doc, &res, f.card, f.path).is_none(),
+        "no route"
+    );
+}
+
 /// A route is measured once while its outline and place stand, and measured
 /// again when the path's shape or its place changes.
 ///
