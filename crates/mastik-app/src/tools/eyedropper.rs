@@ -1675,6 +1675,34 @@ mod tests {
         assert_eq!(top_fill(&app, a), Some([r, g, bl, 102]));
     }
 
+    /// A canvas pick whose point a pan has carried off the canvas is dropped,
+    /// not read at the edge pixel its coordinate would saturate to.
+    /// flip: `reaim_pick` without its `inside` check → fails at "nothing
+    /// written" (the edge pixel's colour is taken).
+    #[test]
+    fn a_late_pick_panned_off_the_canvas_is_dropped() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, _) = app(&ctx);
+        app.choose_tool(Tool::Eyedropper);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(ON_BLUE)]);
+        let before = top_fill(&app, a);
+        let key = SampleKey {
+            pick: 99,
+            ..app.sample_key(ON_BLUE, app.canvas_rect, 1.0)
+        };
+        // Far past the canvas's width: the clicked point now lies left of it.
+        app.session.camera.center.x += 5000.0;
+        app.dropper.pick = Some(PendingPick {
+            at: PickAt::Canvas(key),
+            stroke: false,
+            stay: false,
+            raw: false,
+        });
+        frame(&ctx, &mut app, Vec::new());
+        assert!(app.dropper.pick.is_none(), "dropped");
+        assert_eq!(top_fill(&app, a), before, "nothing written");
+    }
+
     /// A pixel a hair from a document colour, as antialiasing or a blend leaves
     /// one.
     fn near_blue() -> [u8; 3] {
