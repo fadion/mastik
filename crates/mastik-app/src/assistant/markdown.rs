@@ -233,7 +233,29 @@ pub(crate) fn inline(src: &str) -> Vec<Span> {
             }
         };
         let after = &rest[marker.len()..];
-        match after.find(marker) {
+        // Emphasis flanks as CommonMark's does: an opener is followed by no
+        // space, a closer follows none, and an `_` closer is not inside a word,
+        // so `_hero_card` and `a * b * c` stay as typed. A code span takes any.
+        let flanking = marker != "`";
+        let underscore = marker.starts_with('_');
+        let opens = !flanking || after.chars().next().is_some_and(|c| !c.is_whitespace());
+        let closer = opens
+            .then(|| {
+                after.match_indices(marker).map(|(i, _)| i).find(|&i| {
+                    !flanking
+                        || (after[..i]
+                            .chars()
+                            .last()
+                            .is_some_and(|c| !c.is_whitespace())
+                            && !(underscore
+                                && after[i + marker.len()..]
+                                    .chars()
+                                    .next()
+                                    .is_some_and(char::is_alphanumeric)))
+                })
+            })
+            .flatten();
+        match closer {
             Some(end) if end > 0 => {
                 push_text(&mut text, &mut out);
                 out.push(make(after[..end].to_owned()));
@@ -668,6 +690,17 @@ mod tests {
                 Span::Em("now".into()),
                 Span::Text(" 2 * 3".into()),
             ]
+        );
+        // Markers CommonMark leaves literal stay as typed. flip: `inline`
+        // without its flanking checks → fails at "_hero_card".
+        assert_eq!(
+            inline("rename _hero_card"),
+            vec![Span::Text("rename _hero_card".into())]
+        );
+        assert_eq!(inline("a * b * c"), vec![Span::Text("a * b * c".into())]);
+        assert_eq!(
+            inline("_em_ x"),
+            vec![Span::Em("em".into()), Span::Text(" x".into())]
         );
     }
 
