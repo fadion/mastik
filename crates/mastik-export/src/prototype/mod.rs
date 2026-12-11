@@ -1656,6 +1656,36 @@ const BOOT: &str = r##"(async () => {
 mod tests {
     use super::*;
 
+    /// The page's `unpack` reads the container the writer lays out: its magic,
+    /// its version and each entry kind's number are the constants'.
+    /// flip: `CONTAINER_VERSION` bumped to 2 → fails at the version.
+    #[test]
+    fn the_pages_unpack_reads_the_writers_container() {
+        let magic = std::str::from_utf8(MAGIC).unwrap();
+        assert!(
+            BOOT.contains(&format!("magic !== \"{magic}\"")),
+            "the magic"
+        );
+        assert!(
+            BOOT.contains(&format!("view.getUint32(8, true) !== {CONTAINER_VERSION})")),
+            "the version"
+        );
+        for (entry, reads) in [
+            (Entry::Wasm, "out.wasm"),
+            (Entry::Document, "out.document"),
+            (Entry::Font, "out.fonts"),
+            (Entry::Css, "out.css"),
+            (Entry::File, ""),
+        ] {
+            let at = format!("kind === {}", entry as u8);
+            let line = BOOT
+                .lines()
+                .find(|l| l.contains(&at))
+                .unwrap_or_else(|| panic!("{entry:?} is read"));
+            assert!(line.contains(reads), "{entry:?} reads into {reads}: {line}");
+        }
+    }
+
     /// A video ships with a PNG of its first frame beside it, for the web
     /// player to draw until the browser plays it; the fill still names the
     /// video, and both survive the page's save and load.

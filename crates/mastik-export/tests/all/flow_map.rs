@@ -311,6 +311,40 @@ fn a_flow_with_nothing_on_its_page_keeps_the_others() {
     );
 }
 
+/// The flows ticked are the flows mapped: naming one of two plans that one
+/// alone.
+/// flip: `plans_of` keeping the flows `only` does not name → fails at the name.
+#[test]
+fn only_the_named_flow_is_planned() {
+    let (mut doc, [.., help], _) = shop();
+    let mut ids = IdSource::new(0x78);
+    let page = doc.pages().first().expect("the page");
+    let (page_id, mut flows) = (page.id, page.flows.clone());
+    let second = ids.mint_item();
+    flows.push(Keyed::new(
+        second,
+        Flow {
+            name: "Help".into(),
+            start: help,
+            modes: Vec::new(),
+            values: vec![],
+        },
+    ));
+    doc.apply(&Transaction(vec![Operation::SetFlows {
+        id: page_id,
+        flows,
+    }]))
+    .expect("the flows");
+    assert_eq!(plans(&doc).len(), 2, "the fixture: two flows");
+    let only = [mastik_core::prototype::FlowRef {
+        page: page_id,
+        flow: second,
+    }];
+    let picked = mastik_export::flow_map::plans_of(&doc, &only);
+    let names: Vec<&str> = picked.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Help"]);
+}
+
 /// A character Inter lacks in a name the map writes is set in a face that has
 /// it, here one this thread's engine holds; with no such face the export says
 /// which characters it could not draw.

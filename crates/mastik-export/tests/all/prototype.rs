@@ -241,6 +241,39 @@ fn a_flow_reaches_the_pages_it_navigates_to_and_its_mains() {
     assert!(!pages.contains(&f.unreached_page), "nothing reaches it");
 }
 
+/// A navigation inside a *Conditional* branch reaches its page too.
+/// flip: `Action::layer_targets` not walking into a conditional's branches →
+/// fails at "reached through a branch".
+#[test]
+fn a_navigation_in_a_branch_reaches_its_page() {
+    let mut f = fixture();
+    let home = f.doc.get(f.flows_page).unwrap().children()[0];
+    let orphan = f.doc.get(f.unreached_page).unwrap().children()[0];
+    let mut ids = IdSource::new(0x7B);
+    let navigate = Action::Navigate {
+        to: orphan,
+        transition: Transition::default(),
+        keep_scroll: false,
+    };
+    let branch = Action::Conditional {
+        branches: vec![mastik_core::prototype::Branch {
+            when: mastik_core::prototype::Expr("1 > 0".into()),
+            actions: vec![Keyed::new(ids.mint_item(), navigate)],
+        }],
+        otherwise: Vec::new(),
+    };
+    f.doc
+        .apply(&Transaction(vec![Operation::SetReactions {
+            id: home,
+            reactions: click(&mut ids, branch),
+        }]))
+        .expect("the branch");
+    assert!(
+        reached_pages(&f.doc, &[f.main]).contains(&f.unreached_page),
+        "reached through a branch"
+    );
+}
+
 /// The trimmed document keeps only the reached pages and the chosen flow, names
 /// it as the flow the file opens on, drops the picture only an unreached page
 /// showed, and loads back as it was saved.
