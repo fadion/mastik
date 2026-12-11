@@ -2232,3 +2232,28 @@ fn a_statistic_on_a_100_percent_chart_reads_shares() {
         g.left_out
     );
 }
+
+/// A band whose far end alone is typed widens Auto by that end, and says so to the
+/// card's *Take into the range* switch; a line's far end is not read.
+/// flip: `typed_values` reading `at` only → fails at "the band's typed far end".
+#[test]
+fn a_bands_typed_far_end_is_a_typed_value() {
+    use crate::chart::{At, RefAxis, RefKind, Reference};
+    let band = Reference {
+        kind: RefKind::Band,
+        axis: RefAxis::Value,
+        at: At::AxisStart,
+        to: At::Value(150.0),
+        ..Reference::default()
+    };
+    assert_eq!(
+        band.typed_values().collect::<Vec<_>>(),
+        [150.0],
+        "the band's typed far end"
+    );
+    let line = Reference {
+        kind: RefKind::Line,
+        ..band.clone()
+    };
+    assert_eq!(line.typed_values().count(), 0, "a line has no far end");
+}

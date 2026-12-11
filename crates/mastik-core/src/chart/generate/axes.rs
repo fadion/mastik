@@ -469,18 +469,10 @@ pub(super) fn axes(
     // An Auto range takes in each typed value-axis reference that asks to be.
     let (mut lo, mut hi) = (lo, hi);
     if va.range.is_none() {
-        for r in chart
-            .references
-            .iter()
-            .filter(|r| r.visible && r.in_range && r.axis == super::RefAxis::Value)
-        {
-            for a in [&r.at, &r.to] {
-                if let super::At::Value(v) = a
-                    && (r.kind == super::RefKind::Band || std::ptr::eq(a, &r.at))
-                {
-                    lo = lo.min(*v);
-                    hi = hi.max(*v);
-                }
+        for r in chart.references.iter().filter(|r| r.visible && r.in_range) {
+            for v in r.typed_values() {
+                lo = lo.min(v);
+                hi = hi.max(v);
             }
         }
     }

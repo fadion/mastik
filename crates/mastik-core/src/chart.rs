@@ -261,6 +261,20 @@ pub struct Reference {
 }
 
 impl Reference {
+    /// The typed values on the value axis that `in_range` takes into an Auto range:
+    /// the line's own, or either end of a band.
+    pub fn typed_values(&self) -> impl Iterator<Item = f64> + '_ {
+        let far = (self.kind == RefKind::Band).then_some(&self.to);
+        let on_value = self.axis == RefAxis::Value;
+        [Some(&self.at), far]
+            .into_iter()
+            .flatten()
+            .filter_map(move |a| match a {
+                At::Value(v) if on_value => Some(*v),
+                _ => None,
+            })
+    }
+
     /// Moves a statistic's one series through `onto`; a series `onto` drops
     /// leaves the statistic over every series shown.
     fn retarget(&mut self, onto: impl Fn(ColumnId) -> Option<ColumnId>) {

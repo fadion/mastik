@@ -522,7 +522,7 @@ impl MastikApp {
             r.label_at,
             move |c, v| with(c, &|r| r.label_at = v),
         );
-        let typed = matches!(r.at, chart::At::Value(_)) && r.axis == chart::RefAxis::Value;
+        let typed = r.typed_values().next().is_some();
         self.chart_switch_if(
             ui,
             if typed {
