@@ -2242,6 +2242,44 @@ fn an_extreme_ratio_keeps_finite_bounds() {
     assert!(b.height().is_finite() && b.width().is_finite(), "{b:?}");
 }
 
+/// A grow factor past what `f32` holds still takes the free space, as CSS
+/// shares it, rather than stopping the line from growing.
+/// flip: `style_of` casting grow unclamped → the huge item stays at 50.
+#[test]
+fn a_huge_grow_factor_takes_the_free_space() {
+    let mut s = Scene::new();
+    let f = s.add(s.root, frame(300.0, 100.0), (0.0, 0.0));
+    s.display(f, Some(Display::Flex(Flex::default())));
+    let a = s.add(f, rect(50.0, 50.0), (0.0, 0.0));
+    let b = s.add(f, rect(50.0, 50.0), (0.0, 0.0));
+    s.item(a, |i| i.grow = 1.0);
+    s.item(b, |i| i.grow = 1e39);
+    let w = s.res.world_bounds(b).expect("bounds").width();
+    assert!(w >= 199.0, "the huge factor's item takes the space: {w}");
+}
+
+/// Padding is judged side by side over what was held: a negative side from a
+/// file is carried forward when another side is edited, and a side set
+/// negative is still refused.
+/// flip: `is_valid_over` comparing the four sides as one value → fails at "another side".
+#[test]
+fn a_files_negative_padding_side_is_carried_forward() {
+    let was = Display::Flex(Flex {
+        padding: [-4.0, 0.0, 0.0, 0.0],
+        ..Default::default()
+    });
+    let left = Display::Flex(Flex {
+        padding: [-4.0, 0.0, 0.0, 12.0],
+        ..Default::default()
+    });
+    assert!(left.is_valid_over(Some(&was)), "an edit to another side");
+    let top = Display::Flex(Flex {
+        padding: [-2.0, 0.0, 0.0, 0.0],
+        ..Default::default()
+    });
+    assert!(!top.is_valid_over(Some(&was)), "a side set negative");
+}
+
 /// The same drag once the column has grown, so the rect is drawn 400 × 200
 /// while it is stored 300 × 150: the tool writes the drawn width beside the
 /// dragged height, and that is still a change of the derived side alone.

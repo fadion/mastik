@@ -852,8 +852,10 @@ impl Display {
         let padding = self.padding();
         let (column_gap, row_gap) = self.gaps();
         let held = was.map(|w| (w.padding(), w.gaps()));
+        // Each side on its own, as the gaps are: a side carried forward from a
+        // file is not this edit's to answer for.
         let padding_ok =
-            held.is_some_and(|(p, _)| p == padding) || padding.iter().all(|p| *p >= 0.0);
+            (0..4).all(|i| held.is_some_and(|(p, _)| p[i] == padding[i]) || padding[i] >= 0.0);
         let gaps_ok = (held.is_some_and(|(_, (c, _))| c == column_gap) || column_gap >= 0.0)
             && (held.is_some_and(|(_, (_, r))| r == row_gap) || row_gap >= 0.0);
         let tracks_ok = match self {

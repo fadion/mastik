@@ -4,6 +4,10 @@
 
 use super::*;
 
+/// The largest grow or shrink factor handed to taffy: far past any designed
+/// ratio, and summed over a line's items it stays finite in `f32`.
+const FLEX_FACTOR_MAX: f64 = 1e6;
+
 /// The questions the layout engine asks of a tree — answered from the committed
 /// document by `Resolved`, and from a preview's overrides by `RenderOverrides`,
 /// so the two run one layout rather than two (`boolean::Operands`' shape).
@@ -958,8 +962,10 @@ pub(super) fn style_of(
             width: limit(item.max_width),
             height: limit(item.max_height),
         },
-        flex_grow: item.grow.max(0.0) as f32,
-        flex_shrink: item.shrink.max(0.0) as f32,
+        // Held under what `f32` can sum: an infinite factor makes the free
+        // space's share NaN and the line stops growing at all.
+        flex_grow: item.grow.clamp(0.0, FLEX_FACTOR_MAX) as f32,
+        flex_shrink: item.shrink.clamp(0.0, FLEX_FACTOR_MAX) as f32,
         flex_basis: dim(item.basis, None),
         align_self: item.align_self.map(align_items),
         justify_self: item.justify_self.map(align_items),
