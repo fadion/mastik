@@ -321,7 +321,9 @@ pub fn distance(a: Color, b: Color) -> f64 {
 }
 
 /// The colour variables of `doc` whose value in each sample's mode meets that
-/// sample's threshold, each with its lowest score, nearest `ink` first.
+/// sample's threshold, each with its lowest score, nearest `ink` first. Only
+/// those [`fix_transaction`] can bind on the finding's layer: in scope for the
+/// paints it would bind, and not under runs a bound fill would leave stranded.
 pub fn passing_variables(
     doc: &Document,
     finding: &Finding,
@@ -329,9 +331,21 @@ pub fn passing_variables(
     ink: Color,
 ) -> Vec<(crate::VarId, f64)> {
     let vars = doc.variables();
+    let fixes = |v: crate::VarId| {
+        doc.get(finding.id).is_none()
+            || fix_transaction(
+                doc,
+                finding.id,
+                finding,
+                level,
+                Fix::Var(v),
+                crate::ItemId::positional(0),
+            )
+            .is_some()
+    };
     let mut out: Vec<(crate::VarId, f64, f64)> = vars
         .iter()
-        .filter(|v| v.kind == crate::VarKind::Color)
+        .filter(|v| v.kind == crate::VarKind::Color && fixes(v.id))
         .filter_map(|v| {
             let mut lowest = f64::INFINITY;
             let mut near = None;
@@ -403,17 +417,19 @@ pub fn fix_transaction(
         Brush::Solid(c) => Some(*c),
         _ => None,
     };
-    let replace = |old: &BrushSource| -> BrushSource {
+    // A variable is bound at full strength, as `passing_variables` scored it: the
+    // old paint's alpha may be what failed. And only where its scope lets it
+    // bind; a fix that would bind it elsewhere is no fix.
+    let out_of_scope = std::cell::Cell::new(false);
+    let replace = |_: &BrushSource, field: crate::variable::Field| -> BrushSource {
         match fix {
             Fix::Colour(c) => BrushSource::Literal(Brush::Solid(c)),
-            Fix::Var(var) => BrushSource::Bound {
-                var,
-                alpha: match old {
-                    BrushSource::Literal(Brush::Solid(c)) => c.components[3],
-                    BrushSource::Bound { alpha, .. } => *alpha,
-                    BrushSource::Literal(_) => 1.0,
-                },
-            },
+            Fix::Var(var) => {
+                if !doc.variables().get(var).is_some_and(|v| v.binds(field)) {
+                    out_of_scope.set(true);
+                }
+                BrushSource::Bound { var, alpha: 1.0 }
+            }
         }
     };
     let mut ops = Vec::new();
@@ -450,8 +466,18 @@ pub fn fix_transaction(
                 spans_changed = true;
             }
         }
-        if onto_fill && !fill_fails {
-            // The fill is about to change under the runs that drew in it and passed.
+        let top_bound = top.and_then(|i| match node.paint().fills[i].brush {
+            BrushSource::Bound { var, alpha } => Some((var, alpha)),
+            BrushSource::Literal(_) => None,
+        });
+        let same_binding = matches!((fix, top_bound), (Fix::Var(v), Some((b, a))) if v == b && a == 1.0);
+        if onto_fill && !fill_fails && !same_binding {
+            // The fill is about to change under the runs that drew in it and
+            // passed. A bound fill draws differently by mode, which no colour
+            // pinned onto those runs can keep.
+            if top_bound.is_some() {
+                return None;
+            }
             for (range, style) in &runs {
                 if style.color.is_none()
                     && let Some(c) = top_colour
@@ -467,14 +493,17 @@ pub fn fix_transaction(
             let mut fills = node.paint().fills.clone();
             match top {
                 Some(i) => {
-                    let b = replace(&fills[i].brush);
+                    let b = replace(&fills[i].brush, crate::variable::Field::Fill);
                     fills[i].brush = b;
                 }
                 // On top of the hidden fills, which stay as they were.
                 None => fills.push(crate::Keyed::new(
                     new_fill,
                     Fill {
-                        brush: replace(&BrushSource::Literal(Brush::Solid(Color::BLACK))),
+                        brush: replace(
+                            &BrushSource::Literal(Brush::Solid(Color::BLACK)),
+                            crate::variable::Field::Fill,
+                        ),
                         visible: true,
                     },
                 )),
@@ -494,7 +523,7 @@ pub fn fix_transaction(
         let mut fills_changed = false;
         for fl in fills.iter_mut() {
             if fl.visible && changes(&fl.brush) {
-                let b = replace(&fl.brush);
+                let b = replace(&fl.brush, crate::variable::Field::Fill);
                 fl.brush = b;
                 fills_changed = true;
             }
@@ -503,7 +532,7 @@ pub fn fix_transaction(
         let mut strokes_changed = false;
         for st in strokes.iter_mut() {
             if st.visible && changes(&st.brush) {
-                let b = replace(&st.brush);
+                let b = replace(&st.brush, crate::variable::Field::Stroke);
                 st.brush = b;
                 strokes_changed = true;
             }
@@ -515,7 +544,7 @@ pub fn fix_transaction(
             ops.push(Operation::SetStrokes { id, strokes });
         }
     }
-    (!ops.is_empty()).then_some(Transaction(ops))
+    (!ops.is_empty() && !out_of_scope.get()).then_some(Transaction(ops))
 }
 
 #[cfg(test)]
@@ -860,6 +889,100 @@ mod tests {
         let runs = run_colours(&doc, title);
         assert_eq!(runs[0], None, "the failing run falls onto the fill");
         assert_eq!(runs[1], Some(Color::BLACK), "the passing run keeps black");
+    }
+
+    /// A variable fix on a text whose fill is bound pins no colour on the runs
+    /// that draw in it: binding the same variable needs none, and another one is
+    /// not offered, since no literal keeps a bound fill's look in every mode.
+    /// flip: `fix_transaction` pinning `top_colour` whatever the fill → fails at
+    /// "still drawn in fg".
+    #[test]
+    fn a_variable_fix_pins_nothing_on_a_bound_fill() {
+        let (mut doc, mut ids, _, title) = titled();
+        let (light, _, fg) = light_and_dark(&mut doc, &mut ids);
+        let grey = Color::from_rgba8(0x77, 0x77, 0x77, 255);
+        grey_run(&mut doc, title, grey);
+        let bind = crate::build::bind_brush_at_all(&doc, &[title], crate::PaintTarget::Fill, 0, fg);
+        doc.apply(&bind).unwrap();
+        let mut finding = on_white(title, grey, 4.48, 4.5, false);
+        finding.samples[0].mode = Some(light);
+        let key = ids.mint_item();
+        let tx = fix_transaction(&doc, title, &finding, Level::Aa, Fix::Var(fg), key)
+            .expect("a fix");
+        let after_fix = after(&doc, &tx);
+        let runs = run_colours(&after_fix, title);
+        assert!(runs.iter().all(Option::is_none), "still drawn in fg: {runs:?}");
+
+        let other = ids.mint_var();
+        doc.apply(&Transaction(vec![Operation::AddVariable {
+            var: crate::Variable {
+                id: other,
+                name: "ink".into(),
+                kind: crate::VarKind::Color,
+                cells: doc.variables().get(fg).unwrap().cells.clone(),
+                scope: None,
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        }]))
+        .unwrap();
+        assert!(
+            fix_transaction(&doc, title, &finding, Level::Aa, Fix::Var(other), key).is_none(),
+            "another variable"
+        );
+    }
+
+    /// A variable fix binds at full strength, as it was scored: a faded fill's
+    /// alpha is what failed. One whose scope leaves out fills is no fix for a
+    /// text, and is not offered.
+    /// flip: `fix_transaction` keeping the old fill's alpha → fails at "full
+    /// strength".
+    #[test]
+    fn a_variable_fix_binds_at_full_strength_and_in_scope() {
+        let (mut doc, mut ids, _, title) = titled();
+        let (_, _, fg) = light_and_dark(&mut doc, &mut ids);
+        let faded = Color::from_rgba8(0, 0, 0, 102);
+        doc.apply(&Transaction(vec![Operation::SetFills {
+            id: title,
+            fills: crate::item::keyed_by_position([Fill {
+                brush: Brush::Solid(faded).into(),
+                visible: true,
+            }]),
+        }]))
+        .unwrap();
+        let finding = on_white(title, faded, 2.8, 4.5, false);
+        let key = ids.mint_item();
+        let tx = fix_transaction(&doc, title, &finding, Level::Aa, Fix::Var(fg), key)
+            .expect("a fix");
+        let doc2 = after(&doc, &tx);
+        assert_eq!(
+            doc2.get(title).unwrap().paint().fills[0].brush,
+            BrushSource::Bound { var: fg, alpha: 1.0 },
+            "full strength"
+        );
+
+        let stroke_only = ids.mint_var();
+        doc.apply(&Transaction(vec![Operation::AddVariable {
+            var: crate::Variable {
+                id: stroke_only,
+                name: "border".into(),
+                kind: crate::VarKind::Color,
+                cells: doc.variables().get(fg).unwrap().cells.clone(),
+                scope: Some(crate::variable::Scope::of([crate::variable::Field::Stroke])),
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        }]))
+        .unwrap();
+        assert!(
+            fix_transaction(&doc, title, &finding, Level::Aa, Fix::Var(stroke_only), key)
+                .is_none(),
+            "out of scope"
+        );
+        let offered = passing_variables(&doc, &finding, Level::Aa, faded);
+        assert!(offered.iter().all(|(v, _)| *v != stroke_only), "not offered");
     }
 
     /// A mark's fix changes the paint its measured ink came from: a white box
