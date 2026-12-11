@@ -305,6 +305,14 @@ fn light_from(deg: f64) -> &'static str {
     FROM[((deg.rem_euclid(360.0) / 45.0).round() as usize) % 8]
 }
 
+/// Whether a layer drawn through `xf` carries its effect's directions away from
+/// the layer-space words: any turn, a half turn and a mirror included, since a
+/// shadow's offset goes through the whole linear part.
+fn turned(xf: Affine) -> bool {
+    let c = xf.as_coeffs();
+    c[1].abs() > 1e-9 || c[2].abs() > 1e-9 || c[0] < 0.0 || c[3] < 0.0
+}
+
 /// What a readout needs beyond the effect.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Said {
@@ -365,9 +373,12 @@ pub(super) fn readout(kind: &EffectKind, said: Said) -> String {
                     true => "Straight under the layer, a glow".to_owned(),
                     false => format!("Thrown {}", dirs.join(" and ")),
                 };
-                let light = match lit.is_empty() {
-                    true => String::new(),
-                    false => format!(", as if lit from the {}", lit.join(" ")),
+                // Thrown straight up or down, the light is above or below, no side.
+                let light = match (lit.as_slice(), x == 0.0) {
+                    ([], _) => String::new(),
+                    (["upper"], true) => ", as if lit from above".to_owned(),
+                    (["lower"], true) => ", as if lit from below".to_owned(),
+                    _ => format!(", as if lit from the {}", lit.join(" ")),
                 };
                 format!("{head}, {soft}{spread}{light}")
             }
@@ -474,10 +485,9 @@ pub(super) fn readout(kind: &EffectKind, said: Said) -> String {
                 return NOTHING.to_owned();
             }
             let mut parts = Vec::new();
-            match f.brightness {
-                b if b > 1.0 => parts.push(format!("brighter {}%", pct(b))),
-                b if b < 1.0 => parts.push(format!("darker {}%", pct(b))),
-                _ => {}
+            // A level, as contrast and saturation are: 20% is a fifth as bright.
+            if f.brightness != 1.0 {
+                parts.push(format!("brightness {}%", pct(f.brightness)));
             }
             if f.contrast != 1.0 {
                 parts.push(format!("contrast {}%", pct(f.contrast)));
@@ -1478,13 +1488,9 @@ impl MastikApp {
         ctx.data_mut(|d| d.insert_temp(state_id(), st));
 
         // --- the sentence -------------------------------------------------------------
-        let turned = {
-            let c = xf.as_coeffs();
-            c[1].abs() > 1e-9 || c[2].abs() > 1e-9
-        };
         let said = Said {
             flat_behind: flat,
-            turned: turned && tools.handles == Handles::Offset,
+            turned: turned(xf) && tools.handles == Handles::Offset,
         };
         let mut sentence = readout(&shown_kind, said);
         if subjects.len() > 1 {
@@ -1874,7 +1880,20 @@ mod tests {
         });
         assert_eq!(
             readout(&filters, said),
-            "Brighter 110%, saturation 45%, hue turned 20°."
+            "Brightness 110%, saturation 45%, hue turned 20°."
+        );
+        let dimmed = EffectKind::Filters(mastik_core::Filters {
+            brightness: 0.2,
+            ..Default::default()
+        });
+        assert_eq!(readout(&dimmed, said), "Brightness 20%.");
+        assert_eq!(
+            readout(&shadow(0.0, 4.0, 0.0), said),
+            "Thrown 4 down, hard-edged, as if lit from above."
+        );
+        assert_eq!(
+            readout(&shadow(0.0, -4.0, 0.0), said),
+            "Thrown 4 up, hard-edged, as if lit from below."
         );
         let turned = Said {
             turned: true,
@@ -1884,6 +1903,18 @@ mod tests {
             readout(&shadow(0.0, 0.0, 0.0), turned),
             "Straight under the layer, a glow, hard-edged, turned with the layer."
         );
+    }
+
+    /// A half turn and a mirror carry a shadow's offset as a quarter turn does,
+    /// so each counts as turned; an upright layer does not. flip: `turned`
+    /// reading the off-diagonals alone → fails at "a half turn".
+    #[test]
+    fn a_half_turn_or_a_mirror_is_turned() {
+        assert!(!turned(Affine::translate((5.0, 9.0))), "upright");
+        assert!(turned(Affine::rotate(std::f64::consts::FRAC_PI_2)));
+        assert!(turned(Affine::rotate(std::f64::consts::PI)), "a half turn");
+        assert!(turned(Affine::FLIP_Y), "a mirror");
+        assert!(turned(Affine::FLIP_X), "a mirror");
     }
 
     /// The row's tooltip carries every number the short summary leaves out.
