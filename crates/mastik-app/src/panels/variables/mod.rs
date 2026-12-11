@@ -4331,6 +4331,122 @@ mod tests {
         assert!(!set.iter().any(|t| t == empty), "{set:?}");
     }
 
+    /// The frame *Mode* menu's picks: an instance's *By width* leaves the query
+    /// it follows from its main alone, and a mode picked on the main pins it and
+    /// ends the main's query in the one step.
+    ///
+    /// flip: `mode_menu_ui`'s `unquery` ignoring `main` → fails at "the
+    /// instance still follows"; the mode pick without `unquery` → fails at "the
+    /// query ended".
+    #[test]
+    fn the_mode_menus_picks_pin_and_end_the_query_where_they_should() {
+        let (ctx, mut app) = app();
+        app.toggle_var_browser();
+        app.var_act(Act::NewVar(VarKind::Number));
+        app.var_act(Act::NewMode);
+        app.var_act(Act::NewMode);
+        let c = CollectionId::FIRST;
+        let modes = app.session.doc.variables().first_collection().modes.clone();
+        let card = app.session.ids.mint();
+        let root = app.session.doc.first_page();
+        assert!(app.commit_edit(Transaction(vec![
+            Operation::CreateNode {
+                id: card,
+                parent: root,
+                index: 0,
+                kind: mastik_core::NodeKind::Artboard {
+                    size: Size::new(300.0, 200.0),
+                    corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some("Card".into()),
+            },
+            Operation::SetComponent {
+                id: card,
+                component: true,
+            },
+        ])));
+        let ops = var::query_ops(&app.session.doc, card, var::ModeOwner::Collection(c), true)
+            .expect("a main 300 wide picks by width");
+        assert!(app.commit_edit(Transaction(ops)));
+        let instance = {
+            let doc = &app.session.doc;
+            let (tx, made) = mastik_core::build::insert_subtrees(
+                doc,
+                &mut app.session.ids,
+                &[mastik_core::Placement {
+                    nodes: doc.capture_subtree(card).unwrap(),
+                    parent: root,
+                    index: None,
+                }],
+                Default::default(),
+            );
+            assert!(app.commit_edit(tx));
+            made[0]
+        };
+        let place = egui::Rect::from_min_size(egui::pos2(400.0, 100.0), egui::vec2(200.0, 28.0));
+        let screen = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1200.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        // Opens the menu on `id` and clicks its row reading `text`.
+        let pick = |app: &mut MastikApp, id: NodeId, text: &str| {
+            app.vars.mode_menu = Some((id, c, place));
+            let _ = ctx.run_ui(screen(), |_| app.mode_menu_ui(&ctx));
+            let out = ctx.run_ui(screen(), |_| app.mode_menu_ui(&ctx));
+            let at = out
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == text => {
+                        Some(t.pos + t.galley.rect.center().to_vec2())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("a row reading {text}"));
+            let press = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            for events in [
+                vec![egui::Event::PointerMoved(at)],
+                vec![press(true)],
+                vec![press(false)],
+            ] {
+                let input = egui::RawInput { events, ..screen() };
+                let _ = ctx.run_ui(input, |_| app.mode_menu_ui(&ctx));
+            }
+        };
+        let queries =
+            |app: &MastikApp, id: NodeId| app.session.doc.get(id).unwrap().queries().to_vec();
+        let followed = queries(&app, card);
+        assert!(!followed.is_empty(), "fixture: the main picks by width");
+        pick(&mut app, instance, "By width");
+        assert_eq!(
+            queries(&app, instance),
+            followed,
+            "the instance still follows"
+        );
+
+        let depth = app.session.history.undo_depth();
+        pick(&mut app, card, &modes[1].name);
+        assert!(queries(&app, card).is_empty(), "the query ended");
+        let pinned = app
+            .session
+            .doc
+            .get(card)
+            .unwrap()
+            .mode_of(app.session.doc.variables(), var::ModeOwner::Collection(c));
+        assert_eq!(pinned, Some(modes[1].id), "the mode pinned");
+        assert_eq!(app.session.history.undo_depth(), depth + 1, "one step");
+    }
+
     /// Escape mid-scrub of a *Widths* breakpoint is a gesture cancel even once
     /// egui has dropped the drag: the draft is in `InFlight`, so `cancel_gesture`
     /// takes it and Escape goes no further down its ladder.
