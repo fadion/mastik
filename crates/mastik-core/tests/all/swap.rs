@@ -1118,6 +1118,37 @@ fn a_layer_the_slot_adds_carries_across_a_swap() {
     assert_eq!(copies, 1, "back, and no duplicate");
 }
 
+/// A layer the slot gains after the swap reaches the swapped copy too, as one
+/// added before it carries across: the instance does not depend on the order of
+/// the two edits. It lands topmost, where the other order leaves it, and a swap
+/// back keeps the one copy.
+/// flip: `Structure::gains` without its swapped copies of the slot → fails at
+/// "the swapped copy gains it".
+#[test]
+fn a_layer_the_slot_gains_after_a_swap_reaches_the_swapped_copy() {
+    let mut f = fixture();
+    f.swap_to(f.r, f.heart);
+    let badge = f.ids.mint();
+    let n = f.n;
+    f.commit_undoable(vec![create(badge, n, 1, rect(), "Badge")]);
+    let kids = f.kids(f.r);
+    let mine: Vec<NodeId> = kids
+        .iter()
+        .copied()
+        .filter(|k| f.node(*k).link() == Some(badge))
+        .collect();
+    assert_eq!(mine.len(), 1, "the swapped copy gains it");
+    assert_eq!(kids.len(), 3, "Heart's two and the slot's own");
+    assert_eq!(kids.last(), Some(&mine[0]), "topmost");
+    f.swap_to(f.r, f.star);
+    let copies = f
+        .kids(f.r)
+        .into_iter()
+        .filter(|k| f.node(*k).link() == Some(badge))
+        .count();
+    assert_eq!(copies, 1, "back, and no duplicate");
+}
+
 /// **A layer the slot adds never takes part in a swap's name matching** (§15
 /// D1004 (1)): the Button main puts a red-33 rect named `Shine` into its nested
 /// Star — the name and kind of Heart's `Shine` — and `r` is swapped to Heart. The
