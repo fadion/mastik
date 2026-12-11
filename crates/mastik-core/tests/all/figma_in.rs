@@ -389,6 +389,36 @@ fn a_layer_made_another_way_keeps_its_links() {
     );
 }
 
+/// A filled path whose stroke is split into an outlined part of its own does
+/// not count its stroke's rows once per part: the fill and the group parts
+/// carry no stroke, and the outline is Figma's own geometry, per-side weights
+/// drawn in.
+/// flip: `strokes` counting before it looks for a stroke → fails at "not per
+/// part", with 2.
+#[test]
+fn a_split_paths_stroke_rows_count_once() {
+    let split = node(
+        "V",
+        "VECTOR",
+        (0.0, 0.0, 10.0, 10.0),
+        json!({
+            "fills": [solid(rgb(1.0, 0.0, 0.0))],
+            "strokes": [solid(rgb(0.0, 0.0, 0.0))], "strokeWeight": 2,
+            "individualStrokeWeights": { "top": 1, "right": 2, "bottom": 3, "left": 4 },
+            "fillGeometry": [{ "path": "M0 0L5 10L10 0Z", "windingRule": "NONZERO" }],
+            "strokeGeometry": [{ "path": "M-1 0L5 12L11 0L9 0L5 8L1 0Z" }],
+        }),
+    );
+    let r = import(fetched(vec![split], json!({}), &[]));
+    let counts: Vec<&str> = r
+        .report
+        .iter()
+        .filter(|u| u.what == "Per-side stroke weights")
+        .map(|u| u.count.as_str())
+        .collect();
+    assert!(counts.is_empty(), "not per part: {counts:?}");
+}
+
 /// A shadow and a layer blur past the model's cap import lowered to it, rather
 /// than refusing the whole file. flip: drop the clamp in `foreign::commit` →
 /// fails at `read` with a blur past 1000.
@@ -897,6 +927,31 @@ fn export_settings_come_over() {
     let svg = ExportSpec::new(ExportFormat::Svg, ExportScale::Times(1.0));
     assert_eq!(specs, [&png, &jpg, &svg]);
     assert!(r.report.is_empty(), "{:?}", r.report);
+}
+
+/// Wild but finite numbers a reader turns into values the operations refuse,
+/// a paint's opacity, a colour's alpha, a node's opacity and an arc's angle,
+/// are held in range, so the import still lands.
+/// flip: `colour` without its alpha clamp → `import` panics.
+#[test]
+fn wild_numbers_are_held_in_range_rather_than_failing_the_import() {
+    let paint = json!({ "type": "SOLID", "opacity": 1e39,
+                        "color": { "r": 1.0, "g": 0.0, "b": 0.0, "a": 1e39 } });
+    let rect = node(
+        "3:1",
+        "RECTANGLE",
+        (0.0, 0.0, 10.0, 10.0),
+        json!({ "fills": [paint], "opacity": -1.0 }),
+    );
+    let arc = node(
+        "3:2",
+        "ELLIPSE",
+        (0.0, 0.0, 10.0, 10.0),
+        json!({ "arcData": { "startingAngle": 1e308, "endingAngle": 1.0, "innerRadius": 0.0 } }),
+    );
+    let r = import(fetched(vec![rect, arc], json!({}), &[]));
+    assert!(r.doc.get(one(&r.doc, "3:1")).is_some());
+    assert!(r.doc.get(one(&r.doc, "3:2")).is_some());
 }
 
 /// A scale past what `f32` holds, or too small for it, reads as 1× rather than

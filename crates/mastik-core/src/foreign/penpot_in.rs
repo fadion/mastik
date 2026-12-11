@@ -1318,7 +1318,14 @@ fn num_or(v: &Value, k: &str, default: f64) -> f64 {
     match v.get(k) {
         Some(Value::Number(n)) => n.as_f64().unwrap_or(default),
         // Text attributes are written as strings.
-        Some(Value::String(s)) => s.trim().trim_end_matches("px").parse().unwrap_or(default),
+        // `f64::from_str` takes `inf` and `nan`, which no field may hold.
+        Some(Value::String(s)) => s
+            .trim()
+            .trim_end_matches("px")
+            .parse()
+            .ok()
+            .filter(|f: &f64| f.is_finite())
+            .unwrap_or(default),
         _ => default,
     }
 }
