@@ -1935,6 +1935,36 @@ fn a_percent_past_the_variables_own_alpha_detaches() {
     );
 }
 
+/// *Duplicate* on a kit variable's fork makes a plain copy: the fork stays the
+/// one variable marked with that origin, so a later *Make local* finds it.
+/// flip: `duplicate_ops` keeping `forked` → fails at the `forked` assertion.
+#[test]
+fn a_forks_duplicate_is_no_fork() {
+    let mut f = fixture();
+    let fork = f.ids.mint_var();
+    let mut v = var(
+        fork,
+        "Kit/blue",
+        VarKind::Color,
+        [(f.light, Cell::Color(NAVY)), (f.dark, Cell::Color(NAVY))],
+    );
+    v.forked = Some(mastik_core::variable::VarOrigin {
+        kit: "kit".into(),
+        var: f.ids.mint_var(),
+        version: 1,
+    });
+    f.doc
+        .apply(&Transaction(vec![Operation::AddVariable { var: v }]))
+        .unwrap();
+    let Some(Operation::AddVariable { var: copy }) =
+        mastik_core::variable::duplicate_ops(f.doc.variables(), &mut f.ids, fork)
+    else {
+        panic!("a copy")
+    };
+    assert_eq!(copy.forked, None);
+    assert_eq!(copy.kind, VarKind::Color);
+}
+
 /// A number variable `size/w`: 60 in Light, 80 in Dark.
 fn width_var(f: &mut F) -> VarId {
     let w = f.ids.mint_var();
