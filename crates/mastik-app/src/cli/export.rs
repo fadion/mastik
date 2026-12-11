@@ -615,22 +615,6 @@ pub(crate) fn run_export(e: &OneOff) -> Result<(), String> {
             }
             bytes
         }
-        ExportFormat::Png if layers.is_empty() => {
-            // Frame the whole page at `scale` device pixels per world unit. The
-            // 512-square is this command's answer to an empty page (`extent`
-            // returns `None`; the SVG writer wants a different fallback).
-            let view = mastik_export::extent(&res, &[page])
-                .unwrap_or_else(|| mastik_core::kurbo::Rect::new(0.0, 0.0, 512.0, 512.0));
-            let vp = mastik_export::png::viewport_at(
-                view,
-                scale.factor(view.width().max(1.0), view.height().max(1.0)),
-            );
-            let limit = mastik_export::png::MAX_RASTER_SIDE;
-            if let Some(note) = clamp_note(view, scale, vp.pixel_size, limit) {
-                eprintln!("{note}");
-            }
-            mastik_export::png::png(&doc, &res, &vp, page)
-        }
         ExportFormat::Png | ExportFormat::Jpeg | ExportFormat::Webp => {
             use mastik_core::ExportFormat as Spec;
             let spec_format = match format {
@@ -1431,6 +1415,36 @@ mod tests {
         let png = image::load_from_memory(&png).unwrap().to_rgba8();
         assert_eq!(webp.dimensions(), png.dimensions());
         assert!(webp == png, "the WebP draws what the PNG does");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An empty page is refused alike by every raster format, a PNG included.
+    /// flip: a PNG page arm framing an empty page on a fallback square → fails
+    /// at the PNG.
+    #[test]
+    fn every_raster_format_refuses_an_empty_page() {
+        let mut ids = mastik_core::IdSource::new(0xE8);
+        let doc = mastik_core::Document::new(ids.mint());
+        let dir = std::env::temp_dir().join(format!(
+            "mastik-export-empty-{}",
+            crate::library::ids::mint()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("empty.mastik");
+        std::fs::write(&src, mastik_core::io::save(&doc).unwrap()).unwrap();
+        let src = src.to_string_lossy().into_owned();
+        for (format, ext) in [
+            (ExportFormat::Png, "png"),
+            (ExportFormat::Jpeg, "jpg"),
+            (ExportFormat::Webp, "webp"),
+        ] {
+            let out = dir.join(format!("out.{ext}"));
+            let said = run_export(&one_off(&src, format, Some(&out.to_string_lossy())));
+            assert!(
+                said.as_ref().is_err_and(|e| e.contains("nothing to draw")),
+                "{ext}: {said:?}"
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
