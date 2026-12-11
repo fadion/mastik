@@ -229,6 +229,26 @@ impl Walk<'_> {
             self.placed = Some(placed.holding());
             return Some(holder);
         }
+        // A PNG has no view to stretch: a path or line its insets stretch keeps
+        // its drawn size, which the report says.
+        if !markup
+            && let Place::Free { boxed: true, .. } = place
+            && matches!(
+                self.res.used_kind_of(node),
+                NodeKind::Path { .. } | NodeKind::Line { .. }
+            )
+        {
+            let insets = node.insets();
+            if (insets.left.is_some() && insets.right.is_some())
+                || (insets.top.is_some() && insets.bottom.is_some())
+            {
+                self.report.approximate(format!(
+                    "{} {}: stretched between its insets, written as a PNG at its drawn size",
+                    kind_word(node),
+                    label(node)
+                ));
+            }
+        }
         match place {
             // A component's root is only ever a CSS element (`Walk::why_inline`).
             Place::Free { .. } | Place::Share { .. } | Place::Root => {
@@ -272,7 +292,7 @@ impl Walk<'_> {
     /// layer in a pinned group, the box that holds it ([`Stretching`]). `None`
     /// for anything else, and for one drawn turned, skewed or scaled that
     /// stretches one way only, or that is a PNG (`markup` false), which keeps
-    /// its size, reported.
+    /// its size; `picture` reports that.
     fn stretching_holder(
         &mut self,
         node: &Node,

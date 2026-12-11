@@ -2287,6 +2287,46 @@ fn what_a_stretched_picture_distorts_is_reported() {
             ..Default::default()
         },
     }]);
+    // A line pinned left and right whose spread shadow makes it a PNG keeps its
+    // drawn length, said in the report.
+    // flip: `Walk::picture` without its PNG-between-insets report → fails at
+    // "the pinned PNG".
+    let rule = d.add(
+        Some(board),
+        NodeKind::Line {
+            end: Point::new(100.0, 0.0),
+        },
+        Affine::translate((20.0, 90.0)),
+        "Rule",
+    );
+    d.apply(vec![
+        Operation::SetStrokes {
+            id: rule,
+            strokes: keyed_by_position([mastik_core::Stroke {
+                brush: mastik_core::Brush::Solid(Color::BLACK).into(),
+                width: 2.0,
+                ..Default::default()
+            }]),
+        },
+        Operation::SetInsets {
+            id: rule,
+            insets: Insets {
+                left: Some(LengthPct::Px(20.0)),
+                right: Some(LengthPct::Px(80.0)),
+                ..Default::default()
+            },
+        },
+    ]);
+    d.effects(
+        rule,
+        vec![EffectKind::DropShadow(Shadow {
+            offset: Vec2::new(1.0, 1.0),
+            blur: 2.0,
+            spread: 1.0,
+            color: Color::BLACK,
+            blend: mastik_core::BlendMode::Normal,
+        })],
+    );
     pinned_group_uses(
         &mut d,
         board,
@@ -2296,6 +2336,14 @@ fn what_a_stretched_picture_distorts_is_reported() {
     );
     let (doc, res) = d.done();
     let export = html_of_components(&doc, &res, &[board]);
+    assert!(
+        export
+            .approximated
+            .iter()
+            .any(|s| s.contains("“Rule”") && s.contains("written as a PNG at its drawn size")),
+        "the pinned PNG: {:?}",
+        export.approximated
+    );
     let reported = |name: &str, what: &str| {
         export
             .approximated
