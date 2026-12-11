@@ -12,7 +12,9 @@ use crate::session::Workspace;
 use crate::theme::{self, color, icon};
 use crate::ui;
 use mastik_core::keying;
-use mastik_core::motion::{Drive, Ease, Property, Repeat, Snap, Start, Timeline, Value, ViewRange};
+use mastik_core::motion::{
+    Direction, Drive, Ease, Property, Repeat, Snap, Start, Timeline, Value, ViewRange,
+};
 use mastik_core::reset::ItemState;
 use mastik_core::{NodeId, Operation, Transaction};
 
@@ -52,6 +54,49 @@ const LENGTH_PRESETS: [u32; 4] = [1, 5, 10, 25];
 
 /// Why play and loop are off while a timeline follows the scroll.
 const FOLLOWS_SCROLL: &str = "This timeline follows the scroll. Scroll in the player to play it";
+
+/// Whether pass `i` of a timeline played in `direction` runs forward, as
+/// `timeline_at` reads it.
+fn runs_forward(direction: Direction, i: f64) -> bool {
+    match direction {
+        Direction::Normal => true,
+        Direction::Reverse => false,
+        Direction::Alternate => i % 2.0 == 0.0,
+        Direction::AlternateReverse => i % 2.0 != 0.0,
+    }
+}
+
+/// Where Play puts the playhead `run` ms into playing `t`, each pass in the
+/// timeline's direction, as the player runs it; and whether its passes have all
+/// run, when play stops on the last pass's end.
+pub(super) fn played_at(t: &Timeline, run: f64) -> (f64, bool) {
+    let len = f64::from(t.length_ms).max(1.0);
+    let passes = match t.repeat {
+        Repeat::Forever => f64::INFINITY,
+        Repeat::Times(n) => f64::from(n.max(1)),
+        Repeat::Once | Repeat::Hold => 1.0,
+    };
+    let at = |i: f64, p: f64| match runs_forward(t.direction, i) {
+        true => p,
+        false => len - p,
+    };
+    if run >= len * passes {
+        return (at(passes - 1.0, len).min(f64::from(t.length_ms)), true);
+    }
+    let i = (run / len).floor();
+    (at(i, run - i * len).min(f64::from(t.length_ms)), false)
+}
+
+/// The run [`played_at`] starts from to begin at `playhead` on `t`'s first
+/// pass; from that pass's end, the start again.
+pub(super) fn play_from(t: &Timeline, playhead: f64) -> f64 {
+    let len = f64::from(t.length_ms);
+    let run = match runs_forward(t.direction, 0.0) {
+        true => playhead,
+        false => len - playhead,
+    };
+    if run >= len || run < 0.0 { 0.0 } else { run }
+}
 
 /// The Loop button's tip for a timeline repeating `repeat`: what it plays now
 /// and what a click makes it, which is forever, or once from forever.
@@ -302,22 +347,9 @@ impl MastikApp {
             (self.session.motion.playing, self.session.motion.scope)
         {
             let t = keying::timeline_of(&self.session.doc, owner);
-            let len = f64::from(t.length_ms);
-            let mut at = from + since.elapsed().as_secs_f64() * 1000.0;
-            if at >= len {
-                // Played as the timeline repeats: forever, n passes, or once.
-                let passes = match t.repeat {
-                    Repeat::Forever => f64::INFINITY,
-                    Repeat::Times(n) => f64::from(n.max(1)),
-                    Repeat::Once | Repeat::Hold => 1.0,
-                };
-                match at < len * passes {
-                    true => at %= len.max(1.0),
-                    false => {
-                        at = len;
-                        self.session.motion.playing = None;
-                    }
-                }
+            let (at, done) = played_at(&t, from + since.elapsed().as_secs_f64() * 1000.0);
+            if done {
+                self.session.motion.playing = None;
             }
             self.session.motion.playhead = at;
             ctx.request_repaint();
@@ -501,12 +533,11 @@ impl MastikApp {
         if self.motion_timeline().is_some_and(|t| !t.drive.is_time()) {
             return;
         }
-        let len = self.motion_timeline().map_or(0, |t| t.length_ms);
+        let Some(t) = self.motion_timeline() else {
+            return;
+        };
         let m = &mut self.session.motion;
-        if m.playhead >= f64::from(len) {
-            m.playhead = 0.0;
-        }
-        m.playing = Some((std::time::Instant::now(), m.playhead));
+        m.playing = Some((std::time::Instant::now(), play_from(&t, m.playhead)));
     }
 
     /// `F6`: key the selection's tracks at the playhead.

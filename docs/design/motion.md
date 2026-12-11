@@ -1082,7 +1082,8 @@ where it did. A nested copy is not moved, since its place follows its source's.
   bar spans the lane with no ticks, *plays Main · in view · as it enters* or *plays Main · with
   the scroll*.
 - **Play** runs the playhead in real time, as many passes as the timeline repeats (forever,
-  *n*, or once), then stops at the end.
+  *n*, or once), each in the timeline's direction as the player runs it, then stops at the
+  last pass's end (`panel::played_at`). A pause rests the playhead on a whole ms.
 - **The keys** are in `shortcuts.md` §8e. They are read and spent before the keymap, so
   `Delete`, the arrows and the brackets never also act on the layers.
 - In Motion mode a layers row whose layer the shown timeline animates wears `icon::KEYFRAME`,

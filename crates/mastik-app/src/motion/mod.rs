@@ -52,7 +52,9 @@ pub(crate) struct Motion {
     pub scope: Option<NodeId>,
     /// The playhead, in ms on the scope's timeline.
     pub playhead: f64,
-    /// Playing from `(when, the playhead then)`; `None` while stopped.
+    /// Playing from `(when, the ms of play already run then)`, which
+    /// `panel::played_at` turns into the playhead as the timeline's direction
+    /// and repeat run it; `None` while stopped.
     pub playing: Option<(std::time::Instant, f64)>,
     /// An edit of a property with no track makes one.
     pub auto_key: bool,

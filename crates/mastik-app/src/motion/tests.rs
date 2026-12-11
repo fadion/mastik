@@ -2311,6 +2311,57 @@ fn the_playhead_staggers_a_lists_rows() {
     assert!(near(opacity(rows[1]), 0.3), "row 1 a tenth behind: {ops:?}");
 }
 
+/// Play runs each pass in the timeline's direction, as the player does: a
+/// reversed timeline counts down, an alternating one comes back, and play stops
+/// on its last pass's end.
+/// flip: `played_at` ignoring the direction → fails at "counts down".
+#[test]
+fn play_follows_the_timelines_direction() {
+    use mastik_core::motion::{Direction, Repeat, Timeline};
+    let t = |direction, repeat| Timeline {
+        length_ms: 1000,
+        direction,
+        repeat,
+        ..Timeline::default()
+    };
+    let reverse = t(Direction::Reverse, Repeat::Once);
+    assert_eq!(
+        panel::played_at(&reverse, 600.0),
+        (400.0, false),
+        "counts down"
+    );
+    assert_eq!(panel::played_at(&reverse, 1200.0), (0.0, true), "ends at 0");
+    assert_eq!(panel::play_from(&reverse, 0.0), 0.0, "from its end, again");
+    assert_eq!(panel::play_from(&reverse, 300.0), 700.0, "from where it is");
+    let alternate = t(Direction::Alternate, Repeat::Forever);
+    assert_eq!(
+        panel::played_at(&alternate, 1300.0),
+        (700.0, false),
+        "comes back"
+    );
+    assert_eq!(
+        panel::played_at(&alternate, 2300.0),
+        (300.0, false),
+        "and out again"
+    );
+    let normal = t(Direction::Normal, Repeat::Times(2));
+    assert_eq!(
+        panel::played_at(&normal, 1300.0),
+        (300.0, false),
+        "a second pass"
+    );
+    assert_eq!(
+        panel::played_at(&normal, 2500.0),
+        (1000.0, true),
+        "stops at the end"
+    );
+    assert_eq!(
+        panel::play_from(&normal, 1000.0),
+        0.0,
+        "from the end, the start"
+    );
+}
+
 /// A nested instance's bar runs where the player plays it: a negative delay
 /// ends its first pass early, a list row's stagger starts it late, and a held
 /// clock spans the lane with no ticks.
