@@ -730,9 +730,9 @@ struct Painted<'a> {
     /// ([`folded_filters`]), in order; `paint` is already through them, a text
     /// run's and a decoration's own colour are taken through them as drawn.
     filters: Vec<[f32; 20]>,
-    /// Whether type's decorations are drawn with this paint: false for a part of
-    /// a layer's paint ([`with_patterns`]'s runs) holding no fills while the
-    /// layer has some, which would draw them a second time, in black.
+    /// Whether type's decorations are drawn with this paint: of a layer's paint
+    /// drawn in parts ([`with_patterns`]'s runs), only the part holding its
+    /// first visible fill, whose ink they take, so they draw once.
     decorations: bool,
     /// Which of type's runs and decorations this pass draws ([`RunInk`]).
     runs: RunInk,
@@ -771,11 +771,17 @@ impl<'a> Painted<'a> {
     where
         'a: 'b,
     {
+        // Type's decorations take the layer's first visible fill, so only the
+        // part holding it draws them; with no visible fill, the part holding
+        // the fills, or the one part of a layer with none.
+        let first = self.paint.fills.iter().find(|f| f.visible).map(|f| f.id);
+        let decorations = match first {
+            Some(id) => paint.fills.iter().any(|f| f.id == id),
+            None => !paint.fills.is_empty() || self.paint.fills.is_empty(),
+        };
         Painted {
             runs,
-            decorations: runs == RunInk::Own
-                || !paint.fills.is_empty()
-                || self.paint.fills.is_empty(),
+            decorations: runs == RunInk::Own || decorations,
             kind: self.kind,
             paint: std::borrow::Cow::Borrowed(paint),
             text: self.text,

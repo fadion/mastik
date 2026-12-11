@@ -346,6 +346,68 @@ fn a_run_with_its_own_colour_keeps_it_under_a_pattern() {
     assert!(blues > 50, "the other runs tile: {blues} blue pixels");
 }
 
+/// Type whose fills are a colour under a pattern draws its underline once, in
+/// its first fill's colour, as the outlined SVG does, not again in the tiles.
+/// flip: `Painted::with_paint` letting every part holding a fill draw the
+/// decorations → fails at "the underline is red".
+#[test]
+fn an_underline_under_a_pattern_takes_the_first_fill_once() {
+    let (mut doc, _, source) = doc(true);
+    let red = Color::from_rgba8(230, 30, 30, 255);
+    let style = mastik_core::TextStyle {
+        font_size: 30.0,
+        underline: Some(mastik_core::typography::Decoration {
+            thickness: Some(mastik_core::Length::Px(4.0)),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let text = IdSource::new(4).mint();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: text,
+            parent: doc.first_page(),
+            index: 2,
+            kind: NodeKind::Text {
+                content: "HHHH".into(),
+                style: Box::new(style),
+                spans: Default::default(),
+                para_spans: Default::default(),
+                paragraph: Default::default(),
+                block: Default::default(),
+                sizing: mastik_core::TextSizing::Auto,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            },
+            transform: Some(Affine::translate((2.0, 5.0))),
+            name: None,
+        },
+        Operation::SetFills {
+            id: text,
+            fills: keyed_by_position([
+                Fill {
+                    brush: Brush::Solid(red).into(),
+                    visible: true,
+                },
+                Fill {
+                    brush: Brush::Pattern(PatternPaint::new(source)).into(),
+                    visible: true,
+                },
+            ]),
+        },
+    ]))
+    .expect("the type is written");
+    let res = Resolved::rebuild(&doc);
+    let band = res.text_layout(text).expect("laid out").decorations[0].band;
+    let (x, y) = (band.center().x + 2.0, band.center().y + 5.0);
+    let p = at(&render(&doc), x as usize, y as usize);
+    assert!(
+        p[3] > 240 && p[0] > 200 && p[2] < 60,
+        "the underline is red: {p:?} at ({x}, {y})"
+    );
+}
+
 /// Type set tighter than its glyphs tiles them whole: a descender below the
 /// text box takes the pattern too.
 /// flip: `ink_cover` taking the text box alone → fails at "below the box".
