@@ -10,15 +10,29 @@ impl RenderOverrides {
     /// its own operands until release. Runs once per preview build, deepest first,
     /// so a nested boolean is evaluated before the parent that reads it.
     ///
-    /// Three kinds of seed: a moved node reshapes every boolean above it; a ghost
-    /// reshapes the boolean it is parented *to* (its seed is its parent itself); and
-    /// a reordered parent, since a `Subtract` reads its base off the first operand.
+    /// Three kinds of seed: a node this preview gives a new place, shape or
+    /// visibility reshapes every boolean above it; a ghost reshapes the boolean
+    /// it is parented *to* (its seed is its parent itself); and a reordered
+    /// parent, since a `Subtract` reads its base off the first operand. Seeded
+    /// from the overrides themselves, not from what they move: the layers under a
+    /// moved one keep their outlines relative to it, so a boolean inside a
+    /// dragged group is not evaluated again, and a visibility no move reports
+    /// still reaches the boolean it hides an operand of.
     pub(super) fn reevaluate_booleans(&mut self, doc: &Document, res: &Resolved) {
         let mut affected: Vec<(usize, NodeId)> = Vec::new();
         let seeds = self
-            .moved
+            .nodes
             .iter()
-            .filter_map(|m| doc.get(*m).and_then(|n| n.parent()))
+            .filter(|(_, o)| {
+                o.transform.is_some()
+                    || o.kind.is_some()
+                    || o.visible.is_some()
+                    || o.insets.is_some()
+                    || o.item.is_some()
+                    || o.frame.is_some()
+                    || o.stretch.is_some()
+            })
+            .filter_map(|(id, _)| doc.get(*id).and_then(|n| n.parent()))
             .chain(self.ghosts.iter().map(|g| g.parent))
             .chain(self.order.keys().copied());
         // Depth from the root, taken per node, not the distance walked from a seed:

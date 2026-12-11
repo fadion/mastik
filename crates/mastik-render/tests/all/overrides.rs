@@ -1715,6 +1715,59 @@ fn dragging_an_operand_reshapes_the_boolean_in_the_preview() {
     );
 }
 
+/// Hiding a boolean's operand in a preview re-cuts the boolean without it, as
+/// the commit does, though no move reports it.
+///
+/// flip: `reevaluate_booleans` seeded from the moved nodes only → fails at
+/// "preview diverged from commit".
+#[test]
+fn hiding_an_operand_reshapes_the_boolean_in_the_preview() {
+    let (doc, _, _, a2) = boolean_fixture(mastik_core::BoolOp::Subtract);
+    assert_preview_matches_commit(
+        &doc,
+        &Transaction(vec![Operation::SetVisible {
+            id: a2,
+            visible: false,
+        }]),
+        "an operand hidden",
+    );
+}
+
+/// Dragging a group that holds a boolean leaves the boolean's outline as
+/// committed, its operands unmoved against it, and draws it where the commit
+/// does.
+///
+/// flip: `reevaluate_booleans` seeded from every moved node's parent → fails at
+/// "not evaluated again".
+#[test]
+fn dragging_a_group_holding_a_boolean_does_not_evaluate_it_again() {
+    let (mut doc, b, _, _) = boolean_fixture(mastik_core::BoolOp::Union);
+    let mut ids = IdSource::new(0xB002);
+    let g = ids.mint();
+    let root = doc.first_page();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: g,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Group,
+            transform: None,
+            name: None,
+        },
+        Operation::Reparent {
+            id: b,
+            new_parent: g,
+            index: 0,
+        },
+    ]))
+    .expect("a group around the boolean");
+    let res = Resolved::rebuild(&doc);
+    let tx = build::move_by_world(&doc, &res, &[g], Vec2::new(40.0, 10.0)).unwrap();
+    let ov = RenderOverrides::from_transaction(&doc, &res, &tx).expect("representable");
+    assert!(ov.boolean_path(b).is_none(), "not evaluated again");
+    assert_preview_matches_commit(&doc, &tx, "a group dragged");
+}
+
 /// **A resize reshapes the boolean live, sizes included.**
 ///
 /// The reported symptom, in three photos: dragging a corner handle moved the
