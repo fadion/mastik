@@ -243,7 +243,21 @@ fn committed_field(
     size: egui::Vec2,
     rules: Rules,
 ) -> (egui::Response, Option<String>) {
-    let seed = if rules.mixed { "" } else { current };
+    committed_field_from(ui, id, current, current, size, rules)
+}
+
+/// [`committed_field`] whose buffer starts at `start` rather than at `current`,
+/// the value it commits against: a retype over a chip starts at the key that
+/// opened it, and a buffer still holding only that key is new text all the same.
+fn committed_field_from(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    start: &str,
+    current: &str,
+    size: egui::Vec2,
+    rules: Rules,
+) -> (egui::Response, Option<String>) {
+    let seed = if rules.mixed { "" } else { start };
     let mut buf = ui
         .data(|d| d.get_temp::<String>(id))
         .unwrap_or_else(|| seed.to_string());

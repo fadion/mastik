@@ -3650,6 +3650,71 @@ fn a_text_property_over_a_bound_content_shows_the_chip() {
     );
 }
 
+/// A Text property's chip retyped with one key commits that key.
+/// flip: `own_rows` passing the retype buffer as the value it commits against →
+/// fails at "the one key".
+#[test]
+fn a_text_property_retyped_with_one_key_commits_it() {
+    use mastik_core::variable::{Cell, Mode, VarKind, Variable};
+    let ctx = crate::theme::test_context();
+    crate::theme::install(&ctx);
+    let mut v = variants_fixture(&ctx);
+    let (mode, var) = (v.app.session.ids.mint_mode(), v.app.session.ids.mint_var());
+    assert!(v.app.commit_edit(Transaction(vec![
+        Operation::AddMode {
+            collection: mastik_core::variable::CollectionId::FIRST,
+            mode: Mode {
+                id: mode,
+                name: "Light".into(),
+            },
+            index: 0,
+            cells: vec![],
+        },
+        Operation::AddVariable {
+            var: Variable {
+                id: var,
+                name: "copy/cta".into(),
+                kind: VarKind::String,
+                cells: [(mode, Cell::String("Sign in".into()))].into(),
+                scope: None,
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        },
+    ])));
+    let vars = mastik_core::variable::text_vars_at(mastik_core::variable::TEXT_CONTENT, var);
+    let ops = mastik_core::build::bind_text_ops(&v.app.session.doc, v.ilabel, vars);
+    assert!(v.app.commit_edit(Transaction(ops)));
+    let out = settled(&mut v.app, &ctx, v.i);
+    let chip = texts(&out)
+        .into_iter()
+        .find(|(t, _)| t == "copy/cta")
+        .map(|(_, r)| r)
+        .expect("bound: the chip");
+    click(&mut v.app, &ctx, chip.center());
+    frame(&mut v.app, &ctx, vec![egui::Event::Text("A".into())]);
+    settle(&mut v.app, &ctx);
+    frame(
+        &mut v.app,
+        &ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        }],
+    );
+    settle(&mut v.app, &ctx);
+    assert_eq!(content(&v.app, v.ilabel), "A", "the one key");
+    assert_eq!(
+        v.app.session.doc.get(v.ilabel).unwrap().text_vars()[0],
+        None,
+        "and detached"
+    );
+}
+
 /// **Over several layers**, one bound and one not draws no capsule; both
 /// bound, to **two** variables, draws it. Flip, run: the chip read as the first
 /// counterpart's variable shared by all fails *"two variables: the capsule"*.
