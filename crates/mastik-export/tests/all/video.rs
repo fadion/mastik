@@ -179,7 +179,8 @@ fn a_still_screen_is_one_gif_frame() {
 /// decodes back to red, then blue.
 ///
 /// flip: `Sink::push` keeping no parameter sets → fails at "an mp4", which
-/// `Sink::finish` refuses rather than let the muxer panic.
+/// `Sink::finish` refuses rather than let the muxer panic; `Sink::finish`
+/// passing 1000 as the timescale → fails at the timescale.
 #[test]
 fn a_take_becomes_an_mp4() {
     let (doc, take) = red_to_blue();
@@ -195,6 +196,18 @@ fn a_take_becomes_an_mp4() {
         track.picture_parameter_set().unwrap().to_vec(),
     );
     assert_eq!(reader.sample_count(1).unwrap(), 3);
+    // One tick a frame in a timescale of the frame rate, so the three frames
+    // play for 300 ms.
+    assert_eq!(track.timescale(), 10, "the timescale is the frame rate");
+    assert_eq!(
+        track.duration(),
+        std::time::Duration::from_millis(300),
+        "the track lasts its frames"
+    );
+    let ticks: Vec<u32> = (1..=3)
+        .map(|i| reader.read_sample(1, i).unwrap().unwrap().duration)
+        .collect();
+    assert_eq!(ticks, [1, 1, 1], "each sample one tick");
     let mut decoder = openh264::decoder::Decoder::new().expect("a decoder");
     let annex_b = |nal: &[u8]| [&[0, 0, 0, 1][..], nal].concat();
     let mut packet = [annex_b(&sps), annex_b(&pps)].concat();
