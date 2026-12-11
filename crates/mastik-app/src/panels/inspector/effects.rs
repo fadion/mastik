@@ -548,7 +548,7 @@ impl MastikApp {
     /// Effect `index` of the first subject's stack, as shown, handed to `edit`
     /// with the stack as it was, and written to every subject through
     /// [`Self::write_effects`] when `edit` answers that it changed something.
-    fn edit_effect_at(
+    pub(super) fn edit_effect_at(
         &mut self,
         subjects: &[NodeId],
         index: usize,

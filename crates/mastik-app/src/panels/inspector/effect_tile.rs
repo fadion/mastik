@@ -1444,19 +1444,25 @@ impl MastikApp {
                 false,
             );
             if offset != s.offset {
-                self.write_effect_kind(subjects, index, |k| {
-                    if let EffectKind::DropShadow(s) | EffectKind::InnerShadow(s) = k {
+                self.edit_effect_at(subjects, index, |_, _, e| {
+                    if let EffectKind::DropShadow(s) | EffectKind::InnerShadow(s) =
+                        &mut e.value.kind
+                    {
                         s.offset = offset;
                     }
+                    true
                 });
             }
         }
         if reseed {
             self.session.name_step("Another seed", icon::DICE);
-            self.write_effect_kind(subjects, index, |k| match k {
-                EffectKind::Noise(n) => n.seed = another_seed(n.seed),
-                EffectKind::Texture(t) => t.seed = another_seed(t.seed),
-                _ => {}
+            self.edit_effect_at(subjects, index, |_, _, e| {
+                match &mut e.value.kind {
+                    EffectKind::Noise(n) => n.seed = another_seed(n.seed),
+                    EffectKind::Texture(t) => t.seed = another_seed(t.seed),
+                    _ => {}
+                }
+                true
             });
         }
         let hover = resp.hover_pos().filter(|p| !on_corner(*p));
@@ -1516,27 +1522,6 @@ impl MastikApp {
                     .map_or_else(|| "a variable".to_owned(), |v| v.name.clone()),
             )
         })
-    }
-
-    /// Write effect `index` with `edit` applied to its kind on every subject, as one
-    /// step.
-    fn write_effect_kind(
-        &mut self,
-        subjects: &[NodeId],
-        index: usize,
-        edit: impl FnOnce(&mut EffectKind),
-    ) {
-        let Some(mut effects) = subjects
-            .first()
-            .and_then(|id| self.session.display_node(*id))
-            .map(|n| n.effects().to_vec())
-        else {
-            return;
-        };
-        if let Some(entry) = effects.get_mut(index) {
-            edit(&mut entry.value.kind);
-            self.write_effects(subjects, effects);
-        }
     }
 }
 
