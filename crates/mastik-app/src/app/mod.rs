@@ -242,7 +242,9 @@ impl ClipStamp {
 /// `cancel_gesture` restores or drops each holder it knows, the grid and backdrop
 /// ones because the canvas reads them before the panels run; `export_scrub` and
 /// `guide_position_drag` are dropped by their owners, which read
-/// `gesture_cancelled`. A new holder needs its arm there.
+/// `gesture_cancelled`. A new holder needs its arm there, and one held only while
+/// a button is down also needs one in `end_released_gestures`, for a release its
+/// owner never sees.
 #[derive(Default, PartialEq)]
 pub(crate) struct InFlight {
     /// The typographic spans as they were when the field scrub began: what a
@@ -701,6 +703,24 @@ mod in_flight_tests {
             .any(),
             "…and an empty subject list is still a scrub in flight"
         );
+    }
+
+    /// A grid or export scrub released where its field was not drawn is dropped
+    /// at the frame's close, so the field never commits it later.
+    /// flip: `end_released_gestures` leaving `export_scrub` → fails at *"export"*.
+    #[test]
+    fn a_scrub_released_unseen_is_dropped() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        app.in_flight.grid_scrub = Some((
+            Vec::new(),
+            0,
+            mastik_core::LayoutGrid::new(mastik_core::GridAxis::Columns),
+        ));
+        app.in_flight.export_scrub = Some((crate::panels::ExportNumber::Quality, 0, 0.8));
+        app.end_released_gestures();
+        assert!(app.in_flight.grid_scrub.is_none(), "grid");
+        assert!(app.in_flight.export_scrub.is_none(), "export");
     }
 }
 
@@ -2671,6 +2691,10 @@ impl MastikApp {
             self.session.clear_gesture_preview();
         }
         self.in_flight.grid_place = None;
+        // Held only while their field is dragged; seen again later, either would
+        // commit a value nobody set then (the export one onto any layer's spec).
+        self.in_flight.grid_scrub = None;
+        self.in_flight.export_scrub = None;
         self.in_flight.breakpoint_draft = None;
         self.in_flight.mode_width_draft = None;
         // A live scrub whose field was not drawn on its release frame keeps the
