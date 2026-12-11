@@ -430,9 +430,17 @@ fn which_on_path(name: &str) -> (Option<PathBuf>, Vec<PathBuf>) {
     let Some(path) = std::env::var_os("PATH") else {
         return (None, Vec::new());
     };
-    let exts = pathext();
+    search_path(&path, &pathext(), name)
+}
+
+/// [`which_on_path`] over the list `path`, with the executable extensions `exts`.
+fn search_path(
+    path: &std::ffi::OsStr,
+    exts: &[String],
+    name: &str,
+) -> (Option<PathBuf>, Vec<PathBuf>) {
     let mut searched = Vec::new();
-    for dir in std::env::split_paths(&path) {
+    for dir in std::env::split_paths(path) {
         if dir.as_os_str().is_empty() || dir.is_relative() {
             continue;
         }
@@ -446,7 +454,7 @@ fn which_on_path(name: &str) -> (Option<PathBuf>, Vec<PathBuf>) {
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-        if let Some(hit) = pick_executable(name, &refs, &exts)
+        if let Some(hit) = pick_executable(name, &refs, exts)
             && can_start(&dir.join(hit))
         {
             return (Some(dir.join(hit)), searched);
@@ -574,6 +582,48 @@ fn probe_answer(h: Harness, path: &Path) -> Option<Probe> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A relative `PATH` entry is never searched, so a harness planted in the
+    /// working folder is not run; the same folder given whole is.
+    /// flip: drop `search_path`'s `is_relative()` term → fails at "never searched".
+    #[test]
+    fn a_relative_path_entry_is_never_searched() {
+        let dir = std::env::temp_dir().join(format!("mastik-ai-relpath-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(if cfg!(windows) { "codex.exe" } else { "codex" });
+        std::fs::write(&file, b"").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let exts = vec![".EXE".to_string()];
+        // The folder as the working folder sees it: relative to the current one.
+        let cwd = std::env::current_dir().unwrap();
+        let relative = pathdiff_relative(&dir, &cwd);
+        assert!(relative.is_relative(), "fixture: {relative:?}");
+        let (hit, searched) = search_path(relative.as_os_str(), &exts, "codex");
+        assert_eq!(hit, None, "never searched");
+        assert!(searched.is_empty());
+        let (hit, _) = search_path(dir.as_os_str(), &exts, "codex");
+        assert_eq!(hit.as_deref(), Some(file.as_path()), "found when whole");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `to` spelled relative to `from` through `..` steps, enough for a test.
+    fn pathdiff_relative(to: &Path, from: &Path) -> PathBuf {
+        let (to, from): (Vec<_>, Vec<_>) = (to.components().collect(), from.components().collect());
+        let common = to.iter().zip(&from).take_while(|(a, b)| a == b).count();
+        let mut out = PathBuf::new();
+        for _ in common..from.len() {
+            out.push("..");
+        }
+        for c in &to[common..] {
+            out.push(c);
+        }
+        out
+    }
 
     /// On Windows the bare npm script never wins, and a batch shim is taken
     /// only when nothing else is there.
