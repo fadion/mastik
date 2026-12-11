@@ -644,6 +644,9 @@ impl MastikApp {
             Item::ZoomSelection,
             Item::Flip(build::Axis::X),
             Item::Flip(build::Axis::Y),
+            // `Shift+A`'s verb: no menu builds it, and a layout it cannot add is
+            // refused by name when it runs.
+            Item::AddLayout,
         ] {
             push(&mut out, Cmd::verb(item, need_sel));
         }
@@ -857,10 +860,13 @@ impl MastikApp {
             if out.iter().any(|c| c.item == *item) {
                 continue;
             }
-            let mut cmd = Cmd::verb(
-                *item,
-                Some(if none { menu::NEEDS_SELECTION } else { needs }),
-            );
+            // Warp says its own reason, which tells frames from nothing selected.
+            let why = match (none, item) {
+                (true, _) => menu::NEEDS_SELECTION,
+                (false, Item::Warp) => self.warp_refusal().unwrap_or(needs),
+                (false, _) => needs,
+            };
+            let mut cmd = Cmd::verb(*item, Some(why));
             cmd.absent = true;
             push(&mut out, cmd);
         }
@@ -2078,6 +2084,27 @@ pub(crate) mod tests {
                 Some(crate::input::Action::ExportEditable(format))
             );
         }
+    }
+
+    /// With a layer selected, *Add flex layout* is a live command, not a dim
+    /// row saying to select a layer.
+    /// flip: `palette_commands` without its `Item::AddLayout` verb → fails at
+    /// "a live command".
+    #[test]
+    fn add_flex_layout_is_live_with_a_layer_selected() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let rect = add_rect(&mut app);
+        app.session.selection.set_one(rect);
+        app.toggle_palette(&ctx);
+        let pal = app.palette.take().expect("the palette opened");
+        let cmds = app.palette_commands(&pal);
+        let row = cmds.iter().find(|c| c.item == Item::AddLayout);
+        assert!(
+            row.is_some_and(|r| r.enabled && !r.absent),
+            "a live command"
+        );
     }
 
     /// The verbs the layer menu keeps in submenus are live commands with two
