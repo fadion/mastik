@@ -61,10 +61,14 @@ pub(crate) enum Code {
 pub(crate) enum After {
     /// A bar line that writes: `line` and the Luau it was read as, and how many
     /// times it runs again once this run lands (a count before `.`).
+    /// `repeat` marks a later repetition, which never lands in the frame that
+    /// starts it, so a long count is spread over frames that draw and read
+    /// `Escape`.
     Bar {
         line: String,
         luau: String,
         again: u32,
+        repeat: bool,
     },
     /// A bar line that reads: its value is copied.
     Read { line: String, luau: String },
@@ -235,7 +239,10 @@ impl MastikApp {
         let job = Job::spawn("mastik-script", &self.egui_ctx, move || work(order, flag));
         // A zero wait does not poll: `recv_timeout(0)` still takes a result the
         // worker already sent, and a test holding a run in flight needs it held.
-        let wait = inline_wait();
+        let wait = match after {
+            After::Bar { repeat: true, .. } => Duration::ZERO,
+            _ => inline_wait(),
+        };
         let landed = if wait.is_zero() {
             Ok(None)
         } else {
@@ -386,12 +393,14 @@ impl MastikApp {
             }
         }
         match after {
-            After::Bar { line, luau, again } => {
+            After::Bar {
+                line, luau, again, ..
+            } => {
                 self.bar_line_landed(&line, luau, false, outcome, counts, serial);
                 // The next repetition starts once this one is down, so it is
                 // never refused by this run's hold.
                 if again > 0 {
-                    self.run_bar_line_again(&line, again - 1);
+                    self.run_bar_line_repeated(&line, again - 1, true);
                 }
             }
             After::Read { line, luau } => {
@@ -588,5 +597,33 @@ mod tests {
         INLINE.set(held);
         assert!((x(&app) - start - 30.0).abs() < 1e-6, "three repetitions");
         assert_eq!(app.session.history.undo_depth(), depth + 3, "a step each");
+    }
+
+    /// Only the first run of a count lands in the frame that starts it: the
+    /// next is left in flight, where the footer shows it and `Escape` stops it,
+    /// however quickly each would end.
+    /// flip: `begin_run` waiting inline for a repetition → fails at "in flight".
+    #[test]
+    fn a_counts_later_runs_never_land_inline() {
+        let (_ctx, mut app, card) = with_card();
+        let x = |app: &MastikApp| {
+            mastik_core::query::bounds(&app.session.resolved, card)
+                .unwrap()
+                .x0
+        };
+        app.run_bar_line(".x += 10");
+        assert!(app.session.script_run.is_none(), "fixture: landed inline");
+        let (start, depth) = (x(&app), app.session.history.undo_depth());
+        app.repeat_bar_line(3);
+        assert_eq!(
+            app.session.history.undo_depth(),
+            depth + 1,
+            "the first landed"
+        );
+        assert!(app.session.script_run.is_some(), "the second in flight");
+        for _ in 0..10 {
+            settle(&mut app);
+        }
+        assert!((x(&app) - start - 30.0).abs() < 1e-6, "three repetitions");
     }
 }

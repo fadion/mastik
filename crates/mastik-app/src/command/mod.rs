@@ -565,6 +565,12 @@ impl MastikApp {
     /// [`Self::run_bar_line`], run `again` more times, each once the one before
     /// it lands; a failure or a stop ends the count.
     pub(crate) fn run_bar_line_again(&mut self, line: &str, again: u32) {
+        self.run_bar_line_repeated(line, again, false);
+    }
+
+    /// [`Self::run_bar_line_again`]; `repeat` for a repetition after the first,
+    /// which runs on the worker only (`running::After::Bar`).
+    pub(crate) fn run_bar_line_repeated(&mut self, line: &str, again: u32, repeat: bool) {
         let parsed = mastik_vm::desugar(line);
         let selection = self.line_subject(line);
         let labels = self.bar_labels();
@@ -578,6 +584,7 @@ impl MastikApp {
                 line: line.to_owned(),
                 luau: parsed.luau,
                 again,
+                repeat,
             },
         };
         let label = verb_named(line).unwrap_or("Edit");
