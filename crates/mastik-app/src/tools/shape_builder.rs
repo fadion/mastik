@@ -276,6 +276,20 @@ impl MastikApp {
         if drag.picked.is_empty() {
             return;
         }
+        // The faces the drag gathered belong to the arrangement it was found on:
+        // a document that moved since (an agent's write, an import) would have
+        // them carve shapes that are no longer there.
+        let revision = self.session.revision();
+        if self
+            .doc_now
+            .builder_cache
+            .as_ref()
+            .is_some_and(|c| c.revision != revision)
+        {
+            return self
+                .session
+                .info("The shapes changed during the drag, so nothing was built");
+        }
         let Some(arr) = self.cached_faces().cloned() else {
             return;
         };
@@ -594,6 +608,34 @@ mod tests {
         assert_eq!(app.session.selection.ids().len(), 4, "and the rest");
         assert!(app.session.selection.contains(circles[2]));
         assert_eq!(app.session.status_mut().text, "Merged 3 regions");
+    }
+
+    /// A drag whose document moved under it (an agent's write mid-drag) builds
+    /// nothing from the faces it gathered, and the work that landed waits no more.
+    /// flip: `finish_builder` without its revision check → fails at "nothing
+    /// built".
+    #[test]
+    fn a_drag_over_a_document_that_moved_builds_nothing() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _, circles) = app_with_circles(&ctx, 3);
+        let trail = [
+            Point::new(160.0, 128.0),
+            Point::new(240.0, 98.0),
+            Point::new(362.0, 126.0),
+        ];
+        app.builder_press(trail[0], false);
+        app.builder_drag_to(&trail[1..], false);
+        assert!(app.gesture_live(), "a landing waits for the trail");
+        assert!(
+            app.session
+                .commit(Transaction(vec![Operation::SetTransform {
+                    id: circles[0],
+                    transform: mastik_core::kurbo::Affine::translate((500.0, 0.0)),
+                }]))
+        );
+        let before = app.session.history.done().len();
+        app.finish_builder(false);
+        assert_eq!(app.session.history.done().len(), before, "nothing built");
     }
 
     /// A click without a drag lifts the one face under it out as its own path, and

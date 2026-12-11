@@ -681,11 +681,16 @@ impl MastikApp {
         });
     }
 
-    /// Whether a drag, a pen run or a pencil stroke is live: each writes back a
+    /// Whether a drag, a pen run, a pencil stroke, a shape-builder trail or a knife
+    /// cut is live: each writes back a
     /// document from before a landing when it ends, or loses its stroke to the tool
     /// change a landing makes, so work that lands waits for it.
     pub(crate) fn gesture_live(&self) -> bool {
-        !self.doc_now.drag.is_none() || self.doc_now.pen.is_some() || self.doc_now.pencil.is_some()
+        !self.doc_now.drag.is_none()
+            || self.doc_now.pen.is_some()
+            || self.doc_now.pencil.is_some()
+            || self.doc_now.builder.is_some()
+            || self.knife.is_some()
     }
 
     /// Run `work` on a worker for the tab in front, the status saying `said`
