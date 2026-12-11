@@ -113,14 +113,15 @@ impl Retouch {
         ImageId(format!("retouch:{}:{n}", picture.0))
     }
 
-    /// `[` (`false`) or `]` (`true`): the size a step smaller or larger.
+    /// `[` (`false`) or `]` (`true`): the size a step smaller or larger, and at
+    /// least a whole pixel, or a small brush would round back to where it was.
     pub(crate) fn step_size(&mut self, larger: bool) {
         let s = if larger {
-            self.size * SIZE_STEP
+            (self.size * SIZE_STEP).round().max(self.size + 1.0)
         } else {
-            self.size / SIZE_STEP
+            (self.size / SIZE_STEP).round().min(self.size - 1.0)
         };
-        self.size = s.round().clamp(*SIZE_RANGE.start(), *SIZE_RANGE.end());
+        self.size = s.clamp(*SIZE_RANGE.start(), *SIZE_RANGE.end());
     }
 }
 
@@ -972,6 +973,25 @@ pub(crate) mod tests {
             }
         }
         img
+    }
+
+    /// `]` and `[` move a small brush by at least a pixel, and stop at the ends.
+    /// flip: `step_size` rounding the scaled size alone → fails at "2 grows".
+    #[test]
+    fn a_size_step_moves_a_small_brush_a_whole_pixel() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _) = retouching(&ctx);
+        let r = app.retouch.as_mut().expect("retouching");
+        r.size = 2.0;
+        r.step_size(true);
+        assert_eq!(r.size, 3.0, "2 grows");
+        r.step_size(false);
+        assert_eq!(r.size, 2.0, "3 shrinks");
+        r.step_size(false);
+        assert_eq!(r.size, 2.0, "the floor holds");
+        r.size = 500.0;
+        r.step_size(true);
+        assert_eq!(r.size, 500.0, "the ceiling holds");
     }
 
     /// A headless app in the retouch mode on a 40 × 20 rect showing a 4 × 2
