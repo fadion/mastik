@@ -66,6 +66,14 @@ pub(crate) enum Which {
     Unsaved(u64),
 }
 
+impl Which {
+    /// Whether the script can be edited here: the one rule the text edit, its
+    /// completion and its editing keys all read. A kit's is read only.
+    pub(crate) fn editable(&self) -> bool {
+        !matches!(self, Which::Kit { .. })
+    }
+}
+
 /// A script typed this session and saved nowhere.
 #[derive(Clone, Debug)]
 struct Unsaved {
@@ -1075,7 +1083,7 @@ impl MastikApp {
                 .clamp(OUTPUT_HEAD_H, (room - CODE_MIN_H).max(OUTPUT_HEAD_H));
             let code_h = room - output_h;
             let bad = s.bad.as_ref().filter(|(w, _)| *w == which).map(|(_, l)| *l);
-            let editable = !matches!(which, Which::Kit { .. });
+            let editable = which.editable();
             let code_id = s.code_id();
             // The pane's air around the text is the text's too: a press there
             // puts the caret at the end, or beside a line number at its line's
@@ -1139,20 +1147,14 @@ impl MastikApp {
                         state.store(ui.ctx(), out.response.id);
                         out.response.request_focus();
                     }
-                    if let Some(r) = s.code.found.take()
-                        && r.end <= s.buffer.len()
-                        && s.buffer.is_char_boundary(r.start)
-                        && s.buffer.is_char_boundary(r.end)
-                    {
-                        let at = |b: usize| egui::text::CCursor::new(s.buffer[..b].chars().count());
-                        let mut state = out.state.clone();
-                        state
-                            .cursor
-                            .set_char_range(Some(egui::text::CCursorRange::two(
-                                at(r.start),
-                                at(r.end),
-                            )));
-                        state.store(ui.ctx(), out.response.id);
+                    // By `put_selection`, whose boundary rule every selection
+                    // the pane is given shares.
+                    if let Some(r) = s.code.found.take() {
+                        let sel = code_keys::Sel {
+                            anchor: r.start,
+                            caret: r.end,
+                        };
+                        put_selection(ui.ctx(), out.response.id, &s.buffer, sel);
                         out.response.request_focus();
                     }
                     if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter))
@@ -3375,7 +3377,7 @@ mod tests {
             "fixture: every line"
         );
         // The wash, give or take the window's fade a step.
-        let wash = color::accent().gamma_multiply_u8(77);
+        let wash = crate::boxes::find::match_wash();
         let is_wash = |c: egui::Color32| {
             c.to_array()
                 .iter()

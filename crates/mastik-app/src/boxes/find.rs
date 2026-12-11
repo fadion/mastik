@@ -38,6 +38,19 @@ const CARET_W: f32 = 20.0;
 const GAP_X: f32 = 6.0;
 /// The indent under the caret, so the second rows line up with Find.
 const INDENT: f32 = CARET_W + GAP_X;
+
+/// The wash under a find match, the canvas's and the script editor's alike.
+pub(crate) fn match_wash() -> egui::Color32 {
+    color::accent().gamma_multiply_u8(77)
+}
+
+/// The ring round the current find match, or none round the others.
+pub(crate) fn match_ring(current: bool) -> egui::Stroke {
+    match current {
+        true => egui::Stroke::new(1.5, color::accent()),
+        false => egui::Stroke::NONE,
+    }
+}
 /// Find's three switches inside its field.
 const SWITCHES_W: f32 = ui::FIELD_TOGGLE.x * 3.0 + ui::FIELD_TOGGLE_GAP * 2.0;
 /// The ids of the two fields, which the keys ask about.
@@ -538,7 +551,7 @@ impl MastikApp {
                     .as_ref()
                     .is_some_and(|c| c.node == node && c.range == *r);
                 let fill = if writable {
-                    color::accent().gamma_multiply_u8(77)
+                    match_wash()
                 } else {
                     color::text_a(56)
                 };
@@ -547,10 +560,7 @@ impl MastikApp {
                         .iter()
                         .map(|p| self.to_screen(world * *p, rect, ppp))
                         .collect();
-                    let stroke = match is_current {
-                        true => egui::Stroke::new(1.5, color::accent()),
-                        false => egui::Stroke::NONE,
-                    };
+                    let stroke = match_ring(is_current);
                     painter.add(egui::Shape::convex_polygon(pts, fill, stroke));
                 }
             }
