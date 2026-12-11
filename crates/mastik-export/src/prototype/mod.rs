@@ -799,7 +799,7 @@ impl<'a> Parts<'a> {
             None => flate2::Compression::best(),
         };
         let stream = self.stream(level);
-        let payload = base64_encode(&stream);
+        let payload = payload_scripts(&stream, PAYLOAD_CHUNK);
         let mut page = String::with_capacity(self.page_len(stream.len()) as usize);
         let glue = script_safe(self.player.glue);
         page.push_str(HEAD);
@@ -809,9 +809,8 @@ impl<'a> Parts<'a> {
         page.push_str(STYLE);
         page.push_str("</head>\n<body>\n");
         page.push_str(BODY);
-        page.push_str("<script id=\"payload\" type=\"application/octet-stream\">");
         page.push_str(&payload);
-        page.push_str("</script>\n<script>\n");
+        page.push_str("<script>\n");
         page.push_str(&glue);
         page.push_str("\n</script>\n<script>\n");
         if let Some(mirror) = mirror {
@@ -831,7 +830,8 @@ impl<'a> Parts<'a> {
             + script_safe(self.player.glue).len()
             + html_text(&self.title).len()
             + 200;
-        (fixed + stream.div_ceil(3) * 4) as u64
+        let scripts = stream.div_ceil(PAYLOAD_CHUNK) * PAYLOAD_TAGS.concat().len();
+        (fixed + scripts + stream.div_ceil(3) * 4) as u64
     }
 
     /// The parts in the container the page unpacks, gzipped.
@@ -842,6 +842,30 @@ impl<'a> Parts<'a> {
             .expect("writing to a Vec cannot fail");
         gz.finish().expect("writing to a Vec cannot fail")
     }
+}
+
+/// The packed bytes one payload `<script>` holds: 48 MiB, 64 MiB of base64. The
+/// page reads each script's text whole, and Chromium refuses a string past
+/// 2^29 − 24 characters, so one script for a large file would never open.
+/// A multiple of 3, so each chunk's base64 decodes on its own.
+const PAYLOAD_CHUNK: usize = 48 << 20;
+
+/// The tags around one payload chunk, which the page's boot reads in order.
+const PAYLOAD_TAGS: [&str; 2] = [
+    "<script class=\"payload\" type=\"application/octet-stream\">",
+    "</script>\n",
+];
+
+/// `stream` as base64 in payload scripts of at most `chunk` bytes each.
+fn payload_scripts(stream: &[u8], chunk: usize) -> String {
+    debug_assert!(chunk.is_multiple_of(3), "a chunk must decode on its own");
+    let mut out = String::new();
+    for part in stream.chunks(chunk) {
+        out.push_str(PAYLOAD_TAGS[0]);
+        out.push_str(&base64_encode(part));
+        out.push_str(PAYLOAD_TAGS[1]);
+    }
+    out
 }
 
 /// The container's first bytes, which the page checks before reading on.
@@ -1022,24 +1046,26 @@ const BOOT: &str = r##"(async () => {
     if (typeof DecompressionStream === "undefined") {
       throw new Error("This browser cannot open the prototype: it lacks DecompressionStream.");
     }
-    const text = document.getElementById("payload").textContent;
-    let packed;
-    if (Uint8Array.fromBase64) {
-      packed = Uint8Array.fromBase64(text);
-    } else {
+    // In chunks, each script's text read on its own: one string for the whole
+    // payload would pass the browser's longest string on a large file.
+    const decode = text => {
+      if (Uint8Array.fromBase64) return Uint8Array.fromBase64(text);
       const raw = atob(text);
-      packed = new Uint8Array(raw.length);
-      for (let i = 0; i < raw.length; i++) packed[i] = raw.charCodeAt(i);
-    }
+      const out = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+      return out;
+    };
+    const packed = Array.from(document.querySelectorAll("script.payload"), s => decode(s.textContent));
+    const total = packed.reduce((n, p) => n + p.length, 0);
     let read = 0;
     const counted = new TransformStream({
       transform(chunk, out) {
         read += chunk.length;
-        loaded(0.8 * read / packed.length);
+        loaded(0.8 * read / total);
         out.enqueue(chunk);
       },
     });
-    const stream = new Blob([packed]).stream().pipeThrough(counted)
+    const stream = new Blob(packed).stream().pipeThrough(counted)
       .pipeThrough(new DecompressionStream("gzip"));
     const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
     const parts = unpack(bytes);
@@ -1683,6 +1709,34 @@ const BOOT: &str = r##"(async () => {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stream past one chunk is written as several payload scripts, each
+    /// decoding on its own, which laid end to end are the stream; the boot reads
+    /// every one. flip: `payload_scripts` encoding the whole stream into one
+    /// script → fails at "three scripts".
+    #[test]
+    fn a_large_payload_is_written_in_scripts_that_decode_alone() {
+        use base64::Engine;
+        let stream: Vec<u8> = (0..20u8).collect();
+        let html = payload_scripts(&stream, 9);
+        let chunks: Vec<&str> = html
+            .split(PAYLOAD_TAGS[0])
+            .skip(1)
+            .map(|s| s.strip_suffix(PAYLOAD_TAGS[1]).expect("closed"))
+            .collect();
+        assert_eq!(chunks.len(), 3, "three scripts");
+        let mut back = Vec::new();
+        for c in chunks {
+            back.extend(
+                base64::engine::general_purpose::STANDARD
+                    .decode(c)
+                    .expect("alone"),
+            );
+        }
+        assert_eq!(back, stream);
+        assert!(BOOT.contains("querySelectorAll(\"script.payload\")"));
+        assert!(PAYLOAD_TAGS[0].contains("class=\"payload\""));
+    }
 
     /// The page's `unpack` reads the container the writer lays out: its magic,
     /// its version and each entry kind's number are the constants'.

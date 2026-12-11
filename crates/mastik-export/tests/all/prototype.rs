@@ -681,11 +681,14 @@ fn the_page_holds_the_packed_parts() {
         3,
         "the glue cannot close its script"
     );
-    let start = html
-        .find("type=\"application/octet-stream\">")
-        .expect("the payload")
-        + "type=\"application/octet-stream\">".len();
+    let open = "<script class=\"payload\" type=\"application/octet-stream\">";
+    let start = html.find(open).expect("the payload") + open.len();
     let end = start + html[start..].find("</script>").expect("closed");
+    assert_eq!(
+        html.matches(open).count(),
+        1,
+        "a small payload is one script"
+    );
     use base64::Engine;
     let gz = base64::engine::general_purpose::STANDARD
         .decode(&html[start..end])
