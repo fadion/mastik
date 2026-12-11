@@ -1847,7 +1847,7 @@ impl MastikApp {
             ),
             Some(b) => (
                 crate::private::layer(doc, link.of).into_owned(),
-                ui::kind_glyph(b.kind()).0,
+                ui::node_glyph(b).0,
                 doc.in_vault(link.of)
                     .then_some("The brush is a kit's own layer, so the strokes draw"),
             ),

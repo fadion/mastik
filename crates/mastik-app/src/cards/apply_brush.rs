@@ -824,7 +824,7 @@ impl MastikApp {
             _ if brushes_differ => (ui::MIXED_WORD.to_owned(), ""),
             Some(n) => (
                 crate::private::layer(&self.session.doc, n.id()).into_owned(),
-                crate::ui::kind_glyph(n.kind()).0,
+                crate::ui::node_glyph(n).0,
             ),
             None => (String::new(), ""),
         };
