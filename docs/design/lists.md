@@ -283,7 +283,8 @@ list's description as it drops a misplaced one.
   back. *Make list*
   commits a new data set named for the file (`list::free_name` numbering a taken name), linked to
   it, and the list with that fill, one step.
-- **Dropping a data file on an instance**: a single CSV, TSV or JSON file dragged over an instance
+- **Dropping a data file on an instance**: a single CSV, TSV or JSON array file (a JSON object, a
+  tokens file, stays the tokens import's: `json_holds_an_array` reads its first byte) dragged over an instance
   `list::why_not` takes rings it and labels *Make a list from products.csv*
   (`draw_drop_indicator`); the drop opens the import box (`drop_chart_data` →
   `list_drop_target`). Onto a chart it is still the chart's import box, or a read into the set a
