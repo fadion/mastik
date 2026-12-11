@@ -14,7 +14,7 @@ pub(super) struct Video {
     rate: f64,
     pub(super) length: f64,
     /// Its first frame, the default poster.
-    first: ImageData,
+    pub(super) first: ImageData,
     /// The frame index last asked of the feed, and the one `Entry::data`
     /// shows: exact through a blocking feed, which hands over what was asked.
     pub(super) wanted: Option<u64>,
