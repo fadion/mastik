@@ -450,11 +450,12 @@ pub fn next_value_name(set: &VariantSet, prop: usize) -> String {
         .expect("an unbounded range")
 }
 
-/// A name for a new property no property already has: `Property 2`…
-pub fn next_property_name(set: &VariantSet) -> String {
+/// A name for a new variant property that neither a variant property nor one of
+/// the set's component properties (`props`) has: `Property 2`…
+pub fn next_property_name(set: &VariantSet, props: &[Keyed<Property>]) -> String {
     (1..)
         .map(|k| format!("Property {k}"))
-        .find(|n| !set.props.iter().any(|p| p.name == *n))
+        .find(|n| !set.props.iter().any(|p| p.name == *n) && !props.iter().any(|p| p.name == *n))
         .expect("an unbounded range")
 }
 

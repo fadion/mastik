@@ -109,7 +109,7 @@ pub(crate) struct PropDrift {
 
 /// [`PropDrift`] for the instance rooted at `root`.
 pub(crate) fn prop_drift(doc: &mastik_core::Document, root: NodeId) -> PropDrift {
-    use mastik_core::variant::{self, PropKind};
+    use mastik_core::variant;
     #[cfg(test)]
     count(|r| r.drift += 1);
     let defined = !variant::instance_properties(doc, root).is_empty();
@@ -120,32 +120,13 @@ pub(crate) fn prop_drift(doc: &mastik_core::Document, root: NodeId) -> PropDrift
         .filter(|p| variant::property_state(doc, root, p).is_some_and(|(_, o)| o))
         .count()
         + variant::shown_rows_overridden(doc, root);
+    // Every unit the properties own, a binding beside its literal included: a
+    // property set over a bound layer differs by both, and *Reset fields* spares
+    // both (`variant::reset_sparing_property`).
     let units = variant::property_fields(doc, root)
         .into_iter()
-        .filter(|(c, kind)| {
-            mastik_core::reset::overrides(doc, *c)
-                .iter()
-                .any(|o| match kind {
-                    PropKind::Boolean => matches!(
-                        o.reset,
-                        Operation::SetVisible { .. } | Operation::SetVisibleVar { .. }
-                    ),
-                    // The content's binding counts as the visibility's does: a copy
-                    // bound apart from its main differs by it alone. Not the
-                    // family's, which rides in the same op.
-                    PropKind::Text => match &o.reset {
-                        Operation::SetText { .. } => true,
-                        Operation::SetTextVars { vars, .. } => {
-                            doc.get(*c).is_some_and(|n| n.text_vars()[0] != vars[0])
-                        }
-                        _ => false,
-                    },
-                    PropKind::Swap => matches!(o.reset, Operation::SetSwap { .. }),
-                    PropKind::Image => matches!(o.reset, Operation::SetFills { .. }),
-                    PropKind::Nested => false,
-                })
-        })
-        .count();
+        .map(|(c, kind)| variant::property_units(doc, c, kind))
+        .sum();
     PropDrift {
         props,
         units,
@@ -734,21 +715,23 @@ impl MastikApp {
                             .filter_map(|id| component::instance_root(doc, id))
                             .flat_map(|r| mastik_core::variant::property_fields(doc, r))
                             .collect();
-                    let kept: Vec<Operation> =
-                        tx.0.into_iter()
-                            .filter(|op| match op {
-                                Operation::SetVisible { id, .. } => {
-                                    !bound.contains(&(*id, PropKind::Boolean))
-                                }
-                                Operation::SetText { id, .. } => {
-                                    !bound.contains(&(*id, PropKind::Text))
-                                }
-                                Operation::SetSwap { id, .. } => {
-                                    !bound.contains(&(*id, PropKind::Swap))
-                                }
-                                _ => true,
-                            })
-                            .collect();
+                    // Each op without what a property bound on its layer owns, by
+                    // the one definition the card's count reads.
+                    let kept: Vec<Operation> = tx
+                        .0
+                        .into_iter()
+                        .filter_map(|op| {
+                            let Some(c) = op.overwrites() else {
+                                return Some(op);
+                            };
+                            bound
+                                .iter()
+                                .filter(|(id, _)| *id == c)
+                                .try_fold(op, |op, (_, kind)| {
+                                    mastik_core::variant::reset_sparing_property(doc, c, *kind, op)
+                                })
+                        })
+                        .collect();
                     if kept.is_empty() {
                         // Every difference was a property's, which *Reset fields*
                         // leaves alone: said, not a click that does nothing.

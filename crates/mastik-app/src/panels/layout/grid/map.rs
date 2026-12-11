@@ -989,7 +989,14 @@ impl MastikApp {
             match (tracks_agree, picked) {
                 (true, Some(p)) => {
                     let list = list_of(p.rows).clone();
-                    self.track_row(ui, subjects, p.rows, &list, p.entry);
+                    let laid = match p.rows {
+                        true => row_ranges.get(p.entry),
+                        false => col_ranges.get(p.entry),
+                    };
+                    let laid = laid.cloned().unwrap_or_else(|| {
+                        track_count(&list[..p.entry])..track_count(&list[..=p.entry])
+                    });
+                    self.track_row(ui, subjects, p.rows, &list, p.entry, laid);
                 }
                 (true, None) => {
                     ui.allocate_ui(egui::vec2(full, side), |ui| {
@@ -1242,11 +1249,13 @@ impl MastikApp {
         // A held `justify-items: baseline`, which no control offers, is drawn
         // as start on the picture and keeps its mark there.
         let held = ji == Some(Some(AlignItems::Baseline));
-        let items_mark = OverrideMark::and(
+        let items_mark = OverrideMark::and_in(
+            &self.session.doc,
             ji_mark.clone().filter(|_| on_dots_items(ji) || held),
             ai_mark.clone().filter(|_| on_dots_items(ai)),
         );
-        let content_mark = OverrideMark::and(
+        let content_mark = OverrideMark::and_in(
+            &self.session.doc,
             jc_mark.clone().filter(|_| on_dots_content(jc) && !dead_x),
             ac_mark.clone().filter(|_| on_dots_content(ac) && !dead_y),
         );
@@ -1315,7 +1324,8 @@ impl MastikApp {
                 && grids
                     .iter()
                     .any(|g| g.justify_items.is_none() && g.align_items.is_none());
-            let normal_mark = OverrideMark::and(
+            let normal_mark = OverrideMark::and_in(
+                &self.session.doc,
                 ji_mark.clone().filter(|_| ji == Some(None)),
                 ai_mark.clone().filter(|_| ai == Some(None)),
             );
@@ -1836,7 +1846,8 @@ impl MastikApp {
         let on_dots = |v: Option<Option<AlignItems>>| {
             v.flatten().is_some_and(|a| item_place(Some(a)).is_some())
         };
-        let m = OverrideMark::and(
+        let m = OverrideMark::and_in(
+            &self.session.doc,
             mark(self, true).filter(|_| on_dots(js)),
             mark(self, false).filter(|_| on_dots(als)),
         );

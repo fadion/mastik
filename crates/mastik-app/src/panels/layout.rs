@@ -1695,6 +1695,7 @@ impl MastikApp {
             |i, d| i.basis = d,
             main,
             row,
+            true,
             &[SizeMode::Auto, SizeMode::Px, SizeMode::Percent],
             None,
         );
@@ -1802,6 +1803,7 @@ impl MastikApp {
                     put,
                     along,
                     horizontal,
+                    false,
                     &[SizeMode::Auto, SizeMode::Px, SizeMode::Percent],
                     key,
                 );
@@ -2931,6 +2933,69 @@ mod tests {
         assert_eq!(drawn(&p.app, b).width(), b0, "and is drawn where it was");
     }
 
+    /// A basis unit picked over items of a row and of a column converts each along
+    /// its own container's main axis.
+    /// flip: `dimension_row` converting every subject along the first's axis
+    /// (`along_main` ignored) → fails at "c's basis is its height".
+    #[test]
+    fn a_basis_unit_picked_across_containers_converts_each_along_its_own_axis() {
+        let mut s = scene();
+        let (column, c) = (s.app.session.ids.mint(), s.app.session.ids.mint());
+        let root = s.app.session.doc.first_page();
+        assert!(s.app.session.commit(Transaction(vec![
+            Operation::CreateNode {
+                id: column,
+                parent: root,
+                index: 1,
+                kind: NodeKind::Artboard {
+                    size: Size::new(200.0, 400.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((600.0, 0.0))),
+                name: None,
+            },
+            Operation::CreateNode {
+                id: c,
+                parent: column,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(60.0, 30.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetDisplay {
+                id: column,
+                display: Some(Display::Flex(Flex {
+                    direction: FlexDirection::Column,
+                    align_items: AlignItems::Start,
+                    ..Default::default()
+                })),
+            },
+        ])));
+        set_item(&mut s.app, s.a, |i| i.basis = Dimension::Px(40.0));
+        set_item(&mut s.app, c, |i| i.basis = Dimension::Percent(10.0));
+        let c0 = drawn(&s.app, c);
+        assert_eq!(
+            (c0.width(), c0.height()),
+            (60.0, 40.0),
+            "the fixture: 10% of the column's height"
+        );
+        let a = s.a;
+        let mut p = Panel::new(s.app, MastikApp::inspector_item);
+        p.app.session.selection.set(vec![a, c]);
+        pick_unit(&mut p, "Flex basis", "px");
+        assert_eq!(
+            p.app.session.doc.get(c).unwrap().item().basis,
+            Dimension::Px(40.0),
+            "c's basis is its height"
+        );
+        assert_eq!(drawn(&p.app, c), c0, "and c is drawn where it was");
+    }
+
     /// W's `px` writes the picked axis only: a stretched `a` keeps its stored height.
     ///
     /// flip: the whole used kind baked → fails at *"the height untouched"*.
@@ -3918,6 +3983,54 @@ mod tests {
         assert_eq!(p.runs(icon::SIDES_TOP_BOTTOM).len(), 1, "top and bottom");
     }
 
+    /// Two layout marks joined for one ↺ (the flow well's justification and
+    /// alignment) reset both fields, not the second alone.
+    /// flip: `and_in` appending the second op as `and` does → fails at "the
+    /// justification back". The well's and the grid pictures' calls are not driven.
+    #[test]
+    fn two_joined_layout_marks_reset_both_fields() {
+        let mut s = scene();
+        let set = |j, a| {
+            Some(Display::Flex(Flex {
+                justify_content: j,
+                align_items: a,
+                column_gap: 10.0,
+                padding: [20.0; 4],
+                ..Default::default()
+            }))
+        };
+        let frame = s.frame;
+        assert!(
+            s.app
+                .session
+                .commit(Transaction(vec![Operation::SetDisplay {
+                    id: frame,
+                    display: set(JustifyContent::End, AlignItems::End),
+                }]))
+        );
+        let mark = |display| OverrideMark {
+            tip: String::new(),
+            tx: Transaction(vec![Operation::SetDisplay { id: frame, display }]),
+        };
+        let both = OverrideMark::and_in(
+            &s.app.session.doc,
+            Some(mark(set(JustifyContent::Start, AlignItems::End))),
+            Some(mark(set(JustifyContent::End, AlignItems::Stretch))),
+        )
+        .expect("a mark");
+        assert!(s.app.session.commit(both.tx));
+        let Some(Display::Flex(f)) = s.app.session.doc.get(frame).unwrap().display() else {
+            panic!("a flex layout")
+        };
+        assert_eq!(
+            f.justify_content,
+            JustifyContent::Start,
+            "the justification back"
+        );
+        assert_eq!(f.align_items, AlignItems::Stretch, "the alignment back");
+        assert_eq!(f.column_gap, 10.0, "the rest kept");
+    }
+
     /// Each Container mark's ↺ resets its own field, through the production
     /// closures: clicks on the Column gap's glyph, the Row gap's and the left side's
     /// (`ui::value_field_marked`'s prefix strip) on an instance that differs
@@ -4489,6 +4602,42 @@ mod tests {
             (f.justify_content, f.align_items),
             (JustifyContent::Center, AlignItems::Start),
             "right moves to the middle"
+        );
+    }
+
+    /// An arrow writes only the axis it moves along: under `stretch` a left arrow
+    /// that cannot move writes nothing, and a right arrow keeps the stretch.
+    /// flip: the arrow path writing both axes (`place_children` with both places)
+    /// → fails at "left: nothing".
+    #[test]
+    fn an_arrow_keeps_the_stretch_on_the_other_axis() {
+        let s = scene();
+        let frame_id = s.frame;
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        p.app.session.selection.set(vec![frame_id]);
+        assert_eq!(
+            flex_of(&p.app, frame_id).align_items,
+            AlignItems::Stretch,
+            "the fixture stretches"
+        );
+        let (well, dots) = well_dots(&mut p);
+        let ground = egui::pos2(well.right() - 40.0, (dots[3].y + dots[6].y) / 2.0);
+        p.click(ground);
+        p.frame(vec![key(egui::Key::ArrowLeft)]);
+        p.frame(Vec::new());
+        let f = flex_of(&p.app, frame_id);
+        assert_eq!(
+            (f.justify_content, f.align_items),
+            (JustifyContent::Start, AlignItems::Stretch),
+            "left: nothing"
+        );
+        p.frame(vec![key(egui::Key::ArrowRight)]);
+        p.frame(Vec::new());
+        let f = flex_of(&p.app, frame_id);
+        assert_eq!(
+            (f.justify_content, f.align_items),
+            (JustifyContent::Center, AlignItems::Stretch),
+            "right: the justification alone"
         );
     }
 
@@ -5538,6 +5687,49 @@ mod tests {
         let g = grid_of(&p.app, frame_id);
         assert_eq!(g.areas.len(), 2, "an area on the third column");
         assert_eq!(g.areas[1].columns, [3, 4], "three now");
+    }
+
+    /// *Remove* on a track after an automatic repeat takes the lines it lays, as
+    /// the map counts them: the 50px column after two laid 100px ones leaves the
+    /// area on the second column where it was.
+    ///
+    /// flip: `track_row` removing `track_count`'s lines (the repeat counted once)
+    /// → fails at "a stays".
+    #[test]
+    fn removing_a_track_after_a_repeat_keeps_the_areas_before_it() {
+        let s = areas_scene();
+        let frame_id = s.frame;
+        let mut g = grid_of(&s.app, frame_id);
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        g.columns = mastik_core::container::parse_tracks("repeat(auto-fill, 100px) 50px").unwrap();
+        g.areas = mastik_core::container::parse_areas("\". a .\"").unwrap();
+        assert!(
+            p.app
+                .session
+                .commit(Transaction(vec![Operation::SetDisplay {
+                    id: frame_id,
+                    display: Some(Display::Grid(g)),
+                }]))
+        );
+        p.app.session.selection.set(vec![frame_id]);
+        p.run("auto-fill · 100 · 2 now");
+        let at = p.runs("50")[0];
+        p.click(at);
+        let at = p.run("Remove");
+        p.click(at);
+        let g = grid_of(&p.app, frame_id);
+        assert_eq!(
+            mastik_core::container::tracks_css(&g.columns),
+            "repeat(auto-fill, 100px)",
+            "the fixture: the 50px column went"
+        );
+        let cols = |name: &str| {
+            g.areas
+                .iter()
+                .find(|a| a.name.to_string() == name)
+                .map(|a| a.columns)
+        };
+        assert_eq!(cols("a"), Some([2, 3]), "a stays");
     }
 
     /// An area typed past the template's tracks is drawn on tracks of its own, as

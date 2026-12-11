@@ -1532,6 +1532,9 @@ impl MastikApp {
             return;
         }
         let bound = self.field_var(key).is_some();
+        // Extract files one value and binds every slot and layer the field writes;
+        // over a field showing more than one, that would redraw the others.
+        let one = self.field_value(key);
         let mut close = false;
         // In Motion mode a colour and the eye key from here: they have no prefix
         // to key from.
@@ -1568,8 +1571,11 @@ impl MastikApp {
                         act = Some(0);
                     }
                     let r = ui::MenuRow::new(icon::BRACKETS_CURLY, "Extract into variable…")
-                        .enabled(!bound);
-                    if ui::menu_row(ui, r, ui::MENU_ROW_H).clicked() {
+                        .enabled(!bound && one.is_some());
+                    let resp = ui::menu_row(ui, r, ui::MENU_ROW_H);
+                    if !bound && one.is_none() {
+                        resp.on_disabled_hover_text("The field shows more than one value");
+                    } else if resp.clicked() {
                         act = Some(1);
                     }
                     // Omitted unbound — §3's one exception, a row that only undoes.
@@ -1592,7 +1598,7 @@ impl MastikApp {
             }
             Some(1) => {
                 close = true;
-                if let Some(value) = self.field_value(key) {
+                if let Some(value) = one {
                     self.extract_field(key, value);
                 }
             }
@@ -2082,17 +2088,29 @@ impl MastikApp {
                     _ => None,
                 }
             }
-            FieldKey::Radius { id } => Some(Cell::Number(
-                self.session
-                    .resolved
-                    .used_kind(doc, id)?
-                    .corner_radii()?
-                    .top_left,
-            )),
-            // The first slot's number as the first container lays it out.
-            FieldKey::Spacing { id, slots } => {
-                let d = doc.resolved_display(id)?;
-                Some(Cell::Number(d.spacing()[spacing_slots(slots).next()?]))
+            // The one radius every corner draws at; none when they disagree, as a
+            // bind of all four would flatten them.
+            FieldKey::Radius { id } => {
+                let r = self.session.resolved.used_kind(doc, id)?.corner_radii()?;
+                let all = [r.top_left, r.top_right, r.bottom_right, r.bottom_left];
+                all.iter()
+                    .all(|v| *v == r.top_left)
+                    .then_some(Cell::Number(r.top_left))
+            }
+            // The one number every slot of every container the card edits lays out
+            // at; none when they disagree, as a bind writes them all.
+            FieldKey::Spacing { slots, .. } => {
+                let mut values = self.field_ids(key).into_iter().map(|c| {
+                    let d = doc.resolved_display(c)?;
+                    let s = d.spacing();
+                    let mut each = spacing_slots(slots).map(|i| s[i]);
+                    let first = each.next()?;
+                    each.all(|v| v == first).then_some(first)
+                });
+                let first = values.next()??;
+                values
+                    .all(|v| v == Some(first))
+                    .then_some(Cell::Number(first))
             }
             // Whether the layer shows.
             FieldKey::Visible { id } => Some(Cell::Boolean(doc.shown(id))),
@@ -3182,6 +3200,67 @@ mod tests {
             }
             k => panic!("a text: {k:?}"),
         }
+    }
+
+    /// A radius whose corners disagree, or a padding pair whose sides do, has no
+    /// one value to extract, so *Extract* cannot flatten them; agreeing ones do.
+    /// flip: `field_value`'s radius arm answering the top left → fails at "radius".
+    #[test]
+    fn a_field_showing_several_values_has_none_to_extract() {
+        let (_ctx, mut app, rect, _, _) = fixture();
+        let (frame, ragged) = (app.session.ids.mint(), app.session.ids.mint());
+        let root = app.session.doc.first_page();
+        let flex = mastik_core::container::Flex {
+            padding: [0.0, 16.0, 0.0, 8.0],
+            ..Default::default()
+        };
+        assert!(app.commit_edit(Transaction(vec![
+            Operation::CreateNode {
+                id: ragged,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(40.0, 20.0),
+                    corner_radii: RoundedRectRadii::new(0.0, 0.0, 16.0, 16.0),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::CreateNode {
+                id: frame,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: Size::new(200.0, 100.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetDisplay {
+                id: frame,
+                display: Some(mastik_core::container::Display::Flex(flex)),
+            },
+        ])));
+        assert_eq!(
+            app.field_value(FieldKey::Radius { id: rect }),
+            Some(Cell::Number(2.0)),
+            "control"
+        );
+        assert_eq!(
+            app.field_value(FieldKey::Radius { id: ragged }),
+            None,
+            "radius"
+        );
+        let pair = |slots| FieldKey::Spacing { id: frame, slots };
+        assert_eq!(app.field_value(pair((1 << 3) | (1 << 5))), None, "padding");
+        assert_eq!(
+            app.field_value(pair(1 << 5)),
+            Some(Cell::Number(8.0)),
+            "one side"
+        );
     }
 
     /// *Extract into variable…* files the value as a new variable, binds the

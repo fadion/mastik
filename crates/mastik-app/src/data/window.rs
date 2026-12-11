@@ -892,7 +892,8 @@ impl MastikApp {
     /// The window over data set `set`, opened from list `list` (*List data*):
     /// the chart's grid with each column's fill on that list in place of its
     /// role, the data set's name renamed in the head. Moved to another list's
-    /// data set when that list alone is selected, closed when the set is gone.
+    /// data set when that list alone is selected, or when its list moves onto
+    /// another set; closed when the set is gone.
     fn list_data_ui(
         &mut self,
         ctx: &egui::Context,
@@ -909,6 +910,18 @@ impl MastikApp {
             let mut next = ChartData::new(*other, (0, 0));
             next.data = Some(d);
             self.charts.data = Some(next);
+            return;
+        }
+        // The list moved onto another set (its card's table pick, an undo, an agent):
+        // the window follows it, as a chart's does, or its marks would land on the
+        // old set's columns and a gutter click would pick a row of the new one.
+        if let Some(now) = doc.get(list).and_then(|n| n.list()).map(|l| l.data)
+            && now != set
+        {
+            match (doc.data_set(now).is_some(), self.charts.data.as_mut()) {
+                (true, Some(open)) => open.data = Some(now),
+                _ => self.charts.data = None,
+            }
             return;
         }
         let Some(data) = doc.data_set(set).cloned() else {

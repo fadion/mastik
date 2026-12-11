@@ -2557,6 +2557,66 @@ pub(crate) mod tests {
         assert_eq!(app.session.doc.data_set(set).unwrap().name, "Products");
     }
 
+    /// The *List data* window follows its list onto another data set.
+    /// flip: `list_data_ui` without its list-moved arm → fails at "follows".
+    #[test]
+    fn the_list_data_window_follows_its_list_onto_another_set() {
+        let ctx = crate::theme::test_context();
+        let (mut app, inst) = with_row(&ctx);
+        let page = app.session.doc.first_page();
+        let main = mastik_core::component::main_of(&app.session.doc, inst).unwrap();
+        let other = verb(
+            &mut app,
+            "create_instance",
+            json!({ "main": main.to_wire(), "parent": page.to_wire(), "x": -3000, "y": 0 }),
+        )[0];
+        let (l, first) = listed(&mut app, inst, &["A", "B"]);
+        let (_, second) = listed(&mut app, other, &["C", "D"]);
+        app.session.selection.set_one(l);
+        app.open_list_data(l);
+        pass(&ctx, &mut app);
+        let shown = |app: &MastikApp| app.charts.data.as_ref().and_then(|d| d.data);
+        assert_eq!(shown(&app), Some(first), "the fixture: open on the first");
+        app.list_onto_set(l, second);
+        pass(&ctx, &mut app);
+        assert_eq!(shown(&app), Some(second), "follows");
+    }
+
+    /// A tokens file dropped on an instance is left to the tokens import; a JSON
+    /// array there makes a list.
+    /// flip: `drop_chart_data` without its `json_holds_an_array` term → fails at
+    /// "left to the tokens import".
+    #[test]
+    fn a_tokens_file_dropped_on_an_instance_is_not_read_as_a_table() {
+        let ctx = crate::theme::test_context();
+        let (mut app, inst) = with_row(&ctx);
+        pass(&ctx, &mut app);
+        let at = app
+            .session
+            .resolved
+            .world_bounds(inst)
+            .expect("drawn")
+            .center();
+        assert_eq!(
+            app.list_drop_target(at),
+            Some(inst),
+            "the fixture: a list target"
+        );
+        let incoming = |text: &str| crate::import::Incoming {
+            name: "tokens.json".into(),
+            bytes: Some(std::sync::Arc::from(text.as_bytes())),
+            path: None,
+        };
+        assert!(
+            !app.drop_chart_data(&incoming(r#"{"brand":{}}"#), "tokens.json", Some(at)),
+            "left to the tokens import"
+        );
+        assert!(
+            app.drop_chart_data(&incoming(r#" [{"title":"A"}]"#), "tokens.json", Some(at)),
+            "the control: an array makes a list"
+        );
+    }
+
     /// The instance menu's *Make a list from data ▸* lists the document's data
     /// sets, then *From a file…* and *New table*.
     #[test]

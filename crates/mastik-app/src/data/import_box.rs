@@ -97,6 +97,23 @@ pub(super) fn stat_of(path: &Path) -> Option<(u64, u64)> {
     crate::data::link::on_disk(path)
 }
 
+/// Whether a dropped `.json` opens with `[`, the one JSON shape a table reads; a
+/// tokens file is an object. Reads the first few KB only.
+pub(crate) fn json_holds_an_array(file: &crate::import::Incoming) -> bool {
+    let head: Vec<u8> = match (&file.bytes, &file.path) {
+        (Some(b), _) => b.iter().take(4096).copied().collect(),
+        (None, Some(p)) => {
+            use std::io::Read as _;
+            let mut buf = Vec::new();
+            let _ = std::fs::File::open(p).map(|f| f.take(4096).read_to_end(&mut buf));
+            buf
+        }
+        (None, None) => Vec::new(),
+    };
+    let body = head.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&head);
+    body.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'[')
+}
+
 /// A link's file name, for the pill and the status line.
 pub(crate) fn file_name(path: &str) -> String {
     Path::new(path)
@@ -943,9 +960,9 @@ impl MastikApp {
     }
 
     /// A lone table file dropped on the window: onto a chart it opens the
-    /// import box for that chart; onto an instance, *Make a list*'s box; onto
-    /// bare canvas a `.csv` or `.tsv` makes a chart there from the file.
-    /// Answers whether it took the drop.
+    /// import box for that chart; onto an instance, *Make a list*'s box (a
+    /// `.json` only when it holds an array); onto bare canvas a `.csv` or `.tsv`
+    /// makes a chart there from the file. Answers whether it took the drop.
     pub(crate) fn drop_chart_data(
         &mut self,
         file: &crate::import::Incoming,
@@ -972,8 +989,11 @@ impl MastikApp {
             })
         });
         let path = file.path.clone().unwrap_or_else(|| PathBuf::from(name));
-        // Onto an instance that can be a list's template, *Make a list*'s box.
+        // Onto an instance that can be a list's template, *Make a list*'s box. A
+        // `.json` holding anything but an array (a tokens file) stays the tokens
+        // import's.
         if target.is_none()
+            && (format != table_io::Format::Json || json_holds_an_array(file))
             && let Some(instance) = at.and_then(|p| self.list_drop_target(p))
         {
             let bytes = file.bytes.as_ref().map(|b| b.to_vec());

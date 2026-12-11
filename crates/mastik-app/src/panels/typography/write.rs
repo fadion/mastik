@@ -253,7 +253,10 @@ impl MastikApp {
         if subject.partial {
             if let Some(s) = self.doc_now.text.as_mut().filter(|s| s.id == subject.id) {
                 for attr in attrs {
-                    s.editor.style_selection(attr);
+                    match per_run(subject, attr) {
+                        Ok((kind, f)) => s.editor.style_selection_per_run(kind, f),
+                        Err(attr) => s.editor.style_selection(attr),
+                    }
                 }
             }
             self.preview_session();
@@ -489,6 +492,79 @@ fn char_step_name(attr: &CharAttr) -> (&'static str, &'static str) {
         CharAttr::BaselineShift(_) => ("Baseline shift", icon::TEXT_SUPERSCRIPT),
         CharAttr::Color(_) => ("Text colour", icon::PAINT_BUCKET),
     }
+}
+
+/// A write over a session's selection as one rule per run, where the value the
+/// writer built from the first run's (`subject.shown`) must not land whole on
+/// the others: an axis list keeps each run's other axes and only the tags that
+/// moved change, and a colour whose hue the writer kept changes each run's alpha
+/// alone. `Err` hands the attribute back for one value over the range.
+#[allow(clippy::type_complexity)]
+fn per_run(
+    subject: &TypeSubject,
+    attr: CharAttr,
+) -> Result<(CharAttrKind, Box<dyn Fn(&CharAttr) -> CharAttr>), CharAttr> {
+    match attr {
+        CharAttr::Variations(next) => {
+            let CharAttr::Variations(base) = subject.shown(CharAttrKind::Variations) else {
+                return Err(CharAttr::Variations(next));
+            };
+            Ok((
+                CharAttrKind::Variations,
+                Box::new(move |old| match old {
+                    CharAttr::Variations(list) => {
+                        CharAttr::Variations(axes_moved(list, &base, &next))
+                    }
+                    other => other.clone(),
+                }),
+            ))
+        }
+        CharAttr::Color(Some(next)) => {
+            let base = match subject.shown(CharAttrKind::Color) {
+                CharAttr::Color(own) => own.unwrap_or_else(|| subject.text_color()),
+                _ => subject.text_color(),
+            };
+            if next.with_alpha(1.0) != base.with_alpha(1.0) {
+                return Err(CharAttr::Color(Some(next)));
+            }
+            let alpha = next.components[3];
+            let text = subject.text_color();
+            Ok((
+                CharAttrKind::Color,
+                Box::new(move |old| match old {
+                    CharAttr::Color(own) => {
+                        CharAttr::Color(Some(own.unwrap_or(text).with_alpha(alpha)))
+                    }
+                    other => other.clone(),
+                }),
+            ))
+        }
+        other => Err(other),
+    }
+}
+
+/// `list` with the axes `next` moved from `base` set, and those `next` dropped
+/// from `base` taken out; every other axis of `list` kept.
+fn axes_moved(
+    list: &[AxisSetting],
+    base: &[AxisSetting],
+    next: &[AxisSetting],
+) -> Vec<AxisSetting> {
+    let mut out: Vec<AxisSetting> = list
+        .iter()
+        .copied()
+        .filter(|a| next.iter().any(|n| n.tag == a.tag) || !base.iter().any(|b| b.tag == a.tag))
+        .collect();
+    for n in next {
+        if base.iter().any(|b| b.tag == n.tag && b.value == n.value) {
+            continue;
+        }
+        match out.iter_mut().find(|a| a.tag == n.tag) {
+            Some(a) => a.value = n.value,
+            None => out.push(*n),
+        }
+    }
+    out
 }
 
 /// [`char_step_name`] for a paragraph attribute.

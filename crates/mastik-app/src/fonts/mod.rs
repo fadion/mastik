@@ -172,6 +172,15 @@ const FALLBACK_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 #[cfg(test)]
 const FALLBACK_RETRY: std::time::Duration = std::time::Duration::ZERO;
 
+/// How long a face whose download failed is left alone before it is asked for
+/// again, doubled for each failure in a row up to [`FETCH_RETRY_MAX`]: offline, or
+/// behind a filter that blocks the CDN, a failure takes milliseconds, and asking
+/// again at once would loop a request and a repaint per frame for the session.
+const FETCH_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The longest wait [`FETCH_RETRY`] doubles to.
+const FETCH_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(8 * 60);
+
 /// How long a written `catalog.json` is trusted before the network is asked for a
 /// fresh one. The gate is in [`spawn_catalog`]; Google adds families monthly.
 const CATALOG_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
@@ -571,6 +580,12 @@ pub struct FontService {
     /// When a fallback none of whose files could be fetched is chosen again, by
     /// [`Self::poll`] itself: an edit within the same scripts asks for nothing.
     fallback_retry: Option<std::time::Instant>,
+    /// Face keys whose download failed, with when they may be dispatched again and
+    /// how many failures in a row that wait answers ([`FETCH_RETRY`]).
+    fetch_backoff: HashMap<String, (std::time::Instant, u32)>,
+    /// Families whose variable file failed to download, asked for again by
+    /// [`Self::poll`] once the file's wait is over.
+    variable_retries: Vec<(std::time::Instant, String)>,
 }
 
 impl FontService {
@@ -687,6 +702,8 @@ impl FontService {
             subsets: BTreeSet::new(),
             fallbacks: HashMap::new(),
             fallback_retry: None,
+            fetch_backoff: HashMap::new(),
+            variable_retries: Vec::new(),
         }
     }
 
@@ -747,6 +764,8 @@ impl FontService {
             subsets: BTreeSet::new(),
             fallbacks: HashMap::new(),
             fallback_retry: None,
+            fetch_backoff: HashMap::new(),
+            variable_retries: Vec::new(),
         }
     }
 
@@ -1231,11 +1250,28 @@ impl FontService {
     }
 
     /// Queue the faces of `specs` not already claimed, as `family`'s, down `lane`.
+    ///
+    /// A face already waiting on a speculative lane moves to the urgent one when it is
+    /// asked for in earnest, or it would wait behind every preview and could be pushed
+    /// out of the preview backlog. A face whose download failed waits out its
+    /// [`FETCH_RETRY`].
     fn dispatch(&mut self, family: &str, specs: Vec<FaceSpec>, want: Want, lane: Lane) {
-        let specs: Vec<FaceSpec> = specs
-            .into_iter()
-            .filter(|s| !self.claimed.contains(&s.key))
-            .collect();
+        let now = std::time::Instant::now();
+        let mut fresh = Vec::with_capacity(specs.len());
+        for s in specs {
+            if self.claimed.contains(&s.key) {
+                if lane == Lane::Urgent {
+                    self.queue.promote(&s.key);
+                }
+            } else if self
+                .fetch_backoff
+                .get(&s.key)
+                .is_none_or(|(at, _)| now >= *at)
+            {
+                fresh.push(s);
+            }
+        }
+        let specs = fresh;
 
         let clock = self.clock;
         let state = self.state.entry(family.to_string()).or_default();
@@ -1266,7 +1302,16 @@ impl FontService {
                 // job never reports (see `push_preview`).
                 Lane::Preview => {
                     if let Some(out) = self.queue.push_preview(job) {
-                        self.release(&out.family, &out.face.key);
+                        // A family picked since its face was queued still needs it.
+                        let picked = self
+                            .state
+                            .get(&out.family)
+                            .is_some_and(|s| s.wanted == Want::Full);
+                        if picked {
+                            self.queue.push_urgent(out);
+                        } else {
+                            self.release(&out.family, &out.face.key);
+                        }
                     }
                 }
                 Lane::Prefetch => self.queue.push_prefetch(job),
@@ -1324,6 +1369,18 @@ impl FontService {
         {
             self.fallback_retry = None;
             self.ensure_fallbacks();
+        }
+        let now = std::time::Instant::now();
+        let (due, waiting) = std::mem::take(&mut self.variable_retries)
+            .into_iter()
+            .partition::<Vec<_>, _>(|(at, _)| now >= *at);
+        self.variable_retries = waiting;
+        for (_, family) in due {
+            let (want, lane) = self
+                .state
+                .get(&family)
+                .map_or((Want::Preview, Lane::Prefetch), |s| (s.wanted, s.lane));
+            self.ensure(&family, want, lane);
         }
 
         if let Some(rx) = &self.system_rx
@@ -1407,6 +1464,7 @@ impl FontService {
                     let state = self.state.entry(family).or_default();
                     state.outstanding = state.outstanding.saturating_sub(1);
                     if registered {
+                        self.fetch_backoff.remove(&key);
                         state.faces.push(key);
                         state.bytes += size;
                         out.fonts_registered = true;
@@ -1443,22 +1501,42 @@ impl FontService {
                         && state.fallback
                         && state.faces.is_empty()
                         && state.outstanding == 0;
+                    let fallback = state.fallback;
                     self.claimed.remove(&key);
+                    if reason == FaceFailure::Fetch {
+                        let now = std::time::Instant::now();
+                        // A fallback's files wait out `FALLBACK_RETRY` instead, so
+                        // `ensure_fallbacks` finds them free when it chooses again.
+                        let at = if fallback {
+                            now + FALLBACK_RETRY
+                        } else {
+                            let failures = self.fetch_backoff.get(&key).map_or(0, |(_, n)| *n) + 1;
+                            let wait = FETCH_RETRY
+                                .saturating_mul(1 << (failures - 1).min(8))
+                                .min(FETCH_RETRY_MAX);
+                            self.fetch_backoff
+                                .insert(key.clone(), (now + wait, failures));
+                            now + wait
+                        };
+                        // An abandoned fallback is asked for again when it is chosen.
+                        if variable && !abandon {
+                            self.variable_retries.push((at, family.clone()));
+                        }
+                    }
                     if abandon {
                         self.fallbacks
                             .retain(|s, f| *f != family && subset_alias(f, *s) != family);
                         self.fallback_retry
                             .get_or_insert(std::time::Instant::now() + FALLBACK_RETRY);
                     }
-                    if variable {
-                        // The variable file is the preferred form: a family whose file
-                        // the decoder cannot read still has static cuts on the CDN.
-                        // On `Decode` only: the downgrade is unrecoverable for the
-                        // session (`entry.cut` is restored only by `fetch_catalog`),
-                        // while a `Fetch` failure lets the `ensure` below retry.
-                        if reason == FaceFailure::Decode
-                            && let Some(entry) = self.catalog.get_mut(&family)
-                        {
+                    // The variable file is the preferred form: a family whose file
+                    // the decoder cannot read still has static cuts on the CDN. On
+                    // `Decode` only: the downgrade is unrecoverable for the session
+                    // (`entry.cut` is restored only by `fetch_catalog`), while a
+                    // `Fetch` failure is asked again once its wait is over (above),
+                    // or with the fallback it belongs to.
+                    if variable && reason == FaceFailure::Decode {
+                        if let Some(entry) = self.catalog.get_mut(&family) {
                             entry.cut = None;
                         }
                         self.ensure(&family, want, lane);
@@ -1645,6 +1723,38 @@ mod tests {
         let mut sfnt = vec![0x00, 0x01, 0x00, 0x00];
         sfnt.extend_from_slice(&[0u8; 60]);
         assert!(sfnt_from(sfnt).is_some(), "an ordinary sfnt still loads");
+    }
+
+    /// A cached face cut short is not served: it is removed and fetched again.
+    /// flip: the cache hit testing `is_sfnt` instead of `is_whole_sfnt` → fails at
+    /// "served the truncated file".
+    #[test]
+    fn a_truncated_cached_face_is_dropped_and_fetched_again() {
+        use super::faces::is_whole_sfnt;
+        let face: &[u8] = include_bytes!("../../../mastik-core/assets/fonts/Inter-Variable.ttf");
+        assert!(is_whole_sfnt(face), "the control: a whole font passes");
+        let dir = std::env::temp_dir().join(format!(
+            "mastik-truncated-face-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).expect("a temp dir");
+        let cache = dir.join("inter.ttf");
+        std::fs::write(&cache, &face[..face.len() / 2]).expect("the half file");
+        let spec = FaceSpec {
+            key: "inter".into(),
+            // Nothing listens on the discard port, so the fetch fails at once.
+            source: FaceSource::Web {
+                url: "http://127.0.0.1:9/inter.ttf".into(),
+                cache: cache.clone(),
+            },
+            variable: false,
+            alias: false,
+        };
+        let got = load_face(&agent(), &spec);
+        assert!(got.is_err(), "served the truncated file");
+        assert!(!cache.exists(), "the truncated file is still cached");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A woff2 whose brotli stream inflates past the cap, or whose header
@@ -2859,6 +2969,47 @@ mod tests {
             "the control: a file the decoder cannot read must still fall back to \
              the static cuts"
         );
+    }
+
+    /// A face whose download failed is not asked for again until its wait is over,
+    /// by the retry or by a caller asking every frame.
+    /// flip: `dispatch` without its `fetch_backoff` filter → fails at "asked again
+    /// at once".
+    #[test]
+    fn a_failed_download_waits_before_it_is_asked_for_again() {
+        let (mut svc, tx) = service_with_a_variable_family();
+        svc.ensure_loaded("Roboto");
+        let queued = svc.queue.len();
+        assert!(queued > 0, "the fixture: the family's faces are queued");
+        // A worker takes the variable file and fails to fetch it.
+        let mut key = None;
+        while svc.queue.len() > 0 {
+            let job = svc.queue.pop().expect("a queued job");
+            if job.face.variable {
+                key = Some(job.face.key);
+            }
+        }
+        tx.send(FontMsg::Failed {
+            family: "Roboto".to_string(),
+            key: key.expect("the fixture: a variable face was queued"),
+            variable: true,
+            reason: FaceFailure::Fetch,
+        })
+        .expect("the test owns the channel");
+        svc.poll();
+        svc.poll();
+        svc.ensure_loaded("Roboto");
+        assert_eq!(svc.queue.len(), 0, "asked again at once");
+
+        // Once the wait is over the retry asks for it.
+        for (at, _) in svc.fetch_backoff.values_mut() {
+            *at = std::time::Instant::now();
+        }
+        for (at, _) in &mut svc.variable_retries {
+            *at = std::time::Instant::now();
+        }
+        svc.poll();
+        assert_eq!(svc.queue.len(), 1, "never asked again");
     }
 
     /// A catalog entry for `family` publishing `subsets` past `latin`, variable.

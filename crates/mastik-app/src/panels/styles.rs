@@ -1238,10 +1238,12 @@ impl MastikApp {
             return;
         }
         let slot = self.session.doc.styles().get(s).map(Style::slot);
-        // Every user, a text style's too: the Type card draws over several text
-        // layers (§15 D1077), where it once drew for one and this selected a text
-        // style's first user alone (§15 D1068).
-        self.session.selection.set(users);
+        // Every user on this page, a text style's too: the Type card draws over
+        // several text layers. A selection never spans pages, so a style used only
+        // elsewhere arms nothing and says where its users are.
+        if !self.select_users_on_page(users) {
+            return;
+        }
         self.session.style_edit = Some(s);
         if let Some(slot) = slot {
             self.vars.style_open.insert(slot);

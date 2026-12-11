@@ -540,11 +540,12 @@ pub(super) fn step_contrast(colour: Color) -> (f64, f64) {
 }
 
 /// *Scope…*: which fields `v` may bind. *Every … field* on is no scope — every
-/// field of its kind, any bindable later too; off, a box per family, each
-/// counting the layers bound there (the count selects them). Unticking a family
-/// with users warns first, in the footer while it is hovered, and detaches on
-/// the tick itself (`variable::scope_ops`); a number's footer names the DTCG
-/// type the scope makes.
+/// field of its kind but the families that must be named (flex direction and
+/// wrap), which stay boxes of their own; off, a box per family, each counting the
+/// layers bound there (the count selects them). Unticking a family with users,
+/// or turning the switch on over a named one, warns first in the footer while
+/// hovered and detaches on the click itself (`variable::scope_ops`); a number's
+/// footer names the DTCG type the scope makes.
 pub(super) fn scope_popover(
     ui: &mut egui::Ui,
     doc: &Document,
@@ -591,8 +592,24 @@ pub(super) fn scope_popover(
     ui::menu_sep(ui);
     let every = v.scope.is_none();
     let every_label = format!("Every {} field", v.kind.word());
-    if popover_switch(ui, &every_label, every).clicked() {
-        // Off leaves every box ticked to start from.
+    let scope = v.scope.unwrap_or_else(|| every_field(v.kind));
+    let mut warn: Option<String> = None;
+    let switch = popover_switch(ui, &every_label, every);
+    // On is no scope, which leaves out the families that must be named
+    // (`Field::needs_scope`): turning it on detaches their bindings.
+    if !every && switch.hovered() {
+        let dropped: usize = Field::of_kind(v.kind)
+            .filter(|f| f.needs_scope() && scope.contains(*f))
+            .map(|f| count(f).len())
+            .sum();
+        warn = match dropped {
+            0 => None,
+            1 => Some(format!("{every_label} detaches 1 layer.")),
+            n => Some(format!("{every_label} detaches {n} layers.")),
+        };
+    }
+    if switch.clicked() {
+        // Off leaves every box it bound ticked to start from.
         let next = match every {
             true => Some(every_field(v.kind)),
             false => None,
@@ -600,8 +617,6 @@ pub(super) fn scope_popover(
         acts.push(Act::Scope(v.id, next));
     }
     ui::menu_sep(ui);
-    let scope = v.scope.unwrap_or_else(|| every_field(v.kind));
-    let mut warn: Option<String> = None;
     let mut group: Option<&str> = None;
     for f in Field::of_kind(v.kind) {
         if let Some(g) = field_group(f)
@@ -614,8 +629,10 @@ pub(super) fn scope_popover(
         let on = scope.contains(f);
         let who = count(f);
         // A ticked row as *Bind other uses* draws them; while every field is in
-        // scope the boxes are settled, not choices.
-        let tick = match every {
+        // scope the boxes are settled, not choices, but for the families no scope
+        // leaves out, which stay a choice that names them.
+        let settled = every && !f.needs_scope();
+        let tick = match settled {
             true => ui::Tick::Fixed,
             false => ui::Tick::Open(on),
         };
@@ -641,7 +658,7 @@ pub(super) fn scope_popover(
             }
             hit.clicked()
         };
-        if every {
+        if settled {
             continue;
         }
         if on && !who.is_empty() && resp.hovered() {

@@ -564,6 +564,26 @@ mod tests {
         vs.iter().map(|v| v.to_string()).collect()
     }
 
+    /// A new variant property's name skips one the set's component properties hold.
+    /// flip: `next_property_name` reading the variant properties alone → fails at
+    /// "Property 2".
+    #[test]
+    fn a_new_variant_property_skips_a_component_propertys_name() {
+        let s = set(&[("Size", &["S"])]);
+        let props = vec![Keyed::new(
+            crate::IdSource::new(1).mint_item(),
+            Property {
+                name: "Property 1".into(),
+                kind: PropKind::Boolean,
+                bound: Vec::new(),
+                filter: String::new(),
+                preferred: Vec::new(),
+            },
+        )];
+        assert_eq!(next_property_name(&s, &[]), "Property 1", "control");
+        assert_eq!(next_property_name(&s, &props), "Property 2", "Property 2");
+    }
+
     #[test]
     fn the_first_free_combination_turns_the_last_property_fastest() {
         let s = set(&[("Size", &["S", "L"]), ("State", &["Default", "Hover"])]);

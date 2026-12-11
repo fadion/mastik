@@ -247,8 +247,10 @@ impl YMap {
     /// The node's local y for a point in parley's layout space, deciding from the
     /// coordinate.
     ///
-    /// Right for a baseline, wrong for an ink coordinate, which can fall on the wrong
-    /// side of its break. Use [`Self::to_local_on_line`] when the line is known.
+    /// Wrong for a y that can fall on the wrong side of its break: an ink
+    /// coordinate, and a baseline too under leading tight enough to put it past
+    /// the next line's box top. Use [`Self::to_local_on_line`] when the line is
+    /// known, as it is for every baseline.
     pub fn to_local(&self, layout_y: f64) -> f64 {
         let mut shift = 0.0;
         for (at, _, s) in &self.breaks {
@@ -340,34 +342,61 @@ pub fn line_runs(parts: TextRef<'_>) -> Vec<LineRun> {
             let run = glyph_run.run();
             let ours = shaped.runs.get(glyph_run.style().brush as usize);
             let style = ours.map(|(_, s)| s).unwrap_or(parts.style);
-            // A shaped run splits into one glyph run per style, in byte order. A
-            // run in the defaults carries no index of ours, so its bytes run on
-            // from the last glyph run's across every run in the defaults.
+            // A shaped run splits into one glyph run per style, in visual order:
+            // byte order, or its reverse in a right-to-left run. A run in the
+            // defaults carries no index of ours, so its bytes run on from the last
+            // glyph run's across every run in the defaults.
             let whole = run.text_range();
-            if cursor.0 != whole {
-                cursor = (whole.clone(), whole.start);
-            }
-            let start = cursor.1.max(whole.start);
-            let end = match ours {
-                Some((r, _)) => r.end,
-                None => shaped
-                    .runs
-                    .iter()
-                    .skip_while(|(r, _)| r.end <= start)
-                    .take_while(|(_, s)| s == parts.style)
-                    .last()
-                    .map_or(whole.end, |(r, _)| r.end),
-            }
-            .min(whole.end);
-            let range = start..end.max(start);
-            cursor.1 = range.end;
+            let range = if run.is_rtl() {
+                if cursor.0 != whole {
+                    cursor = (whole.clone(), whole.end);
+                }
+                let end = cursor.1.min(whole.end);
+                let start = match ours {
+                    Some((r, _)) => r.start,
+                    None => shaped
+                        .runs
+                        .iter()
+                        .rev()
+                        .skip_while(|(r, _)| r.start >= end)
+                        .take_while(|(_, s)| s == parts.style)
+                        .last()
+                        .map_or(whole.start, |(r, _)| r.start),
+                }
+                .max(whole.start);
+                let range = start.min(end)..end;
+                cursor.1 = range.start;
+                range
+            } else {
+                if cursor.0 != whole {
+                    cursor = (whole.clone(), whole.start);
+                }
+                let start = cursor.1.max(whole.start);
+                let end = match ours {
+                    Some((r, _)) => r.end,
+                    None => shaped
+                        .runs
+                        .iter()
+                        .skip_while(|(r, _)| r.end <= start)
+                        .take_while(|(_, s)| s == parts.style)
+                        .last()
+                        .map_or(whole.end, |(r, _)| r.end),
+                }
+                .min(whole.end);
+                let range = start..end.max(start);
+                cursor.1 = range.end;
+                range
+            };
             let shift = style.baseline_shift.resolve(style.font_size);
             let m = run.metrics();
             out.push(LineRun {
                 range,
                 x: f64::from(glyph_run.offset()) + dx,
                 width: f64::from(glyph_run.advance()),
-                baseline: shaped.ymap.to_local(f64::from(glyph_run.baseline())) - shift,
+                baseline: shaped
+                    .ymap
+                    .to_local_on_line(f64::from(glyph_run.baseline()), index)
+                    - shift,
                 ascent: f64::from(m.ascent),
                 descent: f64::from(m.descent).abs(),
             });
@@ -685,6 +714,23 @@ mod tests {
         for pair in runs.windows(2) {
             assert!((pair[0].x + pair[0].width - pair[1].x).abs() < 1e-3);
         }
+    }
+
+    /// In a right-to-left run each glyph run gets the bytes drawn at its x: the
+    /// logically last words leftmost.
+    /// flip: `line_runs` giving an RTL run its bytes in byte order → fails at "the
+    /// last word leftmost".
+    #[test]
+    fn line_runs_give_a_right_to_left_run_the_bytes_at_each_place() {
+        let d = style(20.0);
+        let mut p = parts(&d, &TextSizing::Auto);
+        let text = "אבג דהו זחט";
+        assert_eq!(&text[7..13], "דהו", "the fixture: the middle word's bytes");
+        p.spans.set(7..13, CharAttr::Color(Some(Color::BLACK)), &d);
+        let mut runs = line_runs(p.as_ref(text));
+        runs.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let ranges: Vec<Range<usize>> = runs.iter().map(|r| r.range.clone()).collect();
+        assert_eq!(ranges, [13..20, 7..13, 0..7], "the last word leftmost");
     }
 
     /// A wrapped text's runs cover every byte once, line by line, each line's
@@ -1973,6 +2019,25 @@ mod tests {
         assert_eq!(ellipsized, clipped + 1, "one ellipsis glyph");
     }
 
+    /// A clipped fixed box measures its lines where paragraph spacing draws them:
+    /// five one-line paragraphs 20 apart do not fit a box 100 tall.
+    /// flip: `break_lines` comparing parley's `committed_y` alone → fails at
+    /// "truncated".
+    #[test]
+    fn paragraph_spacing_counts_against_a_clipped_box() {
+        let d = style(16.0);
+        let mut p = parts(&d, &TextSizing::Fixed(Size::new(200.0, 100.0)));
+        p.paragraph.spacing = Length::Px(20.0);
+        p.block.overflow = TextOverflow::Clip;
+        let tl = layout(p.as_ref("A\nB\nC\nD\nE"));
+        assert!(tl.truncated, "truncated");
+        assert!(
+            tl.baselines.iter().all(|b| *b <= 100.0),
+            "no line drawn below the box: {:?}",
+            tl.baselines
+        );
+    }
+
     /// An ellipsis is set in the type it follows, not the style at the end of the
     /// hidden tail; the span-free node is the control.
     ///
@@ -2224,6 +2289,30 @@ mod tests {
             "two gaps of 20: {} vs {}",
             spaced.size.height,
             plain.size.height
+        );
+    }
+
+    /// Under leading tight enough to put a baseline past the next line's box top,
+    /// the line keeps its own baseline: the spacing above the next paragraph is
+    /// not added to it, as the caret does not add it.
+    /// flip: `extract` mapping a baseline with `to_local` → fails at "a full gap".
+    #[test]
+    fn tight_leading_keeps_a_paragraphs_last_baseline_above_the_spacing() {
+        let mut d = style(16.0);
+        d.line_height = Some(Length::Em(0.5));
+        let mut p = parts(&d, &TextSizing::Auto);
+        p.paragraph.spacing = Length::Px(20.0);
+        let tl = layout(p.as_ref("Ab\nCd"));
+        let [first, second] = tl.baselines[..] else {
+            panic!("two lines: {:?}", tl.baselines)
+        };
+        assert!(
+            first > 8.0,
+            "the fixture: the baseline is past line 1's top"
+        );
+        assert!(
+            second - first > 0.5 * 16.0 + 20.0 - 1.0,
+            "a full gap: {first} then {second}"
         );
     }
 

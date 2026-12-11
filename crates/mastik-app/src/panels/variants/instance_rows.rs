@@ -786,9 +786,18 @@ impl MastikApp {
                             name: false,
                             mixed: mixed && retype.is_none(),
                         };
-                        let seed = retype.clone().unwrap_or(text);
-                        let (resp, committed) =
-                            committed_field(ui, id, &seed, egui::vec2(w, ui::CONTROL_H), rules);
+                        // A retype starts at its first key and commits against the
+                        // text the chip stood for, so a buffer holding only that key
+                        // still commits.
+                        let seed = retype.clone().unwrap_or_else(|| text.clone());
+                        let (resp, committed) = committed_field_from(
+                            ui,
+                            id,
+                            &seed,
+                            &text,
+                            egui::vec2(w, ui::CONTROL_H),
+                            rules,
+                        );
                         if retype.is_some() {
                             if !resp.has_focus() && !resp.lost_focus() {
                                 resp.request_focus();
