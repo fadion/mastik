@@ -4227,6 +4227,70 @@ fn bound_type_numbers_match_the_canvas_in_every_mode() {
     }
 }
 
+/// Under a letter spacing bound in em, a run of another size writes the
+/// variable at its own size, not the exported mode's px: it follows the mode.
+///
+/// flip: `Walk::run` without its bound letter spacing → fails at the run's
+/// `var()`.
+#[test]
+fn a_run_of_another_size_follows_a_bound_em_letter_spacing() {
+    use mastik_core::variable::{Cell, Mode, TEXT_LETTER_SPACING, VarKind, Variable};
+    let mut d = Doc::new();
+    let (light, dark) = (d.ids.mint_mode(), d.ids.mint_mode());
+    for (index, (id, name)) in [(light, "Light"), (dark, "Dark")].into_iter().enumerate() {
+        d.apply(vec![Operation::AddMode {
+            collection: mastik_core::variable::CollectionId::FIRST,
+            mode: Mode {
+                id,
+                name: name.into(),
+            },
+            index,
+            cells: vec![],
+        }]);
+    }
+    let tracking = d.ids.mint_var();
+    d.apply(vec![Operation::AddVariable {
+        var: Variable {
+            id: tracking,
+            name: "tracking".into(),
+            kind: VarKind::Number,
+            cells: [(light, Cell::Number(10.0)), (dark, Cell::Number(30.0))]
+                .into_iter()
+                .collect(),
+            scope: None,
+            origin: None,
+            forked: None,
+            description: String::new(),
+        },
+    }]);
+    let f = d.frame(None, 0.0, 0.0, 300.0, 100.0, "Board");
+    let kind = text_node(
+        "Small BIG",
+        TextSizing::Auto,
+        TextStyle {
+            font_size: 16.0,
+            letter_spacing: mastik_core::Length::Em(0.1),
+            ..Default::default()
+        },
+        |k| {
+            if let NodeKind::Text { spans, style, .. } = k {
+                spans.set(6..9, CharAttr::Size(32.0), style);
+            }
+        },
+    );
+    let t = d.add(Some(f), kind, Affine::translate((12.0, 10.0)), "Copy");
+    let mut vars = mastik_core::TextVars::default();
+    vars[TEXT_LETTER_SPACING] = Some(tracking);
+    let ops = mastik_core::build::bind_text_ops(&d.doc, t, vars);
+    d.apply(ops);
+    let (doc, res) = d.done();
+    let export = html_of(&doc, &res, doc.get(doc.first_page()).unwrap().children());
+    let css = String::from_utf8(export.file("styles.css").unwrap().to_vec()).unwrap();
+    let read = "letter-spacing: calc(var(--tracking) * 0.01em)";
+    assert_eq!(css.matches(read).count(), 2, "the node and the run:\n{css}");
+    assert!(!css.contains("letter-spacing: 3.2px"), "{css}");
+}
+
 /// A paragraph with a spacing of its own keeps it under a bound default, even
 /// where it equals the variable's value in the mode exported.
 ///

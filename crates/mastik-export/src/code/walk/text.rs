@@ -375,6 +375,15 @@ impl Walk<'_> {
         class: &str,
     ) -> Child {
         let mut own = face(s, Some(base));
+        // A letter spacing bound in em follows the mode at the run's own size,
+        // as the node's does: a px literal would hold the exported mode's.
+        if let Some(var) = node.text_vars()[mastik_core::variable::TEXT_LETTER_SPACING]
+            && matches!(base.letter_spacing, mastik_core::Length::Em(_))
+            && s.letter_spacing == base.letter_spacing
+            && let Some(at) = own.iter().position(|(k, _)| *k == "letter-spacing")
+        {
+            own[at].1 = format!("calc({} * 0.01em)", self.tokens.var(var));
+        }
         let shift = s.baseline_shift.resolve(s.font_size);
         if shift != 0.0 {
             own.push(("position", "relative".into()));
