@@ -189,14 +189,7 @@ pub(super) fn labelled_marked_lit<R>(
         .scope(|ui| {
             // `ui::labelled`'s two gaps, with the eyebrow drawn by `label_mark`.
             ui.spacing_mut().item_spacing.y = 0.0;
-            hit = label_mark(
-                ui,
-                None,
-                &label.to_uppercase(),
-                ui::EYEBROW_PT,
-                theme::text::faint(),
-                mark,
-            );
+            hit = label_mark(ui, None, label, ui::EYEBROW_PT, theme::text::faint(), mark);
             ui.add_space(ui::SECTION_LABEL_GAP);
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing.y = ui::CARD_ROW_GAP;
@@ -212,7 +205,8 @@ pub(super) fn labelled_marked_lit<R>(
 /// it, and with the pointer on the label ↺ in the dot's place, the mark's
 /// tooltip, and a click that is the reset. Unmarked, the label in `ink`. `size`
 /// is the label's slot, its text centred in it; `None` is the text's own width.
-/// Answers whether the reset was clicked.
+/// Answers whether the reset was clicked. Drawn in capitals, as an eyebrow,
+/// while the menu and tooltip name `text` as written.
 pub(super) fn label_mark(
     ui: &mut egui::Ui,
     size: Option<egui::Vec2>,
@@ -221,7 +215,7 @@ pub(super) fn label_mark(
     ink: egui::Color32,
     mark: Option<&OverrideMark>,
 ) -> bool {
-    label_mark_in(ui, size, egui::Align::Center, text, pt, ink, mark)
+    label_mark_cased(ui, size, egui::Align::Center, text, true, pt, ink, mark)
 }
 
 /// The room a right-aligned [`label_mark_in`] keeps after its text for the dot,
@@ -243,16 +237,36 @@ pub(super) fn label_mark_in(
     ink: egui::Color32,
     mark: Option<&OverrideMark>,
 ) -> bool {
+    label_mark_cased(ui, size, align, text, false, pt, ink, mark)
+}
+
+/// [`label_mark_in`], drawn in capitals when `caps`; the menu row and the
+/// tooltips name `text` as written, in the app's sentence case.
+#[allow(clippy::too_many_arguments)]
+fn label_mark_cased(
+    ui: &mut egui::Ui,
+    size: Option<egui::Vec2>,
+    align: egui::Align,
+    text: &str,
+    caps: bool,
+    pt: f32,
+    ink: egui::Color32,
+    mark: Option<&OverrideMark>,
+) -> bool {
     let color = match mark {
         Some(_) => theme::text::strong(),
         None => ink,
     };
+    let shown = match caps {
+        true => text.to_uppercase(),
+        false => text.to_owned(),
+    };
     let right = align == egui::Align::Max && size.is_some();
     let (galley, cut) = match size.filter(|_| right) {
-        Some(slot) => fitted_label(ui, text, pt, color, (slot.x - MARK_ROOM).max(0.0)),
+        Some(slot) => fitted_label(ui, &shown, pt, color, (slot.x - MARK_ROOM).max(0.0)),
         None => (
             ui.painter()
-                .layout_no_wrap(text.to_owned(), egui::FontId::proportional(pt), color),
+                .layout_no_wrap(shown, egui::FontId::proportional(pt), color),
             false,
         ),
     };
