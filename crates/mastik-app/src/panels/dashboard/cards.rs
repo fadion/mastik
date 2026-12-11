@@ -83,21 +83,27 @@ impl MastikApp {
         let text_w = (rect.right() - x - 20.0).max(0.0);
         let p = ui.painter();
         let mut y = plate.top() + 14.0;
-        p.text(
+        let name = self.library.shown_entry(entry);
+        let (_, cut) = cut_text(
+            p,
             egui::pos2(x, y),
             egui::Align2::LEFT_CENTER,
-            elide(ui, &self.library.shown_entry(entry), ui::TITLE_PT, text_w),
-            egui::FontId::proportional(ui::TITLE_PT),
+            &name,
+            ui::TITLE_PT,
             theme::text::strong(),
+            text_w,
         );
+        let resp = ui::say_whole_if_cut(resp, cut, &name);
         if let Some(line) = line {
             y += 22.0;
-            p.text(
+            cut_text(
+                p,
                 egui::pos2(x, y),
                 egui::Align2::LEFT_CENTER,
-                elide(ui, &line, ui::SMALL_PT, text_w),
-                egui::FontId::proportional(ui::SMALL_PT),
+                &line,
+                ui::SMALL_PT,
                 theme::text::dim(),
+                text_w,
             );
         }
         let project = self
@@ -107,17 +113,14 @@ impl MastikApp {
             .unwrap_or_else(|| "Unfiled".into());
         let age = clock::relative_label(clock::since(entry.modified)).to_lowercase();
         y += 18.0;
-        p.text(
+        cut_text(
+            p,
             egui::pos2(x, y),
             egui::Align2::LEFT_CENTER,
-            elide(
-                ui,
-                &format!("{project} · edited {age}"),
-                ui::SMALL_PT,
-                text_w,
-            ),
-            egui::FontId::proportional(ui::SMALL_PT),
+            &format!("{project} · edited {age}"),
+            ui::SMALL_PT,
             theme::text::faint(),
+            text_w,
         );
         let button = egui::Rect::from_min_size(
             egui::pos2(x, plate.bottom() - ui::CONTROL_H),
@@ -250,18 +253,16 @@ impl MastikApp {
             egui::pos2(rect.left() + PROJECT_PAD + DOT / 2.0, name_y),
             dot,
         );
-        painter.text(
+        let (_, cut) = cut_text(
+            painter,
             egui::pos2(rect.left() + PROJECT_PAD + DOT + 7.0, name_y),
             egui::Align2::LEFT_CENTER,
-            elide(
-                ui,
-                &shown,
-                ui::CONTROL_PT,
-                w - PROJECT_PAD * 2.0 - DOT - 7.0,
-            ),
-            egui::FontId::proportional(ui::CONTROL_PT),
+            &shown,
+            ui::CONTROL_PT,
             theme::text::strong(),
+            w - PROJECT_PAD * 2.0 - DOT - 7.0,
         );
+        let resp = ui::say_whole_if_cut(resp, cut, &shown);
         ui.painter().text(
             egui::pos2(rect.left() + PROJECT_PAD, rect.bottom() - PROJECT_PAD - 6.0),
             egui::Align2::LEFT_CENTER,
@@ -460,12 +461,14 @@ impl MastikApp {
             theme::icon_font(18.0),
             ink,
         );
-        p.text(
+        cut_text(
+            p,
             rect.center() + egui::vec2(0.0, 12.0),
             egui::Align2::CENTER_CENTER,
-            elide(ui, &format!("New file in {into}"), ui::SMALL_PT, w - 20.0),
-            egui::FontId::proportional(ui::SMALL_PT),
+            &format!("New file in {into}"),
+            ui::SMALL_PT,
             ink,
+            w - 20.0,
         );
         resp.clicked()
     }
@@ -671,18 +674,17 @@ impl MastikApp {
             egui::vec2(w - 42.0, 20.0),
         );
         if !self.rename_field(ui, entry, name_box, act) {
-            ui.painter().text(
+            let name = self.library.shown_entry(entry);
+            let (_, cut) = cut_text(
+                ui.painter(),
                 egui::pos2(rect.left() + 12.0, thumb.bottom() + 15.0),
                 egui::Align2::LEFT_CENTER,
-                elide(
-                    ui,
-                    &self.library.shown_entry(entry),
-                    ui::CONTROL_PT,
-                    w - 46.0,
-                ),
-                egui::FontId::proportional(ui::CONTROL_PT),
+                &name,
+                ui::CONTROL_PT,
                 theme::text::strong(),
+                w - 46.0,
             );
+            ui::say_whole_if_cut(resp.clone(), cut, &name);
         }
         let p = ui.painter();
         let line_at = egui::pos2(rect.left() + 12.0, thumb.bottom() + 31.0);
@@ -701,12 +703,14 @@ impl MastikApp {
                 );
             }
             None => {
-                p.text(
+                cut_text(
+                    p,
                     line_at,
                     egui::Align2::LEFT_CENTER,
-                    elide(ui, &self.card_line(entry), ui::SMALL_PT, w - 46.0),
-                    egui::FontId::proportional(ui::SMALL_PT),
+                    &self.card_line(entry),
+                    ui::SMALL_PT,
                     theme::text::faint(),
+                    w - 46.0,
                 );
             }
         }

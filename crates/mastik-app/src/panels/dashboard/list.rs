@@ -316,7 +316,7 @@ impl MastikApp {
             egui::vec2(cols[0].1 - 20.0, 22.0),
         );
         let renaming = self.rename_field(ui, entry, name_box, act);
-        // The chips take their width out of the *Name* column before the name is elided.
+        // The chips take their width out of the *Name* column before the name is cut.
         let chip = self.mark_of(entry).filter(|_| !renaming);
         let open = self.state_chip(entry).filter(|_| !renaming);
         let chip_room = chip.map_or(0.0, |m| mark_chip_size(ui, m).x + 8.0)
@@ -328,36 +328,29 @@ impl MastikApp {
                 continue;
             }
             let room = w - LIST_RIGHT_PAD - if i == 0 { chip_room } else { 0.0 };
-            let shown = elide(ui, text, ui::CONTROL_PT, room);
             // A number sits against its column's right edge.
             let (at, align) = match col.right_inset() {
                 Some(inset) => (x + w - inset, egui::Align2::RIGHT_CENTER),
                 None => (x + 10.0, egui::Align2::LEFT_CENTER),
             };
-            ui.painter().text(
+            let (painted, cut) = cut_text(
+                ui.painter(),
                 egui::pos2(at, rect.center().y),
                 align,
-                &shown,
-                egui::FontId::proportional(ui::CONTROL_PT),
+                text,
+                ui::CONTROL_PT,
                 if i == 0 {
                     theme::text::strong()
                 } else {
                     theme::text::dim()
                 },
+                room,
             );
+            if i == 0 {
+                ui::say_whole_if_cut(resp.clone(), cut, text);
+            }
             if i == 0 && (chip.is_some() || open.is_some()) {
-                let name_w = ui
-                    .ctx()
-                    .fonts_mut(|f| {
-                        f.layout_no_wrap(
-                            shown.clone(),
-                            egui::FontId::proportional(ui::CONTROL_PT),
-                            theme::text::strong(),
-                        )
-                    })
-                    .size()
-                    .x;
-                let mut at = egui::pos2(x + 18.0 + name_w, rect.center().y);
+                let mut at = egui::pos2(x + 18.0 + painted.width(), rect.center().y);
                 if let Some(mark) = chip {
                     at.x = mark_chip(ui, at, egui::Align2::LEFT_CENTER, mark).right() + 8.0;
                 }
