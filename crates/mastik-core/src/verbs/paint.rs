@@ -212,8 +212,12 @@ pub(super) fn fix_contrast(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
         }
     }
     // Nothing changed is "they pass" only when every layer was measured.
-    if ops.is_empty() && !unfixed.is_empty() {
-        return Err(a.invalid("nodes", format!("could not fix {}", unfixed.join(", "))));
+    if unfixed.is_empty() {
+        return Ok(Done::ops(ops));
     }
-    Ok(Done::ops(ops))
+    let why = format!("could not fix {}", unfixed.join(", "));
+    if ops.is_empty() {
+        return Err(a.invalid("nodes", why));
+    }
+    Ok(Done::ops(ops).saying(why))
 }

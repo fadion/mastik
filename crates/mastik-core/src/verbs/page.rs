@@ -81,6 +81,9 @@ fn guide_ops(
                 format!("`{wire}` keeps its axis; leave `id` out to add a guide on the other"),
             ));
         }
+        if kept.contains(&g.id) {
+            return Err(a.invalid("guides", format!("`{wire}` is listed twice")));
+        }
         kept.push(g.id);
         if g.position != w.position {
             edits.push(Operation::SetGuidePosition {
