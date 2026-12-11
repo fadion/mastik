@@ -661,13 +661,15 @@ pub fn track_map(ui: &mut egui::Ui, m: TrackMap<'_>) -> TrackMapOut {
         let last = t.get(r.end.checked_sub(1)?)?;
         Some((first.start, last.end))
     };
+    // A marked map senses clicks even when it does not paint, or its reset's
+    // right-click menu could never open; `CLICK`, not `click()`, adds no tab stop.
     let resp = ui.interact(
         grid,
         at.id.with("track-map"),
-        if m.drags {
-            egui::Sense::click_and_drag()
-        } else {
-            egui::Sense::hover()
+        match (m.drags, m.mark.is_some()) {
+            (true, _) => egui::Sense::click_and_drag(),
+            (false, true) => egui::Sense::CLICK,
+            (false, false) => egui::Sense::hover(),
         },
     );
 

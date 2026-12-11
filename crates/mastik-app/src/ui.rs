@@ -577,6 +577,51 @@ mod tests {
         assert_eq!(id_at(0.0), id_at(40.0), "the same id");
     }
 
+    /// A marked track map that does not paint still senses a click, which its
+    /// reset's right-click menu needs; an unmarked one only hovers.
+    /// flip: `track_map` sensing hover alone when `drags` is false → fails at
+    /// "a marked map takes a right-click".
+    #[test]
+    fn a_marked_track_map_takes_a_right_click_without_painting() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let tracks = [MapTrack {
+            start: 0.0,
+            end: 40.0,
+            implicit: false,
+        }];
+        let senses_click = |mark: Option<FieldMark<'_>>| {
+            let mut click = None;
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                let out = track_map(
+                    ui,
+                    TrackMap {
+                        size: egui::vec2(120.0, 80.0),
+                        edge: egui::vec2(20.0, 20.0),
+                        columns: &tracks,
+                        rows: &tracks,
+                        column_chips: &[],
+                        row_chips: &[],
+                        areas: &[],
+                        painting: false,
+                        kids: &[],
+                        faded: false,
+                        drags: false,
+                        tip: "",
+                        mark,
+                    },
+                );
+                click = Some(out.resp.sense.senses_click());
+            });
+            click.expect("drawn")
+        };
+        assert!(
+            senses_click(Some(FieldMark { tip: "Reset" })),
+            "a marked map takes a right-click"
+        );
+        assert!(!senses_click(None), "an unmarked one only hovers");
+    }
+
     /// `code_editor` works its inks out once per text, not on every frame, and
     /// again when the text changes.
     /// flip: the layouter calling `inks` without its cache → fails at "kept".
