@@ -481,25 +481,22 @@ fn group_layers(plan: &Plan, rule: Rule, doc: &Document, page: NodeId) -> Vec<No
         .collect()
 }
 
+/// A rule's heading over its findings, a [`ui::FoldRow`] without a caret or a
+/// glyph as the other boxes' group heads are: its name and how many follow.
 fn head(ui: &mut egui::Ui, label: &str, n: usize) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(W - 12.0, ROW_H), egui::Sense::hover());
-    let p = ui.painter();
-    let y = rect.center().y;
-    p.text(
-        egui::pos2(rect.left() + 8.0, y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        egui::FontId::proportional(ui::CAPTION_PT),
-        theme::text::dim(),
-    );
-    p.text(
-        egui::pos2(rect.right() - 8.0, y),
-        egui::Align2::RIGHT_CENTER,
-        n.to_string(),
-        egui::FontId::proportional(ui::CAPTION_PT),
-        theme::text::faint(),
-    );
-    resp
+    let n = n.to_string();
+    let row = ui::FoldRow {
+        open: None,
+        glyph: None,
+        name: label,
+        name_pt: ui::CAPTION_PT,
+        name_ink: theme::text::dim(),
+        count: None,
+        tail: Some(&n),
+    };
+    let (cut, _) = ui::paint_fold_row(ui.painter(), rect, 8.0, &row, false);
+    ui::say_whole_if_cut(resp, cut, label)
 }
 
 /// A layer's name with its parent's before it (*Card / Background*), masked in
