@@ -1420,16 +1420,16 @@ mod tests {
 
     /// A variable's or style's *Select* selects its users on this page only, and
     /// with none here leaves the selection alone.
-    /// flip: `select_users_on_page` without its page filter → fails at the selection.
+    /// flip: `select_on_page` without its page filter → fails at the selection.
     #[test]
     fn a_variables_users_are_selected_on_this_page_only() {
         let ctx = crate::theme::test_context();
         let (mut app, [_, _, a, b]) = two_pages(&ctx);
-        assert!(app.select_users_on_page(vec![a, b]));
+        assert!(app.select_on_page(vec![a, b]));
         assert_eq!(app.session.selection.ids(), &[a]);
         assert_eq!(app.session.status().text, "1 more on other pages");
         app.session.selection.clear();
-        assert!(!app.select_users_on_page(vec![b]), "none on this page");
+        assert!(!app.select_on_page(vec![b]), "none on this page");
         assert!(app.session.selection.ids().is_empty());
     }
 

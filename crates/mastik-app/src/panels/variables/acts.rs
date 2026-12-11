@@ -4,25 +4,6 @@
 use super::*;
 
 impl MastikApp {
-    /// Select the users of a variable or style that are on this page, saying how
-    /// many more are elsewhere: a selection never spans pages. False when none is
-    /// on this page, the selection left alone.
-    pub(crate) fn select_users_on_page(&mut self, mut ids: Vec<NodeId>) -> bool {
-        let page = self.session.page;
-        let before = ids.len();
-        ids.retain(|id| self.session.doc.page_of(*id) == Some(page));
-        match before - ids.len() {
-            0 => {}
-            1 => self.session.info("1 more on other pages"),
-            n => self.session.info(format!("{n} more on other pages")),
-        }
-        if ids.is_empty() {
-            return false;
-        }
-        self.session.selection.set(ids);
-        true
-    }
-
     /// Apply one of the browser's asks.
     pub(super) fn var_act(&mut self, act: Act) {
         let doc = &self.session.doc;
@@ -186,7 +167,7 @@ impl MastikApp {
             Act::UnlinkTokens => self.unlink_tokens(),
             Act::LinkedTokens => self.open_linked_tokens(),
             Act::Select(ids) => {
-                self.select_users_on_page(ids);
+                self.select_on_page(ids);
             }
             Act::BindUses(var, keys) => {
                 if let Some(b) = self.vars.browser.as_mut() {

@@ -1241,7 +1241,7 @@ impl MastikApp {
         // Every user on this page, a text style's too: the Type card draws over
         // several text layers. A selection never spans pages, so a style used only
         // elsewhere arms nothing and says where its users are.
-        if !self.select_users_on_page(users) {
+        if !self.select_on_page(users) {
             return;
         }
         self.session.style_edit = Some(s);
