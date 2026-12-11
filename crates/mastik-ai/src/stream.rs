@@ -1639,6 +1639,34 @@ mod tests {
         ));
     }
 
+    /// OpenCode's `session.error` says why and fails the turn, by its message
+    /// or else its name; a step ending in `reason: "error"` fails it too.
+    /// flip: the `"error"` arm answering `opencode_done(false)` → fails at the
+    /// first `is_error`.
+    #[test]
+    fn an_opencode_session_error_says_why_and_fails() {
+        let failed =
+            |evs: &[Parsed]| matches!(done(evs), Some(Parsed::Done { is_error: true, .. }));
+        let evs = drive(
+            Harness::OpenCode,
+            &[
+                r#"{"type":"error","error":{"name":"ProviderAuthError","data":{"message":"no key"}}}"#,
+            ],
+        );
+        assert_eq!(text_of(&evs), "\nno key\n");
+        assert!(failed(&evs), "an error fails the turn");
+        let evs = drive(
+            Harness::OpenCode,
+            &[r#"{"type":"error","error":{"name":"ProviderAuthError"}}"#],
+        );
+        assert_eq!(text_of(&evs), "\nProviderAuthError\n", "else its name");
+        let evs = drive(
+            Harness::OpenCode,
+            &[r#"{"type":"step_finish","part":{"reason":"error"}}"#],
+        );
+        assert!(failed(&evs), "a step that ended in error");
+    }
+
     const COPILOT_REAL_TURN: &[&str] = &[
         r#"{"type":"session.mcp_server_status_changed","data":{"serverName":"mastik","status":"connected"},"ephemeral":true}"#,
         r#"{"type":"user.message","data":{"content":"Call get_tree, then get_node.","turnId":"0"}}"#,
