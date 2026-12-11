@@ -6,6 +6,7 @@
 //! the run exits with the worst document's code: 0 when all passed, 1 when one
 //! failed, 2 when one could not be read or checked.
 
+use super::args::Args;
 use mastik_core::words::count;
 use mastik_core::{Document, NodeId};
 use serde_json::{Value, json};
@@ -59,15 +60,13 @@ pub(crate) fn parse(args: &[String]) -> Result<Check, String> {
     };
     let (mut files, mut page, mut options) = (Vec::new(), None, Options::default());
     let (mut min, mut json) = (None, false);
-    let mut i = 1;
-    while i < args.len() {
-        match args[i].as_str() {
+    let mut a = Args::new(&args[1..], USAGE);
+    while let Some(arg) = a.next() {
+        match arg {
             "--json" => json = true,
             "--min" if which == Some("health") => {
-                i += 1;
                 min = Some(
-                    args.get(i)
-                        .and_then(|v| v.trim_end_matches('%').parse::<u32>().ok())
+                    (a.value("--min")?.trim_end_matches('%').parse::<u32>().ok())
                         .filter(|m| *m <= 100)
                         .ok_or_else(|| format!("--min wants a percentage, 0 to 100\n{USAGE}"))?,
                 );
@@ -83,21 +82,10 @@ pub(crate) fn parse(args: &[String]) -> Result<Check, String> {
                 };
             }
             "--non-text" if contrast => options.non_text = true,
-            "--page" => {
-                i += 1;
-                let value = args.get(i).filter(|v| !v.starts_with('-'));
-                page = Some(
-                    value
-                        .ok_or_else(|| format!("--page wants a name or number\n{USAGE}"))?
-                        .clone(),
-                );
-            }
-            other if other.starts_with('-') => {
-                return Err(format!("unknown option {other}\n{USAGE}"));
-            }
+            "--page" => page = Some(a.value("--page")?),
+            other if other.starts_with('-') => return Err(a.unknown(other)),
             other => files.push(other.to_string()),
         }
-        i += 1;
     }
     if files.is_empty() {
         return Err(USAGE.to_string());

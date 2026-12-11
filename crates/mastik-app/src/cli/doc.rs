@@ -1,6 +1,7 @@
 //! `mastik diff` and `mastik merge` — two documents compared, or three merged,
 //! as git's diff and merge drivers use them.
 
+use super::args::Args;
 use super::load_document;
 use crate::infra::atomic;
 use crate::{Command, DIFF_USAGE, MERGE_USAGE};
@@ -30,24 +31,13 @@ pub(crate) fn parse_diff(args: &[String]) -> Result<Command, String> {
 pub(crate) fn parse_merge(args: &[String]) -> Result<Command, String> {
     const USAGE: &str = MERGE_USAGE;
     let (mut files, mut out) = (Vec::new(), None);
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "-o" | "--out" => {
-                i += 1;
-                let value = args.get(i).filter(|v| !v.starts_with('-'));
-                out = Some(
-                    value
-                        .ok_or_else(|| format!("-o wants a filename\n{USAGE}"))?
-                        .clone(),
-                );
-            }
-            other if other.starts_with('-') => {
-                return Err(format!("unknown option {other}\n{USAGE}"));
-            }
+    let mut a = Args::new(args, USAGE);
+    while let Some(arg) = a.next() {
+        match arg {
+            flag @ ("-o" | "--out") => out = Some(a.value(flag)?),
+            other if other.starts_with('-') => return Err(a.unknown(other)),
             other => files.push(other.to_string()),
         }
-        i += 1;
     }
     match <[String; 3]>::try_from(files) {
         Ok([base, ours, theirs]) => Ok(Command::Merge {

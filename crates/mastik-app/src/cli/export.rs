@@ -1,6 +1,7 @@
 //! `mastik export` — one page or some of its layers in one format, or the
 //! document's own export settings run headlessly (`--all`).
 
+use super::args::Args;
 use super::{chosen_layers, chosen_page, load_document, size_flag};
 use crate::infra::fs::same_file;
 use crate::{Command, export, mcp, ui};
@@ -153,29 +154,19 @@ pub(crate) fn parse_export(args: &[String]) -> Result<Command, String> {
     let mut sizes: Option<Vec<u32>> = None;
     let mut layers = Vec::new();
     let mut quality = None;
-    let mut i = 0;
-    while i < args.len() {
+    let mut a = Args::new(args, USAGE);
+    while let Some(arg) = a.next() {
         let had = format;
-        match args[i].as_str() {
+        match arg {
             "--svg" => format = Some(ExportFormat::Svg),
             "--pdf" => format = Some(ExportFormat::Pdf),
             "--png" => format = Some(ExportFormat::Png),
             "--jpeg" | "--jpg" => format = Some(ExportFormat::Jpeg),
             "--webp" => format = Some(ExportFormat::Webp),
-            "--layer" => {
-                i += 1;
-                let value = args.get(i).filter(|v| !v.starts_with('-'));
-                layers.push(
-                    value
-                        .ok_or_else(|| format!("--layer wants a layer's name or id\n{USAGE}"))?
-                        .clone(),
-                );
-            }
+            "--layer" => layers.push(a.value("--layer")?),
             "--quality" => {
-                i += 1;
                 quality = Some(
-                    args.get(i)
-                        .and_then(|v| v.parse::<u8>().ok())
+                    (a.value("--quality")?.parse::<u8>().ok())
                         .filter(|q| (1..=100).contains(q))
                         .ok_or_else(|| format!("--quality wants a number, 1 to 100\n{USAGE}"))?,
                 );
@@ -183,8 +174,7 @@ pub(crate) fn parse_export(args: &[String]) -> Result<Command, String> {
             "--ico" => format = Some(ExportFormat::Ico),
             "--icns" => format = Some(ExportFormat::Icns),
             "--sizes" => {
-                i += 1;
-                let text = args.get(i).ok_or_else(|| USAGE.to_string())?;
+                let text = a.value("--sizes")?;
                 let parsed: Option<Vec<u32>> =
                     text.split(',').map(|s| s.trim().parse().ok()).collect();
                 sizes = Some(parsed.filter(|v| !v.is_empty()).ok_or_else(|| {
@@ -207,9 +197,7 @@ pub(crate) fn parse_export(args: &[String]) -> Result<Command, String> {
             // One value each and mutually exclusive: three ways of answering one
             // question. The typed flag is carried so the refusals can name it.
             flag @ ("--scale" | "--width" | "--height") => {
-                i += 1;
-                let text = args.get(i).ok_or_else(|| USAGE.to_string())?;
-                let asked = size_flag(flag, text, USAGE)?;
+                let asked = size_flag(flag, &a.value(flag)?, USAGE)?;
                 if let Some((had, _)) = scale {
                     return Err(format!(
                         "{had} and {flag} are two answers to one question — pick one\n{USAGE}"
@@ -218,34 +206,15 @@ pub(crate) fn parse_export(args: &[String]) -> Result<Command, String> {
                 scale = Some((flag, asked));
             }
             "--scale-override" => {
-                i += 1;
-                let text = args.get(i).ok_or_else(|| USAGE.to_string())?;
+                let text = a.value("--scale-override")?;
                 // The export row's own vocabulary, so a script types what the row shows.
-                over = Some(ExportScale::from_label(text).ok_or_else(|| {
+                over = Some(ExportScale::from_label(&text).ok_or_else(|| {
                     format!("--scale-override wants 2x, 512w or 512h, not {text:?}\n{USAGE}")
                 })?);
             }
-            "--page" => {
-                i += 1;
-                let name = args.get(i).ok_or_else(|| USAGE.to_string())?;
-                page = Some(name.clone());
-            }
-            "-o" | "--out" => {
-                i += 1;
-                let name = args.get(i).ok_or_else(|| USAGE.to_string())?;
-                // A flag is not a filename: taking the next token unconditionally
-                // would make `-o --png` write SVG bytes into a file called `--png`,
-                // since the `other if other.starts_with('-')` arm never sees it.
-                if name.starts_with('-') {
-                    return Err(format!(
-                        "-o wants a filename, not the option {name}\n{USAGE}"
-                    ));
-                }
-                out = Some(name.clone());
-            }
-            other if other.starts_with('-') => {
-                return Err(format!("unknown option {other}\n{USAGE}"));
-            }
+            "--page" => page = Some(a.value("--page")?),
+            flag @ ("-o" | "--out") => out = Some(a.value(flag)?),
+            other if other.starts_with('-') => return Err(a.unknown(other)),
             // A second document is refused, not overwritten: a build step whose glob
             // matched twice would otherwise export the wrong document unnoticed.
             other if file.is_some() => {
@@ -267,7 +236,6 @@ pub(crate) fn parse_export(args: &[String]) -> Result<Command, String> {
                 now.flag()
             ));
         }
-        i += 1;
     }
     if frames && (all || format != Some(ExportFormat::Pdf)) {
         return Err(format!("--frames applies only to a one-off --pdf\n{USAGE}"));
@@ -1258,6 +1226,36 @@ mod tests {
             export(&["a.mastik", "--pdf", "--frames"]).is_ok(),
             "--frames is no second format"
         );
+    }
+
+    /// A flag missing its value, or followed by another option, is refused by
+    /// name, in `export`, `check` and `merge` alike: one `Args::value`.
+    /// flip: `parse_export`'s `--page` arm taking the next argument unchecked →
+    /// fails at `--page --png`.
+    #[test]
+    fn a_flag_without_its_value_is_named() {
+        let strings = |a: &[&str]| a.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        for (args, flag) in [
+            (&["a.mastik", "--png", "--page", "--png"][..], "--page"),
+            (&["a.mastik", "--png", "--scale"][..], "--scale"),
+            (&["a.mastik", "--ico", "--sizes"][..], "--sizes"),
+            (
+                &["a.mastik", "--all", "--scale-override"][..],
+                "--scale-override",
+            ),
+            (&["a.mastik", "--svg", "-o"][..], "-o"),
+            (&["a.mastik", "--svg", "-o", "--png"][..], "-o"),
+        ] {
+            let err = export(args).unwrap_err();
+            assert!(
+                err.starts_with(&format!("{flag} wants a value\n")),
+                "{args:?}: {err}"
+            );
+        }
+        let err = crate::cli::check::parse(&strings(&["code", "a.mastik", "--page"]));
+        assert!(err.unwrap_err().starts_with("--page wants a value\n"));
+        let err = crate::cli::doc::parse_merge(&strings(&["a", "b", "c", "-o", "--x"]));
+        assert!(err.unwrap_err().starts_with("-o wants a value\n"));
     }
 
     /// `--scale-override` belongs to `--all` and takes the export row's own
