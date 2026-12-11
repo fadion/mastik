@@ -47,6 +47,10 @@ pub struct Entry {
     /// would end byte-identical re-saves, which is why `DocumentMeta` has no
     /// `modified` field.
     pub modified: u64,
+    /// The sub-second part of the modification time, in nanoseconds, `0` where
+    /// the filesystem keeps none: the machine caches key on it, so two writes in
+    /// one second are two keys.
+    pub modified_nanos: u32,
     /// Size in bytes, for the list view's *Size* column.
     pub size: u64,
     /// Whether the metadata had to be guessed because the file could not be
@@ -453,23 +457,17 @@ fn collect(
             unnameable.push(path);
             continue;
         };
-        let (modified, size) = match stat {
-            Some(m) => (
-                m.modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0),
-                m.len(),
-            ),
-            None => (0, 0),
-        };
+        let since_epoch = stat
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
         out.push(Entry {
             stem: stem.to_string(),
             path,
             meta,
-            modified,
-            size,
+            modified: since_epoch.map_or(0, |d| d.as_secs()),
+            modified_nanos: since_epoch.map_or(0, |d| d.subsec_nanos()),
+            size: stat.map_or(0, |m| m.len()),
             unread,
         });
     }

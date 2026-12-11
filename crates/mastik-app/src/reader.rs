@@ -145,24 +145,24 @@ enum PdfMeta {
     TooLarge,
 }
 
+/// Every report part, in wire order: a part's code is its place here, so the
+/// encoder and the decoder read one list.
+const PARTS: [Part; 5] = [
+    Part::Layers,
+    Part::Components,
+    Part::Pictures,
+    Part::Styles,
+    Part::Variables,
+];
+
 fn part_code(part: Part) -> u8 {
-    match part {
-        Part::Layers => 0,
-        Part::Components => 1,
-        Part::Pictures => 2,
-        Part::Styles => 3,
-        Part::Variables => 4,
-    }
+    // A part missing from `PARTS` crosses as Layers' code, as a code out of
+    // range is read back; `parts_cross_the_wire_whole` lists them.
+    PARTS.iter().position(|p| *p == part).unwrap_or(0) as u8
 }
 
 fn part_of(code: u8) -> Part {
-    match code {
-        1 => Part::Components,
-        2 => Part::Pictures,
-        3 => Part::Styles,
-        4 => Part::Variables,
-        _ => Part::Layers,
-    }
+    PARTS.get(code as usize).copied().unwrap_or(Part::Layers)
 }
 
 fn garbled() -> Failure {
@@ -449,6 +449,30 @@ fn decode(bytes: &[u8]) -> Option<Request> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every report part crosses to the child and back as itself. The match
+    /// stops compiling on a new `Part`, whose place is in `PARTS` too.
+    /// flip: drop `Part::Styles` from `PARTS` (and its length) → fails at its
+    /// round trip.
+    #[test]
+    fn parts_cross_the_wire_whole() {
+        for part in [
+            Part::Layers,
+            Part::Components,
+            Part::Pictures,
+            Part::Styles,
+            Part::Variables,
+        ] {
+            match part {
+                Part::Layers
+                | Part::Components
+                | Part::Pictures
+                | Part::Styles
+                | Part::Variables => {}
+            }
+            assert_eq!(part_of(part_code(part)), part, "{part:?}");
+        }
+    }
 
     /// The variable that tells the test binary's `child` test to serve.
     pub(super) const CHILD_ENV: &str = "MASTIK_READER_CHILD";

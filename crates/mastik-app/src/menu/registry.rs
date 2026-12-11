@@ -51,7 +51,8 @@ pub enum Target {
 /// §3's canonical order, which is the order a menu is built in.
 ///
 /// The projection cannot reorder, only drop; empty groups collapse with their
-/// separator. A layer's menu draws four: Head, Clipboard, Structure and State.
+/// separator. A layer's menu draws Head, Clipboard, Structure and State, and
+/// Assistant while the assistant is on.
 /// Its Properties, Order, Transform, Navigate and Export rows are in a submenu or
 /// off it, and those groups name them in the palette; the canvas menu still draws
 /// Navigate and Export.
@@ -479,9 +480,11 @@ pub enum Item {
     /// `edit::join_runs` with the pen so both orient a splice the same way.
     Join,
 
-    // --- app verbs: no context menu builds these ----------------------------
+    // --- app verbs -----------------------------------------------------------
     // The command palette and the cheatsheet read them; each is an `Action`
-    // ([`Self::action`]) so a row and its chord cannot diverge.
+    // ([`Self::action`]) so a row and its chord cannot diverge. A few are also a
+    // menu's rows: the flow chip's three, *Export ▸*, *Align ▸*, the assistant's
+    // and the spelling rows.
     Undo,
     Redo,
     Save,
@@ -633,7 +636,7 @@ impl ViewState {
     /// This struct's answer for `sw`, or `None` where it has none.
     ///
     /// Not reachable for the `None` switches today (`view_rows` and `guide_menu`
-    /// ask only the five held here); the match is spelled out so a new
+    /// ask only the switches held here); the match is spelled out so a new
     /// `ViewSwitch` is a compile error rather than a wrong tick.
     pub fn get(self, sw: ViewSwitch) -> Option<bool> {
         match sw {
@@ -809,6 +812,9 @@ impl Item {
         Item::ExportCode(mastik_export::code::Target::Html),
         Item::ExportCode(mastik_export::code::Target::React),
         Item::ExportCode(mastik_export::code::Target::Vue),
+        Item::Play,
+        Item::ExportPrototype,
+        Item::ExportFlowMap,
         Item::ViewSwitch(ViewSwitch::Rulers),
         Item::ViewSwitch(ViewSwitch::Guides),
         Item::ViewSwitch(ViewSwitch::GuideLock),
@@ -1108,7 +1114,7 @@ impl Item {
             // In State, the menu's one transform row now the flips are the inspector's.
             Item::ResetOrigin => s("Reset origin", icon::CROSSHAIR_SIMPLE, None, Group::State),
 
-            // Labelled *Hide* and *Lock* here and renamed by `build` where the
+            // Labelled *Hide* and *Lock* here and renamed by `layer_menu` where the
             // state says otherwise — the spec is the default, not the truth.
             Item::ToggleHidden => s("Hide", icon::EYE_SLASH, None, Group::State),
             Item::ToggleLocked => s("Lock", icon::LOCK_SIMPLE, None, Group::State),
@@ -1778,7 +1784,7 @@ impl Item {
 
     /// The name and glyph of the undo step `action` makes when it edits: its row's,
     /// for an action a row stands for, and the keymap's own name for the chords no
-    /// row carries. `None` for an action that never edits the document.
+    /// row carries. `None` where the action names its own step or makes none.
     pub fn step_name(action: crate::input::Action) -> Option<(&'static str, &'static str)> {
         use crate::input::Action;
         let item = match action {
@@ -1859,8 +1865,9 @@ mod view_switch_registry_tests {
         );
     }
 
-    /// Every switch but the lasso is on exactly one of the View menu's three groups
-    /// and `SNAP_MENU`; the lasso, a marquee setting, is on none and keeps `Q`.
+    /// Every switch is on exactly one of the View menu's three groups and
+    /// `SNAP_MENU`, but the four the assertion exempts (`Lasso`, `AlignVisual`,
+    /// `Combs`, `PrototypeMode`), which are on none.
     /// Membership, not cardinality: a length sum passes for two arrays that both
     /// hold `Grid` and neither holds `Focus`.
     ///

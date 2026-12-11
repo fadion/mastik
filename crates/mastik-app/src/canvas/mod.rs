@@ -9571,13 +9571,17 @@ mod flex_canvas_tests {
     }
 
     /// A real drag of `b` left past `a` reorders the row as one undo step, its stored
-    /// transform untouched; a preview is up mid-drag.
-    /// flip: delete `move_tx`'s reorder arm → fails at "b comes first".
+    /// transform untouched; a preview is up mid-drag. The step is a reorder, so the
+    /// shift the layout gave `b` teaches *Transform again* nothing.
+    /// flip: delete `move_tx`'s reorder arm → fails at "b comes first"; name the
+    /// canvas reorder "Move" → fails at "nothing learnt".
     #[test]
     fn a_real_drag_reorders_the_row() {
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let (mut app, frame_id, a, b) = app_with_a_row(&ctx);
+        let learnt = crate::again::Again::Rotate(15f64.to_radians());
+        app.session.last_transform = Some(learnt);
         let depth = app.session.history.undo_depth();
         let from = Point::new(100.0, 35.0);
         let to = Point::new(22.0, 35.0);
@@ -9607,6 +9611,7 @@ mod flex_canvas_tests {
             Affine::translate((300.0, 150.0)),
             "and its stored transform is untouched"
         );
+        assert_eq!(app.session.last_transform, Some(learnt), "nothing learnt");
     }
 
     /// A hand drag that ends on the new slot draws the drop outline there: with shape snapping

@@ -736,7 +736,10 @@ fn controls(ui: &mut egui::Ui, f: &mut FindBox, selected: usize, act: &mut Optio
             (true, true) => FieldButton::Primary,
             (true, false) => FieldButton::Off,
         };
-        let (replace_w, all_w) = (button_w(ui, "Replace"), button_w(ui, "All"));
+        let (replace_w, all_w) = (
+            crate::ui::label_button_fit_w(ui.ctx(), "Replace"),
+            crate::ui::label_button_fit_w(ui.ctx(), "All"),
+        );
         let w = ui.available_width() - replace_w - all_w - GAP_X * 2.0;
         let keep_case_w = ui::FIELD_TOGGLE.x;
         let look = ui::NoteField {
@@ -789,12 +792,6 @@ fn controls(ui: &mut egui::Ui, f: &mut FindBox, selected: usize, act: &mut Optio
             &mut f.inside_instances,
         );
     });
-}
-
-/// The width [`crate::ui::label_button_fit`] gives `label`: its word at
-/// [`ui::CONTROL_PT`] and 14 either side.
-pub(crate) fn button_w(ui: &egui::Ui, label: &str) -> f32 {
-    crate::ui::label_button_fit_w(ui.ctx(), label)
 }
 
 /// The list: matches grouped by page, a long list scrolling inside the box, the

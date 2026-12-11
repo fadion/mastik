@@ -131,7 +131,8 @@ fn list_versions(docs: &mut impl Documents, path: &Path) -> Result<Answer, Strin
 }
 
 /// What changed between a kept version and the document now, as *Compare with
-/// now* reads it (`mastik_core::diff`, the version first): pages, layers with
+/// now* reads it (`versions::compare::read`, the version first, a chart's
+/// regenerated parts folded into the chart): pages, layers with
 /// each value before and after, and what belongs to no page. The version is
 /// named by its `at` or its name.
 fn compare_version(docs: &mut impl Documents, path: &Path, args: &Value) -> Result<Answer, String> {
@@ -168,7 +169,7 @@ fn compare_version(docs: &mut impl Documents, path: &Path, args: &Value) -> Resu
     let then =
         mastik_core::io::load(&bytes).map_err(|e| format!("The version cannot be loaded: {e}"))?;
     let s = docs.session(path).ok_or("the document closed")?;
-    let d = mastik_core::diff::diff(&then, &s.doc);
+    let d = crate::versions::compare::read(&then, &s.doc);
     let answer = json!({
         "version": {
             "at": crate::versions::stamp_of(version),

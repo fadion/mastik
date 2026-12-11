@@ -470,12 +470,7 @@ impl MastikApp {
             Some(r) if bar.text.get(r.clone()) == Some(label.as_str()) => return,
             Some(r) if r.end <= bar.text.len() => r,
             _ => {
-                // A space first when the label would run into the word before.
-                let runs_on = bar.text[..live.at]
-                    .chars()
-                    .next_back()
-                    .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | ')' | ']'));
-                if runs_on {
+                if runs_on(&bar.text, live.at) {
                     bar.text.insert(live.at, ' ');
                     live.at += 1;
                 }
@@ -796,11 +791,7 @@ impl MastikApp {
 
         let mut caret = caret_of(ctx, &bar.text);
         if let Some(word) = bar.insert.take() {
-            let runs_on = bar.text[..caret]
-                .chars()
-                .next_back()
-                .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | ')' | ']' | '"' | '\''));
-            let word = match runs_on {
+            let word = match runs_on(&bar.text, caret) {
                 true => format!(" {word}"),
                 false => word,
             };
@@ -1476,6 +1467,16 @@ fn field_id() -> egui::Id {
 /// The byte offset of char `i` in `s`.
 fn char_to_byte(s: &str, i: usize) -> usize {
     s.char_indices().nth(i).map_or(s.len(), |(b, _)| b)
+}
+
+/// Whether a word written at byte `at` of `text` would run into what is before
+/// it, so a space goes first: a word, or a closing bracket or quote. The one rule
+/// for every writer into the line (a pick, an `Alt`-click).
+fn runs_on(text: &str, at: usize) -> bool {
+    text[..at]
+        .chars()
+        .next_back()
+        .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | ')' | ']' | '"' | '\''))
 }
 
 /// The list's height above the field for `list`, its rule under it included,
@@ -2573,6 +2574,32 @@ pub(crate) mod tests {
         let bar = app.command_bar.as_ref().unwrap();
         assert!(bar.ai.is_none(), "not this request's");
         assert!(bar.error.is_some());
+    }
+
+    /// A failed `/ai` run whose request the bar no longer holds says so on the
+    /// status line, not under the newer request.
+    /// flip: `ai_script_failed` attaching to any `/ai` bar → fails at "not on
+    /// the newer request".
+    #[test]
+    fn a_failed_ai_run_of_an_older_request_goes_to_the_status_line() {
+        let (_ctx, mut app, _) = typed("/ai make it blue");
+        app.command_bar.as_mut().unwrap().ai = Some(Ai::Asking {
+            request: "make it blue".into(),
+            msg: 0,
+        });
+        app.ai_script_failed(
+            "move it right",
+            mastik_vm::VmError {
+                kind: mastik_vm::ErrorKind::Error,
+                message: "boom".into(),
+                line: None,
+                span: None,
+                fix: None,
+            },
+        );
+        let bar = app.command_bar.as_ref().unwrap();
+        assert!(bar.error.is_none(), "not on the newer request");
+        assert_eq!(app.session.status().text, "boom");
     }
 
     /// An `/ai` reply's script shows in the bar, and `Enter` runs it on the

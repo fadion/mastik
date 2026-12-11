@@ -87,8 +87,10 @@ impl MastikApp {
             .unwrap_or_default();
         // R4: one slot across every floating thing drawn over the canvas. Spelled
         // out rather than routed through `MastikApp::a_popover_is_open`, since the
-        // two sets differ by image editing's card and the Repeat and Blend cards,
-        // which stay up beside a menu as they do beside the canvas.
+        // two sets differ both ways: a menu keeps image editing's card and the lane
+        // cards (Repeat, Blend, Apply brush), which stay up beside it as beside the
+        // canvas, and also closes the top-bar dropdown, the picker and the palette,
+        // which that question does not ask about.
         self.open_menu = TopMenu::None;
         // A mesh point's menu belongs to the picker editing the mesh, which stays.
         if !matches!(target, Target::MeshPoint { .. }) {

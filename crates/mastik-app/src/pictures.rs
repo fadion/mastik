@@ -108,11 +108,10 @@ impl Weight {
         if let Some(v) = self.video {
             first.push_str(&format!(" · {:.0} fps, {:.1} s", v.fps, v.length));
         }
-        let (drawn, heavy) = match self.drawn {
-            Some(f) if f < 0.95 => {
-                let n = (1.0 / f).round().max(2.0);
-                (format!("Drawn at 1/{n} of its pixels"), f < HEAVY_BELOW)
-            }
+        // The nearest whole fraction: 1:1 until a picture is drawn nearer half
+        // its pixels than all of them.
+        let (drawn, heavy) = match self.drawn.map(|f| (f, (1.0 / f).round())) {
+            Some((f, n)) if n >= 2.0 => (format!("Drawn at 1/{n} of its pixels"), f < HEAVY_BELOW),
             _ => ("Drawn at 1:1".to_string(), false),
         };
         (first, format!("{drawn} · {layers}"), heavy)
@@ -271,10 +270,7 @@ impl MastikApp {
         let Some(cut) = mastik_core::edit::crop_source_px(&img, entry.width, entry.height) else {
             return;
         };
-        let out = match entry.format {
-            ImageFormat::Jpeg => Out::Jpeg(JPEG_KEEP),
-            _ => Out::Png,
-        };
+        let out = Out::keeping(entry.format);
         let job = Job::spawn("mastik-apply-crop", &self.egui_ctx, move || {
             let px = decode_rgba(&entry)?;
             let (x, y, w, h) = cut;
@@ -314,10 +310,7 @@ impl MastikApp {
         let Some(entry) = self.session.doc.image(&picture) else {
             return;
         };
-        let out = match entry.format {
-            ImageFormat::Jpeg => Out::Jpeg(JPEG_KEEP),
-            _ => Out::Png,
-        };
+        let out = Out::keeping(entry.format);
         let job = Job::spawn("mastik-retouch", &self.egui_ctx, move || {
             encode(&pixels, out)
         });
@@ -372,22 +365,24 @@ impl MastikApp {
 
     /// Land a finished rewrite. A crop or a reduce lands only on the document
     /// it was asked of, since an edit in between could have moved the layer or
-    /// the picture it read; a retouch lands on its own document as it now is,
-    /// waiting while another tab is in front.
+    /// the picture it read; a retouch lands on its own document as it now is.
+    /// Either waits while another tab is in front.
     pub(crate) fn poll_pictures(&mut self) {
         let Some(pending) = self.picture_job.take() else {
             return;
         };
-        if matches!(pending.target.kind, Rewrite::Retouch(_)) && pending.tab != self.tabs.active {
+        if pending.tab != self.tabs.active {
             // Pictures are named by their content, so another document can
-            // show the same one: the retouch must not land there.
+            // show the same one: a rewrite must not land there, and its own
+            // document is checked once it is in front again.
             if pending.tab.is_some_and(|t| self.tabs.get(t).is_some()) {
                 self.picture_job = Some(pending);
                 return;
             }
-            return self
-                .session
-                .info("The retouch was not applied — its document closed first");
+            return self.session.info(match pending.target.kind {
+                Rewrite::Retouch(_) => "The retouch was not applied — its document closed first",
+                _ => "The picture was left as it was — its document closed first",
+            });
         }
         let landed = match pending.job.poll() {
             Ok(None) => {
@@ -611,6 +606,17 @@ const JPEG_KEEP: u8 = 92;
 pub(crate) enum Out {
     Jpeg(u8),
     Png,
+}
+
+impl Out {
+    /// How *Apply crop* and the retouch mode re-encode a picture of `format`: a
+    /// JPEG stays a JPEG at [`JPEG_KEEP`], anything else becomes a PNG.
+    fn keeping(format: ImageFormat) -> Self {
+        match format {
+            ImageFormat::Jpeg => Out::Jpeg(JPEG_KEEP),
+            _ => Out::Png,
+        }
+    }
 }
 
 /// A rewritten picture, encoded.
@@ -864,8 +870,7 @@ fn reduce_body(ui: &mut egui::Ui, card: &mut ReduceCard, before: u64) {
     let inner = REDUCE_W - 2.0 * crate::ui::CANVAS_CARD_PAD;
     let combo = |ui: &mut egui::Ui, salt: &str, shown: String, rows: &[String], at: &mut usize| {
         ui.scope(|ui| {
-            ui.spacing_mut().interact_size.y = ui::CONTROL_H;
-            ui.spacing_mut().button_padding.y = 0.0;
+            ui::combo_height(ui);
             egui::ComboBox::from_id_salt(salt)
                 .icon(ui::combo_chevron)
                 .width(inner)
@@ -1278,6 +1283,42 @@ mod tests {
         );
     }
 
+    /// An *Apply crop* landing while another tab is in front waits for its own,
+    /// then lands there, its document unchanged meanwhile.
+    /// flip: `poll_pictures` holding only a retouch → fails at "held for a".
+    #[test]
+    fn a_crop_waits_for_its_own_tab() {
+        let ctx = crate::theme::test_context();
+        let (mut app, rect, old) = app_with(
+            &ctx,
+            mastik_core::ImageFit::Fill,
+            mastik_core::image::whole_crop(),
+        );
+        let doc = app.session.doc.clone();
+        let a = app.tabs.active.expect("the starter tab");
+        let px = image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 200, 30, 255]));
+        app.picture_job = Some(PictureJob {
+            job: Job::done(Some(encode(&px, Out::Png).expect("encodes"))),
+            tab: app.tabs.active,
+            target: Target {
+                layer: rect,
+                fill: 0,
+                picture: old.clone(),
+                revision: app.session.revision(),
+                kind: Rewrite::ApplyCrop,
+            },
+        });
+        let b = app.tab_for_adopting(None);
+        app.session.adopt_document(doc, None);
+        assert_ne!(a, b, "fixture: b in front");
+        app.poll_pictures();
+        assert_eq!(shown(&app, rect).id, old, "b untouched");
+        assert!(app.picture_job.is_some(), "held for a");
+        app.activate_tab(a);
+        app.poll_pictures();
+        assert_ne!(shown(&app, rect).id, old, "landed in a");
+    }
+
     /// `picture_weight` reads the largest drawn size across every layer showing
     /// the picture, and counts a layer once, a stroke-only one too. flip:
     /// `d.max` → `d.min` → fails at "the largest".
@@ -1546,6 +1587,10 @@ mod tests {
         assert_eq!(second, "Drawn at 1:1 · on this layer only");
         assert!(!heavy);
         assert!(!w(Some(0.5), 1).lines().2, "half is not heavy");
+        assert!(
+            w(Some(0.8), 1).lines().1.starts_with("Drawn at 1:1"),
+            "four fifths is nearer all its pixels than half"
+        );
         let missing = Weight {
             embedded: false,
             ..w(None, 1)

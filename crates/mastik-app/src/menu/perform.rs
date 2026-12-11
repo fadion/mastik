@@ -224,7 +224,8 @@ impl MastikApp {
                 let ids = self.session.selection.ids().to_vec();
                 self.flatten_charts(&ids);
             }
-            // The instance under the menu, or the one selected layer from the palette.
+            // The instance under the menu (from the palette, its key or topmost
+            // selected layer), else the one selected layer.
             Item::MakeList | Item::MakeListFile => match self.list_instance(hit) {
                 Some(id) => self.make_list_dialog(id),
                 None => self.session.info("Select an instance"),
@@ -237,7 +238,8 @@ impl MastikApp {
                 Some(id) => self.make_list_new_table(id),
                 None => self.session.info("Select an instance"),
             },
-            // The list under the menu, or every selected list from the palette.
+            // The list under the menu (from the palette, its key or topmost selected
+            // layer, `palette_target`), else every selected list.
             Item::DetachList => {
                 let doc = &self.session.doc;
                 let is_list = |id: &NodeId| doc.get(*id).is_some_and(|n| n.list().is_some());
@@ -282,7 +284,8 @@ impl MastikApp {
                     self.highlight_chart(id, target);
                 }
             }
-            // The chart under the menu, or the one selected chart from the palette.
+            // The chart under the menu (from the palette, its key or topmost
+            // selected layer), else the one selected chart.
             Item::EditChartData
             | Item::ImportChartData
             | Item::UpdateChartData

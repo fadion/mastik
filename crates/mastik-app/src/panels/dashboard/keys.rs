@@ -57,9 +57,10 @@ impl MastikApp {
     /// Whether the library screen's own keys may be read this frame — nothing on
     /// screen owns the keyboard.
     ///
-    /// One predicate for the two sites that read `egui::Context` directly,
-    /// [`MastikApp::dashboard_keys`] and [`MastikApp::search_field`], which no modal
-    /// can intercept. `egui_wants_keyboard_input` is deliberately absent: it asks
+    /// One predicate for every library reader no modal can intercept: the keys
+    /// [`MastikApp::dashboard_keys`] and [`MastikApp::search_field`] read off
+    /// `egui::Context`, and in `dashboard_ui` the tab keys and file drops. A state
+    /// added here blocks all four. `egui_wants_keyboard_input` is deliberately absent: it asks
     /// about a live text cursor, and `search_field` reads its chord before drawing
     /// its own `TextEdit`.
     pub(crate) fn library_keys_are_free(&self) -> bool {

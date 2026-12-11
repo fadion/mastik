@@ -1388,7 +1388,8 @@ mod size_step_tests {
         let after = world(&app, line);
         assert_eq!(
             after, before,
-            "measured: the line is left exactly alone — not scaled to infinity, and              not floored up to a point of width it never had"
+            "the line is left exactly alone — not scaled to infinity, and \
+             not floored up to a point of width it never had"
         );
     }
 
@@ -1721,7 +1722,7 @@ pub(super) mod ungroup_tests {
         assert_eq!(
             app.session.status().text,
             "Ungrouped",
-            "the panel's copy said nothing at all"
+            "the status says Ungrouped"
         );
     }
 
@@ -1793,7 +1794,7 @@ mod select_all_tests {
     /// Everything inside artboards plus loose non-artboard layers, and not the
     /// artboards, which would make a following nudge move the whole canvas.
     ///
-    /// flip: dropping the `!matches!(… Artboard …)` filter from `marquee_candidates` → fails at the set equality (the `!contains` assertion never runs)
+    /// flip: dropping the `!matches!(… Artboard …)` filter from `marquee_range` → fails at the set equality (the `!contains` assertion never runs)
     #[test]
     fn ctrl_a_takes_the_contents_of_frames_and_the_loose_layers_but_not_the_frames() {
         let ctx = crate::theme::test_context();

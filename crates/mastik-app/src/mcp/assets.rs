@@ -330,27 +330,16 @@ fn service_of(desk: &dyn Desk, source: Option<&str>) -> Result<&'static ServiceS
     }
 }
 
-/// A photo service's error, said as the panel's empty state says it.
+/// A photo service's error under the panel's own heading, then a line for an
+/// agent.
 fn photo_error(err: &PhotoError, service: &ServiceSpec) -> String {
-    let (head, line) = match err {
-        PhotoError::NoKey => (
-            format!("{} needs a key", service.name),
-            "The person adds it in Settings › Assets.",
-        ),
-        PhotoError::Refused => (
-            format!("{} refused the key", service.name),
-            "The person checks it in Settings › Assets.",
-        ),
-        PhotoError::Limited => (
-            format!("{}'s hourly limit is reached", service.name),
-            "Try again in an hour.",
-        ),
-        PhotoError::Unreachable => (
-            format!("Can't reach {}", service.name),
-            "Check the connection, or try again shortly.",
-        ),
+    let line = match err {
+        PhotoError::NoKey => "The person adds it in Settings › Assets.",
+        PhotoError::Refused => "The person checks it in Settings › Assets.",
+        PhotoError::Limited => "Try again in an hour.",
+        PhotoError::Unreachable => "Check the connection, or try again shortly.",
     };
-    format!("{head}. {line}")
+    format!("{}. {line}", err.heading(service.name))
 }
 
 fn photos(

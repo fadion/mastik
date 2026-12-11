@@ -160,18 +160,17 @@ impl MastikApp {
             }
             crate::ui::menu_sep(ui);
             if shared {
-                // *Publish kit…*, disabled with its reason when nothing would go
-                // out.
+                // *Publish kit…*, disabled with its reason in the tooltip when
+                // nothing would go out, as every dimmed menu row is.
                 let row = crate::ui::MenuRow {
-                    accel: if publishable {
-                        Item::PublishKit.spec().accel
-                    } else {
-                        Some("No changes")
-                    },
+                    accel: Item::PublishKit.spec().accel,
                     enabled: publishable,
                     ..crate::ui::MenuRow::new(icon::UPLOAD_SIMPLE, "Publish kit…")
                 };
-                if crate::ui::menu_row(ui, row, H).clicked() && publishable {
+                let resp = crate::ui::menu_row(ui, row, H);
+                if !publishable {
+                    resp.on_hover_text("No changes");
+                } else if resp.clicked() {
                     app.open_menu = TopMenu::None;
                     app.open_publish();
                 }

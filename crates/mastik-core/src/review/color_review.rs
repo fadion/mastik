@@ -231,12 +231,15 @@ pub struct Group {
 
 impl Group {
     /// The member a merge goes into unless the user picks another: the
-    /// most-used bound colour, else the anchor. A position in `members`.
+    /// most-used bound colour (the nearer on a tie), else the anchor. A position
+    /// in `members`.
     pub fn default_target(&self, census: &[Swatch]) -> usize {
         self.members
             .iter()
-            .position(|&m| !census[m].is_raw())
-            .unwrap_or(0)
+            .enumerate()
+            .filter(|(_, m)| !census[**m].is_raw())
+            .max_by_key(|(i, m)| (census[**m].uses, std::cmp::Reverse(*i)))
+            .map_or(0, |(i, _)| i)
     }
 
     /// The members a merge into `target` writes away: the raw ones but the target.

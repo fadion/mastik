@@ -155,6 +155,7 @@ pub(crate) fn parse_export(args: &[String]) -> Result<Command, String> {
     let mut quality = None;
     let mut i = 0;
     while i < args.len() {
+        let had = format;
         match args[i].as_str() {
             "--svg" => format = Some(ExportFormat::Svg),
             "--pdf" => format = Some(ExportFormat::Pdf),
@@ -254,6 +255,17 @@ pub(crate) fn parse_export(args: &[String]) -> Result<Command, String> {
                 ));
             }
             other => file = Some(other.to_string()),
+        }
+        // A second format is refused, not overwritten: it would write one
+        // format's bytes under a name `-o` gave for the other.
+        if let (Some(had), Some(now)) = (had, format)
+            && had != now
+        {
+            return Err(format!(
+                "{} and {} are two formats — pick one\n{USAGE}",
+                had.flag(),
+                now.flag()
+            ));
         }
         i += 1;
     }
@@ -449,7 +461,8 @@ fn clamp_note(
 /// Headless export (§7). Loads the document, resolves it, and writes one of the
 /// export formats of one page, or of the layers `--layer` names — no window, no
 /// GPU, no font service (text uses the bundled fallback, which keeps the output
-/// deterministic in CI).
+/// deterministic in CI), except `--prototype`, which embeds the installed faces
+/// the document names.
 ///
 /// `scale` reaches only the raster arms, and the output path is not decorated with
 /// it: `plan`'s `@2x` marker disambiguates a set of files, not this command's one
@@ -1254,10 +1267,22 @@ mod tests {
             assert!(err.contains(pair[0]) && err.contains(pair[1]), "{err}");
         }
 
-        // The same flag twice is refused too, not last-one-wins like `--png --svg`.
+        // The same flag twice is refused too.
         assert!(
             export(&["a.mastik", "--png", "--scale", "2", "--scale", "3"]).is_err(),
             "--scale twice"
+        );
+        // So are two formats, which would write one's bytes under the other's
+        // name. flip: `parse_export` without its two-formats check → fails here.
+        let err = export(&["a.mastik", "--png", "-o", "a.png", "--svg"]).unwrap_err();
+        assert!(err.contains("--png and --svg"), "{err}");
+        assert!(
+            export(&["a.mastik", "--png", "--png"]).is_ok(),
+            "one format twice"
+        );
+        assert!(
+            export(&["a.mastik", "--pdf", "--frames"]).is_ok(),
+            "--frames is no second format"
         );
     }
 

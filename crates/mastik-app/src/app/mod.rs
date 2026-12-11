@@ -774,6 +774,9 @@ pub(crate) struct Opening {
     /// Whether the tab was made for this read, so a failure closes it again rather
     /// than leaving a tab for a file the user never had open.
     fresh: bool,
+    /// Whether the read began with the editor in front, so a fresh tab's failure
+    /// goes back to the active tab rather than to the library.
+    from_editor: bool,
     rx: std::sync::mpsc::Receiver<Result<Opened, String>>,
     pub at: std::time::Instant,
 }
@@ -2378,7 +2381,8 @@ impl MastikApp {
 
     /// Hide or show the whole selection — `Ctrl+Shift+H` (`docs/shortcuts.md` §4).
     /// One switch for the set ([`Self::set_switch`]). `session.commit` rather than
-    /// [`Self::commit_edit`], whose only addition is the inspector's chrome hide.
+    /// [`Self::commit_edit`], to skip its inspector chrome hide; its other addition,
+    /// the filled-column refusal, is asked here by hand.
     fn toggle_hidden(&mut self) {
         let ids = build::outermost(&self.session.doc, self.session.selection.ids());
         let visible = self.hide_switch_shows();
@@ -2397,6 +2401,11 @@ impl MastikApp {
             self.session.info(why);
             return;
         }
+        // Named by what it does, over the menu row's default *Hide*, as the eye is.
+        match visible {
+            true => self.session.name_step("Show", icon::EYE),
+            false => self.session.name_step("Hide", icon::EYE_SLASH),
+        }
         self.session.commit(Transaction(ops));
         self.session.info(if visible { "Shown" } else { "Hidden" });
     }
@@ -2412,6 +2421,12 @@ impl MastikApp {
             .collect();
         if ops.is_empty() {
             return;
+        }
+        // Named by what it does, over the menu row's default *Lock*, as the
+        // row's lock is.
+        match locked {
+            true => self.session.name_step("Lock", icon::LOCK_SIMPLE),
+            false => self.session.name_step("Unlock", icon::LOCK_SIMPLE_OPEN),
         }
         self.session.commit(Transaction(ops));
         self.session
@@ -5409,6 +5424,58 @@ mod set_switch_tests {
             );
         }
     }
+
+    /// The menu rows' step is named for what the switch did: *Show* and *Unlock*
+    /// over the rows' default *Hide* and *Lock*.
+    /// flip: `toggle_hidden` without its `name_step` → fails at "Show".
+    #[test]
+    fn a_switch_step_is_named_by_what_it_did() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let rect = app.session.ids.mint();
+        let page = app.session.page;
+        assert!(app.session.commit(mastik_core::Transaction(vec![
+            mastik_core::Operation::CreateNode {
+                id: rect,
+                parent: page,
+                index: 0,
+                kind: mastik_core::NodeKind::Rect {
+                    size: mastik_core::kurbo::Size::new(10.0, 10.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            mastik_core::Operation::SetVisible {
+                id: rect,
+                visible: false,
+            },
+            mastik_core::Operation::SetLocked {
+                id: rect,
+                locked: true,
+            },
+        ])));
+        app.session.selection.set_one(rect);
+        let last = |app: &MastikApp| {
+            app.session
+                .history
+                .done()
+                .last()
+                .unwrap()
+                .note
+                .label
+                .clone()
+        };
+        let item = crate::menu::Item::ToggleHidden.spec();
+        app.session.name_step(item.label, item.glyph);
+        app.dispatch(&ctx, crate::input::Action::ToggleHidden);
+        assert_eq!(last(&app), "Show");
+        let item = crate::menu::Item::ToggleLocked.spec();
+        app.session.name_step(item.label, item.glyph);
+        app.dispatch(&ctx, crate::input::Action::ToggleLocked);
+        assert_eq!(last(&app), "Unlock");
+    }
 }
 
 #[cfg(test)]
@@ -7452,6 +7519,38 @@ mod library_wiring_tests {
         app.session.mark_unsaved();
         assert!(app.save_file(false), "no clash after its own autosave");
         assert_eq!(app.session.clash, crate::session::Clash::Clear);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// *Unlink* made while an autosave of the linked document is in flight leaves
+    /// the session dirty when that write lands: the file still holds the link.
+    ///
+    /// flip: `unlink_tokens` calling `mark_unsaved` instead of `touched` → fails at
+    /// the dirty assertion.
+    #[test]
+    fn an_unlink_during_an_autosave_stays_unsaved() {
+        let ctx = crate::theme::test_context();
+        let root = temp_root("unlink-autosave");
+        let mut app = app_at(&ctx, root.clone());
+        assert!(app.save_file(false));
+        app.session
+            .doc
+            .set_tokens_link(Some(mastik_core::meta::TokensLink {
+                path: root.join("tokens.json").to_string_lossy().into_owned(),
+                applied: serde_json::Value::Null,
+                into: None,
+            }));
+        app.session.mark_unsaved();
+        arm_autosave(&mut app);
+        app.autosave_tick(&ctx);
+        assert!(app.session.is_saving(), "fixture: the write is in flight");
+        app.unlink_tokens();
+        assert!(app.session.doc.tokens_link().is_none(), "fixture: unlinked");
+        app.disk_settle();
+        assert!(
+            app.session.is_dirty(),
+            "the landed write held the link, so the session is not clean"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

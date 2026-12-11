@@ -420,7 +420,7 @@ pub(crate) fn publish_in(
 ) -> Option<KitPublished> {
     let carried = carried_names(&s.doc);
     let version = mastik_core::kit::publish(&mut s.doc, note, crate::library::clock::now())?;
-    s.mark_unsaved();
+    s.touched();
     Some(KitPublished { version, carried })
 }
 

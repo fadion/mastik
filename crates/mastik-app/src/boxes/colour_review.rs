@@ -117,9 +117,11 @@ impl ColourReview {
         self.seen.groups.len()
     }
 
-    /// Forget every skip: the colours belong to the document leaving the front.
-    pub(crate) fn forget_skips(&mut self) {
+    /// Forget every skip and every picked target: their colours belong to the
+    /// document leaving the front.
+    pub(crate) fn forget_document(&mut self) {
         self.skipped.clear();
+        self.targets.clear();
     }
 
     fn target(&self, g: &Group) -> usize {
@@ -1164,8 +1166,8 @@ fn naming(
     let mut typed = name.clone();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-        let cancel_w = crate::boxes::find::button_w(ui, "Cancel");
-        let create_w = crate::boxes::find::button_w(ui, "Create and merge");
+        let cancel_w = crate::ui::label_button_fit_w(ui.ctx(), "Cancel");
+        let create_w = crate::ui::label_button_fit_w(ui.ctx(), "Create and merge");
         let w = ui.available_width() - cancel_w - create_w - 14.0;
         let resp = ui
             .push_id(NAME_ID, |ui| {
@@ -1228,6 +1230,23 @@ mod tests {
     use super::*;
     use mastik_core::kurbo::{RoundedRectRadii, Size};
     use mastik_core::{Brush, BrushSource, Fill, NodeKind, Operation, Transaction};
+
+    /// Another document at the front takes neither the skips nor the targets
+    /// picked in the one before.
+    /// flip: `forget_document` without clearing `targets` → fails at "targets".
+    #[test]
+    fn another_document_forgets_skips_and_targets() {
+        let mut r = ColourReview::default();
+        let (a, b) = (
+            (None, [0x6d, 0x8c, 0xd9, 255]),
+            (None, [0x6e, 0x8d, 0xda, 255]),
+        );
+        r.targets.insert(a, b);
+        r.skipped.insert(a);
+        r.forget_document();
+        assert!(r.skipped.is_empty(), "skips");
+        assert!(r.targets.is_empty(), "targets");
+    }
 
     const A: Color = Color::from_rgb8(0x6D, 0x8C, 0xD9);
     const B: Color = Color::from_rgb8(0x6E, 0x8D, 0xDA);

@@ -67,16 +67,10 @@ impl Credit {
     }
 
     /// Whether every address is empty or already in [`crate::node::web_link`]'s form —
-    /// what `Operation::SetCredit` asks before writing one.
+    /// what `Operation::SetCredit` asks before writing one. Asked of
+    /// [`Self::normalized`], so the two read one list of addresses.
     pub fn is_well_formed(&self) -> bool {
-        [
-            &self.author_url,
-            &self.provider_url,
-            &self.source_url,
-            &self.licence_url,
-        ]
-        .into_iter()
-        .all(|u| crate::node::web_link(u).ok().as_deref() == Some(u.as_str()))
+        self.clone().normalized() == *self
     }
 
     /// This credit with every address not in [`crate::node::web_link`]'s form emptied —

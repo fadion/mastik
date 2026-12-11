@@ -604,6 +604,7 @@ pub(crate) mod tests {
                 ..Default::default()
             },
             modified,
+            modified_nanos: 0,
             size: 0,
             unread: false,
         }

@@ -76,10 +76,7 @@ pub fn vendor(
         .ok_or(KitError::NotPublished(main))?;
 
     let mut held = held_index(doc);
-    let key = |n: &Node| {
-        let o = source_origin(src, kit, version, n);
-        (o.kit, o.node)
-    };
+    let key = |n: &Node| source_origin(src, kit, version, n).owned_key();
 
     let mut copies: Vec<Vec<Node>> = Vec::new();
     let mut templates: Vec<Node> = Vec::new();
@@ -320,7 +317,7 @@ pub(super) fn held_index(doc: &Document) -> FxHashMap<(String, NodeId), NodeId> 
             if let Some(o) = &n.origin
                 && n.id != v
             {
-                held.insert((o.kit.clone(), o.node), n.id);
+                held.insert(o.owned_key(), n.id);
             }
         }
     }
@@ -403,7 +400,7 @@ pub fn adopt(
     kits: &[Vec<Node>],
 ) -> Result<(Vec<Operation>, FxHashMap<NodeId, NodeId>), KitError> {
     let held = held_index(doc);
-    let key = |n: &Node| n.origin.as_ref().map(|o| (o.kit.clone(), o.node));
+    let key = |n: &Node| n.origin.as_ref().map(Origin::owned_key);
     let landed = |n: &Node| key(n).and_then(|k| find(doc, &held, &k));
     let mut map: FxHashMap<NodeId, NodeId> = FxHashMap::default();
     let mut fresh: Vec<Vec<Node>> = Vec::new();

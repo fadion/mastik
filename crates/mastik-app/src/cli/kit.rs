@@ -152,8 +152,10 @@ fn one(update: &Update, lib: &Library, file: &str) -> Result<(String, i32), Stri
 }
 
 /// The kits `doc` draws from (its vault's mains, its variables and styles) that
-/// the library does not hold at the version held or newer, as one clause;
-/// `None` when it holds every one.
+/// the library does not hold at the newest version held or newer, as one clause;
+/// `None` when it holds every one. The newest, not the oldest: a document can
+/// hold one kit's mains at two versions, and a library older than either is one
+/// that cannot be checked against.
 fn unchecked(doc: &mastik_core::Document, lib: &Library) -> Option<String> {
     let tops = doc
         .vault()
@@ -173,7 +175,7 @@ fn unchecked(doc: &mastik_core::Document, lib: &Library) -> Option<String> {
         match held.iter_mut().find(|h| h.0 == kit) {
             Some(h) => {
                 h.1 = h.1.or(name);
-                h.2 = h.2.min(version);
+                h.2 = h.2.max(version);
             }
             None => held.push((kit, name, version)),
         }

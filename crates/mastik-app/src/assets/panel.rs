@@ -210,24 +210,13 @@ fn counted(n: u64, what: &str) -> String {
 
 /// What the error says, as heading and line.
 fn photo_error_words(err: &PhotoError, service: &str) -> (String, String) {
-    match err {
-        PhotoError::NoKey => (
-            format!("{service} needs a key"),
-            "Add one in Settings, or switch on Openverse, which needs none.".into(),
-        ),
-        PhotoError::Refused => (
-            format!("{service} refused the key"),
-            "Check it in Settings.".into(),
-        ),
-        PhotoError::Limited => (
-            format!("{service}'s hourly limit is reached"),
-            "Try again in an hour.".into(),
-        ),
-        PhotoError::Unreachable => (
-            format!("Cannot reach {service}"),
-            "Check the connection. Icon sets already downloaded still work.".into(),
-        ),
-    }
+    let line = match err {
+        PhotoError::NoKey => "Add one in Settings, or switch on Openverse, which needs none.",
+        PhotoError::Refused => "Check it in Settings.",
+        PhotoError::Limited => "Try again in an hour.",
+        PhotoError::Unreachable => "Check the connection. Icon sets already downloaded still work.",
+    };
+    (err.heading(service), line.into())
 }
 
 impl MastikApp {

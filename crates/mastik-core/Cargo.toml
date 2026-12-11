@@ -12,8 +12,9 @@ repository.workspace = true
 # fonts, keeping measurement deterministic and the engine filesystem-free (§5.4a).
 [dependencies]
 # The image table's embedded bytes, written into the JSON as text (§5.5a). Its
-# own dependency count is zero, and it is already in the workspace lock via
-# `ureq`, so this adds an edge to core's closure and nothing to the build. The
+# own dependency count is zero, and it is already in the workspace lock at this
+# version via `usvg` and `krilla`, so this adds an edge to core's closure and
+# nothing to the build. The
 # alternative was hand-rolling an encoder into the save path, which is the same
 # code with nobody else's tests behind it.
 base64 = "0.22.1"

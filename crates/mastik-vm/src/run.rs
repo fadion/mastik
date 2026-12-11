@@ -1290,8 +1290,10 @@ pub(crate) fn run(
                 Some(Value::String(s)) if s.as_bytes().len() > PRINT_CAP => {
                     Ok((Some(quoted_cut(&s, PRINT_CAP)), None))
                 }
+                // Lossy, as `print` is: a returned value that is not UTF-8
+                // must not fail the run after its edits.
                 Some(Value::String(s)) => {
-                    let raw = s.to_str()?.to_owned();
+                    let raw = s.to_string_lossy();
                     Ok((Some(format!("\"{raw}\"")), Some(raw)))
                 }
                 Some(v) => {

@@ -310,6 +310,40 @@ fn a_group_needs_a_raw_member_and_targets_the_bound_one() {
     assert_eq!(g.merged(&census, t).len(), 1, "the other variable is kept");
 }
 
+/// Of two bound members, the more used is the target, though the other is
+/// nearer the anchor.
+/// flip: `default_target` taking the first bound member → fails at "the more
+/// used".
+#[test]
+fn the_most_used_bound_member_is_the_target() {
+    let mut f = F::new();
+    let near = f.var("color/accent-2", A);
+    let used = f.var("color/accent", B);
+    f.rect(vec![BrushSource::Bound {
+        var: near,
+        alpha: 1.0,
+    }]);
+    for _ in 0..4 {
+        f.rect(vec![BrushSource::Bound {
+            var: used,
+            alpha: 1.0,
+        }]);
+    }
+    for _ in 0..6 {
+        f.rect(vec![solid(Color::from_rgb8(0x6C, 0x8A, 0xD6))]);
+    }
+    let census = f.census();
+    let g = group_of(&census);
+    let order: Vec<_> = g.members.iter().map(|&m| census[m].var).collect();
+    assert_eq!(
+        order[1..],
+        [Some(near), Some(used)],
+        "fixture: nearer first"
+    );
+    let t = g.default_target(&census);
+    assert_eq!(census[g.members[t]].var, Some(used), "the more used");
+}
+
 fn group_of(census: &[Swatch]) -> Group {
     let mut gs = color_review::groups(census, Threshold::Close);
     assert_eq!(gs.len(), 1, "one group: {gs:?}");

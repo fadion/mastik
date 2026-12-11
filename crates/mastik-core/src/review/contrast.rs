@@ -113,9 +113,11 @@ impl Level {
 }
 
 /// `x` with at most one decimal, rounded down so a failing 4.49 never reads as
-/// a passing 4.5; a whole number drops its `.0`.
+/// a passing 4.5; a whole number drops its `.0`. The slack is the passing test's
+/// own (`1e-9` of a score, ×10 here), so a score that fails never prints as its
+/// threshold.
 fn one_place(x: f64) -> String {
-    let t = (x * 10.0 + 1e-6).floor() / 10.0;
+    let t = (x * 10.0 + 1e-8).floor() / 10.0;
     if t.fract() == 0.0 {
         format!("{t:.0}")
     } else {
@@ -566,6 +568,8 @@ mod tests {
     #[test]
     fn scores_print_rounded_down() {
         assert_eq!(Level::Aa.format(4.49), "4.4 : 1");
+        // Just under the threshold fails `passes`, so it prints under it too.
+        assert_eq!(Level::Aa.format(4.5 - 1e-8), "4.4 : 1");
         assert_eq!(Level::Aa.format(12.0), "12 : 1");
         assert_eq!(Level::Apca.format(59.9), "Lc 59");
         assert_eq!(Level::Aa.format_needs(4.5), "4.5");

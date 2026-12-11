@@ -83,10 +83,19 @@ impl LocalIndex {
         let Some(p) = path() else {
             return Self::default();
         };
-        // An index at the old Windows root (§15 D969) is carried across once,
-        // before the first read; one that cannot be carried latches.
-        if let Some(old) = crate::infra::machine_dir::legacy_root().map(|r| r.join(FILE_NAME))
-            && crate::infra::machine_dir::adopt_legacy(&old, &p)
+        let legacy = crate::infra::machine_dir::legacy_root().map(|r| r.join(FILE_NAME));
+        Self::load_with(legacy.as_deref(), &p)
+    }
+
+    /// [`Self::load`] against explicit paths: the old Windows root's index, if
+    /// any, and the current one.
+    ///
+    /// An index at the old root is carried across once, before the first read;
+    /// one that cannot be carried latches, or the first save at the new path
+    /// would make every old star unreachable for good.
+    pub fn load_with(legacy: Option<&std::path::Path>, path: &std::path::Path) -> Self {
+        if let Some(old) = legacy
+            && crate::infra::machine_dir::adopt_legacy(old, path)
                 == crate::infra::machine_dir::Adopted::Blocked
         {
             return Self {
@@ -94,10 +103,10 @@ impl LocalIndex {
                 ..Self::default()
             };
         }
-        Self::load_from(&p)
+        Self::load_from(path)
     }
 
-    /// [`Self::load`] against an explicit path, so a test can drive its failures.
+    /// [`Self::load_with`] without an old root, so a test can drive its failures.
     ///
     /// `path()` has no injection point, so a test driving `load` or `save` would
     /// read or overwrite the developer's own index (§15 D370, D807); every
@@ -229,8 +238,8 @@ pub struct LastView {
 /// [`super::state::Library::open`] directly after building the app and would
 /// discard a flag the constructor set; a `cfg!` has no door to forget. It costs no
 /// coverage: [`LocalIndex::load`] and [`LocalIndex::save`] only resolve
-/// [`path`], and their decisions live in [`LocalIndex::load_from`] and
-/// [`LocalIndex::save_to`], which tests drive.
+/// [`path`], and their decisions live in [`LocalIndex::load_with`],
+/// [`LocalIndex::load_from`] and [`LocalIndex::save_to`], which tests drive.
 fn index_is_reachable() -> bool {
     !cfg!(test)
 }
@@ -318,6 +327,27 @@ mod tests {
             LocalIndex::load_from(&fresh).is_starred("doc-1"),
             "a first run still records what it did"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An old-root index that cannot be carried across latches the new one as
+    /// unreadable, so its first save does not end the carry for good.
+    ///
+    /// flip: drop the `Adopted::Blocked` arm in `load_with` → fails at the
+    /// `unreadable` assertion.
+    #[test]
+    fn an_old_index_that_cannot_be_carried_across_latches() {
+        let dir = std::env::temp_dir().join(format!("mastik-cache-legacy-{}", std::process::id()));
+        // A directory where the old file should be: present, and unreadable as one.
+        let legacy = dir.join("old").join("library.json");
+        std::fs::create_dir_all(&legacy).unwrap();
+        let path = dir.join("library.json");
+
+        let mut index = LocalIndex::load_with(Some(&legacy), &path);
+        assert!(index.unreadable, "the blocked carry latched");
+        index.toggle_star("doc-1");
+        index.save_to(&path);
+        assert!(!path.exists(), "and nothing was written at the new path");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

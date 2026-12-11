@@ -1534,7 +1534,9 @@ impl MastikApp {
         meta.project = now.project.clone();
         doc.set_meta(meta);
         doc.set_published(self.session.doc.published().cloned());
-        // A restore is not an open: the user keeps looking where they were.
+        // A restore is not an open: the user keeps looking where they were, on
+        // the open document's view, not a version-only page's.
+        self.leave_compare();
         let (page, camera) = (self.session.page, self.session.camera);
         self.adopt_opened(&path, doc);
         if self.session.page == page {

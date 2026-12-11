@@ -79,6 +79,13 @@ impl Origin {
     pub fn key(&self) -> (&str, NodeId) {
         (&self.kit, self.node)
     }
+
+    /// [`Self::key`], owned: what a map of held copies is keyed on, so every
+    /// matcher builds the identity in this one place.
+    pub fn owned_key(&self) -> (String, NodeId) {
+        let (kit, node) = self.key();
+        (kit.to_string(), node)
+    }
 }
 
 /// Which vault rule a document broke. Carried by `OpError::Vault` and turned into

@@ -169,6 +169,8 @@ mod tests {
         assert_eq!(unique_stem("NUL", &empty), "nul-1");
         assert_eq!(unique_stem("com1", &empty), "com1-1");
         assert_eq!(unique_stem("Aux", &empty), "aux-1");
+        // The slug keeps a superscript digit, which Windows also reads as a port.
+        assert_eq!(unique_stem("COM¹", &empty), "com¹-1");
         // Only the bare stem is reserved, which lets the loop terminate.
         assert_eq!(unique_stem("nul-1", &empty), "nul-1");
         // A device name is only a device name whole.
