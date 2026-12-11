@@ -444,8 +444,9 @@ fn display_cell(p: &egui::Painter, i: usize, rect: egui::Rect, on: bool) {
 
 // --- why a layer is out of the flow ------------------------------------------------
 
-/// Why a child of a container is not laid out by it — `container::in_flow`'s three
-/// answers, in the order the card names them.
+/// Why a child of a container is not laid out by it — `container::in_flow`'s
+/// answers for a layer the Item card shows (a slice never is), in the order the
+/// card names them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OutOfFlow {
     /// Pinned by insets: `position: absolute`.
@@ -475,13 +476,15 @@ impl MastikApp {
     }
 
     /// The selected layers whose parent lays its children out — a frame or a group
-    /// with a `display` — in document order, in the flow or out of it.
+    /// with a `display` — in document order, in the flow or out of it. A slice is
+    /// left out: it is never in the flow and nothing the card offers applies.
     pub(super) fn item_subjects(&self) -> Vec<NodeId> {
         let doc = &self.session.doc;
         mastik_core::build::in_document_order(doc, self.session.selection.ids())
             .into_iter()
             .filter(|id| {
                 doc.get(*id)
+                    .filter(|n| !matches!(n.kind(), mastik_core::NodeKind::Slice { .. }))
                     .and_then(|n| n.parent())
                     .and_then(|p| doc.get(p))
                     .is_some_and(|p| p.display().is_some() && container::is_container(p.kind()))
@@ -3807,6 +3810,25 @@ mod tests {
             "a rect is no container"
         );
         assert_eq!(s.app.item_subjects(), vec![s.a, s.b]);
+        // A slice in the frame is never in its flow, so the Item card leaves it
+        // out rather than offer it flex rows the layout never reads.
+        // flip: `item_subjects` without its slice filter → fails here.
+        let slice = IdSource::new(0x51).mint();
+        s.app
+            .session
+            .commit(Transaction(vec![Operation::CreateNode {
+                id: slice,
+                parent: s.frame,
+                index: 2,
+                kind: NodeKind::Slice {
+                    size: Size::new(20.0, 20.0),
+                },
+                transform: None,
+                name: None,
+            }]));
+        s.app.session.selection.set(vec![s.a, slice]);
+        assert_eq!(s.app.item_subjects(), vec![s.a], "the slice left out");
+        s.app.session.selection.set(vec![s.a, s.b]);
 
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
