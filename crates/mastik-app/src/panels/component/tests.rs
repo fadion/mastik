@@ -5642,7 +5642,7 @@ fn a_selection_of_two_instances_dims_the_menus_push() {
 
 /// A reset pushed as one property's (its label's row) toasts a property, not
 /// a field. Flip: `push_from_reset` ignoring `property` → fails at the toast.
-/// The flag's caller in `own_rows` is not driven here.
+/// `a_property_label_pushed_writes_the_main` drives the flag's caller.
 #[test]
 fn a_property_push_from_its_label_toasts_a_property() {
     let ctx = crate::theme::test_context();
@@ -5670,6 +5670,41 @@ fn a_property_push_from_its_label_toasts_a_property() {
         "{}",
         f.app.session.status().text
     );
+}
+
+/// A property's label clicked as a push (*Push ‹property› to main*) writes the
+/// copy's value into the main, not the main's into the copy.
+/// flip: `own_rows` without its `take_push` branch → fails at "the main took it".
+#[test]
+fn a_property_label_pushed_writes_the_main() {
+    let ctx = crate::theme::test_context();
+    crate::theme::install(&ctx);
+    let mut v = variants_fixture(&ctx);
+    signed_up(&mut v);
+    assert_eq!(
+        content(&v.app, v.label),
+        "Go",
+        "the fixture: the main's own"
+    );
+    let out = settled(&mut v.app, &ctx, v.i);
+    let at = texts(&out)
+        .into_iter()
+        .find(|(t, _)| t == "Label text")
+        .map(|(_, r)| r.center())
+        .expect("the property's label");
+    let press = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    frame(&mut v.app, &ctx, vec![egui::Event::PointerMoved(at)]);
+    frame(&mut v.app, &ctx, vec![press(true)]);
+    crate::ui::request_push(&ctx);
+    frame(&mut v.app, &ctx, vec![press(false)]);
+    settle(&mut v.app, &ctx);
+    assert_eq!(content(&v.app, v.label), "Sign up", "the main took it");
+    assert_eq!(content(&v.app, v.ilabel), "Sign up", "the copy kept it");
 }
 
 /// A local layer's *Push to Button* puts it into the main, and the other
