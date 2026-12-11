@@ -337,7 +337,9 @@ pub(super) fn warp_for(parts: TextRef<'_>, shaped: &Shaped) -> Option<PathWarp> 
         parts.on_path?,
         parts.on_path_flip,
         parts.on_path_offset,
-        shaped.ymap.to_local(f64::from(line.metrics().baseline)),
+        shaped
+            .ymap
+            .to_local_on_line(f64::from(line.metrics().baseline), 0),
         parts.paragraph.align,
         f64::from(shaped.layout.width()),
     )

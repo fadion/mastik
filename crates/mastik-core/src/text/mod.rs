@@ -247,8 +247,10 @@ impl YMap {
     /// The node's local y for a point in parley's layout space, deciding from the
     /// coordinate.
     ///
-    /// Right for a baseline, wrong for an ink coordinate, which can fall on the wrong
-    /// side of its break. Use [`Self::to_local_on_line`] when the line is known.
+    /// Wrong for a y that can fall on the wrong side of its break: an ink
+    /// coordinate, and a baseline too under leading tight enough to put it past
+    /// the next line's box top. Use [`Self::to_local_on_line`] when the line is
+    /// known, as it is for every baseline.
     pub fn to_local(&self, layout_y: f64) -> f64 {
         let mut shift = 0.0;
         for (at, _, s) in &self.breaks {
@@ -367,7 +369,10 @@ pub fn line_runs(parts: TextRef<'_>) -> Vec<LineRun> {
                 range,
                 x: f64::from(glyph_run.offset()) + dx,
                 width: f64::from(glyph_run.advance()),
-                baseline: shaped.ymap.to_local(f64::from(glyph_run.baseline())) - shift,
+                baseline: shaped
+                    .ymap
+                    .to_local_on_line(f64::from(glyph_run.baseline()), index)
+                    - shift,
                 ascent: f64::from(m.ascent),
                 descent: f64::from(m.descent).abs(),
             });
@@ -2224,6 +2229,30 @@ mod tests {
             "two gaps of 20: {} vs {}",
             spaced.size.height,
             plain.size.height
+        );
+    }
+
+    /// Under leading tight enough to put a baseline past the next line's box top,
+    /// the line keeps its own baseline: the spacing above the next paragraph is
+    /// not added to it, as the caret does not add it.
+    /// flip: `extract` mapping a baseline with `to_local` → fails at "a full gap".
+    #[test]
+    fn tight_leading_keeps_a_paragraphs_last_baseline_above_the_spacing() {
+        let mut d = style(16.0);
+        d.line_height = Some(Length::Em(0.5));
+        let mut p = parts(&d, &TextSizing::Auto);
+        p.paragraph.spacing = Length::Px(20.0);
+        let tl = layout(p.as_ref("Ab\nCd"));
+        let [first, second] = tl.baselines[..] else {
+            panic!("two lines: {:?}", tl.baselines)
+        };
+        assert!(
+            first > 8.0,
+            "the fixture: the baseline is past line 1's top"
+        );
+        assert!(
+            second - first > 0.5 * 16.0 + 20.0 - 1.0,
+            "a full gap: {first} then {second}"
         );
     }
 

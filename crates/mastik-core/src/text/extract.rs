@@ -91,7 +91,7 @@ pub fn export_lines(parts: TextRef<'_>) -> Vec<ExportLine> {
         {
             lines.push(ExportLine {
                 x: right - marker_advance(&style, &text),
-                baseline: ymap.to_local(f64::from(line.metrics().baseline)),
+                baseline: ymap.to_local_on_line(f64::from(line.metrics().baseline), index),
                 runs: vec![ExportRun {
                     text,
                     style,
@@ -181,7 +181,7 @@ pub fn export_lines(parts: TextRef<'_>) -> Vec<ExportLine> {
         }
         lines.push(ExportLine {
             x: x + dx,
-            baseline: ymap.to_local(f64::from(line.metrics().baseline)),
+            baseline: ymap.to_local_on_line(f64::from(line.metrics().baseline), index),
             runs,
         });
     }
@@ -295,8 +295,9 @@ pub(super) fn extract(shaped: &Shaped, parts: TextRef<'_>) -> TextLayout {
     let line_count = shaped.layout.len();
     let mut baselines: Vec<f64> = Vec::with_capacity(line_count);
     for (index, line) in shaped.layout.lines().enumerate() {
-        // A baseline is the one y `to_local` may be handed (§15 D166).
-        let baseline = ymap.to_local(f64::from(line.metrics().baseline));
+        // Mapped by its line, as the caret is: under tight leading a baseline can
+        // pass the next line's box top, where `to_local` would add its spacing.
+        let baseline = ymap.to_local_on_line(f64::from(line.metrics().baseline), index);
         baselines.push(baseline);
         if markers.is_some() && first_line {
             paragraph_heads.push((paragraph, baseline));
@@ -331,7 +332,7 @@ pub(super) fn extract(shaped: &Shaped, parts: TextRef<'_>) -> TextLayout {
                 .unwrap_or(parts.style);
             // Baseline shift is a draw offset, not a metric, so the line box does not grow.
             let shift = style.baseline_shift.resolve(style.font_size);
-            let baseline = ymap.to_local(f64::from(glyph_run.baseline())) - shift;
+            let baseline = ymap.to_local_on_line(f64::from(glyph_run.baseline()), index) - shift;
             let glyphs: Vec<Glyph> = glyph_run
                 .positioned_glyphs()
                 .map(|g| Glyph {
