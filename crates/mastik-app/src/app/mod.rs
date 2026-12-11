@@ -6545,6 +6545,56 @@ mod library_wiring_tests {
         );
     }
 
+    /// A copy outside the library that carries a library document's id keys its
+    /// crash snapshot apart: saving the copy leaves the original's snapshot.
+    /// flip: `recovery_tick` keying by the id whatever the path → fails at "kept".
+    #[test]
+    fn a_copy_sharing_an_id_keys_its_snapshot_apart() {
+        use mastik_core::{Operation, Transaction};
+        let ctx = crate::theme::test_context();
+        let root = temp_root("shared-id");
+        let outside = temp_root("shared-id-outside");
+        let mut app = app_at(&ctx, root.clone());
+        let mut doc = mastik_core::Document::new(mastik_core::IdSource::new(9).mint());
+        let original =
+            crate::library::store::file_document(&root, None, "Brief", &mut doc).unwrap();
+        let id = doc.meta().id.clone().expect("filed, so it has an id");
+        let copy = outside.join("brief.mastik");
+        std::fs::copy(&original, &copy).unwrap();
+        let rename = |app: &mut MastikApp, name: &str| {
+            let page = app.session.doc.first_page();
+            assert!(app.session.commit(Transaction(vec![Operation::SetName {
+                id: page,
+                name: name.into(),
+            }])));
+        };
+        app.begin_open(&original);
+        app.settle_open();
+        rename(&mut app, "Original's work");
+        app.recovery_tick(&ctx);
+        app.disk_settle();
+        let snapshot = root
+            .join(crate::library::recovery::RECOVERY_DIR)
+            .join(format!("{id}.mastik"));
+        assert!(snapshot.exists(), "fixture: the original's snapshot");
+        // Changed outside, so leaving the tab cannot save it: it parks unsaved.
+        let mut other = mastik_core::Document::new(mastik_core::IdSource::new(10).mint());
+        other.set_meta(doc.meta().clone());
+        std::fs::write(&original, mastik_core::io::save(&other).unwrap()).unwrap();
+        app.begin_open(&copy);
+        app.settle_open();
+        assert!(snapshot.exists(), "fixture: parked unsaved");
+        rename(&mut app, "Copy's work");
+        app.recovery_tick(&ctx);
+        app.save_file(false);
+        app.recovery_tick(&ctx);
+        app.disk_settle();
+        let kept = snapshot.exists();
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+        assert!(kept, "kept");
+    }
+
     /// Opening a document drops the per-corner and smoothing disclosures, whose `NodeId`s
     /// belong to the document being left. flip: remove `self.doc_now.per_corner_radius.clear()` from `reset_transient_state` →
     /// fails at the emptiness assertion

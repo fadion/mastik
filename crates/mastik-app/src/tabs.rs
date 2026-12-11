@@ -231,6 +231,14 @@ impl MastikApp {
         }
     }
 
+    /// Whether a tab behind files its crash snapshot under `key`.
+    pub(crate) fn snapshot_key_held(&self, key: &str) -> bool {
+        self.tabs
+            .list
+            .iter()
+            .any(|t| matches!(&t.body, Body::Parked(p) if p.recovery_key.as_deref() == Some(key)))
+    }
+
     /// The tab holding `path`, so a document is never open twice: two sessions
     /// saving one file would overwrite each other.
     pub(crate) fn tab_of_path(&self, path: &Path) -> Option<TabId> {

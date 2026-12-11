@@ -226,14 +226,16 @@ impl MastikApp {
         let key = match self.recovery.key.clone() {
             Some(key) => key,
             None => {
-                // The document's id (minted for a never-filed one), so the snapshot
-                // matches back to its file.
-                let key = self
-                    .session
-                    .doc
-                    .meta()
-                    .id
-                    .clone()
+                // The document's id, so the snapshot matches back to its file in
+                // the library. Minted instead for a never-filed document, and for
+                // a copy that shares the id with another (one outside the library,
+                // or one whose id a tab behind already files under): keyed by the
+                // id, the two would overwrite and delete each other's snapshot,
+                // and recovery would put one's work into the other's file.
+                let filed =
+                    (self.session.path.as_ref()).is_some_and(|p| p.starts_with(&self.library.root));
+                let key = (self.session.doc.meta().id.clone())
+                    .filter(|id| filed && !self.snapshot_key_held(id))
                     .unwrap_or_else(recovery::mint_key);
                 self.recovery.key = Some(key.clone());
                 key
