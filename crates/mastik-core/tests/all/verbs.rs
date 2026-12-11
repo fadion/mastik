@@ -921,6 +921,23 @@ fn style_text_sets_runs_over_a_range_and_defaults_over_all() {
         matches!(past, Err(VerbError::Invalid { param: "end", .. })),
         "{past:?}"
     );
+
+    // `set_block_style` writes the block whole, on text layers only.
+    let block = mastik_core::BlockStyle {
+        vertical_align: mastik_core::VerticalAlign::Bottom,
+        max_lines: 2,
+        ..Default::default()
+    };
+    run(
+        &mut doc,
+        &mut ids,
+        "set_block_style",
+        json!({ "nodes": [w], "block": block }),
+    );
+    let NodeKind::Text { block: now, .. } = doc.get(t).unwrap().kind() else {
+        panic!("a text");
+    };
+    assert_eq!(*now, block, "the block as given");
 }
 
 /// A range style on a text whose content is bound counts the characters it
@@ -6053,6 +6070,34 @@ fn apply_brush_links_a_live_brush() {
     assert!(doc.get(a).and_then(|n| n.brush()).is_none());
 }
 
+/// `bake_brush` turns a live brush into layers once, even when the layer is
+/// named twice, and refuses a layer with no live brush.
+/// flip: `bake_brush` without its de-duplication → `run` panics at the commit.
+#[test]
+fn bake_brush_bakes_a_layer_once_and_refuses_an_unbrushed_one() {
+    let (mut doc, mut ids, page) = blank();
+    let (a, b) = two_rects(&mut doc, &mut ids, page, 200.0, 0.0);
+    let args = json!({ "nodes": [a.to_wire()] });
+    assert_eq!(refused_param(&doc, &mut ids, "bake_brush", args), "nodes");
+    run(
+        &mut doc,
+        &mut ids,
+        "apply_brush",
+        json!({ "path": a.to_wire(), "brush": b.to_wire(), "mode": "scatter", "seed": 4 }),
+    );
+    let made = run(
+        &mut doc,
+        &mut ids,
+        "bake_brush",
+        json!({ "nodes": [a.to_wire(), a.to_wire()] }),
+    );
+    assert_eq!(made.len(), 1, "one group of baked copies");
+    assert!(
+        doc.get(a).is_none_or(|n| n.brush().is_none()),
+        "no live brush is left"
+    );
+}
+
 /// A live-brushed path read with `get_tree` inserts back, drawn by the copy of
 /// its brush, with its options.
 ///
@@ -7175,6 +7220,20 @@ fn set_element_and_set_link_write_what_code_export_reads() {
         json!({ "node": f.to_wire() }),
     );
     assert_eq!(doc.get(f).unwrap().element(), None, "back to Automatic");
+
+    // A copy takes its element and link from its main, and is refused both.
+    // flip: `element_refusal` without its main arm → `refused_param` panics.
+    let (card, _) = main_component(&mut doc, &mut ids, page, "Card", 100.0);
+    let inst = run(
+        &mut doc,
+        &mut ids,
+        "create_instance",
+        json!({ "main": card.to_wire(), "parent": page.to_wire() }),
+    )[0];
+    let args = json!({ "node": inst.to_wire(), "element": "nav" });
+    assert_eq!(refused_param(&doc, &mut ids, "set_element", args), "node");
+    let args = json!({ "node": inst.to_wire(), "href": "/about" });
+    assert_eq!(refused_param(&doc, &mut ids, "set_link", args), "node");
 }
 
 /// A main takes a description and a documentation link, a bare host made an

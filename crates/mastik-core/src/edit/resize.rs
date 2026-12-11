@@ -1397,3 +1397,73 @@ fn bake_scale_into(doc: &Document, res: &Resolved, id: NodeId, ops: &mut Vec<Ope
         bake_scale_into(doc, res, *child, ops);
     }
 }
+
+#[cfg(test)]
+mod scale_effect_tests {
+    use super::scale_effect;
+    use crate::effect::{BlurRamp, EffectKind, Shadow};
+
+    /// A shadow's offset scales per axis and its blur by the mean; a ramp's end
+    /// and a sharpen's radius by the mean; a grain per axis, held to its range.
+    /// flip: `scale_effect` swapping `sx` and `sy` on a shadow's offset → fails
+    /// at the offset.
+    #[test]
+    fn effects_scale_with_the_layer() {
+        let (sx, sy) = (2.0, 1.0);
+        let s = f64::sqrt(sx * sy);
+        let mut shadow = EffectKind::DropShadow(Shadow {
+            offset: kurbo::Vec2::new(4.0, 2.0),
+            blur: 6.0,
+            ..Shadow::default()
+        });
+        scale_effect(&mut shadow, sx, sy, s);
+        let EffectKind::DropShadow(sh) = shadow else {
+            unreachable!()
+        };
+        assert_eq!(sh.offset, kurbo::Vec2::new(8.0, 2.0), "the offset");
+        assert!((sh.blur - 6.0 * s).abs() < 1e-9, "the blur");
+
+        let mut blur = EffectKind::LayerBlur {
+            radius: 4.0,
+            ramp: Some(BlurRamp {
+                end: 10.0,
+                from: kurbo::Point::ZERO,
+                to: kurbo::Point::new(0.0, 1.0),
+                ease: Default::default(),
+            }),
+        };
+        scale_effect(&mut blur, sx, sy, s);
+        let EffectKind::LayerBlur { radius, ramp } = blur else {
+            unreachable!()
+        };
+        assert!((radius - 4.0 * s).abs() < 1e-9);
+        assert!(
+            (ramp.unwrap().end - 10.0 * s).abs() < 1e-9,
+            "the ramp's end"
+        );
+
+        let mut sharpen = EffectKind::Sharpen {
+            amount: 0.6,
+            radius: 1.5,
+        };
+        scale_effect(&mut sharpen, sx, sy, s);
+        assert_eq!(
+            sharpen,
+            EffectKind::Sharpen {
+                amount: 0.6,
+                radius: 1.5 * s
+            },
+            "the amount is no length"
+        );
+
+        let mut noise = EffectKind::Noise(crate::noise::Noise {
+            size: [30.0, 3.0],
+            ..Default::default()
+        });
+        scale_effect(&mut noise, sx, sy, s);
+        let EffectKind::Noise(n) = noise else {
+            unreachable!()
+        };
+        assert_eq!(n.size, [50.0, 3.0], "per axis, held to the range");
+    }
+}
