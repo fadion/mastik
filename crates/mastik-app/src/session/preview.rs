@@ -511,6 +511,45 @@ impl EditorSession {
         )
     }
 
+    /// `id`'s world transform as the playhead draws it, any gesture's preview
+    /// left out: the committed one outside Motion mode or for a layer the
+    /// playhead leaves alone.
+    pub(crate) fn drawn_world(&self, id: NodeId) -> Option<Affine> {
+        match self.posed_and_committed(id) {
+            Some((drawn, _)) => Some(drawn),
+            None => self.resolved.world_transform(id),
+        }
+    }
+
+    /// `mastik_core::query::clip_box` with each clipping frame where the playhead
+    /// draws it: the world box the frames clipping `id` leave it.
+    pub(crate) fn playhead_clip_box(&self, id: NodeId) -> Option<Rect> {
+        let mut out: Option<Rect> = None;
+        for a in self.doc.ancestors(id) {
+            let node = self.doc.get(a)?;
+            if node.clip()
+                && node.kind().clips_children()
+                && let (Some(w), Some(b)) = (
+                    self.drawn_world(a),
+                    mastik_core::query::local_box(&self.doc, &self.resolved, a),
+                )
+            {
+                let own = w.transform_rect_bbox(b);
+                out = Some(out.map_or(own, |o| o.intersect(own)));
+            }
+        }
+        out
+    }
+
+    /// The map carrying a world point over `id` from where the playhead draws
+    /// it to the same place on the committed layer (`committed · drawn⁻¹`), while
+    /// the playhead moves it or an ancestor: [`Self::unposed_point`] worked out
+    /// once for many points.
+    pub(crate) fn unposing(&self, id: NodeId) -> Option<Affine> {
+        self.posed_and_committed(id)
+            .map(|(drawn, committed)| committed * drawn.inverse())
+    }
+
     /// `id`'s drawn and committed world transforms, while the playhead moves it
     /// or an ancestor.
     fn posed_and_committed(&self, id: NodeId) -> Option<(Affine, Affine)> {
