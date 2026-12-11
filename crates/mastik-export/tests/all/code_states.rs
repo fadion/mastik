@@ -224,7 +224,8 @@ fn the_fixture_marks_its_state_property() {
 /// root.
 ///
 /// flip: `states::write` treating a state as a plain variant → fails at "no
-/// tree for Small · Hover".
+/// tree for Small · Hover"; `state_rules` walking the states in reverse →
+/// fails at "Pressed after Hover".
 #[test]
 fn react_writes_states_as_pseudo_class_rules() {
     let f = fixture();
@@ -275,6 +276,12 @@ fn react_writes_states_as_pseudo_class_rules() {
     // Hover's blue reaches the background, renamed or not.
     let hover = css.find(":hover").expect("a hover rule");
     assert!(css[hover..].contains("#005ac8"), "{css}");
+    // Of two states at once the later rule wins, the selectors weighing the
+    // same: pressing a hovered button shows Pressed.
+    assert!(
+        css.find(":active").is_some_and(|active| active > hover),
+        "Pressed after Hover: {css}"
+    );
 
     let app = file(&out, "App.tsx");
     assert!(app.contains("<Button className="), "{app}");
