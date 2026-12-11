@@ -367,8 +367,10 @@ impl crate::app::MastikApp {
         p.view = hold_on_frame(view, bounds, px);
         let camera = p.view.unwrap_or(fitted);
         self.session.set_chrome_ghost(None);
-        // Presenting shows the design, whatever the canvas view is.
+        // Presenting shows the design, whatever the canvas view is, and
+        // wherever Motion mode's playhead stands.
         self.session.set_outline(None);
+        self.session.unpose();
         self.session.set_level_of_detail(true);
         let stamps = (
             self.session.revision(),

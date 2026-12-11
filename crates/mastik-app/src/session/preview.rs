@@ -589,6 +589,18 @@ impl EditorSession {
         }
     }
 
+    /// Draw the design for present mode: the playhead's pose and the onion
+    /// skin's copies are Motion mode's view state, never shown to an audience.
+    /// Called every presented frame; the next motion tick after presenting
+    /// poses the canvas again.
+    pub(crate) fn unpose(&mut self) {
+        self.set_onion(0, std::sync::Arc::from([]));
+        if self.playhead.take().is_some() {
+            self.overrides = RenderOverrides::default();
+            self.drawn = next_revision();
+        }
+    }
+
     /// The playhead's layer as the document stands now: the scope posed at the
     /// playhead, `None` outside Motion mode or with nothing to pose.
     fn playhead_now(&self) -> Option<Transaction> {
