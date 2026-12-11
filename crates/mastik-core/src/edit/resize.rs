@@ -826,6 +826,53 @@ fn scaled_text_sizing(sizing: TextSizing, csx: f64, csy: f64) -> Option<TextSizi
     }
 }
 
+/// `(csx, csy)` for a text under a photographic scale, eased so every font size
+/// it holds lands inside `MIN_FONT_SIZE..=MAX_FONT_SIZE`: past the clamp the size
+/// stops while its lengths and box would go on, so lines overlap or spread. A
+/// bound size does not scale and sets no limit. Anything else passes as it came.
+fn text_scale_room(
+    kind: &NodeKind,
+    bound: &crate::TextVars,
+    scaling: Scaling,
+    csx: f64,
+    csy: f64,
+) -> (f64, f64) {
+    use crate::typography::{CharAttr, CharAttrKind, MAX_FONT_SIZE, MIN_FONT_SIZE};
+    let NodeKind::Text {
+        content,
+        style,
+        spans,
+        ..
+    } = kind
+    else {
+        return (csx, csy);
+    };
+    let Some(s) = scaling.scalar(csx, csy) else {
+        return (csx, csy);
+    };
+    if bound[crate::variable::TEXT_SIZE].is_some() {
+        return (csx, csy);
+    }
+    let sizes = spans
+        .values_in(style, CharAttrKind::Size, 0..content.len())
+        .into_iter()
+        .filter_map(|a| match a {
+            CharAttr::Size(v) => Some(v),
+            _ => None,
+        })
+        .chain([style.font_size])
+        .filter(|v| v.is_finite() && *v > 0.0);
+    let (lo, hi) = sizes.fold((0.0f64, f64::INFINITY), |(lo, hi), v| {
+        (lo.max(MIN_FONT_SIZE / v), hi.min(MAX_FONT_SIZE / v))
+    });
+    let room = s.max(lo).min(hi);
+    if room == s || !room.is_finite() || room <= 0.0 {
+        return (csx, csy);
+    }
+    let r = room / s;
+    (csx * r, csy * r)
+}
+
 /// The geometry edits that scale what `id` is by `(csx, csy)`, measured in `id`'s own
 /// axes: a leaf's size, a line's end, a path's points, or a container's contents.
 ///
@@ -842,6 +889,7 @@ pub(super) fn scale_geometry(
     ops: &mut Vec<Operation>,
 ) {
     let Some(node) = doc.get(id) else { return };
+    let (csx, csy) = text_scale_room(node.kind(), &node.text_vars(), scaling, csx, csy);
     scale_scalars(doc, id, scaling, csx, csy, ops);
     // On a rail a resize edits the rail through this door too ([`railed_patch`]).
     if let NodeKind::Text {
