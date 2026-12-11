@@ -8434,6 +8434,91 @@ mod space_mid_gesture_tests {
         );
     }
 
+    /// An undo mid-draw that removes the frame the shape is drawn in leaves the
+    /// shape drawn on the page, and the release lands it. flip:
+    /// `document_rewound` leaving a create drag's parent alone → fails at "the
+    /// page".
+    #[test]
+    fn undoing_the_frame_under_a_shape_being_drawn_keeps_the_shape() {
+        use mastik_core::kurbo::{Affine, Point, Size};
+        let ctx = crate::theme::test_context();
+        let (mut app, _, _) = app_with_two_rects(&ctx);
+        let frame = app.session.ids.mint();
+        let page = app.session.page;
+        assert!(app.session.commit(mastik_core::Transaction(vec![
+            mastik_core::Operation::CreateNode {
+                id: frame,
+                parent: page,
+                index: 0,
+                kind: mastik_core::NodeKind::Artboard {
+                    size: Size::new(200.0, 200.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((2000.0, 2000.0))),
+                name: None,
+            }
+        ])));
+        app.tool = Tool::Rect;
+        app.begin_create(Point::new(2050.0, 2050.0));
+        let parent = |app: &MastikApp| match app.doc_now.drag {
+            Drag::Create { parent, id, .. } => (parent, id),
+            _ => panic!("a create drag"),
+        };
+        assert_eq!(parent(&app).0, frame, "fixture: drawn in the frame");
+        app.undo();
+        assert!(!app.session.doc.contains(frame), "fixture: the frame went");
+        let (into, id) = parent(&app);
+        assert_eq!(into, page, "the page");
+        app.commit_create(
+            id,
+            Tool::Rect,
+            Point::new(2050.0, 2050.0),
+            Point::new(2100.0, 2100.0),
+        );
+        assert!(app.session.doc.contains(id), "the shape landed");
+    }
+
+    /// With the pixel grid on, a shape Space moves mid-draw keeps its start on
+    /// whole pixels, and a slow hand still moves it. flip: `reshape_create`
+    /// adding the raw pointer travel to `start` → fails at "on the grid".
+    #[test]
+    fn space_keeps_a_drawn_shape_on_the_pixel_grid() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _, _) = app_with_two_rects(&ctx);
+        app.canvas_px = (800, 600);
+        app.switches.snap_grid = true;
+        app.tool = Tool::Rect;
+        let start = |app: &MastikApp| match app.doc_now.drag {
+            Drag::Create { start, .. } => start,
+            _ => panic!("a create drag"),
+        };
+        let at = egui::pos2(300.3, 300.3);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::PointerMoved(at), button(at, true)],
+        );
+        let far = egui::pos2(350.6, 340.2);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(far)]);
+        let s0 = start(&app);
+        frame(&ctx, &mut app, vec![space(true)]);
+        let mut p = far;
+        for _ in 0..15 {
+            p.x += 0.3;
+            frame(&ctx, &mut app, vec![egui::Event::PointerMoved(p)]);
+        }
+        let s = start(&app);
+        assert_eq!((s.x.fract(), s.y.fract()), (0.0, 0.0), "on the grid: {s:?}");
+        assert_eq!(
+            (s0.x.fract(), s0.y.fract()),
+            (0.0, 0.0),
+            "fixture: the press was on the grid: {s0:?}"
+        );
+        assert!(s.x - s0.x >= 4.0, "a slow hand moved it: {s0:?} → {s:?}");
+    }
+
     /// A node-tool handle grab released where it was pressed edits nothing and
     /// leaves no step: the handle follows the pointer's travel, not the pointer.
     /// flip: `node_input`'s handle arm aiming at the pointer with no travel gate

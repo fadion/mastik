@@ -141,6 +141,7 @@ impl MastikApp {
     /// also move the selection.
     pub(super) fn reshape_create(&mut self, ui: &egui::Ui, world: Point) {
         let space = space_down(ui);
+        let snap = self.switches.snap_grid;
         let (up, down) = ui.input(|i| {
             (
                 i.key_pressed(egui::Key::ArrowUp),
@@ -158,10 +159,18 @@ impl MastikApp {
             return;
         };
         // The far corner tracks the pointer, so moving `start` translates the box.
+        // On the pixel grid `start` stays on whole pixels, the fraction it was not
+        // moved by carried in `last` so a slow hand still moves it.
+        let mut carried = Vec2::ZERO;
         if space {
-            *start += world - *last;
+            let moved = *start + (world - *last);
+            *start = match snap {
+                true => Point::new(moved.x.round(), moved.y.round()),
+                false => moved,
+            };
+            carried = moved - *start;
         }
-        *last = world;
+        *last = world - carried;
 
         *sides = tools::step_drawn_count(*shape, *sides, up, down);
     }

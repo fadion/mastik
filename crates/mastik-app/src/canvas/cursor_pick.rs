@@ -282,8 +282,8 @@ impl MastikApp {
             return Some(slice);
         }
         self.frame_label_at(ui, p, rect, ppp)
-            .or_else(|| self.pick_leaf(world))
             .or_else(|| self.selected_frame_at(world))
+            .or_else(|| self.pick_leaf(world))
             .or_else(|| self.frame_edge_at(world))
             .map(|leaf| self.pick_preview(leaf, ui))
     }
