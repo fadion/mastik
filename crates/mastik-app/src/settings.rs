@@ -2,14 +2,14 @@
 //!
 //! Rows that are a door onto a panel stay there (*Slashes in names make folders*
 //! and *Re-export on save* live in the export popover). What is here has no panel
-//! to hang off: the arrow-key step, the layer tree's guides and fold-on-open, the
-//! font new text starts in, and whether the web-font library is offered.
+//! to hang off, one tab per area (`SettingsTab::ALL`).
 //!
 //! **A form, not a switchboard.** Every row is staged and written by *Save
 //! changes*; Cancel, Escape, the ✕ and the backdrop all discard. The export
 //! popover saves each row on the spot because it adjusts work in progress. Staging
-//! also keeps the *web-fonts* row safe: turning it off drops ~1,976 families out of
-//! the picker.
+//! also keeps the *web-fonts* row safe: turning it off drops the whole web-font
+//! library out of the picker. Besides `Prefs`, *Save* writes the photo services'
+//! keys to the keychain (`write_asset_keys`).
 //!
 //! **Escape discards even mid-field, by decision.** `egui::ModalResponse::should_close`
 //! gates only on `is_top_modal` and `!any_popup_open`, and `TextEdit` handles no
@@ -1416,22 +1416,26 @@ fn nudge_field(ui: &mut egui::Ui, size: egui::Vec2, label: &'static str, value: 
 ///
 /// The one byte-count spelling: Settings, the library, export sizes and the
 /// performance meter all read it.
+///
+/// Both choices are made on the rounded value, so a count just under a boundary
+/// reads as the boundary does (`10 KB`, `1.0 MB`), never `10.0 KB` or `1024 KB`.
 pub(crate) fn human_bytes(n: u64) -> String {
-    const KB: u64 = 1024;
-    const MB: u64 = KB * 1024;
-    const GB: u64 = MB * 1024;
-    let (unit, label) = match n {
-        n if n >= GB => (GB, "GB"),
-        n if n >= MB => (MB, "MB"),
-        n if n >= KB => (KB, "KB"),
-        _ => return format!("{n} B"),
-    };
-    let v = n as f64 / unit as f64;
-    if v < 10.0 {
-        format!("{v:.1} {label}")
-    } else {
-        format!("{v:.0} {label}")
+    if n < 1024 {
+        return format!("{n} B");
     }
+    const LABELS: [&str; 3] = ["KB", "MB", "GB"];
+    let mut v = n as f64;
+    for (i, label) in LABELS.iter().enumerate() {
+        v /= 1024.0;
+        if v.round() >= 1024.0 && i + 1 < LABELS.len() {
+            continue;
+        }
+        return match (v * 10.0).round() < 100.0 {
+            true => format!("{v:.1} {label}"),
+            false => format!("{v:.0} {label}"),
+        };
+    }
+    unreachable!("the last unit always answers")
 }
 
 #[cfg(test)]
@@ -1998,6 +2002,10 @@ mod tests {
         // The cache's budget: binary units, or it would read 268.
         assert_eq!(human_bytes(256 * 1024 * 1024), "256 MB");
         assert_eq!(human_bytes(3 * 1024 * 1024 * 1024 / 2), "1.5 GB");
+        // Just under a boundary reads as the boundary.
+        assert_eq!(human_bytes(10_239), "10 KB");
+        assert_eq!(human_bytes(1_048_575), "1.0 MB");
+        assert_eq!(human_bytes(1_073_741_823), "1.0 GB");
     }
 
     /// A draft equal to the preferences dims *Save changes*, so `from_prefs` and

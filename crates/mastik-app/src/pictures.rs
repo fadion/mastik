@@ -108,11 +108,10 @@ impl Weight {
         if let Some(v) = self.video {
             first.push_str(&format!(" · {:.0} fps, {:.1} s", v.fps, v.length));
         }
-        let (drawn, heavy) = match self.drawn {
-            Some(f) if f < 0.95 => {
-                let n = (1.0 / f).round().max(2.0);
-                (format!("Drawn at 1/{n} of its pixels"), f < HEAVY_BELOW)
-            }
+        // The nearest whole fraction: 1:1 until a picture is drawn nearer half
+        // its pixels than all of them.
+        let (drawn, heavy) = match self.drawn.map(|f| (f, (1.0 / f).round())) {
+            Some((f, n)) if n >= 2.0 => (format!("Drawn at 1/{n} of its pixels"), f < HEAVY_BELOW),
             _ => ("Drawn at 1:1".to_string(), false),
         };
         (first, format!("{drawn} · {layers}"), heavy)
@@ -1546,6 +1545,10 @@ mod tests {
         assert_eq!(second, "Drawn at 1:1 · on this layer only");
         assert!(!heavy);
         assert!(!w(Some(0.5), 1).lines().2, "half is not heavy");
+        assert!(
+            w(Some(0.8), 1).lines().1.starts_with("Drawn at 1:1"),
+            "four fifths is nearer all its pixels than half"
+        );
         let missing = Weight {
             embedded: false,
             ..w(None, 1)

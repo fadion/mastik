@@ -556,7 +556,7 @@ impl MastikApp {
                         crate::ui::empty_note(ui, "No shortcuts match");
                         return;
                     }
-                    let columns = split_columns(&all, lead == Lead::Library, n);
+                    let columns = split_columns(&all, n);
                     let col_w = (inner - COLUMN_GAP * (n - 1) as f32) / n as f32;
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = COLUMN_GAP;
@@ -600,9 +600,11 @@ fn column_count(inner: f32) -> usize {
 
 /// The sections dealt into `n` columns in order, each column filled to about
 /// its share of the rows before the next starts, so the sheet reads down and
-/// across as CSS columns do. A section is never split. `divide` marks the first
-/// section after the library's, which gets the *In a file* divider.
-fn split_columns(all: &[Section], divide: bool, n: usize) -> Vec<Vec<(bool, usize)>> {
+/// across as CSS columns do. A section is never split. When the library's section
+/// leads (opened from the library, and not filtered away), the section after it is
+/// marked for the *In a file* divider.
+fn split_columns(all: &[Section], n: usize) -> Vec<Vec<(bool, usize)>> {
+    let divide = all.first().is_some_and(|s| s.title == "Library");
     let height = |s: &Section| s.rows.len() as f32 * ROW_H + TITLE_H + SECTION_GAP;
     let total: f32 = all.iter().map(height).sum();
     let target = total / n as f32;
@@ -1365,6 +1367,26 @@ mod tests {
         assert_eq!(sections(Lead::Text)[0].title, "Text editing");
         assert_eq!(sections(Lead::Navigate)[0].title, "Pick layers");
         assert_eq!(sections(Lead::None)[0].title, "Tools");
+    }
+
+    /// The *In a file* divider follows the library's section, and only that: with
+    /// the section filtered away, no editor section is marked.
+    /// flip: `split_columns` marking index 1 whatever leads → fails at "no
+    /// divider".
+    #[test]
+    fn the_divider_follows_only_the_librarys_section() {
+        let marked = |all: &[Section]| {
+            split_columns(all, 2)
+                .concat()
+                .into_iter()
+                .filter(|(m, _)| *m)
+                .map(|(_, i)| i)
+                .collect::<Vec<_>>()
+        };
+        let mut all = sections(Lead::Library);
+        assert_eq!(marked(&all), [1], "after the library's section");
+        all.remove(0);
+        assert!(marked(&all).is_empty(), "no divider");
     }
 
     /// Every chord on the Pick section's own rows resolves, in Pick, to its key's
