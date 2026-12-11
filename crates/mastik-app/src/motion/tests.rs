@@ -939,6 +939,75 @@ fn onion_skin_copies_the_layer_posed_at_each_key() {
     );
 }
 
+/// Onion skin draws a boolean whose operand is keyed in the shape the pose
+/// re-evaluates at each key, not its committed one.
+///
+/// flip: `ghost_posed` reading the boolean's committed outline → fails at "the
+/// posed outline".
+#[test]
+fn onion_skin_draws_a_boolean_at_each_keys_shape() {
+    use mastik_core::BoolOp;
+    use mastik_core::kurbo::Shape;
+    let mut f = fixture();
+    let (boolean, wide) = (f.ids.mint(), f.ids.mint());
+    let screen = f.screen;
+    apply(
+        &mut f,
+        Transaction(vec![
+            Operation::CreateNode {
+                id: boolean,
+                parent: screen,
+                index: 0,
+                kind: NodeKind::Boolean { op: BoolOp::Union },
+                transform: Some(Affine::translate((200.0, 200.0))),
+                name: Some("Shape".into()),
+            },
+            Operation::CreateNode {
+                id: wide,
+                parent: boolean,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(20.0, 20.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::IDENTITY),
+                name: Some("Bar".into()),
+            },
+        ]),
+    );
+    let w = numbers(&mut f.ids, Property::Width, &[(0, 20.0), (600, 80.0)]);
+    // The boolean's own keys, at the same times, are what onion skin shows.
+    let x = numbers(&mut f.ids, Property::X, &[(0, 0.0), (600, 10.0)]);
+    apply(
+        &mut f,
+        Transaction(vec![
+            Operation::SetTracks {
+                id: wide,
+                tracks: vec![w],
+            },
+            Operation::SetTracks {
+                id: boolean,
+                tracks: vec![x],
+            },
+        ]),
+    );
+    let committed = f.res.boolean_path(boolean).expect("fixture: evaluated");
+    assert!(
+        (committed.bounding_box().width() - 20.0).abs() < 1e-6,
+        "fixture: committed at 20 wide"
+    );
+    let ghosts = onion_ghosts(&f.doc, &f.res, f.screen, 300, &[boolean]);
+    assert!(!ghosts.is_empty(), "fixture: onion copies");
+    let posed = ghosts.iter().any(|g| {
+        g.node
+            .path
+            .as_ref()
+            .is_some_and(|p| p.bounding_box().width() > 50.0)
+    });
+    assert!(posed, "the posed outline");
+}
+
 /// The Y track's value at `ms` on the fixture's card.
 fn y_at(f: &F, ms: f64) -> f64 {
     value_at(&f.doc, f.screen, f.card, Property::Y, ms)

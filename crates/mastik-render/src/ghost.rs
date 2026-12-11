@@ -114,7 +114,11 @@ pub fn ghost_posed(
                 .or_else(|| res.used_local(doc, id))
                 .unwrap_or_else(|| node.transform()),
             text,
-            path: res.boolean_path(id).cloned(),
+            // As the pose re-evaluated it, when its operands moved there.
+            path: pose
+                .boolean_path(id)
+                .or_else(|| res.boolean_path(id))
+                .cloned(),
             rule: node.fill_rule(),
             kind,
             paint,
