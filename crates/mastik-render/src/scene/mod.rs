@@ -1204,7 +1204,12 @@ fn paint_node_pass<P: ScenePainter>(
     };
     // A ramp's ends onto the layer's box, measured only for a stack that ramps.
     let stack = match stack.iter().any(|e| e.kind.ramp().is_some()) {
-        true => match ramp_box(doc, res, id, &painted) {
+        true => match ramp_box(
+            (doc, res, ov),
+            id,
+            &painted,
+            previewed || ov.landing_ghosts_of(id).next().is_some(),
+        ) {
             Some(b) => mastik_core::effect::ramps_on_box(stack, b),
             None => stack,
         },

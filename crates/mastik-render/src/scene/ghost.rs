@@ -8,7 +8,7 @@ use super::*;
 /// order. Its geometry's box, a laid group's frame, a boolean's outline's, or the
 /// union of its children's with slices and masks left out and each run a mask
 /// clips cut to the mask's box (an inverted mask cuts nothing).
-fn ghost_box(ghost: &GhostNode) -> Option<Rect> {
+pub(super) fn ghost_box(ghost: &GhostNode) -> Option<Rect> {
     if let Some(b) = geometry::local_bounds(&ghost.kind, ghost.text.as_ref()) {
         return Some(b);
     }

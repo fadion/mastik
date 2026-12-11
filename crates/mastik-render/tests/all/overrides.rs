@@ -7682,3 +7682,67 @@ fn a_huge_child_of_a_previewed_effect_group_stays_in_its_buffer() {
     }]);
     assert_preview_matches_commit(&doc, &tx, "the small rect nudged");
 }
+
+/// A progressive blur on a group, a boolean, and on a group a copy lands in, is
+/// laid on the box the preview draws while a child is dragged, as the commit
+/// lays it.
+/// flip: `ramp_box` answering the committed `query::local_box` → fails at "a
+/// child of a blurred group dragged".
+#[test]
+fn a_container_s_ramp_follows_its_previewed_box() {
+    let blur = |id: NodeId| Operation::SetEffects {
+        id,
+        effects: keyed_by_position([Effect::new(EffectKind::LayerBlur {
+            radius: 20.0,
+            ramp: Some(mastik_core::BlurRamp::down(0.0)),
+        })]),
+    };
+    let mut ids = IdSource::new(0x506);
+    let mut doc = Document::new(ids.mint());
+    let root = doc.first_page();
+    let (g, top, bottom) = (ids.mint(), ids.mint(), ids.mint());
+    let card = |id, index, y: f64| Operation::CreateNode {
+        id,
+        parent: g,
+        index,
+        kind: NodeKind::Rect {
+            size: Size::new(100.0, 40.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate((0.0, y))),
+        name: None,
+    };
+    let fill = |id| Operation::SetFills {
+        id,
+        fills: keyed_by_position([Fill {
+            brush: Brush::Solid(Color::from_rgb8(40, 40, 200)).into(),
+            visible: true,
+        }]),
+    };
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: g,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Group,
+            transform: None,
+            name: None,
+        },
+        card(top, 0, 0.0),
+        card(bottom, 1, 60.0),
+        fill(top),
+        fill(bottom),
+        blur(g),
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let tx = build::move_by_world(&doc, &res, &[bottom], Vec2::new(0.0, 200.0)).unwrap();
+    assert_preview_matches_commit(&doc, &tx, "a child of a blurred group dragged");
+
+    let (mut doc, b, _, a2) = boolean_fixture(mastik_core::BoolOp::Union);
+    doc.apply(&Transaction(vec![blur(b)])).unwrap();
+    let res = Resolved::rebuild(&doc);
+    let tx = build::move_by_world(&doc, &res, &[a2], Vec2::new(0.0, 200.0)).unwrap();
+    assert_preview_matches_commit(&doc, &tx, "an operand of a blurred boolean dragged");
+}
