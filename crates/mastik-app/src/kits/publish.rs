@@ -1085,4 +1085,70 @@ mod tests {
             "Published Kit v2 · 1 component and its variables and styles and its scripts"
         );
     }
+
+    /// The publish line's tails name what it left out: a draft page's component
+    /// one or several, an action by its main and its target, a pattern tiling
+    /// outside its component.
+    /// flip: `left_out_named` naming `l.main` as the target → fails at "Navigate
+    /// to Screen"; `published_said`'s one-draft arm worded as many → fails at
+    /// the one draft.
+    #[test]
+    fn the_publish_lines_tails_name_what_was_left_out() {
+        use mastik_core::prototype::{Action, Transition};
+        let tail = |carried: &[String]| {
+            let line = super::published_said("Kit", 2, None, carried);
+            line.rsplit_once(" · ").map(|(_, t)| t.to_string())
+        };
+        assert_eq!(
+            tail(&["Icon".into()]).as_deref(),
+            Some("Icon from a draft page, which a component uses")
+        );
+        assert_eq!(
+            tail(&["Icon".into(), "Logo".into()]).as_deref(),
+            Some("Icon, Logo from draft pages, which components use")
+        );
+
+        let mut ids = mastik_core::IdSource::new(0x9B1);
+        let mut doc = mastik_core::Document::new(ids.mint());
+        let page = doc.first_page();
+        let [button, screen] = [(); 2].map(|_| ids.mint());
+        let frame = |id, name: &str| Operation::CreateNode {
+            id,
+            parent: page,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(10.0, 10.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: Some(name.into()),
+        };
+        doc.apply(&Transaction(vec![
+            frame(button, "Button"),
+            frame(screen, "Screen"),
+        ]))
+        .unwrap();
+        let named = super::left_out_named(
+            &doc,
+            &[mastik_core::kit::LeftOut {
+                main: button,
+                layer: button,
+                action: Action::Navigate {
+                    to: screen,
+                    transition: Transition::default(),
+                    keep_scroll: false,
+                },
+            }],
+        );
+        assert_eq!(named, vec!["Button's Navigate to Screen".to_string()]);
+        assert_eq!(
+            super::left_out_said(&named),
+            " · left out Button's Navigate to Screen, whose target is outside the component"
+        );
+        assert_eq!(
+            super::tiles_outside_said(&doc, &[button]),
+            " · Button's pattern tiles a layer outside its component, so it draws nothing in other documents"
+        );
+    }
 }
