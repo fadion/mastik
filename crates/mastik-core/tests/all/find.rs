@@ -200,7 +200,10 @@ fn all_pages_finds_each_match_with_what_stands_in_its_way() {
 
 /// **All pages keeps the draft in view**, and only that one.
 ///
-/// flip: `Scope::Pages` dropping its `here` arm → fails at "the draft in view".
+/// The rule is `Document::gathered_pages_from`, which Clean up, batch rename,
+/// present mode and the agent's review read too.
+/// flip: `gathered_pages_from` dropping its `here` arm → fails at "the draft in
+/// view".
 #[test]
 fn all_pages_from_a_draft_finds_the_draft() {
     let f = fixture();
