@@ -162,13 +162,39 @@ fn the_door_refuses_each_unusable_reaction_and_play() {
         }],
         otherwise: Vec::new(),
     };
-    let timed = |timing| Action::Navigate {
-        to: b,
-        transition: Transition {
-            timing,
+    // Every action that carries a transition, timed by `timing`.
+    let timed_all = |timing: Timing| {
+        let t = || Transition {
+            timing: timing.clone(),
             ..Transition::default()
-        },
-        keep_scroll: false,
+        };
+        [
+            Action::Navigate {
+                to: b,
+                transition: t(),
+                keep_scroll: false,
+            },
+            Action::OpenOverlay {
+                overlay: b,
+                settings: OverlaySettings::default(),
+                transition: t(),
+            },
+            Action::CloseOverlay { transition: t() },
+            Action::SwapOverlay {
+                overlay: b,
+                settings: OverlaySettings::default(),
+                transition: t(),
+            },
+            Action::ScrollTo {
+                layer: b,
+                transition: t(),
+            },
+            Action::ChangeState {
+                instance: a,
+                to: b,
+                transition: t(),
+            },
+        ]
     };
 
     let script = Keyed::new(
@@ -206,12 +232,15 @@ fn the_door_refuses_each_unusable_reaction_and_play() {
             "a massless spring",
         ),
     ] {
-        let r = on(&mut ids, Trigger::Click, vec![timed(timing)]);
-        assert_eq!(
-            refused(&mut doc, vec![r]),
-            Some(ReactionError::BadTiming),
-            "{what}"
-        );
+        for action in timed_all(timing.clone()) {
+            let kind = format!("{action:?}");
+            let r = on(&mut ids, Trigger::Click, vec![action]);
+            assert_eq!(
+                refused(&mut doc, vec![r]),
+                Some(ReactionError::BadTiming),
+                "{what} on {kind}"
+            );
+        }
     }
     let overlay = Action::OpenOverlay {
         overlay: b,
