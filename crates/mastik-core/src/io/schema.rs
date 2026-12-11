@@ -1085,6 +1085,11 @@ impl DocumentDto {
             }
         }
 
+        // The tree first: each guide's `off_chart` walks up from its owner, and
+        // over a parent cycle or a deep chain that walk would cost the node count
+        // per guide before the file was refused anyway.
+        verify_integrity(&nodes, &page_ids, vault)?;
+
         // Guides are checked for a parseable id, a finite position and a live
         // owner. A dangling owner is rejected rather than promoted to a global
         // guide, which would move the line to a coordinate the user never chose
@@ -1136,7 +1141,6 @@ impl DocumentDto {
             }
         }
 
-        verify_integrity(&nodes, &page_ids, vault)?;
         // A list standing where a list may not is dropped, not the file: earlier
         // builds checked only at *Make a list*, so a list frame moved into a main
         // was saved. Its copies stay as plain instances, as *Detach list* leaves
@@ -1354,8 +1358,9 @@ fn parse_id(s: &str) -> Result<NodeId, IoError> {
 /// `owner` is one of its parts: onto the nearest frame or page above the chart,
 /// the position carried through the stored transforms between. A part is
 /// deleted by the regeneration that drops it, which a guide on it would refuse
-/// (`chart::check`). Any other owner is returned as it is. The walk is bounded,
-/// since the tree is not yet checked.
+/// (`chart::check`). Any other owner is returned as it is. Run after
+/// `verify_integrity`, so the walk is within the tree's depth limit; still
+/// bounded by the node count.
 fn off_chart(
     nodes: &FxHashMap<NodeId, Node>,
     owner: NodeId,
