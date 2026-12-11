@@ -940,3 +940,42 @@ fn a_vendored_mains_width_query_names_the_consumers_modes() {
         "the wide mode: {picked:?}"
     );
 }
+
+/// A query frame pasted into another document maps its query onto the
+/// namesake collection's modes, each keeping its width — whether the frame
+/// reads nothing itself or pins another collection's mode.
+/// flip: `carried_with_kits` carrying only `n.modes`, or `land` returning a
+/// frame that reads nothing before its queries → both fail at *"mapped"*.
+#[test]
+fn a_paste_maps_a_query_onto_the_namesake_modes() {
+    let mut f = fixture();
+    f.by_width();
+    let mut ids = IdSource::new(0xC3);
+    let mut other = Document::new(ids.mint());
+    let (c, r, w) = (ids.mint_mode(), ids.mint_mode(), ids.mint_mode());
+    other
+        .apply(&Transaction(vec![Operation::AddCollection {
+            collection: Collection {
+                id: ids.mint_collection(),
+                name: "Density".into(),
+                modes: vec![mode(c, "Compact"), mode(r, "Regular"), mode(w, "Wide")],
+                breakpoints: None,
+            },
+            index: 1,
+        }]))
+        .unwrap();
+    let q = f.doc.get(f.card).unwrap().queries()[0].clone();
+    let expect: variable::Breakpoints =
+        [(c, q[&f.compact]), (r, q[&f.regular]), (w, q[&f.wide])].into();
+    let light = f.doc.variables().first_collection().modes[0].id;
+    for pin in [vec![], vec![light]] {
+        f.commit(vec![Operation::SetModes {
+            id: f.card,
+            modes: pin,
+        }]);
+        let card = f.doc.capture_subtree(f.card).unwrap();
+        let carried = variable::carried(&f.doc, std::slice::from_ref(&card));
+        let landed = variable::land(&other, &carried, card);
+        assert_eq!(landed[0].queries(), [expect.clone()], "mapped");
+    }
+}
