@@ -505,7 +505,7 @@ pub(crate) struct Subject {
     pub bx: Rect,
     /// The display as drawn — a bound slot its variable's number.
     pub drawn: Display,
-    /// Every shown child's box but a mask's, with whether it is pinned by
+    /// Every shown child's box but a mask's or a slice's, with whether it is pinned by
     /// authored insets.
     pub children: Vec<(Rect, bool)>,
     pub bands: Vec<Band>,
@@ -578,8 +578,11 @@ impl MastikApp {
             // **A mask is no child a band yields to**: it draws nothing of its
             // own, it clips, and it usually spans the whole container — counted,
             // every padding band and (as out of flow) every gap band would yield
-            // to it and the handles would vanish.
-            if doc.get(*c).is_some_and(|n| n.mask()) {
+            // to it and the handles would vanish. A slice, for the same reason: it
+            // paints nothing, and a click passes through it.
+            if doc.get(*c).is_some_and(|n| {
+                n.mask() || matches!(n.kind(), mastik_core::NodeKind::Slice { .. })
+            }) {
                 continue;
             }
             let in_flow = mastik_core::build::is_flex_item(doc, *c);
@@ -2204,6 +2207,43 @@ mod canvas_tests {
             picks(&app, Point::new(65.0, 35.0)),
             Some(super::BandKind::ColumnGap),
             "the gap under a mask still picks"
+        );
+        assert_eq!(
+            picks(&app, Point::new(200.0, 14.0)),
+            Some(super::BandKind::Padding(super::Side::Top)),
+            "and the padding"
+        );
+    }
+
+    /// A slice across the container does not hide its bands either: it paints
+    /// nothing and a click passes through it.
+    /// flip: `spacing_subject` keeping a slice in its children → fails at "the
+    /// gap under a slice still picks".
+    #[test]
+    fn a_slice_across_the_container_does_not_hide_its_bands() {
+        let ctx = crate::theme::test_context();
+        let (mut app, row) = app_with_a_row(&ctx);
+        let slice = app.session.ids.mint();
+        assert!(app.session.commit(Transaction(vec![Operation::CreateNode {
+            id: slice,
+            parent: row,
+            index: 0,
+            kind: NodeKind::Slice {
+                size: Size::new(400.0, 200.0),
+            },
+            transform: None,
+            name: None,
+        }])));
+        app.session.selection.set_one(row);
+        frame(&ctx, &mut app, Vec::new(), Default::default());
+        let picks = |app: &MastikApp, w: Point| {
+            app.spacing_at(app.to_screen(w, RECT, 1.0), RECT, 1.0)
+                .map(|(s, i)| s.bands[i].kind)
+        };
+        assert_eq!(
+            picks(&app, Point::new(65.0, 35.0)),
+            Some(super::BandKind::ColumnGap),
+            "the gap under a slice still picks"
         );
         assert_eq!(
             picks(&app, Point::new(200.0, 14.0)),
