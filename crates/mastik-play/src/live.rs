@@ -40,6 +40,7 @@ impl Player {
             false => doc.apply(tx),
         };
         apply(&mut self.base)?;
+        self.end_take();
         match apply(&mut self.doc) {
             Ok(out) => {
                 self.res.update(&self.doc, &out.dirty);
@@ -67,6 +68,7 @@ impl Player {
         let played = self.played_tables();
         let began = self.start_frame();
         self.base = doc.clone();
+        self.end_take();
         self.reclone();
         self.carry_tables(played);
         self.prepare();
@@ -80,6 +82,15 @@ impl Player {
         crate::player::resolve_start(&self.base, self.start)
             .ok()
             .map(|(_, frame, _, _)| frame)
+    }
+
+    /// A take under way ends unkept, with a notice: replayed on the document
+    /// as it is at export, its inputs would not reach what the run reached
+    /// across the edit.
+    fn end_take(&mut self) {
+        if self.recording.take().is_some() {
+            self.outbox.notices.push(Notice::TakeEnded);
+        }
     }
 
     /// The copy's first frame, in page order.

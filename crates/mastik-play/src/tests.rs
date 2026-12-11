@@ -4043,6 +4043,30 @@ fn a_take_replays_to_the_same_state() {
     assert_eq!(r.scene(), p.scene(), "the same scene");
 }
 
+/// A live edit made while a take records ends the take unkept, with a notice,
+/// and play goes on; a document rebased under a recording does the same.
+///
+/// flip: `Player::follow` not ending the take → fails at "ended by the edit".
+#[test]
+fn a_live_edit_ends_a_take_unkept() {
+    let (mut fx, a, _, button) = two_screens(Transition::INSTANT);
+    let mut p = fx.play(a);
+    p.record();
+    p.tick(100.0);
+    let tx = Transaction(vec![Operation::SetTransform {
+        id: button,
+        transform: Affine::translate((100.0, 10.0)),
+    }]);
+    fx.doc.apply(&tx).unwrap();
+    p.apply_edit(&tx).unwrap();
+    assert!(!p.is_recording(), "ended by the edit");
+    assert!(p.take_notices().contains(&Notice::TakeEnded), "said");
+    assert_eq!(p.stop_recording(), None, "nothing kept");
+    p.record();
+    p.rebase(&fx.doc);
+    assert!(!p.is_recording(), "ended by a rebase");
+}
+
 /// A take opens with the play size and hand it was recorded with, and records
 /// a change of size: the replay lays the screen out as the run did, so a tap
 /// that lands only at the play size lands again, and a finger hovers nothing.

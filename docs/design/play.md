@@ -486,7 +486,9 @@ the run did. A video draws the whole screen, so it shows the poses the stage's s
 the scroll.
 `Replay::new(doc, take, actor)` plays it on a fresh copy, giving those opening inputs at
 once so its first frame is laid out as the run's; `advance(ms)` gives each input due in that span at its own time, so a replay stepped frame
-by frame for a video reaches exactly the state the run had at each time.
+by frame for a video reaches exactly the state the run had at each time. A take replays on one
+document, so a live edit (`apply_edit`, `apply_restoring` or `rebase`) reaching a run being
+recorded ends the take unkept, with a `TakeEnded` notice, and play goes on.
 
 **Video** (`mastik_export::video::video(doc, take, actor, options, progress)`) replays a take on
 a fresh copy at a fixed rate (1 to 60 frames a second), a frame at every frame time from the start
@@ -516,7 +518,7 @@ held in memory, and a cancel or failure leaves the chosen path as it was.
 `Missing`, `Expression` and `TableFull` (*Add row* on a table holding the most rows a table
 can) are said once per action; `Script` and `ScriptNeedsInput` per run;
 `ScriptsOff` and `Loop` once; `Fallback` (screen, overlay, variable) once per live edit that caused
-it; `ScrollFrameGone { layer }`, a scroll trigger whose frame is gone and so never fires, once per
+it; `TakeEnded` once per take a live edit ended; `ScrollFrameGone { layer }`, a scroll trigger whose frame is gone and so never fires, once per
 reaction, the first time its screen scrolls. The app and the page word it *A scroll trigger
 watches a frame that is gone; it never fires*; the page, as with every notice but `ScriptsOff`,
 says it to the console.

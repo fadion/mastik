@@ -62,6 +62,9 @@ pub enum Notice {
     /// A scroll trigger watches a frame that is gone, so it never fires. Said
     /// once per reaction, the first time its screen scrolls.
     ScrollFrameGone { layer: NodeId },
+    /// A live edit reached a run being recorded: the take ended unkept, since
+    /// its replay on one document could not reach what a run across two did.
+    TakeEnded,
 }
 
 /// What an edit took away from under play.
@@ -106,6 +109,7 @@ impl Notice {
             Notice::ScrollFrameGone { .. } => {
                 "A scroll trigger watches a frame that is gone; it never fires".into()
             }
+            Notice::TakeEnded => "The document changed, so the take was not kept".into(),
             Notice::TableFull { table, .. } => format!(
                 "Skipped Add row: {table} holds {} rows, the most a table can",
                 mastik_core::words::grouped(mastik_core::chart::MAX_ROWS as u64)
