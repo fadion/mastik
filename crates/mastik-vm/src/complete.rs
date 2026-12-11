@@ -169,29 +169,38 @@ fn variable_names(doc: &Document, word: &str) -> Vec<Row> {
 /// `None` for a kind no name fills.
 fn id_names(doc: &Document, what: &str, word: &str) -> Option<Vec<Row>> {
     let t = doc.variables();
+    // A name two of a kind share names neither (`id_named` refuses it), so it is
+    // not offered.
+    let once = |names: &mut dyn Iterator<Item = &str>, name: &str| {
+        names.filter(|n| *n == name).count() == 1
+    };
     Some(match what {
         "variable" => variable_names(doc, word),
         "style" => rank(
             Section::Choices,
             word,
-            doc.styles().iter().map(|s| {
-                use mastik_core::style::StyleSlot;
-                let slot = match s.slot() {
-                    StyleSlot::Fills => "fill style",
-                    StyleSlot::Strokes => "stroke style",
-                    StyleSlot::Effects => "effect style",
-                    StyleSlot::Text => "text style",
-                    StyleSlot::Layout => "layout style",
-                    StyleSlot::Chart => "chart style",
-                };
-                (s.name.as_str(), slot.to_owned())
-            }),
+            doc.styles()
+                .iter()
+                .filter(|s| once(&mut doc.styles().iter().map(|o| o.name.as_str()), &s.name))
+                .map(|s| {
+                    use mastik_core::style::StyleSlot;
+                    let slot = match s.slot() {
+                        StyleSlot::Fills => "fill style",
+                        StyleSlot::Strokes => "stroke style",
+                        StyleSlot::Effects => "effect style",
+                        StyleSlot::Text => "text style",
+                        StyleSlot::Layout => "layout style",
+                        StyleSlot::Chart => "chart style",
+                    };
+                    (s.name.as_str(), slot.to_owned())
+                }),
         ),
         "script" => rank(
             Section::Choices,
             word,
             doc.scripts()
                 .iter()
+                .filter(|s| once(&mut doc.scripts().iter().map(|o| o.name.as_str()), &s.name))
                 .map(|s| (s.name.as_str(), count(s.source.lines().count(), "line"))),
         ),
         // A name two collections share picks no mode, so it is not offered.
@@ -213,17 +222,25 @@ fn id_names(doc: &Document, what: &str, word: &str) -> Option<Vec<Row>> {
         "collection" => rank(
             Section::Choices,
             word,
-            t.collections().iter().map(|c| {
-                let vars = t
-                    .iter()
-                    .filter(|v| t.collection_of(v.id).map(|o| o.id) == Some(c.id));
-                let detail = format!(
-                    "{} \u{b7} {}",
-                    count(vars.count(), "variable"),
-                    count(c.modes.len(), "mode")
-                );
-                (c.name.as_str(), detail)
-            }),
+            t.collections()
+                .iter()
+                .filter(|c| {
+                    once(
+                        &mut t.collections().iter().map(|o| o.name.as_str()),
+                        &c.name,
+                    )
+                })
+                .map(|c| {
+                    let vars = t
+                        .iter()
+                        .filter(|v| t.collection_of(v.id).map(|o| o.id) == Some(c.id));
+                    let detail = format!(
+                        "{} \u{b7} {}",
+                        count(vars.count(), "variable"),
+                        count(c.modes.len(), "mode")
+                    );
+                    (c.name.as_str(), detail)
+                }),
         ),
         _ => return None,
     })

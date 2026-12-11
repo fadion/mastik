@@ -696,14 +696,26 @@ pub(crate) fn set_by(
             };
             char_changes(content.len(), (style, spans), (style, now_spans))
         }
-        Operation::SetParagraphStyle { id, paragraph, .. } => {
+        // Only `.text_align` is a property here: a step that changed anything
+        // else of the paragraph (spacing, indents, its spans) has no line.
+        Operation::SetParagraphStyle {
+            id,
+            paragraph,
+            spans,
+        } => {
             let NodeKind::Text {
-                paragraph: now_p, ..
+                paragraph: now_p,
+                para_spans,
+                ..
             } = doc.get(*id)?.kind()
             else {
                 return None;
             };
             (paragraph.align != now_p.align).then_some(())?;
+            let mut only_align = paragraph.clone();
+            only_align.align = now_p.align;
+            (only_align == *now_p && spans.as_ref().is_none_or(|s| s == para_spans))
+                .then_some(())?;
             now(*id, "text_align")
         }
         _ => None,

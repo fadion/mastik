@@ -1487,6 +1487,19 @@ fn shown_strings_are_cut_before_they_are_copied() {
     assert_eq!(out.copied, None, "not offered to copy");
 }
 
+/// A returned string that is not UTF-8 is shown and copied lossily, as `print`
+/// shows one, rather than failing the run after its edits.
+/// flip: `run` reading the returned string with `to_str()?` → fails at the
+/// `unwrap`.
+#[test]
+fn a_returned_string_that_is_not_utf8_does_not_fail_the_run() {
+    let (mut h, ids) = three();
+    let labels = FxHashMap::default();
+    let e = env(&ids, &labels);
+    let out = run_script(&mut h, &e, "return string.char(65, 255)").unwrap();
+    assert_eq!(out.copied.as_deref(), Some("A\u{FFFD}"));
+}
+
 /// `.x`, `.y` and `.rotation` on a page are refused as a verb refuses one, and
 /// the page's transform stays.
 /// flip: the `"rotation"` arm without its page refusal → fails at the rotation
@@ -2387,6 +2400,37 @@ fn set_by_leaves_a_hole_for_a_field_no_property_names() {
     }
 }
 
+/// A paragraph step that changed the alignment and something no property names
+/// has no line; the alignment alone reads as `.text_align`.
+/// flip: the `SetParagraphStyle` arm comparing `align` alone → fails at "a hole".
+#[test]
+fn set_by_names_a_paragraph_step_only_when_it_is_the_alignment() {
+    let mut h = TestHost::new();
+    let frame = h.frame("A", 400.0, 300.0);
+    let t = h.make(
+        "create_text",
+        json!({ "parent": frame.to_wire(), "text": "Hi" }),
+    )[0];
+    let set = |h: &mut TestHost, paragraph: Value| {
+        h.make(
+            "set_paragraph_style",
+            json!({ "nodes": [t.to_wire()], "paragraph": paragraph }),
+        );
+        let inverse = h.last.take().unwrap();
+        assert_eq!(inverse.0.len(), 1, "fixture: one step");
+        crate::set_by(&h.doc, &h.res, &inverse.0[0])
+    };
+    assert!(
+        set(&mut h, json!({ "align": "Center" })).is_some(),
+        "the alignment alone has a line"
+    );
+    assert_eq!(
+        set(&mut h, json!({ "align": "End", "hanging": true })),
+        None,
+        "a hole"
+    );
+}
+
 /// `random(seed)` draws the same numbers for the same seed, in each of its
 /// three forms and within their bounds, and a seed is required.
 /// flip: `Rng::new` ignoring its seed → fails at "another seed draws others".
@@ -2586,6 +2630,15 @@ fn id_arguments_complete_by_name_and_run_on_what_they_name() {
     );
     let c = complete(&h.doc, h.page, &labels, "rename_variable Tw", 18);
     assert!(c.rows.is_empty(), "a shared name: {:?}", c.rows);
+
+    // The same for two scripts of one name (and styles and collections, by the
+    // same filter). flip: the `"script"` arm without its `once` filter → fails
+    // at "a shared script name".
+    for _ in 0..2 {
+        h.make("add_script", json!({ "name": "Dup", "source": "print(1)" }));
+    }
+    let c = complete(&h.doc, h.page, &labels, "remove_script Du", 16);
+    assert!(c.rows.is_empty(), "a shared script name: {:?}", c.rows);
 }
 
 /// A layer's reactions and play settings and its page's flows read in the
