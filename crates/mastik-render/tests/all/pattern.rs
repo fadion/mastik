@@ -248,6 +248,52 @@ fn a_stroke_tiles_along_its_ink() {
     assert_eq!(at(&px, 50, 30)[3], 0, "not inside");
 }
 
+/// A frame's pattern stroke with a custom side wider than the stroke's own
+/// width tiles that side's whole ink, as the SVG draws it.
+/// flip: `paint_frame_strokes` measuring its cover by the stroke's width →
+/// fails at "the wide side's outer ink".
+#[test]
+fn a_frames_wide_custom_side_tiles_its_whole_ink() {
+    let (mut doc, _, source) = doc(true);
+    let mut ids = IdSource::new(5);
+    let frame = ids.mint();
+    let page = doc.first_page();
+    let stroke = mastik_core::Stroke {
+        brush: Brush::Pattern(PatternPaint::new(source)).into(),
+        width: 1.0,
+        align: mastik_core::StrokeAlign::Center,
+        sides: mastik_core::StrokeSides::Custom {
+            top: 30.0,
+            right: 1.0,
+            bottom: 1.0,
+            left: 1.0,
+        },
+        ..Default::default()
+    };
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: frame,
+            parent: page,
+            index: 2,
+            kind: NodeKind::Artboard {
+                size: Size::new(60.0, 20.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((20.0, 30.0))),
+            name: None,
+        },
+        Operation::SetStrokes {
+            id: frame,
+            strokes: keyed_by_position([stroke]),
+        },
+    ]))
+    .expect("the frame");
+    let px = render(&doc);
+    assert!(is_blue(at(&px, 50, 28)), "fixture: the side's inner ink");
+    assert!(is_blue(at(&px, 50, 18)), "the wide side's outer ink");
+}
+
 /// Type with a pattern fill draws a run with its own colour in that colour,
 /// once, and the rest of its runs in the tiles.
 /// flip: `with_patterns` without its own-colour pass, or handing its tiled pass

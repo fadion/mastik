@@ -829,10 +829,15 @@ fn paint_frame_strokes<P: ScenePainter>(
         fills: Vec::new(),
         strokes: paint.strokes.clone(),
     };
+    // The widest side's reach, as `ink_cover` measures it: a custom side wider
+    // than the stroke's own width reaches past it.
     let reach = strokes
         .strokes
         .iter()
-        .map(|s| miter_reach(s.width * 2.0, s.miter_limit) + s.width * 3.0)
+        .map(|s| {
+            let w = geometry::effective_sides(kind, s).max_width(s.width);
+            miter_reach(w * 2.0, s.miter_limit) + w * 3.0
+        })
         .fold(0.0, f64::max);
     let cover = frame.bounding_box().inflate(reach, reach);
     with_patterns(painter, &strokes, tiles, world, cover, |p, paint, _| {
