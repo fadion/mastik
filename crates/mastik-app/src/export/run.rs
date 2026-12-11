@@ -81,6 +81,10 @@ pub(crate) struct Delivered {
     pub(crate) replaced: usize,
     pub(crate) to_folder: bool,
     pub(crate) failed: Option<String>,
+    /// How many of a folder export's files could not be written, and the planned
+    /// name of the one `failed` is about.
+    pub(crate) unwritten: usize,
+    pub(crate) failed_file: Option<String>,
     pub(crate) where_: std::path::PathBuf,
     /// The status line's report when the export words its own.
     pub(crate) head: Option<String>,
@@ -112,6 +116,8 @@ impl Delivered {
             replaced: 0,
             to_folder: false,
             failed: None,
+            unwritten: 0,
+            failed_file: None,
             where_,
             head: None,
             asker: None,
@@ -264,6 +270,103 @@ pub(crate) fn file_name_of(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_string()
 }
 
+/// How many rendered bytes an export keeps in memory while it waits for its turn;
+/// past it, each further file waits in a temp file, so a *One file per row* export
+/// of a long table holds one file at a time rather than all of them.
+const SPOOL_IN_MEMORY: usize = 64 << 20;
+
+/// The files an export has rendered and not yet written: in memory up to a
+/// budget, then in a temp folder of their own, which goes when the spool does.
+struct Spool {
+    files: Vec<(String, Spooled)>,
+    budget: usize,
+    in_memory: usize,
+    dir: Option<std::path::PathBuf>,
+}
+
+/// One rendered file in a [`Spool`].
+enum Spooled {
+    Memory(Vec<u8>),
+    Disk(std::path::PathBuf),
+}
+
+impl Spool {
+    fn new(budget: usize) -> Self {
+        Self {
+            files: Vec::new(),
+            budget,
+            in_memory: 0,
+            dir: None,
+        }
+    }
+
+    /// Keep `bytes` as the file `name`: in memory while the budget allows, else
+    /// on disk. A temp file that cannot be written keeps the bytes in memory.
+    fn push(&mut self, name: String, bytes: Vec<u8>) {
+        if self.in_memory + bytes.len() > self.budget
+            && let Some(path) = self.spill(&bytes)
+        {
+            self.files.push((name, Spooled::Disk(path)));
+            return;
+        }
+        self.in_memory += bytes.len();
+        self.files.push((name, Spooled::Memory(bytes)));
+    }
+
+    fn spill(&mut self, bytes: &[u8]) -> Option<std::path::PathBuf> {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let dir = match &self.dir {
+            Some(dir) => dir.clone(),
+            None => {
+                let n = SEQ.fetch_add(1, Ordering::Relaxed);
+                let dir =
+                    std::env::temp_dir().join(format!("mastik-export-{}-{n}", std::process::id()));
+                std::fs::create_dir_all(&dir).ok()?;
+                self.dir = Some(dir.clone());
+                dir
+            }
+        };
+        let path = dir.join(self.files.len().to_string());
+        std::fs::write(&path, bytes).ok()?;
+        Some(path)
+    }
+
+    /// Write file `i` to `to`.
+    fn write(&self, i: usize, to: &std::path::Path) -> std::io::Result<()> {
+        match &self.files[i].1 {
+            Spooled::Memory(bytes) => std::fs::write(to, bytes),
+            Spooled::Disk(from) => std::fs::copy(from, to).map(|_| ()),
+        }
+    }
+
+    /// Every file in one zip at `to`, read one at a time.
+    fn zip_to(&self, to: &std::path::Path) -> std::io::Result<()> {
+        use std::io::Write as _;
+        let file = std::io::BufWriter::new(std::fs::File::create(to)?);
+        let mut w = zip::ZipWriter::new(file);
+        let opts: zip::write::FileOptions<'_, ()> =
+            zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for (name, file) in &self.files {
+            w.start_file(name.clone(), opts)?;
+            match file {
+                Spooled::Memory(bytes) => w.write_all(bytes)?,
+                Spooled::Disk(from) => {
+                    std::io::copy(&mut std::fs::File::open(from)?, &mut w)?;
+                }
+            }
+        }
+        w.finish()?.flush()
+    }
+}
+
+impl Drop for Spool {
+    fn drop(&mut self) {
+        if let Some(dir) = &self.dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
 /// Render `files` and write them to `destination`, off the UI thread, writing
 /// when `turn` comes; nothing is rendered further or written once `cancel` is
 /// set.
@@ -278,7 +381,28 @@ pub(crate) fn deliver(
     turn: &Turn,
     cancel: &ExportFlags,
 ) -> Delivered {
-    let mut rendered: Vec<(String, Vec<u8>)> = Vec::with_capacity(files.len());
+    deliver_spooled(
+        doc,
+        resolved,
+        files,
+        destination,
+        turn,
+        cancel,
+        SPOOL_IN_MEMORY,
+    )
+}
+
+/// [`deliver`], keeping at most `budget` rendered bytes in memory.
+fn deliver_spooled(
+    doc: &mastik_core::Document,
+    resolved: &mastik_core::Resolved,
+    files: &[PlannedFile],
+    destination: Destination,
+    turn: &Turn,
+    cancel: &ExportFlags,
+    budget: usize,
+) -> Delivered {
+    let mut rendered = Spool::new(budget);
     let mut skipped = 0usize;
     // A row, and a cell naming a missing picture, count once however many
     // files read them.
@@ -300,7 +424,7 @@ pub(crate) fn deliver(
             }
         }
         match bytes {
-            Some(bytes) => rendered.push((f.path.clone(), bytes)),
+            Some(bytes) => rendered.push(f.path.clone(), bytes),
             // The one refusal both writers make: a subject with no bounds at
             // all — an empty group, a layer whose contents are all hidden.
             None => skipped += 1,
@@ -314,7 +438,7 @@ pub(crate) fn deliver(
         overflowing_rows: overflowing.len(),
         ..Delivered::empty(Default::default())
     };
-    if rendered.is_empty() {
+    if rendered.files.is_empty() {
         return out;
     }
     // Asked after the wait too: an earlier export can hold the turn a while.
@@ -322,19 +446,19 @@ pub(crate) fn deliver(
     if !cancel.begin_write() {
         return Delivered::cancelled();
     }
-    // The folder arm owes a replacement count (§15 D636): a File or Archive was
-    // named in a save dialog, but a Folder export can arrive with no dialog
-    // (`export_all` takes `prefs.export_dir`, and *Re-export on save* fires it
-    // on an autosave), replacing same-named files with a bare `fs::write`.
+    // The folder arm owes a replacement count: a File or Archive was named in a
+    // save dialog, but a Folder export can arrive with no dialog (`export_all`
+    // takes `prefs.export_dir`, and *Re-export on save* fires it on an
+    // autosave), replacing same-named files.
     match destination {
         Destination::File(path) => {
             out.where_ = path.parent().map(Into::into).unwrap_or_default();
-            // As the folder arm does (§15 D656): a name like `icons/close`
-            // may carry a folder the save dialog did not create.
+            // As the folder arm does: a name like `icons/close` may carry a
+            // folder the save dialog did not create.
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            match std::fs::write(&path, &rendered[0].1) {
+            match rendered.write(0, &path) {
                 Ok(()) => out.written = 1,
                 Err(e) => out.failed = Some(e.to_string()),
             }
@@ -342,15 +466,13 @@ pub(crate) fn deliver(
         }
         Destination::Archive(path) => {
             out.where_ = path.parent().map(Into::into).unwrap_or_default();
-            let packed =
-                mastik_export::plan::zip(&rendered).and_then(|bytes| std::fs::write(&path, bytes));
-            match packed {
-                Ok(()) => out.written = rendered.len(),
+            match rendered.zip_to(&path) {
+                Ok(()) => out.written = rendered.files.len(),
                 Err(e) => out.failed = Some(e.to_string()),
             }
         }
         Destination::Folder(dir) => {
-            for (name, bytes) in &rendered {
+            for (i, (name, _)) in rendered.files.iter().enumerate() {
                 let path = dir.join(name);
                 // The `/` in a name is a folder the user asked for, and it
                 // may not exist yet. Created here rather than by the plan,
@@ -360,19 +482,25 @@ pub(crate) fn deliver(
                 }
                 // Asked before the write: afterwards it always exists.
                 let existed = path.exists();
-                match std::fs::write(&path, bytes) {
+                match rendered.write(i, &path) {
                     Ok(()) => {
                         out.written += 1;
                         if existed {
                             out.replaced += 1;
                         }
                     }
-                    Err(e) => out.failed = out.failed.or(Some(e.to_string())),
+                    Err(e) => {
+                        out.unwritten += 1;
+                        if out.failed.is_none() {
+                            out.failed = Some(e.to_string());
+                            out.failed_file = Some(name.clone());
+                        }
+                    }
                 }
             }
             out.to_folder = true;
             out.where_ = dir;
-            if let [(name, _)] = rendered.as_slice() {
+            if let [(name, _)] = rendered.files.as_slice() {
                 out.name = Some(file_name_of(name));
             }
         }
@@ -405,6 +533,39 @@ mod tests {
         drop(second);
         rx.recv().expect("its turn came");
         worker.join().unwrap();
+    }
+
+    /// Rendered files past the spool's budget wait on disk, not in memory, and
+    /// still write and zip whole; the temp folder goes with the spool.
+    ///
+    /// flip: `Spool::push` ignoring the budget → fails at "past the budget".
+    #[test]
+    fn rendered_files_past_the_budget_wait_on_disk() {
+        let mut spool = Spool::new(10);
+        for name in ["a.png", "b.png", "c.png"] {
+            spool.push(name.into(), name.repeat(2).into_bytes());
+        }
+        let on_disk = spool
+            .files
+            .iter()
+            .filter(|(_, f)| matches!(f, Spooled::Disk(_)))
+            .count();
+        assert_eq!((spool.in_memory, on_disk), (10, 2), "past the budget");
+        let dir = std::env::temp_dir().join(format!("mastik-spool-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        spool.write(2, &dir.join("c.png")).unwrap();
+        spool.zip_to(&dir.join("all.zip")).unwrap();
+        let written = std::fs::read(dir.join("c.png")).unwrap();
+        let mut zip =
+            zip::ZipArchive::new(std::fs::File::open(dir.join("all.zip")).unwrap()).unwrap();
+        let mut inner = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("b.png").unwrap(), &mut inner).unwrap();
+        let temp = spool.dir.clone().expect("a temp folder");
+        drop(spool);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(written, b"c.pngc.png", "a spilled file writes whole");
+        assert_eq!(inner, "b.pngb.png", "and zips whole");
+        assert!(!temp.exists(), "the temp folder goes with the spool");
     }
 
     /// A cell naming a missing picture counts once, though two settings write

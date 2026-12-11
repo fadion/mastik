@@ -2998,6 +2998,8 @@ impl MastikApp {
             replaced,
             to_folder,
             failed,
+            unwritten,
+            failed_file,
             where_,
             head,
             asker,
@@ -3060,6 +3062,19 @@ impl MastikApp {
             n => format!("{head} \u{b7} {n} rows overflow their box"),
         };
         match failed {
+            // A folder export that wrote some still says what it wrote and
+            // replaced, and where: those files changed though one did not.
+            Some(e) if to_folder && written > 0 => {
+                // A file is named after its layer, which private mode masks.
+                let file = match failed_file {
+                    Some(f) if !crate::private::on() => format!("“{}”: ", file_name_of(&f)),
+                    _ => String::new(),
+                };
+                self.session.fail(format!(
+                    "{head} \u{b7} {unwritten} could not be written ({file}{e}) → {}",
+                    where_.display()
+                ));
+            }
             Some(e) => self.session.fail(format!("{whose}Could not write: {e}")),
             None if to_folder => self.session.info(format!("{head} → {}", where_.display())),
             None => self.session.info(head),
@@ -5262,6 +5277,70 @@ mod export_all_scope_tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder export one of whose files cannot be written still reports what
+    /// it wrote and replaced, which file failed, and the folder.
+    ///
+    /// flip: `land_export` failing with the bare error for a folder → fails at
+    /// "the replaced count".
+    #[test]
+    fn a_folder_export_that_fails_part_way_says_what_it_wrote() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = crate::app::MastikApp::headless(&ctx);
+        let parent = app.session.doc.first_page();
+        let mut ops = Vec::new();
+        for name in ["Icon", "Badge"] {
+            let id = app.session.ids.mint();
+            ops.push(mastik_core::Operation::CreateNode {
+                id,
+                parent,
+                index: 0,
+                kind: mastik_core::NodeKind::Rect {
+                    size: mastik_core::kurbo::Size::new(40.0, 30.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some(name.into()),
+            });
+            ops.push(mastik_core::Operation::SetExports {
+                id,
+                exports: mastik_core::item::keyed_by_position([ExportSpec::new(
+                    ExportFormat::Png,
+                    ExportScale::Times(1.0),
+                )]),
+            });
+        }
+        assert!(app.session.commit(mastik_core::Transaction(ops)));
+        let dir = std::env::temp_dir().join(format!("mastik-part-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = app.export_plan(&app.exportable_layers());
+        let names: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
+        assert_eq!(names.len(), 2, "fixture: two files {names:?}");
+        // One target already there, to be replaced; the other a folder, which
+        // no file write can replace.
+        std::fs::write(dir.join(&names[0]), b"old").unwrap();
+        std::fs::create_dir_all(dir.join(&names[1])).unwrap();
+
+        app.write_export(files, Destination::Folder(dir.clone()));
+        app.settle_exports();
+        let status = app.session.status().text.clone();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            status.contains("(1 replaced)"),
+            "the replaced count: {status:?}"
+        );
+        assert!(
+            status.contains("1 could not be written") && status.contains(names[1].as_str()),
+            "the failed file: {status:?}"
+        );
+        assert!(
+            status.contains(&dir.display().to_string()),
+            "the folder: {status:?}"
+        );
     }
 
     /// *Cancel* stops an export from writing: the worker, held at its turn here,
