@@ -301,10 +301,38 @@ impl Player {
     }
 
     /// Note row `at` of `set` inserted (`added`) or removed for the row paths
-    /// held, before the write whose reactions may hold more.
+    /// held, before the write whose reactions may hold more, and keep the
+    /// opened row on its record: the next write makes its lists again there.
+    /// A deleted opened row leaves the row after it opened.
     fn shift_rows(&mut self, set: DataSetId, at: usize, added: bool) {
         if self.played.paths_held > 0 {
             self.played.row_shifts.push((set, at, added));
+        }
+        let moved = |o: usize| match added {
+            true if at <= o => o + 1,
+            false if at < o => o - 1,
+            _ => o,
+        };
+        if let Some(o) = self.played.opened.get_mut(&set) {
+            *o = moved(*o);
+        }
+        let lists: Vec<Operation> = list::lists(&self.doc)
+            .into_iter()
+            .filter_map(|l| {
+                let x = self.doc.get(l)?.list()?;
+                (x.data == set && x.rows == list::Rows::Opened && moved(x.opened) != x.opened).then(
+                    || Operation::SetList {
+                        id: l,
+                        list: Some(Box::new(list::List {
+                            opened: moved(x.opened),
+                            ..x.clone()
+                        })),
+                    },
+                )
+            })
+            .collect();
+        if !lists.is_empty() {
+            let _ = self.commit(Transaction(lists));
         }
     }
 

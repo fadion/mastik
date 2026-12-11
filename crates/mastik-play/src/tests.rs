@@ -5603,6 +5603,91 @@ fn a_row_picked_in_the_state_card_opens() {
     assert_eq!(p.opened_rows()[0].open, "C", "the open row's label");
 }
 
+/// *Add row at start* and *Delete row* before the opened row keep the opened
+/// row on its record: the list and *Opened row* still name it.
+///
+/// flip: `shift_rows` leaving the opened row where it was → fails at "still
+/// C after the add".
+#[test]
+fn the_opened_row_follows_its_record_through_an_add_and_a_delete() {
+    use mastik_core::chart::{Column, ColumnId, Table};
+    use mastik_core::list::{DataSet, List, Rows, Source};
+    use mastik_core::prototype::{CellWrite, RowEnd, WhichRow};
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 200.0);
+    let main = fx.frame("Row", 600.0, 180.0, 30.0);
+    fx.apply(vec![Operation::SetComponent {
+        id: main,
+        component: true,
+    }]);
+    let item = row_instance(&mut fx, main, a);
+    let set = DataSet {
+        id: fx.ids.mint_data_set(),
+        name: "rows".into(),
+        table: Table {
+            columns: vec![Column {
+                id: ColumnId(0),
+                name: "title".into(),
+            }],
+            rows: vec![vec!["A".into()], vec!["B".into()], vec!["C".into()]],
+        },
+        source: None,
+        pictures: Vec::new(),
+    };
+    let data = set.id;
+    let l = listed(&mut fx, item, Source::New(set));
+    let opened = List {
+        rows: Rows::Opened,
+        ..fx.doc.get(l).unwrap().list().unwrap().clone()
+    };
+    fx.apply(vec![Operation::SetList {
+        id: l,
+        list: Some(Box::new(opened)),
+    }]);
+    let add = fx.rect(a, "Add", 150.0, 150.0, 20.0, 20.0);
+    fx.on(
+        add,
+        Trigger::Click,
+        vec![Action::AddRow {
+            table: data,
+            at: RowEnd::Start,
+            cells: vec![CellWrite {
+                column: ColumnId(0),
+                to: Expr("'New'".into()),
+            }],
+        }],
+    );
+    let delete = fx.rect(a, "Delete", 175.0, 150.0, 20.0, 20.0);
+    fx.on(
+        delete,
+        Trigger::Click,
+        vec![Action::DeleteRow {
+            table: data,
+            row: WhichRow::FirstWhere {
+                when: Expr(format!(
+                    "{} == 'A'",
+                    read(mastik_core::prototype::expr::Ref::Row(ColumnId(0))).0
+                )),
+            },
+        }],
+    );
+    let mut p = fx.play(a);
+    p.input(Input::OpenRow { data, row: 2 });
+    assert_eq!(p.opened_rows()[0].open, "C", "fixture: C opened");
+    click(&mut p, 155.0, 155.0);
+    assert_eq!(p.opened_rows()[0].open, "C", "still C after the add");
+    assert_eq!(p.opened_rows()[0].current, 3);
+    click(&mut p, 180.0, 155.0);
+    assert_eq!(
+        p.opened_rows()[0].rows,
+        ["New", "B", "C"],
+        "fixture: A gone"
+    );
+    assert_eq!(p.opened_rows()[0].open, "C", "still C after the delete");
+    let list = p.document().get(l).unwrap().list().unwrap();
+    assert_eq!(list.opened, 2, "the list shows it");
+}
+
 /// A list filtered by a variable is drawn again on the copy when the variable
 /// changes, and hides its template while no row passes.
 /// flip: `changed` not calling `refilter` → fails at "narrowed".
@@ -5925,6 +6010,83 @@ fn a_cart_adds_edits_and_totals_rows_in_play() {
     assert_eq!(drawn(&p), 0);
     assert_eq!(number(&p, total), 0.0, "a reset is a change too");
     assert!(p.tables().is_empty());
+}
+
+/// A chart over a table no list reads draws the row *Add row* writes at once:
+/// its description follows before the settle that makes its parts again.
+///
+/// flip: `Player::commit` applying the chart's follow after its settle → fails
+/// at "made again".
+#[test]
+fn a_chart_follows_a_row_written_in_play() {
+    use mastik_core::chart::{Chart, ChartKind, Column, ColumnId, Table};
+    use mastik_core::list::DataSet;
+    use mastik_core::prototype::{CellWrite, RowEnd};
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 400.0, 400.0);
+    let set = DataSet {
+        id: fx.ids.mint_data_set(),
+        name: "Sales".into(),
+        table: Table {
+            columns: vec![
+                Column {
+                    id: ColumnId(0),
+                    name: "Category".into(),
+                },
+                Column {
+                    id: ColumnId(1),
+                    name: "Sales".into(),
+                },
+            ],
+            rows: vec![vec!["Linen".into(), "4".into()]],
+        },
+        source: None,
+        pictures: Vec::new(),
+    };
+    let data = set.id;
+    let chart = fx.node(a, "Chart", frame_kind(300.0, 200.0), (0.0, 0.0));
+    let onto = Chart::sample(ChartKind::Column).reading(set.id, &set.table);
+    fx.apply(vec![
+        Operation::SetDataSet {
+            id: data,
+            set: Some(Box::new(set)),
+        },
+        Operation::SetChart {
+            id: chart,
+            chart: Some(Box::new(onto)),
+        },
+    ]);
+    let add = fx.rect(a, "Add", 350.0, 350.0, 40.0, 40.0);
+    fx.on(
+        add,
+        Trigger::Click,
+        vec![Action::AddRow {
+            table: data,
+            at: RowEnd::End,
+            cells: vec![
+                CellWrite {
+                    column: ColumnId(0),
+                    to: Expr("'Wool'".into()),
+                },
+                CellWrite {
+                    column: ColumnId(1),
+                    to: Expr("7".into()),
+                },
+            ],
+        }],
+    );
+    let mut p = fx.play(a);
+    let drawn = |p: &Player| p.document().get(chart).unwrap().chart().unwrap().clone();
+    assert!(
+        drawn(&p).generated.is_some(),
+        "fixture: made as play starts"
+    );
+    let parts = drawn(&p).parts.len();
+    click(&mut p, 360.0, 360.0);
+    let c = drawn(&p);
+    assert_eq!(c.table.rows.len(), 2, "fixture: the row followed");
+    assert!(c.generated.is_some(), "made again");
+    assert!(c.parts.len() > parts, "with the new row's bar");
 }
 
 /// A row action copying a cell writes it as written, a bare read in

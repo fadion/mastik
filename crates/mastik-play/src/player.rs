@@ -745,15 +745,17 @@ impl Player {
         // onto a set, or dirtied while reading one) follows too.
         let charts = mastik_core::list::chart_follow_ops(&self.doc, &tx, &out.dirty);
         self.res.update(&self.doc, &out.dirty);
-        let settled = self.res.settle(&mut self.doc);
         self.outbox.dirty.extend(out.dirty.0);
-        self.outbox.dirty.extend(settled.0);
+        // Before the settle, which makes a chart's parts again once its
+        // description changed.
         if !charts.is_empty()
             && let Ok(out) = self.doc.apply(&Transaction(charts))
         {
             self.res.update(&self.doc, &out.dirty);
             self.outbox.dirty.extend(out.dirty.0);
         }
+        let settled = self.res.settle(&mut self.doc);
+        self.outbox.dirty.extend(settled.0);
         self.follow_tables(&tables_written(&tx));
         Ok(())
     }
@@ -777,6 +779,7 @@ impl Player {
                     .or_insert_with(|| b.table.clone());
             }
         }
+        let mut charted = false;
         for &set in sets {
             if self.doc.data_set(set).is_none() {
                 continue;
@@ -790,10 +793,16 @@ impl Player {
             {
                 self.res.update(&self.doc, &out.dirty);
                 self.outbox.dirty.extend(out.dirty.0);
+                charted = true;
             }
             for l in mastik_core::verbs::readers(&self.doc, set).0 {
                 self.regenerate_list(l);
             }
+        }
+        // A chart whose description changed is made again by a settle.
+        if charted {
+            let settled = self.res.settle(&mut self.doc);
+            self.outbox.dirty.extend(settled.0);
         }
         // A list a write emptied hides its template, one it filled shows it.
         self.hide_empty_templates();
@@ -884,8 +893,9 @@ impl Player {
 
     /// List `l`'s copies, just made again, taken up as `prepare` and a frame's
     /// opening take up a layer: what pointed into the old copies dropped, and
-    /// the new ones' inputs and scroll effects found and, in a shown frame,
-    /// their *After* reactions started, so a looping row state goes on looping.
+    /// the new ones' inputs, scroll effects and tracks found and, in a shown
+    /// frame, their *After* reactions and clocks started, so a looping row
+    /// state goes on looping and the rows stay on the timeline.
     fn take_up_copies(&mut self, l: NodeId) {
         let doc = &self.doc;
         self.timers.retain(|t| doc.get(t.holder).is_some());
@@ -924,6 +934,7 @@ impl Player {
         self.inputs.dedup_by_key(|(id, _)| *id);
         self.effects.sort();
         self.effects.dedup();
+        self.take_up_timelines(&copies, frame);
     }
 
     /// Every list whose filter reads `var` (any variable, for `None`: a mode
