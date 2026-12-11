@@ -1191,6 +1191,9 @@ impl MastikApp {
             dragged |= r.dragged();
             changed |= r.changed();
             focused |= r.has_focus();
+            // Notes an Escape that let the field go, which drops the typed number;
+            // the commit itself waits on `focused` falling.
+            // valve-gate-not-a-commit
             escaped |= r.lost_focus() && ui::escaped(&r);
         };
         let mut count = f64::from(grid.count);
