@@ -44,11 +44,17 @@ impl MastikApp {
             .on_disabled_hover_text(crate::private::DECLINE_EDIT);
         if let Some(typed) = ui::Draft::follow(&mut self.doc_now.annotation_edit, &resp, id, &text)
         {
-            let text = typed.trim().to_string();
-            if text != saved {
-                self.session.name_step("Annotation", icon::NOTE);
-                self.commit_edit(Transaction(vec![Operation::SetNote { id, text }]));
-            }
+            self.commit_annotation(id, &typed, &saved);
+        }
+    }
+
+    /// Write `typed`, trimmed, as `id`'s annotation, one *Annotation* step; no
+    /// step when it is what was `saved`.
+    fn commit_annotation(&mut self, id: NodeId, typed: &str, saved: &str) {
+        let text = typed.trim().to_string();
+        if text != saved {
+            self.session.name_step("Annotation", icon::NOTE);
+            self.commit_edit(Transaction(vec![Operation::SetNote { id, text }]));
         }
     }
 
@@ -165,6 +171,33 @@ mod tests {
     use eframe::egui;
     use mastik_core::kurbo::{Affine, Size};
     use mastik_core::{Document, IdSource, NodeId, NodeKind, Operation, Transaction};
+
+    /// The field's commit writes the trimmed text as one *Annotation* step, and
+    /// a commit of what is already there writes none. The `text != saved` guard
+    /// is not what this pins: without it the commit changes nothing and history
+    /// keeps no step either (flipped, and green).
+    #[test]
+    fn an_annotation_commits_trimmed_and_once() {
+        let ctx = crate::theme::test_context();
+        let (mut app, frame, _) = fixture(&ctx);
+        let saved = app.session.doc.get(frame).unwrap().note().to_string();
+        let depth = app.session.history.undo_depth();
+        app.commit_annotation(frame, "  48 px  \n", &saved);
+        assert_eq!(app.session.doc.get(frame).unwrap().note(), "48 px");
+        let last = app
+            .session
+            .history
+            .done()
+            .last()
+            .unwrap()
+            .note
+            .label
+            .clone();
+        assert_eq!(last, "Annotation");
+        assert_eq!(app.session.history.undo_depth(), depth + 1);
+        app.commit_annotation(frame, "48 px ", "48 px");
+        assert_eq!(app.session.history.undo_depth(), depth + 1, "no step");
+    }
 
     /// A headless app on a page holding an annotated top-level frame with an
     /// annotated rect inside it.
