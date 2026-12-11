@@ -9485,6 +9485,29 @@ mod flex_canvas_tests {
         assert_eq!(back, start[0].at, "put back");
     }
 
+    /// A Ctrl-moved anchor's snap marks come from the anchor's own snap, which
+    /// never takes itself for a target. flip: `gesture_marks` without its
+    /// `PenPoint` arm → fails at "not itself".
+    #[test]
+    fn a_ctrl_moved_anchor_is_not_marked_snapping_to_itself() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = pen_with_a_run(&ctx);
+        let start = app.doc_now.pen.as_ref().unwrap().anchors.clone();
+        app.doc_now.drag = Drag::PenPoint {
+            index: 0,
+            side: None,
+            grab: Vec2::new(2.0, -1.0),
+            from: start.clone(),
+        };
+        let mut marks = None;
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            marks = Some(app.gesture_marks(ui, Point::new(449.0, 52.0), true));
+        });
+        let point = marks.expect("ran").point.map(|p| p.at);
+        assert_ne!(point, Some(start[0].at), "not itself");
+    }
+
     /// With Ctrl held the pen pulls a handle of its run, its pair mirrored.
     #[test]
     fn ctrl_in_the_pen_pulls_a_handle_of_the_run() {

@@ -2031,41 +2031,8 @@ impl MastikApp {
             .or_else(|| resp.hover_pos().filter(|_| pen_hover))
         {
             let world = self.to_world(p, rect, ppp);
-            let (shift, ctrl) =
-                ui.input(|i| (i.modifiers.shift, i.modifiers.ctrl || i.modifiers.command));
-            // `snap::Marks` for every arm (only a move makes gaps).
-            let marks: snap::Marks = match &self.doc_now.drag {
-                Drag::Move { anchor } => self.snapped_move(world - *anchor, shift).1,
-                Drag::Resize { target, handle } => {
-                    self.snapped_resize(*target, *handle, world).1.into()
-                }
-                Drag::Points { id, grab, anchor } => {
-                    let base = self.anchor_position(*id, *anchor);
-                    self.snapped_point(*id, base, Some(*anchor), world - *grab, shift)
-                        .1
-                }
-                // A bend moves control points, which nothing snaps.
-                Drag::Segment { id, at, t, grab } if !ctrl => {
-                    let base = self.segment_position(*id, *at, *t);
-                    self.snapped_point(*id, base, None, world - *grab, shift).1
-                }
-                Drag::PointBox {
-                    id, handle, grab, ..
-                } => self.snapped_point_box(*id, *handle, *grab, world).1.into(),
-                Drag::LineEnd { id, which } => self.line_end_marks(*id, *which, world, shift),
-                Drag::OverlayAt { grab, from, .. } => {
-                    self.snapped_overlay(*from, *grab, world, shift).1
-                }
-                Drag::ProtoMark {
-                    mark, grab, from, ..
-                } => {
-                    let alt = ui.input(|i| i.modifiers.alt);
-                    self.moved_proto_mark(*mark, *grab, *from, world, shift, alt)
-                        .1
-                }
-                _ if pen_hover => self.pen_point(world, shift).1,
-                _ => snap::Marks::default(),
-            };
+            let shift = ui.input(|i| i.modifiers.shift);
+            let marks = self.gesture_marks(ui, world, pen_hover);
             // A snap's guide is a distance shown, so it wears the measure's hue.
             let guide_stroke = egui::Stroke::new(1.0, color::MEASURE);
             for g in marks.guides {
@@ -2271,6 +2238,62 @@ impl MastikApp {
                 SNAP_RING_PX,
                 egui::Stroke::new(SNAP_RING_STROKE_PX, color::SELECT),
             );
+        }
+    }
+
+    /// The snap marks the gesture in flight makes with the pointer at `world`,
+    /// from the function each drag moves by, so they show where it lands.
+    /// `pen_hover`: the pen's marks follow the hover too.
+    pub(super) fn gesture_marks(
+        &self,
+        ui: &egui::Ui,
+        world: Point,
+        pen_hover: bool,
+    ) -> snap::Marks {
+        let (shift, ctrl) =
+            ui.input(|i| (i.modifiers.shift, i.modifiers.ctrl || i.modifiers.command));
+        // `snap::Marks` for every arm (only a move makes gaps).
+        match &self.doc_now.drag {
+            Drag::Move { anchor } => self.snapped_move(world - *anchor, shift).1,
+            Drag::Resize { target, handle } => {
+                self.snapped_resize(*target, *handle, world).1.into()
+            }
+            Drag::Points { id, grab, anchor } => {
+                let base = self.anchor_position(*id, *anchor);
+                self.snapped_point(*id, base, Some(*anchor), world - *grab, shift)
+                    .1
+            }
+            // A bend moves control points, which nothing snaps. Ctrl bends only off
+            // the edit's pen, as `node_input` reads it.
+            Drag::Segment { id, at, t, grab } if !(ctrl && !self.pen_bias) => {
+                let base = self.segment_position(*id, *at, *t);
+                self.snapped_point(*id, base, None, world - *grab, shift).1
+            }
+            Drag::PointBox {
+                id, handle, grab, ..
+            } => self.snapped_point_box(*id, *handle, *grab, world).1.into(),
+            Drag::LineEnd { id, which } => self.line_end_marks(*id, *which, world, shift),
+            Drag::OverlayAt { grab, from, .. } => {
+                self.snapped_overlay(*from, *grab, world, shift).1
+            }
+            Drag::ProtoMark {
+                mark, grab, from, ..
+            } => {
+                let alt = ui.input(|i| i.modifiers.alt);
+                self.moved_proto_mark(*mark, *grab, *from, world, shift, alt)
+                    .1
+            }
+            // A Ctrl-moved anchor snaps as `pen_point_drag` moves it: by its grab,
+            // Shift unread, itself no target. A handle snaps nothing.
+            Drag::PenPoint {
+                index,
+                side: None,
+                grab,
+                ..
+            } => self.pen_point_except(world + *grab, false, Some(*index)).1,
+            Drag::PenPoint { .. } => snap::Marks::default(),
+            _ if pen_hover => self.pen_point(world, shift).1,
+            _ => snap::Marks::default(),
         }
     }
 
