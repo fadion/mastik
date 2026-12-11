@@ -1834,25 +1834,14 @@ impl MastikApp {
                     let at_key = tr.is_some_and(|t| t.key_at(at.round() as u32).is_some());
                     let button = egui::Rect::from_center_size(
                         egui::pos2(area.left() + NAMES_W - 13.0, band.center().y),
-                        egui::vec2(18.0, row_h),
+                        egui::vec2(ui::KEY_SLOT_W, row_h),
                     );
-                    let hit = ui
-                        .interact(
-                            button,
-                            ui.scope_id().with(("motion-row-key", id, property)),
-                            egui::Sense::click(),
-                        )
-                        .on_hover_text(match at_key {
-                            true => "Remove the key at the playhead",
-                            false => "Add a key at the playhead",
-                        });
-                    let ink = match (hit.hovered(), tr.is_some()) {
-                        (true, _) => theme::text::strong(),
-                        (false, true) => color::accent_200(),
-                        (false, false) => theme::text::faint(),
+                    let mark = match tr {
+                        Some(_) => ui::KeyMark::Keyed { at_key },
+                        None => ui::KeyMark::Free,
                     };
-                    ui::diamond(&painter, button.center(), 4.0, at_key, ink);
-                    if hit.clicked() {
+                    let key_id = ui.scope_id().with(("motion-row-key", id, property));
+                    if ui::key_button(ui, button, mark, key_id) {
                         act = Some(LaneAct::Key(id, property));
                     }
                     let Some(tr) = tr else {

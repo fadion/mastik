@@ -514,11 +514,10 @@ pub struct SlotAct {
 /// it. Any other unit stays, beside the key.
 pub const KEY_TAKES_UNIT: &str = "px";
 
-/// Width of a value field's key button: the timeline row's key's, so the two
-/// diamonds match.
-const KEY_SLOT_W: f32 = 18.0;
+/// Width of a [`key_button`], in a value field and on a timeline row alike.
+pub const KEY_SLOT_W: f32 = 18.0;
 
-/// A field's key diamond, from its centre to each point: the timeline row's.
+/// A [`key_button`]'s diamond, from its centre to each point.
 const KEY_R: f32 = 4.0;
 
 /// Draws `f` with every control under it refusing a key for `why`, while `why`
@@ -1343,6 +1342,13 @@ fn full_rect_right(ui: &egui::Ui) -> f32 {
 fn key_slot(ui: &mut egui::Ui, band: egui::Rect, k: KeyMark<'_>, key_id: egui::Id) -> bool {
     let rect =
         egui::Rect::from_min_max(egui::pos2(band.right() - KEY_SLOT_W, band.top()), band.max);
+    key_button(ui, rect, k, key_id)
+}
+
+/// A key button filling `rect`: a diamond, hollow to add a key at the playhead
+/// and filled to remove the one there. A value field's key and a Motion
+/// timeline row's are this one control. Answers whether it was clicked.
+pub fn key_button(ui: &mut egui::Ui, rect: egui::Rect, k: KeyMark<'_>, key_id: egui::Id) -> bool {
     let at_key = matches!(k, KeyMark::Keyed { at_key: true, .. });
     let hit = ui
         .interact(rect, key_id, egui::Sense::click())
@@ -1351,7 +1357,6 @@ fn key_slot(ui: &mut egui::Ui, band: egui::Rect, k: KeyMark<'_>, key_id: egui::I
             true => "Remove the key at the playhead",
             false => "Add a key at the playhead",
         });
-    // The timeline row's inks, so a field's key and its row's look alike.
     let ink = match (hit.hovered() || hit.has_focus(), k) {
         (true, _) => theme::text::strong(),
         (false, KeyMark::Keyed { .. }) => color::accent_200(),
