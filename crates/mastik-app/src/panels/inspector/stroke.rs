@@ -316,6 +316,8 @@ impl MastikApp {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                 let picked = Self::align_cells(ui, aligns, Some(stroke.align));
                 if let Some(align) = picked.filter(|a| *a != stroke.align) {
+                    // The step's name, as over several layers.
+                    self.session.name_step("Stroke position", icon::SQUARE_HALF);
                     out = Some(Stroke {
                         align,
                         ..stroke.clone()
@@ -370,7 +372,13 @@ impl MastikApp {
                     }
                     // Through the valve, not `out`, so a drag previews every frame.
                     // Editing the weight flattens `Custom` per-side widths onto it.
-                    self.stroke_valve(&rw, scope, index, |s| set_stroke_weight(s, width));
+                    self.stroke_valve_as(
+                        &rw,
+                        scope,
+                        index,
+                        ("Stroke weight", icon::STROKE_WEIGHT),
+                        |s| set_stroke_weight(s, width),
+                    );
                 }
                 let open = self.popovers.stroke_menu == Some(index);
                 let more = Self::stroke_options_button(ui, open);
@@ -613,12 +621,26 @@ impl MastikApp {
         index: usize,
         edit: impl FnOnce(&mut Stroke),
     ) {
+        self.stroke_valve_as(resp, scope, index, ("Stroke", icon::STROKE), edit);
+    }
+
+    /// [`Self::stroke_valve`] under the step name and glyph a number has over
+    /// several layers too, so one act keeps one name (the weight is
+    /// *Stroke weight* everywhere).
+    pub(super) fn stroke_valve_as(
+        &mut self,
+        resp: &egui::Response,
+        scope: PaintScope,
+        index: usize,
+        (name, glyph): (&'static str, &'static str),
+        edit: impl FnOnce(&mut Stroke),
+    ) {
         let mut next = self.strokes_in_scope(scope);
         if let Some(slot) = next.get_mut(index) {
             edit(slot);
         }
         let tx = self.strokes_tx(scope, next);
-        self.named_valve("Stroke", icon::STROKE, resp, tx);
+        self.named_valve(name, glyph, resp, tx);
     }
     /// The three caps as drawn cells `width` wide, pointing the way `at_end` says,
     /// `tips` naming each. Answers the cap picked, if it is not `current`.
