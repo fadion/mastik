@@ -502,6 +502,12 @@ pub struct GuideDrag {
     /// [`Self::left_ruler`]. This latches the bars' existence, where `left_ruler`
     /// latches the pointer's position against them.
     pub rulers_shown: bool,
+    /// Where the press landed, on screen.
+    pub press: eframe::egui::Pos2,
+    /// Whether the pointer has travelled from [`Self::press`], latched. Until it
+    /// has the line does not snap, and a release moves nothing: a still click on
+    /// a guide only selects it.
+    pub travelled: bool,
 }
 
 impl GuideDrag {
@@ -1232,6 +1238,8 @@ mod guide_drag_tests {
             copying,
             // These tests are about `announces_discard`, which does not read it.
             rulers_shown: true,
+            press: eframe::egui::Pos2::ZERO,
+            travelled: true,
         }
     }
 

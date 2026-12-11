@@ -290,9 +290,10 @@ pub(crate) const HANDLE_DOT_PX: f32 = 3.0;
 const EDGE_PICK_PX: f32 = 6.0;
 /// How far outside a handle the rotation ring reaches.
 const ROTATE_RING_PX: f32 = 15.0;
-/// Drag distance (screen px) below which a shape-create drag is discarded. A
-/// still press is a click, and `click_create` makes a default-sized shape.
-const MIN_CREATE_PX: f64 = 3.0;
+/// Drag distance (screen px) below which a gesture has not travelled: a
+/// shape-create drag is discarded (a still press is a click, and `click_create`
+/// makes a default-sized shape), and a guide drag moves nothing.
+pub(crate) const MIN_CREATE_PX: f64 = 3.0;
 /// Cap on how many neighbours a snap considers, so a dense viewport cannot make
 /// dragging quadratic.
 pub(crate) const SNAP_TARGET_LIMIT: usize = 200;
@@ -4719,6 +4720,8 @@ mod autopan_tests {
                 left_ruler: false,
                 rulers_shown: true,
                 copying: false,
+                press: egui::Pos2::ZERO,
+                travelled: false,
             })
             .autopans(),
             "a guide's band and its home are the same place (§15 D303) — exempt \

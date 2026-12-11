@@ -1283,6 +1283,8 @@ impl MastikApp {
             copying: false,
             // Latched for `GuideDrag::rulers_shown`'s reason.
             rulers_shown: self.rulers_on(),
+            press: p,
+            travelled: false,
         });
     }
 
@@ -1312,6 +1314,15 @@ impl MastikApp {
         let (axis, grab) = (d.axis, d.grab);
         // Only an existing guide can be copied.
         let copying = alt && d.id.is_some();
+        let travelled =
+            d.travelled || f64::from((p - d.press).length()) >= crate::canvas::MIN_CREATE_PX;
+        if !travelled {
+            // A still press moves nothing: no snap, no scope change, no rounding.
+            if let Drag::Guide(d) = &mut self.doc_now.drag {
+                d.copying = copying;
+            }
+            return;
+        }
         // The scope follows the pointer; the held point is in world space, so
         // nothing jumps when the space the number is read in changes.
         let owner = self.scope_at_world(self.to_world(p, rect, ppp) + grab);
@@ -1332,6 +1343,7 @@ impl MastikApp {
             // announcement is for.
             d.left_ruler |= off_rulers;
             d.copying = copying;
+            d.travelled = true;
         }
     }
 
@@ -1455,7 +1467,8 @@ impl MastikApp {
                 // `EditorSession::commit_inner` already drops a no-op transaction,
                 // so this only avoids building the op.
                 let was = self.session.doc.guide(id).copied();
-                let moved = was.is_some_and(|g| g.position != d.position || g.owner != d.owner);
+                let moved = d.travelled
+                    && was.is_some_and(|g| g.position != d.position || g.owner != d.owner);
                 if !moved {
                     return;
                 }
@@ -1978,6 +1991,8 @@ mod guide_app_tests {
             left_ruler: false,
             copying: true,
             rulers_shown: true,
+            press: egui::Pos2::ZERO,
+            travelled: false,
         });
         app.finish_guide_drag();
         assert_eq!(app.session.doc.guides().len(), 1, "no copy");
@@ -2324,6 +2339,26 @@ mod guide_grab_tests {
         (app, id, rect, 1.0)
     }
 
+    /// A still click on a guide at a fraction, with *Snap to pixel grid* on,
+    /// leaves it where it is and makes no step.
+    /// flip: `update_guide_drag` snapping before the pointer has travelled and
+    /// `finish_guide_drag` committing it → fails at "still there" (the click
+    /// moved it into the artboard's scope).
+    #[test]
+    fn a_still_click_on_a_guide_moves_nothing() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id, rect, ppp) = app_with_guide(&ctx, GuideAxis::Vertical, 12.5);
+        app.switches.snap_grid = true;
+        let depth = app.session.history.undo_depth();
+        let on_line = app.to_screen(Point::new(12.5, 100.0), rect, ppp);
+        app.begin_guide_drag(Some(id), GuideAxis::Vertical, on_line, rect, ppp);
+        app.update_guide_drag(on_line, rect, ppp, false);
+        app.finish_guide_drag();
+        let g = app.session.doc.guide(id).copied().expect("still there");
+        assert_eq!(g.position, 12.5, "still at 12.5");
+        assert_eq!(app.session.history.undo_depth(), depth, "and no step");
+    }
+
     /// A guide with no colour of its own draws in the Settings default at the
     /// Settings thickness, and one point thicker in the selection blue once picked.
     ///
@@ -2534,8 +2569,10 @@ mod guide_grab_tests {
         let depth = app.session.history.undo_depth();
         let on_line = app.to_screen(Point::new(200.0, 100.0), rect, ppp);
 
-        // 3 first: the scope counts as moved though the line does not shift.
+        // 3 first: the scope counts as moved though the line does not shift. The
+        // pointer travels and comes back, since a still press moves nothing.
         app.begin_guide_drag(Some(id), GuideAxis::Vertical, on_line, rect, ppp);
+        app.update_guide_drag(on_line + egui::vec2(0.0, 40.0), rect, ppp, false);
         app.update_guide_drag(on_line, rect, ppp, false);
         app.finish_guide_drag();
         let scoped = app.session.doc.guide(id).copied().expect("still there");

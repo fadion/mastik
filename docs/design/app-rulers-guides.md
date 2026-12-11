@@ -62,6 +62,9 @@ scoped, copied, drawn and inspected, and the canvas's press-priority ladder. Sna
   spells both discard terms against that latch and the free `ruler_at`, so toggling rulers mid-drag
   cannot turn a cancel into a create.
 - Shift+click adds to the guide selection (no move). `Ctrl+A` always selects layers.
+- A still click selects a guide and moves nothing: until the pointer has travelled
+  `canvas::MIN_CREATE_PX` from the press (`GuideDrag::travelled`, latched) the line neither snaps,
+  rounds nor changes scope, and its release commits no step.
 - Arrows nudge each selected guide on its own axis only (inert on the other); one transaction per
   press, and a held burst coalesces through `commit_run` under the verb `nudge-guides`.
 - Grab band `GUIDE_PICK_PT` = 6pt (= `canvas::EDGE_PICK_PX`). Drawing and picking use one resolved
