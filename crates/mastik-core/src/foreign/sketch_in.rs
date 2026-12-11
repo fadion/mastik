@@ -1506,6 +1506,20 @@ impl Builder<'_> {
             unplaced(self);
             return None;
         };
+        // A master's copy is a frame, which a mask or a boolean anywhere above
+        // refuses: placing it would fail the whole read's commit.
+        if !self.session.doc.frame_may_sit_under(holder) {
+            self.session.count(
+                Row {
+                    what: "Symbols inside masks or booleans",
+                    unit: "instances",
+                    how: "Left as empty groups",
+                    part: Part::Components,
+                },
+                1,
+            );
+            return None;
+        }
         let Some(base) = self
             .session
             .doc

@@ -207,6 +207,39 @@ fn a_mask_keeps_its_mask_type() {
     assert_eq!(mode("1:4"), MaskMode::Luminance);
 }
 
+/// A frame inside a boolean or inside a group that is a mask is left out and
+/// counted, and the rest of the file reads; the boolean keeps its shapes.
+/// flip: drop the `self.barred` arm in `Builder::node` → the read fails at
+/// `import`.
+#[test]
+fn a_frame_under_a_boolean_or_a_mask_is_left_out_and_the_file_reads() {
+    let rect = |id: &str| node(id, "RECTANGLE", (0.0, 0.0, 10.0, 10.0), json!({}));
+    let frame = |id: &str| node(id, "INSTANCE", (0.0, 0.0, 10.0, 10.0), json!({}));
+    let boolean = node(
+        "b",
+        "BOOLEAN_OPERATION",
+        (0.0, 0.0, 10.0, 10.0),
+        json!({ "booleanOperation": "UNION", "children": [rect("r1"), frame("f1")] }),
+    );
+    let masked = node(
+        "m",
+        "GROUP",
+        (20.0, 0.0, 10.0, 10.0),
+        json!({ "isMask": true, "children": [rect("r2"), frame("f2")] }),
+    );
+    let r = import(fetched(vec![boolean, masked, rect("free")], json!({}), &[]));
+    let row = r
+        .report
+        .iter()
+        .find(|u| u.what == "Frames inside booleans or masks")
+        .expect("the frames are reported");
+    assert_eq!(row.count, "2");
+    let b = one(&r.doc, "b");
+    assert_eq!(r.doc.get(b).unwrap().children(), [one(&r.doc, "r1")]);
+    assert!(r.doc.get(one(&r.doc, "m")).unwrap().mask());
+    one(&r.doc, "free");
+}
+
 /// A vector is its fill geometry; one with nothing to fill is its network's
 /// centre line, stroked and unfilled, its segments chained however Figma lists
 /// them, when the file carries a `vectorNetwork` (a Plugin API field the REST

@@ -432,6 +432,44 @@ fn a_left_out_layer_does_not_push_its_siblings_out_of_range() {
     assert_eq!(doc.get(page).unwrap().children(), [b, one(doc, "A")]);
 }
 
+/// A masked group whose first shape is a board keeps its shapes unmasked, a
+/// board inside a boolean is left out, each counted, and the export reads.
+/// flip: drop the `holds_board` check before `SetMask` → the read fails at
+/// `import`; drop the `barred` refusal in `shape` → the same.
+#[test]
+fn a_board_as_a_mask_or_in_a_boolean_does_not_fail_the_export() {
+    let mut group = shape("G", "group", ROOT, (0.0, 0.0, 10.0, 10.0));
+    group["maskedGroup"] = json!(true);
+    group["shapes"] = json!(["MB", "GR"]);
+    let mut boolean = shape("O", "bool", ROOT, (0.0, 0.0, 10.0, 10.0));
+    boolean["shapes"] = json!(["OR", "OB"]);
+    let r = import(export(
+        &["G", "O"],
+        vec![
+            group,
+            shape("MB", "frame", "G", (0.0, 0.0, 10.0, 10.0)),
+            shape("GR", "rect", "G", (0.0, 0.0, 10.0, 10.0)),
+            boolean,
+            shape("OR", "rect", "O", (0.0, 0.0, 10.0, 10.0)),
+            shape("OB", "frame", "O", (0.0, 0.0, 10.0, 10.0)),
+        ],
+        &[],
+    ));
+    let rows: Vec<(&str, &str)> = r
+        .report
+        .iter()
+        .map(|u| (u.what, u.count.as_str()))
+        .collect();
+    assert!(rows.contains(&("Boards used as masks", "1")), "{rows:?}");
+    assert!(
+        rows.contains(&("Frames inside booleans or masks", "1")),
+        "{rows:?}"
+    );
+    assert!(!r.doc.get(one(&r.doc, "MB")).unwrap().mask());
+    let o = one(&r.doc, "O");
+    assert_eq!(r.doc.get(o).unwrap().children(), [one(&r.doc, "OR")]);
+}
+
 /// Penpot lists fills and strokes topmost first, so they come in reversed, and
 /// a dashed or dotted stroke takes Penpot's pattern for its width.
 /// flip: drop the `.rev()` on the fills in `style` → fails at the fill order.

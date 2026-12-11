@@ -725,6 +725,43 @@ fn symbols_that_hold_each_other_are_left_empty() {
     }
 }
 
+/// An instance inside a group that is a mask is left as an empty group and
+/// reported, and the rest of the file reads. flip: drop the
+/// `frame_may_sit_under` check in `copy_of` → the read fails at `import`.
+#[test]
+fn a_symbol_inside_a_masking_group_is_left_empty_and_the_file_reads() {
+    let master = json!({
+        "_class": "symbolMaster", "do_objectID": "M", "name": "Icon", "symbolID": "S",
+        "frame": frame(0.0, 0.0, 10.0, 10.0),
+        "layers": [rectangle("R", 0.0, 0.0, json!({}))],
+    });
+    let group = json!({
+        "_class": "group", "do_objectID": "G", "name": "Masked", "hasClippingMask": true,
+        "frame": frame(50.0, 0.0, 10.0, 10.0),
+        "layers": [{ "_class": "symbolInstance", "do_objectID": "I", "name": "Inside",
+                     "symbolID": "S", "frame": frame(0.0, 0.0, 10.0, 10.0) }],
+    });
+    let free = json!({ "_class": "symbolInstance", "do_objectID": "F", "name": "Free",
+                       "symbolID": "S", "frame": frame(100.0, 0.0, 10.0, 10.0) });
+    let r = import(sketch(
+        &[("P", "Page", json!([master, group, free]))],
+        json!({}),
+        &[],
+    ));
+    let rows: Vec<(&str, &str)> = r
+        .report
+        .iter()
+        .map(|u| (u.what, u.count.as_str()))
+        .collect();
+    assert!(
+        rows.contains(&("Symbols inside masks or booleans", "1 instance")),
+        "{rows:?}"
+    );
+    let inside = r.doc.get(one(&r.doc, "Inside")).unwrap();
+    assert!(matches!(inside.kind(), NodeKind::Group) && inside.children().is_empty());
+    assert!(r.doc.get(one(&r.doc, "Free")).unwrap().link().is_some());
+}
+
 /// An override reaching through a nested instance (`ID2/TC_stringValue`) lands
 /// on the copy under that instance's copy in the outer instance, not on its
 /// sibling's, the nested master's own text or another copy. flip: take only the

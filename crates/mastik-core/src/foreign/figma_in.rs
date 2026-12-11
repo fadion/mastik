@@ -17,8 +17,8 @@ use crate::effect::{Effect, EffectKind, Shadow};
 use crate::export::{ExportFormat, ExportScale, ExportSpec};
 pub use crate::foreign::Read;
 use crate::foreign::{
-    Archive, EXPORT_FORMATS, EXPORT_NAMES, MAIN_MISSING, MAIN_UNMATCHED, Names, Part, Row, Session,
-    arr, b_of, num, str_of, utf16_to_bytes,
+    Archive, EXPORT_FORMATS, EXPORT_NAMES, FRAMES_UNDER_BARS, MAIN_MISSING, MAIN_UNMATCHED, Names,
+    Part, Row, Session, arr, b_of, num, str_of, utf16_to_bytes,
 };
 use crate::id::{IdSource, NodeId};
 use crate::image::ImageSink;
@@ -37,6 +37,14 @@ use crate::variable::BrushSource;
 use crate::{BlockStyle, TextSizing, VerticalAlign};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
+
+/// Whether a Figma node of `kind` is read as a frame.
+fn is_frame(kind: &str) -> bool {
+    matches!(
+        kind,
+        "FRAME" | "COMPONENT" | "COMPONENT_SET" | "INSTANCE" | "SECTION"
+    )
+}
 
 /// Why a fetched file could not be read at all.
 #[derive(Debug, thiserror::Error)]
@@ -113,6 +121,7 @@ pub fn read(
         taken: Names::default(),
         pending_type: None,
         links: Vec::new(),
+        barred: false,
     };
     let mut flows = Vec::new();
     for (i, page) in pages.iter().enumerate() {
@@ -214,6 +223,9 @@ struct Builder<'a> {
     pending_type: Option<StyleId>,
     /// Each node's prototype links, made reactions once every node is made.
     links: Vec<(NodeId, Vec<crate::foreign::prototype_in::Link>)>,
+    /// Whether the node being read sits under a boolean or a mask, where a
+    /// frame may not go.
+    barred: bool,
 }
 
 impl Builder<'_> {
@@ -235,6 +247,11 @@ impl Builder<'_> {
         let world = world_of(n, parent_world);
         let id = self.session.ids.mint();
         let made = match kind {
+            "FRAME" | "COMPONENT" | "COMPONENT_SET" | "INSTANCE" | "SECTION" if self.barred => {
+                self.session.count(FRAMES_UNDER_BARS, 1);
+                self.links_left_out(n);
+                return false;
+            }
             "FRAME" | "COMPONENT" | "COMPONENT_SET" | "INSTANCE" | "SECTION" => {
                 NodeKind::Artboard {
                     size,
@@ -383,6 +400,9 @@ impl Builder<'_> {
             inst
         };
         let mut at = 0;
+        let barred = self.barred;
+        // `flags` masks only a node that is not a frame.
+        self.barred |= kind == "BOOLEAN_OPERATION" || (b_of(n, "isMask") && !is_frame(kind));
         for child in arr(n, "children") {
             if self.node(child, id, at, world, inst) {
                 at += 1;
@@ -394,6 +414,7 @@ impl Builder<'_> {
                 self.instances[at].copies.push((made, cid.to_owned()));
             }
         }
+        self.barred = barred;
         true
     }
 
@@ -591,10 +612,7 @@ impl Builder<'_> {
         if b_of(n, "locked") {
             self.session.push(Operation::SetLocked { id, locked: true });
         }
-        let frame = matches!(
-            kind,
-            "FRAME" | "COMPONENT" | "COMPONENT_SET" | "INSTANCE" | "SECTION"
-        );
+        let frame = is_frame(kind);
         if b_of(n, "isMask") {
             if frame {
                 self.session.count(

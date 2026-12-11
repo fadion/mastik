@@ -130,6 +130,14 @@ pub(crate) const UNKNOWN_LAYERS: Row = Row {
     how: "Left out",
     part: Part::Layers,
 };
+/// A frame under a boolean or a mask, which the model refuses
+/// (`Document::frame_may_sit_under`); placing it would fail the whole read.
+pub(crate) const FRAMES_UNDER_BARS: Row = Row {
+    what: "Frames inside booleans or masks",
+    unit: "",
+    how: "Left out",
+    part: Part::Layers,
+};
 pub(crate) const EXPORT_FORMATS: Row = Row {
     what: "Export formats Mastik lacks",
     unit: "",
