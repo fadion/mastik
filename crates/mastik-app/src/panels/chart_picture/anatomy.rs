@@ -65,21 +65,16 @@ enum Group {
 fn group(role: PartRole) -> Group {
     use PartRole as R;
     match role {
-        R::Series
-        | R::Bar
+        R::Bar
         | R::Line
         | R::Area
         | R::Point
         | R::Slice
-        | R::PieFrame
         | R::Stem
         | R::Head
         | R::Connector
-        | R::Connectors
         | R::Track
-        | R::Flows
         | R::Flow
-        | R::Nodes
         | R::SankeyNode => Group::Marks,
         R::Ground => Group::Ground,
         R::Grid | R::Gridline => Group::Grid,
@@ -91,7 +86,17 @@ fn group(role: PartRole) -> Group {
         }
         R::TickLabel | R::CategoryLabel | R::AxisTitle => Group::Words,
         R::References | R::Band | R::Reference | R::ReferenceLabel => Group::References,
-        R::Body | R::Plot | R::AxisLine | R::Tick => Group::Frame,
+        // A pie's or radar's frame holds its labels and grid, a Sankey's nodes
+        // their labels: containers, lit only through what they hold.
+        R::Body
+        | R::Plot
+        | R::AxisLine
+        | R::Tick
+        | R::Series
+        | R::PieFrame
+        | R::Connectors
+        | R::Flows
+        | R::Nodes => Group::Frame,
     }
 }
 
@@ -124,24 +129,13 @@ pub(in crate::panels) struct Drawn {
     pub regions: Vec<(Part, egui::Rect)>,
 }
 
-/// `chart` drawn `size` points big at `ppp` pixels a point on `ground`, the
-/// parts `lit` names lit. Bound brushes must be resolved first.
-pub(in crate::panels) fn draw(
+/// A document holding `chart`'s sample, `size` points big on `ground`,
+/// generated and settled: the document, the chart's frame and its parts.
+fn generated(
     chart: &Chart,
     ground: Color,
     size: egui::Vec2,
-    ppp: f32,
-    lit: Lit,
-) -> Drawn {
-    let px = [
-        ((size.x * ppp).round() as u32).max(1),
-        ((size.y * ppp).round() as u32).max(1),
-    ];
-    let blank = || Drawn {
-        rgba: vec![0; (px[0] * px[1] * 4) as usize],
-        px,
-        regions: Vec::new(),
-    };
+) -> Option<(Document, NodeId, Vec<(mastik_core::chart::PartKey, NodeId)>)> {
     let mut sample = chart.clone();
     sample.parts = Vec::new();
     sample.generated = None;
@@ -167,17 +161,34 @@ pub(in crate::panels) fn draw(
         Some(ground),
         sample,
     );
-    if doc.apply(&tx).is_err() {
-        return blank();
-    }
+    doc.apply(&tx).ok()?;
     let _ = Resolved::settled(&mut doc);
-    let Some(parts) = doc
-        .get(frame)
-        .and_then(|n| n.chart())
-        .map(|c| c.parts.clone())
-    else {
+    let parts = doc.get(frame)?.chart()?.parts.clone();
+    Some((doc, frame, parts))
+}
+
+/// `chart` drawn `size` points big at `ppp` pixels a point on `ground`, the
+/// parts `lit` names lit. Bound brushes must be resolved first.
+pub(in crate::panels) fn draw(
+    chart: &Chart,
+    ground: Color,
+    size: egui::Vec2,
+    ppp: f32,
+    lit: Lit,
+) -> Drawn {
+    let px = [
+        ((size.x * ppp).round() as u32).max(1),
+        ((size.y * ppp).round() as u32).max(1),
+    ];
+    let blank = || Drawn {
+        rgba: vec![0; (px[0] * px[1] * 4) as usize],
+        px,
+        regions: Vec::new(),
+    };
+    let Some((doc, frame, parts)) = generated(chart, ground, size) else {
         return blank();
     };
+    let world = egui::vec2(size.x, size.y) * SCALE as f32;
 
     // A part fades when nothing in it is lit and its parent does not fade
     // already, so no part is faded twice.
@@ -286,5 +297,42 @@ pub(in crate::panels) fn draw(
         rgba,
         px: [w, h],
         regions,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On every kind, with its labels on, a part of the Marks group holds only
+    /// marks: a container of labels or grid is a Frame, lit only through what
+    /// it holds, so Marks and Data never light them through their parent. (An
+    /// axis holds its tick labels on purpose: the Axes tab edits them.)
+    /// flip: `group` putting `PieFrame` in the Marks group → fails at the pie's values.
+    #[test]
+    fn a_marks_part_holds_only_marks() {
+        let size = egui::vec2(256.0, 160.0);
+        for kind in ChartKind::ALL {
+            let mut chart = Chart::sample(kind);
+            chart.options.values.position = mastik_core::chart::ValuePosition::Inside;
+            let (doc, _, parts) = generated(&chart, Color::WHITE, size).expect("generated");
+            let role: HashMap<NodeId, PartRole> = parts.iter().map(|(k, n)| (*n, k.role)).collect();
+            for (k, n) in &parts {
+                let g = group(k.role);
+                if g == Group::Frame {
+                    continue;
+                }
+                for a in doc.ancestors(*n) {
+                    let Some(r) = role.get(&a) else { break };
+                    let up = group(*r);
+                    assert!(
+                        up != Group::Marks || g == Group::Marks,
+                        "{kind:?}: {:?} holds {:?}",
+                        r,
+                        k.role
+                    );
+                }
+            }
+        }
     }
 }
