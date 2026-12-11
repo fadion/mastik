@@ -639,6 +639,24 @@ fn a_timeline_switched_to_the_scroll_stops_playing() {
     assert!(f.app.session.motion.playing.is_none(), "playing stops");
 }
 
+/// A pause leaves the playhead on the whole ms every edit and key reads, so the
+/// drawn pose is the one an edit is compared with.
+///
+/// flip: `motion_toggle_play`'s pause keeping the fractional playhead → fails
+/// at "a whole ms".
+#[test]
+fn a_pause_rests_the_playhead_on_a_whole_ms() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.session.motion.playhead = 100.6;
+    f.app.motion_toggle_play();
+    assert!(f.app.session.motion.playing.is_some(), "the fixture plays");
+    f.app.session.motion.playing = Some((std::time::Instant::now(), 100.6));
+    f.app.session.motion.playhead = 100.6;
+    f.app.motion_toggle_play();
+    assert_eq!(f.app.session.motion.playhead, 101.0, "a whole ms");
+}
+
 /// In Motion mode a click picks by `hit_test`'s rules where layers are drawn: a
 /// posed card's child is picked where it is drawn, and a locked posed
 /// background never takes a click.

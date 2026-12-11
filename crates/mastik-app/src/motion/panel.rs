@@ -492,6 +492,9 @@ impl MastikApp {
     pub(crate) fn motion_toggle_play(&mut self) {
         let m = &mut self.session.motion;
         if m.playing.take().is_some() {
+            // Paused on the whole ms every edit and key reads (`Motion::at`),
+            // so what is drawn is what an edit is compared with.
+            m.playhead = m.playhead.max(0.0).round();
             return;
         }
         // A timeline following the scroll plays only in the player.
