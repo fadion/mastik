@@ -220,6 +220,43 @@ fn property_reset_ops(doc: &Document, c: NodeId, kind: PropKind) -> Vec<Operatio
         .collect()
 }
 
+/// `op`, a reset of an override of layer `c`, without what a `kind` property
+/// bound there owns ([`property_reset_ops`]' set): `None` when all of it is the
+/// property's, else the op with the property's part left as the copy has it.
+/// What *Reset fields* keeps, so it leaves the properties alone.
+pub fn reset_sparing_property(
+    doc: &Document,
+    c: NodeId,
+    kind: PropKind,
+    op: Operation,
+) -> Option<Operation> {
+    let own = || doc.get(c).map(|n| n.text_vars()).unwrap_or_default();
+    match (kind, op) {
+        (PropKind::Boolean, Operation::SetVisible { .. } | Operation::SetVisibleVar { .. })
+        | (PropKind::Text, Operation::SetText { .. })
+        | (PropKind::Swap, Operation::SetSwap { .. })
+        | (PropKind::Image, Operation::SetFills { .. }) => None,
+        (PropKind::Text, Operation::SetTextVars { id, mut vars }) => {
+            let own = own();
+            vars[0] = own[0];
+            (vars != own).then_some(Operation::SetTextVars { id, vars })
+        }
+        (_, op) => Some(op),
+    }
+}
+
+/// The override units of layer `c` a `kind` property bound there owns: what the
+/// card counts as the property's rather than as overrides.
+pub fn property_units(doc: &Document, c: NodeId, kind: PropKind) -> usize {
+    crate::reset::overrides(doc, c)
+        .into_iter()
+        .filter(|o| {
+            reset_sparing_property(doc, c, kind, o.reset.clone()).as_ref() != Some(&o.reset)
+        })
+        .map(|o| o.units)
+        .sum()
+}
+
 /// The ops that reset property `p` on each instance in `roots`.
 pub fn reset_property(doc: &Document, roots: &[NodeId], p: &Property) -> Vec<Operation> {
     roots

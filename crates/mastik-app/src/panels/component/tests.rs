@@ -2797,6 +2797,80 @@ fn reset_fields_spares_a_property_and_reset_properties_takes_it() {
     assert_eq!(content(&v.app, v.ilabel), "Go", "the main's text");
 }
 
+/// A Text property set over a main whose content is bound counts as one property
+/// and no override, and *Reset fields* keeps both its text and its detach.
+/// flip: `reset_sparing_property` keeping every `SetTextVars` whole → fails at
+/// "no override beside it".
+#[test]
+fn a_property_over_a_bound_content_is_a_property_alone() {
+    use mastik_core::reset::Kind;
+    use mastik_core::variable::{Cell, Mode, VarKind, Variable};
+    let ctx = crate::theme::test_context();
+    let mut v = variants_fixture(&ctx);
+    let (mode, var) = (v.app.session.ids.mint_mode(), v.app.session.ids.mint_var());
+    assert!(v.app.commit_edit(Transaction(vec![
+        Operation::AddMode {
+            collection: mastik_core::variable::CollectionId::FIRST,
+            mode: Mode {
+                id: mode,
+                name: "Light".into(),
+            },
+            index: 0,
+            cells: vec![],
+        },
+        Operation::AddVariable {
+            var: Variable {
+                id: var,
+                name: "copy/cta".into(),
+                kind: VarKind::String,
+                cells: [(mode, Cell::String("Go".into()))].into(),
+                scope: None,
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        },
+    ])));
+    let vars = mastik_core::variable::text_vars_at(mastik_core::variable::TEXT_CONTENT, var);
+    let ops = mastik_core::build::bind_text_ops(&v.app.session.doc, v.label, vars);
+    assert!(v.app.commit_edit(Transaction(ops)));
+    let p = mastik_core::variant::instance_properties(&v.app.session.doc, v.i)[0]
+        .value
+        .clone();
+    let ops = mastik_core::variant::set_property_detaching(
+        &v.app.session.doc,
+        &[v.i],
+        &p,
+        &mastik_core::variant::PropValue::Text("Sign up".into()),
+    );
+    assert!(v.app.commit_edit(Transaction(ops)));
+    let doc = &v.app.session.doc;
+    assert_eq!(
+        doc.get(v.ilabel).unwrap().text_vars()[0],
+        None,
+        "the fixture: detached"
+    );
+    let d = prop_drift(doc, v.i);
+    let fields = mastik_core::reset::drift(doc, v.i).fields;
+    assert_eq!(d.props, 1, "the fixture: one property");
+    assert_eq!(d.units, fields, "no override beside it");
+
+    assert!(v.app.commit_edit(Transaction(vec![Operation::SetOpacity {
+        id: v.ilabel,
+        opacity: 0.5,
+    }])));
+    v.app.session.selection.set_one(v.i);
+    v.app.component_act(Some(Act::Reset(Kind::Fields)));
+    let doc = &v.app.session.doc;
+    assert_eq!(doc.get(v.ilabel).unwrap().opacity(), 1.0, "the field reset");
+    assert_eq!(content(&v.app, v.ilabel), "Sign up", "the text stays");
+    assert_eq!(
+        doc.get(v.ilabel).unwrap().text_vars()[0],
+        None,
+        "still detached"
+    );
+}
+
 /// ***Reset fields* with only a property differing says so** rather than doing
 /// nothing silently: the filtered transaction is empty, so nothing commits and
 /// the status line reads *"Only component properties differ here"*. Flip, run:
