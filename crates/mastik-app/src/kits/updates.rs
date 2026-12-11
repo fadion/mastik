@@ -791,108 +791,53 @@ impl MastikApp {
             .into_iter()
             .map(|(_, name, v)| (name, v))
             .collect();
-        let mut loaded = Vec::new();
-        for w in &waiting {
-            // The shelf's copy when it has one; otherwise the file, read here —
-            // an accept is a click, and the card's *Accept kit updates* arrives
-            // with nothing asked for beforehand.
-            //
-            // Read here, it records **the version the file says**, not the
-            // scan's, which a publish since may have passed (§15 D1023).
-            let p = match self.kit_shelf.current(&w.kit) {
-                Some(p) => Some((w.kit.version, p)),
-                None => std::fs::read(&w.kit.path)
-                    .ok()
-                    .and_then(|b| mastik_core::io::load(&b).ok())
-                    .and_then(|d| {
-                        let version = d.meta().kit.as_ref().map(|k| k.version)?;
-                        Some((version, std::sync::Arc::new(d.published()?.clone())))
-                    }),
-            };
-            match p {
-                Some((version, p)) => loaded.push((w.kit.id.clone(), version, p)),
-                // Nothing is applied while one waiting kit cannot be read: kits
-                // reach each other's mains (§15 D1022, D1024), so a partial
-                // accept is the riskier answer — and the message says the
-                // others wait too (§15 D1036 (5)).
-                None => {
-                    self.session.fail(format!(
-                        "Nothing was updated, because {} could not be read",
-                        w.kit.name
-                    ));
-                    return;
-                }
+        // The shelf's copy when it has one; otherwise the file, read here — an
+        // accept is a click, and the card's *Accept kit updates* arrives with
+        // nothing asked for beforehand. Named as the window draws it.
+        let chosen: Vec<&Waiting> = waiting.iter().collect();
+        let picked = only.is_some() && self.kits_waiting(false).len() > waiting.len();
+        let built = build_accept(
+            &mut self.session,
+            Some(&self.kit_shelf),
+            &chosen,
+            held,
+            picked,
+            &|k: &KitEntry| k.name.clone(),
+        );
+        use mastik_core::kit::KitError;
+        let update = match built {
+            Ok(u) => u,
+            // **This kit's publish reaches a newer version of a third kit's
+            // main than the document holds** (§15 D1024): from the card or the
+            // canvas menu, which accept one kit, it would fail for good. When more
+            // updates wait, all of them are accepted together — the third kit's
+            // among them — as *Accept all* does; otherwise the third kit is not in
+            // the library to update from.
+            // A third kit's modes held at another version than this publish
+            // read are the same owed update (§15 D1064).
+            Err(NotAccepted::Kit(KitError::NeedsUpdate(_) | KitError::Modes(_), true)) => {
+                self.accept_kit_updates(None);
+                return;
             }
-        }
-        let args: Vec<(&str, u32, &mastik_core::kit::Published)> = loaded
-            .iter()
-            .map(|(k, v, p)| (k.as_str(), *v, p.as_ref()))
-            .collect();
+            // The review skipped a kit whose update this one leans on.
+            Err(NotAccepted::Kit(KitError::NeedsUpdate(_) | KitError::Modes(_), _))
+                if !skipped.is_empty() =>
+            {
+                let names: Vec<&str> = skipped.iter().map(|w| w.kit.name.as_str()).collect();
+                self.session.fail(format!(
+                    "This update needs {}'s too, which the review leaves out — tick one of \
+                     its components",
+                    names.join(" and ")
+                ));
+                return;
+            }
+            Err(why) => {
+                let said = not_accepted_words(&self.session.doc, why, "Accept all");
+                self.session.fail(said);
+                return;
+            }
+        };
         let doc = &self.session.doc;
-        let page = self.session.page;
-        let content = self.session.preview_world_bounds(page);
-        let update =
-            match mastik_core::kit::update_holding(doc, &mut self.session.ids, page, &args, held) {
-                Ok(u) => u,
-                // **This kit's publish reaches a newer version of a third kit's
-                // main than the document holds** (§15 D1024): from the card or the
-                // canvas menu, which accept one kit, it would fail for good. When more
-                // updates wait, all of them are accepted together — the third kit's
-                // among them — as *Accept all* does; otherwise the third kit is not in
-                // the library to update from.
-                // A third kit's modes held at another version than this publish
-                // read are the same owed update (§15 D1064).
-                Err(
-                    mastik_core::kit::KitError::NeedsUpdate(_)
-                    | mastik_core::kit::KitError::Modes(_),
-                ) if only.is_some() && self.kits_waiting(false).len() > waiting.len() => {
-                    self.accept_kit_updates(None);
-                    return;
-                }
-                // The review skipped a kit whose update this one leans on.
-                Err(
-                    mastik_core::kit::KitError::NeedsUpdate(_)
-                    | mastik_core::kit::KitError::Modes(_),
-                ) if !skipped.is_empty() => {
-                    let names: Vec<&str> = skipped.iter().map(|w| w.kit.name.as_str()).collect();
-                    self.session.fail(format!(
-                        "This update needs {}'s too, which the review leaves out — tick one of \
-                         its components",
-                        names.join(" and ")
-                    ));
-                    return;
-                }
-                Err(
-                    mastik_core::kit::KitError::NeedsUpdate(_)
-                    | mastik_core::kit::KitError::Modes(_),
-                ) => {
-                    self.session.fail(
-                        "This update needs a newer version of another kit it uses, which is not \
-                     in your library"
-                            .to_string(),
-                    );
-                    return;
-                }
-                // §15 D1036 (2): a kit built on this one.
-                Err(mastik_core::kit::KitError::Circular(own)) => {
-                    let own = match self.session.doc.get(own) {
-                        Some(_) => crate::private::layer(&self.session.doc, own),
-                        None => "component".into(),
-                    };
-                    self.session.fail(format!(
-                        "This update uses this kit's own {own}, so it cannot be taken here"
-                    ));
-                    return;
-                }
-                Err(_) => {
-                    self.session.fail(
-                        "The kit update could not be applied — its published components are \
-                     incomplete"
-                            .to_string(),
-                    );
-                    return;
-                }
-            };
         // The instances a variant the kit removed takes with it, counted before
         // the commit detaches them (§15 D982 (c), D1036 (4)).
         let cut: Vec<(String, usize)> = update
@@ -904,12 +849,9 @@ impl MastikApp {
                 (here > 0).then(|| (crate::private::layer(doc, *m).into_owned(), here))
             })
             .collect();
-        let mut tx = update.tx;
-        let placed = stack_local(doc, &tx, &update.made_local, content);
-        tx.0.extend(placed);
         self.session
             .name_step("Update kit", icon::ARROW_CIRCLE_DOWN);
-        if !self.session.commit(tx) {
+        if !self.session.commit(update.tx) {
             return;
         }
         let doc = &self.session.doc;
@@ -967,10 +909,10 @@ impl MastikApp {
                 ui::count(s, "style")
             )),
         };
-        if let Some(t) = tokens(update.vars_changed.len(), update.styles_changed.len()) {
+        if let Some(t) = tokens(update.vars_changed, update.styles_changed) {
             toast = format!("{toast} · {t} updated");
         }
-        if let Some(t) = tokens(update.vars_removed.len(), update.styles_removed.len()) {
+        if let Some(t) = tokens(update.vars_removed, update.styles_removed) {
             toast = format!("{toast} · {t} the kit removed detached, values kept");
         }
         if let Some(&first) = update.made_local.first().filter(|m| doc.get(**m).is_some()) {
@@ -1153,7 +1095,14 @@ pub(crate) fn read_published(
     lib: &crate::library::state::Library,
     k: &KitEntry,
 ) -> Result<(u32, std::sync::Arc<mastik_core::kit::Published>), String> {
-    let name = real_name(lib, k);
+    read_published_as(k, &real_name(lib, k))
+}
+
+/// [`read_published`], a refusal naming the kit `name`.
+fn read_published_as(
+    k: &KitEntry,
+    name: &str,
+) -> Result<(u32, std::sync::Arc<mastik_core::kit::Published>), String> {
     let doc = std::fs::read(&k.path)
         .ok()
         .and_then(|b| mastik_core::io::load(&b).ok())
@@ -1175,6 +1124,11 @@ pub(crate) struct Accepted {
     pub changed: Vec<NodeId>,
     pub removed: Vec<NodeId>,
     pub made_local: Vec<NodeId>,
+    /// The kits' variables and styles the update wrote, and those it removed.
+    pub vars_changed: usize,
+    pub styles_changed: usize,
+    pub vars_removed: usize,
+    pub styles_removed: usize,
 }
 
 /// Why [`prepare_accept`] built nothing.
@@ -1193,19 +1147,41 @@ pub(crate) fn prepare_accept(
     only: Option<&str>,
 ) -> Result<Option<Accepted>, NotAccepted> {
     let all = waiting(&s.doc, lib, false);
-    let chosen: Vec<_> = all
+    let chosen: Vec<&Waiting> = all
         .iter()
         .filter(|w| only.is_none_or(|k| k == w.kit.id))
         .collect();
     if chosen.is_empty() {
         return Ok(None);
     }
+    let picked = only.is_some() && all.len() > 1;
+    let name = |k: &KitEntry| real_name(lib, k);
+    build_accept(s, None, &chosen, &[], picked, &name).map(Some)
+}
+
+/// The update of the kits `chosen`, with the vault tops in `held` left as they
+/// are, as one transaction against `s`'s document and page, the mains made
+/// local stacked beside its content. Each kit comes from `shelf`'s copy when it
+/// holds one, at the scan's version, else from its file, at the version the
+/// file says (§15 D1023). `picked` is whether one kit was picked out of
+/// several waiting; `name` names a kit in a refusal.
+pub(crate) fn build_accept(
+    s: &mut crate::session::EditorSession,
+    shelf: Option<&super::index::KitShelf>,
+    chosen: &[&Waiting],
+    held: &[NodeId],
+    picked: bool,
+    name: &dyn Fn(&KitEntry) -> String,
+) -> Result<Accepted, NotAccepted> {
     let mut loaded = Vec::new();
-    for w in &chosen {
+    for w in chosen {
         // Nothing is applied while one kit cannot be read: kits reach each
         // other's mains, so a partial accept is the riskier answer.
-        let (version, p) = read_published(lib, &w.kit).map_err(NotAccepted::Unreadable)?;
-        loaded.push((w.kit.id.clone(), real_name(lib, &w.kit), version, p));
+        let (version, p) = match shelf.and_then(|sh| sh.current(&w.kit)) {
+            Some(p) => (w.kit.version, p),
+            None => read_published_as(&w.kit, &name(&w.kit)).map_err(NotAccepted::Unreadable)?,
+        };
+        loaded.push((w.kit.id.clone(), name(&w.kit), version, p));
     }
     let kits: Vec<(&str, u32, &mastik_core::kit::Published)> = loaded
         .iter()
@@ -1213,21 +1189,26 @@ pub(crate) fn prepare_accept(
         .collect();
     let page = s.page;
     let content = s.preview_world_bounds(page);
-    let update = mastik_core::kit::update_all(&s.doc, &mut s.ids, page, &kits)
-        .map_err(|e| NotAccepted::Kit(e, only.is_some() && all.len() > 1))?;
+    let update = mastik_core::kit::update_holding(&s.doc, &mut s.ids, page, &kits, held)
+        .map_err(|e| NotAccepted::Kit(e, picked))?;
     let mut tx = update.tx;
     tx.0.extend(stack_local(&s.doc, &tx, &update.made_local, content));
-    Ok(Some(Accepted {
+    Ok(Accepted {
         kits: loaded.into_iter().map(|(k, n, v, _)| (k, n, v)).collect(),
         tx,
         changed: update.changed,
         removed: update.removed,
         made_local: update.made_local,
-    }))
+        vars_changed: update.vars_changed.len(),
+        styles_changed: update.styles_changed.len(),
+        vars_removed: update.vars_removed.len(),
+        styles_removed: update.styles_removed.len(),
+    })
 }
 
 /// What a refused kit update says, in the window's words. `whole` is how to
-/// accept every kit's update instead, in the caller's terms.
+/// accept every kit's update instead, in the caller's terms. A component is
+/// named as the window draws it (`private::layer`).
 pub(crate) fn not_accepted_words(
     doc: &mastik_core::Document,
     why: NotAccepted,
@@ -1235,7 +1216,7 @@ pub(crate) fn not_accepted_words(
 ) -> String {
     use mastik_core::kit::KitError;
     match why {
-        NotAccepted::Unreadable(why) => format!("Nothing was updated: {why}"),
+        NotAccepted::Unreadable(why) => format!("Nothing was updated, because {why}"),
         NotAccepted::Kit(KitError::NeedsUpdate(_) | KitError::Modes(_), true) => {
             format!("This update needs another kit's too; accept every kit's by {whole}")
         }
@@ -1245,7 +1226,10 @@ pub(crate) fn not_accepted_words(
                 .to_owned()
         }
         NotAccepted::Kit(KitError::Circular(own), _) => {
-            let own = doc.get(own).map_or("component", |n| n.name());
+            let own = match doc.get(own) {
+                Some(_) => crate::private::layer(doc, own),
+                None => "component".into(),
+            };
             format!("This update uses this kit's own {own}, so it cannot be taken here")
         }
         NotAccepted::Kit(..) => {
