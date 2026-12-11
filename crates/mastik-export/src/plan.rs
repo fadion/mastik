@@ -791,14 +791,15 @@ pub fn sanitize_segment(s: &str) -> String {
 
 /// Whether Windows reads the file name `name` as a device, whatever its
 /// extension: its stem before the first `.` is `CON`, `PRN`, `AUX`, `NUL`,
-/// `COM0`–`COM9` or `LPT0`–`LPT9`, in any case (`nul.txt` opens the null device).
+/// `COM0`–`COM9` or `LPT0`–`LPT9`, in any case (`nul.txt` opens the null device),
+/// or `COM`/`LPT` with a superscript `¹`–`³`, which Windows reads as digits too.
 /// The `0` forms are included: refusing a name costs a suffix, allowing a device
 /// costs a file that is never written.
 pub fn is_device_name(name: &str) -> bool {
-    const DEVICES: [&str; 24] = [
+    const DEVICES: [&str; 30] = [
         "CON", "PRN", "AUX", "NUL", "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
         "COM8", "COM9", "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8",
-        "LPT9",
+        "LPT9", "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³",
     ];
     let stem = name.split('.').next().unwrap_or("");
     DEVICES.iter().any(|d| d.eq_ignore_ascii_case(stem))
@@ -863,11 +864,19 @@ mod tests {
     use mastik_core::{ExportScale, Fill, IdSource, Operation, Transaction};
 
     /// A device name is one by its stem before the first dot, in any case, the
-    /// `0` forms included, and a file name is moved off it.
+    /// `0` and superscript forms included, and a file name is moved off it.
     /// flip: `is_device_name` comparing the whole name → fails at `nul.txt`.
     #[test]
     fn a_device_name_is_known_by_its_stem() {
-        for name in ["NUL", "nul.txt", "Lpt9.tar.gz", "COM0", "aux."] {
+        for name in [
+            "NUL",
+            "nul.txt",
+            "Lpt9.tar.gz",
+            "COM0",
+            "aux.",
+            "com¹.mastik",
+            "LPT³",
+        ] {
             assert!(is_device_name(name), "{name}");
         }
         for name in ["nullify", "con-1", "comX", "", ".nul"] {
