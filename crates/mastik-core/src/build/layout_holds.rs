@@ -540,7 +540,11 @@ fn flow_index(
     let Display::Flex(flex) = doc.get(parent)?.display()? else {
         return None;
     };
-    let to_parent = res.world_transform(parent)?.inverse();
+    // A flattened container has no place to read the pointer in.
+    let to_parent = res
+        .world_transform(parent)
+        .filter(|t| crate::limits::affine_is_invertible(*t))?
+        .inverse();
     let at = to_parent * at;
     let reversed = matches!(
         flex.direction,

@@ -1889,6 +1889,48 @@ fn align_that_changes_nothing_is_an_empty_transaction() {
     assert!(tx.0.is_empty());
 }
 
+/// A member under a flattened parent (a singular transform, which a file or an
+/// agent can carry) is left where it is, and the rest of the selection still
+/// aligns and flips; a slice of layers there lands in the first container it
+/// can be placed in.
+/// flip: `push_offset` projecting through `local_for_world` unchecked → fails
+/// at "align applies"; `flip_about` the same → fails at "flip applies";
+/// `slice_selection`'s climb not asking for an inverse → fails at "slice applies".
+#[test]
+fn a_flattened_parent_costs_only_its_own_members() {
+    let mut f = Fixture::new();
+    let flat = f.add(f.artboard, NodeKind::Group, (0.0, 0.0));
+    let inside = f.add(flat, rect(10.0, 10.0), (0.0, 0.0));
+    let beside = f.add(flat, rect(10.0, 10.0), (30.0, 0.0));
+    f.commit(Transaction(vec![Operation::SetTransform {
+        id: flat,
+        transform: Affine::new([1.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+    }]));
+    let free = f.add(f.artboard, rect(10.0, 10.0), (200.0, 40.0));
+    let res = f.resolved();
+    assert!(res.world_bounds(inside).is_some(), "fixture: it has a box");
+    let target = mastik_core::kurbo::Rect::new(0.0, 0.0, 400.0, 400.0);
+    let tx = build::align(
+        &f.doc,
+        &res,
+        &[inside, free],
+        target,
+        build::Axis::X,
+        build::Edge::Min,
+    );
+    assert!(f.doc.clone().apply(&tx).is_ok(), "align applies");
+    assert!(
+        tx.0.iter()
+            .all(|op| !matches!(op, Operation::SetTransform { id, .. } if *id == inside)),
+        "the flattened member stays"
+    );
+    let tx = build::flip(&f.doc, &res, &[inside, free], build::Axis::X);
+    assert!(f.doc.clone().apply(&tx).is_ok(), "flip applies");
+    let slice = f.ids.mint();
+    let tx = build::slice_selection(&f.doc, &res, &[inside, beside], slice).expect("a slice");
+    assert!(f.doc.clone().apply(&tx).is_ok(), "slice applies");
+}
+
 /// Equal gaps, not equal centres: the outer two stay put and differently-sized
 /// layers still end up with identical space between them.
 ///

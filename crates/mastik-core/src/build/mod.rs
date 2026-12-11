@@ -42,12 +42,28 @@ pub use structure::*;
 /// The local transform that puts `id` at `world`, given where its parent sits.
 /// The single place the world→local projection is written (§13 decision 2).
 pub fn local_for_world(doc: &Document, res: &Resolved, id: NodeId, world: Affine) -> Affine {
-    let parent_world = doc
-        .get(id)
+    parent_world(doc, res, id).inverse() * world
+}
+
+/// [`local_for_world`], or `None` when `id`'s parent is drawn flattened (a
+/// singular world transform), whose inverse would be `NaN`: the caller leaves
+/// that one node out rather than have the op refuse its whole transaction.
+pub fn try_local_for_world(
+    doc: &Document,
+    res: &Resolved,
+    id: NodeId,
+    world: Affine,
+) -> Option<Affine> {
+    let parent = parent_world(doc, res, id);
+    affine_is_invertible(parent).then(|| parent.inverse() * world)
+}
+
+/// Where `id`'s parent sits in the world; the identity for a page's child.
+fn parent_world(doc: &Document, res: &Resolved, id: NodeId) -> Affine {
+    doc.get(id)
         .and_then(|n| n.parent())
         .and_then(|p| res.world_transform(p))
-        .unwrap_or(Affine::IDENTITY);
-    parent_world.inverse() * world
+        .unwrap_or(Affine::IDENTITY)
 }
 
 /// Place `id` so its world transform becomes `world` (§8.4).
