@@ -254,7 +254,9 @@ which answer the same files under the same names; a video does not.
     quarter) of its pixels across is named by the first layer showing it, with *Downscale to 2×*:
     twice its drawn size, made in the export's copy only (`export::prototype::downscale`, a JPEG at
     85, or a PNG when it has see-through pixels). A note then says the document keeps the
-    original, with *Keep the original* to take the downscale back.
+    original, with *Keep the original* to take the downscale back. A moving picture (a GIF or a
+    video) is named the same but offered no downscale, its line saying `pictures::MOVING`: the
+    file carries it as it is.
   - **What holds the export** (`mastik_export::prototype::holds`): on the pages the file carries,
     a layer with an action naming a layer or table that is gone, or an expression that does not read
     (`Expr::check`), each named by its layer behind a warning glyph in the danger ink. While any is listed, *Export…* is
