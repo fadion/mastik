@@ -97,8 +97,7 @@ impl MastikApp {
         // selected) the variant count. `PLACEHOLDER` leaves the ink to
         // `Painter::galley`, so one layout draws selected or not.
         let is_set = node.set().is_some();
-        let clashing = mastik_core::variant::set_of(doc, id)
-            .is_some_and(|s| mastik_core::variant::clashes(doc, s).contains(&id));
+        let clashing = self.variant_clashing(id);
         let mut job = egui::text::LayoutJob::default();
         let glyph = |job: &mut egui::text::LayoutJob, g: &str, ink| {
             job.append(g, 0.0, egui::TextFormat::simple(theme::icon_font(PT), ink));
@@ -137,7 +136,7 @@ impl MastikApp {
             scope_mark(&mut job);
             glyph(&mut job, icon::TABLE, egui::Color32::PLACEHOLDER);
             words(&mut job, &shown, 4.0, egui::Color32::PLACEHOLDER);
-            let (count, ink) = crate::data::lists::list_count(doc, id);
+            let (count, ink) = self.list_count(id);
             words(&mut job, &format!("\u{b7} {count}"), 4.0, ink);
         } else if is_set {
             scope_mark(&mut job);

@@ -757,6 +757,11 @@ pub(crate) struct FrameIndex {
     /// Every main's instances ([`MastikApp::instances_of`]), filled on the first ask
     /// at this revision rather than with the walk: most documents have no mains.
     instances: Option<std::collections::HashMap<NodeId, Vec<NodeId>>>,
+    /// Each variant set's clashing variants and each list's count label, filled
+    /// on the first ask at this revision: every tag sweep asks them once a tag,
+    /// and a set's clashes walk all its variants.
+    clashes: rustc_hash::FxHashMap<NodeId, Vec<NodeId>>,
+    list_counts: rustc_hash::FxHashMap<NodeId, (String, egui::Color32)>,
     /// Those of them with world bounds, paired with the bounds.
     pub(crate) boxes: Vec<(NodeId, Rect)>,
     /// Whether the document has any main, linked layer or set, so a move's drop
@@ -3240,6 +3245,8 @@ impl MastikApp {
                 .filter(|id| matches!(doc.get(*id).map(|n| n.kind()), Some(NodeKind::Slice { .. })))
                 .collect();
             index.instances = None;
+            index.clashes.clear();
+            index.list_counts.clear();
             // A chart's generated part frames are never a frame of the page:
             // no guide, drop or draw lands in one.
             index.frames = all
@@ -3282,6 +3289,34 @@ impl MastikApp {
             .get(&main)
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// Whether variant `id` shares its values with another of its set
+    /// (`variant::clashes`), from the [`FrameIndex`] memo.
+    pub(crate) fn variant_clashing(&self, id: NodeId) -> bool {
+        let doc = &self.session.doc;
+        let Some(set) = mastik_core::variant::set_of(doc, id) else {
+            return false;
+        };
+        self.with_frames(|_| ());
+        let mut index = self.frame_index.borrow_mut();
+        index
+            .clashes
+            .entry(set)
+            .or_insert_with(|| mastik_core::variant::clashes(doc, set))
+            .contains(&id)
+    }
+
+    /// List `id`'s count label and its ink (`data::lists::list_count`), from the
+    /// [`FrameIndex`] memo.
+    pub(crate) fn list_count(&self, id: NodeId) -> (String, egui::Color32) {
+        self.with_frames(|_| ());
+        let mut index = self.frame_index.borrow_mut();
+        index
+            .list_counts
+            .entry(id)
+            .or_insert_with(|| crate::data::lists::list_count(&self.session.doc, id))
+            .clone()
     }
 
     /// Every artboard, in paint order, from the [`FrameIndex`] memo.
