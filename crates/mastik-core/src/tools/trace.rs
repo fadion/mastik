@@ -851,6 +851,71 @@ mod tests {
         trace(&l, s)
     }
 
+    /// A trace placed for a picture inside a moved and turned frame lands where
+    /// the raster covered the world, mapped into the frame's own space.
+    /// flip: `place` without `parent_world.inverse()` → fails at "where the
+    /// raster was".
+    #[test]
+    fn a_trace_in_a_turned_frame_lands_where_the_raster_was() {
+        use crate::kurbo::{Affine, Rect, RoundedRectRadii, Size, Vec2};
+        use crate::{IdSource, NodeKind, Operation, Resolved, Transaction};
+        let mut ids = IdSource::new(0x7A);
+        let mut doc = crate::Document::new(ids.mint());
+        let page = doc.first_page();
+        let (frame, picture) = (ids.mint(), ids.mint());
+        let turned = Affine::translate(Vec2::new(300.0, 200.0)) * Affine::rotate(0.5);
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: frame,
+                parent: page,
+                index: 0,
+                kind: NodeKind::Group,
+                transform: Some(turned),
+                name: None,
+            },
+            Operation::CreateNode {
+                id: picture,
+                parent: frame,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(40.0, 40.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+        ]))
+        .expect("the fixture builds");
+        let mut square = BezPath::new();
+        square.move_to((0.0, 0.0));
+        square.line_to((8.0, 0.0));
+        square.line_to((8.0, 8.0));
+        square.line_to((0.0, 8.0));
+        square.close_path();
+        let traced = Traced {
+            layers: vec![Layer {
+                colour: Color::from_rgba8(0, 0, 0, 255),
+                paths: vec![square],
+            }],
+        };
+        let world = Rect::new(500.0, 400.0, 540.0, 440.0);
+        let res = Resolved::rebuild(&doc);
+        let (tx, group) =
+            place(&doc, &res, &mut ids, picture, &traced, world, 2.0, true).expect("placed");
+        doc.apply(&tx).expect("the trace lands");
+        let at = Resolved::rebuild(&doc)
+            .world_bounds(group)
+            .expect("the trace has bounds");
+        // The 4 × 4 square over (500, 400): the turned frame's box around it is
+        // wider, but centred on the same point.
+        let centre = at.center();
+        assert!(
+            (centre.x - 502.0).abs() < 1e-6 && (centre.y - 402.0).abs() < 1e-6,
+            "where the raster was: {at:?}"
+        );
+    }
+
     /// A picture shot at 40% opacity traces as it would at full: what counts is
     /// half the most opaque pixel's alpha, not a fixed half.
     /// flip: `alpha_cut` answering 128 → fails at "faded".
