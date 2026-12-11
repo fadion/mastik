@@ -146,6 +146,22 @@ fn a_round_trip_is_no_change() {
     assert_eq!(r.changes(), 0, "{:#?}", r.rows);
 }
 
+/// **A loop closing through another collection refuses the file by path**, as
+/// one inside a collection does, rather than leaving Apply to core's refusal.
+///
+/// flip: `want_variables`' loop walk not following every mode of a variable in
+/// another collection → fails at the `unwrap_err`.
+#[test]
+fn a_loop_through_another_collection_refuses_the_file() {
+    let (d, mut ids, _, _) = doc();
+    let mut v: Value = serde_json::from_str(&tokens(&d, None).json).unwrap();
+    v["Colour"]["a"] = serde_json::json!({"$type": "color", "$value": "{Spacing.b}"});
+    v["Spacing"]["b"] = serde_json::json!({"$type": "color", "$value": "{Colour.a}"});
+    let file = parse(&v.to_string()).unwrap();
+    let r = review(&d, &file, CollectionId::FIRST, &mut ids).unwrap_err();
+    assert!(r.to_string().ends_with("its references loop"), "{r}");
+}
+
 /// **A collection picked by width keeps its widths through a file**: each
 /// mode's `minWidth` rides in the collection's mode list, and a file read into
 /// an empty document makes the collection picked by width again.

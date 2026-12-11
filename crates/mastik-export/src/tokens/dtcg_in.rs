@@ -1549,25 +1549,61 @@ impl<'a> Plan<'a> {
             });
         }
 
-        // References that loop, followed through what the file wants.
+        // References that loop, followed through what the file wants as core's
+        // `Variables::would_loop` follows them: in the referrer's mode within
+        // its collection, through every mode of another, and a held variable
+        // taking its default cell in a mode the file adds.
         let wanted: HashMap<VarId, &Variable> = vars.iter().map(|w| (w.var.id, &w.var)).collect();
+        let cells_of = |id: VarId| -> BTreeMap<ModeId, Cell> {
+            if let Some(w) = wanted.get(&id) {
+                return w.cells.clone();
+            }
+            let Some(v) = t.get(id) else {
+                return BTreeMap::new();
+            };
+            let mut cells = v.cells.clone();
+            if let Some(c) = t.collection_of(id) {
+                let default = c.default_mode().and_then(|d| v.cells.get(&d)).cloned();
+                for (_, m) in added_modes.iter().filter(|(x, _)| *x == c.id) {
+                    if let Some(d) = &default {
+                        cells.entry(m.id).or_insert_with(|| d.clone());
+                    }
+                }
+            }
+            cells
+        };
+        let limit = wanted.len() + t.iter().count() + 1;
+        fn reaches(
+            cells_of: &dyn Fn(VarId) -> BTreeMap<ModeId, Cell>,
+            at: VarId,
+            goal: VarId,
+            set: &mut Vec<ModeId>,
+            depth: usize,
+            limit: usize,
+        ) -> bool {
+            if at == goal || depth > limit {
+                return true;
+            }
+            let cells = cells_of(at);
+            if let Some(m) = cells.keys().find(|m| set.contains(m)) {
+                return cells[m]
+                    .target()
+                    .is_some_and(|n| reaches(cells_of, n, goal, set, depth + 1, limit));
+            }
+            cells.iter().any(|(m, c)| {
+                let Some(n) = c.target() else { return false };
+                set.push(*m);
+                let hit = reaches(cells_of, n, goal, set, depth + 1, limit);
+                set.pop();
+                hit
+            })
+        }
         for w in &vars {
             for (m, c) in &w.var.cells {
-                let mut at = c.clone();
-                let mut steps = 0;
-                while let Some(to) = at.target() {
-                    steps += 1;
-                    if steps > wanted.len() + t.iter().count() + 1 {
-                        return refuse(&token_path(&w.var.name), "its references loop");
-                    }
-                    let next = wanted
-                        .get(&to)
-                        .map(|v| v.cells.get(m).cloned())
-                        .unwrap_or_else(|| t.get(to).and_then(|v| v.cells.get(m).cloned()));
-                    match next {
-                        Some(n) => at = n,
-                        None => break,
-                    }
+                if let Some(to) = c.target()
+                    && reaches(&cells_of, to, w.var.id, &mut vec![*m], 0, limit)
+                {
+                    return refuse(&token_path(&w.var.name), "its references loop");
                 }
             }
         }
