@@ -857,7 +857,8 @@ pub fn can_convert_container(doc: &Document, id: NodeId) -> bool {
 /// a group with layers in it or a frame with layers or paint, neither a component
 /// set nor a main, in a main or in an instance, whose copies would lose the node
 /// they link to. A group becomes a frame only where a frame may sit, and not when
-/// it is a mask; a frame becomes a group only when it sets no variable mode.
+/// it is a mask; a frame becomes a group only when it sets no variable mode, owns
+/// no guide, and holds no mask under a border.
 pub fn convert_container_refusal(doc: &Document, id: NodeId) -> Option<&'static str> {
     let n = doc.get(id)?;
     match n.kind() {
@@ -892,6 +893,20 @@ pub fn convert_container_refusal(doc: &Document, id: NodeId) -> Option<&'static 
                         .any(|x| doc.get(*x).is_some_and(|m| !m.tracks().is_empty()))) =>
         {
             return Some("A screen whose layers move stays a frame");
+        }
+        // A guide is scoped to a frame's box, and a group has none.
+        NodeKind::Artboard { .. } if doc.guides().iter().any(|g| g.owner == id) => {
+            return Some("A frame with guides stays a frame: move them first");
+        }
+        // The border becomes a layer above the children, and a mask among them
+        // would clip it.
+        NodeKind::Artboard { .. }
+            if !n.paint().strokes.is_empty()
+                && n.children()
+                    .iter()
+                    .any(|c| doc.get(*c).is_some_and(Node::mask)) =>
+        {
+            return Some("A bordered frame holding a mask stays a frame");
         }
         NodeKind::Group | NodeKind::Artboard { .. } => {}
         _ => return Some("Only a group or a frame converts"),
@@ -1989,6 +2004,12 @@ pub(crate) fn replace_with_path(
         ops.push(Operation::SetReactions {
             id: new,
             reactions: node.reactions().to_vec(),
+        });
+    }
+    if !node.href().is_empty() {
+        ops.push(Operation::SetHref {
+            id: new,
+            href: node.href().to_string(),
         });
     }
     if !node.play().is_empty() {
