@@ -769,7 +769,6 @@ pub enum Edge {
 /// stretches the layer at the size it already has, and nothing on the canvas
 /// jumps. Unpinning clears the edge and, when that leaves its axis with one inset,
 /// drops the axis's auto margins, which only mean anything between two.
-#[allow(clippy::too_many_arguments)]
 pub fn with_edge(
     insets: &Insets,
     edge: Edge,

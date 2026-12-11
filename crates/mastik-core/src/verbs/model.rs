@@ -1020,7 +1020,6 @@ fn enum_variants<T: serde::de::DeserializeOwned>() -> Option<&'static [&'static 
 
 /// The enum `T`'s variant names, and the fields of its struct variant `variant`,
 /// as a derived `Deserialize` hands them to its deserializer.
-#[allow(clippy::type_complexity)]
 fn enum_capture<T: serde::de::DeserializeOwned>(
     variant: &str,
 ) -> (

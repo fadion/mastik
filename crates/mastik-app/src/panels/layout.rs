@@ -250,7 +250,7 @@ pub(crate) fn item_of(op: &Operation) -> Option<LayoutItem> {
 /// `mark` is an instance's override mark: the label at full brightness with the dot
 /// after it, the open list led by its reset (`overrides::menu_reset_row`), answered
 /// as the second return value.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn glyph_combo<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     salt: &str,
@@ -1609,7 +1609,6 @@ impl MastikApp {
     /// A flex item's rows: the parent's picture, then grow and shrink, basis and
     /// `align-self`, each accented while the last resize's receipt names it —
     /// `flipped` is grow, shrink, align.
-    #[allow(clippy::too_many_arguments)]
     fn flex_item_rows(
         &mut self,
         ui: &mut egui::Ui,
@@ -1736,7 +1735,6 @@ impl MastikApp {
     }
 
     /// The four size limits behind their disclosure — either layout's item.
-    #[allow(clippy::too_many_arguments)]
     fn limit_rows(
         &mut self,
         ui: &mut egui::Ui,
@@ -1817,7 +1815,7 @@ impl MastikApp {
     /// One axis's limits as a rail over its two rows: the band they allow and where
     /// the first subject is now. Drawn disabled where the subjects share no limit
     /// on the axis, so the first limit set does not push the rows down.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn limit_rail(
         &self,
         ui: &mut egui::Ui,

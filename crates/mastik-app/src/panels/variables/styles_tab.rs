@@ -43,7 +43,6 @@ pub(super) fn style_group_keys(doc: &Document) -> HashSet<String> {
 /// right-click or a double-click opens *Rename*, *Edit*, *Select*, *Delete*.
 /// *In selection* keeps the styles the selection uses, a group's count reading
 /// *1 of 4*, and a group with none of them drops out.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn styles_tab(
     ui: &mut egui::Ui,
     doc: &Document,
