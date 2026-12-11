@@ -330,8 +330,11 @@ impl MastikApp {
         {
             self.preview_take(ctx, &mut card, t);
         }
+        // From the measurement of what is asked now only: a stale one still lists
+        // a picture just downscaled, offering it again.
+        let key = (card.settings.clone(), revision, card.downscale.clone());
         let heavy = match (&card.output, &card.measured) {
-            (Output::Html, Some((_, Ok(m)))) => self.heavy_pictures(&m.pictures),
+            (Output::Html, Some((k, Ok(m)))) if *k == key => self.heavy_pictures(&m.pictures),
             _ => Vec::new(),
         };
         let mut close = false;
