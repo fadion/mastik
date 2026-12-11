@@ -239,6 +239,10 @@ fn dash_spans(band: Rect, on: f64, off: f64) -> Vec<(f64, f64)> {
     spans
 }
 
+/// The most samples a wavy ribbon takes along one run: some 49,000 thicknesses
+/// at eight a wave, beyond which it is drawn as a bar.
+const MAX_WAVE_STEPS: usize = 1 << 16;
+
 /// A sine ribbon along `from..to` of `band`, appended to `path`: a polyline offset
 /// half a thickness each way. One wavelength is six thicknesses, amplitude one.
 ///
@@ -256,7 +260,14 @@ fn wave(band: Rect, from: f64, to: f64, path: &mut BezPath) {
     let wavelength = t * 6.0;
     let amplitude = t;
     let mid = band.center().y;
-    let steps = ((width / (wavelength / 8.0)).ceil() as usize).clamp(4, 4096);
+    // Eight samples a wave however long the run; past what a ribbon is worth
+    // drawing point by point the waves are too fine to see, and it is a bar.
+    let wanted = (width / (wavelength / 8.0)).ceil();
+    if wanted.is_nan() || wanted > MAX_WAVE_STEPS as f64 {
+        path.extend(Rect::new(from, mid - t * 0.5, to, mid + t * 0.5).path_elements(0.1));
+        return;
+    }
+    let steps = (wanted as usize).max(4);
     let dx = width / steps as f64;
     let at = |i: usize| {
         let x = from + dx * i as f64;
@@ -419,6 +430,30 @@ mod tests {
                 && (bounds.y1 - (mid + 1.5 * t)).abs() < 0.05,
             "the ribbon must reach 1.5 thicknesses either side of {mid} at t {t}, \
              and no further: {bounds:?}"
+        );
+    }
+
+    /// A long wavy run keeps eight samples a wave, and one past any count worth
+    /// drawing is a bar.
+    ///
+    /// flip: `wave` capping its steps at 4,096 again → fails at "a long run".
+    #[test]
+    fn a_long_wavy_run_keeps_its_waves() {
+        let points = |band: Rect| {
+            let mut path = BezPath::new();
+            wave(band, band.x0, band.x1, &mut path);
+            path.elements().len()
+        };
+        // 13,000 thicknesses at eight samples a six-thickness wave, both edges.
+        let samples = (13_000.0_f64 / 0.75).ceil() as usize + 1;
+        assert!(
+            points(Rect::new(0.0, 0.0, 13_000.0, 1.0)) >= 2 * samples,
+            "a long run"
+        );
+        assert_eq!(
+            points(Rect::new(0.0, 0.0, 1000.0, 1e-6)),
+            Rect::ZERO.path_elements(0.1).count(),
+            "a bar"
         );
     }
 }
