@@ -3,6 +3,15 @@
 
 use super::*;
 
+/// The document as the playhead draws it, settled, with the revision and pose
+/// it was made at (`EditorSession::as_drawn`).
+pub(super) struct Drawn {
+    revision: u64,
+    pose: Transaction,
+    doc: Document,
+    res: Resolved,
+}
+
 /// One chart a preview generated: its id, description and size, and the parts,
 /// `None` where the chart is past its limits.
 pub(super) type ChartGenerated = (
@@ -454,12 +463,34 @@ impl EditorSession {
         let Some(pose) = self.playhead.as_ref().filter(|p| !p.0.is_empty()) else {
             return door(&self.doc, &self.resolved);
         };
-        let mut drawn = self.doc.clone();
-        if drawn.apply(pose).is_err() {
-            return door(&self.doc, &self.resolved);
+        let mut kept = self
+            .as_drawn
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let fresh = kept
+            .as_ref()
+            .is_some_and(|d| d.revision == self.revision && d.pose == *pose);
+        if !fresh {
+            let mut doc = self.doc.clone();
+            if doc.apply(pose).is_err() {
+                *kept = None;
+                return door(&self.doc, &self.resolved);
+            }
+            let res = Resolved::settled(&mut doc);
+            *kept = Some(Drawn {
+                revision: self.revision,
+                pose: pose.clone(),
+                doc,
+                res,
+            });
         }
-        let res = Resolved::settled(&mut drawn);
-        let tx = door(&drawn, &res);
+        let Some(Drawn {
+            doc: drawn, res, ..
+        }) = kept.as_ref()
+        else {
+            return door(&self.doc, &self.resolved);
+        };
+        let tx = door(drawn, res);
         Transaction(
             tx.0.into_iter()
                 .map(|op| match op {

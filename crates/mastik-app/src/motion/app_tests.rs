@@ -3499,6 +3499,40 @@ fn presenting_from_motion_mode_draws_the_design() {
     assert!((drawn_x(&f) - 40.0).abs() < 1e-6, "posed again");
 }
 
+/// The document as the playhead draws it is copied and settled once per
+/// revision and pose: a door asked again on the same frame (a resize's every
+/// pointer move) reads the same copy, and a moved playhead a new one.
+///
+/// flip: `as_drawn` building its copy on every call → fails at "the same
+/// copy".
+#[test]
+fn as_drawn_copies_the_posed_document_once_per_pose() {
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(250.0);
+    f.app.session.refresh_playhead();
+    let card = f.card;
+    let read = |f: &F| {
+        let mut seen = None;
+        f.app.session.as_drawn(|doc, _| {
+            let n = doc.get(card).unwrap();
+            seen = Some((
+                std::ptr::from_ref(n) as usize,
+                n.transform().translation().x,
+            ));
+            Transaction::default()
+        });
+        seen.unwrap()
+    };
+    let (first, x) = read(&f);
+    assert!((x - 40.0).abs() < 1e-6, "fixture: drawn at the pose: {x}");
+    assert_eq!(read(&f).0, first, "the same copy");
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    let (_, x) = read(&f);
+    assert!((x - 60.0).abs() < 1e-6, "a new pose read: {x}");
+}
+
 /// A track row lights under the pointer on its key button too, which takes
 /// the hover from the row.
 /// flip: `timeline_body` lighting on `row_r.hovered()` → fails at "the row

@@ -164,6 +164,10 @@ pub struct EditorSession {
     /// `motion::playhead_ops` posed, kept so a preview composes over it and a
     /// cleared one falls back to it.
     playhead: Option<Transaction>,
+    /// The document as the playhead draws it, settled, for `as_drawn`: kept
+    /// with the revision and pose it was made at, so a resize dragged in Motion
+    /// mode copies and settles the document once, not on every pointer move.
+    as_drawn: std::sync::Mutex<Option<preview::Drawn>>,
     /// The file backing this document, if it has been saved or opened.
     pub path: Option<PathBuf>,
     /// [`Self::path`] as this session last read or wrote it (`library::disk`).
@@ -383,6 +387,7 @@ impl EditorSession {
             workspace: Workspace::Design,
             motion: Default::default(),
             playhead: None,
+            as_drawn: Default::default(),
             path,
             disk: None,
             clash: Clash::Clear,
