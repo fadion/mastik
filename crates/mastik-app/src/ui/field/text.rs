@@ -1027,43 +1027,42 @@ pub fn refusable_field_at(
 ) -> (egui::Response, f32) {
     let pt = Scale::of(size.y).text_pt();
     let font = egui::FontId::proportional(pt);
-    ui.scope(|ui| {
-        if refused.is_some() {
-            ui.visuals_mut().widgets.inactive.bg_stroke = refused_stroke();
-        }
-        let frame = edit_frame(ui, &font, size.y - FIELD_BORDER_H, FIELD_PAD_X);
-        field_row_inset(ui, size, 0.0, 0.0, |ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            let room = match refused {
-                Some(_) => ui.available_width() - REFUSAL_SLOT_W,
-                None => f32::INFINITY,
-            };
-            let out = frame.show(
-                ui,
-                room,
-                egui::TextEdit::singleline(text)
-                    .font(font)
-                    .hint_text(egui::RichText::new(hint).size(pt)),
+    let frame = edit_frame(ui, &font, size.y - FIELD_BORDER_H, FIELD_PAD_X);
+    let mut row = field_frame().inner_margin(0);
+    if refused.is_some() {
+        row = row.stroke(refused_stroke());
+    }
+    framed_row(ui, size, row, refused.is_none(), |ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let room = match refused {
+            Some(_) => ui.available_width() - REFUSAL_SLOT_W,
+            None => f32::INFINITY,
+        };
+        let out = frame.show(
+            ui,
+            room,
+            egui::TextEdit::singleline(text)
+                .font(font)
+                .text_color_opt(refused.map(|_| color::error()))
+                .hint_text(egui::RichText::new(hint).size(pt)),
+        );
+        let edit = (out.response.response, out.galley_pos.x);
+        if let Some(why) = refused {
+            let (slot, glyph) = ui.allocate_exact_size(
+                egui::vec2(REFUSAL_SLOT_W, size.y - FIELD_BORDER_H),
+                egui::Sense::hover(),
             );
-            let edit = (out.response.response, out.galley_pos.x);
-            if let Some(why) = refused {
-                let (slot, glyph) = ui.allocate_exact_size(
-                    egui::vec2(REFUSAL_SLOT_W, size.y - FIELD_BORDER_H),
-                    egui::Sense::hover(),
-                );
-                ui.painter().text(
-                    slot.center(),
-                    egui::Align2::CENTER_CENTER,
-                    icon::WARNING,
-                    theme::icon_font(CONTROL_GLYPH_PT),
-                    color::error(),
-                );
-                glyph.on_hover_text(why);
-            }
-            edit
-        })
+            ui.painter().text(
+                slot.center(),
+                egui::Align2::CENTER_CENTER,
+                icon::WARNING,
+                theme::icon_font(CONTROL_GLYPH_PT),
+                color::error(),
+            );
+            glyph.on_hover_text(why);
+        }
+        edit
     })
-    .inner
 }
 
 /// The width of a [`secret_field`]'s eye button, with the gap before it.

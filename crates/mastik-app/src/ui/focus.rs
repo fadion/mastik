@@ -1107,60 +1107,86 @@ mod keyboard_focus_tests {
     /// → fails at "no typing edge over the ring".
     #[test]
     fn a_refused_glyph_field_keeps_its_ring_while_typed_in() {
-        let run = |refused: bool| {
-            let ctx = crate::theme::test_context();
-            theme::install(&ctx);
-            let frame = |events: Vec<egui::Event>| {
-                let raw = egui::RawInput {
-                    events,
-                    ..Default::default()
-                };
-                ctx.run_ui(raw, |ui| {
-                    let mut text = "nope".to_string();
-                    let size = egui::vec2(160.0, CONTROL_H);
-                    let field = GlyphField {
-                        refused,
-                        ..GlyphField::new("@", "")
-                    };
-                    let _ = text_field_glyph(ui, size, &mut text, field);
-                })
+        let draw = |ui: &mut egui::Ui, refused: bool| {
+            let mut text = "nope".to_string();
+            let size = egui::vec2(160.0, CONTROL_H);
+            let field = GlyphField {
+                refused,
+                ..GlyphField::new("@", "")
             };
-            frame(Vec::new());
-            frame(vec![egui::Event::Key {
-                key: egui::Key::Tab,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }]);
-            let out = frame(Vec::new());
-            let (mut edges, mut rings) = (0, 0);
-            let mut count = |s: &egui::Shape| {
-                if let egui::Shape::Rect(r) = s {
-                    if r.stroke.color == color::accent_700() {
-                        edges += 1;
-                    }
-                    if r.stroke == refused_stroke() {
-                        rings += 1;
-                    }
-                }
-            };
-            for c in &out.shapes {
-                match &c.shape {
-                    egui::Shape::Vec(v) => v.iter().for_each(&mut count),
-                    s => count(s),
-                }
-            }
-            (edges, rings)
+            let _ = text_field_glyph(ui, size, &mut text, field);
         };
         assert_eq!(
-            run(false),
+            edges_and_rings(false, draw),
             (1, 0),
             "the control: focused and wearing the edge"
         );
-        let (edges, rings) = run(true);
+        let (edges, rings) = edges_and_rings(true, draw);
         assert_eq!(rings, 1, "the error ring");
         assert_eq!(edges, 0, "no typing edge over the ring");
+    }
+
+    /// A refused `refusable_field` typed in wears the error ring its doc
+    /// promises, not the typing edge; an accepted one wears the edge.
+    /// flip: `refusable_field_at` building its row with `field_frame()`'s own
+    /// stroke → fails at "the error ring".
+    #[test]
+    fn a_refused_field_wears_its_ring_while_typed_in() {
+        let draw = |ui: &mut egui::Ui, refused: bool| {
+            let mut text = "nope".to_string();
+            let size = egui::vec2(160.0, CONTROL_H);
+            let why = refused.then_some("Not a web address");
+            let _ = refusable_field(ui, size, &mut text, "", why);
+        };
+        assert_eq!(
+            edges_and_rings(false, draw),
+            (1, 0),
+            "the control: focused and wearing the edge"
+        );
+        let (edges, rings) = edges_and_rings(true, draw);
+        assert_eq!(rings, 1, "the error ring");
+        assert_eq!(edges, 0, "no typing edge over the ring");
+    }
+
+    /// The typing edges and error rings a field `draw` paints once Tab has
+    /// focused it.
+    fn edges_and_rings(refused: bool, draw: impl Fn(&mut egui::Ui, bool)) -> (usize, usize) {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let frame = |events: Vec<egui::Event>| {
+            let raw = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(raw, |ui| draw(ui, refused))
+        };
+        frame(Vec::new());
+        frame(vec![egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let out = frame(Vec::new());
+        let (mut edges, mut rings) = (0, 0);
+        let mut count = |s: &egui::Shape| {
+            if let egui::Shape::Rect(r) = s {
+                if r.stroke.color == color::accent_700() {
+                    edges += 1;
+                }
+                if r.stroke == refused_stroke() {
+                    rings += 1;
+                }
+            }
+        };
+        for c in &out.shapes {
+            match &c.shape {
+                egui::Shape::Vec(v) => v.iter().for_each(&mut count),
+                s => count(s),
+            }
+        }
+        (edges, rings)
     }
 
     /// A card floating over chrome has an opaque hairline in both themes: egui
