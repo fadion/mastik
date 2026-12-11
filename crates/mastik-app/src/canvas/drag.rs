@@ -1273,7 +1273,8 @@ impl MastikApp {
     /// Lean the dragged side, holding the one facing it still.
     ///
     /// A skew always goes into the transform: a shape or group leans on its own
-    /// local box, a multi-selection about the upright union as one parallelogram.
+    /// local box, a multi-selection on the frame its handles stand on as one
+    /// parallelogram.
     pub(super) fn skew_tx(
         &self,
         target: Target,
@@ -1293,19 +1294,32 @@ impl MastikApp {
                 None => (Transaction(Vec::new()), Affine::IDENTITY),
             },
             Target::Selection => {
-                let roots = build::outermost(doc, self.session.selection.ids());
-                let Some(union) = roots
-                    .iter()
-                    .filter_map(|id| res.world_bounds(*id))
-                    .reduce(|a, b| a.union(b))
-                else {
-                    return (Transaction(Vec::new()), Affine::IDENTITY);
-                };
-                // One shear for the shapes and the frame drawn round them.
-                let Some(shear) = edit::side_shear(union, handle, drag, snap_to_steps) else {
-                    return (Transaction(Vec::new()), Affine::IDENTITY);
-                };
-                (edit::skew_selection(doc, res, &roots, shear), shear)
+                // Leaned in the frame the handles stand on, turned or leaned
+                // before, and posed by the playhead as the chrome draws it, the
+                // moves carried back onto the committed layers, as a resize is.
+                let mut lean = Affine::IDENTITY;
+                let tx = self.session.as_drawn(|doc, res| {
+                    let roots = build::outermost(doc, self.session.selection.ids());
+                    let Some(sel) = self
+                        .session
+                        .selection_resize_box_in(doc, res)
+                        .filter(|s| build::affine_is_invertible(s.frame))
+                    else {
+                        return Transaction(Vec::new());
+                    };
+                    let to_frame = sel.frame.inverse();
+                    let drag = edit::SideDrag {
+                        press: to_frame * press,
+                        at: to_frame * world,
+                    };
+                    // One shear for the shapes and the frame drawn round them.
+                    let Some(s) = edit::side_shear(sel.extent, handle, drag, snap_to_steps) else {
+                        return Transaction(Vec::new());
+                    };
+                    lean = sel.frame * s * to_frame;
+                    edit::skew_selection(doc, res, &roots, lean)
+                });
+                (tx, lean)
             }
         }
     }
