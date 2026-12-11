@@ -965,9 +965,13 @@ impl MastikApp {
                     crate::ui::override_dot(p, at);
                 }
                 RowMark::Local => {
-                    let s = egui::Stroke::new(1.2, theme::text::muted());
-                    p.line_segment([at - egui::vec2(2.5, 0.0), at + egui::vec2(2.5, 0.0)], s);
-                    p.line_segment([at - egui::vec2(0.0, 2.5), at + egui::vec2(0.0, 2.5)], s);
+                    p.text(
+                        at,
+                        egui::Align2::CENTER_CENTER,
+                        icon::INSTANCE_LOCAL,
+                        theme::icon_font(crate::ui::RESET_GLYPH_PT),
+                        theme::text::muted(),
+                    );
                 }
             }
         }
@@ -2186,26 +2190,34 @@ mod row_mark_tests {
         (app, i, [kids[0], kids[1]])
     }
 
-    /// The panel's dots and `+`s over three passes: a dot is
-    /// `ui::painted_override_dots`' 2pt muted circle, a `+` two 1.2pt strokes.
+    /// The panel's dots and local marks over three passes: a dot is
+    /// `ui::painted_override_dots`' 2pt muted circle, a local mark the
+    /// `icon::INSTANCE_LOCAL` glyph every surface wears for it, no wider than its slot.
     fn marks(app: &mut MastikApp, ctx: &egui::Context) -> (usize, usize) {
         let mut out = None;
         for _ in 0..3 {
             out = Some(ctx.run_ui(Default::default(), |ui| app.layers_tree(ui)));
         }
         let out = out.expect("drawn");
-        fn walk(s: &egui::Shape, strokes: &mut usize) {
+        fn walk(s: &egui::Shape, locals: &mut usize) {
             match s {
-                egui::Shape::LineSegment { stroke, .. } if stroke.width == 1.2 => *strokes += 1,
-                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, strokes)),
+                egui::Shape::Text(t) if t.galley.text() == crate::theme::icon::INSTANCE_LOCAL => {
+                    assert!(
+                        t.galley.size().x <= super::MARK_SLOT + 2.0,
+                        "the local mark fits its slot: {}",
+                        t.galley.size().x
+                    );
+                    *locals += 1;
+                }
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, locals)),
                 _ => {}
             }
         }
-        let mut strokes = 0;
+        let mut locals = 0;
         for s in &out.shapes {
-            walk(&s.shape, &mut strokes);
+            walk(&s.shape, &mut locals);
         }
-        (crate::ui::painted_override_dots(&out).len(), strokes / 2)
+        (crate::ui::painted_override_dots(&out).len(), locals)
     }
 
     /// A parent whose children differ carries the dot, expanded or collapsed, with
