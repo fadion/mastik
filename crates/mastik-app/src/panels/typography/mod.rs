@@ -5640,6 +5640,145 @@ mod feature_mixed_tests {
 }
 
 #[cfg(test)]
+mod per_run_write_tests {
+    //! A session write built from the first run's value lands per run: an axis
+    //! keeps each run's other axes, an opacity keeps each run's hue.
+
+    use super::*;
+    use crate::app::MastikApp;
+    use crate::theme;
+    use mastik_core::{Document, Transaction};
+
+    /// `"Hello World"` with `spans` over its runs, in a session over all of it.
+    fn session_over(spans: CharSpans, style: &TextStyle) -> (egui::Context, MastikApp, NodeId) {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = mastik_core::IdSource::new(0x0F8);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let id = ids.mint();
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id,
+            parent: root,
+            index: 0,
+            kind: mastik_core::NodeKind::Text {
+                content: "Hello World".into(),
+                style: Box::new(style.clone()),
+                spans,
+                para_spans: ParaSpans::default(),
+                paragraph: ParagraphStyle::default(),
+                block: BlockStyle::default(),
+                sizing: TextSizing::Auto,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            },
+            transform: None,
+            name: None,
+        }]))
+        .expect("a text node");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(id);
+        app.begin_edit_text(Some(id), None);
+        app.doc_now
+            .text
+            .as_mut()
+            .expect("a live session")
+            .editor
+            .select_all();
+        (ctx, app, id)
+    }
+
+    /// The value each run of the node carries for `kind`, in order.
+    fn runs(app: &MastikApp, id: NodeId, kind: CharAttrKind) -> Vec<CharAttr> {
+        let node = app.session.doc.get(id).expect("the node");
+        let mastik_core::NodeKind::Text { spans, style, .. } = node.kind() else {
+            panic!("a text node")
+        };
+        spans
+            .runs_of(style, kind, 0..11)
+            .into_iter()
+            .map(|(_, a)| a)
+            .collect()
+    }
+
+    /// An axis moved over two runs, one condensed, leaves the other run's width.
+    /// flip: `apply_char_attrs_as`'s partial arm writing every attribute whole
+    /// (`style_selection`) → fails at "World keeps no width".
+    #[test]
+    fn an_axis_write_keeps_each_runs_other_axes() {
+        let style = TextStyle {
+            font_family: "Inter".into(),
+            font_size: 16.0,
+            ..TextStyle::default()
+        };
+        let axis = |tag: &[u8; 4], value| AxisSetting {
+            tag: Tag::new(*tag),
+            value,
+        };
+        let mut spans = CharSpans::default();
+        spans.set(
+            0..5,
+            CharAttr::Variations(vec![axis(b"wdth", 75.0)]),
+            &style,
+        );
+        let (_ctx, mut app, id) = session_over(spans, &style);
+        let subject = TypeSubject::of(&app, id).expect("a subject");
+        assert!(subject.partial, "the fixture: a selection");
+        let CharAttr::Variations(base) = subject.shown(CharAttrKind::Variations) else {
+            panic!("an axis list")
+        };
+        let mut next = base.clone();
+        next.push(axis(b"GRAD", 50.0));
+        app.apply_char_attrs(&subject, vec![CharAttr::Variations(next)]);
+        app.finish_text_edit();
+        assert_eq!(
+            runs(&app, id, CharAttrKind::Variations),
+            [
+                CharAttr::Variations(vec![axis(b"GRAD", 50.0), axis(b"wdth", 75.0)]),
+                CharAttr::Variations(vec![axis(b"GRAD", 50.0)]),
+            ],
+            "World keeps no width"
+        );
+    }
+
+    /// An opacity written over two runs of different colours fades each in its own
+    /// hue.
+    /// flip: `apply_char_attrs_as`'s partial arm writing every attribute whole →
+    /// fails at "blue stays blue".
+    #[test]
+    fn an_opacity_write_keeps_each_runs_hue() {
+        let style = TextStyle {
+            font_family: "Inter".into(),
+            font_size: 16.0,
+            ..TextStyle::default()
+        };
+        let red = Color::from_rgba8(255, 0, 0, 255);
+        let blue = Color::from_rgba8(0, 0, 255, 255);
+        let mut spans = CharSpans::default();
+        spans.set(0..5, CharAttr::Color(Some(red)), &style);
+        spans.set(5..11, CharAttr::Color(Some(blue)), &style);
+        let (_ctx, mut app, id) = session_over(spans, &style);
+        let subject = TypeSubject::of(&app, id).expect("a subject");
+        app.apply_char_attrs(&subject, vec![CharAttr::Color(Some(red.with_alpha(0.5)))]);
+        app.finish_text_edit();
+        let rgba: Vec<_> = runs(&app, id, CharAttrKind::Color)
+            .into_iter()
+            .map(|a| match a {
+                CharAttr::Color(Some(c)) => c.to_rgba8().to_u8_array(),
+                other => panic!("a colour: {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            rgba,
+            [[255, 0, 0, 128], [0, 0, 255, 128]],
+            "blue stays blue"
+        );
+    }
+}
+
+#[cfg(test)]
 mod valve_arm_tests {
     //! `char_valve` has two arms, and a held tracking chord stops where its field stops.
     use super::length::{

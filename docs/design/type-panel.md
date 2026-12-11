@@ -123,7 +123,7 @@ is `FieldButton`-dimmed when there is nothing to restore, so the row never ends 
 **Character writes** go to the target given by `TypeSubject::range`:
 
 - **A live session with a selection.** The range is the selection, and controls can read *mixed*. The write goes into the session's spans (`TextEdit::style_selection`), which preview themselves and commit once when the session ends (§9.3).
-  - List-valued attributes (`CharAttr::Features`, `CharAttr::Variations`) use `TextEdit::style_selection_per_run`, a closure over each run's own value. `style_selection` would flatten the list.
+  - List-valued attributes (`CharAttr::Features`, `CharAttr::Variations`) use `TextEdit::style_selection_per_run`, a closure over each run's own value. `style_selection` would flatten the list. A feature toggle merges its one tag (`write_feature_tag`); every axis write (an axis field, the optical-size mode, a variant or Bold/Italic pick) reaches the session through `apply_char_attrs_as`, whose `per_run` sets in each run only the axes that moved from the first run's list. A colour keeping the first run's hue (the opacity scrub) sets each run's alpha alone.
   - No drag valve is used, because the session is the preview.
   - `canvas::preview_session` builds the `SetText` that feeds the canvas for every session-scoped panel write.
   - On cancel there is no override to drop. `app::InFlight::session_scrub` records the prior value, and `canvas::restyle_session_with` rewinds it.
