@@ -1242,7 +1242,7 @@ impl MastikApp {
         }
         if let Some(t) = add_stop {
             let mut next = stops.clone();
-            next.push((t, paint::sample(&stops, t)));
+            next.push((t, paint::sample_of(brush, t)));
             next.sort_by(|a, b| a.0.total_cmp(&b.0));
             let index = next.iter().position(|s| s.0 == t).unwrap_or(0);
             self.write_slot(node, slot, paint::with_stops(brush, next));

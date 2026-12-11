@@ -16,7 +16,7 @@ mod adjust;
 
 pub use crate::paint::brush::{
     Brush, GradientBrush, ImageBrush, image_brush, make_stops_monotonic, mix_in_srgb,
-    monotonic_offset,
+    monotonic_offset, ramp_at,
 };
 pub use adjust::*;
 use peniko::Color;
