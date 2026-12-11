@@ -3498,12 +3498,17 @@ impl MastikApp {
             if name.to_ascii_lowercase().ends_with(".json") {
                 match (&file.path, &file.bytes) {
                     (Some(path), _) => self.open_tokens_import(path.clone(), false),
-                    (None, Some(bytes)) => self.open_tokens_text(
-                        std::path::PathBuf::from(&name),
-                        String::from_utf8_lossy(bytes).into_owned(),
-                        false,
-                        false,
-                    ),
+                    // Decoded as every other door decodes a tokens file, a
+                    // UTF-16 one by its byte-order mark.
+                    (None, Some(bytes)) => match crate::data::link::tokens_text(bytes.to_vec()) {
+                        Ok(text) => self.open_tokens_text(
+                            std::path::PathBuf::from(&name),
+                            text,
+                            false,
+                            false,
+                        ),
+                        Err(e) => self.session.info(format!("Could not read “{name}”: {e}")),
+                    },
                     (None, None) => {}
                 }
                 return;

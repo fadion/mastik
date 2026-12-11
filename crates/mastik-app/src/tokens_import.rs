@@ -1566,6 +1566,26 @@ mod tests {
         assert!(!t.linkable && !t.link);
     }
 
+    /// A UTF-16 tokens file dropped from a browser opens as it does from disk.
+    /// flip: the bytes arm of `take_dropped_images` decoding as UTF-8 → fails at
+    /// "the review opened".
+    #[test]
+    fn a_dropped_utf16_json_opens_the_review() {
+        let (ctx, mut app) = app();
+        let mut bytes = vec![0xFF, 0xFE];
+        bytes.extend(FILE.encode_utf16().flat_map(u16::to_le_bytes));
+        let input = egui::RawInput {
+            dropped_files: vec![crate::import::drop_bytes("tokens.json", bytes)],
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(input, |ui| app.take_dropped_images(ui.ctx()));
+        assert!(
+            app.modals.tokens_import.is_some(),
+            "the review opened: {:?}",
+            app.session.status().text
+        );
+    }
+
     /// A file that is not tokens is refused on the status line, and nothing opens.
     #[test]
     fn a_file_that_is_not_tokens_is_refused() {
