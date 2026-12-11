@@ -6,18 +6,23 @@ use super::scan::Entry;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-/// A cache key: the document's identity plus its file's modification time, then
-/// `suffix`; also the cache file's stem.
+/// A cache key: the document's identity plus its file's modification time (to
+/// the nanosecond) and size, then `suffix`; also the cache file's stem.
 ///
 /// **Both halves, and the mtime is the easy one to leave out**: keyed on the id
 /// alone, a document edited on another machine and synced in would stay wrong.
+/// Whole seconds are not enough either: two writes in one second would share the
+/// first one's entry. The stamp holds no `-`, which `cover::base_of` splits on.
 ///
 /// **The id is checked**: the key becomes a filename, so an id holding `../`
 /// would write outside the cache. A malformed id gets no key, as a document
 /// with no id does.
 pub(crate) fn entry_key(entry: &Entry, suffix: &str) -> Option<String> {
     let id = entry.meta.id.as_deref().filter(|id| ids::is_minted(id))?;
-    Some(format!("{id}-{}{suffix}", entry.modified))
+    Some(format!(
+        "{id}-{}{:09}z{}{suffix}",
+        entry.modified, entry.modified_nanos, entry.size
+    ))
 }
 
 /// The cache directory `name` under the machine directory.
@@ -64,5 +69,50 @@ pub(crate) fn sweep(
         if !keep.contains(base(stem)) {
             let _ = std::fs::remove_file(&path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two writes of one document in one second are two keys, by their
+    /// sub-second time or their size, and the key keeps one `-` before `suffix`.
+    /// flip: `entry_key` formatting only the whole seconds → fails at "a later
+    /// write in the same second".
+    #[test]
+    fn two_writes_in_one_second_key_apart() {
+        let entry = Entry {
+            path: "/lib/doc.mastik".into(),
+            stem: "doc".into(),
+            meta: mastik_core::meta::DocumentMeta {
+                id: Some(super::ids::mint()),
+                ..Default::default()
+            },
+            modified: 1_700_000_000,
+            modified_nanos: 100_000_000,
+            size: 40,
+            unread: false,
+        };
+        let later = Entry {
+            modified_nanos: 700_000_000,
+            ..entry.clone()
+        };
+        let longer = Entry {
+            size: 41,
+            ..entry.clone()
+        };
+        let key = entry_key(&entry, "").unwrap();
+        assert_ne!(
+            Some(&key),
+            entry_key(&later, "").as_ref(),
+            "a later write in the same second"
+        );
+        assert_ne!(
+            Some(&key),
+            entry_key(&longer, "").as_ref(),
+            "a write of other length"
+        );
+        assert_eq!(key.matches('-').count(), 1, "{key}");
     }
 }

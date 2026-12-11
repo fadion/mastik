@@ -649,6 +649,7 @@ mod tests {
                 kit: None,
             },
             modified,
+            modified_nanos: 0,
             size,
             unread: false,
         }

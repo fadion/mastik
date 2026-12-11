@@ -296,12 +296,15 @@ fn owner_may_write(perms: &mut std::fs::Permissions) {
 /// Delete trashed documents older than `keep_days`, permanently, with their kept
 /// undo history.
 ///
-/// Returns how many were removed. `0` for `keep_days` empties the trash.
+/// Returns how many were removed. `0` for `keep_days` empties the trash. A
+/// document whose deletion time is unknown (the scan's `0`: an unreadable or
+/// pre-1970 mtime) is kept under any retention, as no age can be proven.
 pub fn purge_trash(root: &Path, keep_days: u64) -> usize {
     let cutoff = keep_days.saturating_mul(86_400);
     let mut removed = 0;
     for entry in trashed(root) {
-        if clock::since(entry.modified) >= cutoff && std::fs::remove_file(&entry.path).is_ok() {
+        let old = keep_days == 0 || (entry.modified != 0 && clock::since(entry.modified) >= cutoff);
+        if old && std::fs::remove_file(&entry.path).is_ok() {
             if let Some(id) = &entry.meta.id {
                 super::history::forget_purged(root, id);
             }
@@ -771,6 +774,38 @@ mod tests {
         trash(&root, &entry_named(&root, "Pricing table")).unwrap();
         assert_eq!(purge_trash(&root, 30), 0);
         assert_eq!(trashed(&root).len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A trashed document whose mtime reads as before 1970 has no provable age, so
+    /// a retention window keeps it; only emptying the trash removes it.
+    /// flip: drop the `entry.modified != 0` term in `purge_trash` → fails at the
+    /// 30-day assertion.
+    #[test]
+    fn a_trashed_document_of_unknown_age_survives_retention() {
+        let root = temp_root("purge-unknown");
+        let mut doc = blank();
+        file_document(&root, None, "Undated", &mut doc).unwrap();
+        trash(&root, &entry_named(&root, "Undated")).unwrap();
+        let path = trashed(&root)[0].path.clone();
+        let before_epoch = std::time::UNIX_EPOCH - std::time::Duration::from_secs(1);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_times(std::fs::FileTimes::new().set_modified(before_epoch))
+            .unwrap();
+        assert_eq!(
+            trashed(&root)[0].modified,
+            0,
+            "the fixture reads as undated"
+        );
+        assert_eq!(purge_trash(&root, 30), 0, "kept under a 30-day retention");
+        assert_eq!(
+            purge_trash(&root, 0),
+            1,
+            "emptying the trash still removes it"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
