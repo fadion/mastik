@@ -1299,13 +1299,25 @@ impl MastikApp {
 
     /// Take back the last anchor placed, and cancel the path when the first one
     /// goes — the pen's Backspace (`app::dispatch`). Undo cannot: nothing is
-    /// committed until the path is finished.
+    /// committed until the path is finished. A resumed run takes back only the
+    /// anchors placed in it, never the path's own; with none left it is cancelled.
     pub(crate) fn pen_backspace(&mut self) {
         let Some(pen) = self.doc_now.pen.as_mut() else {
             return;
         };
-        pen.anchors.pop();
-        pen.shaping = false;
+        let own = match &pen.editing {
+            Some(edit) if !edit.minted => edit
+                .subpaths
+                .get(edit.active)
+                .map_or(0, |s| s.anchors.len()),
+            _ => 0,
+        };
+        if own == 0 || pen.anchors.len() > own {
+            pen.anchors.pop();
+            pen.shaping = false;
+        } else {
+            pen.anchors.clear();
+        }
         if pen.anchors.is_empty() {
             self.doc_now.pen = None;
             self.session.info("Pen cancelled");

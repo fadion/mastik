@@ -30,7 +30,9 @@ the node tool (`A`), joining two path layers, per-anchor corner radii, and *Pixe
   meanings (pull handles out, bend a segment) off while it is held.
 - **Backspace removes the last anchor mid-draw** (`canvas::pen_backspace`), cancelling the path when
   the first goes; intercepted in `app::dispatch` as `Action::Delete if self.pen.is_some()` (keyboard
-  actions dispatch before `pen_input`). Undo cannot help — nothing is committed yet.
+  actions dispatch before `pen_input`). Undo cannot help — nothing is committed yet. On a resumed
+  run it takes back only the anchors placed in that run; once none are left it cancels the run and
+  the path keeps its own anchors.
 - **Closing**: pressing the first anchor within `PEN_PICK_PX` (7 screen pt — the one radius for pen
   anchors and handles). Inside that radius the pending segment snaps onto the first anchor and it gets
   a ring (`edit::pen_close_snap`, used by both `canvas::pen_press` and the overlay). The closing press

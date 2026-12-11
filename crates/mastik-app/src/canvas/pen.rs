@@ -633,4 +633,37 @@ mod pen_readout_tests {
         assert_eq!(segment_readout(o, Point::new(-10.0, 0.0)), "180° · 10");
         assert_eq!(segment_readout(o, Point::new(10.0, -0.001)), "0° · 10");
     }
+
+    /// Backspace on a resumed run takes back the anchor placed in it, then cancels
+    /// the run, never reaching the path's own anchors.
+    /// flip: `pen_backspace` popping whatever the run holds → fails at "cancelled".
+    #[test]
+    fn backspace_on_a_resumed_run_stops_at_the_paths_own_anchors() {
+        let ctx = crate::theme::test_context();
+        let mut app = crate::app::MastikApp::headless(&ctx);
+        let own: Vec<PenAnchor> = [(0.0, 0.0), (10.0, 0.0), (20.0, 0.0)]
+            .iter()
+            .map(|&(x, y)| PenAnchor::corner(Point::new(x, y)))
+            .collect();
+        let mut state = pen(&[], false);
+        state.anchors = own.clone();
+        state.anchors.push(PenAnchor::corner(Point::new(30.0, 0.0)));
+        state.editing = Some(PenEdit {
+            id: mastik_core::IdSource::new(2).mint(),
+            world: Affine::IDENTITY,
+            subpaths: vec![mastik_core::edit::PenSubpath {
+                anchors: own.clone(),
+                closed: false,
+            }],
+            active: 0,
+            from_start: false,
+            minted: false,
+        });
+        app.doc_now.pen = Some(state);
+        app.pen_backspace();
+        let left = app.doc_now.pen.as_ref().map(|p| p.anchors.len());
+        assert_eq!(left, Some(3), "the placed anchor goes");
+        app.pen_backspace();
+        assert!(app.doc_now.pen.is_none(), "cancelled");
+    }
 }
