@@ -42,7 +42,7 @@ pub use adjust::{ADJUSTED_BYTES, HISTOGRAM_BINS, tone_histograms};
 pub use atlas::{
     ATLAS_EDGE, MAX_ATLAS_DOWNSCALE, atlas_downscale, atlas_downscale_beside, mesh_atlas_side,
 };
-pub use decode::decode;
+pub use decode::{decode, weigh};
 pub use motion::{Motion, decode_frames, gif_timing, moves};
 pub use thumb::{PREVIEW_EDGE, THUMB_BASE, ThumbKey};
 pub use video::VideoInfo;

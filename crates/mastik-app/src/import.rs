@@ -649,6 +649,14 @@ impl MastikApp {
     ) {
         let said = "Pasting image…".to_string();
         self.start_reading(ctx, said, Door::Paste { at }, move |_, _, _| {
+            // Weighed before the encode: past the decode limit is a refusal
+            // with its numbers, not an unreadable paste after seconds of work.
+            let rgba_bytes = u64::from(size.0) * u64::from(size.1) * 4;
+            if let Err(e) = mastik_render::images::weigh(size, rgba_bytes) {
+                return vec![Read::Refused(
+                    ImageRefusal::Decode(e).message("the pasted picture"),
+                )];
+            }
             let read = crate::app::rgba_to_png(&rgba, size)
                 .and_then(|png| crate::app::read_picture(png, None, None).ok());
             vec![match read {
@@ -1533,6 +1541,19 @@ mod tests {
             Some((2, 2)),
             "decoded"
         );
+    }
+
+    /// A pasted picture past the decoder's edge is refused with its numbers,
+    /// before anything is encoded.
+    /// flip: `start_paste_image` without its `weigh` → fails at the status.
+    #[test]
+    fn a_pasted_picture_past_the_limit_is_refused_with_its_numbers() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        app.start_paste_image(&ctx, vec![255; 70_000 * 4], (70_000, 1), None);
+        app.settle_imports();
+        let said = app.session.status().text.clone();
+        assert!(said.contains("70000 × 1"), "{said}");
     }
 
     /// *Replace image* reads its file off the frame and gives it to the slot; a file
