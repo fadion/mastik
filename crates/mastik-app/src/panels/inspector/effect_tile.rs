@@ -1793,7 +1793,7 @@ mod tests {
         assert_eq!(at(5.0, -1.0, true), 0.0, "Shift holds eighths");
     }
 
-    /// Each kind's sentence, in the shapes the boards give.
+    /// Each kind's sentence, for a representative value of each.
     #[test]
     fn each_kind_says_what_it_does() {
         let said = Said::default();
@@ -2579,38 +2579,5 @@ mod tests {
         }
         assert_eq!(pop.app.session.history.undo_depth(), depth, "and no step");
         assert!(focused, "the fixture: the click reached the field");
-    }
-
-    #[test]
-    #[ignore = "a timing probe, run by hand in release"]
-    fn probe_render_cost() {
-        let ctx = crate::theme::test_context();
-        let mut app = MastikApp::headless(&ctx);
-        let rect = card(&mut app, vec![shadow(4.0, 8.0, 16.0)]);
-        let effects = app.session.doc.get(rect).expect("card").effects().to_vec();
-        for ground in [Ground::Light, Ground::Behind, Ground::Picture] {
-            let scene = Scene {
-                doc: &app.session.doc,
-                res: &app.session.resolved,
-                images: app.canvas.images(),
-                subject: rect,
-                effects: &effects,
-                index: 0,
-                ground,
-                ground_rgb: [255; 3],
-                framing: Framing::new(egui::vec2(248.0, 136.0), Point::new(100.0, 70.0), 1.0),
-                px: (496, 272),
-            };
-            let t = std::time::Instant::now();
-            for _ in 0..10 {
-                let _ = draw(&scene, true, true);
-            }
-            println!("{ground:?}: {:?} per draw", t.elapsed() / 10);
-        }
-        let t = std::time::Instant::now();
-        for _ in 0..10 {
-            let _ = thumb_rgba(&shadow(0.0, 8.0, 16.0), 40, [233; 3]);
-        }
-        println!("thumb: {:?}", t.elapsed() / 10);
     }
 }

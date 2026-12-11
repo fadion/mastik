@@ -5,8 +5,9 @@
 use mastik_core::style::StyleSlot;
 
 /// An inspector card. Its [`Card::title`] is what the header shows, and the undo
-/// and push labels derive from it; everything that keys by card holds this, so
-/// renaming a card's title is one edit here.
+/// and push labels derive from it; everything that keys by card holds this. The
+/// palette's saved *Recent* rows key by the title text (`palette::verb_key`), so
+/// a renamed title must keep its old text as that key or those rows drop out.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Card {
     Align,

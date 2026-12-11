@@ -1268,7 +1268,7 @@ fn paint_lead(
                 strip.left_center() + egui::vec2(lead.size().x / 2.0, 0.0),
                 egui::Align2::CENTER_CENTER,
                 icon::ARROW_COUNTER_CLOCKWISE,
-                theme::icon_font(12.0),
+                theme::icon_font(crate::ui::RESET_GLYPH_PT),
                 theme::text::strong(),
             );
         }

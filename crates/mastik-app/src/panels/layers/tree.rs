@@ -220,9 +220,10 @@ impl MastikApp {
     ///
     /// Each row's widget id is its layer's ([`row_id`]), not the layout's next auto
     /// id, which would shift with the first row in view and so drop a held drag.
-    /// Two kinds of row outside the view still take theirs: the one being renamed,
-    /// painted so its field keeps focus, and a dragged one, so the drag survives
-    /// scrolling it away.
+    /// The rows something holds take theirs outside the view too: the one being
+    /// renamed, painted so its field keeps focus; the keyboard-focused one, so a
+    /// scroll keeps its focus; a dragged one, so the drag survives scrolling it
+    /// away; and the `↑`/`↓` focus step's target.
     pub(super) fn tree_rows(&mut self, ui: &mut egui::Ui, flat: &[FlatRow]) -> Vec<TreeRow> {
         if flat.is_empty() {
             return Vec::new();

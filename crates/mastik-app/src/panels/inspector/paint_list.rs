@@ -627,7 +627,7 @@ impl MastikApp {
         }
     }
     /// A single paint row: swatch (opens the picker), hex, opacity, remove.
-    /// Returns whether the user asked to remove it.
+    /// Returns what the row's controls asked for ([`RowOut`]).
     ///
     /// The hex beside the swatch is a text field (a gradient's is a label that
     /// opens the picker). Hidden dims the row to [`HIDDEN_OPACITY`] but never the

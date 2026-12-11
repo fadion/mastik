@@ -22,7 +22,7 @@ pub fn pill_ink(hue: egui::Color32) -> egui::Color32 {
     }
 }
 
-/// The outline of `r` in dashes, 5 on and 3 off: something on the canvas that
+/// The outline of `r` in dashes, 4 on and 3 off ([`Dash::Outline`]): something on the canvas that
 /// is not a layer (Compare's moved box, a video still preparing).
 pub fn dashed_rect(painter: &egui::Painter, r: egui::Rect, stroke: egui::Stroke) {
     let pts = [

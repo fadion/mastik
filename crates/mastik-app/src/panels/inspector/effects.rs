@@ -4,7 +4,8 @@
 use super::*;
 
 /// What an effect row's controls asked for, on [`RowOut`]'s terms: the row
-/// reports and the panel decides. No `rect`, since effect rows do not drag.
+/// reports and the panel decides. No `rect`: a carried row's rect comes from
+/// `carried_unit`, which wraps it.
 #[derive(Default, Clone, Copy)]
 struct EffectRowOut {
     remove: bool,

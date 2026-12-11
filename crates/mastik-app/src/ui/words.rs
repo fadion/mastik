@@ -5,8 +5,9 @@ use super::*;
 pub use mastik_core::words::{count, count_as, upper_first};
 
 /// What a list says when it has nothing to show (a search that matched
-/// nothing, an empty list): one line of [`SMALL_PT`] `text::dim()`, at the
-/// rows' own inset, without a closing period.
+/// nothing, an empty list): one line of [`SMALL_PT`] `text::dim()`, without a
+/// closing period. It paints no inset of its own; a caller wanting the rows'
+/// places it.
 pub fn empty_note(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.add(
         egui::Label::new(

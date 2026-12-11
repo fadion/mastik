@@ -64,8 +64,8 @@ pub fn row_act(ui: &mut egui::Ui, glyph: &str, tip: &str) -> egui::Response {
 }
 
 /// A flat icon button at a box and glyph of the caller's own, for a button no
-/// [`IconButton`] role fits (the Align row's 24×22 cells); every other caller
-/// goes through [`icon_button_as`]. Paints its own ground so it can be
+/// [`IconButton`] role fits. Callers still passing their own numbers where a
+/// role would serve are open migration onto [`icon_button_as`]. Paints its own ground so it can be
 /// transparent at rest, tinted on hover, and accent-filled when `active`.
 /// `enabled: false` dims the glyph and suppresses hover feedback, and leaves the
 /// response enabled, as [`FieldButton::Disabled`] does.

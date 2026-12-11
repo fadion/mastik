@@ -760,8 +760,8 @@ pub fn flyout(id: egui::Id, row: egui::Rect, w: f32) -> Flyout {
 }
 
 /// The list a [`head_drop`] inside a popup opens: a [`flyout`] card hung
-/// [`MENU_GAP`] under `drop`, right edges together as the Appearance header's
-/// blend menu is, placed by [`dropdown_place`].
+/// [`DROPDOWN_GAP`] under `drop` (a list of values, [`PopupGap::Dropdown`]),
+/// right edges together, placed by [`dropdown_place`].
 pub fn drop_list(id: egui::Id, drop: egui::Rect, w: f32) -> Flyout {
     Flyout {
         under: true,
@@ -806,11 +806,7 @@ impl Flyout {
         (rows, seps): (usize, usize),
         add: impl FnOnce(&mut egui::Ui),
     ) -> egui::Response {
-        let items = (rows + seps) as f32;
-        let h = 2.0 * (MENU_BORDER + self.pad)
-            + rows as f32 * MENU_ROW_H
-            + seps as f32 * MENU_SEP_H
-            + (items - 1.0).max(0.0);
+        let h = menu_height_with(rows, seps, MENU_ROW_H, 1.0, MENU_SEP_H, self.pad);
         let size = egui::vec2(self.w, h);
         let pos = match self.under {
             true => {
