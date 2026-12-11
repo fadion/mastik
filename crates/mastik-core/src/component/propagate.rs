@@ -538,6 +538,10 @@ pub fn owed(doc: &Document, tx: &mut Transaction, ids: &mut crate::id::IdSource)
     // motion is written on as *Detach instance* writes it.
     let (stranded, _) = crate::keying::stranded(doc, tx);
     tx.0.extend(stranded);
+    // And every layer those cuts keep has its reactions' and play's targets,
+    // stored in its source's form, written as the layers they read as.
+    let rehomed = crate::prototype::rehomed_cuts(doc, tx);
+    tx.0.extend(rehomed);
     // And what the variant rules owe (§15 D982): a main moved into a set takes
     // values, one moved out drops them, every variant is renamed from its values
     // — before the propagation below, so an instance still carrying a variant's

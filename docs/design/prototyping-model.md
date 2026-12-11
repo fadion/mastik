@@ -149,7 +149,11 @@ variable counts as a target here, not as a binding, which the loader does refuse
 - **A target inside the main is stored as the main's id on every copy**, so the copy's reaction
   equals the main's and is no override. `prototype::resolve_target(doc, holder, target)` maps it to
   the holder's own layer when read, following the link chain for a nested instance; a target with
-  no counterpart (outside the main, or deleted) is itself.
+  no counterpart (outside the main, or deleted) is itself. A layer whose link an edit cuts and
+  keeps (a detach, a member moved out, components unmade) has its targets written as the layers
+  they read as before the cut (`prototype::rehomed_cuts`, a commit pass after
+  `keying::stranded`), so it still acts on its own copy. A nested instance's member that a detach
+  re-links to its own main keeps its stored targets.
 
 ## Copies and clean up
 
