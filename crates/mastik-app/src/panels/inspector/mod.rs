@@ -1778,12 +1778,12 @@ impl MastikApp {
                     let key = super::binding::FieldKey::Visible { id };
                     let resp = match self.field_var(key) {
                         Some(var) => {
-                            let (rect, resp) = ui
-                                .allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
-                            let cap =
-                                egui::Rect::from_center_size(rect.center(), egui::vec2(22.0, 18.0));
-                            let fill = if resp.hovered() { 44 } else { 28 };
-                            ui.painter().rect_filled(cap, 9, color::text_a(fill));
+                            let (rect, resp) = ui.allocate_exact_size(
+                                egui::Vec2::splat(ui::BOUND_EYE.x),
+                                egui::Sense::click(),
+                            );
+                            let cap = egui::Rect::from_center_size(rect.center(), ui::BOUND_EYE);
+                            ui::paint_bound_capsule(ui.painter(), cap, resp.hovered());
                             ui.painter().text(
                                 rect.center(),
                                 egui::Align2::CENTER_CENTER,

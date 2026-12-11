@@ -1396,6 +1396,18 @@ pub enum LabelCut {
 /// How far a [`label_act`]'s hover ground reaches past its text at either end.
 const LABEL_ACT_OUTSET: f32 = 3.0;
 
+/// The capsule a control bound to a variable sits in (the layers row's and the
+/// identity card's bound eye, a variant property's bound switch): `rect` as a
+/// pill in the text ink at a low alpha, a step stronger while `hot`. The
+/// control's own click still writes past the binding, which detaches it.
+pub fn paint_bound_capsule(p: &egui::Painter, rect: egui::Rect, hot: bool) {
+    let alpha = if hot { 44 } else { 28 };
+    p.rect_filled(rect, rect.height() / 2.0, color::text_a(alpha));
+}
+
+/// The bound eye's capsule, around the eye glyph.
+pub const BOUND_EYE: egui::Vec2 = egui::vec2(22.0, 18.0);
+
 /// A bare word that acts, at `SMALL_PT` in the flow of `ui`: the accent's 300
 /// step, lit to 200 under the pointer, or with `quiet` dim, lit to strong — the
 /// status line's *Cancel*, the variables browser's offer to bind other uses.

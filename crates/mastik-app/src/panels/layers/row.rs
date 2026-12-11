@@ -903,14 +903,11 @@ impl MastikApp {
         }
 
         if show_eye {
-            // Bound, in the capsule (§15 D1060): `text_a(28)`, 44 under the
-            // pointer. The click still writes the other value, which detaches.
             if bound_eye {
-                let fill = if under == Some(RowHit::Eye) { 44 } else { 28 };
-                p.rect_filled(
+                crate::ui::paint_bound_capsule(
+                    p,
                     egui::Rect::from_center_size(egui::pos2(eye_x, cy), BOUND_EYE),
-                    BOUND_EYE.y / 2.0,
-                    theme::color::text_a(fill),
+                    under == Some(RowHit::Eye),
                 );
             }
             p.text(

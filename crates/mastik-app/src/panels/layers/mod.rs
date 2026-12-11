@@ -104,9 +104,9 @@ const LOCK_INSET: f32 = 14.0;
 /// From the lock's centre to the eye's.
 const EYE_PITCH: f32 = 23.0;
 
-/// The capsule a bound layer's eye sits in (§15 D1060), clear of the lock glyph
-/// by 4.5 at [`EYE_PITCH`].
-const BOUND_EYE: egui::Vec2 = egui::vec2(22.0, 18.0);
+/// The capsule a bound layer's eye sits in, clear of the lock glyph by 4.5 at
+/// [`EYE_PITCH`].
+const BOUND_EYE: egui::Vec2 = crate::ui::BOUND_EYE;
 
 /// Where a row's kind glyph is centred, measured from the row rect's left edge.
 /// Shared with [`MIN_W`]'s argument so both use the numbers the row is drawn with.

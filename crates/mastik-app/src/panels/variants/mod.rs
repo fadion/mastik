@@ -429,12 +429,11 @@ fn row_label(ui: &mut egui::Ui, text: &str, mark: Option<&super::overrides::Over
 /// card's labelled fields it read as a row from another panel: smaller, brighter,
 /// out of the label column, and its switch nowhere near the fields' edge.
 ///
-/// **`bound`, the switch sits in the capsule** (§15 D1060): every layer the
-/// property views bound to a boolean variable, the property shows the chip
-/// (D1038 (d), *"the property is a view over the field (D982), so it shows
-/// the chip"*) — the identity card's bound eye's capsule (§15 D1059), `text_a(28)`
-/// and 44 under the pointer, around the switch, its left edge on the fields'
-/// edge. The switch's own click still writes past the binding, which detaches it.
+/// **`bound`, the switch sits in the capsule**: when every layer the property
+/// views is bound to a boolean variable, the property, a view over that field,
+/// shows the binding as the bound eye does, in [`ui::paint_bound_capsule`]
+/// around the switch, its left edge on the fields' edge. The switch's own click
+/// still writes past the binding, which detaches it.
 fn toggle_row(
     ui: &mut egui::Ui,
     name: &str,
@@ -459,8 +458,7 @@ fn toggle_row(
                 ),
                 ui::SWITCH_SIZE + BOUND_SWITCH_PAD * 2.0,
             );
-            let fill = if resp.hovered() { 44 } else { 28 };
-            p.rect_filled(cap, cap.height() / 2.0, theme::color::text_a(fill));
+            ui::paint_bound_capsule(p, cap, resp.hovered());
         }
         match on {
             Some(on) => ui::paint_switch(
