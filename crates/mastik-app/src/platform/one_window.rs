@@ -308,11 +308,15 @@ fn connect(addr: &Path) -> std::io::Result<std::os::unix::net::UnixStream> {
 }
 
 /// Listen at `addr` on a thread of its own, one more thread per connection.
+/// The socket is this user's alone, and a peer running as anyone else is
+/// dropped, as the MCP endpoint's are.
 #[cfg(not(windows))]
 fn listen(addr: &Path, sink: Sink) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
     // The lock is held, so a socket file there is a dead window's.
     let _ = std::fs::remove_file(addr);
     let listener = std::os::unix::net::UnixListener::bind(addr)?;
+    std::fs::set_permissions(addr, std::fs::Permissions::from_mode(0o600))?;
     std::thread::Builder::new()
         .name("one-window".into())
         .spawn(move || {
@@ -327,6 +331,9 @@ fn listen(addr: &Path, sink: Sink) -> std::io::Result<()> {
                         continue;
                     }
                 };
+                if !crate::mcp::endpoint::peer_is_this_user(&stream) {
+                    continue;
+                }
                 let sink = sink.clone();
                 std::thread::spawn(move || {
                     let _ = stream.set_read_timeout(Some(ANSWER_WAIT));
@@ -428,7 +435,9 @@ fn process_user(process: windows_sys::Win32::Foundation::HANDLE) -> Option<Vec<u
 /// Listen at `addr` on a thread of its own, one more thread per connection.
 ///
 /// The first instance is made here, with `FILE_FLAG_FIRST_PIPE_INSTANCE`, so a
-/// pipe another process already made is an error rather than a shared name.
+/// pipe another process already made is an error rather than a shared name. A
+/// client running as another user is dropped before it gets a thread: the
+/// pipe's default DACL lets any user open it for reading.
 #[cfg(windows)]
 fn listen(addr: &Path, sink: Sink) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt as _;
@@ -439,7 +448,9 @@ fn listen(addr: &Path, sink: Sink) -> std::io::Result<()> {
         .spawn(move || {
             let mut next = Some(first);
             while let Some(pipe) = next.take() {
-                if let Ok(pipe) = connected(pipe) {
+                if let Ok(pipe) = connected(pipe)
+                    && crate::mcp::endpoint::this_users_client(&pipe).is_some()
+                {
                     let sink = sink.clone();
                     std::thread::spawn(move || {
                         let mut pipe = pipe;
