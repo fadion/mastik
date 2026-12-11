@@ -1328,7 +1328,10 @@ fn ink_bounds_hold_a_turned_square_cap_on_a_rect_corner() {
         end: 0.3,
     };
     let trimmed = geometry::world_ink_of_parts(&kind, &trimmed, Affine::IDENTITY, None).unwrap();
-    assert!(holds(trimmed, laid), "trimmed: {trimmed:?} must reach as far");
+    assert!(
+        holds(trimmed, laid),
+        "trimmed: {trimmed:?} must reach as far"
+    );
 }
 
 /// Alignment needs a closed outline to mean anything. Lines and open paths get

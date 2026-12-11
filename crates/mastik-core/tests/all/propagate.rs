@@ -1569,19 +1569,12 @@ fn a_corner_binding_reaches_a_copy_bound_on_another_corner() {
     let made = vars(
         &mut f,
         vec![
-            (
-                mastik_core::VarKind::Number,
-                mastik_core::Cell::Number(1.0),
-            ),
-            (
-                mastik_core::VarKind::Number,
-                mastik_core::Cell::Number(2.0),
-            ),
+            (mastik_core::VarKind::Number, mastik_core::Cell::Number(1.0)),
+            (mastik_core::VarKind::Number, mastik_core::Cell::Number(2.0)),
         ],
     );
     let (own, main) = (made[0], made[1]);
-    let ops =
-        mastik_core::build::bind_corners_ops(&f.doc, f.ia, [Some(own), None, None, None]);
+    let ops = mastik_core::build::bind_corners_ops(&f.doc, f.ia, [Some(own), None, None, None]);
     f.doc
         .apply(&Transaction(ops))
         .expect("the copy's corner bound");

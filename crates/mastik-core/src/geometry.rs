@@ -3644,8 +3644,16 @@ mod tests {
         let size = Size::new(100.0, 100.0);
         let neg = RoundedRectRadii::new(-10.0, 20.0, 20.0, 20.0);
         let zero = RoundedRectRadii::new(0.0, 20.0, 20.0, 20.0);
-        assert_eq!(rect_path(size, neg, 0.0), rect_path(size, zero, 0.0), "circular");
-        assert_eq!(rect_path(size, neg, 0.5), rect_path(size, zero, 0.5), "smoothed");
+        assert_eq!(
+            rect_path(size, neg, 0.0),
+            rect_path(size, zero, 0.0),
+            "circular"
+        );
+        assert_eq!(
+            rect_path(size, neg, 0.5),
+            rect_path(size, zero, 0.5),
+            "smoothed"
+        );
         let kind = |corner_radii| NodeKind::Rect {
             size,
             corner_radii,

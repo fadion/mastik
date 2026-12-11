@@ -7601,7 +7601,12 @@ fn removing_a_layout_keeps_the_children_where_drawn() {
     let last = made[2];
     let drawn = Resolved::rebuild(&doc).world_bounds(last).unwrap();
     assert_eq!(drawn.x0, 130.0, "the fixture: laid out by the flex");
-    run(&mut doc, &mut ids, "set_display", json!({ "nodes": [f.to_wire()] }));
+    run(
+        &mut doc,
+        &mut ids,
+        "set_display",
+        json!({ "nodes": [f.to_wire()] }),
+    );
     assert!(doc.get(f).unwrap().display().is_none());
     assert_eq!(
         Resolved::rebuild(&doc).world_bounds(last).unwrap(),

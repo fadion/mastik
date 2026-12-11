@@ -191,8 +191,8 @@ fn property_of(
         Operation::SetText { .. } => PropKind::Text,
         Operation::SetTextVars { vars, .. } => {
             let mine = doc.get(c)?.text_vars();
-            let content_only = (0..mine.len())
-                .all(|k| k == crate::variable::TEXT_CONTENT || mine[k] == vars[k]);
+            let content_only =
+                (0..mine.len()).all(|k| k == crate::variable::TEXT_CONTENT || mine[k] == vars[k]);
             content_only.then_some(PropKind::Text)?
         }
         Operation::SetSwap { .. } => PropKind::Swap,

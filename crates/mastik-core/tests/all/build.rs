@@ -5210,8 +5210,8 @@ fn detaching_a_railed_node_gives_the_curve_back_above_the_text() {
     f.commit(tx);
 
     let res = f.resolved();
-    let (tx, freed) = mastik_core::build::detach_text_path(&f.doc, &res, &mut f.ids, made)
-        .expect("it detaches");
+    let (tx, freed) =
+        mastik_core::build::detach_text_path(&f.doc, &res, &mut f.ids, made).expect("it detaches");
     f.commit(tx);
 
     let path = f.doc.get(freed).expect("the freed layer exists");
@@ -5316,8 +5316,7 @@ fn text_on_a_pinned_path_lands_where_the_path_is_drawn() {
     }]));
     let drawn = f.world_origin(made);
     let res = f.resolved();
-    let (tx, freed) =
-        mastik_core::build::detach_text_path(&f.doc, &res, &mut f.ids, made).unwrap();
+    let (tx, freed) = mastik_core::build::detach_text_path(&f.doc, &res, &mut f.ids, made).unwrap();
     f.commit(tx);
     approx(f.world_origin(freed), drawn, "where the text was drawn");
 }

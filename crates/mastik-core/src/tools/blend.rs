@@ -408,7 +408,10 @@ fn cut_at(run: &Run, cuts: &[f64]) -> Run {
     for (c, l) in run.segs.iter().zip(&lengths) {
         let to = from + l / total;
         let mut t0 = 0.0;
-        for &f in cuts.iter().filter(|f| **f > from + SAME_CUT && **f < to - SAME_CUT) {
+        for &f in cuts
+            .iter()
+            .filter(|f| **f > from + SAME_CUT && **f < to - SAME_CUT)
+        {
             let t = c.inv_arclen((f - from) * total, ACCURACY);
             segs.push(c.subsegment(t0..t));
             t0 = t;

@@ -592,7 +592,15 @@ fn an_inputs_property_follows_its_rename_and_delete() {
     });
     f.commit(vec![Operation::SetPlay { id: f.i, play }]);
     let shown = |f: &F| {
-        f.doc.get(f.i).unwrap().play().input.as_ref().unwrap().property.clone()
+        f.doc
+            .get(f.i)
+            .unwrap()
+            .play()
+            .input
+            .as_ref()
+            .unwrap()
+            .property
+            .clone()
     };
     let tx = variant::rename_property(&f.doc, f.s, 1, "Mode").unwrap();
     f.commit(tx.0);

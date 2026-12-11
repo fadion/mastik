@@ -152,7 +152,14 @@ fn pixel(b: &Bitmap<'_>, i: usize) -> [u8; 4] {
 /// so a picture shot under its layer's own opacity (a faded photo) traces as it
 /// would at full opacity. 128 for a picture with any fully opaque pixel.
 fn alpha_cut(b: &Bitmap<'_>) -> u8 {
-    let most = b.rgba.chunks_exact(4).map(|p| p[3]).max().unwrap_or(255);
+    let most = b
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| p[3])
+        .max()
+        .unwrap_or(255);
     most.div_ceil(2).max(1)
 }
 
@@ -1184,6 +1191,10 @@ mod tests {
             shown.inflate(0.5, 0.5).contains_rect(g),
             "over the picture: {g:?} in {shown:?}"
         );
-        assert_eq!(res.world_bounds(other).unwrap(), before, "the sibling stays");
+        assert_eq!(
+            res.world_bounds(other).unwrap(),
+            before,
+            "the sibling stays"
+        );
     }
 }

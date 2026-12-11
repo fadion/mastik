@@ -470,7 +470,8 @@ pub fn fix_transaction(
             BrushSource::Bound { var, alpha } => Some((var, alpha)),
             BrushSource::Literal(_) => None,
         });
-        let same_binding = matches!((fix, top_bound), (Fix::Var(v), Some((b, a))) if v == b && a == 1.0);
+        let same_binding =
+            matches!((fix, top_bound), (Fix::Var(v), Some((b, a))) if v == b && a == 1.0);
         if onto_fill && !fill_fails && !same_binding {
             // The fill is about to change under the runs that drew in it and
             // passed. A bound fill draws differently by mode, which no colour
@@ -907,11 +908,14 @@ mod tests {
         let mut finding = on_white(title, grey, 4.48, 4.5, false);
         finding.samples[0].mode = Some(light);
         let key = ids.mint_item();
-        let tx = fix_transaction(&doc, title, &finding, Level::Aa, Fix::Var(fg), key)
-            .expect("a fix");
+        let tx =
+            fix_transaction(&doc, title, &finding, Level::Aa, Fix::Var(fg), key).expect("a fix");
         let after_fix = after(&doc, &tx);
         let runs = run_colours(&after_fix, title);
-        assert!(runs.iter().all(Option::is_none), "still drawn in fg: {runs:?}");
+        assert!(
+            runs.iter().all(Option::is_none),
+            "still drawn in fg: {runs:?}"
+        );
 
         let other = ids.mint_var();
         doc.apply(&Transaction(vec![Operation::AddVariable {
@@ -953,12 +957,15 @@ mod tests {
         .unwrap();
         let finding = on_white(title, faded, 2.8, 4.5, false);
         let key = ids.mint_item();
-        let tx = fix_transaction(&doc, title, &finding, Level::Aa, Fix::Var(fg), key)
-            .expect("a fix");
+        let tx =
+            fix_transaction(&doc, title, &finding, Level::Aa, Fix::Var(fg), key).expect("a fix");
         let doc2 = after(&doc, &tx);
         assert_eq!(
             doc2.get(title).unwrap().paint().fills[0].brush,
-            BrushSource::Bound { var: fg, alpha: 1.0 },
+            BrushSource::Bound {
+                var: fg,
+                alpha: 1.0
+            },
             "full strength"
         );
 
@@ -977,12 +984,14 @@ mod tests {
         }]))
         .unwrap();
         assert!(
-            fix_transaction(&doc, title, &finding, Level::Aa, Fix::Var(stroke_only), key)
-                .is_none(),
+            fix_transaction(&doc, title, &finding, Level::Aa, Fix::Var(stroke_only), key).is_none(),
             "out of scope"
         );
         let offered = passing_variables(&doc, &finding, Level::Aa, faded);
-        assert!(offered.iter().all(|(v, _)| *v != stroke_only), "not offered");
+        assert!(
+            offered.iter().all(|(v, _)| *v != stroke_only),
+            "not offered"
+        );
     }
 
     /// A mark's fix changes the paint its measured ink came from: a white box

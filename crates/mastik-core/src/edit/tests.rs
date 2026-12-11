@@ -2275,7 +2275,10 @@ fn a_railed_text_left_of_its_origin_scales_with_its_group() {
     let res = Resolved::rebuild(&doc);
     let left1 = res.world_bounds(t).expect("still a box").x0;
     let want = anchor.x + (left0 - anchor.x) * 2.0;
-    assert!((left1 - want).abs() < 1.0, "the left edge: {left1} for {want}");
+    assert!(
+        (left1 - want).abs() < 1.0,
+        "the left edge: {left1} for {want}"
+    );
 }
 
 /// `resize_to` on a railed text edits the rail, whose box is what is drawn; a
@@ -2326,10 +2329,16 @@ fn setting_a_mirrored_layers_angle_twice_turns_it_once() {
     let tx = turned_to(&doc, &res, rect, angle).expect("a turn");
     doc.apply(&tx).unwrap();
     let res = Resolved::rebuild(&doc);
-    let shown = shown_angle(doc.get(rect).unwrap().kind(), res.world_transform(rect).unwrap());
+    let shown = shown_angle(
+        doc.get(rect).unwrap().kind(),
+        res.world_transform(rect).unwrap(),
+    );
     let off = (shown - angle).rem_euclid(std::f64::consts::PI);
     assert!(off.min(std::f64::consts::PI - off) < 1e-6, "reads {shown}");
-    assert!(turned_to(&doc, &res, rect, angle).is_none(), "the second set");
+    assert!(
+        turned_to(&doc, &res, rect, angle).is_none(),
+        "the second set"
+    );
 }
 
 /// A fixed box is not un-fixed by a side drag: an authored height stays authored.
