@@ -1850,7 +1850,8 @@ mod tests {
     fn a_chat_s_grant_ends_with_its_document_private_mode_and_the_switch() {
         use crate::mcp::access::{Grants, Level};
         let ctx = crate::theme::test_context();
-        let doors: [(&str, fn(&mut MastikApp)); 3] = [
+        type Door = (&'static str, fn(&mut MastikApp));
+        let doors: [Door; 3] = [
             ("another document", |app| {
                 app.assistant.doc = Some((
                     app.tabs.active,
