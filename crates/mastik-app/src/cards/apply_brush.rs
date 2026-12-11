@@ -145,6 +145,8 @@ pub(crate) struct BrushCard {
     relinked: bool,
     /// Whether the canvas is waiting for a click on a shape to use as the brush.
     pub(crate) picking: bool,
+    /// What the wait's last refused pick said, left up past the wait's sentence.
+    refused: Option<&'static str>,
     /// The selection the card opened on: another closes it.
     opened_on: Vec<NodeId>,
     /// The preview built for the key it was built from.
@@ -442,7 +444,8 @@ impl MastikApp {
     }
 
     /// The links the card writes: each target linked to its brush with its
-    /// options, an edited layer keeping whether its brush shows.
+    /// options, an edited layer keeping whether its brush shows and an applied
+    /// one shown.
     fn card_links(&self) -> Vec<Operation> {
         let Some(brush) = self.brush.brush else {
             return Vec::new();
@@ -460,12 +463,15 @@ impl MastikApp {
                     Some(l) if !self.brush.relinked && !self.brush.editing.is_empty() => l.of,
                     _ => brush,
                 };
+                // Only an edit keeps a hidden brush hidden; an Apply shows the
+                // brush it writes.
+                let editing = !self.brush.editing.is_empty();
                 Operation::SetBrush {
                     id,
                     brush: Some(BrushLink {
                         of,
                         mode,
-                        visible: own.is_none_or(|l| l.visible),
+                        visible: !editing || own.is_none_or(|l| l.visible),
                     }),
                 }
             })
@@ -607,8 +613,8 @@ impl MastikApp {
     }
 
     /// A click while the canvas waits for a shape: a shape the card can take
-    /// becomes the brush and the card comes back; the path itself is refused by
-    /// name; anything else is passed over.
+    /// becomes the brush and the card comes back; the path itself, or a shape a
+    /// target cannot take, is refused by name; anything else is passed over.
     pub(crate) fn brush_pick_at(&mut self, world: mastik_core::kurbo::Point) {
         if let Some(id) = self.brush_shape_at(world) {
             self.brush.brush = Some(id);
@@ -616,6 +622,7 @@ impl MastikApp {
             self.brush.picking = false;
             self.session.info("");
         } else if self.brush.path.is_some() && self.brush_hits(world).contains(&self.brush.path) {
+            self.brush.refused = Some(Refusal::Same.says());
             self.session.info(Refusal::Same.says());
         } else if let Some(r) = self.brush_hits(world).into_iter().flatten().find_map(|id| {
             let (doc, res) = (&self.session.doc, &self.session.resolved);
@@ -624,6 +631,7 @@ impl MastikApp {
                 .then(|| self.pick_refusal(id))
                 .flatten()
         }) {
+            self.brush.refused = Some(r.says());
             self.session.info(r.says());
         }
     }
@@ -780,7 +788,8 @@ impl MastikApp {
     /// replaced it, as *Blend shapes…*'s wait does, but leave a refused pick's
     /// sentence and an error up for their hold.
     fn keep_brush_pick_status(&mut self) {
-        self.keep_wait_status(PICK_STATUS, &[Refusal::Same.says()]);
+        let kept: Vec<&str> = self.brush.refused.into_iter().collect();
+        self.keep_wait_status(PICK_STATUS, &kept);
     }
 
     /// Draw the card when it is open, keep its preview up, and act on this
@@ -1086,6 +1095,7 @@ impl MastikApp {
             Act::Commit => self.commit_brush(),
             Act::Pick => {
                 self.brush.picking = true;
+                self.brush.refused = None;
                 self.session.info(PICK_STATUS);
             }
             Act::Swap => self.swap_brush(),
@@ -1390,9 +1400,9 @@ mod tests {
     }
 
     /// While *Pick a shape…* waits, the status line keeps saying how to get out
-    /// once another message replaces it, but leaves a refused pick's sentence up.
-    /// flip: `keep_brush_pick_status` re-saying over the refusal → fails at "the
-    /// refusal stays".
+    /// once another message replaces it, but leaves a refused pick's sentence up,
+    /// whichever refusal it was. flip: `keep_brush_pick_status` keeping only
+    /// `Refusal::Same`'s sentence → fails at "kept".
     #[test]
     fn the_pick_wait_keeps_its_status() {
         let ctx = crate::theme::test_context();
@@ -1402,13 +1412,26 @@ mod tests {
         app.session.info("Something else");
         let _ = ctx.run_ui(Default::default(), |ui| app.brush_ui(ui.ctx()));
         assert_eq!(app.session.status().text, PICK_STATUS, "said again");
-        app.session.info(Refusal::Same.says());
+        let path = app.brush.path.expect("fixture: a path");
+        let at = app
+            .session
+            .resolved
+            .world_bounds(path)
+            .expect("drawn")
+            .center();
+        app.brush_pick_at(at);
+        assert_eq!(app.session.status().text, Refusal::Same.says(), "fixture");
         let _ = ctx.run_ui(Default::default(), |ui| app.brush_ui(ui.ctx()));
         assert_eq!(
             app.session.status().text,
             Refusal::Same.says(),
             "the refusal stays"
         );
+        // Any other refused pick stays up too, as the wait records it.
+        app.brush.refused = Some(Refusal::Loop.says());
+        app.session.info(Refusal::Loop.says());
+        let _ = ctx.run_ui(Default::default(), |ui| app.brush_ui(ui.ctx()));
+        assert_eq!(app.session.status().text, Refusal::Loop.says(), "kept");
     }
 
     /// *Swap brush and path* trades the two when the swapped pair fits.
@@ -1609,6 +1632,65 @@ mod tests {
         app.session.doc.get(id).and_then(|n| n.brush()).unwrap()
     }
 
+    /// A path locked under the open card closes it, says why and takes the
+    /// preview off; a changed selection closes it too. flip: `brush_ui` without
+    /// its `card_refusal` bail → fails at "closed".
+    #[test]
+    fn the_card_closes_when_its_path_is_locked_or_the_selection_moves() {
+        let ctx = crate::theme::test_context();
+        let (mut app, path, leaf) = path_and_leaf(&ctx);
+        app.open_brush();
+        app.refresh_brush_preview();
+        assert!(app.session.has_gesture_preview(), "fixture: previewed");
+        assert!(app.session.commit(Transaction(vec![Operation::SetLocked {
+            id: path,
+            locked: true,
+        }])));
+        let _ = ctx.run_ui(Default::default(), |ui| app.brush_ui(ui.ctx()));
+        assert!(!app.lane_is(LaneCard::Brush), "closed");
+        assert_eq!(app.session.status().text, Refusal::Locked.says());
+        assert!(!app.session.has_gesture_preview(), "the preview went");
+
+        let (mut app, _, _) = path_and_leaf(&ctx);
+        app.open_brush();
+        app.session.selection.set(vec![leaf]);
+        let _ = ctx.run_ui(Default::default(), |ui| app.brush_ui(ui.ctx()));
+        assert!(!app.lane_is(LaneCard::Brush), "a new selection closes it");
+    }
+
+    /// A right-click mid-scrub of a *Mixed* width under *Edit brush* puts the
+    /// *Mixed* back with the number, so *Done* keeps each layer's own width.
+    /// flip: `restore_scrub` without its `mixed` assignment → fails at "Mixed
+    /// again".
+    #[test]
+    fn a_right_click_puts_a_mixed_width_back() {
+        use crate::cards::repeat::tests::scrub_then_right_click;
+        let ctx = crate::theme::test_context();
+        let thin = Mode::Art(Art::DEFAULT);
+        let wide = Mode::Art(Art {
+            width: 2.0,
+            ..Art::DEFAULT
+        });
+        let (mut app, [path, other, _, _]) = two_brushed(&ctx, thin, wide);
+        crate::cards::repeat::tests::pass(&ctx, &mut app, Vec::new());
+        assert!(app.brush.mixed.width, "fixture: the widths differ");
+        scrub_then_right_click(
+            &ctx,
+            &mut app,
+            egui::Id::unique("apply-brush"),
+            "Width",
+            |at| at,
+            |app| assert!(!app.brush.mixed.width, "fixture: the scrub set one width"),
+        );
+        assert!(app.brush.mixed.width, "Mixed again");
+        app.commit_brush();
+        let width = |id| match link_of(&app, id).mode {
+            Mode::Art(a) => a.width,
+            m => panic!("Art, not {m:?}"),
+        };
+        assert_eq!((width(path), width(other)), (1.0, 2.0), "each its own");
+    }
+
     /// *Edit brush* over two layers drawn with different brushes writes the
     /// card's options to both and leaves each its own brush.
     /// flip: `card_links` writing the card's brush to every edited layer →
@@ -1766,5 +1848,28 @@ mod tests {
         let link = app.session.doc.get(path).and_then(|n| n.brush());
         assert_eq!(link.map(|l| l.of), Some(other), "the new brush");
         assert_eq!(app.session.status().text, "Brushed “Line” with “Dot”");
+    }
+
+    /// *Apply brush* onto a path whose brush is hidden writes a shown link: only
+    /// *Edit brush* keeps the hidden state. flip: `card_links` keeping `visible`
+    /// outside an edit → fails at "shown".
+    #[test]
+    fn applying_onto_a_hidden_brush_shows_the_new_one() {
+        let ctx = crate::theme::test_context();
+        let (mut app, path, leaf) = path_and_leaf(&ctx);
+        app.open_brush();
+        app.commit_brush();
+        let link = app.session.doc.get(path).and_then(|n| n.brush());
+        let mut hidden = link.expect("fixture: brushed");
+        hidden.visible = false;
+        assert!(app.session.commit(Transaction(vec![Operation::SetBrush {
+            id: path,
+            brush: Some(hidden),
+        }])));
+        app.session.selection.set(vec![path, leaf]);
+        app.open_brush();
+        app.commit_brush();
+        let link = app.session.doc.get(path).and_then(|n| n.brush());
+        assert_eq!(link.map(|l| l.visible), Some(true), "shown");
     }
 }
