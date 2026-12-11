@@ -269,6 +269,13 @@ impl Documents for MastikApp {
     fn before_write(&mut self, path: &Path) {
         if self.tab_of_path(path).is_some() && self.tab_of_path(path) == self.tabs.active {
             self.finish_text_first();
+            // A pen run holds a copy of its path's subpaths, written back whole
+            // when it ends: it lands first, or it would undo the agent's write.
+            if self.doc_now.pen.is_some() {
+                self.finish_pen(false);
+            }
+            // Point indexes may name other anchors once the agent's write lands.
+            self.points.clear();
         }
     }
 

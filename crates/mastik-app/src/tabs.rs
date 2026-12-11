@@ -1964,6 +1964,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// An agent's write to the tab in front drops the person's point selection,
+    /// whose indexes the write may move onto other anchors.
+    /// flip: `before_write` leaving `points` alone → fails at "the points are
+    /// let go".
+    #[test]
+    fn an_agents_write_lets_go_of_the_selected_points() {
+        let ctx = crate::theme::test_context();
+        let root = temp_root("agent-points");
+        let mut app = app_at(&ctx, &root);
+        let a = file(&root, "a");
+        app.open_path(&a);
+        edit(&mut app);
+        let page = app.session.page;
+        let rect = *app
+            .session
+            .doc
+            .get(page)
+            .unwrap()
+            .children()
+            .last()
+            .unwrap();
+        app.points.toggle(rect, (0, 1));
+        assert_eq!(app.points.on(rect).count(), 1, "the fixture: a point");
+        crate::mcp::Documents::before_write(&mut app, &a);
+        assert_eq!(app.points.on(rect).count(), 0, "the points are let go");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A file dropped on one tab lands there: read while another tab is in front, it
     /// waits, and lands once its tab comes back and no modal is up; a tab closed
     /// first takes it unsaid.

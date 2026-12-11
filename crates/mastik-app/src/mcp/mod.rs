@@ -84,8 +84,9 @@ pub(crate) trait Documents {
     /// looks at it.
     fn canvas(&mut self, path: &Path) -> Option<(u32, u32)>;
     /// A tool that may write is about to run on the document at `path`: the
-    /// window ends the person's text edit there first, so the typing lands as
-    /// its own step rather than being lost under the agent's.
+    /// window ends the person's text edit and pen run there first, so each lands
+    /// as its own step rather than being lost under the agent's, and drops a
+    /// point selection whose indexes the write may move.
     fn before_write(&mut self, _path: &Path) {}
     /// The assets browser's providers: the window's, or `serve`'s read from the
     /// preferences.
