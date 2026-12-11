@@ -16,6 +16,21 @@ use mastik_render::{ImageStore, VelloCpuRenderer, Viewport};
 /// table → unframed, world (5, 5) samples past the picture's edge, blue.
 #[test]
 fn a_stand_in_is_framed_over_its_box() {
+    assert_framed(|images, id, data| images.stand_in(id, data));
+}
+
+/// A picture adopted for a placement whose `AddImage` is still only previewed
+/// is framed the same way, so the Image tool's drag shows what its release
+/// commits. Flip: `ImageStore::held_size` answering only stand-ins → fails at
+/// "source (0, 0) at (5, 5)".
+#[test]
+fn a_placed_picture_not_yet_in_the_table_is_framed_over_its_box() {
+    assert_framed(|images, id, data| images.adopt(id, data));
+}
+
+/// Renders a rect filled with a 4 × 2 picture the document's table lacks,
+/// held in the store by `hold`, and asserts it is framed over the rect.
+fn assert_framed(hold: impl FnOnce(&mut ImageStore, &ImageId, ImageData)) {
     let mut ids = IdSource::new(5);
     let mut doc = Document::new(ids.mint());
     let page = doc.first_page();
@@ -54,7 +69,8 @@ fn a_stand_in_is_framed_over_its_box() {
         });
     }
     let mut images = ImageStore::new();
-    images.stand_in(
+    hold(
+        &mut images,
         &id,
         ImageData {
             data: Blob::new(std::sync::Arc::new(px)),

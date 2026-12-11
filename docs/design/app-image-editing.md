@@ -375,7 +375,7 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
   (`ImageStore::stand_in`, the old one forgotten), and the gesture preview repoints every layer
   showing the picture to it (`edit::repoint_image`). `tend_retouch` keeps it current once a frame.
   The table has no entry for a stand-in, so the scene frames it by the store's pixel size
-  (`ScenePainter::stand_in_size`), the original's, keeping the layer's crop, fit and tiling.
+  (`ScenePainter::held_size`), the original's, keeping the layer's crop, fit and tiling.
 - **Keys** (`dispatch`): `Ctrl+Z` takes back the last dab, the document's history untouched;
   redo does nothing; `[` and `]` step the size by 1.2 (`Action::BrushSize`, live only here);
   `Enter` is *Apply*. Neither `Ctrl+Z` nor `Enter` acts while a dab is being painted.

@@ -251,8 +251,8 @@ impl ScenePainter for GpuScenePainter<'_> {
         self.images.get(id).is_some()
     }
 
-    fn stand_in_size(&self, id: &mastik_core::ImageId) -> Option<(u32, u32)> {
-        self.images.stand_in_size(id)
+    fn held_size(&self, id: &mastik_core::ImageId) -> Option<(u32, u32)> {
+        self.images.held_size(id)
     }
 
     fn fill_path(

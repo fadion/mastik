@@ -126,10 +126,10 @@ pub trait ScenePainter {
     /// drawing (§15 D179).
     fn has_image(&self, id: &mastik_core::ImageId) -> bool;
 
-    /// The pixel size of a stand-in this painter holds under an id the
-    /// document's table lacks (`ImageStore::stand_in_size`), so the scene can
-    /// frame it as the picture it stands in for. `None` for every other id.
-    fn stand_in_size(&self, _id: &mastik_core::ImageId) -> Option<(u32, u32)> {
+    /// The pixel size of pixels this painter holds under `id`
+    /// (`ImageStore::held_size`), which frames a picture the document's table
+    /// lacks: a retouch stand-in, or a placement still being dragged out.
+    fn held_size(&self, _id: &mastik_core::ImageId) -> Option<(u32, u32)> {
         None
     }
 
@@ -644,8 +644,8 @@ impl<P: ScenePainter> ScenePainter for OutlinePainter<'_, P> {
     fn has_image(&self, id: &mastik_core::ImageId) -> bool {
         self.inner.has_image(id)
     }
-    fn stand_in_size(&self, id: &mastik_core::ImageId) -> Option<(u32, u32)> {
-        self.inner.stand_in_size(id)
+    fn held_size(&self, id: &mastik_core::ImageId) -> Option<(u32, u32)> {
+        self.inner.held_size(id)
     }
     fn fill_path(
         &mut self,

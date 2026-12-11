@@ -584,7 +584,8 @@ impl RenderOverrides {
             | Operation::SetGuideScope { .. } => {}
             // The one no-op that does change ink: `RenderOverrides` has no image table
             // to patch, and refusing would also blank the `CreateNode` beside it. A
-            // previewed image shows only once committed. So `changes_ink`'s `false`
+            // previewed picture is framed by the pixels the painter already holds
+            // (`ScenePainter::held_size`). So `changes_ink`'s `false`
             // arm is a subset of `absorb`'s no-ops, pinned by `overrides.rs ·
             // every_no_op_of_absorb_is_a_no_op_and_two_of_them_still_change_ink`.
             Operation::AddImage { .. } | Operation::RemoveImage { .. } => {}
