@@ -734,16 +734,25 @@ impl MastikApp {
         if header.inputs.is_empty() {
             return self.run_script_now(which, name, source, Default::default());
         }
-        let mut values = self
+        let remembered = self
             .scripts
             .last_values
             .get(&values_key(&which))
             .cloned()
             .unwrap_or_default();
+        // A remembered value is kept only while the header still takes it (a
+        // choice the script dropped, a number past a new range): the form would
+        // light the first word and run the stale one.
+        let mut values = serde_json::Map::new();
         for input in &header.inputs {
-            values
-                .entry(input.name.clone())
-                .or_insert_with(|| input.default.clone());
+            let kept = remembered.get(&input.name).and_then(|v| {
+                let one = serde_json::Map::from_iter([(input.name.clone(), v.clone())]);
+                header.params(&one).ok()?.remove(&input.name)
+            });
+            values.insert(
+                input.name.clone(),
+                kept.unwrap_or_else(|| input.default.clone()),
+            );
         }
         self.scripts.form = Some(Form {
             which,
@@ -2669,6 +2678,28 @@ mod tests {
         app.start_script_run(b);
         let form = app.scripts.form.take().expect("B's form is up");
         assert_eq!(form.values.get("by"), Some(&Value::from(9.0)), "still B's");
+    }
+
+    /// A remembered choice the script no longer offers opens the form on the
+    /// input's default, not on the stale word.
+    /// flip: `script_form_or_run` keeping remembered values unchecked → fails at
+    /// "the default".
+    #[test]
+    fn a_remembered_choice_the_script_dropped_falls_back_to_its_default() {
+        let (mut app, _, _) = with_script("", None);
+        let source = "---@input order choice(rows, columns) = rows -- Fill by\nsel.x += 1";
+        app.add_unsaved(source.into());
+        let a = app.scripts.current.clone().unwrap();
+        let mut kept = serde_json::Map::new();
+        kept.insert("order".into(), Value::from("diagonal"));
+        app.scripts.last_values.insert(values_key(&a), kept);
+        app.start_script_run(a);
+        let form = app.scripts.form.take().expect("the form is up");
+        assert_eq!(
+            form.values.get("order"),
+            Some(&Value::from("rows")),
+            "the default"
+        );
     }
 
     /// The open editor keeps its size while the pointer moves over it, with a
