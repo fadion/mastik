@@ -145,7 +145,9 @@ at a time: `mirror::Axes` is *Off*, *Vertical*, *Horizontal*, *Both* or *Centre*
   as one ring.
   Copies where ends meet at the centre are never joined there, any pairing being a guess. Copies are
   not clipped to their slice.
-- **New runs mirror; extending an end does not.** The pen's and the pencil's new-path finishes go
+- **New runs mirror; extending an end does not.** A run that mirrors offers no join to another
+  open end (`pen_join_target`): the join would land the drawn half alone, so a press there places an
+  anchor. The pen's and the pencil's new-path finishes go
   through `MastikApp::mirror_run` and `edit::create_paths` (several subpaths in one `Path` node), one
   undo step under its usual name, *Add path*, and mark the path with the axes they
   mirrored across, as the parent's own axes (`mirror::local_mirror`, `mark_mirrored`), so it is

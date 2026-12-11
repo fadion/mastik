@@ -342,9 +342,16 @@ impl MastikApp {
 
     /// The open endpoint at `world` that a press would join to, if there is one.
     /// Asked by the press and the hover ring. The run's own far end is a close
-    /// (`pen_close_snap`), never a join.
+    /// (`pen_close_snap`), never a join; and a run the mirror will draw the other
+    /// half of joins nothing, since a join would land the drawn half alone.
     pub(super) fn pen_join_target(&self, world: Point) -> Option<PenEdit> {
         let pen = self.doc_now.pen.as_ref()?;
+        if self
+            .mirror_frame(pen.anchors.first().map(|a| a.at))
+            .is_some()
+        {
+            return None;
+        }
         let target = self.pen_resume_target_in(world, self.pen_scope())?;
         let same_run = pen
             .editing
@@ -665,5 +672,44 @@ mod pen_readout_tests {
         assert_eq!(left, Some(3), "the placed anchor goes");
         app.pen_backspace();
         assert!(app.doc_now.pen.is_none(), "cancelled");
+    }
+
+    /// A run the mirror draws the other half of offers no join to another
+    /// path's open end, which would land the drawn half alone; with the mirror
+    /// off it does.
+    /// flip: `pen_join_target` without its mirror test → fails at "no join".
+    #[test]
+    fn a_mirrored_run_joins_nothing() {
+        use crate::tools::mirror::{Axes, Mirror};
+        let ctx = crate::theme::test_context();
+        let mut app = crate::app::MastikApp::headless(&ctx);
+        app.canvas_px = (800, 600);
+        app.choose_tool(crate::tools::Tool::Pen);
+        let page = app.session.page;
+        let run = |points: &[(f64, f64)]| PenState {
+            parent: page,
+            parent_world: Affine::IDENTITY,
+            anchors: points
+                .iter()
+                .map(|&(x, y)| PenAnchor::corner(Point::new(x, y)))
+                .collect(),
+            shaping: false,
+            editing: None,
+        };
+        app.doc_now.pen = Some(run(&[(300.0, 100.0), (400.0, 100.0)]));
+        app.finish_pen(false);
+        app.choose_tool(crate::tools::Tool::Pen);
+        let end = Point::new(400.0, 100.0);
+        app.doc_now.pen = Some(run(&[(60.0, 50.0), (80.0, 70.0)]));
+        assert!(
+            app.pen_join_target(end).is_some(),
+            "the fixture: the open end joins"
+        );
+        app.session.mirror = Mirror {
+            axes: Axes::Vertical,
+            at: Some(Point::new(100.0, 0.0)),
+            ..Mirror::default()
+        };
+        assert!(app.pen_join_target(end).is_none(), "no join");
     }
 }
