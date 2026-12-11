@@ -1487,6 +1487,16 @@ impl MastikApp {
     /// open now, then adopt the copy at the same path and save it. Reports what it
     /// did, or why it did nothing.
     pub(crate) fn restore_version(&mut self, version: &Path) {
+        // An open retouch's dabs and a warp envelope live outside the document,
+        // so neither would be in the pin of the current state.
+        if self.retouch.is_some() {
+            return self
+                .session
+                .info(crate::cards::retouch::FINISH_RETOUCH_FIRST);
+        }
+        if self.warp.is_some() {
+            return self.session.info(crate::cards::warp::FINISH_WARP_FIRST);
+        }
         self.finish_text_first();
         let loaded = std::fs::read(version)
             .map_err(|e| e.to_string())
@@ -1632,6 +1642,34 @@ mod tests {
         app.restore_version(&now[0].path);
         assert_eq!(name(&app).as_deref(), Some("Second"), "and comes back");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A restore waits for an open retouch, whose dabs the pin of the current
+    /// state would not hold.
+    /// flip: `restore_version` without its retouch refusal → fails at the status
+    /// line, which then reports the restore's own failure.
+    #[test]
+    fn a_restore_waits_for_a_retouch() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _) = crate::cards::retouch::tests::retouching(&ctx);
+        app.set_clone_source(mastik_core::kurbo::Point::new(15.0, 15.0));
+        app.begin_dab(mastik_core::kurbo::Point::new(35.0, 15.0));
+        app.end_dab();
+        assert_eq!(
+            app.retouch.as_ref().map(|r| r.dabs()),
+            Some(1),
+            "fixture: a dab"
+        );
+        app.restore_version(Path::new("no-such-version.mastik"));
+        assert_eq!(
+            app.retouch.as_ref().map(|r| r.dabs()),
+            Some(1),
+            "the dabs kept"
+        );
+        assert_eq!(
+            app.session.status().text,
+            crate::cards::retouch::FINISH_RETOUCH_FIRST
+        );
     }
 
     /// A copy of a library document opened from outside the library, its id and
