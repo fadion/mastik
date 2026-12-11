@@ -389,15 +389,22 @@ pub fn merged_glyphs(svg: &str) -> Option<String> {
         .filter(|n| n.has_tag_name("path") && n.ancestors().any(|a| a.has_tag_name("defs")))
         .filter_map(|n| Some((n.attribute("id")?, n.attribute("d")?)))
         .collect();
-    let line = |a: Affine| {
-        let [sx, kx, ky, sy, _, ty] = a.as_coeffs();
-        [sx, kx, ky, sy, ty]
-    };
+    let near = |x: f64, y: f64| (x - y).abs() <= 1e-3 * x.abs().max(y.abs()).max(1.0);
+    // One line: the same linear part, and origins at the same offset across the
+    // advance, which is the glyph's x axis however the text is turned.
     let same_line = |a: Affine, b: Affine| {
-        line(a)
+        let [sx, kx, ..] = a.as_coeffs();
+        let len = sx.hypot(kx);
+        let across = |t: Affine| {
+            let [.., e, f] = t.as_coeffs();
+            (sx * f - kx * e) / len
+        };
+        a.as_coeffs()[..4]
             .iter()
-            .zip(line(b))
-            .all(|(x, y)| (x - y).abs() <= 1e-3 * x.abs().max(y.abs()).max(1.0))
+            .zip(&b.as_coeffs()[..4])
+            .all(|(x, y)| near(*x, *y))
+            && len > 0.0
+            && near(across(a), across(b))
     };
     let mut runs: Vec<(std::ops::Range<usize>, String)> = Vec::new();
     for parent in doc.descendants().filter(|n| n.is_element()) {

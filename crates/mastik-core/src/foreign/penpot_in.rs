@@ -25,8 +25,8 @@ use crate::effect::{Effect, EffectKind, Shadow};
 use crate::export::{ExportFormat, ExportScale, ExportSpec};
 pub use crate::foreign::Read;
 use crate::foreign::{
-    Archive, EXPORT_FORMATS, EXPORT_NAMES, MAIN_MISSING, MAIN_UNMATCHED, Names, PICTURES_UNREAD,
-    Part, Row, Session, UNKNOWN_LAYERS, arr, b_of, either_str, num, str_of,
+    Archive, EXPORT_FORMATS, EXPORT_NAMES, FRAMES_UNDER_BARS, MAIN_MISSING, MAIN_UNMATCHED, Names,
+    PICTURES_UNREAD, Part, Row, Session, UNKNOWN_LAYERS, arr, b_of, either_str, num, str_of,
 };
 use crate::id::{IdSource, NodeId};
 use crate::image::ImageSink;
@@ -130,6 +130,7 @@ pub fn read(
         first,
         links: Vec::new(),
         flows: Vec::new(),
+        barred: false,
     };
     let left = files.iter().filter(|(id, _)| !read.contains(id)).count();
     if left > 0 {
@@ -206,6 +207,9 @@ struct Builder<'a> {
     links: Vec<(NodeId, Vec<crate::foreign::prototype_in::Link>)>,
     /// Each page's flows, by name and start shape.
     flows: Vec<(NodeId, Vec<(String, String)>)>,
+    /// Whether the shape being read sits under a boolean or a mask, where a
+    /// board may not go.
+    barred: bool,
 }
 
 impl Builder<'_> {
@@ -437,6 +441,11 @@ impl Builder<'_> {
             return false;
         }
         let kind = str_of(&shape, "type");
+        if kind == "frame" && self.barred {
+            self.session.count(FRAMES_UNDER_BARS, 1);
+            self.links_left_out(&shape);
+            return false;
+        }
         if matches!(str_of(&shape, "layout"), "flex" | "grid") {
             self.session.count(
                 Row {
@@ -609,20 +618,50 @@ impl Builder<'_> {
         }
         let children = child_ids(&shape);
         let mut placed = 0;
+        let barred = self.barred;
+        self.barred |= kind == "bool";
         for child in &children {
             placed += usize::from(self.shape(child, id, placed, world, depth + 1));
         }
-        // A masked group's first shape is its mask.
+        self.barred = barred;
+        // A masked group's first shape is its mask, unless it is or holds a
+        // board, which a mask may not.
         if kind == "group"
             && b_of(&shape, "maskedGroup")
-            && let Some(&mask) = children.first().and_then(|c| self.nodes.get(c))
+            && let Some(first) = children.first()
+            && let Some(&mask) = self.nodes.get(first)
         {
-            self.session.push(Operation::SetMask {
-                id: mask,
-                mask: true,
-            });
+            if self.holds_board(first, 0) {
+                self.session.count(
+                    Row {
+                        what: "Boards used as masks",
+                        unit: "",
+                        how: "Left unmasked",
+                        part: Part::Layers,
+                    },
+                    1,
+                );
+            } else {
+                self.session.push(Operation::SetMask {
+                    id: mask,
+                    mask: true,
+                });
+            }
         }
         true
+    }
+
+    /// Whether shape `sid` is a board or holds one at any depth, read off the
+    /// file so it answers before the shapes' nodes are committed.
+    fn holds_board(&self, sid: &str, depth: usize) -> bool {
+        let Some(shape) = self.shapes.get(sid) else {
+            return false;
+        };
+        str_of(shape, "type") == "frame"
+            || (depth < MAX_NESTING
+                && child_ids(shape)
+                    .iter()
+                    .any(|c| self.holds_board(c, depth + 1)))
     }
 
     /// A shape's `exports` (`{type, scale, suffix}`) as its export settings, the

@@ -407,3 +407,98 @@ fn reached_by(doc: &mastik_core::Document, main: NodeId, default: bool) -> &'sta
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mastik_core::kurbo::Size;
+    use mastik_core::prototype::{Reaction, Transition, Trigger};
+    use mastik_core::variant::{VariantProp, VariantSet};
+    use mastik_core::{Document, IdSource, Keyed, NodeKind};
+
+    /// Each variant of a set says how it is reached, the default first: shown,
+    /// a hover its value ties to, a *Change state* naming it, or not at all;
+    /// none is keyed, so none has a length.
+    /// flip: `played_by` without its sort → fails at "the default first";
+    /// `reached_by` matching `ChangeState` by `instance` → fails at "change state".
+    #[test]
+    fn each_variant_says_how_it_is_reached_the_default_first() {
+        let mut ids = IdSource::new(0xC10);
+        let mut doc = Document::new(ids.mint());
+        let page = doc.first_page();
+        let [set, rest, hover, named, lost] = [(); 5].map(|_| ids.mint());
+        let frame = |id, parent, index, y: f64, name: &str| Operation::CreateNode {
+            id,
+            parent,
+            index,
+            kind: NodeKind::Artboard {
+                size: Size::new(80.0, 30.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(mastik_core::kurbo::Affine::translate((0.0, y))),
+            name: Some(name.into()),
+        };
+        let values = ["Default", "Hovered", "Named", "Lost"];
+        let mut prop = VariantProp::new("State", values.map(String::from).to_vec());
+        prop.states.insert("Hovered".into(), Interaction::Hover);
+        // The default, the top one, listed last, so only the sort puts it first.
+        let mut ops = vec![frame(set, page, 0, 0.0, "Button")];
+        for (i, v) in [lost, named, hover, rest].into_iter().enumerate() {
+            ops.push(frame(v, set, i, 120.0 - 40.0 * i as f64, values[3 - i]));
+            ops.push(Operation::SetComponent {
+                id: v,
+                component: true,
+            });
+        }
+        ops.push(Operation::SetVariantSet {
+            id: set,
+            set: Some(VariantSet { props: vec![prop] }),
+        });
+        for (v, value) in [
+            (rest, "Default"),
+            (hover, "Hovered"),
+            (named, "Named"),
+            (lost, "Lost"),
+        ] {
+            ops.push(Operation::SetVariant {
+                id: v,
+                values: vec![value.into()],
+            });
+        }
+        ops.push(Operation::SetReactions {
+            id: rest,
+            reactions: vec![Keyed::new(
+                ids.mint_item(),
+                Reaction {
+                    trigger: Trigger::Click,
+                    actions: vec![Keyed::new(
+                        ids.mint_item(),
+                        Action::ChangeState {
+                            instance: rest,
+                            to: named,
+                            transition: Transition::default(),
+                        },
+                    )],
+                },
+            )],
+        });
+        doc.apply(&Transaction(ops)).expect("a set of four");
+        assert_eq!(
+            mastik_core::kit::default_variant(&doc, set),
+            Some(rest),
+            "the fixture's default"
+        );
+        let played = played_by(&doc, hover);
+        let how: Vec<(NodeId, &str)> = played.iter().map(|p| (p.main, p.how)).collect();
+        assert_eq!(how[0], (rest, "shown"), "the default first");
+        for want in [
+            (hover, "hover"),
+            (named, "change state"),
+            (lost, "not reached"),
+        ] {
+            assert!(how.contains(&want), "{want:?} in {how:?}");
+        }
+        assert!(played.iter().all(|p| p.length_ms.is_none()), "none keyed");
+    }
+}

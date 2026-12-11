@@ -531,5 +531,10 @@ pub(super) fn resolve(
         s.underline |= lines.contains(&"underline");
         s.strikethrough |= lines.contains(&"line-through");
     }
+    match prop("visibility").map(str::trim) {
+        Some("hidden" | "collapse") => s.hidden = true,
+        Some("visible") => s.hidden = false,
+        _ => {}
+    }
     s
 }

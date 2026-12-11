@@ -364,6 +364,39 @@ fn only_mastik_render_declares_vello() {
     );
 }
 
+/// §3's "only `mastik-app` may depend on egui/winit", as a whitelist over every
+/// crate directory, `mastik-web` (outside the workspace, so outside the
+/// `cargo tree` rules) and any new member included.
+///
+/// flip: adding `egui.workspace = true` to `crates/mastik-web/Cargo.toml` →
+/// fails at the `assert_eq!` (`["mastik-app", "mastik-web"]`).
+#[test]
+fn only_mastik_app_declares_a_ui_crate() {
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates/mastik-core has a parent")
+        .to_path_buf();
+    let ui = |n: &str| n.starts_with("egui") || n.starts_with("eframe") || n.starts_with("winit");
+    let mut declarers: Vec<String> = Vec::new();
+    for entry in std::fs::read_dir(&crates).expect("crates/ is readable") {
+        let dir = entry.expect("readable entry").path();
+        let Ok(text) = std::fs::read_to_string(dir.join("Cargo.toml")) else {
+            continue;
+        };
+        if declared(&text).iter().any(|n| ui(n)) {
+            let member = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            declarers.push(member.to_string());
+        }
+    }
+    declarers.sort_unstable();
+    // `mastik-app` being found is the guard that the parse reads anything.
+    assert_eq!(
+        declarers,
+        vec!["mastik-app".to_string()],
+        "§3: only `mastik-app` may declare egui, eframe or winit"
+    );
+}
+
 /// §3's internal graph: each member and the `mastik-*` crates it declares, the
 /// optional and feature-gated edges included. Kept equal to the graph in
 /// `docs/design/foundations.md` §3.

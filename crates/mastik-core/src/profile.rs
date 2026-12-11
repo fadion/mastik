@@ -897,6 +897,56 @@ mod tests {
         assert!((a - 1000.0 - disc).abs() < 0.5, "round end: {a}");
     }
 
+    /// A corner's join is laid on its outer side: a miter reaches its tip within
+    /// the limit and falls back to a bevel past it, and a round join covers its
+    /// arc and nothing past it.
+    /// flip: `join` taking the inner side (`(-1.0, r)` and `(1.0, l)` swapped) →
+    /// fails at "the miter's tip"; dropping the `miter_limit` test → fails at
+    /// "past the limit".
+    #[test]
+    fn a_corner_joins_on_its_outer_side() {
+        let even = WidthProfile {
+            points: vec![WidthPoint {
+                t: 0.0,
+                left: 1.0,
+                right: 1.0,
+            }],
+        };
+        let mut corner = BezPath::new();
+        corner.move_to((0.0, 0.0));
+        corner.line_to((100.0, 0.0));
+        corner.line_to((100.0, 100.0));
+        let with = |join: Join| {
+            ink(
+                &corner,
+                &Laid {
+                    join,
+                    ..laid(&even, &[])
+                },
+                0.01,
+            )
+        };
+        let covered = |ink: &BezPath, p: (f64, f64)| ink.winding(Point::new(p.0, p.1)) != 0;
+        let miter = with(Join::Miter);
+        assert!(covered(&miter, (104.0, -4.0)), "the miter's tip");
+        assert!(
+            !covered(&with(Join::Bevel), (104.0, -4.0)),
+            "a bevel's chord"
+        );
+        let round = with(Join::Round);
+        assert!(covered(&round, (103.4, -3.4)), "the round join's arc");
+        assert!(!covered(&round, (104.5, -4.5)), "nothing past the arc");
+
+        // A 10° corner's miter is past the limit of 4: a bevel.
+        let (s, c) = 10f64.to_radians().sin_cos();
+        let mut sharp = BezPath::new();
+        sharp.move_to((0.0, 0.0));
+        sharp.line_to((100.0, 0.0));
+        sharp.line_to((100.0 - 100.0 * c, 100.0 * s));
+        let ink = ink(&sharp, &laid(&even, &[]), 0.01);
+        assert!(!covered(&ink, (110.0, -1.0)), "past the limit");
+    }
+
     /// A profile reads from a preset's name, a bare list or the saved object,
     /// and an unknown name is refused naming the presets.
     #[test]

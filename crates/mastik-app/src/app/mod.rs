@@ -4242,7 +4242,7 @@ impl MastikApp {
             self.cancel_page_rename();
             self.rename_entry = None;
             self.dash.edit_project = None;
-            self.dash.search_page = None;
+            self.dash.leave_results();
         }
         self.session.info(if on {
             "Private mode — names are hidden"

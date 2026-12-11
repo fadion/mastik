@@ -263,7 +263,7 @@ fn serve_at(addr: &Path, with: Accepted) -> std::io::Result<()> {
 
 /// The connected client's process when it runs as this user, else `None`.
 #[cfg(windows)]
-fn this_users_client(pipe: &std::fs::File) -> Option<u32> {
+pub(crate) fn this_users_client(pipe: &std::fs::File) -> Option<u32> {
     use std::os::windows::io::AsRawHandle as _;
     use windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId;
     let mut pid = 0u32;
@@ -356,7 +356,7 @@ fn peer_pid(_: &std::os::unix::net::UnixStream) -> Option<u32> {
 }
 
 #[cfg(target_os = "linux")]
-fn peer_is_this_user(stream: &std::os::unix::net::UnixStream) -> bool {
+pub(crate) fn peer_is_this_user(stream: &std::os::unix::net::UnixStream) -> bool {
     use std::os::fd::AsRawFd as _;
     let mut cred = libc::ucred {
         pid: 0,
@@ -379,7 +379,7 @@ fn peer_is_this_user(stream: &std::os::unix::net::UnixStream) -> bool {
 }
 
 #[cfg(all(unix, not(target_os = "linux")))]
-fn peer_is_this_user(stream: &std::os::unix::net::UnixStream) -> bool {
+pub(crate) fn peer_is_this_user(stream: &std::os::unix::net::UnixStream) -> bool {
     use std::os::fd::AsRawFd as _;
     let (mut uid, mut gid) = (u32::MAX, 0);
     // SAFETY: `uid` and `gid` are writable.

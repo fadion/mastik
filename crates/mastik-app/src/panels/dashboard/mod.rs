@@ -307,6 +307,9 @@ pub(crate) struct DashboardState {
     /// The project the open search is narrowed to (`Ctrl+K` inside a project),
     /// shown as a chip; set by each door that opens the search.
     pub(crate) search_scope: Option<String>,
+    /// The project filter a scoped *Show all* set, which lasts only as long as
+    /// its results page ([`Self::leave_results`]).
+    pub(crate) scope_filter: Option<String>,
     pub(crate) list_view: bool,
     /// How many columns the file grid was last laid in, for the arrow keys; `0`
     /// before the first frame, which `arrow_target` reads as one.
@@ -396,8 +399,19 @@ impl DashboardState {
     /// from outside the library alike, so none lands on an old search.
     pub(crate) fn go_to(&mut self, nav: Nav) {
         self.nav = nav;
-        self.search_page = None;
+        self.leave_results();
         self.search = None;
+    }
+
+    /// Close the results page, taking back the project filter a scoped *Show
+    /// all* set for it, unless the person has picked another since.
+    pub(crate) fn leave_results(&mut self) {
+        self.search_page = None;
+        if let Some(scoped) = self.scope_filter.take()
+            && self.filter.as_ref() == Some(&scoped)
+        {
+            self.filter = None;
+        }
     }
 }
 
@@ -3879,6 +3893,43 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A document from before the library, with no id, shows *Star* inert with
+    /// its reason: a click leaves the menu open and stars nothing.
+    /// flip: `file_menu_popup` keeping the id-less *Star* a `FileRow::Verb` →
+    /// fails at the reason's lookup.
+    #[test]
+    fn star_on_a_document_without_an_id_is_shown_off_with_its_reason() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "filemenu-noid");
+        let path = root.join("Old.mastik");
+        let bare = mastik_core::Document::new(app.session.ids.mint());
+        std::fs::write(&path, mastik_core::io::save(&bare).unwrap()).unwrap();
+        app.library.refresh();
+        app.dash.nav = Nav::All;
+        let entry = app.visible_entries()[0].clone();
+        assert!(entry.meta.id.is_none(), "the fixture has no id");
+
+        app.dash.menu_for = Some(path.clone());
+        let painted: Vec<String> = galleys(&mut app, &ctx)
+            .into_iter()
+            .map(|(_, _, t)| t)
+            .collect();
+        assert!(
+            painted.iter().any(|t| t == "Not in the library yet"),
+            "{painted:?}"
+        );
+        let star = menu_row_centre(&mut app, &ctx, "Star");
+        click_at(&mut app, &ctx, star);
+        assert_eq!(
+            app.dash.menu_for.as_deref(),
+            Some(path.as_path()),
+            "the menu stays open"
+        );
+        assert!(!app.is_starred(&entry));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A project's grid ends in the dashed *New file* card, in the next cell of the
     /// last row, creating a document filed in that project; no other nav has one.
     /// flip: `file_grid` back to `entries.chunks(cols)` plus a trailing card → both
@@ -5168,6 +5219,77 @@ mod tests {
             app.dash.search.as_deref(),
             Some(""),
             "and keeps the search open"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// *Move to project* lists the active projects and the archived one the
+    /// document is already in, not another archived one.
+    /// flip: `move_modal` without the document's own archived project → fails at
+    /// "its own archived project".
+    #[test]
+    fn move_to_project_lists_the_active_and_its_own_archived_project() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "move-sheet");
+        seed(&mut app, "p-a", "Old home", None);
+        seed(&mut app, "p-b", "Old other", None);
+        seed(&mut app, "p-c", "Live one", None);
+        let home = app.library.projects.get("p-a").cloned().unwrap();
+        let mut doc = mastik_core::Document::new(app.session.ids.mint());
+        let path = store::file_document(&root, Some(&home), "Alpha", &mut doc).unwrap();
+        for p in &mut app.library.projects.projects {
+            p.archived = p.id != "p-c";
+        }
+        app.library.refresh();
+        app.dash.nav = Nav::All;
+        app.dash.moving = Some(path);
+        let painted: Vec<String> = galleys(&mut app, &ctx)
+            .into_iter()
+            .map(|(_, _, t)| t)
+            .collect();
+        let shows = |t: &str| painted.iter().any(|p| p == t);
+        assert!(shows("Live one"), "an active project: {painted:?}");
+        assert!(shows("Old home"), "its own archived project: {painted:?}");
+        assert!(!shows("Old other"), "another archived one: {painted:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A scoped *Show all* filters its results page to the project, and the
+    /// filter goes with the page: *All files* afterwards lists the unfiled
+    /// document. A filter the person picked is kept.
+    /// flip: `leave_results` not taking back `scope_filter` → fails at "the
+    /// filter went with the page".
+    #[test]
+    fn a_scoped_show_alls_filter_ends_with_its_results_page() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "scoped-filter");
+        seed(&mut app, "p-1", "Web shop", None);
+        seed_file(&mut app, &root, "p-1", "Wallet");
+        let mut doc = mastik_core::Document::new(app.session.ids.mint());
+        store::file_document(&root, None, "Loose", &mut doc).unwrap();
+        app.library.refresh();
+
+        app.dash.nav = Nav::Project("p-1".into());
+        app.dash.search_scope = Some("p-1".into());
+        app.open_results("w");
+        assert_eq!(
+            app.dash.filter.as_deref(),
+            Some("p-1"),
+            "the page is scoped"
+        );
+        app.dash.go_to(Nav::All);
+        assert_eq!(app.dash.filter, None, "the filter went with the page");
+        assert_eq!(app.visible_entries().len(), 2, "the unfiled one is listed");
+
+        app.dash.filter = Some("p-1".into());
+        app.dash.search_page = Some("w".into());
+        app.dash.go_to(Nav::All);
+        assert_eq!(
+            app.dash.filter.as_deref(),
+            Some("p-1"),
+            "the control: a picked filter stays"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -27,6 +27,9 @@ pub(super) enum FileRow {
     User(String, u32, PathBuf),
     /// *and N more*, dim and inert.
     More(usize),
+    /// A verb that does not apply to this document, faint and inert, with the
+    /// reason at the row's end.
+    Off(&'static str, &'static str),
 }
 
 /// An [`anchored_menu`]'s rows: how many, which a rule goes before, which are
@@ -437,7 +440,14 @@ impl MastikApp {
                 ("Delete", Act::Trash(entry.path.clone())),
             ]
         };
-        let mut rows: Vec<FileRow> = rows.into_iter().map(|(l, a)| FileRow::Verb(l, a)).collect();
+        let mut rows: Vec<FileRow> = rows
+            .into_iter()
+            .map(|(l, a)| match a {
+                // A document from before the library has no id to star it by.
+                Act::ToggleStar(id) if id.is_empty() => FileRow::Off(l, "Not in the library yet"),
+                a => FileRow::Verb(l, a),
+            })
+            .collect();
         let mut seps = Vec::new();
         if !trashed {
             let at = rows.len() - 1;
@@ -456,7 +466,12 @@ impl MastikApp {
             rows.splice(at..at, block);
         }
         let inert: Vec<usize> = (0..rows.len())
-            .filter(|i| matches!(rows[*i], FileRow::Head(_) | FileRow::More(_)))
+            .filter(|i| {
+                matches!(
+                    rows[*i],
+                    FileRow::Head(_) | FileRow::More(_) | FileRow::Off(..)
+                )
+            })
             .collect();
 
         let w = FILE_MENU_W;
@@ -527,6 +542,22 @@ impl MastikApp {
                             theme::text::faint(),
                         );
                     }
+                    FileRow::Off(label, why) => {
+                        p.text(
+                            egui::pos2(row.right() - ui::MENU_ROW_INSET, row.center().y),
+                            egui::Align2::RIGHT_CENTER,
+                            *why,
+                            egui::FontId::proportional(ui::SMALL_PT),
+                            theme::text::faint(),
+                        );
+                        p.text(
+                            at,
+                            egui::Align2::LEFT_CENTER,
+                            *label,
+                            font,
+                            theme::text::disabled(),
+                        );
+                    }
                 }
             },
         );
@@ -535,7 +566,7 @@ impl MastikApp {
             let action = match rows.into_iter().nth(i).expect("index from the same list") {
                 FileRow::Verb(_, a) => a,
                 FileRow::User(_, _, path) => Act::Open(path),
-                FileRow::Head(_) | FileRow::More(_) => return,
+                FileRow::Head(_) | FileRow::More(_) | FileRow::Off(..) => return,
             };
             self.dash.menu_for = None;
             if let Some(a) = self.file_menu_chose(action, trashed) {

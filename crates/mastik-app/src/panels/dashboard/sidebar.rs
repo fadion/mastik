@@ -274,31 +274,24 @@ impl MastikApp {
 /// The sidebar's *Archived projects* heading: a caret, the words, and how many.
 /// Returns whether it was clicked.
 ///
-/// The whole row is the control; it is not a [`section_label`] with additions, since
-/// that one is inert.
+/// The whole row is the control, a [`ui::FoldRow`] as every folding group head
+/// is; it is not a [`section_label`] with additions, since that one is inert.
 fn archived_header(ui: &mut egui::Ui, open: bool, count: usize) -> bool {
+    const NAME: &str = "Archived projects";
     let (rect, resp) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 20.0), egui::Sense::click());
-    let fg = if resp.hovered() {
-        theme::text::muted()
-    } else {
-        theme::text::faint()
+    let count = count.to_string();
+    let row = ui::FoldRow {
+        open: Some(open),
+        glyph: None,
+        name: NAME,
+        name_pt: ui::CAPTION_PT,
+        name_ink: theme::text::faint(),
+        count: None,
+        tail: Some(&count),
     };
-    let p = ui.painter();
-    ui::fold_caret(p, egui::pos2(rect.left() + 12.0, rect.center().y), open, fg);
-    p.text(
-        egui::pos2(rect.left() + 26.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        "Archived projects",
-        egui::FontId::proportional(ui::CAPTION_PT),
-        fg,
-    );
-    p.text(
-        egui::pos2(rect.right() - 12.0, rect.center().y),
-        egui::Align2::RIGHT_CENTER,
-        count.to_string(),
-        egui::FontId::proportional(ui::CAPTION_PT),
-        theme::text::faint(),
-    );
-    resp.clicked()
+    let (cut, _) = ui::paint_fold_row(ui.painter(), rect, 12.0, &row, resp.hovered());
+    let clicked = resp.clicked();
+    ui::say_whole_if_cut(resp, cut, NAME);
+    clicked
 }

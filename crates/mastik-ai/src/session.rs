@@ -1914,9 +1914,24 @@ mod tests {
             "opencode-flaky" | "opencode-leaky" => {
                 let _ = std::io::stdin().read_to_string(&mut String::new());
             }
+            // OpenCode whose `debug config` takes two seconds, and whose turn
+            // leaves a marker in the working folder.
+            "opencode-slow" if args.iter().any(|a| a == "debug") => {
+                std::thread::sleep(Duration::from_secs(2));
+                say(&harness::opencode_config_json(
+                    "mastik",
+                    &[],
+                    &["get_node".into()],
+                ));
+            }
+            "opencode-slow" => {
+                std::fs::write("turn-ran", "").unwrap();
+                let _ = std::io::stdin().read_to_string(&mut String::new());
+            }
             // Claude Code's stream; `claude-argv` answers with its command line
-            // after the text.
-            "claude" | "claude-argv" => {
+            // after the text, and `claude-deaf` does too but never answers an
+            // interrupt.
+            "claude" | "claude-argv" | "claude-deaf" => {
                 for line in std::io::stdin().lock().lines() {
                     let Ok(line) = line else { break };
                     let v: serde_json::Value = serde_json::from_str(&line).unwrap();
@@ -1929,7 +1944,7 @@ mod tests {
                                 .unwrap_or("");
                             let argv = format!("{text} | {}", args.join(" "));
                             let text = match mode.as_str() {
-                                "claude-argv" => argv.as_str(),
+                                "claude-argv" | "claude-deaf" => argv.as_str(),
                                 _ => text,
                             };
                             say(&serde_json::json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":text}}}).to_string());
@@ -1937,7 +1952,7 @@ mod tests {
                                 say(r#"{"type":"result","is_error":false,"duration_ms":7}"#);
                             }
                         }
-                        Some("control_request") => {
+                        Some("control_request") if mode != "claude-deaf" => {
                             say(r#"{"type":"result","is_error":true,"result":"interrupted"}"#);
                         }
                         _ => {}
@@ -2361,6 +2376,68 @@ mod tests {
         let evs = until_idle(&mut s);
         assert_eq!(evs.last(), Some(&Event::Stopped), "{evs:?}");
         assert!(stopped.elapsed() < EXIT_GRACE);
+        drop(s);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A session stopped while its turn is still setting up ends the turn as
+    /// stopped and never starts the harness's turn.
+    /// flip: `run_turn` without its `stopping` check before the spawn → fails
+    /// at "the turn never ran".
+    #[test]
+    fn a_stop_during_setup_spawns_nothing() {
+        let (mut s, root) = fake_session(Harness::OpenCode, "opencode-slow");
+        s.send(Turn::default()).unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(s.inner.lock().child.is_none(), "fixture: still setting up");
+        s.stop();
+        let evs = until_idle(&mut s);
+        assert_eq!(evs.last(), Some(&Event::Stopped), "{evs:?}");
+        // Past the configuration read's end, when a turn would have started.
+        std::thread::sleep(Duration::from_secs(3));
+        assert!(!s.inner.cwd.join("turn-ran").exists(), "the turn never ran");
+        drop(s);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An interrupt Claude Code never answers is ended by the kill after
+    /// `EXIT_GRACE`, and the next turn resumes the conversation by id.
+    /// flip: `stop` without its grace thread → fails at "ended by the grace",
+    /// the turn never ending.
+    #[test]
+    fn an_unanswered_interrupt_is_ended_by_the_grace() {
+        let (mut s, root) = fake_session(Harness::Claude, "claude-deaf");
+        s.send(Turn {
+            text: "slow".into(),
+            images: Vec::new(),
+        })
+        .unwrap();
+        let until = Instant::now() + Duration::from_secs(30);
+        let mut evs = Vec::new();
+        while !evs.iter().any(|e| matches!(e, Event::Text(_))) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+            evs.extend(s.poll());
+        }
+        let stopped = Instant::now();
+        s.stop();
+        let evs = until_idle(&mut s);
+        assert_eq!(
+            evs.last(),
+            Some(&Event::Stopped),
+            "ended by the grace: {evs:?}"
+        );
+        assert!(stopped.elapsed() < EXIT_GRACE + Duration::from_secs(5));
+        s.send(Turn {
+            text: "two".into(),
+            images: Vec::new(),
+        })
+        .unwrap();
+        let evs = until_idle(&mut s);
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e, Event::Text(t) if t.contains("--resume s-1"))),
+            "resumed: {evs:?}"
+        );
         drop(s);
         let _ = std::fs::remove_dir_all(&root);
     }

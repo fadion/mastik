@@ -1271,6 +1271,94 @@ mod tests {
         );
     }
 
+    /// With *Include text inside instances* off, *All* and *Replace* leave an
+    /// instance's text alone, *Replace* stepping past it; switched on, both
+    /// write it.
+    /// flip: `replace_all` passing `true` for the switch → fails at "left
+    /// alone"; `replace_current` without its `writable` step → fails at "stepped
+    /// over".
+    #[test]
+    fn the_instances_switch_decides_what_a_replace_writes() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut f = fixture(&ctx);
+        let [badge, label] = [(); 2].map(|_| f.app.session.ids.mint());
+        assert!(f.app.session.commit(Transaction(vec![
+            Operation::CreateNode {
+                id: badge,
+                parent: f.first,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: mastik_core::kurbo::Size::new(100.0, 40.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some("Badge".into()),
+            },
+            Operation::CreateNode {
+                id: label,
+                parent: badge,
+                index: 0,
+                kind: text("Hello"),
+                transform: None,
+                name: Some("Label".into()),
+            },
+            Operation::SetComponent {
+                id: badge,
+                component: true,
+            },
+        ])));
+        let (tx, made) = mastik_core::build::insert_subtrees(
+            &f.app.session.doc,
+            &mut f.app.session.ids,
+            &[mastik_core::build::Placement {
+                nodes: f.app.session.doc.capture_subtree(badge).unwrap(),
+                parent: f.first,
+                index: None,
+            }],
+            Default::default(),
+        );
+        assert!(f.app.session.commit(tx), "an instance");
+        let copy = f.app.session.doc.get(made[0]).unwrap().children()[0];
+        // The copy's own words, so a write to the main never reaches it.
+        assert!(f.app.session.commit(Transaction(vec![Operation::SetText {
+            id: copy,
+            content: "Our team".into(),
+            spans: Default::default(),
+            para_spans: Default::default(),
+        }])));
+
+        f.app.open_find(true);
+        f.app.find.find = "team".into();
+        f.app.find.with = "crew".into();
+        run(&mut f.app, &ctx, Vec::new());
+        let at = |f: &F| f.app.find.found.hits.iter().position(|h| h.node == copy);
+        let was = at(&f).expect("the copy is listed");
+        f.app.find.current = was;
+        f.app.replace_current();
+        run(&mut f.app, &ctx, Vec::new());
+        assert_eq!(content(&f.app, copy), "Our team", "not written");
+        assert_ne!(f.app.find.current, was, "stepped over");
+        f.app.replace_all();
+        assert_eq!(content(&f.app, copy), "Our team", "left alone");
+        assert_eq!(
+            content(&f.app, f.headline),
+            "A crew for every crew",
+            "the control: the page's own is written"
+        );
+
+        f.app.find.inside_instances = true;
+        f.app.find.find = "team".into();
+        run(&mut f.app, &ctx, Vec::new());
+        f.app.replace_all();
+        assert_eq!(
+            content(&f.app, copy),
+            "Our crew",
+            "written once switched on"
+        );
+    }
+
     /// **`Enter` in Find steps to the next match, `Shift+Enter` back, round the
     /// ends; across pages a step switches the page and nothing is selected.**
     #[test]

@@ -583,9 +583,12 @@ pub fn import<'s>(
         mut approximated,
         ..
     } = out;
-    let (ops, stretched) = scale_baked(ops, parent, group);
+    let (ops, stretched, clamped) = scale_baked(ops, parent, group);
     if stretched {
         approximated.push("uneven scale (strokes, corners and type at the mean)".to_string());
+    }
+    if clamped {
+        approximated.push("type outside 1–1000 px (clamped)".to_string());
     }
     Ok(Import {
         tx: Transaction(ops),
@@ -605,9 +608,14 @@ pub fn import<'s>(
 /// The bake is folded into the import's own ops rather than appended, since callers
 /// edit those afterwards (the root's placement, a bound colour) and an appended
 /// `SetTransform` or `SetStrokes` would undo the edit. A bake that will not apply
-/// leaves `ops` as they are. The flag is true when an uneven scale reached a
-/// stroke, a corner radius or type, which the model draws at the mean.
-fn scale_baked(mut ops: Vec<Operation>, parent: NodeId, root: NodeId) -> (Vec<Operation>, bool) {
+/// leaves `ops` as they are. The first flag is true when an uneven scale reached
+/// a stroke, a corner radius or type, which the model draws at the mean; the
+/// second when the bake pushed a text's size past the model's range.
+fn scale_baked(
+    mut ops: Vec<Operation>,
+    parent: NodeId,
+    root: NodeId,
+) -> (Vec<Operation>, bool, bool) {
     use crate::document::Document;
     // Most markup scales nothing; it skips the scratch document.
     let scaled = ops.iter().any(|op| match op {
@@ -620,7 +628,7 @@ fn scale_baked(mut ops: Vec<Operation>, parent: NodeId, root: NodeId) -> (Vec<Op
         _ => false,
     });
     if !scaled {
-        return (ops, false);
+        return (ops, false, false);
     }
     let mut scratch = Document::new(parent);
     let mut probe = ops.clone();
@@ -629,13 +637,13 @@ fn scale_baked(mut ops: Vec<Operation>, parent: NodeId, root: NodeId) -> (Vec<Op
         *index = 0;
     }
     if scratch.apply(&Transaction(probe)).is_err() {
-        return (ops, false);
+        return (ops, false, false);
     }
     let res = crate::Resolved::rebuild(&scratch);
     let mut baked = crate::edit::baked_scale(&scratch, &res, root);
     let mut after = scratch.clone();
     if baked.is_empty() || after.apply(&Transaction(baked.clone())).is_err() {
-        return (ops, false);
+        return (ops, false, false);
     }
     // Each layer's old space maps onto its new one by what the bake took out of
     // its transforms. A line, an arc and a path carry their gradients in the bake
@@ -643,6 +651,7 @@ fn scale_baked(mut ops: Vec<Operation>, parent: NodeId, root: NodeId) -> (Vec<Op
     // layer and so `paint_box::keep_gradients` would skip it at the commit.
     let res_after = crate::Resolved::rebuild(&after);
     let mut stretched = false;
+    let mut clamped = false;
     let created: Vec<NodeId> = ops
         .iter()
         .filter_map(|op| match op {
@@ -675,6 +684,16 @@ fn scale_baked(mut ops: Vec<Operation>, parent: NodeId, root: NodeId) -> (Vec<Op
         {
             stretched = true;
         }
+        // The bake moves the scale into the font size, which the model clamps;
+        // without the bake the type would have drawn at its true size.
+        if let (NodeKind::Text { style, .. }, Some(NodeKind::Text { style: got, .. })) =
+            (node.kind(), after.get(id).map(|n| n.kind()))
+        {
+            use crate::typography::{MAX_FONT_SIZE, MIN_FONT_SIZE};
+            let want = style.font_size * (a * d - b * c).abs().sqrt();
+            clamped |= (want < MIN_FONT_SIZE - 1e-6 && got.font_size <= MIN_FONT_SIZE)
+                || (want > MAX_FONT_SIZE + 1e-6 && got.font_size >= MAX_FONT_SIZE);
+        }
         if !matches!(
             node.kind(),
             NodeKind::Line { .. } | NodeKind::Arc { .. } | NodeKind::Path { .. }
@@ -684,7 +703,7 @@ fn scale_baked(mut ops: Vec<Operation>, parent: NodeId, root: NodeId) -> (Vec<Op
         }
     }
     if scratch.apply(&Transaction(baked.clone())).is_err() {
-        return (ops, false);
+        return (ops, false, false);
     }
     // What the import's ops already carry is rewritten from the baked layers; a
     // paint list no op set yet, or anything else the bake wrote, is appended.
@@ -741,7 +760,7 @@ fn scale_baked(mut ops: Vec<Operation>, parent: NodeId, root: NodeId) -> (Vec<Op
             ops.push(op);
         }
     }
-    (ops, stretched)
+    (ops, stretched, clamped)
 }
 
 /// The `width`/`height` the markup claims, or its `viewBox`'s: the caller wants the
@@ -858,6 +877,9 @@ struct Style {
     /// `text-decoration`'s lines, carried to the runs inside as SVG draws them.
     underline: bool,
     strikethrough: bool,
+    /// `visibility: hidden`, inherited and undone by a descendant's `visible`,
+    /// so it hides the drawn elements it reaches and never a container.
+    hidden: bool,
 }
 
 /// One item of a `<text>`'s flattened content — see [`Builder::text_pieces`].
@@ -927,6 +949,7 @@ impl Style {
             word_spacing: 0.0,
             underline: false,
             strikethrough: false,
+            hidden: false,
         }
     }
 }
@@ -2556,6 +2579,75 @@ mod tests {
         let id = shapes(&doc, &out)[0];
         assert!(!doc.get(id).unwrap().visible());
         assert_eq!(out.shapes, 1);
+    }
+
+    /// `visibility` inherits and a child's `visible` shows it again, so a hidden
+    /// group hides only the shapes that do not; `display="none"` on a group still
+    /// hides it whole.
+    /// flip: `chrome` given `style.hidden` for a `<g>` → fails at "the group
+    /// itself is not hidden".
+    #[test]
+    fn a_visible_child_of_a_hidden_group_is_drawn() {
+        let (doc, out) = imported(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+                 <g visibility="hidden"><rect width="10" height="10"/><rect x="20" width="10" height="10" visibility="visible"/></g>
+                 <g display="none"><rect width="10" height="10"/></g>
+               </svg>"#,
+        );
+        let ids = shapes(&doc, &out);
+        let visible = |i: usize| doc.get(ids[i]).unwrap().visible();
+        assert_eq!(ids.len(), 5, "the fixture: two groups, three rects");
+        assert!(visible(0), "the group itself is not hidden");
+        assert!(!visible(1), "the first rect inherits hidden");
+        assert!(visible(2), "the second is shown again");
+        assert!(!visible(3), "the control: `display` hides the group");
+    }
+
+    /// A nested `<svg>` sits at its `x`/`y` and fits its `viewBox` into its
+    /// size, and its unheld clip is reported.
+    /// flip: the nested arm reading only `transform` → fails at the box.
+    #[test]
+    fn a_nested_svg_places_and_fits_its_viewport() {
+        let (doc, out) = imported(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+                 <svg x="50" y="50" width="20" height="20" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>
+               </svg>"#,
+        );
+        let rect = *shapes(&doc, &out).last().unwrap();
+        let b = world_box(&doc, rect);
+        assert!(
+            (b.x0 - 50.0).abs() < 1e-6
+                && (b.y0 - 50.0).abs() < 1e-6
+                && (b.x1 - 70.0).abs() < 1e-6
+                && (b.y1 - 70.0).abs() < 1e-6,
+            "{b:?}"
+        );
+        assert!(
+            out.approximated
+                .iter()
+                .any(|a| a == "nested svg (not clipped)"),
+            "{:?}",
+            out.approximated
+        );
+    }
+
+    /// Type the scale bake pushes below the model's smallest size is reported as
+    /// clamped; type the bake keeps in range is not.
+    /// flip: `clamped` never set in `scale_baked` → fails at the icon's report.
+    #[test]
+    fn type_the_bake_pushes_out_of_range_is_reported() {
+        let clamped = |size: &str| {
+            let (_, out) = imported(&format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 1000 1000">
+                     <text x="0" y="900" font-size="{size}">A</text>
+                   </svg>"#
+            ));
+            out.approximated
+                .iter()
+                .any(|a| a == "type outside 1–1000 px (clamped)")
+        };
+        assert!(clamped("30"), "0.72 px is clamped to 1");
+        assert!(!clamped("300"), "the control: 7.2 px is in range");
     }
 
     /// Bad XML and a non-`<svg>` root are the only refusals.

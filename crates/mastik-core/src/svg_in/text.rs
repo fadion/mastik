@@ -422,7 +422,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             name: element_name(el),
         });
         self.shapes += 1;
-        self.chrome(el, id, style.current, Some(text_el));
+        self.chrome(el, id, style.current, style.hidden, Some(text_el));
         Some(id)
     }
 }

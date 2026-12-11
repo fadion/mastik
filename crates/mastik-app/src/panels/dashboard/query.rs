@@ -237,7 +237,7 @@ impl MastikApp {
             let focused = ctx.memory(|m| m.has_focus(id));
             if focused && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
             {
-                self.dash.search_page = None;
+                self.dash.leave_results();
                 ctx.memory_mut(|m| m.surrender_focus(id));
                 return;
             }
@@ -247,7 +247,10 @@ impl MastikApp {
             }
             if edit.changed() {
                 self.dash.selected = None;
-                self.dash.search_page = (!query.trim().is_empty()).then_some(query);
+                match query.trim().is_empty() {
+                    true => self.dash.leave_results(),
+                    false => self.dash.search_page = Some(query),
+                }
             }
             return;
         }
@@ -631,11 +634,12 @@ impl MastikApp {
 
     /// Make the results page for `query` the body, over the page the search
     /// started on, in *Best match* order.
-    fn open_results(&mut self, query: &str) {
+    pub(super) fn open_results(&mut self, query: &str) {
         self.remember_search(query);
         // A project's own search opens filtered to it.
         if let Some(scope) = self.dash.search_scope.take() {
-            self.dash.filter = Some(scope);
+            self.dash.filter = Some(scope.clone());
+            self.dash.scope_filter = Some(scope);
         }
         self.dash.search_page = Some(query.trim().to_string());
         self.dash.page_sort = None;

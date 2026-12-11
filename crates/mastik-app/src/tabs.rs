@@ -2619,6 +2619,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// *Show in Icons tab* from the library on a kit whose tab is parked writes
+    /// the file and that tab's copy, so the tab's next save keeps it.
+    /// flip: `set_icon_pack_at` without `kit_mark_written` → fails at "the flag
+    /// survives the parked tab's save".
+    #[test]
+    fn an_icon_pack_flag_set_while_its_tab_is_parked_survives_that_tabs_save() {
+        let ctx = crate::theme::test_context();
+        let root = temp_root("icons-parked");
+        let mut app = app_at(&ctx, &root);
+        let (a, b) = (file(&root, "a"), file(&root, "b"));
+        app.open_path(&a);
+        app.open_path(&b);
+        app.library.refresh();
+        app.set_kit_at(&a, true);
+        app.set_icon_pack_at(&a, true);
+        let read = |path: &Path| mastik_core::io::load(&std::fs::read(path).unwrap()).unwrap();
+        assert!(
+            read(&a).meta().kit.as_ref().is_some_and(|k| k.icons),
+            "fixture: the file shows in the Icons tab"
+        );
+
+        app.activate_tab(app.tab_of_path(&a).unwrap());
+        edit(&mut app);
+        assert!(app.save_file(false), "fixture: the save lands");
+        assert!(
+            read(&a).meta().kit.as_ref().is_some_and(|k| k.icons),
+            "the flag survives the parked tab's save"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// Switching to a tab not read yet saves the tab left, as any switch does,
     /// whatever the read then does.
     /// flip: `activate_tab`'s unread arm without `park_active` → fails at "saved".
