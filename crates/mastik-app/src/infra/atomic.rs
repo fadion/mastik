@@ -185,9 +185,28 @@ static SWEPT: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new())
 /// [`sweep_once`] tell this module's debris from a user's own `notes.writing`.
 fn temp_for(path: &Path) -> PathBuf {
     let n = WRITE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let stamp = format!(".{}-{n}{TEMP_EXT}", std::process::id());
+    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+        return path.with_file_name(temp_name(name, &stamp));
+    }
     let mut name = path.as_os_str().to_os_string();
-    name.push(format!(".{}-{n}{TEMP_EXT}", std::process::id()));
+    name.push(stamp);
     PathBuf::from(name)
+}
+
+/// The longest file name the filesystems written to take: 255 bytes on ext4
+/// and APFS, 255 UTF-16 units on NTFS, which 255 UTF-8 bytes never pass.
+const NAME_MAX: usize = 255;
+
+/// The temp name for the file `target` and `stamp` (`.<pid>-<n>.writing`): the
+/// two joined, with `target` cut short on a character boundary when the whole
+/// would pass [`NAME_MAX`], so a file named near the limit can still be saved.
+fn temp_name(target: &str, stamp: &str) -> String {
+    let mut cut = target.len().min(NAME_MAX.saturating_sub(stamp.len()));
+    while !target.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}{stamp}", &target[..cut])
 }
 
 /// A fresh temp file beside `path`, named as [`temp_for`] names one and opened
@@ -232,22 +251,19 @@ fn leftovers(path: &Path) -> Vec<PathBuf> {
 
 /// Whether `candidate` is a temp file for the target file named `target`.
 ///
-/// Either `<target>.writing` (the earlier scheme) or
-/// `<target>.<digits>-<digits>.writing`.
+/// Either `<target>.writing` (the earlier scheme) or [`temp_name`]'s
+/// `<target>.<digits>-<digits>.writing`, `<target>` cut short near the limit.
 ///
 /// The digits are checked rather than the shape assumed, so `doc.mastik` does not
 /// claim `doc.mastik.bak.4-0.writing`, which [`forget`] would then delete.
 fn is_temp_of(target: &str, candidate: &str) -> bool {
-    let Some(rest) = candidate.strip_prefix(target) else {
+    let Some(head) = candidate.strip_suffix(TEMP_EXT) else {
         return false;
     };
-    let Some(middle) = rest.strip_suffix(TEMP_EXT) else {
-        return false;
-    };
-    if middle.is_empty() {
+    if head == target {
         return true;
     }
-    let Some(stamp) = middle.strip_prefix('.') else {
+    let Some((_, stamp)) = head.rsplit_once('.') else {
         return false;
     };
     let Some((pid, counter)) = stamp.split_once('-') else {
@@ -257,6 +273,7 @@ fn is_temp_of(target: &str, candidate: &str) -> bool {
         && !counter.is_empty()
         && pid.bytes().all(|b| b.is_ascii_digit())
         && counter.bytes().all(|b| b.is_ascii_digit())
+        && temp_name(target, &format!(".{stamp}{TEMP_EXT}")) == candidate
 }
 
 /// Remove `temp` if it is older than [`STALE_TEMP`].
@@ -394,6 +411,33 @@ mod tests {
             "the temp file is renamed away, not copied — a leftover means the \
              file on disk is not the one just written"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A file named within a stamp of the name limit still saves: its temp's
+    /// name is cut short, and is still known as its temp, by `forget` and the
+    /// sweep, whole characters only.
+    /// flip: `temp_for` appending the stamp to the whole name → fails at
+    /// "saved" (the temp's name is past 255).
+    #[test]
+    fn a_name_near_the_limit_still_saves() {
+        let root = temp_root("long-name");
+        let path = root.join(format!("{}.mastik", "a".repeat(241)));
+        std::fs::create_dir_all(&root).unwrap();
+        write(&path, b"saved").expect("saved");
+        assert_eq!(std::fs::read(&path).unwrap(), b"saved");
+        assert!(leftovers(&path).is_empty());
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let temp = temp_for(&path);
+        let temp = temp.file_name().unwrap().to_str().unwrap();
+        assert!(temp.len() <= NAME_MAX, "{}", temp.len());
+        assert!(is_temp_of(name, temp), "its own temp");
+        assert!(!is_temp_of("other.mastik", temp));
+        // A cut never splits a character.
+        let wide = "設".repeat(85);
+        let cut = temp_name(&wide, ".1-2.writing");
+        assert!(cut.len() <= NAME_MAX && cut.ends_with("設.1-2.writing"));
+        assert!(is_temp_of(&wide, &cut));
         let _ = std::fs::remove_dir_all(&root);
     }
 
