@@ -275,9 +275,11 @@ pub fn vault_touched(doc: &Document, tx: &Transaction) -> Option<NodeId> {
         Operation::Reparent { new_parent, .. } => Some(*new_parent),
         _ => None,
     });
+    // A guide op names only its guide: its owner frame is what it writes.
     tx.subjects()
         .into_iter()
         .chain(parents)
+        .chain(tx.guide_owners(doc))
         .find(|id| doc.in_vault(*id))
 }
 

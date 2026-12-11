@@ -318,6 +318,16 @@ fn a_vendored_mains_description_and_doc_link_are_refused() {
         .is_err(),
         "a description"
     );
+    // A guide on the main is the main's too.
+    // flip: `kit::vault_touched` without `guide_owners` → fails at "a guide".
+    let guide = mastik_core::Guide {
+        id: mastik_core::GuideId(ids.mint()),
+        axis: mastik_core::GuideAxis::Vertical,
+        position: 4.0,
+        color: None,
+        owner: main,
+    };
+    assert!(refused(Operation::AddGuide { guide }).is_err(), "a guide");
 }
 
 /// A second insert of the same main reuses the vendored copy: one copy in the
