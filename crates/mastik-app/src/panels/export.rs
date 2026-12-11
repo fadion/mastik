@@ -3125,6 +3125,15 @@ impl MastikApp {
         }
         let known = self.prefs.export_dir.clone().filter(|d| d.is_dir());
         let files = self.export_plan(&subjects);
+        // Settings that plan nothing (a table with no rows) are not a refusal
+        // of size, and a save says nothing about them.
+        if files.is_empty() {
+            if how == ExportAll::Asking {
+                self.session
+                    .info("Nothing to export: the export settings plan no files");
+            }
+            return;
+        }
         match export_destination(known, how) {
             ExportRoute::Write(dir) => self.write_export(files, Destination::Folder(dir)),
             ExportRoute::SayNoDestination => self
@@ -5277,6 +5286,59 @@ mod export_all_scope_tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// *Export all* over settings that plan no file (one file per row of a table
+    /// with no rows) says so, not that nothing had a size.
+    /// flip: `export_all` writing an empty plan → fails at "no size".
+    #[test]
+    fn export_all_over_an_empty_plan_says_why() {
+        use mastik_core::list::DataSet;
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = crate::app::MastikApp::headless(&ctx);
+        let parent = app.session.doc.first_page();
+        let (rect, table) = (app.session.ids.mint(), app.session.ids.mint_data_set());
+        assert!(app.session.commit(mastik_core::Transaction(vec![
+            mastik_core::Operation::CreateNode {
+                id: rect,
+                parent,
+                index: 0,
+                kind: mastik_core::NodeKind::Rect {
+                    size: mastik_core::kurbo::Size::new(40.0, 30.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some("Badge".into()),
+            },
+            mastik_core::Operation::SetDataSet {
+                id: table,
+                set: Some(Box::new(DataSet {
+                    id: table,
+                    name: "People".into(),
+                    table: mastik_core::chart::Table::default(),
+                    source: None,
+                    pictures: Vec::new(),
+                })),
+            },
+            mastik_core::Operation::SetExports {
+                id: rect,
+                exports: mastik_core::item::keyed_by_position([ExportSpec {
+                    per_row: Some(mastik_core::PerRow::new(table)),
+                    ..ExportSpec::new(ExportFormat::Png, ExportScale::Times(1.0))
+                }]),
+            },
+        ])));
+        let dir = std::env::temp_dir().join(format!("mastik-empty-plan-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        app.prefs.export_dir = Some(dir.clone());
+        app.export_all(ExportAll::Asking);
+        app.settle_exports();
+        let status = app.session.status().text.clone();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!status.contains("size"), "no size: {status:?}");
+        assert!(status.contains("Nothing to export"), "{status:?}");
     }
 
     /// A folder export one of whose files cannot be written still reports what
