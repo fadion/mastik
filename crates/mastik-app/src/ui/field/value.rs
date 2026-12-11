@@ -107,11 +107,12 @@ fn arrow_pressed(ctx: &egui::Context) -> bool {
 pub fn number(decimals: usize) -> impl Fn(f64, std::ops::RangeInclusive<usize>) -> String {
     move |v, _| {
         let s = format!("{v:.decimals$}");
-        let Some(trimmed) = s.contains('.').then(|| {
-            let t = s.trim_end_matches('0');
-            t.strip_suffix('.').unwrap_or(t)
-        }) else {
-            return s;
+        let trimmed = match s.contains('.') {
+            true => {
+                let t = s.trim_end_matches('0');
+                t.strip_suffix('.').unwrap_or(t)
+            }
+            false => &s,
         };
         // A value rounded to zero from below formats as `-0`.
         match trimmed {
@@ -220,7 +221,12 @@ fn scrub_strip(
         ctx.data_mut(|d| d.remove::<f64>(id));
         return false;
     }
-    let speed = scrub_speed_for_value(ctx, scrub.speed);
+    // `Shift` scrubs ten times finer, as egui's `DragValue` does on the digits.
+    let fine = match ctx.input(|i| i.modifiers.shift_only()) {
+        true => 0.1,
+        false => 1.0,
+    };
+    let speed = scrub_speed_for_value(ctx, scrub.speed) * fine;
     // Clamped, so travel past a bound is not owed back before the value moves.
     let precise = (carried.unwrap_or(*value) + f64::from(strip.drag_delta().x) * speed)
         .clamp(*scrub.range.start(), *scrub.range.end());
@@ -1462,12 +1468,7 @@ fn paint_slider_knob(p: &egui::Painter, at: egui::Pos2, ink: egui::Color32) {
 /// A number as the app's readouts write it: to two places, without a trailing
 /// `.0`.
 pub fn number_text(x: f64) -> String {
-    let r = (x * 100.0).round() / 100.0;
-    if r.fract() == 0.0 {
-        format!("{r:.0}")
-    } else {
-        format!("{r}")
-    }
+    number(2)(x, 0..=0)
 }
 
 // --- the limit rail ----------------------------------------------------------
@@ -1717,6 +1718,23 @@ pub fn bare_drag_value_parsed(
 }
 
 #[cfg(test)]
+mod number_tests {
+    use super::*;
+
+    /// A value rounded to zero from below reads `0` at every precision, and the
+    /// readout form agrees with the field's. flip: `number` returning before its
+    /// `-0` fold when the text has no `.` → fails at "whole".
+    #[test]
+    fn negative_zero_reads_zero() {
+        assert_eq!(number(0)(-0.4, 0..=0), "0", "whole");
+        assert_eq!(number(2)(-0.001, 0..=0), "0", "two places");
+        assert_eq!(number_text(-0.001), "0", "the readout");
+        assert_eq!(number_text(1.5), "1.5");
+        assert_eq!(number_text(160.0), "160");
+    }
+}
+
+#[cfg(test)]
 mod refusing_tests {
     use super::{refused, refusing};
 
@@ -1856,6 +1874,17 @@ mod scrub_tests {
 
     /// `drag`, with the travel split over `steps` passes, as a slow hand delivers it.
     fn drag_in_steps(scrub: Scrub, start_in_prefix: bool, dx: f32, steps: u32) -> f64 {
+        drag_holding(scrub, start_in_prefix, dx, steps, egui::Modifiers::NONE)
+    }
+
+    /// `drag_in_steps` with `modifiers` held throughout.
+    fn drag_holding(
+        scrub: Scrub,
+        start_in_prefix: bool,
+        dx: f32,
+        steps: u32,
+        modifiers: egui::Modifiers,
+    ) -> f64 {
         let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let _ = ctx.run_ui(Default::default(), |_| {});
@@ -1886,7 +1915,7 @@ mod scrub_tests {
                 })
                 .expect("the field paints its ground")
         };
-        field(&ctx, Vec::new());
+        field(&ctx, vec![egui::Event::ModifiersChanged(modifiers)]);
         let rect = field(&ctx, Vec::new());
         let from = if start_in_prefix {
             egui::pos2(rect.left() + FIELD_PAD_X + 4.0, rect.center().y)
@@ -1991,6 +2020,21 @@ mod scrub_tests {
                  the number"
             );
         }
+    }
+
+    /// With `Shift` held, the prefix scrubs as finely as the digits do.
+    /// flip: `scrub_strip` ignoring `Shift` → fails at "Shift on the prefix".
+    #[test]
+    fn a_shift_scrub_on_the_prefix_is_as_fine_as_on_the_digits() {
+        let scrub = Scrub::whole(0.5);
+        let shift = egui::Modifiers::SHIFT;
+        let digits = drag_holding(scrub.clone(), false, 40.0, 4, shift);
+        let prefix = drag_holding(scrub.clone(), true, 40.0, 4, shift);
+        assert!(
+            digits > 100.0 && digits < 105.0,
+            "fixture: Shift slowed the digits, which moved {digits}"
+        );
+        assert_eq!(prefix, digits, "Shift on the prefix");
     }
 
     /// A slow hand on a slow field's prefix moves the value as far as on its digits, though no single pass makes a whole unit.

@@ -1253,8 +1253,7 @@ impl MastikApp {
 
 /// `x` to two places, its trailing zeros dropped: `1`, `1.5`, `0.25`.
 fn number(x: f64) -> String {
-    let s = format!("{x:.2}");
-    s.trim_end_matches('0').trim_end_matches('.').to_string()
+    crate::ui::number_text(x)
 }
 
 /// The picker's left edge: under the card, its right edge at the `⋯`'s.

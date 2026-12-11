@@ -546,6 +546,9 @@ fn segment_cells(
     if mark.is_some() && selected >= n {
         override_dot(ui.painter(), track.right_top() + egui::vec2(-5.0, 5.0));
     }
+    // Keyed by allocation order, not by place, so a cell keeps its focus and a held
+    // press when the control moves on screen (a panel's scroll).
+    let base = ui.auto_id_with(("seg", n));
     for i in 0..n {
         let rect = cell(i);
         let live = enabled(i);
@@ -553,8 +556,7 @@ fn segment_cells(
         // stop that would swallow Return and Space.
         let resp = ui.interact(
             rect,
-            ui.scope_id()
-                .with(("seg", i, n, track.min.x as i32, track.min.y as i32)),
+            base.with(i),
             match live {
                 true => egui::Sense::click(),
                 false => egui::Sense::hover(),
@@ -570,7 +572,7 @@ fn segment_cells(
                     paint(ui.painter(), i, rect, on);
                     override_dot(ui.painter(), rect.right_top() + egui::vec2(-4.0, 4.0));
                 }
-                let resp = resp.on_hover_text(m.tip);
+                let resp = refuse_tip(ui, resp.on_hover_text(m.tip));
                 if resp.clicked() || mark_menu(&resp) {
                     reset = true;
                 }
@@ -925,7 +927,7 @@ fn switch_row_inner(
         ui.painter().rect_filled(
             rect.expand2(egui::vec2(SWITCH_ROW_BLEED, 0.0)),
             egui::CornerRadius::same(5),
-            theme::color::text_a(12),
+            theme::color::hover(),
         );
     }
     let inner = rect;
@@ -1189,6 +1191,45 @@ mod segmented_disabled_tests {
     //! What a disabled segmented cell claims.
 
     use super::*;
+
+    /// A focused cell keeps its focus when its control moves down the panel.
+    /// flip: `segment_cells` keying a cell by its track's place → fails at "kept".
+    #[test]
+    fn a_focused_cell_keeps_its_focus_when_the_control_moves() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let frame = |above: f32, events: Vec<egui::Event>| {
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(300.0, 200.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.add_space(above);
+                    segmented_enabled(ui, 240.0, 24.0, 3, 0, |_| true, |_, _, _, _| {});
+                },
+            );
+        };
+        frame(0.0, Vec::new());
+        let tab = egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        frame(0.0, vec![tab]);
+        let focused = ctx.memory(|m| m.focused());
+        assert!(focused.is_some(), "fixture: Tab reached a cell");
+        for _ in 0..3 {
+            frame(30.0, Vec::new());
+        }
+        assert_eq!(ctx.memory(|m| m.focused()), focused, "kept");
+    }
 
     /// Tabs through a three-cell segmented control with cell `disabled` unavailable and returns how many distinct widgets the keyboard reaches.
     fn tab_stops(disabled: usize) -> usize {
