@@ -811,6 +811,78 @@ fn a_nested_instance_moved_inside_its_outer_main_moves_in_its_instances() {
     assert_eq!(f.doc.get(nested_copy).unwrap().transform(), to);
 }
 
+/// A layer moved out of a nested instance onto its outer main moves out of the
+/// nested copy in every outer instance too, onto that instance's own root.
+///
+/// flip: `Structure::moves` looking for the new parent's counterpart only in
+/// the nested copy → fails at "the outer instance keeps the layer", deleted.
+#[test]
+fn a_layer_moved_out_of_a_nested_instance_moves_in_the_outer_instances() {
+    let mut f = fixture();
+    let outer = f.ids.mint();
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: outer,
+                parent: f.root,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: Size::new(300.0, 300.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::Reparent {
+                id: f.i,
+                new_parent: outer,
+                index: 0,
+            },
+            Operation::SetComponent {
+                id: outer,
+                component: true,
+            },
+        ]))
+        .unwrap();
+    let (tx, made) = mastik_core::build::insert_subtrees(
+        &f.doc,
+        &mut f.ids,
+        &[Placement {
+            nodes: f.doc.capture_subtree(outer).unwrap(),
+            parent: f.root,
+            index: None,
+        }],
+        Default::default(),
+    );
+    f.doc.apply(&tx).unwrap();
+    let outer_copy = made[0];
+    let nested_copy = kids(&f.doc, outer_copy)[0];
+    let x = kids(&f.doc, f.i)[0];
+    let x_copy = kids(&f.doc, nested_copy)[0];
+    assert_eq!(
+        link(&f.doc, x_copy),
+        Some(x),
+        "fixture: the copy of the copy"
+    );
+    let mut tx = Transaction(vec![Operation::Reparent {
+        id: x,
+        new_parent: outer,
+        index: 1,
+    }]);
+    mastik_core::propagate::owed(&f.doc, &mut tx, &mut f.ids);
+    f.doc.apply(&tx).expect("the move and what it owes");
+    assert!(
+        f.doc.get(x_copy).is_some(),
+        "the outer instance keeps the layer its main draws"
+    );
+    assert_eq!(
+        f.doc.get(x_copy).unwrap().parent(),
+        Some(outer_copy),
+        "moved onto the outer instance"
+    );
+}
+
 /// *Group selection* inside a main: the instance's **own** counterpart moves into
 /// a copy of the new group — it is not replaced by a fresh copy, which would lose
 /// whatever the instance had changed on it ("loss plus gain"). Then *Ungroup*

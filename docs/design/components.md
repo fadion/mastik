@@ -241,6 +241,8 @@ link map:
   parent's copy is pruned of every node already in the same main (`only_new`) and each existing
   counterpart **moves** into it, so an instance's changes survive grouping and ungrouping. The
   instance holding a copy is asked of the copy's **parent** (a nested copy is an instance root itself).
+  The new parent's counterpart is looked for outward from that instance through each enclosing one,
+  so a layer moved out of a nested instance onto its outer main moves there in every outer instance.
 - **Ungroup (or a boolean's *Release*) over a copy the instance changed** keeps that copy as a local
   wrapper with its children still linked. A kept child has every field the edit wrote on its source
   pinned at its own value, so the main's baked transform does not follow. `settle_links` cuts the

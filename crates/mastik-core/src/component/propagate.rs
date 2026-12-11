@@ -1123,7 +1123,16 @@ impl<'a> Structure<'a> {
                     );
                     continue;
                 }
-                let Some(target) = target_of(root, new_parent) else {
+                // A layer moved out of a nested instance lands in an enclosing
+                // one: the nearest instance, outward from the copy's, holding a
+                // counterpart of the new parent.
+                let target = std::iter::successors(Some(root), |r| {
+                    doc.get(*r)
+                        .and_then(|n| n.parent)
+                        .and_then(|p| crate::component::instance_root(doc, p))
+                })
+                .find_map(|r| target_of(r, new_parent));
+                let Some(target) = target else {
                     if untouched(doc, c, x, &moved_out) {
                         if deleted.insert(c) {
                             deletes.push(c);
