@@ -122,6 +122,13 @@ pub const MAX_REFERENCES: usize = 16;
 /// reference's or a typed range's end — so the scale's 1-2-5 rounding of a
 /// range they widen stays finite.
 pub const MAX_AXIS_VALUE: f64 = 1e300;
+
+/// A cell as the chart draws it: a number ([`parse_number`]) no larger than
+/// [`MAX_AXIS_VALUE`], so the sums, spans and ticks built from cells stay
+/// finite. A larger cell is left out as one that is not a number.
+pub fn drawn_number(cell: &str) -> Option<f64> {
+    parse_number(cell).filter(|v| v.abs() <= MAX_AXIS_VALUE)
+}
 /// The most colours a *From variables* palette holds.
 pub const MAX_PALETTE_GROUP: usize = MAX_COLUMNS;
 

@@ -5,7 +5,7 @@
 
 use super::{
     Chart, ChartText, ColumnId, NodeStyle, Options, RoleText, SeriesStyle, Step, StrokeStyle,
-    palette, parse_number,
+    drawn_number, palette,
 };
 use crate::variable::BrushSource;
 
@@ -74,7 +74,7 @@ pub fn sankey_nodes(chart: &Chart) -> Vec<(String, BrushSource)> {
         if from.is_empty() || to.is_empty() || from == to {
             continue;
         }
-        if parse_number(&row[vc]).is_none_or(|v| v <= 0.0) {
+        if drawn_number(&row[vc]).is_none_or(|v| v <= 0.0) {
             continue;
         }
         for name in [from, to] {
@@ -145,7 +145,7 @@ fn mark_places(chart: &Chart) -> Option<Vec<(String, usize)>> {
             };
             for (i, r) in rows().enumerate() {
                 let name = cat.map_or_else(|| (i + 1).to_string(), |c| r[c].trim().to_string());
-                let drawn = parse_number(&r[vc]).is_some_and(|v| v > 0.0);
+                let drawn = drawn_number(&r[vc]).is_some_and(|v| v > 0.0);
                 if drawn && !out.iter().any(|(n, _)| *n == name) {
                     out.push((name, i));
                 }
@@ -195,7 +195,7 @@ pub fn sankey_totals(chart: &Chart) -> Vec<f64> {
     let index = |name: &str| names.iter().position(|n| n == name);
     for row in &t.rows {
         let (from, to) = (row[fc].trim(), row[tc].trim());
-        let Some(v) = parse_number(&row[vc]).filter(|v| *v > 0.0) else {
+        let Some(v) = drawn_number(&row[vc]).filter(|v| *v > 0.0) else {
             continue;
         };
         if from == to {

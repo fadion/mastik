@@ -30,9 +30,14 @@ pub(super) fn pie_slices(chart: &Chart, data: &mut Data) -> Vec<Slice> {
             continue;
         }
         let name = data.categories[c].clone();
+        // A repeated name takes its first slice's place, the one the card lists.
+        let place = out
+            .iter()
+            .find(|s: &&Slice| s.name == name)
+            .map_or(c, |s| s.index as usize);
         out.push(Slice {
             index: c as u32,
-            fill: named_fill(chart, &name).unwrap_or_else(|| place_fill(chart, c)),
+            fill: named_fill(chart, &name).unwrap_or_else(|| place_fill(chart, place)),
             name,
             value: *v,
         });

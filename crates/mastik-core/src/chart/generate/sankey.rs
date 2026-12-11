@@ -83,7 +83,7 @@ pub(super) fn sankey(
             left.push(format!("Row {}: {from} flows into itself", r + 1));
             continue;
         }
-        let Some(v) = parse_number(&row[vc]).filter(|v| *v > 0.0) else {
+        let Some(v) = drawn_number(&row[vc]).filter(|v| *v > 0.0) else {
             left.push(format!("Row {}: a flow's value must be above zero", r + 1));
             continue;
         };

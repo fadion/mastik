@@ -37,7 +37,7 @@ use super::colours::place_fill;
 use super::scale::{self, Ticks};
 use super::{
     Axis, AxisSide, Chart, ChartKind, ColumnId, LabelAngle, LegendPosition, PartKey, PartRole,
-    Stacking, ValuePosition, parse_number,
+    Stacking, ValuePosition, drawn_number,
 };
 // The chart items the child modules name as `super::X`.
 use super::{
@@ -258,7 +258,7 @@ fn read(chart: &Chart) -> Data {
             let cell = t.rows[*i][at].trim();
             if cell.is_empty() {
                 values.push(None);
-            } else if let Some(v) = parse_number(cell) {
+            } else if let Some(v) = drawn_number(cell) {
                 values.push(Some(v));
             } else {
                 left_out.push(format!("{name}, row {}: “{cell}” is not a number", i + 1));

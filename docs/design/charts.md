@@ -1239,7 +1239,9 @@ window the name opens for typing, the next thing to write.
   is named in the note; strings are
   text, `true`/`false` are text, `null` is empty, and a nested object or array leaves its cell
   empty and is named in the note. Anything else is refused: *Not an array of objects*. Numbers
-  written with a thousands separator (`1,234.5`) parse; a decimal comma does not.
+  written with a thousands separator (`1,234.5`) parse; a decimal comma does not. The chart
+  draws a cell only up to `MAX_AXIS_VALUE` in size (`chart::drawn_number`), so its sums, spans
+  and ticks stay finite; a larger cell is left out and said as one that is not a number.
 - **The import box**, the tokens review's modal canvas card (`ui::canvas_card`; a modal to
   `modal_is_up`, so the keymap is held off under it): *Import
   chart data*, the file name and its two parent folders; the first 20 rows as they will land,

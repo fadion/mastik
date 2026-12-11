@@ -1135,6 +1135,52 @@ fn grouping_leaves_a_pie_a_pie() {
     assert_eq!(all(&g, PartRole::Slice, 0).len(), 2);
 }
 
+/// Cells near `f64::MAX`, grouped or stacked, leave every part's geometry
+/// finite: a cell past `MAX_AXIS_VALUE` is left out as not a number.
+/// flip: `drawn_number` without its bound → fails at "finite".
+#[test]
+fn cells_near_the_float_limit_draw_finite_geometry() {
+    let huge = format!("1{}", "0".repeat(308));
+    let low = format!("-{huge}");
+    for stacking in [Stacking::Apart, Stacking::Stacked] {
+        let mut c = on_rows(
+            ChartKind::Column,
+            &[&["a", &huge, &huge], &["b", &low, "3"], &["c", "2", "4"]],
+        );
+        c.options.bars.stacking = stacking;
+        let g = draw(&c);
+        for p in &g.parts {
+            let b = drawn_box(p);
+            assert!(
+                [b.x0, b.y0, b.x1, b.y1].iter().all(|v| v.is_finite())
+                    && p.transform.as_coeffs().iter().all(|v| v.is_finite()),
+                "{stacking:?}: {:?} finite",
+                p.key
+            );
+        }
+        assert!(
+            g.left_out.iter().any(|n| n.contains("not a number")),
+            "said"
+        );
+    }
+}
+
+/// A pie repeating a category draws both slices in the colour the card lists
+/// for that name, its first slice's.
+/// flip: `pie_slices` filling a repeat at its own place → fails at "the second a".
+#[test]
+fn a_repeated_slice_name_wears_its_first_slices_colour() {
+    let c = on_rows(ChartKind::Pie, &[&["a", "10"], &["b", "5"], &["a", "3"]]);
+    let listed = crate::chart::named_marks(&c).expect("a pie names its marks");
+    assert_eq!(listed.len(), 2, "fixture: the card lists a once");
+    let g = draw(&c);
+    let slices = all(&g, PartRole::Slice, 0);
+    assert_eq!(slices.len(), 3);
+    let brush = |p: &Part| p.fills.first().map(|f| f.brush.clone());
+    assert_eq!(brush(slices[0]), Some(listed[0].1.clone()));
+    assert_eq!(brush(slices[2]), Some(listed[0].1.clone()), "the second a");
+}
+
 /// A pie on *From variables* draws its *Other* slice in the group's colour too.
 /// flip: `pie_slices` taking *Other* from the built-in palette → fails at
 /// "Other bound".

@@ -15,7 +15,7 @@ fn group_id(n: usize) -> u32 {
 pub(super) fn scatter_clouds(chart: &Chart, data: &mut Data) -> Vec<Cloud> {
     let t = &chart.table;
     let m = &chart.mapping;
-    let xs: Vec<Option<f64>> = data.categories.iter().map(|c| parse_number(c)).collect();
+    let xs: Vec<Option<f64>> = data.categories.iter().map(|c| drawn_number(c)).collect();
     let rows = read_rows(chart);
     let mut left = Vec::new();
     for (i, x) in xs.iter().enumerate() {
@@ -35,7 +35,7 @@ pub(super) fn scatter_clouds(chart: &Chart, data: &mut Data) -> Vec<Cloud> {
     };
     let sizes: Vec<Option<f64>> = column(m.size)
         .into_iter()
-        .map(|c| c.and_then(|c| parse_number(&c)))
+        .map(|c| c.and_then(|c| drawn_number(&c)))
         .collect();
     let bubble = m.size.is_some();
     // Why a bubble's row is left out: no size, or one below zero, which has no
