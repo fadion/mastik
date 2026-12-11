@@ -152,6 +152,10 @@ struct LocalTiles {
     /// Each main's [`content_of`] — its subtree, the root's translation zeroed —
     /// as its picture was drawn from it.
     drawn: HashMap<NodeId, Vec<mastik_core::Node>>,
+    /// The variables and styles the pictures were drawn with. A main stores a
+    /// binding, not its value, so an edit to these changes no subtree and is
+    /// compared here instead: when it moves, every main is drawn again.
+    tokens: Option<(mastik_core::variable::Variables, mastik_core::style::Styles)>,
     /// The render in flight, and the mains it was asked for.
     job: Option<(TileJob, Vec<NodeId>)>,
     tiles: HashMap<NodeId, egui::TextureHandle>,
@@ -249,6 +253,11 @@ impl LocalTiles {
         self.pending = None;
         self.tiles.retain(|id, _| tops.contains(id));
         self.drawn.retain(|id, _| tops.contains(id));
+        let held = (doc.variables(), doc.styles());
+        if self.tokens.as_ref().is_none_or(|(v, s)| (v, s) != held) {
+            self.tokens = Some((held.0.clone(), held.1.clone()));
+            self.drawn.clear();
+        }
         let mut changed = Vec::new();
         for top in tops {
             let now = content_of(doc, *top);
@@ -2859,6 +2868,26 @@ pub(crate) mod tests {
         assert!(tiles.busy(), "a font arriving renders, without the wait");
         tiles.settle(&ctx);
         assert_ne!(tiles.tiles[&b].id(), before_b, "B's picture too");
+
+        // A variable's edit changes no main's subtree, a bound paint storing
+        // the binding, and still redraws them. flip: `pass` without its
+        // `tokens` comparison → fails at "a variable's edit renders".
+        let (ops, _) = mastik_core::variable::add_variable_ops(
+            doc.variables(),
+            &mut ids,
+            mastik_core::variable::CollectionId::FIRST,
+            mastik_core::VarKind::Number,
+            Some("gap"),
+            Some(mastik_core::Cell::Number(8.0)),
+        )
+        .expect("a variable");
+        doc.apply(&Transaction(ops)).unwrap();
+        let rev = rev + 1;
+        tiles.pass(&ctx, &doc, rev, &tops, Vec::new);
+        age(&mut tiles);
+        tiles.pass(&ctx, &doc, rev, &tops, Vec::new);
+        assert!(tiles.busy(), "a variable's edit renders");
+        tiles.settle(&ctx);
     }
 
     /// **A kit reached through another kit's component counts as used** (§15
