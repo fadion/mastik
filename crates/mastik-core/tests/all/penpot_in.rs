@@ -371,6 +371,41 @@ fn an_instance_of_a_missing_main_is_kept_plain() {
     mastik_core::io::load(&bytes).expect("the document loads");
 }
 
+/// An instance whose layer's `shapeRef` names a layer of another main is kept
+/// plain and reported, the commit refusing its links, and the mains still come in.
+///
+/// flip: `Builder::components` committing its links with `?` → the import fails
+/// at `import`.
+#[test]
+fn an_instance_the_link_rules_refuse_is_kept_plain() {
+    let main = |id: &str, child: &str, x: f64| {
+        let mut m = shape(id, "frame", ROOT, (x, 0.0, 40.0, 40.0));
+        m["mainInstance"] = json!(true);
+        m["componentRoot"] = json!(true);
+        m["shapes"] = json!([child]);
+        [m, shape(child, "rect", id, (x, 0.0, 10.0, 10.0))]
+    };
+    let [c, cr] = main("C", "CR", 0.0);
+    let [d, dr] = main("D", "DR", 100.0);
+    let mut inst = shape("I", "frame", ROOT, (200.0, 0.0, 40.0, 40.0));
+    inst["componentRoot"] = json!(true);
+    inst["shapeRef"] = json!("C");
+    inst["shapes"] = json!(["IR"]);
+    let mut ir = shape("IR", "rect", "I", (200.0, 0.0, 10.0, 10.0));
+    ir["shapeRef"] = json!("DR");
+    let r = import(export(&["C", "D", "I"], vec![c, cr, d, dr, inst, ir], &[]));
+    let doc = &r.doc;
+    assert!(doc.get(one(doc, "C")).unwrap().component(), "C is a main");
+    assert_eq!(doc.get(one(doc, "I")).unwrap().link(), None, "kept plain");
+    assert!(
+        r.report
+            .iter()
+            .any(|u| u.what == "Instances that did not match their main"),
+        "{:?}",
+        r.report.iter().map(|u| u.what).collect::<Vec<_>>()
+    );
+}
+
 /// A layer left out (an SVG layer, a shape missing from the export) does not
 /// leave a gap its later siblings are placed past, on the page or in a group.
 /// flip: place each child at its position in `shapes` → the read fails.
