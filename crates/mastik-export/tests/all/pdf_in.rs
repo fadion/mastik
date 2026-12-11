@@ -54,6 +54,26 @@ fn glyphs_merge_into_one_path_per_line_and_paint() {
     assert!(!out.contains("#g0\""), "no glyph use is left: {out}");
 }
 
+/// Text turned 90° merges by line too: its glyphs advance along page y, so a
+/// line is told by the offset across that advance, not by the y translation.
+/// flip: `same_line` comparing raw `f` → fails at the count, one path per glyph.
+#[test]
+fn turned_glyphs_merge_into_one_path_per_line() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100">
+<defs><path id="g0" d="M0,0 L10,0 L10,10 Z"/></defs>
+<use xlink:href="#g0" transform="matrix(0 -1 1 0 20 80)" fill="#000000"/>
+<use xlink:href="#g0" transform="matrix(0 -1 1 0 20 70)" fill="#000000"/>
+<use xlink:href="#g0" transform="matrix(0 -1 1 0 20 60)" fill="#000000"/>
+<use xlink:href="#g0" transform="matrix(0 -1 1 0 40 80)" fill="#000000"/>
+</svg>"##;
+    let out = merged_glyphs(svg).expect("parses");
+    assert_eq!(
+        out.matches(r#"data-name="Text""#).count(),
+        2,
+        "three glyphs on one turned line, one on the next: {out}"
+    );
+}
+
 /// A glyph painted by a gradient or pattern stays a `<use>`: its paint server
 /// is laid out in the `<use>`'s space, which a merged outline would leave.
 /// flip: `merged_glyphs` merging a `url(` paint → fails at "stays a use".
