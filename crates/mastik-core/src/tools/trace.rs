@@ -726,6 +726,20 @@ pub fn place(
         parent,
         index: at + 1,
     }];
+    // In a parent that lays out, the group is pinned where its paths lie, out of
+    // the flow: it lies over the picture rather than taking a slot beside it.
+    if crate::container::parent_lays_out(&crate::resolve::DocView(doc), picture)
+        && let Some(b) = crate::Resolved::rebuild(&scratch).world_bounds(group)
+    {
+        ops.push(Operation::SetInsets {
+            id: group,
+            insets: crate::Insets {
+                left: Some(crate::LengthPct::Px(b.x0)),
+                top: Some(crate::LengthPct::Px(b.y0)),
+                ..Default::default()
+            },
+        });
+    }
     if !keep {
         // The trace is still the credited picture, adapted.
         ops.extend(crate::build::carried_credit(doc, &[picture], group));
@@ -1101,5 +1115,75 @@ mod tests {
                 .count();
             assert_eq!(rings, 2, "each ring holds its own hole");
         }
+    }
+
+    /// A trace of a picture in a flex row lies over the picture, out of the
+    /// flow: its sibling stays where it was.
+    /// flip: `place` without its `SetInsets` → fails at "over the picture".
+    #[test]
+    fn a_trace_in_a_flex_row_lies_over_the_picture() {
+        use crate::container::{Display, Flex};
+        use crate::{Document, IdSource, NodeKind, Operation, Resolved, Transaction};
+        let mut ids = IdSource::new(0x7AC);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let (frame, pic, other) = (ids.mint(), ids.mint(), ids.mint());
+        let rect = |id, index, w| Operation::CreateNode {
+            id,
+            parent: frame,
+            index,
+            kind: NodeKind::Rect {
+                size: crate::kurbo::Size::new(w, 60.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        };
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: frame,
+                parent: doc.first_page(),
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: crate::kurbo::Size::new(400.0, 200.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            rect(pic, 0, 80.0),
+            rect(other, 1, 50.0),
+            Operation::SetDisplay {
+                id: frame,
+                display: Some(Display::Flex(Flex {
+                    column_gap: 10.0,
+                    ..Default::default()
+                })),
+            },
+        ]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        let shown = res.world_bounds(pic).unwrap();
+        let before = res.world_bounds(other).unwrap();
+        let px = raster(80, 60, |x, y| {
+            if (20..60).contains(&x) && (10..50).contains(&y) {
+                BLACK
+            } else {
+                CLEAR
+            }
+        });
+        let s = Settings::default();
+        let traced = bw(&px, 80, 60, &s);
+        let (tx, group) = place(&doc, &res, &mut ids, pic, &traced, shown, 1.0, true).unwrap();
+        doc.apply(&tx).unwrap();
+        let res = Resolved::rebuild(&doc);
+        let g = res.world_bounds(group).unwrap();
+        assert!(
+            shown.inflate(0.5, 0.5).contains_rect(g),
+            "over the picture: {g:?} in {shown:?}"
+        );
+        assert_eq!(res.world_bounds(other).unwrap(), before, "the sibling stays");
     }
 }
