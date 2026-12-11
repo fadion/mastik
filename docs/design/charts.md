@@ -780,7 +780,7 @@ preset cells and a tab strip — and the open tab's rows follow it, then **Flatt
   It is cached through `ui::tile_image`, keyed by the card cache's key, what is lit, the ground,
   the plate's size and the display scale; while a scrub previews it draws at one pixel a point.
   - *Parts that open a tab*: the plot (else the body) opens Marks, an axis opens Axes turned to
-    it, the legend opens Labels, and each reference line or band (given at least 8 pt each
+    it (not on a radar, whose axis frames are its whole square), the legend opens Labels, and each reference line or band (given at least 8 pt each
     way) opens References (`part_tab`). They are sensed after the tile, so they take the
     pointer from it; a hovered one draws a 1 px `accent_400()` hairline, and its tooltip says
     what a click opens (*Legend · opens Labels*, a scatter's *X axis · opens Axes*).
@@ -1039,7 +1039,8 @@ on the card, disabled with its reason.
   one and scrubbed in whole numbers, or an *Of* dropdown (*Every series shown*, then each series)
   under a statistic; *Label* (`{value}` writes where it stands); *Colour* and *Width*; the
   dash; the label place; and *Take into the range*, disabled for a computed or category
-  reference. The popover's height follows the kind, placed by `ui::settle_size`.
+  reference: live when a value-axis line, or either end of a band, is a typed value
+  (`Reference::typed_values`, which the Auto range reads too). The popover's height follows the kind, placed by `ui::settle_size`.
   A switch of axis puts a band at the axis's start to end; a switch of axis or kind that would
   leave a line at an axis end moves it to a place with a number to type: on the value axis the
   rounded middle of the drawn extent, on the category axis the first category (a scatter's X,
@@ -1215,7 +1216,8 @@ window the name opens for typing, the next thing to write.
   chart data…* (the palette's dim with *Select a chart* without one); a `.csv`, `.tsv` or `.json`
   dropped onto a chart (`chart_import::drop_chart_data`). A `.csv` or `.tsv` dropped on bare
   canvas makes a chart there from it, linked (*Making one*); a `.json` dropped anywhere but on a
-  chart stays the tokens import's door.
+  chart, or an array onto an instance a list can be made from (`lists.md`), stays the tokens
+  import's door.
 - **On a chart reading a data set** the doors write the set, not the chart (`chart_set`):
   *Import…* and *Import chart data…* relink the set (`relink_data_set`, `lists.md`, *The linked
   file*), and a file dropped on the chart reads into the set under the set's header choice

@@ -2156,8 +2156,35 @@ impl MastikApp {
         if !live {
             resp.on_hover_text("Show the series to change its colour");
         } else if resp.clicked() {
+            self.seed_unset_colour(id, slot);
             self.open_picker(ui, id, PaintSlot::Chart(slot), resp.rect.left_top());
         }
+    }
+
+    /// Set an unset stem or outline-stroke colour to the first shown series' own,
+    /// as one step, so the picker has a colour to open on; unset, it means each
+    /// series' (or mark's) own and the picker would close at once.
+    fn seed_unset_colour(&mut self, id: NodeId, slot: ChartColour) {
+        let label = match slot {
+            ChartColour::Stem => "Stem colour",
+            ChartColour::Stroke => "Mark stroke",
+            _ => return,
+        };
+        let Some(chart) = self.session.doc.get(id).and_then(|n| n.chart()).cloned() else {
+            return;
+        };
+        if slot.fill(&chart).is_some() {
+            return;
+        }
+        let Some(seed) = chart
+            .shown_series()
+            .find_map(|c| chart::series_fill(&chart, c))
+        else {
+            return;
+        };
+        self.chart_each(id, &chart, label, |c| {
+            *c = slot.with_paint(c, Some(seed.clone()));
+        });
     }
 
     /// A full-width [`Self::chart_colour_row`] with the restore button beside
@@ -3866,6 +3893,47 @@ mod tests {
             sum
         };
         assert!(chroma(&marks) > 3 * chroma(&refs), "the marks fade");
+    }
+
+    /// An unset stem colour is set to the first series' own before its picker opens,
+    /// so the picker has a colour to stay open on; a set one is left alone.
+    /// flip: `seed_unset_colour` returning at once → fails at "seeded".
+    #[test]
+    fn an_unset_stem_colour_is_seeded_before_its_picker() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = charted(&ctx, ChartKind::Column);
+        let mut chart = chart_at(&app, id);
+        chart.options.bars.shape = chart::BarShape::Lollipops;
+        app.chart_commit(id, "Bar shape", chart);
+        let chart = chart_at(&app, id);
+        assert_eq!(chart.options.bars.stem_colour, None, "the fixture: unset");
+        let first = chart.shown_series().next().expect("a series");
+        let want = chart::series_fill(&chart, first);
+        app.seed_unset_colour(id, ChartColour::Stem);
+        assert_eq!(chart_at(&app, id).options.bars.stem_colour, want, "seeded");
+    }
+
+    /// A radar's picture gives no region that covers another: its axis frames are
+    /// its whole square, so the marks answer there.
+    /// flip: `anatomy::draw` keeping the axis regions on a radar → fails at "covers".
+    #[test]
+    fn a_radars_picture_has_no_region_over_another() {
+        let chart = Chart::sample(ChartKind::Radar);
+        let size = egui::vec2(256.0, 160.0);
+        let ground = chart::chrome(false).ground;
+        let d = anatomy::draw(&chart, ground, size, 1.0, anatomy::Lit::Marks);
+        assert!(
+            d.regions.iter().any(|(p, _)| *p == anatomy::Part::Marks),
+            "the fixture: the marks answer a click"
+        );
+        for (i, (a, ra)) in d.regions.iter().enumerate() {
+            for (b, rb) in d.regions.iter().skip(i + 1) {
+                assert!(
+                    !rb.contains_rect(*ra) && !ra.contains_rect(*rb),
+                    "{b:?} covers {a:?}"
+                );
+            }
+        }
     }
 
     /// A click on a part of the picture opens the tab that edits it, an axis
