@@ -495,9 +495,11 @@ impl ColourSlot {
             Self::Track => Some(chart.grid_colour(true)),
             Self::Stroke => match (&o.stroke.colour, o.stroke.style) {
                 (Some(c), _) => Some(c.clone()),
-                (None, StrokeStyle::Solid) => {
-                    Some(crate::Brush::Solid(chart.chrome().ground).into())
-                }
+                // The ground the stroke is drawn in: the one it was generated
+                // on, whatever the theme.
+                (None, StrokeStyle::Solid) => Some(
+                    crate::Brush::Solid(chart.grounded.unwrap_or(chart.chrome().ground)).into(),
+                ),
                 (None, StrokeStyle::Outline) => None,
             },
             Self::Role(r) => Some(r.of(&o.text).ink.clone().unwrap_or_else(|| chart.ink())),
@@ -570,6 +572,24 @@ impl ColourSlot {
 mod tests {
     use super::*;
     use crate::chart::ChartKind;
+
+    /// An unset solid mark stroke reads as the ground it is drawn in, under a
+    /// fixed theme on a ground of the frame's own too.
+    /// flip: the `(None, Solid)` arm reading `chrome().ground` → fails at "the cream ground".
+    #[test]
+    fn an_unset_solid_stroke_reads_its_ground() {
+        let mut chart = Chart::sample(ChartKind::Column);
+        let cream = peniko::Color::from_rgb8(0xFF, 0xF7, 0xE6);
+        chart.grounded = Some(cream);
+        chart.options.theme = super::super::Theme::Light;
+        chart.options.stroke.style = StrokeStyle::Solid;
+        chart.options.stroke.colour = None;
+        assert_eq!(
+            ColourSlot::Stroke.fill(&chart),
+            Some(crate::Brush::Solid(cream).into()),
+            "the cream ground"
+        );
+    }
 
     /// A mapped column the table no longer holds draws nothing, so it does not
     /// count against a one-series chart coloured by category.
