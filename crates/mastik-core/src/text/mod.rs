@@ -342,27 +342,51 @@ pub fn line_runs(parts: TextRef<'_>) -> Vec<LineRun> {
             let run = glyph_run.run();
             let ours = shaped.runs.get(glyph_run.style().brush as usize);
             let style = ours.map(|(_, s)| s).unwrap_or(parts.style);
-            // A shaped run splits into one glyph run per style, in byte order. A
-            // run in the defaults carries no index of ours, so its bytes run on
-            // from the last glyph run's across every run in the defaults.
+            // A shaped run splits into one glyph run per style, in visual order:
+            // byte order, or its reverse in a right-to-left run. A run in the
+            // defaults carries no index of ours, so its bytes run on from the last
+            // glyph run's across every run in the defaults.
             let whole = run.text_range();
-            if cursor.0 != whole {
-                cursor = (whole.clone(), whole.start);
-            }
-            let start = cursor.1.max(whole.start);
-            let end = match ours {
-                Some((r, _)) => r.end,
-                None => shaped
-                    .runs
-                    .iter()
-                    .skip_while(|(r, _)| r.end <= start)
-                    .take_while(|(_, s)| s == parts.style)
-                    .last()
-                    .map_or(whole.end, |(r, _)| r.end),
-            }
-            .min(whole.end);
-            let range = start..end.max(start);
-            cursor.1 = range.end;
+            let range = if run.is_rtl() {
+                if cursor.0 != whole {
+                    cursor = (whole.clone(), whole.end);
+                }
+                let end = cursor.1.min(whole.end);
+                let start = match ours {
+                    Some((r, _)) => r.start,
+                    None => shaped
+                        .runs
+                        .iter()
+                        .rev()
+                        .skip_while(|(r, _)| r.start >= end)
+                        .take_while(|(_, s)| s == parts.style)
+                        .last()
+                        .map_or(whole.start, |(r, _)| r.start),
+                }
+                .max(whole.start);
+                let range = start.min(end)..end;
+                cursor.1 = range.start;
+                range
+            } else {
+                if cursor.0 != whole {
+                    cursor = (whole.clone(), whole.start);
+                }
+                let start = cursor.1.max(whole.start);
+                let end = match ours {
+                    Some((r, _)) => r.end,
+                    None => shaped
+                        .runs
+                        .iter()
+                        .skip_while(|(r, _)| r.end <= start)
+                        .take_while(|(_, s)| s == parts.style)
+                        .last()
+                        .map_or(whole.end, |(r, _)| r.end),
+                }
+                .min(whole.end);
+                let range = start..end.max(start);
+                cursor.1 = range.end;
+                range
+            };
             let shift = style.baseline_shift.resolve(style.font_size);
             let m = run.metrics();
             out.push(LineRun {
@@ -690,6 +714,23 @@ mod tests {
         for pair in runs.windows(2) {
             assert!((pair[0].x + pair[0].width - pair[1].x).abs() < 1e-3);
         }
+    }
+
+    /// In a right-to-left run each glyph run gets the bytes drawn at its x: the
+    /// logically last words leftmost.
+    /// flip: `line_runs` giving an RTL run its bytes in byte order → fails at "the
+    /// last word leftmost".
+    #[test]
+    fn line_runs_give_a_right_to_left_run_the_bytes_at_each_place() {
+        let d = style(20.0);
+        let mut p = parts(&d, &TextSizing::Auto);
+        let text = "אבג דהו זחט";
+        assert_eq!(&text[7..13], "דהו", "the fixture: the middle word's bytes");
+        p.spans.set(7..13, CharAttr::Color(Some(Color::BLACK)), &d);
+        let mut runs = line_runs(p.as_ref(text));
+        runs.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let ranges: Vec<Range<usize>> = runs.iter().map(|r| r.range.clone()).collect();
+        assert_eq!(ranges, [13..20, 7..13, 0..7], "the last word leftmost");
     }
 
     /// A wrapped text's runs cover every byte once, line by line, each line's
