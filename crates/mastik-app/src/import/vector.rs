@@ -168,6 +168,19 @@ pub(crate) fn read_pdf(
         Ok(Err(PdfInError::Unreadable)) | Err(_) => return Err(SvgImport::Unreadable),
         Ok(Err(PdfInError::TooLarge)) => return Err(SvgImport::TooLarge),
     };
+    place_pages(pdf, ids, parent, name, images)
+}
+
+/// [`read_pdf`]'s pages as frames. A page whose drawing will not read stays an
+/// empty frame, so the numbering holds, and is reported; when no page reads at
+/// all the file is refused rather than landing as blank paper.
+fn place_pages(
+    pdf: mastik_export::pdf_in::PdfImport,
+    ids: &mut mastik_core::IdSource,
+    parent: NodeId,
+    name: &str,
+    images: &mut Decoded,
+) -> Result<PdfRead, SvgImport> {
     let pages = pdf.pages;
     let mut read = PdfRead {
         ops: Vec::new(),
@@ -190,6 +203,7 @@ pub(crate) fn read_pdf(
         approximated: Vec::new(),
     };
     let mut x = 0.0;
+    let mut unread = 0usize;
     for (i, page) in pages.iter().enumerate() {
         let frame = ids.mint();
         read.ops.push(Operation::CreateNode {
@@ -216,13 +230,23 @@ pub(crate) fn read_pdf(
         });
         x += page.size.width + PDF_PAGE_GAP;
         read.frames.push(frame);
-        // A page that will not read stays an empty frame, so the numbering holds.
-        if let Ok(page) = mastik_core::svg_in::import(&page.svg, ids, frame, 0, Some(images)) {
-            read.shapes += page.shapes;
-            read.ops.extend(page.tx.0);
-            read.skipped.extend(page.skipped);
-            read.approximated.extend(page.approximated);
+        match mastik_core::svg_in::import(&page.svg, ids, frame, 0, Some(images)) {
+            Ok(page) => {
+                read.shapes += page.shapes;
+                read.ops.extend(page.tx.0);
+                read.skipped.extend(page.skipped);
+                read.approximated.extend(page.approximated);
+            }
+            Err(_) => unread += 1,
         }
+    }
+    if unread > 0 && unread == pages.len() {
+        return Err(SvgImport::Unreadable);
+    }
+    match unread {
+        0 => {}
+        1 => read.skipped.push("1 page too complex to read".to_owned()),
+        n => read.skipped.push(format!("{n} pages too complex to read")),
     }
     Ok(read)
 }
@@ -267,5 +291,46 @@ mod tests {
             !looks_like_svg(&split),
             "no panic on a character cut in half"
         );
+    }
+
+    /// A PDF page whose drawing will not read is counted in the report, and a
+    /// file none of whose pages read is refused, not placed as blank paper.
+    /// flip: `place_pages` dropping the unread count → fails at "said".
+    #[test]
+    fn a_pdf_page_that_will_not_read_is_reported() {
+        use super::{Decoded, SvgImport, place_pages};
+        use mastik_export::pdf_in::{PdfImport, PdfPage};
+        let good = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="5" height="5"/></svg>"#;
+        let deep = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">{}<rect width="5" height="5"/>{}</svg>"#,
+            "<g>".repeat(200),
+            "</g>".repeat(200)
+        );
+        let page = |svg: &str| PdfPage {
+            svg: svg.to_owned(),
+            size: mastik_core::kurbo::Size::new(10.0, 10.0),
+        };
+        let pdf = |pages| PdfImport {
+            pages,
+            left_out: 0,
+            too_large: 0,
+        };
+        let mut ids = mastik_core::IdSource::new(0xD0C);
+        let parent = ids.mint();
+        let mut images = Decoded::default();
+        let both = vec![page(good), page(&deep)];
+        let read = place_pages(pdf(both), &mut ids, parent, "plan", &mut images)
+            .ok()
+            .expect("one page reads");
+        assert_eq!(read.frames.len(), 2, "the numbering holds");
+        assert_eq!(read.skipped, ["1 page too complex to read"], "said");
+        let none = place_pages(
+            pdf(vec![page(&deep)]),
+            &mut ids,
+            parent,
+            "plan",
+            &mut images,
+        );
+        assert!(matches!(none, Err(SvgImport::Unreadable)), "refused");
     }
 }

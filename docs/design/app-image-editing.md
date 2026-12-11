@@ -466,7 +466,10 @@ do. A mode of image editing (`MastikApp::retouch`), not a tool: it opens and clo
   340 layers on 12 pages*. Past `pdf_in::MAX_PAGES` the rest
   are left out and the report says so; a page that would rasterise or decode past
   `pdf_in`'s pixel budget is left out and reported (*skipped 1 page too large to draw*), and a PDF
-  with no page left is refused by name. A password-protected PDF is
+  with no page left is refused by name. A page whose drawing `svg_in` will not read (too many
+  elements, nested too deep) stays an empty frame, so the numbering holds, and is reported
+  (*skipped 1 page too complex to read*); a PDF none of whose pages read is refused by name. Files
+  dropped together are one undo step, pictures and vector files alike. A password-protected PDF is
   refused by name. An Illustrator `.ai` saved with PDF compatibility is a PDF and comes in as one
   (*Place image* lists the extension, the drop pill counts it); one without is refused with the
   re-save that fixes it (`import::is_illustrator`).
