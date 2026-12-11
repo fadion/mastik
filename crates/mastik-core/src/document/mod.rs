@@ -351,6 +351,15 @@ impl Document {
         self.pages.iter().filter(|p| !p.draft).map(|p| p.id)
     }
 
+    /// [`Self::gathered_pages`] read from the page `here`, which is kept even
+    /// as a draft: what an *All pages* scope opened from it covers.
+    pub fn gathered_pages_from(&self, here: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        self.pages
+            .iter()
+            .filter(move |p| !p.draft || p.id == here)
+            .map(|p| p.id)
+    }
+
     /// The page `id` is on — its own id for a page — or `None` for a node in the
     /// vault or not in the document.
     pub fn page_of(&self, id: NodeId) -> Option<NodeId> {

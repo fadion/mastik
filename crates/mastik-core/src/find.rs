@@ -116,12 +116,7 @@ pub fn find(doc: &Document, scope: &Scope, query: &Query) -> Vec<Hit> {
             doc.page_ids().filter(|p| v.contains(p)).collect()
         }
         Scope::Page(p) => vec![*p],
-        Scope::Pages { here } => doc
-            .pages()
-            .iter()
-            .filter(|p| !p.draft || p.id == *here)
-            .map(|p| p.id)
-            .collect(),
+        Scope::Pages { here } => doc.gathered_pages_from(*here).collect(),
     };
     let copies = crate::component::instances_by_main(doc);
     let mut out = Vec::new();

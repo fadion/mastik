@@ -75,13 +75,7 @@ impl CleanUpBox {
             Scope::Page => clean_up::Scope::Pages(vec![page]),
             // Drafts are left out, as everything gathered from every page is, but
             // the current page is kept: the box was opened from it.
-            Scope::Document => clean_up::Scope::Pages(
-                doc.pages()
-                    .iter()
-                    .filter(|p| !p.draft || p.id == page)
-                    .map(|p| p.id)
-                    .collect(),
-            ),
+            Scope::Document => clean_up::Scope::Pages(doc.gathered_pages_from(page).collect()),
         }
     }
 

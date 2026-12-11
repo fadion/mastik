@@ -1327,11 +1327,7 @@ impl Health {
 /// The roots of an *All pages* reading: every page but drafts, `current` kept
 /// even when a draft, as Clean up gathers them.
 pub fn every_page(doc: &Document, current: NodeId) -> Vec<NodeId> {
-    doc.pages()
-        .iter()
-        .filter(|p| !p.draft || p.id == current)
-        .map(|p| p.id)
-        .collect()
+    doc.gathered_pages_from(current).collect()
 }
 
 /// Whether `id` is a copy, whose values are its main's choices, counted there.

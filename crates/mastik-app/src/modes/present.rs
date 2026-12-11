@@ -193,9 +193,9 @@ impl crate::app::MastikApp {
         let here = self.session.page;
         let mut frames = Vec::new();
         let mut pages = Vec::new();
-        for p in doc.pages().iter().filter(|p| !p.draft || p.id == here) {
-            let order = reading_order(self.presentable_on(p.id));
-            pages.extend(std::iter::repeat_n(p.id, order.len()));
+        for p in doc.gathered_pages_from(here) {
+            let order = reading_order(self.presentable_on(p));
+            pages.extend(std::iter::repeat_n(p, order.len()));
             frames.extend(order);
         }
         let holding = self.session.selection.ids().iter().find_map(|&id| {
