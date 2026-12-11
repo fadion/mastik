@@ -1596,7 +1596,11 @@ impl MastikApp {
                 let options: Vec<NodeId> = screen_of(doc, id)
                     .map(|s| pickable_under(doc, s))
                     .unwrap_or_default();
-                if let Some(t) = layer_combo(ui, doc, ("scroll", k.id), None, *layer, &options, w) {
+                // On a copy the stored target is the source's layer: tick the
+                // copy's, as the row's words name it.
+                let current = mastik_core::prototype::resolve_target(doc, id, *layer);
+                if let Some(t) = layer_combo(ui, doc, ("scroll", k.id), None, current, &options, w)
+                {
                     out = Some((
                         Action::ScrollTo {
                             layer: t,
