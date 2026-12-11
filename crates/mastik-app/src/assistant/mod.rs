@@ -1107,7 +1107,11 @@ impl MastikApp {
                         false => ToolState::Done,
                     };
                     t.result = result_of(&text, is_error, image);
-                    if t.name == "propose_edit" && !is_error {
+                    // `call` is a door to the level's other tools; its row
+                    // names the one it ran.
+                    let proposes =
+                        t.name == "propose_edit" || (t.name == "call" && t.arg == "propose_edit");
+                    if proposes && !is_error {
                         t.proposal = proposal_in(&text);
                         proposed = t.proposal;
                     }
@@ -2191,6 +2195,35 @@ mod tests {
         assert!(matches!(app.assistant.msgs[n - 1], Msg::Agent { .. }));
         app.assistant.replay_for("claude");
         assert_eq!(app.assistant.msgs.len(), 4, "said once per thread");
+    }
+
+    /// A proposal made through `call` gets its card as a direct one does: the
+    /// row names the tool `call` ran.
+    /// flip: `assistant_event` reading a proposal only off a `propose_edit` row
+    /// → fails at "the card".
+    #[test]
+    fn a_proposal_made_through_call_gets_its_card() {
+        let ctx = crate::theme::test_context();
+        let mut app = app_asking(&ctx);
+        app.assistant_event(ai::Event::ToolCall {
+            id: "t1".into(),
+            name: "call".into(),
+            input: json!({ "tool": "propose_edit", "args": { "title": "Tidy", "calls": [] } }),
+        });
+        app.assistant_event(ai::Event::ToolResult {
+            id: "t1".into(),
+            text: r#"{"proposal": 5, "changes": []}"#.into(),
+            is_error: false,
+            image: false,
+        });
+        let Some(Msg::Agent { parts, .. }) = app.assistant.msgs.get(1) else {
+            panic!("the agent's message");
+        };
+        let proposal = parts.iter().find_map(|p| match p {
+            Part::Tool(t) => Some(t.proposal),
+            _ => None,
+        });
+        assert_eq!(proposal, Some(Some(5)), "the card");
     }
 
     /// A harness that exits signed out leaves a note saying how to sign in,
