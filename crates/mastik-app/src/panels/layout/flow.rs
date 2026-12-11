@@ -1577,6 +1577,58 @@ mod tests {
         );
     }
 
+    /// The lines of a wrapping picture sit where *Lines* puts them: packed at
+    /// the start, at the end the same distance from the bottom, spread to both
+    /// edges, and under `wrap-reverse` the first line lowest.
+    /// flip: `picture`'s `End` arm placing lines as `Start` does → fails at
+    /// *"at the end"*.
+    #[test]
+    fn a_wrapping_pictures_lines_follow_align_content() {
+        use AlignContent as C;
+        let seven = [egui::vec2(70.0, 24.0); 7];
+        let kids = |content: C, wrap: FlexWrap| {
+            picture(
+                &row(|f| {
+                    f.wrap = wrap;
+                    f.align_items = AlignItems::Start;
+                    f.align_content = content;
+                    f.row_gap = 6.0;
+                }),
+                &seven,
+                WELL,
+            )
+            .kids
+        };
+        let top = |k: &[egui::Rect]| k.iter().map(|r| r.min.y).fold(f32::MAX, f32::min);
+        let bottom = |k: &[egui::Rect]| k.iter().map(|r| r.max.y).fold(f32::MIN, f32::max);
+        let start = kids(C::Start, FlexWrap::Wrap);
+        assert!(
+            start[0].min.y < start[6].min.y,
+            "the fixture: two lines or more"
+        );
+        let end = kids(C::End, FlexWrap::Wrap);
+        assert!(
+            (top(&start) - (WELL.y - bottom(&end))).abs() < 0.01,
+            "at the end: {} from the top against {} from the bottom",
+            top(&start),
+            WELL.y - bottom(&end)
+        );
+        let spread = kids(C::SpaceBetween, FlexWrap::Wrap);
+        assert!(
+            (top(&spread) - top(&start)).abs() < 0.01,
+            "spread: the first at the top"
+        );
+        assert!(
+            (bottom(&spread) - bottom(&end)).abs() < 0.01,
+            "spread: the last at the bottom"
+        );
+        let reversed = kids(C::Start, FlexWrap::WrapReverse);
+        assert!(
+            (reversed[0].max.y - bottom(&reversed)).abs() < 0.01,
+            "wrap-reverse: the first line lowest"
+        );
+    }
+
     /// The well's own boxes stay inside it on one line, and once wrapping break
     /// onto at least two lines, for a row and a column, at the most padding and
     /// gap it draws — so *Lines* always has lines to move.
@@ -1933,6 +1985,46 @@ mod tests {
             said.contains("grows 1 against Main's 1"),
             "one line: {said}"
         );
+    }
+
+    /// In a reversed direction under wrap a line runs from the far end, so
+    /// growers laid right to left (or bottom to top) still share one line.
+    /// flip: `item_readout` reading a reversed line's start at its near edge →
+    /// fails at *"one line, RowReverse"*.
+    #[test]
+    fn growers_share_a_reversed_line() {
+        use mastik_core::container::{FlexDirection, FlexWrap};
+        use mastik_core::kurbo::Rect;
+        let name = |id: NodeId| ["", "Search", "Main", "Label"][id.seq as usize].to_owned();
+        let grows = LayoutItem {
+            grow: 1.0,
+            ..LayoutItem::default()
+        };
+        for direction in [FlexDirection::RowReverse, FlexDirection::ColumnReverse] {
+            let row = direction == FlexDirection::RowReverse;
+            // (along0, across0, along1, across1), turned for a column.
+            let r = |a0: f64, c0: f64, a1: f64, c1: f64| match row {
+                true => Rect::new(a0, c0, a1, c1),
+                false => Rect::new(c0, a0, c1, a1),
+            };
+            let mut start = kid(1, 0.0, 100.0, 10.0, 1.0);
+            start.rect = r(140.0, 0.0, 240.0, 10.0);
+            let mut end = kid(2, 0.0, 100.0, 10.0, 1.0);
+            end.rect = r(40.0, 30.0, 140.0, 40.0);
+            let mut tall = kid(3, 0.0, 40.0, 40.0, 0.0);
+            tall.rect = r(0.0, 0.0, 40.0, 40.0);
+            let kids = [start, end, tall];
+            let flex = Flex {
+                direction,
+                wrap: FlexWrap::Wrap,
+                ..Flex::default()
+            };
+            let said = item_readout(&kids[0], &kids, &grows, &flex, &name);
+            assert!(
+                said.contains("grows 1 against Main's 1"),
+                "one line, {direction:?}: {said}"
+            );
+        }
     }
 
     /// A base size is the basis, else the stored side, held to a px max.

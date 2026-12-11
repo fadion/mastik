@@ -3101,6 +3101,53 @@ mod tests {
         assert!(s.app.session.doc.get(s.b).unwrap().visible());
     }
 
+    /// *Unpin* keeps a layer stretched by its insets at the width it was drawn
+    /// at, and brings back only the subjects out of the flow for the same reason;
+    /// a mask's way back makes it an ordinary layer in the flow.
+    /// flip: `back_into_flow` unpinning without `baked_ops` → fails at *"the
+    /// width it was drawn at"*.
+    #[test]
+    fn the_way_back_keeps_a_stretched_width_and_its_own_reason() {
+        let mut s = scene();
+        let pin = |id| Operation::SetInsets {
+            id,
+            insets: Insets {
+                left: Some(LengthPct::Px(0.0)),
+                right: Some(LengthPct::Px(0.0)),
+                ..Default::default()
+            },
+        };
+        s.app.session.commit(Transaction(vec![
+            pin(s.a),
+            Operation::SetVisible {
+                id: s.b,
+                visible: false,
+            },
+        ]));
+        let width = drawn(&s.app, s.a).width();
+        assert_eq!(width, 400.0, "the fixture: stretched across the frame");
+        s.app.back_into_flow(&[s.a, s.b], OutOfFlow::Absolute);
+        let stored = s.app.session.doc.get(s.a).unwrap().kind().box_size();
+        assert_eq!(
+            stored.map(|z| z.width),
+            Some(width),
+            "the width it was drawn at"
+        );
+        assert!(
+            !s.app.session.doc.get(s.b).unwrap().visible(),
+            "the hidden one left hidden"
+        );
+
+        s.app.session.commit(Transaction(vec![Operation::SetMask {
+            id: s.a,
+            mask: true,
+        }]));
+        assert_eq!(s.app.out_of_flow(s.a), Some(OutOfFlow::Mask));
+        s.app.back_into_flow(&[s.a], OutOfFlow::Mask);
+        assert!(!s.app.session.doc.get(s.a).unwrap().mask());
+        assert_eq!(s.app.out_of_flow(s.a), None, "in the flow again");
+    }
+
     /// One card drawn headlessly in the inspector column's 284, with real pointer
     /// events — the harness the field-scrub tests share. `card` is which card:
     /// `inspector_container` or `inspector_item`.
