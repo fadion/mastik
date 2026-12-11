@@ -512,7 +512,12 @@ impl MastikApp {
                     continue;
                 }
                 let ck = on(key, c);
-                if self.field_var(ck).is_some() || self.field_value(ck).as_ref() != Some(&cell) {
+                // A paint's value is its colour without its `%`, so a copy whose own
+                // `%` differs is an override too, which the bind leaves alone.
+                if self.field_var(ck).is_some()
+                    || self.field_value(ck).as_ref() != Some(&cell)
+                    || drawn_solid(doc, ck) != drawn_solid(doc, key)
+                {
                     continue;
                 }
                 if !is_found(ck, alpha) {
@@ -1252,6 +1257,92 @@ mod tests {
             doc.resolve_brush(inst, brush).into_owned().to_owned(),
             mastik_core::Brush::Solid(RED),
             "the instance stays red"
+        );
+    }
+
+    /// A copy whose fill overrides only its `%` does not follow its main, so the
+    /// main's row binds alone and the copy keeps its own fill.
+    /// flip: `changed_copies` without its `drawn_solid` term → fails at "live".
+    #[test]
+    fn a_copy_overriding_only_its_alpha_does_not_hold_its_main() {
+        use mastik_core::variable::{Mode, VarKind, Variable};
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let page = app.session.doc.first_page();
+        let m = app.session.ids.mint();
+        let mode = app.session.ids.mint_mode();
+        let var = app.session.ids.mint_var();
+        app.session
+            .try_commit(Transaction(vec![
+                Operation::AddMode {
+                    collection: mastik_core::variable::CollectionId::FIRST,
+                    mode: Mode {
+                        id: mode,
+                        name: "Light".into(),
+                    },
+                    index: 0,
+                    cells: Vec::new(),
+                },
+                Operation::AddVariable {
+                    var: Variable {
+                        id: var,
+                        name: "scrim".into(),
+                        kind: VarKind::Color,
+                        cells: [(mode, Cell::Color(RED.with_alpha(0.5)))].into(),
+                        scope: None,
+                        origin: None,
+                        forked: None,
+                        description: String::new(),
+                    },
+                },
+                Operation::CreateNode {
+                    id: m,
+                    parent: page,
+                    index: 0,
+                    kind: NodeKind::Artboard {
+                        size: Size::new(40.0, 20.0),
+                        corner_radii: RoundedRectRadii::default(),
+                        corner_smoothing: 0.0,
+                    },
+                    transform: None,
+                    name: Some("M".into()),
+                },
+                fill(m, RED, 0.5),
+                Operation::SetComponent {
+                    id: m,
+                    component: true,
+                },
+            ]))
+            .expect("the main");
+        let doc = &app.session.doc;
+        let (tx, made) = mastik_core::build::insert_subtrees(
+            doc,
+            &mut app.session.ids,
+            &[mastik_core::Placement {
+                nodes: doc.capture_subtree(m).unwrap(),
+                parent: page,
+                index: None,
+            }],
+            Default::default(),
+        );
+        assert!(app.commit_edit(tx));
+        let inst = made[0];
+        assert!(app.commit_edit(Transaction(vec![fill(inst, RED, 0.8)])));
+        let uses = app.other_uses(var);
+        let u = uses
+            .iter()
+            .find(|u| u.key.at() == m)
+            .unwrap_or_else(|| panic!("the main's row: {uses:?}"));
+        assert_eq!(u.why_not, None, "live");
+        assert!(u.needs.is_empty(), "binds alone");
+        app.bind_ready_uses(var);
+        let doc = &app.session.doc;
+        let brush = &doc.get(inst).unwrap().paint().fills[0].brush;
+        assert_eq!(
+            doc.resolve_brush(inst, brush).into_owned(),
+            mastik_core::Brush::Solid(RED.with_alpha(0.8)),
+            "the instance keeps its own fill"
         );
     }
 
