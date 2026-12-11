@@ -606,6 +606,24 @@ mod tests {
         );
     }
 
+    /// A spine locked under the open card is let go, and the blend runs straight.
+    /// flip: `refresh_blend_preview` without its let-go → fails at "let go".
+    #[test]
+    fn a_spine_that_stops_fitting_is_let_go() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _, _, spine) = with_spine(&ctx);
+        app.open_blend();
+        app.blend.spine = Some(spine);
+        assert!(app.session.commit(Transaction(vec![Operation::SetLocked {
+            id: spine,
+            locked: true,
+        }])));
+        app.refresh_blend_preview();
+        assert_eq!(app.blend.spine, None, "let go");
+        app.commit_blend();
+        assert_eq!(app.session.status().text, "Blended in 5 steps");
+    }
+
     /// *Pick a path…* waits for a click on the canvas: a shape is passed over, a
     /// path is taken and the card comes back; Escape calls the wait off and leaves
     /// the card open.

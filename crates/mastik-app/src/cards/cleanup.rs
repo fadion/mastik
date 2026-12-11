@@ -647,6 +647,32 @@ mod tests {
         app.cleanup = Some(card);
     }
 
+    /// *Smooth* is one *Smooth* step that keeps every anchor and the point
+    /// selection; with no point picked it changes nothing and says so. flip:
+    /// `commit_cleanup` clearing the points for every row → fails at "selection
+    /// kept".
+    #[test]
+    fn smooth_keeps_the_points_and_the_selection() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with_a_ring(&ctx);
+        app.toggle_cleanup(id);
+        let count = anchors(&app, id);
+        let before = stored(&app, id).0;
+        app.points.set_one(id, (0, 3));
+        commit(&mut app, Row::Smooth);
+        assert_ne!(stored(&app, id).0, before, "smoothed");
+        assert_eq!(last_step(&app), "Smooth");
+        assert_eq!(app.session.status().text, "Smoothed");
+        assert!(!app.points.is_empty(), "selection kept");
+        assert_eq!(anchors(&app, id), count, "no anchor added or removed");
+
+        app.points.clear();
+        let depth = app.session.history.undo_depth();
+        commit(&mut app, Row::Smooth);
+        assert_eq!(app.session.status().text, "Nothing to change");
+        assert_eq!(app.session.history.undo_depth(), depth, "no step");
+    }
+
     /// The wand opens the card with Simplify's button focused, so `Enter` refits
     /// the ring at once: one *Simplify* step, the old point selection dropped.
     ///
