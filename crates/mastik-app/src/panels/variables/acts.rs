@@ -498,11 +498,7 @@ impl MastikApp {
                     )),
                 };
                 match planned {
-                    Err(clash) => self.session.info(format!(
-                        "{clash} is already in {}.",
-                        to.and_then(|c| table.collection(c))
-                            .map_or("", |c| c.name.as_str())
-                    )),
+                    Err(why) => self.session.info(why),
                     Ok((ops, target)) => {
                         self.session.name_step("Move variable", icon::DATABASE);
                         if self.commit_edit(Transaction(ops)) {
