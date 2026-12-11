@@ -789,8 +789,9 @@ the exported page and a take's video (`play.md`).
   started (`Smart::land_on_poses`, for a navigation and a change of state alike), so a timeline
   waiting for the move is morphed to its first key rather than to the design it would jump from.
   Unpaired layers fade or slide from their posed opacity and transform.
-- Keys past the timeline's length are left out before sampling; a track whose item (fill,
-  stroke, effect) is gone is skipped.
+- Keys past the timeline's length are left out before sampling (`eval::played`), by the player,
+  the canvas's playhead and the design-time settle alike, so a shortened timeline is drawn and
+  stored as it plays; a track whose item (fill, stroke, effect) is gone is skipped.
 - **Hit testing follows the pose** (`motion_delta`, taken back in `walk`), as it follows a
   scroll effect (about the centre the pose moved), its size (`size_now`, read by `hits`), and its
   visibility (`shown_now`): a layer its track shows is hit, one it hides is not, and one a width

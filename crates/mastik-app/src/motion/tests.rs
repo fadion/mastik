@@ -619,6 +619,41 @@ fn the_playhead_poses_the_scope() {
     );
 }
 
+/// A key past the timeline's end is left out by the playhead as the player
+/// leaves it out: at the end the layer holds the last key within it.
+///
+/// flip: `pose_in` posing every key → fails at "held at the last key within".
+#[test]
+fn the_playhead_leaves_out_a_key_past_the_end() {
+    use mastik_core::motion::Timeline;
+    let mut f = fixture();
+    let screen = f.screen;
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTimeline {
+            id: screen,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                ..Timeline::default()
+            }),
+        }]),
+    );
+    let t = numbers(
+        &mut f.ids,
+        Property::Y,
+        &[(0, 0.0), (600, 100.0), (1500, 300.0)],
+    );
+    track(&mut f, t);
+    let ops = playhead_ops(&f.doc, &f.res, f.screen, 1000.0);
+    let Some(Operation::SetTransform { transform, .. }) = ops.0.first() else {
+        panic!("a transform: {ops:?}");
+    };
+    assert!(
+        (transform.translation().y - 130.0).abs() < 1e-6,
+        "held at the last key within: {transform:?}"
+    );
+}
+
 /// The playhead poses a nested instance's inside by its main's timeline on the
 /// instance's own clock: its delay shifts where the copy is drawn.
 ///

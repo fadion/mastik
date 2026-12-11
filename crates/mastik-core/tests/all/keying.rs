@@ -1665,6 +1665,37 @@ fn settling_writes_no_value_over_a_bound_field() {
     assert_eq!(n.opacity_var(), Some(num), "the opacity stays bound");
 }
 
+/// A key past the timeline's end plays nowhere, so the settle reads the track
+/// as the player does: at a design time of the full length the move is the
+/// last key within it, held.
+///
+/// flip: `normalize` sampling every key → fails at "the last key within".
+#[test]
+fn settling_leaves_out_a_key_past_the_end() {
+    let mut f = fixture();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTimeline {
+            id: f.screen,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                design_ms: 1000,
+                ..Timeline::default()
+            }),
+        }]))
+        .unwrap();
+    let x = numbers(
+        &mut f.ids,
+        Property::X,
+        &[(0, 0.0), (600, 100.0), (1500, 300.0)],
+    );
+    let before = f.doc.get(f.card).unwrap().transform().translation().x;
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let ops = keying::settle_node(&f.doc, &res, f.card, vec![x], 1000, false);
+    f.doc.apply(&Transaction(ops)).unwrap();
+    let moved = f.doc.get(f.card).unwrap().transform().translation().x - before;
+    assert!((moved - 100.0).abs() < 1e-9, "the last key within: {moved}");
+}
+
 /// A spring overshooting its range at the design time settles the field at the
 /// range's end, as the player draws it, never at a negative width.
 ///

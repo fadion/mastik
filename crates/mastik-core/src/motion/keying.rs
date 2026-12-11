@@ -8,7 +8,7 @@
 
 use crate::id::NodeId;
 use crate::item::{ItemId, Keyed};
-use crate::motion::eval::{sample, sample_in_range};
+use crate::motion::eval::{played, sample, sample_in_range};
 use crate::motion::{Ease, Key, Pose, Property, Timeline, Track, Value};
 use crate::op::{Operation, Transaction};
 use crate::variable::BrushSource;
@@ -558,12 +558,18 @@ pub fn is_route(doc: &Document, path: NodeId) -> bool {
 /// play on: the timeline around an instance root for its own, its main's for
 /// the rest, else its scope's.
 pub fn design_ms_of(doc: &Document, id: NodeId, by_parent: bool) -> u32 {
+    played_on(doc, id, by_parent).map_or(0, |t| t.design_ms)
+}
+
+/// The timeline layer `id`'s tracks of side `by_parent` play on, as
+/// [`design_ms_of`] finds it; `None` when no scope holds it.
+pub fn played_on(doc: &Document, id: NodeId, by_parent: bool) -> Option<Timeline> {
     let scope = match by_parent {
         true => owner(doc, id),
         false if is_instance_root(doc, id) => Some(id),
         false => scope_of(doc, id),
     };
-    scope.map_or(0, |s| timeline_of(doc, s).design_ms)
+    scope.map(|s| timeline_of(doc, s))
 }
 
 /// The route layer `id` travels along layer `path`'s outline, in `id`'s
@@ -975,13 +981,22 @@ pub fn pose_ops(
 /// into the design, so the stored design stays the timeline at its design time.
 /// Answers the translation and rotation (degrees) moved into the design. Only
 /// the tracks of side `by_parent` play on the timeline `design_ms` is of: an
-/// instance root's other side keeps its own design time.
-pub fn normalize(tracks: &mut [Keyed<Track>], design_ms: u32, by_parent: bool) -> (Vec2, f64) {
+/// instance root's other side keeps its own design time. Keys past that
+/// timeline's `length_ms` are left out of the reading, as they never play.
+pub fn normalize(
+    tracks: &mut [Keyed<Track>],
+    design_ms: u32,
+    length_ms: u32,
+    by_parent: bool,
+) -> (Vec2, f64) {
     let mut moved = (Vec2::ZERO, 0.0);
+    let length = f64::from(length_ms);
     for t in tracks.iter_mut().filter(|t| t.by_parent == by_parent) {
-        let at = match t.property {
-            Property::X | Property::Y | Property::Rotation => {
-                sample(t, f64::from(design_ms)).number().unwrap_or(0.0)
+        // Read as the timeline plays it: a key past its end draws nothing.
+        let shown = played(std::slice::from_ref(&*t), length);
+        let at = match (t.property, shown.first()) {
+            (Property::X | Property::Y | Property::Rotation, Some(s)) => {
+                sample(s, f64::from(design_ms)).number().unwrap_or(0.0)
             }
             _ => continue,
         };
@@ -1020,7 +1035,8 @@ pub fn settle_node(
         return Vec::new();
     };
     tracks.retain(|t| !t.keys.is_empty());
-    let (moved, turned) = normalize(&mut tracks, design_ms, by_parent);
+    let length = played_on(doc, id, by_parent).map_or(u32::MAX, |t| t.length_ms);
+    let (moved, turned) = normalize(&mut tracks, design_ms, length, by_parent);
     let mut ops = Vec::new();
     if moved != Vec2::ZERO || turned != 0.0 {
         ops.push(Operation::SetTransform {
@@ -1033,7 +1049,8 @@ pub fn settle_node(
     let mut values = Vec::new();
     // A field bound since it was keyed keeps its binding: the track writes
     // nothing over it, as `field_keyable` keys nothing over one.
-    for t in tracks.iter().filter(|t| {
+    let shown = played(&tracks, f64::from(length));
+    for t in shown.iter().filter(|t| {
         t.by_parent == by_parent && t.property.neutral().is_none() && !bound(n, t.property)
     }) {
         match (t.property, sample_in_range(t, ms)) {

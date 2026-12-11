@@ -10,15 +10,14 @@
 //! its own clock, from when its frame is shown or it switches variant.
 
 use crate::anim::{Look, Patches};
-use crate::motion::{At, pose, timeline_at};
+use crate::motion::{At, played, pose, timeline_at};
 use crate::player::Player;
 use mastik_core::kurbo::{Affine, Point, RoundedRectRadii, Size};
-use mastik_core::motion::{Drive, Pose, Property, Repeat, Start, Timeline, Track, Value, compose};
+use mastik_core::motion::{Drive, Pose, Property, Repeat, Start, Timeline, Value, compose};
 use mastik_core::op::{GeometryPatch, Operation};
 use mastik_core::prototype::ScrollAxis;
 use mastik_core::{Effect, Keyed, NodeId, Paint, geometry, keying, query::local_box};
 use rustc_hash::FxHashMap;
-use std::borrow::Cow;
 
 /// Where one owner's timeline stands.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -658,22 +657,4 @@ struct Posed {
     size: Option<Size>,
     radii: Option<RoundedRectRadii>,
     visible: Option<bool>,
-}
-
-/// `tracks` with the keys past the timeline's `length` left out, since they
-/// never play; a track with none left goes.
-fn played(tracks: &[Keyed<Track>], length: f64) -> Cow<'_, [Keyed<Track>]> {
-    let past = |t: &Keyed<Track>| t.keys.iter().any(|k| f64::from(k.ms) > length);
-    if !tracks.iter().any(past) {
-        return Cow::Borrowed(tracks);
-    }
-    let mut out = Vec::with_capacity(tracks.len());
-    for t in tracks {
-        let mut t = t.clone();
-        t.value.keys.retain(|k| f64::from(k.ms) <= length);
-        if !t.keys.is_empty() {
-            out.push(t);
-        }
-    }
-    Cow::Owned(out)
 }

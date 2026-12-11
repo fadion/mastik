@@ -178,6 +178,15 @@ pub(crate) fn on_scope(doc: &Document, id: NodeId, scope: NodeId) -> bool {
     id == scope || keying::scope_of(doc, id) == Some(scope)
 }
 
+/// `tracks` of `id`'s side `by_parent` posed at `ms`, without the keys past
+/// the length of the timeline that side plays on: the player and the settle
+/// leave them out, so the playhead does too.
+fn pose_in(doc: &Document, id: NodeId, tracks: &[Keyed<Track>], by_parent: bool, ms: f64) -> Pose {
+    let length =
+        keying::played_on(doc, id, by_parent).map_or(f64::INFINITY, |t| f64::from(t.length_ms));
+    pose(&mastik_play::motion::played(tracks, length), by_parent, ms)
+}
+
 /// The operations that draw `id` as `tracks` pose it at `ms` on `scope`'s
 /// timeline over `design`.
 fn drawn(
@@ -190,7 +199,7 @@ fn drawn(
     ms: f64,
 ) -> Vec<Operation> {
     let bp = keying::by_parent_in(doc, id, scope);
-    let p = pose(tracks, bp, ms).combine(&other_pose(doc, scope, id, ms));
+    let p = pose_in(doc, id, tracks, bp, ms).combine(&other_pose(doc, scope, id, ms));
     keying::pose_ops(doc, res, id, design, &p, base)
 }
 
@@ -201,15 +210,15 @@ fn drawn(
 fn other_pose(doc: &Document, scope: NodeId, id: NodeId, ms: f64) -> Pose {
     if id == scope && keying::by_parent(doc, id) {
         let around = f64::from(keying::design_ms_of(doc, id, true));
-        return doc
-            .get(id)
-            .map_or_else(Pose::default, |n| pose(n.tracks(), true, around));
+        return doc.get(id).map_or_else(Pose::default, |n| {
+            pose_in(doc, id, n.tracks(), true, around)
+        });
     }
     if !keying::by_parent_in(doc, id, scope) {
         return Pose::default();
     }
     match (doc.get(id), instance_ms(doc, id, ms)) {
-        (Some(n), Some(t)) => pose(n.tracks(), false, t),
+        (Some(n), Some(t)) => pose_in(doc, id, n.tracks(), false, t),
         _ => Pose::default(),
     }
 }
@@ -237,7 +246,7 @@ pub(crate) fn playhead_ops(doc: &Document, res: &Resolved, owner: NodeId, ms: f6
                 true => mastik_core::list::stagger_of(doc, id),
                 false => 0.0,
             };
-            add(id, pose(n.tracks(), by_parent, ms - late));
+            add(id, pose_in(doc, id, n.tracks(), by_parent, ms - late));
             if id == owner {
                 add(id, other_pose(doc, owner, id, ms));
             }
@@ -253,11 +262,11 @@ pub(crate) fn playhead_ops(doc: &Document, res: &Resolved, owner: NodeId, ms: f6
             if id != instance && mastik_core::component::instance_root(doc, id) == Some(id) {
                 nested.push(id);
                 // Its own tracks from this main's timeline; the rest are its main's.
-                add(id, pose(n.tracks(), true, t));
+                add(id, pose_in(doc, id, n.tracks(), true, t));
                 continue;
             }
             if !n.tracks().is_empty() {
-                add(id, pose(n.tracks(), false, t));
+                add(id, pose_in(doc, id, n.tracks(), false, t));
             }
         }
     }
@@ -700,7 +709,7 @@ pub(crate) fn rewrite(
         let bp = keying::by_parent_in(doc, id, cx.owner);
         let all = n.tracks().to_vec();
         let mut tracks = all.clone();
-        let old = pose(&tracks, bp, at);
+        let old = pose_in(doc, id, &tracks, bp, at);
         // An instance root keyed by both owners is drawn with its main's pose
         // too, and a layer on a path where its path track puts it; the edit is
         // read off what is drawn and keyed on the scope's side.
@@ -898,9 +907,10 @@ fn rewrite_transform(
         );
         out.key(id, p);
     }
-    keying::normalize(tracks, cx.design_ms, bp);
+    let length = keying::played_on(doc, id, bp).map_or(u32::MAX, |t| t.length_ms);
+    keying::normalize(tracks, cx.design_ms, length, bp);
     // The design that draws `target` under the final pose.
-    let fin = pose(tracks, bp, at).combine(other);
+    let fin = pose_in(doc, id, tracks, bp, at).combine(other);
     // A resize turned to scale keeps the design's box, and its pivot.
     let new_pivot = if to_scale.is_some() { pivot } else { pp };
     let angle_new = theta - fin.rotation.to_radians();

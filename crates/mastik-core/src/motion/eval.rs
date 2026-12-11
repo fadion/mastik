@@ -301,6 +301,26 @@ pub fn pose(tracks: &[Keyed<Track>], by_parent: bool, ms: f64) -> Pose {
     pose
 }
 
+/// `tracks` with the keys past a timeline's `length` (ms) left out, since they
+/// never play; a track with none left goes. Every reader of a timeline poses
+/// through this — the player, the canvas's playhead and the design-time settle —
+/// so a key left past the end by a shortened timeline is drawn by none of them.
+pub fn played(tracks: &[Keyed<Track>], length: f64) -> std::borrow::Cow<'_, [Keyed<Track>]> {
+    let past = |t: &Keyed<Track>| t.keys.iter().any(|k| f64::from(k.ms) > length);
+    if !tracks.iter().any(past) {
+        return std::borrow::Cow::Borrowed(tracks);
+    }
+    let mut out = Vec::with_capacity(tracks.len());
+    for t in tracks {
+        let mut t = t.clone();
+        t.value.keys.retain(|k| f64::from(k.ms) <= length);
+        if !t.keys.is_empty() {
+            out.push(t);
+        }
+    }
+    std::borrow::Cow::Owned(out)
+}
+
 /// [`sample`], a number held within its property's range: a spring may
 /// overshoot, and no field takes a value past its range.
 pub fn sample_in_range(track: &Track, ms: f64) -> Value {
