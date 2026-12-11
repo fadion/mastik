@@ -493,6 +493,67 @@ impl MastikApp {
             untouched => Some(untouched),
         });
     }
+
+    /// A grain's *W* | *H* row, a noise's and a texture's alike: `size` shown,
+    /// each axis written through `set` within `NOISE_SIZE_RANGE`.
+    fn grain_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        cell: egui::Vec2,
+        (subjects, index): (&[NodeId], usize),
+        size: [f64; 2],
+        set: fn(&mut EffectKind, usize, f64),
+    ) {
+        let range = mastik_core::noise::NOISE_SIZE_RANGE;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
+            for (axis, prefix, hint) in [
+                (0, "W", "How wide one grain is, in the layer's units"),
+                (1, "H", "How tall one grain is, in the layer's units"),
+            ] {
+                let range = range.clone();
+                let mut shown = size[axis];
+                let resp = ui::value_field(
+                    ui,
+                    cell,
+                    Prefix::Text(prefix),
+                    &mut shown,
+                    Scrub::fine(0.05, 1).range(range.clone()),
+                    |d| d.max_decimals(1),
+                )
+                .on_hover_text(hint);
+                self.effect_valve(&resp, subjects, index, move |k| {
+                    set(k, axis, shown.clamp(*range.start(), *range.end()));
+                });
+            }
+        });
+    }
+
+    /// A noise's or a texture's *Seed* field: `seed` shown, written through `set`.
+    fn seed_field(
+        &mut self,
+        ui: &mut egui::Ui,
+        cell: egui::Vec2,
+        (subjects, index): (&[NodeId], usize),
+        seed: i32,
+        tip: &str,
+        set: fn(&mut EffectKind, i32),
+    ) {
+        let mut shown = f64::from(seed);
+        let resp = ui::value_field(
+            ui,
+            cell,
+            Prefix::Label("Seed"),
+            &mut shown,
+            Scrub::whole(0.25).range(f64::from(i32::MIN)..=f64::from(i32::MAX)),
+            |d| d.max_decimals(0),
+        )
+        .on_hover_text(tip);
+        self.effect_valve(&resp, subjects, index, move |k| {
+            set(k, shown.round() as i32);
+        });
+    }
+
     /// Preview an effect's edit while a control is held and commit once when it
     /// ends — [`Self::stroke_valve`]'s twin over the effect stack.
     pub(super) fn effect_valve(
@@ -1192,30 +1253,9 @@ impl MastikApp {
                         EffectKind::Noise(n) => {
                             let n = *n;
                             let cell = egui::vec2(half, CELL);
-                            let range = mastik_core::noise::NOISE_SIZE_RANGE;
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = COL;
-                                for (axis, prefix, hint) in [
-                                    (0, "W", "How wide one grain is, in the layer's units"),
-                                    (1, "H", "How tall one grain is, in the layer's units"),
-                                ] {
-                                    let range = range.clone();
-                                    let mut size = n.size[axis];
-                                    let resp = ui::value_field(
-                                        ui,
-                                        cell,
-                                        Prefix::Text(prefix),
-                                        &mut size,
-                                        Scrub::fine(0.05, 1).range(range.clone()),
-                                        |d| d.max_decimals(1),
-                                    )
-                                    .on_hover_text(hint);
-                                    self.effect_valve(&resp, subjects, index, move |k| {
-                                        if let EffectKind::Noise(n) = k {
-                                            n.size[axis] =
-                                                size.clamp(*range.start(), *range.end());
-                                        }
-                                    });
+                            self.grain_row(ui, cell, (subjects, index), n.size, |k, axis, v| {
+                                if let EffectKind::Noise(n) = k {
+                                    n.size[axis] = v;
                                 }
                             });
                             ui.horizontal(|ui| {
@@ -1237,22 +1277,18 @@ impl MastikApp {
                                         n.density = (shown / 100.0).clamp(0.0, 1.0);
                                     }
                                 });
-                                let mut seed = f64::from(n.seed);
-                                let resp = ui::value_field(
+                                self.seed_field(
                                     ui,
                                     cell,
-                                    Prefix::Label("Seed"),
-                                    &mut seed,
-                                    Scrub::whole(0.25)
-                                        .range(f64::from(i32::MIN)..=f64::from(i32::MAX)),
-                                    |d| d.max_decimals(0),
-                                )
-                                .on_hover_text("Which noise: another number scatters it anew");
-                                self.effect_valve(&resp, subjects, index, move |k| {
-                                    if let EffectKind::Noise(n) = k {
-                                        n.seed = seed.round() as i32;
-                                    }
-                                });
+                                    (subjects, index),
+                                    n.seed,
+                                    "Which noise: another number scatters it anew",
+                                    |k, seed| {
+                                        if let EffectKind::Noise(n) = k {
+                                            n.seed = seed;
+                                        }
+                                    },
+                                );
                             });
                             if n.multi {
                                 let mut shown = n.opacity * 100.0;
@@ -1305,30 +1341,9 @@ impl MastikApp {
                             let t = *t;
                             let cell = egui::vec2(half, CELL);
                             // Noise's own grain row, so the two read as a pair.
-                            let range = mastik_core::noise::NOISE_SIZE_RANGE;
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = COL;
-                                for (axis, prefix, hint) in [
-                                    (0, "W", "How wide one grain is, in the layer's units"),
-                                    (1, "H", "How tall one grain is, in the layer's units"),
-                                ] {
-                                    let range = range.clone();
-                                    let mut size = t.size[axis];
-                                    let resp = ui::value_field(
-                                        ui,
-                                        cell,
-                                        Prefix::Text(prefix),
-                                        &mut size,
-                                        Scrub::fine(0.05, 1).range(range.clone()),
-                                        |d| d.max_decimals(1),
-                                    )
-                                    .on_hover_text(hint);
-                                    self.effect_valve(&resp, subjects, index, move |k| {
-                                        if let EffectKind::Texture(t) = k {
-                                            t.size[axis] =
-                                                size.clamp(*range.start(), *range.end());
-                                        }
-                                    });
+                            self.grain_row(ui, cell, (subjects, index), t.size, |k, axis, v| {
+                                if let EffectKind::Texture(t) = k {
+                                    t.size[axis] = v;
                                 }
                             });
                             ui.horizontal(|ui| {
@@ -1349,22 +1364,18 @@ impl MastikApp {
                                         t.amount = amount.clamp(*range.start(), *range.end());
                                     }
                                 });
-                                let mut seed = f64::from(t.seed);
-                                let resp = ui::value_field(
+                                self.seed_field(
                                     ui,
                                     cell,
-                                    Prefix::Label("Seed"),
-                                    &mut seed,
-                                    Scrub::whole(0.25)
-                                        .range(f64::from(i32::MIN)..=f64::from(i32::MAX)),
-                                    |d| d.max_decimals(0),
-                                )
-                                .on_hover_text("Which grain: another number scatters it anew");
-                                self.effect_valve(&resp, subjects, index, move |k| {
-                                    if let EffectKind::Texture(t) = k {
-                                        t.seed = seed.round() as i32;
-                                    }
-                                });
+                                    (subjects, index),
+                                    t.seed,
+                                    "Which grain: another number scatters it anew",
+                                    |k, seed| {
+                                        if let EffectKind::Texture(t) = k {
+                                            t.seed = seed;
+                                        }
+                                    },
+                                );
                             });
                             let range = mastik_core::noise::TEXTURE_DETAIL_RANGE;
                             let (lo, hi) = (f64::from(*range.start()), f64::from(*range.end()));
