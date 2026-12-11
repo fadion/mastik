@@ -3037,37 +3037,29 @@ fn a_type_reset_restyles_a_live_text_session() {
 
 /// **The layers panel's component marks**: an instance's row wears the outline
 /// hexagon; an override puts a dot on its row, bubbling up to a **collapsed**
-/// instance; a layer of the instance's own wears `+`; an untouched instance
+/// instance; a layer of the instance's own wears the instance-local glyph; an untouched instance
 /// wears neither. Flip: the collapsed arm reading only the row's own overrides
 /// leaves the collapsed instance without its dot.
 #[test]
 fn the_layers_panel_marks_overrides_and_local_layers() {
     let ctx = crate::theme::test_context();
     let mut v = variants_fixture(&ctx);
-    // Each mark's shapes: a dot is the override dot, a `+` two 1.2pt strokes.
+    // Each mark's shapes: a dot is the override dot, a local layer's mark the
+    // instance-local glyph.
     let marks = |app: &mut MastikApp| {
         let mut out = None;
         for _ in 0..3 {
             out = Some(ctx.run_ui(Default::default(), |ui| app.layers_tree(ui)));
         }
         let out = out.expect("drawn");
-        fn walk(s: &egui::Shape, strokes: &mut usize) {
-            match s {
-                egui::Shape::LineSegment { stroke, .. } if stroke.width == 1.2 => *strokes += 1,
-                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, strokes)),
-                _ => {}
-            }
-        }
         let dots = dots(&out).len();
-        let mut strokes = 0;
-        for s in &out.shapes {
-            walk(&s.shape, &mut strokes);
-        }
-        let hexagons = texts(&out)
-            .into_iter()
-            .filter(|(t, _)| t == crate::theme::icon::HEXAGON)
-            .count();
-        (dots, strokes / 2, hexagons)
+        let glyphs = texts(&out);
+        let count = |g: &str| glyphs.iter().filter(|(t, _)| t == g).count();
+        (
+            dots,
+            count(crate::theme::icon::INSTANCE_LOCAL),
+            count(crate::theme::icon::HEXAGON),
+        )
     };
     let (dots, pluses, hexagons) = marks(&mut v.app);
     assert_eq!((dots, pluses), (0, 0), "an untouched instance");
