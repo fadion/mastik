@@ -310,6 +310,8 @@ pub fn family_axes(family: &str) -> Vec<FontAxis> {
 /// and slope, first face winning.
 pub fn family_named_instances(family: &str) -> Vec<NamedInstance> {
     let mut out: Vec<NamedInstance> = Vec::new();
+    // A set, not a scan of `out`: the instance count is the font file's to set.
+    let mut seen: rustc_hash::FxHashSet<(String, bool)> = Default::default();
     for face in with_family_fonts(family, |font, italic| {
         use skrifa::MetadataProvider as _;
         let axes: Vec<Tag> = font
@@ -335,10 +337,7 @@ pub fn family_named_instances(family: &str) -> Vec<NamedInstance> {
             .collect::<Vec<_>>()
     }) {
         for instance in face {
-            if !out
-                .iter()
-                .any(|o| o.name == instance.name && o.italic == instance.italic)
-            {
+            if seen.insert((instance.name.clone(), instance.italic)) {
                 out.push(instance);
             }
         }
@@ -576,12 +575,14 @@ pub fn family_features(family: &str) -> Vec<FaceFeature> {
     with_family_font(family, |font| {
         use read_fonts::{TableProvider as _, tables::layout::FeatureList};
         let mut out: Vec<FaceFeature> = Vec::new();
+        let mut seen: rustc_hash::FxHashSet<Tag> = Default::default();
         let mut collect = |list: Result<FeatureList<'_>, _>| {
             let Ok(list) = list else { return };
             for record in list.feature_records() {
                 let tag = Tag::new(record.feature_tag().to_be_bytes());
-                // A feature is listed once per script and language system.
-                if out.iter().any(|f| f.tag == tag) {
+                // A feature is listed once per script and language system; a
+                // set, as the record count is the font file's to set.
+                if !seen.insert(tag) {
                     continue;
                 }
                 out.push(
@@ -704,7 +705,10 @@ fn named_values(
     first: skrifa::string::StringId,
     count: u16,
 ) -> Vec<Option<String>> {
-    (0..count)
+    // Each name is a scan of the name table, and the count is the font's to set;
+    // no real `cvXX` names anywhere near this many values.
+    const MAX_NAMED_VALUES: u16 = 100;
+    (0..count.min(MAX_NAMED_VALUES))
         .map(|k| {
             first
                 .to_u16()
