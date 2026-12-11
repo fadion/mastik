@@ -2019,6 +2019,25 @@ mod tests {
         assert_eq!(ellipsized, clipped + 1, "one ellipsis glyph");
     }
 
+    /// A clipped fixed box measures its lines where paragraph spacing draws them:
+    /// five one-line paragraphs 20 apart do not fit a box 100 tall.
+    /// flip: `break_lines` comparing parley's `committed_y` alone → fails at
+    /// "truncated".
+    #[test]
+    fn paragraph_spacing_counts_against_a_clipped_box() {
+        let d = style(16.0);
+        let mut p = parts(&d, &TextSizing::Fixed(Size::new(200.0, 100.0)));
+        p.paragraph.spacing = Length::Px(20.0);
+        p.block.overflow = TextOverflow::Clip;
+        let tl = layout(p.as_ref("A\nB\nC\nD\nE"));
+        assert!(tl.truncated, "truncated");
+        assert!(
+            tl.baselines.iter().all(|b| *b <= 100.0),
+            "no line drawn below the box: {:?}",
+            tl.baselines
+        );
+    }
+
     /// An ellipsis is set in the type it follows, not the style at the end of the
     /// hidden tail; the span-free node is the control.
     ///

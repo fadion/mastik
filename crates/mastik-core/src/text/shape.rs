@@ -815,6 +815,9 @@ pub(super) fn break_lines(
     let mut truncated = false;
     let mut paragraph = 0_usize;
     let mut first_line = true;
+    // The paragraph spacing above the line being broken, which `y_map` adds after
+    // the break: the height limit measures the lines where they are drawn.
+    let mut spacing = 0.0_f64;
     loop {
         let (mut x, mut measure) =
             line_geometry(paras.style(paragraph), font_size, max_advance, first_line);
@@ -838,7 +841,7 @@ pub(super) fn break_lines(
             _ => break,
         };
         lines += 1;
-        let too_tall = height_limit.is_some_and(|h| breaker.committed_y() > h);
+        let too_tall = height_limit.is_some_and(|h| breaker.committed_y() + spacing > h);
         // Never revert the first line: an empty layout would lose the caret.
         if too_tall && lines > 1 {
             breaker.revert();
@@ -852,6 +855,7 @@ pub(super) fn break_lines(
         if reason == BreakReason::Explicit {
             paragraph += 1;
             first_line = true;
+            spacing += paras.style(paragraph).spacing.resolve(font_size).max(0.0);
         } else {
             first_line = false;
         }
