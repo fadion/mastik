@@ -1082,6 +1082,11 @@ fn a_charts_colours_bind_to_variables() {
         "the bar draws the binding"
     );
     assert_eq!(mastik_core::variable::users(&doc, vars[0]), vec![chart]);
+    // *Delete collection* counts the chart once, as its variables' users do.
+    // flip: `collection_reach` counting chart parts → fails at "the chart once".
+    let (_, layers, _) =
+        mastik_core::variable::collection_reach(&doc, mastik_core::variable::CollectionId::FIRST);
+    assert_eq!(layers, 1, "the chart once");
 }
 
 /// Deleting a variable a chart's colour reads detaches the description to the

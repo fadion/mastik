@@ -752,8 +752,11 @@ impl MastikApp {
             )
         });
         if escape {
-            // `Escape` undoes: the create was the last step.
-            self.undo();
+            // `Escape` undoes the create, as `escape_styles` does: only while it
+            // is still the last step, so an agent's edit landed this frame stays.
+            if self.session.commits() == n.commits {
+                self.undo();
+            }
             return;
         }
         if let Some(why) = &n.refusal {
@@ -1013,7 +1016,16 @@ impl MastikApp {
                 .then(g(a).cmp(&g(b)))
                 .then(a.name.cmp(&b.name))
         });
-        let counts: Vec<usize> = rows.iter().map(|s| style::users(doc, s.id).len()).collect();
+        // Counted as the browser counts: a kit's frozen mains are not users.
+        let counts: Vec<usize> = rows
+            .iter()
+            .map(|s| {
+                style::users(doc, s.id)
+                    .into_iter()
+                    .filter(|u| !doc.in_vault(*u))
+                    .count()
+            })
+            .collect();
         pk.highlight = pk.highlight.min(rows.len().saturating_sub(1));
         let (up, down, enter, escape) = ctx.input(|i| {
             (

@@ -94,11 +94,19 @@ pub fn remove_collection_ops(doc: &crate::Document, c: CollectionId) -> Vec<crat
 }
 
 /// What *Delete collection…* says before it goes: its variables, the layers
-/// bound to them, and the frames set to one of its modes.
+/// bound to them, and the frames set to one of its modes. Layers count as
+/// `var::users` counts them: a chart once, through its frame, and never a
+/// kit's frozen main in the vault.
 pub fn collection_reach(doc: &crate::Document, c: CollectionId) -> (usize, usize, usize) {
     let t = doc.variables();
     let vars: Vec<VarId> = t.of_collection(c).map(|v| v.id).collect();
-    let layers = doc.node_map().values().filter(|n| reads(n, &vars)).count();
+    let layers = doc
+        .node_map()
+        .values()
+        .filter(|n| {
+            !doc.in_vault(n.id) && crate::chart::owner(doc, n.id).is_none() && reads(n, &vars)
+        })
+        .count();
     let frames = t.collection(c).map_or(0, |col| {
         doc.node_map()
             .values()
