@@ -225,20 +225,42 @@ pub(super) fn exprs_stored(
     Ok(())
 }
 
+/// What a reaction's checks read of a layer it names: the same whether the
+/// layer is in the document or in a tree on its way in.
+#[derive(Clone, Copy)]
+pub(super) struct Target {
+    pub(super) frame: bool,
+    pub(super) instance: bool,
+    pub(super) main: bool,
+    pub(super) scrolls: bool,
+}
+
+impl Target {
+    pub(super) fn of(n: &crate::node::Node) -> Self {
+        let frame = matches!(n.kind(), NodeKind::Artboard { .. });
+        Self {
+            frame,
+            instance: n.link().is_some(),
+            main: n.component,
+            scrolls: frame && n.play().scroll != crate::prototype::ScrollAxis::None,
+        }
+    }
+}
+
 /// Each action in `actions` (at `path`) whose target is there but would never
 /// play refused: a screen action going to a layer that is no frame, *Change to*
 /// switching a layer that is no instance or main, or to one that is no main. A
-/// target that is gone is let through, since targets dangle.
+/// target `layer` does not know is let through, since targets dangle.
 pub(super) fn targets_checked(
-    doc: &Document,
+    layer: &dyn Fn(NodeId) -> Option<Target>,
     actions: &[Keyed<crate::prototype::Action>],
     path: &str,
 ) -> Result<(), String> {
     use crate::prototype::Action;
     for (j, k) in actions.iter().enumerate() {
         let at = format!("{path}[{j}]");
-        let frame = |id: NodeId, field: &str| match doc.get(id) {
-            Some(n) if !matches!(n.kind(), NodeKind::Artboard { .. }) => Err(format!(
+        let frame = |id: NodeId, field: &str| match layer(id) {
+            Some(t) if !t.frame => Err(format!(
                 "at `{at}.{field}`: `{}` is no frame; a screen action goes to a frame",
                 id.to_wire()
             )),
@@ -249,16 +271,13 @@ pub(super) fn targets_checked(
             Action::OpenOverlay { overlay, .. } => frame(*overlay, "OpenOverlay.overlay")?,
             Action::SwapOverlay { overlay, .. } => frame(*overlay, "SwapOverlay.overlay")?,
             Action::ChangeState { instance, to, .. } => {
-                if let Some(n) = doc.get(*instance)
-                    && n.link().is_none()
-                    && !n.component
-                {
+                if layer(*instance).is_some_and(|t| !t.instance && !t.main) {
                     return Err(format!(
                         "at `{at}.ChangeState.instance`: `{}` is no instance; Change to switches an instance to another variant",
                         instance.to_wire()
                     ));
                 }
-                if doc.get(*to).is_some_and(|n| !n.component) {
+                if layer(*to).is_some_and(|t| !t.main) {
                     return Err(format!(
                         "at `{at}.ChangeState.to`: `{}` is no component main; Change to switches to a variant of the instance's set",
                         to.to_wire()
@@ -270,11 +289,43 @@ pub(super) fn targets_checked(
                 otherwise,
             } => {
                 for (b, branch) in branches.iter().enumerate() {
-                    targets_checked(doc, &branch.actions, &format!("{at}.branches[{b}].actions"))?;
+                    targets_checked(
+                        layer,
+                        &branch.actions,
+                        &format!("{at}.branches[{b}].actions"),
+                    )?;
                 }
-                targets_checked(doc, otherwise, &format!("{at}.otherwise"))?;
+                targets_checked(layer, otherwise, &format!("{at}.otherwise"))?;
             }
             _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The furthest point a *When scrolled past* trigger is set at, as the
+/// Prototype tab holds it.
+pub(super) const MAX_SCROLL_POINT: f64 = 100_000.0;
+
+/// `trigger` (at `path`) refused where it would never fire: *When scrolled
+/// past* watching a layer that is there but does not scroll, or at a point
+/// outside `0..=MAX_SCROLL_POINT`, which no scroll offset reaches.
+pub(super) fn trigger_checked(
+    layer: &dyn Fn(NodeId) -> Option<Target>,
+    trigger: &crate::prototype::Trigger,
+    path: &str,
+) -> Result<(), String> {
+    if let crate::prototype::Trigger::ScrollPast { frame, at, .. } = trigger {
+        if !(0.0..=MAX_SCROLL_POINT).contains(at) {
+            return Err(format!(
+                "at `{path}.ScrollPast.at`: {at} is no scroll point; a frame scrolls from 0 to {MAX_SCROLL_POINT}"
+            ));
+        }
+        if layer(*frame).is_some_and(|t| !t.scrolls) {
+            return Err(format!(
+                "at `{path}.ScrollPast.frame`: `{}` does not scroll; set its `play.scroll` first",
+                frame.to_wire()
+            ));
         }
     }
     Ok(())
@@ -449,8 +500,12 @@ pub(super) fn set_reactions(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ver
             })?;
         for (i, r) in reactions.iter_mut().enumerate() {
             let at = format!("reactions[{i}].actions");
+            let layer = |id| ctx.doc.get(id).map(Target::of);
             exprs_stored(ctx.doc, &mut r.value.actions, &at)
-                .and_then(|()| targets_checked(ctx.doc, &r.value.actions, &at))
+                .and_then(|()| targets_checked(&layer, &r.value.actions, &at))
+                .and_then(|()| {
+                    trigger_checked(&layer, &r.value.trigger, &format!("reactions[{i}].trigger"))
+                })
                 .map_err(|why| a.invalid("reactions", why))?;
         }
         if let Some(twice) = crate::item::first_duplicate(&reactions) {

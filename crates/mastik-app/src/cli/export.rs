@@ -747,23 +747,13 @@ fn export_all(
     let mut doc = load_document(file)?;
     let res = Resolved::settled(&mut doc);
 
-    // Every layer carrying settings, in document order — the same set and the same
-    // order the panel's *Export all* collects (drafts left out), so the two produce
-    // the same files. `--page` names the one page instead.
-    let mut subjects = Vec::new();
-    let mut stack: Vec<mastik_core::NodeId> = match page {
+    // The set the panel's *Export all* writes (drafts left out); `--page` names
+    // the one page instead.
+    let roots: Vec<mastik_core::NodeId> = match page {
         Some(_) => vec![chosen_page(&doc, page)?],
         None => doc.gathered_pages().collect(),
     };
-    while let Some(id) = stack.pop() {
-        let Some(node) = doc.get(id) else { continue };
-        if mastik_core::build::exported_in_bulk(&doc, id) {
-            subjects.push(id);
-        }
-        stack.extend(node.children().iter().copied());
-    }
-    // `all_in_document_order`, matching the panel exactly — see `exportable_layers`.
-    let subjects = mastik_core::build::all_in_document_order(&doc, &subjects);
+    let subjects = mastik_core::build::exportable_layers(&doc, roots);
     if subjects.is_empty() {
         return Err(format!("{file}: no layer has export settings"));
     }

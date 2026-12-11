@@ -425,6 +425,41 @@ fn values_fit_their_box() {
     );
 }
 
+/// A name too wide for its one-line box is drawn again until one fits: narrowed
+/// past the first draw's name, the box takes another that fits rather than
+/// keeping the overflow.
+///
+/// flip: `draw_record` keeping the first draw of each entity → fails at "a
+/// narrower box draws a name that fits".
+#[test]
+fn a_name_too_wide_for_its_box_is_drawn_again() {
+    let mut f = Fixture::new();
+    let name = f.add(
+        f.page,
+        text("Name", TextSizing::Fixed(Size::new(400.0, 16.0)), None),
+        "Name",
+    );
+    let first = Fixture::text_of(&f.plan(&[name], &Options::default()), name);
+    let mut redrawn = None;
+    for w in (8..400).rev().step_by(4) {
+        f.commit(vec![Operation::SetGeometry {
+            id: name,
+            geometry: mastik_core::GeometryPatch::TextSizing(TextSizing::Fixed(Size::new(
+                f64::from(w),
+                16.0,
+            ))),
+        }]);
+        let plan = f.plan(&[name], &Options::default());
+        let row = plan.rows.iter().find(|r| r.node == name).unwrap();
+        if Fixture::text_of(&plan, name) != first {
+            redrawn = Some((w, row.fits));
+            break;
+        }
+    }
+    let (w, fits) = redrawn.expect("a narrower box draws a name that fits");
+    assert!(fits, "the name drawn again at {w} fits");
+}
+
 /// A Language the layers agree on picks the locale, and that locale's formats
 /// write the values.
 #[test]

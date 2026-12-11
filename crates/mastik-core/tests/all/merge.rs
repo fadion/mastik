@@ -569,6 +569,81 @@ fn an_unused_image_removed_by_one_side_is_gone() {
     assert_eq!(name(&doc, f.a), "Theirs");
 }
 
+/// A kit's published snapshot keeps an image table of its own, and a picture
+/// one side's publish dropped while the other's put it on a new layer survives
+/// there as it does at the top.
+///
+/// flip: `keep_used_images` without its recursion into `published.document` →
+/// fails at "the snapshot's layer still draws it".
+#[test]
+fn a_removed_image_the_other_publish_uses_is_kept_in_the_snapshot() {
+    let mut f = base();
+    let (old, new) = (ImageId("sha:old".into()), ImageId("sha:new".into()));
+    let published = |mut doc: Document| {
+        let frozen = mastik_core::kit::freeze(&doc).expect("a main to publish");
+        doc.set_published(Some(frozen));
+        doc
+    };
+    let start = published(edited(
+        &f.doc,
+        vec![
+            Operation::SetComponent {
+                id: f.frame,
+                component: true,
+            },
+            Operation::AddImage {
+                id: old.clone(),
+                entry: picture(&[1, 2, 3]),
+            },
+            image_fill(f.a, &old),
+        ],
+    ));
+    let ours = published(edited(
+        &start,
+        vec![
+            Operation::AddImage {
+                id: new.clone(),
+                entry: picture(&[4, 5, 6]),
+            },
+            image_fill(f.a, &new),
+            Operation::RemoveImage { id: old.clone() },
+        ],
+    ));
+    let n2 = f.ids.mint();
+    let theirs = published(edited(
+        &start,
+        vec![
+            Operation::CreateNode {
+                id: n2,
+                parent: f.frame,
+                index: 0,
+                kind: NodeKind::Ellipse {
+                    size: Size::new(5.0, 5.0),
+                    arc: mastik_core::EllipseArc::default(),
+                },
+                transform: None,
+                name: Some("N2".into()),
+            },
+            image_fill(n2, &old),
+        ],
+    ));
+    assert!(
+        !ours.published().unwrap().document().has_image(&old),
+        "fixture: ours' snapshot dropped it"
+    );
+    let (doc, conflicts) = merged(&start, &ours, &theirs);
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    let snapshot = doc.published().expect("still published").document();
+    assert!(
+        snapshot.get(n2).is_some(),
+        "fixture: theirs' layer published"
+    );
+    assert!(
+        snapshot.has_image(&old),
+        "the snapshot's layer still draws it"
+    );
+}
+
 /// `f`'s text set to `content` with no overrides.
 fn retyped(f: &Base, doc: &Document, content: &str) -> Document {
     edited(

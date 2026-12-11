@@ -538,6 +538,9 @@ pub(crate) fn loosen_strict(key: &str, v: &mut Value) -> Result<(), String> {
 
 /// [`loosen`], noting in `errs` what it could not expand because it was wrong.
 fn loosen_in(key: &str, v: &mut Value, errs: &mut Vec<String>) {
+    if is_chart_description(key, v) {
+        return;
+    }
     if let Value::String(s) = v
         && LENGTH_KEYS.contains(&key)
         && let Some(length) = css_length(s)
@@ -994,9 +997,20 @@ fn complete_style(style: &mut Map<String, Value>) {
     }
 }
 
+/// Whether `v`, under `key`, is a tree layer's chart description (it holds a
+/// `table`, which a chart style's options do not): written and read in the
+/// model's own form, since its fields share names with a layer's (`padding`)
+/// that the short forms would read as a layer's.
+fn is_chart_description(key: &str, v: &Value) -> bool {
+    key == "chart" && v.get("table").is_some()
+}
+
 /// Write `v`, the value of a field called `key`, in the short forms wherever
 /// [`loosen`] reads them back to the same value.
 pub(crate) fn tighten(key: &str, v: &mut Value) {
+    if is_chart_description(key, v) {
+        return;
+    }
     match v {
         Value::Array(items) => {
             for item in items.iter_mut() {

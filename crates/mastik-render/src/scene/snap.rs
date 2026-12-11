@@ -106,7 +106,7 @@ pub(super) fn strokes_snap(kind: &NodeKind, ov: &RenderOverrides, id: NodeId) ->
 /// edge on a whole device pixel through `device`, to fill in the stroke's brush.
 /// `None` unless every segment is a horizontal or vertical line, `device` scales
 /// both axes alike, and the stroke is undashed with butt or square caps and,
-/// where the path turns, mitred joins.
+/// where the path turns, mitred joins, and it never doubles back on itself.
 ///
 /// Built as one rectangle per segment, reaching over a join by half the width and
 /// past an end by its cap, so a right-angle mitre comes out square. **Each edge
@@ -180,6 +180,19 @@ pub(super) fn snapped_stroke(
             .iter()
             .any(|(pts, closed)| *closed || pts.len() > 2)
     {
+        return None;
+    }
+    // A path doubling back on itself has no mitre for the rectangles to
+    // imitate: the backends bevel a 180° turn flat at the vertex.
+    let reverses = subpaths.iter().any(|(pts, closed)| {
+        let n = pts.len();
+        let turns = if *closed { n } else { n.saturating_sub(2) };
+        (0..turns).any(|i| {
+            let (p, q, r) = (pts[i], pts[(i + 1) % n], pts[(i + 2) % n]);
+            (q - p).dot(r - q) < 0.0
+        })
+    });
+    if reverses {
         return None;
     }
     let laid = s.width * scale;
@@ -382,5 +395,30 @@ fn gather_boxes(s: &EdgeSource<'_>, id: NodeId, out: &mut Vec<Rect>) {
     }
     for child in node.children() {
         gather_boxes(s, *child, out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A line closed on itself, or a polyline doubling back, is left to the
+    /// backend's stroke, which bevels the reversal at the vertex; an L still snaps.
+    ///
+    /// flip: `snapped_stroke` without its reversal test → fails at "closed on
+    /// itself", the ink reaching half a width past each end.
+    #[test]
+    fn a_path_doubling_back_is_not_snapped() {
+        let stroke = Stroke {
+            width: 10.0,
+            ..Stroke::default()
+        };
+        let snapped = |svg: &str| {
+            let path = BezPath::from_svg(svg).unwrap();
+            snapped_stroke(&path, Affine::IDENTITY, &stroke, &Edges::none())
+        };
+        assert!(snapped("M0,0 L100,0 Z").is_none(), "closed on itself");
+        assert!(snapped("M0,0 L100,0 L50,0").is_none(), "doubling back");
+        assert!(snapped("M0,0 L100,0 L100,50").is_some(), "an L still snaps");
     }
 }

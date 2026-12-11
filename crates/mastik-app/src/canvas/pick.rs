@@ -67,6 +67,7 @@ impl MastikApp {
             self.pick_slop(),
             &at,
             &|id| self.session.shown_at_playhead(id),
+            self.entered_group,
         )
     }
 

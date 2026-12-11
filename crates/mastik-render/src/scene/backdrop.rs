@@ -27,6 +27,11 @@ pub(super) fn backdrop_shape(
                 .iter()
                 .filter(|c| !doc.get(**c).is_some_and(|n| n.mask()))
                 .filter_map(|c| mask_geometry(doc, res, ov, *c))
+                .chain(
+                    ov.landing_ghosts_of(id)
+                        .filter(|g| !g.node.mask)
+                        .filter_map(|g| ghost_mask_geometry(&g.node)),
+                )
                 .collect();
             mastik_core::boolean::evaluate(mastik_core::BoolOp::Union, &inner)?
         }
@@ -346,9 +351,13 @@ fn clip_box(
             .is_some_and(|n| n.clip() && matches!(n.kind(), NodeKind::Artboard { .. }))
     })?;
     let node = doc.get(o.id)?;
-    let size = snappable_box(res.used_kind_of(node))?;
-    let local = ov
-        .get(o.id)
+    // The frame's box as the walk clips it, a previewed resize included.
+    let over = ov.get(o.id);
+    let size = snappable_box(
+        over.and_then(|v| v.kind.as_ref())
+            .unwrap_or_else(|| res.used_kind_of(node)),
+    )?;
+    let local = over
         .and_then(|v| v.transform)
         .unwrap_or_else(|| res.used_local_of(node));
     let device = base * snapped_box_world(o.parent_world * local, base, size);

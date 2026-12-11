@@ -1209,6 +1209,114 @@ fn a_property_is_a_view_over_its_bound_fields() {
     assert_eq!(p.bound, vec![f.llabel]);
 }
 
+/// The label text property of `f`'s set, read on its instance.
+fn label_property(f: &mut F) -> Property {
+    let (tx, item) = variant::define(
+        &f.doc,
+        &mut f.ids,
+        f.s,
+        "Label text",
+        PropKind::Text,
+        vec![f.label, f.llabel],
+    )
+    .unwrap();
+    f.commit(tx.0);
+    variant::instance_properties(&f.doc, f.i)
+        .into_iter()
+        .find(|p| p.id == item)
+        .unwrap()
+        .value
+}
+
+/// `set_property` of `value` on `f`'s instance, committed as the app commits
+/// it, a bound text written another string detaching.
+fn set_label(f: &mut F, p: &Property, value: &str) {
+    let ops = variant::set_property(&f.doc, &[f.i], p, &PropValue::Text(value.into()));
+    let tx = mastik_core::build::keep_text_bindings(&f.doc, Transaction(ops));
+    f.commit(tx.0);
+}
+
+/// A text property typed back to its main's styled text takes the main's runs
+/// too, so it reads as no override.
+///
+/// flip: `set_property`'s text arm writing empty spans when the text is the
+/// source's → fails at "no override".
+#[test]
+fn a_text_property_typed_back_to_the_mains_styled_text_is_no_override() {
+    let mut f = fixture();
+    let NodeKind::Text { content, style, .. } = f.doc.get(f.label).unwrap().kind().clone() else {
+        unreachable!()
+    };
+    let mut spans = mastik_core::CharSpans::default();
+    spans.set(0..1, mastik_core::CharAttr::Weight(700), &style);
+    f.commit(vec![Operation::SetText {
+        id: f.label,
+        content: content.clone(),
+        spans,
+        para_spans: Default::default(),
+    }]);
+    let p = label_property(&mut f);
+    set_label(&mut f, &p, "Sign up");
+    assert_eq!(
+        variant::property_state(&f.doc, f.i, &p),
+        Some((PropValue::Text("Sign up".into()), true)),
+        "fixture: overridden"
+    );
+    set_label(&mut f, &p, &content);
+    assert_eq!(
+        variant::property_state(&f.doc, f.i, &p),
+        Some((PropValue::Text(content), false)),
+        "no override"
+    );
+}
+
+/// A text property typed back to the string its main's label is bound to takes
+/// the binding again, so it reads as no override.
+///
+/// flip: `set_property`'s text arm without its rebind → fails at "no override".
+#[test]
+fn a_text_property_typed_back_to_the_mains_bound_text_rebinds() {
+    let mut f = fixture();
+    let (ops, var) = mastik_core::variable::add_variable_ops(
+        f.doc.variables(),
+        &mut f.ids,
+        mastik_core::variable::CollectionId::FIRST,
+        mastik_core::VarKind::String,
+        Some("label"),
+        Some(mastik_core::Cell::String("Go".into())),
+    )
+    .unwrap();
+    f.commit(ops);
+    let mut vars = mastik_core::TextVars::default();
+    vars[mastik_core::variable::TEXT_CONTENT] = Some(var);
+    let bind = mastik_core::build::bind_text_ops(&f.doc, f.label, vars);
+    f.commit(bind);
+    let p = label_property(&mut f);
+    let ilabel = f.kids(f.i)[1];
+    assert_eq!(
+        f.doc.get(ilabel).unwrap().text_vars()[mastik_core::variable::TEXT_CONTENT],
+        Some(var),
+        "fixture: the copy follows the binding"
+    );
+    set_label(&mut f, &p, "Sign up");
+    assert_eq!(
+        f.doc.get(ilabel).unwrap().text_vars()[mastik_core::variable::TEXT_CONTENT],
+        None,
+        "fixture: another string detaches"
+    );
+    set_label(&mut f, &p, "Go");
+    assert_eq!(
+        variant::property_state(&f.doc, f.i, &p),
+        Some((PropValue::Text("Go".into()), false)),
+        "no override"
+    );
+    assert_eq!(
+        f.doc.get(ilabel).unwrap().text_vars()[mastik_core::variable::TEXT_CONTENT],
+        Some(var),
+        "bound again"
+    );
+}
+
 /// **A main's or a set's description is its own**: written by one op and undone
 /// by its inverse, saved and loaded, never propagated to an instance, and never
 /// copied onto a new one.

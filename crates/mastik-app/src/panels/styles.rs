@@ -917,6 +917,7 @@ impl MastikApp {
         };
         let detach = match (n, styled) {
             (1, _) | (_, 0) => "Detach style".to_string(),
+            (_, 1) => "Detach style from 1 layer".to_string(),
             (_, k) => format!("Detach style from {k} layers"),
         };
         let rows = [
@@ -1644,6 +1645,67 @@ mod tests {
             .expect("drawn");
         assert!(card.bottom() <= under.top(), "above the header: {card:?}");
         assert_eq!(card.right(), under.right() + 8.0, "right edge kept");
+    }
+
+    /// Over one styled layer and one plain, the style menu's *Create* is off
+    /// and a click on it makes nothing, while *Detach* counts the styled one and
+    /// unbinds it in one step.
+    ///
+    /// flip: `style_menu_ui` taking *Create* over a partial selection → fails at
+    /// "no new style".
+    #[test]
+    fn the_style_menu_gates_create_and_counts_detach() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, b) = app(&ctx);
+        app.create_style(StyleSlot::Fills, &[a]);
+        app.vars.style_naming = None;
+        let styles = app.session.doc.styles().iter().count();
+        let open = |app: &mut MastikApp| {
+            app.vars.style_menu = Some(StyleMenu {
+                slot: StyleSlot::Fills,
+                targets: vec![a, b],
+                under: egui::Rect::from_min_size(egui::pos2(900.0, 100.0), egui::vec2(20.0, 20.0)),
+            });
+        };
+        let at = |shapes: &[egui::epaint::ClippedShape], s: &str| {
+            shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text() == s => {
+                    Some(t.galley.rect.translate(t.pos.to_vec2()).center())
+                }
+                _ => None,
+            })
+        };
+        let click = |app: &mut MastikApp, p: egui::Pos2| {
+            let press = |pressed| egui::Event::PointerButton {
+                pos: p,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            frame(&ctx, app, vec![egui::Event::PointerMoved(p), press(true)]);
+            frame(&ctx, app, vec![press(false)]);
+            frame(&ctx, app, vec![]);
+        };
+        open(&mut app);
+        frame(&ctx, &mut app, vec![]);
+        let shapes = frame(&ctx, &mut app, vec![]);
+        let create = at(&shapes, "Create style from these 2 layers…").expect("the row");
+        click(&mut app, create);
+        assert_eq!(
+            app.session.doc.styles().iter().count(),
+            styles,
+            "no new style"
+        );
+        assert_eq!(fill_style(&app, b), None, "nothing bound");
+
+        open(&mut app);
+        frame(&ctx, &mut app, vec![]);
+        let shapes = frame(&ctx, &mut app, vec![]);
+        let detach = at(&shapes, "Detach style from 1 layer").expect("the row");
+        let depth = app.session.history.undo_depth();
+        click(&mut app, detach);
+        assert_eq!(fill_style(&app, a), None, "detached");
+        assert_eq!(app.session.history.undo_depth(), depth + 1, "one step");
     }
 
     /// **The picker's highlight previews on the canvas and `Enter` applies it**.

@@ -7445,3 +7445,184 @@ fn a_previewed_charts_parts_read_their_charts_mode() {
         .collect();
     assert_eq!(fills, vec![Brush::Solid(blue)], "the colour");
 }
+
+/// The transaction an Alt-drag of `of` commits: its copy put at the end of
+/// `parent`, `by` to the side of the original.
+fn copy_into(
+    doc: &Document,
+    ids: &mut IdSource,
+    of: NodeId,
+    parent: NodeId,
+    by: Vec2,
+) -> Transaction {
+    let template = doc.capture_subtree(of).expect("capture");
+    let (nodes, new_root) = mastik_core::document::remap_subtree(&template, ids).expect("remap");
+    let base = nodes
+        .iter()
+        .find(|n| n.id() == new_root)
+        .map(|n| n.transform())
+        .unwrap();
+    let index = doc.get(parent).unwrap().children().len();
+    Transaction(vec![
+        Operation::InsertSubtree {
+            nodes,
+            parent,
+            index,
+        },
+        Operation::SetTransform {
+            id: new_root,
+            transform: Affine::translate(by) * base,
+        },
+    ])
+}
+
+/// A copy dropped into a group with a background blur joins the outline the
+/// blur shows through, as it does once committed.
+///
+/// flip: `backdrop_shape`'s group arm without the landing ghosts → fails at the
+/// backdrop's outline.
+#[test]
+fn a_copy_dropped_into_a_blurred_group_joins_its_backdrop() {
+    let mut f = fixture();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetEffects {
+            id: f.group,
+            effects: keyed_by_position([Effect::new(EffectKind::BackgroundBlur {
+                radius: 6.0,
+                ramp: None,
+            })]),
+        }]))
+        .unwrap();
+    let tx = copy_into(&f.doc, &mut f.ids, f.inner, f.group, Vec2::new(80.0, 0.0));
+    assert_preview_matches_commit(&f.doc, &tx, "a copy in a blurred group");
+}
+
+/// A copy of a member dropped into a group used as a shape mask widens the
+/// clip at once, as the commit's mask does.
+///
+/// flip: `mask_geometry`'s group arm without the landing ghosts → fails at the
+/// shape mask's clip.
+#[test]
+fn a_copy_dropped_into_a_shape_mask_group_widens_the_clip() {
+    let mut f = fixture();
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetMask {
+                id: f.group,
+                mask: true,
+            },
+            Operation::SetMaskMode {
+                id: f.group,
+                mode: mastik_core::MaskMode::Shape,
+            },
+        ]))
+        .unwrap();
+    let tx = copy_into(&f.doc, &mut f.ids, f.inner, f.group, Vec2::new(120.0, 85.0));
+    assert_preview_matches_commit(&f.doc, &tx, "a copy in a shape mask");
+}
+
+/// A glass inside a clipping frame being resized reads its backdrop up to the
+/// frame's previewed edge, as it does once the resize lands.
+///
+/// flip: `clip_box` sizing by the committed kind → fails at the backdrop's clip.
+#[test]
+fn a_glass_in_a_resized_frame_reads_to_its_new_edge() {
+    let mut f = fixture();
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetEffects {
+                id: f.rect,
+                effects: keyed_by_position([Effect::new(EffectKind::Glass(
+                    mastik_core::Glass::default(),
+                ))]),
+            },
+            Operation::SetTransform {
+                id: f.rect,
+                transform: Affine::translate((720.0, 90.0)),
+            },
+        ]))
+        .unwrap();
+    let tx = Transaction(vec![Operation::SetGeometry {
+        id: f.artboard,
+        geometry: GeometryPatch::Size(Size::new(1000.0, 600.0)),
+    }]);
+    assert_preview_matches_commit(&f.doc, &tx, "a glass in a widened frame");
+}
+
+/// A right-pinned button in a header pinned across a frame being widened is
+/// placed against the header's new width, whichever of the two the preview
+/// meets first: the ids vary, and with them the order the overrides are read.
+///
+/// flip: `relayout` popping its queue in the order it filled it → fails for an
+/// id order that reaches the button before the header.
+#[test]
+fn a_pinned_layer_inside_a_resized_pinned_frame_previews_at_the_new_edge() {
+    let px = |v: f64| Some(mastik_core::LengthPct::Px(v));
+    for actor in 1..40 {
+        let mut ids = IdSource::new(actor);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let [outer, header, button] = [(); 3].map(|_| ids.mint());
+        let frame = |w: f64, h: f64| NodeKind::Artboard {
+            size: Size::new(w, h),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        };
+        let create = |id, parent, kind, at: (f64, f64)| Operation::CreateNode {
+            id,
+            parent,
+            index: 0,
+            kind,
+            transform: Some(Affine::translate(at)),
+            name: None,
+        };
+        doc.apply(&Transaction(vec![
+            create(outer, root, frame(200.0, 100.0), (0.0, 0.0)),
+            create(header, outer, frame(200.0, 40.0), (0.0, 0.0)),
+            create(
+                button,
+                header,
+                NodeKind::Rect {
+                    size: Size::new(20.0, 20.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                (170.0, 10.0),
+            ),
+            Operation::SetFills {
+                id: button,
+                fills: keyed_by_position([Fill {
+                    brush: Brush::Solid(Color::from_rgba8(200, 60, 60, 255)).into(),
+                    visible: true,
+                }]),
+            },
+            Operation::SetInsets {
+                id: header,
+                insets: mastik_core::Insets {
+                    left: px(0.0),
+                    right: px(0.0),
+                    ..Default::default()
+                },
+            },
+            Operation::SetInsets {
+                id: button,
+                insets: mastik_core::Insets {
+                    right: px(10.0),
+                    ..Default::default()
+                },
+            },
+        ]))
+        .unwrap();
+        let tx = Transaction(vec![
+            Operation::SetGeometry {
+                id: outer,
+                geometry: GeometryPatch::Size(Size::new(400.0, 100.0)),
+            },
+            Operation::SetGeometry {
+                id: button,
+                geometry: GeometryPatch::CornerRadius(4.0),
+            },
+        ]);
+        assert_preview_matches_commit(&doc, &tx, &format!("ids of actor {actor}"));
+    }
+}

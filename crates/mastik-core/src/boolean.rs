@@ -406,8 +406,15 @@ fn split_overlaps(loops: Vec<Vec<kurbo::CubicBez>>) -> Vec<Vec<kurbo::CubicBez>>
             let axis = d / len;
             let (lo, hi) = (SEAM_EPS, len - SEAM_EPS);
             // The bucket beside it too: a direction on a boundary rounds either way.
-            let around = [turn - 1, turn, turn + 1].map(|t| t.rem_euclid(TURNS as i64));
-            for others in around.iter().filter_map(|t| groups.get(t)) {
+            // Across the half turn's wrap the neighbour's direction was folded the
+            // other way (`line_of`), so its offsets are measured against the
+            // opposite axis.
+            for t in [turn - 1, turn, turn + 1] {
+                let wrapped = t.rem_euclid(TURNS as i64);
+                let Some(others) = groups.get(&wrapped) else {
+                    continue;
+                };
+                let offset = if wrapped == t { offset } else { -offset };
                 let first = others.partition_point(|o| o.0 < offset - LINE_EPS);
                 for &(o, ol, os) in &others[first..] {
                     if o > offset + LINE_EPS {

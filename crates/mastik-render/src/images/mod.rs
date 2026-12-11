@@ -2765,6 +2765,70 @@ mod tests {
         assert_eq!(store.generation(), g + 2, "resumed, redrawn");
     }
 
+    /// A [`FakeFeed`] whose stills past 0.3 s do not decode.
+    struct BrokenStills(FakeFeed);
+
+    impl crate::video::VideoFeed for BrokenStills {
+        fn length(&self) -> f64 {
+            self.0.length()
+        }
+        fn fps(&self) -> f64 {
+            self.0.fps()
+        }
+        fn size(&self) -> (u32, u32) {
+            self.0.size()
+        }
+        fn want(&mut self, t: f64) {
+            self.0.want(t);
+        }
+        fn take(&mut self) -> Option<ImageData> {
+            self.0.take()
+        }
+        fn still(&mut self, t: f64) -> Option<ImageData> {
+            (t < 0.3).then(|| grey(t))
+        }
+    }
+
+    struct BrokenStillsCodec;
+
+    impl crate::video::VideoCodec for BrokenStillsCodec {
+        fn open(&self, _: Arc<[u8]>) -> Option<Box<dyn crate::video::VideoFeed>> {
+            Some(Box::new(BrokenStills(FakeFeed { wanted: None })))
+        }
+    }
+
+    /// A video whose poster does not decode thumbnails its first frame, never
+    /// the frame last played, and keeps that apart from the first frame's own
+    /// thumbnail.
+    ///
+    /// flip: `thumbnail` falling back to the entry's pixels for a video →
+    /// fails at "the first frame, not the one played".
+    #[test]
+    fn an_undecodable_poster_thumbnails_the_first_frame() {
+        let doc = video_doc();
+        let mut store = ImageStore::new().with_video(Arc::new(BrokenStillsCodec));
+        store.prepare(&doc);
+        store.set_time(Some(0.0));
+        store.pixels(&ImageRef::new(id("v"))).unwrap();
+        store.set_time(Some(0.55));
+        store.prepare(&doc);
+        let played = first_pixel(&store.pixels(&ImageRef::new(id("v"))).unwrap());
+        assert_eq!(played[0], 100, "fixture: frame 5 played");
+        store.set_time(None);
+        let broken = ImageRef {
+            poster: 0.35,
+            ..ImageRef::new(id("v"))
+        };
+        let thumb = store.thumbnail(&broken, 2).expect("held");
+        assert_eq!(
+            thumb.data.data()[0],
+            0,
+            "the first frame, not the one played"
+        );
+        let first = store.thumbnail(&ImageRef::new(id("v")), 2).expect("held");
+        assert_eq!(first.data.data()[0], 0, "the first frame's own");
+    }
+
     /// A `FakeCodec` with a waker, whose open waits for `gate` to open.
     struct GatedCodec {
         gate: Arc<(Mutex<bool>, std::sync::Condvar)>,

@@ -256,6 +256,31 @@ fn a_long_shared_side_turned_any_way_leaves_no_seam() {
     common::run_all(&cases, |operands| boolean_case(operands, BoolOp::Exclude));
 }
 
+/// A shared side whose two copies' directions round either side of the half
+/// turn's wrap is still found and cut: the two rects are turned a hair apart
+/// about half a direction step below level, so one side's direction rounds to
+/// the last step and the other's to the first.
+///
+/// flip: `split_overlaps` searching a bucket across the wrap at the same offset
+/// → fails, a seam left along the shared part.
+#[test]
+fn a_shared_side_across_the_direction_wrap_leaves_no_seam() {
+    let half_step = std::f64::consts::PI / 720_000.0;
+    let cases: Vec<(String, Vec<BezPath>)> = [1e-11, 1e-10, 1e-9]
+        .into_iter()
+        .map(|apart| {
+            (
+                format!("{apart} apart"),
+                vec![
+                    Affine::rotate(-half_step - apart) * rect(0.0, 0.0, 300.0, 300.0),
+                    Affine::rotate(-half_step + apart) * rect(100.0, 300.0, 450.0, 600.0),
+                ],
+            )
+        })
+        .collect();
+    common::run_all(&cases, |operands| boolean_case(operands, BoolOp::Exclude));
+}
+
 /// Exclude over sixty by sixty adjacent tiles, every inner edge shared, splices
 /// them into one outline in a moment in a release build, where re-indexing every
 /// segment after each splice takes seconds; the bound is generous for a loaded

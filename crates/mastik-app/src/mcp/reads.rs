@@ -51,7 +51,7 @@ pub(super) fn run_exports(
 ) -> Result<Answer, String> {
     let subjects = match ids {
         Some(ids) => mastik_core::build::all_in_document_order(&s.doc, &ids),
-        None => crate::panels::exportable_layers_of(&s.doc),
+        None => mastik_core::build::exportable_layers(&s.doc, s.doc.gathered_pages()),
     };
     let opts = mastik_export::PlanOptions {
         folders_from_names: false,

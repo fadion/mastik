@@ -28,14 +28,29 @@ pub fn nodes_in_view(res: &Resolved, page: NodeId, view: Rect) -> Vec<NodeId> {
 /// number because only the caller knows the zoom: the canvas passes a screen distance
 /// divided by it, so a line is equally grabbable at 25% and at 400%, which no constant in
 /// world units can be. Pass `0.0` for an exact test.
+///
+/// A boolean's operand is hit only where the boolean draws: a hole or an
+/// overhang shows what lies beneath.
 pub fn hit_test(res: &Resolved, doc: &Document, page: NodeId, p: Point, slop: f64) -> Vec<NodeId> {
-    hit_test_posed(res, doc, page, &[p], slop, &|_| p, &|id| doc.shown(id))
+    hit_test_posed(
+        res,
+        doc,
+        page,
+        &[p],
+        slop,
+        &|_| p,
+        &|id| doc.shown(id),
+        None,
+    )
 }
 
 /// [`hit_test`] on a page drawn posed (Motion mode's playhead): each layer, and
 /// each frame clipping it and mask cutting it, is tested at `at(id)`, the world
 /// point carried to where that layer is stored, and shown when `shown(id)`.
 /// `points` are where to look for candidates: the pointer and its carried places.
+/// Inside `entered`, the group or boolean the person stepped into, an operand
+/// is hit on its own shape, so a cutter over a hole can still be picked.
+#[allow(clippy::too_many_arguments)]
 pub fn hit_test_posed(
     res: &Resolved,
     doc: &Document,
@@ -44,6 +59,7 @@ pub fn hit_test_posed(
     slop: f64,
     at: &dyn Fn(NodeId) -> Point,
     shown: &dyn Fn(NodeId) -> bool,
+    entered: Option<NodeId>,
 ) -> Vec<NodeId> {
     // The allowance widens the candidate query too: a horizontal line's cached bounds
     // are zero-height, so a point slightly off it would never reach the exact filter.
@@ -63,6 +79,17 @@ pub fn hit_test_posed(
         .filter(|id| !masked_away_at(doc, res, *id, at))
         .filter(|id| !clipped_away_at(doc, res, *id, at))
         .filter(|id| hits_own_shape(res, doc, *id, at(*id), slop))
+        .filter(|id| {
+            doc.ancestors(*id)
+                .filter(|a| {
+                    doc.get(*a)
+                        .is_some_and(|n| matches!(n.kind, crate::NodeKind::Boolean { .. }))
+                })
+                .all(|b| {
+                    entered.is_some_and(|e| is_within(doc, e, b))
+                        || hits_own_shape(res, doc, b, at(b), slop)
+                })
+        })
         .map(|id| crate::chart::owner(doc, id).unwrap_or(id))
         .map(|id| crate::list::copy_owner(doc, id).unwrap_or(id))
         .collect();
@@ -1160,6 +1187,25 @@ mod tests {
         assert!(
             !paints_at(&res, &doc, boolean, Point::new(2.0, 5.0)),
             "one operand alone"
+        );
+        // Picking sees what is drawn too: an overhang is no hit, unless the
+        // boolean was stepped into, where each operand is a layer of its own.
+        // flip: `hit_test_posed` without its boolean-ancestor filter → fails at
+        // "nothing drawn in the overhang".
+        let at = |p: Point, entered| {
+            hit_test_posed(&res, &doc, page, &[p], 0.0, &|_| p, &|_| true, entered)
+        };
+        assert!(
+            at(Point::new(2.0, 5.0), None).is_empty(),
+            "nothing drawn in the overhang"
+        );
+        assert!(
+            at(Point::new(7.0, 5.0), None).contains(&boolean),
+            "where it draws"
+        );
+        assert!(
+            at(Point::new(2.0, 5.0), Some(boolean)).contains(&a),
+            "stepped in, an operand on its own shape"
         );
     }
 

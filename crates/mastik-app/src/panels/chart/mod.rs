@@ -3794,6 +3794,45 @@ mod tests {
         assert_ne!(totals, live_totals, "totals disabled");
     }
 
+    /// The Marks tab's "not on this chart" gates: a pie's *Hole* is off until it
+    /// is a donut, and *Colour below zero* is off on a 100% area chart, each
+    /// told by its look against the same row live.
+    ///
+    /// flip: `chart_mark_stroke_rows` reading an area's stacking from
+    /// `bars.stacking` → fails at "below zero off on a 100% area".
+    #[test]
+    fn the_marks_gates_turn_off_what_a_chart_does_not_draw() {
+        let ctx = crate::theme::test_context();
+        let look = |kind, label: &str, tweak: &dyn Fn(&mut Chart)| {
+            let (mut app, id) = charted(&ctx, kind);
+            app.chart_tab = ChartTab::Marks;
+            let mut chart = chart_at(&app, id);
+            tweak(&mut chart);
+            app.chart_commit(id, "Tweak", chart);
+            let mut out = Vec::new();
+            for _ in 0..40 {
+                out = shapes(&ctx, &mut app);
+            }
+            text_look(&out, label).unwrap_or_else(|| panic!("{label} drawn"))
+        };
+        let pie = look(ChartKind::Pie, "Hole", &|c| c.options.slices.donut = false);
+        let donut = look(ChartKind::Pie, "Hole", &|c| c.options.slices.donut = true);
+        assert_ne!(pie, donut, "the hole off on a plain pie");
+        let percent = look(ChartKind::Area, "Colour below zero", &|c| {
+            c.options.lines.area_stacking = chart::Stacking::Percent;
+        });
+        let stacked = look(ChartKind::Area, "Colour below zero", &|c| {
+            c.options.lines.area_stacking = chart::Stacking::Stacked;
+        });
+        assert_ne!(percent, stacked, "below zero off on a 100% area");
+        // The bars' stacking is not the area's: set to 100%, it leaves the row live.
+        let bars_percent = look(ChartKind::Area, "Colour below zero", &|c| {
+            c.options.lines.area_stacking = chart::Stacking::Stacked;
+            c.options.bars.stacking = chart::Stacking::Percent;
+        });
+        assert_eq!(bars_percent, stacked, "live while the area stacks");
+    }
+
     /// The chart frame's background as one solid colour, for a test.
     fn background(app: &MastikApp, id: NodeId) -> Option<mastik_core::peniko::Color> {
         own_solid(&app.session.doc, id).map(|(_, c)| c)

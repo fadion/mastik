@@ -81,8 +81,12 @@ impl ImageStore {
             return None;
         }
         let base = self.entries.get(&r.id)?;
-        // A moving picture's thumbnail is its poster, never the frame playing.
-        let poster = (base.video.as_ref()).and_then(|v| self.video_poster(&r.id, v, r.poster));
+        // A moving picture's thumbnail is its poster, never the frame playing:
+        // a video whose poster does not decode shows its first frame.
+        let poster = (base.video.as_ref()).map(|v| {
+            self.video_poster(&r.id, v, r.poster)
+                .unwrap_or_else(|| v.first.clone())
+        });
         let (frame, source) = match (base.frames_at(r.poster), &poster) {
             (Some(m), _) => {
                 let i = m.index_at(r.poster);

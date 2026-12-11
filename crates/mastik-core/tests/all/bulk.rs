@@ -1343,3 +1343,55 @@ fn the_top_paint_is_the_top_visible_one_and_an_empty_list_gains_one() {
     );
     assert_eq!(fills(b), vec![solid_fill(BLUE)], "b: a fill of its own");
 }
+
+/// A text whose style sets a colour draws in it over its fills, so pasting a
+/// layer's properties onto it, or the eyedropper's pick, clears that colour and
+/// the pasted fill is what it draws.
+///
+/// flip: `paste_properties` without `clear_text_colours` → fails at "pasted";
+/// `retop_all` without it → fails at "picked".
+#[test]
+fn a_fill_written_onto_a_coloured_text_clears_its_style_colour() {
+    let mut f = Fixture::new();
+    let text_kind = NodeKind::Text {
+        content: "Hi".into(),
+        style: Box::new(mastik_core::TextStyle {
+            font_family: "Inter".into(),
+            font_size: 16.0,
+            color: Some(RED),
+            ..Default::default()
+        }),
+        spans: Default::default(),
+        para_spans: Default::default(),
+        paragraph: Default::default(),
+        block: Default::default(),
+        sizing: mastik_core::TextSizing::Auto,
+        on_path: None,
+        on_path_flip: false,
+        on_path_offset: 0.0,
+    };
+    let colour = |f: &Fixture, id: NodeId| match f.doc.get(id).unwrap().kind() {
+        NodeKind::Text { style, .. } => style.color,
+        _ => unreachable!(),
+    };
+    let source = f.add(f.artboard, rect());
+    f.paint(source, vec![solid_fill(BLUE)], vec![]);
+    let text = f.add(f.artboard, text_kind.clone());
+    assert_eq!(colour(&f, text), Some(RED), "fixture: red by its style");
+    let props = build::properties_of(&f.doc, source).unwrap();
+    let tx = build::paste_properties(&f.doc, &[text], &props, &mut f.ids);
+    f.commit(tx);
+    assert_eq!(colour(&f, text), None, "pasted");
+    assert_eq!(f.fill0(text), Brush::Solid(BLUE));
+
+    let picked = f.add(f.artboard, text_kind);
+    let tx = build::set_top_paint_all(
+        &f.doc,
+        &[picked],
+        build::PaintTarget::Fill,
+        |_| Brush::Solid(GREEN),
+        &mut f.ids,
+    );
+    f.commit(tx);
+    assert_eq!(colour(&f, picked), None, "picked");
+}

@@ -797,8 +797,10 @@ fn a_vendored_mains_preferred_mains_name_the_vaults_copies() {
     assert_eq!(preferred, vec![icon], "updated");
 }
 
-/// A v8 kit, published document and all, loads as the current version and
-/// saves as it inside and out: every rung of the ladder moves the nested number.
+/// A v8 kit, published document and all, loads as the kit it was and saves as
+/// the current version inside and out. The save writes the nested number
+/// whatever the ladder left there, so a rung's published arm is pinned by its
+/// own test, not by this one.
 #[test]
 fn a_v8_kit_loads_and_saves_as_the_current_version() {
     let k = kit();
@@ -838,6 +840,36 @@ fn a_v9_kit_reshapes_its_published_document() {
     to_v9(&mut v["published"]["document"]);
     let back = io::load(&serde_json::to_vec(&v).unwrap()).unwrap();
     assert_eq!(back, k.doc);
+}
+
+/// A v11 kit whose published page stores the default ground loads with none
+/// of its own there, as its own page does.
+///
+/// flip: `migrate_11_to_12` without `unground_defaults` on the published
+/// document → fails at "the published page".
+#[test]
+fn a_v11_kits_published_page_drops_the_default_ground() {
+    let k = kit();
+    let mut v: serde_json::Value = serde_json::from_slice(&io::save(&k.doc).unwrap()).unwrap();
+    let ground = serde_json::to_value(mastik_core::DEFAULT_CANVAS_BACKGROUND).unwrap();
+    let to_v11 = |doc: &mut serde_json::Value| {
+        doc["schema_version"] = 11.into();
+        doc["pages"][0]["ground"] = ground.clone();
+    };
+    to_v11(&mut v);
+    to_v11(&mut v["published"]["document"]);
+    let back = io::load(&serde_json::to_vec(&v).unwrap()).unwrap();
+    assert_eq!(
+        back.own_ground(back.first_page()),
+        None,
+        "fixture: the page"
+    );
+    let snapshot = back.published().expect("published").document();
+    assert_eq!(
+        snapshot.own_ground(snapshot.first_page()),
+        None,
+        "the published page"
+    );
 }
 
 /// Copy a kit instance out of `from` through the clipboard's text form — the

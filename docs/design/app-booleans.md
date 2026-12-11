@@ -113,7 +113,9 @@ Mask card, and how a failed boolean draws. Part of §9.4.
 - **Name follows the operation** while it is still one of the four labels, with or without a number
   (`naming::is_boolean_label`); the number carries across. A user-typed name is never overwritten.
 - **Selects like a group**: in the spatial index, hit-tested against its outline (`query::hit_test`),
-  treated as a group by `group_chain`; double-click steps inside.
+  treated as a group by `group_chain`; double-click steps inside. An operand is hit only where
+  the boolean draws, so a click on a hole or an overhang picks what shows through; inside a
+  boolean the person stepped into, an operand is hit on its own shape, so a cutter can be picked.
 - Layers row draws `ui::op_glyph` (shared with the dropdown) and takes drops like a group
   (`layer_row`'s `is_container`), which is how a third operand is added.
 - **Grouping inside a boolean re-parenthesises**: `boolean::operand_of` gives a `Group` the union of
