@@ -3990,3 +3990,100 @@ fn a_vendored_mains_motion_names_its_vendored_layers() {
         "the new scroller's copy"
     );
 }
+
+/// An insert points a path track and a scroll drive naming another main's
+/// layers at that main's copy when the document holds it, as an update does.
+/// flip: `vendor` without its cross-main track and drive pointing → fails at
+/// "the held outline".
+#[test]
+fn an_insert_points_motion_across_mains_at_the_held_copies() {
+    use mastik_core::Keyed;
+    use mastik_core::motion::{Drive, Ease, Key, Property, Timeline, Track, Value};
+    let mut ids = IdSource::new(0xAE);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let [track, route, feed, loader, dot] = [(); 5].map(|_| ids.mint());
+    let key = |ms, v| Key {
+        ms,
+        value: Value::Number(v),
+        ease: Ease::default(),
+    };
+    let along = Keyed::new(
+        ids.mint_item(),
+        Track {
+            property: Property::Path {
+                layer: route,
+                turn: false,
+            },
+            keys: vec![key(0, 0.0), key(400, 1.0)],
+            by_parent: false,
+        },
+    );
+    doc.apply(&Transaction(vec![
+        create(track, root, 0, frame(200.0, 200.0), "Track"),
+        create(route, track, 0, rect(), "Route"),
+        create(feed, track, 1, frame(100.0, 100.0), "Feed"),
+        main_on(track),
+        create(loader, root, 1, frame(200.0, 200.0), "Loader"),
+        create(dot, loader, 0, rect(), "Dot"),
+        main_on(loader),
+        Operation::SetTracks {
+            id: dot,
+            tracks: vec![along],
+        },
+        Operation::SetTimeline {
+            id: loader,
+            timeline: Some(Timeline {
+                drive: Drive::Scroll {
+                    frame: Some(feed),
+                    from: 0.0,
+                    to: 600.0,
+                },
+                ..Timeline::default()
+            }),
+        },
+    ]))
+    .expect("two kit mains, one's motion naming the other's layers");
+    doc.set_meta(DocumentMeta {
+        id: Some(L_ID.into()),
+        name: Some("Atlas".into()),
+        kit: Some(KitMark {
+            version: 4,
+            ..KitMark::default()
+        }),
+        ..DocumentMeta::default()
+    });
+    let published = kit::freeze(&doc).expect("the kit has mains");
+    doc.set_published(Some(published));
+    let (mut d, mut ids) = consumer();
+    let page = d.first_page();
+    for main in [track, loader] {
+        let (tx, _) =
+            kit::insert(&d, &mut ids, L_ID, 4, doc.published().unwrap(), main, page).unwrap();
+        d.apply(&tx).unwrap();
+    }
+    let named = |n: &str| {
+        d.node_ids()
+            .find(|x| d.get(*x).unwrap().name() == n && d.in_vault(*x))
+            .unwrap()
+    };
+    let (route_here, feed_here) = (named("Route"), named("Feed"));
+    let (dot_here, loader_here) = (named("Dot"), named("Loader"));
+    assert_eq!(
+        d.get(dot_here).unwrap().tracks()[0].property,
+        Property::Path {
+            layer: route_here,
+            turn: false
+        },
+        "the held outline"
+    );
+    assert_eq!(
+        d.get(loader_here).unwrap().timeline().unwrap().drive,
+        Drive::Scroll {
+            frame: Some(feed_here),
+            from: 0.0,
+            to: 600.0,
+        },
+        "the held scroller"
+    );
+}

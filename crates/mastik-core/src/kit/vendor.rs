@@ -203,6 +203,15 @@ pub fn vendor(
             if n.play.layer_target().is_some() {
                 n.play = n.play.map_layers(&mut f);
             }
+            // A path track and a scroll drive may name another main's layer, as
+            // an update points them (`Builder::sync`).
+            for t in &mut n.tracks {
+                t.value.property = t.value.property.map_layers(&mut f);
+            }
+            n.timeline = n.timeline.map(|t| crate::motion::Timeline {
+                drive: t.drive.map_layers(&mut f),
+                ..t
+            });
         }
     }
     let shown = resolve(main)?;
