@@ -574,6 +574,62 @@ pub(super) fn point_kind(shape: super::PointShape, size: Size) -> NodeKind {
     }
 }
 
+/// One visible fill of `brush`.
+pub(super) fn fill(brush: BrushSource) -> Vec<Fill> {
+    vec![Fill {
+        brush,
+        visible: true,
+    }]
+}
+
+/// A mark's paint in `brush` with `Options::stroke` laid inside it, so a mark
+/// keeps the size its value gives it: *Solid* fills it and strokes it in the
+/// stroke's colour (unset, `ground`), *Outline* strokes it in its colour (or the
+/// stroke's) over a tint of it. Width 0 fills it plain.
+pub(super) fn mark_paint(
+    o: &super::Options,
+    brush: &BrushSource,
+    ground: &BrushSource,
+) -> (Vec<Fill>, Vec<Stroke>) {
+    let s = &o.stroke;
+    if s.width <= 0.0 {
+        return (fill(brush.clone()), Vec::new());
+    }
+    let (body, ink) = match s.style {
+        crate::chart::StrokeStyle::Solid => {
+            (brush.clone(), s.colour.clone().unwrap_or(ground.clone()))
+        }
+        crate::chart::StrokeStyle::Outline => (
+            tinted(brush, crate::chart::OUTLINE_TINT),
+            s.colour.clone().unwrap_or(brush.clone()),
+        ),
+    };
+    let mut stroke = line_stroke(ink, s.width, super::Dash::Solid);
+    stroke.align = crate::node::StrokeAlign::Inside;
+    (fill(body), vec![stroke])
+}
+
+/// `brush` at `k` of its alpha; a bound colour keeps its binding.
+pub(super) fn tinted(brush: &BrushSource, k: f32) -> BrushSource {
+    match brush {
+        BrushSource::Bound { var, alpha } => BrushSource::Bound {
+            var: *var,
+            alpha: alpha * k,
+        },
+        BrushSource::Literal(crate::Brush::Solid(c)) => {
+            BrushSource::Literal(crate::Brush::Solid(c.multiply_alpha(k)))
+        }
+        BrushSource::Literal(crate::Brush::Gradient(g)) => {
+            let mut g = g.clone();
+            for s in g.gradient.stops.iter_mut() {
+                s.color = s.color.multiply_alpha(k);
+            }
+            BrushSource::Literal(crate::Brush::Gradient(g))
+        }
+        other => other.clone(),
+    }
+}
+
 /// A series line's stroke: round joins and caps, dashed as the series says.
 pub(super) fn line_stroke(brush: BrushSource, width: f64, dash: super::Dash) -> Stroke {
     let (dashes, cap) = match dash {
