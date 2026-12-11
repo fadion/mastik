@@ -2491,6 +2491,36 @@ pub(crate) mod tests {
             "said: {}",
             app.session.status().text
         );
+
+        // Only the filled picture to fill (the text renamed out of the box's
+        // reach): no step, and the status says why.
+        // flip: `commit_fill_content` without its info-only return → fails at
+        // "says why" ("Filled 0 layers").
+        assert!(app.session.commit(mastik_core::Transaction(vec![
+            mastik_core::Operation::SetName {
+                id: text,
+                name: "Label".into(),
+            }
+        ])));
+        let depth = app.session.history.undo_depth();
+        app.session.selection.set_one(inst);
+        app.open_fill_content();
+        let mut b = app.fill_content.take().expect("the box over the picture");
+        b.opts.avatars = Some(Default::default());
+        b.opts.columns.clear();
+        app.run_fill_content(b);
+        assert_eq!(app.session.history.undo_depth(), depth, "no step");
+        assert_eq!(fills(&app), before, "still unchanged");
+        let why = crate::panels::variants::filled_layer(
+            &app.session.doc,
+            thumb,
+            mastik_core::variant::PropKind::Image,
+        );
+        assert_eq!(
+            Some(app.session.status().text.as_str()),
+            why.as_deref(),
+            "says why"
+        );
     }
 
     /// *Reset all* on a list's template takes back its other overrides and
