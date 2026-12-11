@@ -536,3 +536,60 @@ pub(crate) fn kit_tag(ui: &mut egui::Ui) {
     );
     resp.on_hover_text("This document is a kit: other documents can use what it publishes");
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::app::MastikApp;
+    use mastik_core::kit::KitError;
+    use mastik_core::{Document, IdSource, NodeKind, Operation, Transaction};
+
+    /// A refused paste names the kit whose modes are held at another version,
+    /// and a component of this kit by its name, masked in private mode.
+    /// flip: the `Modes` arm falling through to the catch-all → fails at "names
+    /// the kit"; the `Circular` arm reading the name without `private::layer` →
+    /// fails at "masked".
+    #[test]
+    fn a_refused_paste_says_which_kit_or_component_in_words() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = IdSource::new(0xCA1);
+        app.session.adopt_document(Document::new(ids.mint()), None);
+        let page = app.session.doc.first_page();
+        let button = app.session.ids.mint();
+        assert!(app.session.commit(Transaction(vec![Operation::CreateNode {
+            id: button,
+            parent: page,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: mastik_core::kurbo::Size::new(10.0, 10.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: Some("Button".into()),
+        }])));
+        let kit = crate::library::ids::mint();
+        app.session
+            .try_commit(Transaction(vec![Operation::SetKitModes {
+                kit: kit.clone(),
+                modes: Some(mastik_core::variable::KitModes {
+                    name: Some("Atlas".into()),
+                    ..Default::default()
+                }),
+            }]))
+            .expect("the kit's modes");
+        assert_eq!(
+            app.carry_refused(&KitError::Modes(kit)),
+            "Accept Atlas's update first, then paste again",
+            "names the kit"
+        );
+        assert_eq!(
+            app.carry_refused(&KitError::Circular(button)),
+            "The pasted component uses this kit's Button, so it cannot be pasted here"
+        );
+        crate::private::set(true);
+        let masked = app.carry_refused(&KitError::Circular(button));
+        crate::private::set(false);
+        assert!(!masked.contains("Button"), "masked: {masked}");
+    }
+}
