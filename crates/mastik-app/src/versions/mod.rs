@@ -1506,11 +1506,18 @@ impl MastikApp {
             return;
         }
         self.library.refresh();
-        let pinned = self
-            .library
-            .entry_at(&path)
-            .cloned()
-            .map(|entry| store::pin_version(&self.library.root, &entry));
+        // A current state the newest version already holds is kept by it; a
+        // second copy of it would only take space.
+        let pinned =
+            self.library
+                .entry_at(&path)
+                .cloned()
+                .map(
+                    |entry| match store::same_as_newest_version(&self.library.root, &entry) {
+                        true => Ok(Some(entry.path.clone())),
+                        false => store::pin_version(&self.library.root, &entry),
+                    },
+                );
         if !matches!(pinned, Some(Ok(Some(_)))) {
             return self
                 .session

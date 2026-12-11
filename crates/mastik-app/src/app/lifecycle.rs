@@ -83,7 +83,7 @@ impl MastikApp {
         // The document may have just been filed; the entry carries the version's id.
         self.library.refresh();
         let entry = self.library.entry_at(&path).cloned()?;
-        // A pin adds a version and may prune the oldest.
+        // A pin adds a version, so the card lists again.
         self.versions.list = None;
         match crate::library::store::pin_version(&self.library.root, &entry) {
             Ok(pinned) => pinned,

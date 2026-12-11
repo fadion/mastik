@@ -100,15 +100,17 @@ pub fn for_opened(root: &Path, doc: &mastik_core::Document, bytes: &[u8]) -> Opt
     read(root, doc.meta().id.as_deref()?, &digest(bytes))
 }
 
-/// Forget the history of a trashed document `id` deleted for good — unless a
-/// live document carries the same id (a sync client's conflict copy, a file
-/// copied by hand), since the record is keyed by id and is that one's too.
+/// Forget the history and the pinned versions of a trashed document `id`
+/// deleted for good — unless a live document carries the same id (a sync
+/// client's conflict copy, a file copied by hand), since both are keyed by id
+/// and are that one's too.
 pub fn forget_purged(root: &Path, id: &str) {
     let live = super::scan::scan(root)
         .iter()
         .any(|e| e.meta.id.as_deref() == Some(id));
     if !live {
         remove(root, id);
+        super::store::forget_versions(root, id);
     }
 }
 
@@ -212,9 +214,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Purging a trashed document keeps the record while a live document carries
-    /// the same id, and forgets it once none does.
-    /// flip: `forget_purged` without its live check → fails at "kept".
+    /// Purging a trashed document keeps the record and the pinned versions while
+    /// a live document carries the same id, and forgets both once none does.
+    /// flip: `forget_purged` without its live check → fails at "kept";
+    /// `forget_purged` not calling `store::forget_versions` → fails at "versions
+    /// forgotten".
     #[test]
     fn a_purge_keeps_the_record_a_live_copy_shares() {
         let dir = temp_root("purge");
@@ -231,11 +235,18 @@ mod tests {
         };
         write(root, ID, &digest(b"x"), saved).unwrap();
         let record = root.join(HISTORY_DIR).join(format!("{ID}.json"));
+        let entry = crate::library::scan::scan(root)
+            .pop()
+            .expect("the live copy");
+        crate::library::store::pin_version(root, &entry).unwrap();
+        let pinned = || !crate::library::store::versions(root, ID).is_empty();
+        assert!(pinned(), "fixture: a pinned version");
         forget_purged(root, ID);
-        assert!(record.exists(), "kept");
+        assert!(record.exists() && pinned(), "kept");
         std::fs::remove_file(&live).unwrap();
         forget_purged(root, ID);
         assert!(!record.exists(), "forgotten");
+        assert!(!pinned(), "versions forgotten");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

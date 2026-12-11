@@ -435,8 +435,8 @@ impl Diffs {
                 });
             }
         }
-        // A new pair is a new pin, which may have pruned the oldest: the pairs of
-        // these versions' folder that are no longer asked for go.
+        // A new pair is a new pin, which shifts every pair: the pairs of these
+        // versions' folder that are no longer asked for go.
         if fresh {
             let folder = |p: &Pair| match &p.newer {
                 Later::Version(v) => v.parent().map(Path::to_path_buf),
