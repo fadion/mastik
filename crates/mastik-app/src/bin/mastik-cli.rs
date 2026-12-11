@@ -40,7 +40,7 @@ fn main() {
         }),
         Err(e) => {
             eprintln!("mastik: cannot find the mastik binary beside this one: {e}");
-            std::process::exit(1);
+            std::process::exit(LAUNCH_FAILED);
         }
     };
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
@@ -48,7 +48,7 @@ fn main() {
         Ok(child) => child,
         Err(e) => {
             eprintln!("mastik: cannot run {}: {e}", app.display());
-            std::process::exit(1);
+            std::process::exit(LAUNCH_FAILED);
         }
     };
     // The window is not this prompt's to hold, nor to end: closing the terminal
@@ -65,10 +65,15 @@ fn main() {
         Ok(status) => std::process::exit(exit_code(status.code())),
         Err(e) => {
             eprintln!("mastik: lost {}: {e}", app.display());
-            std::process::exit(1);
+            std::process::exit(LAUNCH_FAILED);
         }
     }
 }
+
+/// The code for a command that could not run at all: 2, as the CLI's own
+/// refusals use, since `diff`, `merge` and `check` read 1 as an answer (the
+/// documents differ, a conflict, a document failed).
+const LAUNCH_FAILED: i32 = 2;
 
 /// Whether `mastik` reads `args` as opening the window: nothing, `gui` with at
 /// most a document, or a document alone; a help flag anywhere prints instead.
