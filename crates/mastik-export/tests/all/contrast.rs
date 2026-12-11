@@ -265,6 +265,33 @@ fn a_gradient_fill_is_skipped() {
     assert_eq!(r.skipped[0].why, "gradient fill");
 }
 
+/// Text whose fills are opaque white under 20% black draws light grey, and
+/// passes on a dark panel: the top fill is laid over the fill beneath it, not
+/// over the backdrop.
+///
+/// flip: `check_one` taking the top visible fill alone → fails at `passes`.
+#[test]
+fn stacked_fills_are_measured_as_drawn() {
+    let mut d = doc((0, 0, 0), 16.0, true);
+    d.doc
+        .apply(&Transaction(vec![Operation::SetFills {
+            id: d.text,
+            fills: keyed_by_position([
+                Fill {
+                    brush: Brush::Solid(Color::WHITE).into(),
+                    visible: true,
+                },
+                Fill {
+                    brush: Brush::Solid(Color::from_rgba8(0, 0, 0, 51)).into(),
+                    visible: true,
+                },
+            ]),
+        }]))
+        .unwrap();
+    let f = only(&check(&d.doc, d.page, Level::Aa)).clone();
+    assert!(f.passes() && f.ratio > 8.0, "{f:?}");
+}
+
 /// Text inside a Multiply frame is skipped and said so: its colour is not the
 /// source-over the score is computed from.
 #[test]
