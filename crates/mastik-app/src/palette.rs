@@ -469,11 +469,7 @@ impl MastikApp {
         self.close_fix();
         self.refresh_script_library();
         let target = self.palette_target();
-        let publish_why = match self.kit_changes() {
-            None => Some("Make this document a kit first"),
-            Some(c) if !c.any() => Some("No changes"),
-            Some(_) => None,
-        };
+        let publish_why = self.publish_refusal();
         self.palette = Some(Palette {
             query: String::new(),
             scope: Scope::All,
@@ -856,15 +852,23 @@ impl MastikApp {
             push(&mut out, cmd);
         }
 
+        // Inside a text or a path's points the layer verbs wait for the edit to
+        // end, whatever the selection is: the selection's own needs do not apply.
+        let editing = match target {
+            Target::TextSession => Some("Finish editing the text first"),
+            Target::Points => Some("Leave point editing first"),
+            _ => None,
+        };
         for (item, needs) in menu::KIND_VERBS {
             if out.iter().any(|c| c.item == *item) {
                 continue;
             }
             // Warp says its own reason, which tells frames from nothing selected.
-            let why = match (none, item) {
-                (true, _) => menu::NEEDS_SELECTION,
-                (false, Item::Warp) => self.warp_refusal().unwrap_or(needs),
-                (false, _) => needs,
+            let why = match (none, editing, item) {
+                (true, _, _) => menu::NEEDS_SELECTION,
+                (false, Some(editing), _) => editing,
+                (false, None, Item::Warp) => self.warp_refusal().unwrap_or(needs),
+                (false, None, _) => needs,
             };
             let mut cmd = Cmd::verb(*item, Some(why));
             cmd.absent = true;
@@ -2082,6 +2086,55 @@ pub(crate) mod tests {
             assert_eq!(
                 item.action(),
                 Some(crate::input::Action::ExportEditable(format))
+            );
+        }
+    }
+
+    /// In a text session the layer verbs it cannot run say the edit is in the
+    /// way, not a need the selected text layer already meets.
+    /// flip: `palette_commands` without its `editing` reason → fails at the reason.
+    #[test]
+    fn a_text_session_dims_layer_verbs_for_the_edit() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let id = app.session.ids.mint();
+        let page = app.session.page;
+        use mastik_core::{Operation, Transaction};
+        assert!(app.session.commit(Transaction(vec![Operation::CreateNode {
+            id,
+            parent: page,
+            index: 0,
+            kind: crate::control_audit::text_kind("Hello"),
+            transform: None,
+            name: None,
+        }])));
+        app.session.selection.set_one(id);
+        let node = app.session.doc.get(id).unwrap();
+        let parts = mastik_core::TextParts::of(node.kind()).unwrap();
+        let original = (
+            "Hello".to_owned(),
+            parts.spans.clone(),
+            parts.para_spans.clone(),
+        );
+        app.doc_now.text = Some(crate::gesture::TextSession {
+            id,
+            editor: mastik_core::TextEdit::new("Hello", parts),
+            original,
+            created: false,
+            blink: Default::default(),
+        });
+        app.toggle_palette(&ctx);
+        let pal = app.palette.take().expect("the palette opened");
+        let cmds = app.palette_commands(&pal);
+        let absent: Vec<_> = cmds.iter().filter(|c| c.absent).collect();
+        assert!(!absent.is_empty(), "fixture: layer verbs are absent");
+        for c in absent {
+            assert_eq!(
+                c.why.as_deref(),
+                Some("Finish editing the text first"),
+                "{:?}",
+                c.item
             );
         }
     }

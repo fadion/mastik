@@ -78,10 +78,8 @@ impl MastikApp {
         ctx: &egui::Context,
         code_id: egui::Id,
     ) -> Option<Offer> {
-        let focused = matches!(
-            self.scripts.current,
-            Some(Which::Document(_) | Which::Library(_) | Which::Unsaved(_))
-        ) && ctx.memory(|m| m.has_focus(code_id));
+        let focused = self.scripts.current.as_ref().is_some_and(Which::editable)
+            && ctx.memory(|m| m.has_focus(code_id));
         let caret = focused
             .then(|| caret_byte(ctx, code_id, &self.scripts.buffer))
             .flatten();
@@ -177,10 +175,7 @@ impl MastikApp {
     /// edit, so the frame's keys keep their order. Answers whether a character
     /// was left to the text edit to type, for [`code_keys::dedent_closer`].
     pub(super) fn script_keys(&mut self, ctx: &egui::Context, code_id: egui::Id) -> bool {
-        let editable = matches!(
-            self.scripts.current,
-            Some(Which::Document(_) | Which::Library(_) | Which::Unsaved(_))
-        );
+        let editable = self.scripts.current.as_ref().is_some_and(Which::editable);
         if !editable || !ctx.memory(|m| m.has_focus(code_id)) {
             return false;
         }
@@ -662,15 +657,11 @@ pub(super) fn paint_find_marks(
             true => a.union(b),
             false => a,
         };
-        let current = i == s.code.find.current;
-        let stroke = match current {
-            true => egui::Stroke::new(1.5, color::accent()),
-            false => egui::Stroke::NONE,
-        };
+        let stroke = crate::boxes::find::match_ring(i == s.code.find.current);
         ui.painter().rect(
             rect,
             2.0,
-            color::accent().gamma_multiply_u8(77),
+            crate::boxes::find::match_wash(),
             stroke,
             egui::StrokeKind::Outside,
         );

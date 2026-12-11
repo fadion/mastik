@@ -641,6 +641,31 @@ mod tests {
         assert!(matches!(trimmed(&square, 1.0, arrows), Cow::Borrowed(_)));
     }
 
+    /// Over several subpaths the start marker sits on the first and the end on
+    /// the last, each only when that subpath is open.
+    /// flip: `marked_ends` answering the last subpath for both ends → fails at the
+    /// first "one head".
+    #[test]
+    fn the_ends_are_the_first_and_last_subpaths() {
+        let arrows = both(Marker::Arrow);
+        let square = Rect::new(200.0, 0.0, 210.0, 10.0).to_path(0.0);
+        let mut open_first = line(Point::new(100.0, 0.0));
+        open_first.extend(square.iter());
+        let placed_on = placed(&open_first, 1.0, arrows);
+        assert_eq!(placed_on.len(), 1, "one head: {placed_on:?}");
+        assert_eq!(placed_on[0].tip, Point::ZERO, "the start on the line");
+
+        let mut closed_first = square.clone();
+        closed_first.extend(line(Point::new(100.0, 0.0)).iter());
+        let placed_on = placed(&closed_first, 1.0, arrows);
+        assert_eq!(placed_on.len(), 1, "one head: {placed_on:?}");
+        assert!(
+            (placed_on[0].tip - Point::new(100.0, 0.0)).hypot() < 1e-9,
+            "the end on the line: {:?}",
+            placed_on[0].tip
+        );
+    }
+
     /// A line shorter than its two heads loses its shaft, and the heads stay.
     #[test]
     fn a_line_shorter_than_its_heads_keeps_only_the_heads() {

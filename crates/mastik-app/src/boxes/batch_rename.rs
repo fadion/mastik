@@ -176,10 +176,7 @@ impl Snapshot {
     pub(crate) fn take(doc: &Document, res: &Resolved, here: NodeId, selection: &[NodeId]) -> Self {
         let chosen: HashSet<NodeId> = selection.iter().copied().collect();
         let pages = doc
-            .pages()
-            .iter()
-            .filter(|p| !p.draft || p.id == here)
-            .map(|p| p.id)
+            .gathered_pages_from(here)
             .map(|page| {
                 let mut layers = Vec::new();
                 // `(id, under a selected layer)`, pushed in child order so the last

@@ -399,6 +399,30 @@ fn contrast(
     })
 }
 
+/// A folder of this run's own under `parent`, named from `stem`, this process
+/// and a random part, created exclusively: a shared temp folder is one another
+/// user could have made first, to read or rewrite what is written there.
+fn own_temp_dir(parent: &std::path::Path, stem: &str) -> Result<std::path::PathBuf, String> {
+    let mut last = None;
+    for _ in 0..8 {
+        let dir = parent.join(format!(
+            "{stem}-{}-{:016x}",
+            std::process::id(),
+            crate::infra::ids::random_actor()
+        ));
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = Some(dir),
+            Err(e) => return Err(format!("cannot make {}: {e}", dir.display())),
+        }
+    }
+    Err(format!(
+        "cannot make a folder of its own in {}: {} is taken",
+        parent.display(),
+        last.map_or_else(String::new, |d| d.display().to_string())
+    ))
+}
+
 /// `check code`: each drifted layer, the export's notes, and whether the page
 /// draws as the canvas does. On a drift the page is kept in a temp folder and
 /// named, so the screenshot can be compared with `cpu.png` by eye.
@@ -413,10 +437,7 @@ fn code(mut doc: Document, page: Option<&str>, index: usize) -> Result<Outcome, 
     let browser = fidelity::browser().ok_or(
         "no headless browser found: install Chrome, Chromium or Edge, or set MASTIK_BROWSER",
     )?;
-    let dir =
-        std::env::temp_dir().join(format!("mastik-check-code-{}-{index}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
+    let dir = own_temp_dir(&std::env::temp_dir(), &format!("mastik-check-code-{index}"))?;
     let export = mastik_export::code::html::html_of(&doc, &res, &origins);
     // A refused comparison keeps nothing to look at, so its folder goes too.
     let found = fidelity::check_export(&doc, &res, &origins, &export, &browser, &dir).inspect_err(
@@ -485,6 +506,26 @@ fn code(mut doc: Document, page: Option<&str>, index: usize) -> Result<Outcome, 
 mod tests {
     use super::*;
     use mastik_export::contrast::{Level, Options};
+
+    /// `check code`'s folder is made fresh for each run, two runs two folders.
+    /// No flip of the exclusive create bites here: its random part keeps a test
+    /// from naming a folder in advance, so only the fresh, distinct folders are
+    /// pinned.
+    #[test]
+    fn check_code_makes_a_folder_of_its_own() {
+        let parent = std::env::temp_dir().join(format!("mastik-own-temp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&parent);
+        std::fs::create_dir_all(&parent).unwrap();
+        let a = own_temp_dir(&parent, "x").unwrap();
+        let b = own_temp_dir(&parent, "x").unwrap();
+        assert_ne!(a, b, "two runs, two folders");
+        assert!(a.is_dir() && b.is_dir());
+        assert!(
+            std::fs::read_dir(&a).unwrap().next().is_none(),
+            "empty, so made now"
+        );
+        let _ = std::fs::remove_dir_all(&parent);
+    }
 
     fn check(s: &[&str]) -> Result<Check, String> {
         parse(&s.iter().map(|a| a.to_string()).collect::<Vec<_>>())

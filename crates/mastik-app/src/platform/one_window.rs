@@ -112,10 +112,27 @@ pub(crate) fn closing() {
     CLOSING.store(true, Ordering::Release);
 }
 
+/// Whether the window's close question is up, kept by the frame
+/// ([`asking_to_close`]).
+static ASKING: AtomicBool = AtomicBool::new(false);
+
+/// The window is asking whether to close (`true`), or no longer is. While it
+/// asks, requests are refused, so a launch waits rather than handing over a
+/// file the close would drop: it becomes the window if the close goes ahead,
+/// and is taken on its next try if the close is called off.
+pub(crate) fn asking_to_close(asking: bool) {
+    ASKING.store(asking, Ordering::Release);
+}
+
+/// Whether a request is taken now: not while closing, nor while asking to.
+fn takes_requests() -> bool {
+    !CLOSING.load(Ordering::Acquire) && !ASKING.load(Ordering::Acquire)
+}
+
 /// The window's answer to a request: queue it and ask to come forward, or refuse
-/// it while closing.
+/// it while closing or asking to.
 fn take(request: Request) -> bool {
-    if CLOSING.load(Ordering::Acquire) {
+    if !takes_requests() {
         return false;
     }
     if let Some(path) = request.open {
@@ -530,6 +547,23 @@ mod tests {
             taking.load(Ordering::Acquire)
         });
         (sink, got)
+    }
+
+    /// While the close question is up the window takes no request, so a file
+    /// handed over then is not queued for a close that drops it.
+    /// flip: `takes_requests` reading `CLOSING` alone → fails at "refused while
+    /// asking".
+    #[test]
+    fn the_window_takes_no_request_while_asking_to_close() {
+        asking_to_close(true);
+        let refused = !takes_requests();
+        asking_to_close(false);
+        assert!(refused, "refused while asking");
+        assert_eq!(
+            takes_requests(),
+            !CLOSING.load(Ordering::Acquire),
+            "taken again once the question is gone"
+        );
     }
 
     /// The first launch becomes the window; a second hands its file to it and is

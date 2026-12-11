@@ -1456,6 +1456,51 @@ fn parse_settings(current: &str) -> Option<serde_json::Map<String, serde_json::V
 mod tests {
     use super::*;
 
+    /// Each harness's seal needs every flag its arm names on the help page; a
+    /// page missing one grades `Unknown`.
+    /// flip: an arm without its `if` (OpenCode's `--pure`, say) → fails at that
+    /// harness's missing-flag row.
+    #[test]
+    fn a_seal_needs_every_flag_its_harness_names() {
+        let page =
+            |flags: &[&str]| format!("Usage: x [options]\n  --help\n  {}\n", flags.join("\n  "));
+        for (h, flags, grade) in [
+            (Harness::OpenCode, &["--pure"][..], Seal::Sealed),
+            (Harness::Copilot, &["--available-tools"][..], Seal::Sealed),
+            (Harness::Cursor, &["--trust"][..], Seal::Restricted),
+            (
+                Harness::DeepSeek,
+                &["--json", "--session-id"][..],
+                Seal::Sealed,
+            ),
+            (
+                Harness::Antigravity,
+                &["--sandbox", "--mode"][..],
+                Seal::Restricted,
+            ),
+        ] {
+            assert_eq!(
+                seal_from_help(h, &page(flags)),
+                grade,
+                "{h:?} with its flags"
+            );
+            for skip in 0..flags.len() {
+                let fewer: Vec<&str> = flags
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| *i != skip)
+                    .map(|(_, f)| *f)
+                    .collect();
+                assert_eq!(
+                    seal_from_help(h, &page(&fewer)),
+                    Seal::Unknown,
+                    "{h:?} without {}",
+                    flags[skip]
+                );
+            }
+        }
+    }
+
     /// A TOML basic string escapes every control character, not only the
     /// newline and the tab, so a path holding one stays a valid value.
     /// flip: drop `toml_str`'s `is_control` arm → fails at the escaped literal.

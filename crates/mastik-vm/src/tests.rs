@@ -170,6 +170,9 @@ fn desugar_follows_the_four_rules() {
     let cases = [
         ("group", "group()"),
         ("align left", "align(\"left\")"),
+        ("align left -- nudge it", "align(\"left\") -- nudge it"),
+        ("group -- tidy", "group() -- tidy"),
+        ("set_name \"a -- b\"", "set_name(\"a -- b\")"),
         ("duplicate 3", "duplicate(3)"),
         ("duplicate { dx = 7 }", "duplicate { dx = 7 }"),
         ("align (\"left\")", "align (\"left\")"),
@@ -1083,6 +1086,36 @@ fn percent_sizes_only_a_laid_out_layer() {
         mastik_core::container::Dimension::Percent(50.0)
     );
     assert_eq!(h.width(item), 200.0);
+}
+
+/// `.x` over a flex item is refused, as the next layout pass would undo it,
+/// and nothing is written.
+/// flip: `write`'s `"x" | "y"` arm without its `laid_out_refusal` → fails at the
+/// `unwrap_err`.
+#[test]
+fn a_move_of_a_laid_out_item_is_refused() {
+    let mut h = TestHost::new();
+    let frame = h.frame("Row", 400.0, 100.0);
+    let item = h.rect(frame, "Item", 0.0, 0.0, 40.0, 40.0);
+    h.make(
+        "set_display",
+        json!({ "nodes": [frame.to_wire()], "display": { "Flex": {} } }),
+    );
+    let before = h.doc.get(item).unwrap().transform();
+    let labels = FxHashMap::default();
+    let sel = [item];
+    let e = env(&sel, &labels);
+    let err = run_line(&mut h, &e, ".x = 40").unwrap_err();
+    assert!(
+        err.message.contains("placed by its container"),
+        "{}",
+        err.message
+    );
+    assert_eq!(
+        h.doc.get(item).unwrap().transform(),
+        before,
+        "nothing written"
+    );
 }
 
 /// Completion offers verbs by prefix, a verb's choices once it is typed, and an

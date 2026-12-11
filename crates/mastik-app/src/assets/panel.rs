@@ -1214,8 +1214,11 @@ fn photos_body(
                 let list_h = bottom - ui.cursor().top() - FOOT_H - ROW_GAP;
                 let fills = !view.fill_names.is_empty();
                 let end = photo_grid(ui, &page, list_h, fills, out);
+                // Not on a frame that already sends a new query: the grid
+                // drawn is the old query's, and the ask would take its slot.
                 if end
                     && page.more
+                    && out.search.is_none()
                     && !out.assets.searching()
                     && let Some((q, s, o)) = &panel.searched
                     && let Some(spec) = ServiceSpec::by_key(s)

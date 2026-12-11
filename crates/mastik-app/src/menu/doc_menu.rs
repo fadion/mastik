@@ -4,7 +4,7 @@
 use crate::app::{MastikApp, TOP_GAP, TopMenu};
 use crate::kits::{ICON_PACK_TIP, MAKE_KIT_TIP};
 use crate::menu::Item;
-use crate::theme::{self, icon};
+use crate::theme;
 use eframe::egui;
 
 /// The document menu's width.
@@ -62,12 +62,8 @@ impl DocExport {
     /// says so itself when none has a frame.
     pub(crate) fn refusal(self, page_frames: bool, any_exports: bool) -> Option<&'static str> {
         match self {
-            DocExport::Pdf | DocExport::Frames => {
-                (!page_frames).then_some("No frames on the canvas")
-            }
-            DocExport::Layers => {
-                (!any_exports).then_some("No layer in this document has export settings")
-            }
+            DocExport::Pdf | DocExport::Frames => (!page_frames).then_some(super::rows::NO_FRAMES),
+            DocExport::Layers => (!any_exports).then_some(super::rows::NO_EXPORTS),
             DocExport::FramesAllPages
             | DocExport::Penpot
             | DocExport::Sketch
@@ -117,7 +113,7 @@ impl MastikApp {
         // Left-aligned under the name, hanging from it.
         let anchor = egui::pos2(head.rect.left(), head.rect.bottom() + crate::ui::MENU_GAP);
         let shared = self.shared_kit().is_some();
-        let publishable = self.kit_changes().is_some_and(|c| c.any());
+        let publish_why = self.publish_refusal();
         let uses_kits = self.verb_refusal(Item::KitsUsed).is_none();
         // Labels and glyphs from the registry the palette reads too.
         let item = |ui: &mut egui::Ui, item: Item| {
@@ -147,9 +143,10 @@ impl MastikApp {
             }
             // *Export ▸*, the document's own exports, lit while its list is open.
             let mut flyout = ui.ctx().data(|d| d.get_temp::<egui::Rect>(flyout_at));
+            let spec = Item::ExportMenu.spec();
             let export = crate::ui::submenu_row(
                 ui,
-                crate::ui::MenuRow::new(icon::EXPORT, "Export"),
+                crate::ui::MenuRow::new(spec.glyph, spec.label),
                 flyout.is_some(),
             );
             if export.hovered() || export.clicked() {
@@ -162,14 +159,15 @@ impl MastikApp {
             if shared {
                 // *Publish kit…*, disabled with its reason in the tooltip when
                 // nothing would go out, as every dimmed menu row is.
+                let spec = Item::PublishKit.spec();
                 let row = crate::ui::MenuRow {
-                    accel: Item::PublishKit.spec().accel,
-                    enabled: publishable,
-                    ..crate::ui::MenuRow::new(icon::UPLOAD_SIMPLE, "Publish kit…")
+                    accel: spec.accel,
+                    enabled: publish_why.is_none(),
+                    ..crate::ui::MenuRow::new(spec.glyph, spec.label)
                 };
                 let resp = crate::ui::menu_row(ui, row, H);
-                if !publishable {
-                    resp.on_hover_text("No changes");
+                if let Some(why) = publish_why {
+                    resp.on_hover_text(why);
                 } else if resp.clicked() {
                     app.open_menu = TopMenu::None;
                     app.open_publish();

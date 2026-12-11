@@ -76,9 +76,14 @@ fn verb_call(line: &str) -> Option<String> {
     if rest.starts_with(['=', '{', '(', '[']) || COMPOUND.iter().any(|op| rest.starts_with(op)) {
         return None;
     }
-    let args: Vec<String> = words(rest)
-        .into_iter()
-        .map(|w| {
+    // A comment ends the arguments and is kept after the call, as rules 2 and 3
+    // keep one: `align left -- nudge` is `align("left") -- nudge`.
+    let all = words(rest);
+    let comment = all.iter().position(|w| w.starts_with("--"));
+    let tail = comment.map(|i| &rest[all[i].as_ptr() as usize - rest.as_ptr() as usize..]);
+    let args: Vec<String> = all[..comment.unwrap_or(all.len())]
+        .iter()
+        .map(|&w| {
             if w.starts_with(['"', '\''])
                 || lex::is_number(w)
                 || matches!(w, "true" | "false" | "nil")
@@ -89,7 +94,11 @@ fn verb_call(line: &str) -> Option<String> {
             }
         })
         .collect();
-    Some(format!("{name}({})", args.join(", ")))
+    let call = format!("{name}({})", args.join(", "));
+    Some(match tail {
+        Some(tail) => format!("{call} {tail}"),
+        None => call,
+    })
 }
 
 /// `text` split at whitespace, a quoted string kept whole with its quotes.

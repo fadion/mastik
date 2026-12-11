@@ -310,6 +310,32 @@ fn a_group_needs_a_raw_member_and_targets_the_bound_one() {
     assert_eq!(g.merged(&census, t).len(), 1, "the other variable is kept");
 }
 
+/// A run already the variable's exact colour is no use to merge, so its group
+/// changes nothing; a run only near it does.
+/// flip: `rewrite` without its `bytes(c) == bytes(written)` guard → fails at
+/// "nothing to change".
+#[test]
+fn a_place_already_the_variables_colour_is_no_use() {
+    for (run, want) in [(A, false), (B, true)] {
+        let mut f = F::new();
+        let v = f.var("color/accent", A);
+        f.rect(vec![BrushSource::Bound { var: v, alpha: 1.0 }]);
+        f.add(text(FAR, run));
+        let census = f.census();
+        let g = group_of(&census);
+        assert_eq!(
+            color_review::would_change(&f.doc, &[f.root], &census, &g),
+            want,
+            "{}",
+            if want {
+                "a near run changes"
+            } else {
+                "nothing to change"
+            }
+        );
+    }
+}
+
 /// Of two bound members, the more used is the target, though the other is
 /// nearer the anchor.
 /// flip: `default_target` taking the first bound member → fails at "the more

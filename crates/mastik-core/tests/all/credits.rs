@@ -602,3 +602,56 @@ fn replacing_one_of_two_pictures_keeps_the_credit() {
     f.commit(tx);
     assert!(f.doc.get(id).unwrap().credit().is_some(), "kept");
 }
+
+/// The Credits list folds layers whose credit is one line (sentence, licence
+/// and page), keeps two pages apart, and does not list a layer again under a
+/// layer carrying the same credit, though it does under another.
+/// flip: `same_line` comparing `text` alone → fails at "two pages, two lines";
+/// `credits_in` without its `above` filter → fails at "a repeat below".
+#[test]
+fn credits_fold_by_line_and_skip_a_repeat_below() {
+    use mastik_core::credit::credits_in;
+    let mut f = F::new();
+    let root = f.root;
+    let icon = Credit {
+        kind: CreditKind::Icon,
+        source_url: String::new(),
+        ..credit(CreditKind::Icon)
+    };
+    let (a, b) = (f.add(root, rect()), f.add(root, rect()));
+    f.set_credit(a, icon.clone());
+    f.set_credit(b, icon.clone());
+    let lines = credits_in(&f.doc, &[root]);
+    assert_eq!(lines.len(), 1, "one sentence, one line");
+    assert_eq!(lines[0].layers, [a, b]);
+
+    let mut f = F::new();
+    let root = f.root;
+    let (a, b) = (f.add(root, rect()), f.add(root, rect()));
+    f.set_credit(a, credit(CreditKind::Photo));
+    let mut other = credit(CreditKind::Photo);
+    other.source_url = "https://unsplash.com/photos/xyz".into();
+    f.set_credit(b, other);
+    assert_eq!(credits_in(&f.doc, &[root]).len(), 2, "two pages, two lines");
+
+    let mut f = F::new();
+    let root = f.root;
+    let group = f.add(root, NodeKind::Group);
+    let (inner, apart) = (f.add(group, rect()), f.add(group, rect()));
+    f.set_credit(group, icon.clone());
+    f.set_credit(inner, icon.clone());
+    f.set_credit(apart, credit(CreditKind::Photo));
+    let lines = credits_in(&f.doc, &[root]);
+    let of = |c: &Credit| {
+        lines
+            .iter()
+            .find(|l| &l.credit == c)
+            .map(|l| l.layers.clone())
+    };
+    assert_eq!(of(&icon), Some(vec![group]), "a repeat below");
+    assert_eq!(
+        of(&credit(CreditKind::Photo)),
+        Some(vec![apart]),
+        "another below"
+    );
+}
