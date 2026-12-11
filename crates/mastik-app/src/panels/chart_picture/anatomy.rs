@@ -245,11 +245,17 @@ pub(in crate::panels) fn draw(
     if let Some(r) = bounds_of(&[PartRole::Plot]).or_else(|| bounds_of(&[PartRole::Body])) {
         regions.push((Part::Marks, r));
     }
+    // A radar's axis frames are its whole square, so as regions they would cover
+    // the marks and each other; it has no axis strip to point at.
+    let axes = chart.kind.rect_plot();
     for (part, role) in [
         (Part::ValueAxis, PartRole::ValueAxis),
         (Part::CategoryAxis, PartRole::CategoryAxis),
         (Part::Legend, PartRole::Legend),
     ] {
+        if part != Part::Legend && !axes {
+            continue;
+        }
         if let Some(r) = bounds_of(&[role]) {
             regions.push((part, r));
         }
