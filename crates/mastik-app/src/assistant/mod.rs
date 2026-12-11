@@ -1841,6 +1841,58 @@ mod tests {
         assert_eq!(now, None, "revoked");
     }
 
+    /// A chat's grant ends at once, on this frame, when the document in front
+    /// changes, private mode starts or the assistant is turned off.
+    /// flip: `assistant_follow_document` without its `end_session` → fails at
+    /// "another document"; `assistant_pass`'s private arm without it → fails at
+    /// "private mode".
+    #[test]
+    fn a_chat_s_grant_ends_with_its_document_private_mode_and_the_switch() {
+        use crate::mcp::access::{Grants, Level};
+        let ctx = crate::theme::test_context();
+        let doors: [(&str, fn(&mut MastikApp)); 3] = [
+            ("another document", |app| {
+                app.assistant.doc = Some((
+                    app.tabs.active,
+                    Some("another".into()),
+                    Some(PathBuf::from("another.mastik")),
+                ));
+            }),
+            ("private mode", |app| app.prefs.private = true),
+            ("turned off", |app| {
+                app.prefs.assistant.agent = String::new()
+            }),
+        ];
+        for (door, change) in doors {
+            let mut app = MastikApp::headless(&ctx);
+            app.prefs.assistant.agent = ai::Harness::Codex.key().into();
+            let grants = Grants::default();
+            let key = client_key(11);
+            grants.grant(&key, Level::Edit, Arc::new(|_| false));
+            app.assistant_follow_document();
+            app.assistant.live = Some(Live {
+                session: ai::Session::idle(ai::Harness::Codex),
+                started: Started {
+                    harness: ai::Harness::Codex,
+                    program: None,
+                    model: String::new(),
+                    effort: String::new(),
+                    instructions: String::new(),
+                    level: Level::Edit,
+                    doc: None,
+                },
+                key: key.clone(),
+                grants: Some(grants.clone()),
+                replay: String::new(),
+                context: None,
+            });
+            change(&mut app);
+            app.assistant_pass(&ctx);
+            let (_, now) = grants.resolve(Some(&key), None).expect("a key");
+            assert_eq!(now, None, "{door}");
+        }
+    }
+
     /// The proxy knows a chat's own key, and only that, as an assistant's.
     #[test]
     fn a_chat_s_key_reads_as_an_assistant_s() {
