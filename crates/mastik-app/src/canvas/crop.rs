@@ -338,12 +338,27 @@ impl MastikApp {
     ) {
         let (pressed, released) =
             ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_released()));
-        let Some((id, fill)) = self.edited_image() else {
+        // A crop drag whose picture stopped being the edited one mid-drag (the
+        // selection changed, the layer went) ends here, or its release would
+        // never be seen and the drag, its preview and its cursor would stick.
+        let held = match self.doc_now.drag {
+            Drag::CropPan { id, fill, .. } | Drag::CropResize { id, fill, .. } => Some((id, fill)),
+            _ => None,
+        };
+        let edited = self.edited_image();
+        let frame = edited.and_then(|(id, _)| self.crop_frame(id));
+        let (Some((id, fill)), Some((world, frame))) = (edited, frame) else {
+            if held.is_some() {
+                self.doc_now.drag = Drag::None;
+                self.session.clear_gesture_preview();
+            }
             return;
         };
-        let Some((world, frame)) = self.crop_frame(id) else {
+        if held.is_some_and(|h| h != (id, fill)) {
+            self.doc_now.drag = Drag::None;
+            self.session.clear_gesture_preview();
             return;
-        };
+        }
         // Local space, so a rotated layer crops along its own axes.
         let Some(inv) = world.inverse().into() else {
             return;
@@ -951,6 +966,31 @@ mod crop_click_tests {
             "a pan released under Space crops"
         );
         assert_eq!(app.session.history.undo_depth() - depth0, 1, "one step");
+    }
+
+    /// A crop pan whose picture stops being the edited one mid-drag ends, its
+    /// preview with it, rather than waiting for a release it can no longer see.
+    /// flip: `image_edit_input` returning on a lost edited image with the drag
+    /// left up → fails at "the drag ends".
+    #[test]
+    fn a_crop_pan_whose_picture_is_deselected_ends() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, _) = app_cropping(&ctx);
+        let at = egui::pos2(200.0, 150.0);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
+        frame(&ctx, &mut app, vec![click(at, true)]);
+        let to = at + egui::vec2(30.0, 0.0);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(to)]);
+        assert!(
+            app.session.has_gesture_preview(),
+            "the fixture: a pan previewed"
+        );
+        app.session.selection.clear();
+        frame(&ctx, &mut app, vec![click(to, false)]);
+        assert!(app.doc_now.drag.is_none(), "the drag ends");
+        assert!(!app.session.has_gesture_preview(), "and its preview goes");
     }
 
     /// A shape picked on the card holds through a handle drag with Shift down;
