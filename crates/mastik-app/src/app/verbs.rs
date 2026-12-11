@@ -271,9 +271,7 @@ impl MastikApp {
             }
             stack.extend(node.children().iter().rev().copied());
         }
-        let counted = found.len();
-        found.retain(|id| self.may_select_in_bulk(*id));
-        let locked = counted - found.len();
+        let (found, counted, locked) = self.bulk_pick(found);
         let what = match same {
             Same::Fill => "fill",
             Same::Stroke => "stroke",
@@ -389,17 +387,31 @@ impl MastikApp {
     /// The effective lock, so a layer inside a locked group is refused too. Visibility is
     /// deliberately not part of it: a hidden layer is editable.
     pub(crate) fn may_select_in_bulk(&self, id: NodeId) -> bool {
-        // A slice is picked on its own (`crate::tools::slice`), never swept up with the
-        // art; a chart's part never, as a chart selects whole.
-        // A list's copy never, as a list picks whole and its copies are remade.
-        !mastik_core::query::is_effectively_locked(&self.session.doc, id)
-            && mastik_core::chart::owner(&self.session.doc, id).is_none()
-            && mastik_core::list::copy_owner(&self.session.doc, id).is_none()
-            && !self
-                .session
-                .doc
+        !mastik_core::query::is_effectively_locked(&self.session.doc, id) && !self.never_in_bulk(id)
+    }
+
+    /// Whether `id` is never in a bulk pick, locked or not. A slice is picked on its
+    /// own (`crate::tools::slice`), never swept up with the art; a chart's part
+    /// never, as a chart selects whole; a list's copy never, as a list picks whole
+    /// and its copies are remade.
+    fn never_in_bulk(&self, id: NodeId) -> bool {
+        let doc = &self.session.doc;
+        mastik_core::chart::owner(doc, id).is_some()
+            || mastik_core::list::copy_owner(doc, id).is_some()
+            || doc
                 .get(id)
                 .is_some_and(|n| matches!(n.kind(), NodeKind::Slice { .. }))
+    }
+
+    /// `ids` as a bulk pick takes them, the ones never picked dropped unsaid, and
+    /// how many of the rest it left out for their lock: the count a status line
+    /// calls "locked".
+    pub(crate) fn bulk_pick(&self, mut ids: Vec<NodeId>) -> (Vec<NodeId>, usize, usize) {
+        ids.retain(|id| !self.never_in_bulk(*id));
+        let counted = ids.len();
+        ids.retain(|id| self.may_select_in_bulk(*id));
+        let locked = counted - ids.len();
+        (ids, counted, locked)
     }
 
     /// [`Self::marquee_candidates`] before the lock filter. Never select from it: it only
@@ -2015,6 +2027,35 @@ mod select_same_tests {
         let mut want = vec![r[0], r[1], r[3]];
         want.sort();
         assert_eq!(selected(&app), want);
+    }
+
+    /// *Select same font* past a chart's labels, which are never picked, does not
+    /// call them locked.
+    /// flip: `bulk_pick` counting the never-picked with the locked → fails at "no
+    /// lock".
+    #[test]
+    fn select_same_calls_only_a_lock_locked() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        app.insert_chart_at(
+            mastik_core::kurbo::Point::new(400.0, 0.0),
+            mastik_core::chart::Chart::sample(mastik_core::chart::ChartKind::Column),
+        );
+        let text = app.session.ids.mint();
+        let page = app.session.page;
+        assert!(app.session.commit(Transaction(vec![Operation::CreateNode {
+            id: text,
+            parent: page,
+            index: 0,
+            kind: crate::control_audit::text_kind("Hi"),
+            transform: None,
+            name: None,
+        }])));
+        app.session.selection.set_one(text);
+        app.dispatch(&ctx, Action::SelectSame(Same::Font));
+        let said = app.session.status().text.clone();
+        assert!(said.starts_with("Selected"), "fixture: {said}");
+        assert!(!said.contains("locked"), "no lock: {said}");
     }
 
     /// The palette dims *Select same stroke* on a layer with no stroke, with the reason.

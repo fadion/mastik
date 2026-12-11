@@ -423,12 +423,12 @@ impl MastikApp {
                 there
             }
         };
-        let counted = ids.len();
-        let taken: Vec<NodeId> = ids
-            .into_iter()
-            .filter(|id| self.may_select_in_bulk(*id))
-            .collect();
+        // Chart parts and slices are never picked, and are not called locked.
+        let (taken, counted, locked) = self.bulk_pick(ids);
         if taken.is_empty() {
+            if locked == 0 {
+                return;
+            }
             self.session.info(format!(
                 "{} with {what} locked",
                 match counted {
@@ -447,7 +447,7 @@ impl MastikApp {
         if let Some((_, made)) = &mut c.pin {
             *made = self.selected_layers();
         }
-        self.session.info(match counted - n {
+        self.session.info(match locked {
             0 => format!("Selected {} with {what}", ui::count(n, "layer")),
             l => format!("Selected {n} of {counted} layers with {what} — {l} locked"),
         });
