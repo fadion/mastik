@@ -744,7 +744,7 @@ pub fn segment_glyph(painter: &egui::Painter, rect: egui::Rect, glyph: &str, on:
         rect.center(),
         egui::Align2::CENTER_CENTER,
         glyph,
-        theme::icon_font(15.0),
+        theme::icon_font(CONTROL_GLYPH_PT),
         segment_ink(on),
     );
 }

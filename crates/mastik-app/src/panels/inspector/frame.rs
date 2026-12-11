@@ -68,7 +68,8 @@ impl MastikApp {
                     ui::keep_focus_in_view(ui);
                 });
         });
-        // A click on the lit cell writes nothing, so it is not an empty undo step.
+        // A click on the frame's exact size writes nothing, so it is not an empty
+        // undo step; a cell lit within `preset_named`'s half unit snaps to it.
         if let Some(next) = pick.filter(|next| Some(*next) != size) {
             self.apply_frame_template(&subjects, next);
         }
@@ -1141,7 +1142,7 @@ impl MastikApp {
             // The eye and ✕ stay live, or the eye would have no way back.
             if let Some(i) = ui::disable_unless(ui, grid.visible, |ui| {
                 ui::segmented(ui, axis_w, track, 2, current, |p, i, rect, on| {
-                    grid_glyph(p, rect, axis_glyph(GridAxis::ALL[i]), on);
+                    ui::segment_glyph(p, rect, axis_glyph(GridAxis::ALL[i]), on);
                 })
             })
             .inner
@@ -1263,7 +1264,7 @@ impl MastikApp {
                 .unwrap_or(0);
             let axis = grid.axis;
             if let Some(i) = ui::segmented(ui, full, track, 4, current, |p, rect_i, rect, on| {
-                grid_glyph(p, rect, align_glyph(GridAlign::ALL[rect_i], axis), on);
+                ui::segment_glyph(p, rect, align_glyph(GridAlign::ALL[rect_i], axis), on);
             }) {
                 grid.align = GridAlign::ALL[i];
                 out.set = Some(grid);
@@ -1782,17 +1783,6 @@ fn grid_axis_word(axis: GridAxis) -> &'static str {
         GridAxis::Columns => "Columns",
         GridAxis::Rows => "Rows",
     }
-}
-
-/// [`ui::segment_glyph`] at 13pt, for the layout grid rows' cells, in its ink.
-fn grid_glyph(painter: &egui::Painter, rect: egui::Rect, glyph: &'static str, on: bool) {
-    painter.text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        glyph,
-        theme::icon_font(13.0),
-        ui::segment_ink(on),
-    );
 }
 
 /// The two rules the Frame templates panel and the layout-grid rows are made of, checked without drawing.

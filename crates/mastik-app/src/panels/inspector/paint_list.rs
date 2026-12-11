@@ -768,10 +768,13 @@ impl MastikApp {
                         || self.vars.retype.as_ref().is_some_and(|r| r.key == key);
                     // Every layer bound, not all to one: the *Mixed* capsule.
                     let mixed_vars = self.field_mixed_vars(key).filter(|_| !typing);
+                    // A bound or mixed chip's width: what the `%`, the × and the
+                    // item slot leave.
+                    let reserve = if item.is_some() { 106.0 } else { 82.0 };
+                    let chip_w = |ui: &egui::Ui| (ui.available_width() - reserve).max(40.0);
                     match paint::kind_of(brush) {
                         _ if let Some(vars) = &mixed_vars => {
-                            let reserve = if item.is_some() { 106.0 } else { 82.0 };
-                            let w = (ui.available_width() - reserve).max(40.0);
+                            let w = chip_w(ui);
                             let (rect, _) =
                                 ui.allocate_exact_size(egui::vec2(w, CHIP_ROW_H), egui::Sense::hover());
                             self.mixed_chip(ui, key, vars, rect);
@@ -782,9 +785,7 @@ impl MastikApp {
                         PaintKind::Solid => {
                             match self.field_var(key).filter(|_| !typing) {
                                 Some(var) => {
-                                    // Keeps room for the `%`, the × and the item slot.
-                                    let reserve = if item.is_some() { 106.0 } else { 82.0 };
-                                    let w = (ui.available_width() - reserve).max(40.0);
+                                    let w = chip_w(ui);
                                     let (rect, _) = ui.allocate_exact_size(
                                         egui::vec2(w, CHIP_ROW_H),
                                         egui::Sense::hover(),
@@ -1157,7 +1158,8 @@ impl MastikApp {
             };
         }
     }
-    /// A single colour on the Fill row's pattern (chip, hex, opacity) for a shadow
+    /// A single colour as a colour field draws it ([`ui::COLOUR_CHIP`], hex,
+    /// opacity), not the Fill row's larger paint chip, for a shadow
     /// ([`PaintSlot::Effect`]), a layout grid ([`PaintSlot::Grid`]), an overlay's
     /// shade ([`PaintSlot::Backdrop`]) or a duotone end ([`PaintSlot::Duotone`],
     /// which passes `alpha` false: its alpha is not read).
@@ -1188,7 +1190,7 @@ impl MastikApp {
                     ui.set_opacity(1.0);
                     swatch(
                         ui,
-                        14.0,
+                        ui::COLOUR_CHIP,
                         color::field(),
                         Swatch::Solid(ui::color_to_egui(color)),
                     )
