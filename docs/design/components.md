@@ -24,8 +24,9 @@ shape of `build::keep_insets` / `keep_flex_sizes` in the commit door's `build::s
 derivation. Layout stays derived.
 
 Costs accepted: a copy's following fields are derived data stored in the document, bending §12's "no
-derived state in the document" (single-editor and op replay converge; concurrent collaboration would
-need a resync on merge); file size grows with instances; one main edit fans out into ops on every
+derived state in the document" (single-editor and op replay converge; `merge` re-derives a copy one
+side added, so the other side's main edit reaches it; real-time collaboration would need more); file
+size grows with instances; one main edit fans out into ops on every
 copy. Revisit if real-time collaboration is built.
 
 ### The model

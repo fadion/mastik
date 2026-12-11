@@ -1029,6 +1029,60 @@ fn a_style_deleted_against_applied_is_a_conflict() {
     assert!(doc.styles().get(s).is_none(), "ours, whole");
 }
 
+/// A style ours edited and theirs applied to a layer: the merged layer draws
+/// the style's merged value, as a commit of both writes it.
+/// flip: `rederive` without its `style::settle` pass → fails at "the style's
+/// new value".
+#[test]
+fn a_style_edited_against_applied_draws_its_new_value() {
+    let mut f = base();
+    let s = f.ids.mint_style();
+    let start = edited(
+        &f.doc,
+        vec![Operation::AddStyle {
+            style: fill_style(s, "brand/one"),
+        }],
+    );
+    let green = StyleValue::Fills(keyed_by_position([Fill {
+        brush: Brush::Solid(Color::from_rgba8(0, 255, 0, 255)).into(),
+        visible: true,
+    }]));
+    let ours = edited(
+        &start,
+        vec![Operation::SetStyleValue {
+            id: s,
+            value: green.clone(),
+        }],
+    );
+    let blue = fill_style(s, "brand/one").value;
+    let StyleValue::Fills(fills) = &blue else {
+        unreachable!()
+    };
+    let theirs = edited(
+        &start,
+        vec![
+            Operation::SetFillStyle {
+                id: f.b,
+                style: Some(s),
+            },
+            Operation::SetFills {
+                id: f.b,
+                fills: fills.clone(),
+            },
+        ],
+    );
+    let (doc, conflicts) = merged(&start, &ours, &theirs);
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    let StyleValue::Fills(want) = green else {
+        unreachable!()
+    };
+    assert_eq!(
+        doc.get(f.b).unwrap().paint().fills,
+        want,
+        "the style's new value"
+    );
+}
+
 /// A guide added by one side and another moved by the other both land.
 #[test]
 fn guides_merge_by_id() {
@@ -1177,4 +1231,70 @@ fn an_empty_base_merges_two_ways() {
     assert!(doc.get(y).is_some(), "theirs' layer arrives");
     assert_eq!(m.conflicts.len(), 1, "{:?}", m.conflicts);
     assert!(m.conflicts[0].contains(".name"), "{:?}", m.conflicts);
+}
+
+/// A copy one side added follows a main the other side edited: theirs' new
+/// instance takes ours' new fill, as a commit of both would have written it,
+/// rather than keeping the old one as an override. A fill theirs overrode on
+/// the new copy stays its own.
+/// flip: `rederive` without its copies' rounds → fails at "follows the main".
+#[test]
+fn a_copy_added_on_one_side_follows_the_main_edited_on_the_other() {
+    use serde_json::json;
+    let solid = |r, g, b| {
+        keyed_by_position([Fill {
+            brush: Brush::Solid(Color::from_rgba8(r, g, b, 255)).into(),
+            visible: true,
+        }])
+    };
+    let fill = |doc: &Document, id: NodeId| doc.get(id).unwrap().paint().fills[0].brush.clone();
+    let mut f = base();
+    let made = mastik_core::verbs::run_script(
+        &mut f.doc,
+        &mut f.ids,
+        Default::default(),
+        &json!([{ "verb": "make_component", "args": { "nodes": [f.a.to_wire()] } }]),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let main = NodeId::from_wire(&made[0][0]).unwrap();
+    // The layer in `doc` under `root` (itself included) that copies `a`.
+    let copy_of_a = |doc: &Document, root: NodeId| {
+        mastik_core::build::subtree_nodes(doc, &[root])
+            .into_iter()
+            .find(|n| doc.get(*n).unwrap().link() == Some(f.a))
+            .expect("a copy of A")
+    };
+    let mut ours = f.doc.clone();
+    let mut tx = Transaction(vec![Operation::SetFills {
+        id: f.a,
+        fills: solid(0, 0, 255),
+    }]);
+    mastik_core::propagate::owed(&ours, &mut tx, &mut f.ids);
+    ours.apply(&tx).unwrap();
+    let mut theirs = f.doc.clone();
+    let made = mastik_core::verbs::run_script(
+        &mut theirs,
+        &mut f.ids,
+        Default::default(),
+        &json!([{ "verb": "create_instance", "args": {
+            "main": main.to_wire(), "parent": f.frame.to_wire(), "x": 100, "y": 0
+        } }]),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let d = copy_of_a(&theirs, NodeId::from_wire(&made[0][0]).unwrap());
+    assert_eq!(fill(&theirs, d), fill(&f.doc, f.a), "the fixture: D is red");
+
+    let (doc, conflicts) = merged(&f.doc, &ours, &theirs);
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(fill(&doc, d), fill(&ours, f.a), "follows the main");
+
+    let own = edited(
+        &theirs,
+        vec![Operation::SetFills {
+            id: d,
+            fills: solid(0, 255, 0),
+        }],
+    );
+    let (doc, _) = merged(&f.doc, &ours, &own);
+    assert_eq!(fill(&doc, d), fill(&own, d), "its own fill stays");
 }

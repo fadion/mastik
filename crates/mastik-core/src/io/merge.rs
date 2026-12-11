@@ -19,7 +19,9 @@
 //!   record the merged document still uses is kept whichever side removed it.
 //!
 //! Where both sides changed one value differently, ours wins and the place is
-//! reported. The result must load as a document; if it does not — a layer moved
+//! reported. What a commit derives — a new copy's following fields, a styled
+//! layer's look, a chart's parts — is derived again over the merged value
+//! ([`rederive`]). The result must load as a document; if it does not — a layer moved
 //! to two different parents, say — the merge keeps ours whole and says so. An
 //! empty base (git's, for a file both branches added) merges two ways: what one
 //! side alone holds arrives, and every value the sides hold differently is a
@@ -66,7 +68,21 @@ pub fn merge(base: &[u8], ours: &[u8], theirs: &[u8]) -> Result<Merged, IoError>
         let doc = io::load(&serde_json::to_vec(&value)?)?;
         io::save(&doc)
     };
-    match canonical(merged) {
+    let sides = (
+        o.as_ref()
+            .map(|o| serde_json::to_vec(o).map_err(IoError::from).and_then(|b| io::load(&b)))
+            .transpose(),
+        io::load(&serde_json::to_vec(&a)?),
+        io::load(&serde_json::to_vec(&b)?),
+    );
+    let rederived = |value: Value| -> Result<Vec<u8>, IoError> {
+        let mut doc = io::load(&serde_json::to_vec(&value)?)?;
+        if let (Ok(base), Ok(ours), Ok(theirs)) = (&sides.0, &sides.1, &sides.2) {
+            rederive(&mut doc, base.as_ref(), [ours, theirs]);
+        }
+        io::save(&doc)
+    };
+    match rederived(merged) {
         Ok(bytes) => Ok(Merged { bytes, conflicts }),
         Err(e) => {
             let mut conflicts = conflicts;
@@ -78,6 +94,88 @@ pub fn merge(base: &[u8], ours: &[u8], theirs: &[u8]) -> Result<Merged, IoError>
                 conflicts,
             })
         }
+    }
+}
+
+/// Write again, on the merged `doc`, the values a commit derives that the merge
+/// took from two sides' commits, neither of which derived them together:
+///
+/// - **A copy one side added** follows its source wherever it followed it on
+///   that side: a field it did not override there takes the source's merged
+///   value, so a main edited on the other side reaches it rather than reading
+///   as an override of the old value. Rounds, so a copy of such a copy follows.
+/// - **A styled layer** takes its style's merged value (`style::settle`).
+/// - **A chart** changed on both sides is marked stale, so `chart::settle`
+///   makes its parts again from the merged description when it is next resolved.
+fn rederive(doc: &mut crate::Document, base: Option<&crate::Document>, sides: [&crate::Document; 2]) {
+    use crate::component::reset;
+    use crate::op::{Operation, Transaction};
+    let added: Vec<(crate::NodeId, &crate::Document)> = {
+        let mut ids: Vec<crate::NodeId> = doc.node_map().keys().copied().collect();
+        ids.sort();
+        ids.into_iter()
+            .filter(|id| !base.is_some_and(|b| b.contains(*id)))
+            .filter_map(|id| match sides.map(|s| s.contains(id)) {
+                [true, false] => Some((id, sides[0])),
+                [false, true] => Some((id, sides[1])),
+                _ => None,
+            })
+            .collect()
+    };
+    for _ in 0..crate::resolve::MAX_SETTLE_ROUNDS {
+        let mut ops = Vec::new();
+        for (id, side) in &added {
+            let own: FxHashSet<_> = reset::overrides(side, *id)
+                .iter()
+                .filter_map(|o| reset::field_key(&o.reset))
+                .collect();
+            ops.extend(
+                reset::overrides(doc, *id)
+                    .into_iter()
+                    .map(|o| o.reset)
+                    .filter(|op| reset::field_key(op).is_some_and(|k| !own.contains(&k))),
+            );
+        }
+        if ops.is_empty() || doc.apply(&Transaction(ops)).is_err() {
+            break;
+        }
+    }
+    let every_style = Transaction(
+        doc.styles()
+            .iter()
+            .map(|s| Operation::SetStyleValue {
+                id: s.id,
+                value: s.value.clone(),
+            })
+            .collect(),
+    );
+    let restyle = crate::style::settle(doc, &every_style, 0);
+    if !restyle.is_empty() {
+        let _ = doc.apply(&Transaction(restyle));
+    }
+    let changed = |side: &crate::Document, id: crate::NodeId| {
+        side.get(id).and_then(|n| n.chart()) != base.and_then(|b| b.get(id)).and_then(|n| n.chart())
+    };
+    let mut stale: Vec<(crate::NodeId, Operation)> = doc
+        .node_map()
+        .values()
+        .filter_map(|n| {
+            let c = n.chart()?;
+            let both = c.generated.is_some() && sides.iter().all(|s| changed(s, n.id));
+            both.then(|| {
+                let op = Operation::SetChartParts {
+                    id: n.id,
+                    parts: c.parts.clone(),
+                    at: None,
+                    ground: c.grounded,
+                };
+                (n.id, op)
+            })
+        })
+        .collect();
+    stale.sort_by_key(|(id, _)| *id);
+    if !stale.is_empty() {
+        let _ = doc.apply(&Transaction(stale.into_iter().map(|(_, op)| op).collect()));
     }
 }
 
