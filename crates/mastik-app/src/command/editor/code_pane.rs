@@ -490,9 +490,6 @@ pub(super) fn find_row(ui: &mut egui::Ui, s: &mut Scripts, head: egui::Rect) {
     }
 }
 
-/// The longest egui waits between the two presses of a double-click.
-const DOUBLE_CLICK_S: f64 = 0.3;
-
 /// The name at byte `b` of `text` (the character after `b`, else the one
 /// before), or that one character when it is not part of a name.
 fn word_at(text: &str, b: usize) -> std::ops::Range<usize> {
@@ -520,8 +517,15 @@ fn word_at(text: &str, b: usize) -> std::ops::Range<usize> {
 
 /// A double-click held and dragged selects whole words: from the second
 /// press, while the button stays down, the selection runs from the clicked
-/// word to the word under the pointer, either way.
+/// word to the word under the pointer, either way. A second press is one egui's
+/// own double-click options would count, as the text edit's word select does.
 pub(super) fn drag_words(ui: &egui::Ui, s: &mut Scripts, out: &egui::text_edit::TextEditOutput) {
+    let (delay, dist) = ui.ctx().options(|o| {
+        (
+            o.input_options.max_double_click_delay,
+            o.input_options.max_click_dist,
+        )
+    });
     let (pressed, down, pos, now) = ui.input(|i| {
         (
             i.pointer.primary_pressed(),
@@ -541,7 +545,7 @@ pub(super) fn drag_words(ui: &egui::Ui, s: &mut Scripts, out: &egui::text_edit::
         let second = s
             .code
             .last_press
-            .is_some_and(|(t, q)| now - t <= DOUBLE_CLICK_S && q.distance(p) < 6.0);
+            .is_some_and(|(t, q)| now - t <= delay && q.distance(p) < dist);
         s.code.last_press = Some((now, p));
         s.code.word_drag = second.then(|| word_at(&s.buffer, byte_at(p)));
     }

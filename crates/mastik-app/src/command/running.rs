@@ -411,7 +411,7 @@ impl MastikApp {
         match after {
             After::Bar { line, .. } | After::Read { line, .. } => self.bar_line_failed(&line, e),
             After::Script { which, name } => self.script_failed(&which, &name, &e, secs),
-            After::Ai { .. } => self.ai_script_failed(e),
+            After::Ai { request, .. } => self.ai_script_failed(&request, e),
         }
     }
 }

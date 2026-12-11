@@ -863,7 +863,9 @@ impl MastikApp {
             self.scripts.code.jump = Some(at);
         }
         self.scripts.open = true;
-        if self.scripts.current.as_ref() != Some(which) {
+        // A script deleted or saved elsewhere while it ran is not re-opened: its
+        // pane would be nameless, and typing there stored nowhere.
+        if self.scripts.current.as_ref() != Some(which) && self.script_named(which).is_some() {
             self.pick_script(which.clone());
         }
     }
@@ -1291,10 +1293,7 @@ impl MastikApp {
         }
         let current = self.scripts.current.clone();
         match act {
-            Act::Close => {
-                self.flush_library_write();
-                self.scripts.open = false;
-            }
+            Act::Close => self.scripts.open = false,
             Act::Pick(w) => self.pick_script(w),
             Act::RowMenu(w, at) => {
                 if current.as_ref() != Some(&w) {
@@ -1392,16 +1391,13 @@ impl MastikApp {
                                 name: new,
                             }]));
                     }
-                    Which::Library(old) => {
-                        self.flush_library_write();
-                        match library::rename(&old, &new) {
-                            Ok(()) => {
-                                self.scripts.folder.reread();
-                                self.scripts.current = Some(Which::Library(new));
-                            }
-                            Err(e) => self.session.fail(format!("Could not rename {old}: {e}")),
+                    Which::Library(old) => match library::rename(&old, &new) {
+                        Ok(()) => {
+                            self.scripts.folder.reread();
+                            self.scripts.current = Some(Which::Library(new));
                         }
-                    }
+                        Err(e) => self.session.fail(format!("Could not rename {old}: {e}")),
+                    },
                     Which::Unsaved(serial) => {
                         if let Some(u) =
                             self.scripts.unsaved.iter_mut().find(|u| u.serial == serial)
@@ -1417,12 +1413,17 @@ impl MastikApp {
                 match w {
                     Which::Document(id) => {
                         self.session.name_step("Delete script", icon::FILE_CODE);
-                        self.session
-                            .commit(Transaction(vec![Operation::RemoveScript { id }]));
+                        // A refused delete (a run holding the document, a compare)
+                        // leaves the script open, as it is still there.
+                        if !self
+                            .session
+                            .commit(Transaction(vec![Operation::RemoveScript { id }]))
+                        {
+                            return;
+                        }
                     }
                     // A file goes with no undo, so it asks first.
                     Which::Library(name) => {
-                        self.flush_library_write();
                         self.scripts.deleting = Some(name);
                         return;
                     }
@@ -3784,6 +3785,34 @@ mod tests {
         let source = app.session.doc.script(id).map(|s| s.source.clone());
         assert_eq!(source.as_deref(), Some("sel.x += 10"), "stored after");
         assert_eq!(app.scripts.buffer, "sel.x += 10");
+    }
+
+    /// *Delete* refused while a run holds the document leaves the script open.
+    /// flip: `scripts_act`'s document arm ignoring the commit → fails at "still
+    /// open".
+    #[test]
+    fn a_refused_delete_keeps_the_script_open() {
+        use crate::command::running::INLINE;
+        use crate::command::tests::{key, pass};
+        let (ctx, mut app) = typing_at_end("sel.x += 1");
+        let Some(Which::Document(id)) = app.scripts.current.clone() else {
+            panic!("fixture: a document script is open");
+        };
+        let held = INLINE.replace(std::time::Duration::ZERO);
+        app.run_bar_line("while true do end");
+        INLINE.set(held);
+        assert!(app.session.script_run.is_some(), "fixture: in flight");
+        app.scripts_act(Some(Act::Delete));
+        assert!(app.session.doc.script(id).is_some(), "fixture: refused");
+        assert_eq!(app.scripts.current, Some(Which::Document(id)), "still open");
+        assert_eq!(app.scripts.buffer, "sel.x += 1");
+        pass(
+            &ctx,
+            &mut app,
+            vec![key(egui::Key::Escape, egui::Modifiers::NONE)],
+            egui::Modifiers::NONE,
+        );
+        assert!(app.session.script_run.is_none(), "stopped");
     }
 
     /// Text typed while a run holds the document stays with that document while

@@ -270,9 +270,10 @@ impl MastikApp {
         }
     }
 
-    /// An `/ai` script's run changed nothing: the error under the bar's field,
-    /// the script still proposed, else on the status line.
-    pub(crate) fn ai_script_failed(&mut self, mut e: mastik_vm::VmError) {
+    /// An `/ai` script's run of `request` changed nothing: the error under the
+    /// bar's field while the bar still holds that reply, the script still
+    /// proposed, else on the status line, as the landing checks the request too.
+    pub(crate) fn ai_script_failed(&mut self, request: &str, mut e: mastik_vm::VmError) {
         // The script's place is not the field's: its span would squiggle the
         // request.
         e.span = None;
@@ -281,7 +282,9 @@ impl MastikApp {
             e.message = "Stopped — nothing changed".into();
         }
         match self.command_bar.as_mut() {
-            Some(bar) if bar.ai.is_some() => bar.error = Some((bar.text.clone(), e)),
+            Some(bar) if matches!(&bar.ai, Some(Ai::Replied { request: r, .. }) if r == request) => {
+                bar.error = Some((bar.text.clone(), e))
+            }
             _ => self.session.fail(e.message),
         }
     }
