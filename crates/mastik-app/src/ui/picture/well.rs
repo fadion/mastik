@@ -79,9 +79,9 @@ pub fn preview_tile(
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(size, sense);
     let painter = ui.painter_at(rect);
-    let r5 = egui::CornerRadius::same(BUTTON_R);
-    painter.rect_filled(rect, r5, color::field());
-    if let Some(t) = image {
+    well_ground_around(&painter, rect, |painter| {
+        let Some(t) = image else { return };
+        let r5 = egui::CornerRadius::same(BUTTON_R);
         let at = egui::Rect::from_center_size(rect.center(), t.size);
         // The part inside the tile; one filling it is rounded as the tile is,
         // since the clip alone is square and would run past the rounded hairline.
@@ -100,13 +100,7 @@ pub fn preview_tile(
                     .with_texture(t.texture.id(), uv),
             );
         }
-    }
-    painter.rect_stroke(
-        rect,
-        r5,
-        egui::Stroke::new(1.0, color::field_border()),
-        egui::StrokeKind::Inside,
-    );
+    });
     resp
 }
 
@@ -244,8 +238,19 @@ pub const WELL_FADE: f32 = 0.35;
 /// [`BUTTON_R`], painted as the two shapes on one rect that `control_audit`'s
 /// exemption for pictures keys on.
 pub fn well_ground(painter: &egui::Painter, rect: egui::Rect) {
+    well_ground_around(painter, rect, |_| {});
+}
+
+/// [`well_ground`] with `inside` painted between the ground and its hairline:
+/// a popover's tile puts its picture there ([`preview_tile`]).
+pub fn well_ground_around(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    inside: impl FnOnce(&egui::Painter),
+) {
     let r5 = egui::CornerRadius::same(BUTTON_R);
     painter.rect_filled(rect, r5, color::field());
+    inside(painter);
     painter.rect_stroke(
         rect,
         r5,
