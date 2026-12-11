@@ -1149,7 +1149,7 @@ pub(crate) fn played_table_card(
     set: &mastik_core::list::DataSet,
     state: &mut ChartData,
 ) -> bool {
-    let w = W.min(area.width() - 32.0).max(320.0);
+    let w = card_w(area);
     state.grid_h = grid_h(area);
     let mut act: Vec<Act> = Vec::new();
     let hold = crate::ui::CardHold::Open;
@@ -2430,6 +2430,143 @@ mod tests {
             repeat: false,
             modifiers: egui::Modifiers::NONE,
         }
+    }
+
+    /// *Data tables* reopens on the table it last showed, and a shown table
+    /// undone away moves the window to the first.
+    /// flip: `tables_ui` without its fallback for a missing table → fails at "moved to the first".
+    #[test]
+    fn data_tables_reopens_on_the_last_table_and_leaves_one_undone_away() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _) = opened(&ctx);
+        app.close_chart_data();
+        app.new_table();
+        app.new_table();
+        let sets: Vec<_> = app.session.doc.data_sets().iter().map(|d| d.id).collect();
+        app.open_data_tables();
+        app.show_table(sets[1]);
+        pass(&ctx, &mut app, Vec::new());
+        app.close_chart_data();
+        app.open_data_tables();
+        let open = app.charts.data.as_ref().expect("reopened");
+        assert_eq!(open.data, Some(sets[1]), "on the last table shown");
+        app.session.undo();
+        assert!(
+            app.session.doc.data_set(sets[1]).is_none(),
+            "fixture: undone away"
+        );
+        pass(&ctx, &mut app, Vec::new());
+        let open = app.charts.data.as_ref().expect("still open");
+        assert_eq!(open.data, Some(sets[0]), "moved to the first");
+    }
+
+    /// One pass, answering the text it put on the clipboard.
+    fn pass_copied(
+        ctx: &egui::Context,
+        app: &mut MastikApp,
+        events: Vec<egui::Event>,
+    ) -> Option<String> {
+        let mut frame = eframe::Frame::_new_kittest();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1320.0, 820.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
+        out.platform_output
+            .commands
+            .into_iter()
+            .find_map(|c| match c {
+                egui::OutputCommand::CopyText(t) => Some(t),
+                _ => None,
+            })
+    }
+
+    /// A copied range reads back as the same cells, a tab, a line break and a
+    /// quote included.
+    /// flip: `tsv_of` without doubling `"` → fails at the round trip.
+    #[test]
+    fn a_copied_range_reads_back_as_its_cells() {
+        let cells = [["a\tb", "line\nbreak"], ["say \"hi\"", "cr\r\nlf"]];
+        let table = chart::Table {
+            columns: (0..2)
+                .map(|i| chart::Column {
+                    id: chart::ColumnId(i),
+                    name: format!("C{i}"),
+                })
+                .collect(),
+            rows: cells
+                .iter()
+                .map(|r| r.iter().map(|c| (*c).to_string()).collect())
+                .collect(),
+        };
+        let back = tsv_cells(&tsv_of(&table, 0..=1, 0..=1));
+        assert_eq!(back, table.rows);
+    }
+
+    /// Cut copies the selected range and clears it in one undo step.
+    /// flip: the `Cut` arm in `keys` clearing only the cursor's cell → fails at "every cell cleared".
+    #[test]
+    fn cut_copies_the_range_and_clears_it_in_one_step() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = opened(&ctx);
+        let before = table_of(&app, id);
+        if let Some(d) = app.charts.data.as_mut() {
+            d.anchor = (0, 0);
+            d.at = (1, 1);
+        }
+        let copied = pass_copied(&ctx, &mut app, vec![egui::Event::Cut]);
+        assert_eq!(
+            copied.as_deref(),
+            Some(tsv_of(&before, 0..=1, 0..=1).as_str())
+        );
+        let after = table_of(&app, id);
+        assert!(
+            (0..2).all(|r| (0..2).all(|c| after.rows[r][c].is_empty())),
+            "every cell cleared"
+        );
+        app.session.undo();
+        assert_eq!(table_of(&app, id), before, "one undo step");
+    }
+
+    /// A table its file holds refuses typing, paste, cut and the clear, and
+    /// still copies.
+    /// flip: `keys` reading the `linked` return after the clipboard arms → fails at "unchanged".
+    #[test]
+    fn a_linked_table_refuses_edits_and_still_copies() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let sample = Chart {
+            source: Some(chart::DataLink {
+                path: "sales.csv".into(),
+                size: 1,
+                modified: 1,
+                header: Some(true),
+            }),
+            ..Chart::sample(ChartKind::Column)
+        };
+        app.insert_chart_at(mastik_core::kurbo::Point::new(-4000.0, 0.0), sample);
+        let id = *app.session.selection.ids().first().unwrap();
+        for _ in 0..3 {
+            pass(&ctx, &mut app, Vec::new());
+        }
+        let before = table_of(&app, id);
+        for e in [
+            egui::Event::Text("9".into()),
+            egui::Event::Paste("1\t2".into()),
+            key(egui::Key::Delete),
+            egui::Event::Cut,
+        ] {
+            pass(&ctx, &mut app, vec![e]);
+            pass(&ctx, &mut app, vec![key(egui::Key::Enter)]);
+        }
+        assert_eq!(table_of(&app, id), before, "unchanged");
+        let copied = pass_copied(&ctx, &mut app, vec![egui::Event::Copy]);
+        assert!(copied.is_some(), "Copy still copies");
     }
 
     /// A header name too long for its cell stops short of the category's key.
