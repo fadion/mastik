@@ -57,9 +57,11 @@ struct Want {
     pixels: bool,
     /// Device pixels per point, bit for bit, since a vector tile renders at it.
     ppp: u32,
-    /// The document's revision and `EditorSession::shaped`, which moves when a
-    /// font its text falls back from lands.
-    stamp: [u64; 2],
+    /// The document's revision, `EditorSession::shaped`, which moves when a
+    /// font its text falls back from lands, and `EditorSession::drawn`, which
+    /// moves when a preview is installed or cleared: a preview abandoned with
+    /// no commit and no box change re-renders the tiles too.
+    stamp: [u64; 3],
 }
 
 /// A worker's answer: the tiles it drew and the image store it used, handed back
@@ -432,7 +434,11 @@ impl MastikApp {
             sizes: prefs.sizes.clone(),
             pixels: prefs.pixels,
             ppp: ppp.to_bits(),
-            stamp: [self.session.revision(), self.session.shaped()],
+            stamp: [
+                self.session.revision(),
+                self.session.shaped(),
+                self.session.drawn(),
+            ],
         });
         self.size_preview_pump(ctx, want, live && !rows.is_empty());
         let now = ctx.input(|i| i.time);
@@ -938,6 +944,31 @@ mod tests {
         assert_ne!(recopied, copied, "the render reads the re-shaped copy");
     }
 
+    /// A preview abandoned with no commit and no box change (a scrub cancelled
+    /// with Escape) renders the tiles again, without it.
+    /// flip: `Want` keyed without `drawn` → fails at "the abandoned preview is
+    /// drawn away".
+    #[test]
+    fn the_tiles_redraw_when_a_preview_is_abandoned() {
+        let ctx = crate::theme::test_context();
+        let (mut app, frame) = app_with_preview(&ctx);
+        app.session
+            .set_preview(&Transaction(vec![Operation::SetOpacity {
+                id: frame,
+                opacity: 0.25,
+            }]));
+        pass(&ctx, &mut app, Vec::new());
+        settle(&ctx, &mut app);
+        pass(&ctx, &mut app, Vec::new());
+        assert!(app.size_preview.job.is_none(), "the fixture: settled");
+        app.session.clear_preview();
+        pass(&ctx, &mut app, Vec::new());
+        assert!(
+            app.size_preview.job.is_some(),
+            "the abandoned preview is drawn away"
+        );
+    }
+
     /// Pinned, the card keeps its layer when the selection moves on; once the
     /// layer is deleted the pin lets go and the card follows the selection.
     #[test]
@@ -1005,7 +1036,7 @@ mod tests {
             sizes: vec![8],
             pixels: true,
             ppp: 1.0f32.to_bits(),
-            stamp: [0, 0],
+            stamp: [0, 0, 0],
         };
         let tiles = render(
             &doc,
@@ -1079,7 +1110,7 @@ mod tests {
                 sizes: vec![8],
                 pixels: true,
                 ppp: 1.0f32.to_bits(),
-                stamp: [0, 0],
+                stamp: [0, 0, 0],
             };
             let tiles = render(
                 &doc,
