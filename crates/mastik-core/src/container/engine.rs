@@ -351,7 +351,7 @@ pub fn relaid_at_share(
     };
     match share {
         Some(s) if !(near(s.width, own.width) && near(s.height, own.height)) => {
-            lay_out_at(view, root, Some(s))
+            lay_out_at(view, root, Some((s, (true, true))))
                 .into_iter()
                 .filter(|l| l.id != root)
                 .collect()
@@ -393,18 +393,25 @@ pub struct Laid {
 /// to hug (`fit-content`) and pinned on both sides is laid at the stretched size,
 /// which is the size [`place`] has always drawn it at (§15 D874's both-insets
 /// rule) — CSS's `fit-content` would keep the hug, and the difference is recorded
-/// there.
+/// there. Only the axes the insets size are held in the second pass: a hugging
+/// side with one inset or none hugs again at the new width, as a wrapped row does.
 pub fn lay_out(view: &dyn LayoutView, root: crate::NodeId) -> Vec<Laid> {
     let out = lay_out_at(view, root, None);
     match pinned_size(view, root, &out) {
-        Some(size) => lay_out_at(view, root, Some(size)),
+        Some(pinned) => lay_out_at(view, root, Some(pinned)),
         None => out,
     }
 }
 
 /// The size a pinned layout root's insets stretch it to, where that differs from
-/// the size its own pass in `out` gave it — [`lay_out`]'s second pass, or `None`.
-fn pinned_size(view: &dyn LayoutView, root: crate::NodeId, out: &[Laid]) -> Option<Size> {
+/// the size its own pass in `out` gave it — [`lay_out`]'s second pass, or `None`
+/// — with the axes that size holds: those two insets stretch, and one a ratio
+/// derives from them.
+fn pinned_size(
+    view: &dyn LayoutView,
+    root: crate::NodeId,
+    out: &[Laid],
+) -> Option<(Size, (bool, bool))> {
     let insets = view.insets(root);
     if !insets.is_authored() {
         return None;
@@ -418,28 +425,48 @@ fn pinned_size(view: &dyn LayoutView, root: crate::NodeId, out: &[Laid]) -> Opti
     };
     let ratio = view.item(root).aspect_ratio;
     let (_, placed) = place(&insets, frame, view.local(root), &kind, ratio)?;
-    match placed? {
-        NodeKind::Artboard { size, .. }
-            if !near(size.width, own.width) || !near(size.height, own.height) =>
-        {
-            Some(size)
-        }
-        _ => None,
+    let NodeKind::Artboard { size, .. } = placed? else {
+        return None;
+    };
+    let changed = (!near(size.width, own.width), !near(size.height, own.height));
+    if !(changed.0 || changed.1) {
+        return None;
+    }
+    let by_insets = insets.stretched_axes(&kind);
+    Some((size, (by_insets.0 || changed.0, by_insets.1 || changed.1)))
+}
+
+/// The root's style held at a placed `size` on each `definite` axis — what an
+/// absolutely positioned box between two insets is — its min and max set aside
+/// there, since [`place`] draws the box without them, so the items are laid in
+/// the box drawn around them. Every other axis keeps the root's own style.
+fn pin_root(style: &mut taffy::Style, size: Size, definite: (bool, bool)) {
+    use taffy::prelude::{auto, length};
+    if definite.0 {
+        style.size.width = length(size.width as f32);
+        style.min_size.width = auto();
+        style.max_size.width = auto();
+    }
+    if definite.1 {
+        style.size.height = length(size.height as f32);
+        style.min_size.height = auto();
+        style.max_size.height = auto();
     }
 }
 
-/// [`lay_out`]'s pass, with the root at `size` when given — a definite size on
-/// both axes, which is what an absolutely positioned box between two insets is.
-fn lay_out_at(view: &dyn LayoutView, root: crate::NodeId, size: Option<Size>) -> Vec<Laid> {
+/// [`lay_out`]'s pass, with the root held at a placed size when given
+/// ([`pin_root`]).
+fn lay_out_at(
+    view: &dyn LayoutView,
+    root: crate::NodeId,
+    pinned: Option<(Size, (bool, bool))>,
+) -> Vec<Laid> {
     let mut tree = FlexTree::new(view);
     let Some(r) = tree.push(root) else {
         return Vec::new();
     };
-    if let Some(size) = size {
-        tree.styles[r].size = taffy::Size {
-            width: taffy::Dimension::length(size.width as f32),
-            height: taffy::Dimension::length(size.height as f32),
-        };
+    if let Some((size, definite)) = pinned {
+        pin_root(&mut tree.styles[r], size, definite);
     }
     taffy::compute_root_layout(
         &mut tree,
@@ -544,7 +571,7 @@ pub fn laid_grid(view: &dyn LayoutView, id: crate::NodeId) -> Option<LaidGrid> {
     // At the size [`lay_out`] lays the root at — a pinned root's stretched size
     // (§15 D933) — or the tracks drawn on the canvas and the cells a drop picks
     // are a grid the commit never lays.
-    let size = if view.insets(root).is_authored() {
+    let pinned = if view.insets(root).is_authored() {
         pinned_size(view, root, &lay_out_at(view, root, None))
     } else {
         None
@@ -552,11 +579,8 @@ pub fn laid_grid(view: &dyn LayoutView, id: crate::NodeId) -> Option<LaidGrid> {
     let mut tree = FlexTree::new(view);
     tree.want = Some(id);
     let r = tree.push(root)?;
-    if let Some(size) = size {
-        tree.styles[r].size = taffy::Size {
-            width: taffy::Dimension::length(size.width as f32),
-            height: taffy::Dimension::length(size.height as f32),
-        };
+    if let Some((size, definite)) = pinned {
+        pin_root(&mut tree.styles[r], size, definite);
     }
     taffy::compute_root_layout(
         &mut tree,
