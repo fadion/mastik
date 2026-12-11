@@ -671,6 +671,30 @@ fn people(f: &mut Fixture, rows: &[(&str, &str)]) -> mastik_core::list::DataSetI
     id
 }
 
+/// A table name in a script the address fold drops still gets a whole email:
+/// the part that folds to nothing takes the drawn person's name.
+/// flip: `Person::folded` without its fallback → fails at "a local part".
+#[test]
+fn a_name_in_another_script_still_gets_an_address() {
+    let mut f = Fixture::new();
+    let (list, rows) = f.team();
+    let data = people(&mut f, &[("Иван Петров", "Dev")]);
+    let opts = Options {
+        table: Some(fill::TableContent::ByColumnName(data)),
+        ..Options::default()
+    };
+    let plan = f.plan(&[list], &opts);
+    let email = Fixture::text_of(&plan, f.child(rows[0], "Email"));
+    let local = email.split('@').next().unwrap_or("");
+    assert!(
+        !local.is_empty()
+            && !local.starts_with('.')
+            && !local.ends_with('.')
+            && local.chars().all(|c| c.is_ascii_alphanumeric() || c == '.'),
+        "a local part: {email}"
+    );
+}
+
 /// *By column name*: each row takes the next table row from *From row*, its
 /// Name and Role from the table and its email invented from that name; a row
 /// past the table's end is left as it is and counted, never repeated.

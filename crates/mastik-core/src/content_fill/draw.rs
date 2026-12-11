@@ -133,6 +133,10 @@ struct Person {
     handle_form: u64,
     /// The two digits a handle may end in.
     handle_no: u64,
+    /// The given and family names drawn from the locale, kept when a table
+    /// names the person: an address or handle falls back to them for a part
+    /// that folds to nothing (a name in a script `ascii_fold` drops).
+    drawn: (String, String),
 }
 
 impl Person {
@@ -150,16 +154,31 @@ impl Person {
                 false => (rng.pick_fresh(male, given_taken), Some(Gender::Male)),
             },
         };
+        let family = rng
+            .pick_fresh(locale.list("family"), taken.get("family").unwrap_or(&none))
+            .to_string();
         Person {
             given: given.to_string(),
-            family: rng
-                .pick_fresh(locale.list("family"), taken.get("family").unwrap_or(&none))
-                .to_string(),
+            drawn: (given.to_string(), family.clone()),
+            family,
             gender,
             email_form: rng.below(3),
             handle_form: rng.below(5),
             handle_no: rng.range(10, 99),
         }
+    }
+
+    /// The given and family names folded for an address or a handle, each part
+    /// that folds to nothing taken from the drawn name instead.
+    fn folded(&self) -> (String, String) {
+        let fold = |name: &str, drawn: &str| match ascii_fold(name) {
+            f if f.is_empty() && !name.is_empty() => ascii_fold(drawn),
+            f => f,
+        };
+        (
+            fold(&self.given, &self.drawn.0),
+            fold(&self.family, &self.drawn.1),
+        )
     }
 
     /// This person named `full` from a table: split on its last space into
@@ -213,8 +232,7 @@ impl Person {
     }
 
     fn email(&self, domain: &str) -> String {
-        let given = ascii_fold(&self.given);
-        let family = ascii_fold(&self.family);
+        let (given, family) = self.folded();
         let local = match self.email_form {
             0 => format!("{given}.{family}"),
             1 => format!("{}.{family}", given.chars().next().unwrap_or('x')),
@@ -224,8 +242,7 @@ impl Person {
     }
 
     fn username(&self) -> String {
-        let given = ascii_fold(&self.given);
-        let family = ascii_fold(&self.family);
+        let (given, family) = self.folded();
         let initial = |s: &str| s.chars().next().unwrap_or('x');
         match self.handle_form {
             0 => format!("@{}{family}", initial(&given)),
