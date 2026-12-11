@@ -3123,6 +3123,44 @@ mod tests {
         );
     }
 
+    /// A radar's Marks tab offers the point size beside *Width*, as a line's
+    /// does (the *Points* field; the drawn style row carries no word).
+    /// flip: `chart_radar_marks` drawing its own *Width* without the size → fails at "the size field".
+    #[test]
+    fn a_radar_sizes_its_points() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _) = charted(&ctx, ChartKind::Radar);
+        app.chart_tab = ChartTab::Marks;
+        let mut out = Vec::new();
+        for _ in 0..3 {
+            out = shapes(&ctx, &mut app);
+        }
+        assert!(drawn(&out, "Points"), "the size field");
+    }
+
+    /// The Highlight dropdown's pick turns a name on or off, a pick of the
+    /// other kind starts over, an emptied list is no highlight, and *None*
+    /// clears.
+    /// flip: `toggled` keeping an emptied list → fails at "emptied".
+    #[test]
+    fn a_highlight_pick_toggles_its_name() {
+        use chart::Highlighted as H;
+        let s = |v: &[&str]| v.iter().map(|n| (*n).to_string()).collect::<Vec<_>>();
+        let a = H::Categories(s(&["a"]));
+        assert_eq!(toggled(&a, Some(Ok("a".into()))), H::None, "emptied");
+        assert_eq!(
+            toggled(&a, Some(Ok("b".into()))),
+            H::Categories(s(&["a", "b"]))
+        );
+        assert_eq!(
+            toggled(&H::Series(s(&["x"])), Some(Ok("a".into()))),
+            H::Categories(s(&["a"])),
+            "the other kind starts over"
+        );
+        assert_eq!(toggled(&a, Some(Err("x".into()))), H::Series(s(&["x"])));
+        assert_eq!(toggled(&a, None), H::None);
+    }
+
     /// *From variables* groups colours by the name before the last `/`, an
     /// unslashed one under its collection's name, each group in the table's
     /// order, and leaves out a colour scoped away from fills.

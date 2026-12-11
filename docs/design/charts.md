@@ -576,7 +576,7 @@ it applies to; switching kind keeps the others' values.
     ‹series› draws flat*; `generate::fade_last`), on a waterfall once per step kind, whose colour
     it is (*Increase draws flat*). Legend swatches stay solid. No preset owns it.
   - *Radar*: grid (Polygon, Circle), *Spokes*, start angle, and from the Lines options the
-    width, points and area opacity, and the per-series dash.
+    width, point size, points and area opacity, and the per-series dash.
 - **Axes** (not Pie or Sankey): per axis, *Show*, its line (off by default on the value axis, whose
   gridlines carry it), its tick marks, the colour both draw in, its labels and their angle (Auto,
   0°, 45°, 90°, on either axis and either side of the plot; Auto turns category labels under
@@ -917,9 +917,10 @@ on the card, disabled with its reason.
     draws; a line's curve is its Type variant) and fade share a line, then *Fade to*; *Width* /
     *Points* (the size), *Points* drawn (*None*, *Hollow*, *Filled*), an area's *Opacity*,
     *Connect gaps*.
-  - *Radar*: *Radar grid* (*Polygon* / *Circle*), *Spokes*, a pair *Start* (step *Radar start
-    angle*) and *Width* (*Line width*), *Points* drawn, and *Area* opacity, disabled with *Only
-    a filled radar paints its area* unless filled. Its Series rows have the style button (the
+  - *Radar*: *Radar grid* (*Polygon* / *Circle*), *Spokes*, *Start* (step *Radar start
+    angle*), then the line's own rows (`chart_line_style_rows`): *Width* / *Points* (the size),
+    *Points* drawn, and *Area* opacity, disabled with *Only a filled radar paints its area*
+    unless filled. Its Series rows have the style button (the
     dash) as a line's, and its *Highlight* lists series only.
   - *Pie*: *Hole* (disabled with *Only a donut has a hole* on a plain pie) / *Pad*, *Radius* /
     *Start*, a *Slice order* block (the three orders, drawn), *Group small slices* with its

@@ -462,19 +462,36 @@ impl MastikApp {
         self.chart_switch(ui, id, chart, "Spokes", spokes, |c, on| {
             c.options.radar.spokes = on;
         });
+        self.chart_number(
+            ui,
+            id,
+            chart,
+            ui.available_width(),
+            "Start",
+            "Radar start angle",
+            Scrub::whole(1.0).range(-360.0..=360.0),
+            0,
+            |c| c.options.radar.start_angle,
+            |c, v| c.options.radar.start_angle = v.clamp(-360.0, 360.0),
+        );
+        let area = match chart.options.radar.filled {
+            true => Ok(()),
+            false => Err("Only a filled radar paints its area"),
+        };
+        self.chart_line_style_rows(ui, id, chart, Some(("Area", area)));
+    }
+
+    /// The line style a line, an area and a radar share: *Width* beside the
+    /// point size, the *Points* style, and the area's opacity under `area`'s
+    /// label, live unless it carries a reason.
+    fn chart_line_style_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: NodeId,
+        chart: &Chart,
+        area: Option<(&'static str, Result<(), &'static str>)>,
+    ) {
         self.chart_pair(ui, |app, ui, w| {
-            app.chart_number(
-                ui,
-                id,
-                chart,
-                w,
-                "Start",
-                "Radar start angle",
-                Scrub::whole(1.0).range(-360.0..=360.0),
-                0,
-                |c| c.options.radar.start_angle,
-                |c, v| c.options.radar.start_angle = v.clamp(-360.0, 360.0),
-            );
             app.chart_number(
                 ui,
                 id,
@@ -485,7 +502,19 @@ impl MastikApp {
                 Scrub::fine(0.1, 1).range(0.0..=40.0),
                 1,
                 |c| c.options.lines.width,
-                |c, v| c.options.lines.width = v.max(0.0),
+                |c, v| c.options.lines.width = v,
+            );
+            app.chart_number(
+                ui,
+                id,
+                chart,
+                w,
+                "Points",
+                "Point size",
+                Scrub::whole(0.25).range(0.0..=100.0),
+                0,
+                |c| c.options.lines.point_size,
+                |c, v| c.options.lines.point_size = v,
             );
         });
         let w = ui.available_width();
@@ -500,24 +529,21 @@ impl MastikApp {
             |_| None,
             |c, v| c.options.lines.points = v,
         );
-        let filled = chart.options.radar.filled;
-        self.chart_number_if(
-            ui,
-            if filled {
-                Ok(())
-            } else {
-                Err("Only a filled radar paints its area")
-            },
-            id,
-            chart,
-            ui.available_width(),
-            "Area",
-            "Area opacity",
-            Scrub::whole(0.5).range(0.0..=100.0),
-            0,
-            |c| c.options.lines.area_opacity * 100.0,
-            |c, v| c.options.lines.area_opacity = (v / 100.0).clamp(0.0, 1.0),
-        );
+        if let Some((label, live)) = area {
+            self.chart_number_if(
+                ui,
+                live,
+                id,
+                chart,
+                ui.available_width(),
+                label,
+                "Area opacity",
+                Scrub::whole(0.5).range(0.0..=100.0),
+                0,
+                |c| c.options.lines.area_opacity * 100.0,
+                |c, v| c.options.lines.area_opacity = v / 100.0,
+            );
+        }
     }
 
     /// A column, bar or waterfall chart's Marks rows: the shape and fade, the
@@ -659,58 +685,8 @@ impl MastikApp {
             });
             self.chart_fade_to(ui, id, chart);
         }
-        self.chart_pair(ui, |app, ui, w| {
-            app.chart_number(
-                ui,
-                id,
-                chart,
-                w,
-                "Width",
-                "Line width",
-                Scrub::fine(0.1, 1).range(0.0..=40.0),
-                1,
-                |c| c.options.lines.width,
-                |c, v| c.options.lines.width = v,
-            );
-            app.chart_number(
-                ui,
-                id,
-                chart,
-                w,
-                "Points",
-                "Point size",
-                Scrub::whole(0.25).range(0.0..=100.0),
-                0,
-                |c| c.options.lines.point_size,
-                |c, v| c.options.lines.point_size = v,
-            );
-        });
-        let w = ui.available_width();
-        self.chart_drawn_of(
-            ui,
-            id,
-            chart,
-            w,
-            "Points",
-            POINT_STYLES,
-            chart.options.lines.points,
-            |_| None,
-            |c, v| c.options.lines.points = v,
-        );
-        if chart.kind == ChartKind::Area {
-            self.chart_number(
-                ui,
-                id,
-                chart,
-                ui.available_width(),
-                "Opacity",
-                "Area opacity",
-                Scrub::whole(0.5).range(0.0..=100.0),
-                0,
-                |c| c.options.lines.area_opacity * 100.0,
-                |c, v| c.options.lines.area_opacity = v / 100.0,
-            );
-        }
+        let area = (chart.kind == ChartKind::Area).then_some(("Opacity", Ok(())));
+        self.chart_line_style_rows(ui, id, chart, area);
         let gaps = chart.options.lines.connect_gaps;
         self.chart_switch(ui, id, chart, "Connect gaps", gaps, |c, on| {
             c.options.lines.connect_gaps = on;
