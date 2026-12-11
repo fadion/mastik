@@ -488,6 +488,7 @@ impl MastikApp {
         if resp.lost_focus() {
             *act = Some(Act::CommitRename);
         }
+        self.dash.rename_drawn = true;
         true
     }
 }

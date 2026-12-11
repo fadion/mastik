@@ -343,6 +343,10 @@ pub(crate) struct DashboardState {
     /// mid-frame by the dismissal whose click has to be spent: a menu on a card that
     /// sorts first is already closed when later cards are drawn. Never persisted.
     pub(crate) menu_was_up: bool,
+    /// Whether an open rename drew its field this frame. One that did not (the
+    /// sidebar changed page under it) is committed, or the field would hold the
+    /// keyboard and the drops from a page that no longer shows it.
+    pub(crate) rename_drawn: bool,
     /// The document whose *Move to project* submenu is open.
     pub(crate) moving: Option<PathBuf>,
     /// The document awaiting delete confirmation.
@@ -663,9 +667,13 @@ impl MastikApp {
             .frame(ui::panel_frame(color::panel(), 10, 14))
             .show(ui, |ui| self.dashboard_sidebar(ui, &mut act));
         // The drop hint uses the panel's own rect; `dashboard_body`'s is less its 20pt margin.
+        self.dash.rename_drawn = false;
         let body = egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(color::bg()).inner_margin(20))
             .show(ui, |ui| self.dashboard_body(ui, &mut act));
+        if self.rename_entry.is_some() && !self.dash.rename_drawn && act.is_none() {
+            act = Some(Act::CommitRename);
+        }
         self.library_drop_hint(ui, body.response.rect);
         // The library shows no run: a run's document is in a tab.
         if self.status_bar(ui.ctx(), body.response.rect, true)
@@ -2668,7 +2676,13 @@ mod tests {
         );
         app.dash.new_project = None;
 
-        app.rename_entry = Some(Default::default());
+        // A real document on the page, so its field draws: an open rename whose
+        // field is not drawn is committed.
+        let mut doc = mastik_core::Document::new(app.session.ids.mint());
+        store::file_document(&root, None, "Landing v4", &mut doc).unwrap();
+        app.library.refresh();
+        let path = app.library.entries[0].path.clone();
+        app.rename_entry = Some((path, "Landing v4".into(), false));
         press_with(&mut app, &ctx, egui::Key::K, cmd);
         assert_eq!(app.dash.search, None, "nor the rename field's");
         assert!(
@@ -5944,6 +5958,37 @@ mod tests {
                 .iter()
                 .any(|e| e.display_name() == "Hero content"),
             "and committed rather than discarding — Escape is the way to not commit"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A rename left open when the sidebar changes page is committed, not left
+    /// holding the keyboard on a page that no longer shows it.
+    /// flip: `dashboard_ui` not committing a rename whose field was not drawn →
+    /// fails at "the field closed".
+    #[test]
+    fn a_rename_open_across_a_page_change_is_committed() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "rename-page-change");
+        let mut doc = mastik_core::Document::new(app.session.ids.mint());
+        store::file_document(&root, None, "Landing v4", &mut doc).unwrap();
+        app.library.refresh();
+        app.dash.nav = Nav::All;
+        app.dash.list_view = false;
+        let first = app.library.entries[0].clone();
+        app.rename_entry = Some((first.path.clone(), "Homepage hero".into(), false));
+        let _ = galleys(&mut app, &ctx);
+        app.dash.go_to(Nav::Trash);
+        let _ = galleys(&mut app, &ctx);
+        let _ = galleys(&mut app, &ctx);
+        assert!(app.rename_entry.is_none(), "the field closed");
+        assert!(
+            app.library
+                .entries
+                .iter()
+                .any(|e| e.display_name() == "Homepage hero"),
+            "and the name was written"
         );
         let _ = std::fs::remove_dir_all(&root);
     }
