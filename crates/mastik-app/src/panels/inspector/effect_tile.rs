@@ -1489,7 +1489,8 @@ impl MastikApp {
             (None, Handles::None) => String::new(),
         };
         if !tip.is_empty() && st.held.is_none() && hover.is_some() {
-            let _ = resp.on_hover_text(tip);
+            // A hand-drawn handle: the Motion refusal's line, as on the fields.
+            let _ = ui::refuse_tip(ui, resp.on_hover_text(tip));
         }
         ctx.data_mut(|d| d.insert_temp(state_id(), st));
 

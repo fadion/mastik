@@ -1010,10 +1010,8 @@ impl MastikApp {
                         }
                     });
 
-                    // --- the live picture and its sentence ---------------------
-                    self.effect_tile(ui, subjects, index, inner);
-
-                    // --- the numbers that kind has -----------------------------
+                    // The tile's seed button and rim write the same numbers, so
+                    // they are refused alike.
                     let why = match effect.kind {
                         EffectKind::Sharpen { .. }
                         | EffectKind::Noise(_)
@@ -1022,6 +1020,13 @@ impl MastikApp {
                         | EffectKind::Filters(_) => self.refusal(EFFECT_NOT_KEYABLE),
                         _ => None,
                     };
+
+                    // --- the live picture and its sentence ---------------------
+                    ui::refusing(ui, why, |ui| {
+                        self.effect_tile(ui, subjects, index, inner);
+                    });
+
+                    // --- the numbers that kind has -----------------------------
                     ui::refusing(ui, why, |ui| match &effect.kind {
                         EffectKind::DropShadow(s) | EffectKind::InnerShadow(s) => {
                             ui.horizontal(|ui| {
