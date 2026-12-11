@@ -29,6 +29,23 @@ disallowed-methods = [
     { path = "egui::Ui::menu_button", reason = "a menu opens from ui::field_button or ui::menu_frame, placed by ui::menu_place / ui::dropdown_place" },
     { path = "egui::Ui::collapsing", reason = "a fold is ui::fold_head (a pane) or ui::fold_rule (inside a card)" },
     { path = "egui::Label::sense", reason = "a label that acts is ui::label_act, which shows the hover ground; a word in prose is ui::word_link" },
+    { path = "egui::Button::image", reason = "a button is ui::field_button, ui::label_button, ui::label_button_fit or ui::action_button, on ui::button_face's states" },
+    { path = "egui::Button::image_and_text", reason = "a button is ui::field_button, ui::label_button, ui::label_button_fit or ui::action_button, on ui::button_face's states" },
+    { path = "egui::Button::opt_image_and_text", reason = "a button is ui::field_button, ui::label_button, ui::label_button_fit or ui::action_button, on ui::button_face's states" },
+    { path = "egui::Slider::from_get_set", reason = "a slider is ui::slider" },
+    { path = "egui::RangeSlider::new", reason = "a slider is ui::slider" },
+    { path = "egui::RangeSlider::from_get_set", reason = "a slider is ui::slider" },
+    { path = "egui::Ui::drag_angle", reason = "a number is ui::value_field*, which carries the ground, the scrub strip and the typing edge" },
+    { path = "egui::Ui::drag_angle_tau", reason = "a number is ui::value_field*, which carries the ground, the scrub strip and the typing edge" },
+    { path = "egui::Ui::code_editor", reason = "code is ui::code_editor, which carries the field ground, the inks and the marks" },
+    { path = "egui::Ui::color_edit_button_srgba", reason = "a colour is picked through the app's picker, opened from a ui swatch" },
+    { path = "egui::Ui::color_edit_button_hsva", reason = "a colour is picked through the app's picker, opened from a ui swatch" },
+    { path = "egui::Ui::color_edit_button_srgb", reason = "a colour is picked through the app's picker, opened from a ui swatch" },
+    { path = "egui::Ui::color_edit_button_rgb", reason = "a colour is picked through the app's picker, opened from a ui swatch" },
+    { path = "egui::Ui::color_edit_button_srgba_premultiplied", reason = "a colour is picked through the app's picker, opened from a ui swatch" },
+    { path = "egui::Ui::color_edit_button_srgba_unmultiplied", reason = "a colour is picked through the app's picker, opened from a ui swatch" },
+    { path = "egui::Ui::color_edit_button_rgba_premultiplied", reason = "a colour is picked through the app's picker, opened from a ui swatch" },
+    { path = "egui::Ui::color_edit_button_rgba_unmultiplied", reason = "a colour is picked through the app's picker, opened from a ui swatch" },
 ]
 # A widget with more than one way to build it (`Spinner` has `new` and `Default`) is refused by
 # its type, which covers every constructor.
