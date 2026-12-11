@@ -134,6 +134,7 @@ impl MastikApp {
         // them back, as it does a drop. A later launch also brings the window
         // forward, modal or not.
         if self.os_opens {
+            crate::platform::one_window::asking_to_close(self.modals.confirming_close);
             if crate::platform::opens::take_raise() {
                 let ctx = ui.ctx();
                 if ctx.input(|i| i.viewport().minimized) == Some(true) {
