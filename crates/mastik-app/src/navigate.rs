@@ -581,7 +581,9 @@ impl MastikApp {
     /// Select `id` alone, or add it with `add`, and scroll it into view.
     fn nav_land(&mut self, id: NodeId, add: bool) {
         if add {
-            self.session.selection.add(id);
+            // The walk stands on the selection's last, so a layer already selected
+            // moves there and the next step goes on from it.
+            self.session.selection.add_last(id);
         } else {
             self.session.selection.set_one(id);
         }
@@ -1771,6 +1773,23 @@ mod tests {
         );
         tap(&ctx, &mut f.app, egui::Key::ArrowUp);
         assert_eq!(selected(&f.app), [f.g], "nothing above the row");
+    }
+
+    /// Shift onto a layer already selected moves the walk there, so the next
+    /// Shift step goes on past it. flip: `nav_land` adding with `Selection::add`
+    /// → fails at "b added".
+    #[test]
+    fn shift_back_over_a_selected_layer_walks_on() {
+        let ctx = crate::theme::test_context();
+        let mut f = fixture(&ctx);
+        tap(&ctx, &mut f.app, egui::Key::Backtick);
+        tap(&ctx, &mut f.app, egui::Key::ArrowRight);
+        tap(&ctx, &mut f.app, egui::Key::ArrowLeft);
+        shift_tap(&ctx, &mut f.app, egui::Key::ArrowLeft);
+        assert_eq!(selected(&f.app), [f.g, f.a], "fixture: g, then a");
+        shift_tap(&ctx, &mut f.app, egui::Key::ArrowRight);
+        shift_tap(&ctx, &mut f.app, egui::Key::ArrowRight);
+        assert_eq!(selected(&f.app), [f.a, f.g, f.b], "b added");
     }
 
     /// Four squares in a grid: each arrow goes to the neighbour that way, and a

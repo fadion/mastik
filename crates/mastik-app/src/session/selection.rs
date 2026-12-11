@@ -165,6 +165,14 @@ impl Selection {
             self.ids.push(id);
         }
     }
+    /// [`Self::add`], but an `id` already selected moves to the end, so it is the
+    /// selection's last; the key layer stays the key.
+    pub fn add_last(&mut self, id: NodeId) {
+        self.guides.clear();
+        self.forget_frame();
+        self.ids.retain(|i| *i != id);
+        self.ids.push(id);
+    }
     /// What this selection's frame is turned by — `IDENTITY` unless a turn or a
     /// lean has left one on *exactly* these ids. The id comparison is the
     /// invalidation.
