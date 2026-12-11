@@ -76,8 +76,23 @@ impl MastikApp {
         ppp: f32,
     ) {
         let (pressed, released, shift, at, moves) = ui.input(|i| {
-            let moves: Vec<egui::Pos2> = i
-                .events
+            // On the press's frame, only the moves after the press: those before
+            // it are the hand on its way there, and would start the trail with a
+            // spur behind the press.
+            let press = i.pointer.primary_pressed().then(|| {
+                i.events.iter().position(|e| {
+                    matches!(
+                        e,
+                        egui::Event::PointerButton {
+                            button: egui::PointerButton::Primary,
+                            pressed: true,
+                            ..
+                        }
+                    )
+                })
+            });
+            let from = press.flatten().map_or(0, |at| at + 1);
+            let moves: Vec<egui::Pos2> = i.events[from.min(i.events.len())..]
                 .iter()
                 .filter_map(|e| match e {
                     egui::Event::PointerMoved(p) => Some(*p),
@@ -687,6 +702,45 @@ mod tests {
         canvas_frame(&ctx, &mut app, vec![space(false)]);
         assert!(app.doc_now.pencil.is_none(), "committed under Space");
         assert_eq!(app.session.history.done().len(), before + 1);
+    }
+
+    /// A stroke begun in motion takes only the moves after its press: the ones
+    /// the same frame reported before it are the hand on its way there.
+    /// flip: `pencil_input` sampling every move of the press's frame → fails at
+    /// "no sample behind the press".
+    #[test]
+    fn a_stroke_begun_in_motion_has_no_spur_behind_its_press() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _) = app_with_a_frame(&ctx);
+        let at = |app: &MastikApp, x: f64| app.to_screen(Point::new(x, 100.0), RECT, 1.0);
+        let (x10, x20, x40, press) = (
+            at(&app, 10.0),
+            at(&app, 20.0),
+            at(&app, 40.0),
+            at(&app, 50.0),
+        );
+        canvas_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(x10)]);
+        canvas_frame(
+            &ctx,
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(x20),
+                egui::Event::PointerMoved(x40),
+                egui::Event::PointerMoved(press),
+                primary(press, true),
+            ],
+        );
+        let samples = app
+            .doc_now
+            .pencil
+            .as_ref()
+            .expect("a stroke began")
+            .samples
+            .clone();
+        assert!(
+            samples.iter().all(|s| s.x >= 50.0 - 1e-6),
+            "no sample behind the press: {samples:?}"
+        );
     }
 
     /// A click on the selected open path's end draws no dot there.
