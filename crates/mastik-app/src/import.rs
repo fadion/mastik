@@ -367,12 +367,13 @@ pub(crate) fn looks_like_video(bytes: &[u8]) -> bool {
         .any(|brand| STILLS.contains(&brand))
 }
 
-/// The most of a file read to tell whether it is a video before reading it
-/// whole: an `ftyp` box is a few dozen bytes.
-const SNIFF_BYTES: usize = 512;
+/// The most of a file read to tell what it is before reading it whole: an
+/// `ftyp` box is a few dozen bytes, and a PDF's header lies in its first 1024.
+const SNIFF_BYTES: usize = 1024;
 
 /// The bytes of the file at `path`, or what to say instead: a video past
-/// `MAX_SOURCE_BYTES` is refused before any of it is read whole.
+/// `MAX_SOURCE_BYTES`, or a file that is none of what a read takes, is refused
+/// before any of it is read whole.
 fn read_path(path: &std::path::Path, name: &str) -> Result<Vec<u8>, String> {
     use std::io::Read as _;
     let unread = || ImageRefusal::NotAnImage.message(name);
@@ -387,6 +388,18 @@ fn read_path(path: &std::path::Path, name: &str) -> Result<Vec<u8>, String> {
     if (named_video(path) || looks_like_video(&head)) && len > max {
         let e = mastik_export::media::clip::ClipError::TooLarge { bytes: len };
         return Err(ImageRefusal::Video(e).message(name));
+    }
+    // A dropped archive or disk image would otherwise be read whole, holding the
+    // tab's later imports, only to be refused.
+    let ext = crate::app::file_extension(path);
+    let takes = named_video(path)
+        || looks_like_video(&head)
+        || mastik_export::pdf_in::looks_like_pdf(&head)
+        || vector::looks_like_svg(&head)
+        || is_illustrator(name)
+        || picture::image_format_of(ext.as_deref(), &head).is_some();
+    if !takes {
+        return Err(unread());
     }
     let mut bytes = head;
     file.read_to_end(&mut bytes).map_err(|_| unread())?;
@@ -1917,6 +1930,30 @@ mod tests {
             panic!("refused unread");
         };
         assert!(said.starts_with("“long.mp4” is 1"), "{said}");
+    }
+
+    /// A file whose head marks it as nothing a read takes is refused before it
+    /// is read whole; the same bytes named as a picture are read, for the
+    /// decoder to judge.
+    ///
+    /// flip: `read_path` without its sniff of the head → fails at "refused
+    /// unread".
+    #[test]
+    fn a_file_of_no_kind_read_takes_is_refused_unread() {
+        let dir = std::env::temp_dir().join(format!("mastik-no-kind-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bytes = vec![b'x'; 4096];
+        let (bin, png) = (dir.join("backup.bin"), dir.join("art.png"));
+        std::fs::write(&bin, &bytes).unwrap();
+        std::fs::write(&png, &bytes).unwrap();
+        let (got, named) = (read_path(&bin, "backup.bin"), read_path(&png, "art.png"));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            got,
+            Err(ImageRefusal::NotAnImage.message("backup.bin")),
+            "refused unread"
+        );
+        assert_eq!(named.map(|b| b.len()), Ok(4096), "a picture's name is read");
     }
 
     /// A video dropped on bare canvas shows its placeholder centred on the
