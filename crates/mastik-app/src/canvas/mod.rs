@@ -1641,10 +1641,14 @@ impl MastikApp {
     fn copy_template_at(&self, leaf: NodeId, world: Point) -> Option<NodeId> {
         let doc = &self.session.doc;
         let list = doc.get(leaf)?.list()?;
-        let res = &self.session.resolved;
+        // Where drawn, as the click that reached it: a Motion pose moves the copies.
         list.copies
             .iter()
-            .any(|c| res.world_bounds(*c).is_some_and(|b| b.contains(world)))
+            .any(|c| {
+                self.session
+                    .preview_world_bounds(*c)
+                    .is_some_and(|b| b.contains(world))
+            })
             .then(|| mastik_core::list::template(doc, leaf))
             .flatten()
     }
@@ -1672,12 +1676,13 @@ impl MastikApp {
         if chain.is_empty()
             && let Some(chart) = self.session.doc.get(leaf).and_then(|n| n.chart())
         {
+            // The parts are committed geometry; the click is where the chart is drawn.
             let key = mastik_core::query::chart_part_at(
                 &self.session.resolved,
                 &self.session.doc,
                 self.session.page,
                 leaf,
-                world,
+                self.session.unposed_point(leaf, world),
             );
             self.session.selection.set_one(leaf);
             // A reference opens its popover on the card rather than the data.
@@ -1987,7 +1992,8 @@ impl MastikApp {
             return None;
         }
         if let Some(p) = world {
-            let bounds = self.session.resolved.world_bounds(id)?;
+            // Where drawn: a Motion pose moves the layer off its stored box.
+            let bounds = self.session.preview_world_bounds(id)?;
             if !bounds.contains(p) {
                 return None;
             }

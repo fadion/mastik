@@ -4669,3 +4669,41 @@ fn a_nudge_under_a_long_scroll_range_moves_the_key() {
         .collect();
     assert_eq!(keys, vec![0, 501], "the key moved");
 }
+
+/// A picture dropped on a posed layer lands where the layer is drawn, not
+/// where it is stored.
+///
+/// flip: `image_drop_target` reading the committed box → fails at "drawn".
+#[test]
+fn a_drop_targets_a_posed_layer_where_it_is_drawn() {
+    use mastik_core::kurbo::Point;
+    let mut f = fixture();
+    let fill = mastik_core::Fill {
+        brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::WHITE).into(),
+        visible: true,
+    };
+    f.app
+        .session
+        .try_commit(Transaction(vec![Operation::SetFills {
+            id: f.card,
+            fills: mastik_core::item::keyed_by_position([fill]),
+        }]))
+        .expect("a fill to replace");
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    f.app.session.clear_preview();
+    assert!((drawn_x(&f) - 60.0).abs() < 1e-6, "the fixture is posed");
+    assert_eq!(
+        f.app
+            .image_drop_target(Some(Point::new(140.0, 55.0)))
+            .map(|(id, _)| id),
+        Some(f.card),
+        "drawn"
+    );
+    assert_eq!(
+        f.app.image_drop_target(Some(Point::new(40.0, 55.0))),
+        None,
+        "not where it is stored"
+    );
+}
