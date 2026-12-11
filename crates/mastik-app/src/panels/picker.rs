@@ -1084,6 +1084,16 @@ impl MastikApp {
             self.ends_button(ui, node, slot, brush);
         });
     }
+    /// Select gradient stop `at` in the open picker, dropping a typed hex when the
+    /// selection moves.
+    fn select_stop(&mut self, at: usize) {
+        if let Some(pk) = &mut self.doc_now.picker
+            && pk.stop != at
+        {
+            pk.stop = at;
+            pk.hex = None;
+        }
+    }
     /// The stop bar: the ramp with a draggable handle per stop. Clicking the bar
     /// adds a stop where it was clicked (sampled, so the ramp does not jump);
     /// right-clicking a handle removes it.
@@ -1185,20 +1195,37 @@ impl MastikApp {
                 }
                 let keys = ui::arrow_keys(ui, &resp, true, false);
                 if keys.any() {
-                    let mut next = stops.clone();
-                    next[i].0 = (*off + f32::from(keys.x) * key_step(keys)).clamp(0.0, 1.0);
+                    let t = (*off + f32::from(keys.x) * key_step(keys)).clamp(0.0, 1.0);
+                    let (next, at) = moved_stop(&stops, i, t);
                     self.write_slot_step(node, slot, paint::with_stops(brush, next), "stop-keys");
+                    // The focus and the selection follow the stop past a neighbour.
+                    if at != i {
+                        ui.memory_mut(|m| m.request_focus(ui.scope_id().with(("stop", at))));
+                    }
+                    self.select_stop(at);
                 }
             }
             // A plain click only selects the stop; only a drag moves it, so that
-            // reaching for a stop's colour never nudges its offset.
+            // reaching for a stop's colour never nudges its offset. The drag is
+            // re-derived each frame from the stops at the press: the handle's id is
+            // its index, which the moved stop leaves as soon as it passes another.
+            let grab_key = ui.scope_id().with("stop-grab");
+            if resp.drag_started() {
+                ui.data_mut(|d| d.insert_temp(grab_key, (stops.clone(), i)));
+            }
             if (resp.dragged() || resp.drag_stopped())
                 && let Some(pos) = resp.interact_pointer_pos()
             {
+                let (from, grabbed) = ui
+                    .data(|d| d.get_temp::<(Vec<(f32, Color)>, usize)>(grab_key))
+                    .unwrap_or((stops.clone(), i));
                 let t = ((pos.x - bar.min.x) / bar.width()).clamp(0.0, 1.0);
-                let mut next = stops.clone();
-                next[i].0 = t;
+                let (next, at) = moved_stop(&from, grabbed, t);
                 self.valve_slot(&resp, node, slot, paint::with_stops(brush, next));
+                self.select_stop(at);
+                if resp.drag_stopped() {
+                    ui.data_mut(|d| d.remove::<(Vec<(f32, Color)>, usize)>(grab_key));
+                }
             }
         }
         // A click on bare ramp adds a stop there.
@@ -2343,6 +2370,18 @@ fn keyed_stop(stops: &[(f32, Color)], selected: usize) -> Option<f32> {
         .reduce(f32::max);
     after.or(before).map(|o| (at + o) / 2.0)
 }
+/// `stops` with stop `i` moved to `t`, in the order `paint::with_stops` keeps
+/// (a stable sort by offset), and the index the moved stop sorts to.
+fn moved_stop(stops: &[(f32, Color)], i: usize, t: f32) -> (Vec<(f32, Color)>, usize) {
+    let mut next = stops.to_vec();
+    if let Some(s) = next.get_mut(i) {
+        s.0 = t;
+    }
+    let mut order: Vec<usize> = (0..next.len()).collect();
+    order.sort_by(|a, b| next[*a].0.total_cmp(&next[*b].0));
+    let at = order.iter().position(|k| *k == i).unwrap_or(i);
+    (order.into_iter().map(|k| next[k]).collect(), at)
+}
 /// A slider knob: a filled circle in the value's own colour, ringed white.
 fn slider_knob(p: &egui::Painter, track: egui::Rect, t: f32, fill: egui::Color32) {
     let c = egui::pos2(
@@ -2567,6 +2606,100 @@ mod tests {
         let stops: Vec<[u8; 4]> = g.gradient.stops.iter().map(|s| rgba(&s.color)).collect();
         assert_eq!(stops[0], [255, 0, 0, 255], "stop 0 untouched");
         assert_eq!(stops[1], [0, 0, 255, 128], "stop 1 blue, at its own alpha");
+    }
+
+    /// A stop dragged past its neighbour on the stop bar moves alone, and the
+    /// selection follows it.
+    /// flip: `stop_bar` moving the stop at the dragged handle's index each frame
+    /// (no press-time list) → fails at "the neighbour stays".
+    #[test]
+    fn a_stop_dragged_past_its_neighbour_moves_alone() {
+        use mastik_core::peniko::Gradient;
+        use mastik_core::{Document, Fill, IdSource, NodeKind, Operation, Transaction};
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = crate::app::MastikApp::headless(&ctx);
+        let mut ids = IdSource::new(0x6D3);
+        let root = ids.mint();
+        let a = ids.mint();
+        let mut doc = Document::new(root);
+        let (red, blue) = (
+            Color::from_rgba8(255, 0, 0, 255),
+            Color::from_rgba8(0, 0, 255, 255),
+        );
+        let ramp = Gradient::new_linear((0.0, 0.0), (100.0, 0.0))
+            .with_stops([(0.2, red), (0.5, blue)].as_slice());
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: a,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(100.0, 100.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetFills {
+                id: a,
+                fills: mastik_core::item::keyed_by_position([Fill {
+                    brush: Brush::Gradient(ramp.into()).into(),
+                    visible: true,
+                }]),
+            },
+        ]))
+        .expect("build");
+        app.session.adopt_document(doc, None);
+        app.doc_now.picker = Some(Picker::new(a, PaintSlot::Fill(0), egui::pos2(400.0, 300.0)));
+        let width = 200.0;
+        let origin = egui::pos2(20.0, 20.0);
+        let frame = |app: &mut crate::app::MastikApp, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(400.0, 200.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| {
+                let brush = app.slot_brush(a, PaintSlot::Fill(0)).expect("the fill");
+                ui.scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(egui::Rect::from_min_size(origin, egui::vec2(width, 40.0))),
+                    |ui| app.stop_bar(ui, a, PaintSlot::Fill(0), &brush, width),
+                );
+            });
+        };
+        let y = origin.y + STOP_ROW_H * 0.5;
+        let at = |t: f32| egui::pos2(origin.x + width * t, y);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(&mut app, vec![]);
+        frame(&mut app, vec![egui::Event::PointerMoved(at(0.2))]);
+        frame(&mut app, vec![button(at(0.2), true)]);
+        for t in [0.3, 0.4, 0.55, 0.6, 0.7, 0.8] {
+            frame(&mut app, vec![egui::Event::PointerMoved(at(t))]);
+        }
+        frame(&mut app, vec![button(at(0.8), false)]);
+        frame(&mut app, vec![]);
+        let fill = &app.session.doc.get(a).expect("a").paint().fills[0];
+        let offsets: Vec<f32> = paint::stops_of(&fill.brush.literal().cloned().expect("a literal"))
+            .iter()
+            .map(|s| (s.0 * 100.0).round() / 100.0)
+            .collect();
+        assert_eq!(offsets, [0.5, 0.8], "the neighbour stays");
+        assert_eq!(
+            app.doc_now.picker.as_ref().map(|p| p.stop),
+            Some(1),
+            "selected"
+        );
     }
 
     /// A colour typed over a selection's shared strokes names its step as the
