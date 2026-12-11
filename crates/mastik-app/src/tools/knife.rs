@@ -285,6 +285,38 @@ mod tests {
         assert_eq!(app.tool, Tool::Knife, "the tool stays armed");
     }
 
+    /// A cut with a selection leaves the uncut shapes and every piece selected.
+    /// flip: `finish_knife` selecting only what the cut made → fails at "the
+    /// uncut one stays".
+    #[test]
+    fn a_cut_keeps_the_uncut_selected_with_the_pieces() {
+        let ctx = crate::theme::test_context();
+        let (mut app, card) = app_with_a_rect(&ctx);
+        let other = app.session.ids.mint();
+        let page = app.session.doc.first_page();
+        assert!(app.session.commit(Transaction(vec![Operation::CreateNode {
+            id: other,
+            parent: page,
+            index: 1,
+            kind: NodeKind::Rect {
+                size: Size::new(50.0, 50.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((300.0, 0.0))),
+            name: Some("Other".into()),
+        }])));
+        app.session.selection.set(vec![card, other]);
+        press(&mut app, Point::new(40.0, -20.0));
+        app.knife_drag_to(&[Point::new(50.0, 90.0)], false);
+        app.finish_knife();
+        assert_eq!(app.session.status().text, "Cut 1 shape into 2");
+        let selected = app.session.selection.ids().to_vec();
+        assert!(selected.contains(&other), "the uncut one stays");
+        assert!(!selected.contains(&card), "the cut one is gone");
+        assert_eq!(selected.len(), 3, "and both pieces: {selected:?}");
+    }
+
     /// With Shift the cut runs straight from the press to the pointer, whatever the
     /// drag wandered through; and a cut that crosses nothing says so.
     #[test]
