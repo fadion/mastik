@@ -624,8 +624,10 @@ impl EditorSession {
     /// pick by and lay out again what that moved, until nothing moves
     /// (`Resolved::settle`), then every stale chart regenerated
     /// (`chart::settle_round`, outside history); the ink of what moved recorded
-    /// with the edit's.
-    fn settle_derived(&mut self, revs: (u64, u64)) {
+    /// with the edit's. Answers what the width rounds moved, for a commit to
+    /// regenerate the lists among it in history.
+    fn settle_derived(&mut self, revs: (u64, u64)) -> DirtySet {
+        let mut widths = DirtySet::default();
         for _ in 0..mastik_core::resolve::MAX_SETTLE_ROUNDS {
             let more = self.doc.settle_widths(&self.resolved);
             if more.0.is_empty() {
@@ -633,6 +635,7 @@ impl EditorSession {
             }
             self.ink.record(revs, &self.doc, &self.resolved, &more);
             self.resolved.update(&self.doc, &more);
+            widths.0.extend(more.0.iter().copied());
         }
         for _ in 0..mastik_core::resolve::MAX_SETTLE_ROUNDS {
             let more = mastik_core::chart::settle_round(&mut self.doc, &self.resolved);
@@ -642,6 +645,7 @@ impl EditorSession {
             self.ink.record(revs, &self.doc, &self.resolved, &more);
             self.resolved.update(&self.doc, &more);
         }
+        widths
     }
 
     /// Replace the open document (open / new). Resets history, selection and

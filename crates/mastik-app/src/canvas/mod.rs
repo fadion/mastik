@@ -3280,6 +3280,118 @@ mod tests {
         assert_eq!(s.doc.mode_at(leaf, c), Some(modes[2]), "and so does Inner");
     }
 
+    /// A list filtered by a variable, in a frame resized across its width
+    /// query's breakpoint, passes the new mode's rows in the resize's own step,
+    /// and undo takes both back.
+    /// flip: `commit_inner` without its `list::by_width` regeneration → fails at
+    /// "Mobile's rows".
+    #[test]
+    fn a_resize_across_a_breakpoint_refilters_a_list_inside() {
+        use mastik_core::chart::{Column, ColumnId, Table};
+        use mastik_core::list::{self, DataSet, Source, Test, TestOp};
+        use serde_json::json;
+        let mut s = EditorSession::new();
+        let page = s.doc.first_page();
+        let frame = serde_json::to_value(NodeKind::Artboard {
+            size: mastik_core::kurbo::Size::new(1024.0, 600.0),
+            corner_radii: Default::default(),
+            corner_smoothing: 0.0,
+        })
+        .unwrap();
+        let row = serde_json::to_value(NodeKind::Artboard {
+            size: mastik_core::kurbo::Size::new(200.0, 40.0),
+            corner_radii: Default::default(),
+            corner_smoothing: 0.0,
+        })
+        .unwrap();
+        let no = serde_json::to_value(mastik_core::Cell::String("no".into())).unwrap();
+        let yes = serde_json::to_value(mastik_core::Cell::String("yes".into())).unwrap();
+        let made = mastik_core::verbs::run_script(
+            &mut s.doc,
+            &mut s.ids,
+            Default::default(),
+            &json!([
+                { "verb": "add_variable", "args": { "kind": "string", "name": "Badge", "value": no }, "as": "v" },
+                { "verb": "add_mode", "args": { "name": "Desktop" }, "as": "m" },
+                { "verb": "set_variable_value", "args": { "variable": "@v", "mode": "@m", "value": yes } },
+                { "verb": "create_node", "args": { "parent": page.to_wire(), "kind": frame, "x": 3000, "y": 0 }, "as": "home" },
+                { "verb": "create_node", "args": { "parent": page.to_wire(), "kind": row, "x": 5000, "y": 0, "name": "Row" }, "as": "main" },
+                { "verb": "create_text", "args": { "parent": "@main", "text": "Name" }, "as": "t" },
+                { "verb": "make_component", "args": { "nodes": ["@main"] } },
+                { "verb": "define_property", "args": { "node": "@t", "kind": "text", "name": "Title" } },
+                { "verb": "create_instance", "args": { "main": "@main", "parent": "@home", "x": 0, "y": 0 } },
+            ]),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let home = NodeId::from_wire(&made[3][0]).unwrap();
+        let inst = NodeId::from_wire(&made[8][0]).unwrap();
+        s.resolved = mastik_core::Resolved::settled(&mut s.doc);
+        let c = mastik_core::variable::CollectionId::FIRST;
+        let owner = mastik_core::variable::ModeOwner::Collection(c);
+        let ops = mastik_core::variable::query_ops(&s.doc, home, owner, true).unwrap();
+        assert!(s.commit(Transaction(ops)), "the fixture: Home picks by width");
+        let var = s.doc.variables().by_name("Badge").unwrap().id;
+
+        let set = DataSet {
+            id: s.ids.mint_data_set(),
+            name: "rows.csv".into(),
+            table: Table {
+                columns: vec![
+                    Column {
+                        id: ColumnId(0),
+                        name: "title".into(),
+                    },
+                    Column {
+                        id: ColumnId(1),
+                        name: "Badge".into(),
+                    },
+                ],
+                rows: [("Linen", "yes"), ("Wool", "no"), ("Camp", "yes")]
+                    .iter()
+                    .map(|(t, b)| vec![(*t).to_string(), (*b).to_string()])
+                    .collect(),
+            },
+            source: None,
+            pictures: Vec::new(),
+        };
+        let (tx, l) = list::make(&s.doc, &s.resolved, &mut s.ids, inst, Source::New(set)).unwrap();
+        assert!(s.commit(tx));
+        let mut filtered = s.doc.get(l).unwrap().list().unwrap().clone();
+        filtered.filter.tests.push(Test {
+            column: ColumnId(1),
+            op: TestOp::Is,
+            value: mastik_core::prototype::Expr(format!("{{{}}}", var.0.to_wire())),
+        });
+        assert!(s.commit(Transaction(vec![Operation::SetList {
+            id: l,
+            list: Some(Box::new(filtered)),
+        }])));
+        let titles = |s: &EditorSession| -> Vec<String> {
+            let copies = s.doc.get(l).unwrap().list().unwrap().copies.clone();
+            std::iter::once(list::template(&s.doc, l).unwrap())
+                .chain(copies)
+                .map(|r| {
+                    mastik_core::build::subtree_nodes(&s.doc, &[r])
+                        .into_iter()
+                        .find_map(|id| match s.doc.get(id)?.kind() {
+                            NodeKind::Text { content, .. } => Some(content.clone()),
+                            _ => None,
+                        })
+                        .unwrap_or_default()
+                })
+                .collect()
+        };
+        assert_eq!(titles(&s), ["Linen", "Camp"], "the fixture: Desktop's rows");
+
+        assert!(s.commit(Transaction(vec![Operation::SetGeometry {
+            id: home,
+            geometry: mastik_core::GeometryPatch::Size(mastik_core::kurbo::Size::new(200.0, 600.0)),
+        }])));
+        assert_eq!(titles(&s), ["Wool"], "Mobile's rows");
+        assert!(s.undo());
+        assert_eq!(titles(&s), ["Linen", "Camp"], "undo takes both back");
+    }
+
     /// Alt while drawing puts the press point at the centre, not at a corner.
     #[test]
     fn alt_grows_the_drawn_box_out_from_the_press_point() {

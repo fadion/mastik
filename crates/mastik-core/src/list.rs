@@ -1862,6 +1862,48 @@ pub fn regenerate_in_history(
     Ok(())
 }
 
+/// The lists among `moved` whose filter reads a variable: what a width settle
+/// ([`Document::settle_widths`]) leaves out of date, since the mode their filter
+/// reads in followed the frame's width.
+pub fn by_width(doc: &Document, moved: &DirtySet) -> Vec<NodeId> {
+    let mut out: Vec<NodeId> = moved
+        .0
+        .iter()
+        .copied()
+        .filter(|l| {
+            doc.get(*l)
+                .and_then(|n| n.list())
+                .is_some_and(|x| !x.rows.is_one_row() && !x.filter_vars().is_empty())
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// After a commit's width settle moved a frame's pick: every list in `lists`
+/// ([`by_width`]) regenerated, each step committed and joined onto the step just
+/// committed, as [`regenerate_in_history`] does for the edit itself. Undo then
+/// takes the resize and the rows back together. What changed is added to `dirty`.
+pub fn regenerate_by_width_in_history(
+    history: &mut crate::history::History,
+    doc: &mut Document,
+    ids: &mut IdSource,
+    lists: &[NodeId],
+    dirty: &mut DirtySet,
+) -> Result<(), crate::op::OpError> {
+    let run = history.current_run();
+    for l in lists {
+        regenerate_unfilling(doc, *l, ids, &[], |doc, step| {
+            let d = history.commit(doc, step)?;
+            history.join_last(2);
+            dirty.0.extend(d.0);
+            Ok(())
+        })?;
+    }
+    history.resume_run(run);
+    Ok(())
+}
+
 /// Whether any list or chart reads data set `set`.
 pub fn is_read(doc: &Document, set: DataSetId) -> bool {
     doc.node_map().values().any(|n| {
