@@ -8,6 +8,8 @@
 //! the harness allows it. Any skip-permissions or allow-all option is never
 //! passed: a headless harness cannot ask, so its allow-list is exactly the
 //! tools the chat's access level grants.
+#![deny(rustdoc::broken_intra_doc_links, rustdoc::invalid_html_tags)]
+#![allow(rustdoc::private_intra_doc_links)]
 
 mod antigravity;
 mod context;
