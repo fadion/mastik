@@ -138,6 +138,153 @@ fn rect_snapshot_has_world_data_and_paint() {
     );
 }
 
+/// Every kind the shared fixture lacks reads as itself: each boolean names its
+/// operation, and the polygon, star, spiral, arc and slice give their own
+/// numbers, rounded as the others are, and read back through JSON.
+///
+/// flip: `kind_name` swapping `boolean-subtract` and `boolean-intersect` →
+/// fails at the booleans' kinds.
+#[test]
+fn snapshot_names_every_kind_and_its_numbers() {
+    use mastik_core::kurbo::{Point, RoundedRectRadii, Size};
+    use mastik_core::{BoolOp, Document, IdSource, NodeKind, Operation, Resolved, Transaction};
+    let mut ids = IdSource::new(0x5A5B);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let rect = || NodeKind::Rect {
+        size: Size::new(20.0, 20.0),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    let mut ops = Vec::new();
+    let mut count: std::collections::HashMap<mastik_core::NodeId, usize> = Default::default();
+    let mut create = |id, parent, kind| {
+        let index = count.entry(parent).or_default();
+        ops.push(Operation::CreateNode {
+            id,
+            parent,
+            index: *index,
+            kind,
+            transform: None,
+            name: None,
+        });
+        *index += 1;
+    };
+    let shapes = [
+        NodeKind::Polygon {
+            size: Size::new(40.0, 30.0),
+            sides: 6,
+            corner_radius: 1.234_56,
+            corner_smoothing: 0.0,
+        },
+        NodeKind::Star {
+            size: Size::new(40.0, 40.0),
+            points: 5,
+            inner_ratio: 0.4,
+            corner_radius: 2.0,
+            corner_smoothing: 0.0,
+        },
+        NodeKind::Spiral {
+            size: Size::new(30.0, 30.0),
+            turns: 3.5,
+        },
+        NodeKind::Arc {
+            end: Point::new(40.0, 0.0),
+            sweep: 90.0,
+        },
+        NodeKind::Slice {
+            size: Size::new(50.0, 30.0),
+        },
+    ];
+    let shape_ids: Vec<_> = shapes.iter().map(|_| ids.mint()).collect();
+    for (id, kind) in shape_ids.iter().zip(shapes) {
+        create(*id, root, kind);
+    }
+    let ops_of = [
+        BoolOp::Union,
+        BoolOp::Subtract,
+        BoolOp::Intersect,
+        BoolOp::Exclude,
+    ];
+    let mut bools = Vec::new();
+    for op in ops_of {
+        let (b, x, y) = (ids.mint(), ids.mint(), ids.mint());
+        create(b, root, NodeKind::Boolean { op });
+        create(x, b, rect());
+        create(y, b, rect());
+        bools.push(b);
+    }
+    doc.apply(&Transaction(ops)).expect("every kind");
+    let res = Resolved::rebuild(&doc);
+    let snap = snapshot(&doc, &res);
+    let entry = |id: mastik_core::NodeId| snap.nodes.iter().find(|n| n.id == wire(id)).unwrap();
+
+    let kinds: Vec<&str> = bools.iter().map(|b| entry(*b).kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "boolean-union",
+            "boolean-subtract",
+            "boolean-intersect",
+            "boolean-exclude"
+        ]
+    );
+    let [polygon, star, spiral, arc, slice] = shape_ids[..] else {
+        unreachable!()
+    };
+    assert_eq!(entry(polygon).kind, "polygon");
+    assert_eq!(
+        entry(polygon).geometry,
+        Geometry::Polygon {
+            width: 40.0,
+            height: 30.0,
+            sides: 6,
+            corner_radius: 1.2346,
+            corner_smoothing: 0.0,
+        }
+    );
+    assert_eq!(entry(star).kind, "star");
+    assert_eq!(
+        entry(star).geometry,
+        Geometry::Star {
+            width: 40.0,
+            height: 40.0,
+            points: 5,
+            inner_ratio: 0.4,
+            corner_radius: 2.0,
+            corner_smoothing: 0.0,
+        }
+    );
+    assert_eq!(entry(spiral).kind, "spiral");
+    assert_eq!(
+        entry(spiral).geometry,
+        Geometry::Spiral {
+            width: 30.0,
+            height: 30.0,
+            turns: 3.5,
+        }
+    );
+    assert_eq!(entry(arc).kind, "arc");
+    assert_eq!(
+        entry(arc).geometry,
+        Geometry::Arc {
+            end_x: 40.0,
+            end_y: 0.0,
+            sweep: 90.0,
+        }
+    );
+    assert_eq!(entry(slice).kind, "slice");
+    assert_eq!(
+        entry(slice).geometry,
+        Geometry::Slice {
+            width: 50.0,
+            height: 30.0,
+        }
+    );
+    let back: Snapshot = serde_json::from_str(&serde_json::to_string(&snap).unwrap()).unwrap();
+    assert_eq!(back, snap);
+}
+
 #[test]
 fn snapshot_round_trips_through_json() {
     let f = common::fixture();
