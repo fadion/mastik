@@ -737,6 +737,23 @@ pub(crate) fn wears_tag(doc: &mastik_core::Document, id: NodeId) -> bool {
     })
 }
 
+/// A remembered move snap: what `snapped_move` was asked with, and the delta and
+/// marks it answered.
+pub(crate) type MoveSnap = (MoveSnapKey, (Vec2, crate::snap::Marks));
+
+/// What a move snap is asked under: the pass and revision, the pointer delta
+/// and Shift, and the switches a snap reads, so a change within one pass is
+/// never answered from before it.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct MoveSnapKey {
+    pub(crate) pass: u64,
+    pub(crate) revision: u64,
+    pub(crate) raw: Vec2,
+    pub(crate) shift: bool,
+    pub(crate) visual: bool,
+    pub(crate) switches: crate::prefs::ViewPrefs,
+}
+
 /// The document's artboards and their world boxes, cached against the revision they
 /// were read at (the walk is a full traversal a move drag would run per node, per frame).
 ///
@@ -1138,6 +1155,9 @@ pub struct MastikApp {
     pub(crate) export_turns: crate::export::run::ExportTurns,
     /// The window's context, for work that must wake the frame loop from a worker.
     pub(crate) egui_ctx: egui::Context,
+    /// The last `snapped_move` answer, keyed by its pass, pointer delta and
+    /// Shift, so a move frame's four askers pay for one snap.
+    pub(crate) move_snap_memo: std::cell::RefCell<Option<MoveSnap>>,
     /// The MCP endpoint agents reach this window through; `None` in tests and
     /// when it could not be made.
     pub(crate) mcp: Option<crate::mcp::window::WindowHost>,
@@ -1756,6 +1776,7 @@ impl MastikApp {
             png_copy: None,
             export_turns: Default::default(),
             egui_ctx: ctx.clone(),
+            move_snap_memo: Default::default(),
             mcp: None,
             vars: crate::panels::variables::VarUi::new(),
             versions: Default::default(),

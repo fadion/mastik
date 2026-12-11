@@ -230,7 +230,7 @@ pub struct Guide {
 ///
 /// A [`Guide`] is an alignment (a bare line); a [`Measure`] is a gap drawn with its
 /// number, the same type the Alt-hover measure produces, via `canvas::draw_measure`.
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct Marks {
     pub guides: Vec<Guide>,
     /// The gaps a spacing snap equalized, labelled. Empty for every other snap.

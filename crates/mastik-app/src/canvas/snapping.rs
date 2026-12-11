@@ -309,6 +309,28 @@ impl MastikApp {
     /// axes left. The constraint is enforced inside the snap ([`snap::snap_rect`]'s
     /// `axes`), so no snap slides the layer off the locked line.
     pub(super) fn snapped_move(&self, raw: Vec2, shift: bool) -> (Vec2, snap::Marks) {
+        // A move frame asks this from the drag, its ink, the frame-drop outline
+        // and the flex landing with the same pointer: one answer a pass.
+        let key = crate::app::MoveSnapKey {
+            pass: self.egui_ctx.cumulative_pass_nr(),
+            revision: self.session.revision(),
+            raw,
+            shift,
+            visual: self.align_visual,
+            switches: self.switches,
+        };
+        if let Some((k, answer)) = &*self.move_snap_memo.borrow()
+            && *k == key
+        {
+            return answer.clone();
+        }
+        let answer = self.snapped_move_now(raw, shift);
+        *self.move_snap_memo.borrow_mut() = Some((key, answer.clone()));
+        answer
+    }
+
+    /// [`Self::snapped_move`] worked out afresh.
+    fn snapped_move_now(&self, raw: Vec2, shift: bool) -> (Vec2, snap::Marks) {
         let axes = snap::move_axes(raw, shift);
         let delta = snap::constrain(raw, axes);
         if self.session.selection.is_empty() {
