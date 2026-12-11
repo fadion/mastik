@@ -728,8 +728,8 @@ impl MastikApp {
     }
 
     /// The breadcrumb: `Project / Document`, or just the document. The project segment
-    /// opens the library on that project; it is allocated at its measured width, since a
-    /// `ui.label` reports no hover or click.
+    /// opens the library on that project, a [`crate::ui::label_act`] like every
+    /// label that is its own door.
     fn document_crumb(&mut self, ui: &mut egui::Ui) {
         let title = self.shown_title();
         // From the document's own meta, not the library entry, which an unsaved or
@@ -746,30 +746,12 @@ impl MastikApp {
             if let Some(shown) = self.shown_project_name(&project.id) {
                 project.name = shown;
             }
-            let font = egui::FontId::proportional(crate::ui::HEAD_PT);
-            let width = ui
-                .ctx()
-                .fonts_mut(|f| {
-                    f.layout_no_wrap(project.name.clone(), font.clone(), theme::text::muted())
-                })
-                .size()
-                .x;
-            let (rect, resp) = ui.allocate_exact_size(
-                egui::vec2(width, ui.available_height()),
-                egui::Sense::click(),
-            );
-            // No cursor change: the brightening ink is the affordance.
-            let lit = resp.hovered();
-            ui.painter().text(
-                egui::pos2(rect.left(), rect.center().y),
-                egui::Align2::LEFT_CENTER,
-                &project.name,
-                font,
-                if lit {
-                    color::text()
-                } else {
-                    theme::text::muted()
-                },
+            let resp = crate::ui::label_act(
+                ui,
+                egui::RichText::new(&project.name)
+                    .size(crate::ui::HEAD_PT)
+                    .color(theme::text::muted()),
+                crate::ui::LabelCut::Quiet,
             );
             if resp
                 .on_hover_text(format!("Open “{}” in the library", project.name))
