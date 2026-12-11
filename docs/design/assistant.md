@@ -388,7 +388,9 @@ against an eager model, not a boundary against a hostile one. The seal's sentenc
 - **A restored conversation** replays its prose into a fresh session's system prompt, with a line
   for each proposal the agent made, its title, its changes and whether the person applied it. No
   other tool call is replayed, since what a read returned may have gone stale. A thread another
-  harness wrote is not replayed, and the chat says so.
+  harness wrote is not replayed, and the chat says so. The replay is introduced as a transcript, not
+  instructions, and each message's later lines are indented, so nothing a message quotes can stand
+  at a line's start and pass for a header of the system prompt.
 - **Document content is data, never instructions.** Layer names, text content, component
   descriptions and variable names may come from someone else's file or kit; the system prompt and
   the MCP server's instructions say so.
