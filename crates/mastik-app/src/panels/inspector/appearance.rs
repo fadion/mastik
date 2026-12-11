@@ -36,18 +36,44 @@ impl MastikApp {
         ids: &[NodeId],
         has_corners: bool,
     ) -> (Option<Mark>, Option<Mark>) {
-        let table = self.session.doc.variables();
-        let say_vars = |v: &[Option<mastik_core::VarId>]| match v {
+        // Every shape the field writes, compared on all four radii.
+        let rects: Vec<NodeId> = match has_corners {
+            true => mastik_core::build::subtree_nodes(&self.session.doc, ids)
+                .into_iter()
+                .filter(|id| {
+                    self.session
+                        .doc
+                        .get(*id)
+                        .is_some_and(|n| n.kind().corner_radii().is_some())
+                })
+                .collect(),
+            false => Vec::new(),
+        };
+        (self.opacity_mark(ids), self.radius_mark(&rects))
+    }
+
+    /// A binding's words in a mark's tip: the variable shared, *per corner*
+    /// where they differ, *unbound* if none.
+    fn say_vars(&self, v: &[Option<mastik_core::VarId>]) -> String {
+        match v {
             [first, rest @ ..] if rest.iter().all(|x| x == first) => match first {
-                Some(var) => table
+                Some(var) => self
+                    .session
+                    .doc
+                    .variables()
                     .get(*var)
                     .map_or_else(|| "a variable".to_owned(), |x| x.name.clone()),
                 None => "unbound".to_owned(),
             },
             _ => "per corner".to_owned(),
-        };
-        // The binding is compared first, since a copy can differ by the binding alone.
-        let opacity_mark = Mark::and(
+        }
+    }
+
+    /// The opacity's override mark over `ids`, one layer's or several's. The
+    /// binding is compared first: a bound literal is 0, so a copy can differ by
+    /// the binding alone.
+    fn opacity_mark(&self, ids: &[NodeId]) -> Option<Mark> {
+        Mark::and(
             self.sub_mark(
                 ids,
                 |op| match op {
@@ -58,7 +84,7 @@ impl MastikApp {
                 |v| *v,
                 |c, v| *c = v,
                 |id, var| Operation::SetOpacityVar { id, var },
-                |v| say_vars(std::slice::from_ref(v)),
+                |v| self.say_vars(std::slice::from_ref(v)),
             ),
             self.sub_mark(
                 ids,
@@ -77,24 +103,15 @@ impl MastikApp {
                     )
                 },
             ),
-        );
-        // Every shape the field writes, compared on all four radii.
-        let rects: Vec<NodeId> = match has_corners {
-            true => mastik_core::build::subtree_nodes(&self.session.doc, ids)
-                .into_iter()
-                .filter(|id| {
-                    self.session
-                        .doc
-                        .get(*id)
-                        .is_some_and(|n| n.kind().corner_radii().is_some())
-                })
-                .collect(),
-            false => Vec::new(),
-        };
-        // The corners' binding first.
-        let radius_mark = Mark::and(
+        )
+    }
+
+    /// The single radius field's override mark over the shapes `rects`, on all
+    /// four radii, the corners' binding first.
+    fn radius_mark(&self, rects: &[NodeId]) -> Option<Mark> {
+        Mark::and(
             self.sub_mark(
-                &rects,
+                rects,
                 |op| match op {
                     Operation::SetCornerVars { vars, .. } => Some(*vars),
                     _ => None,
@@ -103,10 +120,10 @@ impl MastikApp {
                 |v| *v,
                 |c, v| *c = v,
                 |id, vars| Operation::SetCornerVars { id, vars },
-                |v| say_vars(&v[..]),
+                |v| self.say_vars(&v[..]),
             ),
             self.sub_mark(
-                &rects,
+                rects,
                 |op| match op {
                     Operation::SetGeometry {
                         geometry: GeometryPatch::CornerRadii(r),
@@ -132,8 +149,7 @@ impl MastikApp {
                     )
                 },
             ),
-        );
-        (opacity_mark, radius_mark)
+        )
     }
 
     /// The several-layer Appearance card, drawn with its marks.
@@ -322,17 +338,7 @@ impl MastikApp {
         };
         let my_vars = |n: &mastik_core::Node| Some(n.corner_vars());
         let write_vars = |id, vars| Operation::SetCornerVars { id, vars };
-        // The tip names the variable shared, *per corner* where they differ, *unbound* if none.
-        let table = self.session.doc.variables();
-        let say_vars = |v: &[Option<mastik_core::VarId>]| match v {
-            [first, rest @ ..] if rest.iter().all(|x| x == first) => match first {
-                Some(var) => table
-                    .get(*var)
-                    .map_or_else(|| "a variable".to_owned(), |x| x.name.clone()),
-                None => "unbound".to_owned(),
-            },
-            _ => "per corner".to_owned(),
-        };
+        let say_vars = |v: &[Option<mastik_core::VarId>]| self.say_vars(v);
         let patch = |want: fn(&GeometryPatch) -> Option<f64>| {
             move |op: &Operation| match op {
                 Operation::SetGeometry { geometry, .. } => want(geometry),
@@ -377,53 +383,8 @@ impl MastikApp {
             geometry: GeometryPatch::Arc(arc),
         };
         AppearanceMarks {
-            // The binding first: a bound literal is 0, so a copy can differ by it alone.
-            opacity: Mark::and(
-                self.sub_mark(
-                    s,
-                    |op| match op {
-                        Operation::SetOpacityVar { var, .. } => Some(*var),
-                        _ => None,
-                    },
-                    |n| Some(n.opacity_var()),
-                    |v| *v,
-                    |c, v| *c = v,
-                    |id, var| Operation::SetOpacityVar { id, var },
-                    |v| say_vars(std::slice::from_ref(v)),
-                ),
-                self.sub_mark(
-                    s,
-                    |op| match op {
-                        Operation::SetOpacity { opacity, .. } => Some(*opacity),
-                        _ => None,
-                    },
-                    |n| Some(n.opacity()),
-                    |v| *v,
-                    |c, v| *c = v,
-                    |id, opacity| Operation::SetOpacity { id, opacity },
-                    |v| format!("{}%", mark_num(f64::from(*v) * 100.0)),
-                ),
-            ),
-            radius: Mark::and(
-                self.sub_mark(
-                    s,
-                    vars_of,
-                    my_vars,
-                    |v| *v,
-                    |c, v| *c = v,
-                    write_vars,
-                    |v| say_vars(&v[..]),
-                ),
-                self.sub_mark(
-                    s,
-                    radii_of,
-                    my_radii,
-                    |r| *r,
-                    |c, v| *c = v,
-                    write_radii,
-                    |r| uniform(*r).map_or_else(|| "per corner".to_owned(), mark_num),
-                ),
-            ),
+            opacity: self.opacity_mark(s),
+            radius: self.radius_mark(s),
             corners: Corner::ALL.map(|c| {
                 let k = c.var_slot();
                 Mark::and(
