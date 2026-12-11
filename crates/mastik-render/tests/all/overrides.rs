@@ -1963,6 +1963,74 @@ fn a_ghost_boolean_previews_its_own_result_and_not_its_operands() {
     );
 }
 
+/// An Alt-drag's copy, carried frame after frame with only its place changing,
+/// shapes its text once for the gesture, not once per frame.
+/// flip: `ghost_subtree` building its ghost afresh on every call → fails at
+/// "the next frames shape nothing".
+#[test]
+fn a_carried_copy_shapes_its_text_once() {
+    let mut ids = IdSource::new(0xC3A0);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let label = ids.mint();
+    doc.apply(&Transaction(vec![Operation::CreateNode {
+        id: label,
+        parent: root,
+        index: 0,
+        kind: NodeKind::Text {
+            content: "A label carried".into(),
+            style: Box::new(TextStyle::default()),
+            spans: Default::default(),
+            para_spans: Default::default(),
+            paragraph: Default::default(),
+            block: Default::default(),
+            sizing: TextSizing::Auto,
+            on_path: None,
+            on_path_flip: false,
+            on_path_offset: 0.0,
+        },
+        transform: None,
+        name: None,
+    }]))
+    .expect("a label");
+    let res = Resolved::rebuild(&doc);
+    let template = doc.capture_subtree(label).expect("capture");
+    let (nodes, copy) = mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
+    let frame = |x: f64| {
+        Transaction(vec![
+            Operation::InsertSubtree {
+                nodes: nodes.clone(),
+                parent: root,
+                index: 1,
+            },
+            Operation::SetTransform {
+                id: copy,
+                transform: Affine::translate((x, 0.0)),
+            },
+        ])
+    };
+    let at = mastik_core::text::shapes();
+    RenderOverrides::from_transaction(&doc, &res, &frame(10.0)).expect("a preview");
+    assert!(
+        mastik_core::text::shapes() > at,
+        "fixture: the first frame shapes the copy"
+    );
+    let at = mastik_core::text::shapes();
+    for x in [20.0, 30.0, 40.0] {
+        let ov = RenderOverrides::from_transaction(&doc, &res, &frame(x)).expect("a preview");
+        assert_eq!(
+            ov.ghosts_of(root).next().map(|g| g.node.transform),
+            Some(Affine::translate((x, 0.0))),
+            "placed where this frame puts it"
+        );
+    }
+    assert_eq!(
+        mastik_core::text::shapes() - at,
+        0,
+        "the next frames shape nothing"
+    );
+}
+
 /// A dropped copy of a group, a boolean, a layout group or a masked group with a
 /// progressive blur previews its ramp laid on the box the committed copy draws
 /// it on: its children's, its outline's, its laid frame, its masked box.
