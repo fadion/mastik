@@ -8131,7 +8131,8 @@ fn warp_bends_layers_into_paths() {
     ));
 }
 
-/// `trace_image` without a host that renders is refused, saying why.
+/// `trace_image` refuses a layer showing no picture, settings out of range, and,
+/// without a host that renders, says so.
 #[test]
 fn trace_image_needs_a_renderer() {
     let (mut doc, mut ids, page) = blank();
@@ -8146,6 +8147,52 @@ fn trace_image_needs_a_renderer() {
         refused_param(&doc, &mut ids, "trace_image", args),
         "node",
         "no picture"
+    );
+
+    // A picture: its settings are refused out of range before the renderer is
+    // asked for, and with them in range the missing renderer is the refusal.
+    // flip: `trace_image`'s `unit` accepting any number → fails at `threshold`.
+    let picture = ImageId("test:trace".into());
+    doc.apply(&Transaction(vec![
+        Operation::AddImage {
+            id: picture.clone(),
+            entry: ImageEntry {
+                source: ImageSource::Embedded(vec![1, 2, 3, 4].into()),
+                format: ImageFormat::Png,
+                width: 2,
+                height: 2,
+            },
+        },
+        Operation::SetFills {
+            id: r,
+            fills: mastik_core::item::keyed_by_position([Fill {
+                brush: mastik_core::image::image_brush(picture).into(),
+                visible: true,
+            }]),
+        },
+    ]))
+    .unwrap();
+    for (bad, param) in [
+        (json!({ "colours": 1 }), "colours"),
+        (json!({ "colours": 17 }), "colours"),
+        (json!({ "threshold": 1.5 }), "threshold"),
+        (json!({ "speck": -1 }), "speck"),
+    ] {
+        let mut args = bad.clone();
+        args["node"] = json!(r.to_wire());
+        assert_eq!(
+            refused_param(&doc, &mut ids, "trace_image", args),
+            param,
+            "{bad}"
+        );
+    }
+    let args = json!({ "node": r.to_wire() });
+    assert!(
+        matches!(
+            answer(&doc, &mut ids, "trace_image", args),
+            Err(VerbError::Nothing(why)) if why.contains("cannot render")
+        ),
+        "the renderer refusal"
     );
 }
 
