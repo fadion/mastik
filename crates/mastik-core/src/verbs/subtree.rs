@@ -85,6 +85,9 @@ pub struct Tree {
     /// A list frame's description; its copies are made from the template once
     /// the tree is in, so any it names are dropped.
     pub list: Option<crate::list::List>,
+    /// A chart frame's description; its parts are generated again once the
+    /// tree is in, so any it names are dropped.
+    pub chart: Option<crate::chart::Chart>,
     /// How many children a read cut by `depth` left out here; refused, since
     /// inserting the cut tree would drop them.
     pub omitted: Option<usize>,
@@ -550,6 +553,12 @@ pub(super) fn tree_ops(
         late.push(Operation::SetList {
             id,
             list: Some(Box::new(list)),
+        });
+    }
+    if let Some(chart) = &tree.chart {
+        late.push(Operation::SetChart {
+            id,
+            chart: Some(Box::new(ungenerated(chart))),
         });
     }
     for (i, child) in tree.children.iter().enumerate() {
@@ -1109,6 +1118,7 @@ pub fn tree_to(doc: &Document, id: NodeId, depth: Option<usize>) -> Option<Value
         unlink_members(doc, outer, &mut v);
     }
     collapse_lists(doc, &mut v);
+    collapse_charts(doc, &mut v);
     let mut cut = std::collections::HashSet::new();
     if let Some(depth) = depth {
         cut_at(&mut v, depth, &mut cut);
@@ -1183,6 +1193,55 @@ fn collapse_lists(doc: &Document, v: &mut Value) {
         .flatten()
     {
         collapse_lists(doc, child);
+    }
+}
+
+/// `chart` as a new frame takes it: no parts, nothing generated, and no file
+/// it was read from, which a copy never carries.
+fn ungenerated(chart: &crate::chart::Chart) -> crate::chart::Chart {
+    let mut c = chart.clone();
+    c.parts.clear();
+    c.generated = None;
+    c.grounded = None;
+    c.minted = 0;
+    c.source = None;
+    c
+}
+
+/// Each chart frame of `v` given its `chart` and left without its parts: the
+/// chart generates them again once inserted, and parts written out would land
+/// as plain layers no chart owns.
+fn collapse_charts(doc: &Document, v: &mut Value) {
+    let Value::Object(map) = v else { return };
+    let chart = map
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(NodeId::from_wire)
+        .and_then(|id| doc.get(id))
+        .and_then(|n| n.chart());
+    if let Some(chart) = chart {
+        let parts: std::collections::HashSet<String> =
+            chart.parts.iter().map(|(_, id)| id.to_wire()).collect();
+        if let Some(Value::Array(children)) = map.get_mut("children") {
+            children.retain(|c| {
+                c.get("id")
+                    .and_then(Value::as_str)
+                    .is_none_or(|id| !parts.contains(id))
+            });
+        }
+        map.insert(
+            "chart".into(),
+            serde_json::to_value(ungenerated(chart)).unwrap_or_default(),
+        );
+        return;
+    }
+    for child in map
+        .get_mut("children")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        collapse_charts(doc, child);
     }
 }
 

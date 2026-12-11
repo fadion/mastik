@@ -5666,6 +5666,53 @@ fn flatten_chart_leaves_the_parts() {
     );
 }
 
+/// A chart read with `get_tree` inserts back as a chart, its parts generated
+/// again, and one bound to a chart style keeps the binding.
+///
+/// flip: `tree_to` without `collapse_charts` → the insert is refused, its chart
+/// style bound to a frame that is no chart.
+#[test]
+fn a_chart_read_as_a_tree_inserts_back_as_a_chart() {
+    let (mut doc, mut ids, page) = blank();
+    let c = run(
+        &mut doc,
+        &mut ids,
+        "insert_chart",
+        json!({ "parent": page.to_wire(), "kind": "bar" }),
+    )[0];
+    Resolved::settled(&mut doc);
+    run(
+        &mut doc,
+        &mut ids,
+        "add_style",
+        json!({ "from": c.to_wire(), "slot": "chart", "name": "Look", "nodes": [c.to_wire()] }),
+    );
+    assert!(
+        doc.get(c).unwrap().styles().chart.is_some(),
+        "fixture: bound to a chart style"
+    );
+    let read = verbs::tree(&doc, c).expect("a tree");
+    let back = run(
+        &mut doc,
+        &mut ids,
+        "insert_subtree",
+        json!({ "parent": page.to_wire(), "tree": read }),
+    )[0];
+    Resolved::settled(&mut doc);
+    let copy = doc.get(back).unwrap();
+    assert_eq!(
+        copy.chart().map(|ch| ch.table.clone()),
+        Some(chart_of(&doc, c).table),
+        "a chart again"
+    );
+    assert_eq!(copy.styles().chart, doc.get(c).unwrap().styles().chart);
+    assert_eq!(
+        copy.children().len(),
+        doc.get(c).unwrap().children().len(),
+        "its parts made again, none carried as plain layers"
+    );
+}
+
 /// `flatten_chart` detaches a line's stroke drawing a colour scoped to fills to
 /// the colour it drew, whether the scope came before the binding or was
 /// narrowed after it, so the commit takes it.
