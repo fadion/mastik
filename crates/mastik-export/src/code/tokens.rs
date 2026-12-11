@@ -863,4 +863,114 @@ mod tests {
         tokens.shown(is_light, "block");
         assert_eq!(tokens.unfollowed(&doc), ["is light"], "named");
     }
+
+    /// The names the user's code reads: two variables slugging alike are
+    /// numbered, one with no slug is `token`, a kit's variable is the one
+    /// suffixed beside the document's own, modes of one name in two collections
+    /// are numbered, and a hidden token keeps off every variable's name.
+    ///
+    /// flip: the kit loop running before `t.local()` → fails at the kit's
+    /// suffix.
+    #[test]
+    fn names_are_unique_and_the_documents_own_come_first() {
+        const KIT: &str = "5eed0000000000000000000000000051";
+        let mut ids = IdSource::new(0x70C7);
+        let mut doc = Document::new(ids.mint());
+        let (own, light, dark, km) = (
+            ids.mint_mode(),
+            ids.mint_mode(),
+            ids.mint_mode(),
+            ids.mint_mode(),
+        );
+        let theme = ids.mint_collection();
+        let [a, b, han, mine, kit_var, flag, taken] = [(); 7].map(|_| ids.mint_var());
+        let var = |id, name: &str, kind, cells: Vec<(ModeId, Cell)>| Variable {
+            id,
+            name: name.into(),
+            kind,
+            cells: cells.into_iter().collect(),
+            scope: None,
+            origin: None,
+            forked: None,
+            description: String::new(),
+        };
+        let colour = |m| vec![(m, Cell::Color(mastik_core::peniko::Color::BLACK))];
+        let mode = |id, name: &str| variable::Mode {
+            id,
+            name: name.into(),
+        };
+        let mut kit_owned = var(kit_var, "x", VarKind::Color, colour(km));
+        kit_owned.origin = Some(variable::VarOrigin {
+            kit: KIT.into(),
+            var: kit_var,
+            version: 1,
+        });
+        doc.apply(&Transaction(vec![
+            Operation::AddMode {
+                collection: variable::CollectionId::FIRST,
+                mode: mode(own, "Light"),
+                index: 0,
+                cells: vec![],
+            },
+            Operation::AddCollection {
+                collection: variable::Collection {
+                    id: theme,
+                    name: "Theme".into(),
+                    modes: vec![mode(light, "Light"), mode(dark, "Dark")],
+                    breakpoints: None,
+                },
+                index: 1,
+            },
+            Operation::SetKitModes {
+                kit: KIT.into(),
+                modes: Some(variable::KitModes {
+                    name: Some("Kit".into()),
+                    modes: vec![variable::KitMode {
+                        id: km,
+                        name: "Only".into(),
+                        from: km,
+                        collection: String::new(),
+                    }],
+                    map: Default::default(),
+                }),
+            },
+            Operation::AddVariable {
+                var: var(a, "Brand/Primary", VarKind::Color, colour(own)),
+            },
+            Operation::AddVariable {
+                var: var(b, "brand primary", VarKind::Color, colour(own)),
+            },
+            Operation::AddVariable {
+                var: var(han, "主色", VarKind::Color, colour(own)),
+            },
+            Operation::AddVariable {
+                var: var(mine, "kit/x", VarKind::Color, colour(own)),
+            },
+            Operation::AddVariable { var: kit_owned },
+            Operation::AddVariable {
+                var: var(
+                    flag,
+                    "flag",
+                    VarKind::Boolean,
+                    vec![(light, Cell::Boolean(true)), (dark, Cell::Boolean(false))],
+                ),
+            },
+            Operation::AddVariable {
+                var: var(taken, "flag/light", VarKind::Color, colour(own)),
+            },
+        ]))
+        .unwrap();
+        let mut tokens = Tokens::new(&doc);
+        let name = |t: &Tokens, v| t.name(v).to_string();
+        assert_eq!(name(&tokens, a), "brand-primary");
+        assert_eq!(name(&tokens, b), "brand-primary-2");
+        assert_eq!(name(&tokens, han), "token");
+        assert_eq!(name(&tokens, mine), "kit-x");
+        assert_eq!(name(&tokens, kit_var), "kit-x-2");
+        assert_eq!(tokens.mode(own), Some("light"));
+        assert_eq!(tokens.mode(light), Some("light-2"));
+        assert_eq!(tokens.mode(dark), Some("dark"));
+        let hidden = tokens.shown_in(doc.variables(), flag, vec![own], "block");
+        assert_eq!(hidden.as_deref(), Some("var(--flag-light-2, block)"));
+    }
 }
