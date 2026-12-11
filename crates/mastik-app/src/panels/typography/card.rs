@@ -236,7 +236,7 @@ impl MastikApp {
             self.commit_edit(Transaction(vec![Operation::SetText {
                 id,
                 content: text,
-                spans: spans.edited(head, removed, inserted, &style),
+                spans: spans.replaced(head, removed, inserted, &style),
                 para_spans: para_spans.edited(head, removed, inserted, &paragraph),
             }]));
         }

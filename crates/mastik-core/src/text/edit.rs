@@ -250,7 +250,7 @@ impl TextEdit {
         let at = range.start;
         let removed = range.len();
         self.content.replace_range(range, s);
-        self.spans = self.spans.edited(at, removed, s.len(), &self.span_style);
+        self.spans = self.spans.replaced(at, removed, s.len(), &self.span_style);
         self.para_spans = self
             .para_spans
             .edited(at, removed, s.len(), &self.span_paragraph);
@@ -317,7 +317,9 @@ impl TextEdit {
         let at = range.start;
         let removed = range.len();
         self.content.replace_range(range, with);
-        self.spans = self.spans.edited(at, removed, with.len(), &self.span_style);
+        self.spans = self
+            .spans
+            .replaced(at, removed, with.len(), &self.span_style);
         self.para_spans = self
             .para_spans
             .edited(at, removed, with.len(), &self.span_paragraph);
@@ -982,6 +984,23 @@ mod edit_tests {
             e.spans().as_slice()[0].range(),
             0..6,
             "the run grows over what was typed at its edge"
+        );
+    }
+
+    /// Typing over a selection takes the style of its first byte, not of a run inside it.
+    /// flip: `insert` re-basing with `Spans::edited` → fails at the empty spans.
+    #[test]
+    fn typing_over_a_selection_takes_its_first_bytes_style() {
+        let mut e = editor("small teams!");
+        e.select_range(6..11);
+        e.style_selection(CharAttr::Weight(900));
+        e.select_range(0..11);
+        e.insert("s");
+        assert_eq!(e.content(), "s!");
+        assert!(
+            e.spans().is_empty(),
+            "the typed byte is regular like `small`: {:?}",
+            e.spans().as_slice()
         );
     }
 

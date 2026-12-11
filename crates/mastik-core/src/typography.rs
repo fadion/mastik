@@ -1305,11 +1305,13 @@ impl<A: SpanAttr> Spans<A> {
     ///
     /// **`Reverse(end)` in the sort key makes the answer independent of file
     /// order**: widest first, so the narrower span paints over it. Two spans with an
-    /// identical range and different values are still decided by array order; this
-    /// crate cannot produce that case. After this runs no two spans of a kind share
-    /// a start, so the sort is still `(kind, start)` for §5.11's byte-stable save.
+    /// identical range and different values are still decided by array order:
+    /// `edited` makes that case when a removal swallows two spans of one kind, which
+    /// is why a replacement goes through `replaced`, which rewrites those bytes.
+    /// After this runs no two spans of a kind share a start, so the sort is still
+    /// `(kind, start)` for §5.11's byte-stable save.
     ///
-    /// Overlap is reachable from IO only: `set`, `edited`, `clamped`, `restated`
+    /// Otherwise overlap is reachable from IO only: `set`, `clamped`, `restated`
     /// and `scaled` never create it, but a hand-edited or foreign file can, and
     /// `schema.rs` normalizes rather than rejects.
     fn normalize(&mut self, default: &A::Defaults) {
