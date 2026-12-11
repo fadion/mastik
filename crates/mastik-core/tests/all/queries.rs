@@ -976,6 +976,6 @@ fn a_paste_maps_a_query_onto_the_namesake_modes() {
         let card = f.doc.capture_subtree(f.card).unwrap();
         let carried = variable::carried(&f.doc, std::slice::from_ref(&card));
         let landed = variable::land(&other, &carried, card);
-        assert_eq!(landed[0].queries(), [expect.clone()], "mapped");
+        assert_eq!(landed[0].queries(), std::slice::from_ref(&expect), "mapped");
     }
 }
