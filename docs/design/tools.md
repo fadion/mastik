@@ -813,7 +813,8 @@ An envelope round the selection's world box, bent on the canvas and baked into p
 stays live. The box (`warp::bounds`) is the union of the outlines that are warped, not of the
 layers' bounds: a boolean's box is its result's, smaller than the operands the warp carries, and a
 point outside the box would be extrapolated past a perspective map's horizon or round an arc's
-centre.
+centre. A straight line's flat box is grown to a square about its centre, so its corners do not
+sit on each other and the envelope has a height to bend by.
 
 - **Envelopes** (`warp::Envelope`). *Free distort* (`Free([Point; 4])`) is a perspective map of the
   box onto four dragged corners, so straight lines stay straight. The presets (`Preset { preset,

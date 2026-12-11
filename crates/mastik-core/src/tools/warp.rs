@@ -569,6 +569,20 @@ pub fn bounds(doc: &Document, res: &Resolved, selection: &[NodeId]) -> Option<Re
         .map(|(world, local)| crate::kurbo::Shape::bounding_box(&(world * local)))
         .reduce(|a, b| a.union(b))
         .filter(|b| b.width() > 1e-9 || b.height() > 1e-9)
+        .map(thickened)
+}
+
+/// `b` with a flat side grown to the other, about its centre: a straight line's
+/// box has two corners on top of the other two, so a free envelope folds at
+/// every drag and a preset has no height to bend by.
+fn thickened(b: Rect) -> Rect {
+    let c = b.center();
+    let side = b.width().max(b.height());
+    match (b.width() > 1e-9, b.height() > 1e-9) {
+        (true, false) => Rect::from_center_size(c, (b.width(), side)),
+        (false, true) => Rect::from_center_size(c, (side, b.height())),
+        _ => b,
+    }
 }
 
 /// `leaf`'s world transform and its outline in its own space (a text's glyphs), or
@@ -815,6 +829,26 @@ mod tests {
             envelope: Envelope::Free(crossed),
         };
         assert!(w.folds());
+    }
+
+    /// A straight line's box is thickened, so a free envelope over it takes a
+    /// corner drag rather than folding at rest.
+    /// flip: `thickened` returning its box → fails at "a flat box unfolded".
+    #[test]
+    fn a_flat_box_takes_a_corner_drag() {
+        for flat in [
+            Rect::new(0.0, 50.0, 200.0, 50.0),
+            Rect::new(50.0, 0.0, 50.0, 200.0),
+        ] {
+            let mut w = Warp::square(thickened(flat));
+            assert!(!w.folds(), "a flat box unfolded: {flat:?}");
+            if let Envelope::Free(q) = &mut w.envelope {
+                q[1] += Vec2::new(20.0, -15.0);
+            }
+            assert!(!w.folds(), "a corner moved: {flat:?}");
+            let mid = flat.center();
+            assert!(w.map(mid).is_finite(), "the line maps");
+        }
     }
 
     /// A warped curve stays within the tolerance of the true warp of every point
