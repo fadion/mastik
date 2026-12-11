@@ -1082,7 +1082,11 @@ pub(crate) fn build_placement(
                         },
                     )
                 }
-                other => format!("That component could not be placed ({other:?})"),
+                // Worded, never printed: no error shows its Debug.
+                mastik_core::kit::KitError::NotPublished(_) => {
+                    "That component could not be placed: the kit no longer publishes it".to_string()
+                }
+                _ => "That component could not be placed: the kit's file is incomplete".to_string(),
             },
         )?,
         Source::Local(main) => {

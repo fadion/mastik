@@ -441,11 +441,12 @@ impl MastikApp {
         let Some(path) = self.dash.deleting.clone() else {
             return;
         };
-        // In the trash the fallback is the only branch: `entry_at` searches the library,
-        // and re-reading `.trash` is not allowed inside a layout.
+        // Named as its card is: the library's entry, or in the trash the cached
+        // listing's (no scan inside a layout).
         let name = self
             .library
             .entry_at(&path)
+            .or_else(|| self.library.trashed().iter().find(|e| e.path == path))
             .map(|e| self.library.shown_entry(e))
             .or_else(|| {
                 path.file_stem()
