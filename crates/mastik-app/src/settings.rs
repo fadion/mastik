@@ -777,43 +777,15 @@ impl MastikApp {
     /// *`180 MB` of web font cache · Clear*. The number is the point: the cache is
     /// bounded and swept at startup, but the user could not see its size.
     fn font_cache_row(&mut self, ui: &mut egui::Ui) {
-        let (text, clearable) = cache_row(self.fonts.cache_bytes());
-        // The button is allocated before the label, and the nesting is what makes
-        // that so: a `ui.horizontal` centres each item against the row height known
-        // when it is allocated, so a label written first sits 2pt high once the 28pt
-        // button grows the row. Setting `interact_size.y` does not fix it.
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = CARD_COL_GAP;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let clear = label_button_fit(
-                    ui,
-                    "Clear",
-                    if clearable {
-                        FieldButton::Off
-                    } else {
-                        FieldButton::Disabled
-                    },
-                )
-                .on_hover_text(
-                    "Delete the downloaded font files. The fonts in this document keep working",
-                );
-                if clear.clicked() && clearable {
-                    let freed = self.fonts.clear_cache();
-                    // Said out loud: the row changes and the click's yield is lost.
-                    self.session.info(format!(
-                        "Cleared {} of cached web fonts",
-                        human_bytes(freed)
-                    ));
-                }
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.label(
-                        egui::RichText::new(text)
-                            .size(LABEL_PT)
-                            .color(theme::text::muted()),
-                    );
-                });
-            });
-        });
+        let tip = "Delete the downloaded font files. The fonts in this document keep working";
+        if cache_row_ui(ui, self.fonts.cache_bytes(), "web font cache", tip) {
+            let freed = self.fonts.clear_cache();
+            // Said out loud: the row changes and the click's yield is lost.
+            self.session.info(format!(
+                "Cleared {} of cached web fonts",
+                human_bytes(freed)
+            ));
+        }
     }
 
     /// The *Assets* tab: a switch per icon set and photo service, each noted
@@ -916,34 +888,14 @@ impl MastikApp {
     /// *`31 MB` of asset cache · Clear*, the web-font row's twin. Clearing drops
     /// every downloaded icon set; each downloads again when next searched.
     fn asset_cache_row(&mut self, ui: &mut egui::Ui) {
-        let (text, clearable) = match self.assets.cache_bytes() {
-            None => ("Counting the asset cache…".to_owned(), false),
-            Some(0) => ("Nothing in the asset cache".to_owned(), false),
-            Some(n) => (format!("{} of asset cache", human_bytes(n)), true),
-        };
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = CARD_COL_GAP;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let clear = label_button_fit(ui, "Clear", FieldButton::enabled_if(clearable))
-                    .on_hover_text(
-                        "Delete the downloaded icon sets. Icons already placed keep working",
-                    );
-                if clear.clicked() && clearable {
-                    let freed = self.assets.clear_cache();
-                    self.session.info(format!(
-                        "Cleared {} of cached icon sets",
-                        human_bytes(freed)
-                    ));
-                }
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.label(
-                        egui::RichText::new(text)
-                            .size(LABEL_PT)
-                            .color(theme::text::muted()),
-                    );
-                });
-            });
-        });
+        let tip = "Delete the downloaded icon sets. Icons already placed keep working";
+        if cache_row_ui(ui, self.assets.cache_bytes(), "asset cache", tip) {
+            let freed = self.assets.clear_cache();
+            self.session.info(format!(
+                "Cleared {} of cached icon sets",
+                human_bytes(freed)
+            ));
+        }
     }
 
     /// Read every photo service's key from the keychain on a worker, once a
@@ -1052,17 +1004,45 @@ impl MastikApp {
     }
 }
 
-/// What the font-cache row says, and whether *Clear* does anything.
+/// What a cache row (`noun`, *web font cache* or *asset cache*) says, and
+/// whether *Clear* does anything.
 ///
 /// Three states: `None` is a scan that has not landed and `Some(0)` an empty cache,
 /// and rendering both as `0 MB` would report a full cache as clear. Split out so
 /// the rule is testable without an app.
-fn cache_row(bytes: Option<u64>) -> (String, bool) {
+fn cache_row(bytes: Option<u64>, noun: &str) -> (String, bool) {
     match bytes {
-        None => ("Counting the web font cache…".to_owned(), false),
-        Some(0) => ("Nothing in the web font cache".to_owned(), false),
-        Some(n) => (format!("{} of web font cache", human_bytes(n)), true),
+        None => (format!("Counting the {noun}…"), false),
+        Some(0) => (format!("Nothing in the {noun}"), false),
+        Some(n) => (format!("{} of {noun}", human_bytes(n)), true),
     }
+}
+
+/// A cache row: its size, and *Clear* with `tip`, live only when there is
+/// something to clear. Answers whether *Clear* was clicked to good effect.
+fn cache_row_ui(ui: &mut egui::Ui, bytes: Option<u64>, noun: &str, tip: &str) -> bool {
+    let (text, clearable) = cache_row(bytes, noun);
+    let mut cleared = false;
+    // The button is allocated before the label, and the nesting is what makes
+    // that so: a `ui.horizontal` centres each item against the row height known
+    // when it is allocated, so a label written first sits 2pt high once the 28pt
+    // button grows the row. Setting `interact_size.y` does not fix it.
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = CARD_COL_GAP;
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let clear = label_button_fit(ui, "Clear", FieldButton::enabled_if(clearable))
+                .on_hover_text(tip);
+            cleared = clear.clicked() && clearable;
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.label(
+                    egui::RichText::new(text)
+                        .size(LABEL_PT)
+                        .color(theme::text::muted()),
+                );
+            });
+        });
+    });
+    cleared
 }
 
 /// The *Mouse* rows: the wheel-zoom switch and its caption, the zoom direction,
@@ -1964,26 +1944,33 @@ mod tests {
         app.modals.settings.clone().expect("the modal is open")
     }
 
-    /// A cache that has not been counted must not read as an empty one.
+    /// A cache that has not been counted must not read as an empty one, for both
+    /// rows, which share the rule.
     ///
     /// flip: fold `None` into the `Some(0)` arm of `cache_row` → fails at the first
     /// assertion.
     #[test]
     fn the_cache_row_tells_unknown_from_empty() {
+        let font = |b| cache_row(b, "web font cache");
         assert_eq!(
-            cache_row(None),
+            font(None),
             ("Counting the web font cache…".to_owned(), false),
             "not yet counted"
         );
         assert_eq!(
-            cache_row(Some(0)),
+            font(Some(0)),
             ("Nothing in the web font cache".to_owned(), false),
             "counted, and empty — so Clear has nothing to do"
         );
         assert_eq!(
-            cache_row(Some(180 * 1024 * 1024)),
+            font(Some(180 * 1024 * 1024)),
             ("180 MB of web font cache".to_owned(), true),
             "the row the roadmap asked for, and a live Clear beside it"
+        );
+        assert_eq!(
+            cache_row(None, "asset cache"),
+            ("Counting the asset cache…".to_owned(), false),
+            "the asset row too"
         );
     }
 
