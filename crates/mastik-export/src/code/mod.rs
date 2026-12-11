@@ -172,6 +172,10 @@ pub fn css_of(doc: &Document, res: &Resolved, ids: &[NodeId]) -> String {
         out.push_str(&format!("/* {} */\n", node.name().replace("*/", "* /")));
         match node.children().is_empty() {
             true => {
+                if matches!(node.kind(), mastik_core::NodeKind::Text { .. }) {
+                    let shared = shared_text_decls(&el);
+                    el.style.extend(shared);
+                }
                 for (prop, value) in &el.style {
                     out.push_str(&format!("{prop}: {value};\n"));
                 }
@@ -183,6 +187,46 @@ pub fn css_of(doc: &Document, res: &Resolved, ids: &[NodeId]) -> String {
                 el.css(&mut out);
             }
         }
+    }
+    out
+}
+
+/// What a text's bare declarations lack: the export writes alignment, wrapping
+/// and indents on each paragraph and decoration on each run, never on the text.
+/// The declarations every paragraph shares (bar its margins), and the
+/// `text-decoration` every run shares, so a pasted rule draws the text as laid.
+fn shared_text_decls(text: &dom::Element) -> Vec<(&'static str, String)> {
+    fn elements(e: &dom::Element) -> Vec<&dom::Element> {
+        e.children
+            .iter()
+            .filter_map(|c| match c {
+                dom::Child::Element(e) => Some(&**e),
+                _ => None,
+            })
+            .collect()
+    }
+    fn shared(of: &[&dom::Element], keep: impl Fn(&str) -> bool) -> Vec<(&'static str, String)> {
+        let Some((first, rest)) = of.split_first() else {
+            return Vec::new();
+        };
+        first
+            .style
+            .iter()
+            .filter(|d| keep(d.0) && rest.iter().all(|e| e.style.contains(d)))
+            .cloned()
+            .collect()
+    }
+    let paras = elements(text);
+    let mut out = shared(&paras, |p| !p.starts_with("margin"));
+    // A run written as bare text carries no decoration, so none is shared.
+    let all_runs_styled = paras.iter().all(|p| {
+        p.children
+            .iter()
+            .all(|c| matches!(c, dom::Child::Element(_) | dom::Child::Break))
+    });
+    if all_runs_styled {
+        let runs: Vec<&dom::Element> = paras.iter().flat_map(|p| elements(p)).collect();
+        out.extend(shared(&runs, |p| p.starts_with("text-decoration")));
     }
     out
 }
@@ -622,6 +666,50 @@ mod tests {
             "{css}"
         );
         assert!(!css.contains('{'), "a leaf is bare declarations: {css}");
+    }
+
+    /// A text's bare declarations carry what its paragraphs and runs share: a
+    /// centred, underlined text pastes centred and underlined.
+    /// flip: `css_of` without `shared_text_decls` → fails at the alignment.
+    #[test]
+    fn css_of_a_text_keeps_its_alignment_and_lines() {
+        use mastik_core::{IdSource, NodeKind, Operation, TextSizing, Transaction};
+        let mut ids = IdSource::new(0x5E);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let text = ids.mint();
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id: text,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Text {
+                content: "One\nTwo".into(),
+                style: Box::new(mastik_core::TextStyle {
+                    underline: Some(Default::default()),
+                    ..Default::default()
+                }),
+                spans: Default::default(),
+                para_spans: Default::default(),
+                paragraph: mastik_core::ParagraphStyle {
+                    align: mastik_core::TextAlign::Center,
+                    ..Default::default()
+                },
+                block: Default::default(),
+                sizing: TextSizing::Auto,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            },
+            transform: None,
+            name: Some("Title".into()),
+        }]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        let css = css_of(&doc, &res, &[text]);
+        assert!(css.contains("text-align: center;"), "{css}");
+        assert!(css.contains("white-space:"), "{css}");
+        assert!(css.contains("text-decoration"), "{css}");
+        assert!(!css.contains("margin"), "a paragraph's margins stay: {css}");
     }
 
     /// A frame copies its subtree's rules: its own without placement but as the
