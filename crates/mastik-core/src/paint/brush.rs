@@ -340,6 +340,51 @@ pub fn mix_in_srgb(g: &mut peniko::Gradient) {
     g.interpolation_cs = ColorSpaceTag::Srgb;
 }
 
+/// The colour gradient `g` draws at offset `t`, mixed as the renderers mix it:
+/// in its interpolation space and hue direction, premultiplied when its alpha
+/// space says so. What a stop added at `t` takes so the ramp does not change.
+pub fn ramp_at(g: &peniko::Gradient, t: f32) -> peniko::Color {
+    use peniko::color::{ColorSpaceTag, DynamicColor};
+    let srgb = |c: DynamicColor| {
+        let mut c = c.convert(ColorSpaceTag::Srgb);
+        for v in &mut c.components {
+            *v = v.clamp(0.0, 1.0);
+        }
+        c.to_alpha_color::<peniko::color::Srgb>()
+    };
+    let mut stops = g.stops.to_vec();
+    make_stops_monotonic(&mut stops);
+    let (Some(first), Some(last)) = (stops.first().copied(), stops.last().copied()) else {
+        return peniko::Color::BLACK;
+    };
+    if t <= first.offset {
+        return srgb(first.color);
+    }
+    for pair in stops.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if t <= b.offset {
+            let span = b.offset - a.offset;
+            let f = if span > f32::EPSILON {
+                (t - a.offset) / span
+            } else {
+                0.0
+            };
+            let (cs, hue) = (g.interpolation_cs, g.hue_direction);
+            let c = match g.interpolation_alpha_space {
+                peniko::InterpolationAlphaSpace::Premultiplied => {
+                    a.color.interpolate(b.color, cs, hue).eval(f)
+                }
+                _ => a
+                    .color
+                    .interpolate_unpremultiplied(b.color, cs, hue)
+                    .eval(f),
+            };
+            return srgb(c);
+        }
+    }
+    srgb(last.color)
+}
+
 impl From<peniko::Gradient> for GradientBrush {
     /// A gradient authored in the shape's own space, which is every gradient the
     /// app itself makes.

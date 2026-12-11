@@ -553,7 +553,7 @@ impl MastikApp {
             return true;
         };
         let mut stops = paint::stops_of(brush);
-        stops.push((t, paint::sample(&stops, t)));
+        stops.push((t, paint::sample_of(brush, t)));
         let next = paint::with_stops(brush, stops);
         let index = paint::stops_of(&next)
             .iter()

@@ -906,8 +906,18 @@ pub fn source_label(doc: &mastik_core::Document, src: &mastik_core::BrushSource)
     }
 }
 
-/// Sample a stop list at `t`, for adding a stop where the user clicked without
-/// visibly changing the ramp.
+/// The colour `brush`'s ramp draws at `t`, mixed as the renderers mix it
+/// ([`mastik_core::image::ramp_at`]): what a stop added there takes, so the ramp
+/// does not change. A brush with no gradient samples its stops linearly.
+pub fn sample_of(brush: &Brush, t: f32) -> Color {
+    match brush {
+        Brush::Gradient(g) => mastik_core::image::ramp_at(&g.gradient, t),
+        _ => sample(&stops_of(brush), t),
+    }
+}
+
+/// A stop list at `t`, mixed linearly in sRGB: a guide's own marks. A stop the
+/// user adds takes [`sample_of`], which mixes as the ramp is drawn.
 pub fn sample(stops: &[(f32, Color)], t: f32) -> Color {
     if stops.is_empty() {
         return Color::BLACK;
@@ -1708,6 +1718,57 @@ mod tests {
         // Outside the stop range clamps rather than extrapolating.
         assert_eq!(sample(&stops, -1.0).components, stops[0].1.components);
         assert_eq!(sample(&stops, 2.0).components, stops[1].1.components);
+    }
+
+    /// A stop added where the ramp is clicked changes nothing drawn: a smooth
+    /// (Oklab) ramp keeps its middle, and a fade to transparent mixed premultiplied
+    /// gains no hue that was not in it.
+    /// flip: `sample_of` sampling the stops linearly (`sample`) → fails at "smooth".
+    #[test]
+    fn a_stop_added_at_a_sample_leaves_the_ramp_alone() {
+        let ramp_after = |brush: &Brush, t: f32| {
+            let mut stops = stops_of(brush);
+            stops.push((t, sample_of(brush, t)));
+            with_stops(brush, stops)
+        };
+        let near = |a: Color, b: Color| {
+            let (a, b) = (a.premultiply().components, b.premultiply().components);
+            (0..4).all(|i| (a[i] - b[i]).abs() < 0.02)
+        };
+        let drawn = |brush: &Brush, t: f32| match brush {
+            Brush::Gradient(g) => mastik_core::image::ramp_at(&g.gradient, t),
+            _ => unreachable!(),
+        };
+        let mut smooth = default_brush(
+            PaintKind::Linear,
+            vec![
+                (0.0, Color::from_rgba8(0, 0, 255, 255)),
+                (1.0, Color::from_rgba8(255, 255, 0, 255)),
+            ],
+            BOX,
+        );
+        if let Brush::Gradient(g) = &mut smooth {
+            g.gradient.interpolation_cs = ColorSpaceTag::Oklab;
+        }
+        let fade = default_brush(
+            PaintKind::Linear,
+            vec![
+                (0.0, Color::from_rgba8(255, 0, 0, 255)),
+                (1.0, Color::from_rgba8(0, 0, 255, 0)),
+            ],
+            BOX,
+        );
+        for (name, brush) in [("smooth", smooth), ("fade", fade)] {
+            let after = ramp_after(&brush, 0.5);
+            for t in [0.25, 0.5, 0.75] {
+                assert!(
+                    near(drawn(&brush, t), drawn(&after, t)),
+                    "{name} at {t}: {:?} became {:?}",
+                    drawn(&brush, t),
+                    drawn(&after, t)
+                );
+            }
+        }
     }
 
     #[test]

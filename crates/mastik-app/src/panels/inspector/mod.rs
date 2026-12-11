@@ -612,13 +612,7 @@ impl PaintScope {
     fn drawn_at(self, app: &MastikApp) -> NodeId {
         match self {
             PaintScope::Node(id) => id,
-            PaintScope::Selection => app
-                .session
-                .selection
-                .ids()
-                .first()
-                .copied()
-                .unwrap_or(app.session.page),
+            PaintScope::Selection => app.selection_paint_anchor().unwrap_or(app.session.page),
         }
     }
     /// The one node the scope is, or `None` for a selection.
@@ -5982,6 +5976,151 @@ mod several_layer_binding_tests {
         assert_eq!(brush(b), bound, "the Dark layer keeps its binding");
     }
 
+    /// With a group selected, the shared row is read and judged at its first paint
+    /// target, not at the group: a `%` change keeps every binding, and the picker
+    /// reads the colour the first frame draws.
+    ///
+    /// flip: `selection_paint_anchor` answering the first selected id → fails at
+    /// "the shared row" (the group holds no fill to read); `slot_transaction`'s
+    /// `Selection` arm judging at the first selected id → fails at "the Dark frame
+    /// keeps its binding".
+    #[test]
+    fn a_percent_on_a_grouped_shared_row_keeps_each_binding() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = mastik_core::IdSource::new(0xE9);
+        let root = ids.mint();
+        let mut doc = mastik_core::Document::new(root);
+        let (light, dark, brand) = (ids.mint_mode(), ids.mint_mode(), ids.mint_var());
+        let [g, fa, fb] = [(); 3].map(|_| ids.mint());
+        let white = mastik_core::peniko::Color::WHITE;
+        let black = mastik_core::peniko::Color::BLACK;
+        let mode = |id, name: &str, index| Operation::AddMode {
+            collection: mastik_core::variable::CollectionId::FIRST,
+            mode: Mode {
+                id,
+                name: name.into(),
+            },
+            index,
+            cells: vec![],
+        };
+        let bound = |alpha| mastik_core::BrushSource::Bound { var: brand, alpha };
+        let frame = |id, mode| {
+            [
+                Operation::CreateNode {
+                    id,
+                    parent: g,
+                    index: 0,
+                    kind: NodeKind::Artboard {
+                        size: Size::new(50.0, 50.0),
+                        corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+                        corner_smoothing: 0.0,
+                    },
+                    transform: None,
+                    name: None,
+                },
+                Operation::SetModes {
+                    id,
+                    modes: vec![mode],
+                },
+                Operation::SetFills {
+                    id,
+                    fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
+                        brush: bound(1.0),
+                        visible: true,
+                    }]),
+                },
+            ]
+        };
+        let mut ops = vec![
+            mode(light, "Light", 0),
+            mode(dark, "Dark", 1),
+            Operation::AddVariable {
+                var: Variable {
+                    id: brand,
+                    name: "brand".into(),
+                    kind: VarKind::Color,
+                    cells: [(light, Cell::Color(white)), (dark, Cell::Color(black))].into(),
+                    scope: None,
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+            Operation::CreateNode {
+                id: g,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Group,
+                transform: None,
+                name: None,
+            },
+        ];
+        ops.extend(frame(fb, dark));
+        ops.extend(frame(fa, light));
+        doc.apply(&Transaction(ops)).unwrap();
+        app.session.adopt_document(doc, None);
+        app.session.selection.set(vec![g]);
+        let slot = PaintSlot::Selection(PaintTarget::Fill, 0);
+        let anchor = app.selection_paint_anchor().expect("a paint target");
+        let drawn = app
+            .slot_brush(app.session.page, slot)
+            .expect("the shared row");
+        let Brush::Solid(c) = drawn else {
+            panic!("a solid: {drawn:?}")
+        };
+        let want = app
+            .session
+            .doc
+            .resolve_brush(anchor, &bound(1.0))
+            .into_owned();
+        assert_eq!(Brush::Solid(c), want, "read at the first frame");
+        let tx = app.slot_transaction(app.session.page, slot, Brush::Solid(c.with_alpha(0.5)));
+        assert!(app.session.commit(tx));
+        let brush = |id: NodeId| {
+            app.session.doc.get(id).unwrap().paint().fills[0]
+                .brush
+                .clone()
+        };
+        assert_eq!(brush(fa), bound(0.5), "the Light frame keeps its binding");
+        assert_eq!(brush(fb), bound(0.5), "the Dark frame keeps its binding");
+    }
+
+    /// The shared row reads through the preview, so the picker tracks a live drag.
+    /// flip: the `Selection` arm reading the committed shared list's brush → fails
+    /// at "the previewed blue".
+    #[test]
+    fn a_shared_rows_brush_reads_the_preview() {
+        let ctx = crate::theme::test_context();
+        let (mut app, ids, _) = bound_pair(&ctx);
+        let red = mastik_core::peniko::Color::from_rgba8(255, 0, 0, 255);
+        let fills: Vec<Operation> = ids
+            .iter()
+            .map(|id| Operation::SetFills {
+                id: *id,
+                fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
+                    brush: Brush::Solid(red).into(),
+                    visible: true,
+                }]),
+            })
+            .collect();
+        assert!(app.session.commit(Transaction(fills)));
+        app.session.selection.set(ids.to_vec());
+        let slot = PaintSlot::Selection(PaintTarget::Fill, 0);
+        let blue = Brush::Solid(mastik_core::peniko::Color::from_rgba8(0, 0, 255, 255));
+        assert!(
+            app.slot_brush(app.session.page, slot).is_some(),
+            "the fixture: a shared row"
+        );
+        app.preview_slot(app.session.page, slot, blue.clone());
+        assert_eq!(
+            app.slot_brush(app.session.page, slot),
+            Some(blue),
+            "the previewed blue"
+        );
+    }
+
     /// The several-layer card marks a copy whose opacity is bound apart from its main.
     #[test]
     fn the_several_layer_card_marks_an_opacity_bound_apart() {
@@ -6545,6 +6684,20 @@ mod multi_valve_tests {
         );
         app.session.undo();
         assert_eq!(union_width(&app), 100.0, "and one undo puts all of it back");
+    }
+
+    /// A number typed to end on the value already shown lands, not the keystroke
+    /// before it: `100` over a union 100 wide leaves it 100, not 10.
+    /// flip: `multi_number` recording the typed number only when it differs from
+    /// the shown one → fails at "the typed 100".
+    #[test]
+    fn a_typed_multi_width_ending_on_the_shown_value_lands() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _a, _b, at) = settled(&ctx);
+        assert_eq!(union_width(&app), 100.0, "the fixture's union");
+        type_into(&ctx, &mut app, at, "100");
+        click_away(&ctx, &mut app);
+        assert_eq!(union_width(&app), 100.0, "the typed 100");
     }
 
     /// `Escape` abandons a typed multi edit: egui hands back what was typed and drops focus, so
@@ -7685,6 +7838,87 @@ mod rhythm_tests {
             off - chrome,
             on - chrome
         );
+    }
+
+    /// A number typed into a grid field is one undo step, committed when the field
+    /// lets go of the focus.
+    /// flip: `grid_step` ignoring `focused` → fails at "one step" (a step per digit).
+    #[test]
+    fn a_typed_grid_number_is_one_step() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let mut app = MastikApp::headless(&ctx);
+        let id = frame_with_grids(&mut app, 0);
+        app.session
+            .try_commit(Transaction(vec![Operation::SetLayoutGrids {
+                id,
+                grids: mastik_core::item::keyed_by_position([LayoutGrid::new(GridAxis::Columns)]),
+            }]))
+            .expect("a grid");
+        let frame = |app: &mut MastikApp, events: Vec<egui::Event>| {
+            app.collapsed_panels
+                .remove(&FoldKey::Card(Card::LayoutGrid));
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), SCREEN)),
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| {
+                ui.set_max_width(PANE);
+                app.inspector_layout_grids(ui);
+            })
+        };
+        let mut out = frame(&mut app, vec![]);
+        for _ in 0..3 {
+            out = frame(&mut app, vec![]);
+        }
+        let g = out
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text() == "G" => Some(t.pos),
+                _ => None,
+            })
+            .expect("the gutter field");
+        let at = g + egui::vec2(30.0, 6.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(&mut app, vec![egui::Event::PointerMoved(at)]);
+        frame(&mut app, vec![button(true)]);
+        frame(&mut app, vec![button(false)]);
+        frame(&mut app, vec![]);
+        let depth = app.session.history.undo_depth();
+        let select_all = egui::Event::Key {
+            key: egui::Key::A,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        };
+        frame(&mut app, vec![select_all]);
+        frame(&mut app, vec![egui::Event::Text("3".into())]);
+        frame(&mut app, vec![egui::Event::Text("2".into())]);
+        frame(
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }],
+        );
+        for _ in 0..3 {
+            frame(&mut app, vec![]);
+        }
+        let gutter = app.session.doc.get(id).unwrap().grids()[0].value.gutter;
+        assert_eq!(gutter, 32.0, "the typed gutter");
+        assert_eq!(app.session.history.undo_depth(), depth + 1, "one step");
     }
 
     /// Drawing the Layout grid panel does not repair the grid it draws: out-of-range stored

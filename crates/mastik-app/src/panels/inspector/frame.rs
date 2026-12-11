@@ -1177,6 +1177,8 @@ impl MastikApp {
 
         let mut dragged = false;
         let mut changed = false;
+        let mut focused = false;
+        let mut escaped = false;
         let mut number = |ui: &mut egui::Ui,
                           size: egui::Vec2,
                           prefix: ui::Prefix,
@@ -1188,6 +1190,8 @@ impl MastikApp {
             });
             dragged |= r.dragged();
             changed |= r.changed();
+            focused |= r.has_focus();
+            escaped |= r.lost_focus() && ui::escaped(&r);
         };
         let mut count = f64::from(grid.count);
         // The picker's drag colour (`MastikApp::grid_paint`), kept out of `grid`, or
@@ -1270,6 +1274,8 @@ impl MastikApp {
                 GridScrub {
                     cancelled,
                     dragged,
+                    focused,
+                    escaped,
                     changed,
                     was_held: held.is_some(),
                 },
@@ -1283,7 +1289,12 @@ impl MastikApp {
                     self.in_flight.grid_scrub = None;
                     out.set = Some(g);
                 }
-                GridStep::Nothing => {}
+                // A held edit that ended where it began, or was abandoned, lets go.
+                GridStep::Nothing => {
+                    if held.is_some() {
+                        self.in_flight.grid_scrub = None;
+                    }
+                }
             }
         } else {
             // A click ends any scrub, or the buffer would be re-applied over it.
@@ -1696,6 +1707,10 @@ struct GridRowOut {
 struct GridScrub {
     cancelled: bool,
     dragged: bool,
+    /// A field holds the keyboard: a typed number waits for the focus to go.
+    focused: bool,
+    /// `Escape` gave the focus up, which abandons what was typed.
+    escaped: bool,
     changed: bool,
     was_held: bool,
 }
@@ -1714,13 +1729,15 @@ enum GridStep {
 ///
 /// The cancel is answered first: egui may still report that frame's motion as
 /// `changed()`. A drag holds and never commits, since `cancel_gesture` undoes a
-/// scrub by dropping what holds it. The release is recognised by the buffer, not
-/// `drag_stopped()`, which is not reported on every path out of a drag.
+/// scrub by dropping what holds it. A typed number holds too, while its field has
+/// the focus, so one edit is one step and `Escape` takes it back. The release is
+/// recognised by the buffer, not `drag_stopped()` or `lost_focus()`, which are not
+/// reported on every path out.
 fn grid_step(input: GridScrub, value: LayoutGrid, current: LayoutGrid) -> GridStep {
-    if input.cancelled {
+    if input.cancelled || input.escaped {
         return GridStep::Nothing;
     }
-    if input.dragged {
+    if input.dragged || (input.focused && (input.changed || input.was_held)) {
         return GridStep::Hold;
     }
     if input.was_held || input.changed {
@@ -1803,6 +1820,7 @@ mod frame_grid_tests {
 
     /// The grid scrub's state machine. The cancel case is asserted with `changed` set: egui can
     /// still report that frame's motion when a right-click lands.
+    /// flip: `grid_step` ignoring `focused` → fails at "a typed digit holds".
     #[test]
     fn a_grid_scrub_holds_while_dragged_commits_once_and_obeys_a_cancel() {
         let base = LayoutGrid::new(GridAxis::Columns);
@@ -1810,9 +1828,32 @@ mod frame_grid_tests {
         let input = |cancelled, dragged, changed, was_held| GridScrub {
             cancelled,
             dragged,
+            focused: false,
+            escaped: false,
             changed,
             was_held,
         };
+        let typing = |changed, was_held| GridScrub {
+            focused: true,
+            ..input(false, false, changed, was_held)
+        };
+        assert_eq!(
+            grid_step(typing(true, false), moved, base),
+            GridStep::Hold,
+            "a typed digit holds while its field has the focus"
+        );
+        assert_eq!(
+            grid_step(
+                GridScrub {
+                    escaped: true,
+                    ..input(false, false, false, true)
+                },
+                moved,
+                base
+            ),
+            GridStep::Nothing,
+            "Escape abandons what was typed"
+        );
 
         assert_eq!(
             grid_step(input(true, false, true, true), moved, base),
@@ -1832,7 +1873,7 @@ mod frame_grid_tests {
         assert_eq!(
             grid_step(input(false, false, true, false), moved, base),
             GridStep::Commit(moved),
-            "a typed number commits without ever having been held"
+            "a number changed with no field holding the focus commits at once"
         );
         assert_eq!(
             grid_step(input(false, false, true, true), base, base),

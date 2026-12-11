@@ -544,13 +544,20 @@ impl MastikApp {
             self.multi_transform_drag = None;
             return resp;
         }
-        // A W or H edit recurses into every descendant, so skip building while idle.
-        if !ui::interacting(&resp) {
-            return resp;
-        }
         // A typed value is absolute, and remembered under the widget's id: the
         // valve's commit frame arrives one frame before the typed number does.
+        // Every keystroke records the number it leaves, one equal to the value
+        // already shown included (`100` over a union X of 100, `0` over Mixed),
+        // which reports no `changed()`.
         let typed_key = resp.id.with("multi-typed");
+        let keyed = !dragging && ui::moved_by_hand(&resp);
+        if keyed {
+            resp.ctx.data_mut(|d| d.insert_temp(typed_key, Some(shown)));
+        }
+        // A W or H edit recurses into every descendant, so skip building while idle.
+        if !ui::interacting(&resp) && !keyed {
+            return resp;
+        }
         let pending = resp
             .ctx
             .data(|d| d.get_temp::<Option<f64>>(typed_key))
