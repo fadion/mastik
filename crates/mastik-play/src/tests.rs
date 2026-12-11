@@ -5154,6 +5154,44 @@ fn a_following_layer_keeps_to_its_range() {
     assert_eq!(p.moved(card), Vec2::ZERO, "returns");
 }
 
+/// A following layer inside a turned parent moves under the pointer: its
+/// offset is the pointer's travel taken into the parent's axes.
+///
+/// flip: `follow_to` taking the travel as it is → fails at "under the pointer"
+/// (it moves down).
+#[test]
+fn a_following_layer_in_a_turned_parent_moves_under_the_pointer() {
+    use mastik_core::prototype::Follow;
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 200.0);
+    let g = fx.node(a, "G", frame_kind(100.0, 100.0), (150.0, 50.0));
+    fx.apply(vec![Operation::SetTransform {
+        id: g,
+        transform: Affine::translate((150.0, 50.0)) * Affine::rotate(std::f64::consts::FRAC_PI_2),
+    }]);
+    let card = fx.rect(g, "Card", 10.0, 10.0, 20.0, 20.0);
+    fx.play_settings(
+        card,
+        LayerPlay {
+            follow: Some(Follow::default()),
+            ..LayerPlay::default()
+        },
+    );
+    let mut p = fx.play(a);
+    let before = p.drawn_rect(card).expect("a box");
+    let at = before.center();
+    p.input(Input::PointerMove(at));
+    p.input(Input::PointerDown(at));
+    p.input(Input::PointerMove(at + Vec2::new(50.0, 0.0)));
+    p.input(Input::PointerMove(at + Vec2::new(100.0, 0.0)));
+    let after = p.drawn_rect(card).expect("a box");
+    let moved = after.center() - before.center();
+    assert!(
+        (moved - Vec2::new(100.0, 0.0)).hypot() < 1e-6,
+        "under the pointer: {moved:?}"
+    );
+}
+
 /// A following layer let go where it rests drops at once: under *Stays* inside
 /// its range; under *Returns* once it is back, after the settle. Either way its
 /// *Drop (anywhere)* runs.

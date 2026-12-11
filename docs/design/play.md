@@ -369,8 +369,10 @@ whatever else patched it.
 A layer whose `LayerPlay::follow` is set moves with a drag that starts on it (`drag.rs`); one in
 a *Disabled* instance does not. Its places are offsets from where it is drawn.
 
-- **While dragged** it moves by the pointer's travel since the press, held to its axis (*None*
-  reads as both) and to its range: *Free* has none; *Parent* keeps its box inside its parent's,
+- **While dragged** it moves by the pointer's travel since the press, taken into its parent's axes
+  so it stays under the pointer in a turned or scaled parent, held to its axis (*None* reads as
+  both, the axis being the parent's) and to its range: *Free* has none; *Parent* keeps its box
+  inside its parent's, measured in the parent's own space,
   and still along an axis where its box is the larger; *Points* keeps it between its outermost points
   on each axis, the drawn place counting as one. Past its range it moves at a third of the
   pointer's pace (`GIVE`), so the edge is felt.

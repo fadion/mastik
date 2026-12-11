@@ -4,7 +4,7 @@
 
 use crate::player::Player;
 use mastik_core::NodeId;
-use mastik_core::kurbo::Vec2;
+use mastik_core::kurbo::{Affine, Vec2};
 use mastik_core::prototype::{DropAt, Follow, FollowRange, Release, ScrollAxis, Trigger};
 
 /// Past its range a following layer moves at this share of the pointer's pace,
@@ -44,8 +44,26 @@ impl Player {
         self.moved.get(&id).copied().unwrap_or(Vec2::ZERO)
     }
 
-    /// The offsets `layer` may take, as a box `(min, max)`; unbounded when
-    /// its range is free.
+    /// The world into `layer`'s parent's axes, where its offset is taken: the
+    /// renderer moves it along them, so a turned or scaled parent turns and
+    /// scales the move. `None` when the parent's world cannot be undone.
+    fn parent_inverse(&self, layer: NodeId) -> Option<Affine> {
+        let parent = self.doc.get(layer)?.parent()?;
+        let t = self.res.world_transform(parent).unwrap_or(Affine::IDENTITY);
+        (t.determinant().abs() > 1e-12).then(|| t.inverse())
+    }
+
+    /// The pointer's travel `d` as an offset of `layer`, so it moves under the
+    /// pointer whatever its parent's turn and scale.
+    fn travel_in_parent(&self, layer: NodeId, d: Vec2) -> Vec2 {
+        match self.parent_inverse(layer) {
+            Some(inv) => inv * d.to_point() - inv * mastik_core::kurbo::Point::ZERO,
+            None => d,
+        }
+    }
+
+    /// The offsets `layer` may take, as a box `(min, max)` in its parent's
+    /// axes; unbounded when its range is free.
     fn range(&self, layer: NodeId, f: &Follow) -> (Vec2, Vec2) {
         let free = (Vec2::new(f64::MIN, f64::MIN), Vec2::new(f64::MAX, f64::MAX));
         match f.range {
@@ -56,6 +74,8 @@ impl Player {
                 else {
                     return free;
                 };
+                let inv = self.parent_inverse(layer).unwrap_or(Affine::IDENTITY);
+                let (r, p) = (inv.transform_rect_bbox(r), inv.transform_rect_bbox(p));
                 let span = |lo: f64, hi: f64| if lo <= hi { (lo, hi) } else { (0.0, 0.0) };
                 let (x0, x1) = span(p.x0 - r.x0, p.x1 - r.x1);
                 let (y0, y1) = span(p.y0 - r.y0, p.y1 - r.y1);
@@ -82,7 +102,7 @@ impl Player {
         let Some(f) = self.follow_of(layer) else {
             return;
         };
-        let d = held_to(f.axis, d);
+        let d = held_to(f.axis, self.travel_in_parent(layer, d));
         let (lo, hi) = self.range(layer, &f);
         let give = |v: f64, lo: f64, hi: f64| {
             if v < lo {
@@ -112,6 +132,7 @@ impl Player {
             Release::Stays => (held, DropAt::Anywhere),
             Release::Returns => (Vec2::ZERO, DropAt::Anywhere),
             Release::Snaps => {
+                let d = self.travel_in_parent(layer, d);
                 let ahead = crate::input::thrown(at, held_to(f.axis, d), ms);
                 points(&f)
                     .into_iter()
