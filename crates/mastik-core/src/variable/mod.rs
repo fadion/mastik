@@ -1545,6 +1545,63 @@ mod tests {
         assert_eq!(check_table(&t), Err(VarRule::StrayCell(brand, gone)));
     }
 
+    /// A table a hand-edited file can carry and no operation writes: two
+    /// collections of one name, a kit mapping onto a mode it lacks, and a
+    /// scoped boolean are each refused.
+    /// flip: any of `DuplicateCollectionName`, `BadKitModes` or `BooleanScope`
+    /// removed from `check_table` → its table is accepted.
+    #[test]
+    fn what_only_a_file_can_carry_is_refused() {
+        let (t, light, ..) = table();
+        let mut twin = t.clone();
+        twin.collections.push(Collection {
+            id: CollectionId(id(7)),
+            name: FIRST_COLLECTION_NAME.into(),
+            modes: vec![Mode {
+                id: ModeId(id(8)),
+                name: "Compact".into(),
+            }],
+            breakpoints: None,
+        });
+        assert_eq!(
+            check_table(&twin),
+            Err(VarRule::DuplicateCollectionName(
+                FIRST_COLLECTION_NAME.into()
+            ))
+        );
+        let kit = "5eed0000000000000000000000000011".to_string();
+        let mut mapped = t.clone();
+        mapped.kits.insert(
+            kit.clone(),
+            KitModes {
+                name: None,
+                modes: Vec::new(),
+                map: [(light, ModeId(id(9)))].into(),
+            },
+        );
+        assert_eq!(check_table(&mapped), Err(VarRule::BadKitModes(kit)));
+        let mut scoped = t.clone();
+        let flag = VarId(id(10));
+        scoped.vars.insert(
+            flag,
+            Variable {
+                id: flag,
+                name: "flag".into(),
+                kind: VarKind::Boolean,
+                cells: [
+                    (light, Cell::Boolean(true)),
+                    (ModeId(id(2)), Cell::Boolean(false)),
+                ]
+                .into(),
+                scope: Some(Scope::default()),
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        );
+        assert_eq!(check_table(&scoped), Err(VarRule::BooleanScope(flag)));
+    }
+
     /// **Names are unique within the document's own and within each kit's**,
     /// never across them (§15 D1064): two of the document's own named alike are
     /// refused, a kit's `accent` beside the document's is not, and two of one
