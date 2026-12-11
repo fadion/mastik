@@ -3138,6 +3138,61 @@ mod tests {
         assert!(drawn(&out, "Points"), "the size field");
     }
 
+    /// A lollipop chart's Labels tab says it has no inside and offers no
+    /// *Inside ink*, whatever position is stored.
+    /// flip: `chart_value_rows` reading `inside` without the lollipop arm → fails at "no inside ink".
+    #[test]
+    fn lollipops_offer_no_inside_labels() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = charted(&ctx, ChartKind::Column);
+        let mut c = chart_at(&app, id);
+        c.options.bars.shape = chart::BarShape::Lollipops;
+        c.options.values.position = ValuePosition::Inside;
+        app.chart_commit(id, "Bar shape", c);
+        app.chart_tab = ChartTab::Labels;
+        let mut out = Vec::new();
+        for _ in 0..3 {
+            out = shapes(&ctx, &mut app);
+        }
+        assert!(drawn(&out, "Stack totals"), "fixture: the tab");
+        assert!(!drawn(&out, "INSIDE INK"), "no inside ink");
+    }
+
+    /// A new reference lands at the middle of a fractional axis, not on an end.
+    /// flip: `reference_middle` rounding to a whole number → fails at "0–1".
+    #[test]
+    fn a_reference_lands_mid_axis_on_fractions() {
+        use super::references::reference_middle;
+        assert_eq!(reference_middle(0.0, 1.0), chart::At::Value(0.5), "0–1");
+        let chart::At::Value(v) = reference_middle(0.0, 0.35) else {
+            unreachable!()
+        };
+        assert!((v - 0.175).abs() < 0.006, "near 0.175, got {v}");
+        assert_eq!(reference_middle(0.0, 1000.0), chart::At::Value(500.0));
+    }
+
+    /// The eye hides a never-styled series keeping its colour, shows it again,
+    /// and showing an unmapped column maps it.
+    /// flip: `show_series` without its `else if !on` arm → fails at "hidden".
+    #[test]
+    fn the_eye_hides_and_shows_a_series() {
+        let mut c = Chart::sample(ChartKind::Column);
+        let col = c.mapping.series[0];
+        let fill = chart::series_fill(&c, col);
+        assert!(
+            c.series.iter().all(|s| s.column != col),
+            "fixture: unstyled"
+        );
+        show_series(&mut c, col, false);
+        assert!(!c.draws_series(col), "hidden");
+        assert_eq!(chart::series_fill(&c, col), fill, "its colour kept");
+        show_series(&mut c, col, true);
+        assert!(c.draws_series(col));
+        let unmapped = c.mapping.series.remove(0);
+        show_series(&mut c, unmapped, true);
+        assert_eq!(c.mapping.series.last(), Some(&unmapped), "mapped");
+    }
+
     /// The Highlight dropdown's pick turns a name on or off, a pick of the
     /// other kind starts over, an emptied list is no highlight, and *None*
     /// clears.

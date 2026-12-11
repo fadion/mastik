@@ -89,10 +89,8 @@ pub(super) fn colours(chart: &Chart) -> [Color; COLOURS] {
         .collect(),
         Some(marks) => marks.iter().filter_map(|(_, b)| solid(b)).collect(),
         None => chart
-            .mapping
-            .series
-            .iter()
-            .filter_map(|c| chart::series_fill(chart, *c))
+            .shown_series()
+            .filter_map(|c| chart::series_fill(chart, c))
             .filter_map(|b| solid(&b))
             .collect(),
     };
@@ -924,5 +922,23 @@ mod tests {
         assert_eq!(got[0], red);
         let p = chart::palette(chart.options.palette, chart.drawn_dark());
         assert_eq!(got[3], Color::from_rgb8(p[3][0], p[3][1], p[3][2]));
+    }
+
+    /// A hidden series lends the pictures no colour: the first drawn one leads.
+    /// flip: `colours` reading every mapped series → fails at "the first shown series".
+    #[test]
+    fn a_picture_leaves_out_a_hidden_series() {
+        let mut chart = Chart::sample(ChartKind::Column);
+        let (first, second) = (chart.mapping.series[0], chart.mapping.series[1]);
+        let red = Color::from_rgb8(255, 0, 0);
+        chart = chart::with_series_fill(&chart, first, Some(mastik_core::Brush::Solid(red).into()));
+        if let Some(s) = chart.series.iter_mut().find(|s| s.column == first) {
+            s.visible = false;
+        }
+        let got = colours(&chart);
+        assert_ne!(got[0], red, "the first shown series");
+        let lead = chart::series_fill(&chart, second).expect("a fill");
+        let lead = lead.literal().map(super::super::paint::stops_of);
+        assert_eq!(Some(got[0]), lead.and_then(|s| s.first().map(|(_, c)| *c)));
     }
 }

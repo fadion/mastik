@@ -100,6 +100,15 @@ pub(super) fn fresh_reference_id(chart: &Chart) -> u32 {
         .unwrap_or(0)
 }
 
+/// The middle of an axis drawn from `lo` to `hi`, where a new line lands:
+/// rounded to a hundredth of the span, at most the Value field's two places,
+/// so a 0–1 axis puts it at 0.5 and not on an end.
+pub(super) fn reference_middle(lo: f64, hi: f64) -> chart::At {
+    let places = chart::scale::decimals_of((hi - lo).abs() / 100.0).min(2);
+    let k = 10f64.powi(i32::from(places));
+    chart::At::Value(((lo + hi) / 2.0 * k).round() / k)
+}
+
 impl MastikApp {
     /// *References*: lines and bands on an axis, each row opening its popover,
     /// then *Add reference*, which adds a line at the value axis's middle.
@@ -171,7 +180,7 @@ impl MastikApp {
             let mut next = chart.clone();
             next.references.push(chart::Reference {
                 id: next_id,
-                at: chart::At::Value(((lo + hi) / 2.0).round()),
+                at: reference_middle(lo, hi),
                 ..chart::Reference::default()
             });
             self.chart_commit(id, "Add reference", next);
@@ -358,11 +367,11 @@ impl MastikApp {
         // line left there would show no place to type.
         let value_mid = {
             let (lo, hi) = self.drawn_extent(id, chart, true);
-            chart::At::Value(((lo + hi) / 2.0).round())
+            reference_middle(lo, hi)
         };
         let category_first = if chart.kind == ChartKind::Scatter {
             let (lo, hi) = self.drawn_extent(id, chart, false);
-            chart::At::Value(((lo + hi) / 2.0).round())
+            reference_middle(lo, hi)
         } else {
             let t = &chart.table;
             chart

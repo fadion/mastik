@@ -3,6 +3,13 @@
 
 use super::*;
 
+/// Whether `chart` draws its values as lollipops, whose labels sit past the
+/// head wherever the position puts them.
+fn lollipops(chart: &Chart) -> bool {
+    matches!(chart.kind, ChartKind::Column | ChartKind::Bar)
+        && chart.options.bars.shape == chart::BarShape::Lollipops
+}
+
 impl MastikApp {
     /// A text option typed into a field `width` wide, committed as `label` when
     /// the field lets go; `slot` finds the text in a description.
@@ -169,6 +176,8 @@ impl MastikApp {
             }
         } else {
             let w = ui.available_width();
+            // A lollipop's label sits past its head whatever the position.
+            let lollipops = lollipops(chart);
             self.chart_drawn_of(
                 ui,
                 id,
@@ -182,7 +191,7 @@ impl MastikApp {
                     (ValuePosition::End, Glyph::ValuesEnd, "End"),
                 ],
                 chart.options.values.position,
-                |_| None,
+                |i| (lollipops && matches!(i, 1 | 3)).then_some("A lollipop has no inside"),
                 |c, v| c.options.values.position = v,
             );
         }
@@ -197,6 +206,7 @@ impl MastikApp {
         let v = &chart.options.values;
         let inside = match chart.kind {
             ChartKind::Pie => v.position != ValuePosition::Off && !v.pie_outside,
+            ChartKind::Column | ChartKind::Bar if lollipops(chart) => false,
             ChartKind::Column | ChartKind::Bar => {
                 v.position == ValuePosition::Inside
                     || v.position == ValuePosition::End
