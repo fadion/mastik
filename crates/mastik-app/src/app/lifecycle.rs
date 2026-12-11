@@ -691,15 +691,24 @@ impl MastikApp {
         self.prefs.save();
     }
 
+    /// Close every canvas card that keeps a standing preview of the document in
+    /// front (the lane cards, Clean up, Distort, the warp envelope): a tab parked
+    /// or a document left would otherwise keep it drawn with no card.
+    pub(crate) fn close_transient_cards(&mut self) {
+        self.close_repeat();
+        self.close_blend();
+        self.close_brush();
+        self.close_cleanup();
+        self.close_distort();
+        self.close_warp();
+    }
+
     pub(crate) fn reset_transient_state(&mut self) {
         // A document opens with the contrast check and the simulation off.
         self.doc_now = DocTransient::default();
         // Skips name the old document's colours.
         self.colour_review.forget_skips();
-        // Their previews are of the document leaving.
-        self.close_repeat();
-        self.close_blend();
-        self.close_brush();
+        self.close_transient_cards();
         // The fields below live in their panes' own state and are cleared by hand; one
         // this list misses dangles rather than collides (`NodeId` carries a random
         // per-session actor).

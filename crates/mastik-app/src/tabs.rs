@@ -443,6 +443,9 @@ impl MastikApp {
         self.finish_text_first();
         let ctx = self.egui_ctx.clone();
         self.cancel_gesture(&ctx);
+        // A card's standing preview is of the session leaving: it would come
+        // back drawn with no card to take it off.
+        self.close_transient_cards();
         // Before the save, which would write an untouched trial outline.
         self.end_trial_outline();
         if self.session.is_dirty() && self.session.path.is_some() {
@@ -1917,6 +1920,47 @@ mod tests {
             ),
             "b is parked behind it"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A tab parked with the Repeat card open comes back with neither the card
+    /// nor its copies drawn.
+    /// flip: `park_active` without `close_transient_cards` → fails at "no
+    /// standing preview".
+    #[test]
+    fn a_tab_parked_with_a_card_open_comes_back_without_its_preview() {
+        let ctx = crate::theme::test_context();
+        let root = temp_root("parked-card");
+        let mut app = app_at(&ctx, &root);
+        let (a, b) = (file(&root, "a"), file(&root, "b"));
+        app.open_path(&a);
+        edit(&mut app);
+        let page = app.session.page;
+        let rect = *app
+            .session
+            .doc
+            .get(page)
+            .unwrap()
+            .children()
+            .last()
+            .unwrap();
+        app.session.selection.set_one(rect);
+        app.open_repeat();
+        assert!(
+            app.lane_is(crate::app::LaneCard::Repeat),
+            "the fixture: the card is up"
+        );
+        // The card draws its copies as it is laid out.
+        crate::command::tests::pass(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
+        assert!(
+            app.session.has_gesture_preview(),
+            "the fixture: copies drawn"
+        );
+        app.open_path(&b);
+        let a_tab = app.tab_of_path(&a).expect("a keeps its tab");
+        app.activate_tab(a_tab);
+        assert!(!app.session.has_gesture_preview(), "no standing preview");
+        assert!(!app.lane_is(crate::app::LaneCard::Repeat), "and no card");
         let _ = std::fs::remove_dir_all(&root);
     }
 
