@@ -1733,6 +1733,88 @@ fn hiding_an_operand_reshapes_the_boolean_in_the_preview() {
     );
 }
 
+/// A layer dragged inside a filled clipping frame the preview leaves as
+/// committed damages the frame's committed box, taken without walking what it
+/// holds, and that box covers what the walk measures before and after.
+///
+/// flip: `ink_of` walking every top → fails at "the frame's own box".
+#[test]
+fn a_drag_inside_a_clipping_frame_damages_its_committed_box() {
+    let mut ids = IdSource::new(0xD0);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let (frame, dot) = (ids.mint(), ids.mint());
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: frame,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(200.0, 120.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((10.0, 10.0))),
+            name: None,
+        },
+        Operation::SetClip {
+            id: frame,
+            clip: true,
+        },
+        Operation::SetFills {
+            id: frame,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(Color::WHITE).into(),
+                visible: true,
+            }]),
+        },
+        Operation::CreateNode {
+            id: dot,
+            parent: frame,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(20.0, 20.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((5.0, 5.0))),
+            name: None,
+        },
+        Operation::SetFills {
+            id: dot,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(Color::BLACK).into(),
+                visible: true,
+            }]),
+        },
+    ]))
+    .expect("a frame and a dot");
+    let res = Resolved::rebuild(&doc);
+    let vp = Viewport {
+        view: Rect::new(0.0, 0.0, 400.0, 300.0),
+        pixel_size: (400, 300),
+    };
+    let tx = build::move_by_world(&doc, &res, &[dot], Vec2::new(150.0, 80.0)).unwrap();
+    let ov = RenderOverrides::from_transaction(&doc, &res, &tx).expect("a preview");
+    let none = RenderOverrides::default();
+    let page = doc.first_page();
+    let users = mastik_core::pattern::users(&doc);
+    let rects = scene::damage(&doc, &res, &vp, page, &users, &none, &ov).expect("bounded");
+    let own = scene::device_box(&vp, res.ink_bounds(frame).unwrap()).inflate(1.0, 1.0);
+    assert!(
+        rects.iter().all(|r| *r == own),
+        "the frame's own box: {rects:?}"
+    );
+    // A layer named escaping, though none is, has the frame walked.
+    let mut walking = ov.clone();
+    walking.escape_clip(IdSource::new(0xD1).mint());
+    let walked = scene::damage(&doc, &res, &vp, page, &users, &none, &walking).expect("bounded");
+    assert!(!walked.is_empty(), "fixture: the walk measured");
+    for r in walked {
+        assert!(own.union(r) == own, "covers the walk's {r:?}");
+    }
+}
+
 /// Dragging a group that holds a boolean leaves the boolean's outline as
 /// committed, its operands unmoved against it, and draws it where the commit
 /// does.

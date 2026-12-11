@@ -494,6 +494,11 @@ impl RenderOverrides {
         self.escaping.contains(&id)
     }
 
+    /// Whether anything, a layer or the ghosts, draws outside its parent's clip.
+    pub fn any_escapes_clip(&self) -> bool {
+        !self.escaping.is_empty() || self.escaping_ghosts
+    }
+
     /// The ghosts are leaving their parent frame too, like [`Self::escape_clip`].
     /// One switch for all of them: only Alt-drag carries and moves a ghost, and a
     /// shape being created is drawn inside its frame, where clipping is the truth.
