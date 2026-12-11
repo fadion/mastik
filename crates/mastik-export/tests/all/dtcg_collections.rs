@@ -240,6 +240,23 @@ fn a_style_and_a_variable_resolve_one_reference_alike() {
     assert_eq!(s.color, blue);
 }
 
+/// **A ticked variable whose every mode row is unticked is refused by name**:
+/// it would hold no value.
+///
+/// flip: `Review::ops` without its empty-cells refusal → fails at the sentence,
+/// the scratch apply's id-less refusal coming instead.
+#[test]
+fn a_variable_with_no_mode_ticked_is_refused_by_name() {
+    let (d, mut ids, _, _) = doc();
+    let file = parse(&tokens(&d, None).json).unwrap();
+    let fresh = Document::new(ids.mint());
+    let r = review(&fresh, &file, CollectionId::FIRST, &mut ids).unwrap();
+    let ticked: Vec<bool> = r.rows.iter().map(|x| x.group != "Modes").collect();
+    assert!(ticked.contains(&false), "mode rows: {:#?}", r.rows);
+    let e = r.ops(&fresh, &ticked).unwrap_err();
+    assert!(e.starts_with("Tick a mode for "), "{e}");
+}
+
 /// **A linked review of a collection renamed here keeps the modes it adds**:
 /// the file's *Spacing* lands in a new collection, whose modes are rows the
 /// changed token's cells need, so Apply goes through.

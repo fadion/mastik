@@ -389,6 +389,96 @@ fn an_opposite_of_a_kits_boolean_reads_back() {
     assert!(r.is_ok(), "refused: {:?}", r.err());
 }
 
+/// **An import never writes a kit's variable or style**: a token at a kit
+/// variable's path, one carrying its id and one at a kit style's path are
+/// *Kit* rows, unticked, and every row ticked still writes neither.
+///
+/// flip: `want_variables` without its kit-origin skip → fails at the variable
+/// tokens' *Kit* rows.
+#[test]
+fn a_token_matching_a_kits_variable_or_style_is_a_kit_row() {
+    const KIT: &str = "5eed0000000000000000000000000034";
+    let mut d = doc();
+    let (kv, kw, km) = (d.ids.mint_var(), d.ids.mint_var(), d.ids.mint_mode());
+    let ks = d.ids.mint_style();
+    let kit_var = |id, name: &str| Operation::AddVariable {
+        var: Variable {
+            id,
+            name: name.into(),
+            kind: VarKind::Color,
+            cells: [(km, Cell::Color(Color::BLACK))].into(),
+            scope: None,
+            origin: Some(mastik_core::variable::VarOrigin {
+                kit: KIT.into(),
+                var: id,
+                version: 1,
+            }),
+            forked: None,
+            description: String::new(),
+        },
+    };
+    d.doc
+        .apply(&Transaction(vec![
+            Operation::SetKitModes {
+                kit: KIT.into(),
+                modes: Some(mastik_core::variable::KitModes {
+                    name: None,
+                    modes: vec![mastik_core::variable::KitMode {
+                        id: km,
+                        name: "Light".into(),
+                        from: km,
+                        collection: String::new(),
+                    }],
+                    map: Default::default(),
+                }),
+            },
+            kit_var(kv, "kit/ink"),
+            kit_var(kw, "kit/line"),
+            Operation::AddStyle {
+                style: Style {
+                    id: ks,
+                    name: "Kit fill".into(),
+                    value: StyleValue::Fills(keyed_by_position([mastik_core::Fill {
+                        brush: mastik_core::Brush::Solid(Color::BLACK).into(),
+                        visible: true,
+                    }])),
+                    origin: Some(mastik_core::style::StyleOrigin {
+                        kit: KIT.into(),
+                        style: ks,
+                        version: 1,
+                    }),
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+        ]))
+        .unwrap();
+    let mut v = exported(&d);
+    v["kit"] = json!({"ink": {"$type": "color", "$value": "#ff0000"}});
+    v["other"] = json!({"$type": "color", "$value": "#00ff00",
+        "$extensions": {"io.github.fadion.mastik": {"id": kw.0.to_wire()}}});
+    let fills = v["styles"]["fill"].as_object_mut().unwrap();
+    fills.insert(
+        "Kit fill".into(),
+        json!({"$type": "color", "$value": "#ff0000"}),
+    );
+    let r = reviewed(&mut d, &v);
+    for name in ["kit.ink", "other", "styles.fill.Kit fill"] {
+        let row = row(&r, name);
+        assert_eq!(row.change, Change::Kit, "{name}");
+        assert!(!row.ticked, "{name}");
+    }
+    let ops = r.ops(&d.doc, &vec![true; r.rows.len()]).unwrap();
+    assert!(
+        !ops.iter().any(|o| match o {
+            Operation::SetVariable { var } => var.id == kv || var.id == kw,
+            Operation::SetStyleValue { id, .. } | Operation::SetStyleName { id, .. } => *id == ks,
+            _ => false,
+        }),
+        "{ops:?}"
+    );
+}
+
 /// A variable ticked for removal that an opposite still reads is refused with
 /// the sentence that says so, as for an alias.
 /// flip: `Review::ops` collecting alias targets alone → fails at "named".
@@ -572,6 +662,68 @@ fn two_modes_of_one_name_land_apart() {
     assert!(again.rows.is_empty(), "{:?}", names(&again));
 }
 
+/// **The awkward shapes the export writes come back into another document**: a
+/// token that is also a group (`$root`) and a reference to it, a legalised
+/// name, and string and boolean names with a dot land, alias what they aliased,
+/// and read back as no change.
+///
+/// flip: `parse` keeping a trailing `$root` in a reference → fails at the
+/// review, the reference naming no token.
+#[test]
+fn awkward_names_land_in_another_document_and_read_back_unchanged() {
+    let mut ids = IdSource::new(0xE4);
+    let mut from = Document::new(ids.mint());
+    let m = ids.mint_mode();
+    let [a, b, c, s, flag, link] = [(); 6].map(|_| ids.mint_var());
+    let num = |n: f64| vec![(m, Cell::Number(n))];
+    from.apply(&Transaction(vec![
+        Operation::AddMode {
+            collection: mastik_core::variable::CollectionId::FIRST,
+            mode: Mode {
+                id: m,
+                name: "Mode".into(),
+            },
+            index: 0,
+            cells: vec![],
+        },
+        add_var(a, "brand", VarKind::Number, num(1.0)),
+        add_var(b, "brand/strong", VarKind::Number, num(2.0)),
+        add_var(c, "v1.5/x", VarKind::Number, num(3.0)),
+        add_var(
+            s,
+            "copy.title",
+            VarKind::String,
+            vec![(m, Cell::String("Hi".into()))],
+        ),
+        add_var(
+            flag,
+            "show.it",
+            VarKind::Boolean,
+            vec![(m, Cell::Boolean(true))],
+        ),
+        add_var(link, "link", VarKind::Number, vec![(m, Cell::Alias(a))]),
+    ]))
+    .unwrap();
+    let file = parse(&tokens(&from, None).json).unwrap();
+
+    let mut into = Document::new(ids.mint());
+    let at = into.variables().first_collection().id;
+    let r = review(&into, &file, at, &mut ids).unwrap();
+    let ops = r.ops(&into, &vec![true; r.rows.len()]).unwrap();
+    into.apply(&Transaction(ops)).unwrap();
+    let t = into.variables();
+    let named = |n: &str| t.by_name(n).unwrap_or_else(|| panic!("no {n}"));
+    let m2 = t.first_collection().modes[0].id;
+    assert_eq!(named("brand").cells[&m2], Cell::Number(1.0));
+    assert_eq!(named("brand/strong").cells[&m2], Cell::Number(2.0));
+    assert_eq!(named("v1_5/x").cells[&m2], Cell::Number(3.0));
+    assert_eq!(named("copy.title").cells[&m2], Cell::String("Hi".into()));
+    assert_eq!(named("show.it").cells[&m2], Cell::Boolean(true));
+    assert_eq!(named("link").cells[&m2], Cell::Alias(named("brand").id));
+    let again = review(&into, &file, at, &mut ids).unwrap();
+    assert!(again.rows.is_empty(), "{:?}", names(&again));
+}
+
 /// A changed `$value`, a new token, a token gone and a mode the document lacks:
 /// each is its own row, the removal unticked and saying what reads it.
 #[test]
@@ -692,6 +844,55 @@ fn a_type_with_no_home_is_left_out() {
         ]
     );
     assert!(r.rows.is_empty());
+}
+
+/// The review's own refusals name the token: one referring to itself, and a
+/// loop; and what matches a variable or style of another kind is left out
+/// rather than written over it.
+///
+/// flip: `match_tokens` without its kind check → the review is refused, the
+/// border style's width now reading a colour.
+#[test]
+fn the_reviews_own_refusals_and_kind_mismatches() {
+    let mut d = doc();
+    let into = d.doc.variables().first_collection().id;
+    let refused = |d: &mut Doc, v: Value| {
+        review(&d.doc, &read(&v), into, &mut d.ids)
+            .unwrap_err()
+            .to_string()
+    };
+    let mut v = exported(&d);
+    v["a"] = json!({"$type": "color", "$value": "{a}"});
+    assert_eq!(refused(&mut d, v), "a: the token refers to itself");
+    let mut v = exported(&d);
+    v["a"] = json!({"$type": "color", "$value": "{b}"});
+    v["b"] = json!({"$type": "color", "$value": "{a}"});
+    assert!(refused(&mut d, v).ends_with("its references loop"));
+
+    let mut v = exported(&d);
+    v["radius"]["m"] = json!({"$type": "color", "$value": "#ff0000"});
+    let styles = v["styles"]["fill"].as_object_mut().unwrap();
+    styles.insert(
+        "x".into(),
+        json!({"$type": "color", "$value": "{styles.stroke.Hairline}"}),
+    );
+    let r = reviewed(&mut d, &v);
+    let left: Vec<_> = r
+        .left_out
+        .iter()
+        .map(|l| (l.path.as_str(), l.ty.as_str()))
+        .collect();
+    assert!(left.contains(&("radius.m", "a number here")), "{left:?}");
+    assert!(
+        left.contains(&("styles.fill.x", "a style of another kind here")),
+        "{left:?}"
+    );
+    let ops = r.ops(&d.doc, &vec![true; r.rows.len()]).unwrap();
+    assert!(
+        !ops.iter().any(|o| matches!(o,
+            Operation::SetVariable { var } if var.id == d.radius)),
+        "radius/m is not written"
+    );
 }
 
 /// What is not DTCG, or cannot be read, is refused with the first reason and
