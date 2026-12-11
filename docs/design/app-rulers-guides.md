@@ -15,7 +15,8 @@ scoped, copied, drawn and inspected, and the canvas's press-priority ladder. Sna
   thousands form (`1.1k`), then nothing. Clamped to the bar; gone once none of it is on screen.
   `extent_band` is a free function.
 - **A single selected frame re-origins the rulers** to its own top-left (lattice anchored there, so
-  the band reads `0` to `W`). Only a lone frame — not a shape inside one, since the inspector reads
+  the band reads `0` to `W`); a flipped or half-turned frame counts from its world box's top-left,
+  and one turned any other way from its own corner. Only a lone frame — not a shape inside one, since the inspector reads
   X/Y in world space. The origin is not draggable.
 - **Pointer tracking**: a full-thickness mark on both bars at the hover position; suppressed only
   during a guide drag (whose chip already shows the number).
@@ -65,7 +66,8 @@ scoped, copied, drawn and inspected, and the canvas's press-priority ladder. Sna
 - A still click selects a guide and moves nothing: until the pointer has travelled
   `canvas::MIN_CREATE_PX` from the press (`GuideDrag::travelled`, latched) the line neither snaps,
   rounds nor changes scope, and its release commits no step.
-- Arrows nudge each selected guide on its own axis only (inert on the other); one transaction per
+- Arrows nudge each selected guide on its own axis only (inert on the other), the world step carried
+  into its frame's space, so a guide moves the way the arrow points as a layer does; one transaction per
   press, and a held burst coalesces through `commit_run` under the verb `nudge-guides`.
 - Grab band `GUIDE_PICK_PT` = 6pt (= `canvas::EDGE_PICK_PX`). Drawing and picking use one resolved
   `GuideLine`; distance is to the **segment**, so a scoped guide is grabbable only where drawn.

@@ -945,7 +945,7 @@ impl MastikApp {
     /// The world point the rulers count from.
     ///
     /// The world origin, unless a single frame is selected: then `0` sits on its
-    /// leading edge.
+    /// top-left, flipped or not.
     ///
     /// Only a frame, and only on its own: the inspector shows a shape's X/Y in
     /// world space, so re-origining for a shape inside a frame would make the
@@ -961,9 +961,21 @@ impl MastikApp {
         if !is_frame {
             return Point::ZERO;
         }
-        self.session
-            .preview_world_transform(id)
-            .map_or(Point::ZERO, |w| w * Point::ZERO)
+        let Some(w) = self.session.preview_world_transform(id) else {
+            return Point::ZERO;
+        };
+        // Square with the world, a mirror or a half turn carries the local origin
+        // to another corner, and the band would read −W to 0: the world box's
+        // top-left is the frame's. A frame turned any other way keeps its own
+        // corner.
+        let [_, b, c, _, _, _] = w.as_coeffs();
+        match (b.abs() < 1e-9 && c.abs() < 1e-9)
+            .then(|| self.session.preview_world_bounds(id))
+            .flatten()
+        {
+            Some(r) => Point::new(r.x0, r.y0),
+            None => w * Point::ZERO,
+        }
     }
 
     /// The world x and y ranges the selection covers, as `((x0, x1), (y0, y1))`.
@@ -1493,8 +1505,9 @@ impl MastikApp {
     /// nudge over three guides is one undo, and a burst of taps merges into one
     /// step.
     ///
-    /// The step is applied in the guide's own space, unscaled (a transform
-    /// carries no scale, §5.6); a skewed frame is not corrected for.
+    /// The world step is carried into the owner's space, as a layer nudges in
+    /// world space: a mirrored frame flips its sign, and a frame turned a
+    /// quarter moves a guide by the other arrow pair.
     ///
     /// It refuses while the guides are hidden: *Hide guides* keeps the guide
     /// selection (`measurable_guide` relies on that; only *Lock guides* clears
@@ -1511,9 +1524,16 @@ impl MastikApp {
             .iter()
             .filter_map(|id| self.session.doc.guide(*id))
             .filter_map(|guide| {
+                let local = match self.session.doc.is_page(guide.owner) {
+                    true => delta,
+                    false => {
+                        let inv = self.session.preview_world_transform(guide.owner)?.inverse();
+                        inv * delta.to_point() - inv * Point::ZERO
+                    }
+                };
                 let step = match guide.axis {
-                    GuideAxis::Horizontal => delta.y,
-                    GuideAxis::Vertical => delta.x,
+                    GuideAxis::Horizontal => local.y,
+                    GuideAxis::Vertical => local.x,
                 };
                 (step != 0.0).then(|| Operation::SetGuidePosition {
                     id: guide.id,
@@ -2973,7 +2993,8 @@ mod guide_grab_tests {
 
 #[cfg(test)]
 mod origin_tests {
-    //! The ruler origin and the rough edge a rotated frame puts in it (§15 D36).
+    //! The ruler origin and the rough edge a rotated frame puts in it (§15 D36),
+    //! and the arrows read in a transformed frame's space.
     //! The rotated case pins a decided behaviour, not a defect: the origin is a
     //! mapped corner while the band is axis-aligned world bounds, so they
     //! disagree, and the test pins the size of that disagreement.
@@ -3037,6 +3058,59 @@ mod origin_tests {
             (0.0, 320.0),
             "and the vertical band reads 0 to the height"
         );
+    }
+
+    /// `→` moves a vertical guide in a flipped frame right on screen, as it moves
+    /// a layer. flip: `nudge_guides` adding the step to the local position →
+    /// fails at "moved right".
+    #[test]
+    fn an_arrow_moves_a_guide_in_a_flipped_frame_the_way_it_points() {
+        let ctx = crate::theme::test_context();
+        let flipped = Affine::translate((580.0, 60.0)) * Affine::FLIP_X;
+        let (mut app, frame) = app_with_a_frame(&ctx, Size::new(480.0, 320.0), Some(flipped));
+        let id = GuideId(app.session.ids.mint());
+        app.session
+            .try_commit(Transaction(vec![Operation::AddGuide {
+                guide: Guide {
+                    id,
+                    axis: GuideAxis::Vertical,
+                    position: 40.0,
+                    color: None,
+                    owner: frame,
+                },
+            }]))
+            .expect("add the guide");
+        app.session.selection.set_guide(id);
+        let world_x = |app: &MastikApp| {
+            let g = app.session.doc.guide(id).expect("the guide");
+            (flipped * Point::new(g.position, 0.0)).x
+        };
+        let before = world_x(&app);
+        app.nudge_guides(Vec2::new(1.0, 0.0));
+        assert!((world_x(&app) - before - 1.0).abs() < 1e-9, "moved right");
+    }
+
+    /// A flipped or half-turned frame still counts from its top-left, so the
+    /// band reads 0 to the width. flip: `ruler_origin` carrying the local origin
+    /// for every frame → fails at "flipped".
+    #[test]
+    fn a_flipped_frame_counts_from_its_top_left() {
+        let ctx = crate::theme::test_context();
+        let at = Affine::translate((100.0, 60.0));
+        let size = Size::new(480.0, 320.0);
+        let flipped = at * Affine::translate((480.0, 0.0)) * Affine::FLIP_X;
+        let half_turn =
+            at * Affine::translate((480.0, 320.0)) * Affine::rotate(std::f64::consts::PI);
+        for (label, xf) in [("flipped", flipped), ("half-turned", half_turn)] {
+            let (app, _) = app_with_a_frame(&ctx, size, Some(xf));
+            let origin = app.ruler_origin();
+            assert!(
+                (origin.x - 100.0).abs() < 1e-6 && (origin.y - 60.0).abs() < 1e-6,
+                "{label}: {origin:?}"
+            );
+            let ((x0, x1), _) = app.selection_extent().expect("a frame is selected");
+            assert!((x0 - origin.x).abs() < 1e-6 && (x1 - origin.x - 480.0).abs() < 1e-6);
+        }
     }
 
     /// A 480×320 frame rotated 30° reads −160 to 415.7 on its band, a band 575.7
