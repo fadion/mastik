@@ -641,6 +641,75 @@ fn a_chart_reads_the_ground_under_it() {
     assert_eq!((g.colour, g.from), (Color::WHITE, GroundFrom::Own));
 }
 
+/// A translucent card over a navy frame makes the ground their mix, named
+/// after the card; and the picker's preview of the chart's own fills reads the
+/// ground the commit of those fills reads.
+/// flip: `ground_of` laying the outer frame over the inner → fails at *"the
+/// mix"*.
+#[test]
+fn a_translucent_card_mixes_with_the_frame_under_it() {
+    use mastik_core::chart::{GroundFrom, ground_of, ground_with};
+    use mastik_core::peniko::Color;
+    let (mut doc, chart) = unsettled(480.0, 280.0);
+    let page = doc.first_page();
+    let mut ids = IdSource::new(0xCA);
+    let (outer, card) = (ids.mint(), ids.mint());
+    let navy = Color::from_rgb8(0x1D, 0x1F, 0x26);
+    let fill = |c: Color| {
+        mastik_core::item::keyed_by_position([mastik_core::Fill {
+            brush: mastik_core::Brush::Solid(c).into(),
+            visible: true,
+        }])
+    };
+    doc.apply(&Transaction(vec![
+        create(outer, page, frame(800.0, 600.0)),
+        create(card, outer, frame(600.0, 400.0)),
+        Operation::SetFills {
+            id: outer,
+            fills: fill(navy),
+        },
+        Operation::SetFills {
+            id: card,
+            fills: fill(Color::WHITE.with_alpha(0.5)),
+        },
+        Operation::Reparent {
+            id: chart,
+            new_parent: card,
+            index: 0,
+        },
+    ]))
+    .unwrap();
+    let g = ground_of(&doc, chart);
+    let mix = |a: f32, b: f32| (a + b) / 2.0;
+    let [nr, ng, nb, _] = navy.components;
+    let want = [mix(1.0, nr), mix(1.0, ng), mix(1.0, nb), 1.0];
+    let close = |c: Color| {
+        c.components
+            .iter()
+            .zip(want)
+            .all(|(x, y)| (x - y).abs() < 1e-4)
+    };
+    assert!(close(g.colour), "the mix: {:?}", g.colour);
+    assert_eq!(g.from, GroundFrom::Ancestor(card));
+
+    let red = fill(Color::from_rgb8(0xC0, 0x39, 0x2B).with_alpha(0.5));
+    let previewed = ground_with(&doc, chart, &red);
+    doc.apply(&Transaction(vec![Operation::SetFills {
+        id: chart,
+        fills: red,
+    }]))
+    .unwrap();
+    let committed = ground_of(&doc, chart).colour;
+    assert!(
+        previewed
+            .components
+            .iter()
+            .zip(committed.components)
+            .all(|(a, b)| (a - b).abs() < 1e-4),
+        "the preview is the commit: {previewed:?} against {committed:?}"
+    );
+}
+
 /// A gradient over a dark card is read at its ramp's opacity: white at 10%
 /// over near-black is still dark, so *Auto* draws dark chrome.
 /// flip: `painted_by` reading the first stop at full strength → fails at "dark".
