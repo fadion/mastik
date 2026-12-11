@@ -456,7 +456,10 @@ or no scrolling frame above, means no effect (`effect_now`).
 `Err` there means the shell passed the wrong document and nothing changes), then to the played
 copy. Edits are absolute, so one the copy takes can write over play's own choices: after it, each
 node whose modes no longer hold what *Set mode* gave it is given those modes again, its other
-collections' modes as the edit left them, and the screen its play size (`put_play_back`). When the copy refuses it — play changed something the edit touches — the copy is cloned again
+collections' modes as the edit left them, and the screen its play size (`put_play_back`). When the copy refuses it — play changed something the edit touches — or the edit reaches an
+instance play switched to another main (inside it, its main in the document, or the main it
+shows: the commit carries what the instance owes as the document links it,
+`switched_reached`), the copy is cloned again
 from the base and play state carried across by id: the screen, history, overlays, play values,
 scroll offsets, each instance re-switched to the main play left it on, and the modes *Set mode*
 gave. Motions under way end, but timeline clocks, kept by owner id, run on; a drag's settle ends

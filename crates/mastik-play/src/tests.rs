@@ -3967,6 +3967,61 @@ fn a_live_edit_carries_states_modes_and_overlays_and_falls_back() {
     assert_eq!(number(&p, m), 5.0, "an edited start keeps the play value");
 }
 
+/// An instance play switched follows its new main through a live edit: an
+/// edit of the main it left does not reach it, and one of the main it shows
+/// does, though the editor's commit carries neither for it.
+///
+/// flip: `Player::follow` applying the commit to the copy whatever it reaches
+/// → fails at "not the main it left".
+#[test]
+fn a_switched_instance_follows_its_new_main_through_a_live_edit() {
+    let (mut fx, a, instance, [rest, hover, _]) = button_set();
+    let go = fx.rect(a, "Go", 150.0, 50.0, 40.0, 40.0);
+    fx.on(
+        go,
+        Trigger::Click,
+        vec![Action::ChangeState {
+            instance,
+            to: hover,
+            transition: Transition::INSTANT,
+        }],
+    );
+    let mut p = fx.play(a);
+    click(&mut p, 160.0, 60.0);
+    assert_eq!(
+        p.doc.get(instance).unwrap().link(),
+        Some(hover),
+        "fixture: switched"
+    );
+    let fill = |c: Color| {
+        mastik_core::item::keyed_by_position([mastik_core::Fill {
+            brush: mastik_core::Brush::Solid(c).into(),
+            visible: true,
+        }])
+    };
+    let edit = |fx: &mut Fx, p: &mut Player, id, c| {
+        let mut tx = Transaction(vec![Operation::SetFills { id, fills: fill(c) }]);
+        mastik_core::propagate::owed(&fx.doc, &mut tx, &mut fx.ids);
+        fx.doc.apply(&tx).unwrap();
+        p.apply_edit(&tx).unwrap();
+    };
+    let shown = |p: &Player| p.doc.get(instance).unwrap().paint().fills.len();
+    edit(&mut fx, &mut p, rest, Color::from_rgb8(255, 0, 0));
+    assert_eq!(
+        fx.doc.get(instance).unwrap().paint().fills.len(),
+        1,
+        "fixture: the editor's instance took it"
+    );
+    assert_eq!(shown(&p), 0, "not the main it left");
+    edit(&mut fx, &mut p, hover, Color::from_rgb8(0, 255, 0));
+    assert_eq!(shown(&p), 1, "the main it shows");
+    assert_eq!(
+        p.doc.get(instance).unwrap().link(),
+        Some(hover),
+        "still switched"
+    );
+}
+
 /// A document sent whole is played in place of the old one, keeping the
 /// screen and the play values; a later one without the screen falls back.
 ///
