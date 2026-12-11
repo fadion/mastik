@@ -875,10 +875,7 @@ impl Builder<'_> {
             let scale = match f.get("visibleScaleType").and_then(Value::as_i64) {
                 Some(1) if size >= 1.0 => ExportScale::Width(size as u32),
                 Some(2) if size >= 1.0 => ExportScale::Height(size as u32),
-                _ => match num(f, "scale") as f32 {
-                    s if s.is_finite() && s > 0.0 => ExportScale::Times(s),
-                    _ => ExportScale::Times(1.0),
-                },
+                _ => ExportScale::times(num(f, "scale")).unwrap_or_default(),
             };
             let mut spec = ExportSpec::new(format, scale);
             let name = str_of(f, "name");
@@ -1245,7 +1242,7 @@ impl Builder<'_> {
             };
             let start = num(run, "location") as usize;
             let len = num(run, "length") as usize;
-            let range = bytes(start)..bytes(start + len);
+            let range = bytes(start)..bytes(start.saturating_add(len));
             let style = self.text_style(attrs);
             *self
                 .session

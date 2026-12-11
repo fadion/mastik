@@ -607,12 +607,14 @@ fn children_of_a_turned_or_mirrored_board_keep_their_place() {
 
 /// An image layer stretches its picture onto its box, a picture fill keeps its
 /// aspect when Penpot says so, a masked group's first shape is its mask, and a
-/// board that shows what passes its edge does not clip. flip: give the image
+/// board that shows what passes its edge does not clip and keeps its fill out of
+/// an export when it says so. flip: give the image
 /// layer `image_brush`'s own fit in `shape` → fails at the image layer's fit.
 #[test]
 fn pictures_masks_and_unclipped_boards_land() {
     let mut board = shape("B", "frame", ROOT, (0.0, 0.0, 400.0, 400.0));
     board["showContent"] = json!(true);
+    board["hideFillOnExport"] = json!(true);
     board["shapes"] = json!(["I", "F", "M"]);
     let mut image = shape("I", "image", "B", (0.0, 0.0, 200.0, 100.0));
     image["metadata"] = json!({ "id": "m1", "width": 100, "height": 100 });
@@ -646,6 +648,10 @@ fn pictures_masks_and_unclipped_boards_land() {
     assert!(doc.get(one(doc, "MK")).unwrap().mask());
     assert!(!doc.get(one(doc, "MC")).unwrap().mask());
     assert!(!doc.get(one(doc, "B")).unwrap().clip());
+    assert!(
+        doc.get(one(doc, "B")).unwrap().fill_hidden_in_export(),
+        "a board that hides its fill on export still does"
+    );
 }
 
 /// A radial gradient is a circle in the box's fractions, so on a 200×100 box

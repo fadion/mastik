@@ -381,6 +381,21 @@ impl Builder<'_> {
         Ok(())
     }
 
+    /// A board's own flags: whether it clips, and whether an export leaves its
+    /// fill out. Kept out of [`Self::shape`], whose stack frame every level of
+    /// a deep chain pays for.
+    #[inline(never)]
+    fn board(&mut self, id: NodeId, shape: &Value) {
+        self.session.push(Operation::SetClip {
+            id,
+            clip: !b_of(shape, "showContent"),
+        });
+        if b_of(shape, "hideFillOnExport") {
+            self.session
+                .push(Operation::SetFillHiddenInExport { id, hidden: true });
+        }
+    }
+
     /// One shape and what it holds, at `index` under `parent`, whose world
     /// placement is `parent_world`, `depth` levels below the page. False when it
     /// was left out, so the caller's next sibling takes the same index. A shape
@@ -550,10 +565,7 @@ impl Builder<'_> {
             self.session.push(Operation::SetLocked { id, locked: true });
         }
         if kind == "frame" {
-            self.session.push(Operation::SetClip {
-                id,
-                clip: !b_of(&shape, "showContent"),
-            });
+            self.board(id, &shape);
         }
         self.style(id, &shape, kind, size);
         self.exports(id, &shape);
@@ -631,10 +643,7 @@ impl Builder<'_> {
                     continue;
                 }
             };
-            let scale = match num_or(e, "scale", 1.0) as f32 {
-                s if s.is_finite() && s > 0.0 => ExportScale::Times(s),
-                _ => ExportScale::Times(1.0),
-            };
+            let scale = ExportScale::times(num_or(e, "scale", 1.0)).unwrap_or_default();
             let mut spec = ExportSpec::new(format, scale);
             if spec.take_foreign_suffix(str_of(e, "suffix")) {
                 self.session.count(EXPORT_NAMES, 1);

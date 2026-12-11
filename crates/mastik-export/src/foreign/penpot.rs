@@ -372,6 +372,9 @@ impl Writer<'_> {
                     self.approximate("Corner smoothing, drawn as round corners");
                 }
                 s["showContent"] = json!(!node.clip());
+                if node.fill_hidden_in_export() {
+                    s["hideFillOnExport"] = json!(true);
+                }
                 let kids = self.children(id, &sid, &sid, page, out);
                 s["shapes"] = ids(&kids);
                 (s, Some(f.extent), PaintSpace::Box(local_box(*size)))

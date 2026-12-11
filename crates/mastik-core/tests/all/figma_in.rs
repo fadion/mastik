@@ -899,6 +899,34 @@ fn export_settings_come_over() {
     assert!(r.report.is_empty(), "{:?}", r.report);
 }
 
+/// A scale past what `f32` holds, or too small for it, reads as 1× rather than
+/// failing the whole import at the operation.
+/// flip: `figma_in`'s `exports` testing the scale before narrowing it → `import` panics.
+#[test]
+fn an_extreme_export_scale_reads_as_one_times() {
+    let setting = |value: f64| {
+        json!({ "format": "PNG", "suffix": "",
+                "constraint": { "type": "SCALE", "value": value } })
+    };
+    let rect = node(
+        "3:1",
+        "RECTANGLE",
+        (0.0, 0.0, 10.0, 10.0),
+        json!({ "exportSettings": [setting(1e39), setting(1e-50)] }),
+    );
+    let r = import(fetched(vec![rect], json!({}), &[]));
+    let one_x = ExportSpec::new(ExportFormat::Png, ExportScale::Times(1.0));
+    let specs: Vec<_> = r
+        .doc
+        .get(one(&r.doc, "3:1"))
+        .unwrap()
+        .exports()
+        .iter()
+        .map(|k| k.value.clone())
+        .collect();
+    assert_eq!(specs, [one_x.clone(), one_x]);
+}
+
 /// A text's style is its default and each run of overrides a span, at bytes
 /// though Figma counts UTF-16 units.
 #[test]

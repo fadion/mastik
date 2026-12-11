@@ -24,7 +24,8 @@ pub(super) fn property<'a>(
 
 /// One `name: value` out of a `;`-separated declaration block, borrowed from the document.
 fn declaration<'a>(block: &'a str, name: &str) -> Option<&'a str> {
-    block.split(';').find_map(|decl| {
+    // The last of a repeated declaration wins, as in a browser.
+    block.rsplit(';').find_map(|decl| {
         let (k, v) = decl.split_once(':')?;
         // Stripped, not parsed: there is no important ordering here.
         let v = v.trim();
@@ -440,14 +441,16 @@ pub(super) fn resolve(
     if let Some(v) = prop("stroke-width").and_then(parse_len) {
         s.stroke_width = v.max(0.0);
     }
-    if let Some(v) = prop("stroke-linecap") {
+    // `inherit` keeps what the parent gave `s`; any other unknown word is the
+    // initial value.
+    if let Some(v) = prop("stroke-linecap").filter(|v| v.trim() != "inherit") {
         s.stroke_cap = match v {
             "round" => kurbo::Cap::Round,
             "square" => kurbo::Cap::Square,
             _ => kurbo::Cap::Butt,
         };
     }
-    if let Some(v) = prop("stroke-linejoin") {
+    if let Some(v) = prop("stroke-linejoin").filter(|v| v.trim() != "inherit") {
         s.stroke_join = match v {
             "round" => kurbo::Join::Round,
             "bevel" => kurbo::Join::Bevel,
@@ -467,7 +470,7 @@ pub(super) fn resolve(
     if let Some(v) = prop("stroke-miterlimit").and_then(parse_len) {
         s.miter_limit = v.max(1.0);
     }
-    if let Some(v) = prop("fill-rule") {
+    if let Some(v) = prop("fill-rule").filter(|v| v.trim() != "inherit") {
         s.fill_rule = if v.trim() == "evenodd" {
             FillRule::EvenOdd
         } else {

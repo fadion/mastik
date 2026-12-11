@@ -1338,6 +1338,38 @@ mod tests {
         );
     }
 
+    /// A repeated declaration takes its last value, and `inherit` on a cap keeps
+    /// the parent's, as a browser reads them.
+    /// flip: `css::declaration` keeping the first match → fails at "the last".
+    #[test]
+    fn the_last_declaration_wins_and_inherit_keeps_the_parents() {
+        let (doc, out) = imported(
+            r##"<svg xmlns="http://www.w3.org/2000/svg">
+                 <rect width="10" height="10" style="fill:#ff0000;fill:#00ff00"/>
+                 <g stroke-linecap="round">
+                   <path stroke="#000" stroke-linecap="inherit" d="M0 0 L10 0"/>
+                 </g>
+               </svg>"##,
+        );
+        let ids = shapes(&doc, &out);
+        let rect = ids
+            .iter()
+            .filter_map(|id| doc.get(*id))
+            .find(|n| matches!(n.kind(), crate::node::NodeKind::Rect { .. }))
+            .expect("the rect");
+        assert!(
+            matches!(rect.paint().fills[0].brush.literal(), Some(Brush::Solid(c))
+                if c.to_rgba8().to_u8_array() == [0, 255, 0, 255]),
+            "the last fill wins"
+        );
+        let path = ids
+            .iter()
+            .filter_map(|id| doc.get(*id))
+            .find(|n| !n.paint().strokes.is_empty())
+            .expect("the stroked path");
+        assert_eq!(path.paint().strokes[0].value.cap, kurbo::Cap::Round);
+    }
+
     /// `fill="none"` is unpainted, while the default with no `fill` is black.
     #[test]
     fn none_is_unpainted_and_the_default_is_black() {

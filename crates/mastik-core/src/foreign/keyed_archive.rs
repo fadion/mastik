@@ -30,12 +30,14 @@ pub fn attributed_string(archive: &str, budget: &mut Budget) -> Option<Value> {
                 .collect()
         }
     };
-    let mut at = 0;
+    let mut at: usize = 0;
     let runs: Vec<Value> = runs
         .into_iter()
         .map(|(len, attributes)| {
             let run = json!({ "location": at, "length": len, "attributes": attributes });
-            at += len;
+            // Saturating: a run length is the file's number, and a wild one must
+            // read as an empty range, not overflow.
+            at = at.saturating_add(len);
             run
         })
         .collect();
