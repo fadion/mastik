@@ -797,7 +797,8 @@ impl MastikApp {
             .iter()
             .find_map(|c| doc.get(*c)?.origin()?.name.as_deref())
             .map(|n| crate::private::document(n, 0).into_owned())
-            .unwrap_or_else(|| "Kit not found".into());
+            // Named as the swap picker and *Kits used…* name it.
+            .unwrap_or_else(|| "Kit".into());
         // Its file may still be there, no longer sharing: said as that, not as
         // missing.
         let why = match super::index::kit_file(&self.library, id) {
