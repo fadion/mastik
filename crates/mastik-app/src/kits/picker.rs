@@ -1187,19 +1187,12 @@ fn list_height(height: f32) -> f32 {
 /// it and a vendored main's own nested copies are not counted.
 fn kits_on_the_page(doc: &Document) -> HashSet<String> {
     let mut out = HashSet::new();
-    let Some(vault) = doc.vault() else {
+    if doc.vault().is_none() {
         return out;
-    };
+    }
     let kit_of = |main: NodeId| -> Option<String> {
-        let mut top = main;
-        for _ in 0..=doc.len() {
-            let parent = doc.get(top)?.parent()?;
-            if parent == vault {
-                return doc.get(top)?.origin().map(|o| o.kit.clone());
-            }
-            top = parent;
-        }
-        None
+        let top = mastik_core::kit::vault_top(doc, main)?;
+        doc.get(top)?.origin().map(|o| o.kit.clone())
     };
     let mut stack: Vec<NodeId> = doc.page_ids().collect();
     let mut seen = 0usize;

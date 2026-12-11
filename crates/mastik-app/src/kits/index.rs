@@ -135,15 +135,7 @@ pub(crate) fn kit_heading(
     library: &[KitEntry],
     main: NodeId,
 ) -> Option<KitHeading> {
-    let vault = doc.vault()?;
-    let mut top = main;
-    for _ in 0..=doc.len() {
-        let parent = doc.get(top)?.parent()?;
-        if parent == vault {
-            break;
-        }
-        top = parent;
-    }
+    let top = mastik_core::kit::vault_top(doc, main)?;
     let origin = doc.get(top)?.origin()?;
     let found = library.iter().find(|k| k.id == origin.kit);
     let name = found

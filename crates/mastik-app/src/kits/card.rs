@@ -31,14 +31,7 @@ impl MastikApp {
     /// main is the document's own.
     pub(crate) fn kit_line(&self, main: NodeId) -> Option<KitLine> {
         let doc = &self.session.doc;
-        if !doc.in_vault(main) {
-            return None;
-        }
-        let vault = doc.vault()?;
-        let mut top = main;
-        while doc.get(top)?.parent()? != vault {
-            top = doc.get(top)?.parent()?;
-        }
+        let top = mastik_core::kit::vault_top(doc, main)?;
         let origin = doc.get(top)?.origin()?;
         let library = kits_in(&self.library, doc.meta().id.as_deref());
         let heading = kit_heading(doc, &library, main)?;
