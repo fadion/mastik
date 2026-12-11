@@ -1669,6 +1669,45 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// *Restore* puts a trashed document back in its project's folder, listed
+    /// again and out of the trash, its project kept.
+    /// flip: the `Act::Restore` arm moving to `None` rather than `project_of` →
+    /// fails at "in its project's folder".
+    #[test]
+    fn restore_puts_a_document_back_in_its_project() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "restore");
+        app.library
+            .projects
+            .projects
+            .push(crate::library::project::Project {
+                id: "p-1".into(),
+                name: "Kestrel".into(),
+                color: crate::library::project::PROJECT_COLORS[0].into(),
+                folder: Some("kestrel".into()),
+                created: 0,
+                archived: false,
+                description: None,
+            });
+        app.library.save_projects();
+        let kestrel = app.library.projects.projects[0].clone();
+        let mut doc = mastik_core::Document::new(app.session.ids.mint());
+        let path = store::file_document(&root, Some(&kestrel), "Landing", &mut doc).unwrap();
+        app.library.refresh();
+        app.trash_or_purge(&path);
+        let trashed = app.library.trashed().first().map(|e| e.path.clone());
+        let trashed = trashed.expect("fixture: in the trash");
+        assert!(!path.exists(), "fixture: gone from its folder");
+        app.dashboard_act(Act::Restore(trashed));
+        assert!(path.exists(), "in its project's folder");
+        assert!(app.library.entry_at(&path).is_some(), "listed");
+        assert!(app.library.trashed().is_empty(), "out of the trash");
+        let back = app.library.entry_at(&path).unwrap();
+        assert_eq!(back.meta.project.as_deref(), Some("p-1"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A single click opens a document and never selects one; the keyboard cursor
     /// is separate, and a cursor whose file has gone does not survive the next frame.
     /// flip: move the background `ui.interact` below the `ScrollArea` in

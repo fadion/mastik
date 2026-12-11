@@ -152,6 +152,10 @@ struct LocalTiles {
     /// Each main's [`content_of`] — its subtree, the root's translation zeroed —
     /// as its picture was drawn from it.
     drawn: HashMap<NodeId, Vec<mastik_core::Node>>,
+    /// The variables and styles the pictures were drawn with. A main stores a
+    /// binding, not its value, so an edit to these changes no subtree and is
+    /// compared here instead: when it moves, every main is drawn again.
+    tokens: Option<(mastik_core::variable::Variables, mastik_core::style::Styles)>,
     /// The render in flight, and the mains it was asked for.
     job: Option<(TileJob, Vec<NodeId>)>,
     tiles: HashMap<NodeId, egui::TextureHandle>,
@@ -249,6 +253,11 @@ impl LocalTiles {
         self.pending = None;
         self.tiles.retain(|id, _| tops.contains(id));
         self.drawn.retain(|id, _| tops.contains(id));
+        let held = (doc.variables(), doc.styles());
+        if self.tokens.as_ref().is_none_or(|(v, s)| (v, s) != held) {
+            self.tokens = Some((held.0.clone(), held.1.clone()));
+            self.drawn.clear();
+        }
         let mut changed = Vec::new();
         for top in tops {
             let now = content_of(doc, *top);
@@ -758,8 +767,8 @@ impl MastikApp {
         shown
     }
 
-    /// A kit this document uses that the library does not have — its
-    /// copies here still insert, because they are local.
+    /// A kit this document uses that the library does not offer — missing, or
+    /// no longer shared — its copies here still insert, because they are local.
     fn shown_unavailable(&self, id: &str, used: bool) -> Shown {
         let doc = &self.session.doc;
         let copies: Vec<NodeId> = doc
@@ -788,15 +797,22 @@ impl MastikApp {
             .iter()
             .find_map(|c| doc.get(*c)?.origin()?.name.as_deref())
             .map(|n| crate::private::document(n, 0).into_owned())
-            .unwrap_or_else(|| "Kit not found".into());
+            // Named as the swap picker and *Kits used…* name it.
+            .unwrap_or_else(|| "Kit".into());
+        // Its file may still be there, no longer sharing: said as that, not as
+        // missing.
+        let why = match super::index::kit_file(&self.library, id) {
+            Some(_) => "This kit is no longer shared.",
+            None => "Not found in your library folder.",
+        };
         Shown {
             id: id.to_string(),
             name,
             status: "Unavailable".into(),
             used,
             note: Some(format!(
-                "Not found in your library folder. The {} already in this \
-                 document keep working, and you can still insert them.",
+                "{why} The {} already in this document keep working, and you can \
+                 still insert them.",
                 ui::count(copies.len(), "component")
             )),
             groups,
@@ -1172,19 +1188,12 @@ fn list_height(height: f32) -> f32 {
 /// it and a vendored main's own nested copies are not counted.
 fn kits_on_the_page(doc: &Document) -> HashSet<String> {
     let mut out = HashSet::new();
-    let Some(vault) = doc.vault() else {
+    if doc.vault().is_none() {
         return out;
-    };
+    }
     let kit_of = |main: NodeId| -> Option<String> {
-        let mut top = main;
-        for _ in 0..=doc.len() {
-            let parent = doc.get(top)?.parent()?;
-            if parent == vault {
-                return doc.get(top)?.origin().map(|o| o.kit.clone());
-            }
-            top = parent;
-        }
-        None
+        let top = mastik_core::kit::vault_top(doc, main)?;
+        doc.get(top)?.origin().map(|o| o.kit.clone())
     };
     let mut stack: Vec<NodeId> = doc.page_ids().collect();
     let mut seen = 0usize;
@@ -2853,6 +2862,26 @@ pub(crate) mod tests {
         assert!(tiles.busy(), "a font arriving renders, without the wait");
         tiles.settle(&ctx);
         assert_ne!(tiles.tiles[&b].id(), before_b, "B's picture too");
+
+        // A variable's edit changes no main's subtree, a bound paint storing
+        // the binding, and still redraws them. flip: `pass` without its
+        // `tokens` comparison → fails at "a variable's edit renders".
+        let (ops, _) = mastik_core::variable::add_variable_ops(
+            doc.variables(),
+            &mut ids,
+            mastik_core::variable::CollectionId::FIRST,
+            mastik_core::VarKind::Number,
+            Some("gap"),
+            Some(mastik_core::Cell::Number(8.0)),
+        )
+        .expect("a variable");
+        doc.apply(&Transaction(ops)).unwrap();
+        let rev = rev + 1;
+        tiles.pass(&ctx, &doc, rev, &tops, Vec::new);
+        age(&mut tiles);
+        tiles.pass(&ctx, &doc, rev, &tops, Vec::new);
+        assert!(tiles.busy(), "a variable's edit renders");
+        tiles.settle(&ctx);
     }
 
     /// **A kit reached through another kit's component counts as used** (§15
@@ -3591,6 +3620,36 @@ pub(crate) mod tests {
             .world_bounds(f)
             .unwrap();
         assert_eq!(b.center(), aim, "the laid-out box is centred on the aim");
+    }
+
+    /// A kit whose file is still in the library but no longer shared is listed
+    /// as that, not as missing.
+    /// flip: `shown_unavailable` saying "Not found" whatever `kit_file` answers
+    /// → fails at "no longer shared".
+    #[test]
+    fn a_kit_that_stopped_sharing_is_not_called_missing() {
+        let ctx = crate::theme::test_context();
+        let root = temp_root("unshared");
+        let (id, _, badge) = file_kit(&root);
+        let mut app = app_on(&ctx, root.clone());
+        let source = kit_source(&mut app, &id, badge);
+        app.place_from_picker(&ctx, source);
+        let file = root.join("atlas.mastik");
+        for e in app.library.entries.iter_mut().filter(|e| e.path == file) {
+            e.meta.kit.as_mut().unwrap().sharing = false;
+        }
+        let kits = kits_in(&app.library, app.session.doc.meta().id.as_deref());
+        assert!(kits.is_empty(), "fixture: the library offers no kit");
+        let shown = app.shown_kits(&ctx, &kits);
+        let s = shown.iter().find(|s| s.id == id).expect("listed");
+        assert!(
+            s.note
+                .as_deref()
+                .is_some_and(|n| n.starts_with("This kit is no longer shared.")),
+            "no longer shared: {:?}",
+            s.note
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// **A kit the library lost is still listed by its copies, and its set

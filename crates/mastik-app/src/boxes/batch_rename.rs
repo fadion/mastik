@@ -991,13 +991,7 @@ impl MastikApp {
             self.session.page,
             selection.clone(),
         );
-        // One card over the canvas's top at a time.
-        self.close_find();
-        self.colour_review.open = false;
-        self.system_health = None;
-        self.clean_up = None;
-        self.fill_content = None;
-        self.charts.data = None;
+        self.close_top_cards(super::TopCard::BatchRename);
         self.batch_rename = Some(BatchRename {
             s,
             selected: selection.len(),

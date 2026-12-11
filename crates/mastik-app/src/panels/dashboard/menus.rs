@@ -567,3 +567,43 @@ impl MastikApp {
         None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The keyboard steps over a menu's inert rows (a heading, a count), and
+    /// `Enter` on one runs nothing.
+    /// flip: `anchored_menu`'s step without its inert skip → fails at "lands on 3".
+    #[test]
+    fn a_menus_keys_step_over_its_inert_rows() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let anchor = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(20.0, 20.0));
+        let inert = [2, 5];
+        let run = |keys: &mut MenuKeys, nav: Option<MenuNav>| {
+            keys.nav = nav;
+            let mut chosen = None;
+            let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let shape = MenuShape {
+                    inert: &inert,
+                    ..MenuShape::plain(8)
+                };
+                let id = egui::Id::unique("menu-inert");
+                chosen = anchored_menu(ui, id, anchor, 170.0, shape, keys, |_, _, _, _| {}).chosen;
+            });
+            chosen
+        };
+        let mut keys = MenuKeys::default();
+        run(&mut keys, None);
+        keys.highlight = Some(1);
+        run(&mut keys, Some(MenuNav::Move(crate::ui::Step::Next)));
+        assert_eq!(keys.highlight, Some(3), "lands on 3");
+        keys.highlight = Some(5);
+        assert_eq!(
+            run(&mut keys, Some(MenuNav::Activate)),
+            None,
+            "an inert row runs nothing"
+        );
+    }
+}

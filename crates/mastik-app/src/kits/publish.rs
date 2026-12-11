@@ -240,6 +240,12 @@ impl MastikApp {
             return;
         };
         let mark = self.shared_kit().cloned().unwrap_or_default();
+        // Nothing left to publish since it opened (an agent published, an undo
+        // took the change back): it goes, as it would not have opened.
+        if mark.version > 0 && !c.any() {
+            self.close_publish();
+            return;
+        }
         let name = self.shown_title();
         let first = mark.version == 0;
         let before = self.session.doc.published().map(|p| p.document().clone());
@@ -395,6 +401,14 @@ impl MastikApp {
         // `open_publish` finished it; this is the verb, and any other caller.
         self.finish_text_first();
         let changes = self.kit_changes();
+        // A version with nothing new is refused here too, the one writer for the
+        // window, or a popover outlived by its changes would publish an empty one.
+        let version = self.shared_kit().map_or(0, |k| k.version);
+        if version > 0 && changes.as_ref().is_some_and(|c| !c.any()) {
+            self.session
+                .info(format!("Nothing to publish · no changes since v{version}"));
+            return;
+        }
         // Read before the publish, as the MCP's `publish_kit` reads it.
         let left = left_out_named(
             &self.session.doc,
@@ -790,6 +804,14 @@ mod tests {
         app.open_publish();
         assert!(app.kits.publishing.is_none(), "nothing to publish");
         assert!(app.session.status().text.contains("no changes since v1"));
+        // The writer refuses too, for a popover its changes outlived.
+        // flip: `publish_now` without its nothing-new check → fails at "still v1".
+        app.publish_now(String::new());
+        assert_eq!(
+            app.session.doc.meta().kit.as_ref().map(|k| k.version),
+            Some(1),
+            "still v1"
+        );
 
         assert!(app.session.commit(Transaction(vec![Operation::SetOpacity {
             id: main,

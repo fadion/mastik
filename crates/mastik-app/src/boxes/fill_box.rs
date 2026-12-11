@@ -335,13 +335,7 @@ impl MastikApp {
         self.open_menu = crate::app::TopMenu::None;
         self.doc_now.picker = None;
         self.cleanup = None;
-        // One card over the canvas's top at a time.
-        self.close_find();
-        self.colour_review.open = false;
-        self.system_health = None;
-        self.batch_rename = None;
-        self.clean_up = None;
-        self.charts.data = None;
+        self.close_top_cards(super::TopCard::FillContent);
         let selection = self.selected_layers();
         let p = &self.prefs.fill_content;
         let last =

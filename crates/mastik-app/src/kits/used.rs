@@ -8,7 +8,7 @@
 //! here. There is no *Locate…* (D1011 (8)): a kit is found by its id through the
 //! library scan, so *Unavailable* means it is not in the library folder.
 
-use super::index::kits_in;
+use super::index::{KitEntry, kits_in};
 use crate::app::MastikApp;
 use crate::theme::{self, color, icon};
 use eframe::egui;
@@ -78,34 +78,10 @@ impl MastikApp {
                     u.held = u.held.min(o.version);
                 }
                 None => {
-                    let found = library.iter().find(|k| k.id == o.kit);
-                    let location = match found {
-                        Some(k) => {
-                            let project = self
-                                .library
-                                .entry_at(&k.path)
-                                .and_then(|e| e.meta.project.as_deref())
-                                .and_then(|p| self.library.projects.get(p))
-                                .map(|p| format!("Library / {}", self.library.shown_project(p)));
-                            project.unwrap_or_else(|| "Library".into())
-                        }
-                        None => "Not in your library folder".into(),
-                    };
-                    out.push(Used {
-                        kit: o.kit.clone(),
-                        name: found
-                            .map(|k| k.name.clone())
-                            .or_else(|| {
-                                let name = o.name.as_deref()?;
-                                Some(crate::private::document(name, 0).into_owned())
-                            })
-                            .unwrap_or_else(|| "Kit".into()),
-                        location,
-                        instances,
-                        tops: vec![*top],
-                        held: o.version,
-                        latest: found.map(|k| k.version),
-                    });
+                    let mut row = self.used_row(&library, &o.kit, o.version, o.name.as_deref());
+                    row.instances = instances;
+                    row.tops.push(*top);
+                    out.push(row);
                 }
             }
         }
@@ -121,25 +97,46 @@ impl MastikApp {
             match out.iter_mut().find(|u| u.kit == kit) {
                 Some(u) if u.tops.is_empty() => u.held = u.held.min(version),
                 Some(_) => {}
-                None => {
-                    let found = library.iter().find(|k| k.id == kit);
-                    out.push(Used {
-                        kit: kit.to_owned(),
-                        name: found.map_or_else(|| "Kit".into(), |k| k.name.clone()),
-                        location: match found {
-                            Some(_) => "Library".into(),
-                            None => "Not in your library folder".into(),
-                        },
-                        instances: 0,
-                        tops: Vec::new(),
-                        held: version,
-                        latest: found.map(|k| k.version),
-                    });
-                }
+                None => out.push(self.used_row(&library, kit, version, None)),
             }
         }
         out.sort_by_key(|u| u.name.to_lowercase());
         out
+    }
+
+    /// A row for `kit` held at `held`, before its instances and tops: its name
+    /// (the library's, else the one it was vendored under, else *Kit*), where it
+    /// is filed, and its latest version. The one place a row is labelled.
+    fn used_row(
+        &self,
+        library: &[KitEntry],
+        kit: &str,
+        held: u32,
+        vendored_name: Option<&str>,
+    ) -> Used {
+        let found = library.iter().find(|k| k.id == kit);
+        let location = match found {
+            Some(k) => self
+                .library
+                .entry_at(&k.path)
+                .and_then(|e| e.meta.project.as_deref())
+                .and_then(|p| self.library.projects.get(p))
+                .map(|p| format!("Library / {}", self.library.shown_project(p)))
+                .unwrap_or_else(|| "Library".into()),
+            None => "Not in your library folder".into(),
+        };
+        Used {
+            kit: kit.to_owned(),
+            name: found
+                .map(|k| k.name.clone())
+                .or_else(|| Some(crate::private::document(vendored_name?, 0).into_owned()))
+                .unwrap_or_else(|| "Kit".into()),
+            location,
+            instances: 0,
+            tops: Vec::new(),
+            held,
+            latest: found.map(|k| k.version),
+        }
     }
 
     /// The *Kits used* dialog, while it is open.

@@ -188,6 +188,9 @@ impl SystemHealth {
             Scope::Selection => self.selection.clone(),
             Scope::Page | Scope::Document => Vec::new(),
         };
+        // Read every frame, outside the key: a library rescan moves it without
+        // moving the revision, and the count reads no instances.
+        self.kits = app.kits_waiting(false).len();
         let now = (self.scope, page, rev, selection);
         if self.asked.as_ref() == Some(&now) {
             return;
@@ -196,7 +199,6 @@ impl SystemHealth {
         let roots = self.roots(doc, page);
         let scope = review::Scope::new(doc, &app.session.resolved, &roots);
         self.health = review::health(&scope, review::Options::default().step);
-        self.kits = app.kits_waiting(false).len();
         self.asked = Some(now);
     }
 
@@ -247,12 +249,7 @@ impl MastikApp {
         if self.system_health.is_some() {
             return;
         }
-        self.close_find();
-        self.colour_review.open = false;
-        self.batch_rename = None;
-        self.clean_up = None;
-        self.fill_content = None;
-        self.charts.data = None;
+        self.close_top_cards(super::TopCard::SystemHealth);
         let selection = self.selected_layers();
         self.system_health = Some(SystemHealth {
             scope: match selection.is_empty() {
@@ -700,6 +697,28 @@ mod tests {
         assert!(app.system_health.is_some());
     }
 
+    /// A counted layer that is locked is not selected, and the status says so.
+    /// flip: `bulk_pick` keeping locked layers → fails at "not selected".
+    #[test]
+    fn a_locked_counted_layer_is_said_not_selected() {
+        let ctx = crate::theme::test_context();
+        let (mut app, gone) = fixture(&ctx);
+        assert!(app.session.commit(mastik_core::Transaction(vec![
+            mastik_core::Operation::SetLocked {
+                id: gone,
+                locked: true,
+            }
+        ])));
+        app.session.selection.set(Vec::new());
+        app.open_system_health();
+        run(&mut app, &ctx);
+        let mut c = app.system_health.take().unwrap();
+        app.open_row(&mut c, Row::Detached);
+        assert!(app.session.selection.is_empty(), "not selected");
+        let said = app.session.status().text.clone();
+        assert!(said.contains("locked"), "{said}");
+    }
+
     /// Opened on a selection, the card reads the selection, and a row's
     /// *Select* does not narrow it to what it selected.
     ///
@@ -765,6 +784,37 @@ mod tests {
         app.kits.review.off.insert(gone);
         app.open_row(&mut c, Row::Kits);
         assert!(app.kits.review.off.is_empty(), "ticked afresh");
+    }
+
+    /// A kit published while the card is open shows in its row on the next
+    /// frame, though no edit moved the revision.
+    /// flip: `reread` reading `kits` behind its revision key → fails at "seen".
+    #[test]
+    fn a_kit_published_while_open_reaches_the_card() {
+        use crate::kits::updates::tests::{consumer, file_kit, republish};
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let root = crate::kits::picker::tests::temp_root("health-later");
+        let (path, kit, badge, dot) = file_kit(&root);
+        let (mut app, _) = consumer(&ctx, &root, &kit, badge);
+        app.canvas_rect =
+            egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1000.0, 700.0));
+        app.open_system_health();
+        run(&mut app, &ctx);
+        let waiting = |app: &MastikApp| app.system_health.as_ref().unwrap().count(Row::Kits);
+        assert_eq!(waiting(&app), 0, "fixture: up to date");
+        republish(
+            &path,
+            vec![mastik_core::Operation::SetOpacity {
+                id: dot,
+                opacity: 0.5,
+            }],
+            "Softer dot",
+        );
+        app.library.refresh();
+        run(&mut app, &ctx);
+        assert_eq!(waiting(&app), 1, "seen");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// On a pinned *Selection*, *Review* opens Colour review on the roots the
