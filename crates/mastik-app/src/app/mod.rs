@@ -4440,7 +4440,11 @@ impl MastikApp {
                                 if opened {
                                     search.request_focus();
                                 }
-                                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                                // Only a press that was the field's: one that closed a
+                                // popover, a modal or the selection leaves the search.
+                                // egui takes the focus away on that same press.
+                                let typed_in = search.has_focus() || search.lost_focus();
+                                if typed_in && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                                     self.layers.filter = None;
                                 }
                             }
@@ -5974,6 +5978,53 @@ mod layers_width_tests {
         assert!(
             ctx.memory(|m| m.has_focus(egui::Id::unique("layer-search"))),
             "focused"
+        );
+    }
+
+    /// Escape closes the layer search only when the press is the field's: one
+    /// that closed something else, with the field not typed in, leaves it open.
+    /// flip: `layers_panel` closing the search on any Escape → fails at "a press
+    /// elsewhere leaves it".
+    #[test]
+    fn escape_closes_the_layer_search_only_from_its_field() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let mut app = MastikApp::headless(&ctx);
+        let frame = |app: &mut MastikApp, events: Vec<egui::Event>| {
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1200.0, 800.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| app.layers_panel(ui),
+            )
+        };
+        let escape = || egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        app.layers.filter = Some("f".into());
+        frame(&mut app, vec![]);
+        frame(&mut app, vec![]);
+        frame(&mut app, vec![escape()]);
+        assert!(app.layers.filter.is_some(), "a press elsewhere leaves it");
+
+        let field = egui::Id::unique("layer-search");
+        ctx.memory_mut(|m| m.request_focus(field));
+        frame(&mut app, vec![]);
+        assert!(ctx.memory(|m| m.has_focus(field)), "the fixture: typed in");
+        frame(&mut app, vec![escape()]);
+        assert!(
+            app.layers.filter.is_none(),
+            "the field's own press closes it"
         );
     }
 }
