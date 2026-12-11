@@ -8097,6 +8097,28 @@ mod shipped_shared_readout_tests {
         );
     }
 
+    /// A chart's rounded parts, which the radius write never reaches, are not read
+    /// either: a rect at 0 beside a chart with rounded bars reads 0, not Mixed.
+    /// flip: `shared_radius_shown` walking `subtree_nodes` → fails at "reads 0".
+    #[test]
+    fn a_charts_parts_do_not_make_the_radius_mixed() {
+        let ctx = crate::theme::test_context();
+        let (mut app, rects) = app_with_rects(&ctx, &[0.0], &[1.0]);
+        app.insert_chart_at(
+            mastik_core::kurbo::Point::new(400.0, 0.0),
+            mastik_core::chart::Chart::sample(mastik_core::chart::ChartKind::Column),
+        );
+        let chart = app.session.selection.single().expect("the chart");
+        let doc = &app.session.doc;
+        let rounded = mastik_core::build::subtree_nodes(doc, &[chart])
+            .into_iter()
+            .filter_map(|id| doc.get(id)?.kind().corner_radii())
+            .any(|r| r.top_left > 0.0);
+        assert!(rounded, "the fixture: the sample's bars are rounded");
+        app.session.selection.set(vec![rects[0], chart]);
+        assert_eq!(app.shared_radius_shown(), Some(0.0), "reads 0");
+    }
+
     /// The same for opacity, at its coarser tolerance (the field shows `{v:.0}%`).
     ///
     /// flip: `build::OPACITY_AGREEMENT` = `0.0` → fails at the first assertion.

@@ -38,7 +38,7 @@ impl MastikApp {
     ) -> (Option<Mark>, Option<Mark>) {
         // Every shape the field writes, compared on all four radii.
         let rects: Vec<NodeId> = match has_corners {
-            true => mastik_core::build::subtree_nodes(&self.session.doc, ids)
+            true => mastik_core::build::writable_nodes(&self.session.doc, ids)
                 .into_iter()
                 .filter(|id| {
                     self.session
@@ -286,7 +286,9 @@ impl MastikApp {
     /// `None` when they differ, one is unevenly rounded, or there is none.
     pub(super) fn shared_radius_shown(&self) -> Option<f64> {
         let mut shared: Option<f64> = None;
-        for id in mastik_core::build::subtree_nodes(&self.session.doc, self.session.selection.ids())
+        // The shapes the field writes: a chart's parts are its regeneration's.
+        for id in
+            mastik_core::build::writable_nodes(&self.session.doc, self.session.selection.ids())
         {
             let Some(node) = self.session.display_node(id) else {
                 continue;
