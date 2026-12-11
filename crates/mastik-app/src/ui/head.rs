@@ -1317,16 +1317,36 @@ pub fn label_row<R>(
     ink: egui::Color32,
     controls: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
+    name_row(ui, name, Some(ink), true, false, controls)
+}
+
+/// The one body of [`label_row`] and [`labelled_row_busy`]: `name` at
+/// [`SWITCH_ROW_LABEL_PT`] in `ink` (a switch row's, as enabled, when `None`),
+/// cut short of the controls when `cut`, a spinner after it while `busy`;
+/// `controls` added right to left, first at the edge, [`CARD_COL_GAP`] apart.
+pub(crate) fn name_row<R>(
+    ui: &mut egui::Ui,
+    name: &str,
+    ink: Option<egui::Color32>,
+    cut: bool,
+    busy: bool,
+    controls: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = CARD_COL_GAP;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().interact_size.y = CONTROL_H;
             let out = controls(ui);
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                let ink = ink.unwrap_or_else(|| crate::ui::switch_row_ink(ui.is_enabled()));
                 let words = egui::RichText::new(name)
                     .size(SWITCH_ROW_LABEL_PT)
                     .color(ink);
-                ui.add(egui::Label::new(words).truncate());
+                let label = egui::Label::new(words);
+                ui.add(if cut { label.truncate() } else { label });
+                if busy {
+                    crate::ui::spinner(ui, crate::ui::SMALL_PT, crate::theme::text::faint());
+                }
             });
             out
         })

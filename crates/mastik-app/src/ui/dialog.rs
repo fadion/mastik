@@ -745,28 +745,9 @@ pub fn labelled_row_busy<R>(
     busy: bool,
     controls: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().interact_size.y = ui::CONTROL_H;
-            let out = controls(ui);
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                // A switch row's size, because half these rows *are* switch rows
-                // and a label beside one has to match it.
-                ui.label(
-                    egui::RichText::new(label)
-                        .size(ui::SWITCH_ROW_LABEL_PT)
-                        .color(ui::switch_row_ink(ui.is_enabled())),
-                );
-                if busy {
-                    ui::spinner(ui, ui::SMALL_PT, theme::text::faint());
-                }
-            });
-            out
-        })
-        .inner
-    })
-    .inner
+    // A switch row's size and ink, because half these rows *are* switch rows
+    // and a label beside one has to match it.
+    ui::name_row(ui, label, None, false, busy, controls)
 }
 
 /// A labelled dropdown: the question on the left, a `width`-wide `ComboBox`
