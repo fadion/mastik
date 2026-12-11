@@ -261,7 +261,10 @@ impl MastikApp {
             // Compared in the unit shown, so a place that rounds back to
             // itself moves nothing.
             let to = ms_of(ms.round()).round().max(0.0) as u32;
-            if ms.round() != was && to != first.ms && !rt.dragged() && !rt.has_focus() {
+            // Over *Mixed*, the first key's time typed still moves the others.
+            let moves =
+                (ms.round() != was && to != first.ms) || time_mixed && ui::typed_commit(&rt);
+            if moves && !rt.dragged() && !rt.has_focus() {
                 let shifted = motion::set_key_times(
                     &self.session.doc,
                     &self.session.resolved,
@@ -305,7 +308,9 @@ impl MastikApp {
                     if let Some(r) = p.range() {
                         nv = nv.clamp(*r.start(), *r.end());
                     }
-                    if (nv - nums[0]).abs() > 1e-9 && !rv.dragged() && !rv.has_focus() {
+                    // Over *Mixed*, the first key's number typed is still an edit.
+                    let typed = mixed && ui::typed_commit(&rv);
+                    if ((nv - nums[0]).abs() > 1e-9 || typed) && !rv.dragged() && !rv.has_focus() {
                         out = Some(self.key_value_tx(&refs, Value::Number(nv), design_ms));
                         name = "Key value";
                     }

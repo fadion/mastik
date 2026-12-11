@@ -1134,6 +1134,7 @@ fn value_field_f64_marked(
                 *value = scrub.clamp(*value);
             }
             keep_typed(ui.ctx(), number_id, before, held, value);
+            note_typed_commit(ui.ctx(), number_id, &resp);
             scrub_cursor(&resp);
             ui.advance_cursor_after_rect(digits);
             if resp.dragged() {
@@ -1670,6 +1671,51 @@ fn keep_typed(ctx: &egui::Context, id: egui::Id, read: f64, held: Held, value: &
     if held.typing && held.value == Some(*value) {
         *value = read;
     }
+}
+
+/// Track whether the `DragValue` `id`, as `resp`, is let go holding a number
+/// typed into it, for [`typed_commit`]: a keystroke while it has focus arms it,
+/// and the pass it loses focus other than by `Escape` answers it.
+fn note_typed_commit(ctx: &egui::Context, id: egui::Id, resp: &egui::Response) {
+    let (armed, commit) = (id.with("typed-keys"), id.with("typed-commit"));
+    if resp.gained_focus() {
+        ctx.data_mut(|d| d.remove::<bool>(armed));
+    }
+    if resp.has_focus() {
+        let keyed = ctx.input(|i| {
+            i.events.iter().any(|e| match e {
+                egui::Event::Text(_) | egui::Event::Paste(_) | egui::Event::Cut => true,
+                egui::Event::Key { key, pressed, .. } => {
+                    *pressed && matches!(key, egui::Key::Backspace | egui::Key::Delete)
+                }
+                _ => false,
+            })
+        });
+        if keyed {
+            ctx.data_mut(|d| d.insert_temp(armed, true));
+        }
+    }
+    if resp.lost_focus() {
+        let typed = ctx
+            .data_mut(|d| d.remove_temp::<bool>(armed))
+            .unwrap_or(false);
+        if typed && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            let pass = ctx.cumulative_pass_nr();
+            ctx.data_mut(|d| d.insert_temp(commit, pass));
+        }
+    }
+}
+
+/// Whether value field `resp` let go this pass holding a number typed into it:
+/// `Enter`, `Tab` or a click away after a keystroke, never `Escape` nor a bare
+/// focus and blur. A field over a set that disagrees shows a word, so a typed
+/// number equal to the one it read back is still an edit, which `changed`
+/// cannot say.
+pub fn typed_commit(resp: &egui::Response) -> bool {
+    let pass = resp.ctx.cumulative_pass_nr();
+    resp.ctx
+        .data(|d| d.get_temp::<u64>(resp.id.with("typed-commit")))
+        == Some(pass)
 }
 
 /// A `DragValue` with every ground and border of its own stripped off, so it

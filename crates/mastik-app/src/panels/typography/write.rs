@@ -445,7 +445,9 @@ impl MastikApp {
     ) {
         if subject.para_partial {
             self.arm_session_scrub(resp, subject.id);
-            if resp.changed() {
+            // A typed value equal to the first paragraph's still makes the range
+            // agree: over a disagreeing range the field shows a dash, not it.
+            if resp.changed() || ui::typed_commit(resp) {
                 self.apply_para_attrs(subject, vec![attr]);
                 self.note_live_edit(resp.dragged());
             }

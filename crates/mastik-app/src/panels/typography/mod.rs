@@ -5667,6 +5667,157 @@ mod feature_mixed_tests {
 }
 
 #[cfg(test)]
+mod para_typed_tests {
+    //! A Paragraph-tab field typed over a session range that disagrees.
+
+    use super::*;
+    use crate::app::MastikApp;
+    use mastik_core::{Document, Transaction};
+
+    /// `"One\nTwo"`, bulleted, its paragraphs at levels 1 and 2, in a session
+    /// over both.
+    fn two_levels() -> (egui::Context, MastikApp, NodeId) {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = mastik_core::IdSource::new(0x0F9);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let id = ids.mint();
+        let paragraph = ParagraphStyle {
+            marker: Some(ListMarker::Disc),
+            ..ParagraphStyle::default()
+        };
+        let mut para_spans = ParaSpans::default();
+        para_spans.set(0..4, ParaAttr::Level(1), &paragraph);
+        para_spans.set(4..7, ParaAttr::Level(2), &paragraph);
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id,
+            parent: root,
+            index: 0,
+            kind: mastik_core::NodeKind::Text {
+                content: "One\nTwo".into(),
+                style: Box::new(TextStyle::default()),
+                spans: CharSpans::default(),
+                para_spans,
+                paragraph,
+                block: BlockStyle::default(),
+                sizing: TextSizing::Auto,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            },
+            transform: None,
+            name: None,
+        }]))
+        .expect("a text node");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(id);
+        app.begin_edit_text(Some(id), None);
+        app.doc_now
+            .text
+            .as_mut()
+            .expect("a live session")
+            .editor
+            .select_all();
+        (ctx, app, id)
+    }
+
+    /// One frame of the List section alone, its shapes returned.
+    fn frame(
+        ctx: &egui::Context,
+        app: &mut MastikApp,
+        id: NodeId,
+        events: Vec<egui::Event>,
+    ) -> Vec<egui::epaint::ClippedShape> {
+        let subject = TypeSubject::of(app, id).expect("a subject");
+        let shown = subject.shown_paragraph();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(400.0, 600.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        ctx.run_ui(input, |ui| {
+            ui.set_width(260.0);
+            app.list_section(ui, &subject, &shown);
+        })
+        .shapes
+    }
+
+    /// The paragraphs' levels, in order, through the session.
+    fn levels(app: &MastikApp, id: NodeId) -> Vec<ParaAttr> {
+        let subject = TypeSubject::of(app, id).expect("a subject");
+        subject
+            .para_spans
+            .values_in(&subject.paragraph, ParaAttrKind::Level, 0..7)
+    }
+
+    /// Typing the first paragraph's level over the dash makes the range agree.
+    /// flip: `valve_paragraph`'s partial arm on `resp.changed()` alone → fails
+    /// at "both at level 1".
+    #[test]
+    fn the_first_paragraphs_level_typed_over_the_dash_makes_the_range_agree() {
+        let (ctx, mut app, id) = two_levels();
+        assert!(
+            TypeSubject::of(&app, id)
+                .expect("a subject")
+                .para_mixed(ParaAttrKind::Level),
+            "the fixture: Level reads mixed"
+        );
+        let mut shapes = Vec::new();
+        for _ in 0..3 {
+            shapes = frame(&ctx, &mut app, id, Vec::new());
+        }
+        let runs: Vec<(String, egui::Rect)> = shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => Some((
+                    t.galley.text().to_string(),
+                    t.galley.rect.translate(t.pos.to_vec2()),
+                )),
+                _ => None,
+            })
+            .collect();
+        let label = runs
+            .iter()
+            .find(|(t, _)| t == "Level")
+            .map(|(_, r)| *r)
+            .expect("the Level field");
+        let at = runs
+            .iter()
+            .find(|(t, r)| t == "–" && (r.center().y - label.center().y).abs() < 2.0)
+            .map(|(_, r)| r.center())
+            .expect("the Level field reads a dash");
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(&ctx, &mut app, id, vec![egui::Event::PointerMoved(at)]);
+        frame(&ctx, &mut app, id, vec![button(true)]);
+        frame(&ctx, &mut app, id, vec![button(false)]);
+        frame(&ctx, &mut app, id, Vec::new());
+        frame(&ctx, &mut app, id, vec![egui::Event::Text("1".into())]);
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        frame(&ctx, &mut app, id, vec![enter]);
+        for _ in 0..2 {
+            frame(&ctx, &mut app, id, Vec::new());
+        }
+        assert_eq!(levels(&app, id), [ParaAttr::Level(1)], "both at level 1");
+    }
+}
+
+#[cfg(test)]
 mod per_run_write_tests {
     //! A session write built from the first run's value lands per run: an axis
     //! keeps each run's other axes, an opacity keeps each run's hue.
