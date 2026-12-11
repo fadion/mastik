@@ -150,6 +150,21 @@ fn capitalised(text: &str) -> String {
     }
 }
 
+/// The width the specimen draws and its readout states: on `Custom` sides the
+/// widest side, which the per-side fields write and the weight does not;
+/// otherwise `drawn`, the stroke's own.
+fn specimen_width(s: &Stroke, drawn: f64) -> f64 {
+    match s.sides {
+        mastik_core::StrokeSides::Custom {
+            top,
+            right,
+            bottom,
+            left,
+        } => top.max(right).max(bottom).max(left),
+        _ => drawn,
+    }
+}
+
 /// The specimen's readout: the pattern, its offset, the width along the path,
 /// the caps, the corners, then the ends. `even` drops a profile that a stroke laid
 /// side by side does not draw; `joins` drops the corners where the layer has none.
@@ -343,7 +358,7 @@ impl MastikApp {
         closed: bool,
         joins: bool,
     ) {
-        let width = self.drawn_stroke_width(scope, s);
+        let width = specimen_width(s, self.drawn_stroke_width(scope, s));
         let even =
             !s.sides.is_all() && self.stroke_rule(scope, mastik_core::geometry::stroke_sides_apply);
         let shown = specimen_stroke(s, width, even);
@@ -460,6 +475,31 @@ mod tests {
             readout(&dashed(), 4.0, true, true, false),
             "Dashes 8 on, 6 off, rounded dash ends, mitred corners."
         );
+    }
+
+    /// On Custom sides the specimen draws the widest side, so a weight of 0
+    /// with a side drawn does not read as drawing nothing. flip:
+    /// `specimen_width` answering the stroke's own width → fails at the width.
+    #[test]
+    fn custom_sides_draw_at_the_widest_side() {
+        let s = Stroke {
+            width: 0.0,
+            sides: mastik_core::StrokeSides::Custom {
+                top: 4.0,
+                right: 0.0,
+                bottom: 0.0,
+                left: 0.0,
+            },
+            ..Stroke::default()
+        };
+        let width = specimen_width(&s, 0.0);
+        assert_eq!(width, 4.0);
+        assert_ne!(
+            readout(&s, width, true, true, false),
+            "A stroke 0 wide draws nothing.",
+            "a side draws"
+        );
+        assert_eq!(specimen_width(&Stroke::default(), 2.0), 2.0, "not Custom");
     }
 
     /// The miter field's note turns as the limit passes the specimen's sharp corner.

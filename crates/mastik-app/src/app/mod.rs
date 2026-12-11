@@ -2024,6 +2024,19 @@ impl MastikApp {
         self.doc_now.pen = None;
         self.doc_now.pencil = None;
         self.doc_now.builder = None;
+        // A shape being drawn takes its parent again where its press was: the undo
+        // may have removed or moved the frame it was drawn into.
+        if let crate::gesture::Drag::Create { start, .. } = self.doc_now.drag {
+            let target = self.draw_target(start);
+            if let crate::gesture::Drag::Create {
+                parent,
+                parent_world,
+                ..
+            } = &mut self.doc_now.drag
+            {
+                (*parent, *parent_world) = target;
+            }
+        }
         self.close_fix();
         // A picker on a slot a style has just landed on closes, or its next write would
         // cut the style again (unless the style itself is being edited).

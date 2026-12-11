@@ -193,7 +193,8 @@ impl MastikApp {
 
     /// `brush` with the colour the controls gave one picked point given to every
     /// picked point, when it is the open picker's mesh and only that point's colour
-    /// changed. Every other brush is returned as it is.
+    /// changed, or none did (the first picked point's own colour asked for again).
+    /// Every other brush is returned as it is.
     pub(crate) fn spread_mesh_colour(&self, id: NodeId, slot: PaintSlot, brush: Brush) -> Brush {
         let Brush::Mesh(next) = &brush else {
             return brush;
@@ -215,8 +216,15 @@ impl MastikApp {
         let changed: Vec<usize> = (0..next.points.len())
             .filter(|i| was.points[*i] != next.points[*i])
             .collect();
-        let [one] = changed[..] else {
-            return brush;
+        // The first picked point given the colour it already has still asks for
+        // it on every picked point: the controls read it while the rest differ.
+        let one = match changed[..] {
+            [one] => one,
+            [] => match p.mesh_points.first() {
+                Some(&first) if first < next.points.len() => first,
+                _ => return brush,
+            },
+            _ => return brush,
         };
         let (a, b) = (&was.points[one], &next.points[one]);
         if a.at != b.at || a.handles != b.handles || !p.mesh_points.contains(&one) {

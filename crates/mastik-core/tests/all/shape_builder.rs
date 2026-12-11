@@ -453,6 +453,33 @@ fn a_mask_takes_no_part() {
     );
 }
 
+/// An operand inside a live boolean takes no part: carving it would change what
+/// the boolean draws. flip: `part` without its `boolean` enclosure arm → fails
+/// at `TooFew`.
+#[test]
+fn a_booleans_operands_take_no_part() {
+    let mut f = Fixture::new();
+    let b = f.ids.mint();
+    let frame = f.frame;
+    f.set(Operation::CreateNode {
+        id: b,
+        parent: frame,
+        index: 0,
+        kind: NodeKind::Boolean {
+            op: mastik_core::node::BoolOp::Union,
+        },
+        transform: None,
+        name: None,
+    });
+    let a = f.circle(b, 100.0, 100.0, BLUE, "A");
+    let c = f.circle(b, 150.0, 100.0, ORANGE, "C");
+    let res = f.resolved();
+    assert_eq!(
+        shape_builder::arrange(&f.doc, &res, &[a, c]).err(),
+        Some(Refusal::TooFew)
+    );
+}
+
 /// A locked shape and a shape in a hidden group take no part, and a picture-filled
 /// one is said as left out.
 #[test]

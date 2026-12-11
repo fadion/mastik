@@ -235,7 +235,9 @@ impl MastikApp {
             else {
                 continue;
             };
-            let Some(world) = self.session.resolved.world_transform(id) else {
+            // The preview's place, with the preview's box above: the lines are where
+            // `draw_layout_grids` draws them, a flex relayout included.
+            let Some(world) = self.session.preview_world_transform(id) else {
                 continue;
             };
             // Axis-aligned: straight or mirrored, or a quarter turn that swaps the axes.
@@ -337,12 +339,16 @@ impl MastikApp {
             .collect();
         if self.switches.snap_shapes {
             // The rest of a row may be off-screen; a gap copied from it still counts.
+            // A layer the playhead poses is left out: its stored place is not where
+            // it is drawn, and `shape_targets` has it where it is.
             let view = self.session.camera.viewport(self.canvas_px).view;
+            let mut skip = moving.clone();
+            skip.extend(self.session.posed());
             snapping.beyond = snap::beyond(
                 &self.session.doc,
                 &self.session.resolved,
                 self.session.page,
-                &moving,
+                &skip,
                 view,
                 bounds + delta,
                 SNAP_TARGET_LIMIT,

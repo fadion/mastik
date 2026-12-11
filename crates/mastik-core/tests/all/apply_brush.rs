@@ -477,6 +477,36 @@ fn a_bake_and_live_ink_carry_the_brushs_stroke_and_gradient() {
     );
 }
 
+/// A baked path draws with the brush's fill rule, opacity and blend.
+/// flip: `look_ops` without its `SetFillRule` → fails at "the fill rule".
+#[test]
+fn a_bake_carries_the_brushs_fill_rule_opacity_and_blend() {
+    use mastik_core::{BlendMode, FillRule};
+    let mut f = Fixture::new();
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetFillRule {
+                id: f.leaf,
+                rule: FillRule::EvenOdd,
+            },
+            Operation::SetOpacity {
+                id: f.leaf,
+                opacity: 0.5,
+            },
+            Operation::SetBlend {
+                id: f.leaf,
+                blend: BlendMode::Multiply,
+            },
+        ]))
+        .unwrap();
+    let group = f.apply(Mode::Art(Art::DEFAULT), false).unwrap();
+    let made = f.doc.get(group).unwrap().children()[0];
+    let node = f.doc.get(made).unwrap();
+    assert_eq!(node.fill_rule(), FillRule::EvenOdd, "the fill rule");
+    assert_eq!(node.opacity(), 0.5, "the opacity");
+    assert_eq!(node.blend(), BlendMode::Multiply, "the blend");
+}
+
 /// A scatter copy's stroke is carried by the frame's and the brush's scales and
 /// the scatter's size.
 /// flip: `build`'s carry without `unit` → fails at the assert.

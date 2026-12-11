@@ -440,6 +440,37 @@ mod peek_tests {
         assert!(!app.peeking, "losing focus ends the peek");
     }
 
+    /// A display-scale change over a canvas the same size in points leaves the
+    /// view where it was; only a moved bottom edge shifts it. flip: `canvas_ui`
+    /// measuring the growth in device pixels → fails at "the scale alone".
+    #[test]
+    fn a_scale_change_does_not_move_the_view() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let size = egui::vec2(400.0, 300.0);
+        let frame = |app: &mut MastikApp, ppp: f32| {
+            ctx.set_pixels_per_point(ppp);
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| app.canvas_ui(ui),
+            );
+        };
+        frame(&mut app, 1.0);
+        frame(&mut app, 1.0);
+        let centre = app.session.camera.center;
+        let (rect, px) = (app.canvas_rect, app.canvas_px);
+        // egui settles a new scale over a pass; the window keeps its size in points.
+        frame(&mut app, 1.5);
+        (app.canvas_rect, app.canvas_px, app.session.camera.center) = (rect, px, centre);
+        frame(&mut app, 1.5);
+        assert_eq!(app.canvas_rect, rect, "fixture: the same rect in points");
+        assert_eq!(app.canvas_px, (600, 450), "fixture: the scale moved");
+        assert_eq!(app.session.camera.center, centre, "the scale alone");
+    }
+
     /// A release Shift spells as `|` still ends the peek, and a press made during
     /// it sits out to its release.
     /// flip: `peek_key_held` clearing only on a `Backslash` release → fails at
@@ -1114,7 +1145,7 @@ impl MastikApp {
         let (resp, painter) = ui.allocate_painter(size, egui::Sense::click_and_drag());
         let rect = resp.rect;
         let ppp = ui.ctx().pixels_per_point();
-        let was = (self.canvas_rect, self.canvas_px.1);
+        let was = self.canvas_rect;
         self.canvas_px = (
             ((rect.width() * ppp).round() as u32).max(1),
             ((rect.height() * ppp).round() as u32).max(1),
@@ -1122,8 +1153,9 @@ impl MastikApp {
         // Only the bottom edge moved (the timeline opened, closed or was resized):
         // the panel covers the canvas rather than pushing it, so the world under
         // the top edge stays put. The camera is centred, so it moves half the change.
-        if was.0.min == rect.min && was.0.width() == rect.width() && was.0.height() > 0.0 {
-            let grew = f64::from(self.canvas_px.1) - f64::from(was.1);
+        // Measured in points: a display-scale change alone moves no edge.
+        if was.min == rect.min && was.width() == rect.width() && was.height() > 0.0 {
+            let grew = f64::from(rect.height() - was.height()) * f64::from(ppp);
             self.session.camera.center.y += grew / 2.0 / self.session.camera.zoom;
         }
         self.canvas_ppp = ppp;
@@ -2556,6 +2588,17 @@ fn drop_label(files: usize, svgs: usize, pdfs: usize, replacing: Option<&str>) -
         (n, None) if svgs + pdfs > 0 => format!("Place {}", crate::ui::count(n, "file")),
         (1, None) => "Place image".to_string(),
         (n, None) => format!("Place {n} images"),
+    }
+}
+
+/// What releasing one data file named `name` would do: fill the chart named
+/// `chart` under it, open a `.json` in the tokens review, or make a chart.
+fn data_drop_label(name: &str, chart: Option<&str>) -> String {
+    let json = name.to_ascii_lowercase().ends_with(".json");
+    match chart {
+        Some(chart) => format!("Import data into {chart}"),
+        None if json => format!("Review tokens in {name}"),
+        None => format!("Make a chart from {name}"),
     }
 }
 
@@ -8434,6 +8477,91 @@ mod space_mid_gesture_tests {
         );
     }
 
+    /// An undo mid-draw that removes the frame the shape is drawn in leaves the
+    /// shape drawn on the page, and the release lands it. flip:
+    /// `document_rewound` leaving a create drag's parent alone → fails at "the
+    /// page".
+    #[test]
+    fn undoing_the_frame_under_a_shape_being_drawn_keeps_the_shape() {
+        use mastik_core::kurbo::{Affine, Point, Size};
+        let ctx = crate::theme::test_context();
+        let (mut app, _, _) = app_with_two_rects(&ctx);
+        let frame = app.session.ids.mint();
+        let page = app.session.page;
+        assert!(app.session.commit(mastik_core::Transaction(vec![
+            mastik_core::Operation::CreateNode {
+                id: frame,
+                parent: page,
+                index: 0,
+                kind: mastik_core::NodeKind::Artboard {
+                    size: Size::new(200.0, 200.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((2000.0, 2000.0))),
+                name: None,
+            }
+        ])));
+        app.tool = Tool::Rect;
+        app.begin_create(Point::new(2050.0, 2050.0));
+        let parent = |app: &MastikApp| match app.doc_now.drag {
+            Drag::Create { parent, id, .. } => (parent, id),
+            _ => panic!("a create drag"),
+        };
+        assert_eq!(parent(&app).0, frame, "fixture: drawn in the frame");
+        app.undo();
+        assert!(!app.session.doc.contains(frame), "fixture: the frame went");
+        let (into, id) = parent(&app);
+        assert_eq!(into, page, "the page");
+        app.commit_create(
+            id,
+            Tool::Rect,
+            Point::new(2050.0, 2050.0),
+            Point::new(2100.0, 2100.0),
+        );
+        assert!(app.session.doc.contains(id), "the shape landed");
+    }
+
+    /// With the pixel grid on, a shape Space moves mid-draw keeps its start on
+    /// whole pixels, and a slow hand still moves it. flip: `reshape_create`
+    /// adding the raw pointer travel to `start` → fails at "on the grid".
+    #[test]
+    fn space_keeps_a_drawn_shape_on_the_pixel_grid() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _, _) = app_with_two_rects(&ctx);
+        app.canvas_px = (800, 600);
+        app.switches.snap_grid = true;
+        app.tool = Tool::Rect;
+        let start = |app: &MastikApp| match app.doc_now.drag {
+            Drag::Create { start, .. } => start,
+            _ => panic!("a create drag"),
+        };
+        let at = egui::pos2(300.3, 300.3);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::PointerMoved(at), button(at, true)],
+        );
+        let far = egui::pos2(350.6, 340.2);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(far)]);
+        let s0 = start(&app);
+        frame(&ctx, &mut app, vec![space(true)]);
+        let mut p = far;
+        for _ in 0..15 {
+            p.x += 0.3;
+            frame(&ctx, &mut app, vec![egui::Event::PointerMoved(p)]);
+        }
+        let s = start(&app);
+        assert_eq!((s.x.fract(), s.y.fract()), (0.0, 0.0), "on the grid: {s:?}");
+        assert_eq!(
+            (s0.x.fract(), s0.y.fract()),
+            (0.0, 0.0),
+            "fixture: the press was on the grid: {s0:?}"
+        );
+        assert!(s.x - s0.x >= 4.0, "a slow hand moved it: {s0:?} → {s:?}");
+    }
+
     /// A node-tool handle grab released where it was pressed edits nothing and
     /// leaves no step: the handle follows the pointer's travel, not the pointer.
     /// flip: `node_input`'s handle arm aiming at the pointer with no travel gate
@@ -9355,6 +9483,29 @@ mod flex_canvas_tests {
         assert!(app.cancel_gesture(&ctx));
         let back = app.doc_now.pen.as_ref().unwrap().anchors[0].at;
         assert_eq!(back, start[0].at, "put back");
+    }
+
+    /// A Ctrl-moved anchor's snap marks come from the anchor's own snap, which
+    /// never takes itself for a target. flip: `gesture_marks` without its
+    /// `PenPoint` arm → fails at "not itself".
+    #[test]
+    fn a_ctrl_moved_anchor_is_not_marked_snapping_to_itself() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = pen_with_a_run(&ctx);
+        let start = app.doc_now.pen.as_ref().unwrap().anchors.clone();
+        app.doc_now.drag = Drag::PenPoint {
+            index: 0,
+            side: None,
+            grab: Vec2::new(2.0, -1.0),
+            from: start.clone(),
+        };
+        let mut marks = None;
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            marks = Some(app.gesture_marks(ui, Point::new(449.0, 52.0), true));
+        });
+        let point = marks.expect("ran").point.map(|p| p.at);
+        assert_ne!(point, Some(start[0].at), "not itself");
     }
 
     /// With Ctrl held the pen pulls a handle of its run, its pair mirrored.
@@ -10828,6 +10979,58 @@ mod join_and_grid_snap_tests {
             assert!(
                 xs.iter().any(|v| (v - x).abs() < 1e-9),
                 "snaps to the drawn edge {x}: {xs:?}"
+            );
+        }
+    }
+
+    /// A frame the preview has moved snaps on its grid where the preview draws
+    /// it, box and place both. flip: `layout_grid_lines` reading the committed
+    /// world transform → fails at "where it is drawn".
+    #[test]
+    fn a_layout_grid_snaps_where_the_preview_draws_it() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = IdSource::new(0x704);
+        let root = app.session.doc.first_page();
+        let (frame, other) = (ids.mint(), ids.mint());
+        let mut grid = mastik_core::LayoutGrid::new(mastik_core::GridAxis::Columns);
+        grid.count = 2;
+        grid.gutter = 20.0;
+        grid.margin = 10.0;
+        grid.align = mastik_core::GridAlign::Stretch;
+        let rect = |id, x: f64| Operation::CreateNode {
+            id,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: mastik_core::kurbo::Size::new(200.0, 200.0),
+                corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((x, 0.0))),
+            name: None,
+        };
+        assert!(app.session.commit(Transaction(vec![
+            rect(frame, 100.0),
+            rect(other, 1000.0),
+            Operation::SetLayoutGrids {
+                id: frame,
+                grids: mastik_core::item::keyed_by_position([grid]),
+            },
+        ])));
+        app.switches.layout_grids = true;
+        app.switches.snap_guides = true;
+        app.session
+            .set_preview(&Transaction(vec![Operation::SetTransform {
+                id: frame,
+                transform: Affine::translate((150.0, 0.0)),
+            }]));
+        let xs = app.snapping(&[other]).guides.x;
+        // 200 wide at 150: columns of 80 at 10 and 110.
+        for x in [160.0, 240.0, 260.0, 340.0] {
+            assert!(
+                xs.iter().any(|v| (v - x).abs() < 1e-9),
+                "where it is drawn {x}: {xs:?}"
             );
         }
     }

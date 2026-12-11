@@ -735,6 +735,15 @@ impl MastikApp {
                     let door = picture
                         && !locked_layer
                         && row_edits_the_mode_s_picture(&self.session.doc, id, slot);
+                    // A row over several layers edits no one picture.
+                    let several = matches!(
+                        slot,
+                        PaintSlot::Selection(..) | PaintSlot::SelectionAll(_)
+                    );
+                    let closed_tip = match several {
+                        true => "Select one layer to edit its picture",
+                        false => "Image paint — editing works on the topmost picture",
+                    };
                     // A video's row says so, where a picture's says *Image*.
                     let video = paint::image_of(brush)
                         .and_then(|r| self.session.doc.image(&r.id))
@@ -750,7 +759,7 @@ impl MastikApp {
                     } else if door {
                         edit_tip
                     } else if picture {
-                        "Image paint — editing works on the topmost picture"
+                        closed_tip
                     } else if matches!(brush, mastik_core::Brush::Pattern(_)) {
                         "Edit this pattern"
                     } else {
@@ -809,7 +818,7 @@ impl MastikApp {
                                 } else if locked_layer {
                                     "This layer is locked — unlock it to edit the picture"
                                 } else {
-                                    "Image paint — editing works on the topmost picture"
+                                    closed_tip
                                 });
                             if label.clicked() {
                                 enter_image = true;

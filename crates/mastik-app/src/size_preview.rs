@@ -203,7 +203,19 @@ fn render(
     // A frame whose fill stays out of exports is drawn without it, as its files
     // are, so the grounds show what the shipped icon is transparent over.
     let ids: Vec<NodeId> = want.rows.iter().map(|(id, _)| *id).collect();
-    ops.extend(mastik_export::plan::strip_fills(doc, &ids));
+    let stripped = mastik_export::plan::strip_fills(doc, &ids);
+    // A paint override carries the whole paint, the stripped fills included.
+    let mut kept = None;
+    for op in &stripped {
+        if let Operation::SetFills { id, .. } = op
+            && overrides.get(*id).is_some_and(|o| o.paint.is_some())
+        {
+            kept.get_or_insert_with(|| overrides.clone())
+                .clear_fills(*id);
+        }
+    }
+    let overrides = kept.as_ref().unwrap_or(overrides);
+    ops.extend(stripped);
     let shown = (!ops.is_empty()).then(|| {
         let mut copy = doc.clone();
         let _ = copy.apply(&Transaction(ops));
@@ -1126,6 +1138,18 @@ mod tests {
                 true => assert_eq!(alpha(0, 0), 0, "corner, fill out"),
                 false => assert_eq!(alpha(0, 0), 255, "corner, fill drawn"),
             }
+            // A paint scrub on the frame (its strokes) leaves the fill out too.
+            // flip: `render` not clearing the override's fills → fails at "mid-scrub".
+            let scrub = Transaction(vec![Operation::SetStrokes {
+                id: frame,
+                strokes: Vec::new(),
+            }]);
+            let overrides =
+                RenderOverrides::from_transaction(&doc, &res, &scrub).expect("a paint preview");
+            let tiles = render(&doc, &res, &overrides, &mut ImageStore::new(), &want);
+            let rgba = &tiles[0][0].0;
+            let corner = rgba[3];
+            assert_eq!(corner == 0, hidden, "hidden {hidden}: mid-scrub");
         }
     }
 

@@ -454,6 +454,15 @@ impl RenderOverrides {
         self.nodes.get(&id)
     }
 
+    /// Drop the fills a paint override would draw on `id`: a paint override
+    /// carries the whole paint, so a reader drawing a copy without `id`'s fills
+    /// would otherwise get them back.
+    pub fn clear_fills(&mut self, id: NodeId) {
+        if let Some(p) = self.nodes.get_mut(&id).and_then(|o| o.paint.as_mut()) {
+            p.fills.clear();
+        }
+    }
+
     /// Whether this preview gives any layer a mode or a shadow that blends, or
     /// adds a ghost that does — what `Resolved::blends_within` cannot know.
     pub fn blends(&self) -> bool {

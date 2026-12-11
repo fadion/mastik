@@ -334,6 +334,7 @@ impl MastikApp {
             center: self.session.camera.center,
             zoom: self.session.camera.zoom,
             size: self.canvas_px,
+            frame: self.canvas.frame(),
             pick: 0,
         }
     }
@@ -1566,6 +1567,34 @@ mod tests {
             asks_capture(&out) && asked(&app) > pass,
             "a resize asks again"
         );
+    }
+
+    /// A redraw under a still pointer is read again, so the loupe never shows
+    /// pixels from before the canvas changed. flip: `sample_key` without the
+    /// canvas's frame → fails at "read again".
+    #[test]
+    fn a_redraw_under_a_still_pointer_is_read_again() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, _) = app(&ctx);
+        app.choose_tool(Tool::Eyedropper);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(ON_BLUE)]);
+        frame(&ctx, &mut app, Vec::new());
+        let before = app.canvas.sample().map(|s| s.key).expect("a sample");
+        // A preview moves pixels without moving the revision.
+        app.session.set_preview(&mastik_core::Transaction(vec![
+            mastik_core::Operation::SetOpacity {
+                id: a,
+                opacity: 0.5,
+            },
+        ]));
+        frame(&ctx, &mut app, Vec::new());
+        frame(&ctx, &mut app, Vec::new());
+        assert!(
+            app.canvas.frame() > before.frame,
+            "fixture: the canvas redrew"
+        );
+        let after = app.canvas.sample().map(|s| s.key).expect("a sample");
+        assert_ne!(after, before, "read again");
     }
 
     /// **The hover sample is the pixel under the pointer, keyed to it**, and a

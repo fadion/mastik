@@ -469,7 +469,13 @@ impl MastikApp {
         let drag_id = egui::Id::unique(("image-curve-drag", id));
         let channel_id = egui::Id::unique(("image-curve-channel", id));
         let a = img.adjust;
-        let mut drag = ctx.data(|d| d.get_temp::<Option<Drag>>(drag_id)).flatten();
+        // Live only while the button is down or just let go: a drag cut off by
+        // leaving the mode never saw its release, and would hold the grabbing hand.
+        let held = ctx.input(|i| i.pointer.primary_down() || i.pointer.primary_released());
+        let mut drag = ctx
+            .data(|d| d.get_temp::<Option<Drag>>(drag_id))
+            .flatten()
+            .filter(|_| held);
         let picked = ctx
             .data(|d| d.get_temp::<usize>(channel_id))
             .unwrap_or(0)
@@ -1321,6 +1327,30 @@ mod card_tests {
         let end = *path.last().unwrap_or(&from);
         frame(app, ctx, vec![button(end, false)]);
         frame(app, ctx, Vec::new());
+    }
+
+    /// A drag left behind with no button down (one cut off by leaving the mode)
+    /// does not hold the grabbing hand. flip: `image_curves_tab` reading the
+    /// stored drag whatever the button → fails at "no grabbing hand".
+    #[test]
+    fn a_stale_drag_does_not_hold_the_hand() {
+        let ctx = crate::theme::test_context();
+        let (mut app, rect) = editing(&ctx);
+        let graph = graph_rect(&mut app, &ctx, rect);
+        let stale = Some(Drag {
+            handle: Handle::Black,
+            base: ImageAdjust::default(),
+        });
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(("image-curve-drag", rect)), stale));
+        // The pointer far from the graph, so only a held drag would grab.
+        let away = graph.right_bottom() + egui::vec2(0.0, 300.0);
+        frame(&mut app, &ctx, vec![egui::Event::PointerMoved(away)]);
+        let out = frame(&mut app, &ctx, Vec::new());
+        assert_ne!(
+            out.platform_output.cursor_icon,
+            egui::CursorIcon::Grabbing,
+            "no grabbing hand"
+        );
     }
 
     /// A press on the graph's empty middle that drags adds a point there and
