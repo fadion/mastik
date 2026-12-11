@@ -6686,6 +6686,20 @@ mod multi_valve_tests {
         assert_eq!(union_width(&app), 100.0, "and one undo puts all of it back");
     }
 
+    /// A number typed to end on the value already shown lands, not the keystroke
+    /// before it: `100` over a union 100 wide leaves it 100, not 10.
+    /// flip: `multi_number` recording the typed number only when it differs from
+    /// the shown one → fails at "the typed 100".
+    #[test]
+    fn a_typed_multi_width_ending_on_the_shown_value_lands() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _a, _b, at) = settled(&ctx);
+        assert_eq!(union_width(&app), 100.0, "the fixture's union");
+        type_into(&ctx, &mut app, at, "100");
+        click_away(&ctx, &mut app);
+        assert_eq!(union_width(&app), 100.0, "the typed 100");
+    }
+
     /// `Escape` abandons a typed multi edit: egui hands back what was typed and drops focus, so
     /// the valve must refuse itself. The width assertion bites; the count does not.
     #[test]
