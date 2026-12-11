@@ -1024,10 +1024,6 @@ impl MastikApp {
         if !resp.has_focus() && !resp.lost_focus() {
             resp.request_focus();
         }
-        if resp.lost_focus() {
-            self.proto.capture = None;
-            return None;
-        }
         let pressed = ui.input(|i| {
             i.events.iter().find_map(|e| match e {
                 egui::Event::Key {
@@ -1039,6 +1035,12 @@ impl MastikApp {
                 _ => None,
             })
         });
+        // The field's own Enter ends its focus in the frame the key comes in,
+        // so the key is read first: Enter is a trigger, a click away gives up.
+        if resp.lost_focus() && !matches!(pressed, Some((egui::Key::Enter, _))) {
+            self.proto.capture = None;
+            return None;
+        }
         let (key, mods) = pressed?;
         if key == egui::Key::Escape {
             self.proto.capture = None;
