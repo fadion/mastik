@@ -588,12 +588,8 @@ impl MastikApp {
         id: Option<NodeId>,
         data: Option<mastik_core::list::DataSetId>,
     ) {
-        self.close_find();
-        self.colour_review.open = false;
-        self.system_health = None;
-        self.batch_rename = None;
-        self.clean_up = None;
-        self.fill_content = None;
+        // One card over the canvas's top at a time.
+        self.close_top_cards(crate::boxes::TopCard::ChartData);
         let mut open = ChartData::over(id, (0, 0));
         open.data = data;
         self.charts.data = Some(open);

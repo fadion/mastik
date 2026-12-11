@@ -249,12 +249,7 @@ impl MastikApp {
         if self.system_health.is_some() {
             return;
         }
-        self.close_find();
-        self.colour_review.open = false;
-        self.batch_rename = None;
-        self.clean_up = None;
-        self.fill_content = None;
-        self.charts.data = None;
+        self.close_top_cards(super::TopCard::SystemHealth);
         let selection = self.selected_layers();
         self.system_health = Some(SystemHealth {
             scope: match selection.is_empty() {

@@ -156,20 +156,14 @@ impl MastikApp {
     /// It looks in the selection when there is one, else on this page, and takes
     /// the keyboard. Opened again while open, it only takes the keyboard back.
     pub(crate) fn open_find(&mut self, replace: bool) {
+        // One card over the canvas's top at a time: a centred one would run
+        // under Find's corner on any canvas short of a wide one.
+        self.close_top_cards(super::TopCard::Find);
         let f = &mut self.find;
         if !f.seeded {
             f.seeded = true;
             f.keep_case = true;
         }
-        // One card over the canvas's top at a time: centred, Colour review, batch
-        // rename, Clean up or Fill with content would run under Find's corner on
-        // any canvas short of a wide one.
-        self.colour_review.open = false;
-        self.system_health = None;
-        self.batch_rename = None;
-        self.clean_up = None;
-        self.fill_content = None;
-        self.charts.data = None;
         if !f.open {
             f.scope = match self.session.selection.ids().is_empty() {
                 true => In::Page,

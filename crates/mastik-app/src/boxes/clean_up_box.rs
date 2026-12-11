@@ -163,13 +163,7 @@ impl MastikApp {
         // The path bar's card is the same act on one path's points; the two
         // never show together.
         self.cleanup = None;
-        // One card over the canvas's top at a time.
-        self.close_find();
-        self.colour_review.open = false;
-        self.system_health = None;
-        self.batch_rename = None;
-        self.fill_content = None;
-        self.charts.data = None;
+        self.close_top_cards(super::TopCard::CleanUp);
         let selection = self.selected_layers();
         let remembered = &self.prefs.clean_up;
         let mut rules = Rules {
