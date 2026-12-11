@@ -422,14 +422,17 @@ impl MastikApp {
             return;
         };
         let ppw = self.comb_ppw(ppp);
-        let Some(scale) = self.comb_scale(&comb, ppw) else {
-            return;
+        // A path with no curvature has no scale and no teeth to draw, but its
+        // rough joins are still ringed: the card counts them and *Next* reveals them.
+        let (scale, segments) = match self.comb_scale(&comb, ppw) {
+            Some(s) => (s, &comb.segments[..]),
+            None => (0.0, &[][..]),
         };
         let clip = CLIP * comb.peak * scale * ppw;
         let reach = rect.expand(clip as f32);
         let dim = egui::Stroke::new(1.0, color::SELECT_DIM);
         let tip_line = egui::Stroke::new(1.0, color::SELECT);
-        for seg in &comb.segments {
+        for seg in segments {
             let corners = [
                 Point::new(seg.bounds.x0, seg.bounds.y0),
                 Point::new(seg.bounds.x1, seg.bounds.y1),
