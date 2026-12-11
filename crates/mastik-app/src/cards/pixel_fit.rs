@@ -84,6 +84,72 @@ mod tests {
     use mastik_core::kurbo::{Affine, Point, Rect};
     use mastik_core::{NodeKind, Operation};
 
+    /// The path bar's *Pixel-fit* moves only the edited path's selected point,
+    /// in one step, and with none selected fits the whole path.
+    /// flip: `pixel_fit_points` passing `None` always → fails at "only the
+    /// selected point".
+    #[test]
+    fn pixel_fit_points_fits_the_selected_point_or_the_whole_path() {
+        use mastik_core::kurbo::BezPath;
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let page = app.session.doc.first_page();
+        let path = app.session.ids.mint();
+        let mut line = BezPath::new();
+        line.move_to((0.4, 0.4));
+        line.line_to((6.6, 0.4));
+        line.line_to((6.6, 5.2));
+        assert!(app.session.commit(Transaction(vec![Operation::CreateNode {
+            id: path,
+            parent: page,
+            index: 0,
+            kind: NodeKind::Path {
+                path: line,
+                corner_radii: Vec::new(),
+                corner_smoothing: 0.0,
+                mirror: mastik_core::symmetry::PathMirror::NONE,
+            },
+            transform: Some(Affine::translate((40.0, 40.0))),
+            name: None,
+        }])));
+        app.session.selection.set(vec![path]);
+        app.tool = crate::tools::Tool::Node;
+        assert_eq!(app.edited_path(), Some(path), "the fixture edits the path");
+        app.points.set_one(path, (0, 1));
+        let depth = app.session.history.undo_depth();
+        app.pixel_fit_points();
+        let at = |app: &MastikApp| -> Vec<Point> {
+            let (_, subs) = app.edited_subpaths(path).expect("a path");
+            subs[0].anchors.iter().map(|a| a.at).collect()
+        };
+        assert_eq!(
+            at(&app),
+            [
+                Point::new(40.4, 40.4),
+                Point::new(47.0, 40.0),
+                Point::new(46.6, 45.2)
+            ],
+            "only the selected point"
+        );
+        assert_eq!(app.session.history.undo_depth(), depth + 1, "one step");
+        assert_eq!(
+            app.session.status().text,
+            "Moved 1 point onto the pixel grid"
+        );
+        app.points.clear();
+        app.pixel_fit_points();
+        assert_eq!(
+            at(&app),
+            [
+                Point::new(40.0, 40.0),
+                Point::new(47.0, 40.0),
+                Point::new(47.0, 45.0)
+            ],
+            "with none selected, the whole path"
+        );
+    }
+
     /// Over a selection of a stroked rect, a path, a turned rect and a text layer,
     /// one *Pixel-fit* step puts the rect's X, Y, W and H on whole units (its 1-wide
     /// centred stroke changes nothing) and the path's corners too, and skips and
