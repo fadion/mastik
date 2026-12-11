@@ -893,6 +893,66 @@ mod crop_click_tests {
         );
     }
 
+    /// A crop pan released with Space held still commits: the gesture in flight
+    /// keeps the pointer through the whole canvas input, not just its own.
+    /// flip: `tool_owner`'s image-edit rung asking `free` alone → fails at "a pan
+    /// released under Space crops".
+    #[test]
+    fn a_crop_pan_released_under_space_still_commits() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, id) = app_cropping(&ctx);
+        let depth0 = app.session.history.undo_depth();
+        let size = egui::vec2(400.0, 300.0);
+        let normal = |app: &mut MastikApp, events: Vec<egui::Event>| {
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+                    let resp = ui.interact(
+                        rect,
+                        egui::Id::unique("crop-space-canvas"),
+                        egui::Sense::click_and_drag(),
+                    );
+                    app.normal_mode_input(ui, &resp, rect, 1.0);
+                },
+            );
+        };
+        let space = |pressed| egui::Event::Key {
+            key: egui::Key::Space,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let at = egui::pos2(200.0, 150.0);
+        normal(&mut app, vec![egui::Event::PointerMoved(at)]);
+        normal(&mut app, vec![egui::Event::PointerMoved(at)]);
+        normal(&mut app, vec![click(at, true)]);
+        for step in 1..=3 {
+            let to = at + egui::vec2(10.0 * step as f32, 0.0);
+            normal(&mut app, vec![egui::Event::PointerMoved(to)]);
+        }
+        assert!(
+            matches!(app.doc_now.drag, Drag::CropPan { .. }),
+            "the fixture: a pan in flight"
+        );
+        let end = at + egui::vec2(30.0, 0.0);
+        normal(&mut app, vec![space(true)]);
+        normal(&mut app, vec![click(end, false)]);
+        normal(&mut app, vec![space(false)]);
+        assert_eq!(
+            fit(&app, id),
+            ImageFit::Crop,
+            "a pan released under Space crops"
+        );
+        assert_eq!(app.session.history.undo_depth() - depth0, 1, "one step");
+    }
+
     /// A shape picked on the card holds through a handle drag with Shift down;
     /// on Free, Shift holds the box's own shape.
     /// flip: `crop_held_shape` letting go of the card's shape under Shift →

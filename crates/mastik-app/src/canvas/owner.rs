@@ -110,7 +110,9 @@ impl MastikApp {
         let at = self.owner_point(ui, resp);
         let skewing = ui.input(|i| i.modifiers.ctrl || i.modifiers.command);
         let chrome = at.and_then(|p| self.chrome_at(p, rect, ppp, handles, skewing));
-        if free && self.guide_owns(at, chrome.is_some(), resp, rect, ppp) {
+        // A guide in flight keeps the pointer under Space, so its release lands it.
+        let guide_held = matches!(self.doc_now.drag, Drag::Guide(_));
+        if guide_held || (free && self.guide_owns(at, chrome.is_some(), resp, rect, ppp)) {
             return Owner::Guide;
         }
         self.tool_owner(ui, resp, at, chrome, handles)
@@ -129,8 +131,11 @@ impl MastikApp {
     ) -> Owner {
         let free = self.free_of_pan(ui, resp);
         // A path in flight owns the pointer whichever tool armed it, so this
-        // sits ahead of the node tool's arm.
-        if free && (self.tool == Tool::Pen || self.doc_now.pen.is_some()) {
+        // sits ahead of the node tool's arm. A handle being pulled keeps it under
+        // Space, or the release goes unseen and the handle follows the hover.
+        let pulling = self.doc_now.pen.as_ref().is_some_and(|p| p.shaping)
+            || matches!(self.doc_now.drag, Drag::PenPoint { .. });
+        if (self.tool == Tool::Pen || self.doc_now.pen.is_some()) && (pulling || free) {
             return Owner::Pen;
         }
         // A stroke in flight keeps the pencil's input under Space too, or its
@@ -144,10 +149,24 @@ impl MastikApp {
         if self.tool == Tool::Knife && (self.knife.is_some() || free) {
             return Owner::Knife;
         }
-        if free && self.tool == Tool::Node {
+        // So do a point drag and a crop drag: their own input commits the release.
+        let points_held = matches!(
+            self.doc_now.drag,
+            Drag::Points { .. }
+                | Drag::Handle { .. }
+                | Drag::Segment { .. }
+                | Drag::PointBox { .. }
+                | Drag::PointRotate { .. }
+                | Drag::Marquee { .. }
+        );
+        if self.tool == Tool::Node && (points_held || free) {
             return Owner::Node;
         }
-        if free && self.tool == Tool::ImageEdit {
+        let crop_held = matches!(
+            self.doc_now.drag,
+            Drag::CropPan { .. } | Drag::CropResize { .. }
+        );
+        if self.tool == Tool::ImageEdit && (crop_held || free) {
             return Owner::ImageEdit;
         }
         // Mid-gesture an armed pan waits: the gesture keeps the pointer.

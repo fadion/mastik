@@ -8253,6 +8253,89 @@ mod autopan_ownership_tests {
 }
 
 #[cfg(test)]
+mod space_mid_gesture_tests {
+    //! Space pressed mid-gesture arms a pan for the next press, and the gesture in
+    //! flight keeps the pointer to its release.
+
+    use super::*;
+    use crate::app::MastikApp;
+    use crate::canvas::headless_app_tests::app_with_two_rects;
+
+    const AREA: egui::Rect = egui::Rect {
+        min: egui::Pos2::ZERO,
+        max: egui::Pos2::new(800.0, 600.0),
+    };
+
+    fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        }
+    }
+
+    fn space(pressed: bool) -> egui::Event {
+        egui::Event::Key {
+            key: egui::Key::Space,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// One frame through `normal_mode_input`, on a response over the whole area.
+    fn frame(ctx: &egui::Context, app: &mut MastikApp, events: Vec<egui::Event>) {
+        let input = egui::RawInput {
+            screen_rect: Some(AREA),
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(input, |ui| {
+            let resp = ui.interact(
+                AREA,
+                egui::Id::unique("space-mid-gesture-probe"),
+                egui::Sense::click_and_drag(),
+            );
+            app.normal_mode_input(ui, &resp, AREA, 1.0);
+        });
+    }
+
+    /// A pen anchor whose handle is pulled, released with Space held, stops
+    /// shaping: its handle no longer follows the bare hover.
+    /// flip: `tool_owner`'s pen rung asking `free` alone → fails at "the release
+    /// ends the pull".
+    #[test]
+    fn a_pen_handle_released_under_space_stops_shaping() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _, _) = app_with_two_rects(&ctx);
+        app.canvas_px = (800, 600);
+        app.tool = Tool::Pen;
+        let at = egui::pos2(600.0, 500.0);
+        let out = egui::pos2(660.0, 520.0);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::PointerMoved(at), button(at, true)],
+        );
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(out)]);
+        assert!(
+            app.doc_now.pen.as_ref().is_some_and(|p| p.shaping),
+            "the fixture: the handle is being pulled"
+        );
+        frame(&ctx, &mut app, vec![space(true)]);
+        frame(&ctx, &mut app, vec![button(out, false)]);
+        frame(&ctx, &mut app, vec![space(false)]);
+        assert!(
+            !app.doc_now.pen.as_ref().is_some_and(|p| p.shaping),
+            "the release ends the pull"
+        );
+    }
+}
+
+#[cfg(test)]
 mod pick_policy_tests {
     //! The click-to-select policy, as a table.
     use super::*;

@@ -60,6 +60,9 @@ ordinary stroked `Path` the node tool edits like a pen path.
   every pointer move the OS reported in a frame, so the frame rate does not thin it), drawn as a
   1 pt line in the selection blue, not as the final stroke, so nothing looks fitted before it is. A
   stroke in flight keeps the pencil's input while Space is held, so its release still commits it.
+  The same holds for every gesture whose own input commits its release: a pen handle being
+  pulled, a node-tool point drag or marquee, a crop drag and a guide drag. Space then arms a pan
+  for the next press only.
 - **The fit.** On release `build::freehand_outline` fits the trail as *Simplify* does (`fit::fit_open`
   or `fit_closed`, then `straightened`), within 1.5 screen pt, so zoomed in you draw finer. Its corner
   angle is `build::FREEHAND_CORNER_DEG` (45°), wider than `SIMPLIFY_CORNER_DEG`: at the pencil's
