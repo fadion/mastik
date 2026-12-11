@@ -99,6 +99,9 @@ impl MastikApp {
             self.session.selection.clear();
             return;
         };
+        // A live session is committed first, the same text's included: a door that
+        // opens another (a Find row, the menu's *Edit text*) is an exit from it.
+        self.finish_text_first();
         // A lock refuses, its group's included; the menu row and `Enter` both arrive here.
         if mastik_core::query::is_effectively_locked(&self.session.doc, id) {
             self.session
@@ -1490,6 +1493,78 @@ mod bound_default_span_tests {
             stored_size(&app, id, 1),
             CharAttr::Size(24.0),
             "an italic toggle"
+        );
+    }
+}
+
+#[cfg(test)]
+mod begin_over_live_tests {
+    use super::*;
+    use mastik_core::{Operation, Transaction};
+
+    /// A text layer at `x` holding `content` on the first page.
+    fn add_text(app: &mut MastikApp, x: f64, content: &str) -> NodeId {
+        let id = app.session.ids.mint();
+        let parts = crate::fonts::FontService::default_text_parts();
+        app.session
+            .try_commit(Transaction(vec![Operation::CreateNode {
+                id,
+                parent: app.session.doc.first_page(),
+                index: 0,
+                kind: NodeKind::Text {
+                    content: content.into(),
+                    style: Box::new(parts.style),
+                    spans: parts.spans,
+                    para_spans: parts.para_spans,
+                    paragraph: parts.paragraph,
+                    block: parts.block,
+                    sizing: parts.sizing,
+                    on_path: None,
+                    on_path_flip: false,
+                    on_path_offset: 0.0,
+                },
+                transform: Some(Affine::translate((x, 400.0))),
+                name: None,
+            }]))
+            .expect("add the text");
+        id
+    }
+
+    fn content(app: &MastikApp, id: NodeId) -> String {
+        match app.session.doc.get(id).map(|n| n.kind()) {
+            Some(NodeKind::Text { content, .. }) => content.to_string(),
+            other => panic!("not a text: {other:?}"),
+        }
+    }
+
+    /// Opening an edit on another text, or on the same one again, commits the
+    /// typing of the session that was live first.
+    /// flip: `begin_edit_text` replacing a live session without
+    /// `finish_text_first` → fails at "A's typing is kept".
+    #[test]
+    fn opening_an_edit_over_a_live_one_keeps_its_typing() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let a = add_text(&mut app, 100.0, "alpha");
+        let b = add_text(&mut app, 400.0, "beta");
+        let depth = app.session.history.undo_depth();
+        app.begin_edit_text(Some(a), None);
+        app.doc_now
+            .text
+            .as_mut()
+            .expect("live")
+            .editor
+            .insert("XYZ");
+        app.begin_edit_text(Some(b), None);
+        assert_eq!(content(&app, a), "XYZ", "A's typing is kept");
+        assert_eq!(app.session.history.undo_depth(), depth + 1, "as one step");
+
+        app.doc_now.text.as_mut().expect("live").editor.insert("QQ");
+        app.begin_edit_text(Some(b), None);
+        assert_eq!(
+            content(&app, b),
+            "QQ",
+            "the same text reopened keeps it too"
         );
     }
 }
