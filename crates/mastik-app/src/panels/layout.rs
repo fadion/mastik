@@ -3918,6 +3918,54 @@ mod tests {
         assert_eq!(p.runs(icon::SIDES_TOP_BOTTOM).len(), 1, "top and bottom");
     }
 
+    /// Two layout marks joined for one ↺ (the flow well's justification and
+    /// alignment) reset both fields, not the second alone.
+    /// flip: `and_in` appending the second op as `and` does → fails at "the
+    /// justification back". The well's and the grid pictures' calls are not driven.
+    #[test]
+    fn two_joined_layout_marks_reset_both_fields() {
+        let mut s = scene();
+        let set = |j, a| {
+            Some(Display::Flex(Flex {
+                justify_content: j,
+                align_items: a,
+                column_gap: 10.0,
+                padding: [20.0; 4],
+                ..Default::default()
+            }))
+        };
+        let frame = s.frame;
+        assert!(
+            s.app
+                .session
+                .commit(Transaction(vec![Operation::SetDisplay {
+                    id: frame,
+                    display: set(JustifyContent::End, AlignItems::End),
+                }]))
+        );
+        let mark = |display| OverrideMark {
+            tip: String::new(),
+            tx: Transaction(vec![Operation::SetDisplay { id: frame, display }]),
+        };
+        let both = OverrideMark::and_in(
+            &s.app.session.doc,
+            Some(mark(set(JustifyContent::Start, AlignItems::End))),
+            Some(mark(set(JustifyContent::End, AlignItems::Stretch))),
+        )
+        .expect("a mark");
+        assert!(s.app.session.commit(both.tx));
+        let Some(Display::Flex(f)) = s.app.session.doc.get(frame).unwrap().display() else {
+            panic!("a flex layout")
+        };
+        assert_eq!(
+            f.justify_content,
+            JustifyContent::Start,
+            "the justification back"
+        );
+        assert_eq!(f.align_items, AlignItems::Stretch, "the alignment back");
+        assert_eq!(f.column_gap, 10.0, "the rest kept");
+    }
+
     /// Each Container mark's ↺ resets its own field, through the production
     /// closures: clicks on the Column gap's glyph, the Row gap's and the left side's
     /// (`ui::value_field_marked`'s prefix strip) on an instance that differs
@@ -4489,6 +4537,42 @@ mod tests {
             (f.justify_content, f.align_items),
             (JustifyContent::Center, AlignItems::Start),
             "right moves to the middle"
+        );
+    }
+
+    /// An arrow writes only the axis it moves along: under `stretch` a left arrow
+    /// that cannot move writes nothing, and a right arrow keeps the stretch.
+    /// flip: the arrow path writing both axes (`place_children` with both places)
+    /// → fails at "left: nothing".
+    #[test]
+    fn an_arrow_keeps_the_stretch_on_the_other_axis() {
+        let s = scene();
+        let frame_id = s.frame;
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        p.app.session.selection.set(vec![frame_id]);
+        assert_eq!(
+            flex_of(&p.app, frame_id).align_items,
+            AlignItems::Stretch,
+            "the fixture stretches"
+        );
+        let (well, dots) = well_dots(&mut p);
+        let ground = egui::pos2(well.right() - 40.0, (dots[3].y + dots[6].y) / 2.0);
+        p.click(ground);
+        p.frame(vec![key(egui::Key::ArrowLeft)]);
+        p.frame(Vec::new());
+        let f = flex_of(&p.app, frame_id);
+        assert_eq!(
+            (f.justify_content, f.align_items),
+            (JustifyContent::Start, AlignItems::Stretch),
+            "left: nothing"
+        );
+        p.frame(vec![key(egui::Key::ArrowRight)]);
+        p.frame(Vec::new());
+        let f = flex_of(&p.app, frame_id);
+        assert_eq!(
+            (f.justify_content, f.align_items),
+            (JustifyContent::Center, AlignItems::Stretch),
+            "right: the justification alone"
         );
     }
 

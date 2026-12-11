@@ -558,7 +558,7 @@ impl MastikApp {
             true => (align_mark, None),
             false => (None, align_mark),
         };
-        let well_mark = OverrideMark::and(well_justify, well_align);
+        let well_mark = OverrideMark::and_in(&self.session.doc, well_justify, well_align);
 
         // --- the well -----------------------------------------------------------
         let size = egui::vec2(full, WELL_H);
@@ -599,18 +599,31 @@ impl MastikApp {
             self.scrub_band(subjects, *what, resp, band.key);
         }
         let arrows = ui::arrow_keys(ui, &out.resp, true, true);
-        let picked = out.picked.or_else(|| {
-            if !arrows.any() {
-                return None;
-            }
+        if let Some(i) = out.picked {
+            let (along, across) = dot_places(&first, i % 3, i / 3);
+            self.place_children(subjects, flexes, Some(along), Some(across));
+        } else if arrows.any() {
+            // An arrow writes only the axis it moves along, and nothing when it
+            // cannot move: a stretch or a spread on the other axis stays.
             let states = dot_states(&first, justify, align);
             let from = states.iter().position(|s| *s == WellDot::Lit).unwrap_or(4);
             let step = |v: usize, d: i8| (v as i8 + d).clamp(0, 2) as usize;
-            Some(step(from / 3, arrows.y) * 3 + step(from % 3, arrows.x))
-        });
-        if let Some(i) = picked {
-            let (along, across) = dot_places(&first, i % 3, i / 3);
-            self.place_children(subjects, flexes, along, across);
+            let (col, row) = (step(from % 3, arrows.x), step(from / 3, arrows.y));
+            let (along, across) = dot_places(&first, col, row);
+            let moved_x = col != from % 3;
+            let moved_y = row != from / 3;
+            let (along_moved, across_moved) = match first.direction.is_row() {
+                true => (moved_x, moved_y),
+                false => (moved_y, moved_x),
+            };
+            if along_moved || across_moved {
+                self.place_children(
+                    subjects,
+                    flexes,
+                    along_moved.then_some(along),
+                    across_moved.then_some(across),
+                );
+            }
         }
 
         // --- the readout ----------------------------------------------------------
@@ -748,18 +761,25 @@ impl MastikApp {
         &mut self,
         subjects: &[NodeId],
         flexes: &[Flex],
-        along: usize,
-        across: usize,
+        along: Option<usize>,
+        across: Option<usize>,
     ) {
-        let j_moves = flexes
-            .iter()
-            .any(|f| packed_at(f.justify_content).is_some() && f.justify_content != PLACE_J[along]);
-        let a_moves = flexes.iter().any(|f| f.align_items != PLACE_A[across]);
+        let j_moves = along.is_some_and(|along| {
+            flexes.iter().any(|f| {
+                packed_at(f.justify_content).is_some() && f.justify_content != PLACE_J[along]
+            })
+        });
+        let a_moves =
+            across.is_some_and(|across| flexes.iter().any(|f| f.align_items != PLACE_A[across]));
         let tx = self.flex_tx(subjects, |f| {
-            if packed_at(f.justify_content).is_some() {
+            if let Some(along) = along
+                && packed_at(f.justify_content).is_some()
+            {
                 f.justify_content = PLACE_J[along];
             }
-            f.align_items = PLACE_A[across];
+            if let Some(across) = across {
+                f.align_items = PLACE_A[across];
+            }
         });
         let (name, glyph) = match (j_moves, a_moves) {
             (true, true) => ("Alignment", icon::ALIGN_CENTER_HORIZONTAL),

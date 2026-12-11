@@ -33,6 +33,97 @@ impl OverrideMark {
             (a, b) => a.or(b),
         }
     }
+
+    /// [`Self::and`] for two marks that each write a layer's whole layout (a
+    /// `SetDisplay`, a `SetLayoutItem`) from its current one with their own field
+    /// put back: applied in turn, the second would write the first's field back
+    /// over its reset, so two such ops on one layer merge field by field against
+    /// the layer's value in `doc`.
+    pub(super) fn and_in(
+        doc: &mastik_core::Document,
+        a: Option<Self>,
+        b: Option<Self>,
+    ) -> Option<Self> {
+        let (mut a, b) = match (a, b) {
+            (Some(a), Some(b)) => (a, b),
+            (a, b) => return a.or(b),
+        };
+        for op in b.tx.0 {
+            let merged =
+                a.tx.0
+                    .iter()
+                    .enumerate()
+                    .find_map(|(i, x)| merged_layout(doc, x, &op).map(|m| (i, m)));
+            match merged {
+                Some((i, m)) => a.tx.0[i] = m,
+                None => a.tx.0.push(op),
+            }
+        }
+        Some(a)
+    }
+}
+
+/// Two whole-layout writes of one layer as one: each leaf that `a` changed from
+/// the layer's value in `doc` taken from `a`, the rest from `b`. `None` for ops of
+/// another kind or layer.
+fn merged_layout(
+    doc: &mastik_core::Document,
+    a: &mastik_core::Operation,
+    b: &mastik_core::Operation,
+) -> Option<mastik_core::Operation> {
+    use mastik_core::Operation as O;
+    let base = match (a, b) {
+        (O::SetDisplay { id, .. }, O::SetDisplay { id: other, .. }) if id == other => {
+            O::SetDisplay {
+                id: *id,
+                display: doc.get(*id)?.display().cloned(),
+            }
+        }
+        (O::SetLayoutItem { id, .. }, O::SetLayoutItem { id: other, .. }) if id == other => {
+            O::SetLayoutItem {
+                id: *id,
+                item: *doc.get(*id)?.item(),
+            }
+        }
+        _ => return None,
+    };
+    let [base, a, b] = [&base, a, b].map(|op| serde_json::to_value(op).ok());
+    serde_json::from_value(merge3(&base?, &a?, &b?)).ok()
+}
+
+/// `a` and `b`, two edits of `base`, as one: where `a` left a leaf as it was, `b`'s.
+fn merge3(
+    base: &serde_json::Value,
+    a: &serde_json::Value,
+    b: &serde_json::Value,
+) -> serde_json::Value {
+    use serde_json::Value;
+    if a == base {
+        return b.clone();
+    }
+    if b == base {
+        return a.clone();
+    }
+    match (base, a, b) {
+        (Value::Object(o), Value::Object(x), Value::Object(y)) => {
+            let mut out = serde_json::Map::new();
+            for k in x.keys().chain(y.keys()) {
+                if out.contains_key(k) {
+                    continue;
+                }
+                let at =
+                    |m: &serde_json::Map<String, Value>| m.get(k).cloned().unwrap_or(Value::Null);
+                let leaf = merge3(&at(o), &at(x), &at(y));
+                // A key a side left out is its default: left out again, not null.
+                let written = [x.get(k), y.get(k)].contains(&Some(&Value::Null));
+                if !leaf.is_null() || written {
+                    out.insert(k.clone(), leaf);
+                }
+            }
+            Value::Object(out)
+        }
+        _ => a.clone(),
+    }
 }
 
 /// An overridden dropdown's reset, as the open list's first row — ↺ *Reset to
