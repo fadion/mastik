@@ -3879,6 +3879,43 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A document from before the library, with no id, shows *Star* inert with
+    /// its reason: a click leaves the menu open and stars nothing.
+    /// flip: `file_menu_popup` keeping the id-less *Star* a `FileRow::Verb` →
+    /// fails at the reason's lookup.
+    #[test]
+    fn star_on_a_document_without_an_id_is_shown_off_with_its_reason() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "filemenu-noid");
+        let path = root.join("Old.mastik");
+        let bare = mastik_core::Document::new(app.session.ids.mint());
+        std::fs::write(&path, mastik_core::io::save(&bare).unwrap()).unwrap();
+        app.library.refresh();
+        app.dash.nav = Nav::All;
+        let entry = app.visible_entries()[0].clone();
+        assert!(entry.meta.id.is_none(), "the fixture has no id");
+
+        app.dash.menu_for = Some(path.clone());
+        let painted: Vec<String> = galleys(&mut app, &ctx)
+            .into_iter()
+            .map(|(_, _, t)| t)
+            .collect();
+        assert!(
+            painted.iter().any(|t| t == "Not in the library yet"),
+            "{painted:?}"
+        );
+        let star = menu_row_centre(&mut app, &ctx, "Star");
+        click_at(&mut app, &ctx, star);
+        assert_eq!(
+            app.dash.menu_for.as_deref(),
+            Some(path.as_path()),
+            "the menu stays open"
+        );
+        assert!(!app.is_starred(&entry));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A project's grid ends in the dashed *New file* card, in the next cell of the
     /// last row, creating a document filed in that project; no other nav has one.
     /// flip: `file_grid` back to `entries.chunks(cols)` plus a trailing card → both
