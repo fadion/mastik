@@ -74,6 +74,30 @@ impl Scrub {
         let scale = 10_f64.powi(self.decimals as i32);
         ((v * scale).round() / scale).clamp(*self.range.start(), *self.range.end())
     }
+
+    /// The `DragValue`'s speed: the scrub speed under the hand, and one unit of
+    /// the rule's last place while typed into, since egui steps a typed-into
+    /// field by its speed on `↑`/`↓` (X 100 → 101, not 100.2).
+    fn speed_for(&self, typing: bool) -> f64 {
+        match typing {
+            true => 10_f64.powi(-(self.decimals as i32)),
+            false => self.speed,
+        }
+    }
+
+    /// `v` inside the range: egui's `↑`/`↓` step does not clamp.
+    fn clamp(&self, v: f64) -> f64 {
+        v.clamp(*self.range.start(), *self.range.end())
+    }
+}
+
+/// Whether this pass holds a bare `↑`/`↓`, which a typed-into `DragValue` takes
+/// as a step. Read before the field consumes it.
+fn arrow_pressed(ctx: &egui::Context) -> bool {
+    ctx.input(|i| {
+        i.modifiers.is_none()
+            && (i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::ArrowDown))
+    })
 }
 
 /// Format a field's number at most `decimals` places, trailing zeros trimmed, so
@@ -848,9 +872,12 @@ pub fn badge_field(
             let id = boxed.next_auto_id();
             let read = *value;
             let held = hold_typed(boxed.ctx(), id, value);
+            let typing = boxed.memory(|m| m.has_focus(id))
+                && egui::TextEdit::load_state(boxed.ctx(), id).is_some();
+            let stepped = typing && arrow_pressed(boxed.ctx());
             let dv = build(
                 egui::DragValue::new(&mut *value)
-                    .speed(scrub.speed)
+                    .speed(scrub.speed_for(typing))
                     .range(scrub.range.clone())
                     // As in `value_field_f64`: egui would otherwise rewrite a stored
                     // out-of-range value every frame.
@@ -858,6 +885,9 @@ pub fn badge_field(
                     .custom_parser(crate::ui::field_math::eval),
             );
             let resp = boxed.add(scrub_speed_for(boxed.ctx(), dv));
+            if stepped {
+                *value = scrub.clamp(*value);
+            }
             keep_typed(boxed.ctx(), id, read, held, value);
             ui.advance_cursor_after_rect(number);
             resp
@@ -1072,9 +1102,11 @@ fn value_field_f64_marked(
             let number_id = boxed.next_auto_id();
             let before = *value;
             let held = hold_typed(ui.ctx(), number_id, value);
+            let typing = boxed.memory(|m| m.has_focus(number_id))
+                && egui::TextEdit::load_state(boxed.ctx(), number_id).is_some();
             let dv = build(
                 egui::DragValue::new(value)
-                    .speed(scrub.speed)
+                    .speed(scrub.speed_for(typing))
                     .range(scrub.range.clone())
                     // The range bounds what a gesture can reach, not what the document
                     // holds: egui's default rewrites a stored out-of-range value every
@@ -1084,8 +1116,6 @@ fn value_field_f64_marked(
                     .custom_parser(typed_parser(ui.ctx(), number_id)),
             );
             let dv = scrub_speed_for(ui.ctx(), dv);
-            let typing = boxed.memory(|m| m.has_focus(number_id))
-                && egui::TextEdit::load_state(boxed.ctx(), number_id).is_some();
             if typing != was_typing {
                 ui.data_mut(|d| d.insert_temp(typing_id, typing));
                 ui.ctx().request_repaint();
@@ -1093,7 +1123,11 @@ fn value_field_f64_marked(
             if !typing {
                 boxed.shrink_clip_rect(digits);
             }
+            let stepped = typing && arrow_pressed(ui.ctx());
             let mut resp = boxed.add(dv);
+            if stepped {
+                *value = scrub.clamp(*value);
+            }
             keep_typed(ui.ctx(), number_id, before, held, value);
             scrub_cursor(&resp);
             ui.advance_cursor_after_rect(digits);
@@ -2867,6 +2901,39 @@ mod expr_field_tests {
         pass(&ctx, &mut v, Vec::new());
         trail.push(v);
         trail
+    }
+
+    /// A whole field typed into steps one unit a press of `↑`/`↓`, not by the
+    /// scrub speed (which made 100 → 100.2).
+    /// flip: `Scrub::speed_for` answering the scrub speed while typing → fails at
+    /// "one ↑ is one unit".
+    #[test]
+    fn an_arrow_in_a_typed_into_field_steps_one_unit() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut v = 100.0;
+        pass(&ctx, &mut v, Vec::new());
+        let at = pass(&ctx, &mut v, Vec::new()).center();
+        pass(
+            &ctx,
+            &mut v,
+            vec![egui::Event::PointerMoved(at), button(at, true)],
+        );
+        pass(&ctx, &mut v, vec![button(at, false)]);
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        pass(&ctx, &mut v, vec![key(egui::Key::ArrowUp)]);
+        pass(&ctx, &mut v, Vec::new());
+        assert_eq!(v, 101.0, "one ↑ is one unit");
+        pass(&ctx, &mut v, vec![key(egui::Key::ArrowDown)]);
+        pass(&ctx, &mut v, vec![key(egui::Key::ArrowDown)]);
+        pass(&ctx, &mut v, Vec::new());
+        assert_eq!(v, 99.0, "two ↓ are two units");
     }
 
     /// A width field takes `135*2` and reads 270; the trail pins that `135*` is rejected and the value stays 135.
