@@ -918,28 +918,7 @@ fn put_icon(
         *layer = Some(name.to_owned());
     }
     if let Some(var) = var {
-        use mastik_core::{Brush, BrushSource};
-        let bind = |brush: &mut BrushSource| {
-            if let BrushSource::Literal(Brush::Solid(c)) = brush
-                && c.to_rgba8().to_u8_array()[..3] == [0, 0, 0]
-            {
-                *brush = BrushSource::Bound {
-                    var,
-                    alpha: c.components[3],
-                };
-            }
-        };
-        for op in &mut out.tx.0 {
-            match op {
-                Operation::SetFills { fills, .. } => {
-                    fills.iter_mut().for_each(|f| bind(&mut f.value.brush));
-                }
-                Operation::SetStrokes { strokes, .. } => {
-                    strokes.iter_mut().for_each(|f| bind(&mut f.value.brush));
-                }
-                _ => {}
-            }
-        }
+        mastik_core::svg_in::bind_ink(&mut out.tx, var);
     }
     out.tx.0.push(Operation::SetCredit {
         id: root,

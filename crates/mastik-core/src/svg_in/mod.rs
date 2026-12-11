@@ -600,6 +600,34 @@ pub fn import<'s>(
     })
 }
 
+/// An icon's ink bound to the colour variable `var`: every solid fill and
+/// stroke `tx` paints pure black takes the variable, keeping its own alpha;
+/// any other paint is left as drawn. What *Insert icon* with a colour does.
+pub fn bind_ink(tx: &mut Transaction, var: crate::variable::VarId) {
+    use crate::variable::BrushSource;
+    let bind = |brush: &mut BrushSource| {
+        if let BrushSource::Literal(Brush::Solid(c)) = brush
+            && c.to_rgba8().to_u8_array()[..3] == [0, 0, 0]
+        {
+            *brush = BrushSource::Bound {
+                var,
+                alpha: c.components[3],
+            };
+        }
+    };
+    for op in &mut tx.0 {
+        match op {
+            Operation::SetFills { fills, .. } => {
+                fills.iter_mut().for_each(|f| bind(&mut f.value.brush));
+            }
+            Operation::SetStrokes { strokes, .. } => {
+                strokes.iter_mut().for_each(|s| bind(&mut s.value.brush));
+            }
+            _ => {}
+        }
+    }
+}
+
 /// `ops` with every scale the markup put in a transform (the `viewBox` fit, a
 /// `transform=` scale) baked into geometry, strokes, type and effects, as the Scale
 /// tool draws it (`edit::baked_scale`): layout measures a layer in its own space,
@@ -994,6 +1022,47 @@ mod tests {
         let out = import(svg, &mut ids, root, 0, None).expect("valid SVG");
         doc.apply(&out.tx).expect("the transaction applies");
         (doc, out)
+    }
+
+    /// `bind_ink` binds a black fill and stroke to the variable, each keeping
+    /// its alpha, and leaves a coloured paint as drawn.
+    /// flip: `bind_ink` binding every solid paint → fails at "the fill and the
+    /// stroke" (three bound).
+    #[test]
+    fn an_icons_black_ink_binds_and_its_colours_stay() {
+        use crate::variable::BrushSource;
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0H10V10Z" fill="#000" fill-opacity="0.5" stroke="#000"/><path d="M0 0H5V5Z" fill="#f00"/></svg>"##;
+        let mut ids = IdSource::new(1);
+        let root = ids.mint();
+        let mut out = import(svg, &mut ids, root, 0, None).expect("valid SVG");
+        let var = ids.mint_var();
+        bind_ink(&mut out.tx, var);
+        let mut brushes = Vec::new();
+        for op in &out.tx.0 {
+            match op {
+                Operation::SetFills { fills, .. } => {
+                    brushes.extend(fills.iter().map(|f| f.value.brush.clone()));
+                }
+                Operation::SetStrokes { strokes, .. } => {
+                    brushes.extend(strokes.iter().map(|s| s.value.brush.clone()));
+                }
+                _ => {}
+            }
+        }
+        let bound: Vec<f32> = (brushes.iter())
+            .filter_map(|b| match b {
+                BrushSource::Bound { var: v, alpha } if *v == var => Some(*alpha),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(bound.len(), 2, "the fill and the stroke: {brushes:?}");
+        assert!(bound.iter().any(|a| (a - 0.5).abs() < 1e-3), "alpha kept");
+        assert!(
+            brushes
+                .iter()
+                .any(|b| matches!(b, BrushSource::Literal(Brush::Solid(_)))),
+            "the red stays"
+        );
     }
 
     /// Arithmetic on finite numbers that overflows, a transform product, a
