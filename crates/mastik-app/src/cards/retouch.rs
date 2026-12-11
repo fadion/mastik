@@ -1100,6 +1100,64 @@ pub(crate) mod tests {
         assert_eq!(app.retouch.as_ref().map(Retouch::dabs), Some(0));
     }
 
+    /// The picture's fill names the image `fill` of `id` is drawn with now.
+    fn shown_picture(app: &MastikApp, id: NodeId) -> mastik_core::ImageId {
+        let node = app.session.display_node(id).expect("shown");
+        match node.paint().fills.first().and_then(|f| f.brush.literal()) {
+            Some(mastik_core::Brush::Image(b)) => b.image.id.clone(),
+            _ => panic!("an image fill"),
+        }
+    }
+
+    /// The preview repoints the layer at a stand-in holding the working pixels,
+    /// moves to a fresh one after a dab, and comes back when another preview
+    /// cleared it. flip: `refresh_retouch_preview` without its
+    /// `!has_gesture_preview()` test → fails at "re-installed".
+    #[test]
+    fn the_preview_shows_the_working_pixels() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = retouching(&ctx);
+        app.tend_retouch();
+        let first = app.retouch.as_ref().expect("the mode").stand_in.clone();
+        assert_eq!(
+            shown_picture(&app, id),
+            first,
+            "the layer shows the stand-in"
+        );
+        dab_held(&mut app);
+        app.end_dab();
+        app.tend_retouch();
+        let r = app.retouch.as_ref().expect("the mode");
+        assert_ne!(r.stand_in, first, "a dab moves to a fresh stand-in");
+        assert_eq!(shown_picture(&app, id), r.stand_in);
+        let held = app.canvas.images().get(&r.stand_in).expect("cached");
+        assert_eq!(held.data.data(), r.pixels.as_raw().as_slice(), "the dab");
+        app.session.clear_gesture_preview();
+        app.tend_retouch();
+        assert!(app.session.has_gesture_preview(), "re-installed");
+        assert_eq!(
+            shown_picture(&app, id),
+            app.retouch.as_ref().unwrap().stand_in
+        );
+    }
+
+    /// With no dab held, a right-click leaves the mode's preview standing.
+    /// flip: `retouch_preview_standing` answering `false` → fails at "nothing
+    /// was in flight".
+    #[test]
+    fn a_right_click_leaves_the_retouch_preview_standing() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _) = retouching(&ctx);
+        app.tend_retouch();
+        assert!(
+            app.session.has_gesture_preview(),
+            "fixture: the preview is up"
+        );
+        assert!(!app.cancel_gesture(&ctx), "nothing was in flight");
+        assert!(app.session.has_gesture_preview(), "the preview stays");
+        assert!(app.retouch.is_some(), "the mode stays open");
+    }
+
     /// Ctrl+Z and Enter with a dab still held do nothing to it: the dab files
     /// whole on release and the mode's history stays whole.
     /// flip: `dispatch` answering Undo and Enter while `dabbing` → fails at "Enter

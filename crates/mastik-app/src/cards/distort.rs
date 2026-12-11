@@ -166,7 +166,7 @@ impl MastikApp {
             self.session.clear_gesture_preview();
         }
         card.adding.clear();
-        let Some((tx, _)) = self.distort_tx(card, row) else {
+        let Some((tx, added)) = self.distort_tx(card, row) else {
             return self.session.info("Nothing to change");
         };
         let label = match row {
@@ -179,8 +179,9 @@ impl MastikApp {
         if !self.session.commit(tx) {
             return;
         }
-        // Pucker and Bloat keep every anchor; the others renumber them.
-        if row != Row::PuckerBloat {
+        // Only added points renumber the anchors; a Roughen that added none (Detail
+        // 0) keeps the selection, so the next Apply acts between the same points.
+        if !added.is_empty() {
             self.points.clear();
         }
         if row == Row::Roughen {
@@ -457,5 +458,71 @@ mod tests {
             "Pucker"
         );
         assert_eq!(stored(&app, id).0.elements().len(), count, "no point added");
+    }
+
+    /// The path a shown row puts on the canvas is the one its Apply stores.
+    /// flip: `commit_distort` advancing the seed before `distort_tx` → fails at
+    /// "Apply bakes what the preview showed".
+    #[test]
+    fn apply_bakes_the_shown_preview() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with_a_ring(&ctx);
+        app.toggle_distort(id);
+        let mut card = app.distort.take().expect("the card opens on a path");
+        app.show_distort_row(&mut card, Some(Row::Roughen));
+        assert!(app.session.has_gesture_preview(), "the row is shown");
+        let shown = match app.session.display_node(id).expect("shown").kind() {
+            NodeKind::Path { path, .. } => path.clone(),
+            _ => panic!("a Path"),
+        };
+        assert_ne!(shown, stored(&app, id).0, "the preview roughened the ring");
+        app.commit_distort(&mut card, Row::Roughen);
+        assert!(
+            !app.session.has_gesture_preview(),
+            "Apply took the preview off"
+        );
+        assert_eq!(
+            stored(&app, id).0,
+            shown,
+            "Apply bakes what the preview showed"
+        );
+    }
+
+    /// A Roughen that adds no point keeps the point selection; one that adds
+    /// points drops it, since the anchors renumber. flip: `commit_distort`
+    /// clearing the points for every Roughen → fails at "nothing added".
+    #[test]
+    fn a_roughen_that_adds_nothing_keeps_the_points() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with_a_ring(&ctx);
+        app.toggle_distort(id);
+        let mut card = app.distort.take().expect("the card opens on a path");
+        app.points.set_one(id, (0, 3));
+        app.points.toggle(id, (0, 4));
+        app.distort_numbers.detail = 0.0;
+        let before = stored(&app, id).0;
+        app.commit_distort(&mut card, Row::Roughen);
+        assert_ne!(stored(&app, id).0, before, "fixture: it roughened");
+        assert!(!app.points.is_empty(), "nothing added");
+        app.distort_numbers.detail = 100.0;
+        app.commit_distort(&mut card, Row::Roughen);
+        assert!(app.points.is_empty(), "points added renumber the anchors");
+    }
+
+    /// A right-click over a shown row opens the menu: the preview is no gesture.
+    /// flip: `distort_preview_standing` answering `false` → fails at "nothing was
+    /// in flight".
+    #[test]
+    fn a_right_click_leaves_the_shown_row_standing() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with_a_ring(&ctx);
+        app.toggle_distort(id);
+        let mut card = app.distort.take().expect("the card opens on a path");
+        app.show_distort_row(&mut card, Some(Row::ZigZag));
+        app.distort = Some(card);
+        assert!(app.session.has_gesture_preview(), "the row is shown");
+        assert!(!app.cancel_gesture(&ctx), "nothing was in flight");
+        assert!(!app.gesture_cancelled);
+        assert!(app.session.has_gesture_preview(), "the row stays shown");
     }
 }
