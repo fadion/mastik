@@ -4,6 +4,29 @@
 
 use super::*;
 
+/// An instance's rows' writes in one frame, each with the undo step it is
+/// named, as the same act is named elsewhere.
+#[derive(Default)]
+struct Writes(Vec<(Transaction, &'static str, &'static str)>);
+
+impl Writes {
+    /// A property's value set.
+    fn push(&mut self, tx: Transaction) {
+        self.named(tx, "Property", icon::SLIDERS_HORIZONTAL);
+    }
+
+    /// A row's ↺, when it has one.
+    fn extend(&mut self, reset: Option<Transaction>) {
+        if let Some(tx) = reset {
+            self.named(tx, "Reset", icon::ARROW_COUNTER_CLOCKWISE);
+        }
+    }
+
+    fn named(&mut self, tx: Transaction, label: &'static str, glyph: &'static str) {
+        self.0.push((tx, label, glyph));
+    }
+}
+
 impl MastikApp {
     /// A variant's rows inside the Component card: one dropdown per
     /// property — choosing a value moves this main to that combination, a taken
@@ -314,7 +337,7 @@ impl MastikApp {
         // the switch's write and dropped the text typed into the field. Each is
         // committed in turn, its own undo step — the two touch different fields,
         // but for a text row's ↺ and its own field, where the ↺ wins (below).
-        let mut out: Vec<Transaction> = Vec::new();
+        let mut out = Writes::default();
         let name_of = |id: NodeId| crate::private::layer(doc, id).into_owned();
         // The library's kits, for the swap pickers' headings: which kit a
         // vendored main is from, and whether the library can still find it.
@@ -384,7 +407,7 @@ impl MastikApp {
                             .filter_map(|r| variant::swap_carrying(doc, *r, m))
                             .flat_map(|tx| tx.0)
                             .collect();
-                        out.push(Transaction(ops));
+                        out.named(Transaction(ops), "Swap", icon::SWAP);
                     }
                     Some(SwapTarget::Kit {
                         kit,
@@ -441,7 +464,7 @@ impl MastikApp {
                         .collect();
                     // The main it already shows relinks nothing.
                     if !ops.is_empty() {
-                        out.push(Transaction(ops));
+                        out.named(Transaction(ops), "Swap", icon::SWAP);
                     }
                 }
             });
@@ -582,7 +605,7 @@ impl MastikApp {
                                 ops.extend(tx.0);
                             }
                         }
-                        out.push(Transaction(ops));
+                        out.named(Transaction(ops), "Variant", icon::VARIANT_SET);
                     }
                 });
             }
@@ -963,12 +986,12 @@ impl MastikApp {
         }
         // A label's *Push ‹property› to main* reaches here as that row's reset.
         let push = crate::ui::take_push(&self.egui_ctx);
-        for tx in out.into_iter().filter(|t| !t.0.is_empty()) {
+        for (tx, label, glyph) in out.0.into_iter().filter(|(t, ..)| !t.0.is_empty()) {
             if push {
                 self.push_from_reset(tx, true);
                 continue;
             }
-            self.session.name_step("Property", icon::SLIDERS_HORIZONTAL);
+            self.session.name_step(label, glyph);
             self.commit_edit(tx);
         }
         // While a swap list is open, the library's kits are read, so their mains

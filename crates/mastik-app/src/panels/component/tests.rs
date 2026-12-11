@@ -5707,6 +5707,28 @@ fn a_property_label_pushed_writes_the_main() {
     assert_eq!(content(&v.app, v.ilabel), "Sign up", "the copy kept it");
 }
 
+/// A property's label clicked over an override resets it as one undo step
+/// named *Reset*, as every other ↺ in the inspector is.
+/// flip: `own_rows` naming every write *Property* → fails at the step's name.
+#[test]
+fn a_property_reset_is_named_reset() {
+    let ctx = crate::theme::test_context();
+    crate::theme::install(&ctx);
+    let mut v = variants_fixture(&ctx);
+    signed_up(&mut v);
+    let out = settled(&mut v.app, &ctx, v.i);
+    let at = texts(&out)
+        .into_iter()
+        .find(|(t, _)| t == "Label text")
+        .map(|(_, r)| r.center())
+        .expect("the property's label");
+    click(&mut v.app, &ctx, at);
+    settle(&mut v.app, &ctx);
+    assert_eq!(content(&v.app, v.ilabel), "Go", "fixture: reset");
+    let step = v.app.session.history.done().last().unwrap();
+    assert_eq!(step.note.label, "Reset");
+}
+
 /// A local layer's *Push to Button* puts it into the main, and the other
 /// instance gets it: the toast names the layer and counts that one.
 #[test]
