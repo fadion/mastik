@@ -7,6 +7,10 @@ use super::foreign::{Pictures, Read, ReportRow};
 const FIGMA_API: &str = "https://api.figma.com/v1";
 /// The most a fetched file and its pictures may weigh together.
 const FIGMA_LIMIT: u64 = 2 << 30;
+/// The most `file.json` alone may weigh: the reader parses it whole into a
+/// JSON value, some twenty times its bytes, as `foreign::JSON_ENTRY_LIMIT`
+/// bounds another tool's entry for the same reason.
+const FIGMA_JSON_LIMIT: u64 = 128 << 20;
 
 /// A fetched Figma file and its pictures, for `mastik_core::figma_in`.
 struct Fetched(std::collections::BTreeMap<String, Vec<u8>>);
@@ -24,19 +28,19 @@ pub(crate) fn fetch_figma(
     key: &str,
     token: &str,
 ) -> Result<(std::collections::BTreeMap<String, Vec<u8>>, u64), String> {
-    // No test reaches Figma: the read is tested through `read_figma`.
+    // No test reaches Figma: the plan is tested through `fetch_with`, the read
+    // through `read_figma`.
     if cfg!(test) {
         return Err("A test build does not reach Figma".into());
     }
     // A status is read here, since a 429's `Retry-After` says how long to wait.
     let agent = crate::infra::net::agent(crate::infra::net::Deadlines::LONG, false);
-    let mut used = 0u64;
-    let mut get = |url: &str, with_token: bool| -> Result<Vec<u8>, String> {
+    fetch_with(key, &mut |url, with_token, max| {
         let mut req = agent.get(url);
         if with_token {
             req = req.header("X-Figma-Token", token);
         }
-        let mut resp = req.call().map_err(fetch_failed)?;
+        let mut resp = req.call().map_err(|e| Got::Failed(fetch_failed(e)))?;
         let status = resp.status().as_u16();
         if !(200..300).contains(&status) {
             let wait = resp
@@ -44,24 +48,74 @@ pub(crate) fn fetch_figma(
                 .get("retry-after")
                 .and_then(|v| v.to_str().ok())
                 .and_then(|s| s.trim().parse().ok());
-            return Err(status_failed(status, wait));
+            return Err(Got::Failed(status_failed(status, wait)));
         }
-        let bytes =
-            crate::infra::net::read_capped(resp.body_mut(), FIGMA_LIMIT.saturating_sub(used))
-                .map_err(|e| format!("Figma's answer did not arrive whole: {e}"))?;
+        let declared = resp
+            .headers()
+            .get("content-length")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<u64>().ok());
+        if declared.is_some_and(|n| n > max) {
+            return Err(Got::TooLarge);
+        }
+        // `read_capped` says so when the answer passes `max`, as it arrives.
+        crate::infra::net::read_capped(resp.body_mut(), max).map_err(|e| {
+            match e.to_string().starts_with("the answer is larger than") {
+                true => Got::TooLarge,
+                false => Got::Failed(format!("Figma's answer did not arrive whole: {e}")),
+            }
+        })
+    })
+}
+
+/// Why one request of a fetch brought nothing: its answer passed the bytes it
+/// was allowed, or it failed, with what to say.
+enum Got {
+    TooLarge,
+    Failed(String),
+}
+
+/// One request: its URL, whether it carries the token, and the most bytes its
+/// answer may hold.
+type Get<'a> = dyn FnMut(&str, bool, u64) -> Result<Vec<u8>, Got> + 'a;
+
+/// [`fetch_figma`]'s plan, apart from the transport: `get` fetches a URL, with
+/// the token or without, refusing an answer past the bytes it is given. The
+/// file is capped at [`FIGMA_JSON_LIMIT`] and everything at [`FIGMA_LIMIT`]
+/// together; the picture addresses and each picture may fail without failing
+/// the fetch.
+fn fetch_with(
+    key: &str,
+    get: &mut Get<'_>,
+) -> Result<(std::collections::BTreeMap<String, Vec<u8>>, u64), String> {
+    let mut used = 0u64;
+    let mut fetch = |url: &str, with_token: bool, cap: u64| -> Result<Vec<u8>, Got> {
+        let bytes = get(url, with_token, cap.min(FIGMA_LIMIT.saturating_sub(used)))?;
         used += bytes.len() as u64;
         Ok(bytes)
     };
     let mut files = std::collections::BTreeMap::new();
-    files.insert(
-        "file.json".to_owned(),
-        get(&format!("{FIGMA_API}/files/{key}?geometry=paths"), true)?,
-    );
+    let file = match fetch(
+        &format!("{FIGMA_API}/files/{key}?geometry=paths"),
+        true,
+        FIGMA_JSON_LIMIT,
+    ) {
+        Ok(bytes) => bytes,
+        Err(Got::TooLarge) => {
+            return Err(format!(
+                "Figma's file is larger than the {} MB Mastik reads",
+                FIGMA_JSON_LIMIT >> 20
+            ));
+        }
+        Err(Got::Failed(why)) => return Err(why),
+    };
+    files.insert("file.json".to_owned(), file);
     // Without the addresses the file still comes in, its pictures reported missing.
-    let addresses: serde_json::Value = get(&format!("{FIGMA_API}/files/{key}/images"), true)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default();
+    let addresses: serde_json::Value =
+        fetch(&format!("{FIGMA_API}/files/{key}/images"), true, u64::MAX)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
     if let Some(images) = addresses
         .get("meta")
         .and_then(|m| m.get("images"))
@@ -71,7 +125,7 @@ pub(crate) fn fetch_figma(
             // Pictures are served from storage that wants no token, and one that
             // does not arrive is reported by the reader, not fatal here.
             if let Some(url) = url.as_str()
-                && let Ok(bytes) = get(url, false)
+                && let Ok(bytes) = fetch(url, false, u64::MAX)
             {
                 files.insert(format!("images/{reference}"), bytes);
             }
@@ -139,7 +193,81 @@ pub(crate) fn read_figma_here(
 
 #[cfg(test)]
 mod tests {
-    use super::{fetch_failed, status_failed};
+    use super::{FIGMA_JSON_LIMIT, Got, fetch_failed, fetch_with, status_failed};
+
+    /// Each request a fake was asked: its URL, its token, its cap.
+    type Asked = std::rc::Rc<std::cell::RefCell<Vec<(String, bool, u64)>>>;
+
+    /// A fake Figma: the file, its picture addresses (`images`, or a failure),
+    /// and two pictures, the second failing; every request recorded with
+    /// whether it carried the token and the bytes it was allowed.
+    fn fake(
+        images: Result<&'static str, ()>,
+        file_len: usize,
+    ) -> (Box<super::Get<'static>>, Asked) {
+        let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let log = asked.clone();
+        let get = move |url: &str, token: bool, max: u64| {
+            log.borrow_mut().push((url.to_owned(), token, max));
+            let bytes = if url.ends_with("?geometry=paths") {
+                // Refused as a transport would, before so much is held.
+                if file_len as u64 > max {
+                    return Err(Got::TooLarge);
+                }
+                vec![b' '; file_len]
+            } else if url.ends_with("/images") {
+                match images {
+                    Ok(json) => json.as_bytes().to_vec(),
+                    Err(()) => return Err(Got::Failed("403".into())),
+                }
+            } else if url == "https://s3/a" {
+                b"picture".to_vec()
+            } else {
+                return Err(Got::Failed("expired".into()));
+            };
+            match bytes.len() as u64 > max {
+                true => Err(Got::TooLarge),
+                false => Ok(bytes),
+            }
+        };
+        (Box::new(get), asked)
+    }
+
+    const ADDRESSES: &str = r#"{"meta":{"images":{"a":"https://s3/a","b":"https://s3/b"}}}"#;
+
+    /// A picture that does not arrive is skipped, not fatal; addresses that
+    /// fail still bring the file in; the token goes to Figma's API alone; and
+    /// the file itself is capped apart from the rest.
+    /// flip: `fetch_with` asking for a picture with the token → fails at "no
+    /// token to storage".
+    #[test]
+    fn a_fetch_keeps_what_arrives_and_sends_the_token_to_figma_alone() {
+        let (mut get, asked) = fake(Ok(ADDRESSES), 10);
+        let (files, used) = fetch_with("K", &mut get).expect("the file comes in");
+        let names: Vec<&str> = files.keys().map(String::as_str).collect();
+        assert_eq!(
+            names,
+            ["file.json", "images/a"],
+            "the failed picture is skipped"
+        );
+        assert_eq!(used, 10 + ADDRESSES.len() as u64 + 7);
+        for (url, token, _) in asked.borrow().iter() {
+            assert_eq!(
+                *token,
+                url.starts_with(super::FIGMA_API),
+                "no token to storage: {url}"
+            );
+        }
+        assert_eq!(asked.borrow()[0].2, FIGMA_JSON_LIMIT, "the file's own cap");
+
+        let (mut get, _) = fake(Err(()), 10);
+        let (files, _) = fetch_with("K", &mut get).expect("no addresses, still the file");
+        assert_eq!(files.len(), 1);
+
+        let (mut get, _) = fake(Ok(ADDRESSES), FIGMA_JSON_LIMIT as usize + 1);
+        let refused = fetch_with("K", &mut get).unwrap_err();
+        assert!(refused.contains("larger than the 128 MB"), "{refused}");
+    }
 
     /// Figma's answers are worded by what they mean: any status is Figma's own
     /// error, not Figma being out of reach.

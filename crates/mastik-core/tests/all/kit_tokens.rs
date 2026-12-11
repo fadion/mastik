@@ -786,6 +786,50 @@ fn a_carrying_paste_vendors_the_kits_variables_too() {
     assert_eq!(e.styles().iter().count(), 1, "the style came too");
 }
 
+/// **A chart's colour bound to a kit's variable is pointed at the copy a
+/// carrying paste vendors**, as a fill is: the pasted chart reads E's `brand`.
+///
+/// flip: `Plan::apply` without its chart arm → the paste's commit is refused
+/// `BadBinding` at *"a carrying paste"*.
+#[test]
+fn a_carrying_paste_points_a_charts_colours_at_the_vendored_variable() {
+    let k = kit();
+    let (mut d, mut ids, _) = consumer(&[]);
+    insert(&mut d, &mut ids, &k, k.icon);
+    let held = d.variables().iter().next().unwrap().id;
+    let (chart_frame, part) = (ids.mint(), ids.mint());
+    let root = d.first_page();
+    let mut ops = vec![
+        create(chart_frame, root, 0, frame(200.0, 120.0), "Chart"),
+        create(part, chart_frame, 0, rect(), "Bar"),
+    ];
+    ops.extend(crate::common::chart::adopt(chart_frame, part));
+    if let Some(Operation::SetChart {
+        chart: Some(chart), ..
+    }) = ops.get_mut(2)
+    {
+        chart.highlight.muted = Some(BrushSource::Bound {
+            var: held,
+            alpha: 1.0,
+        });
+    }
+    d.apply(&Transaction(ops))
+        .expect("a chart reading the kit's brand");
+
+    let mut e = Document::new(ids.mint());
+    let pasted = paste(&d, chart_frame, &mut e, &mut ids);
+    let [v] = e.variables().iter().collect::<Vec<_>>()[..] else {
+        panic!("one variable vendored")
+    };
+    assert_eq!(v.origin.as_ref().unwrap().var, k.brand);
+    let chart = e.get(pasted).unwrap().chart().expect("still a chart");
+    assert_eq!(
+        chart.highlight.muted.as_ref().and_then(BrushSource::var),
+        Some(v.id),
+        "the muted colour reads E's copy"
+    );
+}
+
 /// A consumer holding a kit's variables, modes, mapping and styles saves and
 /// loads byte for byte.
 #[test]

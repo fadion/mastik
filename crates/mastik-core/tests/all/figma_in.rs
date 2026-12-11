@@ -1073,6 +1073,48 @@ fn an_instance_is_linked_through_its_ids() {
     assert_eq!(rows, ["Instances whose main is not in the file"]);
 }
 
+/// An instance whose layer names a source outside its main is linked as a whole
+/// or not at all: the links the commit refuses are dropped, the instances kept
+/// plain and reported, and the import goes on with its mains.
+///
+/// flip: `Builder::components` committing its links with `?` → the import fails
+/// at `import`.
+#[test]
+fn an_instance_the_link_rules_refuse_is_kept_plain() {
+    let c = node(
+        "1:1",
+        "COMPONENT",
+        (0.0, 0.0, 40.0, 40.0),
+        json!({ "children": [node("1:2", "RECTANGLE", (0.0, 0.0, 10.0, 10.0), json!({}))] }),
+    );
+    let d = node(
+        "2:1",
+        "COMPONENT",
+        (100.0, 0.0, 40.0, 40.0),
+        json!({ "children": [node("2:2", "RECTANGLE", (0.0, 0.0, 10.0, 10.0), json!({}))] }),
+    );
+    let inst = node(
+        "5:1",
+        "INSTANCE",
+        (200.0, 0.0, 40.0, 40.0),
+        json!({
+            "componentId": "1:1",
+            "children": [node("I5:1;2:2", "RECTANGLE", (0.0, 0.0, 10.0, 10.0), json!({}))],
+        }),
+    );
+    let r = import(fetched(vec![c, d, inst], json!({}), &[]));
+    let doc = &r.doc;
+    assert!(doc.get(one(doc, "1:1")).unwrap().component(), "C is a main");
+    assert_eq!(doc.get(one(doc, "5:1")).unwrap().link(), None, "kept plain");
+    assert!(
+        r.report
+            .iter()
+            .any(|u| u.what == "Instances that did not match their main"),
+        "{:?}",
+        r.report.iter().map(|u| u.what).collect::<Vec<_>>()
+    );
+}
+
 /// A component holding another's instance, and an instance of it: every copy
 /// links to what it copies, the nested copy to the nested instance in the
 /// component, not straight to its main. flip: link a nested root to its main in

@@ -66,6 +66,10 @@ pub(crate) struct Element {
     /// What the element is drawn with as it first appears, which a transition
     /// leaves (`@starting-style`).
     pub starting: Vec<(&'static str, String)>,
+    /// The widths of its per-side borders as written, top, right, bottom and
+    /// left, `None` where a side has none: a `<video>` laid inside is framed by
+    /// them.
+    pub side_borders: [Option<String>; 4],
 }
 
 /// A text style written as a global class, which every text using it wears.
@@ -680,6 +684,23 @@ impl Element {
     /// [`Self::classes`], to rename.
     pub fn classes_mut(&mut self) -> impl Iterator<Item = &mut String> {
         std::iter::once(&mut self.class).chain(self.alts.iter_mut().map(|a| &mut a.class))
+    }
+
+    /// Rename each of [`Self::classes`] by `rename`, and an inline SVG's own
+    /// class in its markup with it, which the root `<svg>` writes first. The
+    /// element alone; its children are the caller's to walk.
+    pub fn rename_classes(&mut self, mut rename: impl FnMut(&mut String)) {
+        let old = self.class.clone();
+        self.classes_mut().for_each(&mut rename);
+        if let Some(m) = &mut self.markup
+            && self.class != old
+        {
+            *m = m.replacen(
+                &format!("class=\"{old}\""),
+                &format!("class=\"{}\"", self.class),
+                1,
+            );
+        }
     }
 
     /// Every class the element may wear: its own, then its alternatives'.

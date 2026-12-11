@@ -259,6 +259,76 @@ fn the_report_names_what_penpot_cannot_hold() {
     );
 }
 
+/// A fill style, a click reaction, a paragraph's spacing and a line limit,
+/// none of which the writer carries, are each reported.
+///
+/// flip: `Writer::text` without its paragraph row → fails at that row.
+#[test]
+fn the_report_names_styles_links_and_paragraph_settings() {
+    use mastik_core::item::keyed_by_position;
+    use mastik_core::prototype::{Action, Reaction, Trigger};
+    use mastik_core::{Operation, Transaction};
+    let mut f = fixture();
+    let (button, title) = (named(&f.doc, "Button"), named(&f.doc, "Title"));
+    let mut ids = IdSource::new(0x9F);
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::AddStyle {
+                style: mastik_core::style::Style {
+                    id: ids.mint_style(),
+                    name: "Surface".into(),
+                    value: mastik_core::style::StyleValue::Fills(keyed_by_position([
+                        mastik_core::Fill {
+                            brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::WHITE)
+                                .into(),
+                            visible: true,
+                        },
+                    ])),
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+            Operation::SetReactions {
+                id: button,
+                reactions: keyed_by_position([Reaction {
+                    trigger: Trigger::Click,
+                    actions: keyed_by_position([Action::Back]),
+                }]),
+            },
+            Operation::SetParagraphStyle {
+                id: title,
+                paragraph: mastik_core::ParagraphStyle {
+                    spacing: mastik_core::Length::Px(8.0),
+                    ..Default::default()
+                },
+                spans: None,
+            },
+            Operation::SetBlockStyle {
+                id: title,
+                block: mastik_core::BlockStyle {
+                    max_lines: 2,
+                    ..Default::default()
+                },
+            },
+        ]))
+        .expect("the additions");
+    f.res = mastik_core::Resolved::rebuild(&f.doc);
+    let out = mastik_export::penpot::export(&f.doc, &f.res, "Fixture").unwrap();
+    for row in [
+        "Fill, stroke and effect styles, written as their values",
+        "Prototype links and flows, left out",
+        "Paragraph spacing, indents, lists and direction, left out",
+        "Line limits, truncation and box trims, left out",
+    ] {
+        assert!(
+            out.approximated.iter().any(|r| r == row),
+            "{row}: {:?}",
+            out.approximated
+        );
+    }
+}
+
 /// A line's ends go out as Penpot's stroke caps and read back as the markers
 /// they were, cap butt; a bar has no cap and a size other than 100% is Penpot's
 /// own, both reported.

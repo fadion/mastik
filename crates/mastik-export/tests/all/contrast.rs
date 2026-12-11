@@ -240,6 +240,142 @@ fn the_worst_mode_is_reported() {
     let _ = d.frame;
 }
 
+/// A frame set to *Light* is drawn in *Light* alone, where its text passes,
+/// not also forced into *Dark*.
+///
+/// flip: `in_mode` without its `mode_of(…).is_none()` filter → fails at the
+/// sample names.
+#[test]
+fn a_frame_set_to_a_mode_is_checked_in_it_alone() {
+    let mut d = doc((0, 0, 0), 16.0, false);
+    let (light, dark, ink) = (d.ids.mint_mode(), d.ids.mint_mode(), d.ids.mint_var());
+    let mode = |id, name: &str, index| Operation::AddMode {
+        collection: mastik_core::variable::CollectionId::FIRST,
+        mode: Mode {
+            id,
+            name: name.into(),
+        },
+        index,
+        cells: vec![],
+    };
+    d.doc
+        .apply(&Transaction(vec![
+            mode(light, "Light", 0),
+            mode(dark, "Dark", 1),
+            Operation::AddVariable {
+                var: Variable {
+                    id: ink,
+                    name: "ink".into(),
+                    kind: VarKind::Color,
+                    cells: [
+                        (light, Cell::Color(Color::from_rgba8(0, 0, 0, 255))),
+                        (dark, Cell::Color(Color::from_rgba8(250, 250, 250, 255))),
+                    ]
+                    .into(),
+                    scope: None,
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+            Operation::SetModes {
+                id: d.frame,
+                modes: vec![light],
+            },
+        ]))
+        .unwrap();
+    let tx = mastik_core::build::bind_brush_at_all(
+        &d.doc,
+        &[d.text],
+        mastik_core::PaintTarget::Fill,
+        0,
+        ink,
+    );
+    d.doc.apply(&tx).unwrap();
+    let f = only(&check(&d.doc, d.page, Level::Aa)).clone();
+    let names: Vec<_> = f.samples.iter().map(|s| s.name.as_deref()).collect();
+    assert_eq!(names, [Some("Light")], "{f:?}");
+    assert!(f.passes(), "{f:?}");
+}
+
+/// A kit's colour mapped from the document's *Light* and *Dark* is checked in
+/// each, though the document holds no variable of its own.
+///
+/// flip: `Prepared::new` without its kit branch → fails at the sample names.
+#[test]
+fn a_kit_mapped_onto_a_collection_is_checked_in_each_mode() {
+    const KIT: &str = "5eed0000000000000000000000000041";
+    let mut d = doc((0, 0, 0), 16.0, false);
+    let (light, dark, kl, kd, ink) = (
+        d.ids.mint_mode(),
+        d.ids.mint_mode(),
+        d.ids.mint_mode(),
+        d.ids.mint_mode(),
+        d.ids.mint_var(),
+    );
+    let mode = |id, name: &str, index| Operation::AddMode {
+        collection: mastik_core::variable::CollectionId::FIRST,
+        mode: Mode {
+            id,
+            name: name.into(),
+        },
+        index,
+        cells: vec![],
+    };
+    let kit_mode = |id, name: &str| mastik_core::variable::KitMode {
+        id,
+        name: name.into(),
+        from: id,
+        collection: String::new(),
+    };
+    d.doc
+        .apply(&Transaction(vec![
+            mode(light, "Light", 0),
+            mode(dark, "Dark", 1),
+            Operation::SetKitModes {
+                kit: KIT.into(),
+                modes: Some(mastik_core::variable::KitModes {
+                    name: None,
+                    modes: vec![kit_mode(kl, "Light"), kit_mode(kd, "Dark")],
+                    map: Default::default(),
+                }),
+            },
+            Operation::AddVariable {
+                var: Variable {
+                    id: ink,
+                    name: "ink".into(),
+                    kind: VarKind::Color,
+                    cells: [
+                        (kl, Cell::Color(Color::from_rgba8(0, 0, 0, 255))),
+                        (kd, Cell::Color(Color::from_rgba8(250, 250, 250, 255))),
+                    ]
+                    .into(),
+                    scope: None,
+                    origin: Some(mastik_core::variable::VarOrigin {
+                        kit: KIT.into(),
+                        var: ink,
+                        version: 1,
+                    }),
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+        ]))
+        .unwrap();
+    let tx = mastik_core::build::bind_brush_at_all(
+        &d.doc,
+        &[d.text],
+        mastik_core::PaintTarget::Fill,
+        0,
+        ink,
+    );
+    d.doc.apply(&tx).unwrap();
+    let f = only(&check(&d.doc, d.page, Level::Aa)).clone();
+    let names: Vec<_> = f.samples.iter().map(|s| s.name.as_deref()).collect();
+    assert_eq!(names, [Some("Light"), Some("Dark")], "{f:?}");
+    assert!(!f.passes(), "{f:?}");
+}
+
 /// A gradient fill cannot be one colour, so the layer is skipped and said so.
 #[test]
 fn a_gradient_fill_is_skipped() {
@@ -263,6 +399,33 @@ fn a_gradient_fill_is_skipped() {
     assert!(r.findings.is_empty(), "{r:?}");
     assert_eq!(r.skipped.len(), 1);
     assert_eq!(r.skipped[0].why, "gradient fill");
+}
+
+/// Text whose fills are opaque white under 20% black draws light grey, and
+/// passes on a dark panel: the top fill is laid over the fill beneath it, not
+/// over the backdrop.
+///
+/// flip: `check_one` taking the top visible fill alone → fails at `passes`.
+#[test]
+fn stacked_fills_are_measured_as_drawn() {
+    let mut d = doc((0, 0, 0), 16.0, true);
+    d.doc
+        .apply(&Transaction(vec![Operation::SetFills {
+            id: d.text,
+            fills: keyed_by_position([
+                Fill {
+                    brush: Brush::Solid(Color::WHITE).into(),
+                    visible: true,
+                },
+                Fill {
+                    brush: Brush::Solid(Color::from_rgba8(0, 0, 0, 51)).into(),
+                    visible: true,
+                },
+            ]),
+        }]))
+        .unwrap();
+    let f = only(&check(&d.doc, d.page, Level::Aa)).clone();
+    assert!(f.passes() && f.ratio > 8.0, "{f:?}");
 }
 
 /// Text inside a Multiply frame is skipped and said so: its colour is not the

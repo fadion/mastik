@@ -146,6 +146,145 @@ fn a_round_trip_is_no_change() {
     assert_eq!(r.changes(), 0, "{:#?}", r.rows);
 }
 
+/// **A loop closing through another collection refuses the file by path**, as
+/// one inside a collection does, rather than leaving Apply to core's refusal.
+///
+/// flip: `want_variables`' loop walk not following every mode of a variable in
+/// another collection → fails at the `unwrap_err`.
+#[test]
+fn a_loop_through_another_collection_refuses_the_file() {
+    let (d, mut ids, _, _) = doc();
+    let mut v: Value = serde_json::from_str(&tokens(&d, None).json).unwrap();
+    v["Colour"]["a"] = serde_json::json!({"$type": "color", "$value": "{Spacing.b}"});
+    v["Spacing"]["b"] = serde_json::json!({"$type": "color", "$value": "{Colour.a}"});
+    let file = parse(&v.to_string()).unwrap();
+    let r = review(&d, &file, CollectionId::FIRST, &mut ids).unwrap_err();
+    assert!(r.to_string().ends_with("its references loop"), "{r}");
+}
+
+/// **A style's reference to the document reads the variable a variable
+/// token's does**: with `color/primary` in two collections, both resolve in the
+/// collection the file lands in, not the lowest id.
+///
+/// flip: `Ctx::var` taking the first variable of the path in id order → fails
+/// at the shadow's colour.
+#[test]
+fn a_style_and_a_variable_resolve_one_reference_alike() {
+    let mut ids = IdSource::new(0xD73);
+    let mut d = Document::new(ids.mint());
+    let (a1, b1) = (ids.mint_mode(), ids.mint_mode());
+    let b = ids.mint_collection();
+    let (pa, pb) = (ids.mint_var(), ids.mint_var());
+    let blue = Color::from_rgba8(0, 0, 255, 255);
+    d.apply(&Transaction(vec![
+        Operation::SetCollectionName {
+            id: CollectionId::FIRST,
+            name: "Brand A".into(),
+        },
+        Operation::AddMode {
+            collection: CollectionId::FIRST,
+            mode: mode(a1, "A"),
+            index: 0,
+            cells: vec![],
+        },
+        Operation::AddCollection {
+            collection: Collection {
+                id: b,
+                name: "Brand B".into(),
+                modes: vec![mode(b1, "B")],
+                breakpoints: None,
+            },
+            index: 1,
+        },
+        Operation::AddVariable {
+            var: var(
+                pa,
+                "color/primary",
+                VarKind::Color,
+                vec![(a1, Cell::Color(Color::WHITE))],
+                None,
+            ),
+        },
+        Operation::AddVariable {
+            var: var(
+                pb,
+                "color/primary",
+                VarKind::Color,
+                vec![(b1, Cell::Color(blue))],
+                None,
+            ),
+        },
+    ]))
+    .unwrap();
+    let px = |n: f64| serde_json::json!({"value": n, "unit": "px"});
+    let v = serde_json::json!({
+        "button": {"bg": {"$type": "color", "$value": "{color.primary}"}},
+        "card": {"$type": "shadow", "$value": {
+            "color": "{color.primary}",
+            "offsetX": px(0.0), "offsetY": px(2.0), "blur": px(4.0), "spread": px(0.0)
+        }}
+    });
+    let file = parse(&v.to_string()).unwrap();
+    let r = review(&d, &file, b, &mut ids).unwrap();
+    let ops = r.ops(&d, &vec![true; r.rows.len()]).unwrap();
+    d.apply(&Transaction(ops)).unwrap();
+    let bg = d.variables().by_name("button/bg").expect("bg came in");
+    assert_eq!(bg.cells.get(&b1), Some(&Cell::Alias(pb)));
+    let card = d.styles().iter().find(|s| s.name == "card").unwrap();
+    let mastik_core::style::StyleValue::Effects(list) = &card.value else {
+        panic!("a shadow style")
+    };
+    let mastik_core::EffectKind::DropShadow(s) = &list[0].kind else {
+        panic!("a drop shadow")
+    };
+    assert_eq!(s.color, blue);
+}
+
+/// **A ticked variable whose every mode row is unticked is refused by name**:
+/// it would hold no value.
+///
+/// flip: `Review::ops` without its empty-cells refusal → fails at the sentence,
+/// the scratch apply's id-less refusal coming instead.
+#[test]
+fn a_variable_with_no_mode_ticked_is_refused_by_name() {
+    let (d, mut ids, _, _) = doc();
+    let file = parse(&tokens(&d, None).json).unwrap();
+    let fresh = Document::new(ids.mint());
+    let r = review(&fresh, &file, CollectionId::FIRST, &mut ids).unwrap();
+    let ticked: Vec<bool> = r.rows.iter().map(|x| x.group != "Modes").collect();
+    assert!(ticked.contains(&false), "mode rows: {:#?}", r.rows);
+    let e = r.ops(&fresh, &ticked).unwrap_err();
+    assert!(e.starts_with("Tick a mode for "), "{e}");
+}
+
+/// **A linked review of a collection renamed here keeps the modes it adds**:
+/// the file's *Spacing* lands in a new collection, whose modes are rows the
+/// changed token's cells need, so Apply goes through.
+///
+/// flip: `Review::since` dropping an added collection's mode rows by the old
+/// file's names → fails at "applies".
+#[test]
+fn a_linked_review_of_a_renamed_collection_keeps_its_modes() {
+    let (mut d, mut ids, _, _) = doc();
+    let old_text = tokens(&d, None).json;
+    let old = parse(&old_text).unwrap();
+    let spacing = d.variables().collections()[1].id;
+    d.apply(&Transaction(vec![Operation::SetCollectionName {
+        id: spacing,
+        name: "Gaps".into(),
+    }]))
+    .unwrap();
+    let mut v: Value = serde_json::from_str(&old_text).unwrap();
+    v["Spacing"]["space"]["md"]["$value"]["value"] = serde_json::json!(16.0);
+    let file = parse(&v.to_string()).unwrap();
+    let mut r = review(&d, &file, CollectionId::FIRST, &mut ids).unwrap();
+    r.since(&file, &old);
+    let ops = r
+        .ops(&d, &vec![true; r.rows.len()])
+        .unwrap_or_else(|e| panic!("applies: {e}"));
+    d.apply(&Transaction(ops)).unwrap();
+}
+
 /// **A collection picked by width keeps its widths through a file**: each
 /// mode's `minWidth` rides in the collection's mode list, and a file read into
 /// an empty document makes the collection picked by width again.

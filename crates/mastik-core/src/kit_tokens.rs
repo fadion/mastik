@@ -316,6 +316,15 @@ impl Plan {
         if let Some(x) = &mut n.opacity_var {
             v(x);
         }
+        // A chart's colours, its *From variables* palette among them; its parts
+        // draw the same values under the new ids, so they need no regeneration.
+        if let Some(c) = n.chart.as_mut() {
+            for b in c.brushes_mut() {
+                if let BrushSource::Bound { var, .. } = b {
+                    v(var);
+                }
+            }
+        }
         if !n.reactions.is_empty() {
             n.reactions = self.apply_reactions(&n.reactions);
         }

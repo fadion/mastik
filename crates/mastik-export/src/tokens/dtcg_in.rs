@@ -84,6 +84,9 @@ struct FileCollection {
     /// The modes it names, in its order; empty for a file without Mastik's
     /// extension, whose `$value`s are one unnamed mode.
     modes: Vec<String>,
+    /// The key each of `modes` files its values under, unique where two modes
+    /// share a name; a token's values are tagged by key.
+    keys: Vec<String>,
     /// Each mode's minimum width, by name, when the collection is picked by
     /// width.
     widths: BTreeMap<String, f64>,
@@ -121,8 +124,8 @@ struct Token {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Body {
-    /// A variable: its value per file mode (by name; `""` for a file without
-    /// modes), `$value` already put in for the mode it holds.
+    /// A variable: its value per file mode (by the mode's key; `""` for a file
+    /// without modes), `$value` already put in for the mode it holds.
     Var {
         kind: VarKind,
         values: Vec<(String, V)>,
@@ -309,51 +312,53 @@ pub fn parse(text: &str) -> Result<File, Refusal> {
 
     // The collections: the root's, then each top-level group carrying the
     // collection extension. For each, its modes, the key each one's values are
-    // filed under, and the mode its `$value`s hold.
+    // filed under, and the key of the mode its `$value`s hold.
     struct ModesRead {
         key: Option<String>,
-        key_to_name: HashMap<String, String>,
         value_mode: String,
     }
-    type Read = (Vec<String>, BTreeMap<String, f64>, ModesRead);
+    type Read = (Vec<String>, Vec<String>, BTreeMap<String, f64>, ModesRead);
     let read_modes = |at: &[String], e: Option<&J>| -> Result<Read, Refusal> {
         let mut modes = Vec::new();
+        let mut keys = Vec::new();
         let mut widths = BTreeMap::new();
-        let mut key_to_name = HashMap::new();
         if let Some(J::Arr(list)) = e.and_then(|e| e.get("modes")) {
             for m in list {
                 let Some(name) = m.get("name").and_then(J::str) else {
                     return refuse(at, "a mode in the Mastik extension has no name");
                 };
                 let key = m.get("key").and_then(J::str).unwrap_or(name);
-                key_to_name.insert(key.to_string(), name.to_string());
+                keys.push(key.to_string());
                 modes.push(name.to_string());
                 if let Some(w) = m.get("minWidth").and_then(J::num) {
                     widths.insert(name.to_string(), w);
                 }
             }
         }
-        let value_mode = e
-            .and_then(|e| e.get("valueMode"))
-            .and_then(J::str)
-            .map(str::to_string)
-            .or_else(|| modes.first().cloned())
-            .unwrap_or_default();
+        // `valueMode` is a name: the first mode of it.
+        let value_mode = match e.and_then(|e| e.get("valueMode")).and_then(J::str) {
+            Some(name) => modes
+                .iter()
+                .position(|m| m == name)
+                .map_or_else(|| name.to_string(), |i| keys[i].clone()),
+            None => keys.first().cloned().unwrap_or_default(),
+        };
         Ok((
             modes,
+            keys,
             widths,
             ModesRead {
                 key: None,
-                key_to_name,
                 value_mode,
             },
         ))
     };
-    let (modes, widths, first) = read_modes(&[], ext)?;
+    let (modes, keys, widths, first) = read_modes(&[], ext)?;
     let mut collections = vec![FileCollection {
         name: None,
         key: None,
         modes,
+        keys,
         widths,
     }];
     let mut reads = vec![first];
@@ -370,7 +375,7 @@ pub fn parse(text: &str) -> Result<File, Refusal> {
             continue;
         };
         let at = [k.clone()];
-        let (modes, widths, mut read) = read_modes(&at, Some(c))?;
+        let (modes, keys, widths, mut read) = read_modes(&at, Some(c))?;
         read.key = Some(k.clone());
         let name = c.get("name").and_then(J::str).unwrap_or(k).to_string();
         if let Some(vars) = g
@@ -384,6 +389,7 @@ pub fn parse(text: &str) -> Result<File, Refusal> {
             name: Some(name),
             key: Some(k.clone()),
             modes,
+            keys,
             widths,
         });
         reads.push(read);
@@ -506,11 +512,7 @@ pub fn parse(text: &str) -> Result<File, Refusal> {
                 }),
                 _ => match var_kind(&ty) {
                     Some(kind) => {
-                        let ModesRead {
-                            key_to_name,
-                            value_mode,
-                            ..
-                        } = &reads[place(&r.path).0];
+                        let ModesRead { value_mode, .. } = &reads[place(&r.path).0];
                         let mut values = Vec::new();
                         let ext_modes = r
                             .body
@@ -518,8 +520,7 @@ pub fn parse(text: &str) -> Result<File, Refusal> {
                             .and_then(|e| e.get(EXTENSION))
                             .and_then(|e| e.get("modes"));
                         for (key, v) in ext_modes.map_or(&[][..], J::entries) {
-                            let name = key_to_name.get(key).cloned().unwrap_or(key.clone());
-                            values.push((name, read_v(&r.path, &ty, v)?));
+                            values.push((key.clone(), read_v(&r.path, &ty, v)?));
                         }
                         if !matches!(value, J::Null) || values.is_empty() {
                             let v = read_v(&r.path, &ty, value)?;
@@ -569,9 +570,7 @@ pub fn parse(text: &str) -> Result<File, Refusal> {
     // The export's strings and booleans, which have no DTCG type: the root's,
     // and each collection's.
     for (c, vars) in loose_lists {
-        let ModesRead {
-            key, key_to_name, ..
-        } = &reads[c];
+        let ModesRead { key, .. } = &reads[c];
         for (name, v) in vars.entries() {
             let name: Vec<String> = name.split('/').map(str::to_string).collect();
             let path: Vec<String> = key.iter().cloned().chain(name.iter().cloned()).collect();
@@ -582,7 +581,7 @@ pub fn parse(text: &str) -> Result<File, Refusal> {
             };
             let mut values = Vec::new();
             for (key, cell) in v.get("modes").map_or(&[][..], J::entries) {
-                let mode = key_to_name.get(key).cloned().unwrap_or(key.clone());
+                let mode = key.clone();
                 let read = match (cell, kind) {
                     (J::Str(s), VarKind::String) => V::Lit(Cell::String(s.clone())),
                     (J::Bool(b), VarKind::Boolean) => V::Lit(Cell::Boolean(*b)),
@@ -713,6 +712,11 @@ fn read_color(path: &[String], j: &J) -> Result<Color, Refusal> {
         J::Obj(_) => {
             let space = j.get("colorSpace").and_then(J::str).unwrap_or("srgb");
             let alpha = j.get("alpha").and_then(J::num).unwrap_or(1.0);
+            // A 0–255 alpha some generators write would land an out-of-range
+            // colour; every spelling refuses it alike.
+            if !(0.0..=1.0).contains(&alpha) {
+                return refuse(path, format!("an alpha of {alpha} is not between 0 and 1"));
+            }
             let parts: Vec<String> = match j.get("components") {
                 Some(J::Arr(c)) if c.len() == 3 => c
                     .iter()
@@ -729,7 +733,11 @@ fn read_color(path: &[String], j: &J) -> Result<Color, Refusal> {
                     _ => None,
                 })
             {
-                return Ok(Color::new([r as f32, g as f32, b as f32, alpha as f32]));
+                let rgb = [r as f32, g as f32, b as f32];
+                if !rgb.iter().all(|c| c.is_finite()) {
+                    return refuse(path, "a colour component is too large to hold");
+                }
+                return Ok(Color::new([rgb[0], rgb[1], rgb[2], alpha as f32]));
             }
             let written = match (space, parts.as_slice()) {
                 (_, [a, b, c]) => match space {
@@ -1064,7 +1072,7 @@ struct Plan<'a> {
     /// The collections the file lands variables or modes in.
     touched: Vec<CollectionId>,
     added_modes: Vec<(CollectionId, Mode)>,
-    /// Each of the file's modes, by its collection's index and name, as a mode here.
+    /// Each of the file's modes, by its collection's index and key, as a mode here.
     mode_of: HashMap<(usize, String), ModeId>,
     /// Whether a column names its collection as well as its mode.
     labelled: bool,
@@ -1155,7 +1163,10 @@ impl<'a> Plan<'a> {
                     ));
                     id
                 };
-            for name in &fc.modes {
+            // By name, each mode to one of its own: a second mode of a name
+            // takes the second held mode of it, else one added.
+            let mut used: Vec<ModeId> = Vec::new();
+            for (name, key) in fc.modes.iter().zip(&fc.keys) {
                 let known = held_modes(c)
                     .into_iter()
                     .chain(
@@ -1164,12 +1175,13 @@ impl<'a> Plan<'a> {
                             .filter(|(x, _)| *x == c)
                             .map(|(_, m)| m.clone()),
                     )
-                    .find(|m| m.name == *name);
+                    .find(|m| m.name == *name && !used.contains(&m.id));
                 let id = match known {
                     Some(m) => m.id,
                     None => add_mode(name, &mut added_modes, ids),
                 };
-                mode_of.insert((k, name.clone()), id);
+                used.push(id);
+                mode_of.insert((k, key.clone()), id);
             }
             if fc.modes.is_empty() {
                 let default = held_modes(c)
@@ -1361,26 +1373,15 @@ impl<'a> Plan<'a> {
         };
         // A reference into the document rather than the file keeps that variable.
         let mut referenced: BTreeSet<VarId> = BTreeSet::new();
-        // A reference to the document: under a collection's group, its variable of
-        // that path; else `into`'s, else any collection's, else a kit's.
-        let in_doc = |to: &[String]| -> Option<&VarId> {
-            let grouped = file.collections.iter().enumerate().find(|(_, fc)| {
-                fc.key
-                    .as_deref()
-                    .is_some_and(|k| to.first().is_some_and(|p| p == k))
-            });
-            match grouped {
-                Some((k, _)) if to.len() > 1 => by_path.get(&(landing[k], to[1..].to_vec())),
-                _ => by_path
-                    .get(&(into, to.to_vec()))
-                    .or_else(|| {
-                        t.collections()
-                            .iter()
-                            .find_map(|c| by_path.get(&(c.id, to.to_vec())))
-                    })
-                    .or_else(|| kit_by_path.get(to)),
-            }
+        let doc_paths = DocPaths {
+            file,
+            landing,
+            into,
+            t,
+            by_path,
+            kit_by_path,
         };
+        let in_doc = |to: &[String]| doc_paths.var(to);
         let resolve = |path: &[String],
                        to: &[String],
                        kind: VarKind,
@@ -1390,8 +1391,8 @@ impl<'a> Plan<'a> {
                 Some(x) => (x.id, x.kind),
                 None => match in_doc(to) {
                     Some(id) => {
-                        referenced.insert(*id);
-                        (*id, t.get(*id).map_or(kind, |v| v.kind))
+                        referenced.insert(id);
+                        (id, t.get(id).map_or(kind, |v| v.kind))
                     }
                     None => {
                         return refuse(
@@ -1483,7 +1484,7 @@ impl<'a> Plan<'a> {
             for (_, m) in columns.iter().filter(|(_, m)| column_of(*m) == Some(lands)) {
                 let given = values
                     .iter()
-                    .find(|(name, _)| mode_of.get(&(tk.collection, name.clone())) == Some(m))
+                    .find(|(key, _)| mode_of.get(&(tk.collection, key.clone())) == Some(m))
                     .map(|(_, v)| v);
                 let added = added_modes.iter().any(|(_, a)| a.id == *m);
                 let v = match (given, held_here) {
@@ -1537,25 +1538,61 @@ impl<'a> Plan<'a> {
             });
         }
 
-        // References that loop, followed through what the file wants.
+        // References that loop, followed through what the file wants as core's
+        // `Variables::would_loop` follows them: in the referrer's mode within
+        // its collection, through every mode of another, and a held variable
+        // taking its default cell in a mode the file adds.
         let wanted: HashMap<VarId, &Variable> = vars.iter().map(|w| (w.var.id, &w.var)).collect();
+        let cells_of = |id: VarId| -> BTreeMap<ModeId, Cell> {
+            if let Some(w) = wanted.get(&id) {
+                return w.cells.clone();
+            }
+            let Some(v) = t.get(id) else {
+                return BTreeMap::new();
+            };
+            let mut cells = v.cells.clone();
+            if let Some(c) = t.collection_of(id) {
+                let default = c.default_mode().and_then(|d| v.cells.get(&d)).cloned();
+                for (_, m) in added_modes.iter().filter(|(x, _)| *x == c.id) {
+                    if let Some(d) = &default {
+                        cells.entry(m.id).or_insert_with(|| d.clone());
+                    }
+                }
+            }
+            cells
+        };
+        let limit = wanted.len() + t.iter().count() + 1;
+        fn reaches(
+            cells_of: &dyn Fn(VarId) -> BTreeMap<ModeId, Cell>,
+            at: VarId,
+            goal: VarId,
+            set: &mut Vec<ModeId>,
+            depth: usize,
+            limit: usize,
+        ) -> bool {
+            if at == goal || depth > limit {
+                return true;
+            }
+            let cells = cells_of(at);
+            if let Some(m) = cells.keys().find(|m| set.contains(m)) {
+                return cells[m]
+                    .target()
+                    .is_some_and(|n| reaches(cells_of, n, goal, set, depth + 1, limit));
+            }
+            cells.iter().any(|(m, c)| {
+                let Some(n) = c.target() else { return false };
+                set.push(*m);
+                let hit = reaches(cells_of, n, goal, set, depth + 1, limit);
+                set.pop();
+                hit
+            })
+        }
         for w in &vars {
             for (m, c) in &w.var.cells {
-                let mut at = c.clone();
-                let mut steps = 0;
-                while let Some(to) = at.target() {
-                    steps += 1;
-                    if steps > wanted.len() + t.iter().count() + 1 {
-                        return refuse(&token_path(&w.var.name), "its references loop");
-                    }
-                    let next = wanted
-                        .get(&to)
-                        .map(|v| v.cells.get(m).cloned())
-                        .unwrap_or_else(|| t.get(to).and_then(|v| v.cells.get(m).cloned()));
-                    match next {
-                        Some(n) => at = n,
-                        None => break,
-                    }
+                if let Some(to) = c.target()
+                    && reaches(&cells_of, to, w.var.id, &mut vec![*m], 0, limit)
+                {
+                    return refuse(&token_path(&w.var.name), "its references loop");
                 }
             }
         }
@@ -1571,6 +1608,10 @@ impl<'a> Plan<'a> {
         let Plan {
             doc,
             file,
+            into,
+            ref landing,
+            ref by_path,
+            ref kit_by_path,
             ref mode_of,
             ref at_path,
             ref vars,
@@ -1589,7 +1630,7 @@ impl<'a> Plan<'a> {
         }
         let value_mode = file.collections.first().and_then(|fc| {
             mode_of
-                .get(&(0, fc.modes.first().cloned().unwrap_or_default()))
+                .get(&(0, fc.keys.first().cloned().unwrap_or_default()))
                 .copied()
         });
         let ctx = Ctx {
@@ -1597,6 +1638,14 @@ impl<'a> Plan<'a> {
             file,
             at_path,
             wanted: &wanted,
+            in_doc: DocPaths {
+                file,
+                landing,
+                into,
+                t: doc.variables(),
+                by_path,
+                kit_by_path,
+            },
             mode: value_mode,
         };
         let mut styles: Vec<WantedStyle> = Vec::new();
@@ -1917,12 +1966,53 @@ impl<'a> Plan<'a> {
     }
 }
 
+/// The document's variables by token path, for a reference the file does not
+/// hold: one resolver for a variable token's references and a style's.
+struct DocPaths<'a> {
+    file: &'a File,
+    landing: &'a [CollectionId],
+    into: CollectionId,
+    t: &'a variable::Variables,
+    by_path: &'a HashMap<(CollectionId, Vec<String>), VarId>,
+    kit_by_path: &'a HashMap<Vec<String>, VarId>,
+}
+
+impl DocPaths<'_> {
+    /// Under a collection's group, its variable of that path; else `into`'s,
+    /// else any collection's, else a kit's.
+    fn var(&self, to: &[String]) -> Option<VarId> {
+        let grouped = self.file.collections.iter().enumerate().find(|(_, fc)| {
+            fc.key
+                .as_deref()
+                .is_some_and(|k| to.first().is_some_and(|p| p == k))
+        });
+        match grouped {
+            Some((k, _)) if to.len() > 1 => self
+                .by_path
+                .get(&(self.landing[k], to[1..].to_vec()))
+                .copied(),
+            _ => self
+                .by_path
+                .get(&(self.into, to.to_vec()))
+                .or_else(|| {
+                    self.t
+                        .collections()
+                        .iter()
+                        .find_map(|c| self.by_path.get(&(c.id, to.to_vec())))
+                })
+                .or_else(|| self.kit_by_path.get(to))
+                .copied(),
+        }
+    }
+}
+
 /// What a style token's references are read against.
 struct Ctx<'a> {
     doc: &'a Document,
     file: &'a File,
     at_path: &'a HashMap<&'a [String], Target>,
     wanted: &'a HashMap<VarId, &'a Variable>,
+    in_doc: DocPaths<'a>,
     /// The mode a style's literal values are read in: the file's first.
     mode: Option<ModeId>,
 }
@@ -1934,17 +2024,10 @@ impl Ctx<'_> {
         match self.at_path.get(to) {
             Some(x) if x.kind == kind => Some(x.id),
             Some(_) => None,
-            // The document's, by its path — under its collection's group too.
-            None => t
-                .iter()
-                .find(|v| {
-                    let path = token_path(&v.name);
-                    let grouped = t.collection_of(v.id).is_some_and(|c| {
-                        to.first() == Some(&token_path(&c.name).join("_")) && to[1..] == path[..]
-                    });
-                    v.kind == kind && (path == to || grouped)
-                })
-                .map(|v| v.id),
+            None => self
+                .in_doc
+                .var(to)
+                .filter(|id| t.get(*id).is_some_and(|v| v.kind == kind)),
         }
     }
 
@@ -2327,9 +2410,12 @@ impl Review {
             .rows
             .iter()
             .map(|r| match &r.item {
+                // A collection the file adds (one renamed or deleted here)
+                // keeps every mode row: its variables' cells sit only there.
                 Item::Mode(i) => {
                     let (c, m) = &self.added_modes[*i];
-                    !landed_in(*c).any(|oc| oc.modes.contains(&m.name))
+                    self.added_collections.iter().any(|x| x.id == *c)
+                        || !landed_in(*c).any(|oc| oc.modes.contains(&m.name))
                 }
                 Item::Widths(w) => {
                     let (c, now) = &self.widths[*w];
@@ -2614,7 +2700,10 @@ impl Review {
             let w = &self.vars[*p];
             let var = shaped(&w.var);
             if var.cells.is_empty() {
-                return Err("Tick a mode: a variable needs one to hold its value".to_string());
+                return Err(format!(
+                    "Tick a mode for {}: a variable needs one to hold its value",
+                    token_path(&var.name).join(".")
+                ));
             }
             ops.push(match w.new {
                 true => Operation::AddVariable { var },

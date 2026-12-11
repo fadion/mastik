@@ -162,10 +162,11 @@ pub(crate) enum Field {
         url: String,
         key: String,
     },
-    /// A Figma link being fetched and read.
+    /// A Figma link being fetched and read with `token`.
     Fetching {
         url: String,
         key: String,
+        token: String,
         job: Job<Result<Source, String>>,
     },
 }
@@ -214,6 +215,9 @@ pub(crate) struct ImportCard {
     /// Whether the keychain holds the token, so a paste fetches at once and
     /// unticking *Remember* forgets it then and there.
     remembered: bool,
+    /// The token the last fetch that worked was made with: the one *Remember*
+    /// keeps, whatever the field has been edited to since.
+    worked: Option<String>,
     /// The last keychain write asked for, storing or forgetting, on a worker
     /// since the store can block; a failure lands in `fetch_error`. Each write
     /// waits for the one before it, so a quick tick and untick end as asked.
@@ -222,6 +226,9 @@ pub(crate) struct ImportCard {
     /// test build's keychain keeps nothing.
     #[cfg(test)]
     asked: Vec<KeychainAsk>,
+    /// The token each store asked for kept, in order, for the tests.
+    #[cfg(test)]
+    stored: Vec<String>,
     /// The writes in the order their workers made them, for the tests.
     #[cfg(test)]
     written: std::sync::Arc<std::sync::Mutex<Vec<KeychainAsk>>>,
@@ -352,9 +359,12 @@ impl ImportCard {
             remember: false,
             token_job: None,
             remembered: false,
+            worked: None,
             keychain: None,
             #[cfg(test)]
             asked: Vec::new(),
+            #[cfg(test)]
+            stored: Vec::new(),
             #[cfg(test)]
             written: Default::default(),
             settling: false,
@@ -362,13 +372,18 @@ impl ImportCard {
         }
     }
 
-    /// Store the card's token in the keychain, or forget the one kept there, on
-    /// a worker after the write before it, and note which is kept.
+    /// Store the token a fetch last worked with in the keychain, or forget the
+    /// one kept there, on a worker after the write before it, and note which is
+    /// kept.
     fn ask_keychain(&mut self, ctx: &egui::Context, ask: KeychainAsk) {
         #[cfg(test)]
         self.asked.push(ask.clone());
         self.remembered = ask == KeychainAsk::Store;
-        let token = self.token.trim().to_owned();
+        let token = self.worked.clone().unwrap_or_default();
+        #[cfg(test)]
+        if ask == KeychainAsk::Store {
+            self.stored.push(token.clone());
+        }
         let before = self.keychain.take();
         #[cfg(test)]
         let written = self.written.clone();
@@ -400,12 +415,12 @@ impl ImportCard {
     }
 
     /// *Remember the token*, ticked or unticked: kept at once once a fetch has
-    /// worked with it, forgotten at once if it was kept, else decided when the
-    /// next fetch works.
+    /// worked with it and the field still holds it, forgotten at once if it was
+    /// kept, else decided when the next fetch works.
     fn toggle_remember(&mut self, ctx: &egui::Context) {
         self.remember = !self.remember;
-        let fetched =
-            matches!(&self.field, Field::One { source, .. } if source.kind == Kind::Figma);
+        let fetched = matches!(&self.field, Field::One { source, .. } if source.kind == Kind::Figma)
+            && self.worked.as_deref() == Some(self.token.trim());
         if !self.remember && self.remembered {
             self.ask_keychain(ctx, KeychainAsk::Forget);
         } else if self.remember && fetched && !self.remembered {
@@ -743,14 +758,15 @@ impl MastikApp {
             return;
         }
         let (url, key) = (url.clone(), key.clone());
-        let from = key.clone();
+        let (from, with) = (key.clone(), token.clone());
         card.fetch_error = None;
         card.field = Field::Fetching {
             job: Job::spawn("figma-fetch", ctx, move || {
-                fetch_figma(&from, &token).and_then(|(files, used)| read_figma(files, used))
+                fetch_figma(&from, &with).and_then(|(files, used)| read_figma(files, used))
             }),
             url,
             key,
+            token,
         };
     }
 
@@ -919,7 +935,13 @@ impl MastikApp {
                 }
             }
         }
-        if let Field::Fetching { url, key, job } = &card.field {
+        if let Field::Fetching {
+            url,
+            key,
+            token,
+            job,
+        } = &card.field
+        {
             let landed = match job.poll() {
                 Ok(None) => None,
                 Ok(Some(result)) => Some(result),
@@ -931,6 +953,7 @@ impl MastikApp {
                     card.fetch_error = None;
                     // Kept once it has worked, by the tick as it is now.
                     let path = PathBuf::from(url.clone());
+                    card.worked = Some(token.clone());
                     adopt(fonts, card, path, source);
                     if card.remember {
                         card.ask_keychain(ctx, KeychainAsk::Store);
@@ -2059,10 +2082,16 @@ impl MastikApp {
                     job: Job::done(job.wait().unwrap_or_else(|| Err("no worker".into()))),
                     path,
                 },
-                Field::Fetching { url, key, job } => Field::Fetching {
+                Field::Fetching {
+                    url,
+                    key,
+                    token,
+                    job,
+                } => Field::Fetching {
                     job: Job::done(job.wait().unwrap_or_else(|| Err("no worker".into()))),
                     url,
                     key,
+                    token,
                 },
                 other => other,
             };
@@ -2884,6 +2913,7 @@ mod tests {
             card.field = Field::Fetching {
                 url: "https://www.figma.com/design/K1/F".into(),
                 key: "K1".into(),
+                token: "figd_x".into(),
                 job: Job::done(read_figma(a_fetched_figma_file(), 10)),
             };
         };
@@ -2910,6 +2940,36 @@ mod tests {
         f.app.dash.import.as_mut().unwrap().toggle_remember(&ctx);
         f.app.settle_import();
         assert!(asked(&f).is_empty(), "{:?}", asked(&f));
+    }
+
+    /// *Remember* keeps the token a fetch worked with: one pasted over it while
+    /// the fetch ran is not what lands in the keychain, and one pasted after
+    /// it is not kept by ticking the box.
+    /// flip: `ask_keychain` storing the field's token → fails at "the fetch's".
+    #[test]
+    fn remember_keeps_the_token_that_worked() {
+        let ctx = crate::theme::test_context();
+        let mut f = fixture(&ctx, "figma-remember-worked");
+        f.app.open_import_card();
+        f.app.settle_import();
+        let card = f.app.dash.import.as_mut().unwrap();
+        card.remember = true;
+        card.field = Field::Fetching {
+            url: "https://www.figma.com/design/K1/F".into(),
+            key: "K1".into(),
+            token: "figd_good".into(),
+            job: Job::done(read_figma(a_fetched_figma_file(), 10)),
+        };
+        card.token = "figd_typo".into();
+        f.app.settle_import();
+        let card = f.app.dash.import.as_mut().unwrap();
+        assert_eq!(card.stored, ["figd_good"], "the fetch's");
+        // Unticked, a token pasted over the one that worked, ticked again.
+        card.toggle_remember(&ctx);
+        card.token = "figd_other".into();
+        card.toggle_remember(&ctx);
+        assert_eq!(card.stored, ["figd_good"], "the new token is not kept");
+        f.app.settle_import();
     }
 
     /// *Import* waits while a cancelled copy's worker may still write, so a new
@@ -3110,6 +3170,7 @@ mod tests {
         f.app.dash.import.as_mut().unwrap().field = Field::Fetching {
             url,
             key: "AbC123".into(),
+            token: "figd_x".into(),
             job: Job::done(Ok(source)),
         };
         f.app.settle_import();

@@ -1163,6 +1163,41 @@ mod tests {
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
+    /// The link outside undo: unticking *Keep this file linked* on the linked
+    /// file drops the link; importing another file with the box off keeps the
+    /// link it had; and *Done* with no row ticked still records the link and
+    /// adds no undo step.
+    ///
+    /// flip: `commit_tokens_import` unlinking on `!same` → fails at "unlinked".
+    #[test]
+    fn the_link_is_dropped_kept_or_recorded_as_the_box_says() {
+        let (_ctx, mut app) = app();
+        let path = temp_file("link", FILE);
+        let other = temp_file("link-other", FILE);
+        // Done with nothing ticked: linked, no step.
+        app.open_tokens_import(path.clone(), false);
+        let t = app.modals.tokens_import.as_mut().expect("opened");
+        t.ticked.iter_mut().for_each(|on| *on = false);
+        let t = app.modals.tokens_import.take().unwrap();
+        app.commit_tokens_import(&t);
+        let link = app.session.doc.tokens_link().expect("Done links the file");
+        assert_eq!(Path::new(&link.path), path.as_path());
+        assert!(!app.session.undo(), "no undo step");
+        // Another file, the box off: the first file's link stays.
+        app.open_tokens_import(other.clone(), false);
+        app.modals.tokens_import.as_mut().unwrap().link = false;
+        apply(&mut app);
+        let link = app.session.doc.tokens_link().expect("still linked");
+        assert_eq!(Path::new(&link.path), path.as_path(), "the first file's");
+        // The linked file, the box off: unlinked.
+        app.open_tokens_import(path.clone(), false);
+        app.modals.tokens_import.as_mut().unwrap().link = false;
+        apply(&mut app);
+        assert!(app.session.doc.tokens_link().is_none(), "unlinked");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        let _ = std::fs::remove_dir_all(other.parent().unwrap());
+    }
+
     /// An edit made while the review is open (an agent's) survives Apply: the
     /// review is taken again against the document as it now is.
     /// flip: `tokens_import_ui` not calling `refresh_tokens_review` → fails at

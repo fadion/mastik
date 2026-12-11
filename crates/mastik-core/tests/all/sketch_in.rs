@@ -1360,3 +1360,184 @@ fn line_ends_read_as_their_markers_and_count_once_a_layer() {
         .expect("the open circles are reported");
     assert!(row.count.starts_with("1 "), "one layer: {}", row.count);
 }
+
+/// A library's pieces come in as local ones: an instance of a library symbol
+/// links to its master on a *Library symbols* page, a layer styled by a library
+/// style is bound to it, and a page the document lists but the file lacks and
+/// a mask chain broken early are each reported.
+///
+/// flip: `read` taking the library symbol's `originalMaster` → fails at the
+/// instance's link.
+#[test]
+fn a_librarys_symbols_and_styles_come_in_as_local_ones() {
+    let lib_master = json!({
+        "_class": "symbolMaster", "do_objectID": "LM", "name": "Lib button", "isVisible": true,
+        "symbolID": "L", "frame": frame(0.0, 0.0, 40.0, 20.0),
+        "layers": [rectangle("LR", 0.0, 0.0, json!({ "fills": [fill(color(0.0, 1.0, 0.0))] }))],
+    });
+    let original = json!({
+        "_class": "symbolMaster", "do_objectID": "OM", "name": "Original", "isVisible": true,
+        "symbolID": "O", "frame": frame(0.0, 0.0, 40.0, 20.0), "layers": [],
+    });
+    let instance = json!({
+        "_class": "symbolInstance", "do_objectID": "I", "name": "Use", "isVisible": true,
+        "symbolID": "L", "frame": frame(100.0, 0.0, 40.0, 20.0),
+    });
+    let mut styled = rectangle(
+        "S",
+        0.0,
+        50.0,
+        json!({ "fills": [fill(color(1.0, 0.0, 0.0))] }),
+    );
+    styled["name"] = json!("Styled");
+    styled["sharedStyleID"] = json!("FS");
+    let mut mask = rectangle("M", 0.0, 100.0, json!({}));
+    mask["name"] = json!("Mask");
+    mask["hasClippingMask"] = json!(true);
+    let mut breaker = rectangle(
+        "B",
+        0.0,
+        100.0,
+        json!({ "fills": [fill(color(0.0, 0.0, 1.0))] }),
+    );
+    breaker["name"] = json!("Breaker");
+    breaker["shouldBreakMaskChain"] = json!(true);
+    let extra = json!({
+        "pages": [{ "_ref": "pages/P" }, { "_ref": "pages/Gone" }],
+        "foreignSymbols": [{ "symbolMaster": lib_master, "originalMaster": original }],
+        "foreignLayerStyles": [{ "localSharedStyle": {
+            "do_objectID": "FS", "name": "Lib fill",
+            "value": { "fills": [fill(color(1.0, 0.0, 0.0))] },
+        }}],
+    });
+    let r = import(sketch(
+        &[("P", "Page", json!([instance, styled, mask, breaker]))],
+        extra,
+        &[],
+    ));
+    let doc = &r.doc;
+    let main = one(doc, "Lib button");
+    let page = doc.page_of(main).unwrap();
+    assert_eq!(doc.get(page).unwrap().name(), "Library symbols");
+    assert_eq!(doc.get(one(doc, "Use")).unwrap().link(), Some(main));
+    assert!(
+        doc.get(one(doc, "Styled"))
+            .unwrap()
+            .styles()
+            .fills
+            .is_some(),
+        "bound to the library's style"
+    );
+    for row in [
+        "Library symbols",
+        "Pages missing from the file",
+        "Mask chains broken early",
+    ] {
+        assert!(
+            r.report.iter().any(|u| u.what == row),
+            "{row}: {:?}",
+            r.report
+        );
+    }
+}
+
+/// A rectangle of `w` × `h` at the origin, named `name`, filled by `gradient`.
+fn gradient_rect(name: &str, w: f64, h: f64, gradient: Value) -> Value {
+    json!({
+        "_class": "rectangle", "do_objectID": name, "name": name, "isVisible": true,
+        "frame": frame(0.0, 0.0, w, h), "isClosed": true,
+        "style": { "fills": [{ "_class": "fill", "isEnabled": true, "fillType": 1,
+            "gradient": gradient }] },
+        "points": [],
+    })
+}
+
+/// A Sketch gradient's ends are unit points of the box: a linear one comes in
+/// spanning the box in its own units, a radial one keeps its circle in unit
+/// space under the box's scale.
+///
+/// flip: `gradient`'s linear arm not scaling `from` by the box → fails at the
+/// linear's start.
+#[test]
+fn a_gradient_comes_in_scaled_to_its_box() {
+    let stops = json!([
+        { "_class": "gradientStop", "position": 0, "color": color(1.0, 0.0, 0.0) },
+        { "_class": "gradientStop", "position": 1, "color": color(0.0, 0.0, 1.0) },
+    ]);
+    let linear = gradient_rect(
+        "Linear",
+        200.0,
+        100.0,
+        json!({ "_class": "gradient", "gradientType": 0, "from": "{0, 0.5}", "to": "{1, 0.5}",
+            "stops": stops }),
+    );
+    let radial = gradient_rect(
+        "Radial",
+        200.0,
+        100.0,
+        json!({ "_class": "gradient", "gradientType": 1, "from": "{0.5, 0.5}", "to": "{0.5, 1}",
+            "stops": stops }),
+    );
+    let r = import(sketch(
+        &[("P", "Page", json!([linear, radial]))],
+        json!({}),
+        &[],
+    ));
+    let brush = |name: &str| match r.doc.get(one(&r.doc, name)).unwrap().paint().fills[0]
+        .brush
+        .literal()
+    {
+        Some(mastik_core::Brush::Gradient(g)) => g.clone(),
+        other => panic!("{name}: not a gradient: {other:?}"),
+    };
+    let g = brush("Linear");
+    match g.gradient.kind {
+        mastik_core::peniko::GradientKind::Linear(p) => {
+            assert_eq!(
+                (p.start, p.end),
+                (Point::new(0.0, 50.0), Point::new(200.0, 50.0))
+            );
+        }
+        other => panic!("not linear: {other:?}"),
+    }
+    assert_eq!(g.transform, mastik_core::kurbo::Affine::IDENTITY);
+    let g = brush("Radial");
+    match g.gradient.kind {
+        mastik_core::peniko::GradientKind::Radial(p) => {
+            assert_eq!(p.end_center, Point::new(0.5, 0.5));
+            assert!((p.end_radius - 0.5).abs() < 1e-6, "{}", p.end_radius);
+        }
+        other => panic!("not radial: {other:?}"),
+    }
+    assert_eq!(
+        g.transform,
+        mastik_core::kurbo::Affine::scale_non_uniform(200.0, 100.0)
+    );
+}
+
+/// A layer turned 90° and flipped horizontally is flipped about its centre,
+/// then turned, as Sketch places it.
+///
+/// flip: `Frame::placement` turning before flipping → fails at the corners.
+#[test]
+fn a_flipped_turned_layer_flips_then_turns() {
+    let mut layer = rectangle(
+        "R",
+        10.0,
+        10.0,
+        json!({ "fills": [fill(color(1.0, 0.0, 0.0))] }),
+    );
+    layer["rotation"] = json!(90);
+    layer["isFlippedHorizontal"] = json!(true);
+    let r = import(sketch(&[("P", "Page", json!([layer]))], json!({}), &[]));
+    let t = r.doc.get(one(&r.doc, "Rect")).unwrap().transform();
+    let near = |a: Point, b: Point| (a - b).hypot() < 1e-9;
+    assert!(
+        near(t * Point::new(0.0, 0.0), Point::new(20.0, 0.0)),
+        "{t:?}"
+    );
+    assert!(
+        near(t * Point::new(40.0, 0.0), Point::new(20.0, 40.0)),
+        "{t:?}"
+    );
+}

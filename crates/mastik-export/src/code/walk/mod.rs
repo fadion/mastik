@@ -687,10 +687,7 @@ impl Walk<'_> {
             return None;
         }
         let mut used = None;
-        if self.components.is_some()
-            && node.link().is_some()
-            && component::instance_root(doc, id) == Some(id)
-        {
+        if self.use_root(node) {
             match self.why_inline(id) {
                 None => used = Some(self.instance(node, place)),
                 Some(why) => self

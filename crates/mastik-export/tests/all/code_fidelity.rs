@@ -945,6 +945,91 @@ fn gradients_match_the_canvas() {
     holds("gradients", &doc, &res);
 }
 
+/// A gradient under a brush transform, reflected, or mixed in Oklab draws as
+/// the canvas does: a skewed linear, a concentric radial scaled to an ellipse,
+/// a turned sweep, a reflected linear and an Oklab ramp.
+///
+/// flip: `css::gradient_through` negating the transform's skew in the linear
+/// arm → fails at the skewed rect's cells.
+#[test]
+fn gradient_transforms_match_the_canvas() {
+    let with = |kind, extend, transform: Affine, oklab: bool| {
+        let mut b = ramp(kind, extend);
+        if let Brush::Gradient(g) = &mut b {
+            g.transform = transform;
+            if oklab {
+                g.gradient.interpolation_cs = mastik_core::peniko::color::ColorSpaceTag::Oklab;
+            }
+        }
+        b
+    };
+    let linear =
+        |start: Point, end: Point| GradientKind::Linear(LinearGradientPosition { start, end });
+    let mut d = Doc::new();
+    let f = d.frame(None, 0.0, 0.0, 420.0, 100.0, "Board");
+    let skewed = d.rect(f, 10.0, 10.0, 70.0, 80.0, 0.0);
+    d.fill(
+        skewed,
+        with(
+            linear(Point::new(0.0, 0.0), Point::new(40.0, 30.0)),
+            Extend::Pad,
+            Affine::new([1.0, 0.4, 0.3, 1.0, 5.0, 5.0]),
+            false,
+        ),
+    );
+    let ellipse = d.rect(f, 90.0, 10.0, 70.0, 80.0, 0.0);
+    d.fill(
+        ellipse,
+        with(
+            GradientKind::Radial(RadialGradientPosition {
+                start_center: Point::new(0.0, 0.0),
+                start_radius: 0.0,
+                end_center: Point::new(0.0, 0.0),
+                end_radius: 1.0,
+            }),
+            Extend::Pad,
+            Affine::translate((35.0, 40.0)) * Affine::scale_non_uniform(30.0, 45.0),
+            false,
+        ),
+    );
+    let turned = d.rect(f, 170.0, 10.0, 80.0, 80.0, 0.0);
+    d.fill(
+        turned,
+        with(
+            GradientKind::Sweep(SweepGradientPosition {
+                center: Point::new(0.0, 0.0),
+                start_angle: 0.0,
+                end_angle: std::f32::consts::TAU,
+            }),
+            Extend::Pad,
+            Affine::translate((40.0, 40.0)) * Affine::rotate(0.7),
+            false,
+        ),
+    );
+    let reflected = d.rect(f, 260.0, 10.0, 70.0, 80.0, 0.0);
+    d.fill(
+        reflected,
+        with(
+            linear(Point::new(0.0, 10.0), Point::new(0.0, 35.0)),
+            Extend::Reflect,
+            Affine::IDENTITY,
+            false,
+        ),
+    );
+    let oklab = d.rect(f, 340.0, 10.0, 70.0, 80.0, 0.0);
+    d.fill(
+        oklab,
+        with(
+            linear(Point::new(0.0, 0.0), Point::new(70.0, 0.0)),
+            Extend::Pad,
+            Affine::IDENTITY,
+            true,
+        ),
+    );
+    let (doc, res) = d.done();
+    holds("gradient-transforms", &doc, &res);
+}
+
 /// A full-turn sweep started at six o'clock goes all the way round from there.
 ///
 /// flip: `css::gradient` writing the sweep's stops at absolute angles under a
@@ -4225,6 +4310,70 @@ fn bound_type_numbers_match_the_canvas_in_every_mode() {
     ] {
         assert!(css.contains(read), "styles.css lacks `{read}`:\n{css}");
     }
+}
+
+/// Under a letter spacing bound in em, a run of another size writes the
+/// variable at its own size, not the exported mode's px: it follows the mode.
+///
+/// flip: `Walk::run` without its bound letter spacing → fails at the run's
+/// `var()`.
+#[test]
+fn a_run_of_another_size_follows_a_bound_em_letter_spacing() {
+    use mastik_core::variable::{Cell, Mode, TEXT_LETTER_SPACING, VarKind, Variable};
+    let mut d = Doc::new();
+    let (light, dark) = (d.ids.mint_mode(), d.ids.mint_mode());
+    for (index, (id, name)) in [(light, "Light"), (dark, "Dark")].into_iter().enumerate() {
+        d.apply(vec![Operation::AddMode {
+            collection: mastik_core::variable::CollectionId::FIRST,
+            mode: Mode {
+                id,
+                name: name.into(),
+            },
+            index,
+            cells: vec![],
+        }]);
+    }
+    let tracking = d.ids.mint_var();
+    d.apply(vec![Operation::AddVariable {
+        var: Variable {
+            id: tracking,
+            name: "tracking".into(),
+            kind: VarKind::Number,
+            cells: [(light, Cell::Number(10.0)), (dark, Cell::Number(30.0))]
+                .into_iter()
+                .collect(),
+            scope: None,
+            origin: None,
+            forked: None,
+            description: String::new(),
+        },
+    }]);
+    let f = d.frame(None, 0.0, 0.0, 300.0, 100.0, "Board");
+    let kind = text_node(
+        "Small BIG",
+        TextSizing::Auto,
+        TextStyle {
+            font_size: 16.0,
+            letter_spacing: mastik_core::Length::Em(0.1),
+            ..Default::default()
+        },
+        |k| {
+            if let NodeKind::Text { spans, style, .. } = k {
+                spans.set(6..9, CharAttr::Size(32.0), style);
+            }
+        },
+    );
+    let t = d.add(Some(f), kind, Affine::translate((12.0, 10.0)), "Copy");
+    let mut vars = mastik_core::TextVars::default();
+    vars[TEXT_LETTER_SPACING] = Some(tracking);
+    let ops = mastik_core::build::bind_text_ops(&d.doc, t, vars);
+    d.apply(ops);
+    let (doc, res) = d.done();
+    let export = html_of(&doc, &res, doc.get(doc.first_page()).unwrap().children());
+    let css = String::from_utf8(export.file("styles.css").unwrap().to_vec()).unwrap();
+    let read = "letter-spacing: calc(var(--tracking) * 0.01em)";
+    assert_eq!(css.matches(read).count(), 2, "the node and the run:\n{css}");
+    assert!(!css.contains("letter-spacing: 3.2px"), "{css}");
 }
 
 /// A paragraph with a spacing of its own keeps it under a bound default, even

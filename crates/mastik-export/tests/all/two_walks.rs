@@ -5,9 +5,12 @@
 //! image placeholder and framing) without going through `ScenePainter`, so the
 //! agreement is held by convention.
 //!
-//! What this compares is the ink set: every node in the fixture gets a unique solid
-//! colour, and the colours each walk emits are compared as a set of node
-//! identities. The other decisions legitimately differ (SVG has no viewport cull,
+//! This holds three of those decisions: which nodes get ink at all (visibility),
+//! which layers are blended, and where a missing picture's placeholder ground is
+//! put down. Every node in the ink fixture gets a unique solid fill, and the
+//! colours each walk emits are compared as a set of node identities. Strokes,
+//! text, masks, clips, effects and framing are recorded by neither walk here and
+//! are not compared. The rest legitimately differ (SVG has no viewport cull,
 //! geometry is a `BezPath` versus a `d` attribute, element order is not call
 //! order), and an unscoped comparison would be turned off the first time it cried
 //! wolf.
@@ -27,9 +30,11 @@ use std::collections::BTreeSet;
 
 /// Records the identity of every fill the walk asks for, by its colour. Everything
 /// but `fill_path` is a no-op, so nothing implies layers, strokes or text are checked.
+/// With `missing`, no picture is at hand, so a picture fill draws its placeholder.
 #[derive(Default)]
 struct InkSet {
     seen: BTreeSet<u32>,
+    missing: bool,
 }
 
 /// A colour as a comparable key. `Color` is four `f32`s and its components round
@@ -41,7 +46,7 @@ fn key(c: Color) -> u32 {
 
 impl ScenePainter for InkSet {
     fn has_image(&self, _id: &mastik_core::ImageId) -> bool {
-        true
+        !self.missing
     }
 
     fn fill_path(
@@ -270,6 +275,99 @@ fn the_agreement_is_about_decisions_and_not_about_appearance() {
         scene.contains(&clear),
         svg.contains(&clear)
     );
+}
+
+/// A missing picture's grey ground is put down by both walks where the picture
+/// fills a shape, and by neither where it fills a text or strokes a shape.
+///
+/// flip: the SVG writer keeping a text's missing-picture fill → fails at the
+/// text, its ground only in the SVG.
+#[test]
+fn the_two_walks_put_a_missing_pictures_ground_alike() {
+    let ground = key(
+        mastik_core::image::missing_placeholder(Rect::new(0.0, 0.0, 10.0, 10.0))
+            .unwrap()
+            .ground,
+    );
+    let picture = || {
+        Brush::Image(mastik_core::ImageBrush {
+            image: mastik_core::ImageRef::new(mastik_core::ImageId("gone".into())),
+            sampler: Default::default(),
+        })
+    };
+    let rect = || NodeKind::Rect {
+        size: Size::new(60.0, 40.0),
+        corner_radii: Default::default(),
+        corner_smoothing: 0.0,
+    };
+    let text = || NodeKind::Text {
+        content: "Hello".into(),
+        style: Box::new(mastik_core::TextStyle::default()),
+        spans: Default::default(),
+        para_spans: Default::default(),
+        paragraph: Default::default(),
+        block: Default::default(),
+        sizing: mastik_core::TextSizing::Auto,
+        on_path: None,
+        on_path_flip: false,
+        on_path_offset: 0.0,
+    };
+    for (case, kind, stroked, drawn) in [
+        ("a shape's fill", rect(), false, true),
+        ("a text's fill", text(), false, false),
+        ("a shape's stroke", rect(), true, false),
+    ] {
+        let mut ids = IdSource::new(0x7A12);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let id = ids.mint();
+        let mut ops = vec![Operation::CreateNode {
+            id,
+            parent: root,
+            index: 0,
+            kind,
+            transform: None,
+            name: None,
+        }];
+        ops.push(match stroked {
+            false => Operation::SetFills {
+                id,
+                fills: keyed_by_position([Fill {
+                    brush: picture().into(),
+                    visible: true,
+                }]),
+            },
+            true => Operation::SetStrokes {
+                id,
+                strokes: keyed_by_position([mastik_core::Stroke {
+                    brush: picture().into(),
+                    width: 4.0,
+                    visible: true,
+                    ..Default::default()
+                }]),
+            },
+        });
+        doc.apply(&Transaction(ops)).expect("build the case");
+        let res = Resolved::rebuild(&doc);
+        let mut ink = InkSet {
+            missing: true,
+            ..Default::default()
+        };
+        mastik_render::scene::build_of(
+            &doc,
+            &res,
+            &everything(),
+            &RenderOverrides::default(),
+            &[root],
+            &mut ink,
+        );
+        let svg = svg_ink(&mastik_export::svg::svg_of(&doc, &res, &[root]));
+        assert_eq!(
+            (ink.seen.contains(&ground), svg.contains(&ground)),
+            (drawn, drawn),
+            "{case}: (scene, SVG)"
+        );
+    }
 }
 
 /// Records the mode of every blend layer the walk pushes, in walk order, as the

@@ -507,6 +507,17 @@ mod tests {
             b.extend(x.to_be_bytes());
             self.add(b)
         }
+        /// A string as `NSKeyedArchiver` writes any non-ASCII one: UTF-16.
+        fn utf16(&mut self, s: &str) -> u8 {
+            let units: Vec<u16> = s.encode_utf16().collect();
+            let mut b = Self::marker(0x60, units.len());
+            b.extend(units.iter().flat_map(|u| u.to_be_bytes()));
+            self.add(b)
+        }
+        /// A one-byte integer.
+        fn int(&mut self, n: u8) -> u8 {
+            self.add(vec![0x10, n])
+        }
         fn data(&mut self, d: &[u8]) -> u8 {
             let mut b = Self::marker(0x40, d.len());
             b.extend(d);
@@ -694,6 +705,69 @@ mod tests {
         let root = k.obj(root);
         let v = attributed_string(&k.finish(root), &mut Budget::default()).unwrap();
         assert_eq!(v["attributes"][0]["length"], 2);
+    }
+
+    /// An `NSColor` keeping only its `NSRGB` string, opaque.
+    fn rgb_colour(k: &mut Keyed, rgb: &str) -> u8 {
+        let rgb = k.p.data(rgb.as_bytes());
+        let rgb = k.obj(rgb);
+        let key = k.p.s("NSRGB");
+        let colour = k.p.dict(&[(key, rgb)]);
+        k.obj(colour)
+    }
+
+    /// Text as an older Sketch archived it: a non-ASCII string in UTF-16, a
+    /// paragraph style of an integer alignment and a line height, and a colour
+    /// with only its RGB string.
+    /// flip: `Reader::value` reading a UTF-16 string's bytes as Latin-1 → fails
+    /// at the string.
+    #[test]
+    fn utf16_text_a_paragraph_style_and_an_rgb_colour_read() {
+        let mut k = Keyed::new();
+        let align = k.p.int(2);
+        let align = k.obj(align);
+        let height = k.p.real(20.0);
+        let height = k.obj(height);
+        let (ka, kh) = (k.p.s("NSAlignment"), k.p.s("NSMaxLineHeight"));
+        let para = k.p.dict(&[(ka, align), (kh, height)]);
+        let para = k.obj(para);
+        let colour = rgb_colour(&mut k, "0 0.5 1");
+        let attrs = ns_dict(&mut k, &[("NSParagraphStyle", para), ("NSColor", colour)]);
+        let string = k.p.utf16("Café 😀");
+        let string = k.obj(string);
+        let (ks, kat) = (k.p.s("NSString"), k.p.s("NSAttributes"));
+        let root = k.p.dict(&[(ks, string), (kat, attrs)]);
+        let root = k.obj(root);
+        let v = attributed_string(&k.finish(root), &mut Budget::default()).unwrap();
+        assert_eq!(v["string"], "Café 😀");
+        let run = &v["attributes"][0];
+        assert_eq!(run["length"], 7, "UTF-16 units");
+        assert_eq!(
+            run["attributes"]["paragraphStyle"],
+            json!({ "alignment": 2.0, "maximumLineHeight": 20.0 })
+        );
+        assert_eq!(
+            run["attributes"]["MSAttributedStringColorAttribute"],
+            json!({ "red": 0.0, "green": 0.5, "blue": 1.0, "alpha": 1.0 })
+        );
+    }
+
+    /// A text style's archived attribute is read and renamed; a plain one
+    /// passes as it is.
+    /// flip: `encoded_attributes` treating every value as plain → fails at the
+    /// colour's key.
+    #[test]
+    fn a_text_styles_archived_attribute_is_read() {
+        let mut k = Keyed::new();
+        let colour = rgb_colour(&mut k, "1 0 0");
+        let archive = k.finish(colour);
+        let encoded = json!({ "NSColor": { "_archive": archive }, "kerning": 1.0 });
+        let v = encoded_attributes(&encoded, &mut Budget::default());
+        assert_eq!(
+            v["MSAttributedStringColorAttribute"],
+            json!({ "red": 1.0, "green": 0.0, "blue": 0.0, "alpha": 1.0 })
+        );
+        assert_eq!(v["kerning"], 1.0);
     }
 
     /// A dictionary claiming 2⁴⁰ entries reads as nothing rather than asking

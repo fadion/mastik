@@ -345,12 +345,13 @@ fn check_one(
             })
         };
         let paint = doc.resolved_paint(id, node.paint());
-        let top_fill = paint
+        let visible: Vec<&Brush> = paint
             .fills
             .iter()
-            .rev()
-            .find(|f| f.visible)
-            .map(|f| f.brush.drawn().clone());
+            .filter(|f| f.visible)
+            .map(|f| f.brush.drawn())
+            .collect();
+        let fill_ink = stacked(&visible);
         let scale = res.world_transform(id).map_or(1.0, |t| {
             let [a, b, c, d, _, _] = t.as_coeffs();
             (a * d - b * c).abs().sqrt()
@@ -358,14 +359,14 @@ fn check_one(
         // A run with no colour and no fill to draw in draws black, unless the
         // type is outlined (`scene::paint_shape`).
         let stroked = paint.strokes.iter().any(|s| s.visible);
-        let fallback = (top_fill.is_none() && !stroked).then_some(Color::BLACK);
+        let fallback = (fill_ink.is_none() && !stroked).then_some(Color::BLACK);
         let mut colours: Vec<Color> = Vec::new();
         let (needs, large, non_text) =
             if let Some(text) = mastik_core::TextRef::of(res.used_kind_of(node)) {
                 let runs = text.spans.runs(text.style, text.content.len());
                 let mut unsolid = None;
                 for (_, style) in &runs {
-                    match (style.color, &top_fill) {
+                    match (style.color, &fill_ink) {
                         (Some(c), _) => colours.push(c),
                         (None, Some(Brush::Solid(c))) => colours.push(*c),
                         (None, Some(b)) => unsolid = Some(not_solid(b)),
@@ -540,6 +541,38 @@ const UNPREVIEWABLE: &str = "cannot be drawn apart";
 /// Why a layer mixed into what is beneath it by a blend mode is skipped: the
 /// drawn colour is [`drawn`]'s source-over, which a mode replaces.
 const BLENDED: &str = "is blended with what is beneath it";
+
+/// What a stack of fills, bottom to top, draws as one brush: from the topmost
+/// opaque solid up, each solid laid source-over the ones below it, so the
+/// result laid over a backdrop is the stack laid over it. A brush in that run
+/// that is not solid is answered as itself, for the caller to skip.
+fn stacked(fills: &[&Brush]) -> Option<Brush> {
+    let from = fills
+        .iter()
+        .rposition(|b| matches!(b, Brush::Solid(c) if c.components[3] >= 1.0))
+        .unwrap_or(0);
+    let mut out: Option<Color> = None;
+    for b in &fills[from..] {
+        let Brush::Solid(s) = b else {
+            return Some((*b).clone());
+        };
+        out = Some(match out {
+            None => *s,
+            Some(d) => {
+                let (sa, da) = (s.components[3], d.components[3]);
+                let a = sa + da * (1.0 - sa);
+                if a <= 0.0 {
+                    Color::TRANSPARENT
+                } else {
+                    let c =
+                        |k: usize| (s.components[k] * sa + d.components[k] * da * (1.0 - sa)) / a;
+                    Color::new([c(0), c(1), c(2), a])
+                }
+            }
+        });
+    }
+    out.map(Brush::Solid)
+}
 
 /// Whether `id` or a layer it is drawn inside has a mode that mixes rather
 /// than covers.

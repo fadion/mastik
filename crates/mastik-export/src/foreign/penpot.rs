@@ -81,6 +81,11 @@ pub fn export(doc: &Document, res: &Resolved, name: &str) -> std::io::Result<Pen
     if baked.is_some() {
         w.approximate("Live brushes, baked into paths");
     }
+    // The writer has no flow of Penpot's to write one as; a layer's reactions
+    // are said where it is written.
+    if doc.pages().iter().any(|p| !p.flows.is_empty()) {
+        w.approximate("Prototype links and flows, left out");
+    }
     let mut pages = Vec::new();
     for (index, page) in doc.page_ids().enumerate() {
         let pid = uuid(&["page", &page.to_wire()]);
@@ -246,8 +251,14 @@ impl Writer<'_> {
             self.approximate("Number and text variables, written as their values");
         }
         for style in doc.styles().iter() {
-            let mastik_core::style::StyleValue::Text(ts) = &style.value else {
-                continue;
+            let ts = match &style.value {
+                mastik_core::style::StyleValue::Text(ts) => ts,
+                mastik_core::style::StyleValue::Layout(_)
+                | mastik_core::style::StyleValue::Chart(_) => continue,
+                _ => {
+                    self.approximate("Fill, stroke and effect styles, written as their values");
+                    continue;
+                }
             };
             let id = uuid(&["typography", &format!("{:?}", style.id)]);
             let (path, leaf) = split_name(&style.name);
@@ -347,6 +358,10 @@ impl Writer<'_> {
     ) -> Option<Written> {
         let (doc, res) = (self.doc, self.res);
         let node = doc.get(id)?;
+        // The writer has no interaction of Penpot's to write a reaction as.
+        if !node.reactions().is_empty() {
+            self.approximate("Prototype links and flows, left out");
+        }
         let sid = uuid(&["node", &id.to_wire()]);
         let world = res.world_transform(id).unwrap_or(Affine::IDENTITY);
         let name = node.name();
@@ -1021,6 +1036,30 @@ impl Writer<'_> {
         };
         if on_path.is_some() {
             self.approximate("Text on a path, set straight");
+        }
+        // Of a paragraph only its alignment is written, and of the box only its
+        // vertical alignment.
+        let beyond_align = |p: &mastik_core::ParagraphStyle| {
+            *p != mastik_core::ParagraphStyle {
+                align: p.align,
+                ..Default::default()
+            }
+        };
+        if beyond_align(paragraph)
+            || para_spans
+                .runs(paragraph, content.len())
+                .iter()
+                .any(|(_, p)| beyond_align(p))
+        {
+            self.approximate("Paragraph spacing, indents, lists and direction, left out");
+        }
+        if *block
+            != (mastik_core::BlockStyle {
+                vertical_align: block.vertical_align,
+                ..Default::default()
+            })
+        {
+            self.approximate("Line limits, truncation and box trims, left out");
         }
         let space = PaintSpace::Box(local);
         let mut node_fills = Vec::new();
