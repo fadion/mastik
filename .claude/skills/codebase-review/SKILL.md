@@ -59,7 +59,7 @@ for weeks. ⚠️ **A range review is the opposite case and freezes deliberately
 Three consequences, and each has to be handled or the review quietly degrades:
 
 1. **`file:line` rots, so a line number is not the anchor.** Every finding records the enclosing
-   item as well — `crates/mastik-app/src/canvas.rs:5528 · fn snapped_point`. A symbol survives an
+   item as well — `crates/mastik-app/src/canvas/points.rs:757 · fn snapped_point`. A symbol survives an
    insertion above it; a line number does not, and in a repo whose history is going away the symbol
    is the more durable half anyway. A finding that cannot name an enclosing item names the nearest
    `///` heading or a quoted line of code instead.
@@ -104,12 +104,12 @@ Before Pass 0, verify in order (these are the project's own gates, in CLAUDE.md'
    instrument). "No `#[ignore]`" is therefore **not** a precondition here; "every `#[ignore]` has a
    reason string and the gated suites were run once" is.
 8. **The two record-integrity baselines** from CLAUDE.md, run and recorded in `facts.md`:
-   - `grep -rhoE 'D[0-9]{1,3}\b' crates/ --include=*.rs | sort -u | wc -l` → expected **298**. Not
-     the number alone — **set-difference it** against the previous list, because one gained and one
-     silently dropped is indistinguishable from unchanged.
-   - The `///`-run length ranking (see A6). Baseline, module docs excluded: `text::skip_ink` 82,
-     `snapshot::SNAPSHOT_VERSION` 68, `boolean::evaluate` 58, the `Exclude` coverage test 55,
-     `build::mask_target` 54. A new name in that head is a finding.
+   - `grep -rhoE 'D[0-9]{1,3}\b' crates/ --include=*.rs | sort -u`, saved as the list. Not the
+     count alone — **set-difference it** against the previous round's list (or, with none, the same
+     `git grep` at an older commit), because one gained and one silently dropped is
+     indistinguishable from unchanged.
+   - The `///`-run length ranking (see A6), module docs excluded, compared with the previous
+     round's head (or `--rev` at an older commit). A new name in that head is a finding.
 9. Record `git rev-parse HEAD` at the top of `review/findings.md` as the **starting** SHA — the
    commit the round opened at, not a frozen one — and say there that the tree is deliberately not
    frozen, so that a reader a month later does not mistake a drifted line ref for a wrong finding.
@@ -192,7 +192,7 @@ modules excluded — they are 36% of this tree and would triple the pass count),
   the user budgets against, and it's the single easiest thing for a plan to get wrong.
 - **Name each sub-pass's split point in the plan**, not mid-pass. Deferring it pushes the decision
   to the moment of maximum incentive to skim, and a pass that skims is worse than one that doesn't
-  run, because it looks covered. `inspector.rs` has **nine** test modules interleaved with source,
+  run, because it looks covered. `panels/inspector/mod.rs` interleaves its test modules with source,
   so split points there are line ranges, not "the first half".
 - **Order by blast radius, not size.** Slices where a bug destroys the user's document or their
   exported file go first: save/load/recovery, then export, then the model and the edit builders.
@@ -259,7 +259,7 @@ you write it down. `C=.claude/skills/codebase-review/census.sh` below.
 | `cargo tree --duplicates` | census of crate names | `cargo tree --workspace --duplicates --depth 0 --target all -e normal,build,dev \| grep -E '^[A-Za-z0-9_-]+ v' \| awk '{print $1}' \| sort -u \| wc -l` → **56** (28 for the host target alone) | L3 |
 | Line coverage per file | census | `cargo llvm-cov --workspace --summary-only` → not run on 2026-11-07, because it is a full instrumented test run. It is the tool's own output and has no hand-written filter. Before quoting a total, check that `crates/mastik-app/src` files appear in the table: with cargo's v2 `build-dir` layout on Windows, `cargo-llvm-cov` 0.8.x instruments no app binary and still exits 0, so the total silently leaves out every app test. If the app rows are missing, the row fails. | L6 / A5 baseline |
 | `#[ignore]` sites and their reason strings | census of attributes | `bash $C ignore` → **61** (60 with a reason, 1 without: `keychain.rs:44`) | L6 — a gate nothing runs |
-| Contiguous `///` run lengths, sorted desc, each with the item below it (`//!` and runs at line 1 excluded) | census | `TOP=40 bash $C docruns` → longest **47** (`mastik-core/tests/all/resolve.rs:3749`); longest in production 37 (`propagate.rs:518`, `propagate_structure`) | A6 doc-comment theft |
+| Contiguous `///` run lengths, sorted desc, each with the item below it (`//!` and runs at line 1 excluded) | census | `TOP=40 bash $C docruns` → the head, compared name by name with the previous round's (`--rev` for an older commit) | A6 doc-comment theft |
 | `pub` items in `mastik-core` with zero callers in the workspace | **candidate list** — counts per module only; `dead_code` never fires on a `pub` lib item | — | L3 |
 | Structs deriving `PartialEq` (any crate) with fields written but never read | **candidate list**: a derived `PartialEq` silences `dead_code` on an unread field. Only the population is mechanical. | `bash $C partialeq` → **245** production structs derive it (core 133, app 77, export 29, render 6) | L3 |
 | `.clone()` inside per-frame closures / the scene walk / per-keystroke paths | **candidate list** — counts per file only | — | L4 |
@@ -297,7 +297,7 @@ pass.
 ⚠️ **Count attributes, not mentions — in this repo the difference is large.** Its comments are a
 large share of its production lines, and it writes about its own gates at length. So a bare grep
 counts the doc comments that *discuss* `#[allow]` or `#[ignore]`, and the string fixtures that
-contain them. **A naive `#[cfg(test)]` split is worse than an inflated count**: `inspector.rs`'s
+contain them. **A naive `#[cfg(test)]` split is worse than an inflated count**: `panels/inspector/mod.rs`'s
 first `#[cfg(test)]` sits far above its last production code, so "everything above the first one"
 throws most of the file away. `census.sh` avoids both. Its scanner strips comments, strings and
 char literals before it matches anything. It skips each `#[cfg(test)]` item to its closing brace,
@@ -318,11 +318,11 @@ like they cover.
 | # | Sweep | Lenses | This codebase |
 | --- | --- | --- | --- |
 | **A1** | Invariant conformance | L2 | The 11 numbered invariants in `docs/architecture.md` §4, one at a time, enumerating **every** site each governs. Evidence set below. **Attended.** |
-| **A2** | Architecture & boundaries | L7, L3 | The §3 dependency graph as actually built (`deps_forbidden.rs` covers core only — nothing enforces "only `mastik-app` may depend on egui/winit"). The god modules: `inspector.rs` 11.1k production lines, `canvas.rs` 11.2k, `app.rs` 7.3k, `tools/mod.rs` 3.6k — still cohesive, or landfills? Are `ScenePainter`, `RenderOverrides`, `Operation`/`Transaction`, `Resolved` real seams or decoration? What does `mastik-app` reach into that it should be asking core for? |
-| **A3** | Security & data safety | L5 | Untrusted input end to end: **SVG import** (`svg_in.rs`, 3.0k lines parsing arbitrary files), **image decode** (four decoders, arbitrary bytes, `image` crate), **font download** (`ureq` → Fontsource/jsDelivr → `woff2` decode → cache dir write), **clipboard paste**, **file drag-drop**. Then the write paths: `atomic::write` and every caller, the `.recovery/` snapshot, the library store, zip export, and every place a user-supplied name becomes a path component. Panic messages carrying document data. |
+| **A2** | Architecture & boundaries | L7, L3 | The §3 dependency graph as actually built: `deps_forbidden.rs` reads the tree against a `RULES` row per layering rule (core, mcp, ai, vm and play headless; render and export free of UI) and the manifests against its `GRAPH` — check what those tables leave out (`mastik-web` has no `RULES` row). The largest modules (`mastik-app`'s `panels/inspector/`, `canvas/`, `app/`, `tools/`; size them with `wc -l` at Pass 0) — still cohesive, or landfills? Are `ScenePainter`, `RenderOverrides`, `Operation`/`Transaction`, `Resolved` real seams or decoration? What does `mastik-app` reach into that it should be asking core for? |
+| **A3** | Security & data safety | L5 | Untrusted input end to end: **SVG import** (`mastik-core`'s `svg_in/`, parsing arbitrary files), **image decode** (four decoders, arbitrary bytes, `image` crate), **font download** (`ureq` → Fontsource/jsDelivr → `woff2` decode → cache dir write), **clipboard paste**, **file drag-drop**. Then the write paths: `atomic::write` and every caller, the `.recovery/` snapshot, the library store, zip export, and every place a user-supplied name becomes a path component. Panic messages carrying document data. |
 | **A4** | Performance map | L4 | Not a code read: a *map*. Per-frame (the scene walk, `nodes_in_view`, the canvas overlays, the rulers), per-keystroke (text shaping/`TextLayout`, the typography panel), per-gesture (hit test, snap, `RenderOverrides` rebuild), per-image (the adjust pass and its preview reduction, the decode cache, thumbnails), per-export. Output: ranked ≤8 paths worth deep L4 attention. Note that `mastik-render` is `opt-level = 3` even in debug, so a debug-build measurement of anything else is not comparable. |
 | **A5** | Test map | L6 | `llvm-cov` per file against decision functions; logic sitting in `&mut self` app methods where no test can reach it (§15 D269 — the fix is lifting it into a free function, not a harness); modules at zero; and whether the invariant-enforcing tests still enforce — `deps_forbidden.rs`, the SVG/JSON goldens, the round-trip suite, the boolean unwind guard. |
-| **A6** | Doc-comment ownership | L3, L8 | The `///`-run ranking from Pass 0. **Five instances of a doc comment silently reassigned to the wrong item are on record**, all with every gate green; one block had swallowed three. Investigate every run over 54 lines that is not one of the five excused baseline entries, and check the head of the ranking entry by entry rather than against a remembered top. The ranking is blind to short thefts and to deletions — so also spot-check `grep -n -B2 "fn <name>"` around items added in the last ~50 commits. |
+| **A6** | Doc-comment ownership | L3, L8 | The `///`-run ranking from Pass 0. **Five instances of a doc comment silently reassigned to the wrong item are on record**, all with every gate green; one block had swallowed three. Investigate every name new to the head since the previous round, and check the head of the ranking entry by entry rather than against a remembered top. The ranking is blind to short thefts and to deletions — so also spot-check `grep -n -B2 "fn <name>"` around items added in the last ~50 commits. |
 | **A7** | Record integrity | L8 | Every `docs/design/*.md` passage and `docs/decisions.md` line still describes the code as it stands. `docs/roadmap.md` holds open work **only**, and nothing in it is already built or a decided non-goal. Code comments asserting behaviour that does not exist — that has happened here at scale twice (several modules; seven passages about golden files). Doc comments whose prose contradicts the field or function below them. |
 | **A8** | Gate holes | L6, L3 | **Five gates that look like they cover the code and do not are on record**, by five unrelated mechanisms, and CLAUDE.md predicts a sixth. This sweep goes looking on purpose: take each gate, break something it claims to cover, and check it goes red. Known five, to re-confirm rather than rediscover: clippy without `--all-targets` lints no test; `cargo doc` cannot see a `#[cfg(test)]` module; `cargo doc` without `--document-private-items` checks no private item; `cargo clippy --workspace` drops a member crate's warnings; a `pub` item in core is never `dead_code`, and a derived `PartialEq` hides an unread field anywhere. Then: what about the files under `crates/*/tests/`, which are separate crate roots and carry **no `deny`** — their intra-doc links are checked by nothing, and neither is `build.rs`, which is a third target kind (§15 D622, `[A8-L6-01]`). *No numbers here on purpose: this row said "21 files … 11 links" while the tree held 23 and 19, and it was one of seven stale copies of a figure nothing recomputes. Count it during the sweep.* Check too that the gate lists in `.claude/agents/rust-verify.md` and the `commit`, `release` and `release-review` skills still match AGENTS.md's: a stale list is a gate hole one level up. |
 
@@ -340,7 +340,7 @@ this session runs Pass 0 and every sweep itself rather than delegating.
 | 2 | **Single mutation path** — "The only way to change a `Document` is `Document::apply(Transaction)`. Node fields are private; no public `&mut` access." | Every `pub fn` on `Node`/`Document` returning `&mut`; every mutation of node state reachable from outside `apply`. |
 | 3 | Identity stable, never reused, **caller-minted** — "`apply` never allocates ids" | Every `IdSource` use; any id minting inside `apply` or an op handler; `remap_subtree` / `reserve_existing_ids` on the load and paste paths. |
 | 4 | Document = truth, everything else derived — "No render representation ever feeds back into the model" | Any write into `Document`/`Node` originating in `mastik-render`, `Resolved`, or scene code. |
-| 5 | **Uncommitted state never enters the Document** — gestures live in app-side preview state and reach the renderer as `RenderOverrides`; "exactly one `Transaction` is committed per completed gesture" | Every gesture in `tools/`, `canvas.rs`, `rulers.rs`, `panels/`: does it mutate the document mid-gesture, and does it commit exactly one transaction? Its corollary "one gesture = one transaction = one undo step" (§9.3) is the assertable half. |
+| 5 | **Uncommitted state never enters the Document** — gestures live in app-side preview state and reach the renderer as `RenderOverrides`; "exactly one `Transaction` is committed per completed gesture" | Every gesture in `tools/`, `canvas/`, `rulers.rs`, `panels/`: does it mutate the document mid-gesture, and does it commit exactly one transaction? Its corollary "one gesture = one transaction = one undo step" (§9.3) is the assertable half. |
 | 6 | Local transforms only — world transforms live only in `Resolved` | Any node field or serialized value holding a world transform. |
 | 7 | Colour-space discipline — sRGB, straight alpha in the document; "the conversion lives **only** in `mastik-render` (`color.rs`)" | Every premultiply/linearize/gamma site outside `render/color.rs`. |
 | 8 | Operations total & validated — "returns `Result<_, OpError>`; never panic on bad input" | Cross this with Pass 0's panic census: every `unwrap`/`expect`/`panic!`/index in an op handler or on a path reachable from a loaded file. `apply` is atomic — "on any error mutate nothing" — so also: does any handler mutate before the last validation? |
@@ -350,8 +350,9 @@ this session runs Pass 0 and every sweep itself rather than delegating.
 
 Three more rules recur across many sites and belong in the census even though they sit outside §4:
 
-- **§6.2 — `RenderOverrides` refuses what it cannot represent.** Delete/reparent/reorder/`SetClip`/
-  `SetMask`/`SetMaskMode` return `None` rather than a lying preview: "a missing preview is
+- **§6.2 — `RenderOverrides` refuses what it cannot represent.** Delete, reparent, a page added or
+  removed, and `SetClip`/`SetMask`/`SetMaskMode`/`SetMaskInverted` on a document node return `None`
+  rather than a lying preview (a `Reorder` is representable, as a per-parent child order): "a missing preview is
   recoverable; a lying one is not." Enumerate every `set_preview` site — **and its
   `preview_guide` counterpart**, which is the second preview path chrome needs and which
   `RenderOverrides` cannot carry.

@@ -142,7 +142,7 @@ Before claiming a gap, search for the guard. Before claiming a deviation, check 
 
 Anchor every location on its enclosing item, not on a line number alone — the tree is NOT frozen
 for this review, so line numbers drift and symbols do not. Write
-`crates/mastik-app/src/canvas.rs:5528 · fn snapped_point`, and do the same for every line ref
+`crates/mastik-app/src/canvas/points.rs:757 · fn snapped_point`, and do the same for every line ref
 inside Evidence. Where there is no enclosing item, quote the line of code.
 
 <In a wave (Subagents 2 or more), replace this paragraph with: "Write your findings blocks, then
