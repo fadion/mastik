@@ -235,13 +235,54 @@ mod tests {
     use super::*;
     use mastik_core::edit::ARC_SIDE_RUNGS;
 
-    /// `drags_a_box` is a `matches!` list the compiler does not check against intent:
-    /// Text is in it, and the selecting and editing tools are not.
+    /// Every tool; the `match` makes a new variant a build error here, so the
+    /// tables below cannot leave one out.
+    fn every_tool() -> Vec<Tool> {
+        use Tool::*;
+        let all = [
+            Select,
+            Hand,
+            Scale,
+            ShapeBuilder,
+            Knife,
+            Frame,
+            Slice,
+            Rect,
+            Ellipse,
+            Polygon,
+            Star,
+            Line,
+            Spiral,
+            Arc,
+            Pen,
+            Pencil,
+            Node,
+            Text,
+            Eyedropper,
+            Image,
+            Chart,
+            ImageEdit,
+        ];
+        for t in all {
+            match t {
+                Select | Hand | Scale | ShapeBuilder | Knife | Frame | Slice | Rect | Ellipse
+                | Polygon | Star | Line | Spiral | Arc | Pen | Pencil | Node | Text
+                | Eyedropper | Image | Chart | ImageEdit => {}
+            }
+        }
+        all.to_vec()
+    }
+
+    /// `drags_a_box` is a `matches!` list the compiler does not check against
+    /// intent, so every tool is listed here. It also decides which tools clear the
+    /// selection when armed: `Node`, `ImageEdit` and the pencil (which extends a
+    /// selected path's open end) must keep it. flip: `Tool::Pencil` added to
+    /// `drags_a_box` → fails at "Pencil".
     #[test]
     fn text_both_drags_a_box_and_stays_a_click_tool() {
-        assert!(Tool::Text.drags_a_box());
-        for tool in [
+        let drags = [
             Tool::Frame,
+            Tool::Slice,
             Tool::Rect,
             Tool::Ellipse,
             Tool::Polygon,
@@ -249,24 +290,12 @@ mod tests {
             Tool::Line,
             Tool::Spiral,
             Tool::Arc,
+            Tool::Text,
+            Tool::Image,
             Tool::Chart,
-        ] {
-            assert!(tool.drags_a_box(), "{tool:?}");
-        }
-        // This predicate also decides which tools clear the selection when armed;
-        // `Node` and `ImageEdit` are entered from a selection, so a wrong answer would
-        // empty the tool as it opened.
-        for tool in [
-            Tool::Pen,
-            Tool::Node,
-            Tool::ImageEdit,
-            Tool::Select,
-            Tool::Scale,
-            Tool::ShapeBuilder,
-            Tool::Knife,
-            Tool::Hand,
-        ] {
-            assert!(!tool.drags_a_box(), "{tool:?}");
+        ];
+        for tool in every_tool() {
+            assert_eq!(tool.drags_a_box(), drags.contains(&tool), "{tool:?}");
         }
     }
 
@@ -276,7 +305,7 @@ mod tests {
     #[test]
     fn every_tool_answers_a_click_with_exactly_what_it_should() {
         use ClickCreate::*;
-        for (tool, want) in [
+        let table = [
             (Tool::Rect, Some(DefaultBox)),
             (Tool::Ellipse, Some(DefaultBox)),
             (Tool::Polygon, Some(DefaultBox)),
@@ -297,7 +326,16 @@ mod tests {
             (Tool::Node, None),
             (Tool::ImageEdit, None),
             (Tool::Hand, None),
-        ] {
+            (Tool::Slice, None),
+            (Tool::Pencil, None),
+            (Tool::Eyedropper, None),
+        ];
+        assert_eq!(
+            table.len(),
+            every_tool().len(),
+            "every tool is in the table"
+        );
+        for (tool, want) in table {
             assert_eq!(tool.click_makes(), want, "{tool:?}");
             if want.is_some() {
                 assert!(
