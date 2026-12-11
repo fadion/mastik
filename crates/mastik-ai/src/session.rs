@@ -26,8 +26,12 @@ const EXIT_GRACE: Duration = Duration::from_secs(10);
 /// take: OpenCode's `debug config`, DeepSeek Harness's `--dump-config`.
 const HELPER_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// How much of a child's stderr is kept for the diagnostics of a failed turn.
+/// How much of a child's stderr is kept for the diagnostics of a failed turn;
+/// the stdout lines that are not JSON are kept within the same.
 const STDERR_KEPT: usize = 64 * 1024;
+
+/// The most of one stdout line that is not JSON kept as a diagnostic.
+const PLAIN_LINE_KEPT: usize = 4 * 1024;
 
 /// Variables that would point a harness at another configuration, or reopen
 /// what its seal closed, cleared from every child: OpenCode's config levers
@@ -1173,9 +1177,9 @@ impl Inner {
             self.emit(turn, Event::Alive);
         }
         let parsed = reader.parser.push(line);
-        if reader.parser.last_line() == LineKind::Plain {
-            let l = line.trim().to_string();
-            reader.plain.push(l.clone());
+        if reader.parser.last_line() == LineKind::Plain
+            && let Some(l) = reader.keep_plain(line)
+        {
             self.emit(turn, Event::Diagnostic(l));
         }
         let mut done = false;
@@ -1366,6 +1370,8 @@ impl Inner {
 struct Reader {
     parser: StreamParser,
     plain: Vec<String>,
+    /// The bytes `plain` holds, bounded by [`STDERR_KEPT`].
+    plain_bytes: usize,
     anon: u32,
     last_anon: Option<String>,
 }
@@ -1387,13 +1393,29 @@ impl Reader {
         Reader {
             parser: StreamParser::new(h),
             plain: Vec::new(),
+            plain_bytes: 0,
             anon: 0,
             last_anon: None,
         }
     }
 
+    /// Keep a stdout line that is not JSON, answering what was kept to send on:
+    /// within stderr's budget, each line cut, so a crash dump or a cut-off
+    /// multi-megabyte line is not held twice and saved with the chat.
+    fn keep_plain(&mut self, line: &str) -> Option<String> {
+        if self.plain_bytes >= STDERR_KEPT {
+            return None;
+        }
+        let l = line.trim();
+        let l = l[..l.floor_char_boundary(PLAIN_LINE_KEPT)].to_string();
+        self.plain_bytes += l.len();
+        self.plain.push(l.clone());
+        Some(l)
+    }
+
     fn reset(&mut self) {
         self.plain.clear();
+        self.plain_bytes = 0;
         self.last_anon = None;
     }
 
@@ -1590,6 +1612,31 @@ mod tests {
         assert_eq!(bare_name("mcp__other__get_node"), "mcp__other__get_node");
         assert_eq!(bare_name("shell"), "shell");
         assert_eq!(bare_name("mcp__mastik__"), "mcp__mastik__");
+    }
+
+    /// Plain stdout is kept within stderr's budget, each line cut, and nothing
+    /// is sent on past it; a new turn starts the budget again.
+    /// flip: `keep_plain` without its budget check → fails at "within the budget".
+    #[test]
+    fn plain_stdout_is_kept_within_a_budget() {
+        let mut r = Reader::new(Harness::Claude);
+        let long = "x".repeat(1 << 20);
+        assert_eq!(
+            r.keep_plain(&long).map(|l| l.len()),
+            Some(PLAIN_LINE_KEPT),
+            "a line is cut"
+        );
+        let mut sent = PLAIN_LINE_KEPT;
+        for _ in 0..1000 {
+            sent += r.keep_plain(&long).map_or(0, |l| l.len());
+        }
+        assert!(
+            sent <= STDERR_KEPT + PLAIN_LINE_KEPT,
+            "within the budget: {sent}"
+        );
+        assert_eq!(r.keep_plain("late"), None);
+        r.reset();
+        assert_eq!(r.keep_plain("next turn").as_deref(), Some("next turn"));
     }
 
     /// A call with no id is given one, and its result finds it.
