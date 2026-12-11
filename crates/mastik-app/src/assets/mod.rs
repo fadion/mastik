@@ -146,7 +146,9 @@ fn session_key(
     keys.map(|k| k.get(service.key).cloned())
 }
 
-type Work = Box<dyn FnOnce() -> Done + Send>;
+/// A job, and what it answers when it panics: each runs third-party decoders
+/// over remote bytes, and the slot waiting on it must still land.
+type Work = (Box<dyn FnOnce() -> Done + Send>, Done);
 
 /// The frame's context as the workers reach it ([`Assets::pass`] fills it).
 type Waker = Arc<Mutex<Option<egui::Context>>>;
@@ -425,8 +427,9 @@ pub(crate) fn icon_pixels(svg: &str) -> Option<Pixels> {
 }
 
 impl Assets {
-    /// Hand `work` to the pool, starting it on the first call.
-    fn run(&mut self, work: Work) {
+    /// Hand `work` to the pool, starting it on the first call; `failed` is what
+    /// lands instead if it panics, and the worker lives on.
+    fn run(&mut self, work: Box<dyn FnOnce() -> Done + Send>, failed: Done) {
         if self.offline {
             return;
         }
@@ -442,15 +445,17 @@ impl Assets {
                     .spawn(move || {
                         loop {
                             let next = rx.lock().ok().and_then(|r| r.recv().ok());
-                            let Some(work) = next else { break };
-                            let _ = done.send(work());
+                            let Some((work, failed)) = next else { break };
+                            let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+                                .unwrap_or(failed);
+                            let _ = done.send(out);
                             wake(&ctx);
                         }
                     });
             }
             tx
         });
-        let _ = jobs.send(work);
+        let _ = jobs.send((work, failed));
     }
 
     /// Take what the workers handed back. Called once a frame.
@@ -562,10 +567,17 @@ impl Assets {
             );
             let tx = self.done_tx.clone();
             let ctx = Arc::clone(&self.ctx);
-            self.run(Box::new(move || Done::Set {
+            let failed = Done::Set {
                 set: spec.key,
-                read: load_set(&agent(), &cache_dir(), spec, &tx, &ctx),
-            }));
+                read: Err(format!("{} could not be read", spec.name)),
+            };
+            self.run(
+                Box::new(move || Done::Set {
+                    set: spec.key,
+                    read: load_set(&agent(), &cache_dir(), spec, &tx, &ctx),
+                }),
+                failed,
+            );
         }
         &self.sets[spec.key]
     }
@@ -586,10 +598,17 @@ impl Assets {
         if !self.tiles.contains_key(&key) {
             self.tiles.insert(key.clone(), Tile::Pending);
             let svg = svg();
-            self.run(Box::new(move || Done::IconTile {
-                pixels: icon_pixels(&svg),
-                key,
-            }));
+            let failed = Done::IconTile {
+                key: key.clone(),
+                pixels: None,
+            };
+            self.run(
+                Box::new(move || Done::IconTile {
+                    pixels: icon_pixels(&svg),
+                    key,
+                }),
+                failed,
+            );
             return None;
         }
         match self.tiles.get(&key) {
@@ -603,12 +622,19 @@ impl Assets {
         if !self.thumbs.contains_key(url) {
             self.thumbs.insert(url.to_string(), Tile::Pending);
             let url = url.to_string();
-            self.run(Box::new(move || Done::Thumb {
-                pixels: get(&agent(), &url, None, |_, _| {})
-                    .ok()
-                    .and_then(|b| thumb_pixels(&b)),
-                url,
-            }));
+            let failed = Done::Thumb {
+                url: url.clone(),
+                pixels: None,
+            };
+            self.run(
+                Box::new(move || Done::Thumb {
+                    pixels: get(&agent(), &url, None, |_, _| {})
+                        .ok()
+                        .and_then(|b| thumb_pixels(&b)),
+                    url,
+                }),
+                failed,
+            );
             return None;
         }
         match self.thumbs.get(url) {
@@ -637,7 +663,7 @@ impl Assets {
         let token = self.token;
         let query = query.to_string();
         let known = session_key(service, keys);
-        self.run(Box::new(move || {
+        let work: Box<dyn FnOnce() -> Done + Send> = Box::new(move || {
             let key = known.unwrap_or_else(|| {
                 service
                     .key_label
@@ -650,7 +676,12 @@ impl Assets {
                     photos::read_page(service, &body, page).ok_or(PhotoError::Unreachable)
                 });
             Done::Photos { token, page }
-        }));
+        });
+        let failed = Done::Photos {
+            token,
+            page: Err(PhotoError::Unreachable),
+        };
+        self.run(work, failed);
     }
 
     /// Whether a search is in flight.
@@ -680,7 +711,7 @@ impl Assets {
             intent,
         });
         let live = Arc::clone(&self.fetch_live);
-        self.run(Box::new(move || {
+        let work: Box<dyn FnOnce() -> Done + Send> = Box::new(move || {
             let agent = agent();
             let mut reads = Vec::with_capacity(jobs.len());
             for (url, name) in jobs {
@@ -697,7 +728,12 @@ impl Assets {
                 );
             }
             Done::Fetched { token, reads }
-        }));
+        });
+        let failed = Done::Fetched {
+            token,
+            reads: vec![Err("The photo could not be read".to_string())],
+        };
+        self.run(work, failed);
     }
 
     /// Forget the fetch in flight: its worker stops before its next download, and
@@ -728,13 +764,14 @@ impl Assets {
         #[cfg(test)]
         self.reported.push(report.clone());
         let known = session_key(service, keys);
-        self.run(Box::new(move || {
+        let work: Box<dyn FnOnce() -> Done + Send> = Box::new(move || {
             let key = known
                 .unwrap_or_else(|| crate::platform::keychain::read_account(&service.account()));
             let auth = key.map(|k| format!("Client-ID {}", k.trim()));
             let _ = get(&agent(), &report, auth.as_deref(), |_, _| {});
             Done::Reported
-        }));
+        });
+        self.run(work, Done::Reported);
     }
 
     /// An agent's photo search, answered from memory for [`AGENT_SEARCH_KEEP`],
@@ -779,7 +816,11 @@ impl Assets {
         }
         self.agents.searches.push((key.clone(), now, None));
         let known = session_key(service, keys);
-        self.run(Box::new(move || {
+        let failed = Done::AgentPhotos {
+            key: key.clone(),
+            page: Err(PhotoError::Unreachable),
+        };
+        let work: Box<dyn FnOnce() -> Done + Send> = Box::new(move || {
             let key_text = known.unwrap_or_else(|| {
                 service
                     .key_label
@@ -793,7 +834,8 @@ impl Assets {
                 },
             );
             Done::AgentPhotos { key, page }
-        }));
+        });
+        self.run(work, failed);
         Poll::Waiting
     }
 
@@ -824,12 +866,19 @@ impl Assets {
         }
         self.agents.thumbs.insert(url.to_string(), None);
         let url = url.to_string();
-        self.run(Box::new(move || Done::AgentThumb {
-            jpeg: get(&agent(), &url, None, |_, _| {})
-                .ok()
-                .and_then(|b| agent_jpeg(&b)),
-            url,
-        }));
+        let failed = Done::AgentThumb {
+            url: url.clone(),
+            jpeg: None,
+        };
+        self.run(
+            Box::new(move || Done::AgentThumb {
+                jpeg: get(&agent(), &url, None, |_, _| {})
+                    .ok()
+                    .and_then(|b| agent_jpeg(&b)),
+                url,
+            }),
+            failed,
+        );
         Poll::Waiting
     }
 
@@ -856,7 +905,12 @@ impl Assets {
         }
         self.agents.photos.insert(url.clone(), None);
         let name = photo.layer_name();
-        self.run(Box::new(move || Done::AgentPhoto {
+        let failed = Done::AgentPhoto {
+            url: url.clone(),
+            read: Err("The photo could not be read".to_string()),
+        };
+        let work: Box<dyn FnOnce() -> Done + Send> = Box::new(move || {
+            Done::AgentPhoto {
             read: get(&agent(), &url, None, |_, _| {})
                 .map_err(|status| match status {
                     Some(s) => format!(
@@ -872,7 +926,9 @@ impl Assets {
                         .map_err(|_| "The photo could not be read".to_string())
                 }),
             url,
-        }));
+        }
+        });
+        self.run(work, failed);
         false
     }
 
@@ -881,9 +937,10 @@ impl Assets {
     pub(crate) fn cache_bytes(&mut self) -> Option<u64> {
         if self.cache_bytes.is_none() && !self.offline {
             self.cache_bytes = Some(u64::MAX);
-            self.run(Box::new(|| {
-                Done::CacheSize(crate::infra::machine_dir::dir_bytes(&cache_dir()))
-            }));
+            self.run(
+                Box::new(|| Done::CacheSize(crate::infra::machine_dir::dir_bytes(&cache_dir()))),
+                Done::CacheSize(0),
+            );
         }
         self.cache_bytes.filter(|n| *n != u64::MAX)
     }
@@ -953,6 +1010,34 @@ fn joined(mut shown: Page, next: Result<Page, PhotoError>) -> Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A job that panics lands its failed form, and the pool keeps every
+    /// worker: more panics than workers still leave a later job to run.
+    /// flip: `run`'s worker without `catch_unwind` → fails at "its failed form".
+    #[test]
+    fn a_panicking_job_lands_failed_and_kills_no_worker() {
+        let mut a = Assets {
+            offline: false,
+            ..Assets::default()
+        };
+        for _ in 0..=WORKERS {
+            a.run(
+                Box::new(|| panic!("a decoder fell over")),
+                Done::CacheSize(7),
+            );
+        }
+        a.run(Box::new(|| Done::CacheSize(9)), Done::CacheSize(0));
+        let mut sizes = Vec::new();
+        for _ in 0..=WORKERS + 1 {
+            match a.done.recv_timeout(std::time::Duration::from_secs(10)) {
+                Ok(Done::CacheSize(n)) => sizes.push(n),
+                _ => break,
+            }
+        }
+        sizes.sort_unstable();
+        assert_eq!(sizes.len(), WORKERS + 2, "its failed form: {sizes:?}");
+        assert_eq!(sizes.last(), Some(&9), "a later job runs");
+    }
 
     /// While a later page is in flight the search reads as busy, so the grid's
     /// end in view asks for one page, not one a frame; its landing joins the
