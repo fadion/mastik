@@ -480,9 +480,11 @@ pub enum Item {
     /// `edit::join_runs` with the pen so both orient a splice the same way.
     Join,
 
-    // --- app verbs: no context menu builds these ----------------------------
+    // --- app verbs -----------------------------------------------------------
     // The command palette and the cheatsheet read them; each is an `Action`
-    // ([`Self::action`]) so a row and its chord cannot diverge.
+    // ([`Self::action`]) so a row and its chord cannot diverge. A few are also a
+    // menu's rows: the flow chip's three, *Export ▸*, *Align ▸*, the assistant's
+    // and the spelling rows.
     Undo,
     Redo,
     Save,
@@ -810,6 +812,9 @@ impl Item {
         Item::ExportCode(mastik_export::code::Target::Html),
         Item::ExportCode(mastik_export::code::Target::React),
         Item::ExportCode(mastik_export::code::Target::Vue),
+        Item::Play,
+        Item::ExportPrototype,
+        Item::ExportFlowMap,
         Item::ViewSwitch(ViewSwitch::Rulers),
         Item::ViewSwitch(ViewSwitch::Guides),
         Item::ViewSwitch(ViewSwitch::GuideLock),

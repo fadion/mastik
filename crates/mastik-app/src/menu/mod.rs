@@ -379,6 +379,11 @@ mod tests {
             Target::Guide(GuideId(id(9))),
             Target::TextSession,
             Target::Points,
+            Target::Page(id(7)),
+            Target::Flow(mastik_core::prototype::FlowRef {
+                page: id(7),
+                flow: mastik_core::ItemId(id(8)),
+            }),
             Target::Layer {
                 id: id(1),
                 door: Door::Canvas,

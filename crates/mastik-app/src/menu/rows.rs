@@ -395,7 +395,20 @@ impl LayerState {
     pub fn locked_within(&self) -> bool {
         self.locked || self.locked_by_ancestor
     }
+
+    /// The one sentence an editing row dims with over a lock, naming the thing
+    /// that would have to change: this layer's own lock, else a group's.
+    pub fn lock_refusal(&self) -> &'static str {
+        if self.locked {
+            "This layer is locked"
+        } else {
+            "A group containing this layer is locked"
+        }
+    }
 }
+
+/// Why a paste row dims with nothing on the clipboard.
+const NOTHING_COPIED: &str = "Nothing has been copied yet";
 
 /// Build the menu for one open: groups in canonical order, empty ones dropped.
 ///
@@ -436,8 +449,8 @@ fn canvas_menu(cx: &Context<'_>) -> Vec<Row> {
     let mut rows = vec![
         Row::new(Item::PasteHere)
             .label("Paste here")
-            .dim_if(!cx.can_paste, "Nothing has been copied yet"),
-        Row::new(Item::PasteInPlace).dim_if(!cx.can_paste, "Nothing has been copied yet"),
+            .dim_if(!cx.can_paste, NOTHING_COPIED),
+        Row::new(Item::PasteInPlace).dim_if(!cx.can_paste, NOTHING_COPIED),
         Row::new(Item::SelectAll),
         Row::new(Item::ZoomFit),
         Row::new(Item::ExportAll).dim_if(
@@ -459,7 +472,7 @@ fn canvas_menu(cx: &Context<'_>) -> Vec<Row> {
 /// all* is already a header button.
 fn panel_background_menu(cx: &Context<'_>) -> Vec<Row> {
     vec![
-        Row::new(Item::PasteHere).dim_if(!cx.can_paste, "Nothing has been copied yet"),
+        Row::new(Item::PasteHere).dim_if(!cx.can_paste, NOTHING_COPIED),
         Row::new(Item::SelectAll),
     ]
 }
@@ -588,12 +601,7 @@ fn layer_menu(cx: &Context<'_>) -> Vec<Row> {
     // way-back rows stay live. Only the panel can deliver it (C4). `locked_within`,
     // not `locked`: a locked group locks its contents. `locked` picks the sentence.
     let locked = st.locked_within();
-    // The reason names the thing that would have to change.
-    let why = if st.locked {
-        "This layer is locked"
-    } else {
-        "A group containing this layer is locked"
-    };
+    let why = st.lock_refusal();
 
     let mut rows = head_rows(cx);
 
@@ -649,7 +657,7 @@ fn layer_menu(cx: &Context<'_>) -> Vec<Row> {
         Row::new(Item::Copy),
         Row::new(Item::PasteHere)
             .label(if panel { "Paste" } else { "Paste here" })
-            .dim_if(!cx.can_paste, "Nothing has been copied yet"),
+            .dim_if(!cx.can_paste, NOTHING_COPIED),
         copy_paste_as,
         // *Export ▸* writes the selection out as code; reading is not editing, so
         // it stays live over a lock. The menu's word is the verb, a row names what.
@@ -1080,11 +1088,7 @@ fn head_rows(cx: &Context<'_>) -> Vec<Row> {
     let st = cx.state;
     let one = cx.selection.len() == 1;
     let locked = st.locked_within();
-    let why = if st.locked {
-        "This layer is locked"
-    } else {
-        "A group containing this layer is locked"
-    };
+    let why = st.lock_refusal();
     let mut rows = Vec::new();
 
     let all_are = |want: Kind| !cx.kinds.is_empty() && cx.kinds.iter().all(|k| *k == want);
