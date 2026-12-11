@@ -964,6 +964,32 @@ mod tests {
         p
     }
 
+    /// A point added on a segment that crosses the axis goes in with its image
+    /// on the same segment, the nearer measured along what the further left;
+    /// near the middle it goes in once, at the middle. flip: `insert_images`
+    /// measuring the nearer point along the whole segment (`rel = t`) → fails
+    /// at "the nearer, along the rest".
+    #[test]
+    fn a_point_on_a_segment_across_the_axis_goes_in_twice() {
+        let mut p = BezPath::new();
+        p.move_to((-10.0, -10.0));
+        p.line_to((10.0, -10.0));
+        p.line_to((10.0, 10.0));
+        p.line_to((-10.0, 10.0));
+        p.close_path();
+        let at = |t| insert_images(&p, &[], VERTICAL, Point::ZERO, (0, 0), t);
+        let two = at(0.3);
+        assert_eq!(two.len(), 2, "{two:?}");
+        assert_eq!(two[0].0, (0, 0));
+        assert!((two[0].1 - 0.7).abs() < 1e-9, "the further first: {two:?}");
+        assert!(
+            (two[1].1 - 0.3 / 0.7).abs() < 1e-9,
+            "the nearer, along the rest: {two:?}"
+        );
+        let one = at(0.51);
+        assert_eq!(one, vec![((0, 0), 0.5)], "once, at the middle");
+    }
+
     /// The heart keeps its vertical axis and loses the horizontal one it never had.
     #[test]
     fn a_symmetric_path_keeps_the_axis_it_is_symmetric_about() {
