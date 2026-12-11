@@ -950,6 +950,73 @@ fn a_paste_where_the_brush_is_not_bakes_and_names_it() {
     assert_eq!(subtrees, copied, "the link is pasted where its brush is");
 }
 
+/// A copied group whose path *A* draws with a brush outside it, and whose
+/// path *B* draws with *A*, pastes elsewhere with no layer linked to nothing:
+/// *B* is baked too. flip: `baked_copies` without its chain closure → fails
+/// at "linked to nothing".
+#[test]
+fn a_brush_chain_pastes_baked_through() {
+    let mut f = Fixture::new();
+    let (g, a, b) = (f.ids.mint(), f.ids.mint(), f.ids.mint());
+    let line = |y: f64| {
+        let mut p = BezPath::new();
+        p.move_to((0.0, y));
+        p.line_to((400.0, y));
+        NodeKind::Path {
+            path: p,
+            corner_radii: Vec::new(),
+            corner_smoothing: 0.0,
+            mirror: Default::default(),
+        }
+    };
+    let art = Mode::Art(Art::DEFAULT);
+    f.edit(vec![
+        Operation::CreateNode {
+            id: g,
+            parent: f.frame,
+            index: 0,
+            kind: NodeKind::Group,
+            transform: None,
+            name: None,
+        },
+        Operation::CreateNode {
+            id: a,
+            parent: g,
+            index: 0,
+            kind: line(50.0),
+            transform: None,
+            name: Some("A".into()),
+        },
+        Operation::CreateNode {
+            id: b,
+            parent: g,
+            index: 1,
+            kind: line(200.0),
+            transform: None,
+            name: Some("B".into()),
+        },
+        Operation::SetBrush {
+            id: a,
+            brush: Some(BrushLink::new(f.leaf, art)),
+        },
+        Operation::SetBrush {
+            id: b,
+            brush: Some(BrushLink::new(a, art)),
+        },
+    ]);
+    let copied = vec![f.doc.capture_subtree(g).unwrap()];
+    let baked = live_brush::baked_copies(&f.doc, &f.res, &[g], &mut f.ids);
+    let elsewhere = Document::new(IdSource::new(0xD2).mint());
+    let (subtrees, _) = live_brush::fitted(&elsewhere, &copied, &baked);
+    let pasted: Vec<NodeId> = subtrees[0].iter().map(|n| n.id()).collect();
+    let dangling: Vec<NodeId> = subtrees[0]
+        .iter()
+        .filter(|n| n.brush().is_some_and(|l| !pasted.contains(&l.of)))
+        .map(|n| n.id())
+        .collect();
+    assert!(dangling.is_empty(), "linked to nothing: {dangling:?}");
+}
+
 /// Deleting the main's brush, as the app commits it (its users baked first,
 /// then what the components owe), leaves no layer linked to nothing, though an
 /// instance's path holds options of its own: its brush copy stays with it.

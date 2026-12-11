@@ -356,15 +356,28 @@ pub fn baked_copies(
             let inside: rustc_hash::FxHashSet<NodeId> = crate::build::subtree_nodes(doc, &[*root])
                 .into_iter()
                 .collect();
-            let outside: Vec<NodeId> = inside
+            let brush_of = |id: &NodeId| doc.get(*id).and_then(|n| n.brush()).map(|l| l.of);
+            let mut outside: Vec<NodeId> = inside
                 .iter()
                 .copied()
-                .filter(|id| {
-                    doc.get(*id)
-                        .and_then(|n| n.brush())
-                        .is_some_and(|l| !inside.contains(&l.of))
-                })
+                .filter(|id| brush_of(id).is_some_and(|of| !inside.contains(&of)))
                 .collect();
+            // Closed over the chain: a layer drawn with one that is baked would be
+            // left linked to a layer the bake took away.
+            loop {
+                let more: Vec<NodeId> = inside
+                    .iter()
+                    .copied()
+                    .filter(|id| {
+                        !outside.contains(id)
+                            && brush_of(id).is_some_and(|of| outside.contains(&of))
+                    })
+                    .collect();
+                if more.is_empty() {
+                    break;
+                }
+                outside.extend(more);
+            }
             if outside.is_empty() {
                 return None;
             }
