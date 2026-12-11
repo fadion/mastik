@@ -583,6 +583,74 @@ fn probe_answer(h: Harness, path: &Path) -> Option<Probe> {
 mod tests {
     use super::*;
 
+    /// Behind a known shim the program behind it is started: DeepSeek's
+    /// executable run as Node with its CLI script, Cursor's node from its newest
+    /// version folder, Copilot's native binary; a shim with nothing behind it
+    /// starts itself.
+    /// flip: `dsh_electron_launch` climbing three parents → fails at
+    /// "DeepSeek's executable"; `launch` without the `Harness::Copilot` arm →
+    /// fails at "Copilot's binary".
+    #[test]
+    fn a_known_shim_launches_the_program_behind_it() {
+        let root = std::env::temp_dir().join(format!(
+            "mastik-ai-shims-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let touch = |p: &Path| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"").unwrap();
+        };
+
+        let dsh = root.join("ds/resources/runtime/cli/bin/dsh.cmd");
+        let exe = root.join("ds/DeepSeek Harness.exe");
+        for p in [&dsh, &exe, &root.join("ds/resources/app.asar")] {
+            touch(p);
+        }
+        let l = launch(Harness::DeepSeek, &dsh);
+        assert_eq!(l.program, exe, "DeepSeek's executable");
+        assert_eq!(l.prefix[0], "--expose-internals");
+        assert!(l.prefix[1].ends_with("cli.js"), "{:?}", l.prefix);
+        assert_eq!(
+            l.env,
+            vec![("ELECTRON_RUN_AS_NODE".to_string(), "1".to_string())]
+        );
+
+        let agent = root.join("cursor/cursor-agent.cmd");
+        let node = root.join("cursor/versions/2026.10.1-abc/node.exe");
+        for p in [
+            &agent,
+            &node,
+            &root.join("cursor/versions/2026.10.1-abc/index.js"),
+        ] {
+            touch(p);
+        }
+        touch(&root.join("cursor/versions/2026.9.30-abc/node.exe"));
+        assert_eq!(
+            launch(Harness::Cursor, &agent).program,
+            node,
+            "the newest node"
+        );
+
+        let copilot = root.join("copilot/copilot.cmd");
+        let native = copilot_native_path(&root.join("copilot"));
+        touch(&copilot);
+        touch(&native);
+        assert_eq!(
+            launch(Harness::Copilot, &copilot).program,
+            native,
+            "Copilot's binary"
+        );
+
+        let bare = root.join("bare/resources/runtime/cli/bin/dsh.cmd");
+        touch(&bare);
+        let l = launch(Harness::DeepSeek, &bare);
+        assert_eq!(l.program, bare, "nothing behind it: the shim itself");
+        assert!(l.env.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A relative `PATH` entry is never searched, so a harness planted in the
     /// working folder is not run; the same folder given whole is.
     /// flip: drop `search_path`'s `is_relative()` term → fails at "never searched".
