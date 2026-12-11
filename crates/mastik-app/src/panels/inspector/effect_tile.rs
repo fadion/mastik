@@ -1593,10 +1593,7 @@ mod tests {
         })
     }
 
-    const SCREEN: egui::Rect = egui::Rect {
-        min: egui::pos2(0.0, 0.0),
-        max: egui::pos2(1200.0, 900.0),
-    };
+    use super::super::effects::effects_harness as harness;
 
     /// The Effects card drawn for one card with its first effect's popover open.
     struct Pop {
@@ -1627,35 +1624,16 @@ mod tests {
         }
 
         fn frame(&mut self, events: Vec<egui::Event>, shift: bool) -> egui::FullOutput {
-            self.time += 0.1;
-            let (app, id) = (&mut self.app, self.id);
             let modifiers = egui::Modifiers {
                 shift,
                 ..Default::default()
             };
-            self.ctx.run_ui(
-                crate::input::with_modifiers(
-                    egui::RawInput {
-                        time: Some(self.time),
-                        screen_rect: Some(SCREEN),
-                        events,
-                        ..Default::default()
-                    },
-                    modifiers,
-                ),
-                |ui| {
-                    ui.set_max_width(280.0);
-                    app.inspector_effects(ui, &[id]);
-                },
-            )
+            let (ctx, app, time) = (&self.ctx, &mut self.app, &mut self.time);
+            harness::frame(ctx, app, time, &[self.id], events, modifiers)
         }
 
         fn settle(&mut self) -> egui::FullOutput {
-            let mut out = self.frame(Vec::new(), false);
-            for _ in 0..2 {
-                out = self.frame(Vec::new(), false);
-            }
-            out
+            harness::settle(|| self.frame(Vec::new(), false))
         }
 
         fn state(&self) -> TileState {
@@ -1670,12 +1648,7 @@ mod tests {
                 shift,
                 ..Default::default()
             };
-            let button = |pos, pressed| egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers,
-            };
+            let button = |pos, pressed| harness::button(pos, pressed, modifiers);
             self.frame(vec![egui::Event::PointerMoved(from)], shift);
             self.frame(vec![button(from, true)], shift);
             for p in path {
