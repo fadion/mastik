@@ -857,7 +857,7 @@ impl MastikApp {
         }
         self.hex_row(ui, node, slot, brush, index, current, inner_w);
         if kind == PaintKind::Solid {
-            self.document_swatches(ui, node, slot, brush, index, current, inner_w);
+            self.document_swatches(ui, node, slot, current, inner_w);
             let h = ui.min_rect().bottom() - face_top;
             ui.ctx().data_mut(|d| d.insert_temp(solid_h, h));
         }
@@ -1958,14 +1958,11 @@ impl MastikApp {
     /// most-used first — how a second shape gets the exact fill the first one has,
     /// or the colour used a minute ago. Empty places keep their row, so the face
     /// does not grow the first time a colour is committed.
-    #[allow(clippy::too_many_arguments)]
     fn document_swatches(
         &mut self,
         ui: &mut egui::Ui,
         node: NodeId,
         slot: PaintSlot,
-        brush: &Brush,
-        index: usize,
         current: Color,
         width: f32,
     ) {
@@ -2071,25 +2068,10 @@ impl MastikApp {
                 }
             }
         }
+        // The swatch carries the colour, the alpha slider owns the alpha — each
+        // paint's own over a selection: the hex field's write, by another door.
         if let Some(col) = chosen {
-            self.remember_colour(col);
-            // The swatch carries the colour, the alpha slider owns the alpha — over
-            // a selection, **each paint's own**, as in `hex_row`: a Mixed row's
-            // swatch grid and hex field are the same edit by two doors.
-            if let PaintSlot::SelectionAll(target) = slot {
-                let tx = self.edit_paints_all(target, move |b| {
-                    Brush::Solid(col.with_alpha(paint::alpha_of(b)))
-                });
-                self.name_slot_step(node, slot);
-                self.commit_edit(tx);
-                if let Some(p) = &mut self.doc_now.picker {
-                    p.hex = None;
-                }
-                return;
-            }
-            let mut stops = paint::stops_of(brush);
-            stops[index].1 = col.with_alpha(current.components[3]);
-            self.write_slot(node, slot, paint::with_stops(brush, stops));
+            self.write_slot_rgb(node, slot, col, None);
             if let Some(p) = &mut self.doc_now.picker {
                 p.hex = None;
             }
