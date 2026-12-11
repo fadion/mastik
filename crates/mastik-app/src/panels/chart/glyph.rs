@@ -130,6 +130,28 @@ fn arc(c: (f32, f32), rad: f32, a0: f32, a1: f32) -> Vec<(f32, f32)> {
         .collect()
 }
 
+/// The first vertex of `pts` from which every other vertex turns the same way,
+/// so a fan of triangles from it fills the polygon exactly: any vertex of a
+/// convex polygon, a reflex one of a concave outline. `None` when no vertex is.
+fn fan_start(pts: &[(f32, f32)]) -> Option<usize> {
+    let n = pts.len();
+    (0..n).find(|&s| {
+        let o = pts[s];
+        let mut sign = 0.0_f32;
+        (1..n.saturating_sub(1)).all(|i| {
+            let (a, b) = (pts[(s + i) % n], pts[(s + i + 1) % n]);
+            let cross = (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0);
+            if cross.abs() < 1e-4 {
+                return true;
+            }
+            if sign == 0.0 {
+                sign = cross.signum();
+            }
+            cross.signum() == sign
+        })
+    })
+}
+
 /// The points of a cubic from `a` to `b` leaving and arriving level, a smooth
 /// line's step between two values.
 fn ease(a: (f32, f32), b: (f32, f32)) -> Vec<(f32, f32)> {
@@ -345,19 +367,20 @@ fn marks(glyph: Glyph) -> Vec<Mark> {
             let top = -std::f32::consts::FRAC_PI_2;
             let split = top + std::f32::consts::TAU * 0.33;
             let end = top + std::f32::consts::TAU;
-            let hole = if glyph == G::Donut { 3.5 } else { 0.0 };
-            let wedge = |a0: f32, a1: f32| {
-                let mut p = arc(c, 6.0, a0, a1);
-                match hole > 0.0 {
-                    true => p.extend(arc(c, hole, a1, a0)),
-                    false => p.push(c),
+            // A donut's wedge is a band along its middle radius: an annular
+            // sector is never star-shaped, so no fan fills it.
+            let (rad, hole) = (6.0, 3.5);
+            let wedge = |a0: f32, a1: f32, share: f32| match glyph {
+                G::Donut => {
+                    Mark::Line(arc(c, (rad + hole) / 2.0, a0, a1), rad - hole, share, false)
                 }
-                p
+                _ => {
+                    let mut p = vec![c];
+                    p.extend(arc(c, rad, a0, a1));
+                    Mark::Poly(p, share)
+                }
             };
-            vec![
-                Mark::Poly(wedge(top, split), 1.0),
-                Mark::Poly(wedge(split, end), TINT),
-            ]
+            vec![wedge(top, split, 1.0), wedge(split, end, TINT)]
         }
         G::WaterfallUp => vec![
             r(3.0, 9.0, 4.0, 5.0),
@@ -710,7 +733,11 @@ pub(super) fn paint(p: &egui::Painter, rect: Rect, glyph: Glyph, ink: Color32) {
                     }
                 }
             }
-            Mark::Poly(pts, share) => {
+            Mark::Poly(mut pts, share) => {
+                // egui fills a polygon as a fan from its first point: start it
+                // where that fan covers the shape and nothing past it.
+                let start = fan_start(&pts).unwrap_or(0);
+                pts.rotate_left(start);
                 let pts: Vec<Pos2> = pts.into_iter().map(at).collect();
                 p.add(egui::Shape::convex_polygon(
                     pts,
@@ -771,8 +798,10 @@ pub(super) fn paint_with_word(
 mod tests {
     use super::*;
 
-    /// Every glyph stays inside its grid, so none spills over its cell's edge.
-    /// flip: a mark at x 27 → fails at "inside the grid".
+    /// Every glyph stays inside its grid, so none spills over its cell's edge,
+    /// and every polygon has a vertex a fan fill can start from.
+    /// flip: a mark at x 27 → fails at "inside the grid"; the donut's wedges as
+    /// annular polygons → fails at "a fan fills".
     #[test]
     fn every_glyph_stays_on_its_grid() {
         let all = [
@@ -851,6 +880,9 @@ mod tests {
             Glyph::RoundTop,
             Glyph::RoundAll,
         ];
+        let mut annulus = arc((13.0, 8.0), 6.0, 0.0, 4.2);
+        annulus.extend(arc((13.0, 8.0), 3.5, 4.2, 0.0));
+        assert_eq!(fan_start(&annulus), None, "no fan fills an annular wedge");
         let inside = |x: f32, y: f32| (0.0..=GRID.x).contains(&x) && (0.0..=GRID.y).contains(&y);
         for g in all {
             for m in marks(g) {
@@ -858,7 +890,11 @@ mod tests {
                     Mark::Fill(x, y, w, h, _) | Mark::Fade(x, y, w, h) => {
                         vec![(x, y), (x + w, y + h)]
                     }
-                    Mark::Line(p, ..) | Mark::Poly(p, _) => p,
+                    Mark::Line(p, ..) => p,
+                    Mark::Poly(p, _) => {
+                        assert!(fan_start(&p).is_some(), "{g:?} has a polygon a fan fills");
+                        p
+                    }
                     Mark::Dot(x, y, r, _) => vec![(x - r, y - r), (x + r, y + r)],
                 };
                 for (x, y) in pts {
