@@ -1496,7 +1496,6 @@ fn photo_grid(ui: &mut egui::Ui, page: &Page, height: f32, fills: bool, out: &mu
 }
 
 /// The hover card beside the panel, once the pointer has rested.
-#[allow(clippy::too_many_arguments)]
 fn hover_card(
     ctx: &egui::Context,
     item: &Item,

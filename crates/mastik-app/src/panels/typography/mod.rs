@@ -6464,7 +6464,6 @@ mod instance_mark_tests {
     }
 
     /// Every painted text with its rect and colour, and every override dot's centre.
-    #[allow(clippy::type_complexity)]
     fn painted(
         out: &egui::FullOutput,
     ) -> (Vec<(String, egui::Rect, egui::Color32)>, Vec<egui::Pos2>) {

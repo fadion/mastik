@@ -7447,8 +7447,6 @@ mod library_wiring_tests {
     /// read-only folder on Linux and macOS (`atomic`'s tests do the same).
     fn refuse_writes(path: &std::path::Path, refuse: bool) {
         #[cfg(windows)]
-        // `set_readonly(false)` is one flag on a file this test made.
-        #[allow(clippy::permissions_set_readonly_false)]
         {
             let mut perms = std::fs::metadata(path).unwrap().permissions();
             perms.set_readonly(refuse);

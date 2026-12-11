@@ -632,7 +632,7 @@ const HEAD_RESET_PAD: f32 = 6.0;
 /// reserved at rest, and registered after the toggle target so it takes the press.
 /// `more` puts a `⋯` last at the right-hand end ([`HeadClicks::more`]); `drop`
 /// puts a [`HeadDrop`] left of everything else there ([`HeadClicks::drop`]).
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn section_head_full(
     ui: &mut egui::Ui,
     label: &str,
@@ -1128,7 +1128,6 @@ fn crumb_job(
 /// painter (the command bar's), its last step in `last` (where it stands).
 /// Answers its rect and the whole path when it was cut, for the caller's
 /// tooltip.
-#[allow(clippy::too_many_arguments)]
 pub fn paint_crumb(
     p: &egui::Painter,
     left_center: egui::Pos2,

@@ -430,7 +430,7 @@ pub fn segmented_enabled(
 /// is none.
 ///
 /// A disabled cell carries its tooltip too, saying why it cannot be picked.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn segmented_tipped(
     ui: &mut egui::Ui,
     width: f32,
@@ -449,7 +449,7 @@ pub fn segmented_tipped(
 /// (dot at rest, ↺ and the tooltip under the pointer); a click there is the reset.
 /// Over a selection that disagrees no cell is lit: the dot sits at the track's top
 /// right and the reset is the card header's.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn segmented_marked(
     ui: &mut egui::Ui,
     width: f32,
@@ -490,7 +490,6 @@ pub fn segment_words_w(ui: &egui::Ui, words: &[&str]) -> f32 {
 /// [`segment_label`] (or [`segment_label_disabled`] while not `enabled`): every
 /// cell is its word's width and an even share of what is left, so a long word
 /// is not squeezed into the cell a short one needs (the Chart card's tabs).
-#[allow(clippy::too_many_arguments)]
 pub fn segmented_words(
     ui: &mut egui::Ui,
     width: f32,
@@ -530,7 +529,7 @@ pub fn segmented_words(
 
 /// The cells of a laid-out segmented track: their grounds, marks, pictures,
 /// tips and clicks. The click and whether the mark's reset was pressed.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn segment_cells(
     ui: &mut egui::Ui,
     (track, cell): (egui::Rect, impl Fn(usize) -> egui::Rect),

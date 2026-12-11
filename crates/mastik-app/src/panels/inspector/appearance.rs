@@ -137,7 +137,7 @@ impl MastikApp {
     }
 
     /// The several-layer Appearance card, drawn with its marks.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn multi_appearance_card(
         &mut self,
         ui: &mut egui::Ui,
@@ -842,7 +842,6 @@ impl MastikApp {
     }
 
     /// The Appearance panel: opacity, corner radius, and the vertex counts.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn inspector_appearance(
         &mut self,
         ui: &mut egui::Ui,

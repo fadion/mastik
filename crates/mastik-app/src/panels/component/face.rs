@@ -40,7 +40,7 @@ pub(super) fn drift_summary(d: Drift, p: PropDrift) -> String {
 /// summary on the right, after it the book that opens `docs` when there is one.
 /// One line when `caption` is empty; several instances keep their count as the
 /// caption, and a variant its set.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub(super) fn heading(
     ui: &mut egui::Ui,
     main: bool,
@@ -201,7 +201,6 @@ pub(super) struct PushMenu<'a> {
 
 /// **Reset all**, **Detach**, and — where there is one main to count against —
 /// the overflow of counted resets, then, for one instance, the pushes.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn reset_row(
     ui: &mut egui::Ui,
     d: Drift,

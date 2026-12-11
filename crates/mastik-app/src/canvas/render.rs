@@ -435,7 +435,7 @@ impl CanvasRenderer {
     /// was drawn from, the texture is returned as it stands. A pan moves it and
     /// draws what came into view; a preview changing draws only where it did, and
     /// so does an edit `ink` records (`EditorSession::ink`).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
         doc: &Document,
@@ -743,7 +743,6 @@ impl CanvasRenderer {
     /// The copy is mapped without waiting, so frames never stall on the device.
     /// A key matching the last sample is not re-read, which keeps a still pointer
     /// from repainting forever. Headless, the region is drawn on the CPU at once.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn request_sample(
         &mut self,
         key: SampleKey,
@@ -860,7 +859,7 @@ impl CanvasRenderer {
 /// The loupe's region drawn on the CPU — the headless canvas's sample, which has
 /// no texture to read. The same viewport mapping as the canvas, cut to `origin`
 /// and `extent`, so its device pixels are the texture's.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn cpu_region(
     doc: &Document,
     res: &Resolved,
