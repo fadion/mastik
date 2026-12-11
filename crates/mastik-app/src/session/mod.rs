@@ -624,13 +624,15 @@ impl EditorSession {
     /// pick by and lay out again what that moved, until nothing moves
     /// (`Resolved::settle`), then every stale chart regenerated
     /// (`chart::settle_round`, outside history); the ink of what moved recorded
-    /// with the edit's.
-    fn settle_derived(&mut self, revs: (u64, u64)) {
+    /// with the edit's. Whether anything moved.
+    fn settle_derived(&mut self, revs: (u64, u64)) -> bool {
+        let mut moved = false;
         for _ in 0..mastik_core::resolve::MAX_SETTLE_ROUNDS {
             let more = self.doc.settle_widths(&self.resolved);
             if more.0.is_empty() {
                 break;
             }
+            moved = true;
             self.ink.record(revs, &self.doc, &self.resolved, &more);
             self.resolved.update(&self.doc, &more);
         }
@@ -639,9 +641,11 @@ impl EditorSession {
             if more.0.is_empty() {
                 break;
             }
+            moved = true;
             self.ink.record(revs, &self.doc, &self.resolved, &more);
             self.resolved.update(&self.doc, &more);
         }
+        moved
     }
 
     /// Replace the open document (open / new). Resets history, selection and
@@ -697,11 +701,19 @@ impl EditorSession {
     /// ([`Self::session_preview`]) is dropped too, deliberately: `preview_session`
     /// re-shapes it on the next keystroke, and rebuilding here would re-shape the
     /// node on a frame already re-shaping every text node.
+    ///
+    /// The new measures can move a hugging frame across a width query, so the
+    /// derived widths and charts settle as after a commit; a move there is a
+    /// document change and moves `revision`, a plain re-shape only `shaped`.
     pub fn fonts_changed(&mut self) {
         // `shaped` tells the canvas the re-shaped text needs the whole page drawn:
         // `drawn`, which `clear_preview` moves, alone reads as a preview change,
         // whose damage the canvas would bound to the preview's layers.
         self.resolved.invalidate_text(&self.doc);
+        let revision = next_revision();
+        if self.settle_derived((self.revision, revision)) {
+            self.revision = revision;
+        }
         self.shaped = next_revision();
         self.clear_preview();
     }
@@ -759,6 +771,86 @@ mod tests {
         s.set_pivot(Some(Vec2::ZERO));
         s.toggle(ids[1]);
         assert_eq!(s.pivot(), None, "one layer has no set origin");
+    }
+
+    /// Layout that moves with no commit, as when a font lands and re-measures a
+    /// hugging frame, re-picks a width query in `fonts_changed`, and moves the
+    /// revision: the canvas and a fresh `Resolved::settled` read the same mode.
+    /// flip: `fonts_changed` without `settle_derived` → fails at "re-picked".
+    #[test]
+    fn a_font_landing_settles_the_width_queries() {
+        use mastik_core::variable::{Collection, ModeOwner};
+        let mut s = EditorSession::new();
+        let board = first_artboard(&s);
+        let rect = add_rect(&mut s);
+        let density = s.ids.mint_collection();
+        let (compact, wide) = (s.ids.mint_mode(), s.ids.mint_mode());
+        let mode = |id, name: &str| mastik_core::Mode {
+            id,
+            name: name.into(),
+        };
+        let pad = s.ids.mint_var();
+        assert!(s.commit(Transaction(vec![
+            Operation::AddCollection {
+                collection: Collection {
+                    id: density,
+                    name: "Density".into(),
+                    modes: vec![mode(compact, "Compact"), mode(wide, "Wide")],
+                    breakpoints: None,
+                },
+                index: 1,
+            },
+            Operation::AddVariable {
+                var: mastik_core::Variable {
+                    id: pad,
+                    name: "density/pad".into(),
+                    kind: mastik_core::VarKind::Number,
+                    cells: [
+                        (compact, mastik_core::Cell::Number(2.0)),
+                        (wide, mastik_core::Cell::Number(4.0)),
+                    ]
+                    .into(),
+                    scope: None,
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+            Operation::SetCornerVars {
+                id: rect,
+                vars: [Some(pad); 4],
+            },
+        ])));
+        let ops =
+            mastik_core::variable::query_ops(&s.doc, board, ModeOwner::Collection(density), true)
+                .expect("the board picks by width");
+        assert!(s.commit(Transaction(ops)));
+        let narrow = Size::new(10.0, 200.0);
+        assert!(s.commit(Transaction(vec![Operation::SetGeometry {
+            id: board,
+            geometry: mastik_core::GeometryPatch::Size(narrow),
+        }])));
+        assert_eq!(s.doc.mode_at(rect, density), Some(compact), "fixture");
+        // The board widens behind the history's back, as re-shaped text widens
+        // a hugging frame: laid out again, not settled.
+        let dirty = s
+            .doc
+            .apply(&Transaction(vec![Operation::SetGeometry {
+                id: board,
+                geometry: mastik_core::GeometryPatch::Size(Size::new(4000.0, 200.0)),
+            }]))
+            .unwrap()
+            .dirty;
+        s.resolved.update(&s.doc, &dirty);
+        assert_eq!(
+            s.doc.mode_at(rect, density),
+            Some(compact),
+            "fixture: stale"
+        );
+        let before = s.revision();
+        s.fonts_changed();
+        assert_eq!(s.doc.mode_at(rect, density), Some(wide), "re-picked");
+        assert_ne!(s.revision(), before, "a document change");
     }
 
     /// No two sessions hold the same revision, so a cache keyed on one cannot answer
