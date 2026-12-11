@@ -2637,6 +2637,7 @@ fn a_chrome_ghost_draws_under_its_layer_without_counting_as_a_preview() {
                 mask_mode: Default::default(),
                 mask_inverted: false,
                 frame: None,
+                brush: None,
                 children: Vec::new(),
             },
         },
@@ -2839,6 +2840,7 @@ fn the_crop_ghosts_picture_lands_exactly_where_the_layers_does() {
                     mask_mode: Default::default(),
                     mask_inverted: false,
                     frame: None,
+                    brush: None,
                     children: Vec::new(),
                 },
             },
@@ -7625,4 +7627,124 @@ fn a_pinned_layer_inside_a_resized_pinned_frame_previews_at_the_new_edge() {
         ]);
         assert_preview_matches_commit(&doc, &tx, &format!("ids of actor {actor}"));
     }
+}
+
+/// A shadowed group's preview measure keeps a child 500,000 units wide, which
+/// the walk draws at the screen's scale: the size skips judge the asking walk's
+/// device, not the measure's finer grid, where it passes the device limit.
+/// flip: `paint_node_pass` judging `too_large` by its own `base` → fails at
+/// "preview diverged from commit", the effect layer cut to the small rect.
+#[test]
+fn a_huge_child_of_a_previewed_effect_group_stays_in_its_buffer() {
+    let mut ids = IdSource::new(0x604);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let (g, big, small) = (ids.mint(), ids.mint(), ids.mint());
+    let rect = |id, index, w: f64, at: (f64, f64)| Operation::CreateNode {
+        id,
+        parent: g,
+        index,
+        kind: NodeKind::Rect {
+            size: Size::new(w, 100.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate(at)),
+        name: None,
+    };
+    let fill = |id| Operation::SetFills {
+        id,
+        fills: keyed_by_position([Fill {
+            brush: Brush::Solid(Color::from_rgba8(10, 20, 30, 255)).into(),
+            visible: true,
+        }]),
+    };
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: g,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Group,
+            transform: None,
+            name: None,
+        },
+        rect(big, 0, 500_000.0, (-250_000.0, 0.0)),
+        rect(small, 1, 20.0, (100.0, 300.0)),
+        fill(big),
+        fill(small),
+        Operation::SetEffects {
+            id: g,
+            effects: keyed_by_position([Effect::new(EffectKind::DropShadow(Shadow::default()))]),
+        },
+    ]))
+    .unwrap();
+    let tx = Transaction(vec![Operation::SetTransform {
+        id: small,
+        transform: Affine::translate((110.0, 300.0)),
+    }]);
+    assert_preview_matches_commit(&doc, &tx, "the small rect nudged");
+}
+
+/// A progressive blur on a group, a boolean, and on a group a copy lands in, is
+/// laid on the box the preview draws while a child is dragged, as the commit
+/// lays it.
+/// flip: `ramp_box` answering the committed `query::local_box` → fails at "a
+/// child of a blurred group dragged".
+#[test]
+fn a_container_s_ramp_follows_its_previewed_box() {
+    let blur = |id: NodeId| Operation::SetEffects {
+        id,
+        effects: keyed_by_position([Effect::new(EffectKind::LayerBlur {
+            radius: 20.0,
+            ramp: Some(mastik_core::BlurRamp::down(0.0)),
+        })]),
+    };
+    let mut ids = IdSource::new(0x506);
+    let mut doc = Document::new(ids.mint());
+    let root = doc.first_page();
+    let (g, top, bottom) = (ids.mint(), ids.mint(), ids.mint());
+    let card = |id, index, y: f64| Operation::CreateNode {
+        id,
+        parent: g,
+        index,
+        kind: NodeKind::Rect {
+            size: Size::new(100.0, 40.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate((0.0, y))),
+        name: None,
+    };
+    let fill = |id| Operation::SetFills {
+        id,
+        fills: keyed_by_position([Fill {
+            brush: Brush::Solid(Color::from_rgb8(40, 40, 200)).into(),
+            visible: true,
+        }]),
+    };
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: g,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Group,
+            transform: None,
+            name: None,
+        },
+        card(top, 0, 0.0),
+        card(bottom, 1, 60.0),
+        fill(top),
+        fill(bottom),
+        blur(g),
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let tx = build::move_by_world(&doc, &res, &[bottom], Vec2::new(0.0, 200.0)).unwrap();
+    assert_preview_matches_commit(&doc, &tx, "a child of a blurred group dragged");
+
+    let (mut doc, b, _, a2) = boolean_fixture(mastik_core::BoolOp::Union);
+    doc.apply(&Transaction(vec![blur(b)])).unwrap();
+    let res = Resolved::rebuild(&doc);
+    let tx = build::move_by_world(&doc, &res, &[a2], Vec2::new(0.0, 200.0)).unwrap();
+    assert_preview_matches_commit(&doc, &tx, "an operand of a blurred boolean dragged");
 }

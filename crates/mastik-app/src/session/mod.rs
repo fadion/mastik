@@ -624,8 +624,10 @@ impl EditorSession {
     /// pick by and lay out again what that moved, until nothing moves
     /// (`Resolved::settle`), then every stale chart regenerated
     /// (`chart::settle_round`, outside history); the ink of what moved recorded
-    /// with the edit's. Whether anything moved.
-    fn settle_derived(&mut self, revs: (u64, u64)) -> bool {
+    /// with the edit's. Answers what the width rounds moved, for a commit to
+    /// regenerate the lists among it in history, and whether anything moved.
+    fn settle_derived(&mut self, revs: (u64, u64)) -> (DirtySet, bool) {
+        let mut widths = DirtySet::default();
         let mut moved = false;
         for _ in 0..mastik_core::resolve::MAX_SETTLE_ROUNDS {
             let more = self.doc.settle_widths(&self.resolved);
@@ -635,6 +637,7 @@ impl EditorSession {
             moved = true;
             self.ink.record(revs, &self.doc, &self.resolved, &more);
             self.resolved.update(&self.doc, &more);
+            widths.0.extend(more.0.iter().copied());
         }
         for _ in 0..mastik_core::resolve::MAX_SETTLE_ROUNDS {
             let more = mastik_core::chart::settle_round(&mut self.doc, &self.resolved);
@@ -645,7 +648,7 @@ impl EditorSession {
             self.ink.record(revs, &self.doc, &self.resolved, &more);
             self.resolved.update(&self.doc, &more);
         }
-        moved
+        (widths, moved)
     }
 
     /// Replace the open document (open / new). Resets history, selection and
@@ -711,7 +714,7 @@ impl EditorSession {
         // whose damage the canvas would bound to the preview's layers.
         self.resolved.invalidate_text(&self.doc);
         let revision = next_revision();
-        if self.settle_derived((self.revision, revision)) {
+        if self.settle_derived((self.revision, revision)).1 {
             self.revision = revision;
         }
         self.shaped = next_revision();

@@ -4152,6 +4152,96 @@ fn converting_refuses_a_non_text_kind_and_text_with_no_contours() {
     }
 }
 
+/// *Convert to path* keeps a text's decoration bands with its glyphs: the path
+/// reaches the underline's bottom, and spaces with an underline, which draw a
+/// band, convert rather than being refused.
+/// flip: `outline_text` and `can_outline_text` reading `text::outline` again →
+/// fails at "the underline"; `outline_with_decorations` winding each band against
+/// the glyphs → fails at "the strikethrough is cut". Dropping its winding step
+/// does not bite: Inter's contours already wind as a band does.
+#[test]
+fn converting_underlined_text_keeps_the_underline() {
+    let mut f = Fixture::new();
+    let underlined = |content: &str| match text_node() {
+        NodeKind::Text {
+            mut style,
+            spans,
+            para_spans,
+            paragraph,
+            block,
+            sizing,
+            ..
+        } => {
+            style.underline = Some(mastik_core::Decoration::default());
+            NodeKind::Text {
+                content: content.into(),
+                style,
+                spans,
+                para_spans,
+                paragraph,
+                block,
+                sizing,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            }
+        }
+        other => other,
+    };
+    let t = f.add(f.artboard, underlined("hi"), (20.0, 20.0));
+    let spaces = f.add(f.artboard, underlined("   "), (0.0, 0.0));
+    let res = f.resolved();
+    let band = res.text_layout(t).expect("shaped").decorations[0].band;
+    let (tx, made) = build::outline_text(&f.doc, &res, &mut f.ids, t).expect("ink");
+    f.commit(tx);
+    let NodeKind::Path { path, .. } = f.doc.get(made).unwrap().kind() else {
+        panic!("a path")
+    };
+    let drawn = mastik_core::kurbo::Shape::bounding_box(path);
+    assert!(
+        drawn.y1 >= band.y1 - 1e-6,
+        "the underline: {drawn:?} against {band:?}"
+    );
+    assert!(
+        build::can_outline_text(&res, spaces),
+        "spaces under an underline draw a band"
+    );
+
+    // A strikethrough crossing the letters fills across them under the
+    // non-zero rule, rather than cancelling where it meets a stem.
+    let NodeKind::Text {
+        style: mut struck, ..
+    } = underlined("hi")
+    else {
+        unreachable!()
+    };
+    struck.underline = None;
+    struck.strikethrough = Some(mastik_core::Decoration::default());
+    let s = f.add(f.artboard, underlined("hi"), (60.0, 20.0));
+    f.commit(Transaction(vec![Operation::SetTextStyle {
+        id: s,
+        style: *struck,
+        spans: None,
+    }]));
+    let res = f.resolved();
+    let band = res.text_layout(s).expect("shaped").decorations[0].band;
+    let (tx, made) = build::outline_text(&f.doc, &res, &mut f.ids, s).expect("ink");
+    f.commit(tx);
+    let NodeKind::Path { path, .. } = f.doc.get(made).unwrap().kind() else {
+        panic!("a path")
+    };
+    let y = band.center().y;
+    let mut x = band.x0 + 0.05;
+    while x < band.x1 {
+        assert_ne!(
+            mastik_core::kurbo::Shape::winding(path, mastik_core::kurbo::Point::new(x, y)),
+            0,
+            "the strikethrough is cut at x {x}"
+        );
+        x += 0.1;
+    }
+}
+
 /// **A group inside a boolean is one operand, and that is what it is for.**
 ///
 /// Noticed as a possible slip — entering a boolean, selecting two operands and

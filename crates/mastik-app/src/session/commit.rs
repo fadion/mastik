@@ -398,7 +398,27 @@ impl EditorSession {
         self.ink
             .record((self.revision, revision), &self.doc, &self.resolved, &dirty);
         self.resolved.update(&self.doc, &dirty);
-        self.settle_derived((self.revision, revision));
+        let (widths, _) = self.settle_derived((self.revision, revision));
+        // A list whose filter reads a variable, under a frame the edit resized
+        // across a breakpoint, draws the other mode's rows until made again: the
+        // pick moves only in the settle, after the lists above were regenerated.
+        let lists = mastik_core::list::by_width(&self.doc, &widths);
+        if !lists.is_empty() {
+            let mut more = DirtySet::default();
+            if let Err(e) = mastik_core::list::regenerate_by_width_in_history(
+                &mut self.history,
+                &mut self.doc,
+                &mut self.ids,
+                &lists,
+                &mut more,
+            ) {
+                self.fail(format!("A list could not be filled: {e}"));
+            }
+            self.ink
+                .record((self.revision, revision), &self.doc, &self.resolved, &more);
+            self.resolved.update(&self.doc, &more);
+            self.settle_derived((self.revision, revision));
+        }
         if let Some(again) = watch.and_then(|w| w.finish(&self.doc, &self.resolved)) {
             self.last_transform = Some(again);
         }

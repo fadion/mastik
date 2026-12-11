@@ -4946,6 +4946,56 @@ fn scaling_auto_sized_text_moves_its_type_size_but_not_its_sizing_mode() {
     );
 }
 
+/// A photographic scale whose size would pass the clamp scales the text by
+/// the factor its size can take, so its `Px` line height keeps its ratio to
+/// the size.
+/// flip: `scale_geometry` without `text_scale_room` → fails at "the ratio".
+#[test]
+fn a_scale_past_the_size_clamp_keeps_the_lengths_in_proportion() {
+    let (mut doc, _, group, text) = group_with_auto_text();
+    doc.apply(&Transaction(vec![Operation::SetTextStyle {
+        id: text,
+        style: TextStyle {
+            font_family: "Inter".into(),
+            font_size: 16.0,
+            line_height: Some(crate::Length::Px(19.2)),
+            ..Default::default()
+        },
+        spans: None,
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let local = crate::query::local_box(&doc, &res, group).expect("group box");
+    doc.apply(&resize_group(
+        &doc,
+        &res,
+        group,
+        local,
+        Handle::BottomRight,
+        Point::new(
+            local.min_x() + local.width() * 0.05,
+            local.min_y() + local.height() * 0.05,
+        ),
+        Resize {
+            scaling: Scaling::Photographic,
+            ..Default::default()
+        },
+    ))
+    .unwrap();
+    let NodeKind::Text { style, .. } = doc.get(text).unwrap().kind() else {
+        panic!("not text")
+    };
+    assert_eq!(
+        style.font_size,
+        crate::typography::MIN_FONT_SIZE,
+        "the fixture: clamped"
+    );
+    let Some(crate::Length::Px(lh)) = style.line_height else {
+        panic!("a px line height: {:?}", style.line_height)
+    };
+    assert!((lh / style.font_size - 1.2).abs() < 1e-9, "the ratio: {lh}");
+}
+
 /// A photographic scale leaves a bound size at its literal 0, so the binding
 /// still reads it as its own and the text draws its variable.
 ///

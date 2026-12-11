@@ -138,6 +138,10 @@ pub struct GhostNode {
     /// A group with a layout's box, from its own origin: `Resolved::used_frame`'s
     /// twin, which a progressive blur's ramp is laid on. `None` for anything else.
     pub frame: Option<kurbo::Size>,
+    /// The live brush its strokes give way to, and the brush's ink along it in
+    /// its own space (`None` while it draws nothing), as `Resolved::brush_ink`
+    /// holds a layer's. `None` for a ghost with no brush showing.
+    pub brush: Option<(NodeId, Option<Arc<mastik_core::apply_brush::Ink>>)>,
     pub children: Vec<GhostNode>,
 }
 
@@ -164,6 +168,7 @@ impl GhostNode {
             mask_mode: mastik_core::MaskMode::default(),
             mask_inverted: false,
             frame: None,
+            brush: None,
             children: Vec::new(),
         }
     }

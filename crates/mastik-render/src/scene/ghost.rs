@@ -8,7 +8,7 @@ use super::*;
 /// order. Its geometry's box, a laid group's frame, a boolean's outline's, or the
 /// union of its children's with slices and masks left out and each run a mask
 /// clips cut to the mask's box (an inverted mask cuts nothing).
-fn ghost_box(ghost: &GhostNode) -> Option<Rect> {
+pub(super) fn ghost_box(ghost: &GhostNode) -> Option<Rect> {
     if let Some(b) = geometry::local_bounds(&ghost.kind, ghost.text.as_ref()) {
         return Some(b);
     }
@@ -141,12 +141,21 @@ pub(super) fn paint_ghost<P: ScenePainter>(
     // A copy too large to draw is skipped, as the walk skips the layer it will
     // become; never a mask or anything inside one, whose skip would erase what
     // it masks.
-    if !masking && !ghost.mask && ghost_too_large(ghost, world, base) {
+    if !masking && !ghost.mask && ghost_too_large(ghost, world, painter.flatten_base(base)) {
         return;
     }
     // Not in the document yet, so a bound paint reads in the default mode, but
     // for a previewed chart part, which reads in its chart's.
     let paint = doc.resolved_paint(ov.paint_owner(ghost.id), &ghost.paint);
+    // A live brush draws in place of the strokes, over the fills, as on a layer.
+    let paint = match ghost.brush {
+        Some(_) => {
+            let mut p = paint.into_owned();
+            p.strokes.clear();
+            std::borrow::Cow::Owned(p)
+        }
+        None => paint,
+    };
     // Snaps as the node it will become, or the shape twitches on release; the
     // chrome ghost takes the node arm's exemption.
     let shape_world = match snappable_box(&ghost.kind).filter(|_| !ov.unsnapped(ghost.id)) {
@@ -247,6 +256,9 @@ pub(super) fn paint_ghost<P: ScenePainter>(
         painter,
         tiles,
     );
+    if let Some((brush, Some(ink))) = &ghost.brush {
+        paint_brush(doc, ov, *brush, ink, world, base, edges, painter);
+    }
     // A ghost boolean's children are its inputs too: the walk stops, as in
     // `paint_node`.
     if matches!(ghost.kind, NodeKind::Boolean { .. }) {

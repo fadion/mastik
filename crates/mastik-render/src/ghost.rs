@@ -44,7 +44,11 @@ pub(crate) fn frame_barred(nodes: &[mastik_core::Node], above_ok: bool) -> bool 
 /// under ids minted for that gesture, on every frame, and only the root's
 /// transform beside them changes, so its text is shaped and its booleans cut
 /// once per gesture rather than per pointer move.
-pub(crate) fn ghost_subtree(doc: &Document, nodes: &[mastik_core::Node]) -> Option<GhostNode> {
+pub(crate) fn ghost_subtree(
+    doc: &Document,
+    res: &mastik_core::Resolved,
+    nodes: &[mastik_core::Node],
+) -> Option<GhostNode> {
     thread_local! {
         static LAST: std::cell::RefCell<Option<(Vec<mastik_core::Node>, Option<GhostNode>)>> =
             const { std::cell::RefCell::new(None) };
@@ -56,13 +60,17 @@ pub(crate) fn ghost_subtree(doc: &Document, nodes: &[mastik_core::Node]) -> Opti
     }) {
         return kept;
     }
-    let built = build_subtree(doc, nodes);
+    let built = build_subtree(doc, res, nodes);
     LAST.with_borrow_mut(|last| *last = Some((nodes.to_vec(), built.clone())));
     built
 }
 
 /// [`ghost_subtree`], built afresh.
-fn build_subtree(doc: &Document, nodes: &[mastik_core::Node]) -> Option<GhostNode> {
+fn build_subtree(
+    doc: &Document,
+    res: &mastik_core::Resolved,
+    nodes: &[mastik_core::Node],
+) -> Option<GhostNode> {
     let by_id: FxHashMap<NodeId, &mastik_core::Node> = nodes.iter().map(|n| (n.id(), n)).collect();
     // The root is the one node whose parent is outside the list.
     let mut roots = nodes
@@ -72,7 +80,11 @@ fn build_subtree(doc: &Document, nodes: &[mastik_core::Node]) -> Option<GhostNod
     if roots.next().is_some() {
         return None;
     }
-    build_ghost(doc, root, &by_id, &mut FxHashMap::default())
+    let world = root
+        .parent()
+        .and_then(|p| res.world_transform(p))
+        .unwrap_or_default();
+    build_ghost((doc, res), root, world, &by_id, &mut FxHashMap::default())
 }
 
 /// A ghost of the document's own `root` and its subtree **as drawn**: layout's
@@ -159,6 +171,14 @@ pub fn ghost_posed(
             mask_mode: node.mask_mode(),
             mask_inverted: node.mask_inverted(),
             frame: o.and_then(|o| o.frame).or_else(|| res.used_frame(id)),
+            // As the pose draws it, as `scene::drawn_brush` reads it.
+            brush: match pose.brush_of(id) {
+                Some(b) => b.map(|b| (b.of, b.ink.clone())),
+                None => node
+                    .brush()
+                    .filter(|_| mastik_core::live_brush::hides_strokes(doc, id))
+                    .map(|l| (l.of, res.brush_ink(id).cloned())),
+            },
             children,
         })
     }
@@ -210,17 +230,26 @@ fn ghost_shown(doc: &Document, n: &mastik_core::Node) -> bool {
     }
 }
 
-/// Builds the ghost of `node` and its subtree. `derived` accumulates the boolean
-/// outlines built so far, filled children-first, so a nested boolean is read from it.
+/// Builds the ghost of `node` and its subtree, under `parent_world`. `derived`
+/// accumulates the boolean outlines built so far, filled children-first, so a
+/// nested boolean is read from it.
 fn build_ghost(
-    doc: &Document,
+    (doc, res): (&Document, &mastik_core::Resolved),
     node: &mastik_core::Node,
+    parent_world: kurbo::Affine,
     by_id: &FxHashMap<NodeId, &mastik_core::Node>,
     derived: &mut FxHashMap<NodeId, kurbo::BezPath>,
 ) -> Option<GhostNode> {
+    let world = parent_world * node.transform();
     let mut children = Vec::with_capacity(node.children().len());
     for id in node.children() {
-        children.push(build_ghost(doc, by_id.get(id)?, by_id, derived)?);
+        children.push(build_ghost(
+            (doc, res),
+            by_id.get(id)?,
+            world,
+            by_id,
+            derived,
+        )?);
     }
     // Over the captured `Node`s, not the `GhostNode`s just built: a second walk over
     // the ghosts would be a second reading of what an operand contributes.
@@ -250,6 +279,24 @@ fn build_ghost(
         _ => None,
     };
     let kind = ghost_kind(doc, node);
+    // Its brush's ink along the captured outline, as the commit will build it.
+    let brush = node.brush().filter(|l| l.shows_in(doc)).map(|l| {
+        let me = node.id();
+        let ink = mastik_core::live_brush::ink_with(
+            doc,
+            me,
+            l,
+            &|n| match n == me {
+                true => Some(world),
+                false => res.world_transform(n),
+            },
+            &|n| match n == me {
+                true => mastik_core::geometry::local_path(&kind),
+                false => res.local_path(doc, n),
+            },
+        );
+        (l.of, ink.map(std::sync::Arc::new))
+    });
     Some(GhostNode {
         id: node.id(),
         transform: node.transform(),
@@ -279,6 +326,7 @@ fn build_ghost(
         mask_mode: node.mask_mode(),
         mask_inverted: node.mask_inverted(),
         frame: laid_frame(node, &children),
+        brush,
         children,
     })
 }

@@ -718,7 +718,11 @@ struct Structure<'a> {
     /// The tree the transaction leaves, applied to a scratch copy.
     after: Document,
     copies: FxHashMap<NodeId, Vec<NodeId>>,
-    /// Parents whose children changed, among nodes that have copies.
+    /// Each slot → the copies that swapped it, which `copies` files under their
+    /// swap; a layer the slot gains of its own reaches them all the same.
+    swapped: FxHashMap<NodeId, Vec<NodeId>>,
+    /// Parents whose children changed, among nodes that have copies or
+    /// swapped copies.
     parents: Vec<NodeId>,
     /// Children the mains lost ([`Self::lost`]), and those of them moved to
     /// another parent inside the same main.
@@ -785,9 +789,21 @@ impl<'a> Structure<'a> {
         }
         let after_nodes = after.node_map();
 
+        let mut swapped: FxHashMap<NodeId, Vec<NodeId>> = FxHashMap::default();
+        for n in before.values() {
+            if let (Some(slot), Some(_)) = (n.link, n.swap)
+                && !follows_nothing(doc, n.id)
+            {
+                swapped.entry(slot).or_default().push(n.id);
+            }
+        }
+        for list in swapped.values_mut() {
+            list.sort();
+        }
         // Parents whose children changed, among nodes that have copies.
         let mut parents: Vec<NodeId> = copies
             .keys()
+            .chain(swapped.keys().filter(|s| !copies.contains_key(s)))
             .copied()
             .filter(|p| {
                 let b = before.get(p).map(|n| &n.children);
@@ -804,6 +820,7 @@ impl<'a> Structure<'a> {
             before,
             after,
             copies,
+            swapped,
             parents,
             lost: Vec::new(),
             moved_within: FxHashMap::default(),
@@ -894,6 +911,7 @@ impl<'a> Structure<'a> {
         let children_of = |sim: &FxHashMap<NodeId, Vec<NodeId>>, p: NodeId| -> Vec<NodeId> {
             children_now(sim, after_nodes, before, p)
         };
+        let swapped = &self.swapped;
         for p in parents {
             let Some(after_p) = after_nodes.get(p) else {
                 continue; // deleted: it gained nothing
@@ -923,10 +941,22 @@ impl<'a> Structure<'a> {
                 if template.is_empty() {
                     continue;
                 }
+                // A layer of the slot's own reaches the copies that swapped the
+                // slot too, at its top level only: below it, copies are filed as usual.
+                let slot_copies: &[NodeId] = match swapped.get(p) {
+                    Some(s) if crate::component::slot_adds(after_nodes, *p, x) => s,
+                    _ => &[],
+                };
                 // (source parent, the subtree as it stands at that level)
                 let mut level = vec![(*p, template)];
                 while let Some((src_parent, nodes)) = level.pop() {
-                    for &pc in copies.get(&src_parent).into_iter().flatten() {
+                    let slot_copies = if src_parent == *p { slot_copies } else { &[] };
+                    for &pc in copies
+                        .get(&src_parent)
+                        .into_iter()
+                        .flatten()
+                        .chain(slot_copies)
+                    {
                         // A copy the edit itself deleted is owed nothing.
                         if deleted.contains(&pc) || !after_nodes.contains_key(&pc) {
                             continue;

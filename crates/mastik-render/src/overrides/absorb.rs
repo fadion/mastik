@@ -507,7 +507,7 @@ impl RenderOverrides {
                 if nodes.iter().any(|n| doc.contains(n.id())) {
                     return None;
                 }
-                let node = ghost_subtree(doc, nodes)?;
+                let node = ghost_subtree(doc, res, nodes)?;
                 if !build::can_parent(&parent_kind, &node.kind) {
                     return None;
                 }

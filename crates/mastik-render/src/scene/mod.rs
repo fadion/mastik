@@ -48,11 +48,11 @@ use text::*;
 
 pub use fx::MAX_DEVICE_EXTENT;
 pub(crate) use fx::{blends, ghost_blends, mix, shadows_blend};
+pub use mastik_core::text::decoration_path;
 pub use measure::{
     damage, device_box, preview_ink, spread_through_backdrops, top_level_ink, tops_of,
 };
 pub(crate) use snap::{Edges, device_base};
-pub use text::decoration_path;
 
 const TOLERANCE: f64 = 0.1;
 
@@ -1063,6 +1063,9 @@ fn paint_node_pass<P: ScenePainter>(
     // below.
     let masking = node.mask() || walk.in_mask.get() > 0;
     let previewed = ov.moved(id) || walk.grown(doc, ov, id);
+    // The size skips judge the device the asking walk draws to: a measure's own
+    // grid is far finer, and would drop a layer the walk draws.
+    let device = painter.flatten_base(base);
     let own_box = match node.kind() {
         NodeKind::Artboard { .. } => Some(res.world_bounds(id)),
         NodeKind::Boolean { .. } => Some(res.inner_ink(id)),
@@ -1073,7 +1076,7 @@ fn paint_node_pass<P: ScenePainter>(
         && !masking
         && !previewed
         && (res.ink_overflows(doc, id)
-            || own_box.is_some_and(|b| too_large(b, base * walk.tile.get())))
+            || own_box.is_some_and(|b| too_large(b, device * walk.tile.get())))
     {
         return;
     }
@@ -1160,7 +1163,8 @@ fn paint_node_pass<P: ScenePainter>(
     {
         painted.paint.to_mut().fills.clear();
     }
-    if previewed && !masking && drawn_too_large(&painted, node.children().is_empty(), world) {
+    if previewed && !masking && drawn_too_large(&painted, node.children().is_empty(), world, device)
+    {
         return;
     }
 
@@ -1198,7 +1202,12 @@ fn paint_node_pass<P: ScenePainter>(
     };
     // A ramp's ends onto the layer's box, measured only for a stack that ramps.
     let stack = match stack.iter().any(|e| e.kind.ramp().is_some()) {
-        true => match ramp_box(doc, res, id, &painted) {
+        true => match ramp_box(
+            (doc, res, ov),
+            id,
+            &painted,
+            previewed || ov.landing_ghosts_of(id).next().is_some(),
+        ) {
             Some(b) => mastik_core::effect::ramps_on_box(stack, b),
             None => stack,
         },

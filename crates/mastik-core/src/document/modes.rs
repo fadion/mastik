@@ -423,14 +423,18 @@ impl Document {
         dirty
     }
 
-    /// Every variable-reading layer at or under `id` into `dirty`.
+    /// Every variable-reading layer at or under `id` into `dirty`, a list whose
+    /// filter reads one included ([`crate::list::by_width`] picks those out).
     pub(super) fn dirty_readers_under(&self, id: NodeId, dirty: &mut DirtySet) {
         let mut stack = vec![id];
         while let Some(at) = stack.pop() {
             let Some(n) = self.nodes.get(&at) else {
                 continue;
             };
-            if n.reads_variables() {
+            let filters_by_variable = n
+                .list()
+                .is_some_and(|x| !x.rows.is_one_row() && !x.filter_vars().is_empty());
+            if n.reads_variables() || filters_by_variable {
                 dirty.0.insert(at);
             }
             stack.extend(n.children().iter().copied());

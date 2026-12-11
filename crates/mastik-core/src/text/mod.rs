@@ -38,6 +38,7 @@
 //! glyph runs and export lines, `skip_ink` the underline gaps, `outline` the glyph
 //! outlines, `rail` type on a path, and `edit` the editing session.
 
+mod decoration;
 mod edit;
 mod extract;
 pub mod fallback_fonts;
@@ -48,6 +49,7 @@ mod rail;
 mod shape;
 mod skip_ink;
 
+pub use decoration::decoration_path;
 pub use edit::*;
 pub use extract::*;
 pub use fonts::*;

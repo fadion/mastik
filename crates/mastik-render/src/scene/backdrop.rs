@@ -44,15 +44,82 @@ pub(super) fn backdrop_shape(
 }
 
 /// The box a progressive blur's ramp of node `id` is laid on, in its own space:
-/// its geometry's box as drawn, or for a container the box its children make.
+/// its geometry's box as drawn, or for a container the box its children make,
+/// under the preview when `previewed` (it or something under it is patched).
 pub(super) fn ramp_box(
-    doc: &Document,
-    res: &Resolved,
+    (doc, res, ov): (&Document, &Resolved, &RenderOverrides),
     id: NodeId,
     painted: &Painted<'_>,
+    previewed: bool,
 ) -> Option<Rect> {
-    geometry::local_bounds(painted.kind, painted.text)
-        .or_else(|| mastik_core::query::local_box(doc, res, id))
+    if let Some(b) = geometry::local_bounds(painted.kind, painted.text) {
+        return Some(b);
+    }
+    match previewed {
+        true => previewed_box((doc, res, ov), id, painted.path),
+        false => mastik_core::query::local_box(doc, res, id),
+    }
+}
+
+/// `mastik_core::query::local_box` under the preview, in its order: a laid
+/// group's frame, a boolean's outline (`path`, as drawn), else the union of
+/// its children's boxes at their previewed places, the copies landing in it
+/// among them. A container holding a mask answers the committed box, whose
+/// masked runs this does not cut.
+fn previewed_box(
+    (doc, res, ov): (&Document, &Resolved, &RenderOverrides),
+    id: NodeId,
+    path: Option<&BezPath>,
+) -> Option<Rect> {
+    let node = doc.get(id)?;
+    let over = ov.get(id);
+    if let Some(size) = over.and_then(|o| o.frame).or_else(|| res.used_frame(id)) {
+        return Some(Rect::from_origin_size(Point::ORIGIN, size));
+    }
+    if let NodeKind::Boolean { .. } = node.kind() {
+        let path = path
+            .or_else(|| ov.boolean_path(id))
+            .or_else(|| res.boolean_path(id));
+        return path.filter(|p| !p.is_empty()).map(|p| p.bounding_box());
+    }
+    let children = ov.children_of(id).unwrap_or(node.children());
+    if children
+        .iter()
+        .any(|c| doc.get(*c).is_some_and(|n| n.mask()))
+    {
+        return mastik_core::query::local_box(doc, res, id);
+    }
+    let child_box = |c: NodeId| -> Option<Rect> {
+        let n = doc.get(c)?;
+        if matches!(n.kind(), NodeKind::Slice { .. }) {
+            return None;
+        }
+        let o = ov.get(c);
+        let local = o
+            .and_then(|o| o.transform)
+            .or_else(|| res.used_local(doc, c))?;
+        let kind = o
+            .and_then(|o| o.kind.as_ref())
+            .or_else(|| res.used_kind(doc, c))?;
+        let text = o
+            .and_then(|o| o.text.as_ref())
+            .or_else(|| res.text_layout(c));
+        let b = geometry::local_bounds(kind, text)
+            .or_else(|| previewed_box((doc, res, ov), c, None))?;
+        Some(geometry::transform_rect(local, b))
+    };
+    children
+        .iter()
+        .filter_map(|c| child_box(*c))
+        .chain(
+            ov.landing_ghosts_of(id)
+                .filter(|g| !g.node.mask)
+                .filter_map(|g| {
+                    super::ghost::ghost_box(&g.node)
+                        .map(|b| geometry::transform_rect(g.node.transform, b))
+                }),
+        )
+        .reduce(|a, b| a.union(b))
 }
 
 /// A closed outline and the transform it is drawn under.

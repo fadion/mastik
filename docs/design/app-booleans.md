@@ -148,7 +148,7 @@ Lock and the proportion lock are dropped deliberately. None of the four has a ch
 | `build::flatten` (`Ctrl+E`) | one boolean, one mirrored path, or two or more layers | one boolean → `Path` of its outline in place; one mirrored path (`build::is_mirrored_path`) → the same path with its mirror cleared, one `SetGeometry` (`flatten_mirror`), so point editing stops keeping it symmetric; a set → union in the parent's space at the topmost member's slot with the bottom member's paint (`build::flatten_union`, carries paint only) |
 | `build::outline` (*Outline shape*) | one Rect/Ellipse/Polygon/Star/Line/Spiral/Arc/Path | `Path` of its own outline (`local_path`), radii, smoothing and an ellipse's arc baked in; cut at the **drawn** (used) size, via a `Resolved` lookup |
 | `build::outline_stroke` (*Outline stroke*) | one Shape/Path/Boolean with a visible stroke no live brush hides (the ink drawn is then the brush's, which *Bake brush* outlines) | each visible stroke a `Path` filled with that stroke's brush (a bound brush stays bound), below |
-| `build::outline_text` (*Convert to path*) | one Text | `Path` from `mastik_core::text::outline` (glyph coords already node-local) |
+| `build::outline_text` (*Convert to path*) | one Text | `Path` from `mastik_core::text::outline_with_decorations`: the glyphs and the decoration bands, node-local, in the node's paint (a run's own colour takes it) |
 
 - Flatten refuses a single non-boolean other than a mirrored path (that is *Outline shape*'s verb — the two rows
   appear together only on a rounded mirrored path, where Flatten drops the mirror and *Outline shape*
@@ -162,7 +162,7 @@ Lock and the proportion lock are dropped deliberately. None of the four has a ch
 - `build::can_outline`: on a `Path`, live only if **some radius is `> 0`** (not "not every radius is
   `<= 0`" — `NaN` passes that). Row present and dimmed otherwise. Groups, booleans, artboards, text,
   root refused.
-- `build::can_outline_text` asks `text::outline` itself (all-space text has glyphs but no contours).
+- `build::can_outline_text` asks `text::outline_with_decorations` itself (all-space text has glyphs but no contours, unless an underline draws a band under them).
   ~1µs per glyph, so the menu computes it once at open (`ContextMenu::text_outlineable`).
 
 ### Outline stroke

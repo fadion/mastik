@@ -58,6 +58,15 @@ pub trait LayoutView {
             _ => None,
         }
     }
+    /// The size the layout root `id` is drawn at as its share of a plain group
+    /// stretched by insets ([`root_in_stretch`], laid again there by
+    /// [`relaid_at_share`]); `None` outside such a group. The default knows no
+    /// used geometry; a view that does answers it, or [`laid_grid`] lays such a
+    /// grid at its stored size while it is drawn at its share.
+    fn share_size(&self, id: crate::NodeId) -> Option<Size> {
+        let _ = id;
+        None
+    }
     /// `id`'s box drawn as `kind` — its own kind, or its own kind at another text
     /// sizing, which is all the layout pass ever asks — `geometry::local_bounds`.
     ///
@@ -571,10 +580,11 @@ pub fn laid_grid(view: &dyn LayoutView, id: crate::NodeId) -> Option<LaidGrid> {
     // At the size [`lay_out`] lays the root at — a pinned root's stretched size
     // (§15 D933) — or the tracks drawn on the canvas and the cells a drop picks
     // are a grid the commit never lays.
+    // Or the share of a stretched group it is drawn at, where it is laid again.
     let pinned = if view.insets(root).is_authored() {
         pinned_size(view, root, &lay_out_at(view, root, None))
     } else {
-        None
+        view.share_size(root).map(|s| (s, (true, true)))
     };
     let mut tree = FlexTree::new(view);
     tree.want = Some(id);
