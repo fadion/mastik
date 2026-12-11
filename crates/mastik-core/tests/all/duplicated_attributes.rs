@@ -1,9 +1,10 @@
-//! No attribute is written twice on one item, anywhere in the workspace.
+//! No attribute is written twice on one item, in code clippy never compiles too.
 //!
-//! `clippy::duplicated_attributes` covers this and is silent on any item inside
-//! an `impl` block, inherent or trait — most of this workspace — so an
-//! `#[allow(clippy::too_many_arguments)]` written twice on consecutive lines
-//! stood with every gate green. This scan reads the source instead.
+//! `clippy::duplicated_attributes` covers every item clippy compiles, inside
+//! inherent and trait `impl` blocks as well, multi-line and same-line repeats
+//! included. It cannot see a file no gate lints or code a `cfg` switches off, so
+//! this scan reads the source under `crates/`; it compares only attributes that
+//! open and close on a line of their own, so clippy stays the wider check.
 
 use std::path::{Path, PathBuf};
 
