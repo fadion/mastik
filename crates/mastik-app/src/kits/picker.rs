@@ -758,8 +758,8 @@ impl MastikApp {
         shown
     }
 
-    /// A kit this document uses that the library does not have — its
-    /// copies here still insert, because they are local.
+    /// A kit this document uses that the library does not offer — missing, or
+    /// no longer shared — its copies here still insert, because they are local.
     fn shown_unavailable(&self, id: &str, used: bool) -> Shown {
         let doc = &self.session.doc;
         let copies: Vec<NodeId> = doc
@@ -789,14 +789,20 @@ impl MastikApp {
             .find_map(|c| doc.get(*c)?.origin()?.name.as_deref())
             .map(|n| crate::private::document(n, 0).into_owned())
             .unwrap_or_else(|| "Kit not found".into());
+        // Its file may still be there, no longer sharing: said as that, not as
+        // missing.
+        let why = match super::index::kit_file(&self.library, id) {
+            Some(_) => "This kit is no longer shared.",
+            None => "Not found in your library folder.",
+        };
         Shown {
             id: id.to_string(),
             name,
             status: "Unavailable".into(),
             used,
             note: Some(format!(
-                "Not found in your library folder. The {} already in this \
-                 document keep working, and you can still insert them.",
+                "{why} The {} already in this document keep working, and you can \
+                 still insert them.",
                 ui::count(copies.len(), "component")
             )),
             groups,
@@ -3591,6 +3597,36 @@ pub(crate) mod tests {
             .world_bounds(f)
             .unwrap();
         assert_eq!(b.center(), aim, "the laid-out box is centred on the aim");
+    }
+
+    /// A kit whose file is still in the library but no longer shared is listed
+    /// as that, not as missing.
+    /// flip: `shown_unavailable` saying "Not found" whatever `kit_file` answers
+    /// → fails at "no longer shared".
+    #[test]
+    fn a_kit_that_stopped_sharing_is_not_called_missing() {
+        let ctx = crate::theme::test_context();
+        let root = temp_root("unshared");
+        let (id, _, badge) = file_kit(&root);
+        let mut app = app_on(&ctx, root.clone());
+        let source = kit_source(&mut app, &id, badge);
+        app.place_from_picker(&ctx, source);
+        let file = root.join("atlas.mastik");
+        for e in app.library.entries.iter_mut().filter(|e| e.path == file) {
+            e.meta.kit.as_mut().unwrap().sharing = false;
+        }
+        let kits = kits_in(&app.library, app.session.doc.meta().id.as_deref());
+        assert!(kits.is_empty(), "fixture: the library offers no kit");
+        let shown = app.shown_kits(&ctx, &kits);
+        let s = shown.iter().find(|s| s.id == id).expect("listed");
+        assert!(
+            s.note
+                .as_deref()
+                .is_some_and(|n| n.starts_with("This kit is no longer shared.")),
+            "no longer shared: {:?}",
+            s.note
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// **A kit the library lost is still listed by its copies, and its set
