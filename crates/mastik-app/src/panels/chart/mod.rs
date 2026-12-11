@@ -2951,6 +2951,39 @@ mod tests {
         assert_eq!(stat_of_options(&c, None).1, 0, "every series shown");
     }
 
+    /// The popover's *Kind* and *Axis* picks never leave a line at an axis end,
+    /// where it has no place to type: a band turned line lands on the value
+    /// axis's middle, and a line moved to the category axis on its first
+    /// category; a band moved keeps the axis's two ends.
+    /// flip: `with_axis` not placing the line → fails at *"the first category"*.
+    #[test]
+    fn the_kind_and_axis_picks_place_a_line() {
+        use super::references::{with_axis, with_kind};
+        use chart::{At, RefAxis, RefKind};
+        let mids = (At::Value(50.0), At::Category("Jan".into()));
+        let mut band = chart::Reference {
+            id: 1,
+            kind: RefKind::Band,
+            at: At::AxisStart,
+            to: At::AxisEnd,
+            ..chart::Reference::default()
+        };
+        let mut moved = band.clone();
+        with_axis(&mut moved, RefAxis::Category, &mids);
+        assert_eq!(
+            (moved.at, moved.to),
+            (At::AxisStart, At::AxisEnd),
+            "a band's ends"
+        );
+        with_kind(&mut band, RefKind::Line, &mids);
+        assert_eq!(band.at, At::Value(50.0), "the value axis's middle");
+        with_axis(&mut band, RefAxis::Category, &mids);
+        assert_eq!(band.at, At::Category("Jan".into()), "the first category");
+        let before = band.clone();
+        with_axis(&mut band, RefAxis::Category, &mids);
+        assert_eq!(band, before, "the axis it is on is no change");
+    }
+
     /// *Totals at* lists a repeated category once, and a total the data no
     /// longer names, so it can be turned off.
     /// flip: `totals_listed` without the stale totals → fails at "Q4 listed".
