@@ -270,10 +270,7 @@ impl MastikApp {
         let Some(cut) = mastik_core::edit::crop_source_px(&img, entry.width, entry.height) else {
             return;
         };
-        let out = match entry.format {
-            ImageFormat::Jpeg => Out::Jpeg(JPEG_KEEP),
-            _ => Out::Png,
-        };
+        let out = Out::keeping(entry.format);
         let job = Job::spawn("mastik-apply-crop", &self.egui_ctx, move || {
             let px = decode_rgba(&entry)?;
             let (x, y, w, h) = cut;
@@ -313,10 +310,7 @@ impl MastikApp {
         let Some(entry) = self.session.doc.image(&picture) else {
             return;
         };
-        let out = match entry.format {
-            ImageFormat::Jpeg => Out::Jpeg(JPEG_KEEP),
-            _ => Out::Png,
-        };
+        let out = Out::keeping(entry.format);
         let job = Job::spawn("mastik-retouch", &self.egui_ctx, move || {
             encode(&pixels, out)
         });
@@ -612,6 +606,17 @@ pub(crate) enum Out {
     Png,
 }
 
+impl Out {
+    /// How *Apply crop* and the retouch mode re-encode a picture of `format`: a
+    /// JPEG stays a JPEG at [`JPEG_KEEP`], anything else becomes a PNG.
+    fn keeping(format: ImageFormat) -> Self {
+        match format {
+            ImageFormat::Jpeg => Out::Jpeg(JPEG_KEEP),
+            _ => Out::Png,
+        }
+    }
+}
+
 /// A rewritten picture, encoded.
 #[derive(Clone, Debug)]
 pub(crate) struct Encoded {
@@ -863,8 +868,7 @@ fn reduce_body(ui: &mut egui::Ui, card: &mut ReduceCard, before: u64) {
     let inner = REDUCE_W - 2.0 * crate::ui::CANVAS_CARD_PAD;
     let combo = |ui: &mut egui::Ui, salt: &str, shown: String, rows: &[String], at: &mut usize| {
         ui.scope(|ui| {
-            ui.spacing_mut().interact_size.y = ui::CONTROL_H;
-            ui.spacing_mut().button_padding.y = 0.0;
+            ui::combo_height(ui);
             egui::ComboBox::from_id_salt(salt)
                 .icon(ui::combo_chevron)
                 .width(inner)
