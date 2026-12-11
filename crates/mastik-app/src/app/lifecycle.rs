@@ -15,10 +15,12 @@ impl MastikApp {
         let path = match self.session.path.clone() {
             Some(p) => p,
             // The filed path is recorded at once, so a failure of the write below
-            // retries at this file rather than filing a second copy of the id.
+            // retries at this file rather than filing a second copy of the id. A
+            // stamp held from another file is no stamp of this one.
             None => match self.file_untitled() {
                 Some(p) => {
                     self.session.path = Some(p.clone());
+                    self.session.disk = None;
                     p
                 }
                 None => return false,
