@@ -219,6 +219,11 @@ pub(crate) const MAX_DEPTH: u32 = 16;
 /// auto-advancing screen left running does not grow it for ever.
 pub(crate) const MAX_HISTORY: usize = 1000;
 
+/// How many overlays may stand open at once; one past it is not opened, with a
+/// `Loop` notice, so an *After* that opens overlays cannot grow the stack for
+/// ever.
+pub(crate) const MAX_OVERLAYS: usize = 64;
+
 /// The shortest wait of an *After* started by a change of state or by a frame
 /// a timer opened, in milliseconds: two states or two screens each changing
 /// to the other after nothing would otherwise fire forever without time
@@ -1281,10 +1286,14 @@ impl Player {
 
     /// [`Self::changed`] for each of `was` that reads otherwise now: a toggle
     /// of a boolean reaches its opposite's inputs, lists and reactions too.
+    /// An input in a frame of another mode reads the variable there, so the
+    /// inputs are brought up to date even when the screen reads no change.
     fn changed_since(&mut self, was: Vec<(VarId, Option<Value>)>) {
         for (v, before) in was {
             if self.doc.resolve_var(self.screen, v) != before {
                 self.changed(v);
+            } else {
+                self.sync_inputs(v);
             }
         }
     }

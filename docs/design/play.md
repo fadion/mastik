@@ -206,7 +206,11 @@ out both ends. A timeline's pose is a patch too, laid down before every other
   full. The player keeps every screen's scroll
   offsets for the run; `Player::show` resets those of the frames inside the destination unless
   the action keeps scroll (`keep_scroll`), and *Back* to a screen keeps them when the navigation
-  that left it did (`Visit::keep`). Navigating to the screen itself does nothing.
+  that left it did (`Visit::keep`). Navigating to the screen itself does nothing. A gesture begun
+  on the screen left ends with it: a held click never fires, a held press neither long-presses
+  nor clicks, and a following layer still settling comes to rest without its *Drop*. A *Frame
+  opens* navigation runs inside the one that showed its frame and lands its own smart animate;
+  the outer one does not measure it again.
 - **Back** closes the top overlay when one is open, by the reverse of its opening transition;
   otherwise it pops the history by the reverse of the transition that left that frame (a move in
   becomes a move out from the other side; a push or slide comes from the other side).
@@ -217,7 +221,9 @@ out both ends. A timeline's pose is a patch too, laid down before every other
   the timeline poses on it and above it, `Player::drawn_rect`, which a hover's area reads too),
   which the overlay
   keeps (`Overlay::anchor`); a swap reads it before the top overlay goes, since the layer may be
-  in it.
+  in it. Opening a frame already open brings it to the top, opened again, rather than stacking it
+  twice; at most `MAX_OVERLAYS` (64) stand open, and one past it is not opened, with a `Loop`
+  notice.
 - **Scroll to** scrolls the nearest scrolling frame holding the layer until the layer's top-left is
   at the frame's, as far as the content allows.
 - **Change state** is `variant::switch` committed on the copy, so ids survive. An authored change

@@ -929,6 +929,52 @@ fn a_timer_fires_at_its_time() {
     assert_eq!(p.scene().layers[1].opacity, 0.5, "started at its due");
 }
 
+/// A click held for a double click, and a long press still held, end with the
+/// screen they began on: a timer's navigation in between leaves them unfired.
+///
+/// flip: `Player::show` keeping `hand.tap` → fails at "the held click";
+/// keeping the press's long presses → fails at "the long press".
+#[test]
+fn a_held_gesture_ends_with_its_screen() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let b = fx.frame("B", 300.0, 200.0, 100.0);
+    let c = fx.frame("C", 600.0, 200.0, 100.0);
+    let to = |to| Action::Navigate {
+        to,
+        transition: Transition::INSTANT,
+        keep_scroll: false,
+    };
+    fx.on(a, Trigger::After { ms: 2000 }, vec![to(b)]);
+    let l = fx.rect(a, "L", 10.0, 10.0, 50.0, 30.0);
+    fx.on(l, Trigger::Click, vec![to(c)]);
+    fx.on(l, Trigger::DoubleClick, vec![to(c)]);
+    let mut p = fx.play(a);
+    p.tick(1900.0);
+    click(&mut p, 20.0, 20.0);
+    assert_eq!(p.screen(), a, "fixture: held for a second click");
+    p.tick(100.0);
+    assert_eq!(p.screen(), b, "fixture: the timer navigated");
+    p.tick(300.0);
+    assert_eq!(p.screen(), b, "the held click");
+
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let b = fx.frame("B", 300.0, 200.0, 100.0);
+    let c = fx.frame("C", 600.0, 200.0, 100.0);
+    fx.on(a, Trigger::After { ms: 100 }, vec![to(b)]);
+    let l = fx.rect(a, "L", 10.0, 10.0, 50.0, 30.0);
+    fx.on(l, Trigger::LongPress { ms: 500 }, vec![to(c)]);
+    let mut p = fx.play(a);
+    let at = Point::new(20.0, 20.0);
+    p.input(Input::PointerMove(at));
+    p.input(Input::PointerDown(at));
+    p.tick(150.0);
+    assert_eq!(p.screen(), b, "fixture: the timer navigated");
+    p.tick(600.0);
+    assert_eq!(p.screen(), b, "the long press");
+}
+
 /// An `After` does not fire once its frame has closed: a splash's timer is
 /// dropped when the person taps through before it is due, and starts over
 /// when they come back.
@@ -1504,6 +1550,91 @@ fn swap_overlay_replaces_the_top_and_navigating_closes_it() {
     click(&mut p, 135.0, 85.0);
     assert_eq!(p.screen(), b, "fixture: navigated");
     assert!(p.overlays().is_empty(), "navigating closes the overlay");
+}
+
+/// An overlay that opens itself after nothing stays one overlay, opened again,
+/// and the stack holds at most `MAX_OVERLAYS` frames.
+///
+/// flip: `Player::open_overlay` pushing a frame already open → fails at "one
+/// overlay".
+#[test]
+fn an_overlay_opening_itself_stays_one_overlay() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let x = fx.frame("X", 300.0, 60.0, 40.0);
+    let open = |overlay| Action::OpenOverlay {
+        overlay,
+        settings: OverlaySettings::default(),
+        transition: Transition::INSTANT,
+    };
+    fx.on(a, Trigger::Click, vec![open(x)]);
+    fx.on(x, Trigger::After { ms: 0 }, vec![open(x)]);
+    let mut p = fx.play(a);
+    click(&mut p, 150.0, 90.0);
+    assert_eq!(p.overlays(), vec![x], "fixture: open");
+    for _ in 0..100 {
+        p.tick(16.0);
+    }
+    assert_eq!(p.overlays(), vec![x], "one overlay");
+    let frames: Vec<_> = (0..crate::player::MAX_OVERLAYS + 2)
+        .map(|i| fx.frame("O", 1000.0 + 100.0 * i as f64, 20.0, 20.0))
+        .collect();
+    let mut p = fx.play(a);
+    for f in &frames {
+        p.open_overlay(
+            *f,
+            OverlaySettings::default(),
+            Point::ZERO,
+            Transition::INSTANT,
+        );
+    }
+    assert_eq!(p.overlays().len(), crate::player::MAX_OVERLAYS, "capped");
+    assert!(p.take_notices().contains(&Notice::Loop), "said");
+}
+
+/// A *Frame opens* navigation's smart animate is measured from the frame it
+/// leaves for: the outer navigation does not land it on its own frame.
+///
+/// flip: `Player::show` landing the screen animation without asking whose it
+/// is → fails at "measured from B".
+#[test]
+fn a_frame_opens_redirect_smart_animates_from_its_own_frame() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let b = fx.frame("B", 300.0, 200.0, 100.0);
+    let c = fx.frame("C", 1000.0, 200.0, 100.0);
+    let go = fx.rect(a, "Go", 0.0, 0.0, 20.0, 20.0);
+    fx.rect(b, "Box", 0.0, 0.0, 20.0, 20.0);
+    let box_c = fx.rect(c, "Box", 100.0, 40.0, 20.0, 20.0);
+    fx.on(
+        go,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: b,
+            transition: Transition::INSTANT,
+            keep_scroll: false,
+        }],
+    );
+    fx.on(
+        b,
+        Trigger::FrameOpens,
+        vec![Action::Navigate {
+            to: c,
+            transition: linear(TransitionKind::SmartAnimate, 100),
+            keep_scroll: false,
+        }],
+    );
+    let mut p = fx.play(a);
+    click(&mut p, 5.0, 5.0);
+    assert_eq!(p.screen(), c, "fixture: redirected");
+    p.tick(50.0);
+    let s = p.scene();
+    let moved = s.patches.iter().find(|x| x.node == box_c).cloned();
+    assert_eq!(
+        moved.and_then(|x| x.transform).map(|t| t.translation()),
+        Some(Vec2::new(50.0, 20.0)),
+        "measured from B"
+    );
 }
 
 /// *Close overlay* plays its own transition, and *Back* the reverse of the one
@@ -2418,6 +2549,98 @@ fn a_checkbox_input_writes_and_shows_its_variable() {
     assert_eq!(p.focused(), Some(boxed));
     assert!(key(&mut p, " ", false));
     assert_eq!(p.doc.get(boxed).unwrap().link(), Some(on), "Space flips");
+}
+
+/// A click flips an input's boolean as the input reads it: in a frame set to
+/// another mode than the screen's, the first click unchecks a box shown
+/// checked.
+///
+/// flip: `pointer_up` reading the variable at the screen, or `changed_since`
+/// syncing the inputs only on a change the screen reads → fails at "the first
+/// click unchecks".
+#[test]
+fn a_click_flips_an_input_by_its_own_mode() {
+    let mut fx = Fx::new();
+    let light = fx.mode;
+    let dark = fx.ids.mint_mode();
+    fx.apply(vec![Operation::AddMode {
+        collection: CollectionId::FIRST,
+        mode: Mode {
+            id: dark,
+            name: "Dark".into(),
+        },
+        index: 1,
+        cells: vec![],
+    }]);
+    let a = fx.frame("A", 0.0, 200.0, 100.0);
+    let panel = fx.node(a, "Panel", frame_kind(100.0, 100.0), (0.0, 0.0));
+    fx.apply(vec![Operation::SetModes {
+        id: panel,
+        modes: vec![dark],
+    }]);
+    let set = fx.frame("Checkbox", 600.0, 200.0, 100.0);
+    let off = fx.node(set, "Off", frame_kind(20.0, 20.0), (0.0, 0.0));
+    let on = fx.node(set, "On", frame_kind(20.0, 20.0), (40.0, 0.0));
+    fx.apply(vec![
+        Operation::SetComponent {
+            id: off,
+            component: true,
+        },
+        Operation::SetComponent {
+            id: on,
+            component: true,
+        },
+        Operation::SetVariantSet {
+            id: set,
+            set: Some(VariantSet {
+                props: vec![VariantProp::new("Checked", vec!["Off".into(), "On".into()])],
+            }),
+        },
+        Operation::SetVariant {
+            id: off,
+            values: vec!["Off".into()],
+        },
+        Operation::SetVariant {
+            id: on,
+            values: vec!["On".into()],
+        },
+    ]);
+    let boxed = place(&mut fx, off, panel, (0.0, 0.0));
+    let agreed = fx.ids.mint_var();
+    fx.apply(vec![Operation::AddVariable {
+        var: Variable {
+            id: agreed,
+            name: "agreed".into(),
+            kind: VarKind::Boolean,
+            cells: [(light, Cell::Boolean(false)), (dark, Cell::Boolean(true))].into(),
+            scope: None,
+            origin: None,
+            forked: None,
+            description: String::new(),
+        },
+    }]);
+    fx.play_settings(
+        boxed,
+        LayerPlay {
+            input: Some(Bound {
+                var: agreed,
+                property: Some("Checked".into()),
+            }),
+            ..LayerPlay::default()
+        },
+    );
+    let mut p = fx.play(a);
+    assert_eq!(
+        p.doc.get(boxed).unwrap().link(),
+        Some(on),
+        "fixture: shown checked"
+    );
+    click(&mut p, 5.0, 5.0);
+    assert_eq!(
+        p.doc.get(boxed).unwrap().link(),
+        Some(off),
+        "the first click unchecks"
+    );
 }
 
 /// An instance of `main` placed in `parent` at `at`.

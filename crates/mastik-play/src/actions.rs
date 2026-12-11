@@ -654,6 +654,17 @@ impl Player {
         }
         self.anims.closing.clear();
         self.anims.overlays.clear();
+        // A gesture begun on the screen left ends with it: a held click never
+        // fires, a held press neither long-presses nor clicks, and a settling
+        // layer comes to rest without its drop.
+        self.hand.tap = None;
+        if let Some(press) = &mut self.hand.press {
+            press.long.clear();
+            press.spent = true;
+        }
+        for a in std::mem::take(&mut self.anims.moves) {
+            self.moved.insert(a.layer, a.to);
+        }
         let from = self.screen;
         // A scrolling frame inside the frame shown starts at its top, unless
         // kept; the offsets of every screen left stay for the run either way.
@@ -688,8 +699,12 @@ impl Player {
         self.set_focus(None);
         self.on_close(from);
         self.on_open(to);
+        // A *Frame opens* navigation ran a `show` of its own, which built and
+        // landed its animation: that one is not re-measured from `to`.
         if let Some(mut anim) = self.anims.screen.take() {
-            if let Some(smart) = anim.smart.as_mut() {
+            if anim.to == to
+                && let Some(smart) = anim.smart.as_mut()
+            {
                 smart.land_on_poses(self, to);
             }
             self.anims.screen = Some(anim);
@@ -706,6 +721,18 @@ impl Player {
         anchor: Point,
         transition: Transition,
     ) {
+        // A frame already open comes up to the top, opened again, rather than
+        // standing in the stack twice.
+        if let Some(i) = self.overlays.iter().position(|o| o.frame == frame) {
+            self.overlays.remove(i);
+            self.anims.overlays.retain(|a| a.frame != frame);
+            self.on_close(frame);
+        } else if self.overlays.len() >= crate::player::MAX_OVERLAYS {
+            if !self.outbox.notices.contains(&Notice::Loop) {
+                self.outbox.notices.push(Notice::Loop);
+            }
+            return;
+        }
         self.overlays.push(Overlay {
             frame,
             settings,
