@@ -63,9 +63,19 @@ impl MastikApp {
         chart: &Chart,
         set: impl Fn(&mut Chart),
     ) -> Transaction {
+        self.chart_each_by_id_tx(id, chart, |_, c| set(c))
+    }
+
+    /// [`Self::chart_each_tx`] for a `set` that reads which chart it writes.
+    pub(super) fn chart_each_by_id_tx(
+        &self,
+        id: NodeId,
+        chart: &Chart,
+        set: impl Fn(NodeId, &mut Chart),
+    ) -> Transaction {
         let doc = &self.session.doc;
         let mut next = chart.clone();
-        set(&mut next);
+        set(id, &mut next);
         let mut ops = vec![Operation::SetChart {
             id,
             chart: Some(Box::new(next)),
@@ -75,7 +85,7 @@ impl MastikApp {
                 continue;
             };
             let mut next = own.clone();
-            set(&mut next);
+            set(*other, &mut next);
             if next != *own {
                 ops.push(Operation::SetChart {
                     id: *other,
@@ -96,6 +106,12 @@ impl MastikApp {
         set: impl Fn(&mut Chart),
     ) {
         let tx = self.chart_each_tx(id, chart, set);
+        self.commit_chart_each(id, label, tx);
+    }
+
+    /// Commit `tx`, a [`Self::chart_each_tx`] led by chart `id`, as one undo
+    /// step named `label`, unless it changes no chart.
+    pub(super) fn commit_chart_each(&mut self, id: NodeId, label: &'static str, tx: Transaction) {
         let first_same = match tx.0.first() {
             Some(Operation::SetChart { chart: Some(c), .. }) => {
                 self.session.doc.get(id).and_then(|n| n.chart()) == Some(&**c)

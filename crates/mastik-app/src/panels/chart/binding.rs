@@ -147,20 +147,22 @@ impl MastikApp {
             let Some(chart) = doc.get(at).and_then(|n| n.chart()) else {
                 continue;
             };
-            let Some(now) = fill_of(chart, colour) else {
-                continue;
-            };
-            let fill = match var {
-                Some(var) => mastik_core::BrushSource::Bound {
+            // A slot left unset is bound too, as picking a colour writes it;
+            // only a detach needs a colour to fall back to.
+            let now = fill_of(chart, colour);
+            let fill = match (var, now) {
+                (Some(var), now) => mastik_core::BrushSource::Bound {
                     var,
                     alpha: alpha.unwrap_or(match &now {
-                        mastik_core::BrushSource::Bound { alpha, .. } => *alpha,
-                        mastik_core::BrushSource::Literal(Brush::Solid(c)) => c.components[3],
-                        mastik_core::BrushSource::Literal(_) => 1.0,
+                        Some(mastik_core::BrushSource::Bound { alpha, .. }) => *alpha,
+                        Some(mastik_core::BrushSource::Literal(Brush::Solid(c))) => c.components[3],
+                        _ => 1.0,
                     }),
                 },
-                None if now.is_bound() => doc.resolve_brush(at, &now).into_owned().into(),
-                None => continue,
+                (None, Some(now)) if now.is_bound() => {
+                    doc.resolve_brush(at, &now).into_owned().into()
+                }
+                (None, _) => continue,
             };
             ops.push(Operation::SetChart {
                 id: at,

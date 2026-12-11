@@ -3046,8 +3046,8 @@ mod tests {
 
     /// Over two charts each takes an edit on its own description: *Auto range*
     /// off at its own extent, a *Min* keeping its own *Max*, and a preset whole.
-    /// flip: `chart_each_tx` writing the others the first chart's options diff
-    /// (`Options::carried`) → fails at "B's own extent".
+    /// flip: `chart_auto_range_tx` reading the first chart's extent for every
+    /// chart → fails at "B's own extent".
     #[test]
     fn several_charts_each_take_an_edit_on_their_own() {
         let ctx = crate::theme::test_context();
@@ -3062,11 +3062,10 @@ mod tests {
         app.chart_commit(b, "Edit chart data", big);
         app.chart_others = vec![b];
         let first = chart_at(&app, a);
-        app.chart_each(a, &first, "Auto range", |c| {
-            c.options.value_axis.range = Some(auto_extent(c, true));
-        });
-        let own = auto_extent(&chart_at(&app, b), true);
-        assert_ne!(own, auto_extent(&chart_at(&app, a), true), "fixture");
+        let own = app.drawn_extent(b, &chart_at(&app, b), true);
+        assert_ne!(own, app.drawn_extent(a, &first, true), "fixture");
+        let tx = app.chart_auto_range_tx(a, &first, true, true);
+        app.commit_chart_each(a, "Auto range", tx);
         assert_eq!(
             chart_at(&app, b).options.value_axis.range,
             Some(own),
@@ -3122,6 +3121,103 @@ mod tests {
             Some(Brush::Solid(red).into()),
             "B keeps its own colour"
         );
+    }
+
+    /// *From variables* groups colours by the name before the last `/`, an
+    /// unslashed one under its collection's name, each group in the table's
+    /// order, and leaves out a colour scoped away from fills.
+    /// flip: `colour_groups` without its `binds(Field::Fill)` filter → fails at "stroke-only left out".
+    #[test]
+    fn colour_groups_split_on_the_last_slash_and_keep_fill_colours() {
+        use mastik_core::variable::{Cell, Field, Scope, VarKind, Variable};
+        let ctx = crate::theme::test_context();
+        let (mut app, _) = charted(&ctx, ChartKind::Column);
+        let white = mastik_core::peniko::Color::WHITE;
+        let (blue5, mode) = colour_var(&mut app, "brand/blue/500", white);
+        let var = |app: &mut MastikApp, name: &str, scope: Option<Scope>| {
+            let id = app.session.ids.mint_var();
+            assert!(app.commit_edit(Transaction(vec![Operation::AddVariable {
+                var: Variable {
+                    id,
+                    name: name.into(),
+                    kind: VarKind::Color,
+                    cells: [(mode, Cell::Color(white))].into(),
+                    scope,
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            }])));
+            id
+        };
+        let accent = var(&mut app, "accent", None);
+        let blue6 = var(&mut app, "brand/blue/600", None);
+        let _line = var(&mut app, "brand/blue/700", Some(Scope::of([Field::Stroke])));
+        let doc = &app.session.doc;
+        let collection = doc.variables().collection_of(accent).unwrap().name.clone();
+        assert_eq!(
+            binding::colour_groups(doc),
+            vec![
+                ("brand/blue".to_string(), vec![blue5, blue6]),
+                (collection, vec![accent]),
+            ],
+            "stroke-only left out"
+        );
+    }
+
+    /// A switch turning an option on over two charts keeps the value of a
+    /// chart that already had it on.
+    /// flip: *Auto ticks* off writing 5 to every chart → fails at "B keeps its count".
+    #[test]
+    fn a_switch_turned_on_keeps_a_charts_own_value() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, b) = two_charts(&ctx);
+        let mut own = chart_at(&app, b);
+        own.options.value_axis.tick_count = Some(8);
+        own.options.value_axis.range = Some((10.0, 50.0));
+        app.chart_commit(b, "Tick count", own);
+        app.chart_others = vec![b];
+        let first = chart_at(&app, a);
+        let tx = app.chart_auto_range_tx(a, &first, true, true);
+        app.commit_chart_each(a, "Auto range", tx);
+        assert_eq!(
+            chart_at(&app, b).options.value_axis.range,
+            Some((10.0, 50.0)),
+            "B keeps its range"
+        );
+        let first = chart_at(&app, a);
+        app.chart_each(a, &first, "Auto ticks", |c| {
+            axes::set_auto_ticks(c, true, false);
+        });
+        app.chart_others.clear();
+        assert_eq!(chart_at(&app, a).options.value_axis.tick_count, Some(5));
+        assert_eq!(
+            chart_at(&app, b).options.value_axis.tick_count,
+            Some(8),
+            "B keeps its count"
+        );
+    }
+
+    /// Binding a chart-wide colour over two charts binds the one whose slot is
+    /// unset too, as picking a colour writes it.
+    /// flip: `chart_bind_tx` skipping a chart whose slot is unset → fails at "B bound".
+    #[test]
+    fn binding_over_two_charts_binds_an_unset_slot() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, b) = two_charts(&ctx);
+        let slot = ChartColour::Plot;
+        let red = mastik_core::peniko::Color::from_rgb8(255, 0, 0);
+        let literal = with_colour(&chart_at(&app, a), slot, red);
+        app.chart_commit(a, "Plot background", literal);
+        assert!(
+            fill_of(&chart_at(&app, b), slot).is_none(),
+            "fixture: B unset"
+        );
+        let (var, _) = colour_var(&mut app, "plot", mastik_core::peniko::Color::WHITE);
+        let tx = app.chart_bind_tx(a, slot, Some(var), None);
+        assert!(app.commit_edit(tx));
+        assert_eq!(app.chart_binding(a, slot), Some((var, 1.0)));
+        assert_eq!(app.chart_binding(b, slot), Some((var, 1.0)), "B bound");
     }
 
     /// Controls a chart does not draw stay on the card, dimmed under their

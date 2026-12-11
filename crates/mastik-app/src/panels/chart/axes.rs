@@ -106,7 +106,57 @@ pub(super) fn axis_titles(kind: ChartKind) -> (&'static str, &'static str) {
     }
 }
 
+/// The value axis (`value`) or the category axis of `c`.
+fn axis_of(c: &Chart, value: bool) -> chart::Axis {
+    if value {
+        c.options.value_axis.clone()
+    } else {
+        c.options.category_axis.clone()
+    }
+}
+
+/// `c` with its value axis (`value`) or its category axis set to `a`.
+fn set_axis(c: &mut Chart, value: bool, a: chart::Axis) {
+    if value {
+        c.options.value_axis = a;
+    } else {
+        c.options.category_axis = a;
+    }
+}
+
+/// *Auto ticks* on the value axis (`value`) or the X axis of `c`, turned `on`
+/// or off; turned off, a chart already counting its ticks keeps its count.
+pub(super) fn set_auto_ticks(c: &mut Chart, value: bool, on: bool) {
+    let mut a = axis_of(c, value);
+    a.tick_count = match on {
+        true => None,
+        false => Some(a.tick_count.unwrap_or(5)),
+    };
+    set_axis(c, value, a);
+}
+
 impl MastikApp {
+    /// *Auto range* turned off (`off`) or on over chart `id` and the charts
+    /// written with it: off, each chart starts at the extent it draws now, and
+    /// one with a range of its own keeps it.
+    pub(super) fn chart_auto_range_tx(
+        &self,
+        id: NodeId,
+        chart: &Chart,
+        value: bool,
+        off: bool,
+    ) -> Transaction {
+        self.chart_each_by_id_tx(id, chart, |n, c| {
+            let mut a = axis_of(c, value);
+            a.range = match (off, a.range) {
+                (false, _) => None,
+                (true, Some(r)) => Some(r),
+                (true, None) => Some(self.drawn_extent(n, c, value)),
+            };
+            set_axis(c, value, a);
+        })
+    }
+
     /// Axes' rows for the value axis (`value`) or the category axis: its line
     /// and ticks, its gridlines, its range and its labels. `own` keeps its typed
     /// range and title, which a chart style never holds.
@@ -118,20 +168,8 @@ impl MastikApp {
         value: bool,
         own: bool,
     ) {
-        let pick = move |c: &Chart| {
-            if value {
-                c.options.value_axis.clone()
-            } else {
-                c.options.category_axis.clone()
-            }
-        };
-        let put = move |c: &mut Chart, a: chart::Axis| {
-            if value {
-                c.options.value_axis = a
-            } else {
-                c.options.category_axis = a
-            }
-        };
+        let pick = move |c: &Chart| axis_of(c, value);
+        let put = move |c: &mut Chart, a: chart::Axis| set_axis(c, value, a);
         let axis = pick(chart);
         let label = if value { "Value axis" } else { "Category axis" };
         self.chart_switch(
@@ -378,11 +416,7 @@ impl MastikApp {
                     chart,
                     if value { "Auto ticks" } else { "Auto X ticks" },
                     auto,
-                    move |c, on| {
-                        let mut a = pick(c);
-                        a.tick_count = (!on).then_some(5);
-                        put(c, a);
-                    },
+                    move |c, on| set_auto_ticks(c, value, on),
                 );
                 if !auto {
                     self.chart_number(
@@ -504,99 +538,62 @@ impl MastikApp {
         chart: &Chart,
         value: bool,
     ) {
-        let pick = move |c: &Chart| {
-            if value {
-                c.options.value_axis.clone()
-            } else {
-                c.options.category_axis.clone()
-            }
-        };
-        let put = move |c: &mut Chart, a: chart::Axis| {
-            if value {
-                c.options.value_axis = a
-            } else {
-                c.options.category_axis = a
-            }
-        };
+        let pick = move |c: &Chart| axis_of(c, value);
+        let put = move |c: &mut Chart, a: chart::Axis| set_axis(c, value, a);
         let axis = pick(chart);
-        {
-            {
-                let auto_range = axis.range.is_none();
-                let label = if value { "Auto range" } else { "Auto X range" };
-                if ui::switch_row(ui, label, auto_range).clicked() {
-                    // Turned off, each chart starts at the extent it draws now.
-                    let doc = &self.session.doc;
-                    let mut ops = Vec::new();
-                    let others = self
-                        .chart_others
-                        .iter()
-                        .filter_map(|n| Some((*n, doc.get(*n).and_then(|x| x.chart())?.clone())));
-                    for (n, own) in std::iter::once((id, chart.clone())).chain(others) {
-                        let mut next = own.clone();
-                        let mut a = pick(&next);
-                        a.range = auto_range.then(|| self.drawn_extent(n, &own, value));
-                        put(&mut next, a);
-                        if doc.get(n).and_then(|x| x.chart()) != Some(&next) {
-                            ops.push(Operation::SetChart {
-                                id: n,
-                                chart: Some(Box::new(next)),
-                            });
+        let auto_range = axis.range.is_none();
+        let label = if value { "Auto range" } else { "Auto X range" };
+        if ui::switch_row(ui, label, auto_range).clicked() {
+            let tx = self.chart_auto_range_tx(id, chart, value, !auto_range);
+            self.commit_chart_each(id, label, tx);
+        }
+        if let Some((lo, hi)) = axis.range {
+            // A drag settles on whole numbers unless the span is small
+            // enough to need fractions; a typed fraction still shows.
+            let span = (hi - lo).abs();
+            let step = (span / 100.0).max(0.01);
+            let fine = chart::scale::decimals_of(step).min(3);
+            let places = if span >= 10.0 { 0 } else { fine };
+            let decimals = usize::from(fine.max(2));
+            let scrub = Scrub::fine(step, u32::from(places));
+            self.chart_pair(ui, |app, ui, w| {
+                app.chart_number(
+                    ui,
+                    id,
+                    chart,
+                    w,
+                    "Min",
+                    if value { "Axis minimum" } else { "X minimum" },
+                    scrub.clone(),
+                    decimals,
+                    move |c| pick(c).range.map_or(lo, |r| r.0),
+                    move |c, v| {
+                        let mut a = pick(c);
+                        if let Some(r) = a.range.as_mut().filter(|r| v < r.1) {
+                            r.0 = v;
                         }
-                    }
-                    if !ops.is_empty() {
-                        self.session.name_step(label, icon::CHART);
-                        self.commit_edit(Transaction(ops));
-                    }
-                }
-                if let Some((lo, hi)) = axis.range {
-                    // A drag settles on whole numbers unless the span is small
-                    // enough to need fractions; a typed fraction still shows.
-                    let span = (hi - lo).abs();
-                    let step = (span / 100.0).max(0.01);
-                    let fine = chart::scale::decimals_of(step).min(3);
-                    let places = if span >= 10.0 { 0 } else { fine };
-                    let decimals = usize::from(fine.max(2));
-                    let scrub = Scrub::fine(step, u32::from(places));
-                    self.chart_pair(ui, |app, ui, w| {
-                        app.chart_number(
-                            ui,
-                            id,
-                            chart,
-                            w,
-                            "Min",
-                            if value { "Axis minimum" } else { "X minimum" },
-                            scrub.clone(),
-                            decimals,
-                            move |c| pick(c).range.map_or(lo, |r| r.0),
-                            move |c, v| {
-                                let mut a = pick(c);
-                                if let Some(r) = a.range.as_mut().filter(|r| v < r.1) {
-                                    r.0 = v;
-                                }
-                                put(c, a);
-                            },
-                        );
-                        app.chart_number(
-                            ui,
-                            id,
-                            chart,
-                            w,
-                            "Max",
-                            if value { "Axis maximum" } else { "X maximum" },
-                            scrub,
-                            decimals,
-                            move |c| pick(c).range.map_or(hi, |r| r.1),
-                            move |c, v| {
-                                let mut a = pick(c);
-                                if let Some(r) = a.range.as_mut().filter(|r| v > r.0) {
-                                    r.1 = v;
-                                }
-                                put(c, a);
-                            },
-                        );
-                    });
-                }
-            }
+                        put(c, a);
+                    },
+                );
+                app.chart_number(
+                    ui,
+                    id,
+                    chart,
+                    w,
+                    "Max",
+                    if value { "Axis maximum" } else { "X maximum" },
+                    scrub,
+                    decimals,
+                    move |c| pick(c).range.map_or(hi, |r| r.1),
+                    move |c, v| {
+                        let mut a = pick(c);
+                        if let Some(r) = a.range.as_mut().filter(|r| v > r.0) {
+                            r.1 = v;
+                        }
+                        put(c, a);
+                    },
+                );
+            });
         }
     }
 

@@ -86,7 +86,7 @@ impl MastikApp {
         });
         let group = chart.options.slices.group_below.is_some();
         self.chart_switch(ui, id, chart, "Group small slices", group, |c, on| {
-            c.options.slices.group_below = on.then_some(3.0);
+            c.options.slices.group_below = on.then(|| c.options.slices.group_below.unwrap_or(3.0));
         });
         if group {
             self.chart_number(
@@ -968,7 +968,12 @@ impl MastikApp {
             };
             let on = chart.options.below_zero.is_some();
             self.chart_switch_if(ui, live, id, chart, "Colour below zero", on, |c, on| {
-                c.options.below_zero = on.then(|| Brush::Solid(chart::ALERT_RED).into());
+                c.options.below_zero = on.then(|| {
+                    c.options
+                        .below_zero
+                        .take()
+                        .unwrap_or_else(|| Brush::Solid(chart::ALERT_RED).into())
+                });
             });
             // Its own colour only: unset is the switch off, so no reset.
             if on && live.is_ok() {
