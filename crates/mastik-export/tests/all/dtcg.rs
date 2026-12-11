@@ -813,6 +813,46 @@ fn a_border_width_is_always_a_dimension() {
     );
 }
 
+/// A border token's style is the stroke's own dash word, and a stroke on some
+/// sides only, which no border token can say, is left out and noted.
+///
+/// flip: `style_token`'s stroke arm writing every dash pattern `dashed` → fails
+/// at `dotted`.
+#[test]
+fn a_border_says_dotted_and_a_one_sided_stroke_is_left_out() {
+    let mut f = common::fixture();
+    let mut ids = IdSource::new(0xAA);
+    let stroke = |dashes: Vec<f64>, sides| {
+        StyleValue::Strokes(keyed_by_position([mastik_core::Stroke {
+            brush: mastik_core::Brush::Solid(Color::BLACK).into(),
+            width: 1.0,
+            dashes,
+            sides,
+            visible: true,
+            ..Default::default()
+        }]))
+    };
+    use mastik_core::StrokeSides;
+    f.doc
+        .apply(&Transaction(vec![
+            add_style(&mut ids, "Dots", stroke(vec![0.0, 4.0], StrokeSides::All)),
+            add_style(&mut ids, "Dashes", stroke(vec![4.0, 2.0], StrokeSides::All)),
+            add_style(&mut ids, "Rule", stroke(vec![], StrokeSides::Bottom)),
+        ]))
+        .unwrap();
+    let out = tokens(&f.doc, None);
+    let v = parse(&out.json);
+    assert_eq!(at(&v, "styles.stroke.Dots.$value.style"), "dotted");
+    assert_eq!(at(&v, "styles.stroke.Dashes.$value.style"), "dashed");
+    assert!(at(&v, "styles.stroke").get("Rule").is_none());
+    assert!(
+        out.notes.iter().any(|n| n
+            == "Rule: a stroke on some sides only has no DTCG type, so the style is left out."),
+        "{:?}",
+        out.notes
+    );
+}
+
 /// What a typography token cannot hold is noted, and so is a renamed style.
 ///
 /// flip: `typography` without its losses → fails at the italic note.

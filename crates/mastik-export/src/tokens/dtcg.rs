@@ -39,7 +39,7 @@ use mastik_core::typography::{Length, TextStyle};
 use mastik_core::variable::{
     self, Cell, CollectionId, ModeId, VarId, VarKind, Variable, Variables,
 };
-use mastik_core::{Brush, BrushSource, EffectKind, NodeKind};
+use mastik_core::{Brush, BrushSource, DashStyle, EffectKind, NodeKind};
 use serde_json::{Map, Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -685,10 +685,23 @@ impl Writer<'_> {
                     Some(v) => self.dimension_to(v, name)?,
                     None => px(stroke.width),
                 };
-                let style = if stroke.dashes.is_empty() {
-                    "solid"
-                } else {
-                    "dashed"
+                // A border token is all four sides at one width.
+                if !stroke.sides.is_all() {
+                    return left_out(
+                        &mut self.notes,
+                        "a stroke on some sides only has no DTCG type",
+                    );
+                }
+                let style = match stroke.dash_style() {
+                    DashStyle::Solid => "solid",
+                    DashStyle::Dotted => "dotted",
+                    DashStyle::Dashed => "dashed",
+                    DashStyle::Custom => {
+                        self.note(format!(
+                            "{name}: a dash pattern of its own is written as dashed."
+                        ));
+                        "dashed"
+                    }
                 };
                 Some(json!({
                     "$type": "border",
