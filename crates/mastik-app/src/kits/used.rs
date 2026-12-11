@@ -6,7 +6,8 @@
 //! waits, and *Make all local…*, the way out when a kit is gone or no longer
 //! wanted. The footer repeats *Accept all*, so the notice can always be found
 //! here. There is no *Locate…* (D1011 (8)): a kit is found by its id through the
-//! library scan, so *Unavailable* means it is not in the library folder.
+//! library scan, so *Unavailable* means it is not in the library folder or its
+//! file there no longer shares, and the row's location says which.
 
 use super::index::{KitEntry, kits_in};
 use crate::app::MastikApp;
@@ -19,8 +20,11 @@ use mastik_core::NodeId;
 pub(crate) struct Used {
     pub kit: String,
     pub name: String,
-    /// *Library / Atlas Design System*, or *Not in your library folder*.
+    /// *Library / Atlas Design System*, *Library · no longer shared*, or *Not in
+    /// your library folder*.
     pub location: String,
+    /// The kit's file in the library, shared or not: what *Open kit* opens.
+    pub path: Option<std::path::PathBuf>,
     pub instances: usize,
     /// The vault children of this kit — what *Make all local* reveals.
     pub tops: Vec<NodeId>,
@@ -115,15 +119,22 @@ impl MastikApp {
         vendored_name: Option<&str>,
     ) -> Used {
         let found = library.iter().find(|k| k.id == kit);
-        let location = match found {
-            Some(k) => self
+        // A file that stopped sharing is still in the folder: said as that, and
+        // still opened, as the picker's note says it.
+        let path = match found {
+            Some(k) => Some(k.path.clone()),
+            None => super::index::kit_file(&self.library, kit).map(|e| e.path.clone()),
+        };
+        let location = match (found, &path) {
+            (Some(k), _) => self
                 .library
                 .entry_at(&k.path)
                 .and_then(|e| e.meta.project.as_deref())
                 .and_then(|p| self.library.projects.get(p))
                 .map(|p| format!("Library / {}", self.library.shown_project(p)))
                 .unwrap_or_else(|| "Library".into()),
-            None => "Not in your library folder".into(),
+            (None, Some(_)) => "Library · no longer shared".into(),
+            (None, None) => "Not in your library folder".into(),
         };
         Used {
             kit: kit.to_owned(),
@@ -132,6 +143,7 @@ impl MastikApp {
                 .or_else(|| Some(crate::private::document(vendored_name?, 0).into_owned()))
                 .unwrap_or_else(|| "Kit".into()),
             location,
+            path,
             instances: 0,
             tops: Vec::new(),
             held,
@@ -146,7 +158,6 @@ impl MastikApp {
         }
         let used = self.kits_used();
         let title = format!("Kits used in {}", self.shown_title());
-        let library = kits_in(&self.library, self.session.doc.meta().id.as_deref());
         let mut act: Option<Act> = None;
         let modal = crate::ui::movable_card("kits-used", ctx, |ui| {
             // A list of kits with their versions and paths, not a confirmation:
@@ -193,7 +204,7 @@ impl MastikApp {
                             .show(|ui| {
                                 crate::ui::popup_rows(ui);
                                 const H: f32 = crate::ui::MENU_ROW_H;
-                                if let Some(k) = library.iter().find(|k| k.id == u.kit)
+                                if let Some(path) = &u.path
                                     && crate::ui::menu_item(
                                         ui,
                                         icon::ARROW_SQUARE_OUT,
@@ -202,7 +213,7 @@ impl MastikApp {
                                     )
                                     .clicked()
                                 {
-                                    act = Some(Act::Open(k.path.clone()));
+                                    act = Some(Act::Open(path.clone()));
                                 }
                                 if u.latest.is_some_and(|v| v > u.held)
                                     && crate::ui::menu_item(

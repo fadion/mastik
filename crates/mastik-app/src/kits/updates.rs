@@ -1942,12 +1942,37 @@ pub(crate) mod tests {
         );
         assert!(painted.contains(&"v5 waiting".to_string()), "{painted:?}");
 
+        // A file that stops sharing is still in the library: said as that, and
+        // still opened.
+        // flip: `used_row` without its `kit_file` lookup → fails at "unshared".
+        for e in app.library.entries.iter_mut().filter(|e| e.path == path) {
+            e.meta.kit.as_mut().unwrap().sharing = false;
+        }
+        let used = app.kits_used();
+        assert_eq!(
+            (
+                used[0].location.as_str(),
+                used[0].status().as_str(),
+                used[0].path.as_deref()
+            ),
+            (
+                "Library · no longer shared",
+                "Unavailable",
+                Some(path.as_path())
+            ),
+            "unshared"
+        );
+
         std::fs::remove_file(&path).unwrap();
         app.library.refresh();
         let used = app.kits_used();
         assert_eq!(
-            (used[0].name.as_str(), used[0].status().as_str()),
-            ("Atlas", "Unavailable")
+            (
+                used[0].name.as_str(),
+                used[0].status().as_str(),
+                used[0].location.as_str()
+            ),
+            ("Atlas", "Unavailable", "Not in your library folder")
         );
 
         let tops = used[0].tops.clone();
