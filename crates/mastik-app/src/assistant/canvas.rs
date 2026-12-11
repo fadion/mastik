@@ -213,7 +213,19 @@ impl MastikApp {
             ),
             None => {
                 let b = self.session.preview_world_bounds(id)?;
-                self.ask_button_place(self.screen_rect(b, ppp), screen, ASK)
+                let mut place = self.ask_button_place(self.screen_rect(b, ppp), screen, ASK);
+                // Another layer's button at the same corner (a selected child
+                // flush with the frame's edge): the scope button stands left of it.
+                for _ in 0..others.len() {
+                    let Some(hit) = others.iter().find(|o| o.place.intersects(place)) else {
+                        break;
+                    };
+                    place = egui::Rect::from_min_size(
+                        egui::pos2(hit.place.left() - SCOPE_GAP - ASK, place.top()),
+                        egui::vec2(ASK, ASK),
+                    );
+                }
+                place
             }
         };
         self.canvas_rect.contains_rect(place).then_some(AskButton {
@@ -530,6 +542,40 @@ pub(crate) mod tests {
 
         app.ask_button_clicked(lit);
         assert!(app.assistant.scope.is_none(), "the lit button removes it");
+    }
+
+    /// The lit scope button over a frame and the ask button of a selected child
+    /// flush with the frame's corner never share a spot.
+    /// flip: `scope_button` keeping its corner when another button stands there
+    /// → fails at "apart".
+    #[test]
+    fn a_scope_button_gives_way_to_a_childs_ask_button() {
+        let ctx = crate::theme::test_context();
+        let mut app = scoping_app(&ctx);
+        let page = app.session.page;
+        let home = add_frame(&mut app, page, "Home");
+        let header = add_frame(&mut app, home, "Header");
+        app.session.selection.set_one(home);
+        let scope = AskKind::Scope {
+            wire: home.to_wire(),
+            lit: false,
+        };
+        app.ask_button_clicked(scope);
+        assert!(app.scoped_to(home), "fixture: scoped, the panel open");
+        app.session.selection.set_one(header);
+        let shown = buttons(&ctx, &app);
+        assert!(
+            shown
+                .iter()
+                .any(|b| matches!(b.0, AskKind::Scope { lit: true, .. }))
+                && shown.iter().any(|b| b.0 == AskKind::Ask),
+            "fixture: both buttons: {shown:?}"
+        );
+        for (i, a) in shown.iter().enumerate() {
+            for b in &shown[i + 1..] {
+                assert!(!a.1.intersects(b.1), "apart: {a:?} {b:?}");
+            }
+        }
     }
 
     /// A layer inside a frame, or two frames, get no scope button: a scope is
