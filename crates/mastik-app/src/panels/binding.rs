@@ -4909,7 +4909,8 @@ mod tests {
     /// field's retype floors at 0; an offset may not be.
     ///
     /// Flip, run: the retype's effect arm writing the floored `r` in place of
-    /// `raw` fails *"and writes the negative X typed"* at 0.
+    /// `raw` fails *"and writes the negative X typed"* at 0; `settle_edit`
+    /// without its `effect_numbers_cut` reading fails *"and says so"*.
     #[test]
     fn an_effect_number_binds_detaches_and_retypes_negative() {
         let (ctx, mut app, rect, _, radius) = fixture();
