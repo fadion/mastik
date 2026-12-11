@@ -412,6 +412,25 @@ fn a_shading_pattern_becomes_its_gradient() {
     );
 }
 
+/// The pattern's transform is applied after the gradient's, not before: with a
+/// flip and a translation the two orders land 10 apart.
+/// flip: `shading` composing the gradient's transform first → `… 0 105)`.
+#[test]
+fn a_shading_composes_the_pattern_after_the_gradient() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<rect width="100" height="100" fill="url(#v0)"/>
+<defs>
+<pattern id="v0" patternUnits="userSpaceOnUse" width="100" height="100" patternTransform="matrix(1 0 0 -1 0 100)"><rect width="100" height="100" fill="url(#n0)"/></pattern>
+<linearGradient id="n0" gradientUnits="userSpaceOnUse" gradientTransform="matrix(1 0 0 1 0 5)" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/></linearGradient>
+</defs>
+</svg>"##;
+    let out = mastik_export::pdf_in::unwrapped_shadings(svg).expect("parses");
+    assert!(
+        out.contains(r#"gradientTransform="matrix(1 0 0 -1 0 95)""#),
+        "{out}"
+    );
+}
+
 /// A page Mastik exported reads back with its text as one layer per line, not a
 /// layer per glyph, and the rest of the page as layers.
 #[test]
