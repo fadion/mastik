@@ -299,7 +299,17 @@ fn listen(addr: &Path, sink: Sink) -> std::io::Result<()> {
     std::thread::Builder::new()
         .name("one-window".into())
         .spawn(move || {
-            for stream in listener.incoming().flatten() {
+            for stream in listener.incoming() {
+                // An accept that keeps failing (out of descriptors) would
+                // otherwise spin this thread.
+                let stream = match stream {
+                    Ok(s) => s,
+                    Err(e) => {
+                        log::warn!(target: "mastik", "one-window: accept failed: {e}");
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                        continue;
+                    }
+                };
                 let sink = sink.clone();
                 std::thread::spawn(move || {
                     let _ = stream.set_read_timeout(Some(ANSWER_WAIT));
