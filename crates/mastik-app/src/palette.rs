@@ -1303,6 +1303,7 @@ impl MastikApp {
                 .nth(i)
                 .and_then(|e| run_of(e, add));
         }
+        crate::platform::chrome::note_card(ctx, modal.response.rect);
         if modal.backdrop_response.clicked() {
             return;
         }

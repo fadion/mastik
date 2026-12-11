@@ -582,6 +582,7 @@ impl MastikApp {
             footer(ui);
             crate::ui::hold_tab(ui);
         });
+        crate::platform::chrome::note_card(ctx, modal.response.rect);
         if closed || modal.should_close() {
             self.modals.cheatsheet = None;
         }

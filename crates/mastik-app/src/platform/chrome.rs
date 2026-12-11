@@ -214,7 +214,8 @@ fn card_key() -> Id {
 }
 
 /// Note that a modal card was drawn this pass, at `rect`, for [`above_modal`].
-/// `ui::modal_card` calls it, which every card in the app goes through.
+/// Every door that shows an `egui::Modal` calls it: `ui::modal_card`,
+/// `ui::canvas_card`'s modal hold, the command palette and the shortcuts sheet.
 pub(crate) fn note_card(ctx: &egui::Context, rect: Rect) {
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|d| d.insert_temp(card_key(), (rect, pass)));
@@ -674,10 +675,29 @@ mod tests {
                 },
             );
             if let Some(lifted) = card {
-                let _ = crate::ui::modal_card("probe-card", ui.ctx(), |ui| {
-                    ui.set_width(200.0);
-                    ui.label("A card");
-                });
+                match CANVAS_CARD.get() {
+                    true => {
+                        let _ = crate::ui::canvas_card(
+                            ui.ctx(),
+                            "probe-canvas-card",
+                            egui::Rect::from_min_size(
+                                Pos2::new(0.0, 46.0),
+                                egui::vec2(800.0, 554.0),
+                            ),
+                            200.0,
+                            crate::ui::CardHold::Modal,
+                            |ui| {
+                                ui.label("A card");
+                            },
+                        );
+                    }
+                    false => {
+                        let _ = crate::ui::modal_card("probe-card", ui.ctx(), |ui| {
+                            ui.set_width(200.0);
+                            ui.label("A card");
+                        });
+                    }
+                }
                 if lifted {
                     above_modal(ui.ctx(), chrome);
                 }
@@ -1041,6 +1061,29 @@ mod tests {
             let sent = click_with(&ctx, at, true, Some(true));
             assert!(sent.contains(&want), "with a card up, {at:?} sent {sent:?}");
         }
+    }
+
+    thread_local! {
+        /// Whether `frame_with`'s card is a `ui::canvas_card` held modal rather
+        /// than a `ui::modal_card`.
+        static CANVAS_CARD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// A canvas card held modal leaves the caption buttons working too: it notes
+    /// its rect for `above_modal` as `modal_card` does.
+    /// flip: `canvas_card_moved`'s modal hold not calling `note_card` → fails at
+    /// "close over a canvas card".
+    #[test]
+    fn a_modal_canvas_card_leaves_the_close_button_working() {
+        CANVAS_CARD.set(true);
+        let ctx = fresh();
+        let _ = frame_with(&ctx, Vec::new(), false, true, Some(true));
+        let sent = click_with(&ctx, Pos2::new(790.0, 23.0), true, Some(true));
+        CANVAS_CARD.set(false);
+        assert!(
+            sent.contains(&egui::ViewportCommand::Close),
+            "close over a canvas card: {sent:?}"
+        );
     }
 
     /// With `act` false the caption buttons send nothing, and a double-click

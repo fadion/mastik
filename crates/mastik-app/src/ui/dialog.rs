@@ -359,7 +359,9 @@ fn canvas_card_moved(
                 .area(area)
                 .backdrop_color(egui::Color32::TRANSPARENT);
             modal.frame = modal.frame.map(|f| f.inner_margin(egui::Margin::ZERO));
-            modal.show(ctx, rows).backdrop_response.clicked()
+            let shown = modal.show(ctx, rows);
+            crate::platform::chrome::note_card(ctx, shown.response.rect);
+            shown.backdrop_response.clicked()
         }
         CardHold::Open => {
             let room = ui::canvas_popup_room(canvas);
