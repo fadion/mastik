@@ -7826,6 +7826,87 @@ mod rhythm_tests {
         );
     }
 
+    /// A number typed into a grid field is one undo step, committed when the field
+    /// lets go of the focus.
+    /// flip: `grid_step` ignoring `focused` → fails at "one step" (a step per digit).
+    #[test]
+    fn a_typed_grid_number_is_one_step() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let mut app = MastikApp::headless(&ctx);
+        let id = frame_with_grids(&mut app, 0);
+        app.session
+            .try_commit(Transaction(vec![Operation::SetLayoutGrids {
+                id,
+                grids: mastik_core::item::keyed_by_position([LayoutGrid::new(GridAxis::Columns)]),
+            }]))
+            .expect("a grid");
+        let frame = |app: &mut MastikApp, events: Vec<egui::Event>| {
+            app.collapsed_panels
+                .remove(&FoldKey::Card(Card::LayoutGrid));
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), SCREEN)),
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| {
+                ui.set_max_width(PANE);
+                app.inspector_layout_grids(ui);
+            })
+        };
+        let mut out = frame(&mut app, vec![]);
+        for _ in 0..3 {
+            out = frame(&mut app, vec![]);
+        }
+        let g = out
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text() == "G" => Some(t.pos),
+                _ => None,
+            })
+            .expect("the gutter field");
+        let at = g + egui::vec2(30.0, 6.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(&mut app, vec![egui::Event::PointerMoved(at)]);
+        frame(&mut app, vec![button(true)]);
+        frame(&mut app, vec![button(false)]);
+        frame(&mut app, vec![]);
+        let depth = app.session.history.undo_depth();
+        let select_all = egui::Event::Key {
+            key: egui::Key::A,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        };
+        frame(&mut app, vec![select_all]);
+        frame(&mut app, vec![egui::Event::Text("3".into())]);
+        frame(&mut app, vec![egui::Event::Text("2".into())]);
+        frame(
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }],
+        );
+        for _ in 0..3 {
+            frame(&mut app, vec![]);
+        }
+        let gutter = app.session.doc.get(id).unwrap().grids()[0].value.gutter;
+        assert_eq!(gutter, 32.0, "the typed gutter");
+        assert_eq!(app.session.history.undo_depth(), depth + 1, "one step");
+    }
+
     /// Drawing the Layout grid panel does not repair the grid it draws: out-of-range stored
     /// values (`count` 0, negative `margin`, `size` 0.5) stay, with no undo step and no dirty flag.
     /// A symptom guard over `ui::value_field_f64`'s `clamp_existing_to_range(false)`.
