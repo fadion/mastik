@@ -2375,9 +2375,12 @@ impl Review {
             .rows
             .iter()
             .map(|r| match &r.item {
+                // A collection the file adds (one renamed or deleted here)
+                // keeps every mode row: its variables' cells sit only there.
                 Item::Mode(i) => {
                     let (c, m) = &self.added_modes[*i];
-                    !landed_in(*c).any(|oc| oc.modes.contains(&m.name))
+                    self.added_collections.iter().any(|x| x.id == *c)
+                        || !landed_in(*c).any(|oc| oc.modes.contains(&m.name))
                 }
                 Item::Widths(w) => {
                     let (c, now) = &self.widths[*w];
@@ -2662,7 +2665,10 @@ impl Review {
             let w = &self.vars[*p];
             let var = shaped(&w.var);
             if var.cells.is_empty() {
-                return Err("Tick a mode: a variable needs one to hold its value".to_string());
+                return Err(format!(
+                    "Tick a mode for {}: a variable needs one to hold its value",
+                    token_path(&var.name).join(".")
+                ));
             }
             ops.push(match w.new {
                 true => Operation::AddVariable { var },

@@ -162,6 +162,34 @@ fn a_loop_through_another_collection_refuses_the_file() {
     assert!(r.to_string().ends_with("its references loop"), "{r}");
 }
 
+/// **A linked review of a collection renamed here keeps the modes it adds**:
+/// the file's *Spacing* lands in a new collection, whose modes are rows the
+/// changed token's cells need, so Apply goes through.
+///
+/// flip: `Review::since` dropping an added collection's mode rows by the old
+/// file's names → fails at "applies".
+#[test]
+fn a_linked_review_of_a_renamed_collection_keeps_its_modes() {
+    let (mut d, mut ids, _, _) = doc();
+    let old_text = tokens(&d, None).json;
+    let old = parse(&old_text).unwrap();
+    let spacing = d.variables().collections()[1].id;
+    d.apply(&Transaction(vec![Operation::SetCollectionName {
+        id: spacing,
+        name: "Gaps".into(),
+    }]))
+    .unwrap();
+    let mut v: Value = serde_json::from_str(&old_text).unwrap();
+    v["Spacing"]["space"]["md"]["$value"]["value"] = serde_json::json!(16.0);
+    let file = parse(&v.to_string()).unwrap();
+    let mut r = review(&d, &file, CollectionId::FIRST, &mut ids).unwrap();
+    r.since(&file, &old);
+    let ops = r
+        .ops(&d, &vec![true; r.rows.len()])
+        .unwrap_or_else(|e| panic!("applies: {e}"));
+    d.apply(&Transaction(ops)).unwrap();
+}
+
 /// **A collection picked by width keeps its widths through a file**: each
 /// mode's `minWidth` rides in the collection's mode list, and a file read into
 /// an empty document makes the collection picked by width again.
