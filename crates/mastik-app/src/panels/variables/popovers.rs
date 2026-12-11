@@ -274,7 +274,8 @@ impl MastikApp {
                 format!("{n} variables · {k} updated"),
                 theme::text::faint(),
                 format!(
-                    "Makes {n} colour variables in {into}; updates {}",
+                    "Makes {} colour variables in {into}; updates {}",
+                    n - k,
                     taken.join(", ")
                 ),
             ),

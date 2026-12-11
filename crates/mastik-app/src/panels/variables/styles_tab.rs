@@ -247,8 +247,9 @@ fn style_group_row(
         }
         return open;
     }
-    let menu_open =
-        matches!(&b.menu, Some((Menu::StyleGroup(s, p), _)) if *s == g.slot && p == g.path);
+    // Only the document's own groups open the menu, so a kit's never lights.
+    let menu_open = g.kit.is_none()
+        && matches!(&b.menu, Some((Menu::StyleGroup(s, p), _)) if *s == g.slot && p == g.path);
     let p = ui.painter();
     ui::list_row_ground(p, rect, menu_open, resp.hovered());
     let count = if g.filtered {
