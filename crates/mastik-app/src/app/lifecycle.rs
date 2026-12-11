@@ -426,6 +426,20 @@ impl MastikApp {
             Ok(d) => d,
             Err(e) => return self.session.fail(format!("Recovery failed: {e}")),
         };
+        // A tab behind holding unsaved changes to the same file (an agent's) is
+        // newer work than the snapshot: it is not replaced, and the snapshot
+        // waits for the next launch.
+        let behind_unsaved = (pending.target.as_deref())
+            .and_then(|p| self.tab_of_path(p))
+            .and_then(|id| self.tabs.get(id))
+            .is_some_and(
+                |t| matches!(&t.body, crate::tabs::Body::Parked(p) if p.session.is_dirty()),
+            );
+        if behind_unsaved {
+            return self.session.fail(
+                "Not recovered: its tab holds newer unsaved changes; save or close them first",
+            );
+        }
         self.tab_for_adopting(pending.target.as_deref());
         // The snapshot of the state being replaced, dropped before the adopt
         // overwrites `recovery.key`, or it is offered at every launch forever. Only
@@ -618,8 +632,15 @@ impl MastikApp {
     /// library it came from, and leaves any other tab saying why.
     fn land_open(&mut self, o: Opening, loaded: Result<Opened, String>) {
         let in_front = self.front_tab() == Some(o.tab);
+        // An agent may have opened the file into the tab while it read: that
+        // session is newer than these bytes, and is shown instead.
+        let unloaded = matches!(
+            self.tabs.get(o.tab).map(|t| &t.body),
+            Some(crate::tabs::Body::Unloaded { .. })
+        );
         match loaded {
-            Ok(opened) if in_front => self.adopt_opened_with(&o.path, opened),
+            Ok(opened) if in_front && unloaded => self.adopt_opened_with(&o.path, opened),
+            Ok(_) if in_front => self.activate_tab(o.tab),
             Ok(_) => {}
             Err(why) if o.fresh => {
                 if in_front {

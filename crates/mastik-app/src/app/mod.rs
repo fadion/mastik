@@ -6478,6 +6478,73 @@ mod library_wiring_tests {
         app
     }
 
+    /// An agent's session opened into a tab while the person's read of it was on
+    /// its way is not replaced by that read: its unsaved edit is what shows.
+    /// flip: `land_open` adopting the read whatever the tab holds → fails at "the
+    /// agent's edit".
+    #[test]
+    fn a_read_landing_under_an_agents_session_leaves_it() {
+        use crate::mcp::Documents;
+        use mastik_core::{Operation, Transaction};
+        let ctx = crate::theme::test_context();
+        let root = temp_root("agent-under-read");
+        let mut app = app_at(&ctx, root.clone());
+        let mut doc = mastik_core::Document::new(mastik_core::IdSource::new(9).mint());
+        let path = crate::library::store::file_document(&root, None, "Brief", &mut doc).unwrap();
+        app.begin_open(&path);
+        assert!(app.opening.is_some(), "fixture: the read is on its way");
+        let opened = Documents::open(&mut app, &path.to_string_lossy()).expect("opens");
+        let s = Documents::session(&mut app, &opened).expect("its session");
+        let page = s.doc.first_page();
+        assert!(s.commit(Transaction(vec![Operation::SetName {
+            id: page,
+            name: "By the agent".into(),
+        }])));
+        app.settle_open();
+        let name = app.session.doc.get(page).map(|n| n.name().to_string());
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(name.as_deref(), Some("By the agent"), "the agent's edit");
+    }
+
+    /// *Recover* does not replace a tab behind that holds unsaved changes to the
+    /// same file: that work is newer than the snapshot.
+    /// flip: `recover` without the parked-dirty refusal → fails at "the agent's
+    /// edit kept".
+    #[test]
+    fn recovering_over_unsaved_work_behind_is_refused() {
+        use crate::mcp::Documents;
+        use mastik_core::{Operation, Transaction};
+        let ctx = crate::theme::test_context();
+        let root = temp_root("recover-over-agent");
+        let mut app = app_at(&ctx, root.clone());
+        let mut doc = mastik_core::Document::new(mastik_core::IdSource::new(9).mint());
+        let path = crate::library::store::file_document(&root, None, "Brief", &mut doc).unwrap();
+        let snapshot = root.join("snapshot.mastik");
+        std::fs::write(&snapshot, mastik_core::io::save(&doc).unwrap()).unwrap();
+        let opened = Documents::open(&mut app, &path.to_string_lossy()).expect("opens");
+        let s = Documents::session(&mut app, &opened).expect("its session");
+        let page = s.doc.first_page();
+        assert!(s.commit(Transaction(vec![Operation::SetName {
+            id: page,
+            name: "By the agent".into(),
+        }])));
+        app.recover(&crate::library::recovery::Pending {
+            key: "k".into(),
+            path: snapshot,
+            name: "Brief".into(),
+            target: Some(opened.clone()),
+            written: None,
+        });
+        let kept = Documents::session(&mut app, &opened)
+            .and_then(|s| s.doc.get(page).map(|n| n.name().to_string()));
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(
+            kept.as_deref(),
+            Some("By the agent"),
+            "the agent's edit kept"
+        );
+    }
+
     /// Opening a document drops the per-corner and smoothing disclosures, whose `NodeId`s
     /// belong to the document being left. flip: remove `self.doc_now.per_corner_radius.clear()` from `reset_transient_state` →
     /// fails at the emptiness assertion
