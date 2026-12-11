@@ -1234,26 +1234,41 @@ mod tests {
     }
 
     /// The share's address is the Wi-Fi's when a VPN tunnel carries the routes,
-    /// the routed one when the adapters could not be read, and a routed address
-    /// a LAN adapter holds before another LAN address.
-    /// flip: `choose_ip` taking `routed.first()` first → fails at "the Wi-Fi".
+    /// the routed one when the adapters could not be read, a routed address a
+    /// LAN adapter holds before another LAN address, and never a tunnel's when
+    /// no LAN adapter qualified (the host's address on a Hyper-V switch).
+    /// flip: `choose_ip` taking `routed.first()` first → fails at "the Wi-Fi";
+    /// its last fallback ignoring `tunnels` → fails at "switch".
     #[test]
     fn the_share_address_prefers_the_lan_over_a_tunnel() {
         let tunnel = Ipv4Addr::new(10, 64, 0, 2);
         let wifi = Ipv4Addr::new(192, 168, 1, 20);
         let wsl = Ipv4Addr::new(172, 20, 0, 1);
+        let lan = |lan: &[Ipv4Addr], tunnels: &[Ipv4Addr]| Adapters {
+            lan: lan.to_vec(),
+            tunnels: tunnels.to_vec(),
+        };
         assert_eq!(
-            choose_ip(&[tunnel, tunnel], &[wifi]),
+            choose_ip(&[tunnel, tunnel], &lan(&[wifi], &[])),
             Some(wifi),
             "the Wi-Fi"
         );
-        assert_eq!(choose_ip(&[tunnel], &[]), Some(tunnel), "no adapter list");
         assert_eq!(
-            choose_ip(&[tunnel, wifi], &[wsl, wifi]),
+            choose_ip(&[tunnel], &lan(&[], &[])),
+            Some(tunnel),
+            "no adapter list"
+        );
+        assert_eq!(
+            choose_ip(&[tunnel, wifi], &lan(&[wsl, wifi], &[])),
             Some(wifi),
             "routed LAN"
         );
-        assert_eq!(choose_ip(&[], &[]), None);
+        assert_eq!(
+            choose_ip(&[tunnel, wifi], &lan(&[], &[tunnel])),
+            Some(wifi),
+            "switch"
+        );
+        assert_eq!(choose_ip(&[], &lan(&[], &[])), None);
     }
 
     /// Tunnels and the virtual adapters of VPNs and VMs are told from a real
@@ -1268,6 +1283,10 @@ mod tests {
         assert!(virtual_interface("utun3"));
         assert!(virtual_interface("docker0"));
         assert!(virtual_interface("wg0"));
+        // A VM's switch can hold the host's LAN address; a VPN's adapter cannot.
+        assert!(!tunnel_adapter("Hyper-V Virtual Ethernet Adapter"));
+        assert!(tunnel_adapter("TAP-Windows Adapter V9"));
+        assert!(tunnel_interface("utun3") && !tunnel_interface("docker0"));
         assert!(!virtual_interface("en0"));
         assert!(!virtual_interface("wlan0"));
         assert!(!virtual_interface("eth0"));

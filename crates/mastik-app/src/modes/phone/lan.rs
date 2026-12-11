@@ -27,7 +27,15 @@ pub(super) fn local_ip() -> Option<IpAddr> {
         .into_iter()
         .filter_map(routed_from)
         .collect();
-    choose_ip(&routed, &lan_addresses()).map(IpAddr::V4)
+    choose_ip(&routed, &adapters()).map(IpAddr::V4)
+}
+
+/// What the adapter list says: the private addresses LAN adapters hold, and
+/// those tunnels hold. Both empty when the list could not be read.
+#[derive(Default)]
+pub(super) struct Adapters {
+    pub lan: Vec<Ipv4Addr>,
+    pub tunnels: Vec<Ipv4Addr>,
 }
 
 /// The private address the route to `to` leaves from, read without sending
@@ -42,26 +50,28 @@ pub(super) fn routed_from(to: &str) -> Option<Ipv4Addr> {
 }
 
 /// The address to share on: the first `routed` address a LAN adapter holds, else
-/// a LAN adapter's first, else the first `routed` one (an adapter list that could
-/// not be read).
-pub(super) fn choose_ip(routed: &[Ipv4Addr], lan: &[Ipv4Addr]) -> Option<Ipv4Addr> {
+/// a LAN adapter's first, else the first `routed` one no tunnel holds (a list
+/// that could not be read, or a LAN adapter told apart as a VM's switch).
+pub(super) fn choose_ip(routed: &[Ipv4Addr], adapters: &Adapters) -> Option<Ipv4Addr> {
+    let lan = &adapters.lan;
     routed
         .iter()
         .find(|a| lan.contains(a))
         .or_else(|| lan.first())
-        .or_else(|| routed.first())
+        .or_else(|| routed.iter().find(|a| !adapters.tunnels.contains(a)))
         .copied()
 }
 
 /// The private IPv4 addresses on Wi-Fi and Ethernet adapters that are up and
-/// have a gateway, leaving out tunnels and the virtual adapters of VPNs and VMs.
+/// have a gateway, leaving out the virtual adapters of VPNs and VMs; and those on
+/// tunnels, by type or name.
 #[cfg(windows)]
-fn lan_addresses() -> Vec<Ipv4Addr> {
+fn adapters() -> Adapters {
     use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, NO_ERROR};
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER,
         GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses, IF_TYPE_ETHERNET_CSMACD, IF_TYPE_IEEE80211,
-        IP_ADAPTER_ADDRESSES_LH,
+        IF_TYPE_PPP, IF_TYPE_PROP_VIRTUAL, IF_TYPE_TUNNEL, IP_ADAPTER_ADDRESSES_LH,
     };
     use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
     use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
@@ -94,7 +104,7 @@ fn lan_addresses() -> Vec<Ipv4Addr> {
             _ => break,
         }
     }
-    let mut out = Vec::new();
+    let mut out = Adapters::default();
     if !read {
         return out;
     }
@@ -104,11 +114,24 @@ fn lan_addresses() -> Vec<Ipv4Addr> {
         let a = unsafe { &*at };
         // SAFETY: the description is a NUL-ended wide string in `buf`, or null.
         let description = unsafe { wide(a.Description) };
-        if matches!(a.IfType, IF_TYPE_ETHERNET_CSMACD | IF_TYPE_IEEE80211)
-            && a.OperStatus == IfOperStatusUp
+        let up = a.OperStatus == IfOperStatusUp;
+        let into = if up
+            && (matches!(
+                a.IfType,
+                IF_TYPE_PPP | IF_TYPE_TUNNEL | IF_TYPE_PROP_VIRTUAL
+            ) || tunnel_adapter(&description))
+        {
+            Some(&mut out.tunnels)
+        } else if up
+            && matches!(a.IfType, IF_TYPE_ETHERNET_CSMACD | IF_TYPE_IEEE80211)
             && !a.FirstGatewayAddress.is_null()
             && !virtual_adapter(&description)
         {
+            Some(&mut out.lan)
+        } else {
+            None
+        };
+        if let Some(into) = into {
             let mut u = a.FirstUnicastAddress;
             while !u.is_null() {
                 // SAFETY: `u` is the adapter's first address or a `Next` in `buf`.
@@ -122,7 +145,7 @@ fn lan_addresses() -> Vec<Ipv4Addr> {
                     // SAFETY: every field of the address union is plain bytes.
                     let ip = Ipv4Addr::from(unsafe { sin.sin_addr.S_un.S_addr }.to_ne_bytes());
                     if ip.is_private() {
-                        out.push(ip);
+                        into.push(ip);
                     }
                 }
                 u = ua.Next;
@@ -156,51 +179,60 @@ unsafe fn wide(p: *const u16) -> String {
 #[cfg(any(windows, test))]
 pub(super) fn virtual_adapter(description: &str) -> bool {
     let d = description.to_lowercase();
-    [
-        "virtual",
-        "vpn",
-        "tap-",
-        "tunnel",
-        "hyper-v",
-        "vmware",
-        "virtualbox",
-        "wireguard",
-    ]
-    .iter()
-    .any(|w| d.contains(w))
+    tunnel_adapter(description)
+        || ["virtual", "hyper-v", "vmware", "virtualbox"]
+            .iter()
+            .any(|w| d.contains(w))
+}
+
+/// Whether a Windows adapter's description names a VPN's tunnel. A VM's switch
+/// is not one: a host's LAN address can sit on Hyper-V's.
+#[cfg(any(windows, test))]
+pub(super) fn tunnel_adapter(description: &str) -> bool {
+    let d = description.to_lowercase();
+    ["vpn", "tap-", "tunnel", "wireguard"]
+        .iter()
+        .any(|w| d.contains(w))
 }
 
 /// The private IPv4 addresses on interfaces that are up and neither loopback nor
 /// point-to-point, leaving out tunnels and the bridges of VPNs, VMs and containers
-/// by name.
+/// by name; and those on tunnels, point-to-point or by name.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn lan_addresses() -> Vec<Ipv4Addr> {
+fn adapters() -> Adapters {
     let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
     // SAFETY: the pointer is a live local, filled by the call.
     if unsafe { libc::getifaddrs(&mut head) } != 0 {
-        return Vec::new();
+        return Adapters::default();
     }
     let has = |flags: libc::c_uint, f: libc::c_int| flags & f as libc::c_uint != 0;
-    let mut out = Vec::new();
+    let mut out = Adapters::default();
     let mut at = head;
     while !at.is_null() {
         // SAFETY: `at` is the list's head or an `ifa_next`, freed only below.
         let ifa = unsafe { &*at };
         let up = has(ifa.ifa_flags, libc::IFF_UP) && has(ifa.ifa_flags, libc::IFF_RUNNING);
-        let tunnel = has(ifa.ifa_flags, libc::IFF_LOOPBACK | libc::IFF_POINTOPOINT);
+        let loopback = has(ifa.ifa_flags, libc::IFF_LOOPBACK);
         // SAFETY: a non-null `ifa_addr` points at a sockaddr in the list.
         let v4 = !ifa.ifa_addr.is_null()
             && i32::from(unsafe { (*ifa.ifa_addr).sa_family }) == libc::AF_INET;
-        if up && !tunnel && v4 {
+        if up && !loopback && v4 {
             // SAFETY: `ifa_name` is a NUL-ended name in the list.
             let name = unsafe { std::ffi::CStr::from_ptr(ifa.ifa_name) }.to_string_lossy();
-            if !virtual_interface(&name) {
-                // SAFETY: an `AF_INET` sockaddr is a `sockaddr_in`.
-                let sin = unsafe { &*ifa.ifa_addr.cast::<libc::sockaddr_in>() };
-                let ip = Ipv4Addr::from(sin.sin_addr.s_addr.to_ne_bytes());
-                if ip.is_private() {
-                    out.push(ip);
-                }
+            let into = if has(ifa.ifa_flags, libc::IFF_POINTOPOINT) || tunnel_interface(&name) {
+                Some(&mut out.tunnels)
+            } else if !virtual_interface(&name) {
+                Some(&mut out.lan)
+            } else {
+                None
+            };
+            // SAFETY: an `AF_INET` sockaddr is a `sockaddr_in`.
+            let sin = unsafe { &*ifa.ifa_addr.cast::<libc::sockaddr_in>() };
+            let ip = Ipv4Addr::from(sin.sin_addr.s_addr.to_ne_bytes());
+            if let Some(into) = into
+                && ip.is_private()
+            {
+                into.push(ip);
             }
         }
         at = ifa.ifa_next;
@@ -214,14 +246,19 @@ fn lan_addresses() -> Vec<Ipv4Addr> {
 /// bridge.
 #[cfg(any(target_os = "linux", target_os = "macos", test))]
 pub(super) fn virtual_interface(name: &str) -> bool {
+    tunnel_interface(name)
+        || [
+            "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "bridge", "awdl", "llw", "lxc",
+            "lxd", "podman", "cni",
+        ]
+        .iter()
+        .any(|p| name.starts_with(p))
+}
+
+/// Whether a Unix interface name is a VPN's tunnel.
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+pub(super) fn tunnel_interface(name: &str) -> bool {
     [
-        "docker",
-        "br-",
-        "veth",
-        "virbr",
-        "vmnet",
-        "vboxnet",
-        "bridge",
         "utun",
         "tun",
         "tap",
@@ -230,12 +267,6 @@ pub(super) fn virtual_interface(name: &str) -> bool {
         "ipsec",
         "zt",
         "tailscale",
-        "awdl",
-        "llw",
-        "lxc",
-        "lxd",
-        "podman",
-        "cni",
     ]
     .iter()
     .any(|p| name.starts_with(p))
@@ -243,6 +274,6 @@ pub(super) fn virtual_interface(name: &str) -> bool {
 
 /// No adapter list on other platforms; the routes alone choose.
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-fn lan_addresses() -> Vec<Ipv4Addr> {
-    Vec::new()
+fn adapters() -> Adapters {
+    Adapters::default()
 }
