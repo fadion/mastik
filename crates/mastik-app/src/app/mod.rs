@@ -1929,6 +1929,9 @@ impl MastikApp {
             }
             return;
         }
+        // A pending opacity digit is a made edit: it lands, and this undo takes
+        // it back, rather than landing after the undo and dropping its redo.
+        self.land_opacity_entry();
         let step = self.session.history.current();
         if self.session.undo() {
             if let Some(serial) = step {
@@ -1946,6 +1949,7 @@ impl MastikApp {
                 .session
                 .info(crate::cards::retouch::FINISH_RETOUCH_FIRST);
         }
+        self.land_opacity_entry();
         let step = self.session.history.undone().next().map(|v| v.serial);
         if self.session.redo() {
             if let Some(serial) = step {
@@ -1967,6 +1971,7 @@ impl MastikApp {
                 .info(crate::cards::retouch::FINISH_RETOUCH_FIRST);
         }
         self.finish_text_first();
+        self.land_opacity_entry();
         let history = &self.session.history;
         let serials: Vec<u64> = history
             .done()
@@ -2463,6 +2468,15 @@ impl MastikApp {
         }
         let now = ctx.input(|i| i.time);
         let subject = self.session.selection.ids().to_vec();
+        // A pending digit this one does not pair with is a made edit: it lands on
+        // its own layers first, rather than being dropped.
+        let pairs = self
+            .opacity_entry
+            .as_ref()
+            .is_some_and(|e| opacity_window_open(e, now) && e.subject == subject);
+        if !pairs {
+            self.land_opacity_entry();
+        }
         match opacity_step(self.opacity_entry.take(), digit, now, &subject) {
             OpacityStep::Wait(pct, entry) => {
                 self.set_opacity_pct_on(&subject, pct, false);
@@ -2485,7 +2499,16 @@ impl MastikApp {
             ));
             return;
         }
-        self.opacity_entry = None;
+        self.land_opacity_entry();
+    }
+
+    /// Commit a pending first opacity digit's coarse value now, on the layers it
+    /// was typed against: its window shut, another digit did not pair with it, or
+    /// an undo, redo or history jump is about to move the history under it.
+    pub(crate) fn land_opacity_entry(&mut self) {
+        let Some(entry) = self.opacity_entry.take() else {
+            return;
+        };
         self.session.name_step("Opacity", icon::CHECKERBOARD);
         // `entry.subject`, not the live selection, which may have moved.
         self.set_opacity_pct_on(&entry.subject, opacity_of_digit(entry.first), true);
@@ -10002,6 +10025,95 @@ mod library_wiring_tests {
             run(&fresh(), &root, |app, _, _| app.session.selection.clear()),
             (0.4, 1.0, 1),
             "clearing the selection must not take the typed value with it either"
+        );
+    }
+
+    /// Two rects at opacity 1, A selected, on a headless app whose clock reads
+    /// `ctx`'s last frame.
+    fn two_rects_for_opacity(
+        ctx: &egui::Context,
+    ) -> (MastikApp, mastik_core::NodeId, mastik_core::NodeId) {
+        let mut app = MastikApp::headless(ctx);
+        let page = app.session.doc.first_page();
+        let (a, b) = (app.session.ids.mint(), app.session.ids.mint());
+        let rect = |id| mastik_core::Operation::CreateNode {
+            id,
+            parent: page,
+            index: 0,
+            kind: mastik_core::NodeKind::Rect {
+                size: mastik_core::kurbo::Size::new(20.0, 20.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        };
+        app.session
+            .try_commit(mastik_core::Transaction(vec![rect(a), rect(b)]))
+            .expect("two rects");
+        app.session.selection.set_one(a);
+        (app, a, b)
+    }
+
+    /// Sets the clock `opacity_digit` and `fold_opacity_entry` read.
+    fn at_time(ctx: &egui::Context, time: f64) {
+        let _ = ctx.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            },
+            |_| {},
+        );
+    }
+
+    /// A digit typed against B while A's digit is still pending lands A's first,
+    /// so neither is lost.
+    /// flip: `opacity_digit` dropping a pending entry it does not pair with →
+    /// fails at "A keeps its 40%".
+    #[test]
+    fn a_digit_against_another_selection_lands_the_pending_one_first() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, b) = two_rects_for_opacity(&ctx);
+        let depth = app.session.history.undo_depth();
+        at_time(&ctx, 10.0);
+        app.opacity_digit(&ctx, 4);
+        app.session.selection.set_one(b);
+        at_time(&ctx, 10.3);
+        app.opacity_digit(&ctx, 5);
+        at_time(&ctx, 11.0);
+        app.fold_opacity_entry(&ctx);
+        let alpha = |app: &MastikApp, id| app.session.doc.get(id).expect("node").opacity();
+        assert_eq!(alpha(&app, a), 0.4, "A keeps its 40%");
+        assert_eq!(alpha(&app, b), 0.5, "B takes its 50%");
+        assert_eq!(app.session.history.undo_depth(), depth + 2, "two steps");
+    }
+
+    /// An undo inside the digit window takes back the digit it lands, not the
+    /// step before it.
+    /// flip: `undo` not landing the pending digit first → fails at "the rects
+    /// are still there".
+    #[test]
+    fn an_undo_inside_the_digit_window_takes_the_digit_back() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, _) = two_rects_for_opacity(&ctx);
+        let depth = app.session.history.undo_depth();
+        at_time(&ctx, 10.0);
+        app.opacity_digit(&ctx, 4);
+        at_time(&ctx, 10.2);
+        app.undo();
+        at_time(&ctx, 11.0);
+        app.fold_opacity_entry(&ctx);
+        assert!(
+            app.session.doc.get(a).is_some(),
+            "the rects are still there"
+        );
+        assert_eq!(app.session.doc.get(a).unwrap().opacity(), 1.0, "undone");
+        assert_eq!(app.session.history.undo_depth(), depth, "back where it was");
+        app.redo();
+        assert_eq!(
+            app.session.doc.get(a).unwrap().opacity(),
+            0.4,
+            "and redoable"
         );
     }
 

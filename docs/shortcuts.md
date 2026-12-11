@@ -156,7 +156,10 @@ an empty selection.
   `request_repaint_after(remaining)`, folded into `MastikApp::frame_body` through
   `fold_opacity_entry` (§15 D698).
 - **The first digit is a preview, not a commit**, so `4`,`5` leaves one history step reading 45%.
-  The window shutting commits — by a second digit or the deadline (`OPACITY_DIGIT_WINDOW`).
+  The window shutting commits — by a second digit or the deadline (`OPACITY_DIGIT_WINDOW`). A
+  digit that does not pair (typed against another selection) lands the pending one on its own
+  layers first, and Undo, Redo or a History jump inside the window lands it before moving the
+  history, so Undo takes the digit back (`MastikApp::land_opacity_entry`).
   `opacity_window_open` is shared by `opacity_step` (pairing) and the deadline so they cannot
   drift and spend one keystroke twice.
 - ⚠️ **A third way the window shuts commits nothing** (§15 D535): `Escape` or a right-click, via
