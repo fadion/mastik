@@ -4818,3 +4818,35 @@ fn a_marquee_selects_a_posed_layer_where_it_is_drawn() {
         "lassoed where drawn"
     );
 }
+
+/// The Align card's visual-centre mark stands where the playhead draws its
+/// layer, and follows the playhead as it moves.
+///
+/// flip: `visual_centre_marks` leaving the committed centre where it is →
+/// fails at "where drawn"; its cache keyed without the playhead → fails there
+/// too, the committed mark kept.
+#[test]
+fn a_visual_centre_mark_stands_where_the_layer_is_drawn() {
+    let mut f = fixture();
+    f.app.align_visual = true;
+    f.app.session.selection.set_one(f.card);
+    let committed = f.app.visual_centre_marks();
+    assert_eq!(committed.len(), 1, "fixture: one mark");
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    f.app.session.clear_preview();
+    let marks = f.app.visual_centre_marks();
+    assert!(
+        (marks[0].x - committed[0].x - 40.0).abs() < 1e-6,
+        "where drawn: {marks:?} from {committed:?}"
+    );
+    f.app.motion_seek(250.0);
+    f.app.session.refresh_playhead();
+    f.app.session.clear_preview();
+    let marks = f.app.visual_centre_marks();
+    assert!(
+        (marks[0].x - committed[0].x - 20.0).abs() < 1e-6,
+        "follows the playhead: {marks:?}"
+    );
+}

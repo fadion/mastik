@@ -110,10 +110,13 @@ fn visual_marks_weight(doc: &mastik_core::Document, res: &Resolved, members: &[N
     weight
 }
 
-/// The visual centres the canvas marks, with the document revision, selection
-/// and key layer they were weighed for.
+/// The visual centres the canvas marks, with the document revision, its text's
+/// shaping, the playhead's place, the selection and key layer they were weighed
+/// for.
 pub(crate) struct VisualMarks {
     rev: u64,
+    shaped: u64,
+    pose: Option<(NodeId, u32)>,
     ids: Vec<NodeId>,
     key: Option<NodeId>,
     marks: Vec<Point>,

@@ -75,17 +75,22 @@ impl MastikApp {
 
     /// The visual centres of the selection's outermost layers, which a move snaps
     /// by while the Align card aligns by them ([`snap::Snapping::visual`]): weighed
-    /// on the committed document once per revision and selection, and not at all
+    /// on the committed document, each carried to where the playhead draws its
+    /// layer, once per revision, shaping, playhead and selection, and not at all
     /// past [`VISUAL_MARKS_MAX`] layers to weigh, as the canvas's marks.
     pub(super) fn visual_snap_centres(&self) -> Vec<Point> {
         if !self.align_visual {
             return Vec::new();
         }
         let rev = self.session.revision();
+        let shaped = self.session.shaped();
+        let pose = self.session.motion_at();
         let ids = self.session.selection.ids();
         let mut cache = self.visual_snap.borrow_mut();
         if let Some(m) = cache.as_ref()
             && m.rev == rev
+            && m.shaped == shaped
+            && m.pose == pose
             && m.ids == ids
         {
             return m.marks.clone();
@@ -96,12 +101,19 @@ impl MastikApp {
             true => Vec::new(),
             false => members
                 .iter()
-                .filter_map(|id| mastik_core::centroid::visual_centre(doc, res, *id))
-                .map(|c| c.at())
+                .filter_map(|id| {
+                    let at = mastik_core::centroid::visual_centre(doc, res, *id)?.at();
+                    Some(match self.session.unposing(*id) {
+                        Some(u) => u.inverse() * at,
+                        None => at,
+                    })
+                })
                 .collect(),
         };
         *cache = Some(VisualMarks {
             rev,
+            shaped,
+            pose,
             ids: ids.to_vec(),
             key: None,
             marks: marks.clone(),
