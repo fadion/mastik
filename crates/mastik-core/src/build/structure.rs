@@ -1397,12 +1397,14 @@ pub fn outline(
     replace_with_path(doc, ids, id, path)
 }
 
-/// Replace a `Text` layer with the `Path` its glyphs trace — *Convert to path*
-/// (`docs/context-menus.md` §5.6).
+/// Replace a `Text` layer with the `Path` its glyphs and decoration bands trace —
+/// *Convert to path* (`docs/context-menus.md` §5.6). One path in the node's
+/// paint, so a run's own colour takes the node's.
 ///
-/// Takes a [`Resolved`] for the shaping; `text::outline` yields contours already
-/// in local coordinates. A one-way door; undo is the way back. Empty content is
-/// refused with `EmptyGeometry`, since an empty `Path` would never be selectable.
+/// Takes a [`Resolved`] for the shaping; `text::outline_with_decorations` yields
+/// contours already in local coordinates. A one-way door; undo is the way back.
+/// Nothing to trace is refused with `EmptyGeometry`, since an empty `Path` would
+/// never be selectable.
 pub fn outline_text(
     doc: &Document,
     res: &Resolved,
@@ -1414,7 +1416,7 @@ pub fn outline_text(
         return Err(OpError::WrongKindForOp);
     }
     let layout = res.text_layout(id).ok_or(OpError::EmptyGeometry)?;
-    let path = crate::text::outline(layout);
+    let path = crate::text::outline_with_decorations(layout);
     if path.elements().is_empty() {
         return Err(OpError::EmptyGeometry);
     }
@@ -1770,10 +1772,14 @@ fn kept_by_ink(
 }
 
 /// Whether [`outline_text`] would produce anything. Empty or all-space content
-/// shapes to no contours, so this asks `text::outline`, not the kind.
+/// shapes to no contours, though an underline under spaces draws a band, so this
+/// asks `text::outline_with_decorations`, not the kind.
 pub fn can_outline_text(res: &Resolved, id: NodeId) -> bool {
-    res.text_layout(id)
-        .is_some_and(|l| !crate::text::outline(l).elements().is_empty())
+    res.text_layout(id).is_some_and(|l| {
+        !crate::text::outline_with_decorations(l)
+            .elements()
+            .is_empty()
+    })
 }
 
 /// Whether `id` is **artwork** a rail may be made of, asked by both rail doors

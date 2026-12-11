@@ -48,11 +48,11 @@ use text::*;
 
 pub use fx::MAX_DEVICE_EXTENT;
 pub(crate) use fx::{blends, ghost_blends, mix, shadows_blend};
+pub use mastik_core::text::decoration_path;
 pub use measure::{
     damage, device_box, preview_ink, spread_through_backdrops, top_level_ink, tops_of,
 };
 pub(crate) use snap::{Edges, device_base};
-pub use text::decoration_path;
 
 const TOLERANCE: f64 = 0.1;
 

@@ -13,6 +13,28 @@ pub fn outline(layout: &TextLayout) -> BezPath {
     outline_of(&layout.runs)
 }
 
+/// [`outline()`] with the layout's decoration bands ([`decoration_path`]), warped
+/// onto a rail as its glyphs are: every shape the text draws, as *Convert to path*
+/// keeps it. Each band is wound as the glyphs' outer contours are, so a
+/// strikethrough over a letter fills under the non-zero rule rather than cutting it.
+pub fn outline_with_decorations(layout: &TextLayout) -> BezPath {
+    let mut out = outline(layout);
+    let sign = kurbo::Shape::area(&out).signum();
+    for ink in &layout.decorations {
+        let band = decoration_path(ink);
+        let band = match &layout.warp {
+            Some(warp) => warp.warp(&band),
+            None => band,
+        };
+        let band = match kurbo::Shape::area(&band).signum() == -sign && sign != 0.0 {
+            true => band.reverse_subpaths(),
+            false => band,
+        };
+        out.extend(band.iter());
+    }
+    out
+}
+
 /// [`outline()`] of `runs` alone, some of a layout's.
 pub fn outline_of<'a>(runs: impl IntoIterator<Item = &'a GlyphRun>) -> BezPath {
     let mut out = BezPath::new();
