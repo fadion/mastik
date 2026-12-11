@@ -24,7 +24,7 @@ pub use colours::{
     with_series_fill, with_variables,
 };
 pub use generate::{
-    Generated, Part, Refusal, category_order, generate, generate_on, palette,
+    Generated, Part, Refusal, category_order, category_rows, generate, generate_on, palette,
     waterfall_step_categories, waterfall_steps,
 };
 use ground::{AUTO_AXIS, AUTO_GRID};

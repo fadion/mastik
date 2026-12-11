@@ -62,31 +62,18 @@ fn node_style(chart: &Chart, name: &str) -> Option<BrushSource> {
 /// A Sankey's node names in the order the generator meets them (rows it draws
 /// only), each with the fill it draws in.
 pub fn sankey_nodes(chart: &Chart) -> Vec<(String, BrushSource)> {
-    let t = &chart.table;
-    let m = &chart.mapping;
-    let at = |c: Option<ColumnId>| c.and_then(|c| t.index_of(c));
-    let (Some(fc), Some(tc), Some(vc)) = (at(m.from), at(m.to), at(m.value)) else {
+    let Some(graph) = super::generate::sankey_graph(chart, &mut Vec::new()) else {
         return Vec::new();
     };
-    let mut out: Vec<(String, BrushSource)> = Vec::new();
-    for row in &t.rows {
-        let (from, to) = (row[fc].trim(), row[tc].trim());
-        if from.is_empty() || to.is_empty() || from == to {
-            continue;
-        }
-        if drawn_number(&row[vc]).is_none_or(|v| v <= 0.0) {
-            continue;
-        }
-        for name in [from, to] {
-            if out.iter().any(|(n, _)| n == name) {
-                continue;
-            }
-            let i = out.len();
-            let fill = node_style(chart, name).unwrap_or_else(|| place_fill(chart, i));
-            out.push((name.to_string(), fill));
-        }
-    }
-    out
+    graph
+        .names
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let fill = node_style(chart, &name).unwrap_or_else(|| place_fill(chart, i));
+            (name, fill)
+        })
+        .collect()
 }
 
 /// The marks a chart colours by name rather than by series, in the order the
@@ -184,27 +171,14 @@ fn mark_places(chart: &Chart) -> Option<Vec<(String, usize)>> {
 /// Each of [`sankey_nodes`]' nodes' value, in its order: the larger of what flows
 /// in and what flows out, as the generator sizes the node.
 pub fn sankey_totals(chart: &Chart) -> Vec<f64> {
-    let names: Vec<String> = sankey_nodes(chart).into_iter().map(|(n, _)| n).collect();
-    let t = &chart.table;
-    let m = &chart.mapping;
-    let at = |c: Option<ColumnId>| c.and_then(|c| t.index_of(c));
-    let (Some(fc), Some(tc), Some(vc)) = (at(m.from), at(m.to), at(m.value)) else {
+    let Some(graph) = super::generate::sankey_graph(chart, &mut Vec::new()) else {
         return Vec::new();
     };
-    let (mut ins, mut outs) = (vec![0.0; names.len()], vec![0.0; names.len()]);
-    let index = |name: &str| names.iter().position(|n| n == name);
-    for row in &t.rows {
-        let (from, to) = (row[fc].trim(), row[tc].trim());
-        let Some(v) = drawn_number(&row[vc]).filter(|v| *v > 0.0) else {
-            continue;
-        };
-        if from == to {
-            continue;
-        }
-        if let (Some(a), Some(b)) = (index(from), index(to)) {
-            outs[a] += v;
-            ins[b] += v;
-        }
+    let n = graph.names.len();
+    let (mut ins, mut outs) = (vec![0.0; n], vec![0.0; n]);
+    for (a, b, v) in graph.flows {
+        outs[a] += v;
+        ins[b] += v;
     }
     ins.iter().zip(&outs).map(|(i, o)| i.max(*o)).collect()
 }

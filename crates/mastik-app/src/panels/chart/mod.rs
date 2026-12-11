@@ -266,13 +266,10 @@ pub(crate) fn mark_names(
     };
     let t = &chart.table;
     let series_name = |col: u32| t.column(chart::ColumnId(col)).map(|c| c.name.clone());
-    // The categories as drawn, in the order the chart draws them.
-    let cat_col = chart.mapping.category.and_then(|c| t.index_of(c));
-    let read: Vec<String> = t
-        .rows
-        .iter()
-        .filter_map(|r| cat_col.map(|c| r[c].trim().to_string()))
-        .filter(|s| !s.is_empty())
+    // The categories as read; `drawn` puts them in the order the chart draws them.
+    let read: Vec<String> = chart::category_rows(chart)
+        .into_iter()
+        .map(|(_, name)| name)
         .collect();
     let drawn = |i: u32| -> Option<String> {
         let i = i as usize;
@@ -390,6 +387,13 @@ fn restore_button(ui: &mut egui::Ui, set: bool, tips: (&str, &str)) -> bool {
     ui::reset_button(ui, ui::CONTROL_H, set, tips)
 }
 
+/// What a [`MastikApp::chart_derived_row`] says: its chip and tip while the
+/// slot derives its colour, and its restore button's two tips.
+pub(super) struct SlotWords {
+    derived: (&'static str, &'static str),
+    reset: (&'static str, &'static str),
+}
+
 /// The most points a series row's sparkline draws; a longer series is sampled
 /// evenly, its last value kept.
 const SPARK_POINTS: usize = 48;
@@ -434,21 +438,17 @@ fn sparkline(ui: &mut egui::Ui, values: &[f64], ink: egui::Color32) {
 /// categories, sampled to [`SPARK_POINTS`]; empty cells left out.
 fn series_values(chart: &Chart, col: chart::ColumnId) -> Vec<f64> {
     let t = &chart.table;
-    let (Some(c), Some(cat)) = (
-        t.index_of(col),
-        chart.mapping.category.and_then(|c| t.index_of(c)),
-    ) else {
+    let Some(c) = t.index_of(col) else {
         return Vec::new();
     };
-    let rows: Vec<&Vec<String>> = t
-        .rows
-        .iter()
-        .filter(|r| !r[cat].trim().is_empty())
-        .collect();
+    let rows = chart::category_rows(chart);
     let order = chart::category_order(chart).unwrap_or_else(|| (0..rows.len()).collect());
     let all: Vec<f64> = order
         .iter()
-        .filter_map(|i| rows.get(*i).and_then(|r| chart::parse_number(&r[c])))
+        .filter_map(|i| {
+            rows.get(*i)
+                .and_then(|(r, _)| chart::parse_number(&t.rows[*r][c]))
+        })
         .collect();
     if all.len() <= SPARK_POINTS {
         return all;
@@ -471,14 +471,10 @@ fn detail_text(ui: &mut egui::Ui, text: &str) -> egui::Response {
 /// The categories the *Totals at* dropdown lists: each once, then each total
 /// the data no longer names, so it can be turned off.
 fn totals_listed(chart: &Chart) -> Vec<String> {
-    let t = &chart.table;
     let mut cats: Vec<String> = Vec::new();
-    if let Some(c) = chart.mapping.category.and_then(|c| t.index_of(c)) {
-        for row in &t.rows {
-            let n = row[c].trim();
-            if !n.is_empty() && !cats.iter().any(|x| x == n) {
-                cats.push(n.to_string());
-            }
+    for (_, n) in chart::category_rows(chart) {
+        if !cats.contains(&n) {
+            cats.push(n);
         }
     }
     for n in &chart.options.waterfall.totals {
@@ -2047,8 +2043,21 @@ impl MastikApp {
         });
     }
 
+    /// The swatch slot `slot` shows on chart `id`: its solid colour, or *Mixed*
+    /// when it draws none of its own (a gradient, or each series' own).
+    pub(super) fn chart_swatch(
+        &self,
+        id: NodeId,
+        chart: &Chart,
+        slot: ChartColour,
+    ) -> ui::Swatch<'static> {
+        colour_of(&self.session.doc, id, chart, slot).map_or(ui::Swatch::Mixed, |c| {
+            ui::Swatch::Solid(ui::color_to_egui(c))
+        })
+    }
+
     /// One of the chart's own colours (not a series') as a full-width
-    /// [`Self::chart_colour_row`] named `name`.
+    /// [`Self::chart_colour_row`] named `name`, unset following the theme.
     fn chart_slot_row(
         &mut self,
         ui: &mut egui::Ui,
@@ -2057,28 +2066,42 @@ impl MastikApp {
         slot: ChartColour,
         name: &'static str,
     ) {
-        let swatch = colour_of(&self.session.doc, id, chart, slot).map_or(ui::Swatch::Mixed, |c| {
-            ui::Swatch::Solid(ui::color_to_egui(c))
-        });
-        // An unset colour says it follows the theme, as an inheriting value
-        // does; a set one offers the way back.
-        let set = is_set(chart, slot);
-        let derived = (!set).then_some((
-            "From the theme",
-            "Derived from the theme and the background; pick a colour to set it",
-        ));
-        let reset = self.chart_restorable_row(
+        self.chart_derived_row(
             ui,
             id,
+            chart,
             slot,
-            swatch,
-            name,
-            derived,
-            set,
-            ("Reset to the theme's colour", "Already the theme's colour"),
+            (name, name),
+            SlotWords {
+                derived: (
+                    "From the theme",
+                    "Derived from the theme and the background; pick a colour to set it",
+                ),
+                reset: ("Reset to the theme's colour", "Already the theme's colour"),
+            },
         );
+    }
+
+    /// A colour row whose slot derives its colour while unset: the chip
+    /// `words.derived` says from where, and a set colour offers the way back,
+    /// tipped `words.reset`. `(name, step)` are the row's name and the reset's
+    /// undo step.
+    pub(super) fn chart_derived_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: NodeId,
+        chart: &Chart,
+        slot: ChartColour,
+        (name, step): (&str, &'static str),
+        words: SlotWords,
+    ) {
+        let swatch = self.chart_swatch(id, chart, slot);
+        let set = is_set(chart, slot);
+        let derived = (!set).then_some(words.derived);
+        let reset =
+            self.chart_restorable_row(ui, id, slot, swatch, name, derived, set, words.reset);
         if reset {
-            self.chart_each(id, chart, name, |c| {
+            self.chart_each(id, chart, step, |c| {
                 *c = with_paint(c, slot, None);
             });
         }
@@ -3893,6 +3916,109 @@ mod tests {
             "fixture"
         );
         assert_eq!(background(&app, id), Some(own), "the person's colour stays");
+    }
+
+    /// The Background row's two writes land at the node's own fill index, past
+    /// hidden fills: the restore button puts the theme's ground in the visible
+    /// fill, and a click with no visible fill adds one over the hidden ones and
+    /// opens the picker on it.
+    ///
+    /// flip: `chart_background_row`'s restore writing the visible fill's place
+    /// among the visible ones (0) → fails at *"the visible fill restored"*.
+    #[test]
+    fn the_background_rows_writes_land_past_hidden_fills() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = charted(&ctx, ChartKind::Column);
+        app.chart_tab = ChartTab::Marks;
+        let (red, blue) = (
+            mastik_core::peniko::Color::from_rgb8(0xCC, 0x22, 0x22),
+            mastik_core::peniko::Color::from_rgb8(0x22, 0x44, 0xCC),
+        );
+        let fill = |app: &mut MastikApp, c, visible| {
+            mastik_core::item::Keyed::new(
+                app.session.ids.mint_item(),
+                mastik_core::Fill {
+                    brush: Brush::Solid(c).into(),
+                    visible,
+                },
+            )
+        };
+        let fills = vec![fill(&mut app, red, false), fill(&mut app, blue, true)];
+        assert!(
+            app.session
+                .commit(Transaction(vec![Operation::SetFills { id, fills }]))
+        );
+        let solid = |app: &MastikApp, i: usize| {
+            let fills = &app.session.doc.get(id).unwrap().paint().fills;
+            match fills[i].brush.literal() {
+                Some(Brush::Solid(c)) => *c,
+                other => panic!("not solid: {other:?}"),
+            }
+        };
+        let mut drawn_now = Vec::new();
+        for _ in 0..3 {
+            drawn_now = shapes(&ctx, &mut app);
+        }
+        // The row's name, below the stroke's *Background* chip.
+        let lowest = |shapes: &[egui::epaint::ClippedShape]| {
+            shapes
+                .iter()
+                .filter_map(|cs| match &cs.shape {
+                    egui::Shape::Text(t) if t.galley.text() == "Background" => {
+                        Some(t.pos + t.galley.rect.center().to_vec2())
+                    }
+                    _ => None,
+                })
+                .max_by(|a, b| a.y.total_cmp(&b.y))
+                .expect("the Background row")
+        };
+        let label = lowest(&drawn_now);
+        // The row's ground, the widest control-high rect through its name; the
+        // restore button sits past it.
+        let row = drawn_now
+            .iter()
+            .filter_map(|cs| match &cs.shape {
+                egui::Shape::Rect(r)
+                    if r.rect.contains(label) && (r.rect.height() - ui::CONTROL_H).abs() < 0.5 =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .max_by(|a, b| a.width().total_cmp(&b.width()))
+            .expect("the row's ground");
+        let restore = egui::pos2(
+            row.right() + ui::CARD_COL_GAP + ui::CONTROL_H / 2.0,
+            row.center().y,
+        );
+        click(&ctx, &mut app, restore);
+        let ground = chart::chrome(chart_at(&app, id).drawn_dark()).ground;
+        assert_eq!(solid(&app, 1), ground, "the visible fill restored");
+        assert_eq!(solid(&app, 0), red, "the hidden fill untouched");
+        assert_eq!(
+            app.session.history.done().last().unwrap().note.label,
+            "Chart background"
+        );
+
+        let fills = vec![fill(&mut app, red, false), fill(&mut app, blue, false)];
+        assert!(
+            app.session
+                .commit(Transaction(vec![Operation::SetFills { id, fills }]))
+        );
+        for _ in 0..3 {
+            drawn_now = shapes(&ctx, &mut app);
+        }
+        assert!(drawn(&drawn_now, "None"), "the fixture: no visible fill");
+        click(&ctx, &mut app, lowest(&drawn_now));
+        let fills = &app.session.doc.get(id).unwrap().paint().fills;
+        assert_eq!(fills.len(), 3, "one fill added");
+        assert!(fills[2].visible && !fills[0].visible && !fills[1].visible);
+        assert_eq!(solid(&app, 2), ground, "the theme's ground to edit");
+        assert_eq!(
+            app.doc_now.picker.as_ref().map(|p| p.slot),
+            Some(PaintSlot::Fill(2)),
+            "the picker on the new fill"
+        );
     }
 
     /// A pie lists its slices, by category, where a series chart lists its
