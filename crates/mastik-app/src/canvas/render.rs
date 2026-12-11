@@ -128,6 +128,9 @@ pub(crate) struct SampleKey {
     pub center: Point,
     pub zoom: f64,
     pub size: (u32, u32),
+    /// The canvas draw the hover read ([`CanvasRenderer::frame`]): a redraw under a
+    /// still pointer (a playing video, the outline view) reads it once more.
+    pub frame: u64,
     /// A click's own number, 0 for the hover. A pick always reads afresh:
     /// uncommitted changes move pixels without moving the revision, and a stale
     /// pick is a wrong write.
@@ -721,6 +724,11 @@ impl CanvasRenderer {
         let dst = gpu.gridded.as_ref()?;
         pass.run(&rs.device, &rs.queue, &src.view, &dst.view, size, lattice);
         Some(dst.id)
+    }
+
+    /// How many draws the texture has taken, whole, panned or patched.
+    pub(crate) fn frame(&self) -> u64 {
+        self.frame
     }
 
     /// The eyedropper's latest sample, whatever it was read against.
