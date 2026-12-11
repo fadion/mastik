@@ -914,13 +914,12 @@ impl MastikApp {
                 can_play,
             );
             ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-            if play_r
-            .on_hover_text(crate::input::keys(match playing {
-                true => "Pause (Shift+Space)",
-                false => "Play (Shift+Space)",
-            }))
-            .on_disabled_hover_text(if scrolled { FOLLOWS_SCROLL } else { "" })
-            .clicked()
+            let play_tip = match (scrolled, playing) {
+                (true, _) => FOLLOWS_SCROLL.into(),
+                (false, true) => crate::input::keys("Pause (Shift+Space)"),
+                (false, false) => crate::input::keys("Play (Shift+Space)"),
+            };
+            if play_r.on_hover_text(play_tip).clicked()
                 && can_play
             {
                 self.motion_toggle_play();
@@ -929,11 +928,12 @@ impl MastikApp {
             let why = theirs.as_deref().unwrap_or_default();
             let looping = t.repeat == Repeat::Forever;
             if ui::icon_button_as(ui, icon::LOOP, ui::IconButton::Bar, looping, editable && !scrolled)
-                .on_hover_text(match looping {
-                    true => "Plays forever — click to play once",
-                    false => "Plays once — click to play forever",
+                .on_hover_text(match (scrolled, editable, looping) {
+                    (true, ..) => FOLLOWS_SCROLL,
+                    (false, false, _) if !why.is_empty() => why,
+                    (false, _, true) => "Plays forever — click to play once",
+                    (false, _, false) => "Plays once — click to play forever",
                 })
-                .on_disabled_hover_text(if scrolled { FOLLOWS_SCROLL } else { why })
                 .clicked()
                 && editable
                 && !scrolled

@@ -368,7 +368,7 @@ pub(super) fn unused_line(ui: &mut egui::Ui, n: usize, noun: (&str, &str)) -> bo
             };
             let resp = crate::ui::label_button_fit(ui, "Delete unused", state);
             let resp = match n {
-                0 => resp.on_disabled_hover_text(format!("No {} here is unused", noun.0)),
+                0 => resp.on_hover_text(format!("No {} here is unused", noun.0)),
                 _ => resp.on_hover_text(crate::input::keys(
                     "Delete them in one step; Ctrl+Z brings them back",
                 )),

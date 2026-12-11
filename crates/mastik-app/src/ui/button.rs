@@ -67,7 +67,8 @@ pub fn row_act(ui: &mut egui::Ui, glyph: &str, tip: &str) -> egui::Response {
 /// [`IconButton`] role fits (the Align row's 24×22 cells); every other caller
 /// goes through [`icon_button_as`]. Paints its own ground so it can be
 /// transparent at rest, tinted on hover, and accent-filled when `active`.
-/// `enabled: false` dims the glyph and suppresses hover feedback.
+/// `enabled: false` dims the glyph and suppresses hover feedback, and leaves the
+/// response enabled, as [`FieldButton::Disabled`] does.
 pub fn icon_button(
     ui: &mut egui::Ui,
     glyph: &str,
@@ -279,8 +280,10 @@ pub enum FieldButton {
     /// border, so a control can collapse without discarding its value (the stroke
     /// panel's sides selector).
     Set,
-    /// Nothing to do: a dimmed glyph and no hover feedback. Callers must still
-    /// ignore the click; this only draws the state.
+    /// Nothing to do: a dimmed glyph and no hover feedback. Only the paint: the
+    /// response stays enabled, so callers must still ignore the click, and tip the
+    /// reason with `on_hover_text` (egui never shows `on_disabled_hover_text` on an
+    /// enabled response).
     Disabled,
     /// [`FieldButton::On`] in red, on [`theme::color`]'s danger ramp: the
     /// confirming button of a card that destroys something. Quieter than

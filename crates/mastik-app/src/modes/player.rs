@@ -942,11 +942,7 @@ fn bar(
                         (true, false) => "Turn to landscape",
                     };
                     let r = ui::icon_button(ui, icon::TURN_DEVICE, size, glyph, turned && can, can);
-                    let r = match can {
-                        true => r.on_hover_text(tip),
-                        false => r.on_disabled_hover_text(tip),
-                    };
-                    turn = r.clicked();
+                    turn = r.on_hover_text(tip).clicked() && can;
                     // *Reduce motion*: every timeline held at its design, as a
                     // system asking for reduced motion shows the exported page.
                     let has = p.player.has_timelines();
@@ -957,11 +953,7 @@ fn bar(
                         (true, false) => "Reduce motion",
                     };
                     let r = ui::icon_button(ui, icon::PAUSE, size, glyph, still && has, has);
-                    let r = match has {
-                        true => r.on_hover_text(tip),
-                        false => r.on_disabled_hover_text(tip),
-                    };
-                    reduce = r.clicked() && has;
+                    reduce = r.on_hover_text(tip).clicked() && has;
                     if let Some((text, strength)) = readout {
                         ui.add_space(BAR_GROUP_GAP);
                         ui.label(

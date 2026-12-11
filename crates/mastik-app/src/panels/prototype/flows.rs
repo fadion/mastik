@@ -1018,11 +1018,8 @@ impl MastikApp {
                     // Beside the device, lit while turned.
                     let can = play.can_turn();
                     let (state, tip) = turn_button(&play);
-                    let turn = ui::field_button(ui, icon::TURN_DEVICE, ui::CONTROL_H, state);
-                    let turn = match can {
-                        true => turn.on_hover_text(tip),
-                        false => turn.on_disabled_hover_text(tip),
-                    };
+                    let turn = ui::field_button(ui, icon::TURN_DEVICE, ui::CONTROL_H, state)
+                        .on_hover_text(tip);
                     if can && turn.clicked() {
                         next = Some((
                             PagePlay {

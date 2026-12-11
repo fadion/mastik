@@ -441,7 +441,7 @@ impl MastikApp {
         // A main is a component, not a screen, as *Navigate to* picks it last.
         if main {
             crate::ui::label_button_fit(ui, "Start a flow here", FieldButton::Disabled)
-                .on_disabled_hover_text("A main component is not a screen to start a flow on");
+                .on_hover_text("A main component is not a screen to start a flow on");
             return;
         }
         if crate::ui::label_button_fit(ui, "Start a flow here", FieldButton::Off)
