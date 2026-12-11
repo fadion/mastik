@@ -1710,6 +1710,41 @@ fn a_drop_into_a_pinned_grid_picks_the_cell_it_is_drawn_over() {
     );
 }
 
+/// A grid frame inside a plain group its insets stretch is laid, for its track
+/// lines and its drops, at the share it is drawn at: stored 200 wide with two
+/// `1fr` columns, in a group pinned `left: 0; right: 0` across a 400-wide
+/// frame, it draws 400 wide and its columns are 0–200 and 200–400.
+/// flip: `laid_grid` without its `share_size` step → fails at "the columns it
+/// draws", laid at 0–100 and 100–200.
+#[test]
+fn a_grid_in_a_stretched_group_is_laid_at_its_share() {
+    let mut s = Scene::new();
+    let page = s.add(s.root, frame(400.0, 300.0), (0.0, 0.0));
+    let group = s.add(page, NodeKind::Group, (0.0, 0.0));
+    let g = s.add(group, frame(200.0, 100.0), (0.0, 0.0));
+    s.add(g, rect(10.0, 10.0), (0.0, 0.0));
+    s.add(g, rect(10.0, 10.0), (0.0, 0.0));
+    s.display(
+        g,
+        Some(Display::Grid(grid(vec![fr(1.0), fr(1.0)], vec![px(100.0)]))),
+    );
+    s.commit(vec![Operation::SetInsets {
+        id: group,
+        insets: mastik_core::Insets {
+            left: Some(mastik_core::LengthPct::Px(0.0)),
+            right: Some(mastik_core::LengthPct::Px(0.0)),
+            ..Default::default()
+        },
+    }]);
+    assert_eq!(s.bounds(g).width(), 400.0, "the fixture: drawn at its share");
+    let laid = mastik_core::build::drop_grid(&s.doc, &s.res, g).expect("a grid");
+    assert_eq!(
+        laid.columns.spans,
+        vec![(0.0, 200.0), (200.0, 400.0)],
+        "the columns it draws"
+    );
+}
+
 fn auto_repeat(a: mastik_core::container::AutoRepeat, s: TrackSize) -> Track {
     Track::Repeat {
         repeat: RepeatCount::Auto(a),

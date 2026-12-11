@@ -209,6 +209,11 @@ trait Measures {
     fn widths(&self, id: NodeId, kind: &NodeKind) -> Option<(f64, f64)>;
     /// [`LayoutView::first_baseline`](crate::container::LayoutView::first_baseline).
     fn baseline(&self, id: NodeId, kind: &NodeKind) -> Option<f64>;
+    /// [`LayoutView::share_size`](crate::container::LayoutView::share_size).
+    fn used_share(&self, id: NodeId) -> Option<kurbo::Size> {
+        let _ = id;
+        None
+    }
 }
 
 impl<T: Measures> crate::container::LayoutView for T {
@@ -253,6 +258,9 @@ impl<T: Measures> crate::container::LayoutView for T {
     }
     fn first_baseline(&self, id: NodeId, kind: &NodeKind) -> Option<f64> {
         self.baseline(id, kind)
+    }
+    fn share_size(&self, id: NodeId) -> Option<kurbo::Size> {
+        self.used_share(id)
     }
 }
 
@@ -344,6 +352,13 @@ impl Measures for CommittedView<'_> {
         }
         let layout = text::layout(crate::node::TextRef::of(kind)?);
         layout.baselines.first().map(|b| b - layout.origin.y)
+    }
+    fn used_share(&self, id: NodeId) -> Option<kurbo::Size> {
+        self.res.used_stretch(self.doc.get(id)?.parent()?)?;
+        match self.res.used_kind(self.doc, id)? {
+            NodeKind::Artboard { size, .. } => Some(*size),
+            _ => self.res.used_frame(id),
+        }
     }
 }
 

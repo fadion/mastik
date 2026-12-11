@@ -640,6 +640,23 @@ impl mastik_core::container::LayoutView for PreviewView<'_> {
             },
         }
     }
+    /// The root's size as this preview draws it, else as `res` does, under a
+    /// parent this preview or `res` stretches.
+    fn share_size(&self, id: NodeId) -> Option<kurbo::Size> {
+        let parent = self.doc.get(id)?.parent()?;
+        self.ov
+            .get(parent)
+            .and_then(|o| o.stretch)
+            .or_else(|| self.res.used_stretch(parent))?;
+        let over = self.ov.get(id);
+        match over
+            .and_then(|o| o.kind.as_ref())
+            .or_else(|| self.res.used_kind(self.doc, id))?
+        {
+            NodeKind::Artboard { size, .. } => Some(*size),
+            _ => over.and_then(|o| o.frame).or(self.res.used_frame(id)),
+        }
+    }
     /// The committed pass's measurement where this preview leaves the node's kind
     /// alone, so a per-frame re-lay does not re-shape every text item. A node this
     /// preview gives a kind of its own is measured from the layout the preview
