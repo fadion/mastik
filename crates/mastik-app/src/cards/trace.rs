@@ -622,12 +622,20 @@ mod tests {
     /// of a black disc of radius 10 on white, so the disc lands at (140, 80) with
     /// radius 20.
     fn app_with_a_disc(ctx: &egui::Context) -> (MastikApp, NodeId) {
+        app_with_a_disc_and(ctx, |_, _| false)
+    }
+
+    /// [`app_with_a_disc`] with the picture's pixels `also` names black too.
+    fn app_with_a_disc_and(
+        ctx: &egui::Context,
+        also: impl Fn(u32, u32) -> bool,
+    ) -> (MastikApp, NodeId) {
         let (w, h) = (40u32, 30u32);
         let rgba: Vec<u8> = (0..h)
             .flat_map(|y| (0..w).map(move |x| (x, y)))
             .flat_map(|(x, y)| {
                 let (dx, dy) = (f64::from(x) + 0.5 - 20.0, f64::from(y) + 0.5 - 15.0);
-                if dx * dx + dy * dy < 100.0 {
+                if dx * dx + dy * dy < 100.0 || also(x, y) {
                     [0, 0, 0, 255]
                 } else {
                     [255, 255, 255, 255]
@@ -737,6 +745,30 @@ mod tests {
             .unwrap();
         let want = std::f64::consts::PI * 400.0;
         assert!((area - want).abs() < 0.05 * want, "{area} against {want}");
+    }
+
+    /// *Ignore specks under* is read in document units: at 4 units, a one-pixel
+    /// dot of the picture (2 units, 8 raster pixels on a side at the card's
+    /// scale) is dropped, and the disc alone is traced.
+    /// flip: `TraceCard::asked` without `s.speck *= shot.scale` → fails at "the
+    /// dot is a speck".
+    #[test]
+    fn specks_are_measured_in_document_units() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _) = app_with_a_disc_and(&ctx, |x, y| (x, y) == (3, 3));
+        app.open_trace();
+        let mut card = app.modals.trace.take().expect("opened");
+        card.settings.speck = 4.0;
+        card.settle();
+        let shot = card.shot.as_ref().expect("rendered");
+        assert!(
+            shot.scale > 1.0,
+            "the fixture renders above one pixel a unit"
+        );
+        app.commit_trace(card);
+        let group = app.session.selection.single().expect("the group");
+        let paths = app.session.doc.get(group).unwrap().children().len();
+        assert_eq!(paths, 1, "the dot is a speck");
     }
 
     /// The preview's trace is drawn as the canvas draws it: ink where the disc
