@@ -469,11 +469,7 @@ impl MastikApp {
         self.close_fix();
         self.refresh_script_library();
         let target = self.palette_target();
-        let publish_why = match self.kit_changes() {
-            None => Some("Make this document a kit first"),
-            Some(c) if !c.any() => Some("No changes"),
-            Some(_) => None,
-        };
+        let publish_why = self.publish_refusal();
         self.palette = Some(Palette {
             query: String::new(),
             scope: Scope::All,

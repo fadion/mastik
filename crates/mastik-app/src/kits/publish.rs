@@ -30,7 +30,24 @@ pub(crate) struct PublishDraft {
     note: String,
 }
 
+/// Why *Publish kit…* does not apply to a document that is no kit.
+pub(crate) const NOT_YET_A_KIT: &str = "Make this document a kit first";
+
+/// Why *Publish kit…* does not apply to a kit with nothing new since its last
+/// publish.
+pub(crate) const NO_CHANGES: &str = "No changes";
+
 impl MastikApp {
+    /// Why *Publish kit…* does not apply now, or `None` when it does: the one
+    /// answer the Document menu and the palette read.
+    pub(crate) fn publish_refusal(&mut self) -> Option<&'static str> {
+        match self.kit_changes() {
+            None => Some(NOT_YET_A_KIT),
+            Some(c) if !c.any() => Some(NO_CHANGES),
+            Some(_) => None,
+        }
+    }
+
     /// This kit's changes since its last publish, or `None` when the document is
     /// not a shared kit. **Cached on the session's revision and the mark's
     /// version**: freezing a kit is a copy of every main, and the top bar asks

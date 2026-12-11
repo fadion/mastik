@@ -410,6 +410,12 @@ impl LayerState {
 /// Why a paste row dims with nothing on the clipboard.
 const NOTHING_COPIED: &str = "Nothing has been copied yet";
 
+/// Why a frames export dims, on the canvas menu and the Document menu alike.
+pub(super) const NO_FRAMES: &str = "No frames on the canvas";
+
+/// Why *Export all* dims, on the canvas menu and the Document menu alike.
+pub(super) const NO_EXPORTS: &str = "No layer in this document has export settings";
+
 /// Build the menu for one open: groups in canonical order, empty ones dropped.
 ///
 /// Each menu says which rows it wants; [`Spec::group`] says where they go, once
@@ -453,12 +459,9 @@ fn canvas_menu(cx: &Context<'_>) -> Vec<Row> {
         Row::new(Item::PasteInPlace).dim_if(!cx.can_paste, NOTHING_COPIED),
         Row::new(Item::SelectAll),
         Row::new(Item::ZoomFit),
-        Row::new(Item::ExportAll).dim_if(
-            !cx.any_exports,
-            "No layer in this document has export settings",
-        ),
-        Row::new(Item::ExportFrames).dim_if(!cx.any_frames, "No frames on the canvas"),
-        Row::new(Item::ExportFramesPdf).dim_if(!cx.any_frames, "No frames on the canvas"),
+        Row::new(Item::ExportAll).dim_if(!cx.any_exports, NO_EXPORTS),
+        Row::new(Item::ExportFrames).dim_if(!cx.any_frames, NO_FRAMES),
+        Row::new(Item::ExportFramesPdf).dim_if(!cx.any_frames, NO_FRAMES),
     ];
     if !cx.one_page {
         rows.push(Row::new(Item::ExportFramesAllPages));

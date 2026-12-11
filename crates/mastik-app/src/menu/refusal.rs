@@ -1,5 +1,8 @@
 //! Why a top-menu or keymap verb does not apply right now: the one answer the
-//! palette, the Document menu and `dispatch` read, for verbs no registry row decides.
+//! palette and the Document menu read, for verbs no registry row decides;
+//! `dispatch` asks it for *Make this a kit*, *Kits used…* and *Stop sharing*.
+//! *Publish kit…*'s answer is `MastikApp::publish_refusal`, which needs the
+//! kit's cached changes.
 
 use super::Item;
 use crate::app::MastikApp;
