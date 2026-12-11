@@ -810,9 +810,11 @@ pub enum Bind {
 /// comes off **every** property of the kind first, so it is never bound twice for
 /// one field (which [`settle()`] would prune silently, losing the new binding); a
 /// new property is named for the layer — `Show {layer}`, `{layer} text`, the
-/// layer's name — made fresh among the others, and a swap property takes `filter`.
+/// layer's name — made fresh among the others and `reserved`, and a swap property
+/// takes `filter`.
 pub fn rebind(
     props: &[Keyed<Property>],
+    reserved: &[String],
     kind: PropKind,
     node: NodeId,
     pick: Bind,
@@ -833,6 +835,7 @@ pub fn rebind(
         Bind::New(item) => {
             let name = fresh_name(
                 &next,
+                reserved,
                 &match kind {
                     PropKind::Boolean => format!("Show {layer}"),
                     PropKind::Text => format!("{layer} text"),
@@ -860,9 +863,19 @@ pub fn rebind(
     next
 }
 
-/// `base`, or `base 2`, `base 3`… — the first no property has.
-pub fn fresh_name(props: &[Keyed<Property>], base: &str) -> String {
-    let taken = |n: &str| props.iter().any(|p| p.name == n);
+/// The names a component property of `owner` may not take: its set's variant
+/// properties' ([`check`]'s rule).
+pub fn reserved_names(doc: &Document, owner: NodeId) -> Vec<String> {
+    doc.get(owner)
+        .and_then(|o| o.set.as_ref())
+        .map(|s| s.props.iter().map(|p| p.name.clone()).collect())
+        .unwrap_or_default()
+}
+
+/// `base`, or `base 2`, `base 3`… — the first no property has and `reserved`
+/// ([`reserved_names`]) does not hold.
+pub fn fresh_name(props: &[Keyed<Property>], reserved: &[String], base: &str) -> String {
+    let taken = |n: &str| props.iter().any(|p| p.name == n) || reserved.iter().any(|r| r == n);
     if !taken(base) {
         return base.to_string();
     }

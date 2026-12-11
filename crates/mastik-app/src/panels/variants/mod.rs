@@ -1007,10 +1007,11 @@ impl MastikApp {
             {
                 edits.push(defer(move |cx| {
                     Ok(cx.set_now(set).and_then(|vs| {
+                        let props = cx.doc.get(set).map(|n| n.props()).unwrap_or_default();
                         variant::add_property(
                             cx.doc,
                             set,
-                            &variant::next_property_name(&vs),
+                            &variant::next_property_name(&vs, props),
                             "Default",
                         )
                     }))
@@ -1411,7 +1412,7 @@ impl MastikApp {
                         cx.doc,
                         cx.ids,
                         owner,
-                        &fresh_name(&now, name),
+                        &fresh_name(&now, &variant::reserved_names(cx.doc, owner), name),
                         kind,
                         Vec::new(),
                     )
@@ -1458,6 +1459,7 @@ impl MastikApp {
             .get(owner)
             .map(|o| o.props().to_vec())
             .unwrap_or_default();
+        let reserved = variant::reserved_names(doc, owner);
         let mut out: Option<Transaction> = None;
         // A layer showing a picture can bind it to an image property.
         let pictured = variant::image_of(n).is_some();
@@ -1525,7 +1527,7 @@ impl MastikApp {
                         i if i == choices.len() - 1 => Bind::New(self.session.ids.mint_item()),
                         i => Bind::To(of_kind[i - 1].id),
                     };
-                    let next = rebind(&props, *kind, node, pick, &layer, &filter);
+                    let next = rebind(&props, &reserved, *kind, node, pick, &layer, &filter);
                     out = Some(Transaction(vec![mastik_core::Operation::SetProperties {
                         id: owner,
                         props: next,
@@ -1809,7 +1811,11 @@ fn new_swap_property(
         .unwrap_or_default();
     let mut props = doc.get(owner)?.props().to_vec();
     // For the slot as drawn, as `bind_line` names one.
-    let name = fresh_name(&props, &crate::private::layer(doc, slot));
+    let name = fresh_name(
+        &props,
+        &variant::reserved_names(doc, owner),
+        &crate::private::layer(doc, slot),
+    );
     props.push(Keyed::new(
         ids.mint_item(),
         Property {
@@ -1921,7 +1927,8 @@ mod tests {
     /// others, a swap property with the suggested filter.
     ///
     /// Flips, run: never unbinding (`retain(|_| true)`) fails "off the first";
-    /// the new property's name not made fresh fails "made fresh".
+    /// the new property's name not made fresh fails "made fresh"; `fresh_name`
+    /// not reading `reserved` fails "clear of the variant property".
     #[test]
     fn a_binding_moves_the_layer_and_a_new_property_is_named_for_it() {
         let mut ids = IdSource::new(0xBB);
@@ -1941,28 +1948,59 @@ mod tests {
         ];
         let bound_to =
             |ps: &[Keyed<Property>], id| ps.iter().find(|p| p.id == id).unwrap().bound.clone();
-        let next = rebind(&props, PropKind::Boolean, x, Bind::To(b), "Label", "");
+        let next = rebind(&props, &[], PropKind::Boolean, x, Bind::To(b), "Label", "");
         assert_eq!(bound_to(&next, a), Vec::<NodeId>::new(), "off the first");
         assert_eq!(bound_to(&next, b), vec![other, x], "onto the pick");
         assert_eq!(bound_to(&next, t), vec![x], "another kind untouched");
 
-        let next = rebind(&props, PropKind::Boolean, x, Bind::None, "Label", "");
+        let next = rebind(&props, &[], PropKind::Boolean, x, Bind::None, "Label", "");
         assert!(bound_to(&next, a).is_empty() && bound_to(&next, b) == vec![other]);
 
         let fresh = ids.mint_item();
-        let next = rebind(&props, PropKind::Boolean, x, Bind::New(fresh), "Label", "");
+        let next = rebind(
+            &props,
+            &[],
+            PropKind::Boolean,
+            x,
+            Bind::New(fresh),
+            "Label",
+            "",
+        );
         let made = next.iter().find(|p| p.id == fresh).unwrap();
         assert_eq!(made.name, "Show Label 2", "made fresh");
         assert_eq!(made.bound, vec![x]);
         assert!(bound_to(&next, a).is_empty(), "and off the old one");
 
         let swap = ids.mint_item();
-        let next = rebind(&props, PropKind::Swap, x, Bind::New(swap), "Icon", "Icons");
+        let next = rebind(
+            &props,
+            &[],
+            PropKind::Swap,
+            x,
+            Bind::New(swap),
+            "Icon",
+            "Icons",
+        );
         let made = next.iter().find(|p| p.id == swap).unwrap();
         assert_eq!(
             (made.name.as_str(), made.filter.as_str()),
             ("Icon", "Icons")
         );
+
+        // A set's variant property of the same name is taken too.
+        let swap = ids.mint_item();
+        let reserved = ["Icon".to_string()];
+        let next = rebind(
+            &props,
+            &reserved,
+            PropKind::Swap,
+            x,
+            Bind::New(swap),
+            "Icon",
+            "",
+        );
+        let made = next.iter().find(|p| p.id == swap).unwrap();
+        assert_eq!(made.name, "Icon 2", "clear of the variant property");
     }
 
     /// A new swap property is named for its slot as drawn, so in private mode

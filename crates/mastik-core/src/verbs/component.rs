@@ -295,14 +295,10 @@ pub(super) fn define_property(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, V
         .and_then(|m| ctx.doc.get(m))
         .map(|m| crate::swap::suggested_filter(m.name()))
         .unwrap_or_default();
-    let mut next = crate::variant::rebind(&props, kind, node_id, pick, n.name(), &filter);
     // A set's variant properties reserve their names too.
-    let reserved: Vec<String> = ctx
-        .doc
-        .get(owner)
-        .and_then(|o| o.set())
-        .map(|s| s.props.iter().map(|p| p.name.clone()).collect())
-        .unwrap_or_default();
+    let reserved = crate::variant::reserved_names(ctx.doc, owner);
+    let mut next =
+        crate::variant::rebind(&props, &reserved, kind, node_id, pick, n.name(), &filter);
     if let (Some(item), Some(name)) = (item, a.text("name").map(str::trim)) {
         let reserved = reserved.iter().any(|r| r == name);
         if name.is_empty() || reserved || next.iter().any(|p| p.id != item && p.name == name) {
@@ -314,19 +310,6 @@ pub(super) fn define_property(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, V
         if let Some(p) = next.iter_mut().find(|p| p.id == item) {
             p.value.name = name.to_owned();
         }
-    } else if let Some(item) = item
-        && let Some(i) = next.iter().position(|p| p.id == item)
-        && reserved.contains(&next[i].value.name)
-    {
-        // The default name stepped past the variant properties' as past the
-        // component properties' ("Icon 2").
-        let base = next[i].value.name.clone();
-        let taken = |n: &str| reserved.iter().any(|r| r == n) || next.iter().any(|p| p.name == n);
-        let name = (2..)
-            .map(|k| format!("{base} {k}"))
-            .find(|n| !taken(n))
-            .expect("an unbounded range");
-        next[i].value.name = name;
     }
     // The name `set_instance_property` takes it by, which `rebind` chose.
     let named = item
@@ -522,7 +505,7 @@ pub(super) fn add_variant_property(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Do
     let vs = node(ctx, set)?.set().cloned().unwrap_or_default();
     let name = match a.text("name") {
         Some(n) => n.to_owned(),
-        None => crate::variant::next_property_name(&vs),
+        None => crate::variant::next_property_name(&vs, node(ctx, set)?.props()),
     };
     let value = a.text("value").unwrap_or("Default");
     if value.trim().is_empty() {
