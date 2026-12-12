@@ -455,8 +455,8 @@ fn mixed_text(d: egui::DragValue<'_>, mixed: bool) -> egui::DragValue<'_> {
     d
 }
 
-/// What picking list marker `next` writes — the marker, and a gutter for it if the
-/// paragraph has none.
+/// What picking list marker `next` writes over paragraphs that agree about their
+/// start indent — the marker, and a gutter for it if they have none.
 ///
 /// The gutter opens only where the indent resolves to zero (hence `font_size`),
 /// and turning a marker off never touches the indent.
@@ -6055,6 +6055,80 @@ mod unit_switch_tests {
             panic!("a multiple on World");
         };
         assert!((m - first / 32.0).abs() < 0.01, "the face's ratio: {m}");
+    }
+}
+
+#[cfg(test)]
+mod marker_pick_tests {
+    //! Picking a list marker over paragraphs whose start indents disagree.
+
+    use super::*;
+    use crate::app::MastikApp;
+    use mastik_core::{Document, Transaction};
+
+    /// Picking *Bullet* over a layer whose third paragraph is indented 48px opens
+    /// the gutter on the first two alone, keeps the third's 48, and is one step.
+    /// flip: `pick_marker` deciding the gutter from the first paragraph alone
+    /// (`marker_attrs` on `shown_paragraph`) → fails at "the third keeps its 48".
+    #[test]
+    fn a_marker_pick_opens_the_gutter_only_where_there_is_none() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = mastik_core::IdSource::new(0x0FB);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let id = ids.mint();
+        let paragraph = ParagraphStyle::default();
+        let mut para_spans = ParaSpans::default();
+        para_spans.set(8..13, ParaAttr::IndentStart(Length::Px(48.0)), &paragraph);
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id,
+            parent: root,
+            index: 0,
+            kind: mastik_core::NodeKind::Text {
+                content: "One\nTwo\nThree".into(),
+                style: Box::new(TextStyle::default()),
+                spans: CharSpans::default(),
+                para_spans,
+                paragraph,
+                block: BlockStyle::default(),
+                sizing: TextSizing::Auto,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            },
+            transform: None,
+            name: None,
+        }]))
+        .expect("a text node");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(id);
+        let subject = TypeSubject::of(&app, id).expect("a subject");
+        assert!(!subject.para_partial, "the fixture: the whole layer");
+        let depth = app.session.history.undo_depth();
+        app.pick_marker(&subject, Some(ListMarker::Disc));
+
+        let subject = TypeSubject::of(&app, id).expect("a subject");
+        let at = |byte| subject.para_spans.resolve(&subject.paragraph, byte);
+        let gutter = Length::Px(DEFAULT_LIST_GUTTER);
+        assert_eq!(
+            (at(0).indent_start, at(4).indent_start),
+            (gutter, gutter),
+            "the bare paragraphs open the gutter"
+        );
+        assert_eq!(
+            at(8).indent_start,
+            Length::Px(48.0),
+            "the third keeps its 48"
+        );
+        assert!(
+            [0, 4, 8]
+                .iter()
+                .all(|b| at(*b).marker == Some(ListMarker::Disc)),
+            "every paragraph is bulleted"
+        );
+        assert_eq!(app.session.history.undo_depth(), depth + 1, "one step");
     }
 }
 

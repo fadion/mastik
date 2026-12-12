@@ -126,6 +126,18 @@ pub fn para_defaults(
     range: std::ops::Range<usize>,
     attrs: Vec<crate::typography::ParaAttr>,
 ) -> (Transaction, bool) {
+    para_defaults_and_runs(t, range, attrs, Vec::new())
+}
+
+/// [`para_defaults`], then each of `runs` set over its own paragraphs, in one
+/// transaction: a write whose companion attribute only some paragraphs take
+/// (a list marker's gutter, where the start indent is zero).
+pub fn para_defaults_and_runs(
+    t: &TextStyling<'_>,
+    range: std::ops::Range<usize>,
+    attrs: Vec<crate::typography::ParaAttr>,
+    runs: Vec<(std::ops::Range<usize>, crate::typography::ParaAttr)>,
+) -> (Transaction, bool) {
     let mut paragraph = t.paragraph.clone();
     let mut spans = t.para_spans.clone();
     let (_, mut kept) = crate::variable::span_defaults(t.vars, t.style, &paragraph);
@@ -134,6 +146,9 @@ pub fn para_defaults(
         paragraph.set(attr);
         kept.set(attr);
         spans.clear(range.clone(), kind, &kept);
+    }
+    for (at, attr) in runs {
+        spans.set(at, attr, &kept);
     }
     let changes = paragraph != *t.paragraph || spans != *t.para_spans;
     let tx = Transaction(vec![

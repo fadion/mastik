@@ -270,9 +270,10 @@ impl MastikApp {
 
     /// The list marker: a track of `None` plus the eight kinds, each drawn as it draws.
     ///
-    /// Turning a marker on also opens a gutter for it, once: the marker is
-    /// right-aligned on the paragraph's start edge, so at `indent_start` 0 it draws
-    /// outside the box. The nesting level sits under the track, where there is a list.
+    /// Turning a marker on also opens a gutter on each paragraph that has none
+    /// ([`Self::pick_marker`]): the marker is right-aligned on the paragraph's start
+    /// edge, so at `indent_start` 0 it draws outside the box. The nesting level sits
+    /// under the track, where there is a list.
     pub(super) fn list_section(
         &mut self,
         ui: &mut egui::Ui,
@@ -355,8 +356,7 @@ impl MastikApp {
         if !subject.para_ragged(ParaAttrKind::Marker) && current == next {
             return;
         }
-        let attrs = marker_attrs(next, shown.indent_start, subject.style.font_size);
-        self.apply_para_attrs(subject, attrs);
+        self.pick_marker(subject, next);
     }
 
     // --- tab 3: Box -------------------------------------------------------

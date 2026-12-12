@@ -470,6 +470,57 @@ impl MastikApp {
         }
     }
 
+    /// List marker `next` over `subject`'s paragraphs, one step. A marker is
+    /// right-aligned on the start edge, so a gutter opens on each paragraph
+    /// whose start indent resolves to zero; a paragraph indented already keeps
+    /// its indent. When every paragraph is bare the gutter is one write with the
+    /// marker, as the node's default outside a session.
+    pub(super) fn pick_marker(&mut self, subject: &TypeSubject, next: Option<ListMarker>) {
+        let size = subject.style.font_size;
+        let indents = subject.para_spans.runs_of(
+            &subject.paragraph,
+            ParaAttrKind::IndentStart,
+            subject.para_range.clone(),
+        );
+        let bare: Vec<Range<usize>> = indents
+            .iter()
+            .filter(|(_, a)| matches!(a, ParaAttr::IndentStart(l) if l.resolve(size) == 0.0))
+            .map(|(r, _)| r.clone())
+            .collect();
+        let every = indents.is_empty() || bare.len() == indents.len();
+        let attrs = match every {
+            true => marker_attrs(next, subject.shown_paragraph().indent_start, size),
+            false => vec![ParaAttr::Marker(next)],
+        };
+        let gutter = ParaAttr::IndentStart(Length::Px(DEFAULT_LIST_GUTTER));
+        let runs: Vec<(Range<usize>, ParaAttr)> = match (every, next) {
+            (false, Some(_)) => bare.into_iter().map(|r| (r, gutter)).collect(),
+            _ => Vec::new(),
+        };
+        if subject.para_partial {
+            if let Some(s) = self.doc_now.text.as_mut().filter(|s| s.id == subject.id) {
+                for attr in attrs {
+                    s.editor.style_paragraph(attr);
+                }
+                s.editor.style_paragraph_runs(runs);
+            }
+            self.preview_session();
+            return;
+        }
+        let (label, glyph) = para_step_name(&ParaAttr::Marker(next));
+        let (tx, changes) = build::para_defaults_and_runs(
+            &subject.styling(),
+            subject.para_range.clone(),
+            attrs,
+            runs,
+        );
+        if changes {
+            self.session.name_step(label, glyph);
+            self.commit_edit(tx);
+            self.text_session_restyled();
+        }
+    }
+
     /// A spannable paragraph write through the drag valve.
     ///
     /// The transaction is built unconditionally, as in `char_valve`: `subject` reads

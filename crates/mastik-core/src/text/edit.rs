@@ -157,6 +157,16 @@ impl TextEdit {
         self.reshape_keeping_selection();
     }
 
+    /// Set each of `runs` over the paragraphs its range touches: a companion
+    /// attribute only some of the selected paragraphs take.
+    pub fn style_paragraph_runs(&mut self, runs: Vec<(Range<usize>, crate::typography::ParaAttr)>) {
+        for (at, attr) in runs {
+            let at = paragraph_bounds(&self.content, at);
+            self.para_spans.set(at, attr, &self.span_paragraph);
+        }
+        self.reshape_keeping_selection();
+    }
+
     /// Nest or un-nest the list items the selection touches: `+1` for `Tab`, `-1`
     /// for `Shift`+`Tab`. Returns whether anything moved.
     ///
