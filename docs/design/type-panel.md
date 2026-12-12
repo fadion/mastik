@@ -186,9 +186,11 @@ start of the field.
 
 **Leaving the "font decides" state seeds the font's value.**
 
-- Line height's `auto` seeds the shaped first line's height.
-- Thickness seeds `TextLayout::decoration_sizes`, the first run's `(underline, strikethrough)` from `run.metrics()`, before clamping and overrides.
+- Line height's `auto` seeds the face's ratio: the shaped first line's height over the size at byte 0 (`TypeSubject::auto_line_ratio`), times each run's own size.
+- Thickness seeds `TextLayout::decoration_sizes`, the first run's `(underline, strikethrough)` from `run.metrics()`, before clamping and overrides, as a ratio to that run's size (`decoration_ratio`), times each run's own size.
 - Offset seeds zero, deliberately. Its face metric carries the opposite sign (§15 D151), and a band on the baseline is visible and recoverable.
+
+**A unit click converts each run at its own size.** The first run's next state names the unit, and every piece of the range, cut where the attribute or the font size changes (`CharSpans::runs_sized`), moves into it from its own value at its own size: `style_selection_sized` in a session, `build::char_converted` outside one, each layer of a several-layer card on its own. The click changes the unit, never what a run draws.
 
 **Ranges.**
 

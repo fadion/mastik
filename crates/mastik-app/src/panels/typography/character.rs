@@ -99,6 +99,28 @@ impl MastikApp {
         self.reset_marked(hit, &mark);
     }
 
+    /// A decoration length's unit click: every run into the state `like`, the
+    /// first run's next, from its own value at its own size. Leaving *Font* seeds
+    /// each run's face `ratio` at its size, so no run's line changes weight.
+    fn decoration_unit(
+        &mut self,
+        subject: &TypeSubject,
+        kind: CharAttrKind,
+        like: Option<Length>,
+        field: fn(&mut Decoration) -> &mut Option<Length>,
+        ratio: impl Fn(&TypeSubject) -> Option<f64>,
+    ) {
+        self.apply_char_converted(subject, kind, |m, old, size| {
+            let mut next = old.clone();
+            if let CharAttr::Underline(Some(d)) | CharAttr::Strikethrough(Some(d)) = &mut next {
+                let slot = field(d);
+                let seed = Length::Px(ratio(m).map_or(0.0, |r| r * size));
+                *slot = like.map(|l| slot.unwrap_or(seed).in_unit(l.unit(), size));
+            }
+            next
+        });
+    }
+
     /// The decoration, and everything under it: thickness, offset, line style and
     /// colour, shown only when there is one.
     ///
@@ -175,9 +197,21 @@ impl MastikApp {
                     "Thickness — the font's own unless set",
                 );
                 if let Some(next) = e.next {
-                    let mut d = d;
-                    d.thickness = next;
-                    self.decoration_write(&e, subject, decoration_attr(kind, Some(d)));
+                    let under = under.is_some();
+                    match e.immediate {
+                        true => self.decoration_unit(
+                            subject,
+                            kind,
+                            next,
+                            |d| &mut d.thickness,
+                            |m| m.decoration_ratio(under),
+                        ),
+                        false => {
+                            let mut d = d;
+                            d.thickness = next;
+                            self.decoration_write(&e, subject, decoration_attr(kind, Some(d)));
+                        }
+                    }
                 }
                 let e = optional_length_field(
                     ui,
@@ -191,9 +225,16 @@ impl MastikApp {
                     "Offset, positive upwards — the font's own unless set",
                 );
                 if let Some(next) = e.next {
-                    let mut d = d;
-                    d.offset = next;
-                    self.decoration_write(&e, subject, decoration_attr(kind, Some(d)));
+                    match e.immediate {
+                        true => {
+                            self.decoration_unit(subject, kind, next, |d| &mut d.offset, |_| None)
+                        }
+                        false => {
+                            let mut d = d;
+                            d.offset = next;
+                            self.decoration_write(&e, subject, decoration_attr(kind, Some(d)));
+                        }
+                    }
                 }
             });
             // The line style is ours, not parley's (§6.3). The skip-ink pair is

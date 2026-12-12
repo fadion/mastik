@@ -5818,6 +5818,247 @@ mod para_typed_tests {
 }
 
 #[cfg(test)]
+mod unit_switch_tests {
+    //! A unit chip over runs of several sizes converts each run at its own size.
+
+    use super::*;
+    use crate::app::MastikApp;
+    use mastik_core::{Document, Transaction};
+
+    /// `"Hello World"` with `spans`; in a session over all of it when `session`.
+    fn text_with(
+        spans: CharSpans,
+        style: TextStyle,
+        session: bool,
+    ) -> (egui::Context, MastikApp, NodeId) {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = mastik_core::IdSource::new(0x0FA);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let id = ids.mint();
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id,
+            parent: root,
+            index: 0,
+            kind: mastik_core::NodeKind::Text {
+                content: "Hello World".into(),
+                style: Box::new(style),
+                spans,
+                para_spans: ParaSpans::default(),
+                paragraph: ParagraphStyle::default(),
+                block: BlockStyle::default(),
+                sizing: TextSizing::Auto,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            },
+            transform: None,
+            name: None,
+        }]))
+        .expect("a text node");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(id);
+        if session {
+            app.begin_edit_text(Some(id), None);
+            app.doc_now
+                .text
+                .as_mut()
+                .expect("a live session")
+                .editor
+                .select_all();
+        }
+        (ctx, app, id)
+    }
+
+    fn sixteen() -> TextStyle {
+        TextStyle {
+            font_family: "Inter".into(),
+            font_size: 16.0,
+            ..TextStyle::default()
+        }
+    }
+
+    /// Lay `draw` out twice, then click where `at` picks among the second
+    /// frame's text shapes, and let it land.
+    fn click_on(
+        ctx: &egui::Context,
+        app: &mut MastikApp,
+        mut draw: impl FnMut(&mut MastikApp, &mut egui::Ui),
+        at: impl Fn(&[(String, egui::Rect)]) -> egui::Pos2,
+    ) {
+        let mut frame = |app: &mut MastikApp, events: Vec<egui::Event>| {
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(TEST_AREA),
+                    events,
+                    ..Default::default()
+                },
+                |ui| draw(app, ui),
+            )
+        };
+        frame(app, Vec::new());
+        let out = frame(app, Vec::new());
+        let runs: Vec<(String, egui::Rect)> = out
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => Some((
+                    t.galley.text().to_string(),
+                    t.galley.rect.translate(t.pos.to_vec2()),
+                )),
+                _ => None,
+            })
+            .collect();
+        let at = at(&runs);
+        frame(app, vec![egui::Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            let button = egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            frame(app, vec![button]);
+        }
+    }
+
+    /// Where the text shape reading `word` is.
+    fn word(runs: &[(String, egui::Rect)], word: &str) -> egui::Pos2 {
+        runs.iter()
+            .find(|(t, _)| t == word)
+            .map(|(_, r)| r.center())
+            .unwrap_or_else(|| panic!("no {word:?} drawn: {runs:?}"))
+    }
+
+    /// The node's runs of `kind`, the session's while one is open.
+    fn runs(app: &MastikApp, id: NodeId, kind: CharAttrKind) -> Vec<CharAttr> {
+        let subject = TypeSubject::of(app, id).expect("a subject");
+        subject
+            .spans
+            .runs_of(&subject.style, kind, 0..11)
+            .into_iter()
+            .map(|(_, a)| a)
+            .collect()
+    }
+
+    /// In a session over "Hello" at 10% and "World" at none, the tracking chip's
+    /// switch to px converts each run from its own value: "World" stays at zero.
+    /// flip: `apply_char_converted`'s session arm writing one value over the
+    /// selection (`style_selection` of the first run's) → fails at "World keeps
+    /// no tracking".
+    #[test]
+    fn a_tracking_unit_click_in_a_session_converts_each_run() {
+        let style = sixteen();
+        let mut spans = CharSpans::default();
+        spans.set(0..5, CharAttr::LetterSpacing(Length::Em(0.1)), &style);
+        let (ctx, mut app, id) = text_with(spans, style, true);
+        let subject = TypeSubject::of(&app, id).expect("a subject");
+        assert!(subject.partial, "the fixture: a selection");
+        click_on(
+            &ctx,
+            &mut app,
+            |app, ui| {
+                let subject = TypeSubject::of(app, id).expect("a subject");
+                app.type_letter_spacing_field(ui, &subject, egui::vec2(130.0, ROW_H), None);
+            },
+            |runs| word(runs, "%"),
+        );
+        assert_eq!(
+            runs(&app, id, CharAttrKind::LetterSpacing),
+            [
+                CharAttr::LetterSpacing(Length::Px(1.6)),
+                CharAttr::LetterSpacing(Length::Px(0.0)),
+            ],
+            "World keeps no tracking"
+        );
+    }
+
+    /// An underline 2px thick over a layer whose "World" is 32px: the thickness
+    /// chip's switch to % keeps 2px on both, as 12.5% of 16 and 6.25% of 32.
+    /// flip: the thickness unit click writing the first run's `next` whole
+    /// (`decoration_write`) → fails at "each run".
+    #[test]
+    fn a_decoration_unit_click_keeps_each_runs_thickness() {
+        let style = TextStyle {
+            underline: Some(Decoration {
+                thickness: Some(Length::Px(2.0)),
+                ..Decoration::default()
+            }),
+            ..sixteen()
+        };
+        let mut spans = CharSpans::default();
+        spans.set(6..11, CharAttr::Size(32.0), &style);
+        let (ctx, mut app, id) = text_with(spans, style, false);
+        click_on(
+            &ctx,
+            &mut app,
+            |app, ui| {
+                let subject = TypeSubject::of(app, id).expect("a subject");
+                app.decoration_section(ui, &subject);
+            },
+            |runs| word(runs, "px"),
+        );
+        let thickness: Vec<Option<Length>> = runs(&app, id, CharAttrKind::Underline)
+            .into_iter()
+            .map(|a| match a {
+                CharAttr::Underline(Some(d)) => d.thickness,
+                other => panic!("not an underline: {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            thickness,
+            [Some(Length::Em(0.125)), Some(Length::Em(0.0625))],
+            "each run"
+        );
+    }
+
+    /// In a session over the 16px "World" of a layer whose first word is 32px,
+    /// leaving *Auto* line height seeds the face's ratio, the first line's
+    /// height over the size it was laid at, not over the selection's 16.
+    /// flip: `auto_line_ratio` dividing by `font_size()` → fails at "the face's
+    /// ratio" (about twice it).
+    #[test]
+    fn leaving_auto_under_a_larger_first_line_seeds_the_faces_ratio() {
+        let style = sixteen();
+        let mut spans = CharSpans::default();
+        spans.set(0..5, CharAttr::Size(32.0), &style);
+        let (ctx, mut app, id) = text_with(spans, style, true);
+        app.doc_now
+            .text
+            .as_mut()
+            .expect("a live session")
+            .editor
+            .select_range(6..11);
+        let subject = TypeSubject::of(&app, id).expect("a subject");
+        assert_eq!(subject.font_size(), 16.0, "the fixture: World selected");
+        let first = subject
+            .line_height
+            .expect("the fixture: a laid-out first line");
+        assert!(
+            first > 32.0,
+            "the fixture: the first line is the 32px one: {first}"
+        );
+        click_on(
+            &ctx,
+            &mut app,
+            |app, ui| {
+                let subject = TypeSubject::of(app, id).expect("a subject");
+                app.type_line_height_field(ui, &subject, egui::vec2(130.0, ROW_H), None);
+            },
+            |runs| word(runs, "auto"),
+        );
+        let Some(CharAttr::LineHeight(Some(Length::Em(m)))) =
+            runs(&app, id, CharAttrKind::LineHeight).last().cloned()
+        else {
+            panic!("a multiple on World");
+        };
+        assert!((m - first / 32.0).abs() < 0.01, "the face's ratio: {m}");
+    }
+}
+
+#[cfg(test)]
 mod per_run_write_tests {
     //! A session write built from the first run's value lands per run: an axis
     //! keeps each run's other axes, an opacity keeps each run's hue.

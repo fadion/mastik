@@ -739,19 +739,17 @@ impl MastikApp {
         }
         let unit_clicked = unit.is_some_and(|u| u.clicked());
         if unit_clicked {
-            // The first layer's next state, and every layer into it from its own value.
-            let like = next_line_height(current, font_size, resolved);
-            self.apply_char_attrs_each(subject, |m| {
-                let own = match m.shown(CharAttrKind::LineHeight) {
-                    CharAttr::LineHeight(v) => v,
+            // The first layer's next state, and every run into it from its own
+            // value at its own size. *Auto* is worth the face's ratio at that
+            // size, not the first line's height, which another size draws apart.
+            let auto = |m: &TypeSubject, size: f64| m.auto_line_ratio().map(|r| r * size);
+            let like = next_line_height(current, font_size, auto(subject, font_size));
+            self.apply_char_converted(subject, CharAttrKind::LineHeight, |m, old, size| {
+                let own = match old {
+                    CharAttr::LineHeight(v) => *v,
                     _ => None,
                 };
-                vec![CharAttr::LineHeight(line_height_as(
-                    own,
-                    m.font_size(),
-                    m.line_height,
-                    like,
-                ))]
+                CharAttr::LineHeight(line_height_as(own, size, auto(m, size), like))
             });
             return;
         }
@@ -1228,10 +1226,11 @@ impl MastikApp {
             }
         };
         if unit.is_some_and(|u| u.clicked()) {
+            // Every run from its own value at its own size.
             let to = current.unit().other();
-            self.apply_char_attrs_each(subject, |m| {
-                let own = char_length(&m.shown(kind)).unwrap_or(Length::ZERO);
-                vec![length_attr(kind, own.in_unit(to, m.font_size()))]
+            self.apply_char_converted(subject, kind, |_, old, size| {
+                let own = char_length(old).unwrap_or(Length::ZERO);
+                length_attr(kind, own.in_unit(to, size))
             });
             return;
         }

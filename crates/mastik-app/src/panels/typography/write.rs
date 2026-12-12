@@ -313,6 +313,43 @@ impl MastikApp {
         }
     }
 
+    /// Attribute `kind` over `subject` and every other layer it holds, each
+    /// piece's own value passed through `convert` with its layer and the font
+    /// size it is drawn at: a unit switch, which must change the unit and not
+    /// what any run draws. In a session the selection's pieces; outside one each
+    /// layer's whole text.
+    pub(super) fn apply_char_converted(
+        &mut self,
+        subject: &TypeSubject,
+        kind: CharAttrKind,
+        convert: impl Fn(&TypeSubject, &CharAttr, f64) -> CharAttr,
+    ) {
+        if subject.partial {
+            if let Some(s) = self.doc_now.text.as_mut().filter(|s| s.id == subject.id) {
+                s.editor
+                    .style_selection_sized(kind, |old, size| convert(subject, old, size));
+            }
+            self.preview_session();
+            return;
+        }
+        let step = char_step_name(&subject.shown(kind));
+        let mut tx = Transaction(Vec::new());
+        let mut changes = false;
+        for m in std::iter::once(subject).chain(&subject.others) {
+            let (more, moved) =
+                build::char_converted(&m.styling(), m.range.clone(), kind, |old, size| {
+                    convert(m, old, size)
+                });
+            tx.0.extend(more.0);
+            changes |= moved;
+        }
+        if changes {
+            self.session.name_step(step.0, step.1);
+            self.commit_edit(tx.clone());
+            self.text_session_restyled_after(&tx);
+        }
+    }
+
     /// The colour the detached picker should show for a decoration: its own if it
     /// has one, otherwise the text's, which is what the decoration is drawn in.
     ///

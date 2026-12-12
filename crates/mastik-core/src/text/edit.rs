@@ -235,6 +235,25 @@ impl TextEdit {
         self.reshape_keeping_selection();
     }
 
+    /// [`Self::style_selection_per_run`], each run also cut where the font size
+    /// changes and `f` handed that size: a unit switch converts each piece at the
+    /// size it is drawn at. A bare caret does nothing.
+    pub fn style_selection_sized(
+        &mut self,
+        kind: crate::typography::CharAttrKind,
+        f: impl Fn(&crate::typography::CharAttr, f64) -> crate::typography::CharAttr,
+    ) {
+        let range = self.selected_range();
+        if range.is_empty() {
+            return;
+        }
+        let pieces = self.spans.runs_sized(&self.style, kind, range);
+        for (at, old, size) in pieces {
+            self.spans.set(at, f(&old, size), &self.span_style);
+        }
+        self.reshape_keeping_selection();
+    }
+
     // --- editing ---------------------------------------------------------
 
     /// Replace the selection (or insert at the caret) with `s`.

@@ -343,6 +343,32 @@ impl TypeSubject {
         }
     }
 
+    /// The size the layout's first line and first run were measured at: the size
+    /// at byte 0, what [`Self::line_height`] and [`Self::decoration_sizes`] scale
+    /// with. Their ratio to it is the face's, true at any size.
+    fn first_size(&self) -> f64 {
+        self.spans.resolve(&self.style, 0).font_size
+    }
+
+    /// What *Auto* line height is worth as a multiple of the size: the first
+    /// line's height over the size it was measured at. Leaving *Auto* seeds each
+    /// run from it at its own size, so text of another size than the first line
+    /// keeps its leading.
+    pub(super) fn auto_line_ratio(&self) -> Option<f64> {
+        let size = self.first_size();
+        self.line_height.filter(|_| size > 0.0).map(|px| px / size)
+    }
+
+    /// The face's own underline (`under`) or strikethrough thickness as a multiple
+    /// of the size, as [`Self::auto_line_ratio`] is for the line height. `None`
+    /// with nothing laid out, or a face that draws none.
+    pub(super) fn decoration_ratio(&self, under: bool) -> Option<f64> {
+        let size = self.first_size();
+        let (u, s) = self.decoration_sizes?;
+        let px = if under { u } else { s };
+        (px > 0.0 && size > 0.0).then(|| px / size)
+    }
+
     // --- the paragraph scope, mirroring the four above ---------------------
 
     /// [`Self::shared`] for the paragraph scope, including its zero rule over the
