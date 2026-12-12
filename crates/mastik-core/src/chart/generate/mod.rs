@@ -29,6 +29,7 @@ use lines::*;
 use pie::*;
 use place::*;
 use radar::*;
+pub(in crate::chart) use sankey::sankey_graph;
 use sankey::*;
 use scatter::*;
 use waterfall::*;
@@ -236,16 +237,17 @@ fn read(chart: &Chart) -> Data {
     let t = &chart.table;
     let mut left_out = Vec::new();
     let cat = chart.mapping.category.and_then(|c| t.index_of(c));
-    let mut rows = Vec::new();
     for (i, r) in t.rows.iter().enumerate() {
-        match cat {
-            Some(_) if !row_read(cat, r) => {
-                left_out.push(format!("Row {}: no category", i + 1));
-            }
-            Some(c) => rows.push((i, r[c].trim().to_string())),
-            None => rows.push((i, format!("{}", i + 1))),
+        if !row_read(cat, r) {
+            left_out.push(format!("Row {}: no category", i + 1));
         }
     }
+    let rows = match cat {
+        Some(_) => category_rows(chart),
+        None => (0..t.rows.len())
+            .map(|i| (i, format!("{}", i + 1)))
+            .collect(),
+    };
     let mut series = Vec::new();
     for (n, &col) in chart.mapping.series.iter().enumerate() {
         let Some(at) = t.index_of(col).filter(|_| chart.draws_series(col)) else {
@@ -280,6 +282,21 @@ fn read(chart: &Chart) -> Data {
         left_out,
         by_category: Vec::new(),
     }
+}
+
+/// The categories the chart reads, in table order, each with the table row it
+/// was read from: the rows with a category, the name trimmed. Empty when the
+/// chart maps no category column, where the categories are row numbers. A
+/// category mark's index counts drawn places: map it through [`category_order`].
+pub fn category_rows(chart: &Chart) -> Vec<(usize, String)> {
+    let t = &chart.table;
+    let Some(cat) = chart.mapping.category.and_then(|c| t.index_of(c)) else {
+        return Vec::new();
+    };
+    read_rows(chart)
+        .into_iter()
+        .map(|r| (r, t.rows[r][cat].trim().to_string()))
+        .collect()
 }
 
 /// The order a column or bar chart draws its categories in, as their places

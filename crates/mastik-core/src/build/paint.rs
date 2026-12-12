@@ -82,12 +82,61 @@ pub fn char_defaults(
     (tx, changes)
 }
 
+/// Character attribute `kind` rewritten over `range` piece by piece, each piece's
+/// own value passed through `convert` with the font size it is drawn at
+/// ([`crate::typography::CharSpans::runs_sized`]): the default at the layer's
+/// size, and a run wherever a piece then differs from it. A unit switch over runs
+/// of several sizes changes the unit, not what is drawn. Ops as [`char_defaults`].
+pub fn char_converted(
+    t: &TextStyling<'_>,
+    range: std::ops::Range<usize>,
+    kind: crate::typography::CharAttrKind,
+    convert: impl Fn(&crate::typography::CharAttr, f64) -> crate::typography::CharAttr,
+) -> (Transaction, bool) {
+    let pieces = t.spans.runs_sized(t.style, kind, range.clone());
+    let mut style = t.style.clone();
+    let mut spans = t.spans.clone();
+    let (mut kept, _) = crate::variable::span_defaults(t.vars, &style, t.paragraph);
+    let default = convert(&style.get(kind), style.font_size);
+    style.set(default.clone());
+    kept.set(default.clone());
+    spans.clear(range, kind, &kept);
+    for (at, old, size) in pieces {
+        let next = convert(&old, size);
+        if next != default {
+            spans.set(at, next, &kept);
+        }
+    }
+    let changes = style != *t.style || spans != *t.spans;
+    let tx = Transaction(vec![
+        Operation::SetTextStyle {
+            id: t.id,
+            style,
+            spans: None,
+        },
+        Operation::SetTextSpans { id: t.id, spans },
+    ]);
+    (tx, changes)
+}
+
 /// [`char_defaults`]' paragraph twin, down to the order of the two ops: the style
 /// op re-states the run list, then the runs op installs the one computed here.
 pub fn para_defaults(
     t: &TextStyling<'_>,
     range: std::ops::Range<usize>,
     attrs: Vec<crate::typography::ParaAttr>,
+) -> (Transaction, bool) {
+    para_defaults_and_runs(t, range, attrs, Vec::new())
+}
+
+/// [`para_defaults`], then each of `runs` set over its own paragraphs, in one
+/// transaction: a write whose companion attribute only some paragraphs take
+/// (a list marker's gutter, where the start indent is zero).
+pub fn para_defaults_and_runs(
+    t: &TextStyling<'_>,
+    range: std::ops::Range<usize>,
+    attrs: Vec<crate::typography::ParaAttr>,
+    runs: Vec<(std::ops::Range<usize>, crate::typography::ParaAttr)>,
 ) -> (Transaction, bool) {
     let mut paragraph = t.paragraph.clone();
     let mut spans = t.para_spans.clone();
@@ -97,6 +146,9 @@ pub fn para_defaults(
         paragraph.set(attr);
         kept.set(attr);
         spans.clear(range.clone(), kind, &kept);
+    }
+    for (at, attr) in runs {
+        spans.set(at, attr, &kept);
     }
     let changes = paragraph != *t.paragraph || spans != *t.para_spans;
     let tx = Transaction(vec![

@@ -2890,6 +2890,60 @@ mod tests {
         assert_eq!(b.scroll_x, MODE_W, "the fourth column on show");
     }
 
+    /// **`Shift+Tab` in a mode cell commits it and opens the previous mode's**.
+    ///
+    /// flip: the `Tab` branch ignoring `shift` → fails *"the second column
+    /// opens"*, the fourth opened instead.
+    #[test]
+    fn shift_tab_in_a_mode_cell_steps_back() {
+        let (ctx, mut app) = app();
+        crate::theme::install(&ctx);
+        app.toggle_var_browser();
+        app.var_act(Act::NewVar(VarKind::Number));
+        for _ in 0..3 {
+            app.var_act(Act::NewMode);
+        }
+        let v = the_only_var(&app);
+        let modes: Vec<ModeId> = app.session.doc.variables().modes().map(|m| m.id).collect();
+        assert_eq!(modes.len(), 4, "fixture: four modes");
+        let b = app.vars.browser.as_mut().unwrap();
+        b.edit = Some(Edit::Cell {
+            var: v.id,
+            mode: modes[2],
+            text: "12".into(),
+        });
+        b.edit_focus = true;
+        let draw: fn(&mut MastikApp, &egui::Context) = |a, c| a.var_browser_ui(c);
+        for _ in 0..3 {
+            pass(&ctx, &mut app, vec![], draw);
+        }
+        let tab = |pressed| egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::SHIFT,
+        };
+        let held = egui::Event::ModifiersChanged(egui::Modifiers::SHIFT);
+        pass(&ctx, &mut app, vec![held, tab(true), tab(false)], draw);
+        let let_go = egui::Event::ModifiersChanged(egui::Modifiers::NONE);
+        pass(&ctx, &mut app, vec![let_go], draw);
+        for _ in 0..3 {
+            pass(&ctx, &mut app, vec![], draw);
+        }
+        let b = app.vars.browser.as_ref().unwrap();
+        assert!(
+            matches!(&b.edit, Some(Edit::Cell { mode, .. }) if *mode == modes[1]),
+            "the second column opens, not {:?}",
+            b.edit.as_ref().map(|e| match e {
+                Edit::Cell { mode, .. } => modes.iter().position(|m| m == mode),
+                _ => None,
+            })
+        );
+        let cell = app.session.doc.variables().get(v.id).unwrap().cells[&modes[2]].clone();
+        assert_eq!(cell, Cell::Number(12.0), "the third column's value is kept");
+    }
+
     /// **Renaming a mode moves nothing below the header** (§15 D1083): the
     /// variable rows sit where they sat. Reported as the table shifting up a
     /// point or two while the mode's field was open.
@@ -3369,6 +3423,69 @@ mod tests {
             members,
             vec![own],
             "the kit's brand/primary is not a member"
+        );
+    }
+
+    /// **A group's menu reaches only the rows under its own header**: `a/b/y`
+    /// lists under the `a/b` header, so `a`'s *Delete group* and *Select* leave
+    /// it, for variables and styles alike.
+    ///
+    /// flip: `in_group` as a `{path}/` prefix match → fails *"a/b/y is a/b's"*.
+    #[test]
+    fn a_groups_members_are_its_own_headers_rows() {
+        let (_ctx, mut app) = app();
+        app.var_act(Act::NewVar(VarKind::Color));
+        app.var_act(Act::NewVar(VarKind::Color));
+        let vars: Vec<Variable> = app.session.doc.variables().iter().cloned().collect();
+        let renames = vars
+            .iter()
+            .zip(["a/x", "a/b/y"])
+            .map(|(v, name)| Operation::SetVariable {
+                var: Variable {
+                    name: name.into(),
+                    ..v.clone()
+                },
+            })
+            .collect();
+        assert!(app.session.commit(Transaction(renames)));
+        let table = app.session.doc.variables();
+        let c = table.first_collection().id;
+        let names = |path| -> Vec<String> {
+            group_members(table, c, path)
+                .iter()
+                .map(|v| v.name.clone())
+                .collect()
+        };
+        assert_eq!(names("a"), ["a/x"], "a/b/y is a/b's");
+        assert_eq!(names("a/b"), ["a/b/y"]);
+
+        let item = app.session.ids.mint_item();
+        let (s, t) = (app.session.ids.mint_style(), app.session.ids.mint_style());
+        let style = |id, name: &str| Operation::AddStyle {
+            style: Style {
+                id,
+                name: name.into(),
+                value: sty::StyleValue::Fills(vec![mastik_core::item::Keyed::new(
+                    item,
+                    Fill {
+                        brush: Color::WHITE.into(),
+                        visible: true,
+                    },
+                )]),
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        };
+        assert!(app.commit_edit(Transaction(vec![
+            style(s, "surface/base"),
+            style(t, "surface/raised/hover"),
+        ])));
+        let doc = &app.session.doc;
+        assert_eq!(style_group_members(doc, StyleSlot::Fills, "surface"), [s]);
+        assert_eq!(
+            style_group_members(doc, StyleSlot::Fills, "surface/raised"),
+            [t]
         );
     }
 

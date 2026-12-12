@@ -485,18 +485,16 @@ impl MastikApp {
             egui::pos2(rect.left() + FILTER_PAD_X + DOT / 2.0, rect.center().y),
             dot,
         );
-        p.text(
+        let (_, cut) = cut_text(
+            p,
             egui::pos2(rect.left() + FILTER_PAD_X + DOT + 7.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
-            elide(
-                ui,
-                &label,
-                ui::CONTROL_PT,
-                w - FILTER_PAD_X * 2.0 - DOT - 7.0 - ui::COMBO_CHEVRON_PT - 5.0,
-            ),
-            egui::FontId::proportional(ui::CONTROL_PT),
+            &label,
+            ui::CONTROL_PT,
             fg,
+            w - FILTER_PAD_X * 2.0 - DOT - 7.0 - ui::COMBO_CHEVRON_PT - 5.0,
         );
+        let resp = ui::say_whole_if_cut(resp, cut, &label);
         ui.painter().text(
             egui::pos2(rect.right() - FILTER_PAD_X, rect.center().y),
             egui::Align2::RIGHT_CENTER,

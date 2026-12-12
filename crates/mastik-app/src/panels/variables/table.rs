@@ -46,14 +46,16 @@ pub(super) fn kind_glyph(k: VarKind) -> &'static str {
     }
 }
 
-/// Whether `name` sits in group `path` or below it.
+/// Whether `name` sits directly in group `path`: the rows its header lists, as
+/// `lines_of` groups them. A subgroup `path/b` has a header of its own, so its
+/// rows are not this group's.
 pub(super) fn in_group(name: &str, path: &str) -> bool {
-    path.is_empty() || name.starts_with(&format!("{path}/"))
+    var::split_name(name).0 == path
 }
 
-/// The document's own variables under group `path` — what its menu deletes and
-/// selects the users of. A kit's group of the same path lists apart, and its
-/// rows are inert (§15 D1065).
+/// The document's own variables under group `path`'s header — what its menu
+/// deletes and selects the users of. A kit's group of the same path lists
+/// apart, and its rows are inert.
 pub(super) fn group_members<'a>(
     table: &'a mastik_core::Variables,
     c: CollectionId,
@@ -867,9 +869,16 @@ pub(super) fn var_row(
                 field.request_focus();
             }
             ui::select_all_on_focus(ui, &field, text);
-            let tab = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Tab));
+            // A plain `Tab` has taken the field's focus by now; a `Shift+Tab`
+            // would only take it next frame, when the key is no longer read.
+            let tab = (field.lost_focus() || field.has_focus())
+                && ui.input(|i| i.key_pressed(egui::Key::Tab));
             if tab {
-                let next = modes.get(i + 1).map(|next| Edit::Cell {
+                field.surrender_focus();
+                // `Shift+Tab` steps back a column, as the data window's grid does.
+                let back = ui.input(|i| i.modifiers.shift);
+                let to = if back { i.checked_sub(1) } else { Some(i + 1) };
+                let next = to.and_then(|j| modes.get(j)).map(|next| Edit::Cell {
                     var: v.id,
                     mode: next.id,
                     text: v
@@ -883,8 +892,7 @@ pub(super) fn var_row(
                 // Scrolled so the next column is wholly on show: a field off
                 // the clip is never drawn nor focused, and the keys typed for
                 // it would reach the canvas's shortcuts.
-                if has_next {
-                    let j = i + 1;
+                if let Some(j) = to.filter(|_| has_next) {
                     let lo = MODE_W * j.saturating_sub(MAX_COLS - 1) as f32;
                     b.scroll_x = b.scroll_x.clamp(lo, MODE_W * j as f32);
                 }

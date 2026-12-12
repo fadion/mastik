@@ -43,7 +43,7 @@ pub(crate) use menus::MenuKeys;
 use menus::{FileRow, MenuShape, anchored_menu};
 
 use paint::{
-    GHOST_R, STAR_R, StateChip, card_ground, day_label, delete_project_button, elide, fit_cover,
+    GHOST_R, STAR_R, StateChip, card_ground, cut_text, day_label, delete_project_button, fit_cover,
     is_kit, kit_chip, mark_chip, mark_chip_size, marks_kit, mosaic_cells, open_chip,
     open_chip_size, page_bar, rounded_rect_path, section_label, stands_for_its_kit, star_shape,
     whole_count,
@@ -778,6 +778,39 @@ impl MastikApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `cut_text` places a name that fits where `Painter::text` placed it, and
+    /// cuts a long one inside its room and says so, for the hover.
+    /// flip: `cut_text` returning `false` for its cut → fails at "a long name
+    /// says it was cut".
+    #[test]
+    fn a_dashboard_name_is_cut_in_its_room_and_says_so() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            let p = ui.painter();
+            let at = egui::pos2(100.0, 50.0);
+            let ink = theme::text::strong();
+            let (rect, cut) = cut_text(p, at, egui::Align2::LEFT_CENTER, "Plan", 13.0, ink, 200.0);
+            let whole = p.text(
+                at,
+                egui::Align2::LEFT_CENTER,
+                "Plan",
+                egui::FontId::proportional(13.0),
+                ink,
+            );
+            assert!(!cut, "a short name is whole");
+            assert_eq!(rect, whole, "placed as `Painter::text` places it");
+            let long = "A quarterly report with a name far longer than its card";
+            let (rect, cut) = cut_text(p, at, egui::Align2::LEFT_CENTER, long, 13.0, ink, 80.0);
+            assert!(cut, "a long name says it was cut");
+            assert!(
+                rect.width() <= 80.0,
+                "cut inside its room: {}",
+                rect.width()
+            );
+        });
+    }
 
     /// Short of room below, a menu hung from a control opens above it, right
     /// edges together.

@@ -4,6 +4,15 @@
 
 use super::*;
 
+/// A lollipop stem's words: unset, it takes each series' colour.
+const SERIES_WORDS: SlotWords = SlotWords {
+    derived: ("Series", "Each series' own colour; pick a colour to set it"),
+    reset: (
+        "Reset to each series' colour",
+        "Already each series' colour",
+    ),
+};
+
 impl MastikApp {
     /// *Bars* or *Lollipops*, drawn, `width` wide; lollipops disabled on a
     /// stacked chart.
@@ -220,30 +229,14 @@ impl MastikApp {
             on,
             |c, on| c.options.bars.connect = on,
         );
-        let swatch = colour_of(&self.session.doc, id, chart, ChartColour::Stem)
-            .map_or(ui::Swatch::Mixed, |c| {
-                ui::Swatch::Solid(ui::color_to_egui(c))
-            });
-        let set = chart.options.bars.stem_colour.is_some();
-        let chip = (!set).then_some(("Series", "Each series' own colour; pick a colour to set it"));
-        let reset = self.chart_restorable_row(
+        self.chart_derived_row(
             ui,
             id,
+            chart,
             ChartColour::Stem,
-            swatch,
-            "Stem colour",
-            chip,
-            set,
-            (
-                "Reset to each series' colour",
-                "Already each series' colour",
-            ),
+            ("Stem colour", "Stem colour"),
+            SERIES_WORDS,
         );
-        if reset {
-            self.chart_each(id, chart, "Stem colour", |c| {
-                c.options.bars.stem_colour = None
-            });
-        }
     }
 
     /// A waterfall's Steps: the three step colours, the totals picked by
@@ -953,10 +946,7 @@ impl MastikApp {
             });
             // Its own colour only: unset is the switch off, so no reset.
             if on && live.is_ok() {
-                let swatch = colour_of(&self.session.doc, id, chart, ChartColour::BelowZero)
-                    .map_or(ui::Swatch::Mixed, |c| {
-                        ui::Swatch::Solid(ui::color_to_egui(c))
-                    });
+                let swatch = self.chart_swatch(id, chart, ChartColour::BelowZero);
                 let w = ui.available_width();
                 self.chart_colour_row(
                     ui,
@@ -1004,40 +994,25 @@ impl MastikApp {
                     |c, v| c.options.stroke.width = v.max(0.0),
                 );
             });
-            let swatch = colour_of(&self.session.doc, id, chart, ChartColour::Stroke)
-                .map_or(ui::Swatch::Mixed, |c| {
-                    ui::Swatch::Solid(ui::color_to_egui(c))
-                });
             // Unset, the stroke is the background's or each mark's own.
-            let set = stroke.colour.is_some();
-            let chip = match (set, stroke.style) {
-                (true, _) => None,
-                (false, chart::StrokeStyle::Solid) => Some((
+            let derived = match stroke.style {
+                chart::StrokeStyle::Solid => (
                     "Background",
                     "The background's colour; pick a colour to set it",
-                )),
-                (false, chart::StrokeStyle::Outline) => {
-                    Some(("Series", "Each mark's own colour; pick a colour to set it"))
+                ),
+                chart::StrokeStyle::Outline => {
+                    ("Series", "Each mark's own colour; pick a colour to set it")
                 }
             };
-            let reset = self.chart_restorable_row(
-                ui,
-                id,
-                ChartColour::Stroke,
-                swatch,
-                "Colour",
-                chip,
-                set,
-                (
+            let words = SlotWords {
+                derived,
+                reset: (
                     "Reset to the default stroke colour",
                     "Already the default stroke colour",
                 ),
-            );
-            if reset {
-                self.chart_each(id, chart, "Mark stroke colour", |c| {
-                    c.options.stroke.colour = None;
-                });
-            }
+            };
+            let named = ("Colour", "Mark stroke colour");
+            self.chart_derived_row(ui, id, chart, ChartColour::Stroke, named, words);
         });
     }
 }

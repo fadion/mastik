@@ -3,8 +3,8 @@
 
 use super::*;
 
-/// The document's own styles of `slot` under group `path` — what its menu
-/// deletes and selects the users of.
+/// The document's own styles of `slot` under group `path`'s header — what its
+/// menu deletes and selects the users of; a subgroup's rows are its own header's.
 pub(super) fn style_group_members(doc: &Document, slot: StyleSlot, path: &str) -> Vec<StyleId> {
     doc.styles()
         .of_slot(slot)

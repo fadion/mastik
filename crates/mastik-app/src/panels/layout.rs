@@ -4871,6 +4871,180 @@ mod tests {
         assert_eq!((pad[3], pad[1]), (0.0, 0.0), "the pair shrank: {pad:?}");
     }
 
+    /// The boxes the well draws, by their rounded wash: a picture of the children.
+    fn well_kids(p: &mut Panel, well: egui::Rect) -> Vec<egui::Rect> {
+        p.shapes()
+            .iter()
+            .filter_map(|cs| match &cs.shape {
+                egui::epaint::Shape::Rect(r)
+                    if r.fill != egui::Color32::TRANSPARENT
+                        && r.corner_radius.nw == 3
+                        && r.rect != well
+                        && well.contains_rect(r.rect) =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The band between a well's first two boxes scrubs the gap along the flow:
+    /// `column-gap` in a row, dragged right, and `row-gap` in a column, dragged
+    /// down; the other gap is left alone.
+    ///
+    /// flip: `well_bands`' `column` as `is_item` alone → fails at *"a column's
+    /// item band scrubs row-gap"*.
+    #[test]
+    fn a_wells_item_gap_band_scrubs_the_gap_along_the_flow() {
+        let s = scene();
+        let frame_id = s.frame;
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        p.app.session.selection.set(vec![frame_id]);
+        let clear = |dots: &[egui::Pos2], at: egui::Pos2| {
+            assert!(
+                dots.iter().all(|d| d.distance(at) > 12.0),
+                "clear of the dots: {at:?}"
+            );
+        };
+
+        let (well, dots) = well_dots(&mut p);
+        let mut kids = well_kids(&mut p, well);
+        kids.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        assert!(kids.len() >= 2, "the fixture: boxes in the well");
+        let y = ((dots[0].y + dots[3].y) / 2.0).clamp(kids[0].top() + 1.0, kids[0].bottom() - 1.0);
+        let at = egui::pos2((kids[0].right() + kids[1].left()) / 2.0, y);
+        clear(&dots, at);
+        p.drag(at, at + egui::vec2(40.0, 0.0), true);
+        let f = flex_of(&p.app, frame_id);
+        assert!(
+            f.column_gap > 10.0,
+            "a row's item band scrubs column-gap: {f:?}"
+        );
+        assert_eq!(f.row_gap, 0.0, "row-gap alone");
+
+        let tx = p.app.flex_tx(&[frame_id], |f| {
+            f.direction = FlexDirection::Column;
+        });
+        assert!(p.app.session.commit(tx));
+        let column = flex_of(&p.app, frame_id).column_gap;
+        let (well, dots) = well_dots(&mut p);
+        let mut kids = well_kids(&mut p, well);
+        kids.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        let x = ((dots[0].x + dots[1].x) / 2.0).clamp(kids[0].left() + 1.0, kids[0].right() - 1.0);
+        let at = egui::pos2(x, (kids[0].bottom() + kids[1].top()) / 2.0);
+        clear(&dots, at);
+        p.drag(at, at + egui::vec2(0.0, 40.0), true);
+        let f = flex_of(&p.app, frame_id);
+        assert!(
+            f.row_gap > 0.0,
+            "a column's item band scrubs row-gap: {f:?}"
+        );
+        assert_eq!(f.column_gap, column, "column-gap alone");
+    }
+
+    /// *Packed* keeps each frame's own packed justification and packs a spread
+    /// one at the start; a spread cell writes every frame. One step each, named
+    /// *Justify content*.
+    ///
+    /// flip: the *Spread* pick writing `SPREADS[i]` to every frame → fails at
+    /// *"packed: flex-end kept"*.
+    #[test]
+    fn packed_keeps_each_frames_packing() {
+        let s = scene();
+        let frame_id = s.frame;
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        let other = IdSource::new(0xD7).mint();
+        let root = p.app.session.doc.get(frame_id).unwrap().parent().unwrap();
+        let tx = Transaction(vec![
+            Operation::CreateNode {
+                id: other,
+                parent: root,
+                index: 1,
+                kind: NodeKind::Artboard {
+                    size: Size::new(200.0, 100.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((600.0, 0.0))),
+                name: None,
+            },
+            Operation::SetDisplay {
+                id: other,
+                display: Some(Display::Flex(Flex {
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..Default::default()
+                })),
+            },
+        ]);
+        assert!(p.app.session.commit(tx));
+        let tx = p.app.flex_tx(&[frame_id], |f| {
+            f.justify_content = JustifyContent::End;
+        });
+        assert!(p.app.session.commit(tx));
+        p.app.session.selection.set(vec![frame_id, other]);
+
+        let shapes = p.shapes();
+        let (well, _) = well_dots(&mut p);
+        let below: Vec<egui::Rect> = shapes
+            .iter()
+            .filter_map(|cs| match &cs.shape {
+                egui::epaint::Shape::Rect(r)
+                    if r.stroke.width > 0.0 && r.rect.top() > well.bottom() =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .collect();
+        let button = below
+            .iter()
+            .filter(|r| (r.width() - ui::CONTROL_H).abs() < 0.5)
+            .min_by(|a, b| {
+                (a.top(), a.left())
+                    .partial_cmp(&(b.top(), b.left()))
+                    .unwrap()
+            })
+            .expect("the Stretch button");
+        let track = below
+            .iter()
+            .find(|r| r.width() > 100.0 && (r.center().y - button.center().y).abs() < 1.0)
+            .copied()
+            .expect("the Spread track, beside the Stretch button");
+        let cell = |i: f32| {
+            egui::pos2(
+                track.left() + track.width() * (i + 0.5) / 4.0,
+                track.center().y,
+            )
+        };
+        let depth = p.app.session.history.undo_depth();
+        p.click(cell(0.0));
+        let j = |p: &Panel, id| flex_of(&p.app, id).justify_content;
+        assert_eq!(
+            j(&p, frame_id),
+            JustifyContent::End,
+            "packed: flex-end kept"
+        );
+        assert_eq!(
+            j(&p, other),
+            JustifyContent::Start,
+            "packed: a spread frame packs at the start"
+        );
+        assert_eq!(p.app.session.history.undo_depth(), depth + 1, "one step");
+        assert_eq!(last_step(&p.app), "Justify content");
+
+        for _ in 0..40 {
+            p.frame(Vec::new());
+        }
+        p.click(cell(3.0));
+        assert_eq!(
+            (j(&p, frame_id), j(&p, other)),
+            (JustifyContent::SpaceEvenly, JustifyContent::SpaceEvenly),
+            "space evenly: both"
+        );
+        assert_eq!(p.app.session.history.undo_depth(), depth + 2, "one step");
+    }
+
     /// A well band let go where it is not drawn (a drag that rewraps the well
     /// can take its band away) leaves no preview standing and commits nothing.
     ///

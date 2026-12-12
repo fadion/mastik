@@ -537,26 +537,20 @@ pub(crate) fn swatch(hex: &str) -> egui::Color32 {
     }
 }
 
-/// Cut a string to fit `max_w`, with an ellipsis. Hand-rolled because cards and
-/// rows paint text with `Painter::text` into an allocated box.
-pub(super) fn elide(ctx: &egui::Context, text: &str, size: f32, max_w: f32) -> String {
-    let width = |s: &str| {
-        ctx.fonts_mut(|f| {
-            f.layout_no_wrap(
-                s.to_owned(),
-                egui::FontId::proportional(size),
-                theme::text::strong(),
-            )
-        })
-        .size()
-        .x
-    };
-    if max_w <= 0.0 || width(text) <= max_w {
-        return text.to_string();
-    }
-    let mut cut = text.to_string();
-    while !cut.is_empty() && width(&format!("{cut}…")) > max_w {
-        cut.pop();
-    }
-    format!("{cut}…")
+/// `text` painted on one line at `at`, placed by `anchor` as `Painter::text`
+/// places it, and cut with "…" to `max_w` by [`ui::cut_line`]. Returns the
+/// painted rect and whether it was cut, for [`ui::say_whole_if_cut`].
+pub(super) fn cut_text(
+    p: &egui::Painter,
+    at: egui::Pos2,
+    anchor: egui::Align2,
+    text: &str,
+    pt: f32,
+    ink: egui::Color32,
+    max_w: f32,
+) -> (egui::Rect, bool) {
+    let (galley, cut) = ui::cut_line(p, text, egui::FontId::proportional(pt), ink, max_w);
+    let rect = anchor.anchor_size(at, galley.size());
+    p.galley(rect.min, galley, ink);
+    (rect, cut)
 }

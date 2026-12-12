@@ -3760,6 +3760,94 @@ fn scrubbing_a_keys_time_moves_it() {
     );
 }
 
+/// Over two picked keys that disagree, *Value* reads *Mixed*: a bare focus and
+/// `Enter` changes nothing, and the first key's number typed in gives it to both.
+/// flip: the Value gate without `ui::typed_commit` → fails at "both keys";
+/// `note_typed_commit` arming without a keystroke → fails at "untyped: unchanged".
+#[test]
+fn the_first_keys_value_typed_over_mixed_reaches_every_key() {
+    use crate::cards::repeat::tests::pass;
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    let track = f.app.session.doc.get(f.card).unwrap().tracks()[0].id;
+    let key = |ms| crate::motion::KeyRef {
+        node: f.card,
+        track,
+        ms,
+    };
+    f.app.session.motion.selected = vec![key(0), key(500)];
+    f.app.session.motion.open.push(f.card);
+    pass(&f.ctx, &mut f.app, vec![]);
+    f.app.session.motion.popover = Some((f.card, track));
+    let mut out = pass(&f.ctx, &mut f.app, vec![]);
+    for _ in 0..3 {
+        out = pass(&f.ctx, &mut f.app, vec![]);
+    }
+    // The popover's *Value* label, then the word its field reads beside it; the
+    // inspector's fields read *Mixed* too.
+    let runs = texts(&out);
+    let label = runs
+        .iter()
+        .find(|(t, _)| t == "Value")
+        .map(|(_, r)| *r)
+        .expect("the Key popover's Value");
+    let field = runs
+        .iter()
+        .find(|(t, r)| {
+            t == crate::ui::MIXED_WORD
+                && (r.center().y - label.center().y).abs() < 2.0
+                && r.left() > label.right()
+        })
+        .map(|(_, r)| r.center())
+        .expect("the Key popover's Value reads Mixed");
+    let button = |pos, pressed| press(pos, pressed, Default::default());
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Default::default(),
+    };
+    let values = |f: &F| -> Vec<Value> {
+        f.app.session.doc.get(f.card).unwrap().tracks()[0]
+            .keys
+            .iter()
+            .map(|k| k.value)
+            .collect()
+    };
+    let focus = |f: &mut F| {
+        for _ in 0..40 {
+            pass(&f.ctx, &mut f.app, vec![]);
+        }
+        pass(&f.ctx, &mut f.app, vec![egui::Event::PointerMoved(field)]);
+        pass(&f.ctx, &mut f.app, vec![button(field, true)]);
+        pass(&f.ctx, &mut f.app, vec![button(field, false)]);
+        pass(&f.ctx, &mut f.app, vec![]);
+    };
+    // A bare focus and `Enter` is no edit.
+    focus(&mut f);
+    pass(&f.ctx, &mut f.app, vec![key(egui::Key::Enter)]);
+    for _ in 0..2 {
+        pass(&f.ctx, &mut f.app, vec![]);
+    }
+    assert_eq!(
+        values(&f),
+        [Value::Number(0.0), Value::Number(40.0)],
+        "untyped: unchanged"
+    );
+    focus(&mut f);
+    pass(&f.ctx, &mut f.app, vec![egui::Event::Text("0".into())]);
+    pass(&f.ctx, &mut f.app, vec![key(egui::Key::Enter)]);
+    for _ in 0..2 {
+        pass(&f.ctx, &mut f.app, vec![]);
+    }
+    assert_eq!(
+        values(&f),
+        [Value::Number(0.0), Value::Number(0.0)],
+        "both keys"
+    );
+}
+
 /// One whole app frame, as `repeat::tests::pass`, with `mods` held.
 fn held_pass(f: &mut F, events: Vec<egui::Event>, mods: egui::Modifiers) -> egui::FullOutput {
     let mut frame = eframe::Frame::_new_kittest();

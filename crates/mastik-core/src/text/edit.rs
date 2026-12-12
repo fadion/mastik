@@ -157,6 +157,16 @@ impl TextEdit {
         self.reshape_keeping_selection();
     }
 
+    /// Set each of `runs` over the paragraphs its range touches: a companion
+    /// attribute only some of the selected paragraphs take.
+    pub fn style_paragraph_runs(&mut self, runs: Vec<(Range<usize>, crate::typography::ParaAttr)>) {
+        for (at, attr) in runs {
+            let at = paragraph_bounds(&self.content, at);
+            self.para_spans.set(at, attr, &self.span_paragraph);
+        }
+        self.reshape_keeping_selection();
+    }
+
     /// Nest or un-nest the list items the selection touches: `+1` for `Tab`, `-1`
     /// for `Shift`+`Tab`. Returns whether anything moved.
     ///
@@ -231,6 +241,25 @@ impl TextEdit {
         let runs = self.spans.runs_of(&self.style, kind, range);
         for (at, old) in runs {
             self.spans.set(at, f(&old), &self.span_style);
+        }
+        self.reshape_keeping_selection();
+    }
+
+    /// [`Self::style_selection_per_run`], each run also cut where the font size
+    /// changes and `f` handed that size: a unit switch converts each piece at the
+    /// size it is drawn at. A bare caret does nothing.
+    pub fn style_selection_sized(
+        &mut self,
+        kind: crate::typography::CharAttrKind,
+        f: impl Fn(&crate::typography::CharAttr, f64) -> crate::typography::CharAttr,
+    ) {
+        let range = self.selected_range();
+        if range.is_empty() {
+            return;
+        }
+        let pieces = self.spans.runs_sized(&self.style, kind, range);
+        for (at, old, size) in pieces {
+            self.spans.set(at, f(&old, size), &self.span_style);
         }
         self.reshape_keeping_selection();
     }

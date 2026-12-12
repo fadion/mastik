@@ -262,10 +262,7 @@ impl MastikApp {
         chart: &Chart,
         r: &chart::Reference,
     ) {
-        let swatch = colour_of(&self.session.doc, id, chart, ChartColour::Reference(r.id))
-            .map_or(ui::Swatch::Mixed, |c| {
-                ui::Swatch::Solid(ui::color_to_egui(c))
-            });
+        let swatch = self.chart_swatch(id, chart, ChartColour::Reference(r.id));
         let at = at_words(&r.at);
         let at = match r.kind {
             chart::RefKind::Line => at,
@@ -513,10 +510,7 @@ impl MastikApp {
                     .map(|r| &mut r.label)
             },
         );
-        let swatch = colour_of(&self.session.doc, id, chart, ChartColour::Reference(rid))
-            .map_or(ui::Swatch::Mixed, |c| {
-                ui::Swatch::Solid(ui::color_to_egui(c))
-            });
+        let swatch = self.chart_swatch(id, chart, ChartColour::Reference(rid));
         let half = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;

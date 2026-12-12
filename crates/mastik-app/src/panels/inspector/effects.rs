@@ -1903,21 +1903,85 @@ mod effects_step_glyph_tests {
     }
 }
 
-/// The Effects card, driven headlessly with real pointer events: what is pinned is where a
-/// press lands, which the row's returned value does not show.
+/// The one headless harness every Effects-card test drives the card through:
+/// the screen, the column, a frame, the settle cadence and a press.
 #[cfg(test)]
-mod effects_panel_tests {
+pub(super) mod effects_harness {
     use super::*;
     use crate::app::MastikApp;
 
-    /// A tall, wide screen: the popover hangs left of the inspector column, and a narrow one
-    /// would clamp it onto the card.
-    const SCREEN: egui::Rect = egui::Rect {
+    /// A tall, wide screen: the popover hangs left of the inspector column, and
+    /// a narrow one would clamp it onto the card.
+    pub(in crate::panels::inspector) const SCREEN: egui::Rect = egui::Rect {
         min: egui::pos2(0.0, 0.0),
         max: egui::pos2(1200.0, 900.0),
     };
     /// The width the card is laid out into — the real inspector column's.
-    const COLUMN: f32 = 280.0;
+    pub(in crate::panels::inspector) const COLUMN: f32 = 280.0;
+
+    /// One frame of the Effects card for `subjects`, its clock `time` a tenth
+    /// of a second on, `modifiers` held from its first event.
+    pub(in crate::panels::inspector) fn frame(
+        ctx: &egui::Context,
+        app: &mut MastikApp,
+        time: &mut f64,
+        subjects: &[NodeId],
+        events: Vec<egui::Event>,
+        modifiers: egui::Modifiers,
+    ) -> egui::FullOutput {
+        *time += 0.1;
+        let raw = egui::RawInput {
+            time: Some(*time),
+            screen_rect: Some(SCREEN),
+            events,
+            ..Default::default()
+        };
+        ctx.run_ui(crate::input::with_modifiers(raw, modifiers), |ui| {
+            ui.set_max_width(COLUMN);
+            app.inspector_effects(ui, subjects);
+        })
+    }
+
+    /// Three idle frames of `frame`, the last's output: ids and sizes arrive on
+    /// the first pass, and interaction state is last frame's.
+    pub(in crate::panels::inspector) fn settle(
+        mut frame: impl FnMut() -> egui::FullOutput,
+    ) -> egui::FullOutput {
+        let mut out = frame();
+        for _ in 0..2 {
+            out = frame();
+        }
+        out
+    }
+
+    /// The primary button pressed or let go at `pos`.
+    pub(in crate::panels::inspector) fn button(
+        pos: egui::Pos2,
+        pressed: bool,
+        modifiers: egui::Modifiers,
+    ) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        }
+    }
+
+    /// Where the card header's `+` is, left of its `⋯`.
+    pub(in crate::panels::inspector) fn add_button() -> egui::Pos2 {
+        let x = COLUMN - ui::CARD_MARGIN_X - ui::HEAD_MORE_W - ui::HEAD_ACTION_W * 0.5;
+        egui::pos2(x, 19.0)
+    }
+}
+
+/// The Effects card, driven headlessly with real pointer events: what is pinned is where a
+/// press lands, which the row's returned value does not show.
+#[cfg(test)]
+mod effects_panel_tests {
+    use super::effects_harness as harness;
+    use super::*;
+    use crate::app::MastikApp;
 
     struct Card {
         ctx: egui::Context,
@@ -1992,40 +2056,21 @@ mod effects_panel_tests {
         }
 
         fn frame(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
-            self.time += 0.1;
-            let (app, id) = (&mut self.app, self.subject);
-            self.ctx.run_ui(
-                egui::RawInput {
-                    time: Some(self.time),
-                    screen_rect: Some(SCREEN),
-                    events,
-                    ..Default::default()
-                },
-                |ui| {
-                    ui.set_max_width(COLUMN);
-                    app.inspector_effects(ui, &[id]);
-                },
-            )
+            let none = egui::Modifiers::NONE;
+            let (ctx, app, time) = (&self.ctx, &mut self.app, &mut self.time);
+            harness::frame(ctx, app, time, &[self.subject], events, none)
         }
 
         fn settle(&mut self) -> egui::FullOutput {
-            let mut out = self.frame(Vec::new());
-            for _ in 0..2 {
-                out = self.frame(Vec::new());
-            }
-            out
+            harness::settle(|| self.frame(Vec::new()))
         }
 
         /// Press and release at `at`, then let the frames after it settle.
         fn click(&mut self, at: egui::Pos2) {
-            let button = |pos, pressed| egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: Default::default(),
-            };
-            self.frame(vec![egui::Event::PointerMoved(at), button(at, true)]);
-            self.frame(vec![button(at, false)]);
+            let none = egui::Modifiers::NONE;
+            let press = harness::button(at, true, none);
+            self.frame(vec![egui::Event::PointerMoved(at), press]);
+            self.frame(vec![harness::button(at, false, none)]);
             self.settle();
         }
 
@@ -2919,8 +2964,7 @@ mod effects_panel_tests {
                 .contains(&FoldKey::Card(crate::panels::Card::Effects)),
             "an empty stack rests shut"
         );
-        let x = COLUMN - ui::CARD_MARGIN_X - ui::HEAD_MORE_W - ui::HEAD_ACTION_W * 0.5;
-        card.click(egui::pos2(x, 19.0));
+        card.click(harness::add_button());
         let now = card.committed();
         assert_eq!(now.len(), 1);
         assert!(matches!(now[0].kind, EffectKind::DropShadow(_)));
@@ -2962,14 +3006,9 @@ mod effects_panel_tests {
 /// one stack (edits reach all), or they disagree (the card says so and the `+` replaces every stack).
 #[cfg(test)]
 mod effects_multi_tests {
+    use super::effects_harness::{self as harness, SCREEN};
     use super::*;
     use crate::app::MastikApp;
-
-    const SCREEN: egui::Rect = egui::Rect {
-        min: egui::pos2(0.0, 0.0),
-        max: egui::pos2(1200.0, 900.0),
-    };
-    const COLUMN: f32 = 280.0;
 
     struct Card {
         ctx: egui::Context,
@@ -3029,46 +3068,26 @@ mod effects_multi_tests {
         }
 
         fn frame(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
-            self.time += 0.1;
-            let (app, ids) = (&mut self.app, self.ids.clone());
-            self.ctx.run_ui(
-                egui::RawInput {
-                    time: Some(self.time),
-                    screen_rect: Some(SCREEN),
-                    events,
-                    ..Default::default()
-                },
-                |ui| {
-                    ui.set_max_width(COLUMN);
-                    app.inspector_effects(ui, &ids);
-                },
-            )
+            let none = egui::Modifiers::NONE;
+            let (ctx, app, time) = (&self.ctx, &mut self.app, &mut self.time);
+            harness::frame(ctx, app, time, &self.ids, events, none)
         }
 
         fn settle(&mut self) -> egui::FullOutput {
-            let mut out = self.frame(Vec::new());
-            for _ in 0..2 {
-                out = self.frame(Vec::new());
-            }
-            out
+            harness::settle(|| self.frame(Vec::new()))
         }
 
         fn click(&mut self, at: egui::Pos2) {
-            let button = |pos, pressed| egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: Default::default(),
-            };
-            self.frame(vec![egui::Event::PointerMoved(at), button(at, true)]);
-            self.frame(vec![button(at, false)]);
+            let none = egui::Modifiers::NONE;
+            let press = harness::button(at, true, none);
+            self.frame(vec![egui::Event::PointerMoved(at), press]);
+            self.frame(vec![harness::button(at, false, none)]);
             self.settle();
         }
 
         /// Press the header's `+`, left of the `⋯`.
         fn add(&mut self) {
-            let x = COLUMN - ui::CARD_MARGIN_X - ui::HEAD_MORE_W - ui::HEAD_ACTION_W * 0.5;
-            self.click(egui::pos2(x, 19.0));
+            self.click(harness::add_button());
         }
 
         fn stack(&self, i: usize) -> Vec<Effect> {

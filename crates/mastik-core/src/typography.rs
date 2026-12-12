@@ -1446,6 +1446,28 @@ impl CharSpans {
     pub fn is_finite(&self) -> bool {
         self.0.iter().all(|s| s.attr.is_finite())
     }
+
+    /// [`Self::runs_of`] for `kind`, each run also cut where the font size
+    /// changes and handed its size: what a unit switch needs to convert each
+    /// piece at the size it is drawn at.
+    pub fn runs_sized(
+        &self,
+        default: &TextStyle,
+        kind: CharAttrKind,
+        range: Range<usize>,
+    ) -> Vec<(Range<usize>, CharAttr, f64)> {
+        let sizes = self.runs_of(default, CharAttrKind::Size, range.clone());
+        let mut out = Vec::new();
+        for (at, value) in self.runs_of(default, kind, range) {
+            for (by, size) in &sizes {
+                let piece = at.start.max(by.start)..at.end.min(by.end);
+                if let (false, CharAttr::Size(px)) = (piece.is_empty(), size) {
+                    out.push((piece, value.clone(), *px));
+                }
+            }
+        }
+        out
+    }
 }
 
 impl ParaSpans {

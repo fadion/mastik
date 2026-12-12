@@ -28,50 +28,36 @@ struct Flow {
     ty: f64,
 }
 
-/// A Sankey: flows between named nodes, the nodes in columns by depth, the
-/// order in each column relaxed toward what the nodes connect to, the flows as
-/// ribbons as thick as their value. Rows that cannot be drawn are pushed onto
-/// `left` with their reasons.
-pub(super) fn sankey(
-    chart: &Chart,
-    left: &mut Vec<String>,
-    body: Size,
-    body_at: Point,
-    row: bool,
-    out: &mut Out,
-) -> Result<(), Refusal> {
-    let o = &chart.options;
-    let f = &o.flows;
+/// A Sankey's table as the generator reads it, before the limits.
+pub(in crate::chart) struct SankeyGraph {
+    /// The node names, in the order the rows first name them.
+    pub names: Vec<String>,
+    /// Each flow as (from, to, value) over `names`; same-named flows added up.
+    pub flows: Vec<(usize, usize, f64)>,
+}
+
+/// Read chart `chart`'s From, To and Value columns into a [`SankeyGraph`],
+/// pushing each row that cannot be drawn onto `left` with its reason; `None`
+/// when one of the three is not mapped. Names are looked up by hash, so a table
+/// of many names costs its rows, not rows × names, before the limits refuse it.
+pub(in crate::chart) fn sankey_graph(chart: &Chart, left: &mut Vec<String>) -> Option<SankeyGraph> {
     let t = &chart.table;
     let m = &chart.mapping;
     let at = |c: Option<ColumnId>| c.and_then(|c| t.index_of(c));
-    let (Some(fc), Some(tc), Some(vc)) = (at(m.from), at(m.to), at(m.value)) else {
-        out.body_frame(body, body_at, row);
-        return Ok(());
+    let (fc, tc, vc) = (at(m.from)?, at(m.to)?, at(m.value)?);
+    let mut graph = SankeyGraph {
+        names: Vec::new(),
+        flows: Vec::new(),
     };
-
-    // Nodes in first-seen order; same-named flows added up. Looked up by
-    // hash, so a table of many names costs its rows, not rows × names, before
-    // the limits refuse it.
-    let mut nodes: Vec<Node> = Vec::new();
-    let mut flows: Vec<Flow> = Vec::new();
     let mut named: rustc_hash::FxHashMap<String, usize> = Default::default();
     let mut joined: rustc_hash::FxHashMap<(usize, usize), usize> = Default::default();
-    let mut index = |name: &str, nodes: &mut Vec<Node>| -> usize {
+    let mut index = |name: &str, names: &mut Vec<String>| -> usize {
         if let Some(i) = named.get(name) {
             return *i;
         }
-        let i = nodes.len();
+        let i = names.len();
         named.insert(name.to_string(), i);
-        let fill = named_fill(chart, name).unwrap_or_else(|| place_fill(chart, i));
-        nodes.push(Node {
-            name: name.to_string(),
-            value: 0.0,
-            column: 0,
-            y: 0.0,
-            h: 0.0,
-            fill,
-        });
+        names.push(name.to_string());
         i
     };
     for (r, row) in t.rows.iter().enumerate() {
@@ -88,21 +74,63 @@ pub(super) fn sankey(
             left.push(format!("Row {}: a flow's value must be above zero", r + 1));
             continue;
         };
-        let (a, b) = (index(from, &mut nodes), index(to, &mut nodes));
+        let (a, b) = (index(from, &mut graph.names), index(to, &mut graph.names));
         match joined.get(&(a, b)) {
-            Some(&k) => flows[k].value += v,
+            Some(&k) => graph.flows[k].2 += v,
             None => {
-                joined.insert((a, b), flows.len());
-                flows.push(Flow {
-                    from: a,
-                    to: b,
-                    value: v,
-                    sy: 0.0,
-                    ty: 0.0,
-                });
+                joined.insert((a, b), graph.flows.len());
+                graph.flows.push((a, b, v));
             }
         }
     }
+    Some(graph)
+}
+
+/// A Sankey: flows between named nodes, the nodes in columns by depth, the
+/// order in each column relaxed toward what the nodes connect to, the flows as
+/// ribbons as thick as their value. Rows that cannot be drawn are pushed onto
+/// `left` with their reasons.
+pub(super) fn sankey(
+    chart: &Chart,
+    left: &mut Vec<String>,
+    body: Size,
+    body_at: Point,
+    row: bool,
+    out: &mut Out,
+) -> Result<(), Refusal> {
+    let o = &chart.options;
+    let f = &o.flows;
+    let Some(graph) = sankey_graph(chart, left) else {
+        out.body_frame(body, body_at, row);
+        return Ok(());
+    };
+    let mut nodes: Vec<Node> = graph
+        .names
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let fill = named_fill(chart, &name).unwrap_or_else(|| place_fill(chart, i));
+            Node {
+                name,
+                value: 0.0,
+                column: 0,
+                y: 0.0,
+                h: 0.0,
+                fill,
+            }
+        })
+        .collect();
+    let mut flows: Vec<Flow> = graph
+        .flows
+        .into_iter()
+        .map(|(from, to, value)| Flow {
+            from,
+            to,
+            value,
+            sy: 0.0,
+            ty: 0.0,
+        })
+        .collect();
     if nodes.len() > super::MAX_SANKEY_NODES {
         return Err(Refusal::TooManyMarks {
             count: nodes.len(),

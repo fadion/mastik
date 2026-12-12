@@ -285,21 +285,18 @@ impl MastikApp {
                 // The dot in a menu row's glyph column, the name at its label's x.
                 let x = row.left() + ui::MENU_ROW_INSET + ui::CONTROL_GLYPH_PT / 2.0;
                 project_dot(p, egui::pos2(x, row.center().y), *dot);
-                p.text(
+                cut_text(
+                    p,
                     egui::pos2(row.left() + ui::MENU_LABEL_X, row.center().y),
                     egui::Align2::LEFT_CENTER,
-                    elide(
-                        p.ctx(),
-                        name,
-                        ui::CONTROL_PT,
-                        row.width() - ui::MENU_LABEL_X - ui::MENU_ROW_INSET,
-                    ),
-                    egui::FontId::proportional(ui::CONTROL_PT),
+                    name,
+                    ui::CONTROL_PT,
                     match () {
                         _ if in_force.contains(&i) => chosen_ink,
                         _ if lit => color::text(),
                         _ => theme::text::muted(),
                     },
+                    row.width() - ui::MENU_LABEL_X - ui::MENU_ROW_INSET,
                 );
             },
         );
@@ -521,16 +518,18 @@ impl MastikApp {
                             theme::text::faint(),
                         );
                         let room = vx - at.x - ui::MENU_ACCEL_GAP;
-                        p.text(
+                        cut_text(
+                            p,
                             at,
                             egui::Align2::LEFT_CENTER,
-                            elide(p.ctx(), name, ui::CONTROL_PT, room),
-                            font,
+                            name,
+                            ui::CONTROL_PT,
                             if lit {
                                 color::text()
                             } else {
                                 theme::text::muted()
                             },
+                            room,
                         );
                     }
                     FileRow::More(n) => {
