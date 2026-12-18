@@ -5327,6 +5327,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A scoped *Show all* inside an archived project, with no project active,
+    /// lists that project's matches alone, as the dropdown counted them, though
+    /// the header offers no filter.
+    /// flip: `visible_entries` filtering only where `filter_applies` → fails at
+    /// "the project's alone".
+    #[test]
+    fn a_scoped_show_all_in_an_archived_project_lists_its_matches_alone() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "scoped-archived");
+        seed(&mut app, "p-1", "Web shop", None);
+        seed_file(&mut app, &root, "p-1", "Wallet");
+        let mut doc = mastik_core::Document::new(app.session.ids.mint());
+        store::file_document(&root, None, "Whistle", &mut doc).unwrap();
+        app.library.projects.projects[0].archived = true;
+        app.library.refresh();
+        assert!(!app.filter_applies(), "fixture: no project is active");
+
+        app.dash.nav = Nav::Project("p-1".into());
+        app.dash.search_scope = Some("p-1".into());
+        app.open_results("w");
+        let names: Vec<String> = app
+            .visible_entries()
+            .iter()
+            .map(|e| e.display_name())
+            .collect();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(names, ["Wallet"], "the project's alone");
+    }
+
     /// Whether `text` was painted anywhere on screen.
     fn in_body_or_bar(runs: &[(egui::Pos2, egui::Vec2, String)], text: &str) -> bool {
         runs.iter().any(|(_, _, t)| t == text)
