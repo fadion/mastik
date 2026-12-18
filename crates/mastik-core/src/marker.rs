@@ -28,7 +28,7 @@ const ARCLEN_ACCURACY: f64 = 1e-4;
 const TOLERANCE: f64 = 1e-3;
 
 /// A head's span at 100%, in stroke widths: an arrow is this long and this wide.
-const SPAN: f64 = 3.0;
+pub(crate) const SPAN: f64 = 3.0;
 
 /// The marker sizes a stroke may take, as fractions: 25% to 1000%.
 pub const SIZE_RANGE: std::ops::RangeInclusive<f64> = 0.25..=10.0;

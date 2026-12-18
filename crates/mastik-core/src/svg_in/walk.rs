@@ -642,6 +642,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         let bounds = crate::geometry::local_path(&kind)
             .map(|p| kurbo::Shape::bounding_box(&p))
             .unwrap_or_default();
+        let (start, end, marker_size) = self.line_ends(el, &kind, style);
         self.push(Operation::CreateNode {
             id,
             parent,
@@ -651,14 +652,6 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             name: element_name(el),
         });
         self.shapes += 1;
-        // A `<marker>` is a drawing of its own, which a stroke's line ends
-        // cannot hold: the arrowhead is reported, not lost in silence.
-        if ["marker-start", "marker-mid", "marker-end", "marker"]
-            .iter()
-            .any(|m| property(el, m, &self.gradients.css).is_some_and(|v| v.trim() != "none"))
-        {
-            self.skip("marker");
-        }
 
         // Paint: fills, strokes, then the fill rule.
 
@@ -695,6 +688,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 // SVG strokes are always centred.
                 align: StrokeAlign::Center,
                 sides: StrokeSides::All,
+                start,
+                end,
+                marker_size,
                 ..Default::default()
             })
             .into_iter()
@@ -713,6 +709,68 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         }
         self.chrome(el, id, style.current, style.hidden, None);
         id
+    }
+
+    /// The heads `el`'s `marker-start` and `marker-end` (or `marker`) name, read
+    /// as the model's nearest ([`head_of`]), and the size the stroke draws them at.
+    ///
+    /// A `<marker>` is a drawing of its own and the model holds six heads, so each
+    /// one read is approximated. One the stroke cannot carry — no stroke, no open
+    /// end, a `marker-mid` on an interior vertex — is reported as skipped.
+    fn line_ends(
+        &mut self,
+        el: roxmltree::Node<'_, 'input>,
+        kind: &NodeKind,
+        style: &Style,
+    ) -> (crate::marker::Marker, crate::marker::Marker, f64) {
+        use crate::marker::Marker;
+        let (start, end, mid) = {
+            let css = &self.gradients.css;
+            let named = |name: &str| property(el, name, css).filter(|v| v.trim() != "none");
+            let def = |v: Option<&str>| {
+                let id = reference(v?)?;
+                let def = *self.gradients.ids.get(id)?;
+                def.has_tag_name("marker").then_some(def)
+            };
+            let all = named("marker");
+            (
+                def(named("marker-start").or(all)),
+                def(named("marker-end").or(all)),
+                def(named("marker-mid").or(all)),
+            )
+        };
+        let vertices = crate::geometry::local_path(kind).map_or(0, |p| p.elements().len());
+        if mid.is_some() && vertices > 2 {
+            self.skip("marker (mid)");
+        }
+        if start.is_none() && end.is_none() {
+            return (Marker::None, Marker::None, 1.0);
+        }
+        let stroked = style.stroke.is_some() && style.stroke_width > 0.0;
+        if !stroked || !crate::marker::applies(kind) {
+            self.skip("marker");
+            return (Marker::None, Marker::None, 1.0);
+        }
+        let read =
+            |def: Option<roxmltree::Node<'_, '_>>| def.and_then(|d| head_of(d, style.stroke_width));
+        let (s, e) = (read(start), read(end));
+        if (start.is_some() && s.is_none()) || (end.is_some() && e.is_none()) {
+            self.skip("marker");
+        }
+        if s.is_some() || e.is_some() {
+            self.approximate("marker");
+        }
+        // One size for both ends: the larger head's.
+        let size = [s, e]
+            .into_iter()
+            .flatten()
+            .map(|(_, z)| z)
+            .fold(0.0, f64::max);
+        (
+            s.map_or(Marker::None, |(m, _)| m),
+            e.map_or(Marker::None, |(m, _)| m),
+            crate::marker::clamped_size(if size > 0.0 { size } else { 1.0 }),
+        )
     }
 
     /// The two properties every element carries and neither inherits: its own
@@ -830,6 +888,125 @@ pub(super) fn numbers(v: &str) -> Vec<f64> {
         .filter_map(|s| s.parse::<f64>().ok())
         .filter(|f| f.is_finite())
         .collect()
+}
+
+/// The model's head nearest a `<marker>`'s first shape, and its size as a
+/// [`crate::Stroke::marker_size`] for a stroke `stroke_width` wide.
+///
+/// The shape is judged by its outline: a closed curve is a circle (or a bar when
+/// long, or an open arrow when thin), a closed straight outline that fills its box
+/// a square or a bar, one with up to four corners an arrow and more an open arrow;
+/// an open line of one segment a bar, of more an open arrow. This app's own heads
+/// read back as themselves.
+fn head_of(
+    def: roxmltree::Node<'_, '_>,
+    stroke_width: f64,
+) -> Option<(crate::marker::Marker, f64)> {
+    use crate::marker::Marker;
+    use kurbo::{PathEl, Rect, Shape};
+    let shape = def.descendants().find(|n| {
+        matches!(
+            n.tag_name().name(),
+            "path" | "polygon" | "polyline" | "line" | "rect" | "circle" | "ellipse"
+        )
+    })?;
+    let len = |name: &str| shape.attribute(name).and_then(parse_len).unwrap_or(0.0);
+    // Long and thin is a bar across the end; about as wide as long, a square.
+    let square_or_bar = |b: Rect| {
+        let (long, short) = (b.width().max(b.height()), b.width().min(b.height()));
+        match long <= short * 1.5 {
+            true => Marker::Square,
+            false => Marker::Bar,
+        }
+    };
+    let (marker, bounds) = match shape.tag_name().name() {
+        "circle" => {
+            let r = len("r");
+            (Marker::Circle, Rect::new(-r, -r, r, r))
+        }
+        "ellipse" => {
+            let (rx, ry) = (len("rx"), len("ry"));
+            (Marker::Circle, Rect::new(-rx, -ry, rx, ry))
+        }
+        "rect" => {
+            let r = Rect::from_origin_size((len("x"), len("y")), (len("width"), len("height")));
+            (square_or_bar(r), r)
+        }
+        "line" => (
+            Marker::Bar,
+            Rect::from_points((len("x1"), len("y1")), (len("x2"), len("y2"))),
+        ),
+        tag => {
+            let path = match tag {
+                "path" => BezPath::from_svg(shape.attribute("d")?).ok()?,
+                _ => {
+                    let pts = numbers(shape.attribute("points").unwrap_or_default());
+                    let mut path = BezPath::new();
+                    for (i, p) in pts.as_chunks::<2>().0.iter().enumerate() {
+                        match i {
+                            0 => path.move_to((p[0], p[1])),
+                            _ => path.line_to((p[0], p[1])),
+                        }
+                    }
+                    if tag == "polygon" {
+                        path.close_path();
+                    }
+                    path
+                }
+            };
+            if !crate::node::path_is_finite(&path) {
+                return None;
+            }
+            let els = path.elements();
+            let curved = els
+                .iter()
+                .any(|e| matches!(e, PathEl::CurveTo(..) | PathEl::QuadTo(..)));
+            let closed = els.iter().any(|e| matches!(e, PathEl::ClosePath));
+            let corners = els
+                .iter()
+                .filter(|e| matches!(e, PathEl::MoveTo(_) | PathEl::LineTo(_)))
+                .count();
+            let b = path.bounding_box();
+            let filled = path.area().abs() / b.area().max(f64::EPSILON);
+            let marker = match (closed, curved) {
+                (false, _) if corners <= 2 => Marker::Bar,
+                (false, _) => Marker::OpenArrow,
+                (true, true) if filled < 0.6 => Marker::OpenArrow,
+                (true, true) => match square_or_bar(b) {
+                    Marker::Square => Marker::Circle,
+                    other => other,
+                },
+                (true, false) if filled > 0.85 => square_or_bar(b),
+                (true, false) if corners <= 4 => Marker::Arrow,
+                (true, false) => Marker::OpenArrow,
+            };
+            (marker, b)
+        }
+    };
+    // The drawing's units in stroke widths: a `viewBox` fits `markerWidth` ×
+    // `markerHeight` (3 × 3 by default), and `userSpaceOnUse` is in the stroke's units.
+    let mut scale = 1.0;
+    let vb = def.attribute("viewBox").map(numbers).unwrap_or_default();
+    if let [_, _, w, h] = vb[..]
+        && w > 0.0
+        && h > 0.0
+    {
+        let mw = def
+            .attribute("markerWidth")
+            .and_then(parse_len)
+            .unwrap_or(3.0);
+        let mh = def
+            .attribute("markerHeight")
+            .and_then(parse_len)
+            .unwrap_or(3.0);
+        scale = (mw / w).min(mh / h);
+    }
+    if def.attribute("markerUnits").map(str::trim) == Some("userSpaceOnUse") {
+        scale /= stroke_width;
+    }
+    let span = bounds.width().max(bounds.height()) * scale;
+    let size = span / crate::marker::SPAN;
+    (size.is_finite() && size > 0.0).then_some((marker, size))
 }
 
 pub(super) fn element_transform(el: roxmltree::Node<'_, '_>) -> Affine {
