@@ -296,6 +296,13 @@ impl RenderOverrides {
         self.brushes.get(&id).map(Option::as_ref)
     }
 
+    /// Each brushed layer whose brush this preview draws, with that brush.
+    pub(crate) fn drawn_brushes(&self) -> impl Iterator<Item = (NodeId, NodeId)> + '_ {
+        self.brushes
+            .iter()
+            .filter_map(|(user, b)| Some((*user, b.as_ref()?.of)))
+    }
+
     /// Every brushed layer whose brush this preview reaches, its own link written
     /// or its path or brush moved or reshaped, built again from the preview's
     /// geometry. A layer whose brush ink moves is marked moved, so the walk does

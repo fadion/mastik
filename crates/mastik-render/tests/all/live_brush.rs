@@ -500,6 +500,54 @@ fn a_frame_holding_a_blending_brush_is_isolated() {
     assert_eq!(f.0, 2, "the page, and the frame too");
 }
 
+/// A blending brush link the preview writes isolates the frame before it is
+/// committed, as the commit will.
+/// flip: `holds_blend` without the preview's brushes → fails at "the frame too".
+#[test]
+fn a_frame_previewing_a_blending_brush_is_isolated() {
+    let (mut doc, path, leaf) = fixture();
+    let frame = IdSource::new(0x50A).mint();
+    let root = doc.first_page();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: frame,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(500.0, 200.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        },
+        Operation::Reparent {
+            id: path,
+            new_parent: frame,
+            index: 0,
+        },
+        Operation::SetBlend {
+            id: leaf,
+            blend: mastik_core::BlendMode::Multiply,
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let tx = Transaction(vec![link(path, leaf)]);
+    let ov = RenderOverrides::from_transaction(&doc, &res, &tx).expect("previewable");
+    assert!(
+        ov.brush_of(path).is_some_and(|b| b.is_some()),
+        "the fixture: the preview brushes the path"
+    );
+    let vp = Viewport {
+        view: Rect::new(-50.0, -50.0, 550.0, 550.0),
+        pixel_size: (600, 600),
+    };
+    let mut f = Isolations::default();
+    scene::build(&doc, &res, &vp, &ov, root, &mut f);
+    assert_eq!(f.0, 2, "the page, and the frame too");
+}
+
 /// A ghost carries its layer's live brush: an Alt-drag copy of a brushed path
 /// draws the brush's copies and no stroke while it is carried, as the commit
 /// draws it, and a ghost of the layer as drawn (onion skin, prototype placing)
