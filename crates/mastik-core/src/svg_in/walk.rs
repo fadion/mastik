@@ -638,7 +638,15 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
     ) -> NodeId {
         let id = self.ids.mint();
         // `rotate(45)` on a `<rect x="10">` turns about the user origin, not the corner.
-        let transform = element_transform(el) * local;
+        // Each is finite, their product need not be (`scale(10)` on `x="1e308"`):
+        // one that overflows keeps the shape's own placement.
+        let transform = match element_transform(el) * local {
+            t if crate::limits::affine_is_invertible(t) => t,
+            _ => {
+                self.approximate("transform (out of range)");
+                local
+            }
+        };
         let bounds = crate::geometry::local_path(&kind)
             .map(|p| kurbo::Shape::bounding_box(&p))
             .unwrap_or_default();

@@ -1065,15 +1065,17 @@ mod tests {
         );
     }
 
-    /// Arithmetic on finite numbers that overflows, a transform product, a
-    /// `viewBox` fit, a radial radius past `f32` and a `NaN%` start offset, is
-    /// dropped or held rather than refused by the commit.
-    /// flip: `parse_transform` keeping a product that overflows → `imported`
-    /// panics at the commit.
+    /// Arithmetic on finite numbers that overflows, a transform product (within a
+    /// list, or an element's with its shape's own placement), a `viewBox` fit, a
+    /// radial radius past `f32` and a `NaN%` start offset, is dropped or held
+    /// rather than refused by the commit.
+    /// flip: `parse_transform` keeping a product that overflows, or `shape`
+    /// keeping the element × placement product → `imported` panics at the commit.
     #[test]
     fn overflowing_arithmetic_does_not_fail_the_import() {
         for svg in [
             r#"<svg xmlns="http://www.w3.org/2000/svg"><g transform="scale(1e200) scale(1e200)"><rect width="10" height="10"/></g></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><rect transform="scale(10)" x="1e308" width="10" height="10"/></svg>"#,
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 1e-310 1e-310"><rect width="10" height="10"/></svg>"#,
             r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="g" r="1e39"><stop offset="0" stop-color="#f00"/></radialGradient></defs><rect width="10" height="10" fill="url(#g)"/></svg>"##,
             r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><path id="p" d="M0 0 L100 0"/></defs><text><textPath href="#p" startOffset="NaN%">Hi</textPath></text></svg>"##,
