@@ -224,6 +224,18 @@ impl MastikApp {
         }
     }
 
+    /// Where *Delete project…* may move the files of project `id` it keeps, as
+    /// `(id, shown name, colour)`: every active project but `id` itself, for
+    /// `move_modal`'s reason, an archived project being no destination.
+    pub(super) fn transfer_destinations(&self, id: &str) -> Vec<(String, String, String)> {
+        self.library
+            .projects
+            .active()
+            .filter(|p| p.id != id)
+            .map(|p| (p.id.clone(), self.library.shown_project(p), p.color.clone()))
+            .collect()
+    }
+
     /// *Delete project* — and, more importantly, what happens to its files.
     ///
     /// A project has no trash: deleting one removes a row from `projects.json`, so
@@ -240,14 +252,7 @@ impl MastikApp {
         };
         let count = self.library.file_count(&id);
         let shown = self.library.shown_project(&project);
-        // `active`, for `move_modal`'s reason: an archived project is not a destination.
-        let others: Vec<(String, String, String)> = self
-            .library
-            .projects
-            .active()
-            .filter(|p| p.id != id)
-            .map(|p| (p.id.clone(), self.library.shown_project(p), p.color.clone()))
-            .collect();
+        let others = self.transfer_destinations(&id);
         let mut cancel = false;
         let mut confirm = false;
 

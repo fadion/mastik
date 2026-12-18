@@ -9,7 +9,7 @@
 
 use crate::app::MastikApp;
 use crate::import::figma::fetch_figma;
-use crate::import::foreign::{Kind, ReportRow, read_foreign};
+use crate::import::foreign::{Kind, ReportRow, SourceRow, read_foreign};
 use crate::infra::job::Job;
 use crate::library::{project, store};
 use crate::panels::dashboard::Nav;
@@ -125,8 +125,9 @@ pub(crate) struct Source {
     /// The file's size on disk, for the message line.
     bytes: u64,
     /// What another tool's file held that did not come in as it was, each row
-    /// with the part it is about, so a part left out takes its rows along.
-    report: Vec<(Part, ReportRow)>,
+    /// with the part and pages it is about, so a part or page left out takes its
+    /// rows along.
+    report: Vec<SourceRow>,
     /// The font families its text asks for, with how many runs ask, for the
     /// landing to say which are not installed.
     families: Vec<(String, usize)>,
@@ -1070,18 +1071,18 @@ impl MastikApp {
                     pictures: !o.leave_pictures,
                 };
                 let doc = source.doc.clone();
-                // A row about a part left out says nothing about the copy.
+                // A row about a part or pages left out says nothing about the copy.
                 let report = source
                     .report
                     .iter()
-                    .filter(|(part, _)| match part {
+                    .filter(|r| match r.part {
                         Part::Components => o.components,
                         Part::Pictures => !o.leave_pictures,
                         Part::Styles => o.styles,
                         Part::Variables => o.variables,
                         Part::Layers => true,
                     })
-                    .map(|(_, row)| row.clone())
+                    .filter_map(|r| r.on_pages(&keep.pages))
                     .collect();
                 let fonts = source.missing_fonts.clone();
                 let name = o.name.trim().to_owned();
@@ -2875,6 +2876,77 @@ mod tests {
             "control: both rows are there"
         );
         assert!(report(&mut f, false, [false, true]).is_empty());
+    }
+
+    /// A layer row is recounted over the pages the copy keeps, across the reading
+    /// child, and goes when only pages left out held its layers.
+    /// flip: `start_copy` without `on_pages` → fails at "counted on A alone".
+    #[test]
+    fn layer_rows_follow_the_pages_the_copy_keeps() {
+        let ctx = crate::theme::test_context();
+        let mut f = fixture(&ctx, "sketch-pages");
+        let frame = serde_json::json!({ "x": 0, "y": 0, "width": 10, "height": 10 });
+        let odd = |id: &str| {
+            serde_json::json!({ "_class": "notAKind", "do_objectID": id,
+            "name": id, "frame": frame })
+        };
+        let rect = serde_json::json!({ "_class": "rectangle", "do_objectID": "R", "name": "Box",
+            "frame": frame });
+        let page = |id: &str, layers: Vec<serde_json::Value>| {
+            serde_json::json!({ "_class": "page",
+            "do_objectID": id, "name": id, "layers": layers })
+        };
+        let document = serde_json::json!({ "_class": "document",
+            "pages": [{ "_ref": "pages/A" }, { "_ref": "pages/B" }, { "_ref": "pages/C" }] });
+        let zip = mastik_export::plan::zip(&[
+            ("document.json".into(), document.to_string().into_bytes()),
+            (
+                "pages/A.json".into(),
+                page("A", vec![rect.clone(), odd("X1")])
+                    .to_string()
+                    .into_bytes(),
+            ),
+            (
+                "pages/B.json".into(),
+                page("B", vec![odd("X2"), odd("X3")])
+                    .to_string()
+                    .into_bytes(),
+            ),
+            (
+                "pages/C.json".into(),
+                page("C", vec![rect]).to_string().into_bytes(),
+            ),
+        ])
+        .unwrap();
+        let path = f.outside.join("Pages.sketch");
+        std::fs::write(&path, zip).unwrap();
+        let report = |f: &mut Fixture, pages: [bool; 3]| {
+            f.app.dash.import = None;
+            f.app.fill_import(&ctx, vec![path.clone()]);
+            f.app.settle_import();
+            f.app.dash.import.as_mut().unwrap().options.pages = pages.to_vec();
+            f.app.start_copy(&ctx);
+            f.app.settle_import();
+            match f.app.dash.import.as_ref().map(|c| &c.step) {
+                Some(Step::Done(o)) => o
+                    .report
+                    .iter()
+                    .map(|r| format!("{} {}", r.what, r.count))
+                    .collect::<Vec<_>>(),
+                _ => panic!("the card shows the overview"),
+            }
+        };
+        assert_eq!(
+            report(&mut f, [true, true, true]),
+            ["Layers of an unknown kind 3"],
+            "control: every page's"
+        );
+        assert_eq!(
+            report(&mut f, [true, false, true]),
+            ["Layers of an unknown kind 1"],
+            "counted on A alone"
+        );
+        assert!(report(&mut f, [false, false, true]).is_empty());
     }
 
     /// A forget asked right after a store is written after it, so a quick tick

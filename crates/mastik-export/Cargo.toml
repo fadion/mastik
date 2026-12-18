@@ -52,6 +52,9 @@ bytes = "1.12.1"
 # The engine a take replays on.
 mastik-play = { path = "../mastik-play" }
 thiserror.workspace = true
+# NFC for `plan::de_collide`'s file-name key, as APFS compares names. Already
+# compiled with these features through `parley`, so this declares an edge.
+icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 
 [dev-dependencies]
 # Inflates a PDF's streams so `tests/all/pdf.rs` can read the text mapping krilla

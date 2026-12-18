@@ -5,12 +5,12 @@
 //! image placeholder and framing) without going through `ScenePainter`, so the
 //! agreement is held by convention.
 //!
-//! This holds three of those decisions: which nodes get ink at all (visibility),
-//! which layers are blended, and where a missing picture's placeholder ground is
-//! put down. Every node in the ink fixture gets a unique solid fill, and the
-//! colours each walk emits are compared as a set of node identities. Strokes,
-//! text, masks, clips, effects and framing are recorded by neither walk here and
-//! are not compared. The rest legitimately differ (SVG has no viewport cull,
+//! This holds four of those decisions: which nodes get ink at all (visibility),
+//! which layers are blended, which siblings a mask run covers, and where a
+//! missing picture's placeholder ground is put down. Every node in the ink
+//! fixture gets a unique solid fill, and the colours each walk emits are compared
+//! as a set of node identities. Strokes, text, frame clips, effects and framing
+//! are recorded by neither walk here and are not compared. The rest legitimately differ (SVG has no viewport cull,
 //! geometry is a `BezPath` versus a `d` attribute, element order is not call
 //! order), and an unscoped comparison would be turned off the first time it cried
 //! wolf.
@@ -447,4 +447,165 @@ fn the_two_walks_blend_the_same_layers() {
         .collect();
     assert_eq!(scene.0.len(), 5, "fixture: {:?}", scene.0);
     assert_eq!(scene.0, svg);
+}
+
+/// Records each solid fill with whether a clip or mask layer is open around it.
+#[derive(Default)]
+struct Masked {
+    /// One entry per open layer: whether it clips or masks.
+    layers: Vec<bool>,
+    seen: Vec<(u32, bool)>,
+}
+
+impl ScenePainter for Masked {
+    fn has_image(&self, _id: &mastik_core::ImageId) -> bool {
+        true
+    }
+    fn fill_path(
+        &mut self,
+        _: Affine,
+        _: &BezPath,
+        brush: &Brush,
+        _: Option<mastik_core::Framing>,
+        _: ClipRule,
+    ) {
+        if let Brush::Solid(c) = brush {
+            let masked = self.layers.iter().any(|l| *l);
+            self.seen.push((key(*c), masked));
+        }
+    }
+    fn stroke_path(&mut self, _: Affine, _: &BezPath, _: &StrokePaint<'_>) {}
+    fn draw_text(&mut self, _: Affine, _: &TextRun<'_>) {}
+    fn push_layer(&mut self, _: Affine, clip: Option<&BezPath>, _: ClipRule, _: f32) {
+        self.layers.push(clip.is_some());
+    }
+    fn push_mask_layer(&mut self) {
+        self.layers.push(true);
+    }
+    fn pop_layer(&mut self) {
+        self.layers.pop();
+    }
+}
+
+/// Each `fill="#rrggbb"` in `markup` with whether a `<g>` around it carries a
+/// `clip-path` or a `mask`.
+fn svg_masked(markup: &str) -> Vec<(u32, bool)> {
+    let (mut open, mut out) = (Vec::<bool>::new(), Vec::new());
+    let mut at = 0;
+    while at < markup.len() {
+        let rest = &markup[at..];
+        if rest.starts_with("</g>") {
+            open.pop();
+            at += 4;
+        } else if rest.starts_with("<g ") || rest.starts_with("<g>") {
+            let tag = &rest[..rest.find('>').unwrap() + 1];
+            if !tag.ends_with("/>") {
+                open.push(tag.contains("clip-path=") || tag.contains("mask="));
+            }
+            at += tag.len();
+        } else if let Some(hex) = rest.strip_prefix("fill=\"#") {
+            if let Ok(v) = u32::from_str_radix(&hex[..6], 16) {
+                out.push((v, open.iter().any(|m| *m)));
+            }
+            at += 7;
+        } else {
+            at += rest.chars().next().map_or(1, char::len_utf8);
+        }
+    }
+    out
+}
+
+/// The two walks mask the same layers: a shape mask clips the two siblings above
+/// it, and a hidden ink mask after them masks nothing, so the third draws plain.
+/// flip: the SVG writer letting a hidden ink mask open a run → fails at the
+/// comparison, the third sibling masked only in the SVG.
+#[test]
+fn the_two_walks_mask_the_same_siblings() {
+    let mut ids = IdSource::new(0x7A13);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let group = ids.mint();
+    let [mask, a, b, hidden, c] = [(); 5].map(|_| ids.mint());
+    let mut ops = vec![Operation::CreateNode {
+        id: group,
+        parent: root,
+        index: 0,
+        kind: NodeKind::Group,
+        transform: None,
+        name: None,
+    }];
+    for (i, id) in [mask, a, b, hidden, c].into_iter().enumerate() {
+        ops.push(Operation::CreateNode {
+            id,
+            parent: group,
+            index: i,
+            kind: NodeKind::Rect {
+                size: Size::new(30.0, 20.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((10.0 * i as f64, 0.0))),
+            name: None,
+        });
+        ops.push(Operation::SetFills {
+            id,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(colour(i as u32)).into(),
+                visible: true,
+            }]),
+        });
+    }
+    ops.extend([
+        Operation::SetMask {
+            id: mask,
+            mask: true,
+        },
+        Operation::SetMask {
+            id: hidden,
+            mask: true,
+        },
+        Operation::SetMaskMode {
+            id: hidden,
+            mode: mastik_core::MaskMode::Alpha,
+        },
+        Operation::SetVisible {
+            id: hidden,
+            visible: false,
+        },
+    ]);
+    doc.apply(&Transaction(ops)).expect("build the masks");
+    let res = Resolved::rebuild(&doc);
+    let mut scene = Masked::default();
+    mastik_render::scene::build_of(
+        &doc,
+        &res,
+        &everything(),
+        &RenderOverrides::default(),
+        &[root],
+        &mut scene,
+    );
+    let siblings = [a, b, c].map(|id| {
+        let i = [mask, a, b, hidden, c]
+            .iter()
+            .position(|x| *x == id)
+            .unwrap();
+        key(colour(i as u32))
+    });
+    let only = |all: Vec<(u32, bool)>| -> Vec<(u32, bool)> {
+        all.into_iter()
+            .filter(|(k, _)| siblings.contains(k))
+            .collect()
+    };
+    let scene = only(scene.seen);
+    let svg = only(svg_masked(&mastik_export::svg::svg_of(&doc, &res, &[root])));
+    assert_eq!(
+        scene,
+        [
+            (siblings[0], true),
+            (siblings[1], true),
+            (siblings[2], false)
+        ],
+        "fixture: the scene clips the run and not the third"
+    );
+    assert_eq!(svg, scene);
 }

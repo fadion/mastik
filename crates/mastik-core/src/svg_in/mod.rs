@@ -1065,15 +1065,17 @@ mod tests {
         );
     }
 
-    /// Arithmetic on finite numbers that overflows, a transform product, a
-    /// `viewBox` fit, a radial radius past `f32` and a `NaN%` start offset, is
-    /// dropped or held rather than refused by the commit.
-    /// flip: `parse_transform` keeping a product that overflows → `imported`
-    /// panics at the commit.
+    /// Arithmetic on finite numbers that overflows, a transform product (within a
+    /// list, or an element's with its shape's own placement), a `viewBox` fit, a
+    /// radial radius past `f32` and a `NaN%` start offset, is dropped or held
+    /// rather than refused by the commit.
+    /// flip: `parse_transform` keeping a product that overflows, or `shape`
+    /// keeping the element × placement product → `imported` panics at the commit.
     #[test]
     fn overflowing_arithmetic_does_not_fail_the_import() {
         for svg in [
             r#"<svg xmlns="http://www.w3.org/2000/svg"><g transform="scale(1e200) scale(1e200)"><rect width="10" height="10"/></g></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><rect transform="scale(10)" x="1e308" width="10" height="10"/></svg>"#,
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 1e-310 1e-310"><rect width="10" height="10"/></svg>"#,
             r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="g" r="1e39"><stop offset="0" stop-color="#f00"/></radialGradient></defs><rect width="10" height="10" fill="url(#g)"/></svg>"##,
             r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><path id="p" d="M0 0 L100 0"/></defs><text><textPath href="#p" startOffset="NaN%">Hi</textPath></text></svg>"##,
@@ -3885,7 +3887,7 @@ mod tests {
     /// Letter and word spacing and decoration lines come in on the text, a
     /// run's own as spans; a marker the stroke cannot hold is reported.
     /// flip: `text_node` without `spacing_and_lines` → fails at "letter
-    /// spacing"; `shape` without its marker check → fails at "marker".
+    /// spacing"; `line_ends` without its stroke check → fails at "marker".
     #[test]
     fn text_spacing_decoration_and_markers_come_in_or_are_said() {
         use crate::typography::{CharAttrKind, Length};
@@ -3914,10 +3916,41 @@ mod tests {
         let (_, out) = imported(
             r##"<svg xmlns="http://www.w3.org/2000/svg">
                  <defs><marker id="a"><path d="M0 0L5 5"/></marker></defs>
-                 <path d="M0 0L50 0" stroke="black" marker-end="url(#a)"/>
+                 <path d="M0 0L50 0" fill="none" marker-end="url(#a)"/>
                </svg>"##,
         );
         assert_eq!(out.skipped, vec!["marker"], "marker");
+    }
+
+    /// A `<marker>` on a stroke's end comes in as the nearest head, sized from its
+    /// drawing, and is reported as approximated; a `marker-mid` is reported.
+    /// flip: `shape` without `line_ends`' heads on its stroke → fails at "end head".
+    #[test]
+    fn a_line_end_marker_comes_in_as_the_nearest_head() {
+        use crate::marker::Marker;
+        let (doc, out) = imported(
+            r##"<svg xmlns="http://www.w3.org/2000/svg">
+                 <defs>
+                   <marker id="tri" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z"/></marker>
+                   <marker id="dot" markerUnits="userSpaceOnUse"><circle r="4"/></marker>
+                   <marker id="v"><polyline points="0,0 3,1.5 0,3"/></marker>
+                 </defs>
+                 <path d="M0 0L50 0L50 50" stroke="black" stroke-width="2" fill="none"
+                       marker-start="url(#dot)" marker-end="url(#tri)" marker-mid="url(#v)"/>
+               </svg>"##,
+        );
+        let id = shapes(&doc, &out)[0];
+        let stroke = &doc.get(id).unwrap().paint().strokes[0];
+        assert_eq!(stroke.end, Marker::Arrow, "end head");
+        assert_eq!(stroke.start, Marker::Circle, "start head");
+        // The triangle spans 6 widths and the 8-unit dot 4; the larger sets the size.
+        assert!(
+            (stroke.marker_size - 2.0).abs() < 1e-9,
+            "{}",
+            stroke.marker_size
+        );
+        assert_eq!(out.approximated, vec!["marker"]);
+        assert_eq!(out.skipped, vec!["marker (mid)"]);
     }
 
     /// A `<tspan>` with its own position starts a new layer; one without joins the text.

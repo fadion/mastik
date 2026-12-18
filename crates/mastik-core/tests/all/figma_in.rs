@@ -1516,3 +1516,29 @@ fn interactions_come_in_as_reactions_and_starting_points_as_flows() {
         "{rows:?}"
     );
 }
+
+/// A group whose `relativeTransform` is all zeros, a placement no child's can be
+/// read inside, stands at its box's corner and the file reads.
+/// flip: `world_of` returning the singular placement → fails at "the file reads".
+#[test]
+fn a_group_with_a_singular_placement_stands_at_its_box() {
+    let inner = node("1:3", "RECTANGLE", (10.0, 10.0, 10.0, 10.0), json!({}));
+    let mut group = node(
+        "1:2",
+        "GROUP",
+        (0.0, 0.0, 30.0, 30.0),
+        json!({ "children": [inner],
+                "absoluteBoundingBox": { "x": 40, "y": 50, "width": 30, "height": 30 } }),
+    );
+    group["relativeTransform"] = json!([[0, 0, 0], [0, 0, 0]]);
+    let r = import(fetched(vec![group], json!({}), &[]));
+    let g = r.doc.get(one(&r.doc, "1:2")).unwrap();
+    assert_eq!(g.transform(), Affine::translate((40.0, 50.0)));
+    assert!(
+        r.doc
+            .get(one(&r.doc, "1:3"))
+            .unwrap()
+            .transform()
+            .is_finite()
+    );
+}

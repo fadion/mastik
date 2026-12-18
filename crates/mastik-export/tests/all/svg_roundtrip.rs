@@ -1847,3 +1847,62 @@ fn a_round_dotted_stroke_round_trips_as_dots() {
         square.round_trip
     );
 }
+
+/// Each of the model's heads comes back from its own `<marker>` as itself, at its
+/// size, on the end it was on.
+///
+/// flip: `head_of` reading every closed straight outline as an arrow → fails at
+/// "square".
+#[test]
+fn line_end_heads_round_trip_as_themselves() {
+    use mastik_core::marker::Marker;
+    for head in Marker::ALL.into_iter().filter(|m| !m.is_none()) {
+        let mut ids = IdSource::new(0xA770);
+        let root = ids.mint();
+        let id = ids.mint();
+        let mut doc = Document::new(root);
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Line {
+                    end: Point::new(120.0, 0.0),
+                },
+                transform: Some(Affine::translate((10.0, 10.0))),
+                name: None,
+            },
+            Operation::SetStrokes {
+                id,
+                strokes: keyed_by_position([mastik_core::Stroke {
+                    brush: mastik_core::Brush::Solid(Color::from_rgba8(0, 0, 0, 255)).into(),
+                    width: 2.0,
+                    end: head,
+                    marker_size: 1.5,
+                    ..Default::default()
+                }]),
+            },
+        ]))
+        .expect("the fixture applies");
+        let res = Resolved::rebuild(&doc);
+        let (back, got) = reimport(&svg_of(&doc, &res, &[root]));
+        let stroke = got
+            .iter()
+            .find_map(|id| {
+                back.get(*id)?
+                    .paint()
+                    .strokes
+                    .first()
+                    .map(|s| s.value.clone())
+            })
+            .expect("the line comes back stroked");
+        let word = head.word();
+        assert_eq!(stroke.end, head, "{word}");
+        assert_eq!(stroke.start, Marker::None, "{word}: the start stays bare");
+        assert!(
+            (stroke.marker_size - 1.5).abs() < 0.35,
+            "{word}: size {}",
+            stroke.marker_size
+        );
+    }
+}

@@ -59,6 +59,11 @@ pub(crate) struct VersionsUi {
 /// *Compare with version…* and the palette say.
 pub(crate) const NOT_IN_LIBRARY: &str = "Save this document to the library to keep its versions";
 
+/// Why a second library file carrying another's document id keeps no versions:
+/// the id's versions are its owner's ([`crate::library::state::Library::id_owner`]).
+pub(crate) const SHARES_AN_ID: &str =
+    "This file is a copy of another in the library: duplicate it to keep versions of its own";
+
 /// The card's width.
 const CARD_W: f32 = 504.0;
 /// How tall the list grows before it scrolls.
@@ -914,15 +919,18 @@ fn day_row(ui: &mut egui::Ui, day: &str, date: &str) {
 /// Under Now with no versions: why there are none, beside the dashed rail, in
 /// [`crate::ui::empty_state`]'s sizes and inks but laid along the rail rather than
 /// centred. `pins` is the version-history preference: off, `Ctrl+S` pins nothing.
-fn empty_rows(ui: &mut egui::Ui, filed: bool, pins: bool) {
+/// `why` is why the document keeps no versions at all ([`MastikApp::no_versions_why`]).
+fn empty_rows(ui: &mut egui::Ui, why: Option<&str>, pins: bool) {
     let w = ui.available_width();
     let x0 = TIME_W + COL_GAP + RAIL_W + COL_GAP;
-    let words = match (filed, pins) {
-        (true, true) => {
+    let filed = why.is_none();
+    let sentence = why.map(|w| format!("{w}."));
+    let words = match (&sentence, pins) {
+        (None, true) => {
             "Each Ctrl+S adds a stop here, with what it changed. Name one to find it again."
         }
-        (true, false) => "Save named version… adds a stop here, with what it changed.",
-        (false, _) => "Save this document to the library to keep its versions.",
+        (None, false) => "Save named version… adds a stop here, with what it changed.",
+        (Some(s), _) => s.as_str(),
     };
     let body = ui.fonts_mut(|f| {
         f.layout(
@@ -1084,10 +1092,33 @@ impl MastikApp {
             .is_some_and(|p| self.library.entry_at(p).is_some())
     }
 
-    /// The open document's pinned versions, newest first; empty when it is not in
-    /// the library or has no id to keep them under.
-    pub(crate) fn document_versions(&self) -> Vec<Version> {
+    /// Why the open document keeps no versions, or `None` when it does: a file the
+    /// library does not list ([`NOT_IN_LIBRARY`]), or a library file carrying the
+    /// document id another owns ([`SHARES_AN_ID`]), whose pins would mix with that
+    /// file's in one folder.
+    pub(crate) fn no_versions_why(&self) -> Option<&'static str> {
         if !self.in_library() {
+            return Some(NOT_IN_LIBRARY);
+        }
+        let entry = self
+            .session
+            .path
+            .as_deref()
+            .and_then(|p| self.library.entry_at(p))?;
+        let owner = entry
+            .meta
+            .id
+            .as_deref()
+            .and_then(|id| self.library.id_owner(id));
+        owner
+            .is_some_and(|o| o.path != entry.path)
+            .then_some(SHARES_AN_ID)
+    }
+
+    /// The open document's pinned versions, newest first; empty when it keeps none
+    /// ([`Self::no_versions_why`]) or has no id to keep them under.
+    pub(crate) fn document_versions(&self) -> Vec<Version> {
+        if self.no_versions_why().is_some() {
             return Vec::new();
         }
         let Some(id) = self
@@ -1118,8 +1149,8 @@ impl MastikApp {
         if !self.save_file(false) {
             return;
         }
-        if !self.in_library() {
-            return self.session.fail(NOT_IN_LIBRARY);
+        if let Some(why) = self.no_versions_why() {
+            return self.session.fail(why);
         }
         if let Some(path) = self.pin_saved_version() {
             self.modals.versions = true;
@@ -1215,7 +1246,7 @@ impl MastikApp {
             None => Arc::new(self.document_versions()),
         };
         self.versions.list = Some(Arc::clone(&versions));
-        let filed = self.in_library();
+        let why_none = self.no_versions_why();
         let private = crate::private::on();
         let stops = self.timeline(ctx, &versions);
         let time = ctx.input(|i| i.time);
@@ -1371,7 +1402,7 @@ impl MastikApp {
                         }
                     }
                     if versions.is_empty() {
-                        empty_rows(ui, filed, pins);
+                        empty_rows(ui, why_none, pins);
                     }
                     crate::ui::keep_focus_in_view(ui);
                 });
@@ -1700,6 +1731,35 @@ mod tests {
         assert!(!app.in_library(), "not in the library");
         assert!(app.document_versions().is_empty(), "so no versions");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Two library files carrying one id (a sync conflict copy beside its
+    /// original): the versions are the original's, and the copy's `Ctrl+S` pins
+    /// none into them and its card lists none.
+    /// flip: `no_versions_why` without its owner check → fails at "the copy pins
+    /// nothing".
+    #[test]
+    fn a_library_copy_sharing_an_id_keeps_no_versions() {
+        let ctx = crate::theme::test_context();
+        let (mut app, root) = filed(&ctx, "shared-id");
+        assert!(
+            app.pin_saved_version().is_some(),
+            "fixture: the original's pin"
+        );
+        let original = app.session.path.clone().unwrap();
+        let stem = original.file_stem().unwrap().to_string_lossy().into_owned();
+        let copy = root.join(format!("{stem} (conflicted copy 2026-01-02).mastik"));
+        std::fs::copy(&original, &copy).unwrap();
+        app.library.refresh();
+        let doc = mastik_core::io::load(&std::fs::read(&copy).unwrap()).unwrap();
+        app.adopt_opened(&copy, doc);
+        assert!(app.in_library(), "fixture: the copy is listed");
+        let pinned = app.pin_saved_version();
+        let (listed, why) = (app.document_versions(), app.no_versions_why());
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(pinned.is_none(), "the copy pins nothing");
+        assert!(listed.is_empty(), "and lists none");
+        assert_eq!(why, Some(SHARES_AN_ID));
     }
 
     /// An app over a fresh library at a temporary `root`, its document filed there

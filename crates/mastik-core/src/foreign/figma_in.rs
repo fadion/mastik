@@ -126,6 +126,7 @@ pub fn read(
     let mut flows = Vec::new();
     for (i, page) in pages.iter().enumerate() {
         let id = if i == 0 { first } else { b.session.ids.mint() };
+        b.session.tally.page = Some(id);
         let name = str_of(page, "name").to_owned();
         if i == 0 {
             b.session.push(Operation::SetName { id, name });
@@ -159,6 +160,7 @@ pub fn read(
             .collect();
         flows.push((id, starts));
     }
+    b.session.tally.page = None;
     // Once every node is made, so a link to a later frame finds it.
     let links = std::mem::take(&mut b.links);
     let reactions = crate::foreign::prototype_in::reaction_ops(
@@ -1468,8 +1470,14 @@ fn world_of(n: &Value, parent_world: Affine) -> Affine {
     let rows = arr(n, "relativeTransform");
     if let [r0, r1] = rows {
         let r = |row: &Value, i: usize| row.get(i).and_then(Value::as_f64).unwrap_or(0.0);
-        return parent_world
+        let world = parent_world
             * Affine::new([r(r0, 0), r(r1, 0), r(r0, 1), r(r1, 1), r(r0, 2), r(r1, 2)]);
+        // A singular or overflowing placement makes every child's local one
+        // (`parent_world.inverse() * world`) non-finite, failing the whole read:
+        // the box's corner stands in, as for a node with none.
+        if world.is_finite() && world.inverse().is_finite() {
+            return world;
+        }
     }
     n.get("absoluteBoundingBox").map_or(Affine::IDENTITY, |b| {
         Affine::translate((num(b, "x"), num(b, "y")))

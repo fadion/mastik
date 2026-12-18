@@ -130,9 +130,18 @@ impl MastikApp {
                 .collect(),
             (None, nav) => self.nav_entries(nav),
         };
-        if self.filter_applies()
-            && let Some(filter) = &self.dash.filter
-        {
+        // A scoped *Show all* lists its project's matches whether or not the
+        // header offers the filter: with every project archived it does not, and
+        // the page would list more than the dropdown counted.
+        let filter = match self.filter_applies() {
+            true => self.dash.filter.as_ref(),
+            false => self
+                .dash
+                .search_page
+                .as_ref()
+                .and(self.dash.scope_filter.as_ref()),
+        };
+        if let Some(filter) = filter {
             out.retain(|e| e.meta.project.as_deref() == Some(filter.as_str()));
         }
         if self.sort_applies() {

@@ -553,4 +553,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&empty);
         let _ = std::fs::remove_dir_all(&v1);
     }
+
+    /// A document holding one kit at two versions is checked against the newer:
+    /// a library at the older one is not "up to date".
+    ///
+    /// flip: `unchecked` folding versions with `min` → fails at "the newer held".
+    #[test]
+    fn kit_update_checks_the_newest_version_held() {
+        let (root, consumer, v1) = library("cli-newest");
+        let mut doc = mastik_core::io::load(&std::fs::read(&consumer).unwrap()).unwrap();
+        let mut var = doc
+            .variables()
+            .iter()
+            .find(|v| v.origin.is_some())
+            .expect("fixture: Atlas's variable")
+            .clone();
+        var.origin.as_mut().unwrap().version = 2;
+        doc.apply(&mastik_core::Transaction(vec![
+            mastik_core::Operation::SetVariable { var },
+        ]))
+        .unwrap();
+        let top = doc.get(doc.vault().unwrap()).unwrap().children()[0];
+        assert_eq!(
+            doc.get(top).unwrap().origin().unwrap().version,
+            1,
+            "fixture: the main at v1"
+        );
+        let old = Library::open(v1.clone());
+        let line = unchecked(&doc, &old);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&v1);
+        let line = line.expect("the newer held");
+        assert!(line.ends_with("older than the v2 held"), "{line}");
+    }
 }

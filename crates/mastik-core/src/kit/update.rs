@@ -588,17 +588,15 @@ fn point_later_reactions<'a>(
         (b.kit, b.version, b.published, b.at) = (kit, version, published, at);
         // The synced reactions, whose variables and scripts are already the
         // document's: only the targets still naming the kit's layers move.
-        let n = b.scratch.get(d).ok_or(KitError::Incomplete(d))?;
-        let reactions = crate::prototype::map_layers(&n.reactions, &mut |t| b.here(t).unwrap_or(t));
-        let play = n.play.map_layers(&mut |t| b.here(t).unwrap_or(t));
-        let mut tracks = n.tracks.clone();
-        for t in &mut tracks {
-            t.value.property = t.value.property.map_layers(&mut |l| b.here(l).unwrap_or(l));
-        }
-        let timeline = n.timeline.map(|t| crate::motion::Timeline {
-            drive: t.drive.map_layers(&mut |l| b.here(l).unwrap_or(l)),
-            ..t
-        });
+        let mut n = b.scratch.get(d).ok_or(KitError::Incomplete(d))?.clone();
+        point_layer_targets(&mut n, &mut |t| b.here(t).unwrap_or(t));
+        let Node {
+            reactions,
+            play,
+            tracks,
+            timeline,
+            ..
+        } = n;
         let from = b.ops.len();
         b.push(Operation::SetReactions { id: d, reactions })?;
         b.push(Operation::SetPlay { id: d, play })?;
@@ -1132,11 +1130,21 @@ impl Builder<'_> {
         let dn = self.scratch.get(d).ok_or(KitError::Incomplete(d))?.clone();
 
         // Children: match by identity, delete the dropped, insert the new, order.
-        let key_of = |n: &Node| n.origin.as_ref().map(|o| o.node);
+        // A published child's identity is its `source_origin`, as `here` reads
+        // it: a node the kit itself took from another kit keeps that kit's key.
+        let key_of = |n: &Node| n.origin.as_ref().map(Origin::owned_key);
+        let published: Vec<Option<(String, NodeId)>> = pn
+            .children
+            .iter()
+            .map(|c| {
+                let n = src.get(*c)?;
+                Some(source_origin(src, self.kit, self.version, n).owned_key())
+            })
+            .collect();
         let mut placed: Vec<NodeId> = Vec::with_capacity(pn.children.len());
         for dc in &dn.children {
             let key = self.scratch.get(*dc).and_then(key_of);
-            if key.is_some_and(|k| pn.children.contains(&k)) {
+            if key.is_some_and(|k| published.contains(&Some(k))) {
                 continue;
             }
             // **Every dropped child waits** (`dropped`): one still published
@@ -1154,7 +1162,9 @@ impl Builder<'_> {
                 .map(|n| n.children.clone())
                 .unwrap_or_default()
                 .into_iter()
-                .find(|c| self.scratch.get(*c).and_then(key_of) == Some(*pc));
+                .find(|c| {
+                    published[i].is_some() && self.scratch.get(*c).and_then(key_of) == published[i]
+                });
             // **Not here but held elsewhere is a move** (§15 D1022): a main the
             // kit combined into this set, a layer it moved into this group. Never
             // one of `d`'s own ancestors, which would make a cycle.
@@ -1213,15 +1223,8 @@ impl Builder<'_> {
                 t
             })
         };
-        want.reactions = crate::prototype::map_layers(&want.reactions, &mut f);
-        want.play = want.play.map_layers(&mut f);
-        for t in &mut want.tracks {
-            t.value.property = t.value.property.map_layers(&mut f);
-        }
-        let timeline = pn.timeline.map(|t| crate::motion::Timeline {
-            drive: t.drive.map_layers(&mut f),
-            ..t
-        });
+        point_layer_targets(&mut want, &mut f);
+        let timeline = want.timeline;
         if owed {
             self.later_reactions.push((d, x, self.at));
         }

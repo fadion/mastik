@@ -84,12 +84,17 @@ impl MastikApp {
 
     /// Pin the file the open document was just saved to as a version, answering
     /// the copy's path. `None` for a file the library does not list, which has no
-    /// id to pin to, and after reporting a failed pin.
+    /// id to pin to, for a copy carrying another file's id, and after reporting a
+    /// failed pin.
     pub(crate) fn pin_saved_version(&mut self) -> Option<std::path::PathBuf> {
         let path = self.session.path.clone()?;
         // The document may have just been filed; the entry carries the version's id.
         self.library.refresh();
         let entry = self.library.entry_at(&path).cloned()?;
+        // A copy carrying another file's id pins nothing into that file's folder.
+        if self.no_versions_why().is_some() {
+            return None;
+        }
         // A pin adds a version, so the card lists again.
         self.versions.list = None;
         match crate::library::store::pin_version(&self.library.root, &entry) {
@@ -109,9 +114,10 @@ impl MastikApp {
         let Some(path) = self.session.path.as_deref() else {
             return false;
         };
-        self.library.entry_at(path).is_some_and(|entry| {
-            crate::library::store::same_as_newest_version(&self.library.root, entry)
-        })
+        self.no_versions_why().is_none()
+            && self.library.entry_at(path).is_some_and(|entry| {
+                crate::library::store::same_as_newest_version(&self.library.root, entry)
+            })
     }
 
     /// File a document that has never been saved, under whatever name it carries.

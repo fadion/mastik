@@ -23,7 +23,7 @@ impl MastikApp {
                 .is_none()
                 .then_some(crate::kits::NOT_A_KIT),
             Item::KitsUsed => (!self.uses_kits()).then_some(crate::kits::USES_NO_KIT),
-            Item::CompareVersion => (!self.in_library()).then_some(crate::versions::NOT_IN_LIBRARY),
+            Item::CompareVersion => self.no_versions_why(),
             Item::ExportPrototype | Item::ExportFlowMap => {
                 crate::export::prototype::every_flow(doc)
                     .is_empty()

@@ -3231,6 +3231,21 @@ impl MastikApp {
             self.session.info("No frames to export");
             return;
         }
+        let Some(path) = rfd::FileDialog::new()
+            .set_directory(self.export_start_dir())
+            .add_filter("PDF", &["pdf"])
+            .set_file_name(self.frames_pdf_file_name())
+            .save_file()
+        else {
+            return;
+        };
+        self.export_frames_pdf_to(pages, path);
+    }
+
+    /// The name *Export frames as one PDF…*'s dialog opens on: the document's, or
+    /// for an untitled one its page's, made a file name, since a page name can
+    /// read as a path (`Screens / Mobile`).
+    fn frames_pdf_file_name(&self) -> String {
         let stem = self
             .session
             .path
@@ -3238,15 +3253,16 @@ impl MastikApp {
             .and_then(|p| p.file_stem())
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| self.page_name(self.session.page));
-        let Some(path) = rfd::FileDialog::new()
-            .set_directory(self.export_start_dir())
-            .add_filter("PDF", &["pdf"])
-            // A page name can read as a path (`Screens / Mobile`).
-            .set_file_name(dialog_file_name(&stem, "pdf").unwrap_or_else(|| "Frames.pdf".into()))
-            .save_file()
-        else {
-            return;
-        };
+        dialog_file_name(&stem, "pdf").unwrap_or_else(|| "Frames.pdf".into())
+    }
+
+    /// Write `pages` ([`Self::frames_pdf_pages`]) to `path` as one PDF, on an
+    /// export worker.
+    pub(crate) fn export_frames_pdf_to(
+        &mut self,
+        pages: Vec<(String, Vec<NodeId>)>,
+        path: std::path::PathBuf,
+    ) {
         // On the worker, as every image export: a busy page takes seconds.
         let (doc, resolved) = (self.session.doc.clone(), self.session.resolved.clone());
         let turn = self.export_turns.ticket();
@@ -5046,6 +5062,71 @@ mod export_all_scope_tests {
         let text = String::from_utf8_lossy(&pdf.pdf);
         let count = text.matches("/Type/Page").count() - text.matches("/Type/Pages").count();
         assert_eq!(count, 2);
+    }
+
+    /// The frames PDF's dialog opens on a file name, never a page name's path; its
+    /// worker writes one file and says how many frames went in, and cancelled
+    /// before its turn to write, writes nothing.
+    /// flip: `export_frames_pdf_to` without both its cancel checks → fails at
+    /// "nothing written"; without `begin_write` alone it does not bite, since the
+    /// cancel lands before the worker's first check. `frames_pdf_file_name`
+    /// without `dialog_file_name` → fails at "a file name".
+    #[test]
+    fn the_frames_pdf_worker_writes_once_or_not_at_all() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = crate::app::MastikApp::headless(&ctx);
+        let root = app.session.doc.first_page();
+        let frame = app.session.ids.mint();
+        assert!(app.session.commit(mastik_core::Transaction(vec![
+            mastik_core::Operation::SetName {
+                id: root,
+                name: "Screens / Mobile".into(),
+            },
+            mastik_core::Operation::CreateNode {
+                id: frame,
+                parent: root,
+                index: 0,
+                kind: mastik_core::NodeKind::Artboard {
+                    size: mastik_core::kurbo::Size::new(40.0, 30.0),
+                    corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some("Home".into()),
+            },
+        ])));
+        assert_eq!(
+            app.frames_pdf_file_name(),
+            "Screens - Mobile.pdf",
+            "a file name"
+        );
+
+        let dir = std::env::temp_dir().join(format!("mastik-frames-pdf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("frames.pdf");
+
+        let held = app.export_turns.ticket();
+        app.export_frames_pdf_to(app.frames_pdf_pages(), path.clone());
+        app.cancel_exports();
+        drop(held);
+        app.settle_exports();
+        let cancelled = path.exists();
+
+        let pages = app.frames_pdf_pages();
+        let n = pages.len();
+        app.export_frames_pdf_to(pages, path.clone());
+        app.settle_exports();
+        let written = path.exists();
+        let status = app.session.status().text.clone();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!cancelled, "nothing written");
+        assert!(written, "the PDF is written");
+        assert!(
+            status.starts_with(&format!("Exported {n} frames as one PDF")),
+            "{status}"
+        );
     }
 
     /// Export on save never opens a modal (§15 D626); the remembered-folder arm is

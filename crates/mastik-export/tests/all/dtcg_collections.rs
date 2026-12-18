@@ -162,6 +162,67 @@ fn a_loop_through_another_collection_refuses_the_file() {
     assert!(r.to_string().ends_with("its references loop"), "{r}");
 }
 
+/// **A loop closing through a mode the file adds refuses the file by path**: a
+/// variable the file does not list takes its default cell in the added mode, and
+/// that cell closes the loop; one whose default cell is a literal closes none,
+/// though another of its modes aliases back.
+///
+/// flip: `want_variables`' `cells_of` without the added modes' default cells →
+/// fails at "no loop" (every mode of the held variable is followed).
+#[test]
+fn a_loop_through_an_added_modes_default_cell_refuses_the_file() {
+    let review_with = |a_dark_only: bool| {
+        let (mut d, mut ids, _, _) = doc();
+        let c = d
+            .variables()
+            .collection(CollectionId::FIRST)
+            .unwrap()
+            .clone();
+        let (light, dark) = (c.modes[0].id, c.modes[1].id);
+        let [a, b] = [(); 2].map(|_| ids.mint_var());
+        let a_light = match a_dark_only {
+            true => Cell::Color(Color::WHITE),
+            false => Cell::Alias(b),
+        };
+        d.apply(&Transaction(vec![
+            Operation::AddVariable {
+                var: var(
+                    b,
+                    "b",
+                    VarKind::Color,
+                    vec![
+                        (light, Cell::Color(Color::WHITE)),
+                        (dark, Cell::Color(Color::BLACK)),
+                    ],
+                    None,
+                ),
+            },
+            Operation::AddVariable {
+                var: var(
+                    a,
+                    "a",
+                    VarKind::Color,
+                    vec![(light, a_light), (dark, Cell::Alias(b))],
+                    None,
+                ),
+            },
+        ]))
+        .expect("the two variables");
+        let mut v: Value = serde_json::from_str(&tokens(&d, None).json).unwrap();
+        v["Colour"]["$extensions"][EXTENSION]["collection"]["modes"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({ "name": "Night" }));
+        v["Colour"]["b"]["$extensions"][EXTENSION]["modes"]["Night"] = "{Colour.a}".into();
+        v["Colour"].as_object_mut().unwrap().remove("a");
+        let file = parse(&v.to_string()).unwrap();
+        review(&d, &file, CollectionId::FIRST, &mut ids).map(|_| ())
+    };
+    let r = review_with(false).unwrap_err();
+    assert!(r.to_string().ends_with("its references loop"), "{r}");
+    assert!(review_with(true).is_ok(), "no loop");
+}
+
 /// **A style's reference to the document reads the variable a variable
 /// token's does**: with `color/primary` in two collections, both resolve in the
 /// collection the file lands in, not the lowest id.

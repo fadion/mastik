@@ -916,6 +916,34 @@ mod tests {
         );
     }
 
+    /// At *Selection*, a row's click selects its layer but keeps the scope the
+    /// box was opened on: both selected roots, not the clicked one alone.
+    /// flip: `show_finding` without its pin → fails at "both roots".
+    #[test]
+    fn a_row_shown_from_the_selection_keeps_its_scope() {
+        let (ctx, mut app) = app();
+        let a = rect(&mut app, false);
+        let b = rect(&mut app, false);
+        app.session.selection.set(vec![a, b]);
+        pass(&ctx, &mut app, Vec::new());
+        app.open_clean_up();
+        app.clean_up.as_mut().unwrap().scope = Scope::Selection;
+        pass(&ctx, &mut app, Vec::new());
+        let mut boxed = app.clean_up.take().unwrap();
+        let mut both = boxed.selection.clone();
+        both.sort();
+        let mut want = vec![a, b];
+        want.sort();
+        assert_eq!(both, want, "fixture: both roots");
+        app.show_finding(&mut boxed, Subject::Layer(a));
+        app.clean_up = Some(boxed);
+        pass(&ctx, &mut app, Vec::new());
+        assert_eq!(app.session.selection.ids(), [a], "fixture: selected");
+        let mut kept = app.clean_up.as_ref().unwrap().selection.clone();
+        kept.sort();
+        assert_eq!(kept, want, "both roots");
+    }
+
     /// Guides locked with the box up are kept from then on, as at opening.
     /// flip: `clean_up_ui` not reading `switches.lock_guides` → fails at "kept as locked".
     #[test]

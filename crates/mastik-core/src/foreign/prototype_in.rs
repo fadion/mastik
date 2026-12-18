@@ -529,3 +529,262 @@ pub(crate) fn sketch(flow: &Value, overlay: &dyn Fn(&str) -> bool) -> Option<Lin
         steps: vec![step],
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn ease_ms(curve: Easing, ms: u32) -> Timing {
+        Timing::Ease { curve, ms }
+    }
+
+    /// Each Figma trigger maps to its own, a key by its name with Shift apart,
+    /// and one with no counterpart to none.
+    /// flip: `figma_trigger`'s `MOUSE_DOWN` read as `PressWhile` → fails at its row.
+    #[test]
+    fn figma_triggers_map_one_to_one() {
+        let key = |k: &str, shift| Trigger::Key {
+            key: k.into(),
+            shift,
+        };
+        for (t, want) in [
+            (json!({"type": "ON_CLICK"}), Some(Trigger::Click)),
+            (json!({"type": "ON_HOVER"}), Some(Trigger::HoverWhile)),
+            (json!({"type": "ON_PRESS"}), Some(Trigger::PressWhile)),
+            (json!({"type": "ON_DRAG"}), Some(Trigger::Drag)),
+            (json!({"type": "MOUSE_ENTER"}), Some(Trigger::HoverEnter)),
+            (json!({"type": "MOUSE_LEAVE"}), Some(Trigger::HoverLeave)),
+            (json!({"type": "MOUSE_DOWN"}), Some(Trigger::Press)),
+            (
+                json!({"type": "AFTER_TIMEOUT", "timeout": 1.5}),
+                Some(Trigger::After { ms: 1500 }),
+            ),
+            (
+                json!({"type": "ON_KEY_DOWN", "keyCodes": [16, 65]}),
+                Some(key("A", true)),
+            ),
+            (
+                json!({"type": "ON_KEY_DOWN", "keyCodes": [37]}),
+                Some(key("Left", false)),
+            ),
+            (json!({"type": "ON_KEY_DOWN", "keyCodes": [16]}), None),
+            (json!({"type": "ON_KEY_DOWN", "keyCodes": [65, 66]}), None),
+            (json!({"type": "ON_MEDIA_END"}), None),
+        ] {
+            assert_eq!(figma_trigger(&t), want, "{t}");
+        }
+    }
+
+    /// Each Figma transition maps to its kind, side and timing; a side left
+    /// out is the left for a kind that slides and none for one that does not.
+    /// flip: `figma_transition` reading `"TOP"` as `Down` → fails at the push row.
+    #[test]
+    fn figma_transitions_map_kind_side_and_timing() {
+        let t = |kind, direction, timing| Transition {
+            kind,
+            direction,
+            timing,
+        };
+        use TransitionKind as K;
+        for (v, want) in [
+            (
+                json!({"type": "PUSH", "direction": "TOP", "duration": 0.3, "easing": {"type": "LINEAR"}}),
+                t(K::Push, Direction::Up, ease_ms(Easing::Linear, 300)),
+            ),
+            (
+                json!({"type": "MOVE_IN", "direction": "BOTTOM", "duration": 0.2, "easing": {"type": "EASE_IN"}}),
+                t(K::MoveIn, Direction::Down, ease_ms(Easing::EaseIn, 200)),
+            ),
+            (
+                json!({"type": "MOVE_OUT", "direction": "RIGHT", "duration": 0.1, "easing": {"type": "EASE_IN_AND_OUT"}}),
+                t(
+                    K::MoveOut,
+                    Direction::Right,
+                    ease_ms(Easing::EaseInOut, 100),
+                ),
+            ),
+            (
+                json!({"type": "SLIDE_IN", "duration": 0.5}),
+                t(K::Slide, Direction::Left, ease_ms(Easing::EaseOut, 500)),
+            ),
+            (
+                json!({"type": "SLIDE_OUT", "direction": "LEFT", "duration": 0.5}),
+                t(K::MoveOut, Direction::Left, ease_ms(Easing::EaseOut, 500)),
+            ),
+            (
+                json!({"type": "DISSOLVE", "duration": 0.3, "easing": {"type": "GENTLE"}}),
+                t(
+                    K::Dissolve,
+                    Direction::None,
+                    Timing::Spring {
+                        mass: 1.0,
+                        stiffness: 100.0,
+                        damping: 15.0,
+                    },
+                ),
+            ),
+        ] {
+            assert_eq!(figma_transition(Some(&v)), Some(want), "{v}");
+        }
+        assert_eq!(figma_transition(None), Some(Transition::INSTANT));
+        assert_eq!(
+            figma_transition(Some(&json!({"type": "SCROLL_ANIMATE"}))),
+            None
+        );
+    }
+
+    /// Figma's easings, the older bare word among them, and its named springs
+    /// at their constants.
+    /// flip: `figma_curve`'s `QUICK` given `BOUNCY`'s stiffness → fails at its row.
+    #[test]
+    fn figma_easings_and_springs_map_to_their_timing() {
+        let spring = |mass, stiffness, damping| Timing::Spring {
+            mass,
+            stiffness,
+            damping,
+        };
+        for (v, want) in [
+            (json!("EASE_IN"), Some(ease_ms(Easing::EaseIn, 0))),
+            (
+                json!({"type": "EASE_OUT"}),
+                Some(ease_ms(Easing::EaseOut, 0)),
+            ),
+            (
+                json!({"type": "CUSTOM_CUBIC_BEZIER",
+                       "easingFunctionCubicBezier": {"x1": 0.1, "y1": 0.2, "x2": 0.3, "y2": 0.4}}),
+                Some(ease_ms(Easing::Cubic([0.1, 0.2, 0.3, 0.4]), 0)),
+            ),
+            (json!({"type": "GENTLE"}), Some(spring(1.0, 100.0, 15.0))),
+            (json!({"type": "QUICK"}), Some(spring(1.0, 300.0, 20.0))),
+            (json!({"type": "BOUNCY"}), Some(spring(1.0, 600.0, 15.0))),
+            (json!({"type": "SLOW"}), Some(spring(1.0, 80.0, 20.0))),
+            (
+                json!({"type": "CUSTOM_SPRING",
+                       "easingFunctionSpring": {"mass": 2, "stiffness": 50, "damping": 10}}),
+                Some(spring(2.0, 50.0, 10.0)),
+            ),
+            (json!({"type": "ELASTIC"}), None),
+        ] {
+            assert_eq!(figma_curve(Some(&v)), want, "{v}");
+        }
+    }
+
+    /// Figma's steps: back, close, an address, and a node by how it navigates.
+    /// flip: `figma_step` reading `SWAP` as an overlay → fails at "swap".
+    #[test]
+    fn figma_steps_map_by_their_navigation() {
+        let node = |nav: &str| json!({"type": "NODE", "destinationId": "1:2", "navigation": nav});
+        assert!(matches!(
+            figma_step(&json!({"type": "BACK"})),
+            Some(Step::Back)
+        ));
+        assert!(matches!(
+            figma_step(&json!({"type": "CLOSE"})),
+            Some(Step::Close(_))
+        ));
+        assert!(
+            matches!(figma_step(&json!({"type": "URL", "url": "https://a.b"})), Some(Step::Url(u)) if u == "https://a.b")
+        );
+        assert!(
+            matches!(figma_step(&node("NAVIGATE")), Some(Step::Navigate(to, _)) if to == "1:2")
+        );
+        assert!(matches!(
+            figma_step(&node("OVERLAY")),
+            Some(Step::Overlay(..))
+        ));
+        assert!(
+            matches!(figma_step(&node("SWAP")), Some(Step::Swap(..))),
+            "swap"
+        );
+        assert!(matches!(
+            figma_step(&node("SCROLL_TO")),
+            Some(Step::ScrollTo(..))
+        ));
+        assert!(figma_step(&node("CHANGE_TO")).is_none());
+    }
+
+    /// A Figma node from before `interactions` links by `transitionNodeID`: a
+    /// click that dissolves there, with its easing and duration.
+    /// flip: `figma` ignoring `transitionDuration` → fails at the timing.
+    #[test]
+    fn a_legacy_figma_link_is_a_click_that_dissolves() {
+        let n = json!({"transitionNodeID": "4:5", "transitionEasing": "EASE_IN",
+                       "transitionDuration": 250});
+        let links = figma(&n, &mut Tally::default());
+        let [Link { trigger, steps }] = &links[..] else {
+            panic!("one link")
+        };
+        assert_eq!(*trigger, Trigger::Click);
+        let [Step::Navigate(to, t)] = &steps[..] else {
+            panic!("one navigation")
+        };
+        assert_eq!(to, "4:5");
+        assert_eq!(t.kind, TransitionKind::Dissolve);
+        assert_eq!(t.timing, ease_ms(Easing::EaseIn, 250));
+    }
+
+    /// Penpot's slide in and out, its sides and easings.
+    /// flip: `penpot_transition` reading `"up"` as `Down` → fails at the first row.
+    #[test]
+    fn penpot_transitions_map_kind_side_and_easing() {
+        for (v, kind, direction, curve) in [
+            (
+                json!({"animationType": ":slide", "way": ":in", "direction": ":up", "easing": ":linear", "duration": 300}),
+                TransitionKind::MoveIn,
+                Direction::Up,
+                Easing::Linear,
+            ),
+            (
+                json!({"animation-type": "slide", "way": "out", "direction": "down", "easing": "ease-in", "duration": 300}),
+                TransitionKind::MoveOut,
+                Direction::Down,
+                Easing::EaseIn,
+            ),
+            (
+                json!({"animationType": "push", "direction": "right", "easing": "ease-in-out", "duration": 300}),
+                TransitionKind::Push,
+                Direction::Right,
+                Easing::EaseInOut,
+            ),
+            (
+                json!({"animationType": "dissolve", "easing": "ease", "duration": 300}),
+                TransitionKind::Dissolve,
+                Direction::Left,
+                Easing::Ease,
+            ),
+        ] {
+            let t = penpot_transition(Some(&v));
+            assert_eq!(
+                (t.kind, t.direction, t.timing),
+                (kind, direction, ease_ms(curve, 300)),
+                "{v}"
+            );
+        }
+        assert_eq!(penpot_transition(None), Transition::INSTANT);
+    }
+
+    /// Sketch's animation types slide in from the right, the left, the bottom
+    /// and the top: the side each moves toward.
+    /// flip: `sketch` reading type 2 as `Down` → fails at its row.
+    #[test]
+    fn sketch_animation_types_slide_from_their_sides() {
+        for (kind, want) in [
+            (0, Direction::Left),
+            (1, Direction::Right),
+            (2, Direction::Up),
+            (3, Direction::Down),
+        ] {
+            let flow = json!({"destinationArtboardID": "A", "animationType": kind});
+            let link = sketch(&flow, &|_| false).expect("a link");
+            let [Step::Navigate(_, t)] = &link.steps[..] else {
+                panic!("a navigation")
+            };
+            assert_eq!(t.direction, want, "type {kind}");
+            assert_eq!(t.kind, TransitionKind::MoveIn);
+        }
+        let flow = json!({"destinationArtboardID": "A", "animationType": -1});
+        let link = sketch(&flow, &|_| false).unwrap();
+        assert!(matches!(&link.steps[..], [Step::Navigate(_, t)] if *t == Transition::INSTANT));
+    }
+}

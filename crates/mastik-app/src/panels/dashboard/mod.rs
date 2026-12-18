@@ -3728,6 +3728,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// *Delete project…* offers to move the kept files to every active project
+    /// but the one being deleted; an archived one is no destination.
+    /// flip: `transfer_destinations` without its `p.id != id` filter → fails at
+    /// "not itself".
+    #[test]
+    fn delete_project_moves_files_to_another_active_project_only() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "delete-project-to");
+        seed(&mut app, "p-1", "Going", None);
+        seed(&mut app, "p-2", "Staying", None);
+        seed(&mut app, "p-3", "Shelved", None);
+        app.library.projects.projects[2].archived = true;
+        let ids: Vec<String> = app
+            .transfer_destinations("p-1")
+            .into_iter()
+            .map(|(id, ..)| id)
+            .collect();
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(!ids.contains(&"p-1".to_string()), "not itself: {ids:?}");
+        assert_eq!(ids, ["p-2"], "the active other alone");
+    }
+
     /// Stepping down past the bottom of the viewport brings the card with it. Twenty
     /// documents keep the fifth row well below the fold. flip: delete the
     /// `follow_selection` call from `file_card` → the label stays far below the fold.
@@ -4366,9 +4389,9 @@ mod tests {
 
     /// On *Kits* a kit's card says how many documents use it once the index has
     /// read them all, and its ⋮ menu lists them under *Used in* with the version
-    /// each took.
+    /// each took, spliced before *Delete*.
     /// flip: `Facts::of` skipping the vault → fails at the card line ("Not used
-    /// yet").
+    /// yet"); `file_menu_rows` splicing after *Delete* → fails at "before Delete".
     #[test]
     fn a_kit_says_who_uses_it() {
         use crate::kits::picker::tests::{app_on, file_kit, temp_root};
@@ -4411,7 +4434,35 @@ mod tests {
             matches!(rows.as_slice(), [FileRow::User(name, 4, p)] if name == "Notes" && *p == path),
             "Notes, at the version it took"
         );
+        // The ⋮ menu splices *Used in* between the document's verbs and the
+        // kit's own, before *Delete*, its eyebrow inert and a hairline round it.
+        let (rows, seps, inert) = app.file_menu_rows(&entry);
+        let labels: Vec<String> = rows
+            .iter()
+            .map(|r| match r {
+                FileRow::Verb(l, _) | FileRow::Head(l) | FileRow::Off(l, _) => (*l).to_string(),
+                FileRow::User(name, ..) => name.clone(),
+                FileRow::More(n) => format!("and {n} more"),
+            })
+            .collect();
+        let at = |l: &str| labels.iter().position(|x| x == l).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            labels.last().map(String::as_str),
+            Some("Delete"),
+            "before Delete: {labels:?}"
+        );
+        assert_eq!(
+            &labels[at("Move to project")..at("Move to project") + 3],
+            ["Move to project", "Used in", "Notes"],
+            "{labels:?}"
+        );
+        assert!(
+            at("Notes") < at("Delete") - 1,
+            "the kit's verbs follow: {labels:?}"
+        );
+        assert_eq!(inert, [at("Used in")], "the eyebrow alone is inert");
+        assert_eq!(seps, [at("Used in"), at("Notes") + 1]);
     }
 
     /// A kit nobody uses says so on its card; one used by six lists the four most
@@ -5325,6 +5376,36 @@ mod tests {
             "the control: a picked filter stays"
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A scoped *Show all* inside an archived project, with no project active,
+    /// lists that project's matches alone, as the dropdown counted them, though
+    /// the header offers no filter.
+    /// flip: `visible_entries` filtering only where `filter_applies` → fails at
+    /// "the project's alone".
+    #[test]
+    fn a_scoped_show_all_in_an_archived_project_lists_its_matches_alone() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "scoped-archived");
+        seed(&mut app, "p-1", "Web shop", None);
+        seed_file(&mut app, &root, "p-1", "Wallet");
+        let mut doc = mastik_core::Document::new(app.session.ids.mint());
+        store::file_document(&root, None, "Whistle", &mut doc).unwrap();
+        app.library.projects.projects[0].archived = true;
+        app.library.refresh();
+        assert!(!app.filter_applies(), "fixture: no project is active");
+
+        app.dash.nav = Nav::Project("p-1".into());
+        app.dash.search_scope = Some("p-1".into());
+        app.open_results("w");
+        let names: Vec<String> = app
+            .visible_entries()
+            .iter()
+            .map(|e| e.display_name())
+            .collect();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(names, ["Wallet"], "the project's alone");
     }
 
     /// Whether `text` was painted anywhere on screen.
