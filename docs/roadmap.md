@@ -56,6 +56,14 @@ Ideas worth weighing, not yet decided or scheduled.
   adjusted-pixel cache, and exports as an SVG luminance `<mask>` and CSS `mask-image`. The matte is
   scaled to full size by a guided filter over the photograph, since a plain upscale softens hair,
   and the card's *Shift edge* and *Feather* edit it without running the model again.
+- **An inserted icon that keeps its size box.** A set's icon lands as the SVG importer's group
+  (`design/app-canvas-chrome.md`, *Assets browser*), whose box is its drawing's union, not the
+  `size` asked for: Lucide icons at 20 come in at 15 × 15, 13.3 × 16.7 and so on, so labels
+  beside them in a flex row line up differently per icon. Agents dogfooding the MCP wrap each
+  icon in a size × size frame by hand. Keeping the viewBox square — a frame of `size` holding the
+  group, pinned so it scales — would change the panel's *Insert icon* and `place_asset` alike,
+  and touch ungroup, the icon credit's carry and what `place_asset`'s `fill` refuses as "a part of
+  an icon".
 - **Gradient stops bound to a colour variable.** A colour binds a whole solid paint, never a
   gradient stop (`design/styles-variables.md` *Variables*), so a chart's *Fade* and a Sankey's
   *Gradient* flows draw flat on a bound colour and say so (`chart::generate::faded`,

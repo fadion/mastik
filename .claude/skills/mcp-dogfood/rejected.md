@@ -83,6 +83,8 @@ decision belongs in `docs/non-goals.md` or `docs/decisions.md` instead.
 - **A main exported on its own playing its loop, or an animated SVG padded past its frame.**
   A main's timeline plays through its instances on a screen (`motion::scope`), and a frame
   clips what moves inside it as it clips anything else.
+- **A photo's credit placed on the page by the placing tool.** Where a credit shows, if at all,
+  is the design's; the answer gives the sentence to place, and *Credits…* lists it.
 - **A still of the page at a time, or a motion read composing every instance's clock.** There
   is no play tool by design; the motion read samples each timeline on its own time and lists
   each instance's delay and speed beside it, which is the arithmetic a stagger needs.
