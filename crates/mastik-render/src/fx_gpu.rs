@@ -676,7 +676,7 @@ impl FxPool {
                         size: wgpu::BufferSize::new(
                             kernels
                                 .size()
-                                .min(u64::from(device.limits().max_storage_buffer_binding_size)),
+                                .min(device.limits().max_storage_buffer_binding_size),
                         ),
                     }),
                 },
@@ -803,7 +803,7 @@ pub fn run_batch(
 ) {
     pool.cur.layers += items.len();
     let limits = device.limits();
-    let max_floats = (u64::from(limits.max_storage_buffer_binding_size) / 4) as usize;
+    let max_floats = (limits.max_storage_buffer_binding_size / 4) as usize;
     let max_steps = (limits.max_buffer_size / params_stride(device)) as usize;
     let mut plan = Plan::default();
     let mut copies: Vec<&Item<'_>> = Vec::new();
