@@ -914,7 +914,7 @@ impl RenderOverrides {
                 }
                 _ => match doc.get(id).map(|n| n.kind()) {
                     Some(existing) if *existing == kind => res.text_layout(id).cloned(),
-                    _ => shaped(&kind),
+                    _ => self.shape_once(&kind),
                 },
             },
             _ => None,

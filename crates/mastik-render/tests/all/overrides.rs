@@ -2031,6 +2031,82 @@ fn a_carried_copy_shapes_its_text_once() {
     );
 }
 
+/// A preview retyping a text in a flex row shapes each kind once: the text's
+/// new kind, and the slot's sized kind the row both measures and applies (the
+/// app's default text, box-trimmed, is placed at one).
+/// flip: `RenderOverrides::shape_once` shaping on every ask → fails at "each
+/// kind once" (3).
+#[test]
+fn a_retyped_text_in_a_flex_row_shapes_each_kind_once() {
+    use mastik_core::container::{AlignItems, Display, Flex, FlexDirection};
+    let mut ids = IdSource::new(0xC3A1);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let (row, label) = (ids.mint(), ids.mint());
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: row,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(400.0, 60.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        },
+        Operation::SetDisplay {
+            id: row,
+            display: Some(Display::Flex(Flex {
+                direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                ..Default::default()
+            })),
+        },
+        Operation::CreateNode {
+            id: label,
+            parent: row,
+            index: 0,
+            kind: NodeKind::Text {
+                content: "hello world".into(),
+                style: Box::new(TextStyle {
+                    font_family: "Inter".into(),
+                    font_size: 24.0,
+                    line_height: Some(mastik_core::Length::Em(1.2)),
+                    ..Default::default()
+                }),
+                spans: Default::default(),
+                para_spans: Default::default(),
+                paragraph: Default::default(),
+                block: mastik_core::BlockStyle {
+                    trim: mastik_core::BoxTrim::CapToBaseline,
+                    ..Default::default()
+                },
+                sizing: TextSizing::Auto,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            },
+            transform: None,
+            name: None,
+        },
+    ]))
+    .expect("a label in a row");
+    let res = Resolved::rebuild(&doc);
+    let tx = Transaction(vec![Operation::SetText {
+        id: label,
+        content: "hello worldx".into(),
+        spans: Default::default(),
+        para_spans: Default::default(),
+    }]);
+    let at = mastik_core::text::shapes();
+    RenderOverrides::from_transaction(&doc, &res, &tx).expect("a preview");
+    let shaped = mastik_core::text::shapes() - at;
+    assert!(shaped >= 1, "the fixture: the new text is shaped");
+    assert!(shaped <= 2, "each kind once: {shaped}");
+}
+
 /// A dropped copy of a group, a boolean, a layout group or a masked group with a
 /// progressive blur previews its ramp laid on the box the committed copy draws
 /// it on: its children's, its outline's, its laid frame, its masked box.
