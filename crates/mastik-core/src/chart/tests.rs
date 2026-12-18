@@ -1700,6 +1700,45 @@ fn a_waterfall_walks_its_steps() {
     );
 }
 
+/// A horizontal waterfall fades each step from its far end: a rising step is
+/// full at its right end, a falling one at its left, and a total stands on
+/// zero.
+/// flip: the fade's `(true, true)` arm swapped → fails at "a rise full at its
+/// right end"; `(true, false)` swapped → "a fall full at its left end".
+#[test]
+fn a_horizontal_waterfall_fades_from_each_steps_far_end() {
+    let mut chart = Chart::sample(ChartKind::Waterfall);
+    chart.options.waterfall.horizontal = true;
+    chart.options.fade.on = true;
+    let col = chart.mapping.series[0].0;
+    let g = draw(&chart);
+    let steps = all(&g, PartRole::Bar, col);
+    let named = |n: &str| {
+        *steps
+            .iter()
+            .find(|p| p.name == format!("Step {n}"))
+            .unwrap()
+    };
+    let (rev, gross) = (drawn_box(named("Revenue")), drawn_box(named("Gross")));
+    assert!((gross.x0 - rev.x0).abs() < 0.5, "a total stands on zero");
+    // The fade's line, its first stop the full colour.
+    let line = |n: &str| {
+        let crate::variable::BrushSource::Literal(crate::Brush::Gradient(gb)) =
+            &named(n).fills[0].brush
+        else {
+            panic!("a gradient: {:?}", named(n).fills[0].brush);
+        };
+        let peniko::GradientKind::Linear(line) = gb.gradient.kind else {
+            panic!("a linear fade");
+        };
+        line
+    };
+    let rise = line("Revenue");
+    assert!(rise.start.x > rise.end.x, "a rise full at its right end: {rise:?}");
+    let fall = line("COGS");
+    assert!(fall.start.x < fall.end.x, "a fall full at its left end: {fall:?}");
+}
+
 /// *Fade* fills a bar with a gradient from its colour at the top to the share
 /// at the baseline, and a bound series draws flat and says so.
 /// flip: `fade_last` returning early → fails at "a gradient".

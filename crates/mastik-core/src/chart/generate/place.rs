@@ -373,3 +373,32 @@ pub(super) fn value_place(
         Some((Point::new(x, y - b.y0), insets))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On a horizontal bar a value at the end sits inside the bar's far end,
+    /// right for a rise and left for a fall, and one outside sits past it.
+    /// flip: the horizontal `End` arms swapped → fails at "a fall's end".
+    #[test]
+    fn a_horizontal_bars_value_sits_at_its_far_end() {
+        let bar = Rect::new(100.0, 10.0, 200.0, 30.0);
+        let label = Rect::new(0.0, 0.0, 20.0, 10.0);
+        let plot = Size::new(400.0, 100.0);
+        let left = |at, up| {
+            value_place(at, true, up, bar, label, plot)
+                .expect("placed")
+                .0
+                .x
+        };
+        assert_eq!(left(ValuePosition::End, true), 200.0 - VALUE_GAP - 20.0, "a rise's end");
+        assert_eq!(left(ValuePosition::End, false), 100.0 + VALUE_GAP, "a fall's end");
+        assert_eq!(left(ValuePosition::Outside, true), 200.0 + VALUE_GAP, "past a rise");
+        assert_eq!(
+            left(ValuePosition::Outside, false),
+            100.0 - VALUE_GAP - 20.0,
+            "past a fall"
+        );
+    }
+}
