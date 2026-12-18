@@ -345,7 +345,46 @@ pub fn pin_version(root: &Path, entry: &Entry) -> io::Result<Option<PathBuf>> {
     // missing directory is `false`, the right answer for the loop above.
     let bytes = std::fs::read(&entry.path)?;
     crate::infra::atomic::write(&target, &bytes)?;
+    prune_versions(root, id, stamp);
     Ok(Some(target))
+}
+
+/// How many of a document's newest plain saves [`prune_versions`] always keeps.
+pub const KEEP_RECENT: usize = 20;
+
+/// How long, in days, [`prune_versions`] keeps each day's last plain save past the
+/// recent ones.
+pub const KEEP_DAILY_DAYS: u64 = 30;
+
+/// Thin the document `id`'s pinned versions as of `now` (unix seconds), answering
+/// how many went. Each pin is a whole copy of the file, pictures and videos and
+/// all, so unthinned they fill the disk the document is saved to.
+///
+/// A named version is kept for good: naming one is the ask to keep it. Of the
+/// plain saves, the newest [`KEEP_RECENT`] are kept, then each day's last one for
+/// [`KEEP_DAILY_DAYS`]; older ones go.
+pub fn prune_versions(root: &Path, id: &str, now: u64) -> usize {
+    let mut days = std::collections::HashSet::new();
+    let (mut plain, mut removed) = (0, 0);
+    for version in versions(root, id) {
+        if version_label(&version).is_some() {
+            continue;
+        }
+        let Some((secs, _)) = version_stamp(&version) else {
+            continue;
+        };
+        plain += 1;
+        // Newest first, so the first save seen on a day is its last.
+        let days_last = days.insert(secs / 86_400);
+        let young = now.saturating_sub(secs) < KEEP_DAILY_DAYS * 86_400;
+        if plain <= KEEP_RECENT || (days_last && young) {
+            continue;
+        }
+        if std::fs::remove_file(&version).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
 }
 
 /// Whether the file at `entry` is its newest pinned version byte for byte, so a pin
@@ -941,5 +980,44 @@ mod tests {
         );
         set_version_label(&pinned, "").unwrap();
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The prune keeps the newest plain saves, then each day's last within the
+    /// window, and every named version; the rest go.
+    /// flip: `prune_versions` without its `days_last && young` keep → fails at
+    /// "each day's last".
+    #[test]
+    fn the_prune_keeps_recent_daily_and_named_versions() {
+        let root = temp_root("prune");
+        let id = "a1b2c3d4e5f60718a1b2c3d4e5f60718";
+        assert!(ids::is_minted(id), "fixture: a minted id");
+        let dir = root.join(VERSIONS_DIR).join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let day = 86_400;
+        let now = 1_000 * day + day / 2;
+        let pin = |secs: u64| {
+            let path = dir.join(format!("{secs}.{DOCUMENT_EXT}"));
+            std::fs::write(&path, b"x").unwrap();
+            path
+        };
+        // Today, the recent saves, a minute apart.
+        for i in 0..KEEP_RECENT as u64 {
+            pin(now - i * 60);
+        }
+        // Three days back: two saves, the later kept as that day's last.
+        let (late, early) = (pin(now - 3 * day), pin(now - 3 * day - 60));
+        // Past the window: a plain save goes, a named one stays.
+        let (old, named) = (pin(now - 40 * day), pin(now - 41 * day));
+        set_version_label(&named, "Sent to client").unwrap();
+
+        let removed = prune_versions(&root, id, now);
+        let left = versions(&root, id);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(left.contains(&late), "each day's last");
+        assert!(!left.contains(&early), "an earlier save that day");
+        assert!(!left.contains(&old), "past the window");
+        assert!(left.contains(&named), "a named version");
+        assert_eq!(removed, 2);
+        assert_eq!(left.len(), KEEP_RECENT + 2);
     }
 }

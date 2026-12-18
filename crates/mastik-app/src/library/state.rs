@@ -379,6 +379,17 @@ impl Library {
         }
     }
 
+    /// The file that owns the document id `id` in the library, when several carry it
+    /// (a sync conflict copy, a copy made outside the app): the one not marked as a
+    /// conflict copy, then the shortest name, since a copy's name adds to its
+    /// original's, then the path. An id's versions belong to its owner alone.
+    pub fn id_owner(&self, id: &str) -> Option<&Entry> {
+        self.entries
+            .iter()
+            .filter(|e| e.meta.id.as_deref() == Some(id))
+            .min_by_key(|e| (self.conflict(e).is_some(), e.stem.chars().count(), &e.path))
+    }
+
     /// How many documents point at a project.
     pub fn file_count(&self, project_id: &str) -> usize {
         self.entries
