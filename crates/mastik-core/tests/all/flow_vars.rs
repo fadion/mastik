@@ -380,10 +380,11 @@ fn the_binding_round_trips() {
 }
 
 /// A binding read back as `bind_variable`'s field binds the same place again:
-/// each gap and padding side by its bit, and the direction by its slot — what
-/// the snapshot hands an agent to write back.
+/// each gap and padding side by its bit, and the direction and wrap by their
+/// slots — what the snapshot hands an agent to write back.
 /// flip: `Place::bound_field` writing a spacing place as its index, not its bit
-/// → fails at *"spacing place 0"*.
+/// → fails at *"spacing place 0"*; writing every flow place as `Flow(0)` →
+/// fails at *"the wrap"*.
 #[test]
 fn a_bindings_field_binds_its_place_again() {
     let read = |doc: &Document, id: NodeId| -> Vec<build::BoundField> {
@@ -403,6 +404,20 @@ fn a_bindings_field_binds_its_place_again() {
     let tx = build::bind_field_ops(&f.doc, &[f.cards], field, Some(f.flow));
     f.doc.apply(&tx).expect("bound");
     assert_eq!(read(&f.doc, f.cards), [field], "the direction");
+    let mut f = fixture();
+    let ops = variable::scope_ops(&f.doc, f.loose, Some(Scope::of([Field::FlexWrap])));
+    f.doc
+        .apply(&Transaction(ops))
+        .expect("rewritten to wrap words");
+    let field = build::BoundField::Flow(1);
+    let tx = build::bind_field_ops(&f.doc, &[f.cards], field, Some(f.loose));
+    f.doc.apply(&tx).expect("bound");
+    assert_eq!(
+        f.doc.get(f.cards).unwrap().flow_vars()[1],
+        Some(f.loose),
+        "the fixture: the wrap bound"
+    );
+    assert_eq!(read(&f.doc, f.cards), [field], "the wrap");
 }
 
 /// A bound width some mode's direction stretches: binding the direction detaches
