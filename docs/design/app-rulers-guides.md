@@ -58,7 +58,9 @@ scoped, copied, drawn and inspected, and the canvas's press-priority ladder. Sna
   scopes to what holds it; outside, the guide runs the whole canvas, owned by the current page. The commit
   is one `SetGuideScope`.
 - A frame-scoped guide's position field and ruler chip show the **offset from its frame** — the one
-  exception to §9.3's world-space rule.
+  exception to §9.3's world-space rule. The offset is in the frame's own space, so a flip mirrors
+  the guide with the frame's content and its number stays: under a flip it reads from the far edge,
+  while the re-origined ruler counts from the drawn top-left.
 - **Latched at the press** (`GuideDrag::rulers_shown`): whether the bars exist. `update_guide_drag`
   spells both discard terms against that latch and the free `ruler_at`, so toggling rulers mid-drag
   cannot turn a cancel into a create.
