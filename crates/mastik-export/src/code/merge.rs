@@ -213,10 +213,7 @@ pub(crate) fn same_drawing(a: &Element, b: &Element) -> bool {
 fn same_kind(a: &Element, b: &Element) -> bool {
     let markup = match (&a.markup, &b.markup) {
         (None, None) => true,
-        (Some(x), Some(y)) => {
-            let own = |e: &Element| format!("class=\"{}\"", e.class);
-            *x == y.replace(&own(b), &own(a))
-        }
+        (Some(x), Some(y)) => *x == crate::code::dom::swap_markup_class(y, &b.class, &a.class),
         _ => false,
     };
     markup

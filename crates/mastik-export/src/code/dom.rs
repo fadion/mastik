@@ -266,6 +266,12 @@ impl Live {
     }
 }
 
+/// An inline SVG's `markup` with its own class `from` spelled `to`: the root
+/// `<svg>` carries it first, so only the first `class="…"` is its own.
+pub(crate) fn swap_markup_class(markup: &str, from: &str, to: &str) -> String {
+    markup.replacen(&format!("class=\"{from}\""), &format!("class=\"{to}\""), 1)
+}
+
 /// `s` as a double-quoted CSS string's content. `<` is escaped too, so the
 /// string cannot close a `<style>` block it is written in, and a newline, which
 /// would end the string.
@@ -695,11 +701,7 @@ impl Element {
         if let Some(m) = &mut self.markup
             && self.class != old
         {
-            *m = m.replacen(
-                &format!("class=\"{old}\""),
-                &format!("class=\"{}\"", self.class),
-                1,
-            );
+            *m = swap_markup_class(m, &old, &self.class);
         }
     }
 

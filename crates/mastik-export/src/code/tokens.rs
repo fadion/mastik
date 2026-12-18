@@ -48,6 +48,18 @@ enum QueryOf {
     Kit(String, String),
 }
 
+/// `base`, else `base-2`, `base-3`… for the first name `free` accepts; `free`
+/// may record the name it accepts.
+fn suffixed(base: &str, mut free: impl FnMut(&str) -> bool) -> String {
+    let mut name = base.to_owned();
+    let mut n = 1;
+    while !free(&name) {
+        n += 1;
+        name = format!("{base}-{n}");
+    }
+    name
+}
+
 /// A kit's name for the export's words: its recorded name, else its id.
 fn kit_name(t: &Variables, kit: &str) -> String {
     t.kits()
@@ -68,13 +80,7 @@ impl Tokens {
             } else {
                 base
             };
-            let mut name = base.clone();
-            let mut n = 1;
-            while !taken.insert(name.clone()) {
-                n += 1;
-                name = format!("{base}-{n}");
-            }
-            name
+            suffixed(&base, |name| taken.insert(name.to_owned()))
         };
         let kit_name = |kit: &str| kit_name(t, kit);
         // The document's own first, so a kit's variable is the one suffixed when
@@ -95,13 +101,7 @@ impl Tokens {
             } else {
                 base
             };
-            let mut name = base.clone();
-            let mut n = 1;
-            while !taken.insert(name.clone()) {
-                n += 1;
-                name = format!("{base}-{n}");
-            }
-            name
+            suffixed(&base, |name| taken.insert(name.to_owned()))
         };
         // Each a `slug`, so one word of `data-mode`.
         let mut modes = BTreeMap::new();
@@ -163,12 +163,7 @@ impl Tokens {
                 continue;
             }
             let base = format!("{}-{}", slug(scope), slug(&name));
-            let mut word = base.clone();
-            let mut n = 1;
-            while self.queries.iter().any(|(w, ..)| *w == word) {
-                n += 1;
-                word = format!("{base}-{n}");
-            }
+            let word = suffixed(&base, |word| !self.queries.iter().any(|(w, ..)| w == word));
             self.queries.push((word.clone(), of, q.clone()));
             words.push(word);
         }
@@ -312,12 +307,7 @@ impl Tokens {
         let c = t.collection_of(var)?.id;
         let mode = modes.first().and_then(|m| self.mode(*m)).unwrap_or("mode");
         let base = format!("{}-{mode}", self.name(var));
-        let mut name = base.clone();
-        let mut n = 1;
-        while !self.taken.insert(name.clone()) {
-            n += 1;
-            name = format!("{base}-{n}");
-        }
+        let name = suffixed(&base, |name| self.taken.insert(name.to_owned()));
         let out = format!("var(--{name}, {own})");
         self.hidden.push((var, name, c, modes));
         Some(out)
