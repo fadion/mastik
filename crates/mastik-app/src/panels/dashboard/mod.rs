@@ -4366,9 +4366,9 @@ mod tests {
 
     /// On *Kits* a kit's card says how many documents use it once the index has
     /// read them all, and its ⋮ menu lists them under *Used in* with the version
-    /// each took.
+    /// each took, spliced before *Delete*.
     /// flip: `Facts::of` skipping the vault → fails at the card line ("Not used
-    /// yet").
+    /// yet"); `file_menu_rows` splicing after *Delete* → fails at "before Delete".
     #[test]
     fn a_kit_says_who_uses_it() {
         use crate::kits::picker::tests::{app_on, file_kit, temp_root};
@@ -4411,7 +4411,35 @@ mod tests {
             matches!(rows.as_slice(), [FileRow::User(name, 4, p)] if name == "Notes" && *p == path),
             "Notes, at the version it took"
         );
+        // The ⋮ menu splices *Used in* between the document's verbs and the
+        // kit's own, before *Delete*, its eyebrow inert and a hairline round it.
+        let (rows, seps, inert) = app.file_menu_rows(&entry);
+        let labels: Vec<String> = rows
+            .iter()
+            .map(|r| match r {
+                FileRow::Verb(l, _) | FileRow::Head(l) | FileRow::Off(l, _) => (*l).to_string(),
+                FileRow::User(name, ..) => name.clone(),
+                FileRow::More(n) => format!("and {n} more"),
+            })
+            .collect();
+        let at = |l: &str| labels.iter().position(|x| x == l).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            labels.last().map(String::as_str),
+            Some("Delete"),
+            "before Delete: {labels:?}"
+        );
+        assert_eq!(
+            &labels[at("Move to project")..at("Move to project") + 3],
+            ["Move to project", "Used in", "Notes"],
+            "{labels:?}"
+        );
+        assert!(
+            at("Notes") < at("Delete") - 1,
+            "the kit's verbs follow: {labels:?}"
+        );
+        assert_eq!(inert, [at("Used in")], "the eyebrow alone is inert");
+        assert_eq!(seps, [at("Used in"), at("Notes") + 1]);
     }
 
     /// A kit nobody uses says so on its card; one used by six lists the four most

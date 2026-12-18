@@ -406,13 +406,10 @@ impl MastikApp {
         out
     }
 
-    fn file_menu_popup(
-        &mut self,
-        ui: &mut egui::Ui,
-        entry: &Entry,
-        anchor: egui::Rect,
-        act: &mut Option<Act>,
-    ) {
+    /// The ⋮ menu's rows for `entry`, the rows a hairline goes before, and the
+    /// inert rows: the document's verbs, then a kit's *Used in* block and its own
+    /// verbs, spliced before *Delete*.
+    pub(super) fn file_menu_rows(&self, entry: &Entry) -> (Vec<FileRow>, Vec<usize>, Vec<usize>) {
         let trashed = self.in_trash();
         let starred = self.is_starred(entry);
         let rows: Vec<(&str, Act)> = if trashed {
@@ -470,7 +467,18 @@ impl MastikApp {
                 )
             })
             .collect();
+        (rows, seps, inert)
+    }
 
+    fn file_menu_popup(
+        &mut self,
+        ui: &mut egui::Ui,
+        entry: &Entry,
+        anchor: egui::Rect,
+        act: &mut Option<Act>,
+    ) {
+        let trashed = self.in_trash();
+        let (rows, seps, inert) = self.file_menu_rows(entry);
         let w = FILE_MENU_W;
         let out = anchored_menu(
             ui,
