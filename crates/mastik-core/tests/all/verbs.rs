@@ -4073,6 +4073,92 @@ fn fix_contrast_gives_a_failing_layer_the_nearest_passing_colour() {
     assert!(err.why.contains("cannot measure"), "{err}");
 }
 
+/// A probe for a busy ground: an ink's worst pixel is black under a dark ink
+/// and white under a light one, as on a photograph of light and dark parts;
+/// held to 7 : 1, which no ink passes on both.
+struct Busy;
+
+impl mastik_core::contrast::Probe for Busy {
+    fn measure(
+        &mut self,
+        doc: &Document,
+        ids: &[NodeId],
+        level: mastik_core::contrast::Level,
+    ) -> mastik_core::contrast::Measured {
+        use mastik_core::contrast::{Finding, Measured, Sample, luminance, rgb};
+        let findings = ids
+            .iter()
+            .filter_map(|id| {
+                let Brush::Solid(ink) = doc.get(*id)?.paint().fills.first()?.brush.literal()?
+                else {
+                    return None;
+                };
+                let ground = match luminance(rgb(*ink)) < 0.18 {
+                    true => Color::BLACK,
+                    false => Color::WHITE,
+                };
+                let mut f = Finding {
+                    id: *id,
+                    trail: Vec::new(),
+                    ratio: 0.0,
+                    needs: 7.0,
+                    large: false,
+                    non_text: false,
+                    mode: None,
+                    samples: vec![Sample {
+                        mode: None,
+                        name: None,
+                        score: 0.0,
+                        needs: 7.0,
+                        ink: *ink,
+                        opacity: 1.0,
+                        under: ground,
+                        backdrop: ground,
+                    }],
+                };
+                f.samples[0].score = f.samples[0].score_of(level, *ink);
+                f.settle(level);
+                Some(f)
+            })
+            .collect();
+        Measured {
+            findings,
+            skipped: Vec::new(),
+        }
+    }
+}
+
+/// On a ground no one ink passes everywhere, `fix_contrast` says so and leaves
+/// the layer, rather than writing the colour that passed its first worst pixel.
+/// flip: `fix_contrast` taking `nearest`'s first colour unmeasured → fails at
+/// "refused on a busy ground".
+#[test]
+fn fix_contrast_on_a_busy_ground_says_no_ink_passes() {
+    let (mut doc, mut ids, page) = blank();
+    let mid = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": rect(10.0, 10.0) }),
+    )[0];
+    run(
+        &mut doc,
+        &mut ids,
+        "set_fills",
+        json!({ "nodes": [mid.to_wire()], "fills": ["#8a8a8a"] }),
+    );
+    let script = json!([{ "verb": "fix_contrast", "args": { "nodes": [mid.to_wire()] } }]);
+    let lent = Lent {
+        contrast: Some(&mut Busy),
+        ..Lent::default()
+    };
+    let err = verbs::run_script(&mut doc, &mut ids, lent, &script).expect_err("refused");
+    assert!(
+        err.why.contains("ground"),
+        "refused on a busy ground: {err}"
+    );
+}
+
 /// `fix_contrast` binds a failing layer to a colour variable it is given, and
 /// refuses a colour and a variable both, a variable that is not a colour, and
 /// layers it could not measure, naming why, rather than answering as though they
@@ -4195,9 +4281,10 @@ fn fix_contrast_names_what_it_left_beside_what_it_fixed() {
     )
     .unwrap_or_else(|e| panic!("{e}"));
     assert!(!done.tx.0.is_empty(), "the pale layer is fixed");
-    assert_eq!(
-        done.said.as_deref(),
-        Some("could not fix Sky (gradient fill)")
+    let said = done.said.unwrap_or_default();
+    assert!(
+        said.starts_with("Set ") && said.ends_with("could not fix Sky (gradient fill)"),
+        "what it set, then what it left: {said}"
     );
 }
 

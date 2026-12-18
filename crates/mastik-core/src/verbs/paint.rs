@@ -199,37 +199,91 @@ pub(super) fn fix_contrast(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
             .map(|id| named_as(*id, "not a shown text layer or small shape")),
     );
     let mut ops = Vec::new();
+    let mut fixed: Vec<String> = Vec::new();
     for f in measured.findings.iter().filter(|f| !f.passes()) {
-        let fix = match named {
-            Some(fix) => fix,
-            None => match f
-                .worst()
-                .and_then(|w| crate::contrast::nearest(f, level, w.ink))
-            {
-                Some(c) => Fix::Colour(c),
-                None => {
-                    unfixed.push(named_as(f.id, "no lightness at its hue passes"));
+        let name = ctx.doc.get(f.id).map_or("", |n| n.name()).to_owned();
+        let new_fill = ctx.ids.mint_item();
+        let made =
+            |fix: Fix| crate::contrast::fix_transaction(ctx.doc, f.id, f, level, fix, new_fill);
+        let (tx, after) = match named {
+            Some(fix) => match made(fix) {
+                Some(tx) => (tx, None),
+                // Out of its scope, or a bound fill the runs would lose.
+                None if matches!(fix, Fix::Var(_)) => {
+                    unfixed.push(named_as(f.id, "the variable cannot be bound there"));
                     continue;
                 }
+                None => continue,
             },
-        };
-        let new_fill = ctx.ids.mint_item();
-        match crate::contrast::fix_transaction(ctx.doc, f.id, f, level, fix, new_fill) {
-            Some(tx) => ops.extend(tx.0),
-            // Out of its scope, or a bound fill the runs would lose.
-            None if matches!(fix, Fix::Var(_)) => {
-                unfixed.push(named_as(f.id, "the variable cannot be bound there"));
+            // A sample is the worst pixel for the ink measured, so a new ink is
+            // measured again: on a busy ground its own worst pixel is elsewhere,
+            // and that sample joins the ones it must pass.
+            None => {
+                let mut must = f.clone();
+                let mut landed = None;
+                for _ in 0..FIX_TRIES {
+                    let Some(c) = must
+                        .worst()
+                        .and_then(|w| crate::contrast::nearest(&must, level, w.ink))
+                    else {
+                        break;
+                    };
+                    let Some(tx) = made(Fix::Colour(c)) else {
+                        break;
+                    };
+                    let mut scratch = ctx.doc.clone();
+                    if scratch.apply(&tx).is_err() {
+                        break;
+                    }
+                    let again = probe.measure(&scratch, &[f.id], level);
+                    match again.findings.into_iter().find(|g| g.id == f.id) {
+                        Some(g) if !g.passes() => must.samples.extend(g.samples),
+                        g => {
+                            landed = Some((tx, c, g.map(|g| g.ratio)));
+                            break;
+                        }
+                    }
+                }
+                match landed {
+                    Some((tx, c, ratio)) => (tx, Some((c, ratio))),
+                    None => {
+                        unfixed.push(named_as(
+                            f.id,
+                            "no colour at its hue passes over all of its ground; a calmer or darker ground behind it would",
+                        ));
+                        continue;
+                    }
+                }
             }
-            None => {}
+        };
+        ops.extend(tx.0);
+        if let Some((c, ratio)) = after {
+            let hex = crate::words::nearest_hex_of(c).unwrap_or_default();
+            fixed.push(match ratio {
+                Some(r) => format!("{name} to {hex}, {}", level.format(r)),
+                None => format!("{name} to {hex}"),
+            });
         }
     }
+    let mut said: Vec<String> = Vec::new();
+    if !fixed.is_empty() {
+        said.push(format!("Set {}", fixed.join("; ")));
+    }
     // Nothing changed is "they pass" only when every layer was measured.
-    if unfixed.is_empty() {
-        return Ok(Done::ops(ops));
+    if !unfixed.is_empty() {
+        let why = format!("could not fix {}", unfixed.join(", "));
+        if ops.is_empty() {
+            return Err(a.invalid("nodes", why));
+        }
+        said.push(why);
     }
-    let why = format!("could not fix {}", unfixed.join(", "));
-    if ops.is_empty() {
-        return Err(a.invalid("nodes", why));
-    }
-    Ok(Done::ops(ops).saying(why))
+    let done = Done::ops(ops);
+    Ok(match said.is_empty() {
+        true => done,
+        false => done.saying(said.join(". ")),
+    })
 }
+
+/// How many inks `fix_contrast` tries on one layer, each measured over its own
+/// worst pixel, before it says no colour at the hue passes.
+const FIX_TRIES: usize = 6;
