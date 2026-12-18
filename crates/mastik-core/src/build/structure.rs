@@ -1398,13 +1398,14 @@ pub fn outline(
 }
 
 /// Replace a `Text` layer with the `Path` its glyphs and decoration bands trace —
-/// *Convert to path* (`docs/context-menus.md` §5.6). One path in the node's
-/// paint, so a run's own colour takes the node's.
+/// *Convert to path* (`docs/context-menus.md` §5.6). Text drawn in one ink is one
+/// path; text whose runs or bands draw in their own colours is a group of paths,
+/// one per ink, as Illustrator's *Create Outlines* leaves it.
 ///
-/// Takes a [`Resolved`] for the shaping; `text::outline_with_decorations` yields
-/// contours already in local coordinates. A one-way door; undo is the way back.
-/// Nothing to trace is refused with `EmptyGeometry`, since an empty `Path` would
-/// never be selectable.
+/// Takes a [`Resolved`] for the shaping; `text::outline_by_ink` yields contours
+/// already in local coordinates. A one-way door; undo is the way back. Nothing to
+/// trace is refused with `EmptyGeometry`, since an empty `Path` would never be
+/// selectable.
 pub fn outline_text(
     doc: &Document,
     res: &Resolved,
@@ -1416,11 +1417,133 @@ pub fn outline_text(
         return Err(OpError::WrongKindForOp);
     }
     let layout = res.text_layout(id).ok_or(OpError::EmptyGeometry)?;
-    let path = crate::text::outline_with_decorations(layout);
-    if path.elements().is_empty() {
+    let mut parts = crate::text::outline_by_ink(layout).into_iter();
+    let Some((ink, path)) = parts.next() else {
         return Err(OpError::EmptyGeometry);
+    };
+    let (Transaction(ops), p) = replace_with_path(doc, ids, id, path)?;
+    let solid = |c: peniko::Color| {
+        crate::item::keyed_by_position([Fill {
+            brush: crate::Brush::Solid(c).into(),
+            visible: true,
+        }])
+    };
+    // The bottom part in its own colour takes that, not the node's fills.
+    let recolour = |ops: Vec<Operation>| -> Vec<Operation> {
+        let Some(c) = ink else { return ops };
+        let mut ops: Vec<Operation> = ops
+            .into_iter()
+            .filter(|op| !matches!(op, Operation::SetFills { id, .. } | Operation::SetFillStyle { id, .. } if *id == p))
+            .collect();
+        ops.insert(1, Operation::SetFills { id: p, fills: solid(c) });
+        ops
+    };
+    let rest: Vec<(Option<peniko::Color>, kurbo::BezPath)> = parts.collect();
+    if rest.is_empty() {
+        return Ok((Transaction(recolour(ops)), p));
     }
-    replace_with_path(doc, ids, id, path)
+    // Several inks: a group in the text's place carries what is the layer's
+    // (transform, opacity, effects, mask, layout place, reactions…); each path in
+    // it keeps only the paint.
+    let g = ids.mint();
+    let paint_of_path = |op: &Operation| {
+        matches!(
+            op,
+            Operation::SetFills { .. }
+                | Operation::SetStrokes { .. }
+                | Operation::SetFillStyle { .. }
+                | Operation::SetStrokeStyle { .. }
+                | Operation::SetFillRule { .. }
+                | Operation::SetBrush { .. }
+        )
+    };
+    let mut out = Vec::with_capacity(ops.len() + 3 * rest.len() + 2);
+    let mut paths = Vec::new();
+    for op in recolour(ops) {
+        match op {
+            Operation::CreateNode {
+                id: made,
+                parent,
+                index,
+                kind,
+                transform,
+                name,
+            } if made == p => {
+                out.push(Operation::CreateNode {
+                    id: g,
+                    parent,
+                    index,
+                    kind: NodeKind::Group,
+                    transform,
+                    name: name.clone(),
+                });
+                paths.push(Operation::CreateNode {
+                    id: p,
+                    parent: g,
+                    index: 0,
+                    kind,
+                    transform: None,
+                    name,
+                });
+            }
+            Operation::Reorder { id: made, index } if made == p => {
+                out.push(Operation::Reorder { id: g, index });
+            }
+            op if op.overwrites() == Some(p) && !paint_of_path(&op) => {
+                out.push(op.retargeted(g).unwrap_or(op));
+            }
+            op if op.overwrites() == Some(p) => paths.push(op),
+            op => out.push(op),
+        }
+    }
+    for (i, (c, path)) in rest.into_iter().enumerate() {
+        let q = ids.mint();
+        paths.push(Operation::CreateNode {
+            id: q,
+            parent: g,
+            index: i + 1,
+            kind: NodeKind::Path {
+                path,
+                corner_radii: Vec::new(),
+                corner_smoothing: 0.0,
+                mirror: crate::symmetry::PathMirror::NONE,
+            },
+            transform: None,
+            name: Some(node.name().to_string()),
+        });
+        let fills = match c {
+            Some(c) => solid(c),
+            None => node.paint().fills.clone(),
+        };
+        paths.push(Operation::SetFills { id: q, fills });
+        if c.is_none() && node.styles().fills.is_some() {
+            paths.push(Operation::SetFillStyle {
+                id: q,
+                style: node.styles().fills,
+            });
+        }
+        if !node.paint().strokes.is_empty() {
+            paths.push(Operation::SetStrokes {
+                id: q,
+                strokes: node.paint().strokes.clone(),
+            });
+        }
+        if node.styles().strokes.is_some() {
+            paths.push(Operation::SetStrokeStyle {
+                id: q,
+                style: node.styles().strokes,
+            });
+        }
+        if node.fill_rule() != crate::node::FillRule::default() {
+            paths.push(Operation::SetFillRule {
+                id: q,
+                rule: node.fill_rule(),
+            });
+        }
+    }
+    // The paths right after the group is made, before anything that reads it.
+    out.splice(1..1, paths);
+    Ok((Transaction(out), g))
 }
 
 /// The outline the `Path` node `id` draws — its corner radii applied — or the error

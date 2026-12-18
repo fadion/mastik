@@ -21,18 +21,57 @@ pub fn outline_with_decorations(layout: &TextLayout) -> BezPath {
     let mut out = outline(layout);
     let sign = kurbo::Shape::area(&out).signum();
     for ink in &layout.decorations {
-        let band = decoration_path(ink);
-        let band = match &layout.warp {
-            Some(warp) => warp.warp(&band),
-            None => band,
-        };
-        let band = match kurbo::Shape::area(&band).signum() == -sign && sign != 0.0 {
-            true => band.reverse_subpaths(),
-            false => band,
-        };
-        out.extend(band.iter());
+        add_band(layout, ink, sign, &mut out);
     }
     out
+}
+
+/// [`outline_with_decorations`] split by the ink each part draws in: a run's or a
+/// band's own colour, `None` for the node's paint, that first and the colours in
+/// order of first appearance.
+/// Each part is wound on its own, as the whole is.
+pub fn outline_by_ink(layout: &TextLayout) -> Vec<(Option<Color>, BezPath)> {
+    let mut parts: Vec<(Option<Color>, BezPath)> = Vec::new();
+    let part = |parts: &mut Vec<(Option<Color>, BezPath)>, color: Option<Color>| {
+        match parts.iter().position(|(c, _)| *c == color) {
+            Some(i) => i,
+            None => {
+                parts.push((color, BezPath::new()));
+                parts.len() - 1
+            }
+        }
+    };
+    for run in &layout.runs {
+        let i = part(&mut parts, run.color);
+        append_run_outline(run, &mut parts[i].1);
+    }
+    let signs: Vec<f64> = parts
+        .iter()
+        .map(|(_, p)| kurbo::Shape::area(p).signum())
+        .collect();
+    for ink in &layout.decorations {
+        let i = part(&mut parts, ink.color);
+        let sign = signs.get(i).copied().unwrap_or(0.0);
+        add_band(layout, ink, sign, &mut parts[i].1);
+    }
+    parts.retain(|(_, p)| !p.elements().is_empty());
+    parts.sort_by_key(|(c, _)| c.is_some());
+    parts
+}
+
+/// One decoration band, warped onto the layout's rail, appended to `out` wound
+/// as glyphs whose area has sign `sign` are.
+fn add_band(layout: &TextLayout, ink: &DecorationInk, sign: f64, out: &mut BezPath) {
+    let band = decoration_path(ink);
+    let band = match &layout.warp {
+        Some(warp) => warp.warp(&band),
+        None => band,
+    };
+    let band = match kurbo::Shape::area(&band).signum() == -sign && sign != 0.0 {
+        true => band.reverse_subpaths(),
+        false => band,
+    };
+    out.extend(band.iter());
 }
 
 /// [`outline()`] of `runs` alone, some of a layout's.
