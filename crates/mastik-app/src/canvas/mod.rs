@@ -9623,6 +9623,46 @@ mod flex_canvas_tests {
         assert_ne!(point, Some(start[0].at), "not itself");
     }
 
+    /// Under the edit's pen, a Ctrl segment drag moves and snaps, so its marks are
+    /// drawn as `node_input` reads Ctrl. flip: `gesture_marks`' `Segment` arm
+    /// guarded on raw Ctrl → fails at "the snap the move makes".
+    #[test]
+    fn a_pen_biased_ctrl_segment_drag_is_marked() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, id) = super::headless_app_tests::app_editing_an_open_path(&ctx);
+        assert!(app.pen_bias, "fixture: the edit's pen");
+        // The first segment, (1000, 1000)–(1100, 1000), pulled down to 3 short of
+        // the third anchor's y.
+        app.doc_now.drag = Drag::Segment {
+            id,
+            at: (0, 0),
+            t: 0.5,
+            grab: Point::new(1050.0, 1000.0),
+        };
+        let marks = |app: &MastikApp, modifiers| {
+            let mut marks = None;
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    events: vec![egui::Event::ModifiersChanged(modifiers)],
+                    ..Default::default()
+                },
+                |ui| marks = Some(app.gesture_marks(ui, Point::new(1050.0, 1097.0), false)),
+            );
+            marks.expect("ran")
+        };
+        let plain = marks(&app, egui::Modifiers::NONE);
+        assert!(
+            !plain.guides.is_empty() || plain.point.is_some(),
+            "fixture: the move snaps"
+        );
+        let held = marks(&app, egui::Modifiers::COMMAND);
+        assert!(
+            !held.guides.is_empty() || held.point.is_some(),
+            "the snap the move makes"
+        );
+    }
+
     /// With Ctrl held the pen pulls a handle of its run, its pair mirrored.
     #[test]
     fn ctrl_in_the_pen_pulls_a_handle_of_the_run() {
