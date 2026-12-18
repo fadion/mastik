@@ -781,7 +781,8 @@ pub(super) fn gradient_def(
             "    <radialGradient id=\"{name}\" gradientUnits=\"userSpaceOnUse\"{spread}{xform} cx=\"{}\" cy=\"{}\" r=\"{}\" fx=\"{}\" fy=\"{}\">\n{stops}    </radialGradient>\n",
             fmt(p.end_center.x),
             fmt(p.end_center.y),
-            fmt(p.end_radius as f64),
+            // Held at 0 as the backends hold it: a negative `r` is an SVG error.
+            fmt(p.end_radius.max(0.0) as f64),
             fmt(p.start_center.x),
             fmt(p.start_center.y),
         ),
