@@ -803,6 +803,101 @@ impl<'v> FlexTree<'v> {
         inputs
     }
 
+    /// Each `auto-fill` repeat of grid `index` set to the count CSS gives it at
+    /// the size `inputs` lay it at, where that is fewer than taffy's: CSS floors
+    /// every repeated track at 1px for the count (Grid §7.2.3.2) and taffy floors
+    /// none, so a fixed track under 1px repeated up to taffy's cap. The tracks
+    /// keep their sizes; [`Self::unfloor`] puts `auto-fill` back after the pass.
+    fn floor_auto_fill(
+        &mut self,
+        index: usize,
+        inputs: &taffy::tree::LayoutInput,
+    ) -> [Option<usize>; 2] {
+        use taffy::{MaybeMath, MaybeResolve, ResolveOrZero};
+        let calc = |_: *const (), _: f32| 0.0;
+        let style = &self.styles[index];
+        let parent = inputs.parent_size;
+        // The content box taffy counts the repetitions in (`compute_grid_layout`'s
+        // `auto_fit_container_size`), and whether a definite size or maximum
+        // sets it, where it repeats as often as fits rather than as overflows.
+        let inset = (style.padding.resolve_or_zero(parent.width, calc)
+            + style.border.resolve_or_zero(parent.width, calc))
+        .sum_axes();
+        let adjust = match style.box_sizing {
+            taffy::BoxSizing::ContentBox => inset,
+            taffy::BoxSizing::BorderBox => taffy::Size::ZERO,
+        };
+        let ratio = style.aspect_ratio;
+        let min = style
+            .min_size
+            .maybe_resolve(parent, calc)
+            .maybe_apply_aspect_ratio(ratio)
+            .maybe_add(adjust);
+        let max = style
+            .max_size
+            .maybe_resolve(parent, calc)
+            .maybe_apply_aspect_ratio(ratio)
+            .maybe_add(adjust);
+        let preferred = match inputs.sizing_mode {
+            taffy::SizingMode::InherentSize => style
+                .size
+                .maybe_resolve(parent, calc)
+                .maybe_apply_aspect_ratio(ratio)
+                .maybe_add(adjust),
+            taffy::SizingMode::ContentSize => taffy::Size::NONE,
+        };
+        let outer = inputs
+            .known_dimensions
+            .or(preferred)
+            .maybe_clamp(min, max)
+            .maybe_max(inset);
+        let room = outer
+            .or(max)
+            .or(min)
+            .maybe_clamp(min, max)
+            .maybe_max(inset)
+            .maybe_sub(inset);
+        let fits = outer.or(max);
+        let style = &mut self.styles[index];
+        let axes = [
+            (
+                &mut style.grid_template_columns,
+                room.width,
+                fits.width,
+                style.gap.width,
+            ),
+            (
+                &mut style.grid_template_rows,
+                room.height,
+                fits.height,
+                style.gap.height,
+            ),
+        ];
+        axes.map(|(template, room, fits, gap)| {
+            let room = room?;
+            let gap = gap.resolve_or_zero(Some(room), calc);
+            let (at, n) = floored_count(template, room, gap, fits.is_some())?;
+            if let taffy::GridTemplateComponent::Repeat(r) = &mut template[at] {
+                r.count = taffy::RepetitionCount::Count(n);
+            }
+            Some(at)
+        })
+    }
+
+    /// Grid `index`'s repeats [`Self::floor_auto_fill`] counted, `auto-fill` again.
+    fn unfloor(&mut self, index: usize, floored: [Option<usize>; 2]) {
+        let style = &mut self.styles[index];
+        let templates = [
+            &mut style.grid_template_columns,
+            &mut style.grid_template_rows,
+        ];
+        for (template, at) in templates.into_iter().zip(floored) {
+            if let Some(taffy::GridTemplateComponent::Repeat(r)) = at.map(|i| &mut template[i]) {
+                r.count = taffy::RepetitionCount::AutoFill;
+            }
+        }
+    }
+
     fn measure(
         &mut self,
         index: usize,
@@ -1204,7 +1299,8 @@ pub(super) fn template(tracks: &[Track]) -> Vec<taffy::GridTemplateComponent<Str
                 out.push(taffy::GridTemplateComponent::Single(track_size(*s)));
             }
             // An automatic repeat goes as it is, taking one repetition's room: how
-            // many it lays depends on the container's size, which taffy caps.
+            // many it lays depends on the container's size, which taffy caps, and
+            // `FlexTree::floor_auto_fill` counts an `auto-fill` at that size.
             Track::Repeat {
                 repeat: RepeatCount::Auto(a),
                 tracks,
@@ -1248,7 +1344,8 @@ pub(super) fn template(tracks: &[Track]) -> Vec<taffy::GridTemplateComponent<Str
 /// definite minimum under a flexible maximum at 1px for the count (Grid
 /// §7.2.3.2), where taffy would divide by zero and lay its cap of tracks. Such
 /// a track's laid size is the flexible share anyway, never under 1px once
-/// counted this way. A fixed track under 1px keeps its size.
+/// counted this way. A fixed track under 1px keeps its size, and is counted at
+/// 1px by `FlexTree::floor_auto_fill` in an `auto-fill` repeat.
 fn counted(s: TrackSize) -> TrackSize {
     match s {
         TrackSize::MinMax {
@@ -1260,6 +1357,76 @@ fn counted(s: TrackSize) -> TrackSize {
         },
         other => other,
     }
+}
+
+/// Where `template`'s `auto-fill` repeat is and how often CSS repeats it in a
+/// content box `room` long with `gap` between tracks, when that is fewer than
+/// taffy would: taffy's count (`compute_explicit_grid_size_in_axis`) with each
+/// repeated track floored at 1px. `fits` repeats as often as fits, else as
+/// first overflows. `None` for a list taffy drops whole, which it must still drop.
+fn floored_count(
+    template: &[taffy::GridTemplateComponent<String>],
+    room: f32,
+    gap: f32,
+    fits: bool,
+) -> Option<(usize, u16)> {
+    use taffy::GridTemplateComponent::{Repeat, Single};
+    use taffy::RepetitionCount::{AutoFill, AutoFit, Count};
+    let calc = |_: *const (), _: f32| 0.0;
+    let fixed = |t: &taffy::TrackSizingFunction| t.has_fixed_component();
+    let valid = template.iter().all(|c| match c {
+        Single(t) => fixed(t),
+        Repeat(r) => r.tracks.iter().all(fixed),
+    });
+    let autos = template
+        .iter()
+        .filter(|c| matches!(c, Repeat(r) if matches!(r.count, AutoFill | AutoFit)))
+        .count();
+    let at = template
+        .iter()
+        .position(|c| matches!(c, Repeat(r) if r.count == AutoFill))?;
+    let Repeat(repeat) = &template[at] else {
+        return None;
+    };
+    if !valid || autos != 1 || repeat.tracks.is_empty() {
+        return None;
+    }
+    // Its max if definite, floored by its min, else its min: taffy's reading.
+    let value = |t: &taffy::TrackSizingFunction| {
+        let min = t.min.definite_value(Some(room), calc);
+        let max = t.max.definite_value(Some(room), calc);
+        max.map(|m| min.map_or(m, |n| m.max(n)))
+            .or(min)
+            .unwrap_or(0.0)
+    };
+    let (mut tracks, mut used) = (0u32, 0.0f32);
+    for c in template {
+        match c {
+            Single(t) => {
+                tracks += 1;
+                used += value(t);
+            }
+            Repeat(r) => {
+                if let Count(n) = r.count {
+                    tracks += u32::from(n) * r.tracks.len() as u32;
+                    used += f32::from(n) * r.tracks.iter().map(value).sum::<f32>();
+                }
+            }
+        }
+    }
+    let k = repeat.tracks.len() as u32;
+    let repetitions = |floor: f32| -> u32 {
+        let each: f32 = repeat.tracks.iter().map(|t| value(t).max(floor)).sum();
+        let first = used + each + (tracks + k).saturating_sub(1) as f32 * gap;
+        if first > room {
+            return 1;
+        }
+        let more = (room - first) / (each + k as f32 * gap);
+        let more = if fits { more.floor() } else { more.ceil() };
+        (more as u32).saturating_add(1)
+    };
+    let (css, taffy) = (repetitions(1.0), repetitions(0.0));
+    (css < taffy).then(|| (at, css.min(u32::from(u16::MAX)) as u16))
 }
 
 /// One track size for taffy — a single breadth `b` is CSS's `minmax(b, b)`, save
@@ -1364,7 +1531,10 @@ impl taffy::LayoutPartialTree for FlexTree<'_> {
             match tree.leaves[index] {
                 Leaf::Container if tree.styles[index].display == taffy::Display::Grid => {
                     let inputs = tree.contain(index, inputs);
-                    taffy::compute_grid_layout(tree, node, inputs)
+                    let floored = tree.floor_auto_fill(index, &inputs);
+                    let out = taffy::compute_grid_layout(tree, node, inputs);
+                    tree.unfloor(index, floored);
+                    out
                 }
                 Leaf::Container => {
                     let inputs = tree.contain(index, inputs);

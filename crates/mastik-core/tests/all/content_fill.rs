@@ -425,6 +425,35 @@ fn values_fit_their_box() {
     );
 }
 
+/// A box that grows downward and holds more than a line now takes a paragraph
+/// at least as long as its text: three lines by their breaks, or one paragraph
+/// wrapped to three lines at its width.
+/// flip: `room` reading every auto-height box as one line → fails at "three
+/// lines"; without its height test → fails at "one wrapped paragraph".
+#[test]
+fn a_growing_box_of_several_lines_keeps_its_length() {
+    let line = "The quick brown fox jumps over the lazy dog by the river bank";
+    for (content, why) in [
+        ([line; 3].join("\n"), "three lines"),
+        ([line; 3].join(" "), "one wrapped paragraph"),
+    ] {
+        let mut f = Fixture::new();
+        let body = f.add(
+            f.page,
+            text(&content, TextSizing::AutoHeight(240.0), None),
+            "Description",
+        );
+        let plan = f.plan(&[body], &Options::default());
+        let para = Fixture::text_of(&plan, body);
+        assert!(
+            para.chars().count() >= content.chars().count(),
+            "{why}: {} chars for {}: {para}",
+            para.chars().count(),
+            content.chars().count()
+        );
+    }
+}
+
 /// A name too wide for its one-line box is drawn again until one fits: narrowed
 /// past the first draw's name, the box takes another that fits rather than
 /// keeping the overflow; a box nothing fits keeps the first draw.

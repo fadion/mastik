@@ -399,3 +399,62 @@ fn a_save_round_trips_the_slots_and_reads_a_two_slot_file() {
         Some(f.font)
     );
 }
+
+/// The field a snapshot reports for each bound text slot is the one
+/// `bind_variable` takes back: content and family by name, each type number as
+/// `Type` of its slot, so writing it back detaches that slot alone.
+/// flip: `Place::bound_field` reading every text slot as `Type(k)` → fails at
+/// slot 0 ("one slot's field").
+#[test]
+fn a_bound_text_slot_reports_the_field_that_writes_it_back() {
+    use mastik_core::binding::{Place, bindings};
+    use mastik_core::build::{BoundField, bind_field_ops};
+    use mastik_core::variable::TEXT_CONTENT;
+    let mut f = fixture();
+    let slots = [
+        (TEXT_CONTENT, BoundField::Content, f.font),
+        (TEXT_FAMILY, BoundField::Family, f.font),
+        (TEXT_SIZE, BoundField::Type(TEXT_SIZE), f.size),
+        (TEXT_WEIGHT, BoundField::Type(TEXT_WEIGHT), f.size),
+        (
+            TEXT_LINE_HEIGHT,
+            BoundField::Type(TEXT_LINE_HEIGHT),
+            f.leading,
+        ),
+        (
+            TEXT_LETTER_SPACING,
+            BoundField::Type(TEXT_LETTER_SPACING),
+            f.size,
+        ),
+        (
+            TEXT_PARAGRAPH_SPACING,
+            BoundField::Type(TEXT_PARAGRAPH_SPACING),
+            f.size,
+        ),
+    ];
+    for (slot, field, var) in slots {
+        let tx = bind_field_ops(&f.doc, &[f.text], field, Some(var));
+        f.doc.apply(&tx).expect("bound");
+        assert_eq!(
+            f.doc.get(f.text).unwrap().text_vars()[slot],
+            Some(var),
+            "the fixture: slot {slot} bound"
+        );
+        let reported: Vec<BoundField> = bindings(f.doc.get(f.text).unwrap())
+            .filter(|(p, _)| matches!(p, Place::Text(_)))
+            .filter_map(|(p, _)| p.bound_field())
+            .collect();
+        assert_eq!(reported, [field], "one slot's field, slot {slot}");
+        let tx = bind_field_ops(&f.doc, &[f.text], reported[0], None);
+        f.doc.apply(&tx).expect("detached");
+        assert!(
+            f.doc
+                .get(f.text)
+                .unwrap()
+                .text_vars()
+                .iter()
+                .all(Option::is_none),
+            "slot {slot} written back"
+        );
+    }
+}
