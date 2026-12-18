@@ -317,6 +317,72 @@ mod tests {
         assert_eq!(selected.len(), 3, "and both pieces: {selected:?}");
     }
 
+    /// A line across only an instance cuts nothing and says to detach it.
+    /// flip: `finish_knife` saying *Nothing to cut here* for every empty cut →
+    /// fails at the status.
+    #[test]
+    fn a_line_across_an_instance_says_to_detach_it() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _) = app_with_a_rect(&ctx);
+        let (main, inside) = (app.session.ids.mint(), app.session.ids.mint());
+        let page = app.session.doc.first_page();
+        assert!(app.session.commit(Transaction(vec![
+            Operation::CreateNode {
+                id: main,
+                parent: page,
+                index: 1,
+                kind: NodeKind::Artboard {
+                    size: Size::new(100.0, 100.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((300.0, 0.0))),
+                name: Some("Main".into()),
+            },
+            Operation::CreateNode {
+                id: inside,
+                parent: main,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(100.0, 100.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some("Inside".into()),
+            },
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+        ])));
+        let (tx, made) = mastik_core::build::insert_subtrees(
+            &app.session.doc,
+            &mut app.session.ids,
+            &[mastik_core::build::Placement {
+                nodes: app.session.doc.capture_subtree(main).unwrap(),
+                parent: page,
+                index: None,
+            }],
+            Default::default(),
+        );
+        assert!(app.session.commit(tx));
+        assert!(
+            app.session
+                .commit(Transaction(vec![Operation::SetTransform {
+                    id: made[0],
+                    transform: Affine::translate((600.0, 0.0)),
+                }]))
+        );
+        app.session.selection.set(vec![made[0]]);
+        let depth = app.session.history.undo_depth();
+        press(&mut app, Point::new(650.0, -20.0));
+        app.knife_drag_to(&[Point::new(650.0, 150.0)], false);
+        app.finish_knife();
+        assert_eq!(app.session.status().text, "Detach the instance to cut it");
+        assert_eq!(app.session.history.undo_depth(), depth, "nothing cut");
+    }
+
     /// With Shift the cut runs straight from the press to the pointer, whatever the
     /// drag wandered through; and a cut that crosses nothing says so.
     #[test]

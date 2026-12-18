@@ -80,6 +80,10 @@ const SPACING_NOT_KEYABLE: &str =
 const LIMITS_NOT_KEYABLE: &str =
     "a min or max size lays the layout out again on every frame; key the layer's size instead";
 
+/// The Item card's note in place of the flow rows, for items in both flex and
+/// grid containers: the min and max sizes are all they share.
+const MIXED_LAYOUTS: &str = "Select items of one layout kind to edit how they flow";
+
 /// The size a glyph is drawn at inside a field or a menu row, and the room left
 /// for it in the text beside it.
 const GLYPH_PT: f32 = 14.0;
@@ -490,6 +494,20 @@ impl MastikApp {
                     .is_some_and(|p| p.display().is_some() && container::is_container(p.kind()))
             })
             .collect()
+    }
+
+    /// Whether `subjects` sit in both flex and grid containers, so no one set of
+    /// flow rows applies to them all.
+    fn items_mix_layouts(&self, subjects: &[NodeId]) -> bool {
+        let is_grid = |id: &NodeId| {
+            self.session
+                .doc
+                .get(*id)
+                .and_then(|n| n.parent())
+                .and_then(|p| self.session.display_node(p))
+                .is_some_and(|p| matches!(p.display(), Some(Display::Grid(_))))
+        };
+        subjects.iter().any(is_grid) && !subjects.iter().all(is_grid)
     }
 
     /// Why `id` is out of its container's flow, or `None` for an item in it —
@@ -1514,7 +1532,10 @@ impl MastikApp {
 
         // A grid item has its lines and two self-alignments where a flex item has
         // grow, shrink, basis and `align-self`; the limits and receipt are both layouts'.
-        if let Some(grid) = &parent_grid
+        // Items of both kinds get only what they share.
+        if self.items_mix_layouts(subjects) {
+            ui::selection_note(ui, MIXED_LAYOUTS);
+        } else if let Some(grid) = &parent_grid
             && let Some(parent) = parent
         {
             self.grid_item_rows(
@@ -2995,6 +3016,72 @@ mod tests {
             "c's basis is its height"
         );
         assert_eq!(drawn(&p.app, c), c0, "and c is drawn where it was");
+    }
+
+    /// Items of a flex and of a grid container together get neither layout's flow
+    /// rows, only the note; each kind alone gets its own.
+    /// flip: `item_rows` without its `items_mix_layouts` arm → fails at "no flex
+    /// rows for a grid item".
+    #[test]
+    fn items_of_flex_and_grid_together_get_only_what_they_share() {
+        let mut s = scene();
+        let (grid, g) = (s.app.session.ids.mint(), s.app.session.ids.mint());
+        let root = s.app.session.doc.first_page();
+        assert!(s.app.session.commit(Transaction(vec![
+            Operation::CreateNode {
+                id: grid,
+                parent: root,
+                index: 1,
+                kind: NodeKind::Artboard {
+                    size: Size::new(200.0, 200.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((600.0, 0.0))),
+                name: None,
+            },
+            Operation::CreateNode {
+                id: g,
+                parent: grid,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(60.0, 30.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetDisplay {
+                id: grid,
+                display: Some(Display::Grid(new_grid(1))),
+            },
+        ])));
+        let a = s.a;
+        let mut p = Panel::new(s.app, MastikApp::inspector_item);
+        let texts = |p: &mut Panel| -> Vec<String> {
+            p.frame(Vec::new());
+            p.frame(Vec::new())
+                .shapes
+                .iter()
+                .filter_map(|cs| match &cs.shape {
+                    egui::epaint::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect()
+        };
+        p.app.session.selection.set(vec![a]);
+        assert!(
+            texts(&mut p).iter().any(|t| t == "Flex basis"),
+            "fixture: a flex item's rows"
+        );
+        p.app.session.selection.set(vec![a, g]);
+        let both = texts(&mut p);
+        assert!(
+            !both.iter().any(|t| t == "Flex basis"),
+            "no flex rows for a grid item"
+        );
+        assert!(both.iter().any(|t| t == MIXED_LAYOUTS), "the note says why");
     }
 
     /// W's `px` writes the picked axis only: a stretched `a` keeps its stored height.

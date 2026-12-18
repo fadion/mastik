@@ -1319,9 +1319,10 @@ mod tests {
         );
     }
 
-    /// A stand-in takes its hidden layer's layout slot, so in a flex or grid
-    /// parent it sits where the layer sat rather than flowing as a new child.
-    /// flip: `preview` without its `SetLayoutItem` carry → fails at "the slot".
+    /// A stand-in takes its hidden layer's layout slot and pins, so in a flex or
+    /// grid parent it sits where the layer sat rather than flowing as a new child.
+    /// flip: `preview` without its `SetLayoutItem` carry → fails at "the slot";
+    /// without its `SetInsets` carry → fails at "the pin".
     #[test]
     fn a_stand_in_takes_its_layers_layout_slot() {
         use crate::kurbo::Affine;
@@ -1334,10 +1335,15 @@ mod tests {
             grow: 2.0,
             ..Default::default()
         };
-        doc.apply(&Transaction(vec![Operation::SetLayoutItem {
-            id: leaf,
-            item,
-        }]))
+        let insets = crate::Insets {
+            top: Some(crate::LengthPct::Px(4.0)),
+            left: Some(crate::LengthPct::Px(6.0)),
+            ..Default::default()
+        };
+        doc.apply(&Transaction(vec![
+            Operation::SetLayoutItem { id: leaf, item },
+            Operation::SetInsets { id: leaf, insets },
+        ]))
         .unwrap();
         let res = Resolved::rebuild(&doc);
         let w = Warp {
@@ -1355,6 +1361,41 @@ mod tests {
         assert_eq!(kids.len(), 2, "the fixture: a stand-in beside the leaf");
         let ghost = kids[1];
         assert_eq!(*shown.get(ghost).unwrap().item(), item, "the slot");
+        assert_eq!(*shown.get(ghost).unwrap().insets(), insets, "the pin");
+    }
+
+    /// A brushed layer warped with its brush follows the new brush path: each
+    /// replacement is read off the document the ones before it left.
+    /// flip: `warp` replacing each layer from `doc` rather than `advanced` → the
+    /// warp is refused (the brush's retarget names the replaced user).
+    #[test]
+    fn a_warped_brush_and_its_user_stay_linked() {
+        use crate::kurbo::Affine;
+        let (mut doc, ids) = fixture(&[
+            (rect(100.0, 40.0), Affine::IDENTITY, None),
+            (rect(20.0, 10.0), Affine::translate((300.0, 0.0)), None),
+        ]);
+        let (user, brush) = (ids[0], ids[1]);
+        let mode = crate::apply_brush::Mode::Art(crate::apply_brush::Art::DEFAULT);
+        doc.apply(&Transaction(vec![Operation::SetBrush {
+            id: user,
+            brush: Some(crate::live_brush::BrushLink::new(brush, mode)),
+        }]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        let both = [user, brush];
+        let w = Warp {
+            bounds: bounds(&doc, &res, &both).unwrap(),
+            envelope: Envelope::Preset {
+                preset: Preset::Bulge,
+                bend: 0.3,
+                vertical: false,
+            },
+        };
+        let (tx, picked) = warp(&doc, &res, &mut IdSource::new(91), &both, &w).unwrap();
+        doc.apply(&tx).unwrap();
+        let link = doc.get(picked[0]).and_then(|n| n.brush());
+        assert_eq!(link.map(|l| l.of), Some(picked[1]), "the new pair");
     }
 
     /// While the envelope is open, a mask's stand-in is a mask with its mode, and

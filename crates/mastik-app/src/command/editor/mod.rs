@@ -17,7 +17,7 @@ use crate::theme::{self, color, icon};
 use crate::ui::{self, CardHold, FieldButton};
 pub(crate) use code_pane::CodePane;
 use code_pane::{
-    FIND_FIELD, FIND_ID, caret_byte, char_of_line, close_find, drag_words, find_row,
+    FIND_FIELD, FIND_ID, byte_of_line, caret_byte, close_find, drag_words, find_row,
     paint_find_marks, put_selection, selection, suggest_list,
 };
 use eframe::egui;
@@ -1136,19 +1136,18 @@ impl MastikApp {
                     if std::mem::take(&mut s.code.focus_code) {
                         out.response.request_focus();
                     }
+                    // Every selection the pane is given goes by `put_selection`,
+                    // whose boundary rule they share.
                     if let Some(line) = s.code.jump.take() {
-                        let at = char_of_line(&s.buffer, line);
-                        let mut state = out.state.clone();
-                        state
-                            .cursor
-                            .set_char_range(Some(egui::text::CCursorRange::one(
-                                egui::text::CCursor::new(at),
-                            )));
-                        state.store(ui.ctx(), out.response.id);
+                        let at = byte_of_line(&s.buffer, line);
+                        put_selection(
+                            ui.ctx(),
+                            out.response.id,
+                            &s.buffer,
+                            code_keys::Sel::caret(at),
+                        );
                         out.response.request_focus();
                     }
-                    // By `put_selection`, whose boundary rule every selection
-                    // the pane is given shares.
                     if let Some(r) = s.code.found.take() {
                         let sel = code_keys::Sel {
                             anchor: r.start,
@@ -1185,11 +1184,13 @@ impl MastikApp {
                         .cursor_from_pos(egui::vec2(0.0, p.y - out.galley_pos.y)),
                     None => out.galley.end(),
                 };
-                let mut state = out.state.clone();
-                state
-                    .cursor
-                    .set_char_range(Some(egui::text::CCursorRange::one(to)));
-                state.store(ui.ctx(), out.response.id);
+                let at = crate::command::char_to_byte(&s.buffer, to.index.0);
+                put_selection(
+                    ui.ctx(),
+                    out.response.id,
+                    &s.buffer,
+                    code_keys::Sel::caret(at),
+                );
                 out.response.request_focus();
             }
             if let (Some(offer), Some(out)) = (&offer, &laid) {
@@ -3046,6 +3047,16 @@ mod tests {
             });
         assert_eq!(range, Some(6..16), "whole words: beta to gamma");
         pass(&ctx, &mut app, vec![button(b, false)], none);
+    }
+
+    /// A line's start, which a jump hands `put_selection`, is a byte offset past
+    /// characters wider than a byte. flip: `byte_of_line` counting chars → fails
+    /// at "after the é".
+    #[test]
+    fn a_lines_start_is_counted_in_bytes() {
+        let s = "é = 1\nb = 2";
+        assert_eq!(&s[byte_of_line(s, 1)..], "b = 2", "after the é");
+        assert_eq!(byte_of_line(s, 5), s.len(), "past the last line");
     }
 
     /// A word drag whose text changed under the held button (an undo, an

@@ -975,8 +975,7 @@ impl MastikApp {
         let mut remove_all = false;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = BOOL_ROW_GAP;
-            ui.spacing_mut().interact_size.y = ui::CONTROL_H;
-            ui.spacing_mut().button_padding.y = 0.0;
+            ui::combo_height(ui);
             remove = ui::field_button(ui, icon::TRASH, ui::CONTROL_H, ui::FieldButton::Off)
                 .on_hover_text(match guides.len() {
                     0 | 1 => "Remove this guide".to_string(),
@@ -2031,8 +2030,7 @@ impl MastikApp {
         let mut fitted = false;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = BOOL_ROW_GAP;
-            ui.spacing_mut().interact_size.y = ui::CONTROL_H;
-            ui.spacing_mut().button_padding.y = 0.0;
+            ui::combo_height(ui);
             ui::disable_unless(ui, enabled, |ui| {
                 let shown = &kinds[usize::from(!is_frame)];
                 egui::ComboBox::from_id_salt("container-kind")
@@ -2115,8 +2113,7 @@ impl MastikApp {
         let (label, tag) = shown(current);
         let mut pick = None;
         ui.horizontal(|ui| {
-            ui.spacing_mut().interact_size.y = ui::CONTROL_H;
-            ui.spacing_mut().button_padding.y = 0.0;
+            ui::combo_height(ui);
             let resp = ui::disable_unless(ui, refusal.is_none(), |ui| {
                 egui::ComboBox::from_id_salt(("layer-element", id))
                     .icon(ui::combo_chevron)
@@ -2264,8 +2261,7 @@ impl MastikApp {
 
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = BOOL_ROW_GAP;
-            ui.spacing_mut().interact_size.y = ui::CONTROL_H;
-            ui.spacing_mut().button_padding.y = 0.0;
+            ui::combo_height(ui);
             let mut pick = None;
             let mut flatten = false;
             let mut divide = false;
@@ -2513,6 +2509,9 @@ impl MastikApp {
                         .map(|id| Operation::SetMask { id, mask: false })
                         .collect(),
                 );
+                // Named as the Item card's button names the release, over the
+                // menu row's *Use as mask*.
+                self.session.name_step("Release mask", icon::MASK);
                 if self.commit_edit(tx) {
                     self.session.info(match n {
                         1 => "Mask released".to_string(),

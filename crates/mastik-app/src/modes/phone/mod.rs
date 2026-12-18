@@ -82,6 +82,9 @@ pub(crate) struct Sharing {
     /// When the share began serving, for the note a phone that never arrives
     /// gets.
     started: Option<Instant>,
+    /// Why the last version could not be built (the flow or frame playing
+    /// deleted): said in the card until a version lands again.
+    refused: Option<String>,
 }
 
 /// What the sharing card asked for.
@@ -173,6 +176,7 @@ impl Sharing {
             qr: None,
             open: true,
             started: None,
+            refused: None,
         }
     }
 
@@ -326,27 +330,32 @@ impl Sharing {
     }
 
     /// Send the version built on the worker, once it has landed. One the trim
-    /// refuses (the flow playing deleted) leaves the phones where they are.
+    /// refuses (the flow playing deleted) leaves the phones where they are, and
+    /// the card says why until one lands again.
     fn land(&mut self) {
         let Some((version, job)) = &self.building else {
             return;
         };
         let built = match job.poll() {
             Ok(None) => return,
-            Ok(Some(built)) => built.ok(),
-            Err(()) => None,
+            Ok(Some(built)) => built,
+            Err(()) => Err("Cannot share this prototype: building it failed".to_owned()),
         };
         let version = *version;
         self.building = None;
-        let (
-            Some(Built {
-                fonts,
-                page,
-                doc: bytes,
-            }),
-            Ok(share),
-        ) = (built, &self.share)
-        else {
+        let Built {
+            fonts,
+            page,
+            doc: bytes,
+        } = match built {
+            Ok(built) => built,
+            Err(why) => {
+                self.refused = Some(why);
+                return;
+            }
+        };
+        self.refused = None;
+        let Ok(share) = &self.share else {
             return;
         };
         self.version = version;
@@ -459,6 +468,11 @@ impl Sharing {
                 act = Some(CardAct::Copied);
             }
         });
+        // Said, or the phones would read as following edits that no longer reach them.
+        if let Some(why) = &self.refused {
+            let said = format!("Edits no longer reach the phones. {why}");
+            ui::note_line(ui, theme::icon::WARNING, theme::color::warn(), &said, None);
+        }
         ui.label(ui::eyebrow("Following"));
         let phones = share.phones();
         // The list keeps one height whatever it holds, so the card never jumps.
@@ -938,6 +952,55 @@ mod tests {
         s.changed(10.0);
         s.send_settled(&ctx, &doc, 10.0 + SETTLE);
         assert_eq!(s.packed, 2, "a page for the new opening");
+    }
+
+    /// A version the trim refuses (the frame playing deleted) is said in the
+    /// card's state until one lands again.
+    /// flip: `land` dropping a refused build without keeping its reason →
+    /// fails at "said".
+    #[test]
+    fn a_refused_version_is_said_until_one_lands() {
+        use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
+        use mastik_core::{IdSource, NodeKind, Operation, Transaction};
+        let mut ids = IdSource::new(0x93);
+        let page = ids.mint();
+        let mut doc = Document::new(page);
+        let (first, second) = (ids.mint(), ids.mint());
+        let make = |id, name: &str| Operation::CreateNode {
+            id,
+            parent: page,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(100.0, 80.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::IDENTITY),
+            name: Some(name.into()),
+        };
+        doc.apply(&Transaction(vec![
+            make(first, "Home"),
+            make(second, "Next"),
+        ]))
+        .expect("two frames");
+        let ctx = crate::theme::test_context();
+        let mut s = Sharing::start_with(
+            &ctx,
+            &doc,
+            Opening::Frame(first),
+            (b"\0asm".to_vec(), "let wasm_bindgen;".into()),
+            Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+        );
+        assert!(s.refused.is_none(), "control: the first version lands");
+        doc.apply(&Transaction(vec![Operation::DeleteNode { id: first }]))
+            .expect("the frame playing deleted");
+        s.changed(10.0);
+        s.send_settled(&ctx, &doc, 10.0 + SETTLE);
+        assert!(s.refused.is_some(), "said");
+        s.set_opening(Opening::Frame(second), 20.0);
+        s.changed(20.0);
+        s.send_settled(&ctx, &doc, 20.0 + SETTLE);
+        assert!(s.refused.is_none(), "cleared once a version lands");
     }
 
     /// An edit to a document whose text is set in a face other than Inter is

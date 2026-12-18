@@ -204,6 +204,7 @@ mod tests {
             other_pages: Vec::new(),
             can_align: true,
             all_charts: false,
+            all_lists: false,
             chart_mark: (None, None),
             list_refused: None,
             data_sets: Vec::new(),
@@ -658,6 +659,28 @@ mod tests {
         assert!(
             flat(&build(&cx)).contains(&Item::FlattenChart),
             "offered over two charts"
+        );
+    }
+
+    /// *Detach list* is offered over several lists, as *Flatten chart* is over
+    /// several charts. flip: `head_rows` without its `all_lists` arm → fails at
+    /// "offered over two lists".
+    #[test]
+    fn detach_list_is_offered_over_several_lists() {
+        let target = Target::Layer {
+            id: id(1),
+            door: Door::Canvas,
+        };
+        let (two, kinds) = ([id(1), id(2)], [Kind::Frame, Kind::Frame]);
+        let mut cx = open(target, &two, &kinds);
+        assert!(
+            !flat(&build(&cx)).contains(&Item::DetachList),
+            "not over two plain frames"
+        );
+        cx.all_lists = true;
+        assert!(
+            flat(&build(&cx)).contains(&Item::DetachList),
+            "offered over two lists"
         );
     }
 

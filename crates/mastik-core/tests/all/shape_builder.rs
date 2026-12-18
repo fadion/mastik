@@ -480,6 +480,45 @@ fn a_booleans_operands_take_no_part() {
     );
 }
 
+/// An instance's shapes take no part: reshaping them would break its link to its
+/// main. Its main's own shapes still do.
+/// flip: `part` without its `instance_root` arm → fails at "the instance's".
+#[test]
+fn an_instances_shapes_take_no_part() {
+    let mut f = Fixture::new();
+    let frame = f.frame;
+    f.circle(frame, 100.0, 100.0, BLUE, "A");
+    f.circle(frame, 150.0, 100.0, ORANGE, "C");
+    f.commit(Transaction(vec![Operation::SetComponent {
+        id: frame,
+        component: true,
+    }]));
+    let main = f.doc.get(frame).unwrap().children().to_vec();
+    let res = f.resolved();
+    assert!(
+        shape_builder::arrange(&f.doc, &res, &main).is_ok(),
+        "fixture: the main's shapes arrange"
+    );
+    let (tx, made) = mastik_core::build::insert_subtrees(
+        &f.doc,
+        &mut f.ids,
+        &[mastik_core::build::Placement {
+            nodes: f.doc.capture_subtree(frame).unwrap(),
+            parent: f.doc.first_page(),
+            index: None,
+        }],
+        Default::default(),
+    );
+    f.commit(tx);
+    let copy = f.doc.get(made[0]).unwrap().children().to_vec();
+    let res = f.resolved();
+    assert_eq!(
+        shape_builder::arrange(&f.doc, &res, &copy).err(),
+        Some(Refusal::TooFew),
+        "the instance's"
+    );
+}
+
 /// A locked shape and a shape in a hidden group take no part, and a picture-filled
 /// one is said as left out.
 #[test]

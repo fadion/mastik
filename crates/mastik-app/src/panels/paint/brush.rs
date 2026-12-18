@@ -345,21 +345,68 @@ fn mesh_from(brush: &Brush, box_size: Size) -> Brush {
     Brush::Mesh(mesh)
 }
 
-/// The offset a gradient draws at `p`: a radial's distance out from its centre
-/// across its ellipse, where [`offset_at`] projects onto the first axis; every
-/// other kind as [`offset_at`] reads it.
+/// The ramp offset a gradient draws at `p`, worked in the gradient's own space
+/// and folded through its ends (pad, repeat, reflect) as the renderer does: a
+/// linear's projection, a radial's circle through `p` between its focal and
+/// outer circles, a sweep as [`offset_at`] reads it. `None` where nothing is drawn.
 fn drawn_offset(brush: &Brush, p: Point) -> Option<f32> {
-    let Some((c, a, b)) = radial_axes(brush) else {
-        return offset_at(brush, p);
+    let Brush::Gradient(g) = brush else {
+        return None;
     };
-    // `p - c` in the axes' own frame, where the outer edge is the unit circle.
-    let det = a.cross(b);
-    if det.abs() < 1e-12 {
+    if !mastik_core::build::affine_is_invertible(g.transform) {
         return None;
     }
-    let d = p - c;
-    let (x, y) = (d.cross(b) / det, a.cross(d) / det);
-    Some(x.hypot(y).clamp(0.0, 1.0) as f32)
+    let q = g.transform.inverse() * p;
+    let t = match g.gradient.kind {
+        GradientKind::Linear(pos) => {
+            let d = pos.end - pos.start;
+            let len2 = d.hypot2();
+            if len2 < 1e-12 {
+                return None;
+            }
+            (q - pos.start).dot(d) / len2
+        }
+        GradientKind::Radial(pos) => two_point_offset(
+            (pos.start_center, f64::from(pos.start_radius)),
+            (pos.end_center, f64::from(pos.end_radius)),
+            q,
+        )?,
+        GradientKind::Sweep(_) => return offset_at(brush, p),
+    };
+    let t = match g.gradient.extend {
+        Extend::Pad => t.clamp(0.0, 1.0),
+        Extend::Repeat => t.rem_euclid(1.0),
+        Extend::Reflect => {
+            let m = t.rem_euclid(2.0);
+            if m > 1.0 { 2.0 - m } else { m }
+        }
+    };
+    Some(t as f32)
+}
+
+/// The largest `t` whose circle, interpolated from `from` (t = 0) to `to`
+/// (t = 1), passes through `q` with a radius of zero or more: the offset a
+/// two-point radial gradient draws there. `None` where no circle reaches `q`.
+fn two_point_offset(from: (Point, f64), to: (Point, f64), q: Point) -> Option<f64> {
+    let ((c0, r0), (c1, r1)) = (from, to);
+    let (cd, pd, dr) = (c1 - c0, q - c0, r1 - r0);
+    // |pd − t·cd|² = (r0 + t·dr)², as a·t² − 2b·t + c = 0.
+    let a = cd.hypot2() - dr * dr;
+    let b = pd.dot(cd) + r0 * dr;
+    let c = pd.hypot2() - r0 * r0;
+    let reaches = |t: f64| r0 + t * dr >= 0.0;
+    if a.abs() < 1e-12 {
+        return (b.abs() > 1e-12)
+            .then(|| c / (2.0 * b))
+            .filter(|t| reaches(*t));
+    }
+    let disc = b * b - a * c;
+    if disc < 0.0 {
+        return None;
+    }
+    let (t1, t2) = ((b + disc.sqrt()) / a, (b - disc.sqrt()) / a);
+    let (hi, lo) = (t1.max(t2), t1.min(t2));
+    [hi, lo].into_iter().find(|t| reaches(*t))
 }
 
 /// A mesh's four corner colours, top left, top right, bottom right, bottom left,
@@ -1247,6 +1294,43 @@ mod tests {
         p.opacity = 0.3;
         let mesh = convert(&Brush::Pattern(p), PaintKind::Mesh, BOX);
         assert!((alpha_of(&mesh) - 0.3).abs() < 1e-6, "kept");
+    }
+
+    /// A mesh made from a repeating linear reads its corners through the repeat,
+    /// and one made from a focal radial measures from the focal circle.
+    /// flip: `drawn_offset` clamping every offset (no `extend` fold) → fails at
+    /// "the repeat comes round to black"; measuring plain distance from the outer
+    /// centre → fails at "the focal point is the ramp's start".
+    #[test]
+    fn a_mesh_keeps_a_repeating_and_a_focal_gradients_corners() {
+        use mastik_core::peniko::{ColorStop, RadialGradientPosition};
+        let stops = [
+            ColorStop::from((0.0, Color::BLACK)),
+            ColorStop::from((1.0, Color::WHITE)),
+        ];
+        let rgb = |c: Color| {
+            let [r, g, b, _] = c.to_rgba8().to_u8_array();
+            [r, g, b]
+        };
+        let linear = Brush::Gradient(
+            Gradient::new_linear((0.0, 0.0), (50.0, 25.0))
+                .with_stops(stops)
+                .into(),
+        );
+        let mesh = convert(&with_ends(&linear, Extend::Repeat), PaintKind::Mesh, BOX);
+        let [_, _, br, _] = mesh_corners(&mesh).expect("a mesh");
+        assert_eq!(rgb(br), [0, 0, 0], "the repeat comes round to black");
+
+        let mut radial = Gradient::new_radial((100.0, 50.0), 150.0).with_stops(stops);
+        radial.kind = GradientKind::Radial(RadialGradientPosition {
+            start_center: Point::ZERO,
+            start_radius: 0.0,
+            end_center: Point::new(100.0, 50.0),
+            end_radius: 150.0,
+        });
+        let mesh = convert(&Brush::Gradient(radial.into()), PaintKind::Mesh, BOX);
+        let [tl, ..] = mesh_corners(&mesh).expect("a mesh");
+        assert_eq!(rgb(tl), [0, 0, 0], "the focal point is the ramp's start");
     }
 
     /// A mesh switched to a gradient keeps its opacity and its mixing, and one

@@ -538,6 +538,44 @@ mod tests {
         assert!(right, "the image, right of the axis, is in the path");
     }
 
+    /// In a frame turned 30°, a vertical mirror has no local axis to be saved as:
+    /// the stroke lands plain and the status says so.
+    /// flip: `finish_pencil` dropping its `SAVED_PLAIN` line → fails at the status.
+    #[test]
+    fn a_mirrored_stroke_in_a_turned_frame_is_saved_plain_and_says_so() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, frame) = app_with_a_frame(&ctx);
+        let about = Point::new(200.0, 150.0);
+        let turned = mastik_core::kurbo::Affine::rotate_about(30f64.to_radians(), about);
+        assert!(
+            app.session
+                .commit(Transaction(vec![Operation::SetTransform {
+                    id: frame,
+                    transform: turned,
+                }]))
+        );
+        app.session.camera.center = about;
+        app.session.camera.zoom = 1.0;
+        app.session.mirror = crate::tools::mirror::Mirror {
+            axes: crate::tools::mirror::Axes::Vertical,
+            at: Some(Point::new(300.0, 150.0)),
+            ..Default::default()
+        };
+        draw(&mut app, &wave(), |_| false);
+        let (id, _) = app.doc_now.pencil_last.clone().expect("a path landed");
+        assert_eq!(
+            app.session.doc.get(id).and_then(|n| n.parent()),
+            Some(frame),
+            "fixture: drawn in the turned frame"
+        );
+        let Some(NodeKind::Path { mirror, .. }) = app.session.doc.get(id).map(|n| n.kind()) else {
+            panic!("a path");
+        };
+        assert!(!mirror.vertical, "saved plain");
+        assert_eq!(app.session.status().text, crate::tools::mirror::SAVED_PLAIN);
+    }
+
     /// Press at the first point, drag through the rest, release.
     fn draw(app: &mut MastikApp, trail: &[Point], shift: impl Fn(usize) -> bool) {
         app.pencil_press(trail[0]);

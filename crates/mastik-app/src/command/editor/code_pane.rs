@@ -266,16 +266,17 @@ fn consume_bare(i: &mut egui::InputState, key: egui::Key) -> bool {
     hit
 }
 
-/// The char index where line `line` (0-based) of `s` starts.
-pub(super) fn char_of_line(s: &str, line: usize) -> usize {
-    let mut chars = 0;
+/// The byte offset where line `line` (0-based) of `s` starts; the end for a
+/// line past the last.
+pub(super) fn byte_of_line(s: &str, line: usize) -> usize {
+    let mut at = 0;
     for (i, l) in s.split('\n').enumerate() {
         if i == line {
-            return chars;
+            return at;
         }
-        chars += l.chars().count() + 1;
+        at += l.len() + 1;
     }
-    s.chars().count()
+    s.len()
 }
 
 /// The caret's byte offset in `text`, the text edit `id` holds; none before
@@ -562,15 +563,12 @@ pub(super) fn drag_words(ui: &egui::Ui, s: &mut Scripts, out: &egui::text_edit::
         true => (first.end, here.start),
         false => (first.start, here.end.max(first.end)),
     };
-    let chars = |b: usize| egui::text::CCursor::new(s.buffer[..b].chars().count());
-    let mut state = out.state.clone();
-    state
-        .cursor
-        .set_char_range(Some(egui::text::CCursorRange::two(
-            chars(anchor),
-            chars(caret),
-        )));
-    state.store(ui.ctx(), out.response.id);
+    put_selection(
+        ui.ctx(),
+        out.response.id,
+        &s.buffer,
+        code_keys::Sel { anchor, caret },
+    );
 }
 
 /// Every place `needle` stands in `text`, ignoring ASCII case, not overlapping.

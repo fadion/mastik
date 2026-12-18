@@ -5518,9 +5518,10 @@ mod set_switch_tests {
         }
     }
 
-    /// The menu rows' step is named for what the switch did: *Show* and *Unlock*
-    /// over the rows' default *Hide* and *Lock*.
-    /// flip: `toggle_hidden` without its `name_step` → fails at "Show".
+    /// The menu rows' step is named for what the switch did: *Show*, *Unlock* and
+    /// *Release mask* over the rows' default *Hide*, *Lock* and *Use as mask*.
+    /// flip: `toggle_hidden` without its `name_step` → fails at "Show";
+    /// `toggle_mask` without its → fails at "Release mask".
     #[test]
     fn a_switch_step_is_named_by_what_it_did() {
         let ctx = crate::theme::test_context();
@@ -5568,6 +5569,20 @@ mod set_switch_tests {
         app.session.name_step(item.label, item.glyph);
         app.dispatch(&ctx, crate::input::Action::ToggleLocked);
         assert_eq!(last(&app), "Unlock");
+        assert!(app.session.commit(mastik_core::Transaction(vec![
+            mastik_core::Operation::SetMask {
+                id: rect,
+                mask: true,
+            }
+        ])));
+        let item = crate::menu::Item::Mask.spec();
+        app.session.name_step(item.label, item.glyph);
+        app.dispatch(&ctx, crate::input::Action::Mask);
+        assert!(
+            !app.session.doc.get(rect).unwrap().mask(),
+            "fixture: released"
+        );
+        assert_eq!(last(&app), "Release mask");
     }
 }
 

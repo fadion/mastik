@@ -1141,6 +1141,55 @@ pub(crate) mod tests {
         );
     }
 
+    /// The preview draws the working pixels framed over the layer's box: the
+    /// cloned red lands at source pixel (3, 0), world (45, 15), and (3, 1) below
+    /// it stays blue. flip: the scene's `framing_of` reading only the document's
+    /// table (the stand-in drawn unframed) → fails at "the dab, where its pixel
+    /// is drawn".
+    #[test]
+    fn the_preview_draws_the_dab_where_its_pixel_is() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _) = retouching(&ctx);
+        let vp = mastik_render::Viewport {
+            view: mastik_core::kurbo::Rect::new(0.0, 0.0, 60.0, 40.0),
+            pixel_size: (60, 40),
+        };
+        let drawn = |app: &MastikApp, x: usize, y: usize| {
+            let (doc, res, overrides) = app.session.render_inputs();
+            let (rgba, w, _) = mastik_render::VelloCpuRenderer::new().render_subtrees_with(
+                doc,
+                res,
+                &vp,
+                app.canvas.images(),
+                &[app.session.page],
+                overrides,
+            );
+            // Which of red and blue it is, past the sampler's blend at an edge.
+            let i = (y * w as usize + x) * 4;
+            match (rgba[i], rgba[i + 2]) {
+                (r, b) if r > 200 && b < 55 => "red",
+                (r, b) if b > 200 && r < 55 => "blue",
+                _ => "neither",
+            }
+        };
+        app.tend_retouch();
+        assert_eq!(drawn(&app, 45, 15), "blue", "fixture: blue before");
+        dab_held(&mut app);
+        app.end_dab();
+        assert_eq!(
+            pixels(&app).get_pixel(3, 0).0,
+            [255, 0, 0, 255],
+            "fixture: the dab cloned red"
+        );
+        app.tend_retouch();
+        assert_eq!(
+            drawn(&app, 45, 15),
+            "red",
+            "the dab, where its pixel is drawn"
+        );
+        assert_eq!(drawn(&app, 45, 25), "blue", "the row below untouched");
+    }
+
     /// With no dab held, a right-click leaves the mode's preview standing.
     /// flip: `retouch_preview_standing` answering `false` → fails at "nothing
     /// was in flight".

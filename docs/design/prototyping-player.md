@@ -131,7 +131,9 @@ keeps every key, Escape included (`Playing::take_keys` asks `text_edit_focused` 
     once, for the scripts player where it is built), packs a new page and sends `reload`. So does play restarting on another flow or frame from the
     bar's flow menu: the share's opening follows it (`Sharing::set_opening`), and the next version
     goes out as a new page for that opening, so a phone opens on what the app plays and an edit is
-    not trimmed to a flow play has left. The page is packed for nothing else. The reloaded page keeps the phone's id (`sessionStorage`), so it is
+    not trimmed to a flow play has left. A version the trim refuses (the flow or frame playing
+    deleted) leaves the phones where they are, and the card says so above *Following*, in the
+    warning ink, until a version lands again. The page is packed for nothing else. The reloaded page keeps the phone's id (`sessionStorage`), so it is
     still one phone. The phone toasts *Updated from Mastik*, and when sharing stops dims its last
     frame under *Mastik stopped sharing*. A dropped stream (a sleep, a Wi-Fi blip) reconnects by
     itself; the page ends only on `stop`, on a dead token, or after ten failed reconnects while

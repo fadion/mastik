@@ -140,6 +140,22 @@ pub(super) fn spring_feel(t: Timing) -> Option<&'static str> {
         .map(|(l, _)| *l)
 }
 
+/// Why an action of `family` takes no side, and why no timing, as the player runs
+/// it under an animated kind (`smart` for smart animate); `None` where it does.
+/// A state change morphs and a scroll goes to its target whatever the kind, and
+/// an overlay opens at once under smart animate. The rows stay, disabled.
+fn refused_rows(family: &pic::Family, smart: bool) -> (Option<&'static str>, Option<&'static str>) {
+    match family {
+        pic::Family::State => (Some("A state change morphs: it goes no way"), None),
+        pic::Family::Scroll => (Some("A scroll goes to its target: it takes no side"), None),
+        pic::Family::Overlay { .. } if smart => {
+            let why = "An overlay opens at once under smart animate";
+            (Some(why), Some(why))
+        }
+        _ => (None, None),
+    }
+}
+
 impl MastikApp {
     /// A transition's rows: its kind, its direction (for the kinds that move one
     /// way), and its timing, a curve over a duration or a spring. Answers the
@@ -207,17 +223,7 @@ impl MastikApp {
             return out;
         }
         let smart = t.kind == TransitionKind::SmartAnimate;
-        // Where the player takes no side, the row stays and says why: a state
-        // change morphs and a scroll goes to its target, whatever the kind, and
-        // an overlay opens at once under smart animate.
-        let sideless = picture.and_then(|p| match p.family {
-            pic::Family::State => Some("A state change morphs: it goes no way"),
-            pic::Family::Scroll => Some("A scroll goes to its target: it takes no side"),
-            pic::Family::Overlay { .. } if smart => {
-                Some("An overlay opens at once under smart animate")
-            }
-            _ => None,
-        });
+        let (sideless, timeless) = picture.map_or((None, None), |p| refused_rows(&p.family, smart));
         // A dissolve goes no way, so it has no direction row.
         if t.kind.is_directional() || smart {
             // A move reads no side as left, and shows it so.
@@ -252,7 +258,10 @@ impl MastikApp {
                 });
             }
         }
-        if let Some(timing) = self.timing_fields(ui, salt, t.timing, w, false) {
+        let timed = ui::disable_unless_why(ui, timeless.is_none(), timeless.unwrap_or(""), |ui| {
+            self.timing_fields(ui, salt, t.timing, w, false)
+        });
+        if let Some(timing) = timed.inner {
             out = Some(Transition { timing, ..t });
         }
         out
@@ -541,5 +550,36 @@ impl MastikApp {
             out = Some(Timing::Ease { curve, ms });
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The rows the player ignores are refused with a reason: a state change's
+    /// and a scroll's side, and an overlay's side and timing under smart
+    /// animate; a screen change takes both.
+    /// flip: `refused_rows` without its overlay timing reason → fails at "an
+    /// overlay's timing".
+    #[test]
+    fn rows_the_player_ignores_are_refused() {
+        let overlay = pic::Family::Overlay {
+            position: Default::default(),
+            closing: false,
+            swap: false,
+        };
+        let (side, timing) = refused_rows(&overlay, true);
+        assert!(side.is_some(), "an overlay's side");
+        assert!(timing.is_some(), "an overlay's timing");
+        assert_eq!(refused_rows(&overlay, false), (None, None), "moved in");
+        let (side, timing) = refused_rows(&pic::Family::State, true);
+        assert!(
+            side.is_some() && timing.is_none(),
+            "a state change is timed"
+        );
+        let (side, timing) = refused_rows(&pic::Family::Scroll, false);
+        assert!(side.is_some() && timing.is_none(), "a scroll is timed");
+        assert_eq!(refused_rows(&pic::Family::Screen, true), (None, None));
     }
 }

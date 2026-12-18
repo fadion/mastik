@@ -5148,7 +5148,7 @@ mod arrow_claim_tests {
 }
 
 #[cfg(test)]
-mod headless_app_tests {
+pub(crate) mod headless_app_tests {
     //! Assertions against a real headless `MastikApp`, which swaps a wgpu device,
     //! font threads and the preferences file for inert ones.
     use super::*;
@@ -9621,6 +9621,63 @@ mod flex_canvas_tests {
         });
         let point = marks.expect("ran").point.map(|p| p.at);
         assert_ne!(point, Some(start[0].at), "not itself");
+    }
+
+    /// Under the edit's pen, a Ctrl segment drag moves and snaps, so its marks are
+    /// drawn as `node_input` reads Ctrl. flip: `gesture_marks`' `Segment` arm
+    /// guarded on raw Ctrl → fails at "the snap the move makes".
+    #[test]
+    fn a_pen_biased_ctrl_segment_drag_is_marked() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, id) = super::headless_app_tests::app_editing_an_open_path(&ctx);
+        assert!(app.pen_bias, "fixture: the edit's pen");
+        // The first segment, (1000, 1000)–(1100, 1000), pulled down to 3 short of
+        // the third anchor's y.
+        app.doc_now.drag = Drag::Segment {
+            id,
+            at: (0, 0),
+            t: 0.5,
+            grab: Point::new(1050.0, 1000.0),
+        };
+        let marks = |app: &MastikApp, modifiers| {
+            let mut marks = None;
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    events: vec![egui::Event::ModifiersChanged(modifiers)],
+                    ..Default::default()
+                },
+                |ui| marks = Some(app.gesture_marks(ui, Point::new(1050.0, 1097.0), false)),
+            );
+            marks.expect("ran")
+        };
+        let plain = marks(&app, egui::Modifiers::NONE);
+        assert!(
+            !plain.guides.is_empty() || plain.point.is_some(),
+            "fixture: the move snaps"
+        );
+        let held = marks(&app, egui::Modifiers::COMMAND);
+        assert!(
+            !held.guides.is_empty() || held.point.is_some(),
+            "the snap the move makes"
+        );
+    }
+
+    /// Deleting a selected segment names its step as the point menu's row reads,
+    /// over the row's default *Delete points*.
+    /// flip: `remove_segments` without its `name_step` → fails at "Delete segment".
+    #[test]
+    fn deleting_a_segment_is_a_delete_segment_step() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, id) = super::headless_app_tests::app_editing_an_open_path(&ctx);
+        app.points.set_segment(id, (0, 0));
+        let item = crate::menu::Item::DeletePoints.spec();
+        app.session.name_step(item.label, item.glyph);
+        app.delete_points();
+        assert_eq!(app.session.status().text, "Segment removed", "fixture");
+        let step = app.session.history.done().last().expect("a step");
+        assert_eq!(step.note.label, "Delete segment");
     }
 
     /// With Ctrl held the pen pulls a handle of its run, its pair mirrored.

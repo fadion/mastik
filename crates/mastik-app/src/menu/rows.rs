@@ -237,6 +237,9 @@ pub struct Context<'a> {
     /// Several layers are selected and every one is a chart: what offers
     /// *Flatten chart* over them, which flattens each.
     pub all_charts: bool,
+    /// Several layers are selected and every one is a list: what offers *Detach
+    /// list* over them, which detaches each.
+    pub all_lists: bool,
     /// The category and the series of the chart mark under the pointer, for
     /// *Highlight ‹name›*.
     pub chart_mark: (Option<String>, Option<String>),
@@ -1157,6 +1160,8 @@ fn head_rows(cx: &Context<'_>) -> Vec<Row> {
         }
     } else if cx.all_charts {
         rows.push(Row::new(Item::FlattenChart).promote().dim_if(locked, why));
+    } else if cx.all_lists {
+        rows.push(Row::new(Item::DetachList).promote().dim_if(locked, why));
     }
 
     // Composed in `double_click_pick`'s order (text, picture, points) so the menu

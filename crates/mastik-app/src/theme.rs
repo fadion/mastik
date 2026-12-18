@@ -250,9 +250,10 @@ fn install_style_into(style: &mut egui::Style) {
     v.extreme_bg_color = color::field(); // text-edit / input backgrounds
     v.faint_bg_color = color::card();
     v.hyperlink_color = color::accent();
-    // Opaque on the window's own fill: a popup's stroke is painted beside its
-    // fill, so a translucent one shows the fields under a dropdown.
-    v.window_stroke = Stroke::new(1.0, color::card().blend(color::divider()));
+    // `ui::menu_frame`'s hairline: egui strokes only its own popups with this
+    // (every app window passes a frame), and a dropdown's list is a menu. Opaque
+    // on the fill, as a popup's stroke is painted beside it.
+    v.window_stroke = Stroke::new(crate::ui::MENU_BORDER, color::text_on(color::card(), 15));
     v.window_corner_radius = CornerRadius::same(6);
     // egui's own popups (a `ComboBox`'s list, `Popup::menu`, a tooltip) round as
     // `ui::menu_frame` does, so a flyout hung off one matches it.
