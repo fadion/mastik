@@ -2271,7 +2271,7 @@ impl MastikApp {
         let repeat = match clock.repeat {
             Repeat::Forever => " · forever".to_string(),
             Repeat::Times(n) => format!(" · {n} times"),
-            Repeat::Hold => match super::instance_ms(doc, id, 0.0) {
+            Repeat::Hold => match super::instance_ms(doc, &self.session.resolved, id, 0.0) {
                 Some(ms) => format!(" · held at {}", seconds(ms)),
                 None => " · held at its design".to_string(),
             },

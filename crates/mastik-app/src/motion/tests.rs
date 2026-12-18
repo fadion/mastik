@@ -730,6 +730,77 @@ fn the_playhead_plays_a_nested_instance_on_its_clock() {
     assert_eq!(shift(&f), Some(10.0), "125 ms in after its delay");
 }
 
+/// A use of a main that plays as it scrolls stands where the player has it on
+/// an unscrolled screen, whatever the playhead: half way through a scroll from
+/// −250 to 250 px, at either playhead time.
+/// flip: `instance_ms` reading every drive on the instance's clock → fails at
+/// "at the playhead's start".
+#[test]
+fn the_playhead_holds_a_scroll_driven_use_at_its_unscrolled_share() {
+    use mastik_core::motion::{Drive, Timeline};
+    let mut f = fixture();
+    let page = f.doc.pages()[0].id;
+    let (main, dot) = (f.ids.mint(), f.ids.mint());
+    let frame = |id, parent, at: (f64, f64), name: &str| Operation::CreateNode {
+        id,
+        parent,
+        index: 0,
+        kind: mastik_core::NodeKind::Artboard {
+            size: Size::new(20.0, 20.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+        transform: Some(Affine::translate(at)),
+        name: Some(name.into()),
+    };
+    let mut x = numbers(&mut f.ids, Property::X, &[(0, 0.0), (500, 40.0)]);
+    x.value.keys[0].ease = Ease::Curve(mastik_core::prototype::Easing::Linear);
+    apply(
+        &mut f,
+        Transaction(vec![
+            frame(main, page, (600.0, 0.0), "Reveal"),
+            frame(dot, main, (0.0, 0.0), "Dot"),
+            Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+            Operation::SetTimeline {
+                id: main,
+                timeline: Some(Timeline {
+                    length_ms: 500,
+                    drive: Drive::Scroll {
+                        frame: None,
+                        from: -250.0,
+                        to: 250.0,
+                    },
+                    ..Timeline::default()
+                }),
+            },
+            Operation::SetTracks {
+                id: dot,
+                tracks: vec![x],
+            },
+        ]),
+    );
+    let (tx, instance) =
+        mastik_core::build::place_instance(&f.doc, &mut f.ids, main, f.screen, None).unwrap();
+    apply(&mut f, tx);
+    let copy = f.doc.get(instance).unwrap().children()[0];
+    let shift = |f: &F, ms: f64| {
+        playhead_ops(&f.doc, &f.res, f.screen, ms)
+            .0
+            .iter()
+            .find_map(|op| match op {
+                Operation::SetTransform { id, transform } if *id == copy => {
+                    Some(transform.translation().x)
+                }
+                _ => None,
+            })
+    };
+    assert_eq!(shift(&f, 0.0), Some(20.0), "at the playhead's start");
+    assert_eq!(shift(&f, 450.0), Some(20.0), "and later");
+}
+
 /// In an instance's own view its root is drawn with the timeline around it at
 /// that timeline's design time, as the rest of the canvas stands.
 ///
