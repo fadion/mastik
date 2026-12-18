@@ -3728,6 +3728,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// *Delete project…* offers to move the kept files to every active project
+    /// but the one being deleted; an archived one is no destination.
+    /// flip: `transfer_destinations` without its `p.id != id` filter → fails at
+    /// "not itself".
+    #[test]
+    fn delete_project_moves_files_to_another_active_project_only() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "delete-project-to");
+        seed(&mut app, "p-1", "Going", None);
+        seed(&mut app, "p-2", "Staying", None);
+        seed(&mut app, "p-3", "Shelved", None);
+        app.library.projects.projects[2].archived = true;
+        let ids: Vec<String> = app
+            .transfer_destinations("p-1")
+            .into_iter()
+            .map(|(id, ..)| id)
+            .collect();
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(!ids.contains(&"p-1".to_string()), "not itself: {ids:?}");
+        assert_eq!(ids, ["p-2"], "the active other alone");
+    }
+
     /// Stepping down past the bottom of the viewport brings the card with it. Twenty
     /// documents keep the fifth row well below the fold. flip: delete the
     /// `follow_selection` call from `file_card` → the label stays far below the fold.
