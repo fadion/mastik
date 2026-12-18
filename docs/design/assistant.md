@@ -618,7 +618,8 @@ layers being asked about, and is one more kind of surface.
   place (one whose question was cut keeps its words and loses the button), and a turn still
   streaming is not saved. A tool row keeps its result as the row shows it (a line count, *image*,
   an error's first line), cut to 120 characters (`thread::RESULT_KEPT`); a call stopped before it
-  answered saves as *(no result)*. The file also holds the proposals the kept cards show, newest
+  answered saves as *(no result)*. A failed turn's *Show details* text saves cut to 4,096
+  characters (`thread::DETAILS_KEPT`). The file also holds the proposals the kept cards show, newest
   first, each at most 64 KiB and 1 MiB in all as JSON (`thread::Saved`); a proposal past either
   bound, or whose card was cut, is left out. A file saved as a bare list of messages still loads.
 

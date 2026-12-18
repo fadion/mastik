@@ -15,6 +15,11 @@ pub(crate) const KEPT: usize = 100;
 /// whatever a row is given.
 pub(crate) const RESULT_KEPT: usize = 120;
 
+/// The most of a failed turn's details a saved note keeps, in characters: a
+/// running turn keeps up to 64 KiB of each pipe for *Show details*, which the
+/// chat file need not carry on every later save.
+pub(crate) const DETAILS_KEPT: usize = 4096;
+
 /// What a saved row whose call never answered reads as: a turn stopped
 /// while the call ran.
 pub(crate) const NO_RESULT: &str = "(no result)";
@@ -232,6 +237,15 @@ pub(crate) fn for_saving(
                     .collect(),
                 stats: *stats,
             },
+            Msg::Note(Note::Failed {
+                text,
+                question,
+                details,
+            }) => Msg::Note(Note::Failed {
+                text: text.clone(),
+                question: *question,
+                details: cut(details, DETAILS_KEPT),
+            }),
             m => m.clone(),
         })
         .collect();
@@ -642,6 +656,31 @@ mod tests {
             panic!("the note went");
         };
         assert_eq!(saved[*question], person("last"));
+    }
+
+    /// A failed turn's details are saved cut to `DETAILS_KEPT`, its text and
+    /// question whole.
+    /// flip: `for_saving` cloning a note whole → fails at the length.
+    #[test]
+    fn a_failed_notes_details_are_saved_cut() {
+        let msgs = [
+            person("q"),
+            Msg::Note(Note::Failed {
+                text: "exited".into(),
+                question: 0,
+                details: "x".repeat(DETAILS_KEPT * 10),
+            }),
+        ];
+        let saved = saving(&msgs, None);
+        let Some(Msg::Note(Note::Failed { text, details, .. })) = saved.last() else {
+            panic!("the note went");
+        };
+        assert_eq!(text, "exited");
+        assert_eq!(
+            details.chars().count(),
+            DETAILS_KEPT + 1,
+            "cut, with its ellipsis"
+        );
     }
 
     /// A turn still streaming is not saved, nor anything after it.
