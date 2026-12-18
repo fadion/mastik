@@ -2621,6 +2621,7 @@ dependencies = [
  "flate2",
  "gif",
  "hayro-svg",
+ "icu_normalizer",
  "image",
  "krilla",
  "krilla-svg",

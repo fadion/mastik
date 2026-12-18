@@ -812,14 +812,17 @@ pub fn is_device_name(name: &str) -> bool {
 /// extension (Explorer's spelling), compared case-insensitively because
 /// `Icon.png` and `icon.png` are one file on Windows and macOS. Each character
 /// folds through its uppercase, so `ı` meets `i` and `µ` meets `μ` as NTFS's
-/// uppercase table has them meet; folding too much costs only a ` (2)`.
+/// uppercase table has them meet, after NFC, so a composed `é` meets `e` with a
+/// combining accent as APFS has them meet; folding too much costs only a ` (2)`.
 ///
 /// Scoped to the plan: `taken` never reads the filesystem, so a file already on
 /// disk at a planned path is replaced by the writer. Disclosing that belongs to
 /// the door that writes without a save dialog.
 pub fn de_collide(wanted: String, taken: &mut Vec<String>) -> String {
+    let nfc = icu_normalizer::ComposingNormalizerBorrowed::new_nfc();
     let key = |s: &str| -> String {
-        s.chars()
+        nfc.normalize(s)
+            .chars()
             .flat_map(char::to_uppercase)
             .flat_map(char::to_lowercase)
             .collect()
@@ -893,10 +896,11 @@ mod tests {
         assert_eq!(sanitize_segment("Nul.txt"), "_Nul.txt");
     }
 
-    /// Names one file system folds together are told apart: a case pair, and
-    /// the dotless `ı` and micro sign NTFS's uppercase table folds into `I`
-    /// and `Μ`.
-    /// flip: `de_collide`'s key as `to_lowercase` → fails at `Kılavuz`.
+    /// Names one file system folds together are told apart: a case pair, the
+    /// dotless `ı` and micro sign NTFS's uppercase table folds into `I` and `Μ`,
+    /// and a composed and a decomposed `é`, which APFS compares as one.
+    /// flip: `de_collide`'s key as `to_lowercase` → fails at `Kılavuz`; without
+    /// its NFC → fails at "a decomposed é".
     #[test]
     fn names_a_file_system_folds_together_are_told_apart() {
         let mut taken = Vec::new();
@@ -914,6 +918,15 @@ mod tests {
         assert_eq!(
             de_collide("5\u{b5}m.png".into(), &mut taken),
             "5\u{b5}m (2).png"
+        );
+        assert_eq!(
+            de_collide("Caf\u{e9}.png".into(), &mut taken),
+            "Caf\u{e9}.png"
+        );
+        assert_eq!(
+            de_collide("Cafe\u{301}.png".into(), &mut taken),
+            "Cafe\u{301} (2).png",
+            "a decomposed é"
         );
     }
 
