@@ -588,17 +588,15 @@ fn point_later_reactions<'a>(
         (b.kit, b.version, b.published, b.at) = (kit, version, published, at);
         // The synced reactions, whose variables and scripts are already the
         // document's: only the targets still naming the kit's layers move.
-        let n = b.scratch.get(d).ok_or(KitError::Incomplete(d))?;
-        let reactions = crate::prototype::map_layers(&n.reactions, &mut |t| b.here(t).unwrap_or(t));
-        let play = n.play.map_layers(&mut |t| b.here(t).unwrap_or(t));
-        let mut tracks = n.tracks.clone();
-        for t in &mut tracks {
-            t.value.property = t.value.property.map_layers(&mut |l| b.here(l).unwrap_or(l));
-        }
-        let timeline = n.timeline.map(|t| crate::motion::Timeline {
-            drive: t.drive.map_layers(&mut |l| b.here(l).unwrap_or(l)),
-            ..t
-        });
+        let mut n = b.scratch.get(d).ok_or(KitError::Incomplete(d))?.clone();
+        point_layer_targets(&mut n, &mut |t| b.here(t).unwrap_or(t));
+        let Node {
+            reactions,
+            play,
+            tracks,
+            timeline,
+            ..
+        } = n;
         let from = b.ops.len();
         b.push(Operation::SetReactions { id: d, reactions })?;
         b.push(Operation::SetPlay { id: d, play })?;
@@ -1225,15 +1223,8 @@ impl Builder<'_> {
                 t
             })
         };
-        want.reactions = crate::prototype::map_layers(&want.reactions, &mut f);
-        want.play = want.play.map_layers(&mut f);
-        for t in &mut want.tracks {
-            t.value.property = t.value.property.map_layers(&mut f);
-        }
-        let timeline = pn.timeline.map(|t| crate::motion::Timeline {
-            drive: t.drive.map_layers(&mut f),
-            ..t
-        });
+        point_layer_targets(&mut want, &mut f);
+        let timeline = want.timeline;
         if owed {
             self.later_reactions.push((d, x, self.at));
         }

@@ -18,6 +18,26 @@ pub(super) fn source_origin(src: &Document, kit: &str, version: u32, n: &Node) -
     }
 }
 
+/// Point every layer `n`'s prototype and motion name through `f`: its
+/// reactions, its play's layer target, its path tracks and its scroll drive.
+/// Vendoring and an update both point through here, so no kind of target is
+/// pointed by one and left dangling by the other.
+pub(super) fn point_layer_targets(n: &mut Node, f: &mut impl FnMut(NodeId) -> NodeId) {
+    if !n.reactions.is_empty() {
+        n.reactions = crate::prototype::map_layers(&n.reactions, f);
+    }
+    if n.play.layer_target().is_some() {
+        n.play = n.play.map_layers(f);
+    }
+    for t in &mut n.tracks {
+        t.value.property = t.value.property.map_layers(f);
+    }
+    n.timeline = n.timeline.map(|t| crate::motion::Timeline {
+        drive: t.drive.map_layers(f),
+        ..t
+    });
+}
+
 /// `template` — a captured subtree, top first — without each main below the top
 /// that `held` answers for, and that main's own subtree: the document already
 /// holds it elsewhere, so a copy of it would put one origin on two vault mains
@@ -197,21 +217,7 @@ pub fn vendor(
                 true => t,
                 false => into_vault(t).unwrap_or(t),
             };
-            if !n.reactions.is_empty() {
-                n.reactions = crate::prototype::map_layers(&n.reactions, &mut f);
-            }
-            if n.play.layer_target().is_some() {
-                n.play = n.play.map_layers(&mut f);
-            }
-            // A path track and a scroll drive may name another main's layer, as
-            // an update points them (`Builder::sync`).
-            for t in &mut n.tracks {
-                t.value.property = t.value.property.map_layers(&mut f);
-            }
-            n.timeline = n.timeline.map(|t| crate::motion::Timeline {
-                drive: t.drive.map_layers(&mut f),
-                ..t
-            });
+            point_layer_targets(n, &mut f);
         }
     }
     let shown = resolve(main)?;
