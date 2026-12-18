@@ -815,6 +815,7 @@ impl Player {
     /// Make again each list in `lists` a script run left out of date (its
     /// template written, `list::touched`), but those over a table in `tables`,
     /// which [`Self::follow_tables`] already made again.
+    #[cfg(feature = "scripts")]
     pub(crate) fn follow_lists(
         &mut self,
         lists: &[NodeId],
