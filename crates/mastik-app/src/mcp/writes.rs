@@ -115,8 +115,9 @@ pub(super) fn write(
         // and a move would be refused: the answer says so before one is tried.
         if mastik_core::build::is_flex_item(&s.doc, id) {
             answer["laid_out"] = json!(
-                "Its new parent's layout places it, so `at` is where the layout put it and a \
-                 move is refused: reorder it with `reorder`, or pin it with `set_insets`"
+                "Moved, at its place in the order; its new parent's layout places it, so `at` \
+                 is where the layout put it and a later `set` of `at` is refused: reorder it \
+                 with `reorder`, or pin it with `set_insets`"
             );
         }
     }
@@ -337,6 +338,9 @@ pub(super) fn batch(
             Ok(done) => done,
             Err(why) => {
                 s.take_back_to(depth);
+                // A step's own refusal may already say so; said once.
+                let why = why.trim_end().trim_end_matches("Nothing was changed.");
+                let why = why.trim_end().trim_end_matches('.');
                 return Err(format!(
                     "step {} (`{tool}`): {why}. Nothing was changed.",
                     i + 1

@@ -508,5 +508,23 @@ pub(super) fn replace_font(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
             "nothing of the document's own sets that family: no layer, run, text style, chart or variable, though a kit's may",
         ));
     }
-    Ok(Done::edit(tx))
+    // Each op is one place the family was set.
+    let mut counts = [0usize; 4];
+    for op in &tx.0 {
+        match op {
+            Operation::SetStyleValue { .. } => counts[0] += 1,
+            Operation::SetTextStyle { .. } | Operation::SetTextSpans { .. } => counts[1] += 1,
+            Operation::SetChart { .. } => counts[2] += 1,
+            Operation::SetVariableCell { .. } => counts[3] += 1,
+            _ => {}
+        }
+    }
+    let said = ["text style", "text", "chart", "variable cell"]
+        .iter()
+        .zip(counts)
+        .filter(|(_, n)| *n > 0)
+        .map(|(what, n)| format!("{n} {what}{}", if n == 1 { "" } else { "s" }))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Ok(Done::edit(tx).saying(format!("Now in `{to}`: {said}")))
 }

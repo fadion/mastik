@@ -7,7 +7,7 @@ use super::writes::commit;
 use super::{Answer, Documents};
 use crate::session::EditorSession;
 use mastik_mcp::queue::Call;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::path::Path;
 
 /// The tools this module answers.
@@ -55,6 +55,13 @@ fn import_tokens(
             .collect()
     };
     let before = families(&s.doc);
+    let had: std::collections::HashSet<String> = s
+        .doc
+        .variables()
+        .iter()
+        .map(|v| v.id.0.to_wire())
+        .chain(s.doc.styles().iter().map(|st| st.id.0.to_wire()))
+        .collect();
     let text = match args.get("tokens") {
         Some(Value::String(t)) => t.clone(),
         Some(v @ Value::Object(_)) => v.to_string(),
@@ -82,6 +89,24 @@ fn import_tokens(
             "import_tokens",
             mastik_core::Transaction(one.ops),
         )?;
+    }
+    // What the import made, by name, so it binds without a list read.
+    let named: Map<String, Value> = s
+        .doc
+        .variables()
+        .iter()
+        .map(|v| (v.name.clone(), v.id.0.to_wire()))
+        .chain(
+            s.doc
+                .styles()
+                .iter()
+                .map(|st| (st.name.clone(), st.id.0.to_wire())),
+        )
+        .filter(|(_, id)| !had.contains(id))
+        .map(|(name, id)| (name, json!(id)))
+        .collect();
+    if !named.is_empty() {
+        report["named"] = Value::Object(named);
     }
     let missing: Vec<String> = families(&s.doc)
         .difference(&before)

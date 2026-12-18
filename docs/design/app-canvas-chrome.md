@@ -1349,7 +1349,9 @@ A card reading how well the selection, the page or every page uses the design sy
 paint, type and spacing is bound to variables and styles, and what is left to tidy. **The card
 reads; other surfaces fix.** It never edits: each row's button opens the place that already does
 the fix, or selects the layers. Its numbers are `review::health`'s, which MCP's `health` and
-`mastik check health` read too (`mcp.md`, `export.md`).
+`mastik check health` read too (`mcp.md`, `export.md`). It reads `review::Scope`, the shown layers
+under the scope less a chart's parts and the layers inside an inserted icon (one carrying an Icon
+credit): neither is the design's to fix.
 
 - **Coverage** (`Health::paint`, `text`, `spacing`), over the scope's own layers. A copy (a layer
   with a link, inside an instance) is skipped: its values are its main's, counted at the main.

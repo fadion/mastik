@@ -3267,10 +3267,10 @@ mod tests {
         assert_eq!(ok(&again)["groups"], json!([]));
     }
 
-    /// `import_tokens` adds a token file's variable in one undo step, and
-    /// `export_tokens` writes it back out.
+    /// `import_tokens` adds a token file's variable in one undo step, answering
+    /// its id by name, and `export_tokens` writes it back out.
     ///
-    /// flip: `import_tokens` skipping its commit → fails at the variable count.
+    /// flip: `import_tokens` skipping its commit → fails at "answered by name".
     #[test]
     fn tokens_import_and_export() {
         let (mut engine, mut docs) = (Engine::default(), One::new());
@@ -3288,12 +3288,16 @@ mod tests {
             "{:?}",
             out.structured
         );
-        assert!(
-            docs.session
-                .doc
-                .variables()
-                .iter()
-                .any(|v| v.name == "brand")
+        let brand = docs
+            .session
+            .doc
+            .variables()
+            .iter()
+            .find(|v| v.name == "brand");
+        assert_eq!(
+            ok(&out)["named"]["brand"],
+            json!(brand.expect("the variable").id.0.to_wire()),
+            "answered by name"
         );
         assert_eq!(docs.session.history.undo_depth(), 1);
         let out = call(&mut engine, &mut docs, 1, "export_tokens", json!({}));

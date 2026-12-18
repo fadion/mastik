@@ -78,8 +78,9 @@ impl Default for Options {
     }
 }
 
-/// The layers a review covers: every shown layer under its roots, each root's
-/// page, and the document they are in.
+/// The layers a review covers: every shown layer under its roots but a chart's
+/// parts and an inserted icon's drawing, each root's page, and the document
+/// they are in.
 pub struct Scope<'a> {
     pub doc: &'a Document,
     pub res: &'a Resolved,
@@ -91,10 +92,21 @@ pub struct Scope<'a> {
 
 impl<'a> Scope<'a> {
     pub fn new(doc: &'a Document, res: &'a Resolved, roots: &[NodeId]) -> Self {
+        // A chart's parts are remade from its description, and an inserted
+        // icon's drawing is the set's: neither is the design's to fix.
+        let drawn_for_it = |id: NodeId| {
+            mastik_core::chart::owner(doc, id).is_some()
+                || doc.ancestors(id).any(|a| {
+                    doc.get(a)
+                        .and_then(|n| n.credit())
+                        .is_some_and(|c| c.kind == mastik_core::credit::CreditKind::Icon)
+                })
+        };
         let layers = roots
             .iter()
             .filter(|r| doc.shown_through(**r))
             .flat_map(|r| shown_under(doc, *r))
+            .filter(|id| !drawn_for_it(*id))
             .collect();
         Self {
             doc,
@@ -1785,6 +1797,67 @@ mod tests {
         assert!(!pale.contains(&vec![l["readable"]]), "dark on white reads");
         let answer = to_json(&scope, &found);
         assert!(answer["checked"].as_u64().unwrap() > 20);
+    }
+
+    /// A review's scope holds a chart and an inserted icon but not the parts
+    /// the chart draws or the icon's drawing, which no edit of the design fixes.
+    ///
+    /// flip: `Scope::new` without its `drawn_for_it` filter → fails at "no chart
+    /// part"; its icon arm alone → fails at "no icon part".
+    #[test]
+    fn a_review_leaves_out_what_a_chart_or_an_icon_draws() {
+        let mut ids = IdSource::new(0x5ea);
+        let page = ids.mint();
+        let mut doc = Document::new(page);
+        let p = page.to_wire();
+        let steps = json!([
+            { "verb": "insert_chart", "args": { "parent": p, "kind": "column" } },
+            layer(&p, "icon", 0.0, 400.0, json!({ "kind": "Group", "children": [
+                rect(20.0, 20.0, "#000000", 0.0), rect(20.0, 20.0, "#000000", 0.0),
+            ] })),
+        ]);
+        let made = mastik_core::verbs::run_script(
+            &mut doc,
+            &mut ids,
+            mastik_core::verbs::Lent::default(),
+            &steps,
+        )
+        .expect("the fixture builds");
+        let chart = NodeId::from_wire(&made[0][0]).unwrap();
+        let icon = NodeId::from_wire(&made[1][0]).unwrap();
+        let credit = mastik_core::credit::Credit {
+            kind: mastik_core::credit::CreditKind::Icon,
+            text: "Icon by Someone".into(),
+            author: String::new(),
+            author_url: String::new(),
+            provider: String::new(),
+            provider_url: String::new(),
+            source_url: String::new(),
+            licence: String::new(),
+            licence_url: String::new(),
+            required: false,
+            inserted: "2026-12-18".into(),
+        };
+        doc.apply(&mastik_core::Transaction(vec![Operation::SetCredit {
+            id: icon,
+            credit: Some(Box::new(credit)),
+        }]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        let settled = mastik_core::chart::settle(&doc, &res, &mut ids, chart, "Inter");
+        doc.apply(&settled.expect("a chart")).unwrap();
+        let parts = doc.get(chart).unwrap().children().len();
+        assert!(parts > 0, "the chart drew parts");
+        let res = Resolved::rebuild(&doc);
+        let scope = Scope::new(&doc, &res, &[page]);
+        assert!(scope.layers.contains(&chart) && scope.layers.contains(&icon));
+        let owned = |id: &NodeId| mastik_core::chart::owner(&doc, *id).is_some();
+        assert!(!scope.layers.iter().any(owned), "no chart part");
+        let inside = doc.get(icon).unwrap().children();
+        assert!(
+            !scope.layers.iter().any(|l| inside.contains(l)),
+            "no icon part"
+        );
     }
 
     /// Radii bound to a scale's steps, 4 beside 6, are never named; a raw 7

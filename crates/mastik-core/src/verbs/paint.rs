@@ -7,13 +7,25 @@ use super::*;
 pub(super) fn set_fills(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
     let ids = painted(ctx, a)?;
     let fills = a.model::<Vec<Fill>>("fills")?;
-    Ok(Done::edit(match build::shared_fills(ctx.doc, &ids) {
+    let done = Done::edit(match build::shared_fills(ctx.doc, &ids) {
         build::PaintShown::List(anchor) => {
             let edited = rekeyed(ctx, &anchor, fills);
             build::retarget_fills_all(ctx.doc, &ids, &anchor, &edited, ctx.ids)
         }
         build::PaintShown::Mixed => build::set_fills_all(ctx.doc, &ids, &fills, ctx.ids),
-    }))
+    });
+    // A boolean draws its outline in its own paint, never its operands'.
+    let boolean = ids.iter().find_map(|id| {
+        let parent = ctx.doc.get(*id)?.parent()?;
+        matches!(ctx.doc.get(parent)?.kind(), NodeKind::Boolean { .. }).then_some(parent)
+    });
+    Ok(match boolean {
+        Some(b) => done.saying(format!(
+            "A boolean's operand draws no paint of its own: the boolean `{}` paints the shape",
+            b.to_wire()
+        )),
+        None => done,
+    })
 }
 
 /// Answers `set_strokes`.

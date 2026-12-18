@@ -922,6 +922,16 @@ fn unreadable_files_are_refused_with_a_path() {
     );
     let r = parse(r#"{"a": {"$value": "{b}"}}"#).unwrap_err();
     assert_eq!(r.to_string(), "a: the token has no $type");
+    // A px line height, the common slip, is told the multiplier DTCG means.
+    let r = parse(
+        r#"{"t": {"$type": "typography", "$value": {"fontSize": "28px", "lineHeight": "36px"}}}"#,
+    )
+    .unwrap_err();
+    assert!(
+        r.to_string()
+            .starts_with("t.lineHeight: a typography's `lineHeight` is a number"),
+        "{r}"
+    );
     // An sRGB object is held to the ranges every other spelling is.
     let r = parse(
         r#"{"c": {"$type": "color", "$value": {"colorSpace": "srgb", "components": [1, 0, 0], "alpha": 255}}}"#,

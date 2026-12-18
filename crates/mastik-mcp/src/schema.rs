@@ -843,7 +843,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "import_tokens",
-        doc: "Read a design tokens (DTCG) file into the document's variables and styles in one undo step: new tokens added, changed ones updated, renamed ones renamed. Answers how many of each and what was left out.",
+        doc: "Read a DTCG design tokens file into the document's variables and styles in one undo step, adding, updating and renaming. Answers the counts, new variables' and styles' ids by name in `named`, and what was left out.",
         params: &[
             param(
                 "tokens",

@@ -118,6 +118,12 @@ pub(super) fn set(
         ));
     }
     let canon = canonical(props)?;
+    if canon.get("text_style").is_some_and(Value::is_null) {
+        return Err(
+            "`text_style` is the fields a text's style changes, as an object; a layer leaves its text style card with `apply_style` giving `slot`: \"text\" and no `style`"
+                .into(),
+        );
+    }
     if canon.contains_key("text") {
         text_targets(s, &ids)?;
     }
@@ -244,9 +250,14 @@ pub(super) fn set(
         Some(v) => Some(v.as_u64().ok_or("`base_rev` must be a `rev`")?),
     };
     let depth = s.history.undo_depth();
+    // What a setter said of its write, passed on in `set`'s own answer.
+    let mut notes: Vec<String> = Vec::new();
     let landed = (|| {
-        if !steps.is_empty() {
-            batch(conn, s, client, &batched(steps))?;
+        if !steps.is_empty()
+            && let Answer::Json(done) = batch(conn, s, client, &batched(steps))?
+        {
+            let said = done["steps"].as_array().into_iter().flatten();
+            notes.extend(said.filter_map(|a| a["said"].as_str().map(str::to_owned)));
         }
         // Each measured after the ones before landed: a side kept is the side
         // the other properties left, and `at` places the box the size and turn left.
@@ -306,7 +317,10 @@ pub(super) fn set(
     if let Some(text) = canon.get("text").and_then(Value::as_str)
         && reads_as_expression(&s.doc, text)
     {
-        answer["said"] = json!(TEXT_IS_LITERAL);
+        notes.push(TEXT_IS_LITERAL.to_owned());
+    }
+    if !notes.is_empty() {
+        answer["said"] = json!(notes.join(". "));
     }
     Ok(Answer::Json(answer))
 }
@@ -546,6 +560,67 @@ mod tests {
     use super::*;
     use crate::mcp::Engine;
     use crate::mcp::tests::{One, call, ok, open, rect, screen};
+
+    /// `set` passes on what a setter said: fills on a boolean's operand name the
+    /// boolean that paints the shape.
+    /// flip: `set` dropping its steps' `said` → fails at "the setter's note".
+    #[test]
+    fn set_passes_on_a_setters_note() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let (a, b) = (
+            rect(&mut engine, &mut docs, 1, "A"),
+            rect(&mut engine, &mut docs, 1, "B"),
+        );
+        let args = json!({ "nodes": [a, b], "op": "union" });
+        ok(&call(&mut engine, &mut docs, 1, "boolean", args));
+        let args = json!({ "nodes": [a], "props": { "fills": ["#ff0000"] } });
+        let out = call(&mut engine, &mut docs, 1, "set", args);
+        let said = ok(&out)["said"].as_str().unwrap_or_default().to_owned();
+        assert!(
+            said.contains("boolean"),
+            "the setter's note: {:?}",
+            out.structured
+        );
+    }
+
+    /// `set`'s `text_style: null` is refused naming how a layer leaves its text
+    /// style card, and a batch holding it says once that nothing changed.
+    /// flip: `batch` without its trim of the step's own sentence → fails at "said
+    /// once".
+    #[test]
+    fn a_null_text_style_names_apply_style() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let id = rect(&mut engine, &mut docs, 1, "Box");
+        let set =
+            json!({ "tool": "set", "args": { "nodes": [id], "props": { "text_style": null } } });
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "batch",
+            json!({ "steps": [set] }),
+        );
+        let text = format!("{:?}", out.content);
+        assert!(out.is_error && text.contains("apply_style"), "{text}");
+
+        let set = json!({ "tool": "set", "args": { "nodes": [id], "props": { "fills": 5 } } });
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "batch",
+            json!({ "steps": [set] }),
+        );
+        let text = format!("{:?}", out.content);
+        assert!(out.is_error, "{text}");
+        assert_eq!(
+            text.matches("Nothing was changed").count(),
+            1,
+            "said once: {text}"
+        );
+    }
 
     /// `set`'s `rotation` on a line is the angle the Rotation field shows, its
     /// start-to-end: a line drawn at 45° set to 0 lies flat.

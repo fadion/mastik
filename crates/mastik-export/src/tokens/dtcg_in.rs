@@ -903,6 +903,17 @@ fn composite(path: &[String], ty: &str, j: &J) -> Result<Composite, Refusal> {
             if !matches!(j, J::Obj(_)) {
                 return refuse(path, "a typography token's value is an object");
             }
+            // DTCG's `lineHeight` is a multiplier; a px height is the common slip.
+            if let Some(l @ J::Str(_)) = j.get("lineHeight")
+                && l.reference().is_none()
+            {
+                let mut p = path.to_vec();
+                p.push("lineHeight".into());
+                return refuse(
+                    &p,
+                    "a typography's `lineHeight` is a number, the multiple of its `fontSize`: 36px on 28px is 1.29",
+                );
+            }
             Ok(Composite::Type(Box::new(Type {
                 family: opt("fontFamily", "fontFamily")?,
                 size: opt("fontSize", "dimension")?,

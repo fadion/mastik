@@ -7458,12 +7458,14 @@ fn replace_font_rewrites_a_family_everywhere() {
         _ => unreachable!(),
     };
     let from = family(&doc);
-    run(
-        &mut doc,
-        &mut ids,
-        "replace_font",
-        json!({ "from": from.to_uppercase(), "to": "Test Serif" }),
+    let args = json!({ "from": from.to_uppercase(), "to": "Test Serif" });
+    let said = answer(&doc, &mut ids, "replace_font", args.clone()).map(|d| d.said);
+    assert_eq!(
+        said.unwrap().as_deref(),
+        Some("Now in `Test Serif`: 1 text"),
+        "what it changed"
     );
+    run(&mut doc, &mut ids, "replace_font", args);
     assert_eq!(family(&doc), "Test Serif");
     let gone = answer(
         &doc,
@@ -8762,6 +8764,33 @@ fn a_tree_copy_follows_its_mains_later_fills() {
         paint.fills.iter().map(|k| k.value.clone()).collect()
     };
     assert_eq!(fills(copy_label), fills(label), "the copy's label follows");
+}
+
+/// `set_fills` on a boolean's operand says the boolean paints the shape, since
+/// the operand's own fills draw nothing.
+/// flip: `set_fills` without its boolean note → fails at "names the boolean".
+#[test]
+fn fills_on_a_boolean_operand_name_the_boolean() {
+    let (mut doc, mut ids, page) = blank();
+    let [a, b, _] = three_rects(&mut doc, &mut ids, page);
+    let made = run(
+        &mut doc,
+        &mut ids,
+        "boolean",
+        json!({ "nodes": [a.to_wire(), b.to_wire()], "op": "union" }),
+    );
+    let said = answer(
+        &doc,
+        &mut ids,
+        "set_fills",
+        json!({ "nodes": [a.to_wire()], "fills": ["#ff0000"] }),
+    )
+    .map(|d| d.said);
+    let said = said.unwrap().unwrap_or_default();
+    assert!(
+        said.contains(&made[0].to_wire()),
+        "names the boolean: {said}"
+    );
 }
 
 /// `set_reactions` reads the short forms: an item without an id is given one,
