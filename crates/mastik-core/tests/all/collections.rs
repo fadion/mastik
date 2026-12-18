@@ -750,7 +750,11 @@ fn deleting_a_variable_another_collection_aliases_leaves_the_default_value() {
         .expect("an alias in Spacing to Colour's brand");
     bind_fill(&mut f.doc, f.rect, bg);
     set_modes(&mut f.doc, f.frame, vec![f.dark]);
-    assert_eq!(fill(&f.doc, f.rect), Brush::Solid(NAVY), "the fixture: Dark");
+    assert_eq!(
+        fill(&f.doc, f.rect),
+        Brush::Solid(NAVY),
+        "the fixture: Dark"
+    );
     let tx = Transaction(variable::remove_ops(&f.doc, &[f.brand]));
     f.doc.apply(&tx).expect("detach, then remove");
     let cells = &f.doc.variables().get(bg).unwrap().cells;
@@ -760,7 +764,10 @@ fn deleting_a_variable_another_collection_aliases_leaves_the_default_value() {
     );
     assert_eq!(
         f.doc.get(f.rect).unwrap().paint().fills[0].brush,
-        BrushSource::Bound { var: bg, alpha: 1.0 },
+        BrushSource::Bound {
+            var: bg,
+            alpha: 1.0
+        },
         "still bound to the alias"
     );
     assert_eq!(fill(&f.doc, f.rect), Brush::Solid(WHITE));

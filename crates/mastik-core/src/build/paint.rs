@@ -348,10 +348,12 @@ fn text_colours(node: &Node) -> impl Iterator<Item = Color> + '_ {
         NodeKind::Text { style, spans, .. } => (style.color, spans.as_slice()),
         _ => (None, &[][..]),
     };
-    style.into_iter().chain(spans.iter().filter_map(|s| match s.attr {
-        crate::typography::CharAttr::Color(c) => c,
-        _ => None,
-    }))
+    style
+        .into_iter()
+        .chain(spans.iter().filter_map(|s| match s.attr {
+            crate::typography::CharAttr::Color(c) => c,
+            _ => None,
+        }))
 }
 
 /// The brush at a location, as the committed document holds it.

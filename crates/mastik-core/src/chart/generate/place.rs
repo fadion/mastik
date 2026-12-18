@@ -392,9 +392,21 @@ mod tests {
                 .0
                 .x
         };
-        assert_eq!(left(ValuePosition::End, true), 200.0 - VALUE_GAP - 20.0, "a rise's end");
-        assert_eq!(left(ValuePosition::End, false), 100.0 + VALUE_GAP, "a fall's end");
-        assert_eq!(left(ValuePosition::Outside, true), 200.0 + VALUE_GAP, "past a rise");
+        assert_eq!(
+            left(ValuePosition::End, true),
+            200.0 - VALUE_GAP - 20.0,
+            "a rise's end"
+        );
+        assert_eq!(
+            left(ValuePosition::End, false),
+            100.0 + VALUE_GAP,
+            "a fall's end"
+        );
+        assert_eq!(
+            left(ValuePosition::Outside, true),
+            200.0 + VALUE_GAP,
+            "past a rise"
+        );
         assert_eq!(
             left(ValuePosition::Outside, false),
             100.0 - VALUE_GAP - 20.0,

@@ -911,7 +911,12 @@ fn a_bound_spacing_side_reports_the_field_that_writes_it_back() {
         }]))
         .expect("a flex frame");
     for k in 0..6 {
-        let tx = bind_field_ops(&f.doc, &[f.frame], BoundField::Spacing(1 << k), Some(f.muted));
+        let tx = bind_field_ops(
+            &f.doc,
+            &[f.frame],
+            BoundField::Spacing(1 << k),
+            Some(f.muted),
+        );
         f.doc.apply(&tx).expect("bound");
         let n = f.doc.get(f.frame).unwrap();
         let reported: Vec<BoundField> = bindings(n)
@@ -922,7 +927,12 @@ fn a_bound_spacing_side_reports_the_field_that_writes_it_back() {
         let tx = bind_field_ops(&f.doc, &[f.frame], reported[0], None);
         f.doc.apply(&tx).expect("detached");
         assert!(
-            f.doc.get(f.frame).unwrap().spacing_vars().iter().all(Option::is_none),
+            f.doc
+                .get(f.frame)
+                .unwrap()
+                .spacing_vars()
+                .iter()
+                .all(Option::is_none),
             "side {k} written back"
         );
     }

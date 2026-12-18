@@ -1435,7 +1435,13 @@ pub fn outline_text(
             .into_iter()
             .filter(|op| !matches!(op, Operation::SetFills { id, .. } | Operation::SetFillStyle { id, .. } if *id == p))
             .collect();
-        ops.insert(1, Operation::SetFills { id: p, fills: solid(c) });
+        ops.insert(
+            1,
+            Operation::SetFills {
+                id: p,
+                fills: solid(c),
+            },
+        );
         ops
     };
     let rest: Vec<(Option<peniko::Color>, kurbo::BezPath)> = parts.collect();

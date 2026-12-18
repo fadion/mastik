@@ -439,7 +439,10 @@ fn table_edits_are_refused_in_words() {
         "set_chart_data",
         json!({ "node": chart.to_wire(), "data": "People", "write": "table" }),
     );
-    assert!(with_data.contains("goes with `table`"), "with data: {with_data}");
+    assert!(
+        with_data.contains("goes with `table`"),
+        "with data: {with_data}"
+    );
     run(
         &mut h,
         &mut doc,

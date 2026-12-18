@@ -1330,13 +1330,20 @@ fn a_chart_changed_on_both_sides_is_made_again() {
         run(&mut d, ids, json!([{ "verb": "set_chart", "args": args }]));
         d
     };
-    let ours = set(&f.doc, &mut f.ids, json!({ "options": { "by_category": true } }));
+    let ours = set(
+        &f.doc,
+        &mut f.ids,
+        json!({ "options": { "by_category": true } }),
+    );
     let theirs = set(&f.doc, &mut f.ids, json!({ "kind": "bar" }));
     let fresh = |doc: &Document| {
         let res = mastik_core::Resolved::rebuild(doc);
         !mastik_core::chart::stale(doc, &res).contains(&c)
     };
-    assert!(fresh(&ours) && fresh(&theirs), "the fixture: each side made its parts");
+    assert!(
+        fresh(&ours) && fresh(&theirs),
+        "the fixture: each side made its parts"
+    );
 
     let (doc, _) = merged(&f.doc, &ours, &theirs);
     assert!(!fresh(&doc), "made again");

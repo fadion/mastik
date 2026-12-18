@@ -187,13 +187,16 @@ fn holds_blend(doc: &Document, res: &Resolved, ov: &RenderOverrides, id: NodeId)
             .unwrap_or(node.children())
             .iter()
             .any(|c| res.blends_within(*c))
-        || res.brushed().chain(ov.drawn_brushes()).any(|(user, brush)| {
-            // A live brush draws its ink in the brush's mode and shadows; the
-            // preview's links count before they are committed.
-            doc.get(brush)
-                .is_some_and(|b| blends(b.blend()) || shadows_blend(b.effects()))
-                && doc.ancestors(user).any(|a| a == id)
-        })
+        || res
+            .brushed()
+            .chain(ov.drawn_brushes())
+            .any(|(user, brush)| {
+                // A live brush draws its ink in the brush's mode and shadows; the
+                // preview's links count before they are committed.
+                doc.get(brush)
+                    .is_some_and(|b| blends(b.blend()) || shadows_blend(b.effects()))
+                    && doc.ancestors(user).any(|a| a == id)
+            })
 }
 
 /// Whether `g`, or a ghost under it, blends: its mode or a shadow's.

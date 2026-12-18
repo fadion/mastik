@@ -116,11 +116,11 @@ pub(super) fn paint_shape<P: ScenePainter>(
         }
         // Decorations draw after the glyphs; an empty `gaps` (skip-ink off) paints
         // across descenders.
-        for ink in layout
-            .decorations
-            .iter()
-            .filter(|d| painted.decorations.is_some_and(|r| r.draws(d.color.is_some())))
-        {
+        for ink in layout.decorations.iter().filter(|d| {
+            painted
+                .decorations
+                .is_some_and(|r| r.draws(d.color.is_some()))
+        }) {
             let path = decoration_path(ink);
             // Built flat, then only the finished outline is warped (type on a path).
             let path = match &layout.warp {

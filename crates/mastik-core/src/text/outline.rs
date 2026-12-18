@@ -32,13 +32,14 @@ pub fn outline_with_decorations(layout: &TextLayout) -> BezPath {
 /// Each part is wound on its own, as the whole is.
 pub fn outline_by_ink(layout: &TextLayout) -> Vec<(Option<Color>, BezPath)> {
     let mut parts: Vec<(Option<Color>, BezPath)> = Vec::new();
-    let part = |parts: &mut Vec<(Option<Color>, BezPath)>, color: Option<Color>| {
-        match parts.iter().position(|(c, _)| *c == color) {
-            Some(i) => i,
-            None => {
-                parts.push((color, BezPath::new()));
-                parts.len() - 1
-            }
+    let part = |parts: &mut Vec<(Option<Color>, BezPath)>, color: Option<Color>| match parts
+        .iter()
+        .position(|(c, _)| *c == color)
+    {
+        Some(i) => i,
+        None => {
+            parts.push((color, BezPath::new()));
+            parts.len() - 1
         }
     };
     for run in &layout.runs {

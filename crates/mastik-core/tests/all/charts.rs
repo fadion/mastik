@@ -702,7 +702,9 @@ fn a_chart_reads_a_translucent_ground_as_its_layers_mix() {
         fills: fill(mastik_core::Brush::Solid(Color::from_rgb8(0, 255, 0))),
     }]))
     .unwrap();
-    let own = fill(mastik_core::Brush::Solid(Color::from_rgb8(255, 0, 0).with_alpha(0.5)));
+    let own = fill(mastik_core::Brush::Solid(
+        Color::from_rgb8(255, 0, 0).with_alpha(0.5),
+    ));
     let previewed = ground_with(&doc, chart, &own);
     doc.apply(&Transaction(vec![Operation::SetFills {
         id: chart,

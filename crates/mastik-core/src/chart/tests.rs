@@ -1734,9 +1734,15 @@ fn a_horizontal_waterfall_fades_from_each_steps_far_end() {
         line
     };
     let rise = line("Revenue");
-    assert!(rise.start.x > rise.end.x, "a rise full at its right end: {rise:?}");
+    assert!(
+        rise.start.x > rise.end.x,
+        "a rise full at its right end: {rise:?}"
+    );
     let fall = line("COGS");
-    assert!(fall.start.x < fall.end.x, "a fall full at its left end: {fall:?}");
+    assert!(
+        fall.start.x < fall.end.x,
+        "a fall full at its left end: {fall:?}"
+    );
 }
 
 /// *Fade* fills a bar with a gradient from its colour at the top to the share

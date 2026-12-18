@@ -136,7 +136,11 @@ fn mark_places(chart: &Chart) -> Option<Vec<(String, usize)>> {
             }
         }
         super::ChartKind::Column | super::ChartKind::Bar if by_category(chart) => {
-            for (i, name) in super::generate::read_categories(chart).0.into_iter().enumerate() {
+            for (i, name) in super::generate::read_categories(chart)
+                .0
+                .into_iter()
+                .enumerate()
+            {
                 if !out.iter().any(|(n, _)| *n == name) {
                     out.push((name, i));
                 }

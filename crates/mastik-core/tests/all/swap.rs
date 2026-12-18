@@ -1173,7 +1173,11 @@ fn a_reorder_of_the_slots_own_layers_reaches_the_swapped_copy() {
     assert_eq!(order(&f), vec![a, b], "both reached the swapped copy");
     f.commit_undoable(vec![Operation::Reorder { id: b, index: at }]);
     assert_eq!(f.kids(n)[at..], [b, a], "the slot reordered");
-    assert_eq!(order(&f), vec![b, a], "the swapped copy takes the new order");
+    assert_eq!(
+        order(&f),
+        vec![b, a],
+        "the swapped copy takes the new order"
+    );
 }
 
 /// **A layer the slot adds never takes part in a swap's name matching** (§15
