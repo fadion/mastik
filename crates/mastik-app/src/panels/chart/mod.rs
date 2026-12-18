@@ -3817,12 +3817,15 @@ mod tests {
         assert_ne!(totals, live_totals, "totals disabled");
     }
 
-    /// The Marks tab's "not on this chart" gates: a pie's *Hole* is off until it
-    /// is a donut, and *Colour below zero* is off on a 100% area chart, each
-    /// told by its look against the same row live.
+    /// The Marks tab's "not on this chart" gates: *Hole* off on a plain pie,
+    /// *Colour below zero* on a 100% area, *Bar gap* on a waterfall and on
+    /// connected lollipops, *Area* on a line radar and *Largest* on a plain
+    /// scatter, each told by its look against the same row live.
     ///
     /// flip: `chart_mark_stroke_rows` reading an area's stacking from
-    /// `bars.stacking` → fails at "below zero off on a 100% area".
+    /// `bars.stacking` → fails at "below zero off on a 100% area";
+    /// `chart_bar_marks`' `bar_gap` live on a waterfall → fails at "a
+    /// waterfall's bar gap off".
     #[test]
     fn the_marks_gates_turn_off_what_a_chart_does_not_draw() {
         let ctx = crate::theme::test_context();
@@ -3854,6 +3857,30 @@ mod tests {
             c.options.bars.stacking = chart::Stacking::Percent;
         });
         assert_eq!(bars_percent, stacked, "live while the area stacks");
+        let waterfall = look(ChartKind::Waterfall, "Bar gap", &|_| {});
+        let column = look(ChartKind::Column, "Bar gap", &|_| {});
+        assert_ne!(waterfall, column, "a waterfall's bar gap off");
+        let lollipops = |connect| {
+            move |c: &mut Chart| {
+                c.options.bars.shape = chart::BarShape::Lollipops;
+                c.options.bars.connect = connect;
+            }
+        };
+        let joined = look(ChartKind::Column, "Bar gap", &lollipops(true));
+        let apart = look(ChartKind::Column, "Bar gap", &lollipops(false));
+        assert_ne!(joined, apart, "connected heads' bar gap off");
+        assert_eq!(apart, column, "live on lollipops apart");
+        let lines = look(ChartKind::Radar, "Area", &|c| {
+            c.options.radar.filled = false
+        });
+        let filled = look(ChartKind::Radar, "Area", &|c| c.options.radar.filled = true);
+        assert_ne!(lines, filled, "a line radar's area off");
+        let scatter = look(ChartKind::Scatter, "Largest", &|c| c.mapping.size = None);
+        let bubbles = look(ChartKind::Scatter, "Largest", &|c| {
+            c.mapping.series.truncate(1);
+            c.mapping.size = Some(chart::ColumnId(2));
+        });
+        assert_ne!(scatter, bubbles, "a scatter's largest off");
     }
 
     /// The chart frame's background as one solid colour, for a test.
