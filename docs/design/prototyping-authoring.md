@@ -335,7 +335,8 @@ dot's drag in `canvas/mod.rs` (`Drag::Link`).
   *Dissolve* goes no way and has no direction row. Where the player takes no side, the row stays
   but every cell is disabled with the reason as its tooltip: *Change to* (*A state change morphs:
   it goes no way*), *Scroll to* (*A scroll goes to its target: it takes no side*), and an overlay
-  action under *Smart animate* (*An overlay opens at once under smart animate*). Picking *Smart animate* sets *None*; picking a
+  action under *Smart animate* (*An overlay opens at once under smart animate*), whose timing rows
+  below are disabled with the same reason (`timing::refused_rows`). Picking *Smart animate* sets *None*; picking a
   move, push or slide while *None* is set sets the left side. Then *Curve* | *Spring*. A curve is
   an easing from the CSS set or *Custom curve* with its four cubic-bezier numbers (both X within
   0..1), and a *Duration*, the easing's face and rows wearing their curves (`ui::paint_ease_thumb`);
