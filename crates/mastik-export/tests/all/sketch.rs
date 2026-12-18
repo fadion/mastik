@@ -1169,9 +1169,9 @@ fn a_frames_border_is_over_its_children_and_a_mask_keeps_its_clip() {
 }
 
 /// The Sketch round trip draws what it was written from: a flipped outline, a
-/// half-transparent layer, a stroked frame with a child over its edge and a
-/// clipping frame holding a mask, rendered through the CPU backend before and
-/// after, compared pixel by pixel within a few levels.
+/// half-transparent layer, one faded by a bound opacity, a stroked frame with a
+/// child over its edge and a clipping frame holding a mask, rendered through
+/// the CPU backend before and after, compared pixel by pixel within a few levels.
 /// flip: `Placed::write` dropping `isFlippedVertical` → fails at the
 /// comparison, the mirrored rect's rounded corner on the wrong side; the
 /// layer's `contextSettings` opacity held at 1 → fails there too.
@@ -1179,6 +1179,7 @@ fn a_frames_border_is_over_its_children_and_a_mask_keeps_its_clip() {
 fn the_sketch_round_trip_renders_as_the_original() {
     use mastik_core::kurbo::{Affine, BezPath, RoundedRectRadii, Size};
     use mastik_core::peniko::Color;
+    use mastik_core::variable::{Cell, CollectionId, Mode, VarKind, Variable};
     use mastik_core::{
         Brush, Document, Fill, Operation, Resolved, Stroke, StrokeAlign, Transaction,
         item::keyed_by_position,
@@ -1199,7 +1200,9 @@ fn the_sketch_round_trip_renders_as_the_original() {
         window,
         mask,
         under,
-    ] = [(); 9].map(|_| ids.mint());
+        faint,
+    ] = [(); 10].map(|_| ids.mint());
+    let (mode, fade) = (ids.mint_mode(), ids.mint_var());
     let frame = |w: f64, h: f64| NodeKind::Artboard {
         size: Size::new(w, h),
         corner_radii: RoundedRectRadii::default(),
@@ -1352,9 +1355,49 @@ fn the_sketch_round_trip_renders_as_the_original() {
             "Under",
         ),
         fill(under, Color::from_rgba8(250, 140, 20, 255)),
+        // Its own opacity stays 1; the variable's 30 is what draws.
+        Operation::AddMode {
+            collection: CollectionId::FIRST,
+            mode: Mode {
+                id: mode,
+                name: "A".into(),
+            },
+            index: 0,
+            cells: vec![],
+        },
+        Operation::AddVariable {
+            var: Variable {
+                id: fade,
+                name: "fade".into(),
+                kind: VarKind::Number,
+                cells: [(mode, Cell::Number(30.0))].into_iter().collect(),
+                scope: None,
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        },
+        create(
+            faint,
+            screen,
+            4,
+            rect(30.0, 25.0),
+            Affine::translate((10.0, 125.0)),
+            "Faint",
+        ),
+        fill(faint, Color::from_rgba8(20, 120, 120, 255)),
+        Operation::SetOpacityVar {
+            id: faint,
+            var: Some(fade),
+        },
     ];
     doc.apply(&Transaction(ops)).expect("the fixture");
     let res = Resolved::rebuild(&doc);
+    let drawn = doc.drawn_opacity_of(doc.get(faint).expect("made"));
+    assert!(
+        (drawn - 0.3).abs() < 1e-4,
+        "the bound opacity draws: {drawn}"
+    );
 
     let out = mastik_export::sketch::export(&doc, &res, "Round").expect("written");
     let mut back_ids = IdSource::new(0x9E);
