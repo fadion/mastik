@@ -411,7 +411,8 @@ pub struct FxStats {
     /// Bind groups made, because none for the same three textures was cached.
     pub bind_groups_made: usize,
     /// `queue.submit`s the passes made: one per [`run_batch`], which is one per
-    /// vello effect pass — not one per layer.
+    /// vello effect pass — not one per layer — unless a batch's kernels pass the
+    /// device's storage-binding limit and it is cut.
     pub submits: usize,
     /// Effect layers handed to [`run_batch`], with ink or without.
     pub layers: usize,
@@ -599,8 +600,7 @@ impl FxPool {
     /// `floats` kernel weights. A grown buffer is a new buffer, so every cached
     /// bind group naming the old one goes with it.
     fn reserve(&mut self, device: &Device, steps: usize, floats: usize) {
-        let align = u64::from(device.limits().min_uniform_buffer_offset_alignment);
-        self.stride = (PARAMS_BYTES as u64).div_ceil(align) * align;
+        self.stride = params_stride(device);
         let want_u = (steps as u64 * self.stride).max(self.stride);
         let want_k = (floats as u64 * 4).max(256);
         let grow =
@@ -666,9 +666,19 @@ impl FxPool {
                         size: wgpu::BufferSize::new(PARAMS_BYTES as u64),
                     }),
                 },
+                // Bound to the device's limit, not whole: the buffer is a power of
+                // two, which may pass `max_storage_buffer_binding_size`.
                 wgpu::BindGroupEntry {
                     binding: 4,
-                    resource: kernels.as_entire_binding(),
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: kernels,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(
+                            kernels
+                                .size()
+                                .min(u64::from(device.limits().max_storage_buffer_binding_size)),
+                        ),
+                    }),
                 },
             ],
         });
@@ -779,6 +789,9 @@ pub fn run(
 /// the pool's two shared buffers with one `queue.write_buffer` each. One compute
 /// pass serves the whole batch: a compute pass's usage scope is per dispatch, so
 /// a texture written by one dispatch and read by the next is legal and ordered.
+/// A batch whose kernels would pass the device's storage-binding limit, or whose
+/// `Params` its largest buffer, is cut into several submits rather than failing
+/// validation, which panics the process.
 pub fn run_batch(
     device: &Device,
     queue: &Queue,
@@ -789,6 +802,9 @@ pub fn run_batch(
     items: &[Item<'_>],
 ) {
     pool.cur.layers += items.len();
+    let limits = device.limits();
+    let max_floats = (u64::from(limits.max_storage_buffer_binding_size) / 4) as usize;
+    let max_steps = (limits.max_buffer_size / params_stride(device)) as usize;
     let mut plan = Plan::default();
     let mut copies: Vec<&Item<'_>> = Vec::new();
     let mut largest = (0u32, 0u32);
@@ -798,6 +814,27 @@ pub fn run_batch(
             continue;
         }
         let (w, h) = item.slice.size;
+        // Measured alone only near a limit: deduped lattices make the alone plan
+        // an upper bound on what the item adds.
+        if !plan.steps.is_empty()
+            && (plan.kernels.len() > max_floats / 2 || plan.steps.len() > max_steps / 2)
+        {
+            let mut alone = Plan::default();
+            Runner {
+                plan: &mut alone,
+                w,
+                h,
+            }
+            .item(item);
+            if plan.kernels.len() + alone.kernels.len() > max_floats
+                || plan.steps.len() + alone.steps.len() > max_steps
+            {
+                let full = std::mem::take(&mut plan);
+                submit_plan(device, queue, fx, pool, src, dst, full, &copies, largest);
+                copies.clear();
+                largest = (0, 0);
+            }
+        }
         largest = (largest.0.max(w), largest.1.max(h));
         Runner {
             plan: &mut plan,
@@ -806,6 +843,30 @@ pub fn run_batch(
         }
         .item(item);
     }
+    submit_plan(device, queue, fx, pool, src, dst, plan, &copies, largest);
+}
+
+/// The byte distance between two dispatches' `Params` in the uniform buffer:
+/// `PARAMS_BYTES` rounded up to the device's dynamic-offset alignment.
+fn params_stride(device: &Device) -> u64 {
+    let align = u64::from(device.limits().min_uniform_buffer_offset_alignment);
+    (PARAMS_BYTES as u64).div_ceil(align) * align
+}
+
+/// Encode and submit one planned run of [`run_batch`]: the copies of layers
+/// with nothing to filter, then every planned dispatch in one compute pass.
+#[allow(clippy::too_many_arguments)]
+fn submit_plan(
+    device: &Device,
+    queue: &Queue,
+    fx: &FxPipelines,
+    pool: &mut FxPool,
+    src: &Pooled,
+    dst: &Pooled,
+    plan: Plan,
+    copies: &[&Item<'_>],
+    largest: (u32, u32),
+) {
     if plan.steps.is_empty() && copies.is_empty() {
         return;
     }

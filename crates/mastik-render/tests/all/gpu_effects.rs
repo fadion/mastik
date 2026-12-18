@@ -1225,6 +1225,11 @@ fn nested(stacks: Vec<Vec<Effect>>) -> (Document, Resolved) {
 /// The squares overlap on purpose: the packer weighs the sum of the layers' buffer
 /// areas against the page's pixel count, not how much of the page they cover.
 fn siblings(n: usize, size: f64) -> (Document, Resolved) {
+    siblings_with(n, size, |_| Effect::new(EffectKind::layer_blur(3.0)))
+}
+
+/// `siblings` with layer `i`'s one effect made by `effect(i)`.
+fn siblings_with(n: usize, size: f64, effect: impl Fn(usize) -> Effect) -> (Document, Resolved) {
     let mut ids = IdSource::new(1);
     let root = ids.mint();
     let mut doc = Document::new(root);
@@ -1269,9 +1274,10 @@ fn siblings(n: usize, size: f64) -> (Document, Resolved) {
     doc.apply(&Transaction(ops)).expect("the fixture applies");
     let ops: Vec<Operation> = groups
         .into_iter()
-        .map(|id| Operation::SetEffects {
+        .enumerate()
+        .map(|(i, id)| Operation::SetEffects {
             id,
-            effects: keyed_by_position([Effect::new(EffectKind::layer_blur(3.0))]),
+            effects: keyed_by_position([effect(i)]),
         })
         .collect();
     doc.apply(&Transaction(ops)).expect("the effects apply");
@@ -1491,6 +1497,46 @@ fn how_many_effect_passes_a_level_of_siblings_demands() {
          pass(es) rather than 1, so the budget `pack` divides by is not the \
          page — which is what makes the crowded figure above a ratio rather \
          than a property of a small fixture"
+    );
+}
+
+/// 8,000 noise layers with distinct seeds at one level hold more lattice tables
+/// than one storage binding may: the batch is cut into several submits and draws,
+/// rather than failing `create_bind_group`'s validation, which panics.
+///
+/// flip: `run_batch` with its limit cut removed → fails at the submits assertion
+/// (the bounded binding keeps validation quiet; with it whole as well, the render
+/// panics in `create_bind_group`).
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_batch_past_the_kernel_binding_limit_is_cut_not_a_panic() {
+    let Some(mut g) = gpu() else {
+        return;
+    };
+    let n = 8_000;
+    let (doc, res) = siblings_with(n, 3.0, |i| {
+        Effect::new(EffectKind::Noise(mastik_core::Noise {
+            seed: i as i32,
+            opacity: 1.0,
+            ..mastik_core::Noise::default()
+        }))
+    });
+    let vp = Viewport {
+        view: Rect::new(0.0, 0.0, 40.0, 4_010.0),
+        pixel_size: (40, 4_010),
+    };
+    let _ = render_gpu_vp(&mut g, &doc, &res, &vp);
+    let stats = g.renderer.fx_stats();
+    let passes = g.renderer.pass_high_water();
+    assert_eq!(
+        stats.layers, n,
+        "every noise layer reached the effect passes"
+    );
+    assert!(
+        stats.submits > passes,
+        "{} submits over {passes} pass(es): no batch was cut, so the fixture \
+         never passed the binding limit",
+        stats.submits
     );
 }
 
