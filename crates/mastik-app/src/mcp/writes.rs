@@ -271,13 +271,17 @@ fn named_paths(
 ) {
     let path = match tree.get("name").and_then(Value::as_str) {
         Some(name) => {
-            let path = match above {
+            let first = match above {
                 "" => name.to_owned(),
                 _ => format!("{above}/{name}"),
             };
-            named
-                .entry(path.clone())
-                .or_insert_with(|| json!(id.to_wire()));
+            // A sibling of the same name is reached as `Dot#2`, and its layers under it.
+            let path = (2..)
+                .map(|n| format!("{first}#{n}"))
+                .find(|p| !named.contains_key(p))
+                .filter(|_| named.contains_key(&first))
+                .unwrap_or(first);
+            named.insert(path.clone(), json!(id.to_wire()));
             path
         }
         None => above.to_owned(),
@@ -812,6 +816,34 @@ mod tests {
             docs.session.doc.get(after).unwrap().name(),
             "After",
             "the layer after the copy: {answer}"
+        );
+    }
+
+    /// Two siblings of one name are both answered in `named`, the second as
+    /// `Dot#2`.
+    /// flip: `named_paths` keeping the first of a repeated path → fails at "the
+    /// second dot".
+    #[test]
+    fn insert_subtree_names_a_repeated_sibling() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let page = docs.session.doc.first_page().to_wire();
+        let kind = mastik_core::verbs::example("NodeKind").unwrap();
+        let tree = json!({ "name": "Dots", "kind": { "Group": null }, "children": [
+            { "name": "Dot", "kind": kind }, { "name": "Dot", "kind": kind },
+        ]});
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "insert_subtree",
+            json!({ "parent": page, "tree": tree }),
+        );
+        let answer = ok(&out).clone();
+        let (one, two) = (&answer["named"]["Dots/Dot"], &answer["named"]["Dots/Dot#2"]);
+        assert!(
+            one.is_string() && two.is_string() && one != two,
+            "the second dot: {answer}"
         );
     }
 

@@ -83,6 +83,14 @@ decision belongs in `docs/non-goals.md` or `docs/decisions.md` instead.
 - **A main exported on its own playing its loop, or an animated SVG padded past its frame.**
   A main's timeline plays through its instances on a screen (`motion::scope`), and a frame
   clips what moves inside it as it clips anything else.
+- **`d` for a path's field, or `{"Group": {}}` for a group's kind.** The refusal names the field
+  and the form with an example; a second spelling is one more thing every agent reads.
+- **The nearest installed families in the missing-font note.** `list_fonts` answers what the host
+  has; which family stands in is a design choice, not a font distance.
+- **Ids on every layer a tree read gives.** It reads the shape `insert_subtree` takes, so an id
+  stays only where the tree refers to a layer; the outline read answers every layer's id.
+- **Decorative overlaps passed over by review.** An overlap is reported as likely unintended and
+  the agent judges which are meant; an opacity threshold would hide real collisions too.
 - **A photo's credit placed on the page by the placing tool.** Where a credit shows, if at all,
   is the design's; the answer gives the sentence to place, and *Credits…* lists it.
 - **A still of the page at a time, or a motion read composing every instance's clock.** There

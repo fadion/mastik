@@ -1109,8 +1109,8 @@ fn enum_capture<T: serde::de::DeserializeOwned>(
     (capture.variants.get(), capture.fields.get())
 }
 
-/// The shape of the prototype model `name` (`Reaction`, `Action`, `Trigger`,
-/// `Flow`, `LayerPlay` and the structs and enums they hold), for
+/// The shape of the model `name` a schema names (the prototype and motion
+/// models, `ExportSpec`, `NodeKind`, `Tree`, `LayoutItem`, `Display`), for
 /// `describe_tools`: a struct's `fields`, or an enum's `variants`, each with its
 /// fields or `null` for a word or a single value; with the model's example where
 /// it has one. An action's or trigger's own name (`EditRow`) answers its fields.
@@ -1140,6 +1140,13 @@ pub fn model_shape(name: &str) -> Option<Value> {
         "Drive" => variants::<crate::motion::Drive>(),
         "ExportSpec" => fields::<ExportSpec>(),
         "NodeKind" => variants::<NodeKind>(),
+        // Named by `insert_subtree`'s and `set`'s own descriptions.
+        "Tree" => fields::<super::subtree::Tree>(),
+        "LayoutItem" => fields::<crate::container::LayoutItem>(),
+        "Display" => Some(json!({ "variants": {
+            "Flex": struct_fields::<crate::container::Flex>()?,
+            "Grid": struct_fields::<crate::container::Grid>()?,
+        } })),
         "Reaction" => fields::<p::Reaction>(),
         "Trigger" => variants::<p::Trigger>(),
         "Action" => variants::<p::Action>(),

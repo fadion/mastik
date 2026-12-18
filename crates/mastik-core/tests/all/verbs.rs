@@ -8766,6 +8766,26 @@ fn a_tree_copy_follows_its_mains_later_fills() {
     assert_eq!(fills(copy_label), fills(label), "the copy's label follows");
 }
 
+/// A group inserted at `x`, `y` whose layers do not start at its origin says
+/// how far they moved, since its corner is their union's; at their own place
+/// it says nothing.
+/// flip: `insert_subtree` without its group note → fails at "the shift said".
+#[test]
+fn a_group_placed_by_its_corner_says_how_its_layers_moved() {
+    let (doc, mut ids, page) = blank();
+    let mut at = |x: f64, y: f64| {
+        let tree = json!({ "kind": "Group", "children": [
+            { "kind": rect(10.0, 10.0), "transform": [1, 0, 0, 1, 16, 76] },
+            { "kind": rect(10.0, 10.0), "transform": [1, 0, 0, 1, 40, 90] },
+        ] });
+        let args = json!({ "parent": page.to_wire(), "tree": tree, "x": x, "y": y });
+        answer(&doc, &mut ids, "insert_subtree", args).map(|d| d.said)
+    };
+    let said = at(0.0, 0.0).unwrap().unwrap_or_default();
+    assert!(said.contains("16, 76"), "the shift said: {said}");
+    assert_eq!(at(16.0, 76.0).unwrap(), None, "none at their own place");
+}
+
 /// `set_fills` on a boolean's operand says the boolean paints the shape, since
 /// the operand's own fills draw nothing.
 /// flip: `set_fills` without its boolean note → fails at "names the boolean".
@@ -11096,9 +11116,22 @@ fn a_motion_argument_short_of_its_form_is_refused_with_it() {
         "InstanceClock",
         "[Key]",
         "NodeKind",
+        "Tree",
+        "LayoutItem",
+        "Display",
     ] {
         assert!(verbs::model_shape(name).is_some(), "{name} is described");
     }
+    let tree = verbs::model_shape("Tree").unwrap();
+    assert!(
+        tree["fields"].to_string().contains("copy_of"),
+        "a tree's fields: {tree}"
+    );
+    let display = verbs::model_shape("Display").unwrap();
+    assert!(
+        display["variants"]["Flex"].to_string().contains("gap"),
+        "{display}"
+    );
     let key = verbs::model_shape("[Key]").unwrap();
     assert!(
         key["fields"].to_string().contains("ease"),

@@ -126,6 +126,31 @@ pub(super) fn insert_subtree(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
     done.tx.0.extend(late);
     if let Some(&root) = done.created.first() {
         place_corner(ctx.doc, a, &mut done.tx, root);
+        // A group's box is its layers' union, so placing its corner moves
+        // layers written in the parent's coordinates by where that union sat.
+        let group = matches!(tree.kind, Some(NodeKind::Group | NodeKind::Boolean { .. }));
+        if group
+            && let Some(Operation::SetTransform { id, transform }) = done.tx.0.last()
+            && *id == root
+        {
+            let written = tree.transform.unwrap_or(Affine::IDENTITY).translation();
+            let moved = transform.translation() - written;
+            if moved.x.abs() > 0.5 || moved.y.abs() > 0.5 {
+                let r = |v: f64| (v * 10.0).round() / 10.0;
+                let (x, y) = (a.number("x"), a.number("y"));
+                let began = (
+                    x.map_or(0.0, |x| x - moved.x),
+                    y.map_or(0.0, |y| y - moved.y),
+                );
+                done = done.saying(format!(
+                    "`x`, `y` placed the group's box, the union of its layers, which began at {}, {} in their coordinates: every layer moved by {}, {}. Leave `x`, `y` out to keep layers where their own transforms put them",
+                    r(began.0),
+                    r(began.1),
+                    r(moved.x),
+                    r(moved.y)
+                ));
+            }
+        }
     }
     Ok(done)
 }

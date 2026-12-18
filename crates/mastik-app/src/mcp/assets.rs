@@ -462,6 +462,18 @@ fn photos(
         "lands_at": size.label(),
         "results": results,
     });
+    // Whether another `source` is worth a try, and which only the person can switch on.
+    let on = |s: &&ServiceSpec| desk.prefs().photo_services.iter().any(|k| k == s.key);
+    let (others, off): (Vec<&ServiceSpec>, Vec<&ServiceSpec>) = SERVICES
+        .iter()
+        .filter(|s| s.key != service.key)
+        .partition(on);
+    if !others.is_empty() {
+        answer["also_on"] = json!(others.iter().map(|s| s.key).collect::<Vec<_>>());
+    }
+    if !off.is_empty() {
+        answer["off"] = json!(off.iter().map(|s| s.key).collect::<Vec<_>>());
+    }
     if cut {
         answer["said"] = json!(
             "Thumbnails are shown for the first photos only; ask with a smaller `limit` to see each."
@@ -1433,6 +1445,12 @@ mod tests {
         let first = &found["results"][0]["assets"][0];
         assert_eq!(first["asset"], json!("photo:unsplash/x1"));
         assert_eq!(first["credit"], json!("Photo by Ana Ruiz on Unsplash"));
+        // flip: `photos` without its `off` list → fails at "the services off".
+        let off = found["off"].as_array().cloned().unwrap_or_default();
+        assert!(
+            !off.is_empty() && !off.contains(&json!("unsplash")),
+            "the services off: {found}"
+        );
         assert!(
             out.content.iter().any(|c| matches!(
                 c,
