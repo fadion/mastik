@@ -126,6 +126,12 @@ pub trait ScenePainter {
     /// drawing (§15 D179).
     fn has_image(&self, id: &mastik_core::ImageId) -> bool;
 
+    /// Whether `id`'s pixels are still being decoded (`ImageStore::pending`),
+    /// so the picture draws nothing yet rather than the placeholder.
+    fn image_pending(&self, _id: &mastik_core::ImageId) -> bool {
+        false
+    }
+
     /// The pixel size of pixels this painter holds under `id`
     /// (`ImageStore::held_size`), which frames a picture the document's table
     /// lacks: a retouch stand-in, or a placement still being dragged out.
@@ -643,6 +649,9 @@ fn base_linear_det(a: Affine) -> f64 {
 impl<P: ScenePainter> ScenePainter for OutlinePainter<'_, P> {
     fn has_image(&self, id: &mastik_core::ImageId) -> bool {
         self.inner.has_image(id)
+    }
+    fn image_pending(&self, id: &mastik_core::ImageId) -> bool {
+        self.inner.image_pending(id)
     }
     fn held_size(&self, id: &mastik_core::ImageId) -> Option<(u32, u32)> {
         self.inner.held_size(id)

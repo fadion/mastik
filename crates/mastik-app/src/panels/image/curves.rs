@@ -1938,6 +1938,7 @@ mod moving_card_tests {
             },
         ]));
         app.canvas.images_mut().prepare(&app.session.doc);
+        app.canvas.images_mut().settle_opens();
         assert!(
             app.canvas.images().motion(&id).is_some(),
             "fixture: it moves"
@@ -2004,6 +2005,7 @@ mod moving_card_tests {
             },
         ]));
         app.canvas.images_mut().prepare(&app.session.doc);
+        app.canvas.images_mut().settle_opens();
         let poster =
             |app: &crate::app::MastikApp| match app.session.doc.get(rect).unwrap().paint().fills[0]
                 .value

@@ -185,13 +185,14 @@ impl ImageStore {
         );
     }
 
-    /// Wait for every video opening off the frame and install it, for a caller
-    /// that must draw it now, as a test does.
+    /// Wait for every video opening and every still decoding off the frame and
+    /// hold it, for a caller that must draw it now, as a test does.
     pub fn settle_opens(&mut self) {
         for worker in self.opening.values_mut().filter_map(|o| o.worker.take()) {
             let _ = worker.join();
         }
         self.land_opened();
+        self.settle_decodes();
     }
 
     /// Install the videos whose open has landed, and let go of those the

@@ -28,6 +28,7 @@ mod adjust;
 mod atlas;
 mod decode;
 mod motion;
+mod pending;
 mod thumb;
 mod video;
 
@@ -35,6 +36,7 @@ use adjust::*;
 use atlas::*;
 #[cfg(test)]
 use decode::signature_is_accepted;
+use pending::*;
 use thumb::*;
 use video::*;
 
@@ -218,6 +220,9 @@ pub struct ImageStore {
     codec: Option<crate::video::SharedCodec>,
     /// Videos being opened off the frame, through a codec with a waker.
     opening: FxHashMap<ImageId, Opening>,
+    /// Stills `prepare` found missing, decoding off the frame through the same
+    /// waker.
+    decoding: FxHashMap<ImageId, Decoding>,
     /// Videos' poster frames, by picture and poster, decoded once each.
     posters: Mutex<Posters>,
     /// Pictures another open document carries ([`Self::keep_behind`]): a
@@ -276,6 +281,7 @@ impl ImageStore {
             held: None,
             codec: None,
             opening: FxHashMap::default(),
+            decoding: FxHashMap::default(),
             posters: Mutex::default(),
             behind: Default::default(),
         }
@@ -325,6 +331,7 @@ impl ImageStore {
         }
         // After the walk, which marks the opens the document still carries.
         self.land_opened();
+        self.land_decoded();
         self.take_video_frames();
         // Anything the document has stopped carrying: `touched` is the clock of
         // the last prepare that saw it, so it is stale exactly when it is behind.
@@ -536,6 +543,13 @@ impl ImageStore {
     ) {
         if !self.entries.contains_key(id) {
             if self.failed.contains_key(id) {
+                return;
+            }
+            // Only `prepare`'s misses go off the frame: `insert`'s caller reads
+            // the answer at once.
+            if let Some(shared) = shared
+                && self.decode_off_frame(id, shared, format)
+            {
                 return;
             }
             match decode(bytes, format) {
@@ -2927,6 +2941,54 @@ mod tests {
         assert!(store.opening.is_empty(), "let go");
         release();
         wait(&rx);
+    }
+
+    /// `FakeCodec` with a waker that reports on a channel.
+    struct WakingCodec(Mutex<std::sync::mpsc::Sender<()>>);
+
+    impl crate::video::VideoCodec for WakingCodec {
+        fn open(&self, bytes: Arc<[u8]>) -> Option<Box<dyn crate::video::VideoFeed>> {
+            FakeCodec.open(bytes)
+        }
+        fn waker(&self) -> Option<crate::video::Waker> {
+            let tx = self.0.lock().unwrap().clone();
+            Some(Arc::new(move || {
+                let _ = tx.send(());
+            }))
+        }
+    }
+
+    /// Through a codec with a waker, `prepare` leaves a missing still decoding
+    /// off the frame, pending and not refused, and a later `prepare` holds it;
+    /// more stills than decoders queue, pending too, and `settle_opens` finishes
+    /// them all. Without a waker `prepare` decodes on the call.
+    ///
+    /// flip: `ensure` never calling `decode_off_frame` → fails at "pending".
+    #[test]
+    fn a_still_decodes_off_the_frame_through_a_waking_codec() {
+        let doc = doc_with(&["a", "b", "c", "d", "e"], 8);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut store = ImageStore::new().with_video(Arc::new(WakingCodec(Mutex::new(tx))));
+        store.prepare(&doc);
+        for s in ["a", "b", "c", "d", "e"] {
+            assert!(store.pending(&id(s)), "{s} pending");
+            assert!(store.get(&id(s)).is_none(), "{s} not decoded on the frame");
+            assert!(store.failure(&id(s)).is_none(), "{s} not refused");
+        }
+        rx.recv_timeout(std::time::Duration::from_secs(10))
+            .expect("woken");
+        store.settle_opens();
+        for s in ["a", "b", "c", "d", "e"] {
+            assert!(store.get(&id(s)).is_some(), "{s} held once settled");
+            assert!(!store.pending(&id(s)), "{s} no longer pending");
+        }
+
+        let mut plain = ImageStore::new();
+        plain.prepare(&doc);
+        assert!(
+            plain.get(&id("a")).is_some(),
+            "no waker: decoded on the call"
+        );
     }
 
     /// A video is counted at the frames it holds, and the store keeps no more

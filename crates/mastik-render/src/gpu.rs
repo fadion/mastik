@@ -250,6 +250,9 @@ impl ScenePainter for GpuScenePainter<'_> {
     fn has_image(&self, id: &mastik_core::ImageId) -> bool {
         self.images.get(id).is_some()
     }
+    fn image_pending(&self, id: &mastik_core::ImageId) -> bool {
+        self.images.pending(id)
+    }
 
     fn held_size(&self, id: &mastik_core::ImageId) -> Option<(u32, u32)> {
         self.images.held_size(id)

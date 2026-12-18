@@ -52,6 +52,11 @@ pub(super) fn fill_or_placeholder<P: ScenePainter>(
     rule: ClipRule,
 ) {
     if missing_picture(painter, brush) {
+        if let Brush::Image(img) = brush
+            && painter.image_pending(&img.image.id)
+        {
+            return;
+        }
         // Non-zero whatever the shape's rule: an even-odd placeholder would punch
         // holes in the one drawing meant to be unmistakably solid.
         paint_missing(painter, world, path);
