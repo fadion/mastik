@@ -142,6 +142,13 @@ pub fn example(model: &str) -> Option<Value> {
             ExportFormat::Png,
             ExportScale::default(),
         )]),
+        // A solid, a gradient and a picture: the variants agents write most.
+        "Brush" => serde_json::json!([
+            json(&fill)["brush"],
+            json(&gradient_fill)["brush"],
+            json(&image_fill)["brush"],
+        ]),
+        "Gradient" => json(&gradient_fill)["brush"].clone(),
         "[Fill]" => json(&vec![fill, gradient_fill, image_fill]),
         "[Stroke]" => json(&vec![Stroke::default()]),
         "[LayoutGrid]" => serde_json::json!([

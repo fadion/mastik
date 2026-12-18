@@ -771,6 +771,13 @@ fn explain(model: &str, v: &Value, miss: &Miss) -> String {
             "{said}; a text's sizing is its geometry, as `set`'s {{\"geometry\": {{\"TextSizing\": \"Auto\"}}}}"
         );
     }
+    // A stroke's sides are one word or a width per side, never a list of sides.
+    if named.as_deref() == Some("sides") && !miss.unknown_field {
+        return format!(
+            "{said}; `sides` is one of `All`, `Top`, `Right`, `Bottom`, `Left`, or a width per side, as \
+             {{\"Custom\": {{\"top\": 0, \"right\": 0, \"bottom\": 1, \"left\": 0}}}}"
+        );
+    }
     // `fill` has no one meaning, so it is refused; the refusal names what does it.
     let word = miss
         .why
@@ -1152,6 +1159,8 @@ pub fn model_shape(name: &str) -> Option<Value> {
         "Stroke" => fields::<Stroke>(),
         "Effect" => fields::<Effect>(),
         "Brush" => variants::<crate::Brush>(),
+        // Its fields are peniko's, flattened, so the example shows them.
+        "Gradient" => Some(json!({ "variant_of": "Brush" })),
         "Display" => Some(json!({ "variants": {
             "Flex": struct_fields::<crate::container::Flex>()?,
             "Grid": struct_fields::<crate::container::Grid>()?,

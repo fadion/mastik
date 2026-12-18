@@ -8853,6 +8853,27 @@ fn a_tree_copy_follows_its_mains_later_fills() {
     assert_eq!(fills(copy_label), fills(label), "the copy's label follows");
 }
 
+/// A frame's item set to `Auto` says that is its stored size and names
+/// `FitContent` for hugging; `FitContent` itself says nothing.
+/// flip: `set_layout_item` without its `Auto` note → fails at "names FitContent".
+#[test]
+fn a_frames_auto_size_names_fit_content() {
+    let (mut doc, mut ids, page) = blank();
+    let f = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame(100.0, 300.0) }),
+    )[0];
+    let said = |doc: &Document, ids: &mut IdSource, h: &str| {
+        let args = json!({ "nodes": [f.to_wire()], "item": { "height": h } });
+        answer(doc, ids, "set_layout_item", args).unwrap().said
+    };
+    let auto = said(&doc, &mut ids, "Auto").unwrap_or_default();
+    assert!(auto.contains("FitContent"), "names FitContent: {auto}");
+    assert_eq!(said(&doc, &mut ids, "FitContent"), None);
+}
+
 /// A group inserted at `x`, `y` whose layers do not start at its origin says
 /// how far they moved, since its corner is their union's; at their own place
 /// it says nothing.
@@ -11213,6 +11234,7 @@ fn a_motion_argument_short_of_its_form_is_refused_with_it() {
         "Stroke",
         "Effect",
         "Brush",
+        "Gradient",
     ] {
         assert!(verbs::model_shape(name).is_some(), "{name} is described");
     }
@@ -11220,6 +11242,13 @@ fn a_motion_argument_short_of_its_form_is_refused_with_it() {
     assert!(
         tree["fields"].to_string().contains("copy_of"),
         "a tree's fields: {tree}"
+    );
+    // A gradient shows its stops by example, its fields being peniko's.
+    // flip: `example` without its `Gradient` arm → fails at "a gradient's stops".
+    let gradient = verbs::model_shape("Gradient").unwrap();
+    assert!(
+        gradient["example"].to_string().contains("stops"),
+        "a gradient's stops: {gradient}"
     );
     let display = verbs::model_shape("Display").unwrap();
     assert!(
@@ -11237,6 +11266,20 @@ fn a_motion_argument_short_of_its_form_is_refused_with_it() {
         json!({ "parent": spage.to_wire(), "tree": tree }),
     );
     assert!(why.contains("`effects`"), "the slots named: {why}");
+    // A list of sides is refused naming the forms `sides` takes.
+    // flip: `explain` without its `sides` arm → fails at "the sides' forms".
+    let tree = json!({ "kind": frame(10.0, 10.0),
+        "strokes": [{ "brush": { "Solid": "#000000" }, "sides": ["Bottom"] }] });
+    let why = refused_why(
+        &sdoc,
+        &mut sids,
+        "insert_subtree",
+        json!({ "parent": spage.to_wire(), "tree": tree }),
+    );
+    assert!(
+        why.contains("`Custom`") || why.contains("\"Custom\""),
+        "the sides' forms: {why}"
+    );
     let key = verbs::model_shape("[Key]").unwrap();
     assert!(
         key["fields"].to_string().contains("ease"),
