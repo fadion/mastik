@@ -473,10 +473,22 @@ impl MastikApp {
             },
         }
     }
+    /// The box a slot's gradient geometry is read and framed on: the layer's own,
+    /// the selection's anchor for its shared rows, the first place a Group Colors
+    /// gradient is used; 100×100 where no layer gives one.
+    pub(crate) fn slot_box(&self, id: NodeId, slot: PaintSlot) -> mastik_core::kurbo::Size {
+        let at = match slot {
+            PaintSlot::Selection(..) | PaintSlot::SelectionAll(_) => self.selection_paint_anchor(),
+            PaintSlot::GroupGradient(at) => Some(at.node),
+            _ => Some(id),
+        };
+        at.and_then(|at| self.local_box(at))
+            .unwrap_or(mastik_core::kurbo::Size::new(100.0, 100.0))
+    }
     /// Turn a slot's paint into kind `to`, as one undo step. `converted` is the
-    /// picker's conversion on its own box; a selection's slots instead convert each
-    /// target's paint on that layer's own box, as a gradient's geometry is framed
-    /// on the box it fills.
+    /// picker's conversion on its own box; a selection's slots and a Group Colors
+    /// gradient instead convert each paint on its layer's own box, as a gradient's
+    /// geometry is framed on the box it fills.
     pub(crate) fn convert_slot(
         &mut self,
         id: NodeId,
@@ -484,14 +496,36 @@ impl MastikApp {
         to: paint::PaintKind,
         converted: Brush,
     ) {
-        let (target, index) = match slot {
-            PaintSlot::Selection(target, i) => (target, Some(i)),
-            PaintSlot::SelectionAll(target) => (target, None),
+        let doc = &self.session.doc;
+        let targets = || mastik_core::build::paint_targets(doc, self.session.selection.ids());
+        // The layers reached, and which list, index and (by value) brush is turned.
+        let (nodes, target, index, from) = match slot {
+            PaintSlot::Selection(target, i) => (targets(), Some(target), Some(i), None),
+            PaintSlot::SelectionAll(target) => (targets(), Some(target), None, None),
+            // Every use of the gradient, as `build::repaint` finds them.
+            PaintSlot::GroupGradient(at) => {
+                let Some(from) =
+                    mastik_core::build::paint_at(doc, at).and_then(|b| b.literal().cloned())
+                else {
+                    return;
+                };
+                let scope = self.group_color_scope();
+                (
+                    mastik_core::build::writable_nodes(doc, &scope),
+                    None,
+                    None,
+                    Some(from),
+                )
+            }
             _ => return self.write_slot(id, slot, converted),
         };
-        let doc = &self.session.doc;
+        let wanted = |t: PaintTarget, k: usize, b: &mastik_core::BrushSource| {
+            target.is_none_or(|w| w == t)
+                && index.is_none_or(|i| i == k)
+                && from.as_ref().is_none_or(|f| b.literal() == Some(f))
+        };
         let mut ops = Vec::new();
-        for at in mastik_core::build::paint_targets(doc, self.session.selection.ids()) {
+        for at in nodes {
             let Some(node) = doc.get(at) else { continue };
             let size = self
                 .local_box(at)
@@ -501,26 +535,23 @@ impl MastikApp {
                 let next = self.stored_on_box(at, b, paint::convert(&drawn, to, size));
                 mastik_core::build::edited_brush(doc, at, b, |_| next.clone())
             };
-            let wanted = |k: usize| index.is_none_or(|i| i == k);
-            match target {
-                PaintTarget::Fill => {
-                    let mut fills = node.paint().fills.clone();
-                    for (_, f) in fills.iter_mut().enumerate().filter(|(k, _)| wanted(*k)) {
-                        f.brush = each(&f.brush);
-                    }
-                    if fills != node.paint().fills {
-                        ops.push(Operation::SetFills { id: at, fills });
-                    }
+            let mut fills = node.paint().fills.clone();
+            for (k, f) in fills.iter_mut().enumerate() {
+                if wanted(PaintTarget::Fill, k, &f.brush) {
+                    f.brush = each(&f.brush);
                 }
-                PaintTarget::Stroke => {
-                    let mut strokes = node.paint().strokes.clone();
-                    for (_, s) in strokes.iter_mut().enumerate().filter(|(k, _)| wanted(*k)) {
-                        s.brush = each(&s.brush);
-                    }
-                    if strokes != node.paint().strokes {
-                        ops.push(Operation::SetStrokes { id: at, strokes });
-                    }
+            }
+            if fills != node.paint().fills {
+                ops.push(Operation::SetFills { id: at, fills });
+            }
+            let mut strokes = node.paint().strokes.clone();
+            for (k, s) in strokes.iter_mut().enumerate() {
+                if wanted(PaintTarget::Stroke, k, &s.brush) {
+                    s.brush = each(&s.brush);
                 }
+            }
+            if strokes != node.paint().strokes {
+                ops.push(Operation::SetStrokes { id: at, strokes });
             }
         }
         self.name_slot_step(id, slot);

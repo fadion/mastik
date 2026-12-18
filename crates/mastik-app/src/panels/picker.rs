@@ -577,7 +577,7 @@ impl MastikApp {
                 brush
             }
         };
-        let box_size = self.local_box(node).unwrap_or(Size::new(100.0, 100.0));
+        let box_size = self.slot_box(node, slot);
         let mut close = false;
         let mut window = picker_window();
         if !placed {
@@ -2731,6 +2731,76 @@ mod tests {
         let converted = paint::convert(&red, PaintKind::Radial, Size::new(100.0, 100.0));
         app.convert_slot(page, slot, PaintKind::Radial, converted);
         for id in [a, b] {
+            let fill = app.session.doc.get(id).unwrap().paint().fills[0]
+                .brush
+                .clone();
+            let brush = fill.literal().cloned().expect("a literal");
+            assert_eq!(
+                paint::radial_centre(&brush, size),
+                Some((0.5, 0.5)),
+                "centred on its own box"
+            );
+        }
+    }
+
+    /// A Group Colors gradient turned radial is framed on each layer's own box, and a
+    /// selection's row reads its centre on the anchor's box, not 100×100.
+    /// flip: `convert_slot` sending `GroupGradient` to `write_slot` → fails at
+    /// "centred on its own box"; `slot_box` taking `id`'s box for every slot →
+    /// fails at "the anchor's box".
+    #[test]
+    fn a_group_gradients_kind_switch_frames_each_layer() {
+        use mastik_core::{
+            Document, Fill, IdSource, NodeKind, Operation, PaintAt, PaintTarget, Transaction,
+        };
+        let ctx = crate::theme::test_context();
+        let mut app = crate::app::MastikApp::headless(&ctx);
+        let mut ids = IdSource::new(0x6D5);
+        let root = ids.mint();
+        let (a, b) = (ids.mint(), ids.mint());
+        let mut doc = Document::new(root);
+        let red = Brush::Solid(Color::from_rgba8(255, 0, 0, 255));
+        let ramp = paint::convert(&red, PaintKind::Linear, Size::new(100.0, 100.0));
+        let sizes = [(a, Size::new(400.0, 50.0)), (b, Size::new(200.0, 200.0))];
+        let mut ops = Vec::new();
+        for (id, size) in sizes {
+            ops.push(Operation::CreateNode {
+                id,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size,
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            });
+            ops.push(Operation::SetFills {
+                id,
+                fills: mastik_core::item::keyed_by_position([Fill {
+                    brush: ramp.clone().into(),
+                    visible: true,
+                }]),
+            });
+        }
+        doc.apply(&Transaction(ops)).expect("build");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set(vec![a, b]);
+        let page = app.session.page;
+        assert_eq!(
+            app.slot_box(page, PaintSlot::Selection(PaintTarget::Fill, 0)),
+            Size::new(400.0, 50.0),
+            "the anchor's box"
+        );
+        let slot = PaintSlot::GroupGradient(PaintAt {
+            node: a,
+            target: PaintTarget::Fill,
+            index: 0,
+        });
+        let converted = paint::convert(&ramp, PaintKind::Radial, Size::new(100.0, 100.0));
+        app.convert_slot(page, slot, PaintKind::Radial, converted);
+        for (id, size) in sizes {
             let fill = app.session.doc.get(id).unwrap().paint().fills[0]
                 .brush
                 .clone();
