@@ -299,6 +299,15 @@ pub fn category_rows(chart: &Chart) -> Vec<(usize, String)> {
         .collect()
 }
 
+/// The categories the generator reads, in table order (row numbers when no
+/// category is mapped), and what the first series shown draws at each: the
+/// names and places a pie's slices and a by-category chart's marks take.
+pub(in crate::chart) fn read_categories(chart: &Chart) -> (Vec<String>, Vec<Option<f64>>) {
+    let data = read(chart);
+    let first = data.series.into_iter().next().map(|s| s.values);
+    (data.categories, first.unwrap_or_default())
+}
+
 /// The order a column or bar chart draws its categories in, as their places
 /// among the categories read (rows with no category left out); `None` in table
 /// order or for any other kind. Keyed by the first series shown, or by each

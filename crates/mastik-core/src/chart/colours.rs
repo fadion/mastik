@@ -5,7 +5,7 @@
 
 use super::{
     Chart, ChartText, ColumnId, NodeStyle, Options, RoleText, SeriesStyle, Step, StrokeStyle,
-    drawn_number, palette,
+    palette,
 };
 use crate::variable::BrushSource;
 
@@ -126,21 +126,17 @@ fn mark_places(chart: &Chart) -> Option<Vec<(String, usize)>> {
             return Some(nodes.map(|(i, (n, _))| (n, i)).collect());
         }
         super::ChartKind::Pie => {
-            // The first series drawn, as the generator reads it.
-            let Some(vc) = at(chart.shown_series().next()) else {
-                return Some(out);
-            };
-            for (i, r) in rows().enumerate() {
-                let name = cat.map_or_else(|| (i + 1).to_string(), |c| r[c].trim().to_string());
-                let drawn = drawn_number(&r[vc]).is_some_and(|v| v > 0.0);
+            // A slice for each value above 0 the first series shown draws.
+            let (names, values) = super::generate::read_categories(chart);
+            for (i, name) in names.into_iter().enumerate() {
+                let drawn = values.get(i).copied().flatten().is_some_and(|v| v > 0.0);
                 if drawn && !out.iter().any(|(n, _)| *n == name) {
                     out.push((name, i));
                 }
             }
         }
         super::ChartKind::Column | super::ChartKind::Bar if by_category(chart) => {
-            for (i, r) in rows().enumerate() {
-                let name = cat.map_or_else(|| (i + 1).to_string(), |c| r[c].trim().to_string());
+            for (i, name) in super::generate::read_categories(chart).0.into_iter().enumerate() {
                 if !out.iter().any(|(n, _)| *n == name) {
                     out.push((name, i));
                 }
