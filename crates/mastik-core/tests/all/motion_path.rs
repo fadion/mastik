@@ -355,3 +355,52 @@ fn a_route_is_measured_again_only_when_it_changes() {
         .at(0.5);
     assert!(close(p, Point::new(60.0, 130.0)), "the new place: {p:?}");
 }
+
+/// The design distance is read as the timeline plays the track: a key past
+/// the timeline's end plays nowhere, so at a design time of the full length
+/// the distance is the last key within it, held, as with the key gone.
+/// flip: `keying::along` sampling every key → fails at "the last key within".
+#[test]
+fn the_design_distance_leaves_out_a_key_past_the_end() {
+    use mastik_core::motion::Timeline;
+    let mut f = fixture();
+    let screen = f.doc.get(f.card).unwrap().parent().unwrap();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTimeline {
+            id: screen,
+            timeline: Some(Timeline {
+                length_ms: 1000,
+                design_ms: 1000,
+                ..Timeline::default()
+            }),
+        }]))
+        .unwrap();
+    let path = f.path;
+    let mut track = |keys: Vec<Key>| {
+        vec![Keyed::new(
+            f.ids.mint_item(),
+            Track {
+                property: Property::Path {
+                    layer: path,
+                    turn: false,
+                },
+                keys,
+                by_parent: false,
+            },
+        )]
+    };
+    let past = track(vec![linear(0, 0.0), linear(600, 0.5), linear(1500, 1.0)]);
+    let within = track(vec![linear(0, 0.0), linear(600, 0.5)]);
+    let res = Resolved::rebuild(&f.doc);
+    // The offset from the design to the path's start.
+    let at_start = pose(&within, false, 0.0);
+    let read = |tracks: &[Keyed<Track>]| {
+        let (offset, _) = keying::along(&f.doc, &res, f.card, tracks, &at_start);
+        offset
+    };
+    let (got, want) = (read(&past), read(&within));
+    assert!(
+        (got - want).hypot() < 1e-6,
+        "the last key within: {got:?} against {want:?}"
+    );
+}
