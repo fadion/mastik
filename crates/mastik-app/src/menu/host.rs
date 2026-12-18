@@ -625,6 +625,13 @@ impl MastikApp {
                         .get(*id)
                         .is_some_and(|n| n.chart().is_some())
                 }),
+            all_lists: self.session.selection.ids().len() > 1
+                && self.session.selection.ids().iter().all(|id| {
+                    self.session
+                        .doc
+                        .get(*id)
+                        .is_some_and(|n| n.list().is_some())
+                }),
             list_refused: self
                 .session
                 .selection

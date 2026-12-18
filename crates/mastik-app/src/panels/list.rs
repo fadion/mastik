@@ -3415,6 +3415,35 @@ pub(crate) mod tests {
         (app, inst, l, copy)
     }
 
+    /// *Detach list* run from the palette over two selected lists detaches both,
+    /// as *Flatten chart* flattens every selected chart.
+    /// flip: `perform_menu_item`'s `DetachList` arm taking only its target →
+    /// fails at "both detached".
+    #[test]
+    fn detach_list_over_two_selected_lists_detaches_both() {
+        use crate::menu::{Door, Item, Target};
+        let ctx = crate::theme::test_context();
+        let (mut app, inst) = with_row(&ctx);
+        let main = mastik_core::component::main_of(&app.session.doc, inst).unwrap();
+        let page = app.session.doc.first_page().to_wire();
+        let other = verb(
+            &mut app,
+            "create_instance",
+            json!({ "main": main.to_wire(), "parent": page, "x": -3500, "y": 800 }),
+        )[0];
+        let (a, _) = listed(&mut app, inst, &["A", "B"]);
+        let (b, _) = listed(&mut app, other, &["C", "D"]);
+        app.session.selection.set(vec![a, b]);
+        let target = Target::Layer {
+            id: a,
+            door: Door::Panel,
+        };
+        app.perform_menu_item(&ctx, Item::DetachList, target, None);
+        let doc = &app.session.doc;
+        let listed = |id: NodeId| doc.get(id).is_some_and(|n| n.list().is_some());
+        assert!(!listed(a) && !listed(b), "both detached");
+    }
+
     /// The first text layer under `root`.
     pub(crate) fn text_in(app: &MastikApp, root: NodeId) -> NodeId {
         let doc = &app.session.doc;

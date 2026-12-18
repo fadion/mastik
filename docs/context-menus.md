@@ -256,8 +256,8 @@ A chart (a frame carrying a chart description, `design/charts.md`) has its own h
 
 A list (a frame carrying a list description, `design/lists.md`) adds *Edit data…*, opening the
 data window on its data set, and *Detach list*, promoted from Structure and dimming on lock, above
-*Clip content*. The palette's *Detach list* detaches every
-selected list, dimmed with *Select a list* without one.
+*Clip content*. Over several layers that are all lists, *Detach list* is offered alone and detaches
+each, from the menu or the palette, dimmed with *Select a list* without one.
 
 ### 5.2 Group
 

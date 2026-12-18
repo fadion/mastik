@@ -238,22 +238,18 @@ impl MastikApp {
                 Some(id) => self.make_list_new_table(id),
                 None => self.session.info("Select an instance"),
             },
-            // The list under the menu (from the palette, its key or topmost selected
-            // layer, `palette_target`), else every selected list.
+            // Every selected list when the menu was opened over one of them or from
+            // the palette (whose target is the key or topmost selected layer,
+            // `palette_target`), as *Flatten chart* does; else the list under the menu.
             Item::DetachList => {
                 let doc = &self.session.doc;
                 let is_list = |id: &NodeId| doc.get(*id).is_some_and(|n| n.list().is_some());
-                let ids: Vec<NodeId> = match hit.filter(is_list) {
-                    Some(h) => vec![h],
-                    None => self
-                        .session
-                        .selection
-                        .ids()
-                        .iter()
-                        .copied()
-                        .filter(is_list)
-                        .collect(),
+                let selected = self.session.selection.ids();
+                let ids: Vec<NodeId> = match hit {
+                    Some(h) if !selected.contains(&h) => vec![h],
+                    _ => selected.iter().copied().collect(),
                 };
+                let ids: Vec<NodeId> = ids.into_iter().filter(is_list).collect();
                 if ids.is_empty() {
                     return self.session.info("Select a list");
                 }
