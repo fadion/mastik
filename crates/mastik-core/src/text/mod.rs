@@ -2074,6 +2074,30 @@ mod tests {
         );
     }
 
+    /// A clipped fixed box measures box-trimmed lines by their trimmed extent,
+    /// as CSS does: a box as tall as two trimmed lines holds both, and a third
+    /// is cut.
+    /// flip: `shape` breaking once against the box's height → fails at "both
+    /// lines fit".
+    #[test]
+    fn a_trimmed_box_holds_the_lines_its_trimmed_extent_fits() {
+        let d = style(16.0);
+        let mut auto = parts(&d, &TextSizing::Auto);
+        auto.block.trim = BoxTrim::CapToBaseline;
+        let two = layout(auto.as_ref("A\nB")).bounds().height();
+        let mut p = parts(&d, &TextSizing::Fixed(Size::new(200.0, two + 0.5)));
+        p.block.trim = BoxTrim::CapToBaseline;
+        p.block.overflow = TextOverflow::Ellipsis;
+        let tl = layout(p.as_ref("A\nB"));
+        assert!(
+            !tl.truncated && tl.baselines.len() == 2,
+            "both lines fit: {:?}",
+            tl.baselines
+        );
+        let tl = layout(p.as_ref("A\nB\nC"));
+        assert!(tl.truncated && tl.baselines.len() == 2, "the third is cut");
+    }
+
     /// An ellipsis is set in the type it follows, not the style at the end of the
     /// hidden tail; the span-free node is the control.
     ///

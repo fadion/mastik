@@ -199,7 +199,7 @@ fn drawn(
     ms: f64,
 ) -> Vec<Operation> {
     let bp = keying::by_parent_in(doc, id, scope);
-    let p = pose_in(doc, id, tracks, bp, ms).combine(&other_pose(doc, scope, id, ms));
+    let p = pose_in(doc, id, tracks, bp, ms).combine(&other_pose(doc, res, scope, id, ms));
     keying::pose_ops(doc, res, id, design, &p, base)
 }
 
@@ -207,7 +207,7 @@ fn drawn(
 /// timeline: its main's tracks on its own clock, as the playhead draws them; in
 /// the instance's own view, the timeline around it at that timeline's design
 /// time, where the rest of the canvas stands. Neutral for every other layer.
-fn other_pose(doc: &Document, scope: NodeId, id: NodeId, ms: f64) -> Pose {
+fn other_pose(doc: &Document, res: &Resolved, scope: NodeId, id: NodeId, ms: f64) -> Pose {
     if id == scope && keying::by_parent(doc, id) {
         let around = f64::from(keying::design_ms_of(doc, id, true));
         return doc.get(id).map_or_else(Pose::default, |n| {
@@ -217,7 +217,7 @@ fn other_pose(doc: &Document, scope: NodeId, id: NodeId, ms: f64) -> Pose {
     if !keying::by_parent_in(doc, id, scope) {
         return Pose::default();
     }
-    match (doc.get(id), instance_ms(doc, id, ms)) {
+    match (doc.get(id), instance_ms(doc, res, id, ms)) {
         (Some(n), Some(t)) => pose_in(doc, id, n.tracks(), false, t),
         _ => Pose::default(),
     }
@@ -248,13 +248,13 @@ pub(crate) fn playhead_ops(doc: &Document, res: &Resolved, owner: NodeId, ms: f6
             };
             add(id, pose_in(doc, id, n.tracks(), by_parent, ms - late));
             if id == owner {
-                add(id, other_pose(doc, owner, id, ms));
+                add(id, other_pose(doc, res, owner, id, ms));
             }
         }
     }
     // Each instance's inside, and the instances inside it, on their own clocks.
     while let Some(instance) = nested.pop() {
-        let Some(t) = instance_ms(doc, instance, ms) else {
+        let Some(t) = instance_ms(doc, res, instance, ms) else {
             continue;
         };
         for (id, _) in members(doc, instance) {
@@ -289,15 +289,61 @@ pub(crate) fn playhead_ops(doc: &Document, res: &Resolved, owner: NodeId, ms: f6
 
 /// Where `instance`'s clock stands on its main's timeline `elapsed` ms after it
 /// was shown, a list row's clock late by its stagger; `None` while it draws its
-/// design.
-pub(crate) fn instance_ms(doc: &Document, instance: NodeId, elapsed: f64) -> Option<f64> {
+/// design. A main that plays as it scrolls or comes into view stands where the
+/// player has it on an unscrolled screen, whatever the playhead.
+pub(crate) fn instance_ms(
+    doc: &Document,
+    res: &Resolved,
+    instance: NodeId,
+    elapsed: f64,
+) -> Option<f64> {
     let main = mastik_core::component::main_of(doc, instance)?;
     let timeline = keying::timeline_of(doc, main);
+    if !timeline.drive.is_time() {
+        let share = unscrolled_share(doc, res, instance, timeline.drive)?;
+        return Some(f64::from(timeline.length_ms) * share);
+    }
     let clock = doc.get(instance)?.clock().over(&timeline);
     let elapsed = elapsed - mastik_core::list::stagger_of(doc, instance);
     match mastik_play::motion::timeline_at(&clock, f64::from(timeline.length_ms), elapsed) {
         mastik_play::motion::At::Ms(t) => Some(t),
         mastik_play::motion::At::Design => None,
+    }
+}
+
+/// How far `drive` has carried the use `root` on a screen nothing has scrolled:
+/// a scroll drive's share at offset 0, a view drive's progress where layout
+/// places the use in its scroller's view, or the screen's. The player's reading
+/// (`mastik_play`'s `scrolled_share`) at its first frame.
+fn unscrolled_share(
+    doc: &Document,
+    res: &Resolved,
+    root: NodeId,
+    drive: mastik_core::motion::Drive,
+) -> Option<f64> {
+    use mastik_core::motion::Drive;
+    match drive {
+        Drive::Time => None,
+        Drive::Scroll { from, to, .. } => Some(match to - from {
+            span if span <= f64::EPSILON => f64::from(u8::from(0.0 >= to)),
+            span => ((0.0 - from) / span).clamp(0.0, 1.0),
+        }),
+        Drive::View(range) => {
+            let drawn = res.world_bounds(root)?;
+            let view = match mastik_core::prototype::scroller_above(doc, root) {
+                Some(f) => res.world_bounds(f)?,
+                None => {
+                    let screen = doc.ancestors(root).find(|a| {
+                        doc.get(*a)
+                            .and_then(|n| n.parent())
+                            .and_then(|p| doc.get(p))
+                            .is_some_and(|p| matches!(p.kind(), mastik_core::NodeKind::Root))
+                    })?;
+                    res.world_bounds(screen)?
+                }
+            };
+            Some(range.progress(drawn.y0 - view.y0, drawn.height(), view.height()))
+        }
     }
 }
 
@@ -713,7 +759,7 @@ pub(crate) fn rewrite(
         // An instance root keyed by both owners is drawn with its main's pose
         // too, and a layer on a path where its path track puts it; the edit is
         // read off what is drawn and keyed on the scope's side.
-        let mut other = other_pose(doc, cx.owner, id, at);
+        let mut other = other_pose(doc, res, cx.owner, id, at);
         let along = keying::along(doc, res, id, &tracks, &old);
         other.offset += along.0;
         other.rotation += along.1;

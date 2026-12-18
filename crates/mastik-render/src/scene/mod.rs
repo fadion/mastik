@@ -739,10 +739,11 @@ struct Painted<'a> {
     /// ([`folded_filters`]), in order; `paint` is already through them, a text
     /// run's and a decoration's own colour are taken through them as drawn.
     filters: Vec<[f32; 20]>,
-    /// Whether type's decorations are drawn with this paint: of a layer's paint
+    /// Which of type's decorations this pass draws, if any: of a layer's paint
     /// drawn in parts ([`with_patterns`]'s runs), only the part holding its
-    /// first visible fill, whose ink they take, so they draw once.
-    decorations: bool,
+    /// first visible fill, whose ink they take, so they draw once; with no
+    /// visible fill, the pass outside every pattern's mask, in black.
+    decorations: Option<RunInk>,
     /// Which of type's runs and decorations this pass draws ([`RunInk`]).
     runs: RunInk,
 }
@@ -781,16 +782,23 @@ impl<'a> Painted<'a> {
         'a: 'b,
     {
         // Type's decorations take the layer's first visible fill, so only the
-        // part holding it draws them; with no visible fill, the part holding
-        // the fills, or the one part of a layer with none.
+        // part holding it draws them; with no visible fill they are black (as
+        // for outlined type), drawn by the pass of runs' own colours, which no
+        // pattern masks.
         let first = self.paint.fills.iter().find(|f| f.visible).map(|f| f.id);
-        let decorations = match first {
-            Some(id) => paint.fills.iter().any(|f| f.id == id),
-            None => !paint.fills.is_empty() || self.paint.fills.is_empty(),
+        let decorations = match (runs, first) {
+            (RunInk::All, _) | (RunInk::Own, None) => Some(RunInk::All),
+            (RunInk::Own, Some(_)) => Some(RunInk::Own),
+            (RunInk::Shared, Some(id)) => paint
+                .fills
+                .iter()
+                .any(|f| f.id == id)
+                .then_some(RunInk::Shared),
+            (RunInk::Shared, None) => None,
         };
         Painted {
             runs,
-            decorations: runs == RunInk::Own || decorations,
+            decorations,
             kind: self.kind,
             paint: std::borrow::Cow::Borrowed(paint),
             text: self.text,
@@ -1161,7 +1169,7 @@ fn paint_node_pass<P: ScenePainter>(
         stroke_device: strokes_snap(kind, ov, id).then(|| (base * world, edges)),
         base,
         filters: Vec::new(),
-        decorations: true,
+        decorations: Some(RunInk::All),
         runs: RunInk::All,
     };
     // A tile draws its source as an export does: a frame whose fill stays out of

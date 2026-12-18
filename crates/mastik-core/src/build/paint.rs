@@ -201,8 +201,9 @@ pub fn para_runs(
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColorUse {
     pub color: Color,
-    /// Every fill and stroke carrying this exact colour; a layer whose fill and
-    /// stroke match counts twice, so use `nodes` beside a select button.
+    /// Every fill, stroke and text colour carrying this exact colour; a layer
+    /// whose fill and stroke match counts twice, so use `nodes` beside a select
+    /// button.
     pub uses: usize,
     /// The distinct layers carrying it, in document order.
     pub nodes: Vec<NodeId>,
@@ -213,7 +214,8 @@ pub struct ColorUse {
 ///
 /// Pass the root for the whole document. Solids only: a gradient has no single
 /// swatch for [`recolor`]. Hidden paints count, or the old colour would reappear
-/// when the fill is switched back on.
+/// when the fill is switched back on; so do a text's style and run colours,
+/// which it draws in over its fills.
 pub fn colors_in(doc: &Document, ids: &[NodeId]) -> Vec<ColorUse> {
     census(doc, ids, |brush| match brush {
         Brush::Solid(c) => Some(c.to_rgba8().to_u8_array()),
@@ -321,10 +323,37 @@ fn census<K: PartialEq>(
                 },
             );
         }
+        // A text draws in its style's colour, and a run in its own, over its
+        // fills: solids, so no gradient census reads the place given here.
+        for c in text_colours(node) {
+            bump(
+                &Brush::Solid(c),
+                PaintAt {
+                    node: id,
+                    target: PaintTarget::Fill,
+                    index: 0,
+                },
+            );
+        }
     }
     // Stable, so equally-used paints do not shuffle between frames.
     counts.sort_by_key(|(_, n, _, _)| std::cmp::Reverse(*n));
     counts
+}
+
+/// The colours a text draws in of its own: its style's, then each run's.
+/// None for any other layer.
+fn text_colours(node: &Node) -> impl Iterator<Item = Color> + '_ {
+    let (style, spans) = match node.kind() {
+        NodeKind::Text { style, spans, .. } => (style.color, spans.as_slice()),
+        _ => (None, &[][..]),
+    };
+    style
+        .into_iter()
+        .chain(spans.iter().filter_map(|s| match s.attr {
+            crate::typography::CharAttr::Color(c) => c,
+            _ => None,
+        }))
 }
 
 /// The brush at a location, as the committed document holds it.
@@ -441,6 +470,36 @@ pub fn recolor(doc: &Document, ids: &[NodeId], from: Color, to: Color) -> Transa
                 })
                 .collect();
             ops.push(Operation::SetStrokes { id, strokes });
+        }
+
+        // A text's style colour and its runs' own, which it draws in.
+        if let NodeKind::Text { style, spans, .. } = node.kind()
+            && text_colours(node).any(|c| c.to_rgba8().to_u8_array() == key)
+        {
+            use crate::typography::{CharAttr, Span, Spans};
+            let swap = |c: Color| match c.to_rgba8().to_u8_array() == key {
+                true => to,
+                false => c,
+            };
+            let mut style = (**style).clone();
+            style.color = style.color.map(swap);
+            let parts: Vec<_> = spans
+                .as_slice()
+                .iter()
+                .map(|s| match s.attr {
+                    CharAttr::Color(Some(c)) => Span {
+                        attr: CharAttr::Color(Some(swap(c))),
+                        ..s.clone()
+                    },
+                    _ => s.clone(),
+                })
+                .collect();
+            let spans = Spans::from_parts(parts, &style);
+            ops.push(Operation::SetTextStyle {
+                id,
+                style,
+                spans: Some(spans),
+            });
         }
     }
     Transaction(ops)

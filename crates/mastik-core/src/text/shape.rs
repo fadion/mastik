@@ -439,7 +439,7 @@ pub(super) fn shape(parts: TextRef<'_>) -> Shaped {
     } else {
         parts.sizing.wrap_width()
     };
-    let height_limit = match (parts.sizing, parts.block.overflow) {
+    let mut height_limit = match (parts.sizing, parts.block.overflow) {
         // A fixed box truncates only when told to clip or ellipsize; `Visible` lets text hang out.
         (TextSizing::Fixed(s), TextOverflow::Clip | TextOverflow::Ellipsis) => Some(s.height),
         _ => None,
@@ -453,6 +453,26 @@ pub(super) fn shape(parts: TextRef<'_>) -> Shaped {
         height_limit,
         None,
     );
+    // Box trim draws the lines `trim_top` higher and ends the box `trim_bottom`
+    // short of the stack, so the trimmed stack is what must fit, as CSS measures
+    // a trimmed box: the limit grows by both, read off the first break.
+    if let Some(h) = height_limit
+        && parts.block.trim != BoxTrim::None
+    {
+        let (top, bottom) = trim_insets(&layout, parts.block.trim);
+        if top + bottom > 0.0 {
+            height_limit = Some(h + top + bottom);
+            truncated = break_lines(
+                &mut layout,
+                &paras,
+                parts.style.font_size,
+                wrap_width,
+                parts.block.max_lines,
+                height_limit,
+                None,
+            );
+        }
+    }
     // Optical margin alignment (§15 D830, D855): a second break pass, only for a node
     // that asked. Every measure grows by its two bearings, so a pass can break
     // somewhere the first did not, and offsets are read per line index; it repeats

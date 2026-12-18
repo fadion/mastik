@@ -248,6 +248,19 @@ fn unmade_components(doc: &Document) -> Vec<Operation> {
                 id,
                 component: false,
             });
+            // Only a main plays in view; the frame it becomes plays over time.
+            if let Some(t) = n
+                .timeline
+                .filter(|t| matches!(t.drive, crate::motion::Drive::View(_)))
+            {
+                ops.push(Operation::SetTimeline {
+                    id,
+                    timeline: Some(crate::motion::Timeline {
+                        drive: crate::motion::Drive::Time,
+                        ..t
+                    }),
+                });
+            }
         }
         if n.set.is_some() {
             ops.push(Operation::SetVariantSet { id, set: None });

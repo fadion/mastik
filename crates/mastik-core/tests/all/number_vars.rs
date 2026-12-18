@@ -893,3 +893,47 @@ fn an_effect_binding_detaches_to_what_it_draws_and_round_trips() {
         .apply(&Transaction(ops))
         .expect("an effects style holding a bound number is a valid style");
 }
+
+/// The field a snapshot reports for each bound gap or padding side is the one
+/// `bind_variable` takes back: the side's bit, not its index, so writing it
+/// back detaches that side alone.
+/// flip: `Place::bound_field` answering `Spacing(k as u8)` → fails at side 0
+/// ("one side's field").
+#[test]
+fn a_bound_spacing_side_reports_the_field_that_writes_it_back() {
+    use mastik_core::binding::{Place, bindings};
+    use mastik_core::build::{BoundField, bind_field_ops};
+    let mut f = fixture();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetDisplay {
+            id: f.frame,
+            display: Some(mastik_core::container::Display::Flex(Default::default())),
+        }]))
+        .expect("a flex frame");
+    for k in 0..6 {
+        let tx = bind_field_ops(
+            &f.doc,
+            &[f.frame],
+            BoundField::Spacing(1 << k),
+            Some(f.muted),
+        );
+        f.doc.apply(&tx).expect("bound");
+        let n = f.doc.get(f.frame).unwrap();
+        let reported: Vec<BoundField> = bindings(n)
+            .filter(|(p, _)| matches!(p, Place::Spacing(_)))
+            .filter_map(|(p, _)| p.bound_field())
+            .collect();
+        assert_eq!(reported, [BoundField::Spacing(1 << k)], "one side's field");
+        let tx = bind_field_ops(&f.doc, &[f.frame], reported[0], None);
+        f.doc.apply(&tx).expect("detached");
+        assert!(
+            f.doc
+                .get(f.frame)
+                .unwrap()
+                .spacing_vars()
+                .iter()
+                .all(Option::is_none),
+            "side {k} written back"
+        );
+    }
+}

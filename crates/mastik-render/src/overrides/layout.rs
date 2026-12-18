@@ -667,7 +667,13 @@ impl mastik_core::container::LayoutView for PreviewView<'_> {
         {
             return b;
         }
-        mastik_core::geometry::local_bounds(kind, self.shaped_for(id, kind))
+        match self.shaped_for(id, kind) {
+            Some(laid) => mastik_core::geometry::local_bounds(kind, Some(laid)),
+            None => {
+                let laid = self.ov.shape_once(kind);
+                mastik_core::geometry::local_bounds(kind, laid.as_ref())
+            }
+        }
     }
     fn content_widths(&self, id: NodeId, kind: &NodeKind) -> Option<(f64, f64)> {
         if self.ov.get(id).and_then(|o| o.kind.as_ref()).is_none()
@@ -686,7 +692,7 @@ impl mastik_core::container::LayoutView for PreviewView<'_> {
         if let Some(layout) = self.shaped_for(id, kind) {
             return layout.baselines.first().map(|b| b - layout.origin.y);
         }
-        let layout = mastik_core::text::layout(mastik_core::node::TextRef::of(kind)?);
+        let layout = self.ov.shape_once(kind)?;
         layout.baselines.first().map(|b| b - layout.origin.y)
     }
 }

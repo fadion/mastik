@@ -1097,6 +1097,50 @@ fn a_radial_gradients_focal_point_round_trips_where_it_sits() {
     );
 }
 
+/// A radial gradient with a radius below 0, which an MCP write can leave, is
+/// written with `r="0"` as the backends hold it, not a negative `r` that is an
+/// SVG error.
+/// flip: the writer emitting `end_radius` as stored → fails at `r="0"`.
+#[test]
+fn a_negative_radial_radius_is_written_at_zero() {
+    use mastik_core::peniko::{Gradient, GradientKind};
+
+    let mut ids = IdSource::new(0xF0CB);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let rect = ids.mint();
+    let mut gradient = Gradient::new_radial((40.0, 40.0), 30.0).with_stops([
+        (0.0_f32, Color::from_rgba8(255, 255, 255, 255)),
+        (1.0_f32, Color::from_rgba8(0, 0, 0, 255)),
+    ]);
+    if let GradientKind::Radial(p) = &mut gradient.kind {
+        p.end_radius = -30.0;
+    }
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: rect,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Ellipse {
+                size: Size::new(80.0, 80.0),
+                arc: mastik_core::EllipseArc::default(),
+            },
+            transform: None,
+            name: None,
+        },
+        Operation::SetFills {
+            id: rect,
+            fills: keyed_by_position([mastik_core::Fill {
+                brush: mastik_core::Brush::Gradient(gradient.into()).into(),
+                visible: true,
+            }]),
+        },
+    ]))
+    .expect("the operations take it");
+    let out = svg_of(&doc, &Resolved::rebuild(&doc), &[rect]);
+    assert!(out.contains(r#" r="0""#), "held at 0: {out}");
+}
+
 /// An elliptical radial gradient survives the round trip: the writer emits
 /// `gradientTransform` and the reader keeps the squash off the two circles. The
 /// transform is built directly, not imported;

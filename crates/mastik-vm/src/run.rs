@@ -612,7 +612,7 @@ pub(crate) const LIB_DOCS: &[LibDoc] = &[
         "pairs",
         Some("t: table"),
         "iterator",
-        "Each key and value of t in no set order, for a for loop",
+        "Each key and value of t, numbers first, then text, then layers, for a for loop",
     ),
     lib(
         "select",
@@ -1418,6 +1418,8 @@ fn resolve(
         }
         "math" | "table" => return Ok((Value::Table(safe_library(lua, name)?), true)),
         "param" => return Ok((Value::Table(params.clone()), true)),
+        "pairs" => return Ok((Value::Function(ordered_pairs(lua)?), true)),
+        "tostring" => return Ok((Value::Function(plain_tostring(lua)?), true)),
         n if STDLIB.contains(&n) => return Ok((lua.globals().get(n)?, true)),
         _ => {}
     }
@@ -1444,6 +1446,96 @@ fn resolve(
             None,
         )),
     }
+}
+
+/// A key as [`ordered_pairs`] orders it: numbers, then strings, then
+/// booleans, then layers by id, then any other value where the table holds it.
+enum KeyOrder {
+    Number(f64),
+    Text(Vec<u8>),
+    Bool(bool),
+    Layers(Vec<NodeId>),
+    Other,
+}
+
+impl KeyOrder {
+    fn of(lua: &Lua, k: &Value) -> mlua::Result<Self> {
+        Ok(match k {
+            Value::Integer(_) | Value::Number(_) => Self::Number(number(k).unwrap_or(0.0)),
+            Value::String(s) => Self::Text(s.as_bytes().to_vec()),
+            Value::Boolean(b) => Self::Bool(*b),
+            Value::Table(t) => layers_of(lua, t)?.map_or(Self::Other, Self::Layers),
+            _ => Self::Other,
+        })
+    }
+
+    fn rank(&self) -> u8 {
+        match self {
+            Self::Number(_) => 0,
+            Self::Text(_) => 1,
+            Self::Bool(_) => 2,
+            Self::Layers(_) => 3,
+            Self::Other => 4,
+        }
+    }
+
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        match (self, other) {
+            (Self::Number(a), Self::Number(b)) => a.total_cmp(b),
+            (Self::Text(a), Self::Text(b)) => a.cmp(b),
+            (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
+            (Self::Layers(a), Self::Layers(b)) => a.cmp(b),
+            _ => self.rank().cmp(&other.rank()),
+        }
+    }
+}
+
+/// The scripts' `pairs`: each key and value in an order the keys fix
+/// ([`KeyOrder`]), not Luau's, which for a table or layer key follows where
+/// the allocator put it, so the app, the exported page and a take's replay
+/// would walk a set of layers differently. A key removed during the walk is
+/// skipped and a value is read as it stands when its key comes up.
+fn ordered_pairs(lua: &Lua) -> mlua::Result<mlua::Function> {
+    lua.create_function(|lua, t: Table| {
+        let mut keys: Vec<(KeyOrder, Value)> = Vec::new();
+        for pair in t.clone().pairs::<Value, Value>() {
+            let (k, _) = pair?;
+            keys.push((KeyOrder::of(lua, &k)?, k));
+        }
+        keys.sort_by(|a, b| a.0.cmp(&b.0));
+        let keys: Vec<Value> = keys.into_iter().map(|(_, k)| k).collect();
+        let at = std::cell::Cell::new(0_usize);
+        let step = lua.create_function(move |_, (t, _): (Table, Value)| {
+            while let Some(k) = keys.get(at.get()) {
+                at.set(at.get() + 1);
+                let v: Value = t.raw_get(k.clone())?;
+                if !v.is_nil() {
+                    return Ok((k.clone(), v));
+                }
+            }
+            Ok((Value::Nil, Value::Nil))
+        })?;
+        Ok((step, t, Value::Nil))
+    })
+}
+
+/// The scripts' `tostring`: Luau's, but a table, function or other reference
+/// with no `__tostring` of its own reads as its type alone, never `table:
+/// 0x…`, an address that differs from one run to the next.
+fn plain_tostring(lua: &Lua) -> mlua::Result<mlua::Function> {
+    let tostring: mlua::Function = lua.globals().get("tostring")?;
+    lua.create_function(move |lua, v: Value| {
+        let text: mlua::String = tostring.call(v.clone())?;
+        let name = v.type_name();
+        let addressed = matches!(
+            v,
+            Value::Table(_) | Value::Function(_) | Value::Thread(_) | Value::UserData(_)
+        ) && text.as_bytes().starts_with(format!("{name}: ").as_bytes());
+        match addressed {
+            true => lua.create_string(name),
+            false => Ok(text),
+        }
+    })
 }
 
 /// Every global name a script could have meant: the check's

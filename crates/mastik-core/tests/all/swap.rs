@@ -1149,6 +1149,37 @@ fn a_layer_the_slot_gains_after_a_swap_reaches_the_swapped_copy() {
     assert_eq!(copies, 1, "back, and no duplicate");
 }
 
+/// A reorder of the slot's own layers after the swap reaches the swapped copy,
+/// which holds them among its swap's layers.
+/// flip: `Structure::reorders` without its swapped copies of the slot → fails at
+/// "the swapped copy takes the new order".
+#[test]
+fn a_reorder_of_the_slots_own_layers_reaches_the_swapped_copy() {
+    let mut f = fixture();
+    f.swap_to(f.r, f.heart);
+    let (a, b) = (f.ids.mint(), f.ids.mint());
+    let n = f.n;
+    let at = f.kids(n).len();
+    f.commit_undoable(vec![
+        create(a, n, at, rect(), "A"),
+        create(b, n, at + 1, rect(), "B"),
+    ]);
+    let order = |f: &F| -> Vec<NodeId> {
+        f.kids(f.r)
+            .into_iter()
+            .filter_map(|k| f.node(k).link().filter(|s| *s == a || *s == b))
+            .collect()
+    };
+    assert_eq!(order(&f), vec![a, b], "both reached the swapped copy");
+    f.commit_undoable(vec![Operation::Reorder { id: b, index: at }]);
+    assert_eq!(f.kids(n)[at..], [b, a], "the slot reordered");
+    assert_eq!(
+        order(&f),
+        vec![b, a],
+        "the swapped copy takes the new order"
+    );
+}
+
 /// **A layer the slot adds never takes part in a swap's name matching** (§15
 /// D1004 (1)): the Button main puts a red-33 rect named `Shine` into its nested
 /// Star — the name and kind of Heart's `Shine` — and `r` is swapped to Heart. The

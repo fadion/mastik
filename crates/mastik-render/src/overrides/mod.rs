@@ -277,6 +277,36 @@ pub struct RenderOverrides {
     /// `Resolved::brush_ink` and `live_brush::hides_strokes`, built once per
     /// preview ([`Self::rebrush`]).
     brushes: FxHashMap<NodeId, Option<PreviewBrush>>,
+    /// Each text kind this preview shaped, with its layout ([`Self::shape_once`]).
+    shaped: ShapeMemo,
+}
+
+/// The layouts a preview shaped, by the kind shaped. A text's layout depends on
+/// its kind alone, so a flex pass measuring a text at its slot's size and then
+/// applying that size, and every copy following it there, shape it once.
+#[derive(Default, Debug)]
+struct ShapeMemo(std::sync::Mutex<Vec<(NodeKind, TextLayout)>>);
+
+impl Clone for ShapeMemo {
+    fn clone(&self) -> Self {
+        let held = self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        Self(std::sync::Mutex::new(held))
+    }
+}
+
+impl RenderOverrides {
+    /// `kind`'s layout, shaped once per preview whatever asks it; `None` for a
+    /// kind that is not text.
+    pub(super) fn shape_once(&self, kind: &NodeKind) -> Option<TextLayout> {
+        let text = mastik_core::TextRef::of(kind)?;
+        let mut memo = self.shaped.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, laid)) = memo.iter().find(|(k, _)| k == kind) {
+            return Some(laid.clone());
+        }
+        let laid = mastik_core::text::layout(text);
+        memo.push((kind.clone(), laid.clone()));
+        Some(laid)
+    }
 }
 
 impl RenderOverrides {
@@ -294,6 +324,13 @@ impl RenderOverrides {
     /// it: `Some(None)` for the layer's own strokes, `None` to read `Resolved`.
     pub fn brush_of(&self, id: NodeId) -> Option<Option<&PreviewBrush>> {
         self.brushes.get(&id).map(Option::as_ref)
+    }
+
+    /// Each brushed layer whose brush this preview draws, with that brush.
+    pub(crate) fn drawn_brushes(&self) -> impl Iterator<Item = (NodeId, NodeId)> + '_ {
+        self.brushes
+            .iter()
+            .filter_map(|(user, b)| Some((*user, b.as_ref()?.of)))
     }
 
     /// Every brushed layer whose brush this preview reaches, its own link written

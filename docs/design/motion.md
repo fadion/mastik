@@ -841,7 +841,9 @@ the exported page and a take's video (`play.md`).
 
 - **The playhead is view state.** `motion::playhead_ops` poses every member of the scope at the
   playhead, and each nested instance's inside on its own clock as if shown that many ms ago
-  (`instance_ms`), recursively, an instance root's two poses combined; a list row's own clock and
+  (`instance_ms`), recursively, an instance root's two poses combined; a use of a main that plays
+  as it scrolls or comes into view is held where the player has it on an unscrolled screen,
+  whatever the playhead (`unscrolled_share`); a list row's own clock and
   its `by_parent` tracks run its stagger behind the playhead. Each pose is laid over where layout
   places the layer (`Resolved::used_local`), as the player's is, and a layer it leaves alone is
   measured there too (`playhead_world`), never at its stored transform. It is built without the

@@ -656,8 +656,15 @@ pub fn along(
     let Some(route) = route(doc, res, id, path) else {
         return none;
     };
-    let design = f64::from(design_ms_of(doc, id, t.by_parent));
-    let Some(d) = sample_in_range(t, design).number() else {
+    let timeline = played_on(doc, id, t.by_parent);
+    let design = f64::from(timeline.map_or(0, |t| t.design_ms));
+    // Read as the timeline plays it: a key past its end draws nothing.
+    let length = f64::from(timeline.map_or(u32::MAX, |t| t.length_ms));
+    let shown = played(std::slice::from_ref(t), length);
+    let Some(d) = shown
+        .first()
+        .and_then(|t| sample_in_range(t, design).number())
+    else {
         return none;
     };
     let mut only = Pose {

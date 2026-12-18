@@ -2772,3 +2772,50 @@ fn a_stars_radius_takes_a_variable() {
     assert_eq!(node.corner_vars(), [None; 4]);
     assert_eq!(node.kind().corner_radii().unwrap().top_left, 12.0);
 }
+
+/// A polygon or star draws one radius, so binding any one of its corners binds
+/// that radius: the variable in all four slots, and detaching one corner
+/// detaches them all.
+/// flip: `bind_field_ops` without its one-radius mapping → fails at "every
+/// slot".
+#[test]
+fn binding_one_corner_of_a_star_binds_its_radius() {
+    let mut f = fixture();
+    let star = f.ids.mint();
+    f.doc
+        .apply(&Transaction(vec![Operation::CreateNode {
+            id: star,
+            parent: f.frame,
+            index: 1,
+            kind: NodeKind::Star {
+                size: Size::new(60.0, 60.0),
+                points: 5,
+                inner_ratio: 0.5,
+                corner_radius: 3.0,
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        }]))
+        .unwrap();
+    let corner = |doc: &Document, var| {
+        mastik_core::build::bind_field_ops(
+            doc,
+            &[star],
+            mastik_core::build::BoundField::Corner(2),
+            var,
+        )
+    };
+    let tx = corner(&f.doc, Some(f.radius));
+    f.doc.apply(&tx).unwrap();
+    assert_eq!(
+        f.doc.get(star).unwrap().corner_vars(),
+        [Some(f.radius); 4],
+        "every slot"
+    );
+    let tx = corner(&f.doc, None);
+    f.doc.apply(&tx).unwrap();
+    let node = f.doc.get(star).unwrap();
+    assert_eq!(node.corner_vars(), [None; 4], "all detached");
+    assert_eq!(node.kind().corner_radii().unwrap().top_left, 4.0);
+}

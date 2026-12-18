@@ -766,7 +766,7 @@ pub static VERBS: &[Verb] = &[
     },
     Verb {
         name: "outline_text",
-        doc: "Replace a text layer with the path its glyphs trace; the text is gone. Answers the path",
+        doc: "Replace a text layer with the path its glyphs trace, or a group of one path per colour when its runs differ; the text is gone. Answers the path or group",
         params: &[req("node", NODE, "the text layer")],
         reads_only: false,
         run: boolean::outline_text,

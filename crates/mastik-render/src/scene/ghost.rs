@@ -249,7 +249,7 @@ pub(super) fn paint_ghost<P: ScenePainter>(
             stroke_device: strokes_snap(&ghost.kind, ov, ghost.id).then(|| (base * world, edges)),
             base,
             filters: Vec::new(),
-            decorations: true,
+            decorations: Some(RunInk::All),
             runs: RunInk::All,
         },
         shape_world,

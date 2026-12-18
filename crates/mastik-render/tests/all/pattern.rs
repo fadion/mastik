@@ -408,6 +408,67 @@ fn an_underline_under_a_pattern_takes_the_first_fill_once() {
     );
 }
 
+/// Outlined type whose one stroke is a pattern draws its underline black, as
+/// the outlined SVG and the same type with a solid stroke do, not in the tiles.
+/// flip: `Painted::with_paint` giving the decorations to a part with no fill of
+/// a layer with none → fails at "the underline is black".
+#[test]
+fn an_underline_on_outlined_type_with_a_pattern_stroke_is_black() {
+    let (mut doc, _, source) = doc(true);
+    let style = mastik_core::TextStyle {
+        font_size: 30.0,
+        underline: Some(mastik_core::typography::Decoration {
+            thickness: Some(mastik_core::Length::Px(4.0)),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let text = IdSource::new(4).mint();
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: text,
+            parent: doc.first_page(),
+            index: 2,
+            kind: NodeKind::Text {
+                content: "HHHH".into(),
+                style: Box::new(style),
+                spans: Default::default(),
+                para_spans: Default::default(),
+                paragraph: Default::default(),
+                block: Default::default(),
+                sizing: mastik_core::TextSizing::Auto,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            },
+            transform: Some(Affine::translate((2.0, 5.0))),
+            name: None,
+        },
+        Operation::SetFills {
+            id: text,
+            fills: Vec::new(),
+        },
+        Operation::SetStrokes {
+            id: text,
+            strokes: keyed_by_position([mastik_core::Stroke {
+                brush: Brush::Pattern(PatternPaint::new(source)).into(),
+                width: 1.0,
+                align: mastik_core::StrokeAlign::Center,
+                ..Default::default()
+            }]),
+        },
+    ]))
+    .expect("the type is written");
+    let res = Resolved::rebuild(&doc);
+    let band = res.text_layout(text).expect("laid out").decorations[0].band;
+    let (x, y) = (band.center().x + 2.0, band.center().y + 5.0);
+    let p = at(&render(&doc), x as usize, y as usize);
+    assert!(
+        p[3] > 240 && p[0] < 40 && p[1] < 40 && p[2] < 40,
+        "the underline is black: {p:?} at ({x}, {y})"
+    );
+}
+
 /// Type set tighter than its glyphs tiles them whole: a descender below the
 /// text box takes the pattern too.
 /// flip: `ink_cover` taking the text box alone → fails at "below the box".

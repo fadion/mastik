@@ -3846,6 +3846,46 @@ fn no_operation_may_write_a_number_that_is_not_finite() {
                 }))]),
             },
         ),
+        (
+            "SetDisplay (gap)",
+            Operation::SetDisplay {
+                id: rect,
+                display: Some(mastik_core::container::Display::Flex(
+                    mastik_core::container::Flex {
+                        column_gap: f64::NAN,
+                        ..Default::default()
+                    },
+                )),
+            },
+        ),
+        (
+            "SetLayoutItem (grow)",
+            Operation::SetLayoutItem {
+                id: rect,
+                item: mastik_core::container::LayoutItem {
+                    grow: f64::NAN,
+                    ..Default::default()
+                },
+            },
+        ),
+        (
+            "SetChartParts (ground)",
+            Operation::SetChartParts {
+                id: rect,
+                parts: Vec::new(),
+                at: None,
+                ground: Some(Color::from_rgba8(0, 0, 0, 255).with_alpha(f32::NAN)),
+            },
+        ),
+        (
+            "SetChartParts (size)",
+            Operation::SetChartParts {
+                id: rect,
+                parts: Vec::new(),
+                at: Some([f64::NAN, 10.0]),
+                ground: None,
+            },
+        ),
     ];
 
     for (name, op) in refused {

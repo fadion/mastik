@@ -4242,6 +4242,98 @@ fn converting_underlined_text_keeps_the_underline() {
     }
 }
 
+/// *Convert to path* keeps a run's own colour: two inks give a group of two
+/// paths, the node's paint and the run's red, where the text stood; one ink of
+/// the run's own (a style colour over the whole text) gives one path in it.
+/// flip: `outline_text` tracing `outline_with_decorations` into one path again →
+/// fails at "a group".
+#[test]
+fn converting_text_keeps_each_runs_colour() {
+    use mastik_core::peniko::Color;
+    let mut f = Fixture::new();
+    let red = Color::from_rgba8(255, 0, 0, 255);
+    let coloured = |content: &str, all: bool| match text_node() {
+        NodeKind::Text {
+            mut style,
+            para_spans,
+            paragraph,
+            block,
+            sizing,
+            ..
+        } => {
+            if all {
+                style.color = Some(red);
+            }
+            let spans = mastik_core::Spans::from_parts(
+                match all {
+                    true => vec![],
+                    false => vec![mastik_core::Span {
+                        start: 0,
+                        end: 2,
+                        attr: mastik_core::CharAttr::Color(Some(red)),
+                    }],
+                },
+                &style,
+            );
+            NodeKind::Text {
+                content: content.into(),
+                style,
+                spans,
+                para_spans,
+                paragraph,
+                block,
+                sizing,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            }
+        }
+        other => other,
+    };
+    let two = f.add(f.artboard, coloured("Hello", false), (20.0, 20.0));
+    let one = f.add(f.artboard, coloured("Hi", true), (20.0, 80.0));
+    let res = f.resolved();
+    let at = f.children_of(f.artboard).iter().position(|c| *c == two);
+    let fills_of = |f: &Fixture, id: NodeId| f.doc.get(id).unwrap().paint().fills.clone();
+    let node_fills = fills_of(&f, two);
+    let (tx, made) = build::outline_text(&f.doc, &res, &mut f.ids, two).expect("ink");
+    f.commit(tx);
+    assert!(
+        matches!(f.doc.get(made).unwrap().kind(), NodeKind::Group),
+        "a group"
+    );
+    assert_eq!(
+        f.children_of(f.artboard).iter().position(|c| *c == made),
+        at,
+        "in the text's place"
+    );
+    let parts = f.children_of(made);
+    assert_eq!(parts.len(), 2, "one path per ink");
+    assert!(
+        parts
+            .iter()
+            .all(|p| matches!(f.doc.get(*p).unwrap().kind(), NodeKind::Path { .. }))
+    );
+    assert_eq!(values(&fills_of(&f, parts[0])), values(&node_fills));
+    let solid = |c: Color| vec![mastik_core::Brush::Solid(c)];
+    let brushes = |f: &Fixture, id: NodeId| -> Vec<mastik_core::Brush> {
+        fills_of(f, id)
+            .iter()
+            .filter_map(|x| x.brush.literal().cloned())
+            .collect()
+    };
+    assert_eq!(brushes(&f, parts[1]), solid(red), "the run's own colour");
+
+    let res = f.resolved();
+    let (tx, made) = build::outline_text(&f.doc, &res, &mut f.ids, one).expect("ink");
+    f.commit(tx);
+    assert!(matches!(
+        f.doc.get(made).unwrap().kind(),
+        NodeKind::Path { .. }
+    ));
+    assert_eq!(brushes(&f, made), solid(red), "one path in its one ink");
+}
+
 /// **A group inside a boolean is one operand, and that is what it is for.**
 ///
 /// Noticed as a possible slip — entering a boolean, selecting two operands and
