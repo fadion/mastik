@@ -1314,7 +1314,7 @@ impl<'a> Structure<'a> {
         let mut out = std::mem::take(&mut self.out);
         let mut sim = std::mem::take(&mut self.sim);
         let (after, copies, parents) = (&self.after, &self.copies, &self.parents);
-        let (deleted, new_links) = (&self.deleted, &self.new_links);
+        let (deleted, new_links, swapped) = (&self.deleted, &self.new_links, &self.swapped);
         let after_nodes = after.node_map();
         let children_of = |sim: &FxHashMap<NodeId, Vec<NodeId>>, p: NodeId| -> Vec<NodeId> {
             children_now(sim, after_nodes, before, p)
@@ -1360,7 +1360,14 @@ impl<'a> Structure<'a> {
             {
                 continue; // nothing kept changed its place: the inserts' anchors hold
             }
-            for &pc in copies.get(&p).into_iter().flatten() {
+            // A copy that swapped the slot holds only the slot's own layers among
+            // its linked children, so it takes their new order and nothing else.
+            for &pc in copies
+                .get(&p)
+                .into_iter()
+                .flatten()
+                .chain(swapped.get(&p).into_iter().flatten())
+            {
                 if !after_nodes.contains_key(&pc) || deleted.contains(&pc) {
                     continue;
                 }
