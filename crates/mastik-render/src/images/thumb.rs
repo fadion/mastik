@@ -7,8 +7,25 @@ use super::*;
 /// a ceiling (see [`reduced`]).
 ///
 /// The reduction is by a whole factor, so a preview's long edge lands between this
-/// and twice it, and a picture under twice this is not reduced at all.
+/// and twice it, and a picture under twice this is not reduced at all — unless
+/// that leaves it over [`PREVIEW_PIXELS`], which wins.
 pub const PREVIEW_EDGE: u32 = 1024;
+
+/// The most pixels a scrub preview holds. The adjust pass runs on the frame at
+/// about 6 ns a pixel, so this keeps a slider's preview near 12 ms; a 4032×3024
+/// phone photo, left at 2016×1512 by the edge floor alone, costs 18 ms.
+pub const PREVIEW_PIXELS: u64 = 2_000_000;
+
+/// The scrub preview of `src`: [`reduced`] at [`PREVIEW_EDGE`], by a larger
+/// whole factor where that still leaves more than [`PREVIEW_PIXELS`].
+pub(super) fn preview_reduced(src: &ImageData) -> Option<(ImageData, Affine)> {
+    let (w, h) = (u64::from(src.width), u64::from(src.height));
+    let mut f = (src.width.max(src.height) / PREVIEW_EDGE).max(1);
+    while w.div_ceil(u64::from(f)) * h.div_ceil(u64::from(f)) > PREVIEW_PIXELS {
+        f += 1;
+    }
+    reduced_by(src, f)
+}
 
 /// The long edge a picture is reduced to **once**, before any thumbnail is cut
 /// out of it.

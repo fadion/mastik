@@ -44,7 +44,7 @@ pub use atlas::{
 };
 pub use decode::{decode, weigh};
 pub use motion::{Motion, decode_frames, gif_timing, moves};
-pub use thumb::{PREVIEW_EDGE, THUMB_BASE, ThumbKey};
+pub use thumb::{PREVIEW_EDGE, PREVIEW_PIXELS, THUMB_BASE, ThumbKey};
 pub use video::VideoInfo;
 
 /// Decoded bytes held before anything is dropped, when the document stops
@@ -418,7 +418,7 @@ impl ImageStore {
             true => match cache.small.get(&r.id) {
                 Some(small) => small.clone(),
                 None => {
-                    let small = reduced(&base.data, PREVIEW_EDGE)
+                    let small = thumb::preview_reduced(&base.data)
                         .unwrap_or_else(|| (base.data.clone(), Affine::IDENTITY));
                     cache.small.insert(r.id.clone(), small.clone());
                     small
@@ -1434,27 +1434,33 @@ mod tests {
             assert_ne!(px.to_source, Affine::IDENTITY);
         }
 
-        /// `PREVIEW_EDGE` is a floor: a picture merely over it is not reduced, and
-        /// one that is reduced never drops below it. flip: round the factor up in
-        /// `reduced` → the first loop fails, as every size reduces.
+        /// The width of the preview an interactive store answers for an `n`-pixel
+        /// square picture.
+        fn preview_width(n: u32) -> u32 {
+            let mut store = ImageStore::interactive();
+            store
+                .insert(&id("a"), &png_square(n), ImageFormat::Png)
+                .expect("the fixture decodes");
+            store
+                .pixels(&reference("a", |a| a.exposure = 0.5))
+                .expect("held")
+                .data
+                .width
+        }
+
+        /// `PREVIEW_EDGE` is a floor: a picture merely over it, and within
+        /// `PREVIEW_PIXELS`, is not reduced, and one that is reduced for the floor
+        /// alone never drops below it. flip: round the factor up in
+        /// `preview_reduced` → the first loop fails, as every size reduces.
         #[test]
         fn a_picture_just_over_the_floor_keeps_all_of_itself() {
-            let probe = |n: u32| {
-                let mut store = ImageStore::interactive();
-                store
-                    .insert(&id("a"), &png_square(n), ImageFormat::Png)
-                    .expect("the fixture decodes");
-                store
-                    .pixels(&reference("a", |a| a.exposure = 0.5))
-                    .expect("held")
-                    .data
-                    .width
-            };
-            for n in [PREVIEW_EDGE + 1, PREVIEW_EDGE * 2 - 1] {
+            let probe = preview_width;
+            for n in [PREVIEW_EDGE + 1, 1414] {
                 assert_eq!(
                     probe(n),
                     n,
-                    "a {n}-pixel picture is under twice the floor and must be left alone"
+                    "a {n}-pixel picture is under twice the floor and within the \
+                     pixel budget, and must be left alone"
                 );
             }
             for n in [PREVIEW_EDGE * 2, PREVIEW_EDGE * 3 + 7] {
@@ -1462,6 +1468,20 @@ mod tests {
                 assert!(
                     (PREVIEW_EDGE..n).contains(&got),
                     "a {n}-pixel picture reduced to {got}, outside [{PREVIEW_EDGE}, {n})"
+                );
+            }
+        }
+
+        /// A preview never holds more than `PREVIEW_PIXELS`, even where the edge
+        /// floor alone would leave it larger (a 2047 square: 4.2 Mpx).
+        /// flip: `preview_reduced` without its budget loop → fails at 1415.
+        #[test]
+        fn a_preview_stays_within_its_pixel_budget() {
+            for n in [1415, PREVIEW_EDGE * 2 - 1, 2900, 4032] {
+                let got = u64::from(preview_width(n));
+                assert!(
+                    got * got <= PREVIEW_PIXELS,
+                    "a {n}-pixel square previewed at {got}², over the budget"
                 );
             }
         }
