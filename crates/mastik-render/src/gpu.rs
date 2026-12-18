@@ -505,7 +505,9 @@ impl ScenePainter for GpuScenePainter<'_> {
             // un-premultiplies on the way out.
             alpha_type: ImageAlphaType::Alpha,
             width: frame.size.0,
-            height: frame.size.1,
+            // A glass's slot is its head alone: `fx_gpu` never writes the bottom
+            // half, and a magnified head's bilinear sampler would read into it.
+            height: frame.glass.map_or(frame.size.1, |(_, top)| top),
         };
         // **Nearest while the buffer is at device resolution**: the transform is a
         // whole-pixel translate, and filtering would soften the edges the passes
