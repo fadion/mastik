@@ -35,7 +35,7 @@ pub(crate) const WRITING_METHODS: &[&str] = &["adjust", "select"];
 /// layer by itself) and a size's `50%` as `percent(50)`. Anything else is verbatim.
 pub fn desugar(line: &str) -> Line {
     let (luau, each_by_itself) = match verb_call(line) {
-        Some(call) => (call, false),
+        Some(call) => call,
         None => {
             let elided = elide(line);
             let (adjusted, each) = compound(&elided);
@@ -53,8 +53,10 @@ pub fn desugar(line: &str) -> Line {
 /// Rule 1: `align left` as `align("left")` when the first word names a verb and
 /// whitespace or the end follows it, and no bracket opens after the space.
 /// Numbers, `true`, `false`, `nil` and quoted strings stay themselves; every
-/// other word becomes a string.
-fn verb_call(line: &str) -> Option<String> {
+/// other word becomes a string. A `--` comment ends the arguments and is kept;
+/// a `;` ends them too, and what follows is desugared as a line of its own.
+/// The flag is that line's `each_by_itself`.
+fn verb_call(line: &str) -> Option<(String, bool)> {
     let text = line.trim();
     let end = text
         .find(|c: char| !lex::ident_char(c))
@@ -67,7 +69,7 @@ fn verb_call(line: &str) -> Option<String> {
         return None;
     }
     let rest = &text[end..];
-    if !(rest.is_empty() || rest.starts_with(char::is_whitespace)) {
+    if !(rest.is_empty() || rest.starts_with(char::is_whitespace) || rest.starts_with(';')) {
         return None;
     }
     let rest = rest.trim_start();
@@ -79,9 +81,27 @@ fn verb_call(line: &str) -> Option<String> {
     // A comment ends the arguments and is kept after the call, as rules 2 and 3
     // keep one: `align left -- nudge` is `align("left") -- nudge`.
     let all = words(rest);
-    let comment = all.iter().position(|w| w.starts_with("--"));
-    let tail = comment.map(|i| &rest[all[i].as_ptr() as usize - rest.as_ptr() as usize..]);
-    let args: Vec<String> = all[..comment.unwrap_or(all.len())]
+    let at = |w: &str| w.as_ptr() as usize - rest.as_ptr() as usize;
+    let mut kept = Vec::new();
+    let mut tail = None;
+    let mut next = None;
+    for &w in &all {
+        if w.starts_with("--") {
+            tail = Some(&rest[at(w)..]);
+            break;
+        }
+        if !w.starts_with(['"', '\''])
+            && let Some(semi) = w.find(';')
+        {
+            if semi > 0 {
+                kept.push(&w[..semi]);
+            }
+            next = Some(&rest[at(w) + semi + 1..]);
+            break;
+        }
+        kept.push(w);
+    }
+    let args: Vec<String> = kept
         .iter()
         .map(|&w| {
             if w.starts_with(['"', '\''])
@@ -95,9 +115,13 @@ fn verb_call(line: &str) -> Option<String> {
         })
         .collect();
     let call = format!("{name}({})", args.join(", "));
+    if let Some(next) = next.map(str::trim).filter(|n| !n.is_empty()) {
+        let after = desugar(next);
+        return Some((format!("{call}; {}", after.luau), after.each_by_itself));
+    }
     Some(match tail {
-        Some(tail) => format!("{call} {tail}"),
-        None => call,
+        Some(tail) => (format!("{call} {tail}"), false),
+        None => (call, false),
     })
 }
 

@@ -173,6 +173,13 @@ fn desugar_follows_the_four_rules() {
         ("align left -- nudge it", "align(\"left\") -- nudge it"),
         ("group -- tidy", "group() -- tidy"),
         ("set_name \"a -- b\"", "set_name(\"a -- b\")"),
+        ("group; .x += 1", "group(); sel:adjust(\"x\", 1)"),
+        (
+            "duplicate 3; .x += 10",
+            "duplicate(3); sel:adjust(\"x\", 10)",
+        ),
+        ("set_name \"a; b\"", "set_name(\"a; b\")"),
+        ("duplicate 3 ;", "duplicate(3)"),
         ("duplicate 3", "duplicate(3)"),
         ("duplicate { dx = 7 }", "duplicate { dx = 7 }"),
         ("align (\"left\")", "align (\"left\")"),
