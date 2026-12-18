@@ -778,9 +778,21 @@ impl MastikApp {
                     // Every layer bound, not all to one: the *Mixed* capsule.
                     let mixed_vars = self.field_mixed_vars(key).filter(|_| !typing);
                     // A bound or mixed chip's width: what the `%`, the × and the
-                    // item slot leave.
-                    let reserve = if item.is_some() { 106.0 } else { 82.0 };
-                    let chip_w = |ui: &egui::Ui| (ui.available_width() - reserve).max(40.0);
+                    // item slot leave, as they painted last pass; before that, at
+                    // the `%` field's least width.
+                    let trailing_id = ui.scope_id().with("paint-row-trailing");
+                    let trailing_w = ui.ctx().data(|d| d.get_temp::<egui::Vec2>(trailing_id)).map_or_else(
+                        || {
+                            let slot_w = match item {
+                                Some(_) => super::super::component::ITEM_SLOT_W + PAINT_CHIP_GAP,
+                                None => 0.0,
+                            };
+                            ui.spacing().interact_size.x + PAINT_CHIP_GAP + ui::CLOSE_BUTTON_W + slot_w
+                        },
+                        |v| v.x,
+                    );
+                    let reserve = trailing_w + PAINT_CHIP_GAP;
+                    let chip_w = |ui: &egui::Ui| (ui.available_width() - reserve).max(ui::CONTROL_H);
                     match paint::kind_of(brush) {
                         _ if let Some(vars) = &mixed_vars => {
                             let w = chip_w(ui);
@@ -860,7 +872,7 @@ impl MastikApp {
                             }
                         }
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let trailing = ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // A census row ends in a count: no one paint to fade or remove.
                         if let Some(layers) = census {
                             ui.label(
@@ -931,6 +943,13 @@ impl MastikApp {
                             }
                         }
                     });
+                    // Kept for the next pass's chip; a pass laid at another width is
+                    // discarded, so the chip never shows overlapping the `%`.
+                    let painted = trailing.response.rect.size();
+                    if (painted.x - trailing_w).abs() > 0.5 {
+                        ui.ctx().request_discard("paint row trailing width");
+                    }
+                    ui.ctx().data_mut(|d| d.insert_temp(trailing_id, painted));
                 });
                 // The eye sits outside the field: it is about the row, not the colour.
                 if grip.is_some() {
