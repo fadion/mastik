@@ -1298,3 +1298,48 @@ fn a_copy_added_on_one_side_follows_the_main_edited_on_the_other() {
     let (doc, _) = merged(&f.doc, &ours, &own);
     assert_eq!(fill(&doc, d), fill(&own, d), "its own fill stays");
 }
+
+/// A chart both sides changed is marked stale, so its parts are made again
+/// from the merged description rather than kept as one side's mix of the two;
+/// one side's change alone keeps that side's parts.
+/// flip: `rederive` without its stale-chart pass → fails at "made again".
+#[test]
+fn a_chart_changed_on_both_sides_is_made_again() {
+    use serde_json::json;
+    // A script, then the chart settled as the app resolves it.
+    let run = |doc: &mut Document, ids: &mut mastik_core::IdSource, script: serde_json::Value| {
+        let made = mastik_core::verbs::run_script(doc, ids, Default::default(), &script)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let mut res = mastik_core::Resolved::rebuild(doc);
+        mastik_core::chart::settle_all(doc, &mut res);
+        made
+    };
+    let mut f = base();
+    let made = run(
+        &mut f.doc,
+        &mut f.ids,
+        json!([{ "verb": "insert_chart", "args": {
+            "parent": f.frame.to_wire(), "kind": "column"
+        } }]),
+    );
+    let c = NodeId::from_wire(&made[0][0]).unwrap();
+    let set = |doc: &Document, ids: &mut mastik_core::IdSource, args: serde_json::Value| {
+        let mut d = doc.clone();
+        let mut args = args;
+        args["node"] = json!(c.to_wire());
+        run(&mut d, ids, json!([{ "verb": "set_chart", "args": args }]));
+        d
+    };
+    let ours = set(&f.doc, &mut f.ids, json!({ "options": { "by_category": true } }));
+    let theirs = set(&f.doc, &mut f.ids, json!({ "kind": "bar" }));
+    let fresh = |doc: &Document| {
+        let res = mastik_core::Resolved::rebuild(doc);
+        !mastik_core::chart::stale(doc, &res).contains(&c)
+    };
+    assert!(fresh(&ours) && fresh(&theirs), "the fixture: each side made its parts");
+
+    let (doc, _) = merged(&f.doc, &ours, &theirs);
+    assert!(!fresh(&doc), "made again");
+    let (doc, _) = merged(&f.doc, &ours, &f.doc);
+    assert!(fresh(&doc), "one side's parts kept");
+}
