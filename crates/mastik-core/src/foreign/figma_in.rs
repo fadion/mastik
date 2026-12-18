@@ -1470,8 +1470,14 @@ fn world_of(n: &Value, parent_world: Affine) -> Affine {
     let rows = arr(n, "relativeTransform");
     if let [r0, r1] = rows {
         let r = |row: &Value, i: usize| row.get(i).and_then(Value::as_f64).unwrap_or(0.0);
-        return parent_world
+        let world = parent_world
             * Affine::new([r(r0, 0), r(r1, 0), r(r0, 1), r(r1, 1), r(r0, 2), r(r1, 2)]);
+        // A singular or overflowing placement makes every child's local one
+        // (`parent_world.inverse() * world`) non-finite, failing the whole read:
+        // the box's corner stands in, as for a node with none.
+        if world.is_finite() && world.inverse().is_finite() {
+            return world;
+        }
     }
     n.get("absoluteBoundingBox").map_or(Affine::IDENTITY, |b| {
         Affine::translate((num(b, "x"), num(b, "y")))

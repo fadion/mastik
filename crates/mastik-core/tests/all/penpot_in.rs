@@ -911,3 +911,28 @@ fn library_pages_are_reported_under_components() {
         [("Library pages", mastik_core::foreign::Part::Components)]
     );
 }
+
+/// A typography whose numbers are written as `inf` or `NaN`, which Rust's float
+/// parse takes, comes in at the defaults rather than at a clamp of infinity.
+/// flip: `num_or` without its finiteness filter → fails at "the default size"
+/// (1000, the size's cap).
+#[test]
+fn a_typography_of_inf_and_nan_reads_at_the_defaults() {
+    let typography = json!({ "id": "t1", "name": "Body", "font-family": "Work Sans",
+        "font-size": "inf", "letter-spacing": "NaN", "font-weight": "-inf" });
+    let r = import(export(
+        &[],
+        vec![],
+        &[(&format!("files/{FILE}/typographies/t1.json"), typography)],
+    ));
+    let sizes: Vec<f64> = r
+        .doc
+        .styles()
+        .iter()
+        .filter_map(|s| match &s.value {
+            mastik_core::style::StyleValue::Text(t) => Some(t.font_size),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sizes, [14.0], "the default size");
+}
