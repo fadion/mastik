@@ -1167,3 +1167,231 @@ fn a_frames_border_is_over_its_children_and_a_mask_keeps_its_clip() {
         Some(named(&doc, "Cut"))
     );
 }
+
+/// The Sketch round trip draws what it was written from: a flipped outline, a
+/// half-transparent layer, a stroked frame with a child over its edge and a
+/// clipping frame holding a mask, rendered through the CPU backend before and
+/// after, compared pixel by pixel within a few levels.
+/// flip: `Placed::write` dropping `isFlippedVertical` → fails at the
+/// comparison, the mirrored rect's rounded corner on the wrong side; the
+/// layer's `contextSettings` opacity held at 1 → fails there too.
+#[test]
+fn the_sketch_round_trip_renders_as_the_original() {
+    use mastik_core::kurbo::{Affine, BezPath, RoundedRectRadii, Size};
+    use mastik_core::peniko::Color;
+    use mastik_core::{
+        Brush, Document, Fill, Operation, Resolved, Stroke, StrokeAlign, Transaction,
+        item::keyed_by_position,
+    };
+    use mastik_export::png::{RasterOpts, raster_of};
+
+    let mut ids = IdSource::new(0x5E7);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let [
+        screen,
+        arrow,
+        corner,
+        ghost,
+        framed,
+        over,
+        window,
+        mask,
+        under,
+    ] = [(); 9].map(|_| ids.mint());
+    let frame = |w: f64, h: f64| NodeKind::Artboard {
+        size: Size::new(w, h),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    let rect = |w: f64, h: f64| NodeKind::Rect {
+        size: Size::new(w, h),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    let mut path = BezPath::new();
+    // Lopsided both ways, so a lost mirror on either axis shows.
+    path.move_to((0.0, 0.0));
+    path.line_to((40.0, 8.0));
+    path.line_to((0.0, 30.0));
+    path.line_to((10.0, 12.0));
+    path.close_path();
+    let fill = |id, c: Color| Operation::SetFills {
+        id,
+        fills: keyed_by_position([Fill {
+            brush: Brush::Solid(c).into(),
+            visible: true,
+        }]),
+    };
+    let create = |id, parent, index, kind, at: Affine, name: &str| Operation::CreateNode {
+        id,
+        parent,
+        index,
+        kind,
+        transform: Some(at),
+        name: Some(name.into()),
+    };
+    let ops = vec![
+        create(
+            screen,
+            page,
+            0,
+            frame(220.0, 160.0),
+            Affine::IDENTITY,
+            "Screen",
+        ),
+        fill(screen, Color::WHITE),
+        create(
+            arrow,
+            screen,
+            0,
+            NodeKind::Path {
+                path,
+                corner_radii: Vec::new(),
+                corner_smoothing: 0.0,
+                mirror: mastik_core::symmetry::PathMirror::NONE,
+            },
+            Affine::new([-1.0, 0.0, 0.0, 1.0, 60.0, 10.0]),
+            "Arrow",
+        ),
+        fill(arrow, Color::from_rgba8(200, 30, 40, 255)),
+        // Sketch holds a rect's mirror as a turn and a vertical flip: one
+        // rounded corner says where it went.
+        create(
+            corner,
+            screen,
+            1,
+            NodeKind::Rect {
+                size: Size::new(40.0, 30.0),
+                corner_radii: RoundedRectRadii::new(14.0, 0.0, 0.0, 0.0),
+                corner_smoothing: 0.0,
+            },
+            Affine::new([-1.0, 0.0, 0.0, 1.0, 170.0, 10.0]),
+            "Corner",
+        ),
+        fill(corner, Color::from_rgba8(120, 40, 160, 255)),
+        create(
+            ghost,
+            screen,
+            1,
+            rect(40.0, 30.0),
+            Affine::translate((80.0, 10.0)),
+            "Ghost",
+        ),
+        fill(ghost, Color::from_rgba8(20, 60, 200, 255)),
+        Operation::SetOpacity {
+            id: ghost,
+            opacity: 0.5,
+        },
+        create(
+            framed,
+            screen,
+            2,
+            frame(60.0, 50.0),
+            Affine::translate((10.0, 60.0)),
+            "Framed",
+        ),
+        fill(framed, Color::from_rgba8(240, 220, 120, 255)),
+        Operation::SetClip {
+            id: framed,
+            clip: false,
+        },
+        Operation::SetStrokes {
+            id: framed,
+            strokes: keyed_by_position([Stroke {
+                brush: Brush::Solid(Color::BLACK).into(),
+                width: 4.0,
+                align: StrokeAlign::Inside,
+                ..Stroke::default()
+            }]),
+        },
+        create(
+            over,
+            framed,
+            0,
+            rect(40.0, 30.0),
+            Affine::translate((40.0, 30.0)),
+            "Over",
+        ),
+        fill(over, Color::from_rgba8(30, 160, 70, 255)),
+        create(
+            window,
+            screen,
+            3,
+            frame(80.0, 80.0),
+            Affine::translate((120.0, 60.0)),
+            "Window",
+        ),
+        Operation::SetClip {
+            id: window,
+            clip: true,
+        },
+        create(
+            mask,
+            window,
+            0,
+            NodeKind::Ellipse {
+                size: Size::new(70.0, 50.0),
+                arc: Default::default(),
+            },
+            Affine::translate((20.0, 20.0)),
+            "Lens",
+        ),
+        fill(mask, Color::BLACK),
+        Operation::SetMask {
+            id: mask,
+            mask: true,
+        },
+        create(
+            under,
+            window,
+            1,
+            rect(100.0, 100.0),
+            Affine::translate((-10.0, -10.0)),
+            "Under",
+        ),
+        fill(under, Color::from_rgba8(250, 140, 20, 255)),
+    ];
+    doc.apply(&Transaction(ops)).expect("the fixture");
+    let res = Resolved::rebuild(&doc);
+
+    let out = mastik_export::sketch::export(&doc, &res, "Round").expect("written");
+    let mut back_ids = IdSource::new(0x9E);
+    let back = mastik_core::sketch_in::read(&mut Zip::of(out.bytes), &mut back_ids, &mut Pictures)
+        .expect("read back")
+        .doc;
+    let back_res = Resolved::rebuild(&back);
+    let opts = RasterOpts::default();
+    let before = raster_of(&doc, &res, &[screen], &opts).expect("the original draws");
+    let after = raster_of(&back, &back_res, &[named(&back, "Screen")], &opts).expect("it draws");
+    assert_eq!(
+        (after.width, after.height),
+        (before.width, before.height),
+        "the same frame"
+    );
+    let worst = before
+        .rgba
+        .chunks(4)
+        .zip(after.rgba.chunks(4))
+        .enumerate()
+        .map(|(i, (a, b))| {
+            let d = a
+                .iter()
+                .zip(b)
+                .map(|(x, y)| x.abs_diff(*y))
+                .max()
+                .unwrap_or(0);
+            (d, i % before.width as usize, i / before.width as usize)
+        })
+        .max()
+        .unwrap();
+    // Anti-aliased edges may land a few levels apart; a moved or missing layer
+    // differs by most of the range.
+    assert!(
+        worst.0 <= 48,
+        "the comparison: off by {} at {:?}",
+        worst.0,
+        (worst.1, worst.2)
+    );
+}
