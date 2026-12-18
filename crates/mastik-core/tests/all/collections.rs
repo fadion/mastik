@@ -725,3 +725,43 @@ fn moving_into_a_modeless_collection_is_nothing() {
         .unwrap();
     assert_eq!(variable::move_ops(&f.doc, &[f.gap], empty), Ok(Vec::new()));
 }
+
+/// Deleting a variable another collection aliases makes the alias the value
+/// the variable holds in its own collection's default mode, as a style reading
+/// it detaches: the alias's users stay bound to it, and one under another mode
+/// of the deleted variable's collection changes colour. Pins a rule, not a
+/// guard: a rewrite to any other mode's value fails at "the default mode's value".
+#[test]
+fn deleting_a_variable_another_collection_aliases_leaves_the_default_value() {
+    let mut f = fixture();
+    let bg = f.ids.mint_var();
+    f.doc
+        .apply(&Transaction(vec![Operation::AddVariable {
+            var: var(
+                bg,
+                "button/bg",
+                VarKind::Color,
+                vec![
+                    (f.compact, Cell::Alias(f.brand)),
+                    (f.comfortable, Cell::Alias(f.brand)),
+                ],
+            ),
+        }]))
+        .expect("an alias in Spacing to Colour's brand");
+    bind_fill(&mut f.doc, f.rect, bg);
+    set_modes(&mut f.doc, f.frame, vec![f.dark]);
+    assert_eq!(fill(&f.doc, f.rect), Brush::Solid(NAVY), "the fixture: Dark");
+    let tx = Transaction(variable::remove_ops(&f.doc, &[f.brand]));
+    f.doc.apply(&tx).expect("detach, then remove");
+    let cells = &f.doc.variables().get(bg).unwrap().cells;
+    assert!(
+        cells.values().all(|c| *c == Cell::Color(WHITE)),
+        "the default mode's value: {cells:?}"
+    );
+    assert_eq!(
+        f.doc.get(f.rect).unwrap().paint().fills[0].brush,
+        BrushSource::Bound { var: bg, alpha: 1.0 },
+        "still bound to the alias"
+    );
+    assert_eq!(fill(&f.doc, f.rect), Brush::Solid(WHITE));
+}
