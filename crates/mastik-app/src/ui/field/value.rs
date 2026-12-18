@@ -3049,3 +3049,927 @@ mod expr_field_tests {
         assert_eq!(*typed("-8").last().unwrap(), -8.0);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::test_support::{CARD, GAP, H, grounds, press};
+
+    /// A stored value outside a field's range is shown, not rewritten, and an event-free frame reports no change.
+    ///
+    /// flip: removing `.clamp_existing_to_range(false)` → fails at the first assertion (1000 where 1200 was).
+    #[test]
+    fn a_stored_value_outside_a_fields_range_is_shown_rather_than_rewritten() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+
+        let draw = |v: &mut f64| {
+            let mut changed = false;
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                let r = value_field(
+                    ui,
+                    egui::vec2(200.0, 28.0),
+                    Prefix::Text("R"),
+                    v,
+                    Scrub::whole(1.0).range(0.0..=1000.0),
+                    |d| d,
+                );
+                changed = r.changed();
+            });
+            changed
+        };
+
+        let mut out_of_range = 1200.0;
+        let changed = draw(&mut out_of_range);
+        assert_eq!(
+            out_of_range, 1200.0,
+            "the field draws what the document holds"
+        );
+        assert!(
+            !changed,
+            "and a frame nobody touched must not report a user edit"
+        );
+
+        // Control: an in-range value is equally quiet.
+        let mut in_range = 500.0;
+        let changed = draw(&mut in_range);
+        assert_eq!(in_range, 500.0);
+        assert!(!changed);
+    }
+
+    /// Paints one `value_field` in a card; returns the shapes and the field's id.
+    fn paint_value_field(
+        ctx: &egui::Context,
+        prefix: Prefix,
+        focus: Option<egui::Id>,
+    ) -> (Vec<egui::Shape>, egui::Id) {
+        let (shapes, id) = paint_value_field_holding(ctx, prefix, focus, 101.548);
+        (shapes.into_iter().map(|c| c.shape).collect(), id)
+    }
+
+    /// `paint_value_field` holding `value`, its shapes with their clip rects.
+    fn paint_value_field_holding(
+        ctx: &egui::Context,
+        prefix: Prefix,
+        focus: Option<egui::Id>,
+        value: f64,
+    ) -> (Vec<egui::epaint::ClippedShape>, egui::Id) {
+        let mut id = egui::Id::NULL;
+        let out = ctx.run_ui(Default::default(), |ui| {
+            ui.set_width(284.0);
+            card(ui, |ui| {
+                let w = ui.available_width();
+                ui.horizontal(|ui| {
+                    let mut v = value;
+                    if let Some(f) = focus {
+                        ui.ctx().memory_mut(|m| m.request_focus(f));
+                    }
+                    id = value_field(
+                        ui,
+                        egui::vec2(w, 28.0),
+                        prefix,
+                        &mut v,
+                        Scrub::whole(0.5),
+                        |d| d,
+                    )
+                    .id;
+                });
+            });
+        });
+        (out.shapes, id)
+    }
+
+    /// A field typed into while it holds a number longer than its box keeps the
+    /// typing edge, and shows the whole number, caret end included.
+    /// flip: `value_field_f64_marked` clipping the number while it is typed into
+    /// → fails at "unclipped"; `typing_inside` asking for the whole widget rect →
+    /// fails at "edge".
+    #[test]
+    fn a_long_number_typed_into_keeps_its_edge_and_its_caret_in_sight() {
+        let strokes = |shapes: &[egui::epaint::ClippedShape]| {
+            shapes
+                .iter()
+                .filter(|c| matches!(&c.shape, egui::Shape::Rect(r) if r.stroke.width > 0.0))
+                .count()
+        };
+        // A context each: the edit's text buffer outlives a frame.
+        let focused = |value: f64| {
+            let ctx = crate::theme::test_context();
+            theme::install(&ctx);
+            let (_, id) = paint_value_field_holding(&ctx, Prefix::Text("W"), None, value);
+            paint_value_field_holding(&ctx, Prefix::Text("W"), Some(id), value);
+            paint_value_field_holding(&ctx, Prefix::Text("W"), Some(id), value).0
+        };
+        let short = focused(101.548);
+        let long = focused(1e50);
+        assert_eq!(strokes(&long), strokes(&short), "edge");
+        let text = long
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text().starts_with("1000") => {
+                    Some((c.clip_rect, t.galley.rect.translate(t.pos.to_vec2())))
+                }
+                _ => None,
+            })
+            .expect("the long number is painted");
+        assert!(text.0.contains_rect(text.1), "unclipped: {text:?}");
+    }
+
+    /// A field keeps the width it was given whatever it holds, a stored `1e50` included.
+    /// flip: `value_field_f64_marked` adding the number with `allocate_ui_with_layout`
+    /// → fails at "it grew" for `1e50`.
+    #[test]
+    fn a_value_field_holds_its_width_whatever_it_holds() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+
+        for width in [88.0_f32, 131.0] {
+            for value in [
+                1.0_f64,
+                100.0,
+                1000.0,
+                9999.0,
+                MAX_STROKE_WIDTH,
+                -FIELD_LIMIT,
+                1e50,
+            ] {
+                let out = ctx.run_ui(Default::default(), |ui| {
+                    ui.set_max_width(300.0);
+                    let mut v = value;
+                    value_field(
+                        ui,
+                        egui::vec2(width, 28.0),
+                        Prefix::Icon(icon::LINE_SEGMENT),
+                        &mut v,
+                        Scrub::whole(0.5),
+                        |d| d.custom_formatter(number(2)),
+                    );
+                });
+                let painted = out
+                    .shapes
+                    .iter()
+                    .filter_map(|c| match &c.shape {
+                        egui::Shape::Rect(r) if (r.rect.height() - 28.0).abs() < 0.51 => {
+                            Some(r.rect.width())
+                        }
+                        _ => None,
+                    })
+                    .fold(0.0_f32, f32::max);
+                assert!(
+                    painted <= width + 0.51,
+                    "a field asked for {width} painted {painted} holding {value} — it grew, \
+                     and the card and the panel grow with it"
+                );
+            }
+        }
+    }
+
+    /// The prefix glyph is painted in both the resting and the keyboard face of a field.
+    #[test]
+    fn a_value_fields_prefix_survives_being_typed_into() {
+        for prefix in [Prefix::Text("W"), Prefix::Icon(icon::ROTATE_RIGHT)] {
+            let ctx = crate::theme::test_context();
+            theme::install(&ctx);
+            paint_value_field(&ctx, prefix, None); // warm the font atlas
+
+            let glyphs = |shapes: &[egui::Shape]| {
+                shapes
+                    .iter()
+                    .filter(|s| match s {
+                        egui::Shape::Text(t) => !t.galley.text().starts_with("101"),
+                        _ => false,
+                    })
+                    .count()
+            };
+
+            let (idle, id) = paint_value_field(&ctx, prefix, None);
+            paint_value_field(&ctx, prefix, Some(id)); // focus lands next frame
+            let (focused, _) = paint_value_field(&ctx, prefix, Some(id));
+
+            assert!(glyphs(&idle) > 0, "the prefix is not painted at rest");
+            assert!(
+                glyphs(&focused) > 0,
+                "the prefix vanished while the field was being typed into"
+            );
+        }
+    }
+
+    /// Focusing a field does not move the value, and the only outline is the row's own.
+    #[test]
+    fn focusing_a_value_field_outlines_the_row_and_leaves_the_value_put() {
+        for prefix in [Prefix::Text("W"), Prefix::Icon(icon::ROTATE_RIGHT)] {
+            let ctx = crate::theme::test_context();
+            theme::install(&ctx);
+            paint_value_field(&ctx, prefix, None); // warm the font atlas
+
+            let value_x = |shapes: &[egui::Shape]| {
+                shapes
+                    .iter()
+                    .find_map(|s| match s {
+                        egui::Shape::Text(t) if t.galley.text().starts_with("101") => Some(t.pos.x),
+                        _ => None,
+                    })
+                    .expect("the value is painted")
+            };
+            let outlines = |shapes: &[egui::Shape]| {
+                shapes
+                    .iter()
+                    .filter_map(|s| match s {
+                        egui::Shape::Rect(r) if r.stroke.width > 0.0 => Some(r.rect),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+
+            let (idle, id) = paint_value_field(&ctx, prefix, None);
+            paint_value_field(&ctx, prefix, Some(id)); // focus lands next frame
+            let (focused, _) = paint_value_field(&ctx, prefix, Some(id));
+
+            assert!(
+                (value_x(&idle) - value_x(&focused)).abs() < 0.01,
+                "the value moved on focus: {} -> {}",
+                value_x(&idle),
+                value_x(&focused)
+            );
+
+            let rings = outlines(&focused);
+            let row = outlines(&idle)[0];
+            assert!(
+                rings.iter().all(|r| *r == row),
+                "a focused field drew an outline that is not the row's {row:?}: {rings:?}"
+            );
+            assert!(
+                value_x(&focused) - row.min.x >= 9.0,
+                "the value sits {}px from the outline",
+                value_x(&focused) - row.min.x
+            );
+        }
+    }
+
+    /// The window the wrap tests run in: room for two trigger bands and a gap, which `wrap_scrub` requires.
+    const WINDOW: egui::Rect = egui::Rect {
+        min: egui::Pos2::ZERO,
+        max: egui::pos2(1200.0, 800.0),
+    };
+
+    /// Lays out one `value_field` over `v` fed `events`; returns its box and the full output.
+    fn drive_value_field_out(
+        ctx: &egui::Context,
+        v: &mut f64,
+        events: Vec<egui::Event>,
+    ) -> (egui::Rect, egui::FullOutput) {
+        let mut rect = egui::Rect::NOTHING;
+        let out = ctx.run_ui(
+            egui::RawInput {
+                events,
+                screen_rect: Some(WINDOW),
+                ..Default::default()
+            },
+            |ui| {
+                ui.set_width(284.0);
+                rect = value_field(
+                    ui,
+                    egui::vec2(200.0, 28.0),
+                    Prefix::Text("W"),
+                    v,
+                    Scrub::whole(1.0 / SCRUB_SCALE),
+                    |d| d.custom_formatter(number(2)),
+                )
+                .rect;
+            },
+        );
+        (rect, out)
+    }
+
+    fn drive_value_field(ctx: &egui::Context, v: &mut f64, events: Vec<egui::Event>) -> egui::Rect {
+        drive_value_field_out(ctx, v, events).0
+    }
+
+    /// Where a pass asked the pointer to be moved to, if it did.
+    fn wrapped_to(out: &egui::FullOutput) -> Option<egui::Pos2> {
+        out.viewport_output.values().find_map(|v| {
+            v.commands.iter().find_map(|c| match c {
+                egui::ViewportCommand::CursorPosition(p) => Some(*p),
+                _ => None,
+            })
+        })
+    }
+
+    /// How many decimal places the field painted this pass, read off the shapes.
+    fn digits_shown(out: &egui::FullOutput) -> usize {
+        let text = out
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::Text(t) => {
+                    let s = t.galley.text();
+                    s.starts_with(|c: char| c.is_ascii_digit() || c == '-')
+                        .then(|| s.to_owned())
+                }
+                _ => None,
+            })
+            .expect("the value is painted");
+        text.split_once('.').map_or(0, |(_, frac)| frac.len())
+    }
+
+    /// A press on the prefix and a drag right moves the number; driven with real pointer events.
+    #[test]
+    fn dragging_a_value_field_by_its_prefix_moves_the_number() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let mut v = 100.0_f64;
+        let rect = drive_value_field(&ctx, &mut v, vec![]); // warm fonts and geometry
+
+        let on_prefix = egui::pos2(rect.left() + 2.0, rect.center().y);
+        drive_value_field(
+            &ctx,
+            &mut v,
+            vec![egui::Event::PointerMoved(on_prefix), press(on_prefix, true)],
+        );
+        drive_value_field(
+            &ctx,
+            &mut v,
+            vec![egui::Event::PointerMoved(on_prefix + egui::vec2(20.0, 0.0))],
+        );
+        assert!(
+            v > 100.0,
+            "a drag starting on the prefix left the value at {v}"
+        );
+        drive_value_field(
+            &ctx,
+            &mut v,
+            vec![press(on_prefix + egui::vec2(20.0, 0.0), false)],
+        );
+    }
+
+    /// A scrub that reaches the window's edge asks (via `CursorPosition`) for the pointer on the far side, horizontally only.
+    #[test]
+    fn a_scrub_that_reaches_an_edge_wraps_the_pointer_to_the_far_side() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let mut v = 100.0_f64;
+        let rect = drive_value_field(&ctx, &mut v, vec![]);
+        let start = rect.center();
+
+        drive_value_field(
+            &ctx,
+            &mut v,
+            vec![egui::Event::PointerMoved(start), press(start, true)],
+        );
+        let at_edge = egui::pos2(WRAP_EDGE - 4.0, start.y);
+        let (_, out) =
+            drive_value_field_out(&ctx, &mut v, vec![egui::Event::PointerMoved(at_edge)]);
+
+        let to = wrapped_to(&out).expect("reaching the left edge should wrap the pointer");
+        assert!(
+            to.x > WINDOW.right() - WRAP_EDGE * 3.0 && to.x < WINDOW.right() - WRAP_EDGE,
+            "wrapped to {to:?}, which is not just inside the right-hand edge"
+        );
+        assert_eq!(to.y, at_edge.y, "the vertical axis must not be touched");
+
+        let (_, quiet) = drive_value_field_out(
+            &ctx,
+            &mut v,
+            vec![egui::Event::PointerMoved(egui::pos2(600.0, 400.0))],
+        );
+        assert!(
+            wrapped_to(&quiet).is_none(),
+            "a scrub in open space wrapped"
+        );
+    }
+
+    /// The pass after a wrap does not move the value (`scrub_speed_for` zeroes the teleport's delta), and the next real move scrubs again.
+    #[test]
+    fn the_pass_after_a_wrap_swallows_the_teleports_own_delta() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let mut v = 100.0_f64;
+        let rect = drive_value_field(&ctx, &mut v, vec![]);
+        let start = rect.center();
+        drive_value_field(
+            &ctx,
+            &mut v,
+            vec![egui::Event::PointerMoved(start), press(start, true)],
+        );
+
+        let at_edge = egui::pos2(WRAP_EDGE - 4.0, start.y);
+        let (_, out) =
+            drive_value_field_out(&ctx, &mut v, vec![egui::Event::PointerMoved(at_edge)]);
+        let to = wrapped_to(&out).expect("the wrap");
+        let before = v;
+
+        drive_value_field(&ctx, &mut v, vec![egui::Event::PointerMoved(to)]);
+        assert_eq!(
+            v,
+            before,
+            "the teleport moved the value by {} — it must cost nothing but its own pass",
+            v - before
+        );
+
+        drive_value_field(
+            &ctx,
+            &mut v,
+            vec![egui::Event::PointerMoved(to - egui::vec2(20.0, 0.0))],
+        );
+        assert!(v < before, "the drag stopped scrubbing after the wrap: {v}");
+    }
+
+    /// A teleport is swallowed whenever it arrives, not only on the next pass; real motion in between scrubs normally.
+    #[test]
+    fn a_teleport_that_lands_late_is_still_swallowed() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let mut v = 100.0_f64;
+        let rect = drive_value_field(&ctx, &mut v, vec![]);
+        let start = rect.center();
+        drive_value_field(
+            &ctx,
+            &mut v,
+            vec![egui::Event::PointerMoved(start), press(start, true)],
+        );
+
+        let edge = egui::pos2(WRAP_EDGE - 4.0, start.y);
+        let (_, out) = drive_value_field_out(&ctx, &mut v, vec![egui::Event::PointerMoved(edge)]);
+        let to = wrapped_to(&out).expect("the wrap");
+
+        let mut at = edge;
+        for _ in 0..4 {
+            let before = v;
+            at = egui::pos2(at.x + 3.0, at.y);
+            let (_, quiet) =
+                drive_value_field_out(&ctx, &mut v, vec![egui::Event::PointerMoved(at)]);
+            assert!(
+                wrapped_to(&quiet).is_none(),
+                "a second wrap was requested while the first was still in flight"
+            );
+            assert!(
+                v > before,
+                "real movement during the wait stopped scrubbing at {v}"
+            );
+        }
+
+        let before = v;
+        drive_value_field(&ctx, &mut v, vec![egui::Event::PointerMoved(to)]);
+        assert_eq!(
+            v,
+            before,
+            "the late teleport moved the value by {}",
+            v - before
+        );
+
+        drive_value_field(
+            &ctx,
+            &mut v,
+            vec![egui::Event::PointerMoved(to - egui::vec2(15.0, 0.0))],
+        );
+        assert!(v < before, "the drag stopped scrubbing after the wrap: {v}");
+    }
+
+    /// A wrap does not change the digits shown (`number` pins the precision the zeroed speed would blow up).
+    #[test]
+    fn a_wrap_does_not_change_how_many_digits_a_field_shows() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let mut v = 411.672_736_201_535_26_f64;
+        let rect = drive_value_field(&ctx, &mut v, vec![]);
+        let start = rect.center();
+        drive_value_field(
+            &ctx,
+            &mut v,
+            vec![egui::Event::PointerMoved(start), press(start, true)],
+        );
+
+        let edge = egui::pos2(WRAP_EDGE - 4.0, start.y);
+        let (_, out) = drive_value_field_out(&ctx, &mut v, vec![egui::Event::PointerMoved(edge)]);
+        let to = wrapped_to(&out).expect("the wrap");
+        assert!(digits_shown(&out) <= 2, "before the teleport");
+
+        let (_, landing) = drive_value_field_out(&ctx, &mut v, vec![egui::Event::PointerMoved(to)]);
+        assert!(
+            digits_shown(&landing) <= 2,
+            "the teleport pass showed {} decimals",
+            digits_shown(&landing)
+        );
+    }
+
+    /// A wrap request the platform never answers is given up after `WRAP_GIVE_UP` passes, and a fresh one is allowed.
+    #[test]
+    fn an_unanswered_wrap_request_is_eventually_given_up_on() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let mut v = 100.0_f64;
+        let rect = drive_value_field(&ctx, &mut v, vec![]);
+        let start = rect.center();
+        drive_value_field(
+            &ctx,
+            &mut v,
+            vec![egui::Event::PointerMoved(start), press(start, true)],
+        );
+
+        let edge = egui::pos2(WRAP_EDGE - 4.0, start.y);
+        let (_, out) = drive_value_field_out(&ctx, &mut v, vec![egui::Event::PointerMoved(edge)]);
+        assert!(wrapped_to(&out).is_some(), "the first request");
+
+        for _ in 0..WRAP_GIVE_UP {
+            drive_value_field(&ctx, &mut v, vec![egui::Event::PointerMoved(edge)]);
+        }
+        let (_, again) = drive_value_field_out(&ctx, &mut v, vec![egui::Event::PointerMoved(edge)]);
+        assert!(
+            wrapped_to(&again).is_some(),
+            "after giving up, a fresh request should be allowed"
+        );
+    }
+
+    /// The digits start one prefix width and one gap in from the field's edge.
+    #[test]
+    fn the_number_still_sits_a_prefix_and_a_gap_from_the_fields_edge() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        for prefix in [
+            Prefix::Text("W"),
+            Prefix::Icon(icon::ROTATE_RIGHT),
+            Prefix::Label("flex-grow"),
+        ] {
+            paint_value_field(&ctx, prefix, None); // warm the font atlas
+            let (shapes, _) = paint_value_field(&ctx, prefix, None);
+            let texts: Vec<_> = shapes
+                .iter()
+                .filter_map(|s| match s {
+                    egui::Shape::Text(t) => Some((t.pos.x, t.galley.text().to_owned())),
+                    _ => None,
+                })
+                .collect();
+            let value = texts
+                .iter()
+                .find(|(_, t)| t.starts_with("101"))
+                .expect("the value is painted");
+            let label = texts
+                .iter()
+                .find(|(_, t)| !t.starts_with("101"))
+                .expect("the prefix is painted");
+            let want = ctx.fonts_mut(|f| {
+                let lead = match prefix {
+                    Prefix::Text(t) => f.layout_no_wrap(
+                        t.to_owned(),
+                        egui::FontId::proportional(PREFIX_PT),
+                        egui::Color32::WHITE,
+                    ),
+                    Prefix::Icon(g) => f.layout_no_wrap(
+                        g.to_owned(),
+                        theme::icon_font(PREFIX_ICON_PT),
+                        egui::Color32::WHITE,
+                    ),
+                    Prefix::Label(t) => f.layout_no_wrap(
+                        t.to_owned(),
+                        egui::FontId::proportional(SUFFIX_PT),
+                        egui::Color32::WHITE,
+                    ),
+                };
+                (lead.size().x + PREFIX_GAP).round()
+            });
+            assert!(
+                (value.0 - label.0 - want).abs() < 0.51,
+                "the number is {} from the prefix, not {want}",
+                value.0 - label.0
+            );
+        }
+    }
+
+    /// A bare field's number starts where a prefix would, with no gap reserved.
+    /// flip: `prefix_inset` reserving the gap for an empty run → fails at "where `W` stands".
+    #[test]
+    fn a_bare_field_reserves_no_prefix_gap() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let x_of = |prefix: Prefix, starts: &str| {
+            paint_value_field(&ctx, prefix, None);
+            let (shapes, _) = paint_value_field(&ctx, prefix, None);
+            shapes
+                .iter()
+                .find_map(|s| match s {
+                    egui::Shape::Text(t) if t.galley.text().starts_with(starts) => Some(t.pos.x),
+                    _ => None,
+                })
+                .expect("painted")
+        };
+        let prefix_at = x_of(Prefix::Text("W"), "W");
+        let bare_at = x_of(Prefix::Text(""), "101");
+        assert!(
+            (bare_at - prefix_at).abs() < 0.51,
+            "the bare number is at {bare_at}, not where `W` stands at {prefix_at}"
+        );
+    }
+
+    /// Fields and the button beside them paint grounds of the requested height on one baseline (`FIELD_BORDER_H`).
+    #[test]
+    fn a_field_row_is_one_height_on_one_baseline() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+
+        const H: f32 = 28.0;
+        let out = ctx.run_ui(Default::default(), |ui| {
+            let mut a = 101.5_f64;
+            let mut b = 202.5_f64;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 7.0;
+                value_field(
+                    ui,
+                    egui::vec2(99.0, H),
+                    Prefix::Text("X"),
+                    &mut a,
+                    Scrub::whole(0.5),
+                    |d| d,
+                );
+                value_field(
+                    ui,
+                    egui::vec2(99.0, H),
+                    Prefix::Text("Y"),
+                    &mut b,
+                    Scrub::whole(0.5),
+                    |d| d,
+                );
+                field_button(ui, icon::CORNERS_SEPARATE, H, FieldButton::Off);
+            });
+        });
+
+        let grounds: Vec<egui::Rect> = out
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Rect(r) if r.fill == color::field() => Some(r.rect),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(grounds.len(), 3, "expected three grounds, got {grounds:?}");
+        for g in &grounds {
+            assert_eq!(g.height(), H, "{g:?} is not {H} tall");
+            assert_eq!(
+                g.min.y, grounds[0].min.y,
+                "{g:?} is off the row's baseline {:?}",
+                grounds[0]
+            );
+        }
+    }
+
+    /// A unit longer than its field leaves is cut and the field keeps its width (a negative number box panics egui).
+    ///
+    /// flip: `Extend` back in the unit's `into_galley` → fails the width assertion (124 for 90).
+    #[test]
+    fn a_unit_wider_than_its_field_is_cut_and_the_field_keeps_its_width() {
+        let w = 90.0;
+        let rects = grounds(|ui| {
+            let mut v = 120.0_f64;
+            value_field_suffixed(
+                ui,
+                egui::vec2(w, H),
+                Prefix::Text("H"),
+                Some(Suffix {
+                    text: "fit content",
+                    clickable: true,
+                    tooltip: "",
+                }),
+                &mut v,
+                Scrub::whole(0.5),
+                |d| d,
+            );
+        });
+        assert_eq!(rects.len(), 1, "one field ground: {rects:?}");
+        assert!(
+            rects[0].width() <= w + 0.5,
+            "the field grew to {} for a {w} slot",
+            rects[0].width()
+        );
+    }
+
+    /// One half-row field with a clickable `unit`, drawn at rest with `key`:
+    /// whether the unit's text was painted, and whether it answered as a button.
+    fn keyed_frame(ctx: &egui::Context, key: Option<KeyMark<'static>>, unit: &str) -> (bool, bool) {
+        let mut clickable = false;
+        let full = ctx.run_ui(Default::default(), |ui| {
+            ui.set_max_width(CARD);
+            let mut v = 120.0_f64;
+            let (_, u, _) = value_field_unit_keyed(
+                ui,
+                egui::vec2((CARD - GAP) / 2.0, H),
+                Prefix::Text("W"),
+                Some(Suffix {
+                    text: unit,
+                    clickable: true,
+                    tooltip: "",
+                }),
+                key,
+                None,
+                &mut v,
+                Scrub::whole(0.5),
+                |d| d,
+            );
+            clickable = u.is_some();
+        });
+        let drawn = full
+            .shapes
+            .iter()
+            .any(|c| matches!(&c.shape, egui::Shape::Text(t) if t.galley.text() == unit));
+        (drawn, clickable)
+    }
+
+    fn keyed_ctx() -> egui::Context {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        ctx
+    }
+
+    /// A keyed field's key takes the place of `px` but not of `%`, and a field
+    /// with no track keeps its `px` until hovered.
+    ///
+    /// flip: `value_field_f64_marked` keeping the suffix whatever the key → fails at "px yields".
+    #[test]
+    fn a_keyed_fields_key_takes_the_place_of_px_and_not_of_percent() {
+        let ctx = keyed_ctx();
+        let keyed = Some(KeyMark::Keyed { at_key: true });
+        assert!(
+            keyed_frame(&ctx, Some(KeyMark::Free), "px").0,
+            "a field with no track shows its px at rest"
+        );
+        assert!(
+            !keyed_frame(&ctx, keyed, "px").0,
+            "px yields to a keyed field's key"
+        );
+        assert!(keyed_frame(&ctx, keyed, "%").0, "% stays beside the key");
+    }
+
+    /// A keyable field's unit is a label, never a button, in Motion mode; outside
+    /// it the same unit is clickable.
+    ///
+    /// flip: `value_field_f64_marked` sensing the unit whatever the key → fails at "inert".
+    #[test]
+    fn a_keyable_fields_unit_is_inert() {
+        let ctx = keyed_ctx();
+        assert!(
+            keyed_frame(&ctx, None, "px").1,
+            "outside Motion mode the unit is a button"
+        );
+        let (drawn, clickable) = keyed_frame(&ctx, Some(KeyMark::Free), "px");
+        assert!(drawn, "the unit is drawn at rest");
+        assert!(!clickable, "a keyable field's unit is inert");
+    }
+
+    /// Tab goes from one field's digits to the next field's, then to a clickable
+    /// unit, and stops on no other rect (the prefix strip).
+    ///
+    /// `None` in the sweep is egui's own end-of-list gap.
+    #[test]
+    fn tabbing_a_row_of_fields_steps_from_digits_to_digits() {
+        let (order, unknown) = tab_sweep();
+        assert!(
+            unknown.is_empty(),
+            "tab stopped on {} rect(s) that are not a field's digits or unit: {unknown:?}",
+            unknown.len()
+        );
+        assert_eq!(
+            order.iter().flatten().take(3).collect::<Vec<_>>(),
+            ["X digits", "Y digits", "Y unit"],
+            "X should reach Y in one press, and its unit in the next; full sweep was {order:?}"
+        );
+    }
+
+    /// Six Tab presses over a plain field and a suffixed one: what was focused
+    /// after each, and every focused rect that was neither field's digits.
+    fn tab_sweep() -> (Vec<Option<String>>, Vec<String>) {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let fw = (CARD - GAP) / 2.0;
+        let mut ids = Vec::new();
+        let frame = |events: Vec<egui::Event>, ids: &mut Vec<(egui::Id, String)>| {
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.set_max_width(CARD);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = GAP;
+                        let mut a = 96.0_f64;
+                        let rx = value_field(
+                            ui,
+                            egui::vec2(fw, H),
+                            Prefix::Text("X"),
+                            &mut a,
+                            Scrub::whole(0.5),
+                            |d| d,
+                        );
+                        let (ry, unit) = value_field_unit(
+                            ui,
+                            egui::vec2(fw, H),
+                            Prefix::Text("Y"),
+                            Some(Suffix {
+                                text: "px",
+                                clickable: true,
+                                tooltip: "",
+                            }),
+                            &mut a,
+                            Scrub::whole(0.5),
+                            |d| d,
+                        );
+                        if ids.is_empty() {
+                            ids.push((rx.id, "X digits".into()));
+                            ids.push((ry.id, "Y digits".into()));
+                            ids.push((unit.expect("clickable").id, "Y unit".into()));
+                        }
+                    });
+                },
+            );
+        };
+        frame(Vec::new(), &mut ids);
+        let tab = || egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        let (mut order, mut unknown) = (Vec::new(), Vec::new());
+        for _ in 0..6 {
+            frame(vec![tab()], &mut ids);
+            let name = ctx.memory(|m| m.focused()).map(|id| {
+                ids.iter()
+                    .find(|(i, _)| *i == id)
+                    .map(|(_, n)| n.clone())
+                    .unwrap_or_else(|| {
+                        // Name the rect and sense: the offender draws nothing, so an `Id` alone says little.
+                        let what = ctx
+                            .read_response(id)
+                            .map(|r| format!("{:?} {:?}", r.rect, r.sense))
+                            .unwrap_or_else(|| "no response".into());
+                        unknown.push(what.clone());
+                        what
+                    })
+            });
+            order.push(name);
+        }
+        (order, unknown)
+    }
+
+    /// W is exactly as wide as X and the W/H/chain row reaches the card's far edge (`FIELD_BORDER_H`).
+    #[test]
+    fn w_lines_up_with_x_and_the_row_fills_the_card() {
+        let fw = (CARD - GAP) / 2.0;
+
+        let xy = grounds(|ui| {
+            let mut a = 96.0_f64;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                for _ in 0..2 {
+                    value_field(
+                        ui,
+                        egui::vec2(fw, H),
+                        Prefix::Text("X"),
+                        &mut a,
+                        Scrub::whole(0.5),
+                        |d| d,
+                    );
+                }
+            });
+        });
+        let wh = grounds(|ui| {
+            let mut a = 528.0_f64;
+            let rest = ui.available_width() - fw - H - GAP * 2.0;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                value_field(
+                    ui,
+                    egui::vec2(fw, H),
+                    Prefix::Text("W"),
+                    &mut a,
+                    Scrub::whole(0.5),
+                    |d| d,
+                );
+                value_field(
+                    ui,
+                    egui::vec2(rest, H),
+                    Prefix::Text("H"),
+                    &mut a,
+                    Scrub::whole(0.5),
+                    |d| d,
+                );
+                field_button(ui, icon::ASPECT_RATIO, H, FieldButton::Off);
+            });
+        });
+
+        assert_eq!(xy.len(), 2, "X and Y: {xy:?}");
+        assert_eq!(wh.len(), 3, "W, H and the chain: {wh:?}");
+        assert_eq!(xy[0].width(), wh[0].width(), "W is not as wide as X");
+        assert_eq!(xy[0].max.x, wh[0].max.x, "W's right edge is not X's");
+        assert!(
+            (xy[1].max.x - wh[2].max.x).abs() < 0.01,
+            "the rows do not end together: {:?} vs {:?}",
+            xy[1],
+            wh[2]
+        );
+    }
+}

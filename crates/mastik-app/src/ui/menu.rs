@@ -2243,3 +2243,200 @@ mod hairline_weight_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A dropdown whose choice is too long for it keeps its width in a row with
+    /// room to spare, its face cut to fit.
+    /// flip: `fitted_combo` without `.truncate()` → fails at "kept its width".
+    #[test]
+    fn a_fitted_combo_keeps_its_width_whatever_its_choice_is_called() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let long = "When the checkout total changes after a coupon";
+        let mut rect = None;
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            ui.horizontal(|ui| {
+                let r = fitted_combo(ui, "fit", 120.0, combo_text(long), long, |_| ());
+                rect = Some(r.response.rect);
+            });
+        });
+        let rect = rect.expect("drawn");
+        assert!(
+            (rect.width() - 120.0).abs() < 0.5,
+            "kept its width: {rect:?}"
+        );
+    }
+
+    /// A press on the centre of a menu head, where the glyphs are painted, clicks it.
+    #[test]
+    fn a_menu_head_is_clicked_on_its_own_glyph() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut rect = egui::Rect::NOTHING;
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            rect = menu_head(
+                ui,
+                crate::theme::icon_text(icon::EYE, 16.0, theme::text::muted()),
+                1.0,
+                false,
+            )
+            .rect;
+        });
+        assert!(rect.is_positive(), "the head allocated nothing");
+        assert_eq!(rect.height(), HEAD_H);
+
+        let centre = rect.center();
+        let press = |pressed| egui::Event::PointerButton {
+            pos: centre,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let raw = egui::RawInput {
+            events: vec![egui::Event::PointerMoved(centre), press(true), press(false)],
+            ..Default::default()
+        };
+        let mut clicked = false;
+        let _ = ctx.run_ui(raw, |ui| {
+            clicked = menu_head(
+                ui,
+                crate::theme::icon_text(icon::EYE, 16.0, theme::text::muted()),
+                1.0,
+                false,
+            )
+            .clicked();
+        });
+        assert!(clicked, "a press on the glyph did not reach the head");
+    }
+
+    /// A menu head hovered or `open` paints the `hover()` ground and mark and caret in `text()`; at rest it paints neither.
+    ///
+    /// flip: ignoring `open` → fails "an open head stays lit with the pointer away".
+    #[test]
+    fn a_menu_head_lights_under_the_pointer_like_an_icon_button() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let head = |ui: &mut egui::Ui, open: bool| {
+            menu_head(
+                ui,
+                crate::theme::icon_text(icon::EYE, 16.0, theme::text::muted()),
+                5.0,
+                open,
+            )
+        };
+        // Answers (rect, ground fills, text runs in `text()`, text runs) for one frame.
+        let frame = |ctx: &egui::Context, raw: egui::RawInput, open: bool| {
+            let mut rect = egui::Rect::NOTHING;
+            let out = ctx.run_ui(raw, |ui| rect = head(ui, open).rect);
+            let (mut grounds, mut lit, mut texts) = (0, 0, 0);
+            for cs in &out.shapes {
+                match &cs.shape {
+                    egui::Shape::Rect(r) if r.fill == theme::color::hover() => grounds += 1,
+                    egui::Shape::Text(t) => {
+                        texts += 1;
+                        if t.override_text_color == Some(color::text()) {
+                            lit += 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            (rect, grounds, lit, texts)
+        };
+
+        let (rect, grounds, lit, texts) = frame(&ctx, Default::default(), false);
+        assert_eq!(texts, 2, "the fixture draws a mark and a caret");
+        assert_eq!((grounds, lit), (0, 0), "a head at rest lights nothing");
+
+        let (_, grounds, lit, _) = frame(&ctx, Default::default(), true);
+        assert_eq!(
+            (grounds, lit),
+            (1, 2),
+            "an open head stays lit with the pointer away"
+        );
+
+        // One frame for the hover to register, one to read it back.
+        let over = egui::RawInput {
+            events: vec![egui::Event::PointerMoved(rect.center())],
+            ..Default::default()
+        };
+        let _ = frame(&ctx, over, false);
+        let (_, grounds, lit, _) = frame(&ctx, Default::default(), false);
+        assert_eq!(grounds, 1, "a hovered head paints the HOVER ground");
+        assert_eq!(lit, 2, "and draws its mark and its caret in TEXT");
+
+        let away = egui::RawInput {
+            events: vec![egui::Event::PointerGone],
+            ..Default::default()
+        };
+        let _ = frame(&ctx, away, false);
+        let (_, grounds, lit, _) = frame(&ctx, Default::default(), false);
+        assert_eq!((grounds, lit), (0, 0), "closed and left, it goes dark");
+    }
+
+    /// A menu head's width grows by exactly the `gap` it is asked for.
+    #[test]
+    fn a_menu_heads_width_is_its_two_glyphs_and_the_gap() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+
+        let measure = |gap: f32| {
+            let mut w = 0.0;
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                w = menu_head(
+                    ui,
+                    crate::theme::icon_text(icon::EYE, 16.0, theme::text::muted()),
+                    gap,
+                    false,
+                )
+                .rect
+                .width();
+            });
+            w
+        };
+        assert!((measure(5.0) - measure(1.0) - 4.0).abs() < 1e-3);
+    }
+
+    /// A head's trailing pad (`HEAD_PAD`) is the inset an icon button gives its glyph.
+    #[test]
+    fn a_head_and_an_icon_button_inset_their_glyphs_alike() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+
+        /// The glyph size the top bar's marks and its undo/redo squares share.
+        const GLYPH: f32 = 16.0;
+        let out = ctx.run_ui(Default::default(), |ui| {
+            ui.horizontal(|ui| {
+                icon_button(ui, icon::ARROW_U_UP_LEFT, HEAD_H, GLYPH, false, true);
+                menu_head(
+                    ui,
+                    crate::theme::icon_text(icon::EYE, GLYPH, theme::text::muted()),
+                    5.0,
+                    false,
+                );
+            });
+        });
+
+        let inks: Vec<egui::Rect> = out
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => Some(t.visual_bounding_rect()),
+                _ => None,
+            })
+            .collect();
+        assert!(inks.len() >= 2, "expected two marks, got {inks:?}");
+
+        let button_inset = (HEAD_H - GLYPH) / 2.0;
+        assert!(
+            (button_inset - HEAD_PAD).abs() < 1e-3,
+            "a {HEAD_H}pt button around a {GLYPH}pt glyph insets it \
+             {button_inset}, but a head pads by {HEAD_PAD}"
+        );
+    }
+}

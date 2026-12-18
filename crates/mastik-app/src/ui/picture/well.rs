@@ -975,3 +975,186 @@ mod preview_tile_tests {
         assert_eq!(picture, egui::CornerRadius::same(BUTTON_R), "rounded");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A well band keeps its id when the bands before it change in number, so a
+    /// drag whose preview rewraps the stand-ins stays on the band it grabbed.
+    /// flip: `flow_well` keying a band by its place in the list → fails at "the
+    /// same band".
+    #[test]
+    fn a_well_bands_id_follows_its_key() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let band = |key, x: f32| {
+            let r = egui::Rect::from_min_size(egui::pos2(x, 0.0), egui::vec2(6.0, 40.0));
+            WellBand {
+                shown: r,
+                hit: r,
+                tinted: false,
+                vertical: false,
+                tip: String::new(),
+                live: true,
+                key,
+            }
+        };
+        let tips: [String; 9] = Default::default();
+        let ids = |bands: &[WellBand]| {
+            let mut out = Vec::new();
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                let w = flow_well(
+                    ui,
+                    FlowWell {
+                        size: egui::vec2(120.0, 60.0),
+                        kids: &[],
+                        ghosts: &[],
+                        faded: false,
+                        dots: Default::default(),
+                        dot_tips: &tips,
+                        dot_inset: 4.0,
+                        screen: None,
+                        bands,
+                        mark: None,
+                        tip: "",
+                    },
+                );
+                out = w.bands.iter().map(|r| r.id).collect();
+            });
+            out
+        };
+        let before = ids(&[band((1, 0), 10.0), band((1, 1), 30.0)]);
+        let after = ids(&[band((2, 0), 50.0), band((1, 0), 10.0), band((1, 1), 30.0)]);
+        assert_eq!(before[1], after[2], "the same band");
+    }
+
+    /// A child overflowing its parent's well hatches only inside the well.
+    /// flip: `hatch` clipping to the child alone (`ui.painter_at`) → fails at
+    /// "inside the well".
+    #[test]
+    fn a_parent_wells_hatching_stays_in_the_well() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let size = egui::vec2(200.0, 60.0);
+        let kid = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(80.0, 180.0));
+        let mut well = egui::Rect::NOTHING;
+        let out = ctx.run_ui(Default::default(), |ui| {
+            let r = parent_well(
+                ui,
+                size,
+                &[WellKid {
+                    rect: kid,
+                    lit: true,
+                    grown: Some(kid),
+                    squeezed: false,
+                }],
+                false,
+                "",
+            );
+            well = r.rect;
+        });
+        let lines: Vec<_> = out
+            .shapes
+            .iter()
+            .filter(|c| matches!(c.shape, egui::Shape::LineSegment { .. }))
+            .collect();
+        assert!(!lines.is_empty(), "the fixture hatches");
+        for c in lines {
+            assert!(
+                well.expand(0.5).contains_rect(c.clip_rect),
+                "inside the well: {:?} in {well:?}",
+                c.clip_rect
+            );
+        }
+    }
+
+    /// A track map's grid keeps its id when it moves on screen, as a scroll mid-drag
+    /// moves it, so egui keeps the drag.
+    /// flip: `track_map` salting its id with its screen position → fails at "the
+    /// same id".
+    #[test]
+    fn a_track_maps_id_does_not_follow_its_place() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let tracks = [MapTrack {
+            start: 0.0,
+            end: 40.0,
+            implicit: false,
+        }];
+        let id_at = |above: f32| {
+            let mut id = None;
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                ui.add_space(above);
+                let out = track_map(
+                    ui,
+                    TrackMap {
+                        size: egui::vec2(120.0, 80.0),
+                        edge: egui::vec2(20.0, 20.0),
+                        columns: &tracks,
+                        rows: &tracks,
+                        column_chips: &[],
+                        row_chips: &[],
+                        areas: &[],
+                        painting: false,
+                        kids: &[],
+                        faded: false,
+                        drags: true,
+                        tip: "",
+                        mark: None,
+                    },
+                );
+                id = Some(out.resp.id);
+            });
+            id.expect("drawn")
+        };
+        assert_eq!(id_at(0.0), id_at(40.0), "the same id");
+    }
+
+    /// A marked track map that does not paint still senses a click, which its
+    /// reset's right-click menu needs; an unmarked one only hovers.
+    /// flip: `track_map` sensing hover alone when `drags` is false → fails at
+    /// "a marked map takes a right-click".
+    #[test]
+    fn a_marked_track_map_takes_a_right_click_without_painting() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let tracks = [MapTrack {
+            start: 0.0,
+            end: 40.0,
+            implicit: false,
+        }];
+        let senses_click = |mark: Option<FieldMark<'_>>| {
+            let mut click = None;
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                let out = track_map(
+                    ui,
+                    TrackMap {
+                        size: egui::vec2(120.0, 80.0),
+                        edge: egui::vec2(20.0, 20.0),
+                        columns: &tracks,
+                        rows: &tracks,
+                        column_chips: &[],
+                        row_chips: &[],
+                        areas: &[],
+                        painting: false,
+                        kids: &[],
+                        faded: false,
+                        drags: false,
+                        tip: "",
+                        mark,
+                    },
+                );
+                click = Some(out.resp.sense.senses_click());
+            });
+            click.expect("drawn")
+        };
+        assert!(
+            senses_click(Some(FieldMark { tip: "Reset" })),
+            "a marked map takes a right-click"
+        );
+        assert!(!senses_click(None), "an unmarked one only hovers");
+    }
+}

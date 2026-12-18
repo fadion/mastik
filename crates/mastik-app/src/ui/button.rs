@@ -793,3 +793,253 @@ mod split_button_tests {
         assert_eq!(split.width() - SPLIT_CARET_W, plain.width(), "the same air");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::test_support::{CARD, GAP, H, grounds};
+
+    /// A count button has no ground at rest; hovered, it takes the hover ground
+    /// and its counts brighten, its glyph keeping its own ink.
+    /// flip: `icon_count_button` inking its counts the resting ink when hovered
+    /// → fails at "the count brightens".
+    #[test]
+    fn a_count_buttons_counts_brighten_on_hover() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let warn = theme::color::warn();
+        let rect = std::cell::Cell::new(egui::Rect::NOTHING);
+        let frame = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| {
+                let items = [(icon::WARNING, warn, 2)];
+                rect.set(icon_count_button(ui, &items, CAPTION_PT + 2.0, true).rect);
+            })
+            .shapes
+        };
+        let ink_of = |shapes: &[egui::epaint::ClippedShape], text: &str| {
+            shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Text(t) => t.galley.job.sections.iter().find_map(|s| {
+                    let r = s.byte_range.start.0..s.byte_range.end.0;
+                    (t.galley.job.text.get(r) == Some(text)).then_some(s.format.color)
+                }),
+                _ => None,
+            })
+        };
+        let grounds = |shapes: &[egui::epaint::ClippedShape]| {
+            shapes
+                .iter()
+                .filter(
+                    |c| matches!(&c.shape, egui::Shape::Rect(r) if r.fill == theme::color::hover()),
+                )
+                .count()
+        };
+        let rest = frame(Vec::new());
+        assert_eq!(grounds(&rest), 0, "no ground at rest");
+        assert_eq!(
+            ink_of(&rest, " 2"),
+            Some(theme::text::muted()),
+            "fixture: at rest"
+        );
+        let mut lit = Vec::new();
+        for _ in 0..3 {
+            lit = frame(vec![egui::Event::PointerMoved(rect.get().center())]);
+        }
+        assert_eq!(grounds(&lit), 1, "the hover ground");
+        assert_eq!(
+            ink_of(&lit, " 2"),
+            Some(color::text()),
+            "the count brightens"
+        );
+        assert_eq!(
+            ink_of(&lit, icon::WARNING),
+            Some(warn),
+            "the glyph keeps its ink"
+        );
+    }
+
+    /// A label too long for its button is elided inside it: the galley is elided and its ink stays within the button's rect.
+    #[test]
+    fn a_long_action_button_label_is_elided_inside_the_button() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        // The Export panel's button width.
+        const W: f32 = 284.0 - CARD_MARGIN_X * 2.0 - 28.0 - 7.0;
+
+        for long in [
+            "Export Ellipse 11312312 3123123132",
+            "Export Ellipse 11312312 3123123132 copy copy copy",
+        ] {
+            let mut rect = egui::Rect::NOTHING;
+            let out = ctx.run_ui(Default::default(), |ui| {
+                rect = action_button(
+                    ui,
+                    theme::icon::EXPORT,
+                    long,
+                    FieldButton::Off,
+                    egui::vec2(W, 28.0),
+                )
+                .rect;
+            });
+            let texts: Vec<&egui::epaint::TextShape> = out
+                .shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::Text(t) => Some(t),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(texts.len(), 2, "the button paints a glyph and a word");
+            let word = texts
+                .iter()
+                .find(|t| t.galley.job.text == long)
+                .expect("the label is one of the two");
+            assert!(
+                word.galley.elided,
+                "{long:?} was laid out in full — {:.1}pt of word, {:.1}pt of button, \
+                 and `p.text` clips against nothing",
+                word.galley.size().x,
+                W,
+            );
+            for t in &texts {
+                let ink = egui::Rect::from_min_size(t.pos, t.galley.size());
+                assert!(
+                    ink.left() >= rect.left() && ink.right() <= rect.right(),
+                    "{long:?}: ink spans {:.1}..{:.1}, outside the button's {:.1}..{:.1}",
+                    ink.left(),
+                    ink.right(),
+                    rect.left(),
+                    rect.right()
+                );
+            }
+        }
+    }
+
+    /// Disabled is one ink however reached, and it clears both "switched off" tiers by `MARGIN` levels.
+    #[test]
+    fn unavailable_and_switched_off_are_different_greys() {
+        const OFF_HIDDEN_ROW: u8 = 95; // HIDDEN_OPACITY (0.6) over muted()
+        const OFF_LAYER_ROW: u8 = 102; // layers/, absolute
+        const MARGIN: i32 = 15;
+
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let faded = ctx.run_ui(Default::default(), |ui| {
+            ui.add_enabled_ui(false, |ui| {
+                icon_button(ui, theme::icon::EYE, 22.0, 16.0, false, true);
+            });
+        });
+        let scoped = faded
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) => t
+                    .galley
+                    .rows
+                    .iter()
+                    .find_map(|r| r.row.visuals.mesh.vertices.first().map(|v| v.color.a())),
+                _ => None,
+            })
+            .expect("the button's glyph");
+
+        assert_eq!(
+            scoped,
+            theme::text::disabled().a(),
+            "the two routes to `disabled` paint different inks: a faded scope gives \
+             {scoped}, the constant {}",
+            theme::text::disabled().a()
+        );
+        for (what, off) in [
+            ("a hidden row", OFF_HIDDEN_ROW),
+            ("a layer row", OFF_LAYER_ROW),
+        ] {
+            let gap = i32::from(off) - i32::from(theme::text::disabled().a());
+            assert!(
+                gap >= MARGIN,
+                "{what} is off at {off} and a disabled control is at {}, only {gap} \
+                 levels apart — dim alone cannot say which",
+                theme::text::disabled().a()
+            );
+        }
+    }
+
+    /// A control disabled by its flag, by a scope, or by both paints the same ink.
+    #[test]
+    fn a_control_disabled_twice_over_is_no_darker_than_one_disabled_once() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let ink = |build: &dyn Fn(&mut egui::Ui)| -> u8 {
+            ctx.run_ui(Default::default(), |ui| build(ui))
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => t
+                        .galley
+                        .rows
+                        .iter()
+                        .find_map(|r| r.row.visuals.mesh.vertices.first().map(|v| v.color.a())),
+                    _ => None,
+                })
+                .expect("the button's glyph")
+        };
+        let btn = |on: bool| {
+            move |ui: &mut egui::Ui| {
+                icon_button(ui, theme::icon::EYE, 22.0, 16.0, false, on);
+            }
+        };
+
+        let by_flag = ink(&btn(false));
+        let by_scope = ink(&|ui: &mut egui::Ui| {
+            ui.add_enabled_ui(false, btn(true));
+        });
+        let by_both = ink(&|ui: &mut egui::Ui| {
+            ui.add_enabled_ui(false, btn(false));
+        });
+
+        assert_eq!(
+            by_flag, by_scope,
+            "the two ways of disabling one button paint different inks"
+        );
+        assert_eq!(
+            by_both, by_flag,
+            "disabled by flag *and* by scope came out {by_both} against {by_flag} — \
+             the two channels are compounding, so a row that uses both is uneven"
+        );
+    }
+
+    /// The four quarter-turn and mirror buttons split the card evenly and fill it.
+    #[test]
+    fn the_four_transform_buttons_split_the_card_evenly() {
+        let bs = grounds(|ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                let quarter = (ui.available_width() - 3.0 * GAP) / 4.0;
+                for g in [
+                    icon::ROTATE_LEFT,
+                    icon::ROTATE_RIGHT,
+                    icon::FLIP_HORIZONTAL,
+                    icon::FLIP_VERTICAL,
+                ] {
+                    field_button_sized(ui, g, egui::vec2(quarter, H), FieldButton::Off);
+                }
+            });
+        });
+        assert_eq!(bs.len(), 4, "four buttons: {bs:?}");
+        for b in &bs {
+            assert_eq!(b.width(), bs[0].width(), "uneven: {bs:?}");
+            assert_eq!(b.height(), H, "{b:?} is not {H} tall");
+        }
+        assert!(
+            (bs[3].max.x - bs[0].min.x - CARD).abs() < 0.01,
+            "the row does not fill the card: {:?}..{:?} of {CARD}",
+            bs[0].min.x,
+            bs[3].max.x
+        );
+    }
+}

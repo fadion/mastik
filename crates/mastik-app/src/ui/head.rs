@@ -958,51 +958,6 @@ pub(super) fn mark_menu(resp: &egui::Response) -> bool {
     reset_push_menu(resp, "Reset to main", "Push to main").is_some()
 }
 
-/// The centre of every override dot a frame painted (2-pt muted circle, also the
-/// layers panel's row dot).
-#[cfg(test)]
-pub(crate) fn painted_override_dots(out: &egui::FullOutput) -> Vec<egui::Pos2> {
-    fn walk(shape: &egui::Shape, out: &mut Vec<egui::Pos2>) {
-        match shape {
-            egui::Shape::Circle(c) if c.radius == 2.0 && c.fill == theme::text::muted() => {
-                out.push(c.center);
-            }
-            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
-            _ => {}
-        }
-    }
-    let mut v = Vec::new();
-    for s in &out.shapes {
-        walk(&s.shape, &mut v);
-    }
-    v
-}
-
-/// The rect of the first text shape `out` painted whose text is `want`, where the
-/// tessellator draws it: its position rounded to the pixel grid. A `TextEdit`
-/// rounds its own line before it paints and a label is rounded only here, so text
-/// is compared as drawn.
-#[cfg(test)]
-pub(crate) fn drawn_text(out: &egui::FullOutput, want: &str) -> egui::Rect {
-    out.shapes
-        .iter()
-        .find_map(|cs| match &cs.shape {
-            egui::Shape::Text(t) if t.galley.text() == want => {
-                let at = egui::emath::GuiRounding::round_to_pixels(t.pos, out.pixels_per_point);
-                Some(t.galley.rect.translate(at.to_vec2()))
-            }
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("{want:?} is drawn"))
-}
-
-/// Where a line `h` tall centred on `y` is drawn: its top rounded to the pixel
-/// grid at `ppp`, as [`drawn_text`] reads it. The centre of that line.
-#[cfg(test)]
-pub(crate) fn drawn_centre(y: f32, h: f32, ppp: f32) -> f32 {
-    ((y - h / 2.0) * ppp).round() / ppp + h / 2.0
-}
-
 /// A [`section_head_badged`] badge: an 18-pt accent chip, accent 18% under
 /// [`CAPTION_PT`] accent-100 text, 6 pt either side, a 4-pt corner. The player bar's count of
 /// phones following wears it too, after its button.
@@ -1663,6 +1618,121 @@ mod fold_rule_tests {
         assert!(
             dots[0].x < caret.left() && column.contains(dots[0]),
             "the count inside the column, before the caret"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A header's `+` and `⋯` sit `HEAD_MORE_GAP` apart and their press targets meet mid-gap.
+    ///
+    /// flip: putting back the `⋯`'s `add_space(-item_spacing)` → fails "the boxes are the gap apart".
+    #[test]
+    fn a_heads_plus_and_more_keep_their_own_presses() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(300.0, 200.0));
+        let run = |events: Vec<egui::Event>| {
+            let mut clicks = HeadClicks::default();
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    clicks = section_head_full(
+                        ui,
+                        "Fill",
+                        true,
+                        Some(HeadAction::new(icon::PLUS, "Add")),
+                        None,
+                        None,
+                        true,
+                        None,
+                        true,
+                    );
+                },
+            );
+            clicks
+        };
+        run(Vec::new());
+        let at_rest = run(Vec::new());
+        let (plus, more) = (
+            at_rest.action_rect.expect("a +"),
+            at_rest.more_rect.expect("a ⋯"),
+        );
+        assert_eq!(
+            more.left() - plus.right(),
+            HEAD_MORE_GAP,
+            "the boxes are the gap apart"
+        );
+        let click = |p: egui::Pos2| {
+            let press = |pressed| egui::Event::PointerButton {
+                pos: p,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            run(vec![egui::Event::PointerMoved(p)]);
+            run(vec![press(true), press(false)])
+        };
+        let y = more.center().y;
+        let on_more = click(egui::pos2(more.left() + 1.0, y));
+        assert!(on_more.more && !on_more.acted, "the ⋯'s edge is the ⋯'s");
+        let mid = (plus.right() + more.left()) / 2.0;
+        let left = click(egui::pos2(mid - 1.0, y));
+        assert!(left.acted && !left.more, "left of the gap's middle, the +");
+        let right = click(egui::pos2(mid + 1.0, y));
+        assert!(right.more && !right.acted, "right of it, the ⋯");
+    }
+
+    /// A card's eyebrow takes the arrow, not an I-beam (the selectable-labels control proves the hover registered).
+    #[test]
+    fn a_card_eyebrow_takes_the_arrow_rather_than_the_i_beam() {
+        let over_the_eyebrow = |selectable: bool| {
+            let ctx = crate::theme::test_context();
+            crate::theme::install(&ctx);
+            if selectable {
+                ctx.all_styles_mut(|s| s.interaction.selectable_labels = true);
+            }
+            let head = |ui: &mut egui::Ui| {
+                section_head(ui, "Appearance", true, None, true);
+            };
+            let out = ctx.run_ui(Default::default(), head);
+            let at = out
+                .shapes
+                .iter()
+                .find_map(|c| match &c.shape {
+                    egui::Shape::Text(t) if t.galley.job.text == "APPEARANCE" => {
+                        Some(egui::Rect::from_min_size(t.pos, t.galley.size()).center())
+                    }
+                    _ => None,
+                })
+                .expect("the eyebrow is painted");
+            // Interaction state is last frame's, so hold the pointer for several frames.
+            let mut icon = egui::CursorIcon::default();
+            for _ in 0..3 {
+                let raw = egui::RawInput {
+                    events: vec![egui::Event::PointerMoved(at)],
+                    ..Default::default()
+                };
+                icon = ctx.run_ui(raw, head).platform_output.cursor_icon;
+            }
+            icon
+        };
+        assert_eq!(
+            over_the_eyebrow(false),
+            egui::CursorIcon::Default,
+            "the header is chrome and a click target — it must not offer to select its own word"
+        );
+        assert_eq!(
+            over_the_eyebrow(true),
+            egui::CursorIcon::Text,
+            "with egui's default restored the pointer is over the word — \
+             so the arrow above is the style's doing and not a missed hover"
         );
     }
 }

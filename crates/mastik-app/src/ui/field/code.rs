@@ -250,3 +250,154 @@ pub fn code_editor(
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `code_editor` works its inks out once per text, not on every frame, and
+    /// again when the text changes.
+    /// flip: the layouter calling `inks` without its cache → fails at "kept".
+    #[test]
+    fn code_inks_are_worked_out_once_per_text() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let calls = std::cell::Cell::new(0);
+        let inks = |_: &str| {
+            calls.set(calls.get() + 1);
+            CodeInks::new()
+        };
+        let mut text = "local a = 1".to_string();
+        let id = egui::Id::unique("ink-cache");
+        for _ in 0..3 {
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                code_editor(ui, id, &mut text, &inks, &[], false);
+            });
+        }
+        assert_eq!(calls.get(), 1, "kept");
+        text.push_str("\nlocal b = 2");
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            code_editor(ui, id, &mut text, &inks, &[], false);
+        });
+        assert_eq!(calls.get(), 2, "a new text is inked again");
+    }
+
+    /// `code_editor` shifts its rows once per laid-out text and keeps the
+    /// result, rather than copying the whole galley every frame; a new text is
+    /// shifted again, once.
+    /// flip: the layouter shifting a copy without its kept galley → fails at
+    /// "the same galley".
+    #[test]
+    fn code_rows_are_shifted_once_per_text() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let mut text = "local a = 1\nprint(a)".repeat(50);
+        let id = egui::Id::unique("galley-kept");
+        let frame = |text: &mut String| {
+            let mut laid = None;
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                laid = Some(code_editor(ui, id, text, &|_| CodeInks::new(), &[], true).galley);
+            });
+            laid.expect("laid out")
+        };
+        let _ = frame(&mut text);
+        let (a, b) = (frame(&mut text), frame(&mut text));
+        assert!(std::sync::Arc::ptr_eq(&a, &b), "the same galley");
+        assert_eq!(
+            a.pos_from_cursor(egui::text::CCursor::new(14)).height(),
+            CODE_ROW_H,
+            "still shifted"
+        );
+        text.push('x');
+        let c = frame(&mut text);
+        assert!(!std::sync::Arc::ptr_eq(&b, &c), "a new text, a new galley");
+        assert!(c.text().ends_with('x'));
+    }
+
+    /// A code row is the caret's height, centred on its ink within its line,
+    /// so a press anywhere over a line's ink, or in the air nearer it, lands on
+    /// that line.
+    /// flip: `code_editor` keeping egui's rows (whole line, ink at the top) →
+    /// fails at "the caret's height".
+    #[test]
+    fn a_code_row_is_centred_on_its_ink() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let mut text = "local a = 1\nlocal b = 2\nprint(a)".to_string();
+        let mut laid = None;
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            let out = code_editor(
+                ui,
+                egui::Id::unique("rows"),
+                &mut text,
+                &|_| CodeInks::new(),
+                &[],
+                true,
+            );
+            laid = Some(out.galley);
+        });
+        let galley = laid.expect("laid out");
+        let caret = galley.pos_from_cursor(egui::text::CCursor::new(14));
+        assert_eq!(caret.height(), CODE_ROW_H, "the caret's height");
+        for (i, placed) in galley.rows.iter().enumerate() {
+            let line = i as f32 * CODE_LINE_H;
+            // The font's own box (`logical_rect` is the line's height).
+            let g = &placed.row.glyphs[0];
+            let top = placed.pos.y + g.pos.y - g.font_ascent;
+            let ink = egui::Rect::from_x_y_ranges(0.0..=1.0, top..=top + g.font_height);
+            let (above, below) = (ink.top() - line, line + CODE_LINE_H - ink.bottom());
+            assert!(
+                (above - below).abs() <= 1.5,
+                "row {i}'s ink centred: {above} vs {below}"
+            );
+            // Just over the ink, and in the air under the line's middle.
+            for y in [ink.top() - 1.0, line + CODE_LINE_H * 0.85] {
+                let c = galley.cursor_from_pos(egui::vec2(4.0, y)).index.0;
+                let row = text.chars().take(c).filter(|ch| *ch == '\n').count();
+                assert_eq!(row, i, "a press at y {y} lands on line {i}");
+            }
+        }
+    }
+
+    /// Each gutter number sits on its code line's baseline.
+    /// flip: the numbers centred on the row (`lift` ignored, `top` the row's
+    /// centre less half a number) → fails at "on the code's baseline".
+    #[test]
+    fn gutter_numbers_sit_on_their_lines_baseline() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let mut text = "local a = 1\nlocal b = 2\nprint(a)".to_string();
+        let id = egui::Id::unique("gutter-baseline");
+        let out = ctx.run_ui(Default::default(), |ui| {
+            code_editor(ui, id, &mut text, &|_| CodeInks::new(), &[], true);
+        });
+        // A text shape's baselines, each row's first glyph, in screen points.
+        let baselines = |t: &egui::epaint::TextShape| -> Vec<f32> {
+            t.galley
+                .rows
+                .iter()
+                .filter_map(|r| r.row.glyphs.first().map(|g| t.pos.y + r.pos.y + g.pos.y))
+                .collect()
+        };
+        let mut code = Vec::new();
+        let mut numbers = Vec::new();
+        for c in &out.shapes {
+            if let egui::Shape::Text(t) = &c.shape {
+                match t.galley.text() {
+                    "1" | "2" | "3" => numbers.extend(baselines(t)),
+                    s if s.starts_with("local") => code = baselines(t),
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(code.len(), 3, "the fixture drew three code lines");
+        assert_eq!(numbers.len(), 3, "and three numbers");
+        for (c, n) in code.iter().zip(&numbers) {
+            assert!((c - n).abs() < 0.51, "on the code's baseline: {c} vs {n}");
+        }
+    }
+}

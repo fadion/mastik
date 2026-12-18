@@ -1762,3 +1762,751 @@ mod text_area_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::test_support::{CARD, H, grounds, press};
+
+    /// An `edit_frame`d edit fills its row's height with its line on the row's
+    /// centre, both shown in a field row beside a label and `put` over a box.
+    ///
+    /// flip: `edit_frame` padding one point more below the line than above, or
+    /// `EditFrame::on` without its centred `align` → fails at the row's line.
+    #[test]
+    fn an_edit_frames_line_sits_on_the_rows_centre() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        // At 2× a half point is a whole pixel, so the edit's own rounding of its
+        // line to the pixel grid leaves a half-point error in place to be seen.
+        ctx.set_pixels_per_point(2.0);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let font = egui::FontId::proportional(CONTROL_PT);
+        let boxed = egui::Rect::from_min_size(egui::pos2(10.0, 100.0), egui::vec2(200.0, 22.0));
+        let (mut row, mut put) = (None, None);
+        let out = ctx.run_ui(Default::default(), |ui| {
+            let (mut a, mut b) = ("In a row".to_string(), "In a box".to_string());
+            field_row(ui, egui::vec2(200.0, CONTROL_H), |ui| {
+                ui.label(egui::RichText::new("Label").font(font.clone()));
+                let pad = edit_frame(ui, &font, CONTROL_H - FIELD_BORDER_H, 0.0);
+                row = Some(pad.add(
+                    ui,
+                    f32::INFINITY,
+                    egui::TextEdit::singleline(&mut a).font(font.clone()),
+                ));
+            });
+            let pad = edit_frame(ui, &font, boxed.height(), 0.0);
+            put = Some(
+                ui.put(
+                    boxed,
+                    pad.on(egui::TextEdit::singleline(&mut b))
+                        .font(font.clone()),
+                ),
+            );
+        });
+        let mid = |want: &str| drawn_text(&out, want).center().y;
+        assert!(
+            (mid("In a row") - mid("Label")).abs() < 0.01,
+            "row: {} against the label's {}",
+            mid("In a row"),
+            mid("Label")
+        );
+        let line = drawn_text(&out, "In a box").height();
+        let want = drawn_centre(boxed.center().y, line, out.pixels_per_point);
+        assert!(
+            (mid("In a box") - want).abs() < 0.01,
+            "box: {} against {want}",
+            mid("In a box"),
+        );
+        assert_eq!(
+            put.expect("the box drew").rect,
+            boxed,
+            "the edit takes the whole box"
+        );
+        assert_eq!(
+            row.expect("the row drew").rect.height(),
+            CONTROL_H - FIELD_BORDER_H,
+            "the edit takes the row's whole height"
+        );
+    }
+
+    /// **A text field takes a press anywhere on its height**, not only on its
+    /// line of text, and shows the I-beam there.
+    ///
+    /// flip: `text_field` giving its edit `Frame::NONE` rather than `edit_frame`
+    /// → fails at the edit spanning the row (one 15-point line in 26).
+    #[test]
+    fn a_text_field_takes_a_press_on_its_whole_height() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut text = String::new();
+        let mut pass = |events: Vec<egui::Event>| {
+            let mut field = None;
+            let out = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let resp = text_field(ui, egui::vec2(200.0, CONTROL_H), &mut text, "Name");
+                    field = Some((resp.rect, resp.has_focus()));
+                },
+            );
+            let (rect, focused) = field.expect("drawn");
+            (rect, focused, out.platform_output.cursor_icon)
+        };
+        let (rect, ..) = pass(Vec::new());
+        assert!(
+            rect.height() >= CONTROL_H - FIELD_BORDER_H - 0.5,
+            "the edit spans the row: {rect:?}"
+        );
+        // Three points under the hairline, well above the line of text.
+        let at = egui::pos2(rect.left() + 30.0, rect.top() + 3.0);
+        for _ in 0..3 {
+            pass(vec![egui::Event::PointerMoved(at)]);
+        }
+        let (.., icon) = pass(vec![egui::Event::PointerMoved(at)]);
+        assert_eq!(icon, egui::CursorIcon::Text);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        pass(vec![button(true)]);
+        pass(vec![button(false)]);
+        let (_, focused, _) = pass(Vec::new());
+        assert!(focused, "the press focused the field");
+    }
+
+    /// A press on a glyph field's or a colour field's lead — the inset and the
+    /// glyph or chip — focuses its edit, as one in a text field's inset does.
+    /// flip: `lead_focuses` doing nothing → fails at "the glyph's lead".
+    #[test]
+    fn a_press_on_a_fields_lead_focuses_it() {
+        for kind in ["the glyph's lead", "the chip's lead"] {
+            let ctx = crate::theme::test_context();
+            crate::theme::install(&ctx);
+            let mut text = String::new();
+            let mut pass = |events: Vec<egui::Event>| {
+                let mut field = None;
+                let _ = ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let size = egui::vec2(200.0, CONTROL_H);
+                        let resp = match kind {
+                            "the glyph's lead" => {
+                                let glyph = GlyphField::new(icon::MAGNIFYING_GLASS, "Address");
+                                text_field_glyph(ui, size, &mut text, glyph).0
+                            }
+                            _ => colour_text_field(ui, size, &mut text, egui::Color32::RED),
+                        };
+                        field = Some((resp.rect, resp.has_focus()));
+                    },
+                );
+                field.expect("drawn")
+            };
+            let (rect, _) = pass(Vec::new());
+            // Three points in from the field's hairline, left of the edit.
+            let at = egui::pos2(rect.left() - 6.0, rect.center().y);
+            for _ in 0..3 {
+                pass(vec![egui::Event::PointerMoved(at)]);
+            }
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            pass(vec![button(true)]);
+            pass(vec![button(false)]);
+            let (_, focused) = pass(Vec::new());
+            assert!(focused, "{kind}");
+        }
+    }
+
+    /// A refused field keeps its row's width, its edit shortened by the slot
+    /// that draws the warning glyph inside its right end.
+    /// flip: `refusable_field` giving the edit the whole row when refused →
+    /// fails at "the row's width", the glyph's slot pushed past it.
+    #[test]
+    fn a_refused_field_says_why_inside_its_own_width() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut text = "Fadion".to_string();
+        let mut seen = None;
+        let out = ctx.run_ui(Default::default(), |ui| {
+            let left = ui.cursor().min.x;
+            let resp = refusable_field(
+                ui,
+                egui::vec2(200.0, CONTROL_H),
+                &mut text,
+                "",
+                Some("Not a word expressions know"),
+            );
+            seen = Some((left, resp.rect, ui.min_rect()));
+        });
+        let (left, edit, row) = seen.expect("drawn");
+        assert!(
+            (row.width() - 200.0).abs() < 0.5,
+            "the row's width: {row:?}"
+        );
+        assert!(
+            edit.right() <= left + 200.0 - REFUSAL_SLOT_W + 0.5,
+            "the edit leaves the glyph its slot: {edit:?}"
+        );
+        let glyph = out.shapes.iter().any(|s| match &s.shape {
+            egui::Shape::Text(t) => {
+                t.galley.job.text == icon::WARNING && t.pos.x > left + 200.0 - REFUSAL_SLOT_W
+            }
+            _ => false,
+        });
+        assert!(glyph, "the warning glyph inside the right end");
+    }
+
+    /// A refused field whose text is wider than it, scrolled to the caret at its
+    /// end, underlines its fault under the glyphs drawn there, inside the field.
+    /// flip: `field_underline` measuring from the field's inset rather than
+    /// where the scrolled text starts → fails at "inside the field".
+    #[test]
+    fn a_scrolled_fields_fault_is_underlined_where_it_is_drawn() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut text = format!("{} + oops", "{checkout_total} * {discount} ".repeat(3));
+        let fault = text.len() - 4..text.len();
+        let mut drawn = None;
+        let mut frame = |ctx: &egui::Context, text: &mut String| {
+            ctx.run_ui(Default::default(), |ui| {
+                let (resp, left) = refusable_field_at(
+                    ui,
+                    egui::vec2(160.0, CONTROL_H),
+                    text,
+                    "",
+                    Some("Not a name"),
+                );
+                if !resp.has_focus() {
+                    resp.request_focus();
+                    let mut state =
+                        egui::text_edit::TextEditState::load(ui.ctx(), resp.id).unwrap_or_default();
+                    let end = egui::text::CCursor::new(text.chars().count());
+                    state
+                        .cursor
+                        .set_char_range(Some(egui::text::CCursorRange::one(end)));
+                    state.store(ui.ctx(), resp.id);
+                }
+                field_underline(ui, &resp, CONTROL_H, text, fault.clone(), left);
+                drawn = Some(resp.rect);
+            })
+        };
+        let mut out = frame(&ctx, &mut text);
+        for _ in 0..4 {
+            out = frame(&ctx, &mut text);
+        }
+        let field = drawn.expect("drawn");
+        let line = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::LineSegment { points, stroke } if stroke.color == color::error() => {
+                    Some(*points)
+                }
+                _ => None,
+            })
+            .expect("the underline");
+        let (start, word) = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.job.text == text => Some((
+                    t.pos.x + t.galley.rect.left(),
+                    t.pos.x + t.galley.rect.right(),
+                )),
+                _ => None,
+            })
+            .expect("the text");
+        assert!(start < field.left(), "fixture: the text scrolled: {start}");
+        assert!(
+            line[0].x >= field.left() && line[1].x <= field.right(),
+            "inside the field: {line:?} in {field:?}"
+        );
+        assert!(
+            (line[1].x - word).abs() < 2.0,
+            "ends where the text does: {} vs {word}",
+            line[1].x
+        );
+    }
+
+    /// A search box holding text shows a clear button with an arrow pointer; a
+    /// press on it empties the field, reports a change and keeps the keyboard.
+    ///
+    /// flip: `search_box` laying its row out left to right, so the edit takes the
+    /// whole row before the ✕ → fails at the arrow pointer.
+    #[test]
+    fn a_search_box_clears_from_its_button() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let id = egui::Id::unique("search-clear-test");
+        let mut text = "card".to_owned();
+        let mut pass = |events: Vec<egui::Event>| {
+            let mut seen = None;
+            let out = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let resp = search_box(ui, egui::vec2(200.0, CONTROL_H), &mut text, "Find", id);
+                    seen = Some((resp.changed(), resp.has_focus(), text.clone()));
+                },
+            );
+            let (changed, focused, now) = seen.expect("drawn");
+            (changed, focused, now, out.platform_output.cursor_icon)
+        };
+        pass(Vec::new());
+        ctx.memory_mut(|m| m.request_focus(id));
+        pass(Vec::new());
+        // The ✕ sits at the field's right, its inset in from the edge.
+        let at = egui::pos2(
+            200.0 - SEARCH_CLEAR_INSET - SEARCH_CLEAR / 2.0,
+            CONTROL_H / 2.0,
+        );
+        for _ in 0..3 {
+            pass(vec![egui::Event::PointerMoved(at)]);
+        }
+        let (.., icon) = pass(vec![egui::Event::PointerMoved(at)]);
+        assert_eq!(icon, egui::CursorIcon::Default, "an arrow over the ✕");
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        pass(vec![button(true)]);
+        let (changed, _, now, _) = pass(vec![button(false)]);
+        assert_eq!(now, "", "the press emptied the field");
+        assert!(changed, "and the caller heard it");
+        let (_, focused, ..) = pass(Vec::new());
+        assert!(focused, "the keyboard stays in the field");
+    }
+
+    /// A search box is as wide holding text, ✕ and all, as it is empty.
+    ///
+    /// flip: `search_box` laying its row out left to right, the edit sized short of
+    /// the ✕ → fails at the width. Sizing the edit wrong inside the right-to-left
+    /// row does not bite: the row spans the magnifier to the ✕ either way.
+    #[test]
+    fn a_search_box_keeps_its_width_when_the_clear_button_shows() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        // The painted ground: the row's allocation is `size` whatever its frame does.
+        let width = |text: &str| {
+            let mut text = text.to_owned();
+            let mut out = None;
+            for _ in 0..2 {
+                out = Some(ctx.run_ui(Default::default(), |ui| {
+                    let id = egui::Id::unique("search-width-test");
+                    search_box(ui, egui::vec2(200.0, CONTROL_H), &mut text, "Find", id);
+                }));
+            }
+            let field = color::field();
+            out.expect("ran")
+                .shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::Rect(r) if r.fill == field => Some(r.rect.width()),
+                    _ => None,
+                })
+                .fold(0.0, f32::max)
+        };
+        let empty = width("");
+        assert!(
+            empty > 190.0,
+            "fixture: the empty field fills its row, {empty}"
+        );
+        assert_eq!(width("card"), empty, "the ✕ costs the field no width");
+    }
+
+    /// A search box's hint stands as far from its magnifier in a `Ui` with no
+    /// item spacing as in one with the theme's.
+    ///
+    /// flip: `search_box` not setting `SEARCH_GLYPH_GAP` → fails at "the same gap".
+    #[test]
+    fn a_search_boxs_text_keeps_its_gap_whatever_the_callers_spacing() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let gap = |spacing: Option<f32>| {
+            let mut text = String::new();
+            let mut out = None;
+            for _ in 0..2 {
+                out = Some(ctx.run_ui(Default::default(), |ui| {
+                    if let Some(x) = spacing {
+                        ui.spacing_mut().item_spacing.x = x;
+                    }
+                    let id = egui::Id::unique("search-gap-test");
+                    search_box(ui, egui::vec2(200.0, CONTROL_H), &mut text, "Find", id);
+                }));
+            }
+            let texts: Vec<(String, f32)> = out
+                .expect("ran")
+                .shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.pos.x)),
+                    _ => None,
+                })
+                .collect();
+            let at = |s: &str| {
+                texts
+                    .iter()
+                    .find(|(t, _)| t == s)
+                    .map(|(_, x)| *x)
+                    .unwrap_or_else(|| panic!("{s:?} is drawn: {texts:?}"))
+            };
+            at("Find") - at(icon::MAGNIFYING_GLASS)
+        };
+        let themed = gap(None);
+        assert!(
+            themed > 10.0,
+            "fixture: the hint is after the glyph, {themed}"
+        );
+        assert_eq!(gap(Some(0.0)), themed, "the same gap");
+    }
+
+    /// A colour typed into a hex field replaces the one there; driven with real events.
+    #[test]
+    fn a_hex_field_is_retyped_rather_than_inserted_into() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let mut text = "6D8CD9".to_owned();
+        let run = |events: Vec<egui::Event>, text: &mut String| {
+            let mut rect = egui::Rect::NOTHING;
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(text)
+                            .char_limit(COLOUR_CHAR_LIMIT)
+                            .desired_width(62.0),
+                    );
+                    select_all_on_focus(ui, &resp, text);
+                    rect = resp.rect;
+                },
+            );
+            rect
+        };
+        let at = run(vec![], &mut text).center(); // learn the geometry
+        run(
+            vec![
+                egui::Event::PointerMoved(at),
+                press(at, true),
+                press(at, false),
+            ],
+            &mut text,
+        );
+        // The selection is stored behind that frame's caret placement, so typing lands a frame later.
+        run(vec![egui::Event::Text("F".to_owned())], &mut text);
+        assert_eq!(
+            text, "F",
+            "typing into a focused hex field should replace the colour, not extend it"
+        );
+    }
+
+    /// The ghost is the first name the text starts, ignoring case, and only one
+    /// longer than the text.
+    /// flip: `suggestion` without its length test → fails at the whole name.
+    #[test]
+    fn a_suggestion_is_the_first_longer_name_the_text_starts() {
+        let names = ["haiku", "sonnet", "opus"];
+        assert_eq!(suggestion("s", &names), Some(1));
+        assert_eq!(suggestion("SO", &names), Some(1), "ignoring case");
+        assert_eq!(suggestion("h", &names), Some(0));
+        assert_eq!(
+            suggestion("sonnet", &names),
+            None,
+            "a whole name offers nothing"
+        );
+        assert_eq!(suggestion("x", &names), None);
+        assert_eq!(suggestion("", &names), None, "no text, no ghost");
+        let open = ["opencode/claude-sonnet-5", "opencode/gpt-5"];
+        assert_eq!(
+            suggestion("openc", &open),
+            Some(0),
+            "the first in list order"
+        );
+        assert_eq!(suggestion("opencode/g", &open), Some(1));
+    }
+
+    /// One frame of a `suggest_field` over three names; answers the edit's rect.
+    fn suggest_frame(
+        ctx: &egui::Context,
+        text: &mut String,
+        events: Vec<egui::Event>,
+    ) -> egui::Rect {
+        let mut rect = egui::Rect::NOTHING;
+        let _ = ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                // The app's own `Tab` handling, as a card holding it runs it.
+                let _focus = KeyboardFocus::begin(ui.ctx(), false);
+                hold_tab(ui);
+                let names = ["haiku", "sonnet", "opus"];
+                let size = egui::vec2(220.0, CONTROL_H);
+                rect =
+                    suggest_field(ui, size, text, "Its default", &names, "Suggested models").rect;
+            },
+        );
+        rect
+    }
+
+    fn key_event(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    /// A focused `suggest_field` with `typed` typed into it, a frame settled.
+    fn suggest_typed(ctx: &egui::Context, text: &mut String, typed: &str) -> Option<egui::Id> {
+        theme::install(ctx);
+        let at = suggest_frame(ctx, text, vec![]).center();
+        let click = vec![
+            egui::Event::PointerMoved(at),
+            press(at, true),
+            press(at, false),
+        ];
+        suggest_frame(ctx, text, click);
+        if !typed.is_empty() {
+            suggest_frame(ctx, text, vec![egui::Event::Text(typed.to_owned())]);
+        }
+        suggest_frame(ctx, text, vec![]);
+        ctx.memory(|m| m.focused())
+    }
+
+    /// `Tab` fills the ghost, spelled as the name is, and keeps the focus; with
+    /// nothing left to fill, `Tab` walks on.
+    /// flip: `suggest_field` not calling `keep_tab` → fails at "filled": the
+    /// surface's `KeyboardFocus` moves the focus before the field reads the key.
+    #[test]
+    fn tab_fills_the_ghost_and_keeps_the_focus() {
+        let ctx = crate::theme::test_context();
+        let mut text = String::new();
+        let field = suggest_typed(&ctx, &mut text, "SO");
+        assert!(field.is_some(), "the fixture: the click focused the field");
+        assert_eq!(text, "SO");
+        suggest_frame(
+            &ctx,
+            &mut text,
+            vec![key_event(egui::Key::Tab, egui::Modifiers::NONE)],
+        );
+        assert_eq!(text, "sonnet", "filled, spelled as the name is");
+        assert_eq!(ctx.memory(|m| m.focused()), field, "the focus stays");
+        suggest_frame(&ctx, &mut text, vec![]);
+        assert_eq!(ctx.memory(|m| m.focused()), field, "and settles there");
+        suggest_frame(
+            &ctx,
+            &mut text,
+            vec![key_event(egui::Key::Tab, egui::Modifiers::NONE)],
+        );
+        suggest_frame(&ctx, &mut text, vec![]);
+        assert_eq!(text, "sonnet");
+        assert_ne!(
+            ctx.memory(|m| m.focused()),
+            field,
+            "a whole name: Tab walks on"
+        );
+    }
+
+    /// `Alt+↓` opens the list lit on the value's row, `↓` moves the light and
+    /// `Enter` takes it; `Escape` closes the list and keeps the text and focus.
+    /// flip: drop the `Escape` arm of `suggest_field`'s open-list keys → fails at
+    /// "Escape closes the list".
+    #[test]
+    fn the_list_is_driven_by_the_keys() {
+        let ctx = crate::theme::test_context();
+        let mut text = String::new();
+        let field = suggest_typed(&ctx, &mut text, "");
+        let list = |ctx: &egui::Context| {
+            let id = field.expect("focused").with("list");
+            ctx.data(|d| d.get_temp::<SuggestList>(id))
+                .unwrap_or_default()
+        };
+        suggest_frame(
+            &ctx,
+            &mut text,
+            vec![key_event(egui::Key::ArrowDown, egui::Modifiers::ALT)],
+        );
+        assert!(list(&ctx).open, "Alt+↓ opens it");
+        assert_eq!(
+            list(&ctx).lit,
+            Some(0),
+            "lit on the empty value's row, the hint's"
+        );
+        suggest_frame(
+            &ctx,
+            &mut text,
+            vec![key_event(egui::Key::ArrowDown, egui::Modifiers::NONE)],
+        );
+        suggest_frame(
+            &ctx,
+            &mut text,
+            vec![key_event(egui::Key::ArrowDown, egui::Modifiers::NONE)],
+        );
+        assert_eq!(list(&ctx).lit, Some(2));
+        suggest_frame(
+            &ctx,
+            &mut text,
+            vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
+        );
+        suggest_frame(&ctx, &mut text, vec![]);
+        assert_eq!(text, "sonnet", "Enter takes the lit row");
+        assert!(!list(&ctx).open, "and closes the list");
+
+        suggest_frame(
+            &ctx,
+            &mut text,
+            vec![key_event(egui::Key::ArrowDown, egui::Modifiers::ALT)],
+        );
+        assert!(list(&ctx).open);
+        suggest_frame(
+            &ctx,
+            &mut text,
+            vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)],
+        );
+        suggest_frame(&ctx, &mut text, vec![]);
+        assert!(!list(&ctx).open, "Escape closes the list");
+        assert_eq!(text, "sonnet", "and keeps the text");
+        assert_eq!(ctx.memory(|m| m.focused()), field, "and the focus");
+    }
+
+    /// Opened from the keyboard on the chevron (`Tab` to it, `Space`), the list
+    /// answers `↓` and `Escape`, which closes the list and goes no further.
+    /// flip: `suggest_field` not focusing the edit when the chevron opens the
+    /// list → fails at "↓ moves the light".
+    #[test]
+    fn the_chevron_opened_from_the_keyboard_hands_the_keys_to_the_list() {
+        let ctx = crate::theme::test_context();
+        let mut text = String::new();
+        let field = suggest_typed(&ctx, &mut text, "");
+        let list = |ctx: &egui::Context| {
+            let id = field.expect("focused").with("list");
+            ctx.data(|d| d.get_temp::<SuggestList>(id))
+                .unwrap_or_default()
+        };
+        let none = egui::Modifiers::NONE;
+        suggest_frame(&ctx, &mut text, vec![key_event(egui::Key::Tab, none)]);
+        suggest_frame(&ctx, &mut text, vec![]);
+        let chevron = ctx.memory(|m| m.focused());
+        assert!(
+            chevron.is_some() && chevron != field,
+            "the fixture: Tab reached the chevron"
+        );
+        suggest_frame(&ctx, &mut text, vec![key_event(egui::Key::Space, none)]);
+        suggest_frame(&ctx, &mut text, vec![]);
+        assert!(list(&ctx).open, "Space opens it");
+        assert_eq!(list(&ctx).lit, Some(0), "lit on the value's row");
+        suggest_frame(&ctx, &mut text, vec![key_event(egui::Key::ArrowDown, none)]);
+        assert_eq!(list(&ctx).lit, Some(1), "↓ moves the light");
+        let mut escaped = false;
+        let _ = ctx.run_ui(
+            egui::RawInput {
+                events: vec![key_event(egui::Key::Escape, none)],
+                ..Default::default()
+            },
+            |ui| {
+                let _focus = KeyboardFocus::begin(ui.ctx(), false);
+                hold_tab(ui);
+                let names = ["haiku", "sonnet", "opus"];
+                let size = egui::vec2(220.0, CONTROL_H);
+                suggest_field(
+                    ui,
+                    size,
+                    &mut text,
+                    "Its default",
+                    &names,
+                    "Suggested models",
+                );
+                // What a modal reads after its body, as Settings does.
+                escaped = ui.input(|i| i.key_pressed(egui::Key::Escape));
+            },
+        );
+        assert!(!list(&ctx).open, "Escape closes the list");
+        assert!(!escaped, "and is spent there, so the card stays open");
+    }
+
+    /// Typing the start of a name draws the rest of it as a ghost after the text.
+    /// flip: room for the ghost measured to `text_clip_rect` → fails at "the ghost
+    /// is drawn": that rect hugs the text.
+    #[test]
+    fn typing_draws_the_ghost() {
+        let ctx = crate::theme::test_context();
+        let mut text = String::new();
+        suggest_typed(&ctx, &mut text, "hai");
+        assert_eq!(text, "hai", "the fixture: typed into the field");
+        let out = ctx.run_ui(Default::default(), |ui| {
+            let _focus = KeyboardFocus::begin(ui.ctx(), false);
+            hold_tab(ui);
+            let names = ["haiku", "sonnet", "opus"];
+            let size = egui::vec2(220.0, CONTROL_H);
+            suggest_field(
+                ui,
+                size,
+                &mut text,
+                "Its default",
+                &names,
+                "Suggested models",
+            );
+        });
+        let texts: Vec<String> = out
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            texts.iter().any(|t| t == "ku"),
+            "the ghost is drawn: {texts:?}"
+        );
+    }
+
+    /// A paint row leaves exactly the eye button's width beside it and shares its baseline (`FIELD_BORDER_H`).
+    #[test]
+    fn a_paint_row_and_its_eye_fill_the_card_on_one_baseline() {
+        const ROW_GAP: f32 = 6.0;
+        let bs = grounds(|ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = ROW_GAP;
+                let size = egui::vec2(ui.available_width() - H - ROW_GAP, H);
+                field_row(ui, size, |ui| {
+                    // As the real row: a `field_row` shrink-wraps, so the right-aligned group fills it.
+                    ui.label("E9E9ED");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label("100%");
+                    });
+                });
+                field_button(ui, icon::EYE, H, FieldButton::Off);
+            });
+        });
+        assert_eq!(bs.len(), 2, "the row and its eye: {bs:?}");
+        assert_eq!(bs[1].width(), H, "the eye is not square");
+        assert_eq!(bs[0].min.y, bs[1].min.y, "off the row's baseline: {bs:?}");
+        assert_eq!(bs[0].height(), bs[1].height(), "different heights: {bs:?}");
+        assert!(
+            (bs[1].max.x - bs[0].min.x - CARD).abs() < 0.01,
+            "the row does not fill the card: {bs:?}"
+        );
+    }
+}
