@@ -1102,6 +1102,8 @@ impl MastikApp {
             return;
         }
         let tx = edit::rewrite_path(id, world, &left, self.drawn_path(id));
+        // Named as the point menu's row reads with a segment selected.
+        self.session.name_step("Delete segment", icon::TRASH);
         if !tx.0.is_empty() && self.session.commit(tx) {
             // The cut renumbers, so the set is dropped rather than remapped.
             self.points.clear();

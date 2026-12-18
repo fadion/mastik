@@ -2509,6 +2509,9 @@ impl MastikApp {
                         .map(|id| Operation::SetMask { id, mask: false })
                         .collect(),
                 );
+                // Named as the Item card's button names the release, over the
+                // menu row's *Use as mask*.
+                self.session.name_step("Release mask", icon::MASK);
                 if self.commit_edit(tx) {
                     self.session.info(match n {
                         1 => "Mask released".to_string(),

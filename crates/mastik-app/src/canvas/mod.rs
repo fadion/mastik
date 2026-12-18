@@ -9663,6 +9663,23 @@ mod flex_canvas_tests {
         );
     }
 
+    /// Deleting a selected segment names its step as the point menu's row reads,
+    /// over the row's default *Delete points*.
+    /// flip: `remove_segments` without its `name_step` → fails at "Delete segment".
+    #[test]
+    fn deleting_a_segment_is_a_delete_segment_step() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, id) = super::headless_app_tests::app_editing_an_open_path(&ctx);
+        app.points.set_segment(id, (0, 0));
+        let item = crate::menu::Item::DeletePoints.spec();
+        app.session.name_step(item.label, item.glyph);
+        app.delete_points();
+        assert_eq!(app.session.status().text, "Segment removed", "fixture");
+        let step = app.session.history.done().last().expect("a step");
+        assert_eq!(step.note.label, "Delete segment");
+    }
+
     /// With Ctrl held the pen pulls a handle of its run, its pair mirrored.
     #[test]
     fn ctrl_in_the_pen_pulls_a_handle_of_the_run() {
