@@ -1453,6 +1453,38 @@ fn print_collects_into_the_outcome() {
     assert_eq!(out.printed, ["1\tA\t10", "2\tB\t50", "3\tC\t90"]);
 }
 
+/// `pairs` walks keys in an order they fix, not where the allocator put them:
+/// numbers, then text, then layers by id; and `tostring` of a table names no
+/// address. So a script reads the same in the app, the page and a replay.
+/// flip: `resolve` handing out Luau's own `pairs` → fails at "text in order".
+#[test]
+fn pairs_and_tostring_do_not_depend_on_addresses() {
+    let (mut h, ids) = three();
+    let labels = FxHashMap::default();
+    let e = env(&ids, &labels);
+    let out = run_script(
+        &mut h,
+        &e,
+        "local t = {zeta = 1, alpha = 2, mid = 3, kappa = 4, beta = 5, omega = 6, [2] = 7, [1] = 8}\n\
+         local keys = {}\n\
+         for k in pairs(t) do table.insert(keys, tostring(k)) end\n\
+         print(table.concat(keys, \" \"))\n\
+         local seen = {}\n\
+         for i = #sel, 1, -1 do local _ = {{}, {}}; seen[sel[i]] = true end\n\
+         local names = {}\n\
+         for c in pairs(seen) do table.insert(names, c.name) end\n\
+         print(table.concat(names, \" \"))\n\
+         print(tostring({}), tostring(print))",
+    )
+    .unwrap();
+    assert_eq!(
+        out.printed[0], "1 2 alpha beta kappa mid omega zeta",
+        "text in order"
+    );
+    assert_eq!(out.printed[1], "A B C", "layers by id");
+    assert_eq!(out.printed[2], "table\tfunction", "no address");
+}
+
 /// Printing is held to `PRINT_CAP` bytes and `PRINT_LINES` lines, which Lua's
 /// memory limit does not count: long lines and many empty ones both stop.
 /// flip: `State::say` without its `PRINT_LINES` test → fails at "the line cap".

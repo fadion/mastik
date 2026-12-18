@@ -268,7 +268,10 @@ sandbox. What is left is an escape through a bug in Luau or `mlua`.
 
 - `Lua::sandbox` on; names off the allowlist (§4) do not resolve.
 - **No filesystem, network, clock or unseeded randomness.** A run is deterministic, as replayed
-  operations are (§12 of `foundations.md`). Work that needs files, such as one design in twenty
+  operations are (§12 of `foundations.md`). Luau orders a table or layer key by its address, so
+  the scripts' `pairs` walks keys in an order they fix (numbers, then text, then booleans, then
+  layers by id), and their `tostring` of a table or function names its type, never an address.
+  A plain table used as a key, and a bare `for k, v in t` loop, still follow Luau's order. Work that needs files, such as one design in twenty
   brand variations, is the shell's: it runs `mastik run` once per variant with that variant's
   `--param` values and `-o`, and hands a picture to a batch as `add_image`'s base64 bytes
   (`export.md`). Randomness is **seeded**: `random(seed)` (a number or
