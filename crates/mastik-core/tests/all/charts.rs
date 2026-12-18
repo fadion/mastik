@@ -641,6 +641,100 @@ fn a_chart_reads_the_ground_under_it() {
     assert_eq!((g.colour, g.from), (Color::WHITE, GroundFrom::Own));
 }
 
+/// A translucent card over a navy frame makes the ground both of them mix to,
+/// the card over the frame; a picker's preview (`ground_with`) reads what the
+/// committed fills then read; a faint gradient reads as mostly what is under it.
+/// flip: `ground_of` compositing the outer frame over the inner card → fails at
+/// "the card over the navy"; `ground_with` reading the chart's own ground as
+/// what is under it → fails at "as committed".
+#[test]
+fn a_chart_reads_a_translucent_ground_as_its_layers_mix() {
+    use mastik_core::chart::{GroundFrom, ground_of, ground_with};
+    use mastik_core::peniko::Color;
+    let (mut doc, chart) = unsettled(480.0, 280.0);
+    let page = doc.first_page();
+    let mut ids = IdSource::new(0xCA);
+    let (frame_id, card) = (ids.mint(), ids.mint());
+    let navy = Color::from_rgb8(0, 0, 0x80);
+    let fill = |b: mastik_core::Brush| {
+        mastik_core::item::keyed_by_position([mastik_core::Fill {
+            brush: b.into(),
+            visible: true,
+        }])
+    };
+    doc.apply(&Transaction(vec![
+        create(frame_id, page, frame(800.0, 600.0)),
+        Operation::SetFills {
+            id: frame_id,
+            fills: fill(mastik_core::Brush::Solid(navy)),
+        },
+        create(card, frame_id, frame(600.0, 400.0)),
+        Operation::SetFills {
+            id: card,
+            fills: fill(mastik_core::Brush::Solid(Color::WHITE.with_alpha(0.5))),
+        },
+        Operation::Reparent {
+            id: chart,
+            new_parent: card,
+            index: 0,
+        },
+    ]))
+    .unwrap();
+    let near = |a: Color, b: [u8; 3]| {
+        let [r, g, bl, _] = a.to_rgba8().to_u8_array();
+        [r, g, bl]
+            .iter()
+            .zip(b)
+            .all(|(x, y)| (i16::from(*x) - i16::from(y)).abs() <= 1)
+    };
+    let g = ground_of(&doc, chart);
+    assert!(
+        near(g.colour, [128, 128, 192]),
+        "the card over the navy: {:?}",
+        g.colour.to_rgba8()
+    );
+    assert_eq!(g.from, GroundFrom::Ancestor(card));
+
+    // A chart green of its own previews a translucent red over the card, not
+    // over its own green.
+    doc.apply(&Transaction(vec![Operation::SetFills {
+        id: chart,
+        fills: fill(mastik_core::Brush::Solid(Color::from_rgb8(0, 255, 0))),
+    }]))
+    .unwrap();
+    let own = fill(mastik_core::Brush::Solid(Color::from_rgb8(255, 0, 0).with_alpha(0.5)));
+    let previewed = ground_with(&doc, chart, &own);
+    doc.apply(&Transaction(vec![Operation::SetFills {
+        id: chart,
+        fills: own,
+    }]))
+    .unwrap();
+    assert_eq!(previewed, ground_of(&doc, chart).colour, "as committed");
+
+    // A ramp at a tenth of its opacity reads as a tenth of its first stop.
+    let ramp = mastik_core::peniko::Gradient::new_linear((0.0, 0.0), (10.0, 0.0))
+        .with_stops([Color::WHITE, Color::WHITE]);
+    let mut faint = mastik_core::GradientBrush::from(ramp);
+    faint.opacity = 0.1;
+    doc.apply(&Transaction(vec![
+        Operation::SetFills {
+            id: chart,
+            fills: Vec::new(),
+        },
+        Operation::SetFills {
+            id: card,
+            fills: fill(mastik_core::Brush::Gradient(faint)),
+        },
+    ]))
+    .unwrap();
+    let g = ground_of(&doc, chart);
+    assert!(
+        near(g.colour, [26, 26, 141]),
+        "mostly the navy: {:?}",
+        g.colour.to_rgba8()
+    );
+}
+
 /// A translucent card over a navy frame makes the ground their mix, named
 /// after the card; and the picker's preview of the chart's own fills reads the
 /// ground the commit of those fills reads.
