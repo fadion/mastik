@@ -347,6 +347,12 @@ impl Walk<'_> {
                 self.border_radius(&mut el, node, *size, *corner_radii, *corner_smoothing);
                 over_children = self.paint(&mut el, node, *size);
                 under_children = self.video_fill(&el, node, *size);
+                if let Some(e) = over_children.as_mut() {
+                    self.hold_still(e, node, "stroke");
+                }
+                if let Some(e) = under_children.as_mut() {
+                    self.hold_still(e, node, "video fill");
+                }
             }
             NodeKind::Text { .. } => {
                 self.text(
@@ -1120,7 +1126,10 @@ impl Walk<'_> {
             // the part outside stays on a clipping frame, which would clip it. A
             // video fill's `<video>` is such a child, on a rect or an ellipse too.
             let bare = node.children().is_empty() && !self.plays_video(node, size);
-            let (own, over) = match (bare, node.clip(), s.align) {
+            // A scrolling frame's `overflow` clips its box as a clip does.
+            let clips =
+                node.clip() || node.play().scroll != mastik_core::prototype::ScrollAxis::None;
+            let (own, over) = match (bare, clips, s.align) {
                 (true, ..) => (Some((1.0, offset)), None),
                 (false, true, StrokeAlign::Outside) => (Some((1.0, 0.0)), None),
                 (false, true, StrokeAlign::Center) => (Some((0.5, 0.0)), Some((0.5, -0.5))),

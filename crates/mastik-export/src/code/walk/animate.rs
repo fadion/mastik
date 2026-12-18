@@ -306,6 +306,48 @@ impl Walk<'_> {
         }
         let across = axis == ScrollAxis::Horizontal;
         let along = |v: mastik_core::kurbo::Vec2| if across { v.x } else { v.y };
+        let start = match pin {
+            Pin::Fixed => 0.0,
+            _ => self
+                .res
+                .used_local(doc, node.id())
+                .map_or(0.0, |t| along(t.translation()).max(0.0)),
+        };
+        let held = self.counter_scroll(p, across, start);
+        match el.motion.as_mut() {
+            Some(m) => m.beside = Some(Box::new(held)),
+            None => el.motion = Some(Box::new(held)),
+        }
+    }
+
+    /// What the scrolling frame `frame` draws as its own rather than as content
+    /// — `what`, its stroke over the children or its video fill under them —
+    /// undoes the scroll as a *Fixed* pin does, so it stays on the frame's box.
+    /// The over child is an absolute child of the scroll container, which would
+    /// otherwise scroll away with the content. A frame scrolling both ways is
+    /// reported: one scroll timeline follows one axis.
+    pub(super) fn hold_still(&mut self, el: &mut Element, frame: &Node, what: &str) {
+        use mastik_core::prototype::ScrollAxis;
+        let across = match frame.play().scroll {
+            ScrollAxis::None => return,
+            ScrollAxis::Vertical => false,
+            ScrollAxis::Horizontal => true,
+            ScrollAxis::Both => {
+                self.report.motion(format!(
+                    "{} {}: scrolls both ways, so its {what} moves with its content",
+                    kind_word(frame),
+                    label(frame)
+                ));
+                return;
+            }
+        };
+        el.motion = Some(Box::new(self.counter_scroll(frame, across, 0.0)));
+    }
+
+    /// A `translate` on `p`'s scroll timeline (`across` for the inline axis)
+    /// that moves one px per px of scroll from `start`, undoing the scroll.
+    fn counter_scroll(&self, p: &Node, across: bool, start: f64) -> motion::Motion {
+        let doc = self.doc;
         // How far the frame's content reaches, a bound on its scroll: the pin
         // moves one px per px of scroll, so any bound past the furthest is exact.
         let size = p.kind().box_size().unwrap_or_default();
@@ -321,18 +363,11 @@ impl Walk<'_> {
             .fold(if across { size.width } else { size.height }, f64::max)
             .ceil()
             .max(1.0);
-        let start = match pin {
-            Pin::Fixed => 0.0,
-            _ => self
-                .res
-                .used_local(doc, node.id())
-                .map_or(0.0, |t| along(t.translation()).max(0.0)),
-        };
         let shift = |v: f64| match across {
             true => format!("{} 0", px(v)),
             false => format!("0 {}", px(v)),
         };
-        let held = motion::Motion {
+        motion::Motion {
             length_ms: 1000,
             clock: mastik_core::motion::Timeline::default().clock(),
             anims: vec![motion::Anim {
@@ -357,10 +392,6 @@ impl Walk<'_> {
                 scope: None,
             },
             layout: true,
-        };
-        match el.motion.as_mut() {
-            Some(m) => m.beside = Some(Box::new(held)),
-            None => el.motion = Some(Box::new(held)),
         }
     }
 

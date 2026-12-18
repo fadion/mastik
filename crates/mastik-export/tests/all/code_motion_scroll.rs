@@ -1482,3 +1482,58 @@ fn sample(
     let at = (y as usize) * info.line_size + 200 * channels;
     1.0 - f64::from(buf[at]) / 255.0
 }
+
+/// A scrolling frame's stroke stays on its box: the child that draws it over the
+/// content undoes the scroll as a fixed pin does, and an outside stroke on a frame
+/// that does not clip stays on the frame itself, where `overflow` cannot clip it.
+/// flip: the Artboard arm without `hold_still` on the stroke → fails at "held";
+/// `paint` reading `node.clip()` alone → fails at "outside".
+#[test]
+fn a_scrolling_frames_stroke_stays_on_its_box() {
+    use mastik_core::{Stroke, StrokeAlign};
+    let stroked = |align: StrokeAlign, clip: bool| {
+        let (mut doc, _, screen) = landing(|_| Drive::default());
+        let feed = doc.get(screen).unwrap().children()[1];
+        doc.apply(&Transaction(vec![
+            Operation::SetClip { id: feed, clip },
+            Operation::SetStrokes {
+                id: feed,
+                strokes: keyed_by_position([Stroke {
+                    brush: Brush::Solid(Color::BLACK).into(),
+                    width: 1.0,
+                    align,
+                    ..Stroke::default()
+                }]),
+            },
+        ]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        let out = Target::Html.export(&doc, &res, &[screen]);
+        file(&out, "styles.css")
+    };
+    let rule = |css: &str, class: &str| {
+        let at = css
+            .find(&format!(".{class} {{"))
+            .unwrap_or_else(|| panic!("{class}: {css}"));
+        css[at..at + css[at..].find('}').unwrap()].to_string()
+    };
+
+    let css = stroked(StrokeAlign::Inside, true);
+    assert!(rule(&css, "feed-stroke").contains("outline-offset: -1px;"));
+    let pin = css
+        .find("animation-name: feed-stroke-pin;")
+        .unwrap_or_else(|| panic!("held: {css}"));
+    let held = &css[pin..pin + css[pin..].find('}').unwrap()];
+    assert!(
+        held.contains("animation-timeline: scroll(nearest block);"),
+        "{held}"
+    );
+    assert!(css.contains("100% { translate: 0 900px; }"), "{css}");
+
+    let css = stroked(StrokeAlign::Outside, false);
+    assert!(
+        rule(&css, "feed").contains("outline: 1px solid"),
+        "outside: {css}"
+    );
+    assert!(!css.contains(".feed-stroke"), "no over child: {css}");
+}
