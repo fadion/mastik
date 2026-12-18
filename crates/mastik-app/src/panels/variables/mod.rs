@@ -4564,6 +4564,120 @@ mod tests {
         assert_eq!(app.session.history.undo_depth(), depth + 1, "one step");
     }
 
+    /// A width typed into a main's *Widths* fold at or below its neighbour's is
+    /// refused on the status line and commits nothing; one between its
+    /// neighbours lands as one *Breakpoint* step.
+    ///
+    /// flip: `widths_fold` dropping its `Err` arm's `session.info` → fails at
+    /// "the refusal said"; its commit arm not committing → fails at "it lands".
+    #[test]
+    fn a_width_typed_into_the_widths_fold_lands_or_is_refused() {
+        let (ctx, mut app) = app();
+        app.toggle_var_browser();
+        app.var_act(Act::NewVar(VarKind::Number));
+        app.var_act(Act::NewMode);
+        app.var_act(Act::NewMode);
+        let c = CollectionId::FIRST;
+        let modes = app.session.doc.variables().first_collection().modes.clone();
+        let card = app.session.ids.mint();
+        let root = app.session.doc.first_page();
+        assert!(app.commit_edit(Transaction(vec![
+            Operation::CreateNode {
+                id: card,
+                parent: root,
+                index: 0,
+                kind: mastik_core::NodeKind::Artboard {
+                    size: Size::new(300.0, 200.0),
+                    corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some("Card".into()),
+            },
+            Operation::SetComponent {
+                id: card,
+                component: true,
+            },
+        ])));
+        let owner = var::ModeOwner::Collection(c);
+        let ops = var::query_ops(&app.session.doc, card, owner, true)
+            .expect("a main 300 wide picks by width");
+        assert!(app.commit_edit(Transaction(ops)));
+        let widths = |app: &MastikApp| {
+            let doc = &app.session.doc;
+            let q = doc.get(card).unwrap().query_of(doc.variables(), owner);
+            let q = q.expect("the main picks by width").clone();
+            [modes[1].id, modes[2].id].map(|m| q.get(&m).copied().unwrap())
+        };
+        let [low, high] = widths(&app);
+        assert!(low < high, "the fixture: widths narrowest first");
+        // One pass of the main's mode row, its shapes returned.
+        let row = |app: &mut MastikApp, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1200.0, 800.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| {
+                ui.set_max_width(260.0);
+                app.frame_mode_row(ui, card);
+            })
+            .shapes
+        };
+        // Clicks the field showing `shown`, types `typed` over it and presses Enter.
+        let retype = |app: &mut MastikApp, shown: &str, typed: &str| {
+            let mut shapes = vec![];
+            for _ in 0..3 {
+                shapes = row(app, vec![]);
+            }
+            let at = last_text(&shapes, shown).unwrap_or_else(|| panic!("{shown:?} is drawn"));
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            row(app, vec![egui::Event::PointerMoved(at)]);
+            row(app, vec![button(true)]);
+            row(app, vec![button(false)]);
+            row(app, vec![]);
+            assert!(
+                ctx.memory(|m| m.focused()).is_some(),
+                "the fixture: the click focused {shown:?}"
+            );
+            for ch in typed.chars() {
+                row(app, vec![egui::Event::Text(ch.into())]);
+            }
+            let enter = egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            };
+            row(app, vec![enter]);
+            row(app, vec![]);
+        };
+        let depth = app.session.history.undo_depth();
+        let high_text = var::px(high);
+        retype(&mut app, &high_text, &var::px(low));
+        assert_eq!(widths(&app), [low, high], "nothing committed");
+        assert_eq!(app.session.history.undo_depth(), depth, "no step");
+        assert_eq!(
+            app.session.status().text,
+            format!("{} starts at {}.", modes[1].name, var::px(low)),
+            "the refusal said"
+        );
+
+        let between = (low + high) / 2.0;
+        retype(&mut app, &high_text, &var::px(between));
+        assert_eq!(widths(&app), [low, between], "it lands");
+        assert_eq!(app.session.history.undo_depth(), depth + 1, "one step");
+    }
+
     /// Escape mid-scrub of a *Widths* breakpoint is a gesture cancel even once
     /// egui has dropped the drag: the draft is in `InFlight`, so `cancel_gesture`
     /// takes it and Escape goes no further down its ladder.
