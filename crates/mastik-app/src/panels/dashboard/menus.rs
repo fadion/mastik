@@ -644,4 +644,64 @@ mod tests {
             "an inert row runs nothing"
         );
     }
+
+    /// A click on an inert row chooses nothing; the same click on a live row
+    /// chooses it.
+    /// flip: `anchored_menu` sensing clicks on inert rows → fails at "an inert
+    /// row ignores a click".
+    #[test]
+    fn a_click_on_an_inert_row_chooses_nothing() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let anchor = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(20.0, 20.0));
+        let inert = [2, 5];
+        let mut keys = MenuKeys::default();
+        let rects = std::cell::RefCell::new(vec![egui::Rect::NOTHING; 8]);
+        // One frame of the menu under `events`: the row chosen, if any.
+        let mut run = |events: Vec<egui::Event>| {
+            let mut chosen = None;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1200.0, 800.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| {
+                let shape = MenuShape {
+                    inert: &inert,
+                    ..MenuShape::plain(8)
+                };
+                let id = egui::Id::unique("menu-inert-click");
+                let paint =
+                    |_: &egui::Painter, i: usize, r: egui::Rect, _| rects.borrow_mut()[i] = r;
+                chosen = anchored_menu(ui, id, anchor, 170.0, shape, &mut keys, paint).chosen;
+            });
+            chosen
+        };
+        for _ in 0..2 {
+            run(Vec::new());
+        }
+        // Move onto the row, press, release: what the release chose.
+        let mut click = |at: egui::Pos2| {
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            run(vec![egui::Event::PointerMoved(at)]);
+            run(vec![button(true)]);
+            run(vec![button(false)])
+        };
+        let row = |i: usize| rects.borrow()[i].center();
+        let (head, live) = (row(2), row(3));
+        assert!(
+            head.y < live.y && head.x.is_finite(),
+            "the fixture: both rows drawn"
+        );
+        assert_eq!(click(head), None, "an inert row ignores a click");
+        assert_eq!(click(live), Some(3), "control: a live row takes it");
+    }
 }
