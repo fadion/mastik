@@ -99,7 +99,19 @@ jobs:
           set -euo pipefail
           channel="$(grep -m1 '^channel' rust-toolchain.toml | cut -d'"' -f2)"
           rustup toolchain install "$channel" --profile minimal \
-            --component rust-src --target wasm32-unknown-unknown
+            --component rust-src,rustfmt,clippy --target wasm32-unknown-unknown
+      # The root workspace's gates never read this one's sources or its lock.
+      - name: Format and lint the player
+        working-directory: crates/mastik-web
+        run: |
+          set -euo pipefail
+          cargo fmt --check
+          CARGO_TARGET_DIR=../../target/web cargo clippy --locked -- -D warnings
+      - name: Dependency policy of the player
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: crates/mastik-web/Cargo.toml
+          command: check licenses bans sources
       # The wasi-sdk `release.yml` pins, by version and digest, read from there
       # so the two never disagree.
       - name: Install wasi-sdk

@@ -87,7 +87,7 @@ pub async fn start(
                 .get_context("2d")?
                 .ok_or_else(|| err(&"the canvas has no 2D context"))?
                 .dyn_into::<CanvasRenderingContext2d>()?;
-            Backend::Cpu(ctx, PlayRaster::default(), PlayRaster::default())
+            Backend::Cpu(ctx, Box::default(), Box::default())
         }
     };
     Ok(Player {
@@ -169,8 +169,9 @@ impl std::panic::RefUnwindSafe for Player {}
 enum Backend {
     Gpu(Box<Gpu>),
     /// The 2D context, the window's raster, and the raster a scroll's strip is
-    /// drawn in, kept apart so neither is resized back and forth.
-    Cpu(CanvasRenderingContext2d, PlayRaster, PlayRaster),
+    /// drawn in, kept apart so neither is resized back and forth. Boxed as the
+    /// GPU's state is, so the enum is a pointer's size either way.
+    Cpu(CanvasRenderingContext2d, Box<PlayRaster>, Box<PlayRaster>),
 }
 
 #[wasm_bindgen]

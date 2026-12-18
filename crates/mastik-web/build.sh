@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Builds the prototype player that `mastik export --prototype` packs: the wasm and
 # its loader script, written to the folder given (default `target/player`, where
-# a `cargo run` build of the app looks). `build.sh --check` only checks that
-# both players compile, writing no player and needing no wasm-bindgen: CI's gate.
+# a `cargo run` build of the app looks). `build.sh --check` checks that the plain
+# player compiles and links the scripts one to read its imports, writing no
+# player and needing no wasm-bindgen: CI's gate.
 #
-# Needs rustup (this folder's `rust-toolchain.toml` installs its nightly) and
+# Needs node, to read a module's imports, and rustup (this folder's `rust-toolchain.toml` installs its nightly) and
 # `cargo install wasm-bindgen-cli --version 0.2.127 --locked`, the version
 # `Cargo.toml` pins.
 set -euo pipefail
@@ -36,6 +37,22 @@ else
   fi
 fi
 cd "$here"
+
+# Fails on a wasm import the page does not supply. wasm-bindgen answers its own
+# modules; `wasi.rs` must answer every wasi call the scripts player's libc,
+# libc++ and Luau make, and `wasm-ld` turns one it does not into an import
+# rather than a link error.
+check_imports() {
+  node -e '
+const m = new WebAssembly.Module(require("fs").readFileSync(process.argv[1]));
+const bad = WebAssembly.Module.imports(m).filter(i => !i.module.startsWith("__wbindgen"));
+if (bad.length) {
+  console.error("build.sh: imports the page does not supply: " +
+    bad.map(i => i.module + "." + i.name).join(", "));
+  process.exit(1);
+}' "$1"
+}
+
 CARGO_TARGET_DIR="$target" cargo "${run[@]}"
 # The symbols go here rather than in the release profile, which strips only debug
 # info: a fully stripped module loses its `target_features` section, and
@@ -68,9 +85,11 @@ if [ -n "${WASI_SDK:-}" ]; then
   CFLAGS_wasm32_unknown_unknown="$flags" \
   CXXFLAGS_wasm32_unknown_unknown="$flags" \
   CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C panic=unwind -C target-feature=+exception-handling,+reference-types,+simd128 -L $shim -L $s/lib/wasm32-wasip1/eh -L $s/lib/wasm32-wasip1 -l static=c++ -l static=c++abi -l static=unwind -l static=wasi-emulated-process-clocks -l static=c -C link-arg=--allow-multiple-definition" \
-  CARGO_TARGET_DIR="$target-scripts" cargo "${run[@]}" --features scripts
+  # Linked even under `--check`: only the link shows an unanswered wasi call.
+  CARGO_TARGET_DIR="$target-scripts" cargo build --release --locked --features scripts
+  check_imports "$target-scripts/wasm32-unknown-unknown/release/mastik_web.wasm"
   if $check; then
-    echo "the scripts player compiles"
+    echo "the scripts player links and imports nothing the page lacks"
   else
     "${bindgen[@]}" --out-dir "$out-scripts" \
       "$target-scripts/wasm32-unknown-unknown/release/mastik_web.wasm"

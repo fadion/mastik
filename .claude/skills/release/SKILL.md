@@ -42,7 +42,12 @@ for d in crates/*/; do p=$(basename "$d"); grep -q "^exclude = .*\"crates/$p\"" 
 ```
 
 The `grep` skips a crate the root `Cargo.toml` excludes (`mastik-web`, its own workspace), which
-`-p` cannot name.
+`-p` cannot name. It gets its own lint and dependency check:
+
+```bash
+(cd crates/mastik-web && cargo fmt --check && CARGO_TARGET_DIR=../../target/web cargo clippy --locked -- -D warnings)
+cargo deny --manifest-path crates/mastik-web/Cargo.toml check
+```
 
 ```bash
 cargo test --workspace
