@@ -657,18 +657,28 @@ impl ScenePainter for CpuPainter<'_> {
         let Some(alpha) = self.apply_paint(run.brush, run.framing, base * transform) else {
             return;
         };
-        self.painted(alpha, |p| {
+        let fill = |p: &mut Self, glyphs: &[mastik_core::text::Glyph]| {
             // Split: the glyph run needs the context and the resources at once.
             let (ctx, resources) = p.split();
             ctx.glyph_run(resources, run.font)
                 .font_size(run.font_size)
                 .normalized_coords(run.coords)
-                .fill_glyphs(run.glyphs.iter().map(|g| Glyph {
+                .fill_glyphs(glyphs.iter().map(|g| Glyph {
                     id: g.id,
                     x: g.x,
                     y: g.y,
                 }));
-        });
+        };
+        if alpha >= 1.0 {
+            fill(self, run.glyphs);
+            return;
+        }
+        // One layer a glyph, not one over the run: vello composites each glyph
+        // on its own, so overlapping glyphs accumulate on the canvas as they do
+        // here, and as a translucent solid's do on both.
+        for g in run.glyphs {
+            self.painted(alpha, |p| fill(p, std::slice::from_ref(g)));
+        }
     }
 
     fn push_layer(

@@ -1399,6 +1399,99 @@ fn solid_png(side: u32) -> Vec<u8> {
     out
 }
 
+/// "OO" drawn with its glyphs overlapping, in `brush`, on the CPU.
+fn overlapping_glyphs(brush: Brush, store: &ImageStore, ops: Vec<Operation>) -> Vec<u8> {
+    let mut ids = IdSource::new(7);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let t = ids.mint();
+    let mut all = ops;
+    all.push(Operation::CreateNode {
+        id: t,
+        parent: root,
+        index: 0,
+        kind: NodeKind::Text {
+            content: "OO".into(),
+            style: Box::new(mastik_core::TextStyle {
+                font_size: 60.0,
+                letter_spacing: mastik_core::Length::Px(-30.0),
+                ..mastik_core::TextStyle::default()
+            }),
+            spans: Default::default(),
+            para_spans: Default::default(),
+            paragraph: Default::default(),
+            block: Default::default(),
+            sizing: mastik_core::TextSizing::Auto,
+            on_path: None,
+            on_path_flip: false,
+            on_path_offset: 0.0,
+        },
+        transform: Some(Affine::translate((5.0, 10.0))),
+        name: None,
+    });
+    all.push(Operation::SetFills {
+        id: t,
+        fills: keyed_by_position([Fill {
+            brush: brush.into(),
+            visible: true,
+        }]),
+    });
+    doc.apply(&Transaction(all)).expect("the fixture applies");
+    let res = Resolved::rebuild(&doc);
+    VelloCpuRenderer::new()
+        .render_to_rgba(&doc, &res, &viewport(), store, doc.first_page())
+        .0
+}
+
+/// Overlapping glyphs filled with a picture at half alpha accumulate where they
+/// overlap, as a translucent solid's do and as vello's per-glyph fill does on
+/// the canvas — not composited once over the whole run.
+///
+/// flip: `CpuPainter::draw_text` filling the whole run inside one `painted`
+/// layer → fails at the comparison (the overlap is lighter by about a quarter).
+#[test]
+fn a_translucent_picture_fill_on_text_accumulates_per_glyph() {
+    use mastik_core::{ImageEntry, ImageFormat, ImageId, ImageSource, image::image_brush};
+    let mut store = ImageStore::new();
+    let iid = ImageId("sha256:glyphs".into());
+    let bytes = solid_png(8);
+    store
+        .insert(&iid, &bytes, ImageFormat::Png)
+        .expect("the fixture decodes");
+    let add = Operation::AddImage {
+        id: iid.clone(),
+        entry: ImageEntry {
+            source: ImageSource::Embedded(bytes.clone().into()),
+            format: ImageFormat::Png,
+            width: 8,
+            height: 8,
+        },
+    };
+    let Brush::Image(mut img) = image_brush(iid) else {
+        unreachable!("image_brush makes an image brush")
+    };
+    img.sampler.alpha = 0.5;
+    let picture = overlapping_glyphs(Brush::Image(img), &store, vec![add]);
+    let solid = overlapping_glyphs(
+        Brush::Solid(Color::from_rgba8(255, 0, 0, 128)),
+        &ImageStore::default(),
+        Vec::new(),
+    );
+    let inked = solid.chunks(4).filter(|p| p[3] > 0).count();
+    assert!(inked > 100, "the text drew: {inked} inked pixels");
+    let worst = picture
+        .chunks(4)
+        .zip(solid.chunks(4))
+        .map(|(a, b)| a[3].abs_diff(b[3]))
+        .max()
+        .unwrap_or(0);
+    assert!(
+        worst <= 3,
+        "the picture-filled text differs from the translucent solid by {worst} \
+         in alpha somewhere: its glyphs were composited as one layer"
+    );
+}
+
 /// How many effect passes a nested document demands (§15 D763): prints
 /// `VelloGpuRenderer::pass_high_water` for each fixture. Each pass holds one vello
 /// renderer, whose build cost is measured by
