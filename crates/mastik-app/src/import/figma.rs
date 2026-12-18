@@ -1,7 +1,7 @@
 //! Figma's REST client: a file and its pictures fetched by key with a personal
 //! token, and the fetched files read into a document in the reading child.
 
-use super::foreign::{Pictures, Read, ReportRow};
+use super::foreign::{Pictures, Read, SourceRow};
 
 /// Where Figma's REST API lives.
 const FIGMA_API: &str = "https://api.figma.com/v1";
@@ -175,18 +175,7 @@ pub(crate) fn read_figma_here(
     let mut ids = mastik_core::IdSource::new(actor);
     let read = mastik_core::figma_in::read(&mut Fetched(files), &mut ids, &mut Pictures)
         .map_err(|e| format!("Could not be read: {e}"))?;
-    let report = read
-        .report
-        .into_iter()
-        .map(|u| {
-            let row = ReportRow {
-                what: u.what.to_owned(),
-                count: u.count,
-                how: u.how.to_owned(),
-            };
-            (u.part, row)
-        })
-        .collect();
+    let report = read.report.into_iter().map(SourceRow::of).collect();
     let name = Some(read.name).filter(|n| !n.trim().is_empty());
     Ok((read.doc, report, read.families.into_iter().collect(), name))
 }

@@ -8,7 +8,7 @@
 //! the token never reaches it.
 
 use crate::import::figma::read_figma_here;
-use crate::import::foreign::{Kind, Read, ReportRow, read_foreign_here};
+use crate::import::foreign::{Kind, Read, ReportRow, SourceRow, read_foreign_here};
 use mastik_core::foreign::Part;
 use mastik_export::pdf_in::{PdfImport, PdfInError, PdfPage};
 use serde::{Deserialize, Serialize};
@@ -89,7 +89,21 @@ pub(crate) fn foreign(request: Request) -> Result<Read, Failure> {
     let report = meta
         .report
         .into_iter()
-        .map(|(part, what, count, how)| (part_of(part), ReportRow { what, count, how }))
+        .map(|r| SourceRow {
+            part: part_of(r.part),
+            row: ReportRow {
+                what: r.what,
+                count: r.count,
+                how: r.how,
+            },
+            unit: r.unit,
+            // A page id that does not read drops its count, as a page left out.
+            pages: r
+                .pages
+                .into_iter()
+                .filter_map(|(p, n)| Some((mastik_core::NodeId::from_wire(&p)?, n)))
+                .collect(),
+        })
         .collect();
     Ok((doc, report, meta.families, meta.name))
 }
@@ -126,9 +140,19 @@ pub(crate) fn pdf(bytes: Vec<u8>) -> Result<Result<PdfImport, PdfInError>, Failu
 #[derive(Serialize, Deserialize)]
 struct ForeignMeta {
     name: Option<String>,
-    /// `(part, what, count, how)`, the part by [`part_code`].
-    report: Vec<(u8, String, String, String)>,
+    report: Vec<WireRow>,
     families: Vec<(String, usize)>,
+}
+
+/// One [`SourceRow`] on the wire: the part by [`part_code`], the pages by wire id.
+#[derive(Serialize, Deserialize)]
+struct WireRow {
+    part: u8,
+    what: String,
+    count: String,
+    how: String,
+    unit: String,
+    pages: Vec<(String, usize)>,
 }
 
 /// A PDF's reading, whole: its pages are SVG text.
@@ -311,7 +335,14 @@ fn answer(request: Request) -> Vec<u8> {
                     name,
                     report: report
                         .into_iter()
-                        .map(|(part, r)| (part_code(part), r.what, r.count, r.how))
+                        .map(|r| WireRow {
+                            part: part_code(r.part),
+                            what: r.row.what,
+                            count: r.row.count,
+                            how: r.row.how,
+                            unit: r.unit,
+                            pages: r.pages.iter().map(|(p, n)| (p.to_wire(), *n)).collect(),
+                        })
                         .collect(),
                     families,
                 };

@@ -470,7 +470,9 @@ impl Builder<'_> {
                 play: Default::default(),
             });
         }
+        self.session.tally.page = Some(id);
         self.children(page, id, None);
+        self.session.tally.page = None;
     }
 
     fn children(&mut self, parent_layer: &Value, parent: NodeId, master: Option<&str>) {

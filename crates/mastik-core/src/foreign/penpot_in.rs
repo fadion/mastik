@@ -373,6 +373,7 @@ impl Builder<'_> {
                 });
             }
             self.pages += 1;
+            self.session.tally.page = Some(id);
             self.flows
                 .push((id, crate::foreign::prototype_in::penpot_flows(&page)));
             if let Some(root) = root {
@@ -382,6 +383,7 @@ impl Builder<'_> {
                 }
             }
         }
+        self.session.tally.page = None;
         Ok(())
     }
 

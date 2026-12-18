@@ -76,6 +76,54 @@ pub(crate) struct ReportRow {
     pub(crate) how: String,
 }
 
+/// One row of another tool's reading, with what a copy of some of its pages
+/// needs to recount it ([`mastik_core::foreign::Unmapped`]'s fields).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SourceRow {
+    /// The part it is about, so a part left out takes its rows along.
+    pub(crate) part: Part,
+    pub(crate) row: ReportRow,
+    /// What its count counts in, a plural or empty.
+    pub(crate) unit: String,
+    /// The pages a layer row was counted on, each with its count; empty for a row
+    /// about the whole file.
+    pub(crate) pages: Vec<(mastik_core::NodeId, usize)>,
+}
+
+impl SourceRow {
+    /// The row read off a reader's report.
+    pub(crate) fn of(u: mastik_core::foreign::Unmapped) -> Self {
+        Self {
+            part: u.part,
+            row: ReportRow {
+                what: u.what.to_owned(),
+                count: u.count,
+                how: u.how.to_owned(),
+            },
+            unit: u.unit.to_owned(),
+            pages: u.pages,
+        }
+    }
+
+    /// The row as a copy holding only the pages `kept` reports it: recounted over
+    /// those pages, or `None` when it was counted only on pages left out.
+    pub(crate) fn on_pages(&self, kept: &[mastik_core::NodeId]) -> Option<ReportRow> {
+        if self.pages.is_empty() {
+            return Some(self.row.clone());
+        }
+        let n: usize = self
+            .pages
+            .iter()
+            .filter(|(p, _)| kept.contains(p))
+            .map(|(_, n)| n)
+            .sum();
+        (n > 0).then(|| ReportRow {
+            count: mastik_core::foreign::count_text(&self.unit, n),
+            ..self.row.clone()
+        })
+    }
+}
+
 /// The most another tool's zip may inflate to, all its entries together; its
 /// pictures are most of that.
 const ZIP_LIMIT: u64 = 2 << 30;
@@ -172,7 +220,7 @@ impl mastik_core::image::ImageSink for Pictures {
 /// families its text asks for, and the name the file gives itself.
 pub(crate) type Read = (
     mastik_core::Document,
-    Vec<(Part, ReportRow)>,
+    Vec<SourceRow>,
     Vec<(String, usize)>,
     Option<String>,
 );
@@ -239,17 +287,7 @@ pub(crate) fn read_foreign_here(kind: Kind, bytes: &[u8]) -> Result<Read, String
             (r.doc, r.report, r.families, None)
         }
     };
-    let report = report
-        .into_iter()
-        .map(|u| {
-            let row = ReportRow {
-                what: u.what.to_owned(),
-                count: u.count,
-                how: u.how.to_owned(),
-            };
-            (u.part, row)
-        })
-        .collect();
+    let report = report.into_iter().map(SourceRow::of).collect();
     let name = name.filter(|n| !n.trim().is_empty());
     Ok((doc, report, families.into_iter().collect(), name))
 }

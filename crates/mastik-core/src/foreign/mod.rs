@@ -38,6 +38,23 @@ pub struct Unmapped {
     pub how: &'static str,
     /// What the row is about, so an import that leaves that part out can drop it.
     pub part: Part,
+    /// What `count` counts in, a plural or empty, so a part of it can be recounted
+    /// ([`count_text`]).
+    pub unit: &'static str,
+    /// The pages a layer row was counted on, each with its count, so an import
+    /// that leaves pages out can recount it; empty for a row about the whole file.
+    pub pages: Vec<(crate::NodeId, usize)>,
+}
+
+/// `n` things in `unit` (a plural, or empty for a bare number), as a report
+/// row's count reads.
+pub fn count_text(unit: &str, n: usize) -> String {
+    match (unit, n) {
+        ("", _) => n.to_string(),
+        // Every unit is a plural in `s`; one of it drops the `s`.
+        (unit, 1) => format!("1 {}", unit.strip_suffix('s').unwrap_or(unit)),
+        (unit, n) => format!("{n} {unit}"),
+    }
 }
 
 /// The part of a document a report row is about.
@@ -75,28 +92,41 @@ pub(crate) struct Row {
 
 /// What did not map, counted by kind as a reader meets it.
 #[derive(Default)]
-pub(crate) struct Tally(BTreeMap<&'static str, (usize, Row)>);
+pub(crate) struct Tally {
+    rows: BTreeMap<&'static str, (usize, Row, Vec<(crate::NodeId, usize)>)>,
+    /// The page a reader is building, which a layer row counted now is on; set
+    /// around each page's walk and cleared after the last.
+    pub(crate) page: Option<crate::NodeId>,
+}
 
 impl Tally {
-    /// Count `n` more of `row`.
+    /// Count `n` more of `row`, a layer row on [`Self::page`].
     pub(crate) fn count(&mut self, row: Row, n: usize) {
-        self.0.entry(row.what).or_insert((0, row)).0 += n;
+        let (total, _, pages) = self.rows.entry(row.what).or_insert((0, row, Vec::new()));
+        *total += n;
+        if let Some(page) = self.page.filter(|_| row.part == Part::Layers) {
+            match pages.iter_mut().find(|(p, _)| *p == page) {
+                Some((_, k)) => *k += n,
+                None => pages.push((page, n)),
+            }
+        }
     }
 
     /// One row per kind, in a stable order.
     pub(crate) fn into_report(self) -> Vec<Unmapped> {
-        self.0
+        self.rows
             .into_values()
-            .map(|(n, row)| Unmapped {
+            .map(|(n, row, pages)| Unmapped {
                 what: row.what,
-                count: match (row.unit, n) {
-                    ("", _) => n.to_string(),
-                    // Every unit is a plural in `s`; one of it drops the `s`.
-                    (unit, 1) => format!("1 {}", unit.strip_suffix('s').unwrap_or(unit)),
-                    (unit, n) => format!("{n} {unit}"),
-                },
+                count: count_text(row.unit, n),
                 how: row.how,
                 part: row.part,
+                unit: row.unit,
+                // A row counted partly outside any page is about the whole file.
+                pages: match pages.iter().map(|(_, k)| k).sum::<usize>() == n {
+                    true => pages,
+                    false => Vec::new(),
+                },
             })
             .collect()
     }

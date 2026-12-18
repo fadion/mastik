@@ -126,6 +126,7 @@ pub fn read(
     let mut flows = Vec::new();
     for (i, page) in pages.iter().enumerate() {
         let id = if i == 0 { first } else { b.session.ids.mint() };
+        b.session.tally.page = Some(id);
         let name = str_of(page, "name").to_owned();
         if i == 0 {
             b.session.push(Operation::SetName { id, name });
@@ -159,6 +160,7 @@ pub fn read(
             .collect();
         flows.push((id, starts));
     }
+    b.session.tally.page = None;
     // Once every node is made, so a link to a later frame finds it.
     let links = std::mem::take(&mut b.links);
     let reactions = crate::foreign::prototype_in::reaction_ops(
