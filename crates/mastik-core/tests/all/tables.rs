@@ -336,7 +336,8 @@ fn a_number_sent_to_a_cell_is_written_in_its_shortest_form() {
 /// the end is refused with the row count; a name matching no table, or two,
 /// is refused listing the tables.
 /// flip: `edit_table` without `refuse_linked` → fails at "unlink it first";
-/// `set_table` without it → fails at "set_table".
+/// `set_table` without it → fails at "set_table"; `set_chart_data`'s
+/// write-through without it → fails at "set_chart_data is not refused".
 #[test]
 fn table_edits_are_refused_in_words() {
     let (mut doc, mut ids, _) = blank();
@@ -415,6 +416,44 @@ fn table_edits_are_refused_in_words() {
         json!({ "table": "People", "columns": ["Name"], "rows": [["Zoe"]] }),
     );
     assert!(why.contains("unlink it first"), "set_table: {why}");
+    // A chart's cells written through into the linked table are refused too;
+    // `write` with `data`, or on a chart with a table of its own, is refused.
+    let page = doc.first_page();
+    let chart = made(
+        &mut h,
+        &mut doc,
+        &mut ids,
+        "insert_chart",
+        json!({ "parent": page.to_wire(), "kind": "column" }),
+    );
+    let own = refused(
+        &doc,
+        &mut ids,
+        "set_chart_data",
+        json!({ "node": chart.to_wire(), "table": doc.data_set(set).unwrap().table, "write": "table" }),
+    );
+    assert!(own.contains("a table of its own"), "own table: {own}");
+    let with_data = refused(
+        &doc,
+        &mut ids,
+        "set_chart_data",
+        json!({ "node": chart.to_wire(), "data": "People", "write": "table" }),
+    );
+    assert!(with_data.contains("goes with `table`"), "with data: {with_data}");
+    run(
+        &mut h,
+        &mut doc,
+        &mut ids,
+        "set_chart_data",
+        json!({ "node": chart.to_wire(), "data": "People" }),
+    );
+    let why = refused(
+        &doc,
+        &mut ids,
+        "set_chart_data",
+        json!({ "node": chart.to_wire(), "table": doc.data_set(set).unwrap().table, "write": "table" }),
+    );
+    assert!(why.contains("unlink it first"), "set_chart_data: {why}");
     run(
         &mut h,
         &mut doc,
