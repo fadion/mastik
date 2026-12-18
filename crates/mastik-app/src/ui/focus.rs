@@ -1213,18 +1213,24 @@ mod keyboard_focus_tests {
         }
     }
 
-    /// egui's own popup frame rounds and pads as `menu_frame` does, so a
-    /// dropdown's list and a menu beside it match. flip: `install_style_into`
-    /// without `menu_corner_radius` → fails at "corner".
+    /// egui's own popup frame rounds, pads and outlines as `menu_frame` does, in
+    /// both themes, so a dropdown's list and a menu beside it match.
+    /// flip: `install_style_into` without `menu_corner_radius` → fails at
+    /// "corner"; `window_stroke` on the card's hairline → fails at "hairline".
     #[test]
     fn egui_popups_round_and_pad_as_a_menu() {
-        let ctx = crate::theme::test_context();
-        theme::install(&ctx);
-        let popup = egui::Frame::popup(&ctx.global_style());
-        let menu = menu_frame(MENU_PAD);
-        assert_eq!(popup.corner_radius, menu.corner_radius, "corner");
-        assert_eq!(popup.inner_margin, menu.inner_margin, "pad");
-        assert_eq!(popup.shadow, menu.shadow, "shadow");
+        use crate::theme::color::Theme;
+        for theme in [Theme::Dark, Theme::Light] {
+            let ctx = crate::theme::test_context();
+            theme::install(&ctx);
+            theme::apply(&ctx, theme);
+            let popup = egui::Frame::popup(&ctx.global_style());
+            let menu = menu_frame(MENU_PAD);
+            assert_eq!(popup.corner_radius, menu.corner_radius, "corner");
+            assert_eq!(popup.inner_margin, menu.inner_margin, "pad");
+            assert_eq!(popup.shadow, menu.shadow, "shadow");
+            assert_eq!(popup.stroke, menu.stroke, "hairline, {theme:?}");
+        }
     }
 
     /// A draft lives while its field asks for it every pass, is dropped once a
