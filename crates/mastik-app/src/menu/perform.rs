@@ -247,7 +247,7 @@ impl MastikApp {
                 let selected = self.session.selection.ids();
                 let ids: Vec<NodeId> = match hit {
                     Some(h) if !selected.contains(&h) => vec![h],
-                    _ => selected.iter().copied().collect(),
+                    _ => selected.to_vec(),
                 };
                 let ids: Vec<NodeId> = ids.into_iter().filter(is_list).collect();
                 if ids.is_empty() {
