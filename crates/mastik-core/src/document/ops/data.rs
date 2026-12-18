@@ -43,7 +43,9 @@ impl Document {
         at: Option<[f64; 2]>,
         ground: Option<peniko::Color>,
     ) -> Result<Operation, OpError> {
-        if ground.is_some_and(|c| !crate::limits::color_is_finite(c)) {
+        if ground.is_some_and(|c| !crate::limits::color_is_finite(c))
+            || at.is_some_and(|a| !a.iter().all(|v| v.is_finite()))
+        {
             return Err(OpError::NonFinite);
         }
         let node = self.nodes.get_mut(&id).ok_or(OpError::NoSuchNode(id))?;
