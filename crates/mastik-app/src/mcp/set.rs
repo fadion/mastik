@@ -160,6 +160,10 @@ pub(super) fn set(
     let mut step = |tool: &str, args: Value| steps.push(json!({ "tool": tool, "args": args }));
     for (prop, verb, all, param) in SET_PROPS {
         let Some(v) = canon.get(*prop) else { continue };
+        // A size write turns a hug off, so an item given beside it lands after it.
+        if *prop == "item" && size.is_some() {
+            continue;
+        }
         let with = |key: &str, layers: Value| {
             let mut m = Map::new();
             m.insert(key.into(), layers);
@@ -267,6 +271,14 @@ pub(super) fn set(
                 .map(|id| sized(s, *id, w, h))
                 .collect::<Result<Vec<_>, _>>()?;
             batch(conn, s, client, &batched(steps))?;
+            if let Some(item) = canon.get("item") {
+                let step = json!({ "tool": "set_layout_item",
+                    "args": { "nodes": wire, "item": item } });
+                if let Answer::Json(done) = batch(conn, s, client, &batched(vec![step]))? {
+                    let said = done["steps"].as_array().into_iter().flatten();
+                    notes.extend(said.filter_map(|a| a["said"].as_str().map(str::to_owned)));
+                }
+            }
         }
         if let Some(degrees) = rotation {
             for id in &ids {
@@ -560,6 +572,41 @@ mod tests {
     use super::*;
     use crate::mcp::Engine;
     use crate::mcp::tests::{One, call, ok, open, rect, screen};
+
+    /// `set` given `size` and `item` together keeps the item's hug, which the
+    /// size write alone would turn off.
+    /// flip: `set` writing `item` before `size` → fails at "the hug kept".
+    #[test]
+    fn set_keeps_an_item_given_beside_a_size() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let page = docs.session.doc.first_page().to_wire();
+        let kind = json!({ "Artboard": { "size": { "width": 100, "height": 60 } } });
+        let made = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "create_node",
+            json!({ "parent": page, "kind": kind }),
+        );
+        let id = ok(&made)["created"][0].clone();
+        let props = json!({ "size": { "width": 200, "height": 96 },
+            "item": { "height": "FitContent" } });
+        ok(&call(
+            &mut engine,
+            &mut docs,
+            1,
+            "set",
+            json!({ "nodes": [id.clone()], "props": props }),
+        ));
+        let nid = NodeId::from_wire(id.as_str().unwrap()).unwrap();
+        let item = docs.session.doc.get(nid).unwrap().item();
+        assert_eq!(
+            item.height,
+            mastik_core::container::Dimension::FitContent,
+            "the hug kept"
+        );
+    }
 
     /// `set` passes on what a setter said: fills on a boolean's operand name the
     /// boolean that paints the shape.

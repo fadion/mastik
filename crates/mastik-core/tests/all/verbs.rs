@@ -8872,6 +8872,59 @@ fn a_frames_auto_size_names_fit_content() {
     let auto = said(&doc, &mut ids, "Auto").unwrap_or_default();
     assert!(auto.contains("FitContent"), "names FitContent: {auto}");
     assert_eq!(said(&doc, &mut ids, "FitContent"), None);
+
+    // A tree's frame says so too.
+    // flip: `insert_subtree` without `frame_writes_auto` → fails at "in a tree".
+    let tree = json!({ "kind": frame(10.0, 10.0), "children": [
+        { "kind": frame(10.0, 10.0), "item": { "width": "auto" } },
+    ] });
+    let args = json!({ "parent": page.to_wire(), "tree": tree });
+    let said = answer(&doc, &mut ids, "insert_subtree", args).unwrap().said;
+    assert!(said.unwrap_or_default().contains("FitContent"), "in a tree");
+}
+
+/// A text taking its look `like` a sample bound to a text style is bound to
+/// that style; one writing a style of its own is not.
+/// flip: `expand_like` without its style cards → fails at "bound like its sample".
+#[test]
+fn a_text_like_a_styled_sample_takes_its_style() {
+    let (mut doc, mut ids, _) = blank();
+    let script = json!([
+        { "verb": "create_text", "args": { "parent": "@page", "text": "Eyebrow" }, "as": "t" },
+        { "verb": "add_style", "args": { "from": "@t", "slot": "text", "name": "type/eyebrow",
+            "nodes": ["@t"] }, "as": "s" },
+    ]);
+    let made = verbs::run_script(&mut doc, &mut ids, Lent::default(), &script)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let (sample, style) = (made[0][0].clone(), made[1][0].clone());
+    let page = doc.first_page().to_wire();
+    let text = |own: Value| {
+        let mut kind = json!({ "Text": { "content": "Next" } });
+        if !own.is_null() {
+            kind["Text"]["style"] = own;
+        }
+        json!({ "parent": page, "tree": { "kind": kind, "like": sample } })
+    };
+    let bound = |doc: &Document, id: NodeId| {
+        doc.get(id)
+            .unwrap()
+            .styles()
+            .text
+            .map(|s| serde_json::to_value(s).unwrap())
+    };
+    let like = run(&mut doc, &mut ids, "insert_subtree", text(Value::Null))[0];
+    assert_eq!(
+        bound(&doc, like),
+        Some(json!(style)),
+        "bound like its sample"
+    );
+    let own = run(
+        &mut doc,
+        &mut ids,
+        "insert_subtree",
+        text(json!({ "font_size": 30 })),
+    )[0];
+    assert_eq!(bound(&doc, own), None, "its own style is its own");
 }
 
 /// A group inserted at `x`, `y` whose layers do not start at its origin says
@@ -8892,6 +8945,16 @@ fn a_group_placed_by_its_corner_says_how_its_layers_moved() {
     let said = at(0.0, 0.0).unwrap().unwrap_or_default();
     assert!(said.contains("16, 76"), "the shift said: {said}");
     assert_eq!(at(16.0, 76.0).unwrap(), None, "none at their own place");
+
+    // A path whose drawing starts below its 0, 0 says where its box began.
+    // flip: `insert_subtree` without its path note → fails at "the path's box".
+    let tree = json!({ "kind": { "Path": { "path": "M0 36 L100 36 L100 56 L0 56 Z" } } });
+    let args = json!({ "parent": page.to_wire(), "tree": tree, "x": 0, "y": 744 });
+    let said = answer(&doc, &mut ids, "insert_subtree", args).unwrap().said;
+    assert!(
+        said.unwrap_or_default().contains("path's drawn box"),
+        "the path's box"
+    );
 }
 
 /// `set_fills` on a boolean's operand says the boolean paints the shape, since

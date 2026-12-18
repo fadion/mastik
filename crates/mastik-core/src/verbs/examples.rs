@@ -64,11 +64,11 @@ pub fn example(model: &str) -> Option<Value> {
         "GeometryPatch" => json(&GeometryPatch::Size(Size::new(200.0, 100.0))),
         // Filled in, since a default one writes as `{}`.
         "Insets" => serde_json::json!({ "top": { "Px": 12 }, "right": { "Px": 12 } }),
+        // `FitContent` is the hug agents look for; `Auto` keeps a frame's own size.
         "LayoutItem" => serde_json::json!({
             "width": { "Px": 320 },
-            "height": "Auto",
+            "height": "FitContent",
             "grow": 1,
-            "align_self": "Center",
         }),
         "NodeKind" => json(&rect),
         // Filled in, since a default one writes as `{}`.

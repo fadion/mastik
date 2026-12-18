@@ -250,7 +250,9 @@ argument reading in `verbs/model.rs`.
   another in `like` to take its fills, strokes, effects, opacity and blend, and a text another
   text's style and paragraph, where it gives none, expanded before the tree is read, since only
   the verb sees the document. A text that gives its own fills does not take the style's `color`,
-  which would draw over them. A sample with nothing to give, a text's that is no text or one
+  which would draw over them. The sample's style card comes too for each slot the layer takes
+  whole (its text style where it writes no `style`, a `fills`, `strokes` or `effects` card where
+  it writes no such list), so the look stays bound to the style. A sample with nothing to give, a text's that is no text or one
   with no paint, is refused. A layer whose `copy_of` names a document layer (a main or a layer
   inside one) that no layer of the tree was read as takes everything it leaves out from that
   layer, its `kind` too and its `children` as copies when it gives none, so the fields it writes

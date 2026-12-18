@@ -106,6 +106,7 @@ pub(super) fn insert_subtree(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
     {
         raw = parsed;
     }
+    let auto = frame_writes_auto(&raw);
     expand_like(ctx.doc, &mut raw).map_err(|why| a.invalid("tree", why))?;
     expand_copies(ctx.doc, &mut raw);
     loose::loosen("tree", &mut raw);
@@ -124,6 +125,9 @@ pub(super) fn insert_subtree(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
     list_fills_onto_new_props(ctx.doc, &minted, &mut late);
     copies_keep_source_items(ctx.doc, &mut done.tx.0, &late, ctx.ids);
     done.tx.0.extend(late);
+    if auto {
+        done = done.saying(super::layout::FRAME_AUTO.into());
+    }
     if let Some(&root) = done.created.first() {
         place_corner(ctx.doc, a, &mut done.tx, root);
         // A group's box is its layers' union, so placing its corner moves
@@ -151,8 +155,50 @@ pub(super) fn insert_subtree(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
                 ));
             }
         }
+        // A path's box is its drawn extent, so `x`, `y` place that, not its 0, 0.
+        if matches!(tree.kind, Some(NodeKind::Path { .. }))
+            && let Some(Operation::SetTransform { id, transform }) = done.tx.0.last()
+            && *id == root
+        {
+            let t = transform.translation();
+            let (x, y) = (a.number("x"), a.number("y"));
+            let from = (x.map_or(0.0, |x| x - t.x), y.map_or(0.0, |y| y - t.y));
+            if from.0.abs() > 0.5 || from.1.abs() > 0.5 {
+                let r = |v: f64| (v * 10.0).round() / 10.0;
+                done = done.saying(format!(
+                    "`x`, `y` placed the path's drawn box, which begins at {}, {} in its own coordinates, so its 0, 0 sits at {}, {}",
+                    r(from.0),
+                    r(from.1),
+                    r(t.x),
+                    r(t.y)
+                ));
+            }
+        }
     }
     Ok(done)
+}
+
+/// Whether a frame in tree `v` writes `Auto` for its item's width or height, as
+/// written: agents mean hug by it, which a frame does by `FitContent`.
+fn frame_writes_auto(v: &Value) -> bool {
+    let frame = v.get("kind").is_some_and(|k| {
+        let word = match k {
+            Value::String(s) => s.as_str(),
+            Value::Object(m) => m.keys().next().map_or("", String::as_str),
+            _ => "",
+        };
+        word.eq_ignore_ascii_case("artboard") || word.eq_ignore_ascii_case("frame")
+    });
+    let auto = |side: &str| {
+        v.get("item")
+            .and_then(|i| i.get(side))
+            .and_then(Value::as_str)
+            .is_some_and(|w| w.eq_ignore_ascii_case("auto"))
+    };
+    (frame && (auto("width") || auto("height")))
+        || v.get("children")
+            .and_then(Value::as_array)
+            .is_some_and(|c| c.iter().any(frame_writes_auto))
 }
 
 /// Answers `import_svg`.

@@ -39,14 +39,15 @@ pub(super) fn set_layout_item(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, V
     });
     let done = each(ctx.doc, a, |id| Operation::SetLayoutItem { id, item })?;
     Ok(match frames && (auto("width") || auto("height")) {
-        true => done.saying(
-            "A frame's `Auto` width or height is its stored size, which it keeps; a frame hugs \
-             its content by `FitContent`"
-                .into(),
-        ),
+        true => done.saying(FRAME_AUTO.into()),
         false => done,
     })
 }
+
+/// What a frame's item written `Auto` is said to mean, by `set_layout_item` and
+/// a tree alike.
+pub(super) const FRAME_AUTO: &str = "A frame's `Auto` width or height is its stored size, which \
+     it keeps; a frame hugs its content by `FitContent`";
 
 /// Answers `set_insets`.
 pub(super) fn set_insets(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {

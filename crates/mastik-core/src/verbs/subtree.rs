@@ -1552,7 +1552,10 @@ fn keep_referred_ids(v: &mut Value, referred: &std::collections::HashSet<String>
 /// Fill in a tree's `like`s: a layer with `"like": "<id>"` takes that layer's
 /// fills, strokes, effects, opacity and blend where it gives none, and a text
 /// its text style field by field and its paragraph. A text that gives its own
-/// fills does not take the style's `color`, which would draw over them.
+/// fills does not take the style's `color`, which would draw over them. A style
+/// card of the sample's comes along for each slot the layer takes whole: its
+/// text style where the layer writes no style of its own, a paint list's where
+/// it writes no list.
 /// Refused when the sample has nothing to give: a text naming a layer that is
 /// not one, or any layer naming one with no paint, which would otherwise draw
 /// in the defaults without a word. Recurses into `children`.
@@ -1601,6 +1604,33 @@ pub(super) fn expand_like(doc: &Document, v: &mut Value) -> Result<(), String> {
                 id.to_wire(),
                 what()
             ));
+        }
+        // The sample's style cards come along for each slot the layer takes whole
+        // from it, so a look taken from a styled sample stays bound, not raw.
+        let own_style = map
+            .get("kind")
+            .and_then(|k| k.get("Text"))
+            .is_some_and(|t| t.get("style").is_some());
+        if let Some(Value::Object(cards)) = src.get("styles") {
+            let takes = |slot: &str| match slot {
+                "text" => is_text && !own_style,
+                "fills" | "strokes" | "effects" => !map.contains_key(slot),
+                _ => false,
+            };
+            let taken: Map<String, Value> = cards
+                .iter()
+                .filter(|(slot, _)| takes(slot))
+                .map(|(slot, id)| (slot.clone(), id.clone()))
+                .collect();
+            if !taken.is_empty()
+                && let Value::Object(styles) = map
+                    .entry("styles")
+                    .or_insert_with(|| Value::Object(Map::new()))
+            {
+                for (slot, id) in taken {
+                    styles.entry(slot).or_insert(id);
+                }
+            }
         }
         for k in LOOK {
             if let Some(val) = src.get(k) {
