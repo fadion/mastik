@@ -844,3 +844,119 @@ mod picture_swatch_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `hex_of` writes six digits and never a hash or the alpha.
+    #[test]
+    fn hex_of_writes_six_digits() {
+        let c = mastik_core::peniko::Color::from_rgba8(0x6D, 0x8C, 0xD9, 0x80);
+        assert_eq!(hex_of(c), "6D8CD9");
+    }
+
+    /// `Color -> Hsv -> Color` is the identity at 8-bit precision, low alpha included.
+    #[test]
+    fn hsv_round_trips_every_colour_exactly() {
+        use mastik_core::peniko::Color;
+        for c in [
+            Color::from_rgba8(0x6D, 0x8C, 0xD9, 0xFF),
+            Color::from_rgba8(0x6D, 0x8C, 0xD9, 0x40),
+            Color::from_rgba8(0x6D, 0x8C, 0xD9, 0x01),
+            Color::from_rgba8(0, 0, 0, 0xFF),
+            Color::from_rgba8(0xFF, 0xFF, 0xFF, 0xFF),
+            Color::from_rgba8(0xFF, 0, 0, 0xFF),
+            Color::from_rgba8(0, 0xFF, 0, 0x80),
+            Color::from_rgba8(0, 0, 0xFF, 0x80),
+            Color::from_rgba8(0x80, 0x80, 0x80, 0x80),
+            Color::from_rgba8(0x12, 0x34, 0x56, 0x78),
+        ] {
+            let back = Hsv::from_color(c).to_color();
+            let (a, b) = (c.to_rgba8().to_u8_array(), back.to_rgba8().to_u8_array());
+            assert_eq!(a, b, "{a:?} -> {b:?}");
+        }
+    }
+
+    /// The corner mask stays inside the box it rounds (a mitred tangent vertex once spiked out).
+    #[test]
+    fn the_corner_mask_never_paints_outside_its_rect() {
+        let rect = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(14.0, 14.0));
+        let mut tess = egui::epaint::tessellator::Tessellator::new(
+            1.0,
+            egui::epaint::TessellationOptions::default(),
+            [16, 16],
+            vec![],
+        );
+        let mask = corner_mask(rect, 4.0, egui::Color32::RED);
+        assert!(!mask.indices.is_empty(), "the mask covered nothing");
+
+        let mut out = egui::epaint::Mesh::default();
+        tess.tessellate_shape(egui::Shape::mesh(mask), &mut out);
+        for v in &out.vertices {
+            assert!(
+                rect.distance_to_pos(v.pos) <= 0.01,
+                "mask vertex {:?} escaped {rect:?}",
+                v.pos
+            );
+        }
+    }
+
+    /// A grey keeps the hue it is given, so saturating it does not jump to red.
+    #[test]
+    fn a_grey_keeps_whatever_hue_it_is_given() {
+        let c = Hsv::new(0.6, 0.0, 0.5, 1.0).to_color();
+        assert_eq!(Hsv::from_color(c).s, 0.0);
+        let saturated = Hsv::new(0.6, 1.0, 0.5, 1.0).to_color();
+        assert!((Hsv::from_color(saturated).h - 0.6).abs() < 1e-5);
+    }
+
+    /// Alpha the corner mask of a `swatch` was painted at, if one was; the mask uses the ground colour.
+    fn mask_alpha(out: &egui::FullOutput, bg: egui::Color32) -> Option<u8> {
+        out.shapes.iter().find_map(|c| match &c.shape {
+            egui::Shape::Mesh(m) => m
+                .vertices
+                .iter()
+                .find(|v| {
+                    let (a, b) = (v.color.to_srgba_unmultiplied(), bg.to_srgba_unmultiplied());
+                    a[0..3] == b[0..3]
+                })
+                .map(|v| v.color.a()),
+            _ => None,
+        })
+    }
+
+    /// A dimmed row fades but its swatch's corner mask stays opaque (`set_opacity(1.0)` escapes the enclosing `multiply_opacity`).
+    #[test]
+    fn a_dimmed_row_fades_everything_but_the_swatch() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+
+        let chip = egui::Color32::from_rgb(0xEB, 0x6E, 0x5A);
+        let draw = |escape: bool| {
+            ctx.run_ui(Default::default(), |ui| {
+                ui.scope(|ui| {
+                    ui.multiply_opacity(0.7);
+                    ui.scope(|ui| {
+                        if escape {
+                            ui.set_opacity(1.0);
+                        }
+                        swatch(ui, 16.0, color::field(), Swatch::Solid(chip));
+                    });
+                });
+            })
+        };
+
+        let faded = mask_alpha(&draw(false), color::field()).expect("a corner mask, faded");
+        let kept = mask_alpha(&draw(true), color::field()).expect("a corner mask, escaped");
+        assert!(
+            faded < 255,
+            "the dim did nothing, so this test proves nothing: mask alpha {faded}"
+        );
+        assert_eq!(
+            kept, 255,
+            "the swatch's corner mask must stay opaque inside a dimmed row"
+        );
+    }
+}

@@ -1290,3 +1290,112 @@ mod segmented_disabled_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A track `segmented_square_w_at` wide comes out with square cells at the
+    /// toolbar's height and the field's, for two cells and for three.
+    /// flip: `segmented_square_w_at` ignoring `cell_h` → fails at the toolbar's.
+    #[test]
+    fn a_square_track_has_square_cells_at_any_height() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        for cell_h in [TOOLBAR_CELL_H, SEGMENT_CELL_H] {
+            for n in [2, 3] {
+                let cells = std::cell::RefCell::new(Vec::new());
+                let _ = ctx.run_ui(Default::default(), |ui| {
+                    let w = segmented_square_w_at(n, cell_h);
+                    segmented(ui, w, cell_h, n, 0, |_, _, r, _| cells.borrow_mut().push(r));
+                });
+                let cells = cells.into_inner();
+                assert_eq!(cells.len(), n, "fixture: every cell painted");
+                for r in cells {
+                    assert!(
+                        (r.width() - r.height()).abs() < 0.01,
+                        "{n} at {cell_h}: {r:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A note too long for its row stops short of the switch, cut with an
+    /// ellipsis.
+    /// flip: paint `switch_row_inner`'s note uncut → fails at "clear of the switch".
+    #[test]
+    fn a_long_switch_note_stops_short_of_the_switch() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let note = "CC BY 4.0 · each icon keeps its credit";
+        let mut row = egui::Rect::NOTHING;
+        let mut out = None;
+        for _ in 0..2 {
+            out = Some(ctx.run_ui(Default::default(), |ui| {
+                ui.set_width(220.0);
+                row = switch_row_noted(ui, "Font Awesome Free", note, false).rect;
+            }));
+        }
+        let (pos, size) = out
+            .expect("ran")
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text().starts_with("CC BY") => {
+                    Some((t.pos, t.galley.size()))
+                }
+                _ => None,
+            })
+            .expect("the note is drawn");
+        let switch = row.right() - SWITCH_SIZE.x;
+        assert!(
+            pos.x + size.x < switch,
+            "clear of the switch: ends at {:.1}, switch at {switch:.1}",
+            pos.x + size.x
+        );
+    }
+
+    /// A `tick_row` name too long for the row is elided and ends short of the tail.
+    /// flip: `tick_row`'s name laid out with no `max_width` → fails at "elided".
+    #[test]
+    fn a_long_tick_row_name_is_elided_short_of_its_tail() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let long = "Forms/Inputs/Text field/With leading icon/Error state/Large";
+        let tail = "12 instances";
+        let out = ctx.run_ui(Default::default(), |ui| {
+            let _ = tick_row(
+                ui,
+                240.0,
+                Tick::Open(true),
+                RowMark::Glyph(theme::icon::HEXAGON_FILL),
+                long,
+                RowTail::Text(tail.into()),
+                None,
+            );
+        });
+        let texts: Vec<&egui::epaint::TextShape> = out
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        let name = texts
+            .iter()
+            .find(|t| t.galley.job.text == long)
+            .expect("the row paints its name");
+        let tail = texts
+            .iter()
+            .find(|t| t.galley.job.text == tail)
+            .expect("the row paints its tail");
+        assert!(name.galley.elided, "the name was laid out in full");
+        assert!(
+            name.pos.x + name.galley.size().x <= tail.pos.x,
+            "the name's ink runs under the tail"
+        );
+    }
+}

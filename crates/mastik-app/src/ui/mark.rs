@@ -1028,3 +1028,102 @@ mod hairline_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The filled lock and hexagon land centred on the point they are given, the
+    /// lock also when turned with a rotated frame.
+    ///
+    /// flip: `paint_glyph_centred` placing the galley's corner on `center` → fails
+    /// at the centring assertion.
+    #[test]
+    fn the_filled_marks_centre_on_their_point() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let centre = egui::pos2(40.0, 30.0);
+        for (name, rot) in [
+            ("lock", 0.0),
+            ("lock", std::f32::consts::FRAC_PI_2),
+            ("hexagon", 0.0),
+        ] {
+            let out = ctx.run_ui(Default::default(), |ui| {
+                let p = ui.painter();
+                if name == "lock" {
+                    paint_lock_filled(p, centre, 16.0, egui::Color32::WHITE, rot);
+                } else {
+                    paint_hexagon_filled(p, centre, 16.0, egui::Color32::WHITE);
+                }
+            });
+            let texts: Vec<_> = out
+                .shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::Text(t) => Some(t),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(texts.len(), 1, "{name}: one glyph");
+            let at = texts[0].visual_bounding_rect().center();
+            assert!(
+                at.distance(centre) < 1.0,
+                "{name} at {rot} lands at {at:?}, not on {centre:?}"
+            );
+        }
+    }
+
+    /// A rule's hairline sits on the device-pixel grid its width needs, within half a pixel of its column's centre, at several scales.
+    #[test]
+    fn a_rules_hairline_lands_on_a_pixel_inside_its_own_column() {
+        for ppp in [1.0_f32, 1.25, 1.5, 2.0] {
+            let ctx = crate::theme::test_context();
+            crate::theme::install(&ctx);
+            ctx.set_pixels_per_point(ppp);
+            let _ = ctx.run_ui(Default::default(), |_| {});
+
+            // A fractional origin: start the row with something of non-integer width.
+            let mut column = egui::Rect::NOTHING;
+            let out = ctx.run_ui(Default::default(), |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    menu_head(ui, egui::RichText::new("100%").size(11.5), 5.0, false);
+                    column = ui.scope(|ui| rule(ui, 16.0)).response.rect;
+                });
+            });
+            let painted: Vec<f32> = out
+                .shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::LineSegment { points, .. } if points[0].x == points[1].x => {
+                        Some(points[0].x)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(painted.len(), 1, "{ppp}x: expected one hairline");
+            let x = painted[0];
+
+            let device = x * ppp;
+            let want_centre = hairline_on_pixel_centre(ppp, 1.0);
+            let off = match want_centre {
+                true => (device - device.floor() - 0.5).abs(),
+                false => (device - device.round()).abs(),
+            };
+            assert!(
+                off < 1e-3,
+                "{ppp}x: a 1pt line is {} device pixels, so it wants a pixel {}; \
+                 the hairline at {x} is {device} in device space",
+                (1.0 * ppp).floor(),
+                if want_centre { "centre" } else { "edge" }
+            );
+            let drift = (x - column.center().x).abs();
+            assert!(
+                drift <= 0.5 / ppp + 1e-3,
+                "{ppp}x: hairline at {x} is {drift} from the centre of {column:?}, \
+                 more than the half-pixel the grid costs"
+            );
+        }
+    }
+}
