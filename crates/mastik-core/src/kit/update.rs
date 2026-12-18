@@ -1132,11 +1132,21 @@ impl Builder<'_> {
         let dn = self.scratch.get(d).ok_or(KitError::Incomplete(d))?.clone();
 
         // Children: match by identity, delete the dropped, insert the new, order.
-        let key_of = |n: &Node| n.origin.as_ref().map(|o| o.node);
+        // A published child's identity is its `source_origin`, as `here` reads
+        // it: a node the kit itself took from another kit keeps that kit's key.
+        let key_of = |n: &Node| n.origin.as_ref().map(Origin::owned_key);
+        let published: Vec<Option<(String, NodeId)>> = pn
+            .children
+            .iter()
+            .map(|c| {
+                let n = src.get(*c)?;
+                Some(source_origin(src, self.kit, self.version, n).owned_key())
+            })
+            .collect();
         let mut placed: Vec<NodeId> = Vec::with_capacity(pn.children.len());
         for dc in &dn.children {
             let key = self.scratch.get(*dc).and_then(key_of);
-            if key.is_some_and(|k| pn.children.contains(&k)) {
+            if key.is_some_and(|k| published.contains(&Some(k))) {
                 continue;
             }
             // **Every dropped child waits** (`dropped`): one still published
@@ -1154,7 +1164,9 @@ impl Builder<'_> {
                 .map(|n| n.children.clone())
                 .unwrap_or_default()
                 .into_iter()
-                .find(|c| self.scratch.get(*c).and_then(key_of) == Some(*pc));
+                .find(|c| {
+                    published[i].is_some() && self.scratch.get(*c).and_then(key_of) == published[i]
+                });
             // **Not here but held elsewhere is a move** (§15 D1022): a main the
             // kit combined into this set, a layer it moved into this group. Never
             // one of `d`'s own ancestors, which would make a cycle.
