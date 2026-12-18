@@ -8715,6 +8715,55 @@ fn a_tree_copy_takes_what_it_leaves_out_from_its_main() {
     assert!(doc.get(back).unwrap().paint().fills.is_empty());
 }
 
+/// A main's child recoloured after a tree copy of the main was inserted
+/// recolours the copy's child, which never overrode its fills.
+/// flip: `insert_subtree` without `copies_keep_source_items` → fails at "the
+/// copy's label follows".
+#[test]
+fn a_tree_copy_follows_its_mains_later_fills() {
+    let (mut doc, mut ids, page) = blank();
+    let main = run(
+        &mut doc,
+        &mut ids,
+        "insert_subtree",
+        json!({ "parent": page.to_wire(), "tree": {
+            "kind": frame(120.0, 40.0),
+            "name": "Row",
+            "children": [{
+                "kind": { "Text": { "content": "Healthy", "sizing": "Auto" } },
+                "name": "Label",
+                "fills": ["#22aa66"],
+            }],
+        } }),
+    );
+    let (main, label) = (main[0], main[1]);
+    run(
+        &mut doc,
+        &mut ids,
+        "make_component",
+        json!({ "nodes": [main.to_wire()] }),
+    );
+    let copy = run(
+        &mut doc,
+        &mut ids,
+        "insert_subtree",
+        json!({ "parent": page.to_wire(), "tree": { "copy_of": main.to_wire() } }),
+    );
+    let copy_label = copy[1];
+    assert_eq!(doc.get(copy_label).unwrap().link(), Some(label));
+    run(
+        &mut doc,
+        &mut ids,
+        "set_fills",
+        json!({ "nodes": [label.to_wire()], "fills": ["#114433"] }),
+    );
+    let fills = |id: NodeId| -> Vec<Fill> {
+        let paint = doc.get(id).unwrap().paint();
+        paint.fills.iter().map(|k| k.value.clone()).collect()
+    };
+    assert_eq!(fills(copy_label), fills(label), "the copy's label follows");
+}
+
 /// `set_reactions` reads the short forms: an item without an id is given one,
 /// an action as a bare word or in another case, and a transition left out or
 /// written as its kind completed from the page's; Run script under a trigger no

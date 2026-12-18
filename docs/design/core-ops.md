@@ -258,7 +258,11 @@ argument reading in `verbs/model.rs`.
   own). It takes its source's `transform` only as a copy of a child of the main its parent copy
   copies; any other copy (the tree's top, or a layer copied in from another frame) lands at the
   identity, as a new layer does, never at its source's place elsewhere. A copy falling back to a new layer's defaults would override its main's look with
-  nothing. A layer with neither `kind` nor such a `copy_of` is refused. A child outside a flex or grid parent is
+  nothing. Every copy's fills, strokes, effects, exports and grids keep its source's item ids by
+  position (`verbs::copies_keep_source_items`, `item::rekey_by_position`), its source a document
+  layer or one the tree made, so it follows its main's later edits item by item. A layer with
+  neither `kind` nor such a `copy_of` is refused, naming the layer and saying that inside a copy a
+  child overriding its main's names that child's id in `copy_of`. A child outside a flex or grid parent is
   placed by its `transform`, and one inside leaves the flow by its `insets`, as CSS `position: absolute`; a tree child written with `at`, `x`, `y` or `position` is refused with both forms.
 - **Model parameters read short forms** (`verbs::loose`): hex colours and paints and text styles
   without their default fields, and what `get_node` and CSS write (lengths in `px`/`em`, flat

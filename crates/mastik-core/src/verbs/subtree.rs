@@ -242,6 +242,110 @@ pub(super) fn list_fills_onto_new_props(doc: &Document, minted: &Minted, late: &
     }
 }
 
+/// Give each copy's fills, strokes, effects, exports and grids its source's item
+/// ids by position, as a wholesale write onto an instance keeps them: a list
+/// follows its source item by item, by id, so a copy with fresh ids would never
+/// take a later edit to its main. The source is the document's layer, or one the
+/// tree made, read from the ops written so far.
+pub(super) fn copies_keep_source_items(
+    doc: &Document,
+    ops: &mut [Operation],
+    late: &Late,
+    ids: &mut IdSource,
+) {
+    use crate::item::{Keyed, PastTheEnd, rekey_by_position};
+    /// An op's layer and the list of one kind it writes, if it writes one.
+    type ListOf<T> = fn(&mut Operation) -> Option<(NodeId, &mut Vec<Keyed<T>>)>;
+    /// The copy's list from `list`, keyed onto the source's: the last list the
+    /// ops wrote it, else the document's.
+    fn rekey<T: Clone>(
+        ops: &mut [Operation],
+        (copy, source): (NodeId, NodeId),
+        list: ListOf<T>,
+        in_doc: Vec<Keyed<T>>,
+        ids: &mut IdSource,
+    ) {
+        let own = ops
+            .iter_mut()
+            .rev()
+            .find_map(|op| {
+                list(op)
+                    .filter(|(id, _)| *id == source)
+                    .map(|(_, l)| l.clone())
+            })
+            .unwrap_or(in_doc);
+        for op in ops.iter_mut() {
+            if let Some((id, l)) = list(op)
+                && id == copy
+            {
+                let values = l.iter().map(|k| k.value.clone()).collect::<Vec<_>>();
+                *l = rekey_by_position(&own, values, &mut PastTheEnd::default(), ids);
+            }
+        }
+    }
+    for op in late {
+        let Operation::SetLink {
+            id: copy,
+            link: Some(source),
+        } = op
+        else {
+            continue;
+        };
+        let pair = (*copy, *source);
+        let src = doc.get(*source);
+        rekey(
+            ops,
+            pair,
+            |op| match op {
+                Operation::SetFills { id, fills } => Some((*id, fills)),
+                _ => None,
+            },
+            src.map(|n| n.paint().fills.clone()).unwrap_or_default(),
+            ids,
+        );
+        rekey(
+            ops,
+            pair,
+            |op| match op {
+                Operation::SetStrokes { id, strokes } => Some((*id, strokes)),
+                _ => None,
+            },
+            src.map(|n| n.paint().strokes.clone()).unwrap_or_default(),
+            ids,
+        );
+        rekey(
+            ops,
+            pair,
+            |op| match op {
+                Operation::SetEffects { id, effects } => Some((*id, effects)),
+                _ => None,
+            },
+            src.map(|n| n.effects().to_vec()).unwrap_or_default(),
+            ids,
+        );
+        rekey(
+            ops,
+            pair,
+            |op| match op {
+                Operation::SetExports { id, exports } => Some((*id, exports)),
+                _ => None,
+            },
+            src.map(|n| n.exports().to_vec()).unwrap_or_default(),
+            ids,
+        );
+        rekey(
+            ops,
+            pair,
+            |op| match op {
+                Operation::SetLayoutGrids { id, grids } => Some((*id, grids)),
+                _ => None,
+            },
+            src.map(|n| n.grids().to_vec()).unwrap_or_default(),
+            ids,
+        );
+    }
+}
+
 /// A layer a tree refers to by `wire`: the tree's own layer read under it, else
 /// the document's.
 fn tree_ref(a: &Args<'_>, minted: &Minted, wire: &str) -> Result<NodeId, VerbError> {
@@ -291,7 +395,10 @@ pub(super) fn tree_ops(
             Some(main) => {
                 format!("`copy_of` `{main}` is no layer here, so the copy needs its `kind`")
             }
-            None => "a layer gives its `kind`, or names its main in `copy_of`".to_owned(),
+            None => format!(
+                "{} gives its `kind`, or names the layer it copies in `copy_of`: inside a copy, a child overriding its main's names that child's id, as `insert_subtree`'s `named` answered it",
+                tree.name.as_deref().map_or("a layer".to_owned(), |n| format!("`{n}`"))
+            ),
         };
         a.invalid("tree", why)
     })?;

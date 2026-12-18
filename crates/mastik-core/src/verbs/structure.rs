@@ -122,6 +122,7 @@ pub(super) fn insert_subtree(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
     )?;
     tree_reactions_checked(ctx.doc, a, &tree, &minted, &late)?;
     list_fills_onto_new_props(ctx.doc, &minted, &mut late);
+    copies_keep_source_items(ctx.doc, &mut done.tx.0, &late, ctx.ids);
     done.tx.0.extend(late);
     if let Some(&root) = done.created.first() {
         place_corner(ctx.doc, a, &mut done.tx, root);

@@ -155,6 +155,8 @@ template's track list, a gradient's stops, a `Path`'s points, `corner_radii`, te
 - Unique **within its list** only: `Node::check_item_ids` (all seven lists), run by `Document::apply`
   over dirty nodes (`OpError::DuplicateItemId`) and by the loader's `schema::verify_integrity`.
   Duplicating a node copies item ids verbatim — the match between a copy's item and its source's.
+  `insert_subtree` gives a tree layer naming `copy_of` its source's ids by position
+  (`verbs::copies_keep_source_items`), as a wholesale write onto an instance does.
 - No `From<Vec<T>>`, deliberately. A keyed list is built by keeping the ids it read (`Keyed::map`),
   minting for an added item, or `keyed_by_position` for a list built whole (new node, import,
   migration, test) — never for an item appended to an existing list.

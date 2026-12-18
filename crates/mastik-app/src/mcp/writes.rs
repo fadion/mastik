@@ -259,7 +259,8 @@ fn property_name(s: &EditorSession, args: &Value, item: &str) -> Option<String> 
 /// named ancestors, with the id of `id`, the layer it made, each child matched
 /// to the made layer's child at its place. Read from the document, not from the
 /// order ids were minted in: a copy written without children is given its
-/// main's, which the written tree does not hold.
+/// main's, which the written tree does not hold, and those are named by their
+/// own names, so a caller reaches an instance's label without reading it back.
 fn named_paths(
     doc: &mastik_core::Document,
     tree: &Value,
@@ -281,14 +282,26 @@ fn named_paths(
         None => above.to_owned(),
     };
     let made = doc.get(id).map(|n| n.children()).unwrap_or_default();
-    for (child, made) in tree
-        .get("children")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .zip(made)
-    {
-        named_paths(doc, child, &path, *made, named);
+    match tree.get("children").and_then(Value::as_array) {
+        Some(written) => {
+            for (child, made) in written.iter().zip(made) {
+                named_paths(doc, child, &path, *made, named);
+            }
+        }
+        // A copy given no children took its main's: named as the document names them.
+        None if tree.get("copy_of").is_some() => {
+            for made in made {
+                let name = doc.get(*made).map(|n| n.name().to_owned());
+                named_paths(
+                    doc,
+                    &json!({ "name": name, "copy_of": true }),
+                    &path,
+                    *made,
+                    named,
+                );
+            }
+        }
+        None => {}
     }
 }
 
@@ -795,6 +808,54 @@ mod tests {
             docs.session.doc.get(after).unwrap().name(),
             "After",
             "the layer after the copy: {answer}"
+        );
+    }
+
+    /// The layers a copy written without children takes from its main are
+    /// answered under the copy's path by their own names.
+    ///
+    /// flip: `named_paths` without its arm for a copy given no children → fails at
+    /// "the copy's label".
+    #[test]
+    fn insert_subtree_names_what_a_copy_took_from_its_main() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let page = docs.session.doc.first_page().to_wire();
+        let kind = mastik_core::verbs::example("NodeKind").unwrap();
+        let main = json!({ "name": "Tile", "kind": { "Group": null }, "component": true,
+            "children": [{ "name": "Label", "kind": kind }] });
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "insert_subtree",
+            json!({ "parent": page, "tree": main }),
+        );
+        let main_label = ok(&out)["named"]["Tile/Label"].clone();
+        let main = ok(&out)["named"]["Tile"].clone();
+        let tree = json!({ "name": "Row", "kind": { "Group": null }, "children": [
+            { "copy_of": main, "name": "First" },
+        ]});
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "insert_subtree",
+            json!({ "parent": page, "tree": tree }),
+        );
+        let answer = ok(&out).clone();
+        let label = answer["named"]["Row/First/Label"]
+            .as_str()
+            .unwrap_or_else(|| panic!("the copy's label: {answer}"));
+        let label = docs
+            .session
+            .doc
+            .get(NodeId::from_wire(label).unwrap())
+            .unwrap();
+        assert_eq!(
+            label.link().map(|l| l.to_wire()),
+            main_label.as_str().map(str::to_owned),
+            "a copy of the main's label"
         );
     }
 
