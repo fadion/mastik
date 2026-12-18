@@ -90,10 +90,14 @@ pub(crate) struct Row {
     pub(crate) part: Part,
 }
 
+/// A report row's counts by the page each was met on.
+type PageCounts = Vec<(crate::NodeId, usize)>;
+
 /// What did not map, counted by kind as a reader meets it.
 #[derive(Default)]
 pub(crate) struct Tally {
-    rows: BTreeMap<&'static str, (usize, Row, Vec<(crate::NodeId, usize)>)>,
+    /// Each kind's total, its row, and its counts by page ([`Unmapped::pages`]).
+    rows: BTreeMap<&'static str, (usize, Row, PageCounts)>,
     /// The page a reader is building, which a layer row counted now is on; set
     /// around each page's walk and cleared after the last.
     pub(crate) page: Option<crate::NodeId>,
