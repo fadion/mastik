@@ -1835,6 +1835,93 @@ fn a_zero_minimum_repeat_is_counted_at_one_pixel() {
     assert_eq!(g.columns.explicit, 400, "floored");
 }
 
+/// **A fixed repeated track under 1px is counted at 1px and laid at its own
+/// size**: `repeat(auto-fill, 0px)` with a 10 gap in 300 lays Chromium's 28
+/// columns, `(300 + 10) / 11`, each 0 wide, so the 29th item starts row 2; with
+/// no gap, 300 columns rather than taffy's cap of 10,000, and `0.5px` lays 300
+/// half-pixel columns.
+/// flip: `floored_count` flooring at 0px → 31, failing at "gap 10".
+#[test]
+fn a_fixed_repeat_under_one_pixel_is_counted_at_one_pixel() {
+    use mastik_core::container::AutoRepeat;
+    for (track, gap, want, why) in [
+        (0.0, 10.0, 28, "gap 10"),
+        (0.0, 0.0, 300, "no gap"),
+        (0.5, 0.0, 300, "half pixel"),
+    ] {
+        let mut s = Scene::new();
+        let f = s.add(s.root, frame(300.0, 100.0), (0.0, 0.0));
+        let items: Vec<NodeId> = (0..29)
+            .map(|_| s.add(f, rect(20.0, 20.0), (0.0, 0.0)))
+            .collect();
+        s.display(
+            f,
+            Some(Display::Grid(Grid {
+                column_gap: gap,
+                justify_items: Some(AlignItems::Start),
+                align_items: Some(AlignItems::Start),
+                ..grid(
+                    vec![auto_repeat(
+                        AutoRepeat::Fill,
+                        TrackSize::Breadth(TrackBreadth::Px(track)),
+                    )],
+                    vec![],
+                )
+            })),
+        );
+        let g = mastik_core::build::laid_grid(&s.doc, f).expect("a grid");
+        assert_eq!(g.columns.explicit, want, "{why}");
+        let (x0, x1) = g.columns.spans[0];
+        assert!((x1 - x0 - track).abs() < 1e-9, "{why}: laid {}", x1 - x0);
+        if want == 28 {
+            assert!(s.bounds(items[28]).y0 >= 20.0, "{why}: the 29th wraps");
+        }
+    }
+}
+
+/// **A floored count is taken again at every size one pass lays the grid at**:
+/// `a_grid_laid_out_twice_reports_its_last_layout`'s fixture lays `g` at 100
+/// (10 repetitions of `0px` with gap 10) and then at 580, which repeats 53 times.
+/// flip: `FlexTree::unfloor` leaving the count in place → 10, failing at "580".
+#[test]
+fn a_floored_count_is_retaken_at_each_size() {
+    use mastik_core::container::AutoRepeat;
+    let mut s = Scene::new();
+    let o = s.add(s.root, frame(600.0, 100.0), (0.0, 0.0));
+    let f = s.add(o, frame(10.0, 100.0), (0.0, 0.0));
+    let g = s.add(f, frame(100.0, 50.0), (0.0, 0.0));
+    s.add(f, rect(20.0, 20.0), (0.0, 0.0));
+    s.display(o, Some(Display::Flex(Flex::default())));
+    s.display(
+        f,
+        Some(Display::Flex(Flex {
+            align_items: AlignItems::Baseline,
+            ..Default::default()
+        })),
+    );
+    s.display(
+        g,
+        Some(Display::Grid(Grid {
+            column_gap: 10.0,
+            ..grid(
+                vec![auto_repeat(
+                    AutoRepeat::Fill,
+                    TrackSize::Breadth(TrackBreadth::Px(0.0)),
+                )],
+                vec![],
+            )
+        })),
+    );
+    s.item(f, |i| {
+        i.width = mastik_core::container::Dimension::FitContent;
+        i.grow = 1.0;
+    });
+    s.item(g, |i| i.grow = 1.0);
+    assert_eq!(s.bounds(g).width(), 580.0, "the fixture: g grown");
+    let laid = mastik_core::build::laid_grid(&s.doc, g).expect("a grid");
+    assert_eq!(laid.columns.explicit, 53, "580");
+}
+
 /// **`auto-fit` closes the repeated tracks no item sits in; `auto-fill` keeps
 /// them**: `minmax(160px, 1fr)` repeats three times in 520 either way, and with
 /// two items `auto-fit` shares the width between two tracks (b at 265) where
