@@ -1374,7 +1374,7 @@ the fix, or selects the layers. Its numbers are `review::health`'s, which MCP's 
   | Heavy pictures (*layers show pictures in a file over 50 MB*) | `heavy_pictures`: when the document's embedded pictures come to more than `review::HEAVY_PICTURES_BYTES` (50 × 1024 × 1024, binary as the app prints sizes; `Health::picture_bytes`, document-wide whatever the scope), the scope's own layers, copies left out, with any fill or stroke, hidden ones included, whose literal picture brush names an embedded picture, ordered by their heaviest such picture, heaviest first, so a forgotten video leads; none under it. A picture is in the file whether or not it shows, and the bound is the total's because a prepared video, at most 30 s, never reaches it alone. The row wears `icon::IMAGE`; its hover says the pictures slow every save and open | *Select* |
   | Variables nothing uses | `kit_tokens::unused_variables`, document-wide whatever the scope | *Show*: the browser's *Unused* on its Variables tab |
   | Unused styles | `style::unused`, document-wide | *Show*: *Unused* on its Styles tab (`MastikApp::open_unused`) |
-  | Kit updates waiting | `MastikApp::kits_waiting` | *Open*: the kit update popover, as its pill opens it (`open_kit_updates`) |
+  | Kit updates waiting | `MastikApp::kits_waiting`, read every frame; an update put off with *Later* still counts, as the shrunken pill still counts it, since it is still owed | *Open*: the kit update popover, as its pill opens it (`open_kit_updates`) |
 
 - **Doors.** *Tools ▸ System health…*, after *Colour review…*, its chord slot showing the whole
   document's coverage; the palette (`Item::SystemHealth`, `Group::View`, unbound; aliases *design

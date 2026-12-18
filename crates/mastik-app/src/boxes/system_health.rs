@@ -787,8 +787,9 @@ mod tests {
     }
 
     /// A kit published while the card is open shows in its row on the next
-    /// frame, though no edit moved the revision.
-    /// flip: `reread` reading `kits` behind its revision key → fails at "seen".
+    /// frame, though no edit moved the revision, and *Later* leaves it counted.
+    /// flip: `reread` reading `kits` behind its revision key → fails at "seen";
+    /// counting only kits not put off → fails at "Later keeps it counted".
     #[test]
     fn a_kit_published_while_open_reaches_the_card() {
         use crate::kits::updates::tests::{consumer, file_kit, republish};
@@ -814,6 +815,14 @@ mod tests {
         app.library.refresh();
         run(&mut app, &ctx);
         assert_eq!(waiting(&app), 1, "seen");
+        // Put off, it is still owed, as the shrunken pill still counts it.
+        app.later_kit_updates();
+        assert!(
+            app.kits_waiting(false).iter().all(|w| w.later),
+            "fixture: put off"
+        );
+        run(&mut app, &ctx);
+        assert_eq!(waiting(&app), 1, "Later keeps it counted");
         let _ = std::fs::remove_dir_all(&root);
     }
 
