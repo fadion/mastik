@@ -1703,6 +1703,36 @@ mod tests {
         assert_eq!(top_fill(&app, a), before, "nothing written");
     }
 
+    /// A frozen frame is kept while the window stays as it was captured, and
+    /// asked for again once the window is resized.
+    /// flip: `dropper_frame` without its screen check → fails at "refrozen".
+    #[test]
+    fn a_resized_window_refreezes_the_frame() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _, _) = app(&ctx);
+        app.choose_tool(Tool::Eyedropper);
+        frame(&ctx, &mut app, Vec::new());
+        let Frozen::Asked(_, screen) = app.dropper.frozen else {
+            panic!("fixture: the first armed frame asks for a capture");
+        };
+        let image = Arc::new(egui::ColorImage::filled([1, 1], egui::Color32::BLACK));
+        app.dropper.frozen = Frozen::Ready(image, screen);
+        frame(&ctx, &mut app, Vec::new());
+        assert!(
+            matches!(app.dropper.frozen, Frozen::Ready(..)),
+            "kept on the same window"
+        );
+        let wider = egui::Rect::from_min_size(RECT.min, RECT.size() + egui::vec2(100.0, 0.0));
+        let _ = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(wider),
+                ..Default::default()
+            },
+            |ui| app.canvas_ui(ui),
+        );
+        assert!(matches!(app.dropper.frozen, Frozen::Asked(..)), "refrozen");
+    }
+
     /// A pixel a hair from a document colour, as antialiasing or a blend leaves
     /// one.
     fn near_blue() -> [u8; 3] {

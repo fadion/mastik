@@ -544,3 +544,97 @@ fn a_ghost_draws_its_live_brush() {
     assert_eq!(of, leaf);
     assert_eq!(ink.as_deref(), res.brush_ink(path).map(|i| &**i));
 }
+
+/// A layer open while a fill is laid: its opacity, or its blend mode.
+#[derive(Clone, Debug, PartialEq)]
+enum Open {
+    Opacity(f32),
+    Blend(mastik_core::BlendMode),
+}
+
+/// Records each green fill's rule and the layers open over it.
+#[derive(Default)]
+struct Looks {
+    open: Vec<Open>,
+    green: Vec<(ClipRule, Vec<Open>)>,
+}
+
+impl ScenePainter for Looks {
+    fn has_image(&self, _id: &mastik_core::ImageId) -> bool {
+        true
+    }
+    fn fill_path(
+        &mut self,
+        _transform: Affine,
+        _path: &BezPath,
+        brush: &Brush,
+        _framing: Option<mastik_core::Framing>,
+        rule: ClipRule,
+    ) {
+        if matches!(brush, Brush::Solid(c) if *c == GREEN) {
+            self.green.push((rule, self.open.clone()));
+        }
+    }
+    fn stroke_path(&mut self, _transform: Affine, _path: &BezPath, _stroke: &StrokePaint<'_>) {}
+    fn draw_text(&mut self, _transform: Affine, _run: &TextRun<'_>) {}
+    fn push_layer(&mut self, _t: Affine, _clip: Option<&BezPath>, _rule: ClipRule, o: f32) {
+        self.open.push(Open::Opacity(o));
+    }
+    fn push_blend_layer(&mut self, mode: mastik_core::BlendMode) {
+        self.open.push(Open::Blend(mode));
+    }
+    fn push_mask_layer(&mut self) {
+        self.open.push(Open::Opacity(1.0));
+    }
+    fn pop_layer(&mut self) {
+        self.open.pop();
+    }
+}
+
+/// Every live copy draws with the brush's fill rule, opacity and blend, as the
+/// bake writes them onto each baked path.
+/// flip: `paint_brush`'s ghost taking the default fill rule → fails at "the
+/// fill rule".
+#[test]
+fn a_live_copy_draws_with_the_brushs_fill_rule_opacity_and_blend() {
+    use mastik_core::{BlendMode, FillRule};
+    let (mut doc, path, leaf) = fixture();
+    doc.apply(&Transaction(vec![
+        link(path, leaf),
+        Operation::SetFillRule {
+            id: leaf,
+            rule: FillRule::EvenOdd,
+        },
+        Operation::SetOpacity {
+            id: leaf,
+            opacity: 0.5,
+        },
+        Operation::SetBlend {
+            id: leaf,
+            blend: BlendMode::Multiply,
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let copies = res.brush_ink(path).map(|i| i.places.len()).expect("ink");
+    let vp = Viewport {
+        view: Rect::new(-50.0, -50.0, 550.0, 550.0),
+        pixel_size: (600, 600),
+    };
+    let mut looks = Looks::default();
+    let ov = RenderOverrides::default();
+    scene::build(&doc, &res, &vp, &ov, doc.first_page(), &mut looks);
+    assert_eq!(
+        looks.green.len(),
+        copies + 1,
+        "a copy per place, and the leaf"
+    );
+    for (rule, open) in &looks.green {
+        assert_eq!(*rule, ClipRule::EvenOdd, "the fill rule");
+        assert!(open.contains(&Open::Opacity(0.5)), "the opacity: {open:?}");
+        assert!(
+            open.contains(&Open::Blend(BlendMode::Multiply)),
+            "the blend: {open:?}"
+        );
+    }
+}
