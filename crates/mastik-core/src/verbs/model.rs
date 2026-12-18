@@ -911,6 +911,7 @@ fn model_fields(
         ("BlockStyle", []) => struct_fields::<BlockStyle>(),
         ("LayoutItem", []) => struct_fields::<crate::container::LayoutItem>(),
         ("Insets", []) => struct_fields::<Insets>(),
+        ("StyleRefs", []) => struct_fields::<crate::style::StyleRefs>(),
         ("ChartOptions", []) => struct_fields::<crate::chart::Options>(),
         ("Timeline", []) => struct_fields::<crate::motion::Timeline>(),
         ("InstanceClock", []) => struct_fields::<crate::motion::InstanceClock>(),
@@ -1110,7 +1111,8 @@ fn enum_capture<T: serde::de::DeserializeOwned>(
 }
 
 /// The shape of the model `name` a schema names (the prototype and motion
-/// models, `ExportSpec`, `NodeKind`, `Tree`, `LayoutItem`, `Display`), for
+/// models, `ExportSpec`, `NodeKind`, `Tree` and the models its fields hold,
+/// those also by the field's name, as `Item`), for
 /// `describe_tools`: a struct's `fields`, or an enum's `variants`, each with its
 /// fields or `null` for a word or a single value; with the model's example where
 /// it has one. An action's or trigger's own name (`EditRow`) answers its fields.
@@ -1142,7 +1144,14 @@ pub fn model_shape(name: &str) -> Option<Value> {
         "NodeKind" => variants::<NodeKind>(),
         // Named by `insert_subtree`'s and `set`'s own descriptions.
         "Tree" => fields::<super::subtree::Tree>(),
-        "LayoutItem" => fields::<crate::container::LayoutItem>(),
+        // The models a tree's fields hold, also by the field's own name.
+        "LayoutItem" | "Item" => fields::<crate::container::LayoutItem>(),
+        "StyleRefs" | "Styles" => fields::<crate::style::StyleRefs>(),
+        "Insets" => fields::<Insets>(),
+        "Fill" => fields::<Fill>(),
+        "Stroke" => fields::<Stroke>(),
+        "Effect" => fields::<Effect>(),
+        "Brush" => variants::<crate::Brush>(),
         "Display" => Some(json!({ "variants": {
             "Flex": struct_fields::<crate::container::Flex>()?,
             "Grid": struct_fields::<crate::container::Grid>()?,
@@ -1189,7 +1198,8 @@ pub fn model_shape(name: &str) -> Option<Value> {
         }
     }?;
     let model = match bare {
-        "Reaction" | "Flow" | "ExportSpec" => format!("[{bare}]"),
+        "Reaction" | "Flow" | "ExportSpec" | "Fill" | "Stroke" | "Effect" => format!("[{bare}]"),
+        "Item" => "LayoutItem".to_owned(),
         "Key" if name == "[Key]" => name.to_owned(),
         _ => bare.to_owned(),
     };
@@ -1213,6 +1223,7 @@ fn field_model(model: &str, key: &str) -> Option<&'static str> {
         "paragraph" => "ParagraphStyle",
         "block" => "BlockStyle",
         "insets" => "Insets",
+        "styles" => "StyleRefs",
         _ => return None,
     })
 }

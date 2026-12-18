@@ -91,6 +91,8 @@ decision belongs in `docs/non-goals.md` or `docs/decisions.md` instead.
   stays only where the tree refers to a layer; the outline read answers every layer's id.
 - **Decorative overlaps passed over by review.** An overlap is reported as likely unintended and
   the agent judges which are meant; an opacity threshold would hide real collisions too.
+- **Several assets placed in one call.** Each placement waits on its own download and is refused
+  on its own; a call each keeps every answer whole, as the batch rejection above says.
 - **A photo's credit placed on the page by the placing tool.** Where a credit shows, if at all,
   is the design's; the answer gives the sentence to place, and *Credits…* lists it.
 - **A still of the page at a time, or a motion read composing every instance's clock.** There

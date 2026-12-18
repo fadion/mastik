@@ -11118,7 +11118,14 @@ fn a_motion_argument_short_of_its_form_is_refused_with_it() {
         "NodeKind",
         "Tree",
         "LayoutItem",
+        "Item",
         "Display",
+        "Styles",
+        "Insets",
+        "Fill",
+        "Stroke",
+        "Effect",
+        "Brush",
     ] {
         assert!(verbs::model_shape(name).is_some(), "{name} is described");
     }
@@ -11132,6 +11139,17 @@ fn a_motion_argument_short_of_its_form_is_refused_with_it() {
         display["variants"]["Flex"].to_string().contains("gap"),
         "{display}"
     );
+    // A tree's unknown style slot is refused naming the slots there are.
+    // flip: `field_model` without `styles` → fails at "the slots named".
+    let (sdoc, mut sids, spage) = blank();
+    let tree = json!({ "kind": frame(10.0, 10.0), "styles": { "effect": "1:1" } });
+    let why = refused_why(
+        &sdoc,
+        &mut sids,
+        "insert_subtree",
+        json!({ "parent": spage.to_wire(), "tree": tree }),
+    );
+    assert!(why.contains("`effects`"), "the slots named: {why}");
     let key = verbs::model_shape("[Key]").unwrap();
     assert!(
         key["fields"].to_string().contains("ease"),
