@@ -5148,7 +5148,7 @@ mod arrow_claim_tests {
 }
 
 #[cfg(test)]
-mod headless_app_tests {
+pub(crate) mod headless_app_tests {
     //! Assertions against a real headless `MastikApp`, which swaps a wgpu device,
     //! font threads and the preferences file for inert ones.
     use super::*;

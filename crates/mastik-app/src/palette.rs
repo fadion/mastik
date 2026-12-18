@@ -2139,6 +2139,32 @@ pub(crate) mod tests {
         }
     }
 
+    /// On a path's points, *Edit points* says the point edit is in the way, not
+    /// that it needs the one path already selected.
+    /// flip: `palette_commands`' `editing` without its `Points` arm → fails at the
+    /// reason.
+    #[test]
+    fn a_point_edit_dims_layer_verbs_for_the_edit() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, id) = crate::canvas::headless_app_tests::app_editing_an_open_path(&ctx);
+        app.points.set_one(id, (0, 0));
+        assert_eq!(
+            app.palette_target(),
+            Target::Points,
+            "fixture: on the points"
+        );
+        app.toggle_palette(&ctx);
+        let pal = app.palette.take().expect("the palette opened");
+        let cmds = app.palette_commands(&pal);
+        let edit = cmds
+            .iter()
+            .find(|c| c.item == Item::EditPoints)
+            .expect("Edit points is listed");
+        assert!(edit.absent, "fixture: dimmed");
+        assert_eq!(edit.why.as_deref(), Some("Leave point editing first"));
+    }
+
     /// With a layer selected, *Add flex layout* is a live command, not a dim
     /// row saying to select a layer.
     /// flip: `palette_commands` without its `Item::AddLayout` verb → fails at
