@@ -1395,3 +1395,66 @@ fn a_fill_written_onto_a_coloured_text_clears_its_style_colour() {
     f.commit(tx);
     assert_eq!(colour(&f, picked), None, "picked");
 }
+
+/// Group Colors lists the colours a text draws in of its own, its style's and
+/// a run's, and recolouring one rewrites it there, so the text draws the new
+/// colour.
+/// flip: `census` without `text_colours` → fails at "listed"; `recolor`
+/// without its text arm → fails at "drawn blue".
+#[test]
+fn group_colors_reach_a_texts_style_and_run_colours() {
+    use mastik_core::typography::{CharAttr, Span, Spans};
+    let mut f = Fixture::new();
+    let style = mastik_core::TextStyle {
+        font_family: "Inter".into(),
+        font_size: 16.0,
+        color: Some(RED),
+        ..Default::default()
+    };
+    let spans = Spans::from_parts(
+        vec![Span {
+            start: 0,
+            end: 1,
+            attr: CharAttr::Color(Some(GREEN)),
+        }],
+        &style,
+    );
+    let text = f.add(
+        f.artboard,
+        NodeKind::Text {
+            content: "Hi".into(),
+            style: Box::new(style),
+            spans,
+            para_spans: Default::default(),
+            paragraph: Default::default(),
+            block: Default::default(),
+            sizing: mastik_core::TextSizing::Auto,
+            on_path: None,
+            on_path_flip: false,
+            on_path_offset: 0.0,
+        },
+    );
+    let listed: Vec<Color> = build::colors_in(&f.doc, &[text])
+        .into_iter()
+        .map(|u| u.color)
+        .collect();
+    assert!(
+        listed.contains(&RED) && listed.contains(&GREEN),
+        "listed: {listed:?}"
+    );
+    let tx = build::recolor(&f.doc, &[text], RED, BLUE);
+    f.commit(tx);
+    let tx = build::recolor(&f.doc, &[text], GREEN, BLUE);
+    f.commit(tx);
+    let NodeKind::Text { style, spans, .. } = f.doc.get(text).unwrap().kind() else {
+        unreachable!()
+    };
+    assert_eq!(style.color, Some(BLUE), "drawn blue");
+    assert!(
+        spans
+            .as_slice()
+            .iter()
+            .all(|s| !matches!(s.attr, CharAttr::Color(Some(c)) if c != BLUE)),
+        "the run drawn blue: {spans:?}"
+    );
+}
