@@ -118,6 +118,8 @@ decision belongs in `docs/non-goals.md` or `docs/decisions.md` instead.
   actions are its own list.
 - **A layer squeezed when a list grows beside it in a flex column.** Flex shrink, as CSS does
   it; a fixed size that must hold sets `shrink: 0`.
+- **A photo placed straight into a table's cell.** A placed photo's answer names its `image`
+  id, which an `edit_table` writes into an image column; a cell carries no credit to keep.
 - **`create_node` taking a kind word and a size.** Its refusal writes the kind's form with
   its size; `insert_subtree` and `set` are the short routes.
 - **The HTML export refusing for want of a browser player.** A release ships the player beside
