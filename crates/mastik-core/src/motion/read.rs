@@ -58,6 +58,24 @@ pub fn read(
             (moves && shown).then(|| instance_json(doc, id, main, around, at, &mut notes))
         })
         .collect();
+    // A main's root moves each instance within the frames around that use,
+    // which the main's own read never sees.
+    for &(id, main) in &roots {
+        let Some(around) = keying::owner(doc, id) else {
+            continue;
+        };
+        if !owners.contains(&main) || scope.is_some_and(|s| s != main && s != around) {
+            continue;
+        }
+        let Some(n) = doc.get(id) else { continue };
+        let tracks: Vec<&Track> = n
+            .tracks()
+            .iter()
+            .filter(|t| !t.by_parent)
+            .map(|t| &t.value)
+            .collect();
+        notes.extend(clipped(doc, res, around, id, &tracks));
+    }
     // A main's timeline plays only through its instances; a variant's plays
     // once an instance switches to it, so only a plain main is named.
     for &main in &moving {
@@ -265,6 +283,14 @@ fn owner_json(
         let mut row = named(doc, layer);
         if side {
             row["by_parent"] = json!(true);
+        }
+        if tracks.iter().any(|t| {
+            matches!(
+                t.property,
+                Property::Rotation | Property::ScaleX | Property::ScaleY
+            )
+        }) {
+            row["pivot"] = json!(pivot_words(n.pivot()));
         }
         row["tracks"] = json!(
             tracks
@@ -758,6 +784,21 @@ fn overridden(doc: &Document, root: NodeId) -> Vec<(NodeId, Vec<&Track>)> {
         out.push((id, tracks));
     }
     out
+}
+
+/// The point a layer's rotation and scale turn about, which `set_pivot` moves.
+fn pivot_words(pivot: Option<crate::Pivot>) -> String {
+    match pivot {
+        None => "its centre".to_owned(),
+        Some(crate::Pivot::Normalized(f)) => format!(
+            "{}% across and {}% down its box",
+            number(f.x * 100.0),
+            number(f.y * 100.0)
+        ),
+        Some(crate::Pivot::Local(p)) => {
+            format!("{}, {} px in its own space", number(p.x), number(p.y))
+        }
+    }
 }
 
 static EMPTY_CLOCK: InstanceClock = InstanceClock {

@@ -1899,7 +1899,7 @@ pub static VERBS: &[Verb] = &[
     },
     Verb {
         name: "set_pivot",
-        doc: "Set or clear the point a layer turns and scales about",
+        doc: "Set or clear the point a layer and its tracks turn and scale about (transform origin)",
         params: &[
             req("node", NODE, "the layer"),
             opt(
@@ -2444,13 +2444,13 @@ pub static VERBS: &[Verb] = &[
     },
     Verb {
         name: "set_track",
-        doc: "Write one property's track on a layer whole, as `motion.tracks` reads, or remove it with `keys: null`. A track differing from the design at the design time moves the design to it (an offset is re-zeroed), and the answer says so",
+        doc: "Write one property's track whole, as `motion.tracks` reads, or remove it with `keys: null`. A track off the design at the design time moves the design to it (an offset is re-zeroed)",
         params: &[
             req("node", NODE, "the layer"),
             req(
                 "property",
                 ParamKind::Model("TrackProperty"),
-                "`X`, `Y` (px offsets), `Rotation` (degrees), `ScaleX`, `ScaleY` (factors, 1 at the design time), `Opacity` (0–1), `Radius` (linked corners), `Width`, `Height`, `Visible` (1 or 0, held); by item id, or the word alone for a layer's only one: `{\"Fill\": id}`, `{\"StrokeColor\": id}` (solid), `{\"StrokeWidth\": id}`, `{\"ShadowX\"|\"ShadowY\"|\"ShadowBlur\"|\"ShadowSpread\"|\"ShadowColor\": id}`, `{\"Blur\": id}` (an even blur), `{\"TrimStart\"|\"TrimEnd\": id}` (0–1); `{\"StopColor\": {\"fill\": id, \"stop\": n}}`; `{\"Path\": {\"layer\": id, \"turn\": bool}}` (0–1 along its outline; no rotation or scale beside it)",
+                "`X`, `Y` (px offsets), `Rotation` (degrees), `ScaleX`, `ScaleY` (factors, 1 at the design time, about the pivot), `Opacity` (0–1), `Radius` (linked corners), `Width`, `Height`, `Visible` (1 or 0, held); by item id, or the word alone for a layer's only one: `{\"Fill\": id}`, `{\"StrokeColor\": id}` (solid), `{\"StrokeWidth\": id}`, `{\"ShadowX\"|\"ShadowY\"|\"ShadowBlur\"|\"ShadowSpread\"|\"ShadowColor\": id}`, `{\"Blur\": id}` (an even blur), `{\"TrimStart\"|\"TrimEnd\": id}` (0–1); `{\"StopColor\": {\"fill\": id, \"stop\": n}}`; `{\"Path\": {\"layer\": id, \"turn\": bool}}` (0–1 along its outline; no rotation or scale beside it)",
             ),
             opt(
                 "keys",

@@ -1588,6 +1588,82 @@ mod tests {
         );
     }
 
+    /// `get_motion` notes a main's root moving an instance past a frame that
+    /// clips that use, and names the pivot a layer's rotation or scale turns about.
+    ///
+    /// flip: `read` without its instance pass over `clipped` → fails at "outside
+    /// the grid".
+    #[test]
+    fn get_motion_notes_a_use_clipped_and_names_the_pivot() {
+        use crate::mcp::tests::screen;
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let s = screen(&mut engine, &mut docs, 1, "Screen");
+        let page = docs.session.doc.first_page().to_wire();
+        let mut ok_call = |docs: &mut One, tool: &str, args: Value| {
+            let out = call(&mut engine, docs, 1, tool, args);
+            ok(&out).clone()
+        };
+        let frame = |w: u32, h: u32| json!({ "Artboard": { "size": { "width": w, "height": h } } });
+        let grid = ok_call(
+            &mut docs,
+            "create_node",
+            json!({ "parent": s, "kind": frame(200, 100), "name": "Grid" }),
+        )["created"][0]
+            .clone();
+        ok_call(
+            &mut docs,
+            "set_clip",
+            json!({ "nodes": [grid], "clip": true }),
+        );
+        let tile = ok_call(
+            &mut docs,
+            "create_node",
+            json!({ "parent": page, "kind": frame(50, 50), "name": "Tile", "x": 600 }),
+        )["created"][0]
+            .clone();
+        ok_call(&mut docs, "make_component", json!({ "nodes": [tile] }));
+        ok_call(
+            &mut docs,
+            "create_instance",
+            json!({ "main": tile, "parent": grid, "x": 0, "y": 50 }),
+        );
+        ok_call(
+            &mut docs,
+            "set_track",
+            json!({ "node": tile, "property": "Y", "keys": [
+                { "ms": 0, "value": 0 }, { "ms": 400, "value": 40 },
+            ] }),
+        );
+        let notes = ok_call(&mut docs, "get_motion", json!({}))["notes"].to_string();
+        assert!(
+            notes.contains("outside “Grid”"),
+            "outside the grid: {notes}"
+        );
+
+        ok_call(
+            &mut docs,
+            "set_track",
+            json!({ "node": tile, "property": "ScaleY", "keys": [
+                { "ms": 0, "value": 1 }, { "ms": 400, "value": 0.3 },
+            ] }),
+        );
+        let row = |docs: &mut One, ok_call: &mut dyn FnMut(&mut One, &str, Value) -> Value| {
+            let read = ok_call(docs, "get_motion", json!({ "id": tile }));
+            read["timelines"][0]["layers"][0]["pivot"].clone()
+        };
+        assert_eq!(row(&mut docs, &mut ok_call), "its centre");
+        ok_call(
+            &mut docs,
+            "set_pivot",
+            json!({ "node": tile, "pivot": { "Normalized": { "x": 0.5, "y": 1 } } }),
+        );
+        assert_eq!(
+            row(&mut docs, &mut ok_call),
+            "50% across and 100% down its box"
+        );
+    }
+
     /// `export_svg` of a layer that moves says the SVG is still and how to get
     /// one that plays; a still layer's answer says nothing of motion.
     ///

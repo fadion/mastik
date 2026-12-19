@@ -11677,6 +11677,11 @@ fn every_model_a_schema_names_is_described() {
         script["note"].to_string().contains("VariableChanges"),
         "which triggers run a script: {script}"
     );
+    let key = verbs::model_shape("Key").unwrap();
+    assert!(
+        key["note"].to_string().contains("[Key]"),
+        "the key trigger points at a track's key: {key}"
+    );
 }
 
 /// `set_timeline` says what its change stops playing: keys a shorter length

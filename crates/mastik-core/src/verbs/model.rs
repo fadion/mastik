@@ -1242,6 +1242,9 @@ pub fn model_shape(name: &str) -> Option<Value> {
                      FrameOpens or TableChanges"
                 );
             }
+            if v == "Key" {
+                shape["note"] = json!("the key-press trigger; a motion track's key is `[Key]`");
+            }
             return Some(shape);
         }
     }?;
