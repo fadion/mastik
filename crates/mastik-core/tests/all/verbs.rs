@@ -9551,6 +9551,33 @@ fn a_partial_layout_item_keeps_the_rest() {
     assert_eq!(item.height, mastik_core::container::Dimension::Px(40.0));
 }
 
+/// A layout item's sizes take CSS's forms: a bare number of px, `"12px"` and
+/// `"50%"`.
+///
+/// flip: `loosen_in` without its `item` arm → fails at the `set_layout_item`.
+#[test]
+fn a_layout_items_sizes_take_css_lengths() {
+    use mastik_core::container::Dimension;
+    let (mut doc, mut ids, page) = blank();
+    let a = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame(100.0, 100.0) }),
+    )[0];
+    run(
+        &mut doc,
+        &mut ids,
+        "set_layout_item",
+        json!({ "nodes": [a.to_wire()],
+                "item": { "grow": 1, "basis": 0, "max_width": "50%", "min_height": "12px" } }),
+    );
+    let item = *doc.get(a).unwrap().item();
+    assert_eq!(item.basis, Dimension::Px(0.0), "a bare number is px");
+    assert_eq!(item.max_width, Dimension::Percent(50.0));
+    assert_eq!(item.min_height, Dimension::Px(12.0));
+}
+
 /// A *Set mode* takes its mode as `Collection: Mode`, as a flow does; an *Add
 /// row* takes its cells as a map of column to expression; a flex's `wrap` takes
 /// a switch.

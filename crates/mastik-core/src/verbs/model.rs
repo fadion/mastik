@@ -1404,6 +1404,7 @@ pub(super) fn model_key<'a>(model: &str, param: &'a str) -> &'a str {
         "[Effect]" => "effects",
         "[LayoutGrid]" => "grids",
         "Insets" => "insets",
+        "LayoutItem" => "item",
         "BoundField" => "field",
         _ => param,
     }

@@ -125,6 +125,11 @@ decision belongs in `docs/non-goals.md` or `docs/decisions.md` instead.
   id, which an `edit_table` writes into an image column; a cell carries no credit to keep.
 - **`create_node` taking a kind word and a size.** Its refusal writes the kind's form with
   its size; `insert_subtree` and `set` are the short routes.
+- **A layer looping on its own inside a screen timeline that plays once.** A timeline is a
+  screen's or a main's, with one repeat (`motion.md`, *Owners and timelines*); a loop that
+  outlives an entrance is a component's, as a loader is, placed as an instance.
+- **`node` for a tool that takes `nodes`.** The refusal names the parameter; a second name
+  for it is one more thing every agent reads, as `id` for the checks' `ids` above.
 - **The HTML export refusing for want of a browser player.** A release ships the player beside
   the executable; a dogfood build has none until `crates/mastik-web/build.sh` has written
   `target/player` (Phase 0 of `SKILL.md`).

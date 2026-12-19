@@ -630,6 +630,22 @@ fn loosen_in(key: &str, v: &mut Value, errs: &mut Vec<String>) {
                     map.insert("wrap".into(), Value::String(word.into()));
                 }
             }
+            // A layout item's sizes as CSS writes them: a number of px, `"12px"`, `"50%"`.
+            "item" => {
+                for size in [
+                    "width",
+                    "height",
+                    "min_width",
+                    "min_height",
+                    "max_width",
+                    "max_height",
+                    "basis",
+                ] {
+                    if let Some(size) = map.get_mut(size) {
+                        loosen_inset(size);
+                    }
+                }
+            }
             "insets" => {
                 for side in ["top", "right", "bottom", "left"] {
                     if let Some(inset) = map.get_mut(side) {
