@@ -108,6 +108,18 @@ decision belongs in `docs/non-goals.md` or `docs/decisions.md` instead.
 - **A list filter's value reading a table's row (`{Products.opened.Name}`).** A filter's value
   reads variables only (`play.md`, *Expressions*); the refusal says to copy the cell into a
   variable by the act that opens the row.
+- **An image property on a layer with a flat fill.** An image property drives the layer's
+  image fill (`components.md` §5.3d), so a layer with none has nothing to drive; the refusal
+  says so.
+- **A photo search falling back to another service by itself.** A search asks one service
+  (`mcp.md`, *The assets browser*); a refusal names the other services switched on to try.
+- **Clearing a table, or a named group of actions, from a reaction.** *Delete row* names one
+  row (`prototyping-model.md`); a document script's `set_table` empties one, and a reaction's
+  actions are its own list.
+- **A layer squeezed when a list grows beside it in a flex column.** Flex shrink, as CSS does
+  it; a fixed size that must hold sets `shrink: 0`.
+- **`create_node` taking a kind word and a size.** Its refusal writes the kind's form with
+  its size; `insert_subtree` and `set` are the short routes.
 - **The HTML export refusing for want of a browser player.** A release ships the player beside
   the executable; a dogfood build has none until `crates/mastik-web/build.sh` has written
   `target/player` (Phase 0 of `SKILL.md`).
