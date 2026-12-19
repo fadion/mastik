@@ -534,6 +534,36 @@ fn a_list_follows_its_table_and_holds_it() {
     );
 }
 
+/// `make_list` over a table none of whose columns names a property says every
+/// row is alike, and names the way to fill one.
+/// flip: `make_list` without its `unfilled` clause → fails at "says so".
+#[test]
+fn make_list_says_when_no_column_fills() {
+    let (mut doc, mut ids, page) = blank();
+    let mut h = History::default();
+    let inst = row_instance(&mut h, &mut doc, &mut ids, page);
+    run(
+        &mut h,
+        &mut doc,
+        &mut ids,
+        "add_table",
+        json!({ "name": "Pets", "columns": ["Kind"], "rows": [["Cat"], ["Dog"]] }),
+    );
+    let said = run(
+        &mut h,
+        &mut doc,
+        &mut ids,
+        "make_list",
+        json!({ "node": inst.to_wire(), "table": "Pets" }),
+    )
+    .said;
+    assert!(
+        said.as_deref()
+            .is_some_and(|s| s.contains("no column fills") && s.contains("define_property")),
+        "says so: {said:?}"
+    );
+}
+
 /// `set_list` sets the rows mode, a filter reading a variable by name (stored
 /// as its id) and a sort, and moves the list onto another table keeping the
 /// fill on the column of its name, saying how many rows it draws.

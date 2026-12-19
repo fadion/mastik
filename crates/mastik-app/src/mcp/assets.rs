@@ -994,11 +994,12 @@ fn put_photo(
     });
     s.name_mcp_step_as(client, "place_asset", "Insert photo", icon::IMAGE);
     commit_named(s, tx)?;
-    Ok(json!({ "created": [node.to_wire()], "credit": credit.text }))
+    Ok(json!({ "created": [node.to_wire()], "credit": credit.text, "image": image.id }))
 }
 
 /// A photo as the fill of each of `ids`, each with its credit, as one
 /// *Fill with photo*: the picture fill or top fill replaced, else a new fill.
+/// The answer names the picture's id, which a table's image column takes.
 fn fill_photo(
     s: &mut crate::session::EditorSession,
     client: &str,
@@ -1026,6 +1027,7 @@ fn fill_photo(
     Ok(json!({
         "filled": ids.iter().map(|id| id.to_wire()).collect::<Vec<_>>(),
         "credit": credit.text,
+        "image": image.id,
     }))
 }
 
@@ -1505,6 +1507,13 @@ mod tests {
             json!({ "asset": "photo:unsplash/x1", "fill": [rect.to_wire()] }),
         );
         assert_eq!(filled["filled"], json!([rect.to_wire()]));
+        // The picture's id, which a table's image column takes.
+        assert!(
+            filled["image"]
+                .as_str()
+                .is_some_and(|i| i.starts_with("sha256:")),
+            "{filled}"
+        );
         assert_eq!(last_step(&mut app, &file), "Fill with photo");
         let s = Documents::session(&mut app, &file).unwrap();
         assert!(

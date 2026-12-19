@@ -251,7 +251,10 @@ list's description as it drops a misplaced one.
   (*Scroll to*'s layer, the scroll frames) offer no copy's layer, whose id the next regeneration
   replaces. The snapshot marks each copy's layers
   with `list_copy` (`export.md`, *Snapshot*). `Document::apply` holds no such rule: the
-  regeneration itself, and a main's edit propagated into the copies, write them.
+  regeneration itself, and a main's edit propagated into the copies, write them. A delete inside
+  a template's main relinks past the gone layers everywhere but in a list's copies
+  (`component::relink_for_delete`), so the door passes it and the regeneration remakes the rows
+  from the relinked template.
 
 ## Doors
 
@@ -524,7 +527,9 @@ MCP's Phase 3 (`mcp.md`), each acting as its door in the app.
   brings the charts over it along, as the data window's edits do.
 - **`make_list(node, table, fill?)`** is *Make a list from data* over a table there is: filled by
   name unless `fill` maps property names to column names. Answers the frame, and `said` *A list of
-  N rows from People*, N the rows it draws.
+  N rows from People*, N the rows it draws. When no column fills a property, `said` adds that every
+  row is alike and that `define_property` on the main (named like a column) or `fill` fills one,
+  since identical rows otherwise read as done.
 - **`set_list(node, table?, rows?, fill?, filter?, sort?, stagger_ms?)`** is the List card: `node`
   the list frame or its template, `rows` `"all"`, `{first}`, `{row}` or `"opened"`, `stagger_ms`
   0 to 1000 (refused outside with *`stagger_ms` is 0 to 1000*), columns named in the

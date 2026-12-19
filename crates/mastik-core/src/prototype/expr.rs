@@ -781,7 +781,7 @@ fn lex(
                     return Err(syntax(
                         start..i,
                         &format!(
-                            "“{w}” is not a word expressions know; a variable is written in {{ }}"
+                            "“{w}” is not a word expressions know (only and, or, not, true and false, and no functions); a variable is written in {{ }}"
                         ),
                     ));
                 }

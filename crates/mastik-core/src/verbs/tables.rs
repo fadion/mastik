@@ -646,8 +646,19 @@ pub(super) fn make_list(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
         }
     }
     let rows = set.table.rows.len().min(list::MAX_DRAWN);
+    // Rows all alike otherwise read as done.
+    let filled =
+        tx.0.iter()
+            .any(|op| matches!(op, Operation::SetList { list: Some(l), .. } if !l.fill.is_empty()));
+    let unfilled = match filled {
+        true => "",
+        false => {
+            "; no column fills a property, so every row is alike: `define_property` on the \
+             main gives it one named like a column, or `fill` maps one"
+        }
+    };
     Ok(Done::made(tx, vec![frame]).saying(format!(
-        "A list of {} from {}",
+        "A list of {} from {}{unfilled}",
         plural(rows, "row", "rows"),
         set.name
     )))

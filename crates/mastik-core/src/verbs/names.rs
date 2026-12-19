@@ -140,8 +140,24 @@ fn tagged_names(doc: &Document, v: &mut Value, at: &str) -> Result<(), String> {
         };
         if let Some((name, what)) = what
             && let Some(f) = fields.get_mut(name)
+            && let Err(why) = id_field(doc, what, f)
         {
-            id_field(doc, what, f).map_err(|why| format!("{}: {why}", field(name)))?;
+            // A mode also as `Collection: Mode`, as a flow takes it.
+            *f = f
+                .as_str()
+                .filter(|_| what == "mode")
+                .and_then(|s| mode_in_collection(doc, s))
+                .ok_or_else(|| format!("{}: {why}", field(name)))?;
+        }
+        // Cells as a map of column to expression, as a table's row is written.
+        if let Some(cells) = fields.get_mut("cells")
+            && let Value::Object(map) = cells
+        {
+            let list = map
+                .iter()
+                .map(|(column, to)| serde_json::json!({ "column": column, "to": to }))
+                .collect();
+            *cells = Value::Array(list);
         }
         if let Some(t) = fields.get_mut("table") {
             // As `id_field`: an id-shaped name is an id unless only a name matches.

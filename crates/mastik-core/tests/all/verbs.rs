@@ -9463,6 +9463,62 @@ fn flows_read_modes_by_collection_and_name_their_fields() {
     assert_eq!(doc.play_export().flows[0].flow, bold, "a flow by its name");
 }
 
+/// A *Set mode* takes its mode as `Collection: Mode`, as a flow does; an *Add
+/// row* takes its cells as a map of column to expression; a flex's `wrap` takes
+/// a switch.
+///
+/// flip: `tagged_names` without its `cells` map arm → fails at the `set_reactions`.
+#[test]
+fn reactions_and_layouts_take_agents_spellings() {
+    let (mut doc, mut ids, page) = blank();
+    let made = script(
+        &mut doc,
+        &mut ids,
+        json!([
+            { "verb": "add_collection", "args": { "name": "Theme" }, "as": "t" },
+            { "verb": "add_mode", "args": { "name": "Dark", "collection": "@t" }, "as": "td" },
+            { "verb": "add_collection", "args": { "name": "Contrast" }, "as": "c" },
+            { "verb": "add_mode", "args": { "name": "Dark", "collection": "@c" } },
+            { "verb": "add_table", "args": { "name": "Cart", "columns": ["Name", "Qty"] } },
+        ]),
+    );
+    let theme_dark: mastik_core::ModeId = serde_json::from_value(json!(made[1][0])).unwrap();
+    let a = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame(100.0, 100.0) }),
+    )[0];
+    run(
+        &mut doc,
+        &mut ids,
+        "set_reactions",
+        json!({ "nodes": [a.to_wire()], "reactions": [{ "trigger": "Click", "actions": [
+            { "SetMode": { "mode": "Theme: Dark" } },
+            { "AddRow": { "table": "Cart", "cells": { "Name": "\"Mug\"", "Qty": "1" } } },
+        ] }] }),
+    );
+    let actions = &doc.get(a).unwrap().reactions()[0].actions;
+    assert!(
+        matches!(&actions[0].value, mastik_core::prototype::Action::SetMode { mode, .. } if *mode == theme_dark),
+        "the mode by its collection: {:?}",
+        actions[0].value
+    );
+    assert!(
+        matches!(&actions[1].value, mastik_core::prototype::Action::AddRow { cells, .. } if cells.len() == 2),
+        "both cells: {:?}",
+        actions[1].value
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "set_display",
+        json!({ "nodes": [a.to_wire()], "display": { "Flex": { "wrap": true } } }),
+    );
+    let wraps = format!("{:?}", doc.get(a).unwrap().display());
+    assert!(wraps.contains("wrap: Wrap"), "a switch: {wraps}");
+}
+
 /// A *Change to* written on a layer of a main variant switches that main when
 /// it names no instance, and smart animates when it names no transition; a
 /// variable of the wrong kind for a field is refused naming both kinds.

@@ -2821,6 +2821,10 @@ mod tests {
         assert_eq!(rows.len(), 1, "one line for the rows: {read}");
         assert_eq!(rows[0]["layer"], row);
         assert_eq!(rows[0]["on_each_row_of"]["id"], list, "{read}");
+        assert_eq!(
+            rows[0]["opens"], "its row of People",
+            "the row it opens: {read}"
+        );
         let does = rows[0]["does"].as_str().unwrap();
         assert!(
             does.contains("at the bottom centre") && does.contains("kept open by a click outside"),

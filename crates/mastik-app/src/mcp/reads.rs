@@ -407,7 +407,13 @@ pub(super) fn prototype(doc: &Document) -> Value {
                 }
                 let Some(n) = doc.get(layer) else { continue };
                 let row = row_template_of(doc, layer);
-                let mut push = |does: String| {
+                // The player opens the row a reaction fires in before its
+                // actions run, so a detail screen's *Opened row* lists show it.
+                let opens = row
+                    .and_then(|l| doc.get(l)?.list().map(|l| l.data))
+                    .and_then(|d| doc.data_set(d))
+                    .map(|d| format!("its row of {}", d.name));
+                let mut push = |does: String, reaction: bool| {
                     let mut e = json!({
                         "layer": layer.to_wire(),
                         "layer_name": name(layer),
@@ -416,13 +422,16 @@ pub(super) fn prototype(doc: &Document) -> Value {
                     if let Some(list) = row {
                         e["on_each_row_of"] = named(list);
                     }
+                    if let Some(opens) = opens.as_ref().filter(|_| reaction) {
+                        e["opens"] = json!(opens);
+                    }
                     interactions.push(e);
                 };
                 for r in n.reactions() {
-                    push(flow_map::describe(doc, layer, &r.value));
+                    push(flow_map::describe(doc, layer, &r.value), true);
                 }
                 if let Some(input) = &n.play().input {
-                    push(input_words(doc, input));
+                    push(input_words(doc, input), false);
                 }
                 let set = n
                     .link()

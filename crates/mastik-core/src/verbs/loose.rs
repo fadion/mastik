@@ -622,6 +622,13 @@ fn loosen_in(key: &str, v: &mut Value, errs: &mut Vec<String>) {
                         map.insert(field.into(), v);
                     }
                 }
+                // Wrapping as a switch, as other tools' auto layout writes it.
+                if key == "Flex"
+                    && let Some(Value::Bool(on)) = map.get("wrap")
+                {
+                    let word = if *on { "Wrap" } else { "NoWrap" };
+                    map.insert("wrap".into(), Value::String(word.into()));
+                }
             }
             "insets" => {
                 for side in ["top", "right", "bottom", "left"] {
