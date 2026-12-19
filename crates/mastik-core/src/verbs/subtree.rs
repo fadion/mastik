@@ -723,7 +723,7 @@ fn tree_reactions(
     reaction_names(ctx.doc, &mut v).map_err(refused)?;
     loosen_model("[Reaction]", "", &mut v).map_err(refused)?;
     let ids = &mut *ctx.ids;
-    reactions_in(&mut v, &base, &mut || ids.mint_item()).map_err(refused)?;
+    reactions_in(&mut v, &base, None, &mut || ids.mint_item()).map_err(refused)?;
     let v = settle::<Vec<Keyed<crate::prototype::Reaction>>>("[Reaction]", v).map_err(refused)?;
     if let Some(why) = keyed_extra("[Reaction]", &v) {
         return Err(refused(why));

@@ -68,6 +68,18 @@ impl BoundField {
             _ => true,
         }
     }
+
+    /// The kind of variable the field binds, as `variable::check` asks it.
+    pub fn kind(self) -> crate::variable::VarKind {
+        use crate::variable::VarKind;
+        match self {
+            BoundField::Fill(_) | BoundField::Stroke(_) => VarKind::Color,
+            BoundField::Visible => VarKind::Boolean,
+            BoundField::Content | BoundField::Family | BoundField::Flow(_) => VarKind::String,
+            BoundField::Type(k) => crate::variable::text_slot_kind(k),
+            _ => VarKind::Number,
+        }
+    }
 }
 
 /// Bind `field` of every layer of `ids` to `var`, or detach it to the value it

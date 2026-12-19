@@ -506,6 +506,17 @@ pub(super) fn bind_variable(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ver
         }
         _ => {}
     }
+    if let Some(v) = var.and_then(|v| ctx.doc.variables().get(v))
+        && v.kind != field.kind()
+    {
+        let why = format!(
+            "`{}` is a {} variable; that field binds a {} one",
+            v.name,
+            v.kind.word(),
+            field.kind().word()
+        );
+        return Err(a.invalid("variable", why));
+    }
     Ok(Done::edit(build::bind_field_ops(
         ctx.doc, &nodes, field, var,
     )))

@@ -366,7 +366,9 @@ pub(super) fn prototype(doc: &Document) -> Value {
                     reached.push(*f);
                 }
             }
+            // The id is what `set_play_export` and `set_flows` name a flow by.
             let mut out = json!({
+                "id": flow.id.0.to_wire(),
                 "page": page.id.to_wire(),
                 "name": flow.value.name,
                 "frames": frames.iter().map(|f| named(*f)).collect::<Vec<_>>(),

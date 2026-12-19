@@ -1837,7 +1837,7 @@ pub static VERBS: &[Verb] = &[
             req(
                 "flows",
                 ParamKind::Model("[Flow]"),
-                "every flow; one without an `id` is new",
+                "every flow; one without an `id` is new. `modes` by id, name or `Collection: Mode`; `values` maps variable to value",
             ),
         ],
         reads_only: false,
@@ -2398,7 +2398,8 @@ pub static VERBS: &[Verb] = &[
             req(
                 "reactions",
                 ParamKind::Model("[Reaction]"),
-                "every reaction; an item without an `id` is new, and a transition left out is the page's. \
+                "every reaction; an item without an `id` is new, and a transition left out is the page's \
+                 (smart animate for a `ChangeState`, whose `instance` left out is the layer's own). \
                  An expression names a variable `{Count}`, a table `{Products.rows}`, `{Products.first.Price}` \
                  (`first`, `last`, `opened`, a row number) or `{Products.Price.sum}` (`min`, `max`, `avg`), \
                  and in a row action `{row.Price}`; text is quoted",

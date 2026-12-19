@@ -2701,6 +2701,8 @@ mod tests {
         let read = ok(&call(&mut engine, &mut docs, 1, "get_prototype", json!({}))).clone();
         let browse = &read["flows"][0];
         assert_eq!(browse["name"], "Browse", "{read}");
+        // Its id, which `set_play_export` names a flow by.
+        assert!(browse["id"].is_string(), "a flow's id: {read}");
         let frames: Vec<&Value> = browse["frames"]
             .as_array()
             .unwrap()

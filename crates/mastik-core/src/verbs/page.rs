@@ -196,7 +196,7 @@ pub(super) fn set_flows(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
     let ids = &mut *ctx.ids;
     let flows: Vec<Keyed<crate::prototype::Flow>> = keyed_arg(a, "flows", "[Flow]", |v| {
         ids_in(v, &mut || ids.mint_item());
-        Ok(())
+        keyed_items_in::<crate::prototype::Flow>("[Flow]", v, "")
     })?;
     if let Some(twice) = crate::item::first_duplicate(&flows) {
         let why = format!("two flows share the id `{}`", twice.0.to_wire());

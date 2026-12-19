@@ -37,6 +37,7 @@ pub(super) fn by_names(
             ParamKind::Model("[Reaction]") => reaction_names,
             ParamKind::Model("[Flow]") => flow_names,
             ParamKind::Model("LayerPlay") => play_names,
+            ParamKind::Model("PlayExport") => export_names,
             _ => continue,
         };
         let Some(v) = map.get_mut(p.name) else {
@@ -214,6 +215,20 @@ fn flow_names(doc: &Document, v: &mut Value) -> Result<(), String> {
                 .collect();
             *values = Value::Array(pairs);
         }
+        // A map of collection to mode, read as the `Collection: Mode` that
+        // `get_prototype` writes.
+        if let Some(modes) = flow.get_mut("modes")
+            && let Value::Object(map) = modes
+        {
+            let named = map
+                .iter()
+                .map(|(c, m)| match m {
+                    Value::String(m) => Value::String(format!("{c}: {m}")),
+                    other => other.clone(),
+                })
+                .collect();
+            *modes = Value::Array(named);
+        }
         for (m, mode) in flow
             .get_mut("modes")
             .and_then(Value::as_array_mut)
@@ -221,7 +236,14 @@ fn flow_names(doc: &Document, v: &mut Value) -> Result<(), String> {
             .flatten()
             .enumerate()
         {
-            id_field(doc, "mode", mode).map_err(|why| format!("at `[{i}].modes[{m}]`: {why}"))?;
+            if let Err(why) = id_field(doc, "mode", mode) {
+                *mode = mode
+                    .as_str()
+                    .and_then(|s| mode_in_collection(doc, s))
+                    .ok_or_else(|| {
+                        format!("at `[{i}].modes[{m}]`: {why}; or write `Collection: Mode`")
+                    })?;
+            }
         }
         for (n, pair) in flow
             .get_mut("values")
@@ -242,6 +264,83 @@ fn flow_names(doc: &Document, v: &mut Value) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The HTML export's settings `v` with each flow given by its name written as
+/// its id: the flow of that name on the page given, or on any page when the
+/// name is the only one of its kind.
+fn export_names(doc: &Document, v: &mut Value) -> Result<(), String> {
+    if let Some(Value::Array(flows)) = v.get_mut("flows") {
+        for (i, f) in flows.iter_mut().enumerate() {
+            flow_ref_named(doc, &format!("flows[{i}]"), f)?;
+        }
+    }
+    match v.get_mut("opens") {
+        Some(opens) => flow_ref_named(doc, "opens", opens),
+        None => Ok(()),
+    }
+}
+
+/// [`export_names`] over one flow reference `f`, at `at`.
+fn flow_ref_named(doc: &Document, at: &str, f: &mut Value) -> Result<(), String> {
+    let page = f
+        .get("page")
+        .and_then(Value::as_str)
+        .and_then(NodeId::from_wire);
+    let Some(Value::String(name)) = f.get("flow") else {
+        return Ok(());
+    };
+    if NodeId::from_wire(name).is_some() {
+        return Ok(());
+    }
+    let hits: Vec<(NodeId, crate::item::ItemId)> = doc
+        .pages()
+        .iter()
+        .filter(|p| page.is_none_or(|id| p.id == id))
+        .flat_map(|p| p.flows.iter().map(move |k| (p.id, k)))
+        .filter(|(_, k)| k.value.name == *name)
+        .map(|(p, k)| (p, k.id))
+        .collect();
+    let [(on, id)] = hits.as_slice() else {
+        let count = match hits.len() {
+            0 => "no".to_owned(),
+            n => n.to_string(),
+        };
+        return Err(format!(
+            "at `{at}.flow`: {count} flows are named `{name}`; give its id, which `get_prototype` lists"
+        ));
+    };
+    f["flow"] = Value::String(id.0.to_wire());
+    if page.is_none() {
+        f["page"] = Value::String(on.to_wire());
+    }
+    Ok(())
+}
+
+/// The id of the mode `text` names as `Collection: Mode`, the mode by its name
+/// or id within the collection of that name.
+fn mode_in_collection(doc: &Document, text: &str) -> Option<Value> {
+    let (collection, mode) = text.split_once(':')?;
+    let (collection, mode) = (collection.trim(), mode.trim());
+    let found: Vec<Value> = doc
+        .variables()
+        .collections()
+        .iter()
+        .filter(|c| c.name == collection)
+        .flat_map(|c| &c.modes)
+        .filter(|m| {
+            m.name == mode
+                || serde_json::to_value(m.id)
+                    .ok()
+                    .and_then(|v| v.as_str().map(|s| s == mode))
+                    .unwrap_or(false)
+        })
+        .map(|m| serde_json::to_value(m.id).unwrap_or_default())
+        .collect();
+    match found.as_slice() {
+        [one] => Some(one.clone()),
+        _ => None,
+    }
 }
 
 /// A layer's play settings `v` with its input's variable given by its name

@@ -192,7 +192,8 @@ pub fn example(model: &str) -> Option<Value> {
         ]),
         "LayerPlay" => serde_json::json!({
             "scroll": "Horizontal", "snap": "Children", "snap_align": "Centre",
-            "follow": { "axis": "Vertical", "range": "Parent", "release": "Returns" },
+            "follow": { "axis": "Vertical", "range": "Parent", "release": "Snaps",
+                "points": [{ "name": "Open", "x": 0, "y": 0 }, { "name": "Peek", "x": 0, "y": 180 }] },
             "scroll_effect": { "from": 0, "to": 200,
                 "props": [{ "prop": "Opacity", "start": 1, "end": 0 }] },
         }),
@@ -200,7 +201,13 @@ pub fn example(model: &str) -> Option<Value> {
             "flows": [{ "page": "7e5b:1", "flow": "7e5b:20" }],
             "device_frame": false, "scaling": "Fit",
         }),
-        "[Flow]" => serde_json::json!([{ "name": "Checkout", "start": "7e5b:40" }]),
+        // Modes and values by id here; a document's call also takes their names,
+        // a mode as `Collection: Mode` and the values as a map.
+        "[Flow]" => serde_json::json!([{
+            "name": "Checkout", "start": "7e5b:40",
+            "modes": ["7e5b:3"], "values": [["7e5b:9", { "number": 2 }]],
+        }]),
+        "DragPoint" => serde_json::json!({ "name": "Peek", "x": 0, "y": 180 }),
         "PagePlay" => serde_json::json!({
             "scaling": "Fit",
             "transition": { "kind": "Push", "direction": "Right" },

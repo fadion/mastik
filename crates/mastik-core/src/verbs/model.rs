@@ -245,6 +245,7 @@ fn settled_model(model: &str, v: &Value) -> Result<Value, String> {
                 n += 1;
                 crate::item::ItemId::positional(n)
             });
+            points_in(&mut p)?;
             settle::<crate::prototype::LayerPlay>(model, p).map(|_| v.clone())
         }
         "PlayExport" => reads!(crate::prototype::PlayExport),
@@ -264,8 +265,10 @@ fn settled_model(model: &str, v: &Value) -> Result<Value, String> {
             }
             settle::<crate::prototype::PagePlay>(model, p)
         }
-        // Checked with stand-in ids and a new page's transition where the list
-        // leaves them out; the verb fills in its own (`keyed_arg`).
+        // Checked with stand-in ids, a new page's transition and a stand-in
+        // instance for a *Change to* where the list leaves them out; the verb
+        // fills in its own (`keyed_arg`), or refuses a *Change to* on a layer
+        // with no instance of its own.
         "[Reaction]" | "[Flow]" => {
             let mut p = v.clone();
             let mut n = 0;
@@ -276,12 +279,13 @@ fn settled_model(model: &str, v: &Value) -> Result<Value, String> {
             let read = match model {
                 "[Flow]" => {
                     ids_in(&mut p, &mut mint);
-                    settle::<Vec<Keyed<crate::prototype::Flow>>>(model, p)
+                    keyed_items_in::<crate::prototype::Flow>(model, &mut p, "")
+                        .and_then(|()| settle::<Vec<Keyed<crate::prototype::Flow>>>(model, p))
                 }
                 _ => {
                     let base = serde_json::to_value(crate::prototype::Transition::default())
                         .unwrap_or_default();
-                    reactions_in(&mut p, &base, &mut mint)
+                    reactions_in(&mut p, &base, Some("0:1"), &mut mint)
                         .and_then(|()| settle::<Vec<Keyed<crate::prototype::Reaction>>>(model, p))
                 }
             };
@@ -1117,13 +1121,12 @@ fn enum_capture<T: serde::de::DeserializeOwned>(
     (capture.variants.get(), capture.fields.get())
 }
 
-/// The shape of the model `name` a schema names (the prototype and motion
-/// models, `ExportSpec`, `NodeKind`, `Tree` and the models its fields hold,
-/// those also by the field's name, as `Item`), for
-/// `describe_tools`: a struct's `fields`, or an enum's `variants`, each with its
-/// fields or `null` for a word or a single value; with the model's example where
-/// it has one. An action's or trigger's own name (`EditRow`) answers its fields.
-/// `None` for a name that is none of these.
+/// The shape of the model `name` a schema names, for `describe_tools`: a
+/// struct's `fields`, or an enum's `variants`, each with its fields or `null` for
+/// a word or a single value; with the model's example where it has one. A tree's
+/// field models answer by the field's name too (`Item`), and an action's or
+/// trigger's own name (`EditRow`) answers its fields. Any other model a
+/// parameter takes answers its example alone; `None` for a name that is none.
 pub fn model_shape(name: &str) -> Option<Value> {
     use crate::prototype as p;
     use serde_json::json;
@@ -1193,6 +1196,18 @@ pub fn model_shape(name: &str) -> Option<Value> {
         "Pin" => variants::<p::Pin>(),
         "FollowRange" => variants::<p::FollowRange>(),
         "Release" => variants::<p::Release>(),
+        "DragPoint" => fields::<p::DragPoint>(),
+        // The models the list and binding tools' schemas name.
+        "ListRows" => variants::<crate::list::Rows>(),
+        "ListFilter" => Some(json!({
+            "fields": struct_fields::<super::tables::FilterIn>()?,
+            "test_fields": struct_fields::<super::tables::TestIn>()?,
+            "ops": super::tables::test_words(),
+        })),
+        "ListSort" => Some(json!({ "fields": struct_fields::<super::tables::SortIn>()? })),
+        // Column names, so only the example shows it.
+        "ListFill" => Some(json!({})),
+        "BoundField" => variants::<crate::build::BoundField>(),
         // An action's or trigger's own name answers its fields.
         v => {
             let of = |names: Option<&[&str]>| names.is_some_and(|n| n.contains(&v));
@@ -1201,7 +1216,9 @@ pub fn model_shape(name: &str) -> Option<Value> {
             } else if of(enum_variants::<p::Trigger>()) {
                 ("Trigger", variant_fields::<p::Trigger>(v))
             } else {
-                return None;
+                // Every model a parameter takes is named in its schema, so its
+                // example at least answers.
+                return example(name).map(|e| json!({ "example": e }));
             };
             return Some(json!({ "variant_of": of, "fields": fields }));
         }

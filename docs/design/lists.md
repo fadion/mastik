@@ -529,7 +529,9 @@ MCP's Phase 3 (`mcp.md`), each acting as its door in the app.
   the list frame or its template, `rows` `"all"`, `{first}`, `{row}` or `"opened"`, `stagger_ms`
   0 to 1000 (refused outside with *`stagger_ms` is 0 to 1000*), columns named in the
   table the list reads after the call, and a `{Variable}` in a filter value stored in the id form
-  (`Expr::from_names`). `table` moves the list as the Data dropdown does. It answers `said` as
+  (`Expr::from_names`). A filter value naming anything but a variable, a table read included, is
+  refused saying a filter reads variables only, so a cell reaches it through a variable the act
+  that opens the row sets. `table` moves the list as the Data dropdown does. It answers `said` as
   `make_list` does, N the rows the list draws with the variables as they stand
   (`List::shown_rows`), adding *; no row passes the filter as the variables stand* when a filter
   leaves none: an empty list otherwise reads as done.

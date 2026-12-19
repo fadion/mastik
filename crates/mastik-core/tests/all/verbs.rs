@@ -9393,6 +9393,149 @@ fn set_play_export_writes_the_settings_and_refuses_a_flow_that_is_none() {
     assert!(why.contains("opens"), "{why}");
 }
 
+/// A flow's modes read by collection, as `get_prototype` writes them
+/// (`Theme: Dark`) and as a map; a refusal inside a flow names its field; the
+/// export takes a flow by its name.
+///
+/// flip: `flow_names` without `mode_in_collection` → fails at the first `set_flows`.
+#[test]
+fn flows_read_modes_by_collection_and_name_their_fields() {
+    let (mut doc, mut ids, page) = blank();
+    let made = script(
+        &mut doc,
+        &mut ids,
+        json!([
+            { "verb": "add_collection", "args": { "name": "Theme" }, "as": "t" },
+            { "verb": "add_mode", "args": { "name": "Dark", "collection": "@t" }, "as": "td" },
+            { "verb": "add_collection", "args": { "name": "Contrast" }, "as": "c" },
+            { "verb": "add_mode", "args": { "name": "Dark", "collection": "@c" }, "as": "cd" },
+        ]),
+    );
+    let mode = |s: &str| -> mastik_core::ModeId { serde_json::from_value(json!(s)).unwrap() };
+    let (theme_dark, contrast_dark) = (mode(&made[1][0]), mode(&made[3][0]));
+    let a = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame(100.0, 100.0) }),
+    )[0];
+    run(
+        &mut doc,
+        &mut ids,
+        "set_flows",
+        json!({ "page": page.to_wire(), "flows": [
+            { "name": "Night", "start": a.to_wire(), "modes": ["Theme: Dark"] },
+            { "name": "Bold", "start": a.to_wire(), "modes": { "Contrast": "Dark" } },
+        ] }),
+    );
+    let flows = &doc.page(page).unwrap().flows;
+    assert_eq!(flows[0].modes, vec![theme_dark], "a mode by its collection");
+    assert_eq!(
+        flows[1].modes,
+        vec![contrast_dark],
+        "a map of collection to mode"
+    );
+
+    let why = format!(
+        "{:?}",
+        answer(
+            &doc,
+            &mut ids,
+            "set_flows",
+            json!({ "page": page.to_wire(), "flows": [
+                { "name": "Night", "start": a.to_wire(), "values": [[1, 2, 3]] },
+            ] })
+        )
+        .err()
+    );
+    assert!(
+        why.contains("[0]") && why.contains("values"),
+        "the field inside the flow: {why}"
+    );
+
+    run(
+        &mut doc,
+        &mut ids,
+        "set_play_export",
+        json!({ "settings": { "flows": [{ "page": page.to_wire(), "flow": "Bold" }] } }),
+    );
+    let bold = doc.page(page).unwrap().flows[1].id;
+    assert_eq!(doc.play_export().flows[0].flow, bold, "a flow by its name");
+}
+
+/// A *Change to* written on a layer of a main variant switches that main when
+/// it names no instance, and smart animates when it names no transition; a
+/// variable of the wrong kind for a field is refused naming both kinds.
+///
+/// flip: `actions_in` without its default instance → fails at the `set_reactions`.
+#[test]
+fn a_change_to_defaults_to_its_own_instance() {
+    let (mut doc, mut ids, page) = blank();
+    let made = script(
+        &mut doc,
+        &mut ids,
+        json!([
+            { "verb": "create_node", "args": { "parent": "@page", "kind": frame(40.0, 20.0) }, "as": "a" },
+            { "verb": "create_node", "args": { "parent": "@page", "kind": frame(40.0, 20.0), "x": 60 }, "as": "b" },
+            { "verb": "make_component", "args": { "nodes": ["@a"] }, "as": "ma" },
+            { "verb": "make_component", "args": { "nodes": ["@b"] }, "as": "mb" },
+            { "verb": "combine_as_variants", "args": { "nodes": ["@ma", "@mb"] } },
+        ]),
+    );
+    let id = |s: &str| NodeId::from_wire(s).unwrap();
+    let (ma, mb) = (id(&made[2][0]), id(&made[3][0]));
+    run(
+        &mut doc,
+        &mut ids,
+        "set_reactions",
+        json!({ "nodes": [ma.to_wire()], "reactions": [
+            { "trigger": "Click", "actions": [{ "ChangeState": { "to": mb.to_wire() } }] },
+        ] }),
+    );
+    let action = &doc.get(ma).unwrap().reactions()[0].actions[0].value;
+    let mastik_core::prototype::Action::ChangeState {
+        instance,
+        transition,
+        ..
+    } = action
+    else {
+        panic!("{action:?}");
+    };
+    assert_eq!(*instance, ma, "the main's own");
+    assert_eq!(
+        transition.kind,
+        mastik_core::prototype::TransitionKind::SmartAnimate,
+        "a state change goes no way"
+    );
+
+    let t = run(
+        &mut doc,
+        &mut ids,
+        "create_text",
+        json!({ "parent": page.to_wire(), "text": "3 items" }),
+    )[0];
+    run(
+        &mut doc,
+        &mut ids,
+        "add_variable",
+        json!({ "name": "Count", "kind": "number" }),
+    );
+    let why = format!(
+        "{:?}",
+        answer(
+            &doc,
+            &mut ids,
+            "bind_variable",
+            json!({ "nodes": [t.to_wire()], "field": "content", "variable": "Count" })
+        )
+        .err()
+    );
+    assert!(
+        why.contains("number variable") && why.contains("string"),
+        "both kinds named: {why}"
+    );
+}
+
 /// `get_tree` carries reactions and play settings in `set_reactions`' short
 /// forms, keeping the id of a layer a reaction targets; `insert_subtree` writes
 /// them back, a target inside the tree moved to its copy and one outside kept. A
@@ -11348,6 +11491,32 @@ fn a_motion_argument_short_of_its_form_is_refused_with_it() {
         key["fields"].to_string().contains("ease"),
         "a track's key: {key}"
     );
+}
+
+/// Every model a parameter takes, which its schema names as "A `Model`.", is
+/// answered by `model_shape`, and a list filter's shape names its test words.
+///
+/// flip: `model_shape` without its fallback to the example → fails at "is answered".
+#[test]
+fn every_model_a_schema_names_is_described() {
+    for m in verbs::VERBS
+        .iter()
+        .flat_map(|v| v.params)
+        .filter_map(|p| match p.kind {
+            ParamKind::Model(m) => Some(m),
+            _ => None,
+        })
+    {
+        assert!(verbs::model_shape(m).is_some(), "`{m}` is answered");
+    }
+    let filter = verbs::model_shape("ListFilter").unwrap();
+    assert!(
+        filter["ops"].to_string().contains("is_not")
+            && filter["test_fields"].to_string().contains("op"),
+        "a filter's tests: {filter}"
+    );
+    let point = verbs::model_shape("DragPoint").unwrap();
+    assert_eq!(point["fields"], json!(["name", "x", "y"]), "{point}");
 }
 
 /// `set_timeline` says what its change stops playing: keys a shorter length

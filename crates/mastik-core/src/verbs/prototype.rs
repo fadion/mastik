@@ -80,11 +80,49 @@ pub(super) fn ids_in(v: &mut Value, mint: &mut dyn FnMut() -> crate::item::ItemI
     }
 }
 
+/// Each item of the keyed list `v` (at `path`) settled alone as a `T`, its slips
+/// put right, or the first that does not read, by the path inside it: inside a
+/// keyed item serde loses that path.
+pub(super) fn keyed_items_in<T: serde::de::DeserializeOwned>(
+    model: &str,
+    v: &mut Value,
+    path: &str,
+) -> Result<(), String> {
+    // First, since an unknown key refused here names the fields there are.
+    if let Some(why) = keyed_extra(model, v) {
+        return Err(why);
+    }
+    for (i, item) in v.as_array_mut().into_iter().flatten().enumerate() {
+        let Value::Object(map) = item else {
+            continue;
+        };
+        let mut alone = map.clone();
+        alone.remove("id");
+        let settled = settle::<T>(model, Value::Object(alone))
+            .map_err(|e| format!("in `{path}[{i}]`: {e}"))?;
+        if let Value::Object(settled) = settled {
+            map.extend(settled);
+        }
+    }
+    Ok(())
+}
+
 /// A layer's play settings `v` in their serde shape: an `id` for each snap point
 /// written without one, which a *Drop* trigger names it by.
 pub(super) fn play_in(v: &mut Value, mint: &mut dyn FnMut() -> crate::item::ItemId) {
     if let Some(points) = v.pointer_mut("/follow/points") {
         ids_in(points, mint);
+    }
+}
+
+/// A layer's play settings `v` with each snap point settled alone, so a point
+/// that does not read is refused by the path inside it.
+pub(super) fn points_in(v: &mut Value) -> Result<(), String> {
+    match v.pointer_mut("/follow/points") {
+        Some(points) => {
+            keyed_items_in::<crate::prototype::DragPoint>("DragPoint", points, "follow.points")
+        }
+        None => Ok(()),
     }
 }
 
@@ -112,9 +150,12 @@ const ACTIONS: [(&str, bool); 15] = [
 /// The list of reactions `v` in its serde shape: an `id` for each reaction and
 /// action written without one, its trigger's slips put right, and each action as
 /// [`actions_in`] reads it; or the first action that does not read, by its path.
+/// `instance` is the one a *Change to* written without its own switches: the
+/// layer's ([`crate::prototype::state_instance`]).
 pub(super) fn reactions_in(
     v: &mut Value,
     base: &Value,
+    instance: Option<&str>,
     mint: &mut dyn FnMut() -> crate::item::ItemId,
 ) -> Result<(), String> {
     ids_in(v, mint);
@@ -126,7 +167,7 @@ pub(super) fn reactions_in(
             *t = settled;
         }
         if let Some(actions) = r.get_mut("actions") {
-            actions_in(actions, &format!("[{i}].actions"), base, mint)?;
+            actions_in(actions, &format!("[{i}].actions"), base, instance, mint)?;
         }
     }
     Ok(())
@@ -394,11 +435,14 @@ pub(super) fn exprs_shown(doc: &Document, actions: &mut [Keyed<crate::prototype:
 /// shape: a bare word as its kind (`"Back"`), the kind in any case, an `id`
 /// where none is written, a transition written as its kind alone or in part
 /// completed from `base`, each action's slips put right as [`settle`] puts them,
-/// and the actions a conditional nests likewise.
+/// and the actions a conditional nests likewise. A *Change to* written without an
+/// instance switches `instance`, and one written without a transition smart
+/// animates at `base`'s timing, since a state change goes no way.
 fn actions_in(
     v: &mut Value,
     path: &str,
     base: &Value,
+    instance: Option<&str>,
     mint: &mut dyn FnMut() -> crate::item::ItemId,
 ) -> Result<(), String> {
     for (j, item) in v.as_array_mut().into_iter().flatten().enumerate() {
@@ -419,9 +463,21 @@ fn actions_in(
                 body = Value::Object(Map::new());
             }
             if let Value::Object(fields) = &mut body {
+                let state = *name == "ChangeState";
                 if *moves {
                     let given = fields.remove("transition");
-                    fields.insert("transition".into(), transition_in(given, base));
+                    let mut base = base.clone();
+                    if state && let Value::Object(b) = &mut base {
+                        b.insert("kind".into(), Value::String("SmartAnimate".into()));
+                        b.insert("direction".into(), Value::String("None".into()));
+                    }
+                    fields.insert("transition".into(), transition_in(given, &base));
+                }
+                if state
+                    && !fields.contains_key("instance")
+                    && let Some(own) = instance
+                {
+                    fields.insert("instance".into(), Value::String(own.into()));
                 }
                 for (b, branch) in fields
                     .get_mut("branches")
@@ -432,12 +488,12 @@ fn actions_in(
                 {
                     if let Some(nested) = branch.get_mut("actions") {
                         let inner = format!("{at}.Conditional.branches[{b}].actions");
-                        actions_in(nested, &inner, base, mint)?;
+                        actions_in(nested, &inner, base, instance, mint)?;
                     }
                 }
                 if let Some(nested) = fields.get_mut("otherwise") {
                     let inner = format!("{at}.Conditional.otherwise");
-                    actions_in(nested, &inner, base, mint)?;
+                    actions_in(nested, &inner, base, instance, mint)?;
                 }
             }
             map.insert((*name).into(), body);
@@ -493,10 +549,11 @@ pub(super) fn set_reactions(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ver
     let mut ops = Vec::new();
     for id in existing_layers(ctx, a)? {
         let base = page_transition(ctx.doc, id);
+        let state = crate::prototype::state_instance(ctx.doc, id).map(|s| s.to_wire());
         let ids = &mut *ctx.ids;
         let mut reactions: Vec<Keyed<crate::prototype::Reaction>> =
             keyed_arg(a, "reactions", "[Reaction]", |v| {
-                reactions_in(v, &base, &mut || ids.mint_item())
+                reactions_in(v, &base, state.as_deref(), &mut || ids.mint_item())
             })?;
         for (i, r) in reactions.iter_mut().enumerate() {
             let at = format!("reactions[{i}].actions");
@@ -558,7 +615,7 @@ pub(super) fn set_play(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErro
     let ids = &mut *ctx.ids;
     let play: crate::prototype::LayerPlay = keyed_arg(a, "play", "LayerPlay", |v| {
         play_in(v, &mut || ids.mint_item());
-        Ok(())
+        points_in(v)
     })?;
     let ops = existing_layers(ctx, a)?
         .into_iter()

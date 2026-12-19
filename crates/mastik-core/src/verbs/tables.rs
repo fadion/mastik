@@ -92,6 +92,15 @@ pub(super) struct TestIn {
     value: Option<CellIn>,
 }
 
+/// The words a filter test's `op` takes, in the order the Data card lists them.
+pub(super) fn test_words() -> Vec<String> {
+    TestOp::ALL
+        .iter()
+        .filter_map(|o| serde_json::to_value(o).ok())
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect()
+}
+
 /// One sort column as a caller writes it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -780,11 +789,7 @@ pub(super) fn set_list(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErro
         for t in f.tests {
             let column = column_of(a, "filter", &set.name, &set.table, &t.column)?;
             let op = test_op(&t.op).ok_or_else(|| {
-                let words: Vec<String> = TestOp::ALL
-                    .iter()
-                    .filter_map(|o| serde_json::to_value(o).ok())
-                    .filter_map(|v| v.as_str().map(|w| format!("`{w}`")))
-                    .collect();
+                let words: Vec<String> = test_words().iter().map(|w| format!("`{w}`")).collect();
                 a.invalid(
                     "filter",
                     format!("`{}` is no test; the tests are {}", t.op, words.join(", ")),
@@ -801,7 +806,11 @@ pub(super) fn set_list(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErro
                     let (e, error) =
                         crate::prototype::expr::Expr::from_names(&text, &|n| vars.ids_named(n));
                     if let Some(error) = error {
-                        return Err(a.invalid("filter", format!("`{text}`: {error}")));
+                        let why = format!(
+                            "`{text}`: {error}; a filter's value reads variables only, so a \
+                             table's cell is copied into a variable by the act that opens it"
+                        );
+                        return Err(a.invalid("filter", why));
                     }
                     e
                 }
