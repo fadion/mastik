@@ -433,6 +433,9 @@ pub(super) fn prototype(doc: &Document) -> Value {
                 if let Some(input) = &n.play().input {
                     push(input_words(doc, input), false);
                 }
+                if let Some(words) = play_words(doc, n.play()) {
+                    push(words, false);
+                }
                 let set = n
                     .link()
                     .filter(|_| mastik_core::component::instance_root(doc, layer) == Some(layer))
@@ -501,6 +504,79 @@ fn input_words(doc: &Document, input: &mastik_core::prototype::Input) -> String 
         Some(p) => format!("Input: a click toggles {var}, which its “{p}” shows"),
         None => format!("Input: typing sets {var}"),
     }
+}
+
+/// A layer's play settings in words, `None` when it has none: how it scrolls and
+/// snaps, where it is pinned, how it follows a drag and what it changes as its
+/// scroller moves. Its input is said by [`input_words`].
+fn play_words(doc: &Document, play: &mastik_core::prototype::LayerPlay) -> Option<String> {
+    use mastik_core::prototype::{FollowRange, Pin, Release, ScrollAxis, Snap};
+    // A variant's name as words: `MoveX` reads "move x".
+    let word = |x: &dyn std::fmt::Debug| {
+        let mut out = String::new();
+        for (i, c) in format!("{x:?}").chars().enumerate() {
+            if i > 0 && c.is_uppercase() {
+                out.push(' ');
+            }
+            out.extend(c.to_lowercase());
+        }
+        out
+    };
+    let axis = |a: ScrollAxis| match a {
+        ScrollAxis::Both => "both ways".to_owned(),
+        a => format!("{}ly", word(&a)),
+    };
+    let mut said = Vec::new();
+    if play.scroll != ScrollAxis::None {
+        let mut s = format!("scrolls {}", axis(play.scroll));
+        if play.snap != Snap::None {
+            s += &format!(
+                ", snapping to its {} at the {}",
+                word(&play.snap),
+                word(&play.snap_align)
+            );
+        }
+        said.push(s);
+    }
+    match play.pin {
+        Pin::Fixed => said.push("stays fixed as its frame scrolls".into()),
+        Pin::Sticky => said.push("sticks as its frame scrolls".into()),
+        Pin::Scrolls => {}
+    }
+    if let Some(f) = &play.follow {
+        let mut s = format!("follows a drag {}", axis(f.axis));
+        if f.range == FollowRange::Parent {
+            s += " within its parent";
+        }
+        let points: Vec<&str> = f.points.iter().map(|p| p.value.name.as_str()).collect();
+        s += &match f.release {
+            Release::Stays => ", staying where it is let go".to_owned(),
+            Release::Returns => ", going back when let go".to_owned(),
+            Release::Snaps => format!(", snapping to {} when let go", points.join(", ")),
+        };
+        said.push(s);
+    }
+    if let Some(e) = &play.scroll_effect {
+        let props: Vec<String> = e
+            .props
+            .iter()
+            .map(|p| format!("{} {} to {}", word(&p.prop), p.start, p.end))
+            .collect();
+        let scroller = match e.frame {
+            Some(f) => format!(
+                "“{}”",
+                doc.get(f).map(|n| n.name().to_owned()).unwrap_or_default()
+            ),
+            None => "its scroller".to_owned(),
+        };
+        said.push(format!(
+            "as {scroller} scrolls from {} to {} px: {}",
+            e.from,
+            e.to,
+            props.join(", ")
+        ));
+    }
+    (!said.is_empty()).then(|| format!("Plays: {}", said.join("; ")))
 }
 
 /// Why `export_prototype` cannot run on `s`: no flow, or an interaction holding

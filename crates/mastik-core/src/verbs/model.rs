@@ -1175,7 +1175,11 @@ pub fn model_shape(name: &str) -> Option<Value> {
         "WhichRow" => variants::<p::WhichRow>(),
         "CellWrite" => fields::<p::CellWrite>(),
         "Branch" => fields::<p::Branch>(),
-        "Transition" => fields::<p::Transition>(),
+        // Its kinds beside its fields, the words agents guess at.
+        "Transition" => Some(json!({
+            "fields": struct_fields::<p::Transition>()?,
+            "kinds": enum_variants::<p::TransitionKind>()?,
+        })),
         "OverlaySettings" => fields::<p::OverlaySettings>(),
         "Flow" => fields::<p::Flow>(),
         "LayerPlay" => fields::<p::LayerPlay>(),

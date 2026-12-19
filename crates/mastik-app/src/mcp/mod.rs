@@ -2780,6 +2780,9 @@ mod tests {
         let props = json!({ "play": { "input": { "var": "Filter" } } });
         let args = json!({ "nodes": [field], "props": props });
         ok(&call(&mut engine, &mut docs, 1, "set", args));
+        let props = json!({ "play": { "scroll": "Vertical", "snap": "Children" } });
+        let args = json!({ "nodes": [home], "props": props });
+        ok(&call(&mut engine, &mut docs, 1, "set", args));
         let page = docs.session.doc.first_page().to_wire();
         let props = json!({ "flows": [
             { "name": "Browse", "start": home, "values": { "Filter": "Fix" } },
@@ -2824,6 +2827,13 @@ mod tests {
         assert_eq!(
             rows[0]["opens"], "its row of People",
             "the row it opens: {read}"
+        );
+        // Play settings in words beside the reactions.
+        assert!(
+            on_home.iter().any(|i| i["does"]
+                .as_str()
+                .is_some_and(|d| d.contains("scrolls vertically, snapping to its children"))),
+            "the frame's scroll: {read}"
         );
         let does = rows[0]["does"].as_str().unwrap();
         assert!(

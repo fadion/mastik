@@ -732,6 +732,15 @@ fn loosen_paint(item: &mut Value, stroke: bool, errs: &mut Vec<String>) {
     let Value::Object(map) = item else {
         return;
     };
+    // A picture's read written bare, its `id` the picture's: under `paint`, as
+    // `get_node` nests it, before the fill's own `id` is dropped below.
+    if !map.contains_key("brush")
+        && !map.contains_key("paint")
+        && map.get("type").and_then(Value::as_str) == Some("Image")
+    {
+        let paint = std::mem::take(map);
+        map.insert("paint".into(), Value::Object(paint));
+    }
     // As `get_node` writes one: `{"id", "index", "paint": {"type": "Solid", …}}`.
     map.remove("id");
     map.remove("index");
@@ -781,6 +790,57 @@ fn loosen_paint(item: &mut Value, stroke: bool, errs: &mut Vec<String>) {
         let mut solid = Map::new();
         solid.insert("Solid".into(), serde_json::to_value(c).unwrap_or_default());
         map.insert("brush".into(), Value::Object(solid));
+    }
+    // A picture as `get_node` reads it: its id, fit and alpha written back as an
+    // image brush. What that form cannot carry is refused, never dropped: an
+    // adjustment it read, and a crop, whose rectangle the read does not give.
+    let paint = match map.get("paint") {
+        Some(Value::Object(p)) if p.get("type").and_then(Value::as_str) == Some("Image") => {
+            Some(p.clone())
+        }
+        _ => None,
+    };
+    if let Some(p) = paint
+        && let Some(id) = p.get("id").cloned()
+    {
+        map.remove("paint");
+        // The read leaves an empty adjustment out, so any other key holds one.
+        if let Some(k) = p
+            .keys()
+            .find(|k| !["type", "id", "fit", "alpha", "pixel_size"].contains(&k.as_str()))
+        {
+            errs.push(format!(
+                "an image read written back carries its id, `fit` and `alpha` only, not `{k}`: \
+                 write the fill as `{{\"brush\": {{\"Image\": …}}}}`, as the error's example does"
+            ));
+        }
+        let fit = match p.get("fit").map(|f| f.as_str().map(str::to_lowercase)) {
+            None => "Fill".to_owned(),
+            Some(Some(w)) if ["fill", "fit", "tile"].contains(&w.as_str()) => {
+                let mut w = w;
+                w[..1].make_ascii_uppercase();
+                w
+            }
+            Some(w) => {
+                errs.push(format!(
+                    "an image read's `fit` is `fill`, `fit` or `tile`, not {}; a crop is \
+                     written as `{{\"brush\": {{\"Image\": …}}}}` with its rectangle",
+                    w.map_or_else(|| "that".to_owned(), |w| format!("`{w}`"))
+                ));
+                "Fill".to_owned()
+            }
+        };
+        let alpha = match p.get("alpha") {
+            Some(a) => Value::from(unit("alpha", a, errs).unwrap_or(1.0)),
+            None => Value::from(1.0),
+        };
+        map.insert(
+            "brush".into(),
+            serde_json::json!({ "Image": {
+                "image": { "id": id, "fit": fit },
+                "sampler": { "alpha": alpha, "quality": "Medium", "x_extend": "Pad", "y_extend": "Pad" },
+            } }),
+        );
     }
     if let Some(Value::String(s)) = map.get("brush") {
         let mut solid = Map::new();

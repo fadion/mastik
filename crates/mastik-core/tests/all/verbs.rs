@@ -4305,6 +4305,59 @@ impl ImageSink for Pictures {
     }
 }
 
+/// A picture fill written as `get_node` reads it, under `paint` or bare, is
+/// written back as an image brush keeping its fit and alpha.
+///
+/// flip: `loosen_paint` without its image read arm → fails at the script.
+#[test]
+fn an_image_fill_takes_the_form_get_node_reads() {
+    use base64::Engine as _;
+    let (mut doc, mut ids, page) = blank();
+    let png = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\n-pixels-");
+    let script = json!([
+        { "verb": "add_image", "args": { "bytes": png }, "as": "logo" },
+        { "verb": "create_node", "args": { "parent": "@page", "kind": rect(40.0, 40.0) }, "as": "r" },
+        { "verb": "set_fills", "args": { "nodes": ["@r"], "fills": [
+            { "id": "1:1", "index": 0, "paint": { "type": "Image", "id": "@logo", "fit": "tile", "alpha": 0.5, "pixel_size": [1, 1] } },
+            { "type": "Image", "id": "@logo", "fit": "fit" },
+        ] } },
+    ]);
+    verbs::run_script(
+        &mut doc,
+        &mut ids,
+        Lent {
+            images: Some(&mut Pictures),
+            ..Lent::default()
+        },
+        &script,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let r = doc.get(page).unwrap().children()[0];
+    let fills = &doc.get(r).unwrap().paint().fills;
+    let Some(Brush::Image(tiled)) = fills[0].brush.literal() else {
+        panic!("{fills:?}")
+    };
+    assert_eq!(tiled.image.fit, mastik_core::ImageFit::Tile, "its fit");
+    assert!((tiled.sampler.alpha - 0.5).abs() < 1e-6, "its alpha");
+    assert!(
+        matches!(fills[1].brush.literal(), Some(Brush::Image(b)) if b.image.fit == mastik_core::ImageFit::Fit),
+        "the bare form"
+    );
+    // What the form cannot carry is refused, never dropped.
+    for paint in [
+        json!({ "type": "Image", "id": "x", "adjust": { "exposure": 0.2 } }),
+        json!({ "type": "Image", "id": "x", "fit": "crop" }),
+        json!({ "type": "Image", "id": "x", "fit": "stretch" }),
+        json!({ "type": "Image", "id": "x", "alpha": 3 }),
+    ] {
+        let fills = json!([{ "paint": paint }]);
+        assert!(
+            verbs::check_model("[Fill]", &fills).is_err(),
+            "refused: {paint}"
+        );
+    }
+}
+
 /// `add_image` puts a picture in the table and answers its id, which a script's
 /// label carries into a fill; the same bytes again add nothing. A caller with no
 /// sink, or bytes no picture format starts with, is refused.
@@ -9463,6 +9516,41 @@ fn flows_read_modes_by_collection_and_name_their_fields() {
     assert_eq!(doc.play_export().flows[0].flow, bold, "a flow by its name");
 }
 
+/// A partial layout item is a patch over the layer's own: writing `shrink` keeps
+/// the hug and the size written before it.
+///
+/// flip: `set_layout_item` writing the item whole → fails at "the hug is kept".
+#[test]
+fn a_partial_layout_item_keeps_the_rest() {
+    let (mut doc, mut ids, page) = blank();
+    let a = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame(100.0, 100.0) }),
+    )[0];
+    run(
+        &mut doc,
+        &mut ids,
+        "set_layout_item",
+        json!({ "nodes": [a.to_wire()], "item": { "width": "FitContent", "height": { "Px": 40 } } }),
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "set_layout_item",
+        json!({ "nodes": [a.to_wire()], "item": { "Shrink": 0 } }),
+    );
+    let item = *doc.get(a).unwrap().item();
+    assert_eq!(item.shrink, 0.0, "the field written");
+    assert_eq!(
+        item.width,
+        mastik_core::container::Dimension::FitContent,
+        "the hug is kept"
+    );
+    assert_eq!(item.height, mastik_core::container::Dimension::Px(40.0));
+}
+
 /// A *Set mode* takes its mode as `Collection: Mode`, as a flow does; an *Add
 /// row* takes its cells as a map of column to expression; a flex's `wrap` takes
 /// a switch.
@@ -11573,6 +11661,12 @@ fn every_model_a_schema_names_is_described() {
     );
     let point = verbs::model_shape("DragPoint").unwrap();
     assert_eq!(point["fields"], json!(["name", "x", "y"]), "{point}");
+    let transition = verbs::model_shape("Transition").unwrap();
+    assert!(
+        transition["kinds"].to_string().contains("SmartAnimate")
+            && transition["example"].to_string().contains("curve"),
+        "a transition's kinds and timing: {transition}"
+    );
 }
 
 /// `set_timeline` says what its change stops playing: keys a shorter length

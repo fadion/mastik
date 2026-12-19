@@ -208,6 +208,11 @@ pub fn example(model: &str) -> Option<Value> {
             "modes": ["7e5b:3"], "values": [["7e5b:9", { "number": 2 }]],
         }]),
         "DragPoint" => serde_json::json!({ "name": "Peek", "x": 0, "y": 180 }),
+        "Transition" => serde_json::json!({
+            "kind": "Push", "direction": "Left",
+            "timing": { "Ease": { "curve": "EaseOut", "ms": 300 } },
+        }),
+        "Timing" => serde_json::json!({ "Ease": { "curve": "EaseOut", "ms": 300 } }),
         "PagePlay" => serde_json::json!({
             "scaling": "Fit",
             "transition": { "kind": "Push", "direction": "Right" },
