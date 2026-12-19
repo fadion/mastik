@@ -234,19 +234,25 @@ stack.
   so it wins the pointer, and lights (a lighter ground and a ring) under it, since the cursor stays
   the arrow. Header (layer name; *body text*, *large text* or *non-text*; the level),
   the worst sample's ink and backdrop as a split swatch with both hexes and the score in red, a row
-  per mode when there are several, then *Nearest* (`contrast::nearest`; *No colour at this hue
-  passes*), then *Variables* (`contrast::passing_variables`, at most six; *No colour variable
-  passes*). Each section notes what its edit takes besides the colour (`side_effects`):
-  *Unbinds ‹var›* for a fill or stroke it rewrites that was bound, *Detaches ‹style›* for a
-  styled slot it writes. Hovering a row previews it (`session.set_preview`); a click, or Enter
-  (the hovered row, else the first) while neither the palette, a modal nor a text field has the
-  keyboard, applies it as one undo step, *Fix contrast*. Escape, a click away, an undo or a redo
-  closes it. A remeasure redoes the rows, and closes the card when the layer now passes or is
+  per mode when there are several, then *Nearest*, then *Variables* (`contrast::passing_variables`,
+  at most six; *No colour variable passes*). *Nearest* opens reading *Measuring…* while a worker
+  (`MastikApp::measure_nearest`, the `contrast::Measurer` probe with the mode's default ground)
+  runs `contrast::nearest_everywhere`, since the finding's sample is only the worst backdrop pixel
+  for the ink it measured and a busy ground's other pixels can fail a new ink; when it lands
+  (`land_nearest`) the row shows the colour with its measured score, or *No colour at this hue
+  passes over all of its ground*. A worker that died leaves `contrast::nearest`'s colour against
+  the finding's sample, unmeasured. Each section notes what its edit takes besides the colour
+  (`side_effects`): *Unbinds ‹var›* for a fill or stroke it rewrites that was bound, *Detaches
+  ‹style›* for a styled slot it writes. Hovering a row previews it (`session.set_preview`); a
+  click, or Enter (the hovered row, else the first, which waits while *Nearest* is measured)
+  while neither the palette, a modal nor a text field has the keyboard, applies it as one undo
+  step, *Fix contrast*. Escape, a click away, an undo or a redo closes it. A remeasure redoes the
+  rows and starts a new *Nearest* worker, and closes the card when the layer now passes or is
   gone. The card takes Escape as a popover (`ui::keep_popover_escape`) and the level menu as a
   popup (`ui::keep_escape`), so the press reaches neither the canvas nor, with the menu open, the
   card.
 - **Every fix passes in every mode.** A raw colour is the same in all modes, so a fix for one mode
-  that breaks another is no fix: *Nearest* must pass every mode's worst backdrop, and *Variables*
+  that breaks another is no fix: *Nearest* must pass every mode's ground, and *Variables*
   lists only variables that pass in every mode, nearest the ink first. When no lightness at the
   hue passes everywhere the card offers only variables, the case modes exist for.
 - **What a fix edits** (`mastik_core::contrast::fix_transaction`, the `fix_contrast` verb's too): the

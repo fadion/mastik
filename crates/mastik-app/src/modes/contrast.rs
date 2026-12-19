@@ -127,6 +127,10 @@ struct Snapshot {
     ink: HashMap<NodeId, Rect>,
 }
 
+/// The nearest colour passing over the whole ground with its measured score, as
+/// `contrast::nearest_everywhere` answers it.
+type Nearest = Option<(Color, Option<f64>)>;
+
 /// The fix card over one failing layer.
 struct FixCard {
     id: NodeId,
@@ -134,7 +138,14 @@ struct FixCard {
     anchor: egui::Pos2,
     /// The finding the rows were worked out for; a remeasure redoes them.
     finding: Finding,
+    /// The nearest colour that passes over the whole ground, and its measured
+    /// score; `None` until [`Self::measuring`] lands, or when none passes.
     nearest: Option<Color>,
+    nearest_score: Option<f64>,
+    /// The worker measuring the nearest colour again where it is drawn
+    /// (`contrast::nearest_everywhere`): the finding's sample is only the worst
+    /// pixel for the ink it measured, which a busy ground's other pixels can beat.
+    measuring: Option<Job<Nearest>>,
     vars: Vec<(mastik_core::VarId, String, Color, f64)>,
     /// What the nearest colour's edit, and a variable's, unbind or detach
     /// besides the colour (`side_effects`).
@@ -722,11 +733,62 @@ impl MastikApp {
         let Some(Mark::Measured(f)) = c.marks.get(&id) else {
             return;
         };
-        let card = fix_card(&self.session.doc, id, f.clone(), c.options.level, anchor);
+        let mut card = fix_card(&self.session.doc, id, f.clone(), c.options.level, anchor);
+        card.measuring = Some(self.measure_nearest(f.clone(), c.options));
         self.close_fix();
         if let Some(c) = &mut self.doc_now.contrast {
             c.fix = Some(card);
         }
+    }
+
+    /// The nearest colour that passes `f` over the whole of its ground, worked
+    /// out on a worker: each ink tried is measured again where it is drawn.
+    fn measure_nearest(&self, f: Finding, options: Options) -> Job<Nearest> {
+        let doc = self.session.doc.clone();
+        let fonts = self.session.resolved.text_fonts();
+        Job::spawn("contrast-fix", &self.egui_ctx, move || {
+            mastik_core::text::register_font_data(&fonts);
+            let mut probe = contrast::Measurer {
+                default_ground: options.default_ground,
+            };
+            let key = mastik_core::ItemId::positional(0);
+            mastik_core::contrast::nearest_everywhere(&doc, &f, options.level, &mut probe, key)
+        })
+    }
+
+    /// Land the card's nearest colour once its worker answers; a worker that died
+    /// leaves the colour the finding's own sample passes, unmeasured.
+    fn land_nearest(&mut self) {
+        let Some(c) = &mut self.doc_now.contrast else {
+            return;
+        };
+        let level = c.options.level;
+        let Some(card) = &mut c.fix else { return };
+        let Some(job) = &card.measuring else { return };
+        let landed = match job.poll() {
+            Ok(None) => return,
+            Ok(Some(found)) => found,
+            Err(()) => {
+                log::warn!(target: "mastik", "the contrast fix's worker died");
+                let ink = card.finding.worst().map_or(Color::BLACK, |s| s.ink);
+                contrast::nearest(&card.finding, level, ink).map(|c| (c, None))
+            }
+        };
+        card.measuring = None;
+        card.nearest = landed.map(|(c, _)| c);
+        card.nearest_score = landed.and_then(|(_, s)| s);
+        card.nearest_notes = card
+            .nearest
+            .map(|n| {
+                fix_notes(
+                    &self.session.doc,
+                    card.id,
+                    &card.finding,
+                    level,
+                    Fix::Colour(n),
+                )
+            })
+            .unwrap_or_default();
     }
 
     /// Close the fix card, taking back its preview. An undo or redo closes it too:
@@ -1075,13 +1137,16 @@ impl MastikApp {
             }
         };
         if let Some((id, anchor, f, previewing)) = fresh {
-            let mut card = fix_card(&self.session.doc, id, f, level, anchor);
+            let options = c.options;
+            let mut card = fix_card(&self.session.doc, id, f.clone(), level, anchor);
+            card.measuring = Some(self.measure_nearest(f, options));
             card.previewing = previewing;
             card.opening = false;
             if let Some(c) = &mut self.doc_now.contrast {
                 c.fix = Some(card);
             }
         }
+        self.land_nearest();
         let Some(c) = &self.doc_now.contrast else {
             return;
         };
@@ -1092,12 +1157,17 @@ impl MastikApp {
         let f = card.finding.clone();
         let (nearest_notes, var_notes) = (card.nearest_notes.clone(), card.var_notes.clone());
         let (nearest, vars, opening) = (card.nearest, card.vars.clone(), card.opening);
+        let (measuring, nearest_score) = (card.measuring.is_some(), card.nearest_score);
         let anchor = clamp_card(ctx, card.anchor);
         let mut hovered: Option<Fix> = None;
         let mut chosen: Option<Fix> = None;
-        let first = nearest
-            .map(Fix::Colour)
-            .or(vars.first().map(|v| Fix::Var(v.0)));
+        // While the nearest colour is measured, Enter waits for it.
+        let first = match measuring {
+            true => None,
+            false => nearest
+                .map(Fix::Colour)
+                .or(vars.first().map(|v| Fix::Var(v.0))),
+        };
         let resp = egui::Area::new(egui::Id::unique("contrast-fix"))
             .order(egui::Order::Foreground)
             .fade_in(false)
@@ -1124,11 +1194,14 @@ impl MastikApp {
                             ui.spacing_mut().item_spacing.y = 1.0;
                             eyebrow(ui, "Nearest");
                             match nearest {
+                                _ if measuring => note(ui, "Measuring…"),
                                 Some(colour) => {
                                     for n in &nearest_notes {
                                         note(ui, n);
                                     }
-                                    let score = f.score_of(level, colour).unwrap_or(0.0);
+                                    let score = nearest_score
+                                        .or_else(|| f.score_of(level, colour))
+                                        .unwrap_or(0.0);
                                     let row =
                                         fix_row(ui, colour, &hex(colour), &level.format(score));
                                     if row.hovered() {
@@ -1138,7 +1211,9 @@ impl MastikApp {
                                         chosen = Some(Fix::Colour(colour));
                                     }
                                 }
-                                None => note(ui, "No colour at this hue passes"),
+                                None => {
+                                    note(ui, "No colour at this hue passes over all of its ground")
+                                }
                             }
                             eyebrow(ui, "Variables");
                             if vars.is_empty() {
@@ -1300,10 +1375,10 @@ pub(crate) fn subjects_in_scope(
 }
 
 /// The fix card's rows for a failing finding, worked out once.
+/// Its nearest colour is left to [`MastikApp::measure_nearest`]'s worker.
 fn fix_card(doc: &Document, id: NodeId, f: Finding, level: Level, anchor: egui::Pos2) -> FixCard {
     let worst = f.worst().cloned();
     let ink = worst.as_ref().map_or(Color::BLACK, |s| s.ink);
-    let nearest = contrast::nearest(&f, level, ink);
     let vars = contrast::passing_variables(doc, &f, level, ink)
         .into_iter()
         .take(MAX_VARS)
@@ -1319,30 +1394,33 @@ fn fix_card(doc: &Document, id: NodeId, f: Finding, level: Level, anchor: egui::
             Some((v, var.name.clone(), swatch, score))
         })
         .collect::<Vec<_>>();
-    // The key a fill added for the notes' sake would take; the edit is not applied.
-    let key = mastik_core::ItemId::positional(0);
-    let notes = |fix: Fix| {
-        fix_transaction(doc, id, &f, level, fix, key)
-            .map(|tx| side_effects(doc, id, &tx))
-            .unwrap_or_default()
-    };
-    let nearest_notes = nearest.map(|c| notes(Fix::Colour(c))).unwrap_or_default();
     let var_notes = vars
         .first()
-        .map(|v| notes(Fix::Var(v.0)))
+        .map(|v| fix_notes(doc, id, &f, level, Fix::Var(v.0)))
         .unwrap_or_default();
     FixCard {
         id,
         anchor,
         finding: f,
-        nearest,
+        nearest: None,
+        nearest_score: None,
+        measuring: None,
         vars,
-        nearest_notes,
+        nearest_notes: Vec::new(),
         var_notes,
         previewing: None,
         opening: true,
         enter: false,
     }
+}
+
+/// What `fix` would take from `id` besides a colour, as the fix card notes it.
+fn fix_notes(doc: &Document, id: NodeId, f: &Finding, level: Level, fix: Fix) -> Vec<String> {
+    // The key a fill added for the notes' sake would take; the edit is not applied.
+    let key = mastik_core::ItemId::positional(0);
+    fix_transaction(doc, id, f, level, fix, key)
+        .map(|tx| side_effects(doc, id, &tx))
+        .unwrap_or_default()
 }
 
 /// What `tx` takes from `id` besides a colour, as the fix card notes it: each
@@ -1776,6 +1854,16 @@ mod tests {
         let _ = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
     }
 
+    /// The open card's nearest colour, once its worker has measured it.
+    fn nearest_landed(app: &mut MastikApp) -> Option<Color> {
+        let card = app.doc_now.contrast.as_mut()?.fix.as_mut()?;
+        if let Some(job) = card.measuring.take() {
+            card.measuring = Some(Job::done(job.wait().expect("the worker answers")));
+        }
+        app.land_nearest();
+        app.doc_now.contrast.as_ref()?.fix.as_ref()?.nearest
+    }
+
     /// Pump frames until every queued layer is measured, waiting on the worker
     /// rather than sleeping.
     fn settle(ctx: &egui::Context, app: &mut MastikApp) {
@@ -2110,6 +2198,7 @@ mod tests {
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
         f.app.open_fix(f.grey, egui::pos2(400.0, 100.0));
+        let colour = nearest_landed(&mut f.app).expect("a darker grey passes");
         let card = f
             .app
             .doc_now
@@ -2119,7 +2208,11 @@ mod tests {
             .fix
             .as_ref()
             .expect("open");
-        let colour = card.nearest.expect("a darker grey passes");
+        // flip: `land_nearest` dropping the worker's score → fails at "measured".
+        assert!(
+            card.nearest_score.is_some(),
+            "its score measured where drawn"
+        );
         let finding = card.finding.clone();
         let depth = f.app.session.history.undo_depth();
         f.app
@@ -2273,6 +2366,7 @@ mod tests {
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
         f.app.open_fix(f.grey, egui::pos2(400.0, 100.0));
+        let colour = nearest_landed(&mut f.app).expect("a fix");
         let card = f
             .app
             .doc_now
@@ -2282,7 +2376,7 @@ mod tests {
             .fix
             .as_ref()
             .expect("open");
-        let (finding, colour) = (card.finding.clone(), card.nearest.expect("a fix"));
+        let finding = card.finding.clone();
         f.app
             .preview_fix(f.grey, &finding, Level::Aa, Some(Fix::Colour(colour)));
         assert!(f.app.session.has_gesture_preview(), "fixture: previewing");
@@ -2322,6 +2416,7 @@ mod tests {
         f.app.toggle_contrast();
         settle(&ctx, &mut f.app);
         f.app.open_fix(f.grey, egui::pos2(400.0, 100.0));
+        nearest_landed(&mut f.app);
         let card = f
             .app
             .doc_now

@@ -4130,8 +4130,8 @@ impl mastik_core::contrast::Probe for Busy {
 
 /// On a ground no one ink passes everywhere, `fix_contrast` says so and leaves
 /// the layer, rather than writing the colour that passed its first worst pixel.
-/// flip: `fix_contrast` taking `nearest`'s first colour unmeasured → fails at
-/// "refused on a busy ground".
+/// flip: `contrast::nearest_everywhere` taking `nearest`'s first colour
+/// unmeasured → fails at "refused on a busy ground".
 #[test]
 fn fix_contrast_on_a_busy_ground_says_no_ink_passes() {
     let (mut doc, mut ids, page) = blank();

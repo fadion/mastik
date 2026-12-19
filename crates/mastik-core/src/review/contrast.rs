@@ -315,6 +315,38 @@ pub fn nearest(finding: &Finding, level: Level, ink: Color) -> Option<Color> {
         .find(|c| passes(*c))
 }
 
+/// How many inks [`nearest_everywhere`] tries before it says none at the hue
+/// passes over the whole ground.
+pub const EVERYWHERE_TRIES: usize = 6;
+
+/// [`nearest`]'s colour, measured again where it is drawn: a sample is only the
+/// worst backdrop pixel for the ink it measured, so on a busy ground (a
+/// photograph) a new ink's own worst pixel is elsewhere, and that sample joins
+/// the ones the next ink must pass. Answers the colour and its measured score,
+/// or `None` when no ink in [`EVERYWHERE_TRIES`] passes everywhere. `key` keys a
+/// fill the trial edit adds, as [`fix_transaction`] takes it.
+pub fn nearest_everywhere(
+    doc: &Document,
+    finding: &Finding,
+    level: Level,
+    probe: &mut dyn Probe,
+    key: crate::ItemId,
+) -> Option<(Color, Option<f64>)> {
+    let mut must = finding.clone();
+    for _ in 0..EVERYWHERE_TRIES {
+        let c = must.worst().and_then(|w| nearest(&must, level, w.ink))?;
+        let tx = fix_transaction(doc, finding.id, finding, level, Fix::Colour(c), key)?;
+        let mut scratch = doc.clone();
+        scratch.apply(&tx).ok()?;
+        let again = probe.measure(&scratch, &[finding.id], level);
+        match again.findings.into_iter().find(|g| g.id == finding.id) {
+            Some(g) if !g.passes() => must.samples.extend(g.samples),
+            g => return Some((c, g.map(|g| g.ratio))),
+        }
+    }
+    None
+}
+
 /// The squared OKLab distance between two colours, for ranking the colours
 /// nearest one.
 pub fn distance(a: Color, b: Color) -> f64 {

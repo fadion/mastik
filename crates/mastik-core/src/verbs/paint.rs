@@ -215,35 +215,11 @@ pub(super) fn fix_contrast(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
                 }
                 None => continue,
             },
-            // A sample is the worst pixel for the ink measured, so a new ink is
-            // measured again: on a busy ground its own worst pixel is elsewhere,
-            // and that sample joins the ones it must pass.
+            // Measured again where it is drawn, which a busy ground needs.
             None => {
-                let mut must = f.clone();
-                let mut landed = None;
-                for _ in 0..FIX_TRIES {
-                    let Some(c) = must
-                        .worst()
-                        .and_then(|w| crate::contrast::nearest(&must, level, w.ink))
-                    else {
-                        break;
-                    };
-                    let Some(tx) = made(Fix::Colour(c)) else {
-                        break;
-                    };
-                    let mut scratch = ctx.doc.clone();
-                    if scratch.apply(&tx).is_err() {
-                        break;
-                    }
-                    let again = probe.measure(&scratch, &[f.id], level);
-                    match again.findings.into_iter().find(|g| g.id == f.id) {
-                        Some(g) if !g.passes() => must.samples.extend(g.samples),
-                        g => {
-                            landed = Some((tx, c, g.map(|g| g.ratio)));
-                            break;
-                        }
-                    }
-                }
+                let landed =
+                    crate::contrast::nearest_everywhere(ctx.doc, f, level, &mut **probe, new_fill)
+                        .and_then(|(c, ratio)| Some((made(Fix::Colour(c))?, c, ratio)));
                 match landed {
                     Some((tx, c, ratio)) => (tx, Some((c, ratio))),
                     None => {
@@ -283,7 +259,3 @@ pub(super) fn fix_contrast(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
         false => done.saying(said.join(". ")),
     })
 }
-
-/// How many inks `fix_contrast` tries on one layer, each measured over its own
-/// worst pixel, before it says no colour at the hue passes.
-const FIX_TRIES: usize = 6;
