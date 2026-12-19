@@ -92,6 +92,9 @@ fn write_in(
         && let Some(main) = done.created.first()
     {
         answer["main"] = json!(main.to_wire());
+        if let Some(instance) = done.created.get(1) {
+            answer["instance"] = json!(instance.to_wire());
+        }
     }
     if let Some(said) = done.said {
         answer["said"] = json!(said);
@@ -704,6 +707,53 @@ mod tests {
         assert_eq!(docs.session.doc.get(id).unwrap().name(), "Tile");
         let alone = call(&mut engine, &mut docs, 1, "set_track", fade);
         assert!(alone.is_error, "refused on its own");
+    }
+
+    /// `make_component` with `leave_instance` answers the instance beside the
+    /// main, and a keyed layer's keys then play on its screen through it.
+    ///
+    /// flip: the answer's `instance` arm removed → fails at "answers the instance".
+    #[test]
+    fn make_component_leaving_an_instance_answers_it_and_plays_its_keys() {
+        use crate::mcp::tests::screen;
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let s = screen(&mut engine, &mut docs, 1, "Screen");
+        let kind = mastik_core::verbs::example("NodeKind").unwrap();
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "create_node",
+            json!({ "parent": s, "kind": kind, "name": "Card" }),
+        );
+        let card = ok(&out)["created"][0].clone();
+        let fade = json!({ "node": card, "property": "Opacity",
+                           "keys": [{ "ms": 0, "value": 0 }, { "ms": 400, "value": 1 }] });
+        ok(&call(&mut engine, &mut docs, 1, "set_track", fade));
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "make_component",
+            json!({ "nodes": [card], "leave_instance": true }),
+        );
+        let made = ok(&out).clone();
+        let instance = made["instance"].clone();
+        assert!(instance.is_string(), "answers the instance: {made}");
+        assert!(
+            made["created"]
+                .to_string()
+                .contains(instance.as_str().unwrap())
+        );
+        let read = ok(&call(&mut engine, &mut docs, 1, "get_motion", json!({}))).clone();
+        assert_eq!(read["instances"][0]["on"]["name"], "Screen", "{read}");
+        assert!(
+            !read["notes"]
+                .to_string()
+                .contains("plays only through its instances"),
+            "{read}"
+        );
     }
 
     /// `bytes` in base64, as `add_image` takes a file.

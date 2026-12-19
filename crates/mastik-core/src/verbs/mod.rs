@@ -1069,11 +1069,14 @@ pub static VERBS: &[Verb] = &[
     Verb {
         name: "make_component",
         doc: "Make a frame or group a main component, or wrap layers in a frame made one; answers the main",
-        params: &[req(
-            "nodes",
-            NODES,
-            "one frame or group, or the layers to wrap",
-        )],
+        params: &[
+            req("nodes", NODES, "one frame or group, or the layers to wrap"),
+            opt(
+                "leave_instance",
+                BOOL,
+                "leave an instance in its place; the main moves beside the page",
+            ),
+        ],
         reads_only: false,
         run: component::make_component,
     },

@@ -352,6 +352,74 @@ pub fn make_component(
     Ok((tx, main))
 }
 
+/// The room left between a page's layers and a main [`leave_instance`] moves
+/// beside them: the width of a gutter a person leaves between screens.
+pub const MAIN_GAP: f64 = 100.0;
+
+/// What `doc` (holding the main `main`, just made inside a frame or group) needs
+/// for an instance to take the main's place: an instance put where the main
+/// stands, at its index, and the main moved onto its page, [`MAIN_GAP`] right of
+/// every layer there with its top at its screen's. Answers the edit, the instance
+/// and the main's new world corner; `None` when the main already sits on the page.
+pub fn leave_instance(
+    doc: &Document,
+    ids: &mut IdSource,
+    main: NodeId,
+) -> Option<(Transaction, NodeId, Point)> {
+    let page = doc.page_of(main)?;
+    let parent = doc.get(main)?.parent()?;
+    if parent == page {
+        return None;
+    }
+    let index = doc
+        .get(parent)?
+        .children()
+        .iter()
+        .position(|c| *c == main)?;
+    let (mut tx, instance) = place_instance(doc, ids, main, parent, None)?;
+    for op in &mut tx.0 {
+        if let Operation::InsertSubtree {
+            nodes, index: at, ..
+        } = op
+            && nodes.first().is_some_and(|n| n.id == instance)
+        {
+            *at = index;
+        }
+    }
+    let mut after = doc.clone();
+    after.apply(&tx).ok()?;
+    let res = Resolved::rebuild(&after);
+    let screen = std::iter::successors(Some(main), |id| after.get(*id)?.parent())
+        .take_while(|id| *id != page)
+        .last()?;
+    let right = after
+        .get(page)?
+        .children()
+        .iter()
+        .filter_map(|id| res.world_bounds(*id))
+        .map(|b| b.x1)
+        .reduce(f64::max)?;
+    let top = res.world_bounds(screen)?.y0;
+    let at = res.world_bounds(main)?;
+    let corner = Point::new(right + MAIN_GAP, top);
+    let world = Affine::translate(corner - at.origin()) * res.world_transform(main)?;
+    let into = res
+        .world_transform(page)
+        .unwrap_or(Affine::IDENTITY)
+        .inverse();
+    tx.0.extend(baked(&after, &res, main));
+    tx.0.push(Operation::Reparent {
+        id: main,
+        new_parent: page,
+        index: after.get(page)?.children().len(),
+    });
+    tx.0.push(Operation::SetTransform {
+        id: main,
+        transform: into * world,
+    });
+    Some((tx, instance, corner))
+}
+
 /// [`group`]'s sibling: wrap `members` in a new **frame** ([`NodeKind::Artboard`])
 /// sized to their union, preserving world positions and z-order
 /// ([`container_slot`]). Returns the transaction and the frame's id.

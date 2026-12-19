@@ -1315,8 +1315,8 @@ mod tests {
     /// budget.
     #[test]
     fn the_tool_list_stays_within_its_budget() {
-        const CORE_BUDGET: usize = 29_000;
-        const ALL_BUDGET: usize = 136_520;
+        const CORE_BUDGET: usize = 29_120;
+        const ALL_BUDGET: usize = 136_640;
         let core = listed_bytes(crate::tools::CORE.iter());
         assert!(
             core <= CORE_BUDGET,

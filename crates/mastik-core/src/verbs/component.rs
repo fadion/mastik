@@ -135,6 +135,9 @@ pub(super) fn make_component(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
         .into_iter()
         .any(|id| ctx.doc.get(id).is_some_and(|n| !n.tracks().is_empty()));
     match build::make_component(ctx.doc, ctx.res, ctx.ids, &nodes) {
+        Ok((tx, main)) if a.bool("leave_instance") == Some(true) => {
+            left_instance(ctx, tx, main, keyed)
+        }
         Ok((tx, main)) if keyed => Ok(Done::made(tx, vec![main]).saying(
             "its keys now play on the main's own timeline, and a main's timeline plays only \
              through its instances: place one where it should play"
@@ -147,6 +150,33 @@ pub(super) fn make_component(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
         Err(build::MakeError::Not(why)) => Err(VerbError::Nothing(not_main(why))),
         Err(build::MakeError::Frame(e)) => Err(e.into()),
     }
+}
+
+/// `make_component`'s `leave_instance`: `tx` (which made `main`) followed by
+/// [`build::leave_instance`], saying where the main went.
+fn left_instance(
+    ctx: &mut Ctx<'_>,
+    mut tx: Transaction,
+    main: NodeId,
+    keyed: bool,
+) -> Result<Done, VerbError> {
+    let mut after = ctx.doc.clone();
+    after.apply(&tx).map_err(VerbError::from)?;
+    let (left, instance, at) = build::leave_instance(&after, ctx.ids, main).ok_or(
+        VerbError::Nothing(
+            "`leave_instance` needs layers inside a frame or group; this one already sits on the page",
+        ),
+    )?;
+    tx.0.extend(left.0);
+    let mut said = format!(
+        "the main moved beside the page's layers, its corner at {}, {}; an instance stands where it was",
+        at.x.round(),
+        at.y.round()
+    );
+    if keyed {
+        said.push_str(", and plays its keys on the main's own timeline");
+    }
+    Ok(Done::made(tx, vec![main, instance]).saying(said))
 }
 
 /// Answers `create_instance`.

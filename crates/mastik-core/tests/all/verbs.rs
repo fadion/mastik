@@ -9681,6 +9681,85 @@ fn making_a_keyed_layer_a_component_says_where_its_keys_play() {
     assert_eq!(quiet.said, None);
 }
 
+/// `leave_instance` leaves an instance of the new main where the layer stood, at
+/// its index and box, and moves the main onto the page beside every layer there,
+/// its top at its screen's; a layer already on the page is refused.
+///
+/// flip: `leave_instance` reparenting the main into its old parent → fails at "the main sits on the page".
+#[test]
+fn make_component_can_leave_an_instance_in_its_place() {
+    let (mut doc, mut ids, page) = blank();
+    let [screen, card, ..] = motion_page(&mut doc, &mut ids, page);
+    run(
+        &mut doc,
+        &mut ids,
+        "set_transform",
+        json!({ "node": card.to_wire(), "transform": [1, 0, 0, 1, 30, 50] }),
+    );
+    let res = Resolved::rebuild(&doc);
+    let was = res.world_bounds(card).unwrap();
+    let index = doc
+        .get(screen)
+        .unwrap()
+        .children()
+        .iter()
+        .position(|c| *c == card);
+    let right = doc
+        .get(page)
+        .unwrap()
+        .children()
+        .iter()
+        .filter_map(|id| res.world_bounds(*id))
+        .map(|b| b.x1)
+        .fold(f64::MIN, f64::max);
+    let made = run(
+        &mut doc,
+        &mut ids,
+        "make_component",
+        json!({ "nodes": [card.to_wire()], "leave_instance": true }),
+    );
+    let [main, instance] = made[..] else {
+        panic!("answers the main and the instance: {made:?}")
+    };
+    assert_eq!(
+        doc.get(main).unwrap().parent(),
+        Some(page),
+        "the main sits on the page"
+    );
+    assert_eq!(doc.get(instance).unwrap().parent(), Some(screen));
+    assert_eq!(
+        doc.get(screen)
+            .unwrap()
+            .children()
+            .iter()
+            .position(|c| *c == instance),
+        index,
+        "the instance keeps the layer's place in the stack"
+    );
+    assert_eq!(mastik_core::component::main_of(&doc, instance), Some(main));
+    let res = Resolved::rebuild(&doc);
+    let now = res.world_bounds(instance).unwrap();
+    assert!(
+        (now.x0 - was.x0).abs() < 1e-6 && (now.y0 - was.y0).abs() < 1e-6,
+        "the instance stands where the layer was: {now:?} vs {was:?}"
+    );
+    let moved = res.world_bounds(main).unwrap();
+    assert!(
+        (moved.x0 - (right + mastik_core::build::MAIN_GAP)).abs() < 1e-6 && moved.y0.abs() < 1e-6,
+        "the main sits beside the page's layers at its screen's top: {moved:?}"
+    );
+    let on_page = answer(
+        &doc,
+        &mut ids,
+        "make_component",
+        json!({ "nodes": [screen.to_wire()], "leave_instance": true }),
+    );
+    assert!(
+        matches!(on_page, Err(VerbError::Nothing(why)) if why.contains("already sits on the page")),
+        "{on_page:?}"
+    );
+}
+
 /// Keying a main that sits inside a screen says its keys play on its own
 /// timeline, not the screen's, in the answer and beside a design-time refusal.
 ///

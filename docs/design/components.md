@@ -373,7 +373,8 @@ on — an instance still equal to the main's old value takes the new one, one wi
   (`changes_ink` is false), is not propagated, travels with a copy (`remap_subtree`) and is cleared
   when the layer becomes an instance again (`Node::make_copy_of`). Saved from v19 (`io.md`).
 - **Create component** `Ctrl+Alt+K`, in place or wrapping the selection in a frame (toast only when
-  wrapping). On an instance root: *"An instance cannot become a component — detach it first
+  wrapping). The MCP's `make_component` can instead leave an instance where the main was made and
+  move the main onto the page beside the screens (`build::leave_instance`, `mcp.md`). On an instance root: *"An instance cannot become a component — detach it first
   (Ctrl+Alt+B)"* **Detach instance** `Ctrl+Alt+B`; also *Duplicate as component*, *Select all
   instances*, *Go to main component*, *Reset all*, *Reset <name>* on a linked child.
 
