@@ -918,6 +918,38 @@ fn a_copy_layer_maps_to_its_template_counterpart() {
     assert_eq!(list::copy_touched(&doc, &rename(l)), None, "the list frame");
 }
 
+/// Deleting a layer of the main a list's template is an instance of passes the
+/// commit door's copy check, and the rows follow the template.
+///
+/// flip: `relink_for_delete` relinking the copies' layers → fails at "passes
+/// the door".
+#[test]
+fn deleting_a_mains_layer_reaches_the_rows() {
+    let (mut doc, mut ids, _, inst, l) = three_rows();
+    let main = mastik_core::component::main_of(&doc, inst).unwrap();
+    let badge = doc.get(main).unwrap().children()[1];
+    let tx = mastik_core::build::delete(&doc, &[badge]);
+    assert_eq!(list::copy_touched(&doc, &tx), None, "passes the door");
+    commit(&mut History::default(), &mut doc, &mut ids, tx);
+    assert!(doc.get(badge).is_none(), "the main's layer is gone");
+    let template = doc.get(inst).unwrap().children().len();
+    let copies = doc.get(l).unwrap().list().unwrap().copies.clone();
+    for root in copies {
+        let row = doc.get(root).unwrap().children();
+        assert_eq!(row.len(), template, "a row as the template");
+        assert!(
+            row.iter()
+                .all(|c| doc.get(*c).unwrap().link() != Some(badge)),
+            "no row links to it"
+        );
+    }
+    assert_eq!(
+        titles(&doc, l),
+        ["Ann", "Bob", "Cy"],
+        "the rows stay filled"
+    );
+}
+
 /// A set of two variants, *Paid* and *Due* of its one property, and a list over
 /// an instance of *Paid* whose column of the property's name reads Due, Paid,
 /// Nope, committed in `history`; answers the mains, the set and the list.

@@ -354,8 +354,9 @@ on — an instance still equal to the main's old value takes the new one, one wi
 
 - **Delete** (`relink_for_delete`, from `MastikApp::delete_selection`): deleting a main **detaches its
   instances** in the same transaction — each becomes a plain copy keeping its look; undo restores main
-  and links; nested chains relink one level up. Toast *Deleted "Button" — 4 instances detached ·
-  Ctrl+Z to undo*.
+  and links; nested chains relink one level up. A list's copies are left out of that relink: the
+  regeneration remakes them from the relinked template, and an edit touching a copy would be refused
+  (`lists.md`, *Traps*). Toast *Deleted "Button" — 4 instances detached · Ctrl+Z to undo*.
 - **Cut is a move**: *Cut* then *Paste* of a main in the same document restores it under its own ids
   and relinks the instances the cut detached. The cut detaches as delete does and keeps the links it
   took (`ClipState::cut_move`, a `CutMove`); the first paste of that clipboard into that document, none

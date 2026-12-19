@@ -711,11 +711,15 @@ pub fn relink_past(
 
 /// The ops that keep every link valid when the subtrees under `deleted` go — the
 /// [`relink_past`] the Delete verb owes. Empty in a document with no instances.
+/// A list's copies are left to its regeneration, which remakes them from the
+/// relinked template: the commit door refuses an edit landing in one.
 pub fn relink_for_delete(doc: &Document, deleted: &[NodeId]) -> Vec<Operation> {
     let gone: FxHashSet<NodeId> = crate::build::subtree_nodes(doc, deleted)
         .into_iter()
         .collect();
-    relink_past(doc, &gone, |id| !gone.contains(&id))
+    relink_past(doc, &gone, |id| {
+        !gone.contains(&id) && crate::list::copy_owner(doc, id).is_none()
+    })
 }
 
 /// Detach the instance rooted at `root`: it becomes ordinary layers that keep
