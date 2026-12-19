@@ -37,11 +37,65 @@ pub(super) fn set_layout_item(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, V
             .get(id)
             .is_some_and(|n| matches!(n.kind(), NodeKind::Artboard { .. }))
     });
-    let done = each(ctx.doc, a, |id| Operation::SetLayoutItem { id, item })?;
+    // A patch over each layer's own: `{"shrink": 0}` keeps its hug, its size
+    // and its bound limits, which a whole item written in its place would reset.
+    let written = written_fields::<LayoutItem>(a.get("item"));
+    let given = serde_json::to_value(item).unwrap_or_default();
+    let doc = ctx.doc;
+    let done = each(doc, a, |id| {
+        let own = doc.get(id).map(|n| *n.item()).unwrap_or_default();
+        let item = patched(own, &given, &written).unwrap_or(item);
+        Operation::SetLayoutItem { id, item }
+    })?;
     Ok(match frames && (auto("width") || auto("height")) {
         true => done.saying(FRAME_AUTO.into()),
         false => done,
     })
+}
+
+/// The fields of `T` the object `v` writes, a key matched in any case and
+/// spelling `settle` puts right; none for anything but an object (or its JSON
+/// text).
+fn written_fields<T: serde::de::DeserializeOwned>(v: Option<&Value>) -> Vec<&'static str> {
+    let parsed;
+    let v = match v {
+        Some(Value::String(s)) => {
+            parsed = serde_json::from_str::<Value>(s.trim()).unwrap_or_default();
+            &parsed
+        }
+        Some(v) => v,
+        None => return Vec::new(),
+    };
+    let Some(map) = v.as_object() else {
+        return Vec::new();
+    };
+    let fields = super::model::struct_fields::<T>().unwrap_or_default();
+    fields
+        .iter()
+        .copied()
+        .filter(|f| {
+            map.keys()
+                .any(|k| super::model::plain(k) == super::model::plain(f))
+        })
+        .collect()
+}
+
+/// `own` with each field of `written` taken from `given`, a serialized model
+/// that leaves a default field out, which resets that field.
+fn patched<T: serde::Serialize + serde::de::DeserializeOwned>(
+    own: T,
+    given: &Value,
+    written: &[&str],
+) -> Option<T> {
+    let mut v = serde_json::to_value(own).ok()?;
+    let map = v.as_object_mut()?;
+    for f in written {
+        match given.get(*f) {
+            Some(value) => map.insert((*f).to_owned(), value.clone()),
+            None => map.remove(*f),
+        };
+    }
+    serde_json::from_value(v).ok()
 }
 
 /// What a frame's item written `Auto` is said to mean, by `set_layout_item` and
