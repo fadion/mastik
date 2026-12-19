@@ -2630,6 +2630,23 @@ fn tables_reads_and_gathers_writes_into_one_edit() {
     );
 }
 
+/// A table method called with a dot, which passes no handle, is refused naming
+/// the colon form.
+/// flip: `add` taking its handle and cells as `Table`s → fails at "the colon form".
+#[test]
+fn a_table_method_called_with_a_dot_names_the_colon() {
+    let mut h = people();
+    let labels = FxHashMap::default();
+    let e = env(&[], &labels);
+    for src in [
+        "tables.People.remove(2)",
+        "tables.People.add({ Name = \"Mae\" })",
+    ] {
+        let why = run_script(&mut h, &e, src).unwrap_err().to_string();
+        assert!(why.contains("t:remove(1)"), "the colon form: {why}");
+    }
+}
+
 /// Table names complete after `tables.` in the bar and a script, and for a
 /// verb's text argument naming a table (`table`, `set_chart_data`'s `data`),
 /// each with its size; a chart's `table` model takes no name.

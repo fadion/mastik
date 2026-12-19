@@ -170,7 +170,30 @@ fn id_of(lua: &Lua, t: &Table) -> mlua::Result<DataSetId> {
     let wire: String = t.raw_get(ID)?;
     mastik_core::NodeId::from_wire(&wire)
         .map(DataSetId)
-        .ok_or_else(|| raise(lua, "Not a table"))
+        .ok_or_else(|| raise(lua, COLON))
+}
+
+/// What a method called with a dot is told: Luau passes no handle then.
+const COLON: &str = "Not a table: a table's methods take a colon, `t:add{…}`, `t:remove(1)`";
+
+/// The handle a method was called on, or the refusal [`COLON`] gives when it
+/// was called with a dot and its first argument is something else.
+fn called_on(lua: &Lua, v: Value) -> mlua::Result<Table> {
+    match v {
+        Value::Table(t) => Ok(t),
+        _ => Err(raise(lua, COLON)),
+    }
+}
+
+/// An argument a method needs, refused by `what` when left out: most often a
+/// dot call, which shifts every argument one place left.
+fn needed<T>(lua: &Lua, v: Option<T>, what: &str) -> mlua::Result<T> {
+    v.ok_or_else(|| {
+        raise(
+            lua,
+            format!("needs {what}; a table's methods take a colon, `t:add{{…}}`, `t:remove(1)`"),
+        )
+    })
 }
 
 /// The `tables` global: indexed by a table's name or id for its handle, and
@@ -184,7 +207,9 @@ pub(super) fn install<'s>(
     let meta = lua.create_table()?;
     // Each write is charged by its cells, so a loop of them is bounded by the
     // steps even where no clock runs.
-    let add = scope.create_function(move |lua, (t, values): (Table, Table)| {
+    let add = scope.create_function(move |lua, (t, values): (Value, Option<Table>)| {
+        let t = called_on(lua, t)?;
+        let values = needed(lua, values, "the cells")?;
         let id = id_of(lua, &t)?;
         editable(lua, state, id)?;
         let (row, written) = with_cells(lua, state, id, |w, name| {
@@ -201,17 +226,26 @@ pub(super) fn install<'s>(
         state.borrow().charge_items(written + 1, CELLS_PER_UNIT);
         Ok(row)
     })?;
-    let set = scope.create_function(move |lua, (t, i, values): (Table, i64, Table)| {
-        let id = id_of(lua, &t)?;
-        editable(lua, state, id)?;
-        let written = with_cells(lua, state, id, |w, name| {
-            let at = row_at(lua, w, name, i)?;
-            write_row(lua, w, name, at, &values)
-        })?;
-        state.borrow().charge_items(written + 1, CELLS_PER_UNIT);
-        Ok(())
-    })?;
-    let remove = scope.create_function(move |lua, (t, i): (Table, i64)| {
+    let set = scope.create_function(
+        move |lua, (t, i, values): (Value, Option<i64>, Option<Table>)| {
+            let t = called_on(lua, t)?;
+            let (i, values) = (
+                needed(lua, i, "a row number")?,
+                needed(lua, values, "the cells")?,
+            );
+            let id = id_of(lua, &t)?;
+            editable(lua, state, id)?;
+            let written = with_cells(lua, state, id, |w, name| {
+                let at = row_at(lua, w, name, i)?;
+                write_row(lua, w, name, at, &values)
+            })?;
+            state.borrow().charge_items(written + 1, CELLS_PER_UNIT);
+            Ok(())
+        },
+    )?;
+    let remove = scope.create_function(move |lua, (t, i): (Value, Option<i64>)| {
+        let t = called_on(lua, t)?;
+        let i = needed(lua, i, "a row number")?;
         let id = id_of(lua, &t)?;
         editable(lua, state, id)?;
         with_cells(lua, state, id, |w, name| {
@@ -221,7 +255,9 @@ pub(super) fn install<'s>(
             Ok(())
         })
     })?;
-    let column = scope.create_function(move |lua, (t, column): (Table, String)| {
+    let column = scope.create_function(move |lua, (t, column): (Value, Option<String>)| {
+        let t = called_on(lua, t)?;
+        let column = needed(lua, column, "a column's name")?;
         let id = id_of(lua, &t)?;
         let cells = with_cells(lua, state, id, |w, name| {
             let Some(c) = w.cells.columns.iter().position(|c| c.name == column) else {
