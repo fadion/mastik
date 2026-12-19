@@ -561,8 +561,8 @@ pub fn owed(doc: &Document, tx: &mut Transaction, ids: &mut crate::id::IdSource)
     // A copy whose track is its own, overridden, takes the main's field edit by
     // a follow and its track no follow: it settles against the field as the
     // main's did. A copy following the main's track has it among the follows,
-    // which `settle` leaves as stated.
-    let overridden = crate::keying::settle(doc, &Transaction(follows.clone()));
+    // or still equal to the main's, and is left as it is.
+    let overridden = crate::keying::settle_follows(doc, &Transaction(follows.clone()));
     tx.0.extend(follows);
     tx.0.extend(overridden);
     keep_copy_area_names(doc, tx, followed_from);

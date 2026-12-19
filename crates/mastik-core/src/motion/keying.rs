@@ -1303,6 +1303,18 @@ pub fn carried_to_instances(
 /// A layer whose tracks `tx` writes itself, or whose owner's timeline it writes,
 /// is the editor's key edit or re-derivation, which states both sides already.
 pub fn settle(doc: &Document, tx: &Transaction) -> Vec<Operation> {
+    settle_tracks(doc, tx, false)
+}
+
+/// [`settle`] over the follows a main's edit writes onto its copies: only a
+/// copy's own, overridden, track settles. One still equal to its source's
+/// follows the main, whose field moved because its track says so (a design time
+/// moved), so shifting it would override it with the main's change counted twice.
+pub fn settle_follows(doc: &Document, follows: &Transaction) -> Vec<Operation> {
+    settle_tracks(doc, follows, true)
+}
+
+fn settle_tracks(doc: &Document, tx: &Transaction, follows: bool) -> Vec<Operation> {
     let mut out = Vec::new();
     let wrote_tracks = |id: NodeId| {
         tx.0.iter()
@@ -1339,9 +1351,21 @@ pub fn settle(doc: &Document, tx: &Transaction) -> Vec<Operation> {
         }
         let before = Fields::of(n);
         let after = before.clone().with(id, &tx.0);
+        let source = follows
+            .then(|| crate::reset::source_of(doc, id))
+            .flatten()
+            .and_then(|s| doc.get(s));
         let mut tracks = n.tracks().to_vec();
         for t in tracks.iter_mut() {
             if t.property.neutral().is_some() {
+                continue;
+            }
+            let following = source.is_some_and(|s| {
+                s.tracks()
+                    .iter()
+                    .any(|m| m.by_parent == t.by_parent && m.value == t.value)
+            });
+            if following {
                 continue;
             }
             let (old, Some(new)) = (

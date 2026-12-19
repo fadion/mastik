@@ -1589,6 +1589,66 @@ mod tests {
         );
     }
 
+    /// Moving a main's design time leaves an instance following its tracks:
+    /// the copy takes the main's settled field and keeps the main's keys, never
+    /// an override of them.
+    ///
+    /// flip: `propagate::owed` settling the follows with `keying::settle` →
+    /// fails at "still follows".
+    #[test]
+    fn a_main_design_time_moved_keeps_its_instances_following() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let page = docs.session.doc.first_page().to_wire();
+        let mut ok_call = |docs: &mut One, tool: &str, args: Value| {
+            let out = call(&mut engine, docs, 1, tool, args);
+            ok(&out).clone()
+        };
+        let kind = json!({ "Artboard": { "size": { "width": 148, "height": 44 } } });
+        let main = ok_call(
+            &mut docs,
+            "create_node",
+            json!({ "parent": page, "kind": kind, "name": "Wave" }),
+        )["created"][0]
+            .clone();
+        ok_call(&mut docs, "make_component", json!({ "nodes": [main] }));
+        let dot = ok_call(
+            &mut docs,
+            "insert_subtree",
+            json!({ "parent": main, "tree": { "name": "Dot",
+                    "kind": { "Ellipse": { "size": { "width": 8, "height": 8 } } } } }),
+        )["created"][0]
+            .clone();
+        ok_call(
+            &mut docs,
+            "set_timeline",
+            json!({ "node": main, "timeline": { "length_ms": 4000, "design_ms": 4000 } }),
+        );
+        ok_call(
+            &mut docs,
+            "set_track",
+            json!({ "node": dot, "property": "Opacity", "keys": [
+                { "ms": 0, "value": 1 }, { "ms": 3600, "value": 1 }, { "ms": 4000, "value": 0 },
+            ] }),
+        );
+        ok_call(
+            &mut docs,
+            "create_instance",
+            json!({ "main": main, "parent": page, "x": 400 }),
+        );
+        ok_call(
+            &mut docs,
+            "set_timeline",
+            json!({ "node": main, "timeline": { "design_ms": 3600 } }),
+        );
+        let read = ok_call(&mut docs, "get_motion", json!({}));
+        let instance = &read["instances"][0];
+        assert!(
+            instance.get("layers").is_none(),
+            "still follows: {instance}"
+        );
+    }
+
     /// `get_motion` notes a main's root moving an instance past a frame that
     /// clips that use, and names the pivot a layer's rotation or scale turns about.
     ///

@@ -170,9 +170,13 @@ fields:
   of a copy's keyed field shifts the copy's own track, overriding it. A transaction that writes
   the layer's tracks or its owner's timeline itself is skipped: it is the editor's key edit or
   re-derivation, which states both sides already.
-- **`propagate::owed` runs it twice**: before the follows, so a main's settled track reaches the
-  copies that follow it, and over the follows, so a copy whose track is its own shifts with the
-  main's field edit that reached it by a follow.
+- **`propagate::owed` settles twice**: `keying::settle` before the follows, so a main's settled
+  track reaches the copies that follow it, and `keying::settle_follows` over the follows, so a
+  copy whose track is its own shifts with the main's field edit that reached it by a follow. Both
+  run `settle_tracks`; the pass over the follows skips a copy's track still equal to its source's
+  (`reset::source_of`, same `by_parent` and value). That copy follows the main, whose field moved
+  because its track says so (`set_timeline` moving the design time writes the main's field, not
+  its tracks), so shifting the copy's track would override it with the main's change counted twice.
 - **Before a timeline starts its owner shows the first key**, so an entrance whose first key is
   hidden puts its design time at the settled end, which PNG export and reduced motion show.
 
@@ -195,8 +199,9 @@ compose both, but for a React or Vue use (*Two owners in code*).
   track of that property, its own path beside a rotation) stays off that copy, which reads as an
   override (`propagate::track_items`), so a main's key never fails for a use far away.
 - **An overridden track still follows the field it keys**: a main's edit of a keyed field reaches
-  the copy by a follow, and the copy's own track shifts with it as the main's did (`keying::settle`
-  over the follows, *The design is the timeline at its design time*).
+  the copy by a follow, and the copy's own track shifts with it as the main's did
+  (`keying::settle_follows`, *The design is the timeline at its design time*). A track that still
+  follows the main's is left as it is.
 - A reset puts back the main's track (`reset::state_ops` writes `SetTracks`), and push carries
   an instance's track to its main track by track.
 - **An instance root's `by_parent` tracks are its use, not an override**, as its placement is:
@@ -1230,10 +1235,13 @@ Motion card (`motion/path.rs`, `motion_path_card`, from `inspector_ui`).
   editor's key edits and `retime_design` already set the design and the tracks together; settling
   them again would shift an opacity track twice. `a_fill_edit_sets_the_design_time_key` pins the
   skip.
-- **`propagate::owed`'s second `keying::settle` reads the follows alone**, and the same skip keeps
-  it from shifting a copy that follows its main's track, since that track is among the follows.
-  Dropping it lets a copy's overridden track drift from its field; pinned by
-  `a_copys_own_track_moves_with_its_mains_field_edit`.
+- **`keying::settle_follows` has two skips for a copy that follows its main's track**: the
+  written-tracks skip, when the follow carries the track, and the equal-to-source skip, when only
+  the field follows (a moved design time). Each looks covered by the other; dropping the pass lets
+  a copy's overridden track drift from its field, pinned by
+  `a_copys_own_track_moves_with_its_mains_field_edit`, and dropping the equal-to-source skip
+  overrides a following copy when its main's design time moves, pinned by the app's
+  `a_main_design_time_moved_keeps_its_instances_following`.
 - **An instance root writes every `--m-*`, even those at the timeline's own (a React or Vue use
   as `initial`), and its own animation on the timeline around it reads none.** Custom properties
   inherit, so a nested
