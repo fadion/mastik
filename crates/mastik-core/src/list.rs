@@ -1203,10 +1203,21 @@ pub fn unmatched_pictures(doc: &Document, list_id: NodeId) -> Vec<(String, Vec<S
     let (Some(set), Some(t)) = (doc.data_set(list.data), template(doc, list_id)) else {
         return Vec::new();
     };
-    let props = crate::variant::instance_properties(doc, t);
-    let rows = shown(doc, list_id);
+    unmatched_in(doc, set, t, &list.fill, &shown(doc, list_id))
+}
+
+/// [`unmatched_pictures`] of a list not yet in the document: `fill` filling
+/// `template`'s properties from rows `rows` of `set`, for `make_list`'s answer.
+pub fn unmatched_in(
+    doc: &Document,
+    set: &DataSet,
+    template: NodeId,
+    fill: &[Fill],
+    rows: &[usize],
+) -> Vec<(String, Vec<String>)> {
+    let props = crate::variant::instance_properties(doc, template);
     let mut out = Vec::new();
-    for f in &list.fill {
+    for f in fill {
         let Target::Prop(item) = &f.target else {
             continue;
         };
@@ -1220,7 +1231,7 @@ pub fn unmatched_pictures(doc: &Document, list_id: NodeId) -> Vec<(String, Vec<S
             continue;
         };
         let mut missing: Vec<String> = Vec::new();
-        for r in &rows {
+        for r in rows {
             let cell = set.table.rows[*r][col].trim();
             if !cell.is_empty()
                 && set.picture(doc, cell).is_none()

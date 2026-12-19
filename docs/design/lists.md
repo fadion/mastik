@@ -124,7 +124,8 @@ list's description as it drops a misplaced one.
   read. `DataSet::image_columns(doc)` is the columns with a cell naming a picture, which *Fill
   with content* offers a shape (`app-canvas-chrome.md`).
 - **A cell naming nothing gives the row the main's picture.** The List card warns under that fill
-  row (`list::unmatched_pictures`, *Fill*, below).
+  row (`list::unmatched_pictures`, *Fill*, below); `list::unmatched_in` is its body, for a list
+  not yet committed, which `make_list`'s answer counts (*Verbs*).
 - **The app reads the files** (`list_data::read_pictures_in`): only a plain relative path beside
   the data file (no absolute path, no `..`; `\` reads as `/`), and only when the joined path passes
   `data::link::local_path`, since the folder comes from the document's own link and a stat
@@ -529,7 +530,11 @@ MCP's Phase 3 (`mcp.md`), each acting as its door in the app.
   name unless `fill` maps property names to column names. Answers the frame, and `said` *A list of
   N rows from People*, N the rows it draws. When no column fills a property, `said` adds that every
   row is alike and that `define_property` on the main (named like a column) or `fill` fills one,
-  since identical rows otherwise read as done.
+  since identical rows otherwise read as done. When cells filling an image property name no
+  picture, `said` counts them, says they show the main's picture and that an image column takes a
+  picture's `sha256:…` id as `place_asset` answers it (`list::unmatched_in` over the rows it
+  draws). A `fill` naming a property the template's rows have none of is refused, here and in
+  `set_list`, listing the ones they fill and naming `define_property` on the main's layer.
 - **`set_list(node, table?, rows?, fill?, filter?, sort?, stagger_ms?)`** is the List card: `node`
   the list frame or its template, `rows` `"all"`, `{first}`, `{row}` or `"opened"`, `stagger_ms`
   0 to 1000 (refused outside with *`stagger_ms` is 0 to 1000*), columns named in the
@@ -549,7 +554,8 @@ MCP's Phase 3 (`mcp.md`), each acting as its door in the app.
   library keeps its name): `tables.People` or `tables["Pending orders"]` is a handle with
   `rows` (and `#t`), `name`, `t[3].Name` (a row as a table of its cells), `t:add{…}`,
   `t:set(3, {…})`, `t:remove(3)` and `t:column("Price")`; `tables.new(name, columns)` is
-  `add_table`. A run reads a table once and works on its own copy, so a read after a write sees
+  `add_table`. A method called with a dot (`t.remove(2)`), which Luau passes no handle, or missing
+  an argument is refused saying a table's methods take a colon (`t:add{…}`, `t:remove(1)`). A run reads a table once and works on its own copy, so a read after a write sees
   it; the writes land at the run's end as one `set_table` per table written, so a loop of writes
   is one edit, the run one undo step, and a run that fails part-way writes no table. A table
   verb the run calls (`edit_table`, `set_chart_data`…) is read afresh after it; one called on a

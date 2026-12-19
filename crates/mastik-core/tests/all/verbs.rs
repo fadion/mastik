@@ -11667,6 +11667,16 @@ fn every_model_a_schema_names_is_described() {
             && transition["example"].to_string().contains("curve"),
         "a transition's kinds and timing: {transition}"
     );
+    let expression = verbs::model_shape("Expression").unwrap();
+    assert!(
+        expression["note"].to_string().contains("no functions"),
+        "an expression's grammar: {expression}"
+    );
+    let script = verbs::model_shape("RunScript").unwrap();
+    assert!(
+        script["note"].to_string().contains("VariableChanges"),
+        "which triggers run a script: {script}"
+    );
 }
 
 /// `set_timeline` says what its change stops playing: keys a shorter length

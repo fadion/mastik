@@ -1201,6 +1201,17 @@ pub fn model_shape(name: &str) -> Option<Value> {
         "FollowRange" => variants::<p::FollowRange>(),
         "Release" => variants::<p::Release>(),
         "DragPoint" => fields::<p::DragPoint>(),
+        // A reaction's expression, which no schema names as a model but every
+        // `to`, `when` and cell holds.
+        "Expression" => Some(json!({
+            "values": [
+                "a number", "\"quoted text\"", "true", "false", "{Variable}", "{Table.rows}",
+                "{Table.3.Column}", "{Table.first.Column} (first, last, opened)",
+                "{Table.Column.sum} (sum, min, max, avg)", "{row.Column} in a row's action",
+            ],
+            "operators": ["or", "and", "not", "==", "!=", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "( )"],
+            "note": "no functions; `+` joins text, a number written whole or with at most three decimals",
+        })),
         // The models the list and binding tools' schemas name.
         "ListRows" => variants::<crate::list::Rows>(),
         "ListFilter" => Some(json!({
@@ -1224,7 +1235,14 @@ pub fn model_shape(name: &str) -> Option<Value> {
                 // example at least answers.
                 return example(name).map(|e| json!({ "example": e }));
             };
-            return Some(json!({ "variant_of": of, "fields": fields }));
+            let mut shape = json!({ "variant_of": of, "fields": fields });
+            if v == "RunScript" {
+                shape["note"] = json!(
+                    "only a person's act starts a script: not After, VariableChanges, \
+                     FrameOpens or TableChanges"
+                );
+            }
+            return Some(shape);
         }
     }?;
     let model = match bare {

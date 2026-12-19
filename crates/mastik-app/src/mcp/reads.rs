@@ -281,7 +281,13 @@ pub(super) fn export_work(tool: &str, s: &EditorSession) -> Option<Result<Export
                 let settings = doc.play_export();
                 let name = crate::export::prototype::html_name(&doc, settings, &stem);
                 let flows = crate::export::prototype::flows_in(&doc, settings);
-                let settings = serde_json::to_value(settings).unwrap_or(Value::Null);
+                // Every switch in force, those at their default too, which the
+                // saved form leaves out.
+                let mut echo = serde_json::to_value(settings).unwrap_or(Value::Null);
+                echo["device_frame"] = json!(settings.device_frame);
+                echo["player_bar"] = json!(settings.player_bar);
+                echo["hotspot_hints"] = json!(settings.hotspot_hints);
+                let settings = echo;
                 let report = json!({ "settings": settings, "flows": flows });
                 one_file(report, name, html.into_bytes())
             }) as ExportWork

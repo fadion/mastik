@@ -1282,7 +1282,10 @@ impl PlayExport {
 /// Why the door refuses a layer's reactions.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum ReactionError {
-    #[error("Run script needs a person's act to start it, not {0:?}")]
+    #[error(
+        "Run script needs a person's act to start it, not {0:?}: After, VariableChanges, \
+         FrameOpens and TableChanges never run one"
+    )]
     ScriptUnasked(Trigger),
     #[error("a transition's timing is not usable")]
     BadTiming,

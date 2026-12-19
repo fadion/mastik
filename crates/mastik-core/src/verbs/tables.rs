@@ -600,7 +600,10 @@ fn fills_named(
             };
             return Err(a.invalid(
                 param,
-                format!("`{prop}` is no property the template's rows fill; {listed}"),
+                format!(
+                    "`{prop}` is no property the template's rows fill; {listed}. \
+                     `define_property` on the main's layer gives it one"
+                ),
             ));
         }
     }
@@ -657,8 +660,29 @@ pub(super) fn make_list(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
              main gives it one named like a column, or `fill` maps one"
         }
     };
+    let all: Vec<usize> = (0..rows).collect();
+    let lost: usize =
+        tx.0.iter()
+            .find_map(|op| match op {
+                Operation::SetList { list: Some(l), .. } => {
+                    Some(list::unmatched_in(ctx.doc, set, id, &l.fill, &all))
+                }
+                _ => None,
+            })
+            .unwrap_or_default()
+            .iter()
+            .map(|(_, cells)| cells.len())
+            .sum();
+    let lost = match lost {
+        0 => String::new(),
+        n => format!(
+            "; {} an image property names no picture, so it shows the main's: an image \
+             column takes a picture's `sha256:…` id, as `place_asset` answers it",
+            plural(n, "cell filling", "cells filling")
+        ),
+    };
     Ok(Done::made(tx, vec![frame]).saying(format!(
-        "A list of {} from {}{unfilled}",
+        "A list of {} from {}{unfilled}{lost}",
         plural(rows, "row", "rows"),
         set.name
     )))

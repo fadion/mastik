@@ -2598,6 +2598,8 @@ mod tests {
         let out = call(&mut engine, &mut docs, 1, "export_prototype", json!({}));
         let report = ok(&out);
         assert!(!report["settings"]["opens"].is_null(), "{report}");
+        // A switch at its default is echoed too.
+        assert_eq!(report["settings"]["device_frame"], json!(true), "{report}");
         assert_eq!(
             report["flows"].as_array().map(Vec::len),
             Some(2),

@@ -1548,6 +1548,92 @@ fn pictures(doc: &Document, l: NodeId) -> Vec<mastik_core::ImageId> {
         .collect()
 }
 
+/// `make_list` says how many cells filling an image property name no picture,
+/// which would otherwise show the main's picture without a word.
+/// flip: `make_list` without its `lost` clause → fails at "names no picture".
+#[test]
+fn make_list_says_a_cell_names_no_picture() {
+    let (mut doc, mut ids, page) = blank();
+    let a = picture(&mut doc, 1);
+    let rect = serde_json::to_value(NodeKind::Rect {
+        size: Size::new(20.0, 20.0),
+        corner_radii: Default::default(),
+        corner_smoothing: 0.0,
+    })
+    .unwrap();
+    let frame = serde_json::to_value(NodeKind::Artboard {
+        size: Size::new(200.0, 40.0),
+        corner_radii: Default::default(),
+        corner_smoothing: 0.0,
+    })
+    .unwrap();
+    let main = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame, "name": "Card" }),
+    )[0];
+    let thumb = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": main.to_wire(), "kind": rect }),
+    )[0];
+    let fill = mastik_core::Fill {
+        brush: mastik_core::BrushSource::Literal(mastik_core::image::image_brush(a.clone())),
+        visible: true,
+    };
+    doc.apply(&Transaction(vec![Operation::SetFills {
+        id: thumb,
+        fills: vec![mastik_core::Keyed::new(ids.mint_item(), fill)],
+    }]))
+    .unwrap();
+    run(
+        &mut doc,
+        &mut ids,
+        "make_component",
+        json!({ "nodes": [main.to_wire()] }),
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "define_property",
+        json!({ "node": thumb.to_wire(), "kind": "image", "name": "Photo" }),
+    );
+    let inst = run(
+        &mut doc,
+        &mut ids,
+        "create_instance",
+        json!({ "main": main.to_wire(), "parent": page.to_wire(), "x": 400, "y": 0 }),
+    )[0];
+    run(
+        &mut doc,
+        &mut ids,
+        "add_table",
+        json!({ "name": "Cards", "columns": ["Photo"], "rows": [[a.0.clone()], ["missing.png"]] }),
+    );
+    let res = Resolved::rebuild(&doc);
+    let done = verbs::call(
+        &mut Ctx {
+            doc: &doc,
+            res: &res,
+            ids: &mut ids,
+            images: None,
+            contrast: None,
+        },
+        "make_list",
+        &json!({ "node": inst.to_wire(), "table": "Cards" }),
+    )
+    .unwrap();
+    assert!(
+        done.said
+            .as_deref()
+            .is_some_and(|s| s.contains("1 cell filling an image property names no picture")),
+        "names no picture: {:?}",
+        done.said
+    );
+}
+
 /// An image property drives the picture of its layer's image fill, keeping the
 /// fill's framing; a list's column fills it from a cell naming a picture's id
 /// or a cell the data set read a picture for, and a cell naming none takes the
