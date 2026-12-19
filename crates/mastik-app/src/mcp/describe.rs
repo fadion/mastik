@@ -20,11 +20,11 @@ pub(super) fn describe_tools(args: &Value, level: Option<access::Level>) -> Valu
         level.is_none_or(|l| access::usable(l, name))
     };
     let (all, beyond): (Vec<Value>, Vec<Value>) = every_definition().into_iter().partition(within);
-    let names: Vec<&str> = args
-        .get("names")
-        .and_then(Value::as_array)
-        .map(|n| n.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
+    let names: Vec<&str> = match args.get("names") {
+        Some(Value::String(one)) => vec![one.as_str()],
+        Some(Value::Array(n)) => n.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
     let query = args
         .get("query")
         .and_then(Value::as_str)
@@ -432,5 +432,21 @@ mod tests {
         let unlisted = ok(&found)["unlisted"].clone();
         assert_eq!(unlisted["tools"], json!(["boolean"]), "boolean: {unlisted}");
         assert!(unlisted["said"].as_str().unwrap().contains("`call`"));
+    }
+
+    /// `names` takes one name alone, as its schema's `string` invites.
+    ///
+    /// flip: `settled_model` without its lone-string `[Name]` arm → fails at the `ok`.
+    #[test]
+    fn describe_tools_takes_one_name_alone() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        let found = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "describe_tools",
+            json!({ "names": "set_pivot" }),
+        );
+        assert_eq!(ok(&found)["tools"][0]["name"], "set_pivot");
     }
 }

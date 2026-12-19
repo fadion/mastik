@@ -168,8 +168,8 @@ pub(super) fn create_instance(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, V
             }
         }
     }
-    place_corner(ctx.doc, a, &mut tx, id)?;
-    Ok(Done::made(tx, vec![id]))
+    let note = place_corner(ctx.doc, a, &mut tx, id);
+    Ok(super::structure::noting(Done::made(tx, vec![id]), note))
 }
 
 /// Answers `detach_instance`.

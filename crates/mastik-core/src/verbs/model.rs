@@ -235,7 +235,11 @@ fn settled_model(model: &str, v: &Value) -> Result<Value, String> {
         "RepeatLine" => reads!(crate::repeat::Line),
         "RepeatGrid" => reads!(crate::repeat::Grid),
         "ChartTable" => reads!(crate::chart::Table),
-        "[Name]" => reads!(Vec<String>),
+        // One name alone, as the schema's `string` beside `array` invites.
+        "[Name]" => match v {
+            Value::String(s) => Ok(Value::Array(vec![Value::String(s.clone())])),
+            _ => reads!(Vec<String>),
+        },
         // Checked with stand-in ids for snap points that leave them out; the verb
         // fills in its own.
         "LayerPlay" => {

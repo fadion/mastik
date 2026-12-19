@@ -4,47 +4,50 @@
 use super::*;
 
 /// Move `id`, which `tx` inserts, so its box's left and top land on the verb's
-/// `x` and `y` in its parent; an edge not given stays where it is. Refused where
-/// the parent's layout places the layer, which would drop the place unsaid.
+/// `x` and `y` in its parent; an edge not given stays where it is. Where the
+/// parent's layout places the layer the place is left out, and the note saying so
+/// is answered.
 pub(super) fn place_corner(
     doc: &Document,
     a: &Args<'_>,
     tx: &mut Transaction,
     id: NodeId,
-) -> Result<(), VerbError> {
+) -> Option<String> {
     let (x, y) = (a.number("x"), a.number("y"));
-    if x.is_none() && y.is_none() {
-        return Ok(());
+    if let Some(note) = laid_out_place(doc, a, tx, id) {
+        return Some(note);
     }
-    refuse_laid_out_place(doc, a, tx, id)?;
-    if let Some(op) = build::cornered_at(doc, tx, id, x, y) {
+    if (x.is_some() || y.is_some())
+        && let Some(op) = build::cornered_at(doc, tx, id, x, y)
+    {
         tx.0.push(op);
     }
-    Ok(())
+    None
 }
 
-/// Refuses the verb's `x` or `y` for `id`, which `tx` inserts, where the
-/// parent's layout places it, which would drop the place unsaid.
-fn refuse_laid_out_place(
-    doc: &Document,
-    a: &Args<'_>,
-    tx: &Transaction,
-    id: NodeId,
-) -> Result<(), VerbError> {
-    let x = a.number("x");
-    if x.is_none() && a.number("y").is_none() {
-        return Ok(());
+/// What the answer says when the verb gives `x` or `y` to `id`, which `tx`
+/// inserts, and the parent's layout places it, which would drop the place unsaid.
+fn laid_out_place(doc: &Document, a: &Args<'_>, tx: &Transaction, id: NodeId) -> Option<String> {
+    if a.number("x").is_none() && a.number("y").is_none() {
+        return None;
     }
     let mut scratch = doc.clone();
-    if scratch.apply(tx).is_ok() && build::is_flex_item(&scratch, id) {
-        return Err(a.invalid(
-            if x.is_some() { "x" } else { "y" },
-            "the parent's layout places the new layer, so it cannot be given a place: leave \
-             out `x` and `y` and give `index`, or pin it with `set_insets` afterwards, which \
-             takes it out of the layout",
-        ));
+    (scratch.apply(tx).is_ok() && build::is_flex_item(&scratch, id)).then(|| {
+        "`x` and `y` were left out: the parent's layout places the new layer, by its \
+         `index`; pin it with `set_insets` to take it out of the layout"
+            .to_owned()
+    })
+}
+
+/// `done`, saying `note` too where there is one.
+pub(super) fn noting(mut done: Done, note: Option<String>) -> Done {
+    if let Some(note) = note {
+        done.said = Some(match done.said.take() {
+            Some(said) => format!("{said}. {note}"),
+            None => note,
+        });
     }
-    Ok(())
+    done
 }
 
 /// Answers `create_node`.
@@ -60,8 +63,8 @@ pub(super) fn create_node(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbE
         transform: a.model_opt::<Affine>("transform")?,
         name: a.text("name").map(str::to_owned),
     }]);
-    place_corner(ctx.doc, a, &mut tx, id)?;
-    Ok(Done::made(tx, vec![id]))
+    let note = place_corner(ctx.doc, a, &mut tx, id);
+    Ok(noting(Done::made(tx, vec![id]), note))
 }
 
 /// Answers `create_text`.
@@ -87,8 +90,8 @@ pub(super) fn create_text(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbE
         transform: Some(Affine::translate(at - offset)),
         name: a.text("name").map(str::to_owned),
     }]);
-    refuse_laid_out_place(ctx.doc, a, &tx, id)?;
-    Ok(Done::made(tx, vec![id]))
+    let note = laid_out_place(ctx.doc, a, &tx, id);
+    Ok(noting(Done::made(tx, vec![id]), note))
 }
 
 /// Answers `delete_node`.
@@ -163,7 +166,8 @@ pub(super) fn insert_subtree(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
         done = done.saying(super::layout::FRAME_AUTO.into());
     }
     if let Some(&root) = done.created.first() {
-        place_corner(ctx.doc, a, &mut done.tx, root)?;
+        let note = place_corner(ctx.doc, a, &mut done.tx, root);
+        done = noting(done, note);
         // A group's box is its layers' union, so placing its corner moves
         // layers written in the parent's coordinates by where that union sat.
         let group = matches!(tree.kind, Some(NodeKind::Group | NodeKind::Boolean { .. }));

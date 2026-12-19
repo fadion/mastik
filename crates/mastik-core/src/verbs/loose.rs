@@ -324,6 +324,7 @@ fn loosen_effect(item: &mut Value, errs: &mut Vec<String>) {
         loosen_noise(&mut inner);
         blur_radius(&mut inner);
         loosen_ramp(&mut inner);
+        shadow_offset(&mut inner);
         map.insert("kind".into(), Value::Object(inner));
         map.insert("visible".into(), visible);
     } else if let Some(Value::Object(kind)) = map.get_mut("kind") {
@@ -335,7 +336,41 @@ fn loosen_effect(item: &mut Value, errs: &mut Vec<String>) {
         loosen_noise(kind);
         blur_radius(kind);
         loosen_ramp(kind);
+        shadow_offset(kind);
         map.entry("visible").or_insert(Value::Bool(true));
+    }
+}
+
+/// A shadow written as CSS writes one: its offset as `x` and `y` beside its other
+/// numbers, or as `[x, y]`, an axis left out at 0, and a `blur` or `spread` left
+/// out at 0, as `box-shadow` reads it.
+fn shadow_offset(kind: &mut Map<String, Value>) {
+    if !matches!(
+        kind.get("type").and_then(Value::as_str),
+        Some("drop_shadow" | "inner_shadow")
+    ) {
+        return;
+    }
+    for n in ["blur", "spread"] {
+        kind.entry(n).or_insert(Value::from(0.0));
+    }
+    if let Some(Value::Array(xy)) = kind.get("offset")
+        && let [Some(x), Some(y)] = [xy.first(), xy.get(1)].map(|v| v.and_then(Value::as_f64))
+    {
+        kind.insert("offset".into(), serde_json::json!({ "x": x, "y": y }));
+    }
+    if kind.contains_key("offset") {
+        return;
+    }
+    let (x, y) = (
+        kind.get("x").and_then(Value::as_f64),
+        kind.get("y").and_then(Value::as_f64),
+    );
+    if x.is_some() || y.is_some() {
+        kind.remove("x");
+        kind.remove("y");
+        let offset = serde_json::json!({ "x": x.unwrap_or(0.0), "y": y.unwrap_or(0.0) });
+        kind.insert("offset".into(), offset);
     }
 }
 

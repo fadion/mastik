@@ -729,7 +729,7 @@ fn an_unknown_field_is_refused_with_every_field_there_is() {
 
 /// `insert_subtree` takes the forms `get_node` and CSS write: lengths as `"22px"`,
 /// a sizing as `{type, width}`, an effect and a fill flat with their opacity, a
-/// rectangle with no corners, one-number padding and `gap`, a path as SVG data;
+/// shadow's offset as CSS's `x` and `y` with no spread, a rectangle with no corners, one-number padding and `gap`, a path as SVG data;
 /// and `verbs::tree` answers a length and the path in those forms, which read back.
 ///
 /// flip: `loosen_effect` keeping a flat effect's `opacity` out of its colour →
@@ -745,7 +745,8 @@ fn insert_subtree_takes_what_get_node_and_css_write() {
         "children": [
             { "kind": { "Rect": { "size": { "width": 40, "height": 40 } } },
               "fills": [{ "id": "0:0", "index": 0, "paint": { "type": "Solid", "color": "#ff7a1a", "alpha": 0.5 } }],
-              "effects": [{ "kind": "DropShadow", "blur": 14, "color": "#12352a", "opacity": 0.3, "offset": [0, 6], "spread": 0 }] },
+              "effects": [{ "kind": "DropShadow", "blur": 14, "color": "#12352a", "opacity": 0.3, "offset": [0, 6], "spread": 0 },
+                          { "type": "InnerShadow", "color": "#00000066", "y": 12, "blur": 24 }] },
             { "kind": { "Text": { "content": "Hi", "sizing": { "type": "AutoHeight", "width": 120 },
                                    "style": { "line_height": "22px", "letter_spacing": "-0.5px" } } } },
             { "kind": { "Path": { "svg": "M0,0 L10,10 L20,0" } } },
@@ -787,6 +788,11 @@ fn insert_subtree_takes_what_get_node_and_css_write() {
         (shadow.color.components[3] - 0.3).abs() < 1e-6,
         "the opacity is the shadow's alpha"
     );
+    // CSS's `x` and `y` beside a shadow's other numbers are its offset.
+    let EffectKind::InnerShadow(inner) = &r.effects()[1].kind else {
+        panic!("an inner shadow");
+    };
+    assert_eq!((inner.offset.x, inner.offset.y), (0.0, 12.0));
     let NodeKind::Text { style, sizing, .. } = doc.get(text).unwrap().kind() else {
         panic!("a text");
     };
@@ -9578,12 +9584,13 @@ fn a_layout_items_sizes_take_css_lengths() {
     assert_eq!(item.min_height, Dimension::Px(12.0));
 }
 
-/// A new layer given `x` or `y` in a parent whose layout places it is refused,
-/// naming `index` and `set_insets`; placed outside a layout it lands there.
+/// A new layer given `x` or `y` in a parent whose layout places it is made, and
+/// the answer says the place was left out, naming `set_insets`; placed outside a
+/// layout it lands there and nothing is said.
 ///
-/// flip: `place_corner` without its layout check → fails at "refused in a flex".
+/// flip: `place_corner` without its `laid_out_place` note → fails at "noted in a flex".
 #[test]
-fn a_place_in_a_laid_out_parent_is_refused() {
+fn a_place_in_a_laid_out_parent_is_noted() {
     let (mut doc, mut ids, page) = blank();
     let f = run(
         &mut doc,
@@ -9598,17 +9605,22 @@ fn a_place_in_a_laid_out_parent_is_refused() {
         json!({ "nodes": [f.to_wire()], "display": { "Flex": { "gap": 8 } } }),
     );
     let args = json!({ "parent": f.to_wire(), "kind": rect(40.0, 40.0), "x": 100, "y": 50 });
-    let refused = answer(&doc, &mut ids, "create_node", args);
+    let said = answer(&doc, &mut ids, "create_node", args).unwrap().said;
     assert!(
-        matches!(&refused, Err(VerbError::Invalid { why, .. }) if why.contains("set_insets")),
-        "refused in a flex: {refused:?}"
+        said.as_deref().is_some_and(|s| s.contains("set_insets")),
+        "noted in a flex: {said:?}"
     );
     let text = json!({ "parent": f.to_wire(), "text": "Hi", "y": 50 });
-    let refused = answer(&doc, &mut ids, "create_text", text);
-    assert!(
-        matches!(&refused, Err(VerbError::Invalid { param: "y", .. })),
-        "a text too: {refused:?}"
-    );
+    let said = answer(&doc, &mut ids, "create_text", text).unwrap().said;
+    assert!(said.is_some_and(|s| s.contains("left out")), "a text too");
+    let free = answer(
+        &doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": rect(40.0, 40.0), "x": 500, "y": 50 }),
+    )
+    .unwrap();
+    assert_eq!(free.said, None, "nothing said outside a layout");
     let free = run(
         &mut doc,
         &mut ids,

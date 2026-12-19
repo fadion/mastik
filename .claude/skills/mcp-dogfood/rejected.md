@@ -135,6 +135,9 @@ decision belongs in `docs/non-goals.md` or `docs/decisions.md` instead.
   every other saved export runs.
 - **The no-timeline refusal naming `make_component`.** It says a layer needs a top-level frame
   or a main, and is the editor's tooltip too; the agent that met it recovered in one call.
+- **A main's own timeline playing on the canvas or in an export with no instance.** A main's
+  timeline plays through its instances (`motion::scope`), as the export rejection above says;
+  the motion read notes a main that moves with none.
 - **The HTML export refusing for want of a browser player.** A release ships the player beside
   the executable; a dogfood build has none until `crates/mastik-web/build.sh` has written
   `target/player` (Phase 0 of `SKILL.md`).
