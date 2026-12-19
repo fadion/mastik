@@ -252,13 +252,14 @@ impl Walk<'_> {
     }
 
     /// The box a plain group or a boolean placed at `place` scales its contents
-    /// with: its drawn contents' box when its insets place it in a box, or when it
-    /// sits in such a group itself. `None` for any other layer, and for one whose
+    /// with: its drawn contents' box when its insets place it in a box, when it
+    /// sits in such a group itself, or when it is a layout's flow item, which the
+    /// flow places by that box. `None` for any other layer, and for one whose
     /// insets are inert.
     pub(super) fn shared_box(&self, node: &Node, place: Place) -> Option<Rect> {
         let pinned = match place {
             Place::Free { boxed, .. } => boxed && node.insets().is_authored(),
-            Place::Share { .. } => true,
+            Place::Share { .. } | Place::Flow { .. } => true,
             _ => false,
         };
         (pinned && container::placed_by_contents(self.res.used_kind_of(node), node.display()))
@@ -798,7 +799,7 @@ impl Walk<'_> {
         let (w, h): (Option<String>, Option<String>) = match kind {
             NodeKind::Group => {
                 if node.display().is_none() {
-                    // A pinned one has its contents' box (`Walk::shared_box`).
+                    // A pinned or flowed one has its contents' box (`Walk::shared_box`).
                     match bx {
                         Some(b) => (Some(px(b.width())), Some(px(b.height()))),
                         None => (Some("0".into()), Some("0".into())),

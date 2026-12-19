@@ -1573,6 +1573,35 @@ fn insets_and_hugging_match_the_canvas() {
     holds("insets", &doc, &res);
 }
 
+/// A plain group in a flex column takes its contents' box in the flow, so the
+/// layers after it sit where the canvas puts them.
+/// flip: `Walk::shared_box` leaving `Place::Flow` out → the group is 0 × 0 and
+/// the rect after it rises into it.
+#[test]
+fn a_group_in_a_flex_flow_holds_its_place() {
+    let mut d = Doc::new();
+    let f = d.frame(None, 0.0, 0.0, 200.0, 220.0, "Column");
+    d.apply(vec![Operation::SetDisplay {
+        id: f,
+        display: Some(Display::Flex(Flex {
+            direction: FlexDirection::Column,
+            row_gap: 10.0,
+            ..Default::default()
+        })),
+    }]);
+    let top = d.rect(f, 0.0, 0.0, 100.0, 40.0, 0.0);
+    d.fill(top, solid(220, 60, 60, 255));
+    let g = d.add(Some(f), NodeKind::Group, Affine::IDENTITY, "Pair");
+    let a = d.rect(g, 0.0, 0.0, 60.0, 30.0, 0.0);
+    d.fill(a, solid(60, 160, 90, 255));
+    let b = d.rect(g, 70.0, 20.0, 30.0, 30.0, 0.0);
+    d.fill(b, solid(60, 60, 220, 255));
+    let bottom = d.rect(f, 0.0, 0.0, 100.0, 40.0, 0.0);
+    d.fill(bottom, solid(30, 30, 30, 255));
+    let (doc, res) = d.done();
+    holds("group_in_flow", &doc, &res);
+}
+
 /// Paths pinned on both edges of an axis stretch in the page as on the canvas:
 /// a filled area and a stroked line drawn 100 wide and pinned to a 200-wide
 /// span, their stroke unscaled, and a flat rule pinned on all four edges, which
