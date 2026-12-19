@@ -48,8 +48,11 @@ decision belongs in `docs/non-goals.md` or `docs/decisions.md` instead.
 - **A text layer showing an expression such as `{Tasks.opened.Title}`.** The opened row is
   shown by a list whose rows are `opened`, filling a component's text properties
   (`lists.md`); braces in a text are its content, which a person may well write.
-- **A list of every global a stored script can reach.** Command Mode's names and their order
-  are its design (`command-mode.md`); the Luau sandbox leaves out `_G` and `getfenv` on purpose.
+- **`_G`, `getfenv` or `pcall` in a script.** The Luau sandbox leaves them out on purpose
+  (`command-mode.md`); `describe_tools` answers `Script` with the names a script has, and an
+  unknown name's refusal points there.
+- **A `vars` global for `run_script` outside play.** A played script reads and sets variables
+  through `play.vars`; a run outside play has no play values to read.
 - **A "self" target for *Change to* across several layers.** `set_reactions` writes the same
   reactions to every layer it names; layers whose targets differ take a call each.
 - **A script's colour write keeping the variable it equals.** A written value replaces its
