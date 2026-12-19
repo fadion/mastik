@@ -532,8 +532,8 @@ MCP's Phase 3 (`mcp.md`), each acting as its door in the app.
   row is alike and that `define_property` on the main (named like a column) or `fill` fills one,
   since identical rows otherwise read as done. When cells filling an image property name no
   picture, `said` counts them, says they show the main's picture and that an image column takes a
-  picture's `sha256:…` id as `place_asset` answers it (`list::unmatched_in` over the rows it
-  draws). A `fill` naming a property the template's rows have none of is refused, here and in
+  picture's `sha256:…` id as `place_asset` answers it (`verbs::tables::pictures_lost`, over
+  `list::unmatched_in` of the rows it draws). A `fill` naming a property the template's rows have none of is refused, here and in
   `set_list`, listing the ones they fill and naming `define_property` on the main's layer.
 - **`set_list(node, table?, rows?, fill?, filter?, sort?, stagger_ms?)`** is the List card: `node`
   the list frame or its template, `rows` `"all"`, `{first}`, `{row}` or `"opened"`, `stagger_ms`
@@ -544,7 +544,8 @@ MCP's Phase 3 (`mcp.md`), each acting as its door in the app.
   that opens the row sets. `table` moves the list as the Data dropdown does. It answers `said` as
   `make_list` does, N the rows the list draws with the variables as they stand
   (`List::shown_rows`), adding *; no row passes the filter as the variables stand* when a filter
-  leaves none: an empty list otherwise reads as done.
+  leaves none: an empty list otherwise reads as done. It counts the cells filling an image
+  property that name no picture as `make_list` does, over the rows it draws.
 - **`detach_list(nodes)`** is *Detach list* (`list::detach`), one step for every list; a layer
   that is no list's frame is refused, so `make_component`'s refusal of a list (*detach it first
   with `detach_list`*) names a step an agent can take.

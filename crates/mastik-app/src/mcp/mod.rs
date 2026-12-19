@@ -975,7 +975,15 @@ fn run_script(
         }
         Ok(outcome)
     });
-    let (outcome, counts, serial) = ran.map_err(|e| format!("{e}. Nothing was changed."))?;
+    // An unknown name is pointed at the list of names, which agents otherwise
+    // learn one refusal at a time; the person's bar says the refusal alone.
+    let (outcome, counts, serial) = ran.map_err(|e| {
+        let names = match e.message.starts_with("No name “") {
+            true => " `describe_tools` with names [\"Script\"] lists the names a script has.",
+            false => "",
+        };
+        format!("{e}. Nothing was changed.{names}")
+    })?;
     if serial.is_some() {
         seal_mcp_step(s, None, client, "run_script", Some(""));
     }
@@ -1713,6 +1721,30 @@ mod tests {
         assert_eq!(docs.session.history.undo_depth(), 1);
         ok(&call(&mut engine, &mut docs, 1, "undo", json!({})));
         assert_eq!(docs.session.history.undo_depth(), 0, "its own is undone");
+    }
+
+    /// A script's unknown name is refused pointing at `describe_tools`' `Script`,
+    /// which lists the names a script has, `tables` among them.
+    ///
+    /// flip: `run_script` without its `names` clause → fails at "points at the list".
+    #[test]
+    fn a_scripts_unknown_name_points_at_the_names() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let args = json!({ "source": "print(type(get_table))" });
+        let out = call(&mut engine, &mut docs, 1, "run_script", args);
+        let why = format!("{:?}", out.content);
+        assert!(
+            out.is_error && why.contains("Script"),
+            "points at the list: {why}"
+        );
+        let args = json!({ "names": ["Script"] });
+        let read = ok(&call(&mut engine, &mut docs, 1, "describe_tools", args)).clone();
+        let names = &read["models"]["Script"]["names"];
+        assert!(
+            names.get("tables").is_some() && names.get("sel").is_some(),
+            "{read}"
+        );
     }
 
     /// `run_script` runs a loop over `nodes` and a layer named in `layers` as one

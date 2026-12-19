@@ -75,7 +75,13 @@ pub(super) fn describe_tools(args: &Value, level: Option<access::Level>) -> Valu
     // no example shows every action or trigger.
     let models: serde_json::Map<String, Value> = names
         .iter()
-        .filter_map(|n| Some(((*n).to_owned(), mastik_core::verbs::model_shape(n)?)))
+        .filter_map(|n| {
+            let shape = match *n {
+                "Script" => script_shape(),
+                n => mastik_core::verbs::model_shape(n)?,
+            };
+            Some(((*n).to_owned(), shape))
+        })
         .collect();
     let (mut beyond_access, not_found): (Vec<&str>, Vec<&str>) = names
         .iter()
@@ -156,6 +162,22 @@ pub(super) fn describe_tools(args: &Value, level: Option<access::Level>) -> Valu
         );
     }
     answer
+}
+
+/// What `describe_tools` answers for `Script`: the names a `run_script` or
+/// stored script has, from Command Mode's own table
+/// ([`mastik_vm::script_names`]), and what reaches the rest.
+fn script_shape() -> Value {
+    let names: serde_json::Map<String, Value> = mastik_vm::script_names()
+        .into_iter()
+        .map(|(n, doc)| (n.to_owned(), json!(doc)))
+        .collect();
+    json!({
+        "names": names,
+        "also": "every write tool by its name, as a function (`align(sel, \"left\")`), and a \
+                 layer of the page by its name; a layer's `x`, `y`, `width`, `height`, paints, \
+                 effects, text style, layout, `name`, `text` and `children` read and write",
+    })
 }
 
 /// The lowest access level that can use `tool` ([`access::usable`]), `None`

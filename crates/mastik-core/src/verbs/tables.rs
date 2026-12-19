@@ -661,31 +661,44 @@ pub(super) fn make_list(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
         }
     };
     let all: Vec<usize> = (0..rows).collect();
-    let lost: usize =
+    let lost =
         tx.0.iter()
             .find_map(|op| match op {
                 Operation::SetList { list: Some(l), .. } => {
-                    Some(list::unmatched_in(ctx.doc, set, id, &l.fill, &all))
+                    Some(pictures_lost(ctx.doc, set, id, &l.fill, &all))
                 }
                 _ => None,
             })
-            .unwrap_or_default()
-            .iter()
-            .map(|(_, cells)| cells.len())
-            .sum();
-    let lost = match lost {
+            .unwrap_or_default();
+    Ok(Done::made(tx, vec![frame]).saying(format!(
+        "A list of {} from {}{unfilled}{lost}",
+        plural(rows, "row", "rows"),
+        set.name
+    )))
+}
+
+/// What `make_list` and `set_list` add when cells filling an image property of
+/// `template` from rows `rows` name no picture, which would otherwise show the
+/// main's without a word; empty when every one does.
+fn pictures_lost(
+    doc: &Document,
+    set: &DataSet,
+    template: NodeId,
+    fill: &[list::Fill],
+    rows: &[usize],
+) -> String {
+    let lost: usize = list::unmatched_in(doc, set, template, fill, rows)
+        .iter()
+        .map(|(_, cells)| cells.len())
+        .sum();
+    match lost {
         0 => String::new(),
         n => format!(
             "; {} an image property names no picture, so it shows the main's: an image \
              column takes a picture's `sha256:…` id, as `place_asset` answers it",
             plural(n, "cell filling", "cells filling")
         ),
-    };
-    Ok(Done::made(tx, vec![frame]).saying(format!(
-        "A list of {} from {}{unfilled}{lost}",
-        plural(rows, "row", "rows"),
-        set.name
-    )))
+    }
 }
 
 /// `now`, list `id`'s description, moved onto `set`, as the List card's table
@@ -881,15 +894,17 @@ pub(super) fn set_list(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErro
     // What it draws now, as `make_list` says it: a filter passing no row as the
     // variables stand otherwise reads as done.
     let said = set.map(|set| {
-        let rows = next
-            .shown_rows(&set.table, &|v| doc.resolve_var(id, v))
-            .len();
+        let shown = next.shown_rows(&set.table, &|v| doc.resolve_var(id, v));
+        let rows = shown.len();
         let none = match rows == 0 && !next.filter.tests.is_empty() {
             true => "; no row passes the filter as the variables stand",
             false => "",
         };
+        let lost = list::template(doc, id)
+            .map(|t| pictures_lost(doc, set, t, &next.fill, &shown))
+            .unwrap_or_default();
         format!(
-            "A list of {} from {}{none}",
+            "A list of {} from {}{none}{lost}",
             plural(rows, "row", "rows"),
             set.name
         )

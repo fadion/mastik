@@ -98,3 +98,18 @@ pub(crate) const NAMES: &[Name] = &[
 pub(crate) fn find(word: &str) -> Option<&'static Name> {
     NAMES.iter().find(|n| n.name == word)
 }
+
+/// Every name a script has besides the write tools and the page's layers, each
+/// with what hover says of it, then the permitted standard library: what an
+/// agent asks for before guessing names one refusal at a time.
+pub fn script_names() -> Vec<(&'static str, &'static str)> {
+    NAMES
+        .iter()
+        .map(|n| (n.name, n.doc))
+        .chain(
+            crate::run::STDLIB
+                .iter()
+                .map(|s| (*s, "Luau's own, sandboxed")),
+        )
+        .collect()
+}

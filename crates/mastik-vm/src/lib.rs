@@ -44,6 +44,7 @@ use props::set_by;
 pub use run::{Budget, PLAY_BUDGET, READ_BUDGET, RUN_BUDGET, WORKER_BUDGET};
 pub(crate) use sugar::invisible;
 pub use sugar::{Line, LineKind, Marks, desugar, marks, quoted};
+pub use vocab::script_names;
 
 /// What the language reaches the document through: the app's session, or a test's
 /// plain document.

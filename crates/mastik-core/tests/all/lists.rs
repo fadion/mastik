@@ -1632,6 +1632,30 @@ fn make_list_says_a_cell_names_no_picture() {
         "names no picture: {:?}",
         done.said
     );
+    // `set_list` says it too, of the rows it draws.
+    let l = done.created[0];
+    commit(&mut History::default(), &mut doc, &mut ids, done.tx);
+    let res = Resolved::rebuild(&doc);
+    let again = verbs::call(
+        &mut Ctx {
+            doc: &doc,
+            res: &res,
+            ids: &mut ids,
+            images: None,
+            contrast: None,
+        },
+        "set_list",
+        &json!({ "node": l.to_wire(), "fill": { "Photo": "Photo" } }),
+    )
+    .unwrap();
+    assert!(
+        again
+            .said
+            .as_deref()
+            .is_some_and(|s| s.contains("names no picture")),
+        "set_list says so: {:?}",
+        again.said
+    );
 }
 
 /// An image property drives the picture of its layer's image fill, keeping the
