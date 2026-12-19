@@ -130,6 +130,9 @@ decision belongs in `docs/non-goals.md` or `docs/decisions.md` instead.
   outlives an entrance is a component's, as a loader is, placed as an instance.
 - **`node` for a tool that takes `nodes`.** The refusal names the parameter; a second name
   for it is one more thing every agent reads, as `id` for the checks' `ids` above.
+- **An animated SVG from the still SVG export's own call.** The still export draws one frame
+  for any reader; its answer names the export setting that plays, which `run_exports` runs, as
+  every other saved export runs.
 - **The HTML export refusing for want of a browser player.** A release ships the player beside
   the executable; a dogfood build has none until `crates/mastik-web/build.sh` has written
   `target/player` (Phase 0 of `SKILL.md`).

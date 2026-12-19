@@ -128,7 +128,18 @@ pub(super) fn not_main(why: crate::component::NotMain) -> &'static str {
 
 /// Answers `make_component`.
 pub(super) fn make_component(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
-    match build::make_component(ctx.doc, ctx.res, ctx.ids, &a.nodes("nodes")?) {
+    let nodes = a.nodes("nodes")?;
+    // Keyed layers leave the timeline around them for the new main's, which
+    // plays only through instances, so nothing plays them until one is placed.
+    let keyed = build::subtree_nodes(ctx.doc, &nodes)
+        .into_iter()
+        .any(|id| ctx.doc.get(id).is_some_and(|n| !n.tracks().is_empty()));
+    match build::make_component(ctx.doc, ctx.res, ctx.ids, &nodes) {
+        Ok((tx, main)) if keyed => Ok(Done::made(tx, vec![main]).saying(
+            "its keys now play on the main's own timeline, and a main's timeline plays only \
+             through its instances: place one where it should play"
+                .into(),
+        )),
         Ok((tx, main)) => Ok(Done::made(tx, vec![main])),
         Err(build::MakeError::Nothing) => {
             Err(VerbError::Nothing("no layers to make a component of"))
@@ -157,7 +168,7 @@ pub(super) fn create_instance(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, V
             }
         }
     }
-    place_corner(ctx.doc, a, &mut tx, id);
+    place_corner(ctx.doc, a, &mut tx, id)?;
     Ok(Done::made(tx, vec![id]))
 }
 

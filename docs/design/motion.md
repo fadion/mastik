@@ -255,7 +255,11 @@ compose both, but for a React or Vue use (*Two owners in code*).
   less its point at the design distance, and with `turn` it turns by the difference of their
   tangents (`Pose::follow`). So the stored design stays the timeline at its design time with no
   field for the distance, and `Fields::design_value` answers `None` for it. Putting the layer on
-  the path is the editor's act (`set_path`, *The Motion path card*).
+  the path is the act of writing a path track where the layer had none for that path on that
+  side: the editor's *Motion path* card (`set_path`) and the MCP's `set_track`
+  (`verbs::motion::onto_path`) move it so its pivot sits on the route at the design distance.
+  A layer its container lays out stays where the layout puts it, the move being one the commit
+  door drops (`set_track` skips it, `build::is_flex_item`).
 - **The route** (`motion::Route`) is the outline's first subpath, which is all code export
   writes, measured by arc length (`profile::Measured`). `keying::route` puts it in the layer's
   parent space through the resolved world transforms, where layout drew both.

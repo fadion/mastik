@@ -614,8 +614,9 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
         return Err(a.invalid("keys", why));
     }
     let moved = design_moves(doc, id, &track, timeline.design_ms);
-    let ops = keying::settle_checked(doc, ctx.res, id, tracks, timeline.design_ms, by_parent)
+    let mut ops = keying::settle_checked(doc, ctx.res, id, tracks, timeline.design_ms, by_parent)
         .map_err(|b| a.invalid("keys", b.why))?;
+    let boarded = onto_path(doc, ctx.res, id, &track, own, timeline.design_ms, &mut ops);
     let past = track
         .keys
         .iter()
@@ -652,6 +653,7 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
     };
     let said: Vec<String> = [
         moved,
+        boarded,
         past,
         cut_spring(&track),
         places,
@@ -661,6 +663,61 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
     .flatten()
     .collect();
     Ok(saying_all(Done::ops(ops), &said))
+}
+
+/// A new path track's layer moved so its pivot sits on the path where the
+/// design time puts it, as the editor's *Motion path* card does, since the layer
+/// travels the path's shape from where it stands; what the answer says of it. A
+/// layer its container lays out keeps its place.
+fn onto_path(
+    doc: &Document,
+    res: &Resolved,
+    id: NodeId,
+    track: &Track,
+    own: &[Keyed<Track>],
+    design_ms: u32,
+    ops: &mut Vec<Operation>,
+) -> Option<String> {
+    let (path, _) = track.property.path()?;
+    let already = own
+        .iter()
+        .any(|t| t.by_parent == track.by_parent && t.property.path().is_some_and(|p| p.0 == path));
+    if already || crate::build::is_flex_item(doc, id) {
+        return None;
+    }
+    let d = sample_in_range(track, f64::from(design_ms)).number()?;
+    let (on, _) = keying::route(doc, res, id, path)?.at(d);
+    let design = ops
+        .iter()
+        .rev()
+        .find_map(|op| match op {
+            Operation::SetTransform { id: i, transform } if *i == id => Some(*transform),
+            _ => None,
+        })
+        .unwrap_or_else(|| {
+            doc.get(id)
+                .map_or(kurbo::Affine::IDENTITY, |n| n.transform())
+        });
+    let pivot = design * keying::pivot_of(doc, res, id);
+    let shift = on - pivot;
+    if shift.hypot() < 0.01 {
+        return None;
+    }
+    ops.retain(|op| !matches!(op, Operation::SetTransform { id: i, .. } if *i == id));
+    ops.insert(
+        0,
+        Operation::SetTransform {
+            id,
+            transform: kurbo::Affine::translate(shift) * design,
+        },
+    );
+    Some(format!(
+        "the layer moved onto the path, its pivot at {}% along it at the design time ({}, {} \
+         in its parent)",
+        (d * 100.0).round(),
+        on.x.round(),
+        on.y.round()
+    ))
 }
 
 /// `set_instance_motion`: how an instance root plays its main's timeline, given

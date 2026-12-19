@@ -9623,6 +9623,52 @@ fn a_place_in_a_laid_out_parent_is_refused() {
     );
 }
 
+/// Making a component of a keyed layer says its keys now play on the main's
+/// timeline, which plays only through instances; an unkeyed one says nothing.
+///
+/// flip: `make_component` without its `keyed` arm → fails at "says where its keys play".
+#[test]
+fn making_a_keyed_layer_a_component_says_where_its_keys_play() {
+    let (mut doc, mut ids, page) = blank();
+    let [screen, card, ..] = motion_page(&mut doc, &mut ids, page);
+    let plain = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": screen.to_wire(), "kind": rect(20.0, 20.0) }),
+    )[0];
+    run(
+        &mut doc,
+        &mut ids,
+        "set_track",
+        json!({ "node": card.to_wire(), "property": "Opacity",
+                "keys": [{ "ms": 0, "value": 0 }, { "ms": 400, "value": 1 }] }),
+    );
+    let keyed = answer(
+        &doc,
+        &mut ids,
+        "make_component",
+        json!({ "nodes": [card.to_wire()] }),
+    )
+    .unwrap();
+    assert!(
+        keyed
+            .said
+            .as_deref()
+            .is_some_and(|s| s.contains("place one")),
+        "says where its keys play: {:?}",
+        keyed.said
+    );
+    let quiet = answer(
+        &doc,
+        &mut ids,
+        "make_component",
+        json!({ "nodes": [plain.to_wire()] }),
+    )
+    .unwrap();
+    assert_eq!(quiet.said, None);
+}
+
 /// A *Set mode* takes its mode as `Collection: Mode`, as a flow does; an *Add
 /// row* takes its cells as a map of column to expression; a flex's `wrap` takes
 /// a switch.
@@ -11037,9 +11083,10 @@ fn set_track_writes_and_removes_one_track() {
     assert!(tracks(&doc, inst)[0].by_parent, "the timeline around it");
 }
 
-/// `set_track` writes a path track naming its layer by id, leaving the design
-/// where it stands, and refuses a rotation beside it, and a layer travelling
-/// its own outline, in `keyable`'s words.
+/// `set_track` writes a path track naming its layer by id, moving the layer so
+/// its pivot sits on the path at the design time and saying so, and refuses a
+/// rotation beside it, and a layer travelling its own outline, in `keyable`'s
+/// words.
 ///
 /// flip: `field_keyable` letting a rotation beside a path through → the door's
 /// own `PathTurns` refuses it instead, and fails at "turns".
@@ -11056,13 +11103,23 @@ fn set_track_writes_a_path_and_refuses_a_turn_beside_it() {
     )[0];
     let c = card.to_wire();
     let placed = doc.get(card).unwrap().transform();
-    run(
-        &mut doc,
+    let path = json!({ "Path": { "layer": route.to_wire(), "turn": true } });
+    let done = answer(
+        &doc,
         &mut ids,
         "set_track",
-        json!({ "node": c, "property": { "Path": { "layer": route.to_wire(), "turn": true } },
+        json!({ "node": c, "property": path,
                 "keys": [{ "ms": 0, "value": 0 }, { "ms": 800, "value": 1 }] }),
+    )
+    .unwrap();
+    assert!(
+        done.said
+            .as_deref()
+            .is_some_and(|s| s.contains("onto the path")),
+        "{:?}",
+        done.said
     );
+    doc.apply(&done.tx).unwrap();
     let t = &doc.get(card).unwrap().tracks()[0];
     assert_eq!(
         t.property,
@@ -11071,10 +11128,11 @@ fn set_track_writes_a_path_and_refuses_a_turn_beside_it() {
             turn: true
         }
     );
+    // The 40 × 20 card's centre onto the route's start, its top left corner.
     assert_eq!(
         doc.get(card).unwrap().transform(),
-        placed,
-        "where it stands"
+        Affine::translate((-20.0, -10.0)) * placed,
+        "its pivot on the path"
     );
     let turns = refused_why(
         &doc,
