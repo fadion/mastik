@@ -610,7 +610,12 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
     }
     crate::motion::check(&tracks).map_err(|e| a.invalid("keys", e))?;
     let timeline = keying::timeline_of(doc, owner);
+    let own_timeline = main_in_screen(doc, id);
     if let Some(why) = design_breaks(doc, id, &track, timeline.design_ms) {
+        let why = match &own_timeline {
+            Some(own) => format!("{why}. {own}"),
+            None => why,
+        };
         return Err(a.invalid("keys", why));
     }
     let moved = design_moves(doc, id, &track, timeline.design_ms);
@@ -657,12 +662,27 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
         past,
         cut_spring(&track),
         places,
+        own_timeline,
         unplaced(doc, owner),
     ]
     .into_iter()
     .flatten()
     .collect();
     Ok(saying_all(Done::ops(ops), &said))
+}
+
+/// What an answer says when `id` is a main's root sitting inside a screen: its
+/// keys play on its own timeline, never the screen's, which an agent that made
+/// the component in place reads as the screen's.
+fn main_in_screen(doc: &Document, id: NodeId) -> Option<String> {
+    let n = doc.get(id).filter(|n| n.component())?;
+    let screen = keying::owner(doc, n.parent()?)?;
+    Some(format!(
+        "“{}” is a main, so its keys play on its own timeline through its instances, not on \
+         “{}”'s: to move it there, place an instance and key that",
+        n.name(),
+        doc.get(screen)?.name()
+    ))
 }
 
 /// A new path track's layer moved so its pivot sits on the path where the

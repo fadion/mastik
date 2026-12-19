@@ -133,6 +133,8 @@ decision belongs in `docs/non-goals.md` or `docs/decisions.md` instead.
 - **An animated SVG from the still SVG export's own call.** The still export draws one frame
   for any reader; its answer names the export setting that plays, which `run_exports` runs, as
   every other saved export runs.
+- **The no-timeline refusal naming `make_component`.** It says a layer needs a top-level frame
+  or a main, and is the editor's tooltip too; the agent that met it recovered in one call.
 - **The HTML export refusing for want of a browser player.** A release ships the player beside
   the executable; a dogfood build has none until `crates/mastik-web/build.sh` has written
   `target/player` (Phase 0 of `SKILL.md`).

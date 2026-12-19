@@ -18,6 +18,20 @@ pub(super) fn write(
     tool: &str,
     args: &Value,
 ) -> Result<Answer, String> {
+    write_in(conn, s, client, tool, args, false)
+}
+
+/// [`write()`], where `noted` answers a call that would change nothing with that
+/// as a note rather than a refusal: a batch's step, which `set` already answers
+/// so, since one step's no-op would otherwise take back every step.
+fn write_in(
+    conn: &Connection,
+    s: &mut EditorSession,
+    client: &str,
+    tool: &str,
+    args: &Value,
+    noted: bool,
+) -> Result<Answer, String> {
     let verb = mastik_core::verbs::find(tool).ok_or_else(|| format!("no tool `{tool}`"))?;
     let mut args = args.clone();
     let base = args
@@ -34,7 +48,12 @@ pub(super) fn write(
             images: Some(&mut pictures),
             contrast: Some(&mut measurer),
         };
-        mastik_core::verbs::call(&mut ctx, verb.name, &args).map_err(|e| e.to_string())?
+        match mastik_core::verbs::call(&mut ctx, verb.name, &args) {
+            Err(mastik_core::verbs::VerbError::Nothing(why)) if noted => {
+                return Ok(Answer::Json(json!({ "unchanged": true, "note": why })));
+            }
+            done => done.map_err(|e| e.to_string())?,
+        }
     };
     mastik_core::kit::refuse_vault(&s.doc, &done.tx)?;
     if verb.name == "set_track" {
@@ -435,7 +454,7 @@ fn batch_step(
     let depth = s.history.undo_depth();
     let ran = match tool {
         "set" => set(conn, s, client, &args)?,
-        _ => write(conn, s, client, tool, &args)?,
+        _ => write_in(conn, s, client, tool, &args, true)?,
     };
     let Answer::Json(answer) = ran else {
         return Err("a write answers JSON".into());
@@ -640,6 +659,51 @@ mod tests {
             json!([600.0, 300.0]),
             "{answers}"
         );
+    }
+
+    /// A batch step that would change nothing is answered as unchanged, as
+    /// `set` answers one, and the steps around it land; a call of its own that
+    /// changes nothing is still refused.
+    ///
+    /// flip: `batch_step` calling `write` → the batch is refused, failing at its `ok`.
+    #[test]
+    fn a_batch_step_changing_nothing_is_noted() {
+        use crate::mcp::tests::screen;
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let s = screen(&mut engine, &mut docs, 1, "Screen");
+        let kind = mastik_core::verbs::example("NodeKind").unwrap();
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "create_node",
+            json!({ "parent": s, "kind": kind, "name": "Card" }),
+        );
+        let card = ok(&out)["created"][0].clone();
+        let fade = json!({ "node": card, "property": "Opacity",
+                           "keys": [{ "ms": 0, "value": 0 }, { "ms": 400, "value": 1 }] });
+        ok(&call(&mut engine, &mut docs, 1, "set_track", fade.clone()));
+        let steps = json!([
+            { "tool": "set_track", "args": fade },
+            { "tool": "set", "args": { "nodes": [card], "props": { "name": "Tile" } } },
+        ]);
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "batch",
+            json!({ "steps": steps }),
+        );
+        let answers = ok(&out).clone();
+        assert_eq!(
+            answers["steps"][0]["unchanged"], true,
+            "the batch lands: {answers}"
+        );
+        let id = NodeId::from_wire(card.as_str().unwrap()).unwrap();
+        assert_eq!(docs.session.doc.get(id).unwrap().name(), "Tile");
+        let alone = call(&mut engine, &mut docs, 1, "set_track", fade);
+        assert!(alone.is_error, "refused on its own");
     }
 
     /// `bytes` in base64, as `add_image` takes a file.

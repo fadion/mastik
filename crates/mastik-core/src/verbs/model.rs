@@ -1242,8 +1242,13 @@ pub fn model_shape(name: &str) -> Option<Value> {
                      FrameOpens or TableChanges"
                 );
             }
+            // Agents keying motion ask for `Key` too, so a track's key answers beside it.
             if v == "Key" {
                 shape["note"] = json!("the key-press trigger; a motion track's key is `[Key]`");
+                shape["track_key"] = json!({
+                    "fields": struct_fields::<crate::motion::Key>(),
+                    "example": example("[Key]"),
+                });
             }
             return Some(shape);
         }

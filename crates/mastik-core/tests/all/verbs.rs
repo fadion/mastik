@@ -9669,6 +9669,35 @@ fn making_a_keyed_layer_a_component_says_where_its_keys_play() {
     assert_eq!(quiet.said, None);
 }
 
+/// Keying a main that sits inside a screen says its keys play on its own
+/// timeline, not the screen's, in the answer and beside a design-time refusal.
+///
+/// flip: `main_in_screen` answering `None` → fails at "says whose timeline".
+#[test]
+fn keying_a_main_inside_a_screen_says_whose_timeline_it_is() {
+    let (mut doc, mut ids, page) = blank();
+    let [_, card, ..] = motion_page(&mut doc, &mut ids, page);
+    let main = run(
+        &mut doc,
+        &mut ids,
+        "make_component",
+        json!({ "nodes": [card.to_wire()] }),
+    );
+    let main = main.first().copied().unwrap_or(card).to_wire();
+    let fade = json!({ "node": main, "property": "Opacity",
+                       "keys": [{ "ms": 0, "value": 0 }, { "ms": 400, "value": 1 }] });
+    let said = answer(&doc, &mut ids, "set_track", fade).unwrap().said;
+    assert!(
+        said.as_deref()
+            .is_some_and(|s| s.contains("not on “Screen”'s")),
+        "says whose timeline: {said:?}"
+    );
+    let grow = json!({ "node": main, "property": "ScaleX",
+                       "keys": [{ "ms": 0, "value": 0.9 }, { "ms": 400, "value": 1 }] });
+    let why = refused_why(&doc, &mut ids, "set_track", grow);
+    assert!(why.contains("its own timeline"), "{why}");
+}
+
 /// A *Set mode* takes its mode as `Collection: Mode`, as a flow does; an *Add
 /// row* takes its cells as a map of column to expression; a flex's `wrap` takes
 /// a switch.
@@ -11809,8 +11838,8 @@ fn every_model_a_schema_names_is_described() {
     );
     let key = verbs::model_shape("Key").unwrap();
     assert!(
-        key["note"].to_string().contains("[Key]"),
-        "the key trigger points at a track's key: {key}"
+        key["note"].to_string().contains("[Key]") && key["track_key"]["fields"][0] == "ms",
+        "the key trigger answers a track's key beside it: {key}"
     );
 }
 
