@@ -308,23 +308,26 @@ fn not_an_owner(doc: &Document, id: NodeId) -> String {
 /// design is what the timeline shows at its design time, so a track that says
 /// otherwise moves the design, and an offset track is re-zeroed there.
 fn design_moves(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> Option<String> {
-    let want = keying::design_value(doc.get(id)?, track.property)?;
+    let n = doc.get(id)?;
+    let want = keying::design_value(n, track.property)?;
     // Held within its range, as `settle_node` writes it.
     let got = sample_in_range(track, f64::from(design_ms));
     if same(got, want) {
         return None;
     }
     let name = track.property.word();
+    // Named with its id, since a batch's steps answer in a list an agent matches by eye.
+    let layer = format!("“{}” ({})", n.name(), id.to_wire());
     Some(match track.property.neutral() {
         Some(_) if !moves_into_design(track.property) => return None,
         Some(_) => format!(
-            "the {name} track gives {} at the design time, {design_ms} ms, so the layer's \
+            "the {name} track gives {} at the design time, {design_ms} ms, so {layer}'s \
              design moved by that and the track was re-zeroed there: the stored design is what \
              the timeline shows at its design time",
             shown(got)
         ),
         None => format!(
-            "the {name} track gives {} at the design time, {design_ms} ms, so the layer's \
+            "the {name} track gives {} at the design time, {design_ms} ms, so {layer}'s \
              {name} is now {} (it was {}): the stored design is what the timeline shows at its \
              design time",
             shown(got),

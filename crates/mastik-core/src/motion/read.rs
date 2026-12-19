@@ -187,8 +187,18 @@ fn clipped(
         values.fold((0.0_f64, 0.0_f64), |(lo, hi), v| (lo.min(v), hi.max(v)))
     };
     let ((x_lo, x_hi), (y_lo, y_hi)) = (reach(Property::X), reach(Property::Y));
+    // How far a scale track grows the layer past its design, about its pivot.
+    let grows = |p: Property| {
+        tracks
+            .iter()
+            .filter(|t| t.property == p)
+            .flat_map(|t| t.keys.iter().filter_map(|k| k.value.number()))
+            .fold(1.0_f64, f64::max)
+    };
+    let (sx, sy) = (grows(Property::ScaleX), grows(Property::ScaleY));
+    let still = x_lo == 0.0 && x_hi == 0.0 && y_lo == 0.0 && y_hi == 0.0;
     // The owner itself moves within whatever holds it, which is no frame of its timeline's.
-    if layer == owner || (x_lo == 0.0 && x_hi == 0.0 && y_lo == 0.0 && y_hi == 0.0) {
+    if layer == owner || (still && sx <= 1.0 && sy <= 1.0) {
         return None;
     }
     let owner_clips = doc.get(owner).is_some_and(|n| n.component());
@@ -209,6 +219,14 @@ fn clipped(
     {
         return None;
     }
+    // Grown about its pivot, in the world, as far as its scale keys reach.
+    let p = res.world_transform(layer)? * keying::pivot_of(doc, res, layer);
+    let b = crate::kurbo::Rect::new(
+        p.x - (p.x - b.x0) * sx,
+        p.y - (p.y - b.y0) * sy,
+        p.x + (b.x1 - p.x) * sx,
+        p.y + (b.y1 - p.y) * sy,
+    );
     // The keys offset the layer in its parent's space; in the world a turned or
     // flipped parent sends them along other axes.
     let linear = doc

@@ -2397,6 +2397,46 @@ mod tests {
         assert!(files[0].contains("Badge"), "{files:?}");
     }
 
+    /// `run_exports` lists beside an animated SVG what it holds at the design,
+    /// a size track here, which the file's bytes never say.
+    ///
+    /// flip: `run_exports` without its `held` entry → fails at "the width held".
+    #[test]
+    fn run_exports_says_what_an_animated_svg_holds_still() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let s = screen(&mut engine, &mut docs, 1, "Screen");
+        let kind = mastik_core::verbs::example("NodeKind").unwrap();
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "create_node",
+            json!({ "parent": s, "kind": kind, "name": "Dot" }),
+        );
+        let dot = ok(&out)["created"][0].clone();
+        let grow = json!({ "node": dot, "property": "Width",
+                           "keys": [{ "ms": 0, "value": 10 }, { "ms": 400, "value": 30 }] });
+        ok(&call(&mut engine, &mut docs, 1, "set_track", grow));
+        let svg = json!([{ "format": "Svg", "motion": "Animated" }]);
+        ok(&call(
+            &mut engine,
+            &mut docs,
+            1,
+            "set_exports",
+            json!({ "nodes": [s], "exports": svg }),
+        ));
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "run_exports",
+            json!({ "ids": [s] }),
+        );
+        let held = ok(&out)["files"][0]["held"].to_string();
+        assert!(held.contains("Dot"), "the width held: {held}");
+    }
+
     /// The list reads narrow by name with `query`, `find_like` cuts at `limit`
     /// and counts the rest, and any read past the budget is refused naming the
     /// narrower call it takes.

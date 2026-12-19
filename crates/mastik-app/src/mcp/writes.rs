@@ -1713,8 +1713,8 @@ mod tests {
         );
     }
 
-    /// `get_motion` notes a main's root moving an instance past a frame that
-    /// clips that use, and names the pivot a layer's rotation or scale turns about.
+    /// `get_motion` notes a main's root moving or scaling an instance past a frame
+    /// that clips that use, and names the pivot a layer's rotation or scale turns about.
     ///
     /// flip: `read` without its instance pass over `clipped` → fails at "outside
     /// the grid".
@@ -1786,6 +1786,33 @@ mod tests {
         assert_eq!(
             row(&mut docs, &mut ok_call),
             "50% across and 100% down its box"
+        );
+
+        // A pulse grows a use flush with the grid's edge past it, about its pivot.
+        // flip: `clipped` without its scale growth → fails at "the pulse".
+        let pill = ok_call(
+            &mut docs,
+            "create_node",
+            json!({ "parent": page, "kind": frame(50, 50), "name": "Pill", "x": 800 }),
+        )["created"][0]
+            .clone();
+        ok_call(&mut docs, "make_component", json!({ "nodes": [pill] }));
+        ok_call(
+            &mut docs,
+            "create_instance",
+            json!({ "main": pill, "parent": grid, "x": 150, "y": 0 }),
+        );
+        ok_call(
+            &mut docs,
+            "set_track",
+            json!({ "node": pill, "property": "ScaleX", "keys": [
+                { "ms": 0, "value": 1 }, { "ms": 200, "value": 1.2 }, { "ms": 400, "value": 1 },
+            ] }),
+        );
+        let notes = ok_call(&mut docs, "get_motion", json!({}))["notes"].to_string();
+        assert!(
+            notes.contains("“Pill” moves up to 5 px"),
+            "the pulse: {notes}"
         );
     }
 

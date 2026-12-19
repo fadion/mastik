@@ -150,6 +150,16 @@ pub(super) fn run_exports(
                 if let Some(r) = file.row {
                     entry["row"] = json!(r + 1);
                 }
+                // What an animated SVG holds at the design, which its bytes never say.
+                if file.spec.format == mastik_core::ExportFormat::Svg
+                    && file.spec.motion == mastik_core::SvgMotion::Animated
+                {
+                    let held =
+                        mastik_export::svg::svg_spec(doc, &s.resolved, file.node, &file.spec).held;
+                    if !held.is_empty() {
+                        entry["held"] = json!(held);
+                    }
+                }
                 files.push(Content::File {
                     name: file.path.clone(),
                     mime: mime(&file.path),

@@ -11321,7 +11321,13 @@ fn set_track_settles_the_design_at_the_design_time() {
         ] }),
     )
     .unwrap();
-    assert!(done.said.unwrap_or_default().contains("re-zeroed"));
+    let said = done.said.unwrap_or_default();
+    assert!(said.contains("re-zeroed"), "{said}");
+    // Named, since a batch's steps answer in a list matched by eye.
+    assert!(
+        said.contains(&format!("“Card” ({c})")),
+        "names the layer: {said}"
+    );
     run(
         &mut doc,
         &mut ids,
