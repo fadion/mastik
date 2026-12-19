@@ -205,6 +205,12 @@ make on it. Pass `--prototypes` to every `run_tester.py` call.
 
 **Phase 0 adds the setup**, after picking the offset:
 
+0. **Check the browser player** is in `target/player` (`mastik_web_bg.wasm`). The HTML export
+   packs it, and a release ships it but a `cargo build` does not; without it pass 4's export
+   is refused. Build it once with `bash crates/mastik-web/build.sh`, which needs the
+   `wasm-bindgen` version it names: install that with `cargo install --root <scratchpad>`
+   rather than over another version on the PATH.
+
 1. **Build the surface** in the background, as a headless run like any other, never an `Agent`
    subagent: one would share this session's stale MCP (Phase 0, step 3).
 

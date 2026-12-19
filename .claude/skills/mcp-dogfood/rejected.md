@@ -101,3 +101,13 @@ decision belongs in `docs/non-goals.md` or `docs/decisions.md` instead.
 - **A still of the page at a time, or a motion read composing every instance's clock.** There
   is no play tool by design; the motion read samples each timeline on its own time and lists
   each instance's delay and speed beside it, which is the arithmetic a stagger needs.
+- **A reaction with several triggers, or a mode adding one reaction to a layer's list.** A
+  reaction is one trigger and its actions by the model (`prototyping-model.md`), and a write
+  sets the list as given; the same actions under another trigger are a second reaction, and a
+  script reads and writes a layer's `reactions`.
+- **A list filter's value reading a table's row (`{Products.opened.Name}`).** A filter's value
+  reads variables only (`play.md`, *Expressions*); the refusal says to copy the cell into a
+  variable by the act that opens the row.
+- **The HTML export refusing for want of a browser player.** A release ships the player beside
+  the executable; a dogfood build has none until `crates/mastik-web/build.sh` has written
+  `target/player` (Phase 0 of `SKILL.md`).
