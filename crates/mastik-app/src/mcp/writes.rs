@@ -610,8 +610,9 @@ mod tests {
         let before = world(&docs);
         let steps = json!([
             { "tool": "insert_subtree", "as": "f", "args": {
-                "parent": row, "x": 300, "y": 120,
-                "tree": { "kind": { "Artboard": { "size": { "width": 100, "height": 100 } } } },
+                "parent": row,
+                "tree": { "kind": { "Artboard": { "size": { "width": 100, "height": 100 } } },
+                          "transform": [1, 0, 0, 1, 300, 120] },
             } },
             { "tool": "reparent", "args": { "node": dot, "parent": "@f" } },
         ]);

@@ -9578,6 +9578,51 @@ fn a_layout_items_sizes_take_css_lengths() {
     assert_eq!(item.min_height, Dimension::Px(12.0));
 }
 
+/// A new layer given `x` or `y` in a parent whose layout places it is refused,
+/// naming `index` and `set_insets`; placed outside a layout it lands there.
+///
+/// flip: `place_corner` without its layout check → fails at "refused in a flex".
+#[test]
+fn a_place_in_a_laid_out_parent_is_refused() {
+    let (mut doc, mut ids, page) = blank();
+    let f = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame(300.0, 300.0) }),
+    )[0];
+    run(
+        &mut doc,
+        &mut ids,
+        "set_display",
+        json!({ "nodes": [f.to_wire()], "display": { "Flex": { "gap": 8 } } }),
+    );
+    let args = json!({ "parent": f.to_wire(), "kind": rect(40.0, 40.0), "x": 100, "y": 50 });
+    let refused = answer(&doc, &mut ids, "create_node", args);
+    assert!(
+        matches!(&refused, Err(VerbError::Invalid { why, .. }) if why.contains("set_insets")),
+        "refused in a flex: {refused:?}"
+    );
+    let text = json!({ "parent": f.to_wire(), "text": "Hi", "y": 50 });
+    let refused = answer(&doc, &mut ids, "create_text", text);
+    assert!(
+        matches!(&refused, Err(VerbError::Invalid { param: "y", .. })),
+        "a text too: {refused:?}"
+    );
+    let free = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": rect(40.0, 40.0), "x": 500, "y": 50 }),
+    )[0];
+    let drawn = Resolved::rebuild(&doc).world_bounds(free).unwrap();
+    assert_eq!(
+        (drawn.x0, drawn.y0),
+        (500.0, 50.0),
+        "placed outside a layout"
+    );
+}
+
 /// A *Set mode* takes its mode as `Collection: Mode`, as a flow does; an *Add
 /// row* takes its cells as a map of column to expression; a flex's `wrap` takes
 /// a switch.
