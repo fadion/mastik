@@ -62,6 +62,29 @@ impl Player {
         }
     }
 
+    /// The pointer's travel `d` in `frame`'s own axes, where its scroll offset
+    /// is taken: a turned frame scrolls along its content, not the screen.
+    pub(crate) fn travel_in(&self, frame: NodeId, d: Vec2) -> Vec2 {
+        let t = self.res.world_transform(frame).unwrap_or(Affine::IDENTITY);
+        if t.determinant().abs() <= 1e-12 {
+            return d;
+        }
+        let inv = t.inverse();
+        inv * d.to_point() - inv * mastik_core::kurbo::Point::ZERO
+    }
+
+    /// `id`'s box in the axes `inv` takes the world into: its own box through
+    /// its transforms, never the box of a turned box, else its drawn bounds.
+    fn box_through(&self, id: NodeId, inv: Affine) -> Option<mastik_core::kurbo::Rect> {
+        let size = self.res.used_kind(&self.doc, id).and_then(|k| k.box_size());
+        match (size, self.res.world_transform(id)) {
+            (Some(size), Some(t)) => Some((inv * t).transform_rect_bbox(
+                mastik_core::kurbo::Rect::from_origin_size(mastik_core::kurbo::Point::ZERO, size),
+            )),
+            _ => self.rect(id).map(|r| inv.transform_rect_bbox(r)),
+        }
+    }
+
     /// The offsets `layer` may take, as a box `(min, max)` in its parent's
     /// axes; unbounded when its range is free.
     fn range(&self, layer: NodeId, f: &Follow) -> (Vec2, Vec2) {
@@ -70,12 +93,13 @@ impl Player {
             FollowRange::Free => free,
             FollowRange::Parent => {
                 let parent = self.doc.get(layer).and_then(|n| n.parent());
-                let (Some(r), Some(p)) = (self.rect(layer), parent.and_then(|p| self.rect(p)))
-                else {
+                let inv = self.parent_inverse(layer).unwrap_or(Affine::IDENTITY);
+                let (Some(r), Some(p)) = (
+                    self.box_through(layer, inv),
+                    parent.and_then(|p| self.box_through(p, inv)),
+                ) else {
                     return free;
                 };
-                let inv = self.parent_inverse(layer).unwrap_or(Affine::IDENTITY);
-                let (r, p) = (inv.transform_rect_bbox(r), inv.transform_rect_bbox(p));
                 let span = |lo: f64, hi: f64| if lo <= hi { (lo, hi) } else { (0.0, 0.0) };
                 let (x0, x1) = span(p.x0 - r.x0, p.x1 - r.x1);
                 let (y0, y1) = span(p.y0 - r.y0, p.y1 - r.y1);

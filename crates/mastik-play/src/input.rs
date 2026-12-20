@@ -567,7 +567,7 @@ impl Player {
                 used = true;
             }
             if let Some(f) = press.scroller {
-                used |= self.scroll_by(f, press.last - p);
+                used |= self.scroll_by(f, self.travel_in(f, press.last - p));
             }
             if let Some((layer, start)) = press.follower {
                 self.follow_to(layer, start, p - press.start);
