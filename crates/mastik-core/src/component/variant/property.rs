@@ -234,26 +234,57 @@ pub fn reset_sparing_property(
     match (kind, op) {
         (PropKind::Boolean, Operation::SetVisible { .. } | Operation::SetVisibleVar { .. })
         | (PropKind::Text, Operation::SetText { .. })
-        | (PropKind::Swap, Operation::SetSwap { .. })
-        | (PropKind::Image, Operation::SetFills { .. }) => None,
+        | (PropKind::Swap, Operation::SetSwap { .. }) => None,
         (PropKind::Text, Operation::SetTextVars { id, mut vars }) => {
             let own = own();
             vars[0] = own[0];
             (vars != own).then_some(Operation::SetTextVars { id, vars })
         }
+        // The picture is the property's; every other item of the list (an
+        // overlay, a ground) is a field the reset puts back.
+        (PropKind::Image, Operation::SetFills { id, mut fills }) => {
+            let mine = doc
+                .get(c)
+                .map(|n| n.paint.fills.clone())
+                .unwrap_or_default();
+            for f in fills.iter_mut() {
+                if let Some(m) = mine.iter().find(|m| m.id == f.id)
+                    && (is_picture(&f.value) || is_picture(&m.value))
+                {
+                    *f = m.clone();
+                }
+            }
+            (fills != mine).then_some(Operation::SetFills { id, fills })
+        }
         (_, op) => Some(op),
     }
 }
 
+/// Whether a fill draws a picture: what an Image property drives.
+fn is_picture(f: &crate::node::Fill) -> bool {
+    matches!(f.brush.literal(), Some(crate::Brush::Image(_)))
+}
+
 /// The override units of layer `c` a `kind` property bound there owns: what the
-/// card counts as the property's rather than as overrides.
+/// card counts as the property's rather than as overrides. An override part of
+/// which is the property's counts that part: the content's slot, or each
+/// picture item that differs.
 pub fn property_units(doc: &Document, c: NodeId, kind: PropKind) -> usize {
     crate::reset::overrides(doc, c)
         .into_iter()
-        .filter(|o| {
-            reset_sparing_property(doc, c, kind, o.reset.clone()).as_ref() != Some(&o.reset)
-        })
-        .map(|o| o.units)
+        .map(
+            |o| match reset_sparing_property(doc, c, kind, o.reset.clone()) {
+                None => o.units,
+                Some(spared) if spared == o.reset => 0,
+                Some(spared) => match (&o.reset, &spared) {
+                    (
+                        Operation::SetFills { fills: from, .. },
+                        Operation::SetFills { fills: to, .. },
+                    ) => from.iter().zip(to).filter(|(a, b)| a != b).count(),
+                    _ => 1,
+                },
+            },
+        )
         .sum()
 }
 
