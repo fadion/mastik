@@ -225,53 +225,88 @@ pub fn check(
 /// whose vendor copied a held main again inside its new set saved such files,
 /// which [`check`] refuses. The shallowest copy (then the lower id) stays; every
 /// link, swap, bound and preferred reference to a layer of another copy moves to
-/// the kept copy's layer of the same origin, and the other copy is removed.
+/// the kept copy's layer of the same origin, and the other copies are removed.
 pub(crate) fn merge_duplicate_mains(nodes: &mut FxHashMap<NodeId, Node>, vault: Option<NodeId>) {
     let Some(v) = vault else { return };
-    // Each pass removes one copy; a file holds few, and each pass is linear.
-    while let Some((keep, drop)) = duplicate_main(nodes, v) {
-        let under = |top: NodeId| {
-            let mut out = Vec::new();
-            let mut stack = vec![top];
-            while let Some(id) = stack.pop() {
-                if let Some(n) = nodes.get(&id) {
-                    out.push(id);
-                    stack.extend(n.children.iter().copied());
-                }
+    let mut groups = duplicate_mains(nodes, v);
+    if groups.is_empty() {
+        return;
+    }
+    // One walk, one removal and one relink, whatever the file holds: a forged
+    // file with thousands of copies must not cost a pass per copy.
+    // Shallowest keeper first, so a copy dropped whole takes the copies nested
+    // in it along, and a later group keeps only what is still there.
+    groups.sort_unstable_by_key(|g| g[0]);
+    let under = |top: NodeId| {
+        let mut out = Vec::new();
+        let mut stack = vec![top];
+        while let Some(id) = stack.pop() {
+            if let Some(n) = nodes.get(&id) {
+                out.push(id);
+                stack.extend(n.children.iter().copied());
             }
-            out
-        };
-        let kept = under(keep);
-        let gone = under(drop);
-        let key_of = |id: &NodeId| nodes[id].origin.as_ref().map(Origin::owned_key);
+        }
+        out
+    };
+    let key_of = |id: &NodeId| nodes[id].origin.as_ref().map(Origin::owned_key);
+    let mut gone: FxHashSet<NodeId> = FxHashSet::default();
+    let mut map: FxHashMap<NodeId, NodeId> = FxHashMap::default();
+    for group in &groups {
+        let mut live = group
+            .iter()
+            .map(|(_, id)| *id)
+            .filter(|id| !gone.contains(id));
+        let Some(keep) = live.next() else { continue };
+        let drops: Vec<NodeId> = live.collect();
+        if drops.is_empty() {
+            continue;
+        }
         let mut onto: FxHashMap<(String, NodeId), NodeId> = FxHashMap::default();
-        for id in kept.iter().rev() {
+        for id in under(keep).iter().rev() {
             if let Some(k) = key_of(id) {
                 onto.insert(k, *id);
             }
         }
-        let map: FxHashMap<NodeId, NodeId> = gone
-            .iter()
-            .filter_map(|id| Some((*id, *onto.get(&key_of(id)?)?)))
-            .collect();
-        let parent = nodes[&drop].parent;
-        for id in &gone {
-            nodes.remove(id);
+        for drop in drops {
+            for id in under(drop) {
+                if gone.insert(id)
+                    && let Some(to) = key_of(&id).and_then(|k| onto.get(&k))
+                {
+                    map.insert(id, *to);
+                }
+            }
         }
-        if let Some(p) = parent.and_then(|p| nodes.get_mut(&p)) {
-            p.children.retain(|c| *c != drop);
-        }
-        let mut all: Vec<Node> = nodes.drain().map(|(_, n)| n).collect();
-        vendor::relink(&mut all, &map);
-        nodes.extend(all.into_iter().map(|n| (n.id, n)));
     }
+    // A target inside a copy a later group dropped moves on to that copy's keeper.
+    let map: FxHashMap<NodeId, NodeId> = map
+        .iter()
+        .map(|(from, to)| {
+            let mut to = *to;
+            let mut steps = 0;
+            while let Some(next) = map.get(&to)
+                && steps < map.len()
+            {
+                to = *next;
+                steps += 1;
+            }
+            (*from, to)
+        })
+        .collect();
+    for id in &gone {
+        nodes.remove(id);
+    }
+    for n in nodes.values_mut() {
+        n.children.retain(|c| !gone.contains(c));
+    }
+    let mut all: Vec<Node> = nodes.drain().map(|(_, n)| n).collect();
+    vendor::relink(&mut all, &map);
+    nodes.extend(all.into_iter().map(|n| (n.id, n)));
 }
 
-/// Two vault mains or sets sharing an origin key: the one to keep and the one
-/// to drop, or `None` when every key is held once.
-fn duplicate_main(nodes: &FxHashMap<NodeId, Node>, vault: NodeId) -> Option<(NodeId, NodeId)> {
-    let mut first: FxHashMap<(&str, NodeId), (usize, NodeId)> = FxHashMap::default();
-    let mut found: Option<((usize, NodeId), (usize, NodeId))> = None;
+/// The vault mains and sets that share an origin key, one group per key held
+/// more than once, each sorted shallowest (then lowest id) first.
+fn duplicate_mains(nodes: &FxHashMap<NodeId, Node>, vault: NodeId) -> Vec<Vec<(usize, NodeId)>> {
+    let mut by_key: FxHashMap<(&str, NodeId), Vec<(usize, NodeId)>> = FxHashMap::default();
     let mut seen: FxHashSet<NodeId> = FxHashSet::default();
     let mut stack: Vec<(NodeId, usize)> = vec![(vault, 0)];
     while let Some((id, depth)) = stack.pop() {
@@ -282,26 +317,18 @@ fn duplicate_main(nodes: &FxHashMap<NodeId, Node>, vault: NodeId) -> Option<(Nod
         if let Some(o) = &n.origin
             && (n.component || n.set.is_some())
         {
-            let here = (depth, id);
-            match first.get(&o.key()) {
-                Some(other) => {
-                    let (keep, drop) = if here < *other {
-                        (here, *other)
-                    } else {
-                        (*other, here)
-                    };
-                    if found.is_none_or(|(k, _)| keep < k) {
-                        found = Some((keep, drop));
-                    }
-                }
-                None => {
-                    first.insert(o.key(), here);
-                }
-            }
+            by_key.entry(o.key()).or_default().push((depth, id));
         }
         stack.extend(n.children.iter().map(|c| (*c, depth + 1)));
     }
-    found.map(|((_, k), (_, d))| (k, d))
+    by_key
+        .into_values()
+        .filter(|g| g.len() > 1)
+        .map(|mut g| {
+            g.sort_unstable();
+            g
+        })
+        .collect()
 }
 
 /// Why a kit insert could not be built.

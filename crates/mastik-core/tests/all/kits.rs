@@ -2477,6 +2477,63 @@ fn a_vault_holding_one_main_twice_opens_with_one() {
     );
 }
 
+/// A vault holding thousands of copies of one main merges them in one pass.
+/// flip: merge one copy per walk of the vault → fails at the time budget.
+#[test]
+fn a_vault_holding_a_main_thousands_of_times_opens_quickly() {
+    const COPIES: usize = 4000;
+    let k = kit();
+    let (mut d, mut ids) = consumer();
+    let inst = insert(&mut d, &mut ids, &k, k.icon);
+    let main = d.get(inst).unwrap().link().unwrap();
+    let vault = d.get(main).unwrap().parent().unwrap();
+    let originals = mastik_core::build::subtree_nodes(&d, &[main]);
+    let mut fresh = IdSource::new(0xEF);
+    let mut v: serde_json::Value = serde_json::from_slice(&io::save(&d).unwrap()).unwrap();
+    let nodes = v["nodes"].as_array_mut().unwrap();
+    let mut copies = Vec::new();
+    let mut tops = Vec::new();
+    for _ in 0..COPIES {
+        let map: std::collections::HashMap<String, String> = originals
+            .iter()
+            .map(|id| (id.to_wire(), fresh.mint().to_wire()))
+            .collect();
+        tops.push(map[&main.to_wire()].clone());
+        for n in nodes.iter() {
+            let Some(new) = map.get(n["id"].as_str().unwrap()) else {
+                continue;
+            };
+            let mut c = n.clone();
+            c["id"] = new.clone().into();
+            if let Some(p) = map.get(n["parent"].as_str().unwrap()) {
+                c["parent"] = p.clone().into();
+            }
+            for ch in c["children"].as_array_mut().unwrap() {
+                *ch = map[ch.as_str().unwrap()].clone().into();
+            }
+            copies.push(c);
+        }
+    }
+    for n in nodes.iter_mut() {
+        if n["id"] == vault.to_wire().as_str() {
+            let children = n["children"].as_array_mut().unwrap();
+            children.extend(tops.iter().map(|t| t.clone().into()));
+        }
+        if n["id"] == inst.to_wire().as_str() {
+            n["link"] = tops.last().unwrap().clone().into();
+        }
+    }
+    nodes.extend(copies);
+    let bytes = serde_json::to_vec(&v).unwrap();
+
+    let start = std::time::Instant::now();
+    let back = io::load(&bytes).expect("a vault holding a main many times opens");
+    let took = start.elapsed();
+    assert_eq!(held_as(&back, k.icon), [main], "one Icon, the first one");
+    assert_eq!(back.get(inst).unwrap().link(), Some(main), "the instance");
+    assert!(took.as_secs_f64() < 5.0, "the load took {took:?}");
+}
+
 /// **A main's instances are the document's, never the vault's** (§15 D1023):
 /// D places *Card*, so the vault's *Card* holds a copy of *Icon* and D's own
 /// *Card* another. *Icon*'s instances are the one in D's tree.
