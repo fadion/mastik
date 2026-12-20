@@ -314,7 +314,8 @@ pub(crate) fn instance_ms(
 /// How far `drive` has carried the use `root` on a screen nothing has scrolled:
 /// a scroll drive's share at offset 0, a view drive's progress where layout
 /// places the use in its scroller's view, or the screen's. The player's reading
-/// (`mastik_play`'s `scrolled_share`) at its first frame.
+/// (`mastik_play`'s `scrolled_share`) at its first frame: `None`, the design,
+/// when a scroll drive's named frame is gone or does not scroll.
 fn unscrolled_share(
     doc: &Document,
     res: &Resolved,
@@ -324,10 +325,16 @@ fn unscrolled_share(
     use mastik_core::motion::Drive;
     match drive {
         Drive::Time => None,
-        Drive::Scroll { from, to, .. } => Some(match to - from {
-            span if span <= f64::EPSILON => f64::from(u8::from(0.0 >= to)),
-            span => ((0.0 - from) / span).clamp(0.0, 1.0),
-        }),
+        Drive::Scroll { frame, from, to } => {
+            if let Some(f) = frame {
+                let f = mastik_core::prototype::resolve_target(doc, root, f);
+                let scrolls = doc.get(f).map(|n| n.play().scroll);
+                if scrolls.is_none_or(|s| s == mastik_core::prototype::ScrollAxis::None) {
+                    return None;
+                }
+            }
+            unscrolled_scroll_share(from, to)
+        }
         Drive::View(range) => {
             let drawn = res.world_bounds(root)?;
             let view = match mastik_core::prototype::scroller_above(doc, root) {
@@ -345,6 +352,14 @@ fn unscrolled_share(
             Some(range.progress(drawn.y0 - view.y0, drawn.height(), view.height()))
         }
     }
+}
+
+/// A scroll drive's share from `from` to `to` at offset 0.
+fn unscrolled_scroll_share(from: f64, to: f64) -> Option<f64> {
+    Some(match to - from {
+        span if span <= f64::EPSILON => f64::from(u8::from(0.0 >= to)),
+        span => ((0.0 - from) / span).clamp(0.0, 1.0),
+    })
 }
 
 /// Where the rewrite edits: the scope, the playhead and the header's switches.

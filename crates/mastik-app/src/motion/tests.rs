@@ -732,9 +732,11 @@ fn the_playhead_plays_a_nested_instance_on_its_clock() {
 
 /// A use of a main that plays as it scrolls stands where the player has it on
 /// an unscrolled screen, whatever the playhead: half way through a scroll from
-/// −250 to 250 px, at either playhead time.
+/// −250 to 250 px, at either playhead time; at its design when the drive names
+/// a frame that does not scroll.
 /// flip: `instance_ms` reading every drive on the instance's clock → fails at
-/// "at the playhead's start".
+/// "at the playhead's start"; `unscrolled_share` without its frame check →
+/// fails at "the design".
 #[test]
 fn the_playhead_holds_a_scroll_driven_use_at_its_unscrolled_share() {
     use mastik_core::motion::{Drive, Timeline};
@@ -799,6 +801,26 @@ fn the_playhead_holds_a_scroll_driven_use_at_its_unscrolled_share() {
     };
     assert_eq!(shift(&f, 0.0), Some(20.0), "at the playhead's start");
     assert_eq!(shift(&f, 450.0), Some(20.0), "and later");
+
+    // Driven by a named frame that does not scroll, the use draws its design,
+    // as the player draws it.
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTimeline {
+            id: main,
+            timeline: Some(Timeline {
+                length_ms: 500,
+                drive: Drive::Scroll {
+                    frame: Some(dot),
+                    from: -250.0,
+                    to: 250.0,
+                },
+                ..Timeline::default()
+            }),
+        }]),
+    );
+    let s = shift(&f, 450.0);
+    assert!(matches!(s, None | Some(0.0)), "the design: {s:?}");
 }
 
 /// In an instance's own view its root is drawn with the timeline around it at
