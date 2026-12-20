@@ -1492,6 +1492,28 @@ fn pairs_and_tostring_do_not_depend_on_addresses() {
     assert_eq!(out.printed[2], "table\tfunction", "no address");
 }
 
+/// Each `pairs` call is charged per key it sorts, so under the clockless
+/// play budget a loop over `pairs` of a big table runs out of steps.
+/// flip: `ordered_pairs` without its `charge_items` → fails at "out of steps".
+#[test]
+fn pairs_of_a_big_table_is_charged_per_key() {
+    let (mut h, ids) = three();
+    let labels = FxHashMap::default();
+    let e = env(&ids, &labels);
+    let leash = Leash {
+        budget: PLAY_BUDGET,
+        stop: None,
+    };
+    let src = "local t = table.create(20000, 1) for i = 1, 1000 do pairs(t) end";
+    let err = run_script_leashed(&mut h, &e, src, &leash).expect_err("out of steps");
+    assert_eq!(err.kind, ErrorKind::Budget);
+    let small = "local t = table.create(10, 1) for i = 1, 1000 do pairs(t) end";
+    assert!(
+        run_script_leashed(&mut h, &e, small, &leash).is_ok(),
+        "control: a small table's walk costs little"
+    );
+}
+
 /// Printing is held to `PRINT_CAP` bytes and `PRINT_LINES` lines, which Lua's
 /// memory limit does not count: long lines and many empty ones both stop.
 /// flip: `State::say` without its `PRINT_LINES` test → fails at "the line cap".
