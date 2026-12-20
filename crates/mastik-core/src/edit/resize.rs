@@ -1384,6 +1384,11 @@ fn scale_subtree(
         let Some(child) = doc.get(*child_id) else {
             continue;
         };
+        // A list's copy is remade from its template, which this scales; the
+        // commit door refuses an edit in one.
+        if crate::list::copy_owner(doc, *child_id).is_some() {
+            continue;
+        }
         let t = res.used_local_of(child);
 
         // Scale bodily, then split; the factors handed down are the child's own-axes

@@ -5650,6 +5650,68 @@ mod tests {
         p.run(NOTE);
     }
 
+    /// The note reads the grid as the canvas draws it: a fit-content grid in a
+    /// plain group pinned across the frame is drawn at the group's share, where
+    /// its `auto-fill` repeats, and has no note.
+    ///
+    /// flip: `laid_once` reading `build::laid_grid` → fails at *"stretched, no
+    /// note"*.
+    #[test]
+    fn a_stretched_groups_grid_has_no_repeats_once_note() {
+        const NOTE: &str = "Fit content gives no width to fill — it repeats once";
+        let mut s = scene();
+        let (group, inner) = (s.app.session.ids.mint(), s.app.session.ids.mint());
+        assert!(s.app.session.commit(Transaction(vec![
+            Operation::CreateNode {
+                id: group,
+                parent: s.frame,
+                index: 2,
+                kind: NodeKind::Group,
+                transform: Some(Affine::IDENTITY),
+                name: None,
+            },
+            Operation::CreateNode {
+                id: inner,
+                parent: group,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: Size::new(100.0, 50.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::IDENTITY),
+                name: None,
+            },
+            Operation::SetDisplay {
+                id: inner,
+                display: Some(Display::Grid(Grid {
+                    columns:
+                        mastik_core::container::parse_tracks("repeat(auto-fill, 100px)").unwrap(),
+                    ..Default::default()
+                })),
+            },
+            Operation::SetInsets {
+                id: group,
+                insets: mastik_core::Insets {
+                    left: Some(mastik_core::LengthPct::Px(0.0)),
+                    right: Some(mastik_core::LengthPct::Px(0.0)),
+                    ..Default::default()
+                },
+            },
+        ])));
+        set_item(&mut s.app, inner, |i| i.width = Dimension::FitContent);
+        assert!(
+            drawn(&s.app, inner).width() > 300.0,
+            "fixture: stretched to {}",
+            drawn(&s.app, inner).width()
+        );
+        let mut p = Panel::new(s.app, MastikApp::inspector_container);
+        p.app.session.selection.set(vec![inner]);
+        open_css(&mut p);
+        p.run("fit");
+        assert!(p.runs(NOTE).is_empty(), "stretched, no note");
+    }
+
     /// `grid_scene` with its columns set to `css`.
     fn grid_with_columns(css: &str) -> Scene {
         let mut s = grid_scene();
