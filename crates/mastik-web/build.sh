@@ -78,6 +78,8 @@ if [ -n "${WASI_SDK:-}" ]; then
   mkdir -p "$shim"
   ln -sf "$s/lib/wasm32-wasip1/eh/libc++.a" "$shim/libstdc++.a"
   flags="--target=wasm32-wasip1 --sysroot=$s -fwasm-exceptions -mllvm -wasm-use-legacy-eh=false -include stdlib.h"
+  # Linked even under `--check`: only the link shows an unanswered wasi call. No
+  # comment may sit inside the continued command below: it ends the command there.
   CC_wasm32_unknown_unknown="$WASI_SDK/bin/clang" \
   CXX_wasm32_unknown_unknown="$WASI_SDK/bin/clang++" \
   AR_wasm32_unknown_unknown="$WASI_SDK/bin/llvm-ar" \
@@ -85,7 +87,6 @@ if [ -n "${WASI_SDK:-}" ]; then
   CFLAGS_wasm32_unknown_unknown="$flags" \
   CXXFLAGS_wasm32_unknown_unknown="$flags" \
   CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C panic=unwind -C target-feature=+exception-handling,+reference-types,+simd128 -L $shim -L $s/lib/wasm32-wasip1/eh -L $s/lib/wasm32-wasip1 -l static=c++ -l static=c++abi -l static=unwind -l static=wasi-emulated-process-clocks -l static=c -C link-arg=--allow-multiple-definition" \
-  # Linked even under `--check`: only the link shows an unanswered wasi call.
   CARGO_TARGET_DIR="$target-scripts" cargo build --release --locked --features scripts
   check_imports "$target-scripts/wasm32-unknown-unknown/release/mastik_web.wasm"
   if $check; then
