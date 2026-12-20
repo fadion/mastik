@@ -2136,7 +2136,7 @@ pub fn rehomed_cuts(doc: &Document, tx: &crate::Transaction) -> Vec<crate::Opera
     let cut = |id: NodeId| last_link(id) == Some(None);
     let climbed = |id: NodeId, was: Option<NodeId>| {
         matches!(last_link(id), Some(Some(to)) if Some(to) != was)
-            && doc.ancestors(id).any(|a| cut(a))
+            && doc.ancestors(id).any(&cut)
     };
     let mut seen = rustc_hash::FxHashSet::default();
     let mut out = Vec::new();
