@@ -290,9 +290,11 @@ impl MastikApp {
     /// map, not re-joined under the new root, as `relocate` renames into a
     /// collision. `prefs.last_document` travels with it. Shared by the retry.
     fn follow_moved_documents(&mut self, moved: &crate::library::relocate::Moved) {
-        let follow = |path: &mut PathBuf| {
+        let mut followed: Vec<(PathBuf, PathBuf)> = Vec::new();
+        let mut follow = |path: &mut PathBuf| {
             if let Some(now) = moved.destination_of(path) {
-                *path = now.to_path_buf();
+                let now = now.to_path_buf();
+                followed.push((std::mem::replace(path, now.clone()), now));
             }
         };
         for session in self.open_sessions() {
@@ -305,6 +307,12 @@ impl MastikApp {
         }
         if let Some(path) = self.prefs.last_document.as_mut() {
             follow(path);
+        }
+        // An agent using a moved file goes on using it where it went.
+        if let Some(host) = &mut self.mcp {
+            for (was, now) in &followed {
+                host.document_moved(was, now);
+            }
         }
     }
 

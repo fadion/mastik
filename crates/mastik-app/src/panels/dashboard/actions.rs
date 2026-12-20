@@ -474,9 +474,11 @@ impl MastikApp {
             && old != new
         {
             let (from, to) = (root.join(old), root.join(new));
-            let rebase = |path: &mut PathBuf| {
+            let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+            let mut rebase = |path: &mut PathBuf| {
                 if let Ok(rest) = path.strip_prefix(&from) {
-                    *path = to.join(rest);
+                    let now = to.join(rest);
+                    moved.push((std::mem::replace(path, now.clone()), now));
                 }
             };
             for session in self.open_sessions() {
@@ -486,6 +488,12 @@ impl MastikApp {
             }
             for path in self.unloaded_paths() {
                 rebase(path);
+            }
+            // An agent using a file in the folder goes on using it there.
+            if let Some(host) = &mut self.mcp {
+                for (was, now) in &moved {
+                    host.document_moved(was, now);
+                }
             }
         }
         if let Some(p) = self
