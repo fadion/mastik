@@ -264,7 +264,7 @@ impl MastikApp {
             // Over *Mixed*, the first key's time typed still moves the others.
             let moves =
                 (ms.round() != was && to != first.ms) || time_mixed && ui::typed_commit(&rt);
-            if moves && !rt.dragged() && !rt.has_focus() {
+            if moves && !ui::engaged(&rt) {
                 let shifted = motion::set_key_times(
                     &self.session.doc,
                     &self.session.resolved,
@@ -310,7 +310,7 @@ impl MastikApp {
                     }
                     // Over *Mixed*, the first key's number typed is still an edit.
                     let typed = mixed && ui::typed_commit(&rv);
-                    if ((nv - nums[0]).abs() > 1e-9 || typed) && !rv.dragged() && !rv.has_focus() {
+                    if ((nv - nums[0]).abs() > 1e-9 || typed) && !ui::engaged(&rv) {
                         out = Some(self.key_value_tx(&refs, Value::Number(nv), design_ms));
                         name = "Key value";
                     }
@@ -565,7 +565,7 @@ impl MastikApp {
                     )
                     .on_hover_text("How many even jumps the value takes");
                     let c = n.round().clamp(1.0, 100.0) as u32;
-                    if c != count && !rn.dragged() && !rn.has_focus() {
+                    if c != count && !ui::engaged(&rn) {
                         next = Some(Ease::Steps { count: c, jump });
                     }
                     let shown = JUMPS

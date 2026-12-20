@@ -1191,7 +1191,7 @@ impl MastikApp {
             });
             dragged |= r.dragged();
             changed |= r.changed();
-            focused |= r.has_focus();
+            focused |= ui::engaged(&r) && !r.dragged();
             // Notes an Escape that let the field go, which drops the typed number;
             // the commit itself waits on `focused` falling.
             // valve-gate-not-a-commit

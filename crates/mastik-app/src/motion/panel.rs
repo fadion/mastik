@@ -1394,8 +1394,7 @@ impl MastikApp {
                     }
                     self.hold_scrub(ui, held, &resp, len);
                     let typed = (len * 1000.0).round().clamp(1.0, 600_000.0) as u32;
-                    let mut to = (typed != t.length_ms && !resp.dragged() && !resp.has_focus())
-                        .then_some(typed);
+                    let mut to = (typed != t.length_ms && !ui::engaged(&resp)).then_some(typed);
                     ui.add_space(3.0);
                     for s in LENGTH_PRESETS {
                         let ms = s * 1000;

@@ -1814,8 +1814,7 @@ impl MastikApp {
                         let changed = (v - by).abs() > f64::EPSILON;
                         self.proto_hold(resp_id, v, &resp);
                         if changed
-                            && !resp.dragged()
-                            && !resp.has_focus()
+                            && !crate::ui::engaged(&resp)
                             && !escaped(&resp)
                             && !self.gesture_cancelled
                         {

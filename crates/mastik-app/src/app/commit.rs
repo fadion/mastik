@@ -528,10 +528,13 @@ mod valve_condition_gate {
         );
     }
 
-    /// No control decides it is held from `dragged() || has_focus()`:
-    /// `Response::has_focus` is false while the window is unfocused, so a valve
-    /// reading it ends the edit and commits a half-typed number when the user
-    /// switches windows. `ui::engaged` reads `Memory`'s focus instead.
+    /// No control decides it is held from `dragged() || has_focus()`, nor released
+    /// from `!dragged() && !has_focus()`: `Response::has_focus` is false while the
+    /// window is unfocused, so a gate reading it ends the edit and commits a
+    /// half-typed number when the user switches windows. `ui::engaged` reads
+    /// `Memory`'s focus instead.
+    /// flip: the key popover's Value gate back to `!rv.dragged() && !rv.has_focus()`
+    /// → fails here.
     #[test]
     fn engagement_is_read_through_ui_engaged() {
         let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -544,7 +547,8 @@ mod valve_condition_gate {
                 continue;
             };
             let code = without_comments(&src);
-            for (at, _) in code.match_indices("dragged() ||") {
+            let held = code.match_indices("dragged() ||");
+            for (at, _) in held.chain(code.match_indices("dragged() &&")) {
                 let to = (at + 60).min(code.len());
                 if code.get(at..to).is_some_and(|w| w.contains("has_focus()")) {
                     let line = code[..at].matches('\n').count() + 1;

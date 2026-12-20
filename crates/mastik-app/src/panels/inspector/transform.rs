@@ -212,7 +212,7 @@ impl MastikApp {
         }
         // Back to 100 once the valve has closed (`pct` applies to the committed
         // box every frame), and not while a canvas handle drag writes the readout.
-        if !resp.dragged() && !resp.has_focus() && !self.canvas_scaling() {
+        if !ui::engaged(&resp) && !self.canvas_scaling() {
             self.scale_pct = 100.0;
         }
         resp

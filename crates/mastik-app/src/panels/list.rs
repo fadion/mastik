@@ -457,7 +457,7 @@ impl MastikApp {
             });
         self.hold_scrub(ui, held, &resp, ms);
         let next = (ms.round().clamp(0.0, f64::from(list::MAX_STAGGER_MS))) as u32;
-        if next != now.stagger_ms && !resp.dragged() && !resp.has_focus() {
+        if next != now.stagger_ms && !ui::engaged(&resp) {
             self.list_commit(
                 id,
                 "List stagger",

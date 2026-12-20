@@ -264,7 +264,7 @@ impl MastikApp {
             .on_hover_text("How long it waits before it starts; below zero it starts part-way in");
             self.hold_scrub(ui, delay_held, &rd, delay);
             let d = delay.round() as i32;
-            if d != plays.delay_ms && !rd.dragged() && !rd.has_focus() {
+            if d != plays.delay_ms && !ui::engaged(&rd) {
                 next = Some((
                     InstanceClock {
                         delay_ms: Some(d),
@@ -293,7 +293,7 @@ impl MastikApp {
             .0
             .on_hover_text("How fast it plays: 2× takes half the time");
             self.hold_scrub(ui, speed_held, &rs, speed);
-            if (speed - plays.speed).abs() > 1e-9 && !rs.dragged() && !rs.has_focus() {
+            if (speed - plays.speed).abs() > 1e-9 && !ui::engaged(&rs) {
                 next = Some((
                     InstanceClock {
                         speed: Some(speed.clamp(
