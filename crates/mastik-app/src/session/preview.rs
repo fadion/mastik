@@ -3,10 +3,12 @@
 
 use super::*;
 
-/// The document as the playhead draws it, settled, with the revision and pose
-/// it was made at (`EditorSession::as_drawn`).
+/// The document as the playhead draws it, settled, with the revision, the text
+/// shaping (a font landing moves it alone) and the pose it was made at
+/// (`EditorSession::as_drawn`).
 pub(super) struct Drawn {
     revision: u64,
+    shaped: u64,
     pose: Transaction,
     doc: Document,
     res: Resolved,
@@ -467,9 +469,9 @@ impl EditorSession {
             .as_drawn
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let fresh = kept
-            .as_ref()
-            .is_some_and(|d| d.revision == self.revision && d.pose == *pose);
+        let fresh = kept.as_ref().is_some_and(|d| {
+            d.revision == self.revision && d.shaped == self.shaped && d.pose == *pose
+        });
         if !fresh {
             let mut doc = self.doc.clone();
             if doc.apply(pose).is_err() {
@@ -479,6 +481,7 @@ impl EditorSession {
             let res = Resolved::settled(&mut doc);
             *kept = Some(Drawn {
                 revision: self.revision,
+                shaped: self.shaped,
                 pose: pose.clone(),
                 doc,
                 res,

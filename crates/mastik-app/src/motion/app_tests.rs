@@ -3526,11 +3526,13 @@ fn presenting_from_motion_mode_draws_the_design() {
 }
 
 /// The document as the playhead draws it is copied and settled once per
-/// revision and pose: a door asked again on the same frame (a resize's every
-/// pointer move) reads the same copy, and a moved playhead a new one.
+/// revision, shaping and pose: a door asked again on the same frame (a resize's
+/// every pointer move) reads the same copy, and a font landing, an edit or a
+/// moved playhead a new one.
 ///
 /// flip: `as_drawn` building its copy on every call → fails at "the same
-/// copy".
+/// copy"; its key without `shaped` → fails at "a new copy after a font lands";
+/// without `revision` → fails at "a new copy after an edit".
 #[test]
 fn as_drawn_copies_the_posed_document_once_per_pose() {
     let mut f = fixture();
@@ -3553,6 +3555,19 @@ fn as_drawn_copies_the_posed_document_once_per_pose() {
     let (first, x) = read(&f);
     assert!((x - 40.0).abs() < 1e-6, "fixture: drawn at the pose: {x}");
     assert_eq!(read(&f).0, first, "the same copy");
+    // A font landing re-shapes text and moves no revision: a new copy.
+    f.app.session.fonts_changed();
+    f.app.session.refresh_playhead();
+    let reshaped = read(&f).0;
+    assert_ne!(reshaped, first, "a new copy after a font lands");
+    // An edit at a still playhead: a new copy.
+    let opacity = Operation::SetOpacity {
+        id: card,
+        opacity: 0.5,
+    };
+    assert!(f.app.session.commit(Transaction(vec![opacity])));
+    f.app.session.refresh_playhead();
+    assert_ne!(read(&f).0, reshaped, "a new copy after an edit");
     f.app.motion_seek(500.0);
     f.app.session.refresh_playhead();
     let (_, x) = read(&f);
