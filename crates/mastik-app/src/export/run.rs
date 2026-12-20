@@ -535,9 +535,12 @@ mod tests {
     }
 
     /// Rendered files past the spool's budget wait on disk, not in memory, and
-    /// still write and zip whole; the temp folder goes with the spool.
+    /// still write and zip whole, in a folder `own_temp_dir` made; the temp
+    /// folder goes with the spool.
     ///
-    /// flip: `Spool::push` ignoring the budget → fails at "past the budget".
+    /// flip: `Spool::push` ignoring the budget → fails at "past the budget";
+    /// `Spool::spill` naming its folder by a counter → fails at "a folder of its
+    /// own".
     #[test]
     fn rendered_files_past_the_budget_wait_on_disk() {
         let mut spool = Spool::new(10);
@@ -560,6 +563,16 @@ mod tests {
         let mut inner = String::new();
         std::io::Read::read_to_string(&mut zip.by_name("b.png").unwrap(), &mut inner).unwrap();
         let temp = spool.dir.clone().expect("a temp folder");
+        // `own_temp_dir`'s name: the stem, this process, then the random part,
+        // so the folder is one this run made, never one another user made first.
+        let name = temp.file_name().unwrap().to_string_lossy().into_owned();
+        let random = name
+            .strip_prefix(&format!("mastik-export-{}-", std::process::id()))
+            .unwrap_or_default();
+        assert!(
+            random.len() == 16 && random.chars().all(|c| c.is_ascii_hexdigit()),
+            "a folder of its own: {name}"
+        );
         drop(spool);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(written, b"c.pngc.png", "a spilled file writes whole");

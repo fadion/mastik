@@ -32,3 +32,32 @@ pub(crate) fn own_temp_dir(
         last.map_or_else(String::new, |d| d.display().to_string())
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::own_temp_dir;
+
+    /// Each call makes a new, empty folder of its own, never one that was there,
+    /// and a parent it cannot make a folder in is an error, not a fallback.
+    /// flip: `own_temp_dir` as `create_dir_all` of a name without its random
+    /// part → fails at "a new folder each time".
+    #[test]
+    fn each_call_makes_a_new_folder_of_its_own() {
+        let parent = std::env::temp_dir();
+        let a = own_temp_dir(&parent, "mastik-own-dir-test").expect("made");
+        let b = own_temp_dir(&parent, "mastik-own-dir-test").expect("made");
+        let fresh = |d: &std::path::Path| {
+            std::fs::read_dir(d).is_ok_and(|mut entries| entries.next().is_none())
+        };
+        let (a_fresh, b_fresh) = (fresh(&a), fresh(&b));
+        let _ = (std::fs::remove_dir(&a), std::fs::remove_dir(&b));
+        assert_ne!(a, b, "a new folder each time");
+        assert!(a_fresh && b_fresh, "made empty");
+
+        let file = parent.join(format!("mastik-own-dir-file-{}", std::process::id()));
+        std::fs::write(&file, b"").unwrap();
+        let under_a_file = own_temp_dir(&file, "x");
+        let _ = std::fs::remove_file(&file);
+        assert!(under_a_file.is_err(), "no folder under a file");
+    }
+}
