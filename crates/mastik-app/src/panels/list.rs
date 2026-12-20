@@ -2108,6 +2108,63 @@ pub(crate) mod tests {
         assert_eq!(app.session.selection.single(), Some(inst), "the template");
     }
 
+    /// In Motion mode, with the list keyed 2000px along x, a double-click where
+    /// a copy is drawn selects the template, and one where it is stored does not.
+    /// flip: `copy_template_at` reading `resolved.world_bounds` → fails at "not
+    /// where it is stored".
+    #[test]
+    fn a_double_click_on_a_posed_copy_selects_the_template_where_drawn() {
+        use mastik_core::motion::{Ease, Key, Property, Track, Value};
+        let ctx = crate::theme::test_context();
+        let (mut app, inst) = with_row(&ctx);
+        let (l, _) = listed(&mut app, inst, &["A", "B", "C"]);
+        let copy = app.session.doc.get(l).unwrap().list().unwrap().copies[1];
+        let stored = app.session.resolved.world_bounds(copy).unwrap().center();
+        let key = |ms, x| Key {
+            ms,
+            value: Value::Number(x),
+            ease: Ease::Curve(mastik_core::prototype::Easing::Linear),
+        };
+        let track = mastik_core::Keyed::new(
+            app.session.ids.mint_item(),
+            Track {
+                property: Property::X,
+                keys: vec![key(0, 0.0), key(500, 2000.0)],
+                by_parent: false,
+            },
+        );
+        app.session
+            .try_commit(mastik_core::Transaction(vec![
+                mastik_core::Operation::SetTracks {
+                    id: l,
+                    tracks: vec![track],
+                },
+            ]))
+            .expect("the list keyed");
+        // The playhead poses the selection's frame.
+        app.session.selection.set_one(l);
+        app.set_motion_mode(true);
+        app.motion_seek(500.0);
+        app.session.refresh_playhead();
+        app.session.clear_preview();
+        let drawn = stored + mastik_core::kurbo::Vec2::new(2000.0, 0.0);
+        assert!(
+            app.session
+                .preview_world_bounds(copy)
+                .is_some_and(|b| b.contains(drawn)),
+            "the fixture: the copy is drawn 2000px along"
+        );
+        app.double_click_pick(Some(l), stored);
+        assert_ne!(
+            app.session.selection.single(),
+            Some(inst),
+            "not where it is stored"
+        );
+        app.session.selection.clear();
+        app.double_click_pick(Some(l), drawn);
+        assert_eq!(app.session.selection.single(), Some(inst), "drawn");
+    }
+
     /// *New table* makes a list over a table seeded from the instance's own
     /// values and an empty row 2, each column filling the property of its name,
     /// and opens the data window typing into row 2.

@@ -3691,6 +3691,67 @@ mod tests {
         assert!(drawn(&out, "Take into the range"), "the popover is open");
     }
 
+    /// In Motion mode, with the chart keyed 2000px along x, a double-click on
+    /// where its reference line is drawn opens that line's popover.
+    /// flip: `double_click_pick` handing `chart_part_at` the uncarried point →
+    /// fails at "drawn".
+    #[test]
+    fn a_double_click_on_a_posed_chart_reads_the_part_where_drawn() {
+        use mastik_core::motion::{Ease, Key, Property, Track, Value};
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = charted(&ctx, ChartKind::Column);
+        let mut chart = chart_at(&app, id);
+        chart.references.push(chart::Reference {
+            id: 1,
+            at: chart::At::Value(50.0),
+            dash: chart::Dash::Solid,
+            ..chart::Reference::default()
+        });
+        app.chart_commit(id, "Add reference", chart);
+        pass(&ctx, &mut app);
+        let line = chart_at(&app, id)
+            .parts
+            .iter()
+            .find(|(k, _)| k.role == chart::PartRole::Reference)
+            .map(|(_, n)| *n)
+            .expect("the line is drawn");
+        let stored = app.session.resolved.world_bounds(line).unwrap().center();
+        let key = |ms, x| Key {
+            ms,
+            value: Value::Number(x),
+            ease: Ease::Curve(mastik_core::prototype::Easing::Linear),
+        };
+        let track = mastik_core::Keyed::new(
+            app.session.ids.mint_item(),
+            Track {
+                property: Property::X,
+                keys: vec![key(0, 0.0), key(500, 2000.0)],
+                by_parent: false,
+            },
+        );
+        app.session
+            .try_commit(mastik_core::Transaction(vec![
+                mastik_core::Operation::SetTracks {
+                    id,
+                    tracks: vec![track],
+                },
+            ]))
+            .expect("the chart keyed");
+        app.set_motion_mode(true);
+        app.motion_seek(500.0);
+        app.session.refresh_playhead();
+        app.session.clear_preview();
+        let drawn = stored + mastik_core::kurbo::Vec2::new(2000.0, 0.0);
+        assert!(
+            app.session
+                .preview_world_bounds(line)
+                .is_some_and(|b| b.contains(drawn)),
+            "the fixture: the line is drawn 2000px along"
+        );
+        app.double_click_pick(Some(id), drawn);
+        assert_eq!(app.popovers.reference, Some((id, 1)), "drawn");
+    }
+
     /// The reference popover's ×, on the Line / Band strip's row, closes it.
     /// flip: `chart_reference_card` ignoring the popover's answer → fails at "the × closes it".
     #[test]
