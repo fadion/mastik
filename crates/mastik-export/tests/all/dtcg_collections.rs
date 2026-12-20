@@ -557,3 +557,44 @@ fn a_new_numbers_scope_comes_from_its_type_or_its_extension() {
     assert_eq!(scope("bold"), Some(Scope::of([Field::Weight])));
     assert_eq!(scope("ratio"), Some(Scope::of([Field::Opacity])));
 }
+
+/// **A reference under a document collection's exported group key reaches its
+/// variable** though the file does not repeat that collection: a colour token
+/// aliases it, and a shadow style takes its colour.
+///
+/// flip: `DocPaths::var` without its document-group arm → the review is refused,
+/// "refers to {Colour.brand}".
+#[test]
+fn a_reference_under_a_document_collections_key_resolves() {
+    let (mut d, mut ids, _, _) = doc();
+    let brand = d.variables().iter().find(|v| v.name == "brand").unwrap().id;
+    let text = serde_json::json!({
+        "accent": { "$type": "color", "$value": "{Colour.brand}" },
+        "card": { "$type": "shadow", "$value": { "color": "{Colour.brand}",
+            "offsetX": "0px", "offsetY": "2px", "blur": "4px", "spread": "0px" } },
+    })
+    .to_string();
+    let file = parse(&text).unwrap();
+    let r = review(&d, &file, CollectionId::FIRST, &mut ids)
+        .unwrap_or_else(|e| panic!("refused: {e:?}"));
+    let ops = r.ops(&d, &vec![true; r.rows.len()]).unwrap();
+    d.apply(&Transaction(ops)).unwrap();
+    let accent = d.variables().iter().find(|v| v.name == "accent").unwrap();
+    assert!(
+        accent.cells.values().all(|c| *c == Cell::Alias(brand)),
+        "an alias of brand: {:?}",
+        accent.cells
+    );
+    let card = d
+        .styles()
+        .iter()
+        .find(|s| s.name == "card")
+        .expect("a style");
+    let mastik_core::style::StyleValue::Effects(fx) = &card.value else {
+        panic!("an effects style")
+    };
+    let mastik_core::EffectKind::DropShadow(sh) = &fx[0].kind else {
+        panic!("a drop shadow")
+    };
+    assert_eq!(sh.color, Color::WHITE, "brand's colour in the first mode");
+}

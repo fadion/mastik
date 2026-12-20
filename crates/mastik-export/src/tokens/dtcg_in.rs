@@ -2011,19 +2011,31 @@ struct DocPaths<'a> {
 }
 
 impl DocPaths<'_> {
-    /// Under a collection's group, its variable of that path; else `into`'s,
-    /// else any collection's, else a kit's.
+    /// Under a collection's group, its variable of that path: the file's group,
+    /// else a document collection's under the key the export writes for it, so
+    /// a file that does not repeat the collection still reaches it. Else
+    /// `into`'s, else any collection's, else a kit's.
     fn var(&self, to: &[String]) -> Option<VarId> {
         let grouped = self.file.collections.iter().enumerate().find(|(_, fc)| {
             fc.key
                 .as_deref()
                 .is_some_and(|k| to.first().is_some_and(|p| p == k))
         });
+        let doc_group = || {
+            let first = to.first()?;
+            let c = self
+                .t
+                .collections()
+                .iter()
+                .find(|c| crate::dtcg::token_path(&c.name).join("_") == *first)?;
+            self.by_path.get(&(c.id, to[1..].to_vec())).copied()
+        };
         match grouped {
             Some((k, _)) if to.len() > 1 => self
                 .by_path
                 .get(&(self.landing[k], to[1..].to_vec()))
                 .copied(),
+            None if to.len() > 1 && doc_group().is_some() => doc_group(),
             _ => self
                 .by_path
                 .get(&(self.into, to.to_vec()))
