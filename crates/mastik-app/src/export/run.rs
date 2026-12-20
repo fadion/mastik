@@ -314,14 +314,12 @@ impl Spool {
     }
 
     fn spill(&mut self, bytes: &[u8]) -> Option<std::path::PathBuf> {
-        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let dir = match &self.dir {
             Some(dir) => dir.clone(),
             None => {
-                let n = SEQ.fetch_add(1, Ordering::Relaxed);
+                // Made exclusively, never one another user made first.
                 let dir =
-                    std::env::temp_dir().join(format!("mastik-export-{}-{n}", std::process::id()));
-                std::fs::create_dir_all(&dir).ok()?;
+                    crate::infra::fs::own_temp_dir(&std::env::temp_dir(), "mastik-export").ok()?;
                 self.dir = Some(dir.clone());
                 dir
             }
