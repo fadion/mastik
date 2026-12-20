@@ -12226,6 +12226,31 @@ mod component_verb_tests {
         );
     }
 
+    /// Deleting a main that owns a guide and has an instance elsewhere names
+    /// both what it detached and the guide that went.
+    /// flip: `delete_selection`'s detached arms without the guides → fails at
+    /// "the guide".
+    #[test]
+    fn deleting_a_main_with_a_guide_names_both() {
+        let ctx = crate::theme::test_context();
+        let (mut app, m, _) = main_and_instance(&ctx);
+        let id = mastik_core::GuideId(app.session.ids.mint());
+        assert!(app.session.commit(Transaction(vec![Operation::AddGuide {
+            guide: mastik_core::Guide {
+                id,
+                axis: mastik_core::GuideAxis::Horizontal,
+                position: 40.0,
+                color: None,
+                owner: m,
+            },
+        }])));
+        app.session.selection.set_one(m);
+        app.delete_selection();
+        let text = app.session.status().text.clone();
+        assert!(text.contains("1 instance detached"), "the instance: {text}");
+        assert!(text.contains("1 guide removed"), "the guide: {text}");
+    }
+
     /// Deleting a scroll-driven main says the detached instance plays without
     /// following the scroll, as *Detach instance* would.
     ///
