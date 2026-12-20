@@ -1577,12 +1577,13 @@ fn a_family_a_mode_switches_goes_in_too() {
 }
 
 /// A text bound to a one-mode variable aliasing a two-mode collection's, and
-/// one a *Set variable* writes a family to, go in with every face play can
-/// draw them in.
+/// one a *Set variable* writes a family to, directly or on the alias's target,
+/// go in with every face play can draw them in.
 ///
 /// flip: `faces_played` switching the bound variable's own collection alone →
 /// fails at "through the alias"; without `set_literals` → fails at "the
-/// family set".
+/// family set"; `set_literals` given the bound variables alone → fails at "set
+/// on the alias's target".
 #[test]
 fn a_family_through_an_alias_or_a_set_variable_goes_in_too() {
     use mastik_core::prototype::{Action, Expr, VarChange};
@@ -1590,7 +1591,7 @@ fn a_family_through_an_alias_or_a_set_variable_goes_in_too() {
         Cell, Collection, CollectionId, Mode, TEXT_FAMILY, VarKind, Variable, text_vars_at,
     };
     let emoji = include_bytes!("../../../mastik-app/assets/fonts/NotoEmoji.ttf");
-    for alias in ["Alias Digits", "Set Digits"] {
+    for alias in ["Alias Digits", "Set Digits", "Target Digits"] {
         assert!(
             mastik_core::text::register_fonts_as(emoji.to_vec(), alias),
             "fixture: registered as {alias}"
@@ -1685,12 +1686,25 @@ fn a_family_through_an_alias_or_a_set_variable_goes_in_too() {
             },
         ),
     });
+    bind.push(Operation::SetReactions {
+        id: aliased,
+        reactions: click(
+            &mut ids,
+            Action::SetVariable {
+                var: brand_font,
+                change: VarChange::Set {
+                    to: Expr("\"Target Digits\"".into()),
+                },
+            },
+        ),
+    });
     doc.apply(&Transaction(bind)).expect("bound");
     let res = mastik_core::Resolved::settled(&mut doc);
     let fonts = mastik_export::prototype::fonts_used(&doc, &res);
     let has = |name: &str| fonts.iter().any(|f| f.alias.as_deref() == Some(name));
     assert!(has("Alias Digits"), "through the alias");
     assert!(has("Set Digits"), "the family set");
+    assert!(has("Target Digits"), "set on the alias's target");
 }
 
 /// The breakdown's shares add up to the estimate, and a large player

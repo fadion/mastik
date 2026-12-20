@@ -558,7 +558,9 @@ pub fn faces_played(doc: &Document, res: &Resolved) -> Vec<FontData> {
             collect_fonts(&d, &r, &mut seen, &mut out);
         }
     }
-    for (var, value) in set_literals(doc, &bound) {
+    // A literal written to an alias's target lays out every text the alias
+    // binds, so the targets count as well as the bound variables.
+    for (var, value) in set_literals(doc, &walked) {
         let mut d = doc.clone();
         let Some(v) = t.get(var) else { continue };
         let cell = variable::Cell::from(value);

@@ -278,7 +278,8 @@ impl Sharing {
     /// the page lacks or a script the page's player cannot run. The version is
     /// built on a worker and sent when a later call finds it landed. Asks for a
     /// repaint while one is owed. `res` is `doc` laid out here: the worker
-    /// registers its faces, or it would lay the text out in Inter alone.
+    /// registers its faces and every one this thread holds, or it would lay
+    /// the text out in Inter alone.
     pub(crate) fn send(
         &mut self,
         ctx: &egui::Context,
@@ -315,9 +316,14 @@ impl Sharing {
         let (known, stale) = (self.fonts, self.stale_page);
         let (doc, fonts, wasm, glue, opening) = (
             doc.clone(),
-            // Every face play may draw, as the first page's build on this
-            // thread counted them, or each edit would ask for a new page.
-            mastik_export::prototype::faces_played(doc, res),
+            // Every face this thread holds, so the worker finds every face play
+            // may draw as the first page's build on this thread counted them,
+            // or each edit would ask for a new page. Handed over rather than
+            // found here: finding them lays the document out once per mode.
+            res.text_fonts()
+                .into_iter()
+                .chain(mastik_core::text::registered_font_data())
+                .collect::<Vec<_>>(),
             Arc::clone(&self.wasm),
             Arc::clone(&self.glue),
             self.opening,
@@ -1011,7 +1017,8 @@ mod tests {
     /// page carries, so it asks for no new page.
     ///
     /// flip: `Sharing::send`'s job handed the current mode's faces alone
-    /// (`text_fonts`) → fails at "played in place" (a reload, one face counted).
+    /// (`text_fonts`, without `registered_font_data`) → fails at "played in
+    /// place" (a reload, one face counted).
     #[test]
     fn an_edit_keeps_the_faces_the_page_carries() {
         use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
