@@ -1957,6 +1957,22 @@ fn f6_keys_the_scopes_tracks_with_what_they_show() {
     assert!(tx.0.is_empty(), "nothing off the scope: {tx:?}");
 }
 
+/// `F6` over a track with a key past the timeline's end keys what the canvas
+/// draws, the played keys' value, not the way to the unplayed key.
+///
+/// flip: `key_tracks` sampling the raw track → fails at "the shown value".
+#[test]
+fn f6_keys_the_shown_value_past_a_key_beyond_the_end() {
+    let mut f = fixture();
+    let t = linear(numbers(&mut f.ids, Property::X, &[(0, 0.0), (1500, 150.0)]));
+    track(&mut f, t);
+    let shown = value_at(&f.doc, f.screen, f.card, Property::X, 500.0).and_then(|v| v.number());
+    assert_eq!(shown, Some(0.0), "fixture: the canvas draws 0 at 500");
+    let tx = key_tracks(&f.doc, &f.res, cx(&f, 500, false), &[f.card]).unwrap();
+    apply(&mut f, tx);
+    assert_eq!(key(&f, Property::X, 500), Some(0.0), "the shown value");
+}
+
 /// An Alt-drag copies a key: the moved one stays where it was and its copy
 /// lands at the new time with its value.
 ///

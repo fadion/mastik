@@ -1073,7 +1073,7 @@ fn rewrite_fields(
             let design = tracks
                 .iter()
                 .find(|t| t.property == p && t.by_parent == bp)
-                .map(|t| sample_in_range(t, f64::from(cx.design_ms)))
+                .and_then(|t| sample_played(doc, id, bp, t, f64::from(cx.design_ms)))
                 .or(committed)
                 .unwrap_or(v);
             match (p, design) {
@@ -1207,6 +1207,17 @@ pub(crate) fn value_at(
         return Some(sample_in_range(t, ms));
     }
     keying::design_value(n, property)
+}
+
+/// `t`, one of `id`'s tracks on side `bp`, at `ms` as it plays: its keys past
+/// the timeline's end left out. `None` when none is left.
+fn sample_played(doc: &Document, id: NodeId, bp: bool, t: &Track, ms: f64) -> Option<Value> {
+    let length = keying::played_on(doc, id, bp).map_or(f64::INFINITY, |t| f64::from(t.length_ms));
+    let keys: Vec<Key> = (t.keys.iter())
+        .filter(|k| f64::from(k.ms) <= length)
+        .cloned()
+        .collect();
+    (!keys.is_empty()).then(|| sample_in_range(&Track { keys, ..t.clone() }, ms))
 }
 
 /// The track of `property` on `id` that plays on `scope`'s timeline.
@@ -1600,11 +1611,14 @@ pub(crate) fn set_path(
     let d = tracks
         .iter()
         .find(|t| t.property == property && t.by_parent == bp)
-        .and_then(|t| sample_in_range(t, f64::from(cx.design_ms)).number())?;
+        .and_then(|t| sample_played(doc, id, bp, t, f64::from(cx.design_ms)))
+        .and_then(|v| v.number());
     let mut ops = settle_node(doc, res, id, tracks, cx.design_ms, bp);
-    if was.is_some_and(|(p, _)| p == path) {
+    // A track whose keys all lie past the timeline's end never plays, so the
+    // design stays where it stands.
+    let Some(d) = d.filter(|_| !was.is_some_and(|(p, _)| p == path)) else {
         return Some(Transaction(ops));
-    }
+    };
     // Onto the path: the pivot, where the design draws it, to the path's point.
     let (on, _) = keying::route(doc, res, id, path)?.at(d);
     let design = ops
@@ -1677,8 +1691,11 @@ pub(crate) fn key_tracks(
         let bp = keying::by_parent_in(doc, id, cx.owner);
         let mut tracks = n.tracks().to_vec();
         for t in tracks.iter_mut().filter(|t| t.by_parent == bp) {
-            if t.key_at(cx.at).is_none() {
-                let v = sample_in_range(t, f64::from(cx.at));
+            // What the canvas draws there: a key past the timeline's end
+            // never plays.
+            if t.key_at(cx.at).is_none()
+                && let Some(v) = value_at(doc, cx.owner, id, t.property, f64::from(cx.at))
+            {
                 t.value = keying::with_key(&t.value, cx.at, v);
             }
         }
