@@ -237,6 +237,28 @@ pub fn fit_points(
     (tx, fitted)
 }
 
+/// Whether a layout places `id`: it is an item in the flow, or sits in plain groups
+/// or booleans that are one, whose box it moves. A layer pinned out of the flow
+/// stops the climb.
+fn laid_out(doc: &crate::Document, id: NodeId) -> bool {
+    let mut cursor = id;
+    loop {
+        if crate::build::is_flex_item(doc, cursor) {
+            return true;
+        }
+        let Some(parent) = doc.get(cursor).and_then(|n| n.parent()) else {
+            return false;
+        };
+        if !doc
+            .get(parent)
+            .is_some_and(|p| matches!(p.kind(), NodeKind::Group | NodeKind::Boolean { .. }))
+        {
+            return false;
+        }
+        cursor = parent;
+    }
+}
+
 /// The ops that fit `id`, or each layer inside it, gathered into `ops`.
 fn fit_layer(place: &Place, id: NodeId, ops: &mut Vec<Operation>, fitted: &mut Fitted) {
     let (doc, res) = (place.doc, place.res);
@@ -267,7 +289,7 @@ fn fit_layer(place: &Place, id: NodeId, ops: &mut Vec<Operation>, fitted: &mut F
         }
         _ => {}
     }
-    if crate::build::is_flex_item(doc, id) {
+    if laid_out(doc, id) {
         fitted.laid_out += 1;
         return;
     }
@@ -731,6 +753,32 @@ mod tests {
         let res = Resolved::rebuild(&doc);
         let (tx, fitted) = fit(&doc, &res, &[g]);
         assert_eq!(naming(&tx, item), 0, "left to its layout");
+        assert_eq!(fitted.laid_out, 1);
+    }
+
+    /// A layer inside a plain group that is a layout's item is left too: its box
+    /// is the group's, which the layout places.
+    /// flip: `laid_out` asking `is_flex_item` of the layer alone → fails at "left
+    /// to the group's layout".
+    #[test]
+    fn a_layer_in_a_laid_out_group_is_left_to_its_layout() {
+        let (doc, [g, inner, item]) = doc_of(|root, [g, inner, item]| {
+            vec![
+                group(g, root, Affine::IDENTITY),
+                Operation::SetDisplay {
+                    id: g,
+                    display: Some(crate::container::Display::Flex(crate::container::Flex {
+                        padding: [0.0, 0.0, 0.0, 10.5],
+                        ..Default::default()
+                    })),
+                },
+                group(inner, g, Affine::IDENTITY),
+                rect_at(item, inner, 0, Affine::IDENTITY, Size::new(20.4, 20.0)),
+            ]
+        });
+        let res = Resolved::rebuild(&doc);
+        let (tx, fitted) = fit(&doc, &res, &[g]);
+        assert_eq!(naming(&tx, item), 0, "left to the group's layout");
         assert_eq!(fitted.laid_out, 1);
     }
 
