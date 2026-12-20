@@ -1141,6 +1141,49 @@ fn a_variant_column_switches_each_row() {
     );
 }
 
+/// A variant the list stops filling, or whose column goes, goes back to the
+/// set's default on every row rather than staying where row 1 left it.
+/// flip: `variant_ops` skipping a fill whose cell is missing → fails at
+/// "unfilled".
+#[test]
+fn an_unfilled_variant_takes_the_default() {
+    let fixture = || {
+        let (mut doc, mut ids, _) = blank();
+        let mut history = History::default();
+        let (mains, set, l) = variant_list(&mut doc, &mut ids, &mut history);
+        assert_eq!(mastik_core::kit::default_variant(&doc, set), Some(mains[0]));
+        assert_eq!(
+            row_mains(&doc, l),
+            [Some(mains[1]), Some(mains[0]), Some(mains[0])],
+            "the fixture"
+        );
+        (doc, ids, history, mains, l)
+    };
+    let (mut doc, mut ids, mut history, mains, l) = fixture();
+    let mut next = doc.get(l).unwrap().list().unwrap().clone();
+    next.fill.clear();
+    let tx = Transaction(vec![Operation::SetList {
+        id: l,
+        list: Some(Box::new(next)),
+    }]);
+    commit(&mut history, &mut doc, &mut ids, tx);
+    assert_eq!(row_mains(&doc, l), [Some(mains[0]); 3], "unfilled");
+
+    let (mut doc, mut ids, mut history, mains, l) = fixture();
+    let x = doc.get(l).unwrap().list().unwrap();
+    let mut set = doc.data_set(x.data).unwrap().clone();
+    set.table.columns[0] = Column {
+        id: ColumnId(1),
+        name: "Other".into(),
+    };
+    let tx = Transaction(vec![Operation::SetDataSet {
+        id: set.id,
+        set: Some(Box::new(set)),
+    }]);
+    commit(&mut history, &mut doc, &mut ids, tx);
+    assert_eq!(row_mains(&doc, l), [Some(mains[0]); 3], "column gone");
+}
+
 /// A variant switch on a list's template, where a column fills that property,
 /// is refused at the doors in the column's words, as a filled text is: the
 /// regeneration in the same step would switch it straight back. A copy's

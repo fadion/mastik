@@ -1661,6 +1661,70 @@ fn a_corner_binding_reaches_a_copy_bound_on_another_corner() {
     assert_eq!(vars[0], Some(own), "the copy's own binding stays");
 }
 
+/// **A main binding its height, or a padding side, reaches a copy that binds
+/// its width, or a gap**: each slot follows alone, as a corner does.
+///
+/// flip: `follow` without its `SetSizeVars` arm → fails at *"the main's height
+/// binding reached the copy"*; without its `SetSpacingVars` arm → fails at
+/// *"the main's padding binding reached the copy"*.
+#[test]
+fn a_size_or_spacing_binding_reaches_a_copy_bound_on_another_slot() {
+    use mastik_core::container::{Display, Flex};
+    let mut f = fixture();
+    let made = vars(
+        &mut f,
+        vec![
+            (mastik_core::VarKind::Number, mastik_core::Cell::Number(8.0)),
+            (mastik_core::VarKind::Number, mastik_core::Cell::Number(9.0)),
+        ],
+    );
+    let (own, main) = (made[0], made[1]);
+    let ops = mastik_core::build::bind_size_ops(&f.doc, f.ia, [Some(own), None]);
+    f.doc
+        .apply(&Transaction(ops))
+        .expect("the copy's width bound");
+    let ops = mastik_core::build::bind_size_ops(&f.doc, f.a, [None, Some(main)]);
+    commit_all(&mut f, ops);
+    let vars = f.doc.get(f.ia).unwrap().size_vars();
+    assert_eq!(
+        vars[1],
+        Some(main),
+        "the main's height binding reached the copy"
+    );
+    assert_eq!(vars[0], Some(own), "the copy's own width binding stays");
+
+    let flex = Operation::SetDisplay {
+        id: f.m,
+        display: Some(Display::Flex(Flex::default())),
+    };
+    commit_all(&mut f, vec![flex]);
+    assert!(
+        f.doc.get(f.i).unwrap().display().is_some(),
+        "fixture: laid out"
+    );
+    let ops = mastik_core::build::bind_spacing_ops(
+        &f.doc,
+        f.i,
+        [Some(own), None, None, None, None, None],
+    );
+    f.doc
+        .apply(&Transaction(ops))
+        .expect("the copy's gap bound");
+    let ops = mastik_core::build::bind_spacing_ops(
+        &f.doc,
+        f.m,
+        [None, None, Some(main), None, None, None],
+    );
+    commit_all(&mut f, ops);
+    let vars = f.doc.get(f.i).unwrap().spacing_vars();
+    assert_eq!(
+        vars[2],
+        Some(main),
+        "the main's padding binding reached the copy"
+    );
+    assert_eq!(vars[0], Some(own), "the copy's own gap binding stays");
+}
+
 /// A main's *Show fill in exports* reaches an untouched copy whole, and *Reset*
 /// writes the main's back onto a copy that set its own.
 /// flip: `propagate::mode` giving `SetFillHiddenInExport` `Mode::Skip` → fails at "follows".

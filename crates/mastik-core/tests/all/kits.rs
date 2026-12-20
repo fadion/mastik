@@ -2922,6 +2922,82 @@ fn a_third_kits_newer_main_asks_for_its_update() {
     }
 }
 
+/// **A child a main took from a third kit is synced in place by an update**:
+/// L's *Chip* nests K's *Badge*; L renames *Chip* and publishes again, and D's
+/// nested *Badge* copy keeps its id, neither moved nor deleted.
+///
+/// Coverage: `Builder::sync` keying published children by L's own id instead of
+/// `source_origin` does not bite here — the "held elsewhere is a move" pass
+/// finds the same copy by its origin and leaves it where it is.
+#[test]
+fn a_third_kits_child_is_synced_in_place() {
+    let mut kids = IdSource::new(0xAB);
+    let kroot = kids.mint();
+    let mut kdoc = Document::new(kroot);
+    let badge = kids.mint();
+    kdoc.apply(&Transaction(vec![
+        create(badge, kroot, 0, frame(16.0, 16.0), "Badge"),
+        main_on(badge),
+    ]))
+    .unwrap();
+    kdoc.set_published(kit::freeze(&kdoc));
+    let k2 = kdoc.published().unwrap().clone();
+
+    let mut lids = IdSource::new(0xAC);
+    let lroot = lids.mint();
+    let mut ldoc = Document::new(lroot);
+    let (tx, placed) = kit::insert(&ldoc, &mut lids, K_ID, 2, &k2, badge, lroot).unwrap();
+    ldoc.apply(&tx).unwrap();
+    let chip = lids.mint();
+    ldoc.apply(&Transaction(vec![
+        create(chip, lroot, 0, frame(60.0, 20.0), "Chip"),
+        Operation::Reparent {
+            id: placed,
+            new_parent: chip,
+            index: 0,
+        },
+        main_on(chip),
+    ]))
+    .unwrap();
+    let l7 = kit::freeze(&ldoc).unwrap();
+
+    let (mut d, mut ids) = consumer();
+    let root = d.first_page();
+    let (tx, _) = kit::insert(&d, &mut ids, L_ID, 7, &l7, chip, root).unwrap();
+    d.apply(&tx).unwrap();
+    let nested = d.get(held(&d, L_ID, chip)).unwrap().children()[0];
+
+    ldoc.apply(&Transaction(vec![Operation::SetName {
+        id: chip,
+        name: "Pill".into(),
+    }]))
+    .unwrap();
+    let l8 = kit::freeze(&ldoc).unwrap();
+    let u = kit::update(&d, &mut ids, d.first_page(), L_ID, 8, &l8).expect("builds");
+    assert!(
+        !u.tx.0.iter().any(|op| matches!(
+            op,
+            Operation::Reparent { id, .. } | Operation::DeleteNode { id } if *id == nested
+        )),
+        "the nested copy is matched, not moved: {:?}",
+        u.tx.0
+    );
+    let mut tx = u.tx;
+    mastik_core::propagate::owed(&d, &mut tx, &mut ids);
+    d.apply(&tx).expect("commits");
+    let top = held(&d, L_ID, chip);
+    assert_eq!(
+        d.get(top).unwrap().name(),
+        "Pill",
+        "the fixture: Chip updated"
+    );
+    assert_eq!(
+        d.get(top).unwrap().children(),
+        [nested],
+        "the nested copy is kept"
+    );
+}
+
 /// The vault node holding `kit`'s `node`.
 fn held(d: &Document, kit: &str, node: NodeId) -> NodeId {
     let mut stack = vec![d.vault().expect("a vault")];
