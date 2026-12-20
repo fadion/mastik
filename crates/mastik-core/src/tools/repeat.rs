@@ -389,6 +389,9 @@ pub fn repeat(
             {
                 n.opacity = doc.drawn_opacity(m) * f32::from(fade) / 255.0;
                 n.opacity_var = None;
+                // Pinned insets would hold every preview copy on the original;
+                // the copy is placed by its transform, as the commit's are.
+                n.insets = crate::container::Insets::default();
             }
             ops.push(Operation::InsertSubtree {
                 nodes,
@@ -400,15 +403,14 @@ pub fn repeat(
                 transform,
             });
             // The group bakes the original to its drawn size, where its insets
-            // stop meaning anything; the copy takes the same.
-            if group.is_some() {
-                ops.extend(
-                    build::baked(doc, res, m)
-                        .into_iter()
-                        .filter(|op| !matches!(op, Operation::SetTransform { .. }))
-                        .filter_map(|op| op.retargeted(root)),
-                );
-            }
+            // stop meaning anything; the copy takes the same, and so does a
+            // preview's copy, its insets cleared.
+            ops.extend(
+                build::baked(doc, res, m)
+                    .into_iter()
+                    .filter(|op| !matches!(op, Operation::SetTransform { .. }))
+                    .filter_map(|op| op.retargeted(root)),
+            );
         }
     }
     Ok((Transaction(ops), group.into_iter().collect()))
@@ -737,7 +739,8 @@ mod tests {
     }
 
     /// A layer its insets stretch is repeated at the size it is drawn: the
-    /// original is baked to it in the group, and so is every copy.
+    /// original is baked to it in the group, and so is every copy; the preview's
+    /// copies draw where the commit's do.
     /// flip: `repeat` without the copies' baked size → fails at "as drawn".
     #[test]
     fn a_stretched_layer_repeats_at_its_drawn_size() {
@@ -765,12 +768,40 @@ mod tests {
             gap: 8.0,
             down: false,
         });
+        // The preview's copies, beside the original in the frame, draw where
+        // the commit's will: not held on the original by its insets.
+        // flip: `repeat` keeping a `Beside` copy's insets → fails at "the preview".
+        let (tx, _) = repeat(
+            &doc,
+            &res,
+            &mut ids,
+            &[a],
+            line,
+            Place::Beside { fade: 128 },
+        )
+        .unwrap();
+        let mut preview = doc.clone();
+        preview.apply(&tx).unwrap();
+        let before = doc.get(frame).unwrap().children().to_vec();
+        let copies: Vec<NodeId> = preview
+            .get(frame)
+            .unwrap()
+            .children()
+            .iter()
+            .copied()
+            .filter(|c| *c == a || !before.contains(c))
+            .collect();
+        let mut shown: Vec<Rect> = boxes(&preview, &copies);
+        shown.sort_by(|p, q| p.x0.total_cmp(&q.x0));
         let (tx, picked) = repeat(&doc, &res, &mut ids, &[a], line, Place::Group).unwrap();
         doc.apply(&tx).unwrap();
         let kids = doc.get(picked[0]).unwrap().children().to_vec();
-        for b in boxes(&doc, &kids) {
+        let mut committed = boxes(&doc, &kids);
+        for b in &committed {
             assert!((b.width() - drawn).abs() < 1e-6, "as drawn: {b:?}");
         }
+        committed.sort_by(|p, q| p.x0.total_cmp(&q.x0));
+        assert_eq!(shown, committed, "the preview");
     }
 
     fn boxes(doc: &Document, ids: &[NodeId]) -> Vec<Rect> {
