@@ -94,8 +94,8 @@ const MAX_SVG_NODES: usize = 50_000;
 ///
 /// [`MAX_SVG_NODES`] counts nodes, not what each holds: 25,000 `<use>` of one
 /// megabyte-long path would ask for hundreds of gigabytes. A path element is
-/// counted at its in-memory size, a text at its bytes; 128 MiB sits far above real
-/// artwork.
+/// counted at its in-memory size, a text at its bytes, an embedded picture at its
+/// payload's; 128 MiB sits far above real artwork.
 const MAX_SVG_CARRIED: usize = 128 << 20;
 
 /// How many CSS rules one stylesheet may declare before the rest is skipped and
@@ -4668,6 +4668,38 @@ mod tests {
         ));
         assert!(one.skipped.is_empty(), "control: {:?}", one.skipped);
         assert_eq!(one.shapes, 1);
+    }
+
+    /// Copies of one large embedded picture are charged its payload each, so
+    /// many `<use>` of it stop at the carried budget rather than decoding it
+    /// once per copy.
+    ///
+    /// flip: the `image` arm charging nothing → fails at "the user is told".
+    #[test]
+    fn copies_of_one_large_picture_stop_at_the_carried_budget() {
+        let payload = "A".repeat(1 << 20);
+        let read = |uses: usize| {
+            let mut ids = IdSource::new(1);
+            let root = ids.mint();
+            let svg = format!(
+                "<svg xmlns='http://www.w3.org/2000/svg'><defs><image id='p' width='1' \
+                 height='1' href='data:image/png;base64,{payload}'/></defs>{}</svg>",
+                "<use href='#p'/>".repeat(uses)
+            );
+            import(&svg, &mut ids, root, 0, None).expect("valid SVG")
+        };
+        let many = read(200);
+        assert!(
+            many.skipped.iter().any(|s| s == "too many elements"),
+            "the user is told: {:?}",
+            many.skipped
+        );
+        let one = read(1);
+        assert!(
+            !one.skipped.iter().any(|s| s == "too many elements"),
+            "control: {:?}",
+            one.skipped
+        );
     }
 
     /// A `<marker>` read once for many strokes is still sized by each stroke's own

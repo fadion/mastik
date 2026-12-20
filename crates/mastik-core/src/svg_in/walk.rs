@@ -463,6 +463,11 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                     .attribute("href")
                     .or_else(|| el.attribute(("http://www.w3.org/1999/xlink", "href")))
                     .unwrap_or_default();
+                // Charged at the payload's length before it is decoded: every
+                // copy a `<use>` makes decodes it again.
+                if !self.carry(href.len()) {
+                    return None;
+                }
                 let Some((bytes, format)) = data_uri(href) else {
                     // An external reference is a skip, not a fetch: core does no I/O.
                     self.skip("image (external)");
