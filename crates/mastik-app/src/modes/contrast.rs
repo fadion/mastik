@@ -1243,7 +1243,11 @@ impl MastikApp {
         let mut enter = false;
         if let Some(card) = self.doc_now.contrast.as_mut().and_then(|c| c.fix.as_mut()) {
             card.opening = false;
-            enter = std::mem::take(&mut card.enter);
+            // Held while the nearest colour is measured, so a quick Enter
+            // applies it once it lands rather than being lost.
+            if !measuring {
+                enter = std::mem::take(&mut card.enter);
+            }
         }
         if enter && chosen.is_none() {
             chosen = hovered.or(first);
@@ -2278,10 +2282,12 @@ mod tests {
     }
 
     /// Enter with the card open applies its first fix, and the keymap never sees
-    /// it: the selected text layer is not opened for editing.
+    /// it: the selected text layer is not opened for editing. Pressed while the
+    /// nearest colour is still measured, it is held and applies once it lands.
     ///
     /// flip: `contrast_claim_keys` not consuming the key (`input` for
-    /// `input_mut`) → fails at "no text editing".
+    /// `input_mut`) → fails at "no text editing"; the card taking `enter` while
+    /// measuring → fails at "fixed".
     #[test]
     fn enter_applies_the_card_s_first_fix() {
         let ctx = crate::theme::test_context();
@@ -2290,18 +2296,37 @@ mod tests {
         settle(&ctx, &mut f.app);
         f.app.session.selection.set_one(f.grey);
         f.app.open_fix(f.grey, egui::pos2(400.0, 100.0));
+        // The worker held back until the Enter is in, whatever the machine's load.
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        {
+            let card = f
+                .app
+                .doc_now
+                .contrast
+                .as_mut()
+                .unwrap()
+                .fix
+                .as_mut()
+                .unwrap();
+            let real = card.measuring.take().expect("the fixture: measuring");
+            card.measuring = Some(Job::spawn("held", &ctx, move || {
+                let _ = held.recv();
+                real.wait().expect("the worker answers")
+            }));
+        }
         frame(&ctx, &mut f.app, Vec::new());
         let depth = f.app.session.history.undo_depth();
-        let enter = |pressed| egui::Event::Key {
-            key: egui::Key::Enter,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        };
         frame(&ctx, &mut f.app, vec![enter(true)]);
         frame(&ctx, &mut f.app, vec![enter(false)]);
         assert!(f.app.doc_now.text.is_none(), "no text editing");
+        assert_eq!(
+            f.app.session.history.undo_depth(),
+            depth,
+            "nothing applied while measured"
+        );
+        release.send(()).unwrap();
+        nearest_landed(&mut f.app);
+        frame(&ctx, &mut f.app, Vec::new());
         assert_eq!(f.app.session.history.undo_depth(), depth + 1, "fixed");
         settle(&ctx, &mut f.app);
         assert_eq!(passes(&f.app, f.grey), Some(true));
