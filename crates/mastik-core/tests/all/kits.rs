@@ -2394,6 +2394,89 @@ fn a_carrying_paste_reuses_a_held_main_below_another_top() {
     assert_eq!(held_as(&f, icon), [held], "one Icon in F's vault");
 }
 
+/// **A file holding a main twice in its vault opens, merged into one.** Older
+/// builds copied a held *Icon* again inside *Button* and pointed the instance at
+/// the copy; the load keeps the top-level *Icon* and moves the instance, child
+/// layers included, back onto it.
+///
+/// Flip, run: `verify_integrity` without `merge_duplicate_mains` fails at the
+/// load, refused for the duplicated origin.
+#[test]
+fn a_vault_holding_one_main_twice_opens_with_one() {
+    let k = kit();
+    let (mut d, mut ids) = consumer();
+    let inst = insert(&mut d, &mut ids, &k, k.icon);
+    insert(&mut d, &mut ids, &k, k.large);
+    let main = d.get(inst).unwrap().link().unwrap();
+    let set = held_as(&d, k.set)[0];
+    let originals = mastik_core::build::subtree_nodes(&d, &[main]);
+    assert!(originals.len() > 1, "fixture: Icon has a layer");
+
+    // The second copy, inside Button, with the instance pointed at it.
+    let mut fresh = IdSource::new(0xEE);
+    let map: std::collections::HashMap<String, String> = originals
+        .iter()
+        .map(|id| (id.to_wire(), fresh.mint().to_wire()))
+        .collect();
+    let mut v: serde_json::Value = serde_json::from_slice(&io::save(&d).unwrap()).unwrap();
+    let nodes = v["nodes"].as_array_mut().unwrap();
+    let mut copies = Vec::new();
+    for n in nodes.iter() {
+        let Some(new) = map.get(n["id"].as_str().unwrap()) else {
+            continue;
+        };
+        let mut c = n.clone();
+        c["id"] = new.clone().into();
+        c["parent"] = match map.get(n["parent"].as_str().unwrap()) {
+            Some(p) => p.clone().into(),
+            None => {
+                c["variant"] = serde_json::json!(["Small"]);
+                set.to_wire().into()
+            }
+        };
+        for ch in c["children"].as_array_mut().unwrap() {
+            *ch = map[ch.as_str().unwrap()].clone().into();
+        }
+        copies.push(c);
+    }
+    for n in nodes.iter_mut() {
+        if n["id"] == set.to_wire().as_str() {
+            n["children"]
+                .as_array_mut()
+                .unwrap()
+                .push(map[&main.to_wire()].clone().into());
+        }
+        if let Some(to) = n.get("link").and_then(|l| map.get(l.as_str()?)) {
+            n["link"] = to.clone().into();
+        }
+    }
+    nodes.extend(copies);
+    let bytes = serde_json::to_vec(&v).unwrap();
+
+    let back = io::load(&bytes).expect("a vault holding a main twice opens");
+    assert_eq!(
+        held_as(&back, k.icon),
+        [main],
+        "one Icon, the top-level one"
+    );
+    assert_eq!(back.get(inst).unwrap().link(), Some(main), "the instance");
+    let layer = back.get(inst).unwrap().children()[0];
+    assert_eq!(
+        back.get(layer).unwrap().link(),
+        Some(back.get(main).unwrap().children()[0]),
+        "its layer"
+    );
+    assert!(
+        !back
+            .get(set)
+            .unwrap()
+            .children()
+            .iter()
+            .any(|c| map.values().any(|w| *w == c.to_wire())),
+        "the copy is gone from Button"
+    );
+}
+
 /// **A main's instances are the document's, never the vault's** (§15 D1023):
 /// D places *Card*, so the vault's *Card* holds a copy of *Icon* and D's own
 /// *Card* another. *Icon*'s instances are the one in D's tree.

@@ -1099,7 +1099,7 @@ impl DocumentDto {
         // The tree first: each guide's `off_chart` walks up from its owner, and
         // over a parent cycle or a deep chain that walk would cost the node count
         // per guide before the file was refused anyway.
-        verify_integrity(&nodes, &page_ids, vault)?;
+        verify_integrity(&mut nodes, &page_ids, vault)?;
 
         // Guides are checked for a parseable id, a finite position and a live
         // owner. A dangling owner is rejected rather than promoted to a global
@@ -1430,6 +1430,9 @@ fn axis_of(to: Affine, position: f64, axis: GuideAxis) -> f64 {
 /// 6. no node is deeper than [`MAX_TREE_DEPTH`];
 /// 7. no frame sits anywhere under a boolean or a mask (§15 D876).
 ///
+/// It repairs one thing rather than refuse it: vault mains sharing an origin,
+/// which older builds wrote, are merged (`kit::merge_duplicate_mains`).
+///
 /// (4) + (5) together rule out cycles and orphan components. Without them a
 /// hand-edited file could satisfy parent/child consistency and still loop the
 /// tree walks forever, since those walk `children` without a visited set.
@@ -1443,7 +1446,7 @@ fn axis_of(to: Affine, position: f64, axis: GuideAxis) -> f64 {
 /// `catch_unwind` cannot see, and the dashboard's cover rasterizer loads every
 /// document at launch.
 fn verify_integrity(
-    nodes: &FxHashMap<NodeId, Node>,
+    nodes: &mut FxHashMap<NodeId, Node>,
     pages: &[NodeId],
     vault: Option<NodeId>,
 ) -> Result<(), IoError> {
@@ -1569,7 +1572,8 @@ fn verify_integrity(
     // `Document::apply`'s whole-tree rules, after the tree is known to be a tree:
     // their ancestor walks assume parents resolve and end. A link to nothing is
     // refused, since dropping it would silently detach an instance. A guide on a
-    // chart is refused with the guides.
+    // chart is refused with the guides. A vault main held twice is merged first.
+    crate::kit::merge_duplicate_mains(nodes, vault);
     crate::document::tree_rules(nodes, vault, []).map_err(|b| IoError::Integrity(b.to_string()))?;
 
     Ok(())

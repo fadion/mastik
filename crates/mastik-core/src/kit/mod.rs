@@ -221,6 +221,89 @@ pub fn check(
     Ok(())
 }
 
+/// Merges vault mains that carry one [`Origin::key`] into one, on load: builds
+/// whose vendor copied a held main again inside its new set saved such files,
+/// which [`check`] refuses. The shallowest copy (then the lower id) stays; every
+/// link, swap, bound and preferred reference to a layer of another copy moves to
+/// the kept copy's layer of the same origin, and the other copy is removed.
+pub(crate) fn merge_duplicate_mains(nodes: &mut FxHashMap<NodeId, Node>, vault: Option<NodeId>) {
+    let Some(v) = vault else { return };
+    // Each pass removes one copy; a file holds few, and each pass is linear.
+    while let Some((keep, drop)) = duplicate_main(nodes, v) {
+        let under = |top: NodeId| {
+            let mut out = Vec::new();
+            let mut stack = vec![top];
+            while let Some(id) = stack.pop() {
+                if let Some(n) = nodes.get(&id) {
+                    out.push(id);
+                    stack.extend(n.children.iter().copied());
+                }
+            }
+            out
+        };
+        let kept = under(keep);
+        let gone = under(drop);
+        let key_of = |id: &NodeId| nodes[id].origin.as_ref().map(Origin::owned_key);
+        let mut onto: FxHashMap<(String, NodeId), NodeId> = FxHashMap::default();
+        for id in kept.iter().rev() {
+            if let Some(k) = key_of(id) {
+                onto.insert(k, *id);
+            }
+        }
+        let map: FxHashMap<NodeId, NodeId> = gone
+            .iter()
+            .filter_map(|id| Some((*id, *onto.get(&key_of(id)?)?)))
+            .collect();
+        let parent = nodes[&drop].parent;
+        for id in &gone {
+            nodes.remove(id);
+        }
+        if let Some(p) = parent.and_then(|p| nodes.get_mut(&p)) {
+            p.children.retain(|c| *c != drop);
+        }
+        let mut all: Vec<Node> = nodes.drain().map(|(_, n)| n).collect();
+        vendor::relink(&mut all, &map);
+        nodes.extend(all.into_iter().map(|n| (n.id, n)));
+    }
+}
+
+/// Two vault mains or sets sharing an origin key: the one to keep and the one
+/// to drop, or `None` when every key is held once.
+fn duplicate_main(nodes: &FxHashMap<NodeId, Node>, vault: NodeId) -> Option<(NodeId, NodeId)> {
+    let mut first: FxHashMap<(&str, NodeId), (usize, NodeId)> = FxHashMap::default();
+    let mut found: Option<((usize, NodeId), (usize, NodeId))> = None;
+    let mut seen: FxHashSet<NodeId> = FxHashSet::default();
+    let mut stack: Vec<(NodeId, usize)> = vec![(vault, 0)];
+    while let Some((id, depth)) = stack.pop() {
+        let Some(n) = nodes.get(&id) else { continue };
+        if !seen.insert(id) {
+            continue;
+        }
+        if let Some(o) = &n.origin
+            && (n.component || n.set.is_some())
+        {
+            let here = (depth, id);
+            match first.get(&o.key()) {
+                Some(other) => {
+                    let (keep, drop) = if here < *other {
+                        (here, *other)
+                    } else {
+                        (*other, here)
+                    };
+                    if found.is_none_or(|(k, _)| keep < k) {
+                        found = Some((keep, drop));
+                    }
+                }
+                None => {
+                    first.insert(o.key(), here);
+                }
+            }
+        }
+        stack.extend(n.children.iter().map(|c| (*c, depth + 1)));
+    }
+    found.map(|((_, k), (_, d))| (k, d))
+}
+
 /// Why a kit insert could not be built.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KitError {
