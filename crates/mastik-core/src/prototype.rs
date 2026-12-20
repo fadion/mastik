@@ -2102,8 +2102,9 @@ pub fn resolve_target(doc: &Document, holder: NodeId, target: NodeId) -> NodeId 
 /// (a detach, a member moved out of its instance, components unmade): each
 /// target they store in their source's form written as the layer it read as
 /// before the cut, read on `doc`, so it still names the layer's own copy. A
-/// layer is cut loose when the last link `tx` writes it is none; one whose
-/// reactions or play `tx` states itself is left as stated.
+/// layer is cut loose when the last link `tx` writes it is none, or another
+/// link while an ancestor is cut loose; one whose reactions or play `tx`
+/// states itself is left as stated.
 pub fn rehomed_cuts(doc: &Document, tx: &crate::Transaction) -> Vec<crate::Operation> {
     use crate::Operation;
     let deleted: Vec<NodeId> =
@@ -2129,18 +2130,29 @@ pub fn rehomed_cuts(doc: &Document, tx: &crate::Transaction) -> Vec<crate::Opera
             _ => false,
         })
     };
+    // A nested copy inside an instance cut loose is re-linked past the cut
+    // main to its own main's nodes rather than cut: the main-form targets it
+    // stores lose their holder all the same.
+    let cut = |id: NodeId| last_link(id) == Some(None);
+    let climbed = |id: NodeId, was: Option<NodeId>| {
+        matches!(last_link(id), Some(Some(to)) if Some(to) != was)
+            && doc.ancestors(id).any(|a| cut(a))
+    };
     let mut seen = rustc_hash::FxHashSet::default();
     let mut out = Vec::new();
     for op in &tx.0 {
-        let Operation::SetLink { id, link: None } = *op else {
+        let Operation::SetLink { id, .. } = *op else {
             continue;
         };
-        if gone.contains(&id) || !seen.insert(id) || last_link(id) != Some(None) {
+        if gone.contains(&id) || !seen.insert(id) {
             continue;
         }
         let Some(n) = doc.get(id).filter(|n| n.link.is_some()) else {
             continue;
         };
+        if !cut(id) && !climbed(id, n.link) {
+            continue;
+        }
         let mut home = |t: NodeId| resolve_target(doc, id, t);
         if !states(id, false) {
             let reactions = map_layers(n.reactions(), &mut home);

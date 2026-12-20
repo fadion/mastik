@@ -642,6 +642,74 @@ fn a_detached_instance_keeps_its_targets_on_its_own_layers() {
     assert_eq!(scrolls_to, copy_panel, "its own panel");
 }
 
+/// A detached instance's nested copy, which the detach re-links past the main
+/// rather than cuts, keeps its targets on the detached copy's own layers: the
+/// first tab of a detached tab bar scrolls to its own second tab, not the
+/// main's.
+///
+/// flip: `rehomed_cuts` re-homing cut layers alone → fails at "its own tab".
+#[test]
+fn a_detached_instances_nested_copy_keeps_its_targets() {
+    let (mut doc, mut ids, a, b) = two_frames();
+    let page = doc.pages()[0].id;
+    doc.apply(&Transaction(vec![Operation::SetComponent {
+        id: b,
+        component: true,
+    }]))
+    .expect("Tab");
+    let mut tab = |doc: &mut Document, name: &str| {
+        let (tx, made) =
+            mastik_core::build::place_instance(doc, &mut ids, b, a, None).expect("placed");
+        doc.apply(&tx).expect("nested");
+        doc.apply(&Transaction(vec![Operation::SetName {
+            id: made,
+            name: name.into(),
+        }]))
+        .expect("named");
+        made
+    };
+    let tab1 = tab(&mut doc, "Tab1");
+    let tab2 = tab(&mut doc, "Tab2");
+    doc.apply(&Transaction(vec![Operation::SetComponent {
+        id: a,
+        component: true,
+    }]))
+    .expect("Card");
+    let reactions = vec![on(
+        &mut ids,
+        Trigger::Click,
+        vec![Action::ScrollTo {
+            layer: tab2,
+            transition: Transition::INSTANT,
+        }],
+    )];
+    doc.apply(&set(tab1, reactions)).expect("taken");
+    let (tx, instance) =
+        mastik_core::build::place_instance(&doc, &mut ids, a, page, None).expect("placed");
+    doc.apply(&tx).expect("instance");
+    let copy = |doc: &Document, name: &str| {
+        mastik_core::build::subtree_nodes(doc, &[instance])
+            .into_iter()
+            .find(|id| doc.get(*id).unwrap().name() == name)
+            .unwrap()
+    };
+    let (copy_tab1, copy_tab2) = (copy(&doc, "Tab1"), copy(&doc, "Tab2"));
+    let res = mastik_core::Resolved::rebuild(&doc);
+    let mut tx = mastik_core::component::detach(&doc, &res, instance).expect("detaches");
+    mastik_core::propagate::owed(&doc, &mut tx, &mut ids);
+    doc.apply(&tx).expect("detached");
+    assert_eq!(
+        doc.get(copy_tab1).unwrap().link(),
+        Some(b),
+        "fixture: re-linked to Tab"
+    );
+    let scrolls_to = match &doc.get(copy_tab1).unwrap().reactions()[0].actions[0].value {
+        Action::ScrollTo { layer, .. } => *layer,
+        other => panic!("not a scroll: {other:?}"),
+    };
+    assert_eq!(scrolls_to, copy_tab2, "its own tab");
+}
+
 /// Copying a frame holding a main and an instance of it leaves the instance
 /// copy holding the main's reactions as they are, not pointed at the main's
 /// copy, so they are no override and read as its own layers.
