@@ -640,6 +640,45 @@ fn a_forged_part_count_still_regenerates() {
     assert!(bars(&doc) > before, "the new row's bars are drawn");
 }
 
+/// A file whose chart holds a part at its part actor's last seq opens, and a
+/// data edit that adds parts leaves the chart as it is rather than minting one
+/// saturated id twice.
+/// flip: `settle_round` building the regeneration whatever seq is left → the
+/// regeneration is refused, "a chart's regeneration was refused".
+#[test]
+fn a_forged_part_id_leaves_the_chart_as_it_is() {
+    let (mut doc, chart) = unsettled(480.0, 280.0);
+    let mut res = mastik_core::Resolved::rebuild(&doc);
+    mastik_core::chart::settle_all(&mut doc, &mut res);
+    let bar = part(&doc, chart, PartRole::Bar, 1, 0).expect("a bar");
+    let forged = NodeId {
+        actor: bar.actor,
+        seq: u64::MAX - 1,
+    };
+    let text = String::from_utf8(io::save(&doc).unwrap()).unwrap();
+    let text = text.replace(
+        &format!("\"{}\"", bar.to_wire()),
+        &format!("\"{}\"", forged.to_wire()),
+    );
+    let mut doc = io::load(text.as_bytes()).expect("opens");
+    assert!(
+        doc.get(forged).is_some(),
+        "fixture: the forged part is held"
+    );
+    let mut c = doc.get(chart).unwrap().chart().unwrap().clone();
+    let mut row = c.table.rows[0].clone();
+    row[0] = "Apr".into();
+    c.table.rows.push(row);
+    doc.apply(&Transaction(vec![Operation::SetChart {
+        id: chart,
+        chart: Some(Box::new(c)),
+    }]))
+    .unwrap();
+    let mut res = mastik_core::Resolved::rebuild(&doc);
+    mastik_core::chart::settle_all(&mut doc, &mut res);
+    assert!(doc.get(forged).is_some(), "the chart as it was");
+}
+
 /// A transparent chart reads the nearest painted frame above it, else the page;
 /// its own fill wins and passes as it is; a new chart starts unpainted inside a
 /// painted frame and on white elsewhere.

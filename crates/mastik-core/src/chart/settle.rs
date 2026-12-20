@@ -139,6 +139,11 @@ pub fn settle_round(doc: &mut Document, res: &Resolved) -> DirtySet {
         if let Some(chart) = doc.get(c).and_then(|n| n.chart()) {
             ids.skip_to(chart.minted.saturating_add(1));
         }
+        // Only a forged file spends half the part actor's seqs, and from its
+        // last one every new part would mint one id twice: the chart stays.
+        if ids.next_seq() > u64::MAX / 2 {
+            continue;
+        }
         let Some(tx) = settle(doc, res, &mut ids, c, &family) else {
             continue;
         };
