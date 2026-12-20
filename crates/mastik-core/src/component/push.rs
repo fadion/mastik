@@ -595,7 +595,15 @@ pub fn fields(doc: &Document, resets: &[Operation], ids: &mut IdSource) -> Vec<O
             continue;
         }
         let home = inside(doc, root);
-        out.extend(push_override(doc, c, reset, &home, ids));
+        // A fill list's reset spares an Image property's picture, so its push
+        // carries the fields' side alone, as *Push fields* does.
+        let picture = matches!(reset, Operation::SetFills { .. })
+            && crate::variant::property_fields(doc, root).contains(&(c, PropKind::Image));
+        let ops = push_override(doc, c, reset, &home, ids);
+        out.extend(ops.into_iter().map(|op| match picture {
+            true => picture_side(doc, op, false),
+            false => op,
+        }));
     }
     stated(doc, out)
 }

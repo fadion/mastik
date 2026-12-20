@@ -862,6 +862,24 @@ fn an_image_propertys_picture_pushes_as_the_property() {
     );
 }
 
+/// The fill list's own push, from its reset menu, carries the crop and leaves
+/// the picture to the Image property, as its reset spares it.
+/// flip: `push::fields` pushing an Image property's fill list whole → fails at
+/// "the crop alone".
+#[test]
+fn a_fill_lists_own_push_leaves_the_picture_to_its_property() {
+    let (mut f, p1, _) = image_bound(true);
+    let fills = reset::overrides(&f.doc, f.ia)
+        .into_iter()
+        .map(|o| o.reset)
+        .find(|r| matches!(r, Operation::SetFills { .. }))
+        .expect("fixture: the fill list is overridden");
+    let ops = push::fields(&f.doc, &[fills], &mut f.ids);
+    assert!(!ops.is_empty(), "fixture: something to push");
+    f.edit(ops);
+    assert_eq!(picture(&f, f.a), (p1, true), "the crop alone");
+}
+
 /// *Push all* leaves the instance equal to its main but for what it removed:
 /// a field, a local layer and an order pushed in one transaction.
 #[test]

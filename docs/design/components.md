@@ -324,7 +324,8 @@ on — an instance still equal to the main's old value takes the new one, one wi
   the copy taken from the copy (`push::changed_from`: objects part by part, a run of numbers number
   by number, a list or string whole), retargeted at the target — so a mark's reset of one axis,
   written as the whole size, pushes that axis alone (`push::fields` turns a reset's ops into their
-  pushes). **A swap** is `variant::switch` on the slot — a relink for a
+  pushes; a fill list on an Image property's layer pushes its fields' side alone, as its reset
+  spares the picture). **A swap** is `variant::switch` on the slot — a relink for a
   root linked straight to a main, a swap for a nested copy; the copy's swap then equals what its slot
   shows and `swap::settle` clears it. **A list item the copy removed** is deleted from the target's
   list (`push::item_removal`).
