@@ -2927,8 +2927,9 @@ fn a_third_kits_newer_main_asks_for_its_update() {
 /// nested *Badge* copy keeps its id, neither moved nor deleted.
 ///
 /// Coverage: `Builder::sync` keying published children by L's own id instead of
-/// `source_origin` does not bite here — the "held elsewhere is a move" pass
-/// finds the same copy by its origin and leaves it where it is.
+/// `source_origin` cannot bite in any fixture. The nested copy carries L's key,
+/// which both keyings meet; a K-keyed child lives only under K's own mains,
+/// which K's update syncs with K's ids, where the two keys agree.
 #[test]
 fn a_third_kits_child_is_synced_in_place() {
     let mut kids = IdSource::new(0xAB);
