@@ -1533,8 +1533,13 @@ pub fn outline_text(
     };
     let mut out = Vec::with_capacity(ops.len() + 3 * rest.len() + 2);
     let mut paths = Vec::new();
+    let mut tracks = Vec::new();
     for op in recolour(ops) {
         match op {
+            Operation::SetTracks {
+                id: made,
+                tracks: t,
+            } if made == p => tracks = t,
             Operation::CreateNode {
                 id: made,
                 parent,
@@ -1570,8 +1575,15 @@ pub fn outline_text(
             op => out.push(op),
         }
     }
+    // The paths painted in the node's own fills, which its fill tracks name.
+    let mut in_node_fills: Vec<NodeId> = ink.is_none().then_some(p).into_iter().collect();
+    let mut all_paths = vec![p];
     for (i, (c, path)) in rest.into_iter().enumerate() {
         let q = ids.mint();
+        all_paths.push(q);
+        if c.is_none() {
+            in_node_fills.push(q);
+        }
         paths.push(Operation::CreateNode {
             id: q,
             parent: g,
@@ -1613,6 +1625,35 @@ pub fn outline_text(
                 id: q,
                 rule: node.fill_rule(),
             });
+        }
+    }
+    // A fill's track goes to each path in the node's fills, a stroke's to every
+    // path (each carries the strokes); the rest is the layer's, on the group.
+    let (mut on_group, mut on_fills, mut on_strokes) = (Vec::new(), Vec::new(), Vec::new());
+    for t in tracks {
+        use crate::motion::Property as P;
+        match t.property {
+            P::Fill(_) | P::StopColor { .. } => on_fills.push(t),
+            P::StrokeColor(_) | P::StrokeWidth(_) | P::TrimStart(_) | P::TrimEnd(_) => {
+                on_strokes.push(t);
+            }
+            _ => on_group.push(t),
+        }
+    }
+    if !on_group.is_empty() {
+        out.push(Operation::SetTracks {
+            id: g,
+            tracks: on_group,
+        });
+    }
+    for q in all_paths {
+        let tracks: Vec<_> = on_strokes
+            .iter()
+            .chain(on_fills.iter().filter(|_| in_node_fills.contains(&q)))
+            .cloned()
+            .collect();
+        if !tracks.is_empty() {
+            paths.push(Operation::SetTracks { id: q, tracks });
         }
     }
     // The paths right after the group is made, before anything that reads it.
@@ -1781,6 +1822,16 @@ pub fn outline_stroke(
     }
     let (mut tx, g) = group(doc, res, ids, &[id])?;
     let local = res.used_local(doc, id).unwrap_or(node.transform());
+    // The paths share the layer's transform and local space, so a turn or scale
+    // track handed to them turns about the layer's pivot, not their own ink's centre.
+    let turns = node.tracks().iter().any(|t| {
+        use crate::motion::Property as P;
+        matches!(t.property, P::Rotation | P::ScaleX | P::ScaleY)
+    });
+    let pivot = turns.then(|| {
+        let layer_box = crate::query::local_box(doc, res, id).unwrap_or(kurbo::Rect::ZERO);
+        crate::node::Pivot::Local(crate::geometry::pivot_point(node.pivot(), layer_box))
+    });
     let mut paths = Vec::with_capacity(inks.len());
     for (i, (ink, brush, stroke)) in inks.into_iter().enumerate() {
         let made = ids.mint();
@@ -1802,6 +1853,9 @@ pub fn outline_stroke(
             id: made,
             fills: filled(brush),
         });
+        if pivot.is_some() {
+            tx.0.push(Operation::SetPivot { id: made, pivot });
+        }
     }
     tx.0.push(Operation::SetName {
         id: g,
