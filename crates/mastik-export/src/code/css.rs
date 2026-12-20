@@ -156,7 +156,8 @@ pub(crate) fn gradient_through(
         }
         GradientKind::Radial(p) => {
             // Concentric, growing, under an axis-aligned transform: an ellipse.
-            let (r0, r1) = (f64::from(p.start_radius), f64::from(p.end_radius));
+            // A start radius below 0 is held at 0, as the canvas draws it.
+            let (r0, r1) = (f64::from(p.start_radius).max(0.0), f64::from(p.end_radius));
             if p.start_center != p.end_center || r1 <= r0 || r1 <= 0.0 {
                 return None;
             }
@@ -315,6 +316,19 @@ mod tests {
         assert_eq!(
             gradient(&plain, Size::new(40.0, 40.0)).unwrap(),
             "radial-gradient(30px 30px at 20px 20px, #000000 0%, #ffffff 100%)"
+        );
+        // flip: the radial arm reading `start_radius` below 0 as written →
+        // fails at "held at 0".
+        let inverted = two_stop(GradientKind::Radial(RadialGradientPosition {
+            start_center: Point::new(20.0, 20.0),
+            start_radius: -10.0,
+            end_center: Point::new(20.0, 20.0),
+            end_radius: 30.0,
+        }));
+        assert_eq!(
+            gradient(&inverted, Size::new(40.0, 40.0)).unwrap(),
+            "radial-gradient(30px 30px at 20px 20px, #000000 0%, #ffffff 100%)",
+            "held at 0"
         );
     }
 

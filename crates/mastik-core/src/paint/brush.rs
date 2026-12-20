@@ -387,8 +387,9 @@ pub fn ramp_at(g: &peniko::Gradient, t: f32) -> peniko::Color {
     };
     let mut stops = g.stops.to_vec();
     make_stops_monotonic(&mut stops);
+    // No stop draws nothing, as every backend draws it.
     let (Some(first), Some(last)) = (stops.first().copied(), stops.last().copied()) else {
-        return peniko::Color::BLACK;
+        return peniko::Color::TRANSPARENT;
     };
     if t <= first.offset {
         return srgb(first.color);
@@ -437,4 +438,18 @@ pub fn image_brush(id: ImageId) -> Brush {
         image: ImageRef::new(id),
         sampler: peniko::ImageSampler::default(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A ramp with no stop reads clear, as every backend draws it.
+    /// flip: `ramp_at` answering black for no stop → fails at "clear".
+    #[test]
+    fn an_empty_ramp_reads_clear() {
+        let g = peniko::Gradient::new_linear((0.0, 0.0), (10.0, 0.0));
+        assert!(g.stops.is_empty(), "fixture: no stop");
+        assert_eq!(ramp_at(&g, 0.5), peniko::Color::TRANSPARENT, "clear");
+    }
 }
