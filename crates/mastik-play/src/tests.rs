@@ -2322,6 +2322,49 @@ fn a_turned_frame_holding_a_fitting_group_does_not_scroll() {
     assert!(reach.hypot() < 1e-6, "nothing past the box: {reach:?}");
 }
 
+/// In an unturned scrolling frame, a stroked path reaches as far as its stroke
+/// draws: a 20 wide stroke on a path filling the frame scrolls 10 past each edge.
+///
+/// flip: `box_through` measuring a path by its geometry box alone → fails at
+/// "the stroke's reach".
+#[test]
+fn a_stroked_path_scrolls_as_far_as_its_stroke() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 400.0, 400.0);
+    let frame = fx.node(a, "Strip", frame_kind(200.0, 60.0), (0.0, 0.0));
+    let path = mastik_core::kurbo::Shape::to_path(
+        &mastik_core::kurbo::Rect::new(0.0, 0.0, 200.0, 60.0),
+        0.1,
+    );
+    let kind = NodeKind::Path {
+        path,
+        corner_radii: Vec::new(),
+        corner_smoothing: 0.0,
+        mirror: Default::default(),
+    };
+    let line = fx.node(frame, "Outline", kind, (0.0, 0.0));
+    fx.apply(vec![Operation::SetStrokes {
+        id: line,
+        strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
+            width: 20.0,
+            ..mastik_core::Stroke::default()
+        }]),
+    }]);
+    fx.play_settings(
+        frame,
+        LayerPlay {
+            scroll: ScrollAxis::Both,
+            ..LayerPlay::default()
+        },
+    );
+    let p = fx.play(a);
+    let reach = p.clamp_scroll(frame, Vec2::new(f64::MAX, f64::MAX));
+    assert!(
+        (reach.x - 10.0).abs() < 1e-6 && (reach.y - 10.0).abs() < 1e-6,
+        "the stroke's reach: {reach:?}"
+    );
+}
+
 /// A drag nothing in the prototype takes is left to the shell, for its stage;
 /// one a scrolling frame takes is not, and neither is a press not yet a drag.
 /// A sideways carousel takes a sideways drag and leaves an upward one.

@@ -346,7 +346,9 @@ and it rests when focus leaves.
 
 A frame scrolls along its `LayerPlay::scroll` axis as far as its children reach past its box,
 fixed children not counted. Both are read in the frame's own axes, so a turned frame scrolls along
-its turn. The wheel scrolls the deepest scrolling frame under the pointer that can still move; a
+its turn. A child with a stored size (a frame, a shape) reaches as far as its box; a path, text or
+group as far as its stroke draws, except that a group under a turn reaches as far as its children's
+geometry. The wheel scrolls the deepest scrolling frame under the pointer that can still move; a
 drag scrolls the nearest frame with room the way the drag goes in that frame's axes, else the
 nearest scrolling frame, and moves it by the drag's travel taken into its axes. Each child of a scrolling frame is drawn by its pin:
 *scrolls* moves with the offset, *fixed* stays, *sticky* moves with the content until it meets the

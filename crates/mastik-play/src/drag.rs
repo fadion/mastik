@@ -79,13 +79,40 @@ impl Player {
             .map_or(Affine::IDENTITY, |t| t.inverse())
     }
 
-    /// `id`'s box in the axes `inv` takes the world into: its own box (a
-    /// group's the union of its children's) through its transforms, never the
-    /// box of a turned box.
+    /// `id`'s box in the axes `inv` takes the world into, never the box of a
+    /// turned box. A layer with a stored size is that box; one without reaches
+    /// as far as its stroke draws: with nothing turned its drawn world bounds, a
+    /// leaf under a turn its stroke-grown box through the turn, and a group under
+    /// a turn its own box (its children's geometry, strokes left out).
     pub(crate) fn box_through(&self, id: NodeId, inv: Affine) -> Option<mastik_core::kurbo::Rect> {
+        use mastik_core::kurbo::{Point, Rect};
         let t = self.res.world_transform(id)?;
-        let own = mastik_core::query::local_box(&self.doc, &self.res, id)?;
-        Some((inv * t).transform_rect_bbox(own))
+        let kind = self.res.used_kind(&self.doc, id)?;
+        if let Some(size) = kind.box_size() {
+            return Some((inv * t).transform_rect_bbox(Rect::from_origin_size(Point::ZERO, size)));
+        }
+        let upright = |a: Affine| {
+            let [_, b, c, _, _, _] = a.as_coeffs();
+            b == 0.0 && c == 0.0
+        };
+        if upright(t) && upright(inv) {
+            return self
+                .res
+                .world_bounds(id)
+                .map(|b| inv.transform_rect_bbox(b));
+        }
+        let node = self.doc.get(id)?;
+        let paint = self.doc.resolved_paint(id, node.paint());
+        mastik_core::geometry::world_bounds_of_parts(
+            kind,
+            &paint,
+            inv * t,
+            self.res.text_layout(id),
+        )
+        .or_else(|| {
+            let own = mastik_core::query::local_box(&self.doc, &self.res, id)?;
+            Some((inv * t).transform_rect_bbox(own))
+        })
     }
 
     /// The offsets `layer` may take, as a box `(min, max)` in its parent's
