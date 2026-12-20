@@ -115,7 +115,7 @@ pub(crate) fn toast(what: &PushWhat, main: &str, out: Outcome) -> String {
             }
         }
     }
-    parts.push(crate::input::keys("Ctrl+Z to undo").into_owned());
+    parts.push("Ctrl+Z to undo".to_owned());
     parts.join(" · ")
 }
 
