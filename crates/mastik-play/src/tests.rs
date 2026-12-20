@@ -5302,6 +5302,51 @@ fn a_following_layer_in_a_turned_parent_moves_under_the_pointer() {
     );
 }
 
+/// A *Parent*-ranged follower inside a turned parent keeps to the parent's own
+/// box, not the box of its turned box: let go far along the parent's x axis,
+/// it rests at the far edge.
+///
+/// flip: `range` boxing the world boxes again → fails at "the parent's edge".
+#[test]
+fn a_parent_range_in_a_turned_parent_is_the_parents_own_box() {
+    use mastik_core::prototype::{Follow, FollowRange, Release};
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 400.0, 400.0);
+    let g = fx.node(a, "G", frame_kind(100.0, 100.0), (150.0, 50.0));
+    fx.apply(vec![Operation::SetTransform {
+        id: g,
+        transform: Affine::translate((150.0, 50.0)) * Affine::rotate(std::f64::consts::FRAC_PI_4),
+    }]);
+    let card = fx.rect(g, "Card", 10.0, 10.0, 20.0, 20.0);
+    fx.play_settings(
+        card,
+        LayerPlay {
+            follow: Some(Follow {
+                range: FollowRange::Parent,
+                release: Release::Stays,
+                ..Follow::default()
+            }),
+            ..LayerPlay::default()
+        },
+    );
+    let mut p = fx.play(a);
+    let at = p.drawn_rect(card).expect("a box").center();
+    let along = Vec2::new(1.0, 1.0) * (400.0 / std::f64::consts::SQRT_2);
+    p.input(Input::PointerMove(at));
+    p.input(Input::PointerDown(at));
+    p.input(Input::PointerMove(at + along * 0.5));
+    p.tick(500.0);
+    p.input(Input::PointerMove(at + along));
+    p.input(Input::PointerUp(at + along));
+    p.tick(500.0);
+    p.tick(3000.0);
+    let moved = p.moved(card);
+    assert!(
+        (moved - Vec2::new(70.0, 0.0)).hypot() < 1e-6,
+        "the parent's edge: {moved:?}"
+    );
+}
+
 /// A following layer let go where it rests drops at once: under *Stays* inside
 /// its range; under *Returns* once it is back, after the settle. Either way its
 /// *Drop (anywhere)* runs.

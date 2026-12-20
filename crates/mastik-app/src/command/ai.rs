@@ -252,7 +252,7 @@ impl MastikApp {
         serial: Option<u64>,
     ) {
         if let Some(ids) = outcome.selection {
-            self.session.selection.set(ids);
+            self.select_from_run(ids);
         }
         let result = outcome
             .printed

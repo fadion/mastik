@@ -401,7 +401,7 @@ impl MastikApp {
         });
         if let Some(color) = now {
             if let Some(attr) = char_color_attr(subject, slot, color) {
-                self.apply_char_attrs(subject, vec![attr]);
+                self.apply_char_colour(subject, attr);
             }
         } else if let Some((resp, pct)) = opacity
             // Only while the field is in use: an idle frame would build a transaction

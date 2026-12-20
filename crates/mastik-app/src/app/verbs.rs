@@ -127,16 +127,13 @@ impl MastikApp {
                 crate::ui::count(baked, "layer")
             ));
         }
-        let lost = playing_without(&d.lost);
+        // A detach leads the clauses: the instances, then the guides.
+        let detached = rest.trim_start_matches(" · ");
         self.session.info(match (d.guides, d.detached, d.name) {
-            (_, n @ 1.., Some(name)) => format!(
-                "Deleted “{name}” — {} detached{lost} · Ctrl+Z to undo",
-                crate::ui::count(n, "instance")
-            ),
-            (_, n @ 1.., None) => format!(
-                "Deleted {} — {} detached{lost} · Ctrl+Z to undo",
+            (_, 1.., Some(name)) => format!("Deleted “{name}” — {detached} · Ctrl+Z to undo"),
+            (_, 1.., None) => format!(
+                "Deleted {} — {detached} · Ctrl+Z to undo",
                 crate::ui::count(d.count, "layer"),
-                crate::ui::count(n, "instance")
             ),
             (0, _, _) => format!("Deleted {}", crate::ui::count(d.count, "layer")),
             (n, _, _) => format!(

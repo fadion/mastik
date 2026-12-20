@@ -5815,6 +5815,106 @@ mod para_typed_tests {
         }
         assert_eq!(levels(&app, id), [ParaAttr::Level(1)], "both at level 1");
     }
+
+    /// Typing the first run's size over the dash makes a session range of two
+    /// sizes agree, as the Paragraph tab's fields do.
+    /// flip: `char_valve_engaged`'s partial arm on `resp.changed()` alone →
+    /// fails at "both at 16".
+    #[test]
+    fn the_first_runs_size_typed_over_the_dash_makes_the_range_agree() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = mastik_core::IdSource::new(0x0FA);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let id = ids.mint();
+        let style = TextStyle::default();
+        let mut spans = CharSpans::default();
+        spans.set(0..1, CharAttr::Size(16.0), &style);
+        spans.set(1..2, CharAttr::Size(24.0), &style);
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id,
+            parent: root,
+            index: 0,
+            kind: mastik_core::NodeKind::Text {
+                content: "ab".into(),
+                style: Box::new(style),
+                spans,
+                para_spans: ParaSpans::default(),
+                paragraph: ParagraphStyle::default(),
+                block: BlockStyle::default(),
+                sizing: TextSizing::Auto,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            },
+            transform: None,
+            name: None,
+        }]))
+        .expect("a text node");
+        app.session.adopt_document(doc, None);
+        app.session.selection.set_one(id);
+        app.begin_edit_text(Some(id), None);
+        app.doc_now
+            .text
+            .as_mut()
+            .expect("a live session")
+            .editor
+            .select_all();
+        assert!(
+            TypeSubject::of(&app, id)
+                .expect("a subject")
+                .mixed(CharAttrKind::Size),
+            "the fixture: Size reads mixed"
+        );
+        let frame = |app: &mut MastikApp, events: Vec<egui::Event>| {
+            let subject = TypeSubject::of(app, id).expect("a subject");
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(400.0, 200.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut rect = egui::Rect::NOTHING;
+            let _ = ctx.run_ui(input, |ui| {
+                let size = egui::vec2(120.0, crate::ui::CONTROL_H);
+                rect = app.type_size_field(ui, &subject, size, None).0.rect;
+            });
+            rect
+        };
+        let mut at = egui::Pos2::ZERO;
+        for _ in 0..3 {
+            at = frame(&mut app, Vec::new()).center();
+        }
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(&mut app, vec![egui::Event::PointerMoved(at)]);
+        frame(&mut app, vec![button(true)]);
+        frame(&mut app, vec![button(false)]);
+        frame(&mut app, Vec::new());
+        frame(&mut app, vec![egui::Event::Text("16".into())]);
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        frame(&mut app, vec![enter]);
+        for _ in 0..2 {
+            frame(&mut app, Vec::new());
+        }
+        let subject = TypeSubject::of(&app, id).expect("a subject");
+        assert!(!subject.mixed(CharAttrKind::Size), "both at 16");
+        assert_eq!(subject.font_size(), 16.0, "both at 16");
+    }
 }
 
 #[cfg(test)]
@@ -6267,6 +6367,39 @@ mod per_run_write_tests {
             rgba,
             [[255, 0, 0, 128], [0, 0, 255, 128]],
             "blue stays blue"
+        );
+    }
+
+    /// The first run's colour typed over two runs of different colours makes
+    /// both that colour, as it does over two layers.
+    /// flip: `apply_char_colour` writing through `per_run` (`apply_char_attrs`)
+    /// → fails at "both red".
+    #[test]
+    fn a_typed_colour_over_mixed_runs_makes_both_that_colour() {
+        let style = TextStyle {
+            font_family: "Inter".into(),
+            font_size: 16.0,
+            ..TextStyle::default()
+        };
+        let red = Color::from_rgba8(255, 0, 0, 255);
+        let blue = Color::from_rgba8(0, 0, 255, 255);
+        let mut spans = CharSpans::default();
+        spans.set(0..5, CharAttr::Color(Some(red)), &style);
+        spans.set(5..11, CharAttr::Color(Some(blue)), &style);
+        let (_ctx, mut app, id) = session_over(spans, &style);
+        let subject = TypeSubject::of(&app, id).expect("a subject");
+        app.apply_char_colour(&subject, CharAttr::Color(Some(red)));
+        app.finish_text_edit();
+        let rgba: Vec<_> = runs(&app, id, CharAttrKind::Color)
+            .into_iter()
+            .map(|a| match a {
+                CharAttr::Color(Some(c)) => c.to_rgba8().to_u8_array(),
+                other => panic!("a colour: {other:?}"),
+            })
+            .collect();
+        assert!(
+            rgba.iter().all(|c| *c == [255, 0, 0, 255]),
+            "both red: {rgba:?}"
         );
     }
 }

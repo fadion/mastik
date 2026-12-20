@@ -1570,6 +1570,23 @@ pub(crate) mod tests {
         assert_eq!(app.session.selection.ids(), &[rect], "never the page");
     }
 
+    /// An `/ai` script's landing selects as the bar's does: never the page.
+    /// flip: `ai_script_landed` setting the selection raw → fails at "never the
+    /// page".
+    #[test]
+    fn an_ai_runs_selection_is_never_the_page() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let rect = add_rect(&mut app);
+        let page = app.session.page;
+        let outcome = mastik_vm::Outcome {
+            selection: Some(vec![page, rect]),
+            ..Default::default()
+        };
+        app.ai_script_landed("select", String::new(), outcome, Default::default(), None);
+        assert_eq!(app.session.selection.ids(), &[rect], "never the page");
+    }
+
     /// Run bar `line` as Enter does, the bar open on it; the error it left in
     /// the field, `None` when it ran.
     pub(crate) fn ran_line(app: &mut MastikApp, line: &str) -> Option<mastik_vm::VmError> {

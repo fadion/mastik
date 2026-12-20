@@ -315,7 +315,9 @@ impl Sharing {
         let (known, stale) = (self.fonts, self.stale_page);
         let (doc, fonts, wasm, glue, opening) = (
             doc.clone(),
-            res.text_fonts(),
+            // Every face play may draw, as the first page's build on this
+            // thread counted them, or each edit would ask for a new page.
+            mastik_export::prototype::faces_played(doc, res),
             Arc::clone(&self.wasm),
             Arc::clone(&self.glue),
             self.opening,
@@ -1003,21 +1005,27 @@ mod tests {
         assert!(s.refused.is_none(), "cleared once a version lands");
     }
 
-    /// An edit to a document whose text is set in a face other than Inter is
-    /// played in place: the worker lays the text out in the same face the
-    /// first page carries, so it asks for no new page.
+    /// An edit to a document whose text is set in a face other than Inter, its
+    /// family bound to a variable whose other mode names another face, is
+    /// played in place: the worker lays the text out in every face the first
+    /// page carries, so it asks for no new page.
     ///
-    /// flip: `Sharing::send`'s job not registering the fonts → fails at "played
-    /// in place" (a reload, the worker's fonts counted none).
+    /// flip: `Sharing::send`'s job handed the current mode's faces alone
+    /// (`text_fonts`) → fails at "played in place" (a reload, one face counted).
     #[test]
     fn an_edit_keeps_the_faces_the_page_carries() {
         use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
+        use mastik_core::variable::{
+            Cell, CollectionId, Mode, TEXT_FAMILY, VarKind, Variable, text_vars_at,
+        };
         use mastik_core::{IdSource, NodeKind, Operation, Transaction};
         let emoji = include_bytes!("../../../assets/fonts/NotoEmoji.ttf");
-        assert!(
-            mastik_core::text::register_fonts_as(emoji.to_vec(), "Phone Emoji"),
-            "fixture: registered under an alias"
-        );
+        for alias in ["Phone Emoji", "Phone Emoji Two"] {
+            assert!(
+                mastik_core::text::register_fonts_as(emoji.to_vec(), alias),
+                "fixture: registered under an alias"
+            );
+        }
         let mut ids = IdSource::new(0x94);
         let page = ids.mint();
         let mut doc = Document::new(page);
@@ -1051,11 +1059,42 @@ mod tests {
             corner_radii: RoundedRectRadii::default(),
             corner_smoothing: 0.0,
         };
+        let (one, two, family) = (ids.mint_mode(), ids.mint_mode(), ids.mint_var());
+        let mode = |id, name: &str, index| Operation::AddMode {
+            collection: CollectionId::FIRST,
+            mode: Mode {
+                id,
+                name: name.into(),
+            },
+            index,
+            cells: vec![],
+        };
         doc.apply(&Transaction(vec![
             make(frame, page, board.clone()),
             make(label, frame, text),
+            mode(one, "One", 0),
+            mode(two, "Two", 1),
+            Operation::AddVariable {
+                var: Variable {
+                    id: family,
+                    name: "font".into(),
+                    kind: VarKind::String,
+                    cells: [
+                        (one, Cell::String("Phone Emoji".into())),
+                        (two, Cell::String("Phone Emoji Two".into())),
+                    ]
+                    .into(),
+                    scope: None,
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
         ]))
         .expect("a frame and its text");
+        let bind =
+            mastik_core::build::bind_text_ops(&doc, label, text_vars_at(TEXT_FAMILY, family));
+        doc.apply(&Transaction(bind)).expect("bound");
         let ctx = crate::theme::test_context();
         let mut s = Sharing::start_with(
             &ctx,
@@ -1064,7 +1103,7 @@ mod tests {
             (b"\0asm".to_vec(), "let wasm_bindgen;".into()),
             Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
         );
-        assert_eq!(s.fonts.0, 1, "fixture: the first page carries the face");
+        assert_eq!(s.fonts.0, 2, "fixture: the first page carries both faces");
         let share = s.share.as_ref().expect("sharing on loopback");
         let host = share.url.trim_start_matches("http://").split('/').next();
         let mut events = TcpStream::connect(host.expect("host")).expect("connect");
@@ -1089,7 +1128,7 @@ mod tests {
         s.changed(10.0);
         s.send_settled(&ctx, &doc, 10.0 + SETTLE);
         assert_eq!(next_event().as_deref(), Some("2"), "played in place");
-        assert_eq!(s.fonts.0, 1, "the face still counted");
+        assert_eq!(s.fonts.0, 2, "the faces still counted");
     }
 
     /// A *Run script* added while sharing a document without one looks the

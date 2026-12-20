@@ -122,6 +122,23 @@ mod tests {
             Some(path.as_path()),
             "and opened"
         );
+
+        // A file asked for while the close question is up, the close then
+        // answered: the close is called off and the file opened.
+        // flip: `close_window` closing whatever is queued → fails at "opened
+        // rather than dropped".
+        let later = dir.join("later.mastik");
+        crate::library::store::write_document(&later, &doc).unwrap();
+        app.modals.confirming_close = true;
+        push([later.clone()]);
+        app.modals.confirming_close = false;
+        app.close_window(&ctx);
+        assert!(pending().is_empty(), "taken at the close");
+        assert_eq!(
+            app.session.path.as_deref(),
+            Some(later.as_path()),
+            "opened rather than dropped"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

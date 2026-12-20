@@ -1576,7 +1576,11 @@ impl MastikApp {
                 if let PaintSlot::SelectionAll(target) = slot {
                     let tx = self.edit_paints_all(target, move |b| paint::with_alpha(b, a));
                     self.name_slot_step(node, slot);
-                    self.edit_valve(&r, tx);
+                    // An opacity that brings the set into agreement deletes the
+                    // mixed row the picker stands on: follow it, as the hex does.
+                    if self.edit_valve(&r, tx) {
+                        self.retarget_mixed_paint(target);
+                    }
                     self.session.forget_step_name();
                     return;
                 }
@@ -3372,6 +3376,42 @@ mod mixed_hex_tests {
         assert_eq!(rgba8(&app, a), [255, 0, 0, 128], "A keeps its red");
         assert_eq!(rgba8(&app, b), [0, 0, 255, 128], "B keeps its blue");
         assert_eq!(app.session.history.undo_depth(), 1, "as one step");
+    }
+
+    /// An opacity typed over a Mixed row that brings the set into agreement
+    /// moves the picker onto the row that replaced it, as a colour does.
+    /// flip: `hex_row`'s `%` without `retarget_mixed_paint` → fails at "the
+    /// picker stays on row 0".
+    #[test]
+    fn an_opacity_that_ends_the_mix_keeps_the_picker_open() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, b) = two_rects(&ctx, (1.0, 0.4));
+        let red_at = |a: f32| {
+            mastik_core::item::keyed_by_position([mastik_core::Fill {
+                brush: Brush::Solid(Color::new([1.0, 0.0, 0.0, a])).into(),
+                visible: true,
+            }])
+        };
+        assert!(app.session.commit(mastik_core::Transaction(vec![
+            mastik_core::Operation::SetFills {
+                id: b,
+                fills: red_at(0.4),
+            }
+        ])));
+        app.session.selection.set(vec![a, b]);
+        app.doc_now.picker = Some(Picker::new(
+            a,
+            PaintSlot::SelectionAll(PaintTarget::Fill),
+            egui::pos2(400.0, 300.0),
+        ));
+        let pct = field_at(&ctx, &mut app, "100", 0);
+        type_at(&ctx, &mut app, pct, "50");
+        assert_eq!(rgba8(&app, a), rgba8(&app, b), "the fixture: they agree");
+        assert_eq!(
+            app.doc_now.picker.as_ref().map(|p| p.slot),
+            Some(PaintSlot::Selection(PaintTarget::Fill, 0)),
+            "the picker stays on row 0"
+        );
     }
 
     /// A typed `RRGGBBAA` is one opacity for every layer of a Mixed row, and the

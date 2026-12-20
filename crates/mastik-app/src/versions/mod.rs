@@ -1604,7 +1604,8 @@ mod tests {
     /// newest version, so restoring that one comes back.
     /// flip: `restore_version` without its pin of the current state → fails at the
     /// version count; without putting the camera back → fails at "and is not homed";
-    /// without carrying the kit mark → fails at "same kit version".
+    /// without carrying the kit mark → fails at "same kit version"; without
+    /// carrying the published snapshot → fails at "the newer published snapshot".
     #[test]
     fn a_restore_keeps_the_state_it_replaces_as_the_newest_version() {
         let ctx = crate::theme::test_context();
@@ -1634,6 +1635,29 @@ mod tests {
         });
         meta.project = Some("p-later".into());
         app.session.doc.set_meta(meta);
+        // And published since: the restore keeps the newer snapshot.
+        let main = app.session.ids.mint();
+        let page = app.session.page;
+        assert!(app.session.commit(mastik_core::Transaction(vec![
+            mastik_core::Operation::CreateNode {
+                id: main,
+                parent: page,
+                index: 0,
+                kind: mastik_core::NodeKind::Artboard {
+                    size: mastik_core::kurbo::Size::new(40.0, 40.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some("Badge".into()),
+            },
+            mastik_core::Operation::SetComponent {
+                id: main,
+                component: true,
+            },
+        ])));
+        let published = mastik_core::kit::freeze(&app.session.doc).expect("a main to publish");
+        app.session.doc.set_published(Some(published.clone()));
         // Unsaved work at the moment of the restore: it must survive too.
         let first = app.document_versions();
         assert_eq!(first.len(), 1, "the fixture: one pin");
@@ -1664,6 +1688,11 @@ mod tests {
             "same kit version"
         );
         assert_eq!(meta.project.as_deref(), Some("p-later"), "same project");
+        assert_eq!(
+            app.session.doc.published(),
+            Some(&published),
+            "the newer published snapshot"
+        );
         assert!(!app.session.is_dirty(), "saved at once");
         let on_disk = mastik_core::io::load(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(on_disk.meta().name.as_deref(), Some("First"));
@@ -1700,6 +1729,42 @@ mod tests {
         assert_eq!(
             app.session.status().text,
             crate::cards::retouch::FINISH_RETOUCH_FIRST
+        );
+    }
+
+    /// A restore waits for an open warp envelope, which the pin of the current
+    /// state would not hold.
+    /// flip: `restore_version` without its warp refusal → fails at the status
+    /// line.
+    #[test]
+    fn a_restore_waits_for_a_warp() {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let rect = app.session.ids.mint();
+        let page = app.session.page;
+        assert!(app.session.commit(mastik_core::Transaction(vec![
+            mastik_core::Operation::CreateNode {
+                id: rect,
+                parent: page,
+                index: 0,
+                kind: mastik_core::NodeKind::Rect {
+                    size: mastik_core::kurbo::Size::new(200.0, 60.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            }
+        ])));
+        app.canvas_px = (800, 600);
+        app.session.selection.set_one(rect);
+        app.open_warp();
+        assert!(app.warp.is_some(), "fixture: a warp");
+        app.restore_version(Path::new("no-such-version.mastik"));
+        assert!(app.warp.is_some(), "the envelope kept");
+        assert_eq!(
+            app.session.status().text,
+            crate::cards::warp::FINISH_WARP_FIRST
         );
     }
 

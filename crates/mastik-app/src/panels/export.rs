@@ -3422,7 +3422,9 @@ impl MastikApp {
         downscale: Vec<crate::export::prototype::Downscale>,
         path: std::path::PathBuf,
     ) {
-        let (mut doc, resolved) = (self.session.doc.clone(), self.session.resolved.clone());
+        let mut doc = self.session.doc.clone();
+        // Here, where the text engine holds every face the document names.
+        let fonts = mastik_export::prototype::faces_played(&doc, &self.session.resolved);
         // The settings the card shows, on the copy only: the card commits them
         // to the document itself when they changed.
         let _ = doc.apply(&mastik_core::Transaction(vec![
@@ -3436,7 +3438,7 @@ impl MastikApp {
             crate::export::prototype::downscale(&mut doc, &downscale);
             Delivered {
                 asker,
-                ..write_prototype(&doc, &resolved, &path, cancel)
+                ..write_prototype(&doc, &fonts, &path, cancel)
             }
         });
     }

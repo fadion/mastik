@@ -1576,6 +1576,123 @@ fn a_family_a_mode_switches_goes_in_too() {
     );
 }
 
+/// A text bound to a one-mode variable aliasing a two-mode collection's, and
+/// one a *Set variable* writes a family to, go in with every face play can
+/// draw them in.
+///
+/// flip: `faces_played` switching the bound variable's own collection alone →
+/// fails at "through the alias"; without `set_literals` → fails at "the
+/// family set".
+#[test]
+fn a_family_through_an_alias_or_a_set_variable_goes_in_too() {
+    use mastik_core::prototype::{Action, Expr, VarChange};
+    use mastik_core::variable::{
+        Cell, Collection, CollectionId, Mode, TEXT_FAMILY, VarKind, Variable, text_vars_at,
+    };
+    let emoji = include_bytes!("../../../mastik-app/assets/fonts/NotoEmoji.ttf");
+    for alias in ["Alias Digits", "Set Digits"] {
+        assert!(
+            mastik_core::text::register_fonts_as(emoji.to_vec(), alias),
+            "fixture: registered as {alias}"
+        );
+    }
+    let var = |id, name: &str, cells: Vec<(mastik_core::ModeId, Cell)>| Operation::AddVariable {
+        var: Variable {
+            id,
+            name: name.into(),
+            kind: VarKind::String,
+            cells: cells.into_iter().collect(),
+            scope: None,
+            origin: None,
+            forked: None,
+            description: String::new(),
+        },
+    };
+    let mut ids = IdSource::new(0x71);
+    let page = ids.mint();
+    let mut doc = Document::new(page);
+    let [board, aliased, set] = [ids.mint(), ids.mint(), ids.mint()];
+    let (one, a, b, brand) = (
+        ids.mint_mode(),
+        ids.mint_mode(),
+        ids.mint_mode(),
+        ids.mint_collection(),
+    );
+    let (brand_font, body, picked) = (ids.mint_var(), ids.mint_var(), ids.mint_var());
+    doc.apply(&Transaction(vec![
+        frame(board, page, "Board"),
+        text(aliased, board, "1", "Inter"),
+        text(set, board, "2", "Inter"),
+        Operation::AddMode {
+            collection: CollectionId::FIRST,
+            mode: Mode {
+                id: one,
+                name: "Default".into(),
+            },
+            index: 0,
+            cells: vec![],
+        },
+        Operation::AddCollection {
+            collection: Collection {
+                id: brand,
+                name: "Brand".into(),
+                modes: vec![
+                    Mode {
+                        id: a,
+                        name: "A".into(),
+                    },
+                    Mode {
+                        id: b,
+                        name: "B".into(),
+                    },
+                ],
+                breakpoints: None,
+            },
+            index: 1,
+        },
+        var(
+            brand_font,
+            "brand/font",
+            vec![
+                (a, Cell::String("Inter".into())),
+                (b, Cell::String("Alias Digits".into())),
+            ],
+        ),
+        var(body, "font/body", vec![(one, Cell::Alias(brand_font))]),
+        var(
+            picked,
+            "font/picked",
+            vec![(one, Cell::String("Inter".into()))],
+        ),
+    ]))
+    .expect("seed");
+    let mut bind =
+        mastik_core::build::bind_text_ops(&doc, aliased, text_vars_at(TEXT_FAMILY, body));
+    bind.extend(mastik_core::build::bind_text_ops(
+        &doc,
+        set,
+        text_vars_at(TEXT_FAMILY, picked),
+    ));
+    bind.push(Operation::SetReactions {
+        id: board,
+        reactions: click(
+            &mut ids,
+            Action::SetVariable {
+                var: picked,
+                change: VarChange::Set {
+                    to: Expr("\"Set Digits\"".into()),
+                },
+            },
+        ),
+    });
+    doc.apply(&Transaction(bind)).expect("bound");
+    let res = mastik_core::Resolved::settled(&mut doc);
+    let fonts = mastik_export::prototype::fonts_used(&doc, &res);
+    let has = |name: &str| fonts.iter().any(|f| f.alias.as_deref() == Some(name));
+    assert!(has("Alias Digits"), "through the alias");
+    assert!(has("Set Digits"), "the family set");
+}
+
 /// The breakdown's shares add up to the estimate, and a large player
 /// outweighs a small document.
 ///

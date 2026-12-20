@@ -7,6 +7,7 @@
 //! failed, 2 when one could not be read or checked.
 
 use super::args::Args;
+use crate::infra::fs::own_temp_dir;
 use mastik_core::words::count;
 use mastik_core::{Document, NodeId};
 use serde_json::{Value, json};
@@ -387,30 +388,6 @@ fn contrast(
     })
 }
 
-/// A folder of this run's own under `parent`, named from `stem`, this process
-/// and a random part, created exclusively: a shared temp folder is one another
-/// user could have made first, to read or rewrite what is written there.
-fn own_temp_dir(parent: &std::path::Path, stem: &str) -> Result<std::path::PathBuf, String> {
-    let mut last = None;
-    for _ in 0..8 {
-        let dir = parent.join(format!(
-            "{stem}-{}-{:016x}",
-            std::process::id(),
-            crate::infra::ids::random_actor()
-        ));
-        match std::fs::create_dir(&dir) {
-            Ok(()) => return Ok(dir),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = Some(dir),
-            Err(e) => return Err(format!("cannot make {}: {e}", dir.display())),
-        }
-    }
-    Err(format!(
-        "cannot make a folder of its own in {}: {} is taken",
-        parent.display(),
-        last.map_or_else(String::new, |d| d.display().to_string())
-    ))
-}
-
 /// `check code`: each drifted layer, the export's notes, and whether the page
 /// draws as the canvas does. On a drift the page is kept in a temp folder and
 /// named, so the screenshot can be compared with `cpu.png` by eye.
@@ -755,12 +732,20 @@ mod tests {
         let mut ids = mastik_core::IdSource::new(0xC0);
         let doc = Document::new(ids.mint());
         let index = 7_777;
-        let dir =
-            std::env::temp_dir().join(format!("mastik-check-code-{}-{index}", std::process::id()));
+        // `own_temp_dir`'s name for it, its random part unknown in advance.
+        let stem = format!("mastik-check-code-{index}-{}-", std::process::id());
+        let left = || {
+            std::fs::read_dir(std::env::temp_dir())
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with(&stem))
+                .count()
+        };
         let Err(why) = code(doc, None, index) else {
             panic!("an empty page is refused")
         };
         assert!(why.contains("no ink"), "{why}");
-        assert!(!dir.exists(), "the folder goes: {}", dir.display());
+        assert_eq!(left(), 0, "the folder goes");
     }
 }

@@ -1977,10 +1977,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// An agent's write to the tab in front drops the person's point selection,
-    /// whose indexes the write may move onto other anchors.
+    /// An agent's write to the tab in front drops the person's point selection
+    /// and picked mesh points, whose indexes the write may move onto others.
     /// flip: `before_write` leaving `points` alone → fails at "the points are
-    /// let go".
+    /// let go"; leaving the mesh points → fails at "the mesh points are let go".
     #[test]
     fn an_agents_write_lets_go_of_the_selected_points() {
         let ctx = crate::theme::test_context();
@@ -2000,8 +2000,19 @@ mod tests {
             .unwrap();
         app.points.toggle(rect, (0, 1));
         assert_eq!(app.points.on(rect).count(), 1, "the fixture: a point");
+        let mut picker =
+            crate::panels::Picker::new(rect, crate::panels::PaintSlot::Fill(0), egui::Pos2::ZERO);
+        picker.mesh_points.push(4);
+        app.doc_now.picker = Some(picker);
         crate::mcp::Documents::before_write(&mut app, &a);
         assert_eq!(app.points.on(rect).count(), 0, "the points are let go");
+        assert!(
+            app.doc_now
+                .picker
+                .as_ref()
+                .is_some_and(|p| p.mesh_points.is_empty()),
+            "the mesh points are let go"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

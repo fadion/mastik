@@ -5,18 +5,19 @@
 use super::run::{Delivered, ExportFlags};
 use mastik_core::NodeId;
 
-/// The prototype's one HTML file, written to `path`.
+/// The prototype's one HTML file, written to `path`. `fonts` are every face
+/// play may draw (`mastik_export::prototype::faces_played`), gathered on the
+/// UI thread, whose text engine holds them, and registered here first.
 pub(crate) fn write_prototype(
     doc: &mastik_core::Document,
-    resolved: &mastik_core::Resolved,
+    fonts: &[mastik_core::peniko::FontData],
     path: &std::path::Path,
     cancel: &ExportFlags,
 ) -> Delivered {
     if cancel.cancelled() {
         return Delivered::cancelled();
     }
-    let fonts = resolved.text_fonts();
-    let made = super::prototype::html(doc, &fonts, super::prototype::player_build);
+    let made = super::prototype::html(doc, fonts, super::prototype::player_build);
     if !cancel.begin_write() {
         return Delivered::cancelled();
     }

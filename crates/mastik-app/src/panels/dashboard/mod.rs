@@ -5404,8 +5404,19 @@ mod tests {
             .iter()
             .map(|e| e.display_name())
             .collect();
-        let _ = std::fs::remove_dir_all(&root);
         assert_eq!(names, ["Wallet"], "the project's alone");
+
+        // flip: `open_results` keeping the scope over an unscoped run → fails
+        // at "every match".
+        app.open_results("w");
+        let mut names: Vec<String> = app
+            .visible_entries()
+            .iter()
+            .map(|e| e.display_name())
+            .collect();
+        names.sort();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(names, ["Wallet", "Whistle"], "every match");
     }
 
     /// Whether `text` was painted anywhere on screen.

@@ -1037,6 +1037,75 @@ fn resetting_a_replaced_copy_fill_brings_the_mains_credit_back() {
     );
 }
 
+/// An Image property set on a copy beside an overlay the copy recoloured
+/// counts the picture as the property's and the overlay as an override, and
+/// *Reset fields* puts the overlay back while the picture stays.
+/// flip: `reset_sparing_property` sparing an Image layer's whole fill list →
+/// fails at "the picture stays" (the overlay left red); its Image arm
+/// resetting the picture too → fails at "the picture stays".
+#[test]
+fn reset_fields_spares_an_image_propertys_picture_alone() {
+    use mastik_core::reset::Kind;
+    use mastik_core::variant::{PropKind, Property};
+    let ctx = crate::theme::test_context();
+    let mut f = fixture(&ctx);
+    let r = f.app.session.doc.get(f.m).unwrap().children()[0];
+    let (pic, over, prop) = (
+        f.app.session.ids.mint_item(),
+        f.app.session.ids.mint_item(),
+        f.app.session.ids.mint_item(),
+    );
+    let fills = |sha: &str, c: mastik_core::peniko::Color| {
+        vec![
+            mastik_core::Keyed::new(
+                pic,
+                mastik_core::Fill {
+                    brush: mastik_core::image::image_brush(mastik_core::ImageId(sha.into())).into(),
+                    visible: true,
+                },
+            ),
+            mastik_core::Keyed::new(
+                over,
+                mastik_core::Fill {
+                    brush: mastik_core::Brush::Solid(c).into(),
+                    visible: true,
+                },
+            ),
+        ]
+    };
+    let black = mastik_core::peniko::Color::BLACK;
+    let red = mastik_core::peniko::Color::from_rgb8(255, 0, 0);
+    assert!(f.app.session.commit(Transaction(vec![
+        Operation::SetFills {
+            id: r,
+            fills: fills("sha:a", black),
+        },
+        Operation::SetProperties {
+            id: f.m,
+            props: vec![mastik_core::Keyed::new(
+                prop,
+                Property {
+                    name: "Photo".into(),
+                    kind: PropKind::Image,
+                    bound: vec![r],
+                    filter: String::new(),
+                    preferred: Vec::new(),
+                },
+            )],
+        },
+    ])));
+    assert!(f.app.session.commit(Transaction(vec![Operation::SetFills {
+        id: f.ir,
+        fills: fills("sha:b", red),
+    }])));
+    let units = mastik_core::variant::property_units(&f.app.session.doc, f.ir, PropKind::Image);
+    f.app.session.selection.set_one(f.i);
+    f.app.component_act(Some(Act::Reset(Kind::Fields)));
+    let now = f.app.session.doc.get(f.ir).unwrap().paint().fills.clone();
+    assert_eq!(now, fills("sha:b", black), "the picture stays");
+    assert_eq!(units, 1, "the overlay is an override");
+}
+
 /// **A copy's width bound as its main's draws the chip; resized, it detaches
 /// and W is marked; the ↺ binds it back.** The main's rect is bound to *size/w*
 /// (30); a width written on the copy detaches it (`keep_size_bindings`).
