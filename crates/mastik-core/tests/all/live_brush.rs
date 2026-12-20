@@ -320,6 +320,41 @@ fn a_baked_mask_stays_a_mask() {
     );
 }
 
+/// A turned path's shadow, drawn in its own space, keeps its direction in the
+/// bake's untransformed group: a (0, 8) offset on a path turned 90° is (−8, 0).
+/// flip: `carried_layer` copying the effects verbatim → fails at "the shadow turns".
+#[test]
+fn a_baked_turned_paths_shadow_keeps_its_direction() {
+    use mastik_core::{Effect, EffectKind, Shadow};
+    let mut f = Fixture::new();
+    f.link(Mode::Art(Art::DEFAULT));
+    f.edit(vec![
+        Operation::SetTransform {
+            id: f.path,
+            transform: Affine::rotate(std::f64::consts::FRAC_PI_2),
+        },
+        Operation::SetEffects {
+            id: f.path,
+            effects: keyed_by_position([Effect::new(EffectKind::DropShadow(Shadow {
+                offset: mastik_core::kurbo::Vec2::new(0.0, 8.0),
+                ..Default::default()
+            }))]),
+        },
+    ]);
+    let (view, _, _) = live_brush::baked_view(&f.doc, &f.res, &[f.frame]).expect("a bake");
+    let first = view.get(f.frame).unwrap().children()[0];
+    let g = view.get(first).unwrap();
+    assert_eq!(g.name(), "Brushed · Leaf");
+    let EffectKind::DropShadow(sh) = &g.effects()[0].kind else {
+        panic!("a drop shadow")
+    };
+    assert!(
+        (sh.offset.x + 8.0).abs() < 1e-9 && sh.offset.y.abs() < 1e-9,
+        "the shadow turns: {:?}",
+        sh.offset
+    );
+}
+
 /// A pattern tiling a brushed layer outside the origins tiles the bake's group
 /// in the baked view, so the export's tiles show the ink.
 #[test]

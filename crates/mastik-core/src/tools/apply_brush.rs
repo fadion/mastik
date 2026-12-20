@@ -725,7 +725,7 @@ pub fn carried(mut paint: crate::Paint, k: f64, by: Affine) -> crate::Paint {
 
 /// `effects` drawn under `fx` in place of where they were: a shadow's offset
 /// mapped by its linear part, every other length scaled by its mean scale.
-fn carried_effects(
+pub(crate) fn carried_effects(
     mut effects: Vec<crate::Keyed<crate::Effect>>,
     fx: Affine,
 ) -> Vec<crate::Keyed<crate::Effect>> {
