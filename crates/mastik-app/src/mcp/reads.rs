@@ -285,7 +285,8 @@ pub(super) fn export_work(tool: &str, s: &EditorSession) -> Option<Result<Export
     let stem = crate::export::prototype::stem_of(s.path.as_deref());
     match tool {
         "export_prototype" => Some(prototype_held(s).map(|()| {
-            let (doc, fonts) = (s.doc.clone(), s.resolved.text_fonts());
+            let fonts = mastik_export::prototype::faces_played(&s.doc, &s.resolved);
+            let doc = s.doc.clone();
             Box::new(move || {
                 let html = crate::export::prototype::html(&doc, &fonts, PLAYER)?;
                 let settings = doc.play_export();
