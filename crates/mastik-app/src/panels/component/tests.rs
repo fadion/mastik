@@ -1038,11 +1038,13 @@ fn resetting_a_replaced_copy_fill_brings_the_mains_credit_back() {
 }
 
 /// An Image property set on a copy beside an overlay the copy recoloured
-/// counts the picture as the property's and the overlay as an override, and
-/// *Reset fields* puts the overlay back while the picture stays.
+/// counts the picture as the property's and the overlay as an override.
+/// *Reset fields* puts the overlay back while the picture stays, and *Reset
+/// properties* puts the picture back while the overlay stays.
 /// flip: `reset_sparing_property` sparing an Image layer's whole fill list →
 /// fails at "the picture stays" (the overlay left red); its Image arm
-/// resetting the picture too → fails at "the picture stays".
+/// resetting the picture too → fails at "the picture stays";
+/// `property_reset_ops` resetting the whole list → fails at "the overlay stays".
 #[test]
 fn reset_fields_spares_an_image_propertys_picture_alone() {
     use mastik_core::reset::Kind;
@@ -1104,6 +1106,16 @@ fn reset_fields_spares_an_image_propertys_picture_alone() {
     let now = f.app.session.doc.get(f.ir).unwrap().paint().fills.clone();
     assert_eq!(now, fills("sha:b", black), "the picture stays");
     assert_eq!(units, 1, "the overlay is an override");
+
+    // *Reset properties* is the other half: the picture goes back, the
+    // recoloured overlay stays.
+    assert!(f.app.session.commit(Transaction(vec![Operation::SetFills {
+        id: f.ir,
+        fills: fills("sha:b", red),
+    }])));
+    f.app.component_act(Some(Act::ResetProperties));
+    let now = f.app.session.doc.get(f.ir).unwrap().paint().fills.clone();
+    assert_eq!(now, fills("sha:a", red), "the overlay stays");
 }
 
 /// **A copy's width bound as its main's draws the chip; resized, it detaches

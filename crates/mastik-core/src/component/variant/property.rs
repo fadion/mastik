@@ -213,9 +213,26 @@ fn property_reset_ops(doc: &Document, c: NodeId, kind: PropKind) -> Vec<Operatio
             },
             PropKind::Swap => matches!(op, Operation::SetSwap { .. }).then_some(op),
             PropKind::Nested => None,
-            // The picture rides in the fill list, reset whole as the Fill row's
-            // own reset does.
-            PropKind::Image => matches!(op, Operation::SetFills { .. }).then_some(op),
+            // The picture items alone: every other item of the list (an
+            // overlay, a ground) is a field, which *Reset fields* owns.
+            PropKind::Image => match op {
+                Operation::SetFills { id, fills } => {
+                    let mine = doc
+                        .get(c)
+                        .map(|n| n.paint.fills.clone())
+                        .unwrap_or_default();
+                    let mut kept = mine.clone();
+                    for k in kept.iter_mut() {
+                        if let Some(f) = fills.iter().find(|f| f.id == k.id)
+                            && (is_picture(&f.value) || is_picture(&k.value))
+                        {
+                            *k = f.clone();
+                        }
+                    }
+                    (kept != mine).then_some(Operation::SetFills { id, fills: kept })
+                }
+                _ => None,
+            },
         })
         .collect()
 }
