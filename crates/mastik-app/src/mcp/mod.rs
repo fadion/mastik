@@ -3390,6 +3390,26 @@ mod tests {
             "answered by name"
         );
         assert_eq!(docs.session.history.undo_depth(), 1);
+        // One path in two collections answers both, each under its collection.
+        // flip: `import_tokens` keying `named` by bare name → fails at "both".
+        let ext = mastik_export::dtcg::EXTENSION;
+        let group = |name: &str, hex: &str| {
+            json!({ "$extensions": { ext: { "collection": { "name": name } } },
+                "accent": { "$type": "color", "$value": hex } })
+        };
+        let two = json!({ "Light": group("Light", "#ffffff"), "Dark": group("Dark", "#000000") });
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "import_tokens",
+            json!({ "tokens": two }),
+        );
+        let named = &ok(&out)["named"];
+        assert!(
+            named["Light/accent"].is_string() && named["Dark/accent"].is_string(),
+            "both: {named}"
+        );
         let out = call(&mut engine, &mut docs, 1, "export_tokens", json!({}));
         let written = ok(&out)["tokens"].as_str().unwrap().to_owned();
         assert!(written.contains("\"brand\""), "{written}");

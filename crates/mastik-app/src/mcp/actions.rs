@@ -90,20 +90,30 @@ fn import_tokens(
             mastik_core::Transaction(one.ops),
         )?;
     }
-    // What the import made, by name, so it binds without a list read.
-    let named: Map<String, Value> = s
-        .doc
-        .variables()
+    // What the import made, by name, so it binds without a list read. A name two
+    // of them share (one path in two collections, a style and a variable) is
+    // answered for each, a variable's under `Collection/name`, a style's as
+    // `name (style)`, so neither hides the other.
+    let t = s.doc.variables();
+    let made: Vec<(String, String, String)> = t
         .iter()
-        .map(|v| (v.name.clone(), v.id.0.to_wire()))
-        .chain(
-            s.doc
-                .styles()
-                .iter()
-                .map(|st| (st.name.clone(), st.id.0.to_wire())),
-        )
-        .filter(|(_, id)| !had.contains(id))
-        .map(|(name, id)| (name, json!(id)))
+        .map(|v| {
+            let c = t.collection_of(v.id).map_or("", |c| c.name.as_str());
+            (v.name.clone(), format!("{c}/{}", v.name), v.id.0.to_wire())
+        })
+        .chain(s.doc.styles().iter().map(|st| {
+            let style = format!("{} (style)", st.name);
+            (st.name.clone(), style, st.id.0.to_wire())
+        }))
+        .filter(|(.., id)| !had.contains(id))
+        .collect();
+    let named: Map<String, Value> = made
+        .iter()
+        .map(|(name, qualified, id)| {
+            let shared = made.iter().filter(|(n, ..)| n == name).count() > 1;
+            let key = if shared { qualified } else { name };
+            (key.clone(), json!(id))
+        })
         .collect();
     if !named.is_empty() {
         report["named"] = Value::Object(named);
