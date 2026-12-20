@@ -1779,6 +1779,62 @@ mod tests {
         assert_eq!(top_fill(&app, a), Some([r, g, b, 102]), "the raw pixel");
     }
 
+    /// A colour only a list's copy draws is one the pick snaps to: the copy is
+    /// drawn, though Colour review leaves it out.
+    /// flip: `dropper_snap` taking `color_review::census` → fails at "the
+    /// copy's colour".
+    #[test]
+    fn a_pick_snaps_to_a_colour_only_a_lists_copy_draws() {
+        use serde_json::json;
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        let s = &mut app.session;
+        let page = s.doc.first_page();
+        let frame = serde_json::to_value(NodeKind::Artboard {
+            size: Size::new(40.0, 40.0),
+            corner_radii: Default::default(),
+            corner_smoothing: 0.0,
+        })
+        .unwrap();
+        let made = mastik_core::verbs::run_script(
+            &mut s.doc,
+            &mut s.ids,
+            Default::default(),
+            &json!([
+                { "verb": "create_node", "args": { "parent": page.to_wire(), "kind": frame, "x": 500, "y": 0, "name": "Row" }, "as": "main" },
+                { "verb": "make_component", "args": { "nodes": ["@main"] } },
+                { "verb": "create_instance", "args": { "main": "@main", "parent": page.to_wire(), "x": 0, "y": 0 }, "as": "inst" },
+                { "verb": "add_table", "args": { "name": "Rows", "columns": ["Name"], "rows": [["a"], ["b"], ["c"]] } },
+                { "verb": "make_list", "args": { "node": "@inst", "table": "Rows" }, "as": "list" },
+            ]),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let l = NodeId::from_wire(&made[4][0]).unwrap();
+        mastik_core::list::regenerate_outside_history(&mut s.doc, &[l]);
+        let copies = s
+            .doc
+            .get(l)
+            .and_then(|n| n.list())
+            .map(|x| x.copies.clone());
+        let copy = *copies
+            .as_ref()
+            .and_then(|c| c.first())
+            .unwrap_or_else(|| panic!("fixture: a list with copies, {copies:?}"));
+        let only = Color::from_rgb8(0x10, 0x20, 0x30);
+        s.doc
+            .apply(&Transaction(vec![Operation::SetFills {
+                id: copy,
+                fills: mastik_core::item::keyed_by_position([Fill {
+                    brush: Brush::Solid(only).into(),
+                    visible: true,
+                }]),
+            }]))
+            .unwrap();
+        s.resolved = mastik_core::Resolved::settled(&mut s.doc);
+        let snapped = app.dropper_snap([0x10, 0x20, 0x31]).map(|s| s.color);
+        assert_eq!(snapped, Some(only), "the copy's colour");
+    }
+
     /// Snapped to a bound colour, the pick binds the top fill to its variable,
     /// keeping the fill's own `%`.
     #[test]
