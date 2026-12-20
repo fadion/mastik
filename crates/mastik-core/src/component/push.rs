@@ -25,7 +25,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 pub enum Kind {
     /// *Push all to main*: properties, fields, local layers and order.
     All,
-    /// *Push properties to main*: the boolean, text and swap properties' fields.
+    /// *Push properties to main*: the boolean, text, swap and image properties'
+    /// fields.
     Properties,
     /// *Push fields to main*: every other overridden field.
     Fields,
@@ -179,7 +180,8 @@ fn target_of(doc: &Document, c: NodeId, op: &Operation) -> Option<NodeId> {
 /// value) belongs to where one drives it, else `None`. A text's bindings are the
 /// Text property's only where the copy differs in its content's slot alone: the
 /// other slots bind the style's literals, which are fields, and are pushed with
-/// them ([`split_text_vars`] splits a copy that differs in both).
+/// them ([`split_override`] splits a copy that differs in both, and an Image
+/// property's fill list).
 fn property_of(
     doc: &Document,
     op: &Operation,
@@ -314,8 +316,16 @@ fn push_override(
     }
 }
 
-/// Each overridden field under `root`, with the property that drives it, if any.
-fn overridden(doc: &Document, root: NodeId) -> Vec<(NodeId, reset::Override, Option<PropKind>)> {
+/// One override of copy `c` as a push reads it: the property that drives it,
+/// if any, and whether it is one side of an Image property's fill list, whose
+/// push [`picture_side`] cuts to that side.
+type Part = (NodeId, reset::Override, Option<PropKind>, bool);
+
+/// Each overridden field under `root`, with the property that drives it, if
+/// any: split into the property's part and the fields' where one override holds
+/// both ([`split_override`]), unless `whole`, which *Push all* reads, where two
+/// halves aimed at one main layer would each overwrite the other's.
+fn overridden(doc: &Document, root: NodeId, whole: bool) -> Vec<Part> {
     let bound = crate::variant::property_fields(doc, root);
     reset::scope_nodes(doc, root)
         .into_iter()
@@ -323,23 +333,58 @@ fn overridden(doc: &Document, root: NodeId) -> Vec<(NodeId, reset::Override, Opt
             let bound = &bound;
             reset::overrides(doc, c)
                 .into_iter()
-                .flat_map(move |o| split_text_vars(doc, c, o, bound))
-                .map(move |(o, prop)| (c, o, prop))
+                .flat_map(move |o| match whole {
+                    true => {
+                        let prop = property_of(doc, &o.reset, c, bound);
+                        vec![(o, prop, false)]
+                    }
+                    false => split_override(doc, c, o, bound),
+                })
+                .map(move |(o, prop, pictures)| (c, o, prop, pictures))
         })
         .collect()
 }
 
 /// Override `o` of copy `c` with the property that drives it, as [`property_of`]
-/// reads it, except that a text property's layer binding its content and a
-/// style slot both is split: the content's slot is the property's, the other
-/// slots are fields, each half resetting only its own slots.
-fn split_text_vars(
+/// reads it, except that an override holding a property's part and fields both
+/// is split, each half resetting only its own part: a text property's layer
+/// binding its content and a style slot (the content's slot is the property's),
+/// and an Image property's layer whose fill list differs in its picture and in
+/// more ([`crate::variant::with_pictures_of`]'s part is the property's). The
+/// flag marks a part of an Image property's fill list.
+fn split_override(
     doc: &Document,
     c: NodeId,
     o: reset::Override,
     bound: &FxHashSet<(NodeId, PropKind)>,
-) -> Vec<(reset::Override, Option<PropKind>)> {
+) -> Vec<(reset::Override, Option<PropKind>, bool)> {
     use crate::variable::TEXT_CONTENT;
+    use crate::variant::with_pictures_of;
+    if let Operation::SetFills { id, fills } = &o.reset
+        && bound.contains(&(c, PropKind::Image))
+        && let Some(mine) = doc.get(c).map(|n| &n.paint.fills)
+    {
+        let picture = with_pictures_of(mine, fills);
+        let rest = with_pictures_of(fills, mine);
+        let property_units = fills.iter().zip(&rest).filter(|(a, b)| a != b).count();
+        let half = |fills, units| reset::Override {
+            reset: Operation::SetFills { id: *id, fills },
+            units,
+        };
+        let mut out = Vec::new();
+        if picture != *mine {
+            out.push((
+                half(picture, property_units.max(1)),
+                Some(PropKind::Image),
+                true,
+            ));
+        }
+        if rest != *mine {
+            let units = o.units.saturating_sub(property_units).max(1);
+            out.push((half(rest, units), None, true));
+        }
+        return out;
+    }
     if let Operation::SetTextVars { id, vars } = &o.reset
         && bound.contains(&(c, PropKind::Text))
         && let Some(mine) = doc.get(c).map(|n| n.text_vars())
@@ -355,12 +400,30 @@ fn split_text_vars(
             units,
         };
         return vec![
-            (half(content, 1), Some(PropKind::Text)),
-            (half(style, o.units.saturating_sub(1).max(1)), None),
+            (half(content, 1), Some(PropKind::Text), false),
+            (half(style, o.units.saturating_sub(1).max(1)), None, false),
         ];
     }
     let prop = property_of(doc, &o.reset, c, bound);
-    vec![(o, prop)]
+    vec![(o, prop, false)]
+}
+
+/// `op`, a pushed `SetFills` of one side of an Image property's fill list, cut
+/// to that side against its target's list: the pictures alone for the
+/// property's side, everything but the pictures for the fields'.
+fn picture_side(doc: &Document, op: Operation, property: bool) -> Operation {
+    use crate::variant::with_pictures_of;
+    let Operation::SetFills { id, fills } = op else {
+        return op;
+    };
+    let Some(theirs) = doc.get(id).map(|n| &n.paint.fills) else {
+        return Operation::SetFills { id, fills };
+    };
+    let fills = match property {
+        true => with_pictures_of(theirs, &fills),
+        false => with_pictures_of(&fills, theirs),
+    };
+    Operation::SetFills { id, fills }
 }
 
 /// Whether the override can be pushed at all: its target lies in `home`.
@@ -435,7 +498,7 @@ pub fn pushable(doc: &Document, root: NodeId) -> Pushable {
     let mut out = Pushable::default();
     // One property counts once, though its text and its binding are two ops.
     let mut props: FxHashSet<(NodeId, PropKind)> = FxHashSet::default();
-    for (c, o, prop) in overridden(doc, root) {
+    for (c, o, prop, _) in overridden(doc, root, false) {
         if !reaches(doc, c, &o.reset, &home) {
             continue;
         }
@@ -478,18 +541,22 @@ pub fn push(doc: &Document, kind: Kind, root: NodeId, ids: &mut IdSource) -> Vec
     if home.is_empty() {
         return Vec::new();
     }
-    let fields = |doc: &Document, ids: &mut IdSource, props: bool| -> Vec<Operation> {
+    let fields = |doc: &Document, ids: &mut IdSource, props: bool, whole: bool| {
         let mut out = Vec::new();
-        for (c, o, prop) in overridden(doc, root) {
+        for (c, o, prop, pictures) in overridden(doc, root, whole) {
             if prop.is_some() == props {
-                out.extend(push_override(doc, c, &o.reset, &home, ids));
+                let ops = push_override(doc, c, &o.reset, &home, ids);
+                out.extend(ops.into_iter().map(|op| match pictures {
+                    true => picture_side(doc, op, prop.is_some()),
+                    false => op,
+                }));
             }
         }
         out
     };
     let ops = match kind {
-        Kind::Properties => fields(doc, ids, true),
-        Kind::Fields => fields(doc, ids, false),
+        Kind::Properties => fields(doc, ids, true, false),
+        Kind::Fields => fields(doc, ids, false, false),
         Kind::Layers => layer_ops(doc, root, &home, ids),
         Kind::Order => order_ops(doc, root, &home).into_iter().flatten().collect(),
         Kind::Removals => removal_ops(doc, root, &home),
@@ -503,8 +570,8 @@ pub fn push(doc: &Document, kind: Kind, root: NodeId, ids: &mut IdSource) -> Vec
                 let home_after = inside(&scratch, root);
                 out.extend(order_ops(&scratch, root, &home_after).into_iter().flatten());
             }
-            out.extend(fields(doc, ids, true));
-            out.extend(fields(doc, ids, false));
+            out.extend(fields(doc, ids, true, true));
+            out.extend(fields(doc, ids, false, true));
             out
         }
     };

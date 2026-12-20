@@ -666,8 +666,9 @@ fn a_text_propertys_style_binding_is_pushed_with_its_literal() {
 
 /// A text-property layer whose copy binds both its content and its size
 /// counts one property and a field: *Push fields* binds the main's size alone,
-/// *Push properties* its content alone.
-/// flip: `split_text_vars` not splitting → fails at "fields: not the content".
+/// *Push properties* its content alone, and *Push all* both.
+/// flip: `split_override` not splitting → fails at "fields: not the content";
+/// `overridden` splitting for *Push all* → fails at "all: the content".
 #[test]
 fn a_content_and_a_style_binding_push_apart() {
     use mastik_core::variable::{TEXT_CONTENT, TEXT_SIZE};
@@ -746,6 +747,119 @@ fn a_content_and_a_style_binding_push_apart() {
     let main = f.doc.get(f.t).unwrap().text_vars();
     assert_eq!(main[TEXT_CONTENT], Some(cta), "properties: the content");
     assert_eq!(main[TEXT_SIZE], None, "properties: not the size");
+
+    let (mut f, size, cta) = fixture_bound();
+    f.push(Kind::All);
+    let main = f.doc.get(f.t).unwrap().text_vars();
+    assert_eq!(main[TEXT_CONTENT], Some(cta), "all: the content");
+    assert_eq!(main[TEXT_SIZE], Some(size), "all: the size");
+    assert!(
+        reset::overrides(&f.doc, f.it).is_empty(),
+        "all: nothing left"
+    );
+}
+
+/// `f` with the cover drawing picture `p1` and driving an Image property, and
+/// `i`'s cover showing `p2`, cropped to its top-left quarter when `crop`.
+fn image_bound(crop: bool) -> (F, mastik_core::ImageId, mastik_core::ImageId) {
+    use mastik_core::{Brush, ImageFit, variable::BrushSource};
+    let mut f = fixture();
+    let [p1, p2] = [1u8, 2].map(|n| mastik_core::ImageId(format!("sha256:{n:064x}")));
+    let add = |id: &mastik_core::ImageId, n: u8| Operation::AddImage {
+        id: id.clone(),
+        entry: mastik_core::ImageEntry {
+            source: mastik_core::ImageSource::Embedded(vec![n].into()),
+            format: mastik_core::ImageFormat::Png,
+            width: 4,
+            height: 4,
+        },
+    };
+    let item = f.ids.mint_item();
+    f.commit(vec![
+        add(&p1, 1),
+        add(&p2, 2),
+        Operation::SetFills {
+            id: f.a,
+            fills: keyed_by_position([Fill {
+                brush: mastik_core::image::image_brush(p1.clone()).into(),
+                visible: true,
+            }]),
+        },
+        Operation::SetProperties {
+            id: f.m,
+            props: vec![Keyed::new(
+                item,
+                Property {
+                    name: "Photo".into(),
+                    kind: PropKind::Image,
+                    bound: vec![f.a],
+                    filter: String::new(),
+                    preferred: Vec::new(),
+                },
+            )],
+        },
+    ]);
+    let mut fills = f.fills(f.ia);
+    let BrushSource::Literal(Brush::Image(b)) = &mut fills[0].value.brush else {
+        panic!("fixture: the copy draws the picture");
+    };
+    b.image.id = p2.clone();
+    if crop {
+        b.image.fit = ImageFit::Crop;
+        b.image.crop = mastik_core::kurbo::Rect::new(0.0, 0.0, 0.5, 0.5);
+    }
+    f.edit(vec![Operation::SetFills { id: f.ia, fills }]);
+    (f, p1, p2)
+}
+
+/// The picture of `id`'s first fill, and whether that fill is cropped.
+fn picture(f: &F, id: NodeId) -> (mastik_core::ImageId, bool) {
+    use mastik_core::{Brush, ImageFit, variable::BrushSource};
+    match &f.fills(id)[0].value.brush {
+        BrushSource::Literal(Brush::Image(b)) => {
+            (b.image.id.clone(), b.image.fit == ImageFit::Crop)
+        }
+        _ => panic!("a picture"),
+    }
+}
+
+/// An Image property's layer whose copy shows another picture is a property
+/// to *Push properties*, and its crop beside the picture a field: each push
+/// writes its own part into the main.
+/// flip: `split_override` without its fill arm → fails at "one property".
+#[test]
+fn an_image_propertys_picture_pushes_as_the_property() {
+    let (f, _, _) = image_bound(false);
+    let p = push::pushable(&f.doc, f.i);
+    assert_eq!((p.properties, p.fields), (1, 0), "one property: {p:?}");
+
+    let (f, _, _) = image_bound(true);
+    let p = push::pushable(&f.doc, f.i);
+    assert_eq!(
+        (p.properties, p.fields),
+        (1, 1),
+        "a property and a field: {p:?}"
+    );
+
+    let (mut f, _, p2) = image_bound(true);
+    f.push(Kind::Properties);
+    assert_eq!(
+        picture(&f, f.a),
+        (p2, false),
+        "properties: the picture alone"
+    );
+
+    let (mut f, p1, _) = image_bound(true);
+    f.push(Kind::Fields);
+    assert_eq!(picture(&f, f.a), (p1, true), "fields: the crop alone");
+
+    let (mut f, _, p2) = image_bound(true);
+    f.push(Kind::All);
+    assert_eq!(picture(&f, f.a), (p2, true), "all: both");
+    assert!(
+        reset::overrides(&f.doc, f.ia).is_empty(),
+        "all: nothing left"
+    );
 }
 
 /// *Push all* leaves the instance equal to its main but for what it removed:
