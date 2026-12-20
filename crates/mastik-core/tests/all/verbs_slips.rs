@@ -830,6 +830,48 @@ fn an_effects_and_a_colours_unknown_field_is_refused() {
     assert!(refused.contains("alpha"), "the colour's: {refused}");
 }
 
+/// A shadow written as CSS writes one lands: its offset as `x` and `y` or as
+/// `[x, y]`, a `blur` and `spread` left out at 0.
+/// flip: `shadow_offset` without its `x`/`y` move → the first write is refused,
+/// "missing field `offset`".
+#[test]
+fn a_css_shadow_takes_its_offset_and_defaults() {
+    let (mut doc, mut ids, page) = blank();
+    let f = frame_on(&mut doc, &mut ids, page);
+    let n = json!([f.to_wire()]);
+    let landed = |doc: &mut Document, ids: &mut IdSource, effect: Value| {
+        run(
+            doc,
+            ids,
+            "set_effects",
+            json!({ "nodes": n, "effects": [effect] }),
+        );
+        match &doc.get(f).unwrap().effects()[0].kind {
+            mastik_core::EffectKind::DropShadow(s) => (s.offset, s.blur, s.spread),
+            other => panic!("not a drop shadow: {other:?}"),
+        }
+    };
+    let v = |x, y| mastik_core::kurbo::Vec2::new(x, y);
+    assert_eq!(
+        landed(
+            &mut doc,
+            &mut ids,
+            json!({ "type": "drop_shadow", "x": 0, "y": 4, "color": "#00000033" }),
+        ),
+        (v(0.0, 4.0), 0.0, 0.0),
+        "x and y"
+    );
+    assert_eq!(
+        landed(
+            &mut doc,
+            &mut ids,
+            json!({ "type": "drop_shadow", "offset": [2, 3], "blur": 6, "color": "#000000" }),
+        ),
+        (v(2.0, 3.0), 6.0, 0.0),
+        "[x, y]"
+    );
+}
+
 /// A noise effect takes its short forms: flat, one `color` that fades to clear
 /// with its `opacity` folded in, `size` as one number, `colors` as hex, and
 /// anything left out at its default; a field it has no place for is refused.
