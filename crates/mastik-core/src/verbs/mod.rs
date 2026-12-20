@@ -726,7 +726,7 @@ pub static VERBS: &[Verb] = &[
     },
     Verb {
         name: "ungroup",
-        doc: "Lift each group's or boolean's children into its parent, where they are drawn; also a nested frame with no paint, clip, layout or settings of its own, as `frame` makes",
+        doc: "Lift a group's, boolean's or bare frame's children into its parent, as drawn",
         params: &[req("nodes", NODES, "the groups to ungroup")],
         reads_only: false,
         run: structure::ungroup,
