@@ -842,13 +842,15 @@ pub(crate) fn underline_refusal(
 }
 
 impl MastikApp {
-    /// The nodes a field's binding writes to.
+    /// The nodes a field's binding writes to, and so the ones its reads ask.
     fn field_ids(&self, key: FieldKey) -> Vec<NodeId> {
         match key {
+            // Through groups to the layers they hold, as the bind writes them: a
+            // group read as itself has no fill and shows its bound leaves unbound.
             FieldKey::Paint {
                 slot: PaintSlot::Selection(..),
                 ..
-            } => self.session.selection.ids().to_vec(),
+            } => mastik_core::build::paint_targets(&self.session.doc, self.session.selection.ids()),
             // Every container the card edits, as its fields write them all.
             FieldKey::Spacing { id, .. } => {
                 let all = self.container_subjects();
@@ -2090,9 +2092,7 @@ impl MastikApp {
                 // A selection's shared row carries the page as a placeholder id:
                 // it reads the layers it writes, one colour when all agree.
                 let ids = match slot {
-                    PaintSlot::Selection(..) => {
-                        mastik_core::build::paint_targets(doc, self.session.selection.ids())
-                    }
+                    PaintSlot::Selection(..) => self.field_ids(key),
                     _ => vec![id],
                 };
                 let colour = |id: NodeId| {
@@ -3805,6 +3805,66 @@ mod tests {
         assert_eq!(app.field_value(row), Some(Cell::Color(blue)), "one colour");
         assert!(app.commit_edit(Transaction(vec![fill(other, RED)])));
         assert_eq!(app.field_value(row), None, "two colours");
+    }
+
+    /// A selected group's shared colour row reads the layers in it, as its bind
+    /// writes them: two bound to one variable show that variable.
+    /// flip: `field_ids` reading the selection without `paint_targets` → fails at
+    /// "the leaves' variable".
+    #[test]
+    fn a_groups_shared_colour_row_reads_its_layers_binding() {
+        let (_ctx, mut app, _, brand, _) = fixture();
+        let root = app.session.doc.first_page();
+        let (group, a, b) = (
+            app.session.ids.mint(),
+            app.session.ids.mint(),
+            app.session.ids.mint(),
+        );
+        let rect = |id, index| Operation::CreateNode {
+            id,
+            parent: group,
+            index,
+            kind: NodeKind::Rect {
+                size: Size::new(10.0, 10.0),
+                corner_radii: RoundedRectRadii::from_single_radius(0.0),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: None,
+        };
+        let fill = |id| Operation::SetFills {
+            id,
+            fills: keyed_by_position([Fill {
+                brush: RED.into(),
+                visible: true,
+            }]),
+        };
+        assert!(app.commit_edit(Transaction(vec![
+            Operation::CreateNode {
+                id: group,
+                parent: root,
+                index: 1,
+                kind: NodeKind::Group,
+                transform: None,
+                name: None,
+            },
+            rect(a, 0),
+            rect(b, 1),
+            fill(a),
+            fill(b),
+        ])));
+        let one = |id| FieldKey::Paint {
+            id,
+            slot: PaintSlot::Fill(0),
+        };
+        app.bind_field(one(a), brand);
+        app.bind_field(one(b), brand);
+        app.session.selection.set(vec![group]);
+        let row = FieldKey::Paint {
+            id: root,
+            slot: PaintSlot::Selection(PaintTarget::Fill, 0),
+        };
+        assert_eq!(app.field_var(row), Some(brand), "the leaves' variable");
     }
 
     /// **Two layers bound to different variables read *Mixed* in a capsule**,
