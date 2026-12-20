@@ -238,7 +238,7 @@ pub fn fold_rule_noted(
                 egui::FontId::proportional(CAPTION_PT),
                 theme::text::muted(),
             );
-            CARD_COL_GAP + 8.0 + digits.size().x
+            CARD_COL_GAP + OVERRIDE_COUNT_DIGITS + digits.size().x
         }
     };
     let room = row.right() - FOLD_CARET_PT - CARD_COL_GAP - count_w - row.left();
@@ -850,13 +850,17 @@ pub fn override_dot(p: &egui::Painter, at: egui::Pos2) {
     p.circle_filled(at, 2.0, theme::text::muted());
 }
 
+/// Where an [`override_count`]'s digits start, from its left edge, past the
+/// dot; a fold title measures its room by it too.
+const OVERRIDE_COUNT_DIGITS: f32 = 8.0;
+
 /// An [`override_dot`] and `count` beside it, as a card header shows its
 /// overrides and a [`fold_rule`] what its fold holds, from `left` and centred on
 /// `mid_y`. Answers the right edge of the number.
 pub fn override_count(p: &egui::Painter, left: f32, mid_y: f32, count: usize) -> f32 {
     override_dot(p, egui::pos2(left + 2.0, mid_y));
     p.text(
-        egui::pos2(left + 8.0, mid_y),
+        egui::pos2(left + OVERRIDE_COUNT_DIGITS, mid_y),
         egui::Align2::LEFT_CENTER,
         count.to_string(),
         egui::FontId::proportional(CAPTION_PT),

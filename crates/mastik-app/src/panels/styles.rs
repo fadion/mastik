@@ -734,12 +734,17 @@ impl MastikApp {
         );
         let id = ui.scope_id().with(("style-naming-field", style.id));
         let pad = ui::edit_frame(ui, &font, field.height(), 0.0);
+        // A refused name in the error colour, as every refused field's text is.
+        let ink = match n.refusal {
+            Some(_) => color::error(),
+            None => theme::text::strong(),
+        };
         let edit = ui.place(
             field,
             pad.single_line(&mut n.text)
                 .id(id)
                 .font(font)
-                .text_color(theme::text::strong()),
+                .text_color(ink),
         );
         if n.focus {
             edit.request_focus();
