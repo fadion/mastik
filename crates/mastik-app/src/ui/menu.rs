@@ -2478,10 +2478,12 @@ mod menu_row_tests {
 
     /// No menu row hangs its reason with `on_disabled_hover_text`, which never
     /// shows on its enabled response: a `on_disabled_hover_text` with a
-    /// `MenuRow` in the code just before it, and no `disable_unless` between,
-    /// is refused. Windowed, as `cargo fmt` wraps; a `//` comment is skipped.
-    /// flip: one dimmed row's reason back on `on_disabled_hover_text` → fails
-    /// with that line.
+    /// `MenuRow` or a `menu_row(` call in the code before it (a row built by a
+    /// closure further up), and no `disable_unless` or `add_enabled` there, is
+    /// refused.
+    /// Windowed, as `cargo fmt` wraps; a `//` comment is skipped.
+    /// flip: the variant *State* flyout's reason back on
+    /// `on_disabled_hover_text` → fails with that line.
     #[test]
     fn no_menu_row_hangs_its_reason_where_it_never_shows() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -2504,14 +2506,16 @@ mod menu_row_tests {
                 .collect::<Vec<_>>()
                 .join("\n");
             for (at, _) in code.match_indices(&call) {
-                let mut from = at.saturating_sub(700);
+                let mut from = at.saturating_sub(1500);
                 while !code.is_char_boundary(from) {
                     from -= 1;
                 }
                 let window = &code[from..at];
-                let row = window.rfind("MenuRow");
-                let gate = window.rfind("disable_unless");
-                if row.is_some_and(|r| gate.is_none_or(|g| g < r)) {
+                let row = window.contains("MenuRow") || window.contains("menu_row(");
+                // A gate anywhere in the window may be what the reason hangs on: a
+                // combo disabled round its menu's rows.
+                let gate = window.contains("disable_unless") || window.contains("add_enabled");
+                if row && !gate {
                     let line = code[..at].matches('\n').count() + 1;
                     hits.push(format!("{}:{line}", path.display()));
                 }

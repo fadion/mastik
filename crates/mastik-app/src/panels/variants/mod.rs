@@ -269,7 +269,9 @@ fn committed_field_from(
     let resp = ui
         .push_id(id, |ui| ui::text_field(ui, size, &mut buf, hint))
         .inner;
-    let focused = resp.has_focus();
+    // Memory's focus, not `Response::has_focus`, which is false while the window
+    // is: switching windows mid-typing would drop the buffer.
+    let focused = ui.memory(|m| m.has_focus(resp.id));
     ui.data_mut(|d| {
         if focused {
             d.insert_temp(id, buf.clone());
@@ -559,7 +561,9 @@ fn state_rows(
         );
         match held {
             Some(h) => {
-                resp.on_disabled_hover_text(format!("{h} is {}", s.label()));
+                // The dimmed row's response stays enabled, so its reason is an
+                // ordinary hover text.
+                resp.on_hover_text(format!("{h} is {}", s.label()));
             }
             None if resp.clicked() => pick = Some(Some(s)),
             None => {}
@@ -1918,6 +1922,51 @@ mod tests {
     use super::swap_picker::{PREFERRED, swap_groups};
     use super::*;
     use mastik_core::IdSource;
+
+    /// A property field's half-typed text survives the window losing focus.
+    /// flip: `committed_field_from` keeping its buffer on `Response::has_focus`
+    /// → fails at "kept".
+    #[test]
+    fn a_half_typed_name_survives_a_window_switch() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let id = egui::Id::new("variant-name-test");
+        let frame = |events: Vec<egui::Event>, focused: bool| {
+            let mut rect = egui::Rect::NOTHING;
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    focused,
+                    ..Default::default()
+                },
+                |ui| {
+                    let size = egui::vec2(120.0, ui::CONTROL_H);
+                    let (resp, _) = committed_field(ui, id, "Size", size, Rules::NAME);
+                    rect = resp.rect;
+                },
+            );
+            rect
+        };
+        frame(Vec::new(), true);
+        let at = frame(Vec::new(), true).center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(vec![egui::Event::PointerMoved(at), button(true)], true);
+        frame(vec![button(false)], true);
+        frame(vec![egui::Event::Text("X".into())], true);
+        let typed = ctx.data(|d| d.get_temp::<String>(id));
+        assert!(
+            typed.as_deref().is_some_and(|t| t.contains('X')),
+            "fixture: typed into, {typed:?}"
+        );
+        frame(Vec::new(), false);
+        frame(Vec::new(), true);
+        assert_eq!(ctx.data(|d| d.get_temp::<String>(id)), typed, "kept");
+    }
 
     /// **A binding dropdown's decision**: picking a property of the kind moves
     /// the layer to it — off the other, never on both — *None* takes it off,

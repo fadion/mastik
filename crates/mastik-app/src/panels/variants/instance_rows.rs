@@ -822,7 +822,8 @@ impl MastikApp {
                             rules,
                         );
                         if retype.is_some() {
-                            if !resp.has_focus() && !resp.lost_focus() {
+                            let focused = ui.memory(|m| m.has_focus(resp.id));
+                            if !focused && !resp.lost_focus() {
                                 resp.request_focus();
                                 super::binding::caret_to_end(ui.ctx(), resp.id, &seed);
                             } else if resp.lost_focus() {
