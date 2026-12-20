@@ -23,7 +23,8 @@ use std::sync::mpsc::{Receiver, channel};
 pub(crate) struct WindowHost {
     calls: Receiver<Request>,
     engine: Engine,
-    _endpoint: Endpoint,
+    /// Held so the endpoint stays open; `None` only for a test's host.
+    _endpoint: Option<Endpoint>,
     /// When the calls waiting on a download last ran, and the assets' landed
     /// count then.
     later_run: Option<(u64, std::time::Instant)>,
@@ -65,7 +66,7 @@ pub(crate) fn start(ctx: &egui::Context) -> Option<WindowHost> {
     Some(WindowHost {
         calls,
         engine,
-        _endpoint: endpoint,
+        _endpoint: Some(endpoint),
         later_run: None,
     })
 }
@@ -85,6 +86,37 @@ impl WindowHost {
     /// [`Engine::document_moved`].
     pub(crate) fn document_moved(&mut self, was: &std::path::Path, now: &std::path::Path) {
         self.engine.document_moved(was, now);
+    }
+
+    /// A host with no endpoint, whose engine a test calls directly.
+    #[cfg(test)]
+    pub(crate) fn detached() -> Self {
+        let (_, calls) = channel();
+        WindowHost {
+            calls,
+            engine: Engine::default(),
+            _endpoint: None,
+            later_run: None,
+        }
+    }
+}
+
+#[cfg(test)]
+impl MastikApp {
+    /// Answer one call from the chat keyed `key` through the window's host, as
+    /// `drain_mcp` does for a call off the endpoint.
+    pub(crate) fn mcp_keyed_call(
+        &mut self,
+        key: &str,
+        tool: &str,
+        args: serde_json::Value,
+    ) -> mastik_mcp::wire::Output {
+        let mut host = self.mcp.take().expect("a host");
+        let (reply, _answer) = std::sync::mpsc::sync_channel(1);
+        let call = mastik_mcp::queue::Call::new(1, Some(key.to_owned()), tool, args, reply);
+        let out = host.engine.handle(self, call);
+        self.mcp = Some(host);
+        out
     }
 }
 

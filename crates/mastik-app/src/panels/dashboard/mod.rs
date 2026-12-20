@@ -5979,6 +5979,78 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A chat using a file in a project goes on using it after the project's
+    /// rename moves its folder: its next call is answered, not told to open the
+    /// file again.
+    /// flip: `save_project` not handing its rebased paths to `document_moved` →
+    /// fails at "still in use".
+    #[test]
+    fn a_project_rename_keeps_a_chats_document_in_use() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "rename-mcp");
+        seed(&mut app, "p-1", "Kestrel", Some("kestrel"));
+        let kestrel = app.library.projects.projects[0].clone();
+        let mut doc = mastik_core::Document::new(app.session.ids.mint());
+        let filed = store::file_document(&root, Some(&kestrel), "Landing", &mut doc).unwrap();
+        app.library.refresh();
+        app.session.path = Some(filed.clone());
+        app.mcp = Some(crate::mcp::window::WindowHost::detached());
+        let args = serde_json::json!({ "document": filed.to_string_lossy() });
+        let out = app.mcp_keyed_call("k", "use_document", args);
+        assert!(!out.is_error, "the fixture: in use: {:?}", out.content);
+
+        app.dash.edit_project = Some(EditProject {
+            id: "p-1".into(),
+            name: "Harbor".into(),
+            color: kestrel.color.clone(),
+            archived: false,
+            description: String::new(),
+            name_focused: true,
+        });
+        app.save_project();
+        assert_eq!(
+            app.session.path.as_deref(),
+            Some(root.join("harbor").join("landing.mastik").as_path()),
+            "the fixture: the folder moved"
+        );
+        let out = app.mcp_keyed_call("k", "get_outline", serde_json::json!({}));
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(!out.is_error, "still in use: {:?}", out.content);
+    }
+
+    /// A chat using a file goes on using it after a library migration moves it.
+    /// flip: `follow_moved_documents` not handing its paths to `document_moved`
+    /// → fails at "still in use".
+    #[test]
+    fn a_migration_keeps_a_chats_document_in_use() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, root) = app(&ctx, "migrate-mcp");
+        let mut doc = mastik_core::Document::new(app.session.ids.mint());
+        let filed = store::file_document(&root, None, "Landing", &mut doc).unwrap();
+        app.library.refresh();
+        app.session.path = Some(filed.clone());
+        app.mcp = Some(crate::mcp::window::WindowHost::detached());
+        let args = serde_json::json!({ "document": filed.to_string_lossy() });
+        let out = app.mcp_keyed_call("k", "use_document", args);
+        assert!(!out.is_error, "the fixture: in use: {:?}", out.content);
+
+        let now = root.join("moved").join("landing.mastik");
+        app.follow_moved_documents(&crate::library::relocate::Moved {
+            paths: vec![(filed, now.clone())],
+            ..Default::default()
+        });
+        assert_eq!(
+            app.session.path.as_deref(),
+            Some(now.as_path()),
+            "the fixture: the tab followed"
+        );
+        let out = app.mcp_keyed_call("k", "get_outline", serde_json::json!({}));
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(!out.is_error, "still in use: {:?}", out.content);
+    }
+
     /// Both floating menus draw their rows through the shared `anchored_menu` shell;
     /// the filter half is a difference against the closed state. flip: never call
     /// `paint` → the file-menu assertions fail.

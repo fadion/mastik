@@ -289,7 +289,7 @@ impl MastikApp {
     /// save forks the document under one `meta.id`. The path is looked up in the
     /// map, not re-joined under the new root, as `relocate` renames into a
     /// collision. `prefs.last_document` travels with it. Shared by the retry.
-    fn follow_moved_documents(&mut self, moved: &crate::library::relocate::Moved) {
+    pub(super) fn follow_moved_documents(&mut self, moved: &crate::library::relocate::Moved) {
         let mut followed: Vec<(PathBuf, PathBuf)> = Vec::new();
         let mut follow = |path: &mut PathBuf| {
             if let Some(now) = moved.destination_of(path) {
