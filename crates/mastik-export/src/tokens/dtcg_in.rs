@@ -159,10 +159,18 @@ enum Composite {
     Border {
         color: V,
         width: V,
-        dashed: bool,
+        line: Line,
     },
     Shadow(Vec<Layer>),
     Type(Box<Type>),
+}
+
+/// A border token's `style`: a dash pattern written as an object is dashed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Line {
+    Solid,
+    Dashed,
+    Dotted,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -858,15 +866,16 @@ fn composite(path: &[String], ty: &str, j: &J) -> Result<Composite, Refusal> {
             Ok(Composite::Gradient(out))
         }
         "border" => {
-            let dashed = match field("style") {
-                J::Str(s) => s != "solid",
-                J::Obj(_) => true,
-                _ => false,
+            let line = match field("style") {
+                J::Str(s) if s == "solid" => Line::Solid,
+                J::Str(s) if s == "dotted" => Line::Dotted,
+                J::Str(_) | J::Obj(_) => Line::Dashed,
+                _ => Line::Solid,
             };
             Ok(Composite::Border {
                 color: part("color", "color")?,
                 width: part("width", "dimension")?,
-                dashed,
+                line,
             })
         }
         "shadow" => {
@@ -2227,11 +2236,7 @@ impl Ctx<'_> {
                     BrushSource::Literal(Brush::Gradient(g))
                 }))))
             }
-            Composite::Border {
-                color,
-                width,
-                dashed,
-            } => {
+            Composite::Border { color, width, line } => {
                 let brush = self.brush(path, color)?;
                 let (w, width_var) = self.bindable(path, width)?;
                 let list = match held {
@@ -2252,10 +2257,17 @@ impl Ctx<'_> {
                     stroke.width = w;
                     stroke.width_var = width_var;
                 }
-                if !*dashed {
-                    stroke.dashes.clear();
-                } else if stroke.dashes.is_empty() {
-                    stroke.dashes = vec![4.0, 4.0];
+                // A held pattern of the same kind is kept; another kind takes
+                // the default of its own: a dot every two widths, a 4/4 dash.
+                use mastik_core::node::DashStyle;
+                match (line, stroke.dash_style()) {
+                    (Line::Solid, _) => stroke.dashes.clear(),
+                    (Line::Dotted, DashStyle::Dotted) => {}
+                    (Line::Dotted, _) => stroke.dashes = vec![0.0, 2.0 * stroke.width.max(1.0)],
+                    (Line::Dashed, DashStyle::Solid | DashStyle::Dotted) => {
+                        stroke.dashes = vec![4.0, 4.0];
+                    }
+                    (Line::Dashed, _) => {}
                 }
                 match at {
                     Some(i) => out[i].value = stroke,
@@ -2430,24 +2442,43 @@ impl Review {
                 at == Some(c)
             })
         };
+        let changed = |token: usize| {
+            let tk = &file.tokens[token];
+            before(tk) != Some(tk)
+        };
+        // The collections the file adds (one renamed or deleted here) that a
+        // kept variable lands in: its cells sit only in their modes, so those
+        // mode rows are kept with it. An untouched file adds nothing.
+        let needed: BTreeSet<CollectionId> = self
+            .rows
+            .iter()
+            .filter_map(|r| match r.item {
+                Item::Var { plan, token } if changed(token) => Some(plan),
+                _ => None,
+            })
+            .flat_map(|p| self.vars[p].var.cells.keys())
+            .filter_map(|m| {
+                self.added_modes
+                    .iter()
+                    .find(|(_, mode)| mode.id == *m)
+                    .map(|(c, _)| *c)
+            })
+            .filter(|c| self.added_collections.iter().any(|x| x.id == *c))
+            .collect();
         let keep: Vec<bool> = self
             .rows
             .iter()
             .map(|r| match &r.item {
-                // A collection the file adds (one renamed or deleted here)
-                // keeps every mode row: its variables' cells sit only there.
                 Item::Mode(i) => {
                     let (c, m) = &self.added_modes[*i];
-                    self.added_collections.iter().any(|x| x.id == *c)
-                        || !landed_in(*c).any(|oc| oc.modes.contains(&m.name))
+                    needed.contains(c) || !landed_in(*c).any(|oc| oc.modes.contains(&m.name))
                 }
                 Item::Widths(w) => {
                     let (c, now) = &self.widths[*w];
                     !landed_in(*c).any(|oc| oc.widths == *now)
                 }
                 Item::Var { token, .. } | Item::Style { token, .. } | Item::Kit { token } => {
-                    let tk = &file.tokens[*token];
-                    before(tk) != Some(tk)
+                    changed(*token)
                 }
                 Item::Remove { var, path } => old
                     .tokens

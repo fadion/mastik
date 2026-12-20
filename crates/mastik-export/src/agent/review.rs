@@ -78,6 +78,17 @@ impl Default for Options {
     }
 }
 
+/// Whether `id` is a chart's part, remade from its description, or inside an
+/// inserted icon, whose drawing is the set's: neither is the design's to fix.
+fn drawn_for_it(doc: &Document, id: NodeId) -> bool {
+    mastik_core::chart::owner(doc, id).is_some()
+        || doc.ancestors(id).any(|a| {
+            doc.get(a)
+                .and_then(|n| n.credit())
+                .is_some_and(|c| c.kind == mastik_core::credit::CreditKind::Icon)
+        })
+}
+
 /// The layers a review covers: every shown layer under its roots but a chart's
 /// parts and an inserted icon's drawing, each root's page, and the document
 /// they are in.
@@ -92,21 +103,11 @@ pub struct Scope<'a> {
 
 impl<'a> Scope<'a> {
     pub fn new(doc: &'a Document, res: &'a Resolved, roots: &[NodeId]) -> Self {
-        // A chart's parts are remade from its description, and an inserted
-        // icon's drawing is the set's: neither is the design's to fix.
-        let drawn_for_it = |id: NodeId| {
-            mastik_core::chart::owner(doc, id).is_some()
-                || doc.ancestors(id).any(|a| {
-                    doc.get(a)
-                        .and_then(|n| n.credit())
-                        .is_some_and(|c| c.kind == mastik_core::credit::CreditKind::Icon)
-                })
-        };
         let layers = roots
             .iter()
             .filter(|r| doc.shown_through(**r))
             .flat_map(|r| shown_under(doc, *r))
-            .filter(|id| !drawn_for_it(*id))
+            .filter(|id| !drawn_for_it(doc, *id))
             .collect();
         Self {
             doc,
@@ -125,7 +126,8 @@ impl<'a> Scope<'a> {
     }
 
     /// `id`'s shown children a check compares, with their own boxes: not a mask
-    /// or a slice, and not turned or skewed, whose box is not its outline.
+    /// or a slice, not a chart's or an icon's drawing, and not turned or skewed,
+    /// whose box is not its outline.
     fn children(&self, id: NodeId) -> Vec<(NodeId, Rect)> {
         let Some(n) = self.doc.get(id) else {
             return Vec::new();
@@ -134,6 +136,7 @@ impl<'a> Scope<'a> {
             .iter()
             .copied()
             .filter(|c| self.doc.shown(*c) && self.doc.get(*c).is_some_and(|n| !n.mask()))
+            .filter(|c| !drawn_for_it(self.doc, *c))
             .filter(|c| !matches!(self.kind(*c), Some(NodeKind::Slice { .. })))
             .filter(|c| upright(self.res, *c))
             .filter_map(|c| Some((c, own_box(self.doc, self.res, c)?)))
@@ -1803,17 +1806,27 @@ mod tests {
     /// the chart draws or the icon's drawing, which no edit of the design fixes.
     ///
     /// flip: `Scope::new` without its `drawn_for_it` filter → fails at "no chart
-    /// part"; its icon arm alone → fails at "no icon part".
+    /// part"; its icon arm alone → fails at "no icon part"; `Scope::children`
+    /// without it → fails at "no icon part compared".
     #[test]
     fn a_review_leaves_out_what_a_chart_or_an_icon_draws() {
         let mut ids = IdSource::new(0x5ea);
         let page = ids.mint();
         let mut doc = Document::new(page);
         let p = page.to_wire();
+        // Two parts overlapping partly, and three dots 5 apart (the overlap is
+        // what the `Scope::children` flip trips; the dots are too small a run for
+        // `spacing` to name either way).
+        let at = |w: f64, x: f64, y: f64| {
+            let mut r = rect(w, w, "#000000", 0.0);
+            r["transform"] = json!([1, 0, 0, 1, x, y]);
+            r
+        };
         let steps = json!([
             { "verb": "insert_chart", "args": { "parent": p, "kind": "column" } },
             layer(&p, "icon", 0.0, 400.0, json!({ "kind": "Group", "children": [
-                rect(20.0, 20.0, "#000000", 0.0), rect(20.0, 20.0, "#000000", 0.0),
+                at(20.0, 0.0, 0.0), at(20.0, 10.0, 10.0),
+                at(2.0, 0.0, 40.0), at(2.0, 7.0, 40.0), at(2.0, 14.0, 40.0),
             ] })),
         ]);
         let made = mastik_core::verbs::run_script(
@@ -1857,6 +1870,17 @@ mod tests {
         assert!(
             !scope.layers.iter().any(|l| inside.contains(l)),
             "no icon part"
+        );
+        // The checks that read a layer's children leave the icon's out too.
+        let found: Vec<Finding> = overlaps(&scope)
+            .into_iter()
+            .chain(spacing(&scope, 4.0))
+            .collect();
+        assert!(
+            !found
+                .iter()
+                .any(|f| f.ids.iter().any(|id| inside.contains(id))),
+            "no icon part compared: {found:?}"
         );
     }
 
@@ -2156,10 +2180,12 @@ mod tests {
     }
 
     /// An instance's own reaction to a frame since deleted is said on the
-    /// instance; an instance whose reactions are all its main's is not.
+    /// instance; an instance whose reactions are all its main's is not, the
+    /// main's being said once, on the main.
     ///
-    /// flip: `dangling_targets` passing over every copy → fails at "the
-    /// instance's own".
+    /// flip: `dangling_targets` passing over every copy → fails at "the main's
+    /// and the instance's own"; `gone_targets` treating every copy reaction as
+    /// its own → fails there too, the plain copy named.
     #[test]
     fn an_instances_own_dangling_reaction_is_said() {
         let mut ids = IdSource::new(0xda8);
@@ -2188,6 +2214,9 @@ mod tests {
             .filter_map(|(s, m)| Some((s["as"].as_str()?.to_owned(), m.first()?.clone())))
             .collect();
         let tail = vec![
+            json!({ "verb": "set_reactions", "args": { "nodes": [l["button"]],
+                "reactions": [{ "trigger": "click", "actions": [
+                    { "navigate": { "to": l["screen"] } }] }] } }),
             json!({ "verb": "set_reactions", "args": { "nodes": [l["wired"]],
                 "reactions": [{ "trigger": "click", "actions": [
                     { "navigate": { "to": l["screen"] } }] }] } }),
@@ -2201,19 +2230,27 @@ mod tests {
         )
         .expect("wired and deleted");
         let wired = NodeId::from_wire(&l["wired"]).unwrap();
+        let main = NodeId::from_wire(&l["button"]).unwrap();
         assert!(doc.get(wired).unwrap().link().is_some(), "an instance");
+        let plain = NodeId::from_wire(&l["plain"]).unwrap();
+        assert!(
+            !doc.get(plain).unwrap().reactions().is_empty(),
+            "the plain copy holds its main's reaction"
+        );
         let res = Resolved::rebuild(&doc);
         let scope = Scope::new(&doc, &res, &[page]);
         let found: Vec<Finding> = review(&scope, Options::default())
             .into_iter()
             .filter(|f| f.code == "dangling_target")
             .collect();
-        assert_eq!(
-            found.iter().map(|f| f.ids.clone()).collect::<Vec<_>>(),
-            vec![vec![wired]],
-            "the instance's own: {found:?}"
-        );
-        assert_eq!(health(&scope, 4.0).dangling.ids, vec![wired]);
+        let mut named: Vec<NodeId> = found.iter().flat_map(|f| f.ids.clone()).collect();
+        named.sort();
+        let mut want = vec![main, wired];
+        want.sort();
+        assert_eq!(named, want, "the main's and the instance's own: {found:?}");
+        let mut dangling = health(&scope, 4.0).dangling.ids;
+        dangling.sort();
+        assert_eq!(dangling, want);
     }
 
     /// A copy whose raw fill or off-scale gap is its main's is not named, as

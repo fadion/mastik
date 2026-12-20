@@ -851,6 +851,31 @@ fn a_border_says_dotted_and_a_one_sided_stroke_is_left_out() {
         "{:?}",
         out.notes
     );
+
+    // Read into another document, each style keeps its kind of line.
+    // flip: `composite` reading every style but `solid` as dashed → fails at "Dots".
+    let file = mastik_export::dtcg_in::parse(&out.json).unwrap();
+    let mut ids = IdSource::new(0xAB);
+    let mut empty = mastik_core::Document::new(ids.mint());
+    let r = mastik_export::dtcg_in::review(
+        &empty,
+        &file,
+        mastik_core::variable::CollectionId::FIRST,
+        &mut ids,
+    )
+    .unwrap();
+    let ops = r.ops(&empty, &vec![true; r.rows.len()]).unwrap();
+    empty.apply(&Transaction(ops)).unwrap();
+    for (name, want) in [
+        ("Dots", mastik_core::DashStyle::Dotted),
+        ("Dashes", mastik_core::DashStyle::Dashed),
+    ] {
+        let st = empty.styles().iter().find(|s| s.name == name).unwrap();
+        let StyleValue::Strokes(l) = &st.value else {
+            panic!("{name}: a stroke style")
+        };
+        assert_eq!(l[0].value.dash_style(), want, "{name}");
+    }
 }
 
 /// What a typography token cannot hold is noted, and so is a renamed style.

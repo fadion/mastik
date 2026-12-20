@@ -733,11 +733,20 @@ pub fn place(
         parent,
         index: at + 1,
     }];
-    // In a parent that lays out, the group is pinned where its paths lie, out of
-    // the flow: it lies over the picture rather than taking a slot beside it.
-    if crate::container::parent_lays_out(&crate::resolve::DocView(doc), picture)
-        && let Some(b) = crate::Resolved::rebuild(&scratch).world_bounds(group)
-    {
+    // In a parent that lays out, a kept picture holds its slot and the group is
+    // pinned where its paths lie, out of the flow, over it. Replacing a picture
+    // in the flow, the group takes its slot and its item instead, or the siblings
+    // would slide under it.
+    let view = crate::resolve::DocView(doc);
+    let lays_out = crate::container::parent_lays_out(&view, picture);
+    if lays_out && !keep && crate::container::in_flow(&view, picture) {
+        if *node.item() != crate::container::LayoutItem::default() {
+            ops.push(Operation::SetLayoutItem {
+                id: group,
+                item: *node.item(),
+            });
+        }
+    } else if lays_out && let Some(b) = crate::Resolved::rebuild(&scratch).world_bounds(group) {
         ops.push(Operation::SetInsets {
             id: group,
             insets: crate::Insets {
@@ -1204,8 +1213,8 @@ mod tests {
         }
     }
 
-    /// A trace of a picture in a flex row lies over the picture, out of the
-    /// flow: its sibling stays where it was.
+    /// A trace of a kept picture in a flex row lies over the picture, out of the
+    /// flow: its sibling stays where it was. A replacing trace takes the slot.
     /// flip: `place` without its `SetInsets` → fails at "over the picture".
     #[test]
     fn a_trace_in_a_flex_row_lies_over_the_picture() {
@@ -1263,6 +1272,21 @@ mod tests {
         });
         let s = Settings::default();
         let traced = bw(&px, 80, 60, &s);
+        // Replacing the picture, the group takes its slot: the sibling sits past
+        // it with the gap between, never under it.
+        // flip: `place` pinning the group without `keep` → fails at "past the trace".
+        {
+            let (tx, group) = place(&doc, &res, &mut ids, pic, &traced, shown, 1.0, false).unwrap();
+            let mut doc = doc.clone();
+            doc.apply(&tx).unwrap();
+            let res = Resolved::rebuild(&doc);
+            let g = res.world_bounds(group).unwrap();
+            let o = res.world_bounds(other).unwrap();
+            assert!(
+                (o.x0 - (g.x1 + 10.0)).abs() < 1e-6,
+                "past the trace: {o:?} after {g:?}"
+            );
+        }
         let (tx, group) = place(&doc, &res, &mut ids, pic, &traced, shown, 1.0, true).unwrap();
         doc.apply(&tx).unwrap();
         let res = Resolved::rebuild(&doc);

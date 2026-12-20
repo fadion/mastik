@@ -346,6 +346,28 @@ fn a_linked_review_of_a_renamed_collection_keeps_its_modes() {
     d.apply(&Transaction(ops)).unwrap();
 }
 
+/// **An untouched file has nothing to say about a collection renamed here**: its
+/// added collection's mode rows go with its unchanged tokens, so the review counts
+/// no change and Apply re-creates no empty collection.
+///
+/// flip: `Review::since` keeping every mode row of an added collection → fails
+/// at "no change".
+#[test]
+fn a_linked_review_of_an_untouched_file_after_a_rename_is_empty() {
+    let (mut d, mut ids, _, _) = doc();
+    let old_text = tokens(&d, None).json;
+    let old = parse(&old_text).unwrap();
+    let spacing = d.variables().collections()[1].id;
+    d.apply(&Transaction(vec![Operation::SetCollectionName {
+        id: spacing,
+        name: "Gaps".into(),
+    }]))
+    .unwrap();
+    let mut r = review(&d, &old, CollectionId::FIRST, &mut ids).unwrap();
+    r.since(&old, &old);
+    assert_eq!(r.changes(), 0, "no change");
+}
+
 /// **A collection picked by width keeps its widths through a file**: each
 /// mode's `minWidth` rides in the collection's mode list, and a file read into
 /// an empty document makes the collection picked by width again.

@@ -816,6 +816,16 @@ pub enum PaintSummary {
         fit: String,
         /// The sampler's alpha, which is what an image fill's opacity is (§5.5a).
         alpha: f32,
+        /// The flips and quarter turns, as the file holds them; absent when upright.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        orient: Option<mastik_core::ImageOrient>,
+        /// What `tile` repeats at, `1` one document unit per pixel; absent at 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tile_scale: Option<f64>,
+        /// The rectangle `crop` shows, `[x0, y0, x1, y1]` normalized to the
+        /// picture as `orient` leaves it, kept under every fit; absent when whole.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crop: Option<Box<[f64; 4]>>,
         /// The adjustments that are not at rest, by name — `{"exposure": 0.3}`;
         /// absent when none has moved. Values are the model's `-1..=1`, not the
         /// panel's percentages.
@@ -1860,6 +1870,13 @@ fn paint_summary(doc: &Document, brush: &Brush) -> PaintSummary {
             }
             .to_string(),
             alpha: img.sampler.alpha,
+            orient: (img.image.orient != mastik_core::ImageOrient::default())
+                .then_some(img.image.orient),
+            tile_scale: (img.image.tile_scale != 1.0).then_some(img.image.tile_scale),
+            crop: {
+                let c = img.image.crop;
+                (c != mastik_core::image::whole_crop()).then(|| Box::new([c.x0, c.y0, c.x1, c.y1]))
+            },
             adjust: mastik_core::Adjustment::ALL
                 .iter()
                 .filter(|k| k.of(&img.image.adjust) != 0.0)

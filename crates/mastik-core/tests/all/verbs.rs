@@ -948,12 +948,30 @@ fn style_text_sets_runs_over_a_range_and_defaults_over_all() {
 
 /// A range style on a text whose content is bound counts the characters it
 /// draws, and the edit detaches the content to that string carrying the run,
-/// as the editor's styling does.
+/// as the editor's styling does; `set_text_style`'s `spans` too.
 ///
 /// flip: `text_of` reading the stored literal → refused, "the text has 0
-/// characters".
+/// characters"; `set_text_style` putting the runs in its `SetTextStyle` → fails
+/// at "detached to what it drew" for that door.
 #[test]
 fn style_text_counts_a_bound_texts_drawn_characters() {
+    use mastik_core::CharAttr;
+    let bold = serde_json::to_value(vec![CharAttr::Weight(700)]).unwrap();
+    let run = json!([{ "start": 1, "end": 3, "attr": { "Weight": 700 } }]);
+    for (verb, args) in [
+        ("style_text", json!({ "attrs": bold, "start": 1, "end": 3 })),
+        (
+            "set_text_style",
+            json!({ "style": { "italic": true }, "spans": run }),
+        ),
+    ] {
+        styles_a_bound_texts_run(verb, args);
+    }
+}
+
+/// `verb` with `args` (and the text named) on a text bound to "Hello", committed
+/// as the app commits, styles `el` bold and detaches the content to "Hello".
+fn styles_a_bound_texts_run(verb: &str, mut args: Value) {
     use mastik_core::CharAttr;
     let (mut doc, mut ids, _) = blank();
     let hello = serde_json::to_value(mastik_core::Cell::String("Hello".into())).unwrap();
@@ -970,7 +988,6 @@ fn style_text_counts_a_bound_texts_drawn_characters() {
         on_path_offset: 0.0,
     })
     .unwrap();
-    let bold = serde_json::to_value(vec![CharAttr::Weight(700)]).unwrap();
     let script = json!([
         { "verb": "add_variable", "args": { "kind": "string", "name": "greeting", "value": hello }, "as": "v" },
         { "verb": "create_node", "args": { "parent": "@page", "kind": kind }, "as": "t" },
@@ -979,6 +996,13 @@ fn style_text_counts_a_bound_texts_drawn_characters() {
     let made = verbs::run_script(&mut doc, &mut ids, Lent::default(), &script)
         .unwrap_or_else(|e| panic!("{e}"));
     let t = NodeId::from_wire(&made[1][0]).unwrap();
+    args["node"] = json!(t.to_wire());
+    args["nodes"] = json!([t.to_wire()]);
+    if verb == "style_text" {
+        args.as_object_mut().unwrap().remove("nodes");
+    } else {
+        args.as_object_mut().unwrap().remove("node");
+    }
     let res = Resolved::rebuild(&doc);
     let Done { tx, .. } = verbs::call(
         &mut Ctx {
@@ -988,10 +1012,10 @@ fn style_text_counts_a_bound_texts_drawn_characters() {
             images: None,
             contrast: None,
         },
-        "style_text",
-        &json!({ "node": t.to_wire(), "attrs": bold, "start": 1, "end": 3 }),
+        verb,
+        &args,
     )
-    .unwrap_or_else(|e| panic!("style_text: {e}"));
+    .unwrap_or_else(|e| panic!("{verb}: {e}"));
     // Committed as the app commits: its settle detaches what a range writes.
     let tx = mastik_core::build::settle_edit(&doc, &res, &mut ids, tx).tx;
     doc.apply(&tx).expect("the style lands");
@@ -1005,11 +1029,11 @@ fn style_text_counts_a_bound_texts_drawn_characters() {
     else {
         panic!("a text");
     };
-    assert_eq!(content, "Hello", "detached to what it drew");
+    assert_eq!(content, "Hello", "{verb}: detached to what it drew");
     assert_eq!(
         spans.values_in(style, mastik_core::CharAttrKind::Weight, 1..3),
         [CharAttr::Weight(700)],
-        "the run covers `el`"
+        "{verb}: the run covers `el`"
     );
 }
 
@@ -4349,10 +4373,42 @@ fn an_image_fill_takes_the_form_get_node_reads() {
         matches!(fills[1].brush.literal(), Some(Brush::Image(b)) if b.image.fit == mastik_core::ImageFit::Fit),
         "the bare form"
     );
+    // A turn, a tile scale and a stored crop the read gives come back.
+    // flip: `loosen_paint` leaving `orient` out of the image → fails at "its turn".
+    let logo = tiled.image.id.0.clone();
+    run(
+        &mut doc,
+        &mut ids,
+        "set_fills",
+        json!({ "nodes": [r.to_wire()], "fills": [{ "paint": {
+            "type": "Image", "id": logo, "fit": "crop",
+            "orient": { "quarters": 1, "mirrored": true },
+            "tile_scale": 0.5, "crop": [0.1, 0.2, 0.6, 0.9],
+        } }] }),
+    );
+    let Some(Brush::Image(img)) = doc.get(r).unwrap().paint().fills[0]
+        .brush
+        .literal()
+        .cloned()
+    else {
+        panic!("an image")
+    };
+    assert_eq!(img.image.fit, mastik_core::ImageFit::Crop);
+    assert_eq!(
+        (img.image.orient.quarters, img.image.orient.mirrored),
+        (1, true),
+        "its turn"
+    );
+    assert_eq!(img.image.tile_scale, 0.5, "its tile scale");
+    assert_eq!(
+        img.image.crop,
+        mastik_core::kurbo::Rect::new(0.1, 0.2, 0.6, 0.9),
+        "its crop"
+    );
     // What the form cannot carry is refused, never dropped.
     for paint in [
         json!({ "type": "Image", "id": "x", "adjust": { "exposure": 0.2 } }),
-        json!({ "type": "Image", "id": "x", "fit": "crop" }),
+        json!({ "type": "Image", "id": "x", "crop": [0, 0, 1] }),
         json!({ "type": "Image", "id": "x", "fit": "stretch" }),
         json!({ "type": "Image", "id": "x", "alpha": 3 }),
     ] {
@@ -8940,6 +8996,22 @@ fn a_frames_auto_size_names_fit_content() {
     let args = json!({ "parent": page.to_wire(), "tree": tree });
     let said = answer(&doc, &mut ids, "insert_subtree", args).unwrap().said;
     assert!(said.unwrap_or_default().contains("FitContent"), "in a tree");
+
+    // Beside the note a group placed at `x`, `y` gets, not in place of it.
+    // flip: `insert_subtree`'s group note set with `saying` → fails at "both notes".
+    let tree = json!({ "kind": "Group", "children": [
+        { "kind": frame(10.0, 10.0), "item": { "height": "Auto" },
+          "transform": [1, 0, 0, 1, 20, 20] },
+    ] });
+    let args = json!({ "parent": page.to_wire(), "x": 100, "y": 100, "tree": tree });
+    let said = answer(&doc, &mut ids, "insert_subtree", args)
+        .unwrap()
+        .said
+        .unwrap_or_default();
+    assert!(
+        said.contains("FitContent") && said.contains("placed the group's box"),
+        "both notes: {said}"
+    );
 }
 
 /// A text taking its look `like` a sample bound to a text style is bound to
@@ -9683,9 +9755,11 @@ fn making_a_keyed_layer_a_component_says_where_its_keys_play() {
 
 /// `leave_instance` leaves an instance of the new main where the layer stood, at
 /// its index and box, and moves the main onto the page beside every layer there,
-/// its top at its screen's; a layer already on the page is refused.
+/// its top at its screen's; a reaction naming the layer now names the instance's
+/// copy of it; a layer already on the page is refused.
 ///
-/// flip: `leave_instance` reparenting the main into its old parent → fails at "the main sits on the page".
+/// flip: `leave_instance` reparenting the main into its old parent → fails at "the main sits on the page";
+/// `leave_instance` without `pointed_at_copies` → fails at "now names the instance's copy".
 #[test]
 fn make_component_can_leave_an_instance_in_its_place() {
     let (mut doc, mut ids, page) = blank();
@@ -9695,6 +9769,20 @@ fn make_component_can_leave_an_instance_in_its_place() {
         &mut ids,
         "set_transform",
         json!({ "node": card.to_wire(), "transform": [1, 0, 0, 1, 30, 50] }),
+    );
+    let button = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": screen.to_wire(), "kind": rect(20.0, 20.0), "name": "Go" }),
+    )[0];
+    run(
+        &mut doc,
+        &mut ids,
+        "set_reactions",
+        json!({ "nodes": [button.to_wire()], "reactions": [
+            { "trigger": "Click", "actions": [{ "ScrollTo": { "layer": card.to_wire() } }] }
+        ] }),
     );
     let res = Resolved::rebuild(&doc);
     let was = res.world_bounds(card).unwrap();
@@ -9737,6 +9825,15 @@ fn make_component_can_leave_an_instance_in_its_place() {
         "the instance keeps the layer's place in the stack"
     );
     assert_eq!(mastik_core::component::main_of(&doc, instance), Some(main));
+    // The main wraps the card, so the instance's copy of the card is its child.
+    let copy = doc.get(instance).unwrap().children()[0];
+    let go = doc.get(button).unwrap().reactions()[0].actions[0]
+        .value
+        .clone();
+    assert!(
+        matches!(go, mastik_core::prototype::Action::ScrollTo { layer, .. } if layer == copy),
+        "a reaction naming the layer now names the instance's copy: {go:?}"
+    );
     let res = Resolved::rebuild(&doc);
     let now = res.world_bounds(instance).unwrap();
     assert!(

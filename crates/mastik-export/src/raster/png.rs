@@ -133,6 +133,19 @@ pub fn raster_region(
     raster_framed(doc, res, origins, view, opts, &images)
 }
 
+/// `scale` for `view`, capped when the raster is padded out to a square, which
+/// holds its longer side squared: as that area. The plan asks it too, so the size
+/// it reports is the file's.
+pub fn square_capped(scale: f64, view: mastik_core::kurbo::Rect, pad_square: bool) -> f64 {
+    match pad_square {
+        true => {
+            let long = view.width().max(view.height()).max(1.0);
+            scale.min((MAX_RASTER_PIXELS as f64).sqrt() / long)
+        }
+        false => scale,
+    }
+}
+
 /// The raster of `origins` seen through `view`, finished as `opts` asks.
 fn raster_framed(
     doc: &Document,
@@ -142,15 +155,7 @@ fn raster_framed(
     opts: &RasterOpts,
     images: &ImageStore,
 ) -> Raster {
-    // A padded square holds its longer side squared: capped as that area.
-    let scale = match opts.pad_square {
-        true => {
-            let long = view.width().max(view.height()).max(1.0);
-            opts.scale.min((MAX_RASTER_PIXELS as f64).sqrt() / long)
-        }
-        false => opts.scale,
-    };
-    let vp = viewport_at(view, scale);
+    let vp = viewport_at(view, square_capped(opts.scale, view, opts.pad_square));
     let (rgba, width, height) =
         VelloCpuRenderer::new().render_subtrees_to_rgba(doc, res, &vp, images, origins);
     let mut r = Raster {

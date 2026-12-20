@@ -687,16 +687,21 @@ fn pictures_lost(
     fill: &[list::Fill],
     rows: &[usize],
 ) -> String {
-    let lost: usize = list::unmatched_in(doc, set, template, fill, rows)
+    // Row by row: `unmatched_in` names each missing picture once, and a name two
+    // rows repeat is two cells showing the main's.
+    let lost: usize = rows
         .iter()
+        .flat_map(|r| list::unmatched_in(doc, set, template, fill, std::slice::from_ref(r)))
         .map(|(_, cells)| cells.len())
         .sum();
     match lost {
         0 => String::new(),
+        1 => "; 1 cell filling an image property names no picture, so it shows the main's: \
+              an image column takes a picture's `sha256:…` id, as `place_asset` answers it"
+            .into(),
         n => format!(
-            "; {} an image property names no picture, so it shows the main's: an image \
-             column takes a picture's `sha256:…` id, as `place_asset` answers it",
-            plural(n, "cell filling", "cells filling")
+            "; {n} cells filling an image property name no picture, so they show the main's: \
+             an image column takes a picture's `sha256:…` id, as `place_asset` answers it"
         ),
     }
 }

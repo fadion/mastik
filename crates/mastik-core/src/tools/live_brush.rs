@@ -238,7 +238,8 @@ pub fn bake(
             item: *node.item(),
         });
     }
-    ops.extend(carried_layer(node, id, group, filled));
+    let local = res.used_local(doc, id).unwrap_or(node.transform());
+    ops.extend(carried_layer(doc, node, local, group, filled));
     if filled {
         ops.push(unlink);
         ops.push(Operation::SetStrokes {
@@ -257,9 +258,23 @@ pub fn bake(
 /// `node`'s opacity, blend and effects, with their bindings, moved onto `group`:
 /// the live brush draws its ink inside the layer's own layers, so they apply
 /// over fill and ink together. A `kept` path is reset, or they would apply twice
-/// to its fill.
-fn carried_layer(node: &crate::Node, id: NodeId, group: NodeId, kept: bool) -> Vec<Operation> {
+/// to its fill. The group stands untransformed in the path's parent, so effects
+/// drawn in the path's own space are carried through its `local` transform; a
+/// turned or scaled path's effects go as literal values, its style detached.
+fn carried_layer(
+    doc: &Document,
+    node: &crate::Node,
+    local: Affine,
+    group: NodeId,
+    kept: bool,
+) -> Vec<Operation> {
     use crate::BlendMode;
+    let id = node.id();
+    let linear = Affine::new({
+        let [a, b, c, d, _, _] = local.as_coeffs();
+        [a, b, c, d, 0.0, 0.0]
+    });
+    let turned = linear != Affine::IDENTITY;
     let mut ops = Vec::new();
     let (opacity, var) = (node.opacity(), node.opacity_var());
     if opacity != 1.0 || var.is_some() {
@@ -287,10 +302,14 @@ fn carried_layer(node: &crate::Node, id: NodeId, group: NodeId, kept: bool) -> V
         }
     }
     if !node.effects().is_empty() {
-        ops.push(Operation::SetEffects {
-            id: group,
-            effects: node.effects().to_vec(),
-        });
+        let effects = match turned {
+            true => apply_brush::carried_effects(
+                doc.resolved_effects(id, node.effects()).into_owned(),
+                linear,
+            ),
+            false => node.effects().to_vec(),
+        };
+        ops.push(Operation::SetEffects { id: group, effects });
         if kept {
             ops.push(Operation::SetEffects {
                 id,
@@ -299,10 +318,12 @@ fn carried_layer(node: &crate::Node, id: NodeId, group: NodeId, kept: bool) -> V
         }
     }
     if let Some(style) = node.styles().effects {
-        ops.push(Operation::SetEffectsStyle {
-            id: group,
-            style: Some(style),
-        });
+        if !turned {
+            ops.push(Operation::SetEffectsStyle {
+                id: group,
+                style: Some(style),
+            });
+        }
         if kept {
             ops.push(Operation::SetEffectsStyle { id, style: None });
         }

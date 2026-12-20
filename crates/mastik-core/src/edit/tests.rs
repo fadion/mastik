@@ -4407,6 +4407,45 @@ fn scaling_takes_the_stroke_radii_and_type_that_a_resize_leaves_alone() {
     }
 }
 
+/// A photographic scale keeps an odd-length dash pattern's phase: the offset is
+/// reduced by the drawn period (the list doubled), so dashes and gaps keep their places.
+/// flip: `scale_scalars` reducing by the list's own sum → fails at the offset.
+#[test]
+fn scaling_an_odd_dash_pattern_keeps_its_phase() {
+    let (mut doc, _, rect) = artboard_with_a_decorated_rect();
+    doc.apply(&Transaction(vec![Operation::SetStrokes {
+        id: rect,
+        strokes: crate::item::keyed_by_position([Stroke {
+            width: 1.0,
+            dashes: vec![5.0],
+            dash_offset: 5.0,
+            ..Default::default()
+        }]),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    doc.apply(&resize_to_handle(
+        &doc,
+        &res,
+        rect,
+        Handle::BottomRight,
+        Point::new(200.0, 200.0),
+        Resize {
+            scaling: Scaling::Photographic,
+            ..Default::default()
+        },
+    ))
+    .unwrap();
+    let stroke = &doc.get(rect).unwrap().paint().strokes[0];
+    assert_eq!(stroke.dashes, vec![10.0], "the dash doubled");
+    // The drawn period is 20 (the one-entry list read twice); 10 starts in a gap.
+    assert_eq!(
+        stroke.dash_offset.rem_euclid(20.0),
+        10.0,
+        "the offset's phase"
+    );
+}
+
 /// A path's per-anchor radii take a photographic scale with its points, and a
 /// geometry resize leaves them. flip: `scale_geometry`'s Path arm carrying the
 /// unscaled radii → fails at the Photographic radius.

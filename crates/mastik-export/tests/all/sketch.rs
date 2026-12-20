@@ -936,48 +936,88 @@ fn a_gradient_on_a_flat_line_goes_out() {
     assert_eq!(g["stops"].as_array().map(Vec::len), Some(2), "{g}");
 }
 
-/// A bulleted text's paragraph spacing and gutter go out as Sketch's paragraph
-/// style holds them, and the bullets, which it cannot hold, are reported.
-/// flip: `run_attributes` writing alignment and line height alone → fails at
-/// "the spacing"; `text` not reporting a marker → fails at "the list".
+/// A bulleted text's paragraph spacing goes out as Sketch's space after a
+/// paragraph: a paragraph takes the next one's, so a spacing of the second's
+/// own sits after the first. The bullets and the gutter, which Sketch's closed
+/// paragraph style cannot hold, are reported and left out.
+/// flip: `text` giving a paragraph its own spacing → fails at "after the first";
+/// `text` not reporting a marker → fails at "the list".
 #[test]
-fn a_lists_spacing_and_gutter_go_out_and_its_bullets_are_reported() {
-    use mastik_core::{Length, ListMarker, ParagraphStyle};
+fn a_lists_spacing_goes_out_and_its_bullets_and_gutter_are_reported() {
+    use mastik_core::{Length, ListMarker, ParaAttr, ParagraphStyle};
     let mut f = fixture();
     let title = named(&f.doc, "Title");
+    let paragraph = ParagraphStyle {
+        indent_start: Length::Px(16.0),
+        marker: Some(ListMarker::Disc),
+        ..ParagraphStyle::default()
+    };
+    // "B" alone has a spacing of its own.
+    let para_spans = mastik_core::ParaSpans::from_parts(
+        vec![mastik_core::Span {
+            start: 2,
+            end: 4,
+            attr: ParaAttr::Spacing(Length::Px(24.0)),
+        }],
+        &paragraph,
+    );
     f.doc
         .apply(&mastik_core::Transaction(vec![
             mastik_core::Operation::SetParagraphStyle {
                 id: title,
-                paragraph: ParagraphStyle {
-                    spacing: Length::Px(8.0),
-                    indent_start: Length::Px(16.0),
-                    marker: Some(ListMarker::Disc),
-                    ..ParagraphStyle::default()
-                },
+                paragraph: paragraph.clone(),
                 spans: None,
+            },
+            mastik_core::Operation::SetText {
+                id: title,
+                content: "A\nB\nC".into(),
+                spans: Default::default(),
+                para_spans,
             },
         ]))
         .unwrap();
     f.res = mastik_core::Resolved::rebuild(&f.doc);
     let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
-    assert!(
-        out.approximated
-            .iter()
-            .any(|s| s == "Lists, written as plain paragraphs"),
-        "the list: {:?}",
-        out.approximated
-    );
+    for said in [
+        "Lists, written as plain paragraphs",
+        "Paragraph indents, left out",
+    ] {
+        assert!(
+            out.approximated.iter().any(|s| s == said),
+            "the list: {said} in {:?}",
+            out.approximated
+        );
+    }
     let (_, text) = layers(&unzip(&out.bytes))
         .into_iter()
         .find(|(_, l)| s(l, "name") == "Title")
         .expect("the title");
-    let p = &text["attributedString"]["attributes"][0]["attributes"]["paragraphStyle"];
-    assert_eq!(p["paragraphSpacing"], 8.0, "the spacing: {p}");
+    let attrs = text["attributedString"]["attributes"].as_array().unwrap();
+    let spacing: Vec<&Value> = attrs
+        .iter()
+        .map(|a| &a["attributes"]["paragraphStyle"]["paragraphSpacing"])
+        .collect();
     assert_eq!(
-        (&p["headIndent"], &p["firstLineHeadIndent"]),
-        (&16.0.into(), &16.0.into())
+        spacing,
+        [&serde_json::json!(24.0), &Value::Null, &Value::Null],
+        "after the first"
     );
+    // Only the keys Sketch's schema gives a paragraph style.
+    for a in attrs {
+        let keys = a["attributes"]["paragraphStyle"].as_object().unwrap();
+        assert!(
+            keys.keys().all(|k| [
+                "_class",
+                "alignment",
+                "maximumLineHeight",
+                "minimumLineHeight",
+                "paragraphSpacing",
+                "allowsDefaultTighteningForTruncation"
+            ]
+            .contains(&k.as_str())),
+            "{keys:?}"
+        );
+    }
 }
 
 /// A star turned a quarter, which goes out with its turn in its points, keeps

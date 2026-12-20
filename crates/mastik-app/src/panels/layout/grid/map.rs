@@ -606,13 +606,18 @@ impl MastikApp {
             .all(|o| o.columns == g.columns && o.rows == g.rows);
         let areas_agree = tracks_agree && grids.iter().all(|o| o.areas == g.areas);
         // Laid as the canvas draws it while a gesture previews it, so an edge
-        // drag's tracks and line follow the pointer; else as stored.
+        // drag's tracks and line follow the pointer; else as committed, at the
+        // share a stretched group gives it.
         let laid = match self.session.has_gesture_preview() {
             true => {
                 let (doc, res, ov) = self.session.render_inputs();
                 ov.laid_grid(doc, res, subjects[0])
             }
-            false => mastik_core::build::laid_grid(&self.session.doc, subjects[0]),
+            false => mastik_core::build::drop_grid(
+                &self.session.doc,
+                &self.session.resolved,
+                subjects[0],
+            ),
         };
         let cols = axis(&g.columns, laid.as_ref().map(|l| &l.columns), 0);
         let rows = axis(&g.rows, laid.as_ref().map(|l| &l.rows), 0);
@@ -1601,7 +1606,8 @@ impl MastikApp {
         parent: &Grid,
         full: f32,
     ) {
-        let laid = mastik_core::build::laid_grid(&self.session.doc, parent_id);
+        let laid =
+            mastik_core::build::drop_grid(&self.session.doc, &self.session.resolved, parent_id);
         let cols = axis(&parent.columns, laid.as_ref().map(|l| &l.columns), 1);
         let rows = axis(&parent.rows, laid.as_ref().map(|l| &l.rows), 1);
         let size = egui::vec2(full, ITEM_MAP_H);

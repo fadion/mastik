@@ -1785,8 +1785,10 @@ fn pictures(doc: &Document, l: NodeId) -> Vec<mastik_core::ImageId> {
 }
 
 /// `make_list` says how many cells filling an image property name no picture,
-/// which would otherwise show the main's picture without a word.
-/// flip: `make_list` without its `lost` clause → fails at "names no picture".
+/// which would otherwise show the main's picture without a word: two rows naming
+/// one missing picture are two cells.
+/// flip: `make_list` without its `lost` clause → fails at "names no picture";
+/// `pictures_lost` counting distinct names → fails there too.
 #[test]
 fn make_list_says_a_cell_names_no_picture() {
     let (mut doc, mut ids, page) = blank();
@@ -1846,7 +1848,8 @@ fn make_list_says_a_cell_names_no_picture() {
         &mut doc,
         &mut ids,
         "add_table",
-        json!({ "name": "Cards", "columns": ["Photo"], "rows": [[a.0.clone()], ["missing.png"]] }),
+        json!({ "name": "Cards", "columns": ["Photo"],
+            "rows": [[a.0.clone()], ["missing.png"], ["missing.png"]] }),
     );
     let res = Resolved::rebuild(&doc);
     let done = verbs::call(
@@ -1864,7 +1867,7 @@ fn make_list_says_a_cell_names_no_picture() {
     assert!(
         done.said
             .as_deref()
-            .is_some_and(|s| s.contains("1 cell filling an image property names no picture")),
+            .is_some_and(|s| s.contains("2 cells filling an image property name no picture")),
         "names no picture: {:?}",
         done.said
     );
@@ -1888,7 +1891,7 @@ fn make_list_says_a_cell_names_no_picture() {
         again
             .said
             .as_deref()
-            .is_some_and(|s| s.contains("names no picture")),
+            .is_some_and(|s| s.contains("name no picture")),
         "set_list says so: {:?}",
         again.said
     );

@@ -2144,6 +2144,37 @@ fn a_family_named_with_a_number_is_quoted() {
         out.contains(r#"font-family="'Exo 2 Svg'""#),
         "quoted:\n{out}"
     );
+
+    // A name with an apostrophe is quoted with the other mark, so Mastik's own
+    // import reads the family back.
+    // flip: `css_family` quoting it in apostrophes, escaped → fails at "read back".
+    let named = "Bob's Svg";
+    let noto = include_bytes!("../../../mastik-app/assets/fonts/NotoEmoji.ttf").to_vec();
+    assert!(mastik_core::text::register_fonts_as(noto, named));
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTextStyle {
+            id: f.text,
+            spans: None,
+            style: TextStyle {
+                font_family: named.into(),
+                font_size: 16.0,
+                ..Default::default()
+            },
+        }]))
+        .expect("the family");
+    let res = Resolved::rebuild(&f.doc);
+    let out = svg(&f.doc, &res, f.doc.first_page(), None);
+    let mut ids = mastik_core::IdSource::new(0xB0B);
+    let root = ids.mint();
+    let back = mastik_core::svg_in::import(&out, &mut ids, root, 0, None).expect("our own SVG");
+    assert!(
+        !back
+            .approximated
+            .iter()
+            .any(|a| a.contains("font substituted")),
+        "read back: {:?}\n{out}",
+        back.approximated
+    );
 }
 
 /// **A coloured run carries its own `fill` on its `<tspan>`**, and an uncoloured one

@@ -143,9 +143,13 @@ fn hits_own_shape(res: &Resolved, doc: &Document, id: NodeId, p: Point, slop: f6
     }
     // A boolean is tested against its derived outline, which only the `Resolved`
     // cache holds (`contains_local` cannot build it), and under the node's own fill
-    // rule: an `Exclude` is even-odd, so a winding test would hit its holes.
+    // rule: an `Exclude` is even-odd, so a winding test would hit its holes. Its
+    // stroke's outer reach and `slop` widen the target as every other shape's do.
     if let Some(path) = res.boolean_path(id) {
-        return node.fill_rule().contains(path, local_p);
+        let tol =
+            geometry::stroke_expansion(node.kind(), &doc.resolved_paint(id, node.paint())) + slop;
+        return node.fill_rule().contains(path, local_p)
+            || geometry::near_outline(path, local_p, tol);
     }
     // With no outline, the failure placeholder is the target: `boolean_placeholder`
     // is `None` for a merely empty boolean, so a target exists exactly where
@@ -1207,6 +1211,24 @@ mod tests {
             at(Point::new(2.0, 5.0), Some(boolean)).contains(&a),
             "stepped in, an operand on its own shape"
         );
+        // The boolean's edge keeps the allowance every shape has: the slop, and
+        // its stroke's outer half. (11, 5) lies 1 past the result's edge at x 10.
+        // flip: `hits_own_shape`'s boolean arm without `near_outline` → fails at
+        // "within the slop".
+        let near = Point::new(11.0, 5.0);
+        let with_slop = hit_test_posed(&res, &doc, page, &[near], 3.0, &|_| near, &|_| true, None);
+        assert!(with_slop.contains(&boolean), "within the slop");
+        doc.apply(&Transaction(vec![Operation::SetStrokes {
+            id: boolean,
+            strokes: crate::item::keyed_by_position([crate::Stroke {
+                width: 4.0,
+                ..Default::default()
+            }]),
+        }]))
+        .expect("strokes");
+        let res = Resolved::settled(&mut doc);
+        let on_stroke = hit_test_posed(&res, &doc, page, &[near], 0.0, &|_| near, &|_| true, None);
+        assert!(on_stroke.contains(&boolean), "on the stroke's outer half");
     }
 
     /// Isolation excludes the group stepped into, and leaves the chain unchanged

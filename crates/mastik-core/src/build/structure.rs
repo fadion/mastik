@@ -359,7 +359,8 @@ pub const MAIN_GAP: f64 = 100.0;
 /// What `doc` (holding the main `main`, just made inside a frame or group) needs
 /// for an instance to take the main's place: an instance put where the main
 /// stands, at its index, and the main moved onto its page, [`MAIN_GAP`] right of
-/// every layer there with its top at its screen's. Answers the edit, the instance
+/// every layer there with its top at its screen's; what named the main's layers
+/// names the instance's copies. Answers the edit, the instance
 /// and the main's new world corner; `None` when the main already sits on the page.
 pub fn leave_instance(
     doc: &Document,
@@ -377,6 +378,7 @@ pub fn leave_instance(
         .iter()
         .position(|c| *c == main)?;
     let (mut tx, instance) = place_instance(doc, ids, main, parent, None)?;
+    let mut copies = rustc_hash::FxHashMap::default();
     for op in &mut tx.0 {
         if let Operation::InsertSubtree {
             nodes, index: at, ..
@@ -384,8 +386,11 @@ pub fn leave_instance(
             && nodes.first().is_some_and(|n| n.id == instance)
         {
             *at = index;
+            let moved = doc.capture_subtree(main)?;
+            copies.extend(moved.iter().map(|n| n.id).zip(nodes.iter().map(|n| n.id)));
         }
     }
+    tx.0.extend(pointed_at_copies(doc, &copies));
     let mut after = doc.clone();
     after.apply(&tx).ok()?;
     let res = Resolved::rebuild(&after);
@@ -418,6 +423,51 @@ pub fn leave_instance(
         transform: into * world,
     });
     Some((tx, instance, corner))
+}
+
+/// The writes that point every layer outside the moved main at the instance's
+/// copies of what it named in the main (`copies`, main layer → copy): its
+/// reactions, play target, path tracks and scroll drive, since the instance is what
+/// stands in the screen.
+fn pointed_at_copies(
+    doc: &Document,
+    copies: &rustc_hash::FxHashMap<NodeId, NodeId>,
+) -> Vec<Operation> {
+    let mut f = |id: NodeId| copies.get(&id).copied().unwrap_or(id);
+    let mut ops = Vec::new();
+    for id in doc.node_ids() {
+        let Some(n) = doc.get(id).filter(|_| !copies.contains_key(&id)) else {
+            continue;
+        };
+        let reactions = crate::prototype::map_layers(n.reactions(), &mut f);
+        if reactions != n.reactions() {
+            ops.push(Operation::SetReactions { id, reactions });
+        }
+        let play = n.play().map_layers(&mut f);
+        if play != *n.play() {
+            ops.push(Operation::SetPlay { id, play });
+        }
+        let tracks: Vec<_> = n
+            .tracks()
+            .iter()
+            .cloned()
+            .map(|mut t| {
+                t.value.property = t.value.property.map_layers(&mut f);
+                t
+            })
+            .collect();
+        if tracks != n.tracks() {
+            ops.push(Operation::SetTracks { id, tracks });
+        }
+        let timeline = n.timeline().map(|t| crate::motion::Timeline {
+            drive: t.drive.map_layers(&mut f),
+            ..*t
+        });
+        if timeline.as_ref() != n.timeline() {
+            ops.push(Operation::SetTimeline { id, timeline });
+        }
+    }
+    ops
 }
 
 /// [`group`]'s sibling: wrap `members` in a new **frame** ([`NodeKind::Artboard`])
@@ -1533,8 +1583,13 @@ pub fn outline_text(
     };
     let mut out = Vec::with_capacity(ops.len() + 3 * rest.len() + 2);
     let mut paths = Vec::new();
+    let mut tracks = Vec::new();
     for op in recolour(ops) {
         match op {
+            Operation::SetTracks {
+                id: made,
+                tracks: t,
+            } if made == p => tracks = t,
             Operation::CreateNode {
                 id: made,
                 parent,
@@ -1570,8 +1625,15 @@ pub fn outline_text(
             op => out.push(op),
         }
     }
+    // The paths painted in the node's own fills, which its fill tracks name.
+    let mut in_node_fills: Vec<NodeId> = ink.is_none().then_some(p).into_iter().collect();
+    let mut all_paths = vec![p];
     for (i, (c, path)) in rest.into_iter().enumerate() {
         let q = ids.mint();
+        all_paths.push(q);
+        if c.is_none() {
+            in_node_fills.push(q);
+        }
         paths.push(Operation::CreateNode {
             id: q,
             parent: g,
@@ -1613,6 +1675,35 @@ pub fn outline_text(
                 id: q,
                 rule: node.fill_rule(),
             });
+        }
+    }
+    // A fill's track goes to each path in the node's fills, a stroke's to every
+    // path (each carries the strokes); the rest is the layer's, on the group.
+    let (mut on_group, mut on_fills, mut on_strokes) = (Vec::new(), Vec::new(), Vec::new());
+    for t in tracks {
+        use crate::motion::Property as P;
+        match t.property {
+            P::Fill(_) | P::StopColor { .. } => on_fills.push(t),
+            P::StrokeColor(_) | P::StrokeWidth(_) | P::TrimStart(_) | P::TrimEnd(_) => {
+                on_strokes.push(t);
+            }
+            _ => on_group.push(t),
+        }
+    }
+    if !on_group.is_empty() {
+        out.push(Operation::SetTracks {
+            id: g,
+            tracks: on_group,
+        });
+    }
+    for q in all_paths {
+        let tracks: Vec<_> = on_strokes
+            .iter()
+            .chain(on_fills.iter().filter(|_| in_node_fills.contains(&q)))
+            .cloned()
+            .collect();
+        if !tracks.is_empty() {
+            paths.push(Operation::SetTracks { id: q, tracks });
         }
     }
     // The paths right after the group is made, before anything that reads it.
@@ -1781,6 +1872,16 @@ pub fn outline_stroke(
     }
     let (mut tx, g) = group(doc, res, ids, &[id])?;
     let local = res.used_local(doc, id).unwrap_or(node.transform());
+    // The paths share the layer's transform and local space, so a turn or scale
+    // track handed to them turns about the layer's pivot, not their own ink's centre.
+    let turns = node.tracks().iter().any(|t| {
+        use crate::motion::Property as P;
+        matches!(t.property, P::Rotation | P::ScaleX | P::ScaleY)
+    });
+    let pivot = turns.then(|| {
+        let layer_box = crate::query::local_box(doc, res, id).unwrap_or(kurbo::Rect::ZERO);
+        crate::node::Pivot::Local(crate::geometry::pivot_point(node.pivot(), layer_box))
+    });
     let mut paths = Vec::with_capacity(inks.len());
     for (i, (ink, brush, stroke)) in inks.into_iter().enumerate() {
         let made = ids.mint();
@@ -1802,6 +1903,9 @@ pub fn outline_stroke(
             id: made,
             fills: filled(brush),
         });
+        if pivot.is_some() {
+            tx.0.push(Operation::SetPivot { id: made, pivot });
+        }
     }
     tx.0.push(Operation::SetName {
         id: g,

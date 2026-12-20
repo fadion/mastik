@@ -682,6 +682,7 @@ pub fn preview(
     // Each stand-in placed so far, by its parent and its leaf's index in `doc`:
     // every one over a leaf below this one has moved this one up by one.
     let mut placed: Vec<(NodeId, usize)> = Vec::new();
+    let mut ghosts: Vec<(NodeId, NodeId)> = Vec::new();
     for Warped { leaf, path } in warped(doc, res, selection, warp)? {
         let node = doc.get(leaf).ok_or(Refusal::Nothing)?;
         if matches!(node.kind(), NodeKind::Path { .. }) {
@@ -737,10 +738,29 @@ pub fn preview(
                 item: *node.item(),
             });
         }
+        // Its live brush, as the commit carries it.
+        if let Some(brush) = node.brush() {
+            ops.push(Operation::SetBrush {
+                id: ghost,
+                brush: Some(brush),
+            });
+        }
+        ghosts.push((leaf, ghost));
         ops.push(Operation::SetVisible {
             id: leaf,
             visible: false,
         });
+    }
+    // A brush that is itself warped draws from its stand-in, as the commit
+    // relinks its users to the new path.
+    for op in &mut ops {
+        if let Operation::SetBrush {
+            brush: Some(link), ..
+        } = op
+            && let Some((_, ghost)) = ghosts.iter().find(|(leaf, _)| *leaf == link.of)
+        {
+            link.of = *ghost;
+        }
     }
     Ok(Transaction(ops))
 }
@@ -1365,7 +1385,8 @@ mod tests {
     }
 
     /// A brushed layer warped with its brush follows the new brush path: each
-    /// replacement is read off the document the ones before it left.
+    /// replacement is read off the document the ones before it left. The
+    /// preview's stand-ins are paired the same way.
     /// flip: `warp` replacing each layer from `doc` rather than `advanced` → the
     /// warp is refused (the brush's retarget names the replaced user).
     #[test]
@@ -1392,6 +1413,22 @@ mod tests {
                 vertical: false,
             },
         };
+        // The preview's stand-ins are linked the same way.
+        // flip: `preview` without its `SetBrush` → fails at "the stand-ins' pair".
+        let shown = preview(&doc, &res, &mut IdSource::new(92), &both, &w).unwrap();
+        let ghost_of = |leaf: NodeId| {
+            let at = doc.get(leaf).unwrap().transform();
+            shown.0.iter().find_map(|op| match op {
+                Operation::CreateNode { id, transform, .. } if *transform == Some(at) => Some(*id),
+                _ => None,
+            })
+        };
+        let linked = shown.0.iter().find_map(|op| match op {
+            Operation::SetBrush { id, brush: Some(l) } if Some(*id) == ghost_of(user) => Some(l.of),
+            _ => None,
+        });
+        assert!(ghost_of(brush).is_some(), "the brush has a stand-in");
+        assert_eq!(linked, ghost_of(brush), "the stand-ins' pair");
         let (tx, picked) = warp(&doc, &res, &mut IdSource::new(91), &both, &w).unwrap();
         doc.apply(&tx).unwrap();
         let link = doc.get(picked[0]).and_then(|n| n.brush());

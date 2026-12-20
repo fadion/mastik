@@ -341,7 +341,8 @@ pub fn raster_size(
     let (w, h) = (b.width().max(1.0), b.height().max(1.0));
     let f = spec.scale.factor(w, h);
     let (want_w, want_h) = ((w * f).ceil(), (h * f).ceil());
-    let vp = crate::png::viewport_at(b, format_capped(f, w, h, spec.format));
+    let capped = format_capped(f, w, h, spec.format);
+    let vp = crate::png::viewport_at(b, crate::png::square_capped(capped, b, spec.pad_square));
     let clamped = want_w > vp.pixel_size.0 as f64 || want_h > vp.pixel_size.1 as f64;
     (Some(vp.pixel_size), clamped)
 }
@@ -1074,6 +1075,26 @@ mod tests {
         );
         assert!(w > 16000 && w == h, "the square keeps its shape: {w}×{h}");
         assert!(file.clamped, "the panel is told the request was cut");
+    }
+
+    /// A raster padded out to a square is capped as its square's area, and the
+    /// plan reports that cap: the size the renderer makes, clamped.
+    /// flip: `raster_size` without `square_capped` → fails at "the cap is reported".
+    #[test]
+    fn a_padded_square_past_the_area_cap_is_planned_clamped() {
+        let mut spec = ExportSpec::new(ExportFormat::Png, ExportScale::Times(20.0));
+        spec.pad_square = true;
+        let (mut doc, _, _, rect) = doc_with_rect(vec![spec]);
+        doc.apply(&Transaction(vec![Operation::SetGeometry {
+            id: rect,
+            geometry: mastik_core::GeometryPatch::Size(Size::new(1000.0, 100.0)),
+        }]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        let file = &plan(&doc, &res, &[rect], PlanOptions::default())[0];
+        let (w, h) = file.pixels.expect("a rect has bounds");
+        assert!(file.clamped, "the cap is reported");
+        assert!(w.max(h) <= 16384, "the square fits the area: {w}×{h}");
     }
 
     /// 2× of a 100×50 is 200×100, and `Width(512)` scales the unpinned axis too.
