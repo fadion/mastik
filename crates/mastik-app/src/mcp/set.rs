@@ -35,9 +35,11 @@ const SET_PROPS: &[(&str, &str, bool, &str)] = &[
     ("link", "set_link", false, "href"),
     ("note", "set_note", false, "text"),
     ("transform", "set_transform", false, "transform"),
-    ("reactions", "set_reactions", true, "reactions"),
+    // Play before reactions: a *When scrolled past* trigger reads whether its
+    // frame scrolls, which the same call may be setting.
     // A page's are `set_page_play`'s ([`page_verb`]).
     ("play", "set_play", true, "play"),
+    ("reactions", "set_reactions", true, "reactions"),
     ("flows", "set_flows", false, "flows"),
 ];
 
@@ -991,11 +993,13 @@ mod tests {
     /// `set` writes a layer's reactions and play settings as one undo step, an
     /// item without an id given one, and a page's flows and play settings;
     /// `get_node` reads each back. Run script under a timer is refused naming
-    /// the reaction.
+    /// the reaction. A *When scrolled past* trigger on the frame the same call
+    /// makes scroll lands.
     ///
     /// flip: `get_node` without its page entry's fields → fails at "the page's
     /// flows"; `set` routing a page's `play` to `set_play` → fails at the page's
-    /// `set` as refused.
+    /// `set` as refused; `SET_PROPS` writing reactions before play → fails at the
+    /// first `set`.
     #[test]
     fn set_writes_the_prototype_and_get_node_reads_it() {
         let (mut engine, mut docs) = (Engine::default(), One::new());
@@ -1004,7 +1008,11 @@ mod tests {
         let b = screen(&mut engine, &mut docs, 1, "B");
         let depth = docs.session.history.undo_depth();
         let props = json!({
-            "reactions": [{ "trigger": "Click", "actions": [{ "Navigate": { "to": b } }] }],
+            "reactions": [
+                { "trigger": "Click", "actions": [{ "Navigate": { "to": b } }] },
+                { "trigger": { "ScrollPast": { "frame": a, "at": 300.0 } },
+                  "actions": [{ "Navigate": { "to": b } }] },
+            ],
             "play": { "scroll": "vertical" },
         });
         ok(&call(
