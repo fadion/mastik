@@ -129,7 +129,8 @@ const CHIP_H: f32 = 20.0;
 impl MastikApp {
     /// The document colour a sampled pixel snaps to: one the document already
     /// uses, within Colour review's Tight limit whatever the card is set to
-    /// (`color_review::snap`). The census is taken once per revision.
+    /// (`color_review::snap`), a list's copies' colours counted, since they are
+    /// drawn. The census is taken once per revision.
     pub(crate) fn dropper_snap(&mut self, [r, g, b]: [u8; 3]) -> Option<color_review::Swatch> {
         let rev = self.session.revision();
         if self
@@ -140,7 +141,7 @@ impl MastikApp {
         {
             let doc = &self.session.doc;
             let roots = color_review::roots(doc, None);
-            self.dropper.colours = Some((rev, color_review::census(doc, &roots)));
+            self.dropper.colours = Some((rev, color_review::census_drawn(doc, &roots)));
         }
         let (_, census) = self.dropper.colours.as_ref()?;
         color_review::snap(census, Color::from_rgba8(r, g, b, 255)).cloned()

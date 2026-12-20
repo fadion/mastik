@@ -575,8 +575,8 @@ the rail tool, as the narrower ask.
 
 - **A pick snaps to a document colour.** The sampled pixel becomes the nearest opaque colour the
   document already uses within Colour review's *Tight* limit (OKLab Δ ≤ 1, whatever the card is set
-  to; `MastikApp::dropper_snap`, over `color_review::census` of every page, taken once per
-  revision): antialiasing and blends leave pixels a hair off the colour meant. A colour bound to a
+  to; `MastikApp::dropper_snap`, over `color_review::census_drawn` of every page, a list's copies
+  counted, taken once per revision): antialiasing and blends leave pixels a hair off the colour meant. A colour bound to a
   variable wins a tie, and on the rail door the pick then **binds** the top paint
   (`build::bind_top_paint_all`, keeping its `%`) where the variable's scope takes the field and it
   draws the snapped colour in every target's modes, else copies it (the census values a variable
