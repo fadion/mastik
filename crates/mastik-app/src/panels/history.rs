@@ -307,10 +307,20 @@ impl MastikApp {
 
     /// One row; answers its rect.
     fn history_row(&mut self, ui: &mut egui::Ui, row: &Row, current: bool) -> egui::Rect {
+        // Retouching, a jump is refused, as `jump_history` answers: the rows
+        // other than the current one are dimmed with the reason, and take no click.
+        let refused = self.retouch.is_some() && !current;
         let (rect, resp) = ui.allocate_exact_size(
             egui::vec2(ui.available_width(), ROW_H),
-            egui::Sense::click(),
+            match refused {
+                true => egui::Sense::hover(),
+                false => egui::Sense::click(),
+            },
         );
+        let resp = match refused {
+            true => resp.on_hover_text(crate::cards::retouch::FINISH_RETOUCH_FIRST),
+            false => resp,
+        };
         let resp = match &row.mcp {
             Some((client, tool)) => resp.on_hover_ui(|ui| {
                 ui.label(format!("Made over MCP by {client}"));
@@ -332,7 +342,7 @@ impl MastikApp {
                 .filter(|id| *id != page && doc.page_of(*id) == Some(page))
                 .collect();
         }
-        let dim = |c: egui::Color32| match row.ahead {
+        let dim = |c: egui::Color32| match row.ahead || refused {
             true => c.gamma_multiply(AHEAD_DIM),
             false => c,
         };
@@ -342,7 +352,7 @@ impl MastikApp {
             let r = egui::CornerRadius::same(crate::ui::LIST_ROW_RADIUS);
             p.rect_filled(rect, r, color::SELECT_ROW);
         } else {
-            crate::ui::list_row_ground(p, rect, false, hovered);
+            crate::ui::list_row_ground(p, rect, false, hovered && !refused);
         }
         let lit = current || hovered;
         let cy = rect.center().y;
@@ -437,7 +447,7 @@ impl MastikApp {
             x += w;
         }
 
-        if resp.clicked() && !current {
+        if resp.clicked() && !current && !refused {
             self.jump_history(row.serial);
         }
         rect
@@ -680,6 +690,55 @@ mod tests {
         click(&ctx, &mut app, at);
         assert_eq!(app.session.doc.get(card).unwrap().opacity(), 0.6);
         assert_eq!(app.session.history.redo_depth(), 1);
+    }
+
+    /// Retouching, a row other than the current one takes no click: the jump it
+    /// would ask for is refused, so the row is dimmed with the reason instead.
+    /// flip: `history_row` sensing a click while retouching → fails at "no jump
+    /// asked".
+    #[test]
+    fn retouching_the_rows_take_no_click() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let (mut app, rect) = crate::cards::retouch::tests::retouching(&ctx);
+        app.view = crate::app::View::Editor;
+        app.switches.history = true;
+        // A step behind the current one, taken with the mode set aside and then
+        // caught up to it.
+        let mode = app.retouch.take();
+        for name in ["Photo", "Photo 2"] {
+            assert!(app.session.commit(Transaction(vec![Operation::SetName {
+                id: rect,
+                name: name.into(),
+            }])));
+        }
+        app.retouch = mode;
+        if let Some(r) = app.retouch.as_mut() {
+            r.revision = app.session.revision();
+        }
+        for _ in 0..3 {
+            whole_frame(&ctx, &mut app, vec![]);
+        }
+        let at = app
+            .history_pane
+            .rows
+            .iter()
+            .find(|(d, _)| *d == 1)
+            .map(|(_, r)| r.center())
+            .expect("the row was drawn");
+        let depth = app.session.history.undo_depth();
+        click(&ctx, &mut app, at);
+        assert!(app.retouch.is_some(), "fixture: still retouching");
+        assert_eq!(
+            app.session.history.undo_depth(),
+            depth,
+            "the document stays"
+        );
+        assert_ne!(
+            app.session.status().text,
+            crate::cards::retouch::FINISH_RETOUCH_FIRST,
+            "no jump asked"
+        );
     }
 
     /// Hovering a row outlines its step's layers on this page, and nothing for a

@@ -81,7 +81,7 @@ pub(crate) struct Retouch {
     pub(crate) fill: usize,
     pub(crate) picture: ImageId,
     /// The document's revision at entry: an edit under the mode ends it.
-    revision: u64,
+    pub(crate) revision: u64,
     pub(crate) brush: Brush,
     /// Across, in source pixels.
     pub(crate) size: f32,
