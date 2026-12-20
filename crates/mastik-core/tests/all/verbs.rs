@@ -6364,7 +6364,7 @@ fn tidy_up_evens_a_row_once() {
     );
     let again = answer(&doc, &mut ids, "tidy_up", json!({ "nodes": wires }));
     assert!(
-        matches!(again, Err(VerbError::Nothing("already tidy"))),
+        matches!(again, Err(VerbError::Unchanged("already tidy"))),
         "{again:?}"
     );
 }
@@ -7674,7 +7674,7 @@ fn arrange_moves_each_word_and_refuses_a_move_that_does_nothing() {
         json!({ "nodes": [a.to_wire()], "move": "front" }),
     );
     assert!(
-        matches!(top, Err(VerbError::Nothing(_))),
+        matches!(top, Err(VerbError::Unchanged(_))),
         "already at the front: {top:?}"
     );
     let missing = json!({ "nodes": ["7e5b:999"], "move": "front" });
@@ -7740,7 +7740,7 @@ fn distribute_spaces_three_layers_and_refuses_two() {
         json!({ "nodes": nodes, "axis": "horizontal" }),
     );
     assert!(
-        matches!(again, Err(VerbError::Nothing(_))),
+        matches!(again, Err(VerbError::Unchanged(_))),
         "already even: {again:?}"
     );
     let two = json!({ "nodes": [a.to_wire(), b.to_wire()], "axis": "vertical" });
@@ -7835,7 +7835,7 @@ fn verbs_that_would_write_nothing_are_refused() {
         json!({ "nodes": [inst.to_wire()] }),
     );
     assert!(
-        matches!(reset, Err(VerbError::Nothing(_))),
+        matches!(reset, Err(VerbError::Unchanged(_))),
         "no overrides: {reset:?}"
     );
 }
@@ -8212,7 +8212,7 @@ fn set_guides_keeps_adds_and_removes() {
     assert!(
         matches!(
             answer(&doc, &mut ids, "set_guides", args),
-            Err(VerbError::Nothing(_))
+            Err(VerbError::Unchanged(_))
         ),
         "the same list writes nothing"
     );
@@ -10879,7 +10879,7 @@ fn motion_page(doc: &mut Document, ids: &mut IdSource, page: NodeId) -> [NodeId;
 
 /// Whether `name` with `args` answers that it would change nothing.
 fn changes_nothing(doc: &Document, ids: &mut IdSource, name: &str, args: Value) -> bool {
-    matches!(answer(doc, ids, name, args), Err(VerbError::Nothing(_)))
+    matches!(answer(doc, ids, name, args), Err(VerbError::Unchanged(_)))
 }
 
 /// `set_timeline` writes an owner's settings in part over its own, a `null`

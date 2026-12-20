@@ -519,7 +519,7 @@ pub(super) fn rename_table(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
         return Err(a.invalid("name", "a table needs a name"));
     }
     if wanted == set.name {
-        return Err(VerbError::Nothing("The table already has that name"));
+        return Err(VerbError::Unchanged("The table already has that name"));
     }
     let name = list::free_name(ctx.doc, &wanted);
     let done = Done::ops(vec![Operation::SetDataSet {

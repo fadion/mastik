@@ -108,7 +108,7 @@ pub(super) fn merge_colours(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ver
         return Err(VerbError::Nothing("every place is on a locked layer"));
     }
     if merged.uses == 0 {
-        return Err(VerbError::Nothing(
+        return Err(VerbError::Unchanged(
             "every place is that colour already where no variable binds: a text's runs or colour, a gradient stop, a shadow",
         ));
     }

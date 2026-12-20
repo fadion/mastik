@@ -49,7 +49,7 @@ fn write_in(
             contrast: Some(&mut measurer),
         };
         match mastik_core::verbs::call(&mut ctx, verb.name, &args) {
-            Err(mastik_core::verbs::VerbError::Nothing(why)) if noted => {
+            Err(mastik_core::verbs::VerbError::Unchanged(why)) if noted => {
                 return Ok(Answer::Json(json!({ "unchanged": true, "note": why })));
             }
             done => done.map_err(|e| e.to_string())?,
@@ -707,6 +707,36 @@ mod tests {
         assert_eq!(docs.session.doc.get(id).unwrap().name(), "Tile");
         let alone = call(&mut engine, &mut docs, 1, "set_track", fade);
         assert!(alone.is_error, "refused on its own");
+    }
+
+    /// A batch step its verb refuses takes the whole batch back, even when the
+    /// refusal changes nothing: only a step already so is noted.
+    ///
+    /// flip: `write_in` noting `VerbError::Nothing` too → fails at "refused".
+    #[test]
+    fn a_batch_step_refused_takes_the_batch_back() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let page = docs.session.doc.first_page().to_wire();
+        let kind = mastik_core::verbs::example("NodeKind").unwrap();
+        let steps = json!([
+            { "tool": "create_node", "as": "card",
+              "args": { "parent": page, "kind": kind, "name": "Card" } },
+            { "tool": "make_component", "args": { "nodes": ["@card"], "leave_instance": true } },
+        ]);
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "batch",
+            json!({ "steps": steps }),
+        );
+        assert!(out.is_error, "refused");
+        let doc = &docs.session.doc;
+        let page = doc.get(doc.first_page()).unwrap();
+        let card =
+            (page.children().iter()).any(|c| doc.get(*c).is_some_and(|n| n.name() == "Card"));
+        assert!(!card, "the first step taken back");
     }
 
     /// `make_component` with `leave_instance` answers the instance beside the

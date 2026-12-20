@@ -470,7 +470,7 @@ pub(super) fn set_timeline(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
         }
     };
     if next == own {
-        return Err(VerbError::Nothing(
+        return Err(VerbError::Unchanged(
             "Those are its timeline settings already",
         ));
     }
@@ -593,7 +593,9 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
         .position(|t| t.property == property && t.by_parent == by_parent);
     if removing {
         let Some(at) = at else {
-            return Err(VerbError::Nothing("The layer has no such track to remove"));
+            return Err(VerbError::Unchanged(
+                "The layer has no such track to remove",
+            ));
         };
         let mut tracks = own.to_vec();
         tracks.remove(at);
@@ -612,7 +614,7 @@ pub(super) fn set_track(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErr
     let mut tracks = own.to_vec();
     match at {
         Some(at) if tracks[at].value == track => {
-            return Err(VerbError::Nothing("That is its track already"));
+            return Err(VerbError::Unchanged("That is its track already"));
         }
         Some(at) => tracks[at].value = track.clone(),
         None => tracks.push(Keyed::new(ctx.ids.mint_item(), track.clone())),
@@ -784,7 +786,7 @@ pub(super) fn set_instance_motion(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Don
         }
     };
     if next == own {
-        return Err(VerbError::Nothing("That is how it plays already"));
+        return Err(VerbError::Unchanged("That is how it plays already"));
     }
     next.check().map_err(|e| a.invalid("clock", e))?;
     let done = Done::ops(vec![Operation::SetClock { id, clock: next }]);

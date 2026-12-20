@@ -473,7 +473,7 @@ pub(super) fn tidy_up(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError
     }
     let tx = build::tidy_up(ctx.doc, ctx.res, &nodes);
     if tx.0.is_empty() {
-        return Err(VerbError::Nothing("already tidy"));
+        return Err(VerbError::Unchanged("already tidy"));
     }
     Ok(Done::edit(tx))
 }

@@ -19,11 +19,11 @@ pub(super) fn existing_layers(ctx: &Ctx<'_>, a: &Args<'_>) -> Result<Vec<NodeId>
     Ok(ids)
 }
 
-/// `tx` as the verb's edit, refused as `why` when it writes nothing, so an agent
-/// is never told of a write that did not land.
+/// `tx` as the verb's edit, answered unchanged as `why` when it writes nothing,
+/// so an agent is never told of a write that did not land.
 pub(super) fn nothing_if_empty(tx: Transaction, why: &'static str) -> Result<Done, VerbError> {
     match tx.0.is_empty() {
-        true => Err(VerbError::Nothing(why)),
+        true => Err(VerbError::Unchanged(why)),
         false => Ok(Done::edit(tx)),
     }
 }

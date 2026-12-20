@@ -248,8 +248,14 @@ pub enum VerbError {
     NotAnObject(&'static str),
     #[error(transparent)]
     Refused(#[from] OpError),
+    /// Refused: what was asked cannot be done, so nothing changes.
     #[error("{0}")]
     Nothing(&'static str),
+    /// Already so: the document holds what was asked, so the call changes
+    /// nothing. Inside a `batch` the step is noted and the rest lands, which a
+    /// refusal ([`VerbError::Nothing`]) never allows.
+    #[error("{0}")]
+    Unchanged(&'static str),
 }
 
 /// One verb: its public name, a line on what it does, its parameters, and the
