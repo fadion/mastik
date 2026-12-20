@@ -2700,12 +2700,7 @@ impl MastikApp {
     /// a selection that is exactly one container (a group of one group).
     fn group_actions(&self) -> (bool, bool) {
         let ids = self.session.selection.ids();
-        let is_container = |id: &NodeId| {
-            matches!(
-                self.session.doc.get(*id).map(|n| n.kind()),
-                Some(NodeKind::Group | NodeKind::Boolean { .. })
-            )
-        };
+        let is_container = |id: &NodeId| build::ungroups(&self.session.doc, *id);
         let can_ungroup = ids.iter().any(is_container);
         let lone_container = ids.len() == 1 && can_ungroup;
         let mut probe = mastik_core::IdSource::new(0);

@@ -1974,7 +1974,10 @@ pub(crate) mod tests {
         assert!(paste.own);
         let ungroup = find(Item::Ungroup).expect("ungroup is offered as absent");
         assert!(ungroup.absent && !ungroup.enabled);
-        assert_eq!(ungroup.why.as_deref(), Some("Needs a group or a boolean"));
+        assert_eq!(
+            ungroup.why.as_deref(),
+            Some("Needs a group, a boolean or a frame with nothing of its own")
+        );
         assert!(find(Item::MakeKeyLayer).is_none());
         assert!(
             find(Item::ExportCode(mastik_export::code::Target::React)).is_some_and(|c| c.enabled)

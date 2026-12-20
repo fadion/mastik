@@ -530,6 +530,12 @@ impl MastikApp {
                 .is_some_and(|s| s.editor.content().is_empty()),
             spelling: open.spelling.as_ref(),
             can_frame: build::can_frame(&self.session.doc, self.session.selection.ids()),
+            ungroups_frame: self.session.selection.ids().iter().any(|id| {
+                let doc = &self.session.doc;
+                doc.get(*id)
+                    .is_some_and(|n| Kind::of(n.kind()) == Kind::Frame)
+                    && build::ungroups(doc, *id)
+            }),
             mask_refused: self.mask_refusal(),
             role: self.component_role(),
             // From the Component card's cache when current, else computed

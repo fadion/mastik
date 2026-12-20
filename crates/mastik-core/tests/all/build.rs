@@ -1121,6 +1121,45 @@ fn ungroup_rejects_non_groups() {
     ));
 }
 
+/// A nested frame that draws and holds nothing of its own ungroups as a group
+/// does, its members kept where they were; given a fill, it is refused.
+/// flip: `ungroups` answering groups and booleans alone → fails at "a bare
+/// frame ungroups".
+#[test]
+fn ungroup_releases_a_frame_with_nothing_of_its_own() {
+    let mut f = Fixture::new();
+    let a = f.add(f.artboard, rect(10.0, 10.0), (100.0, 100.0));
+    let b = f.add(f.artboard, rect(10.0, 10.0), (200.0, 150.0));
+    let before = [f.world_origin(a), f.world_origin(b)];
+    let (tx, fr) = build::frame(&f.doc, &f.resolved(), &mut f.ids, &[a, b]).unwrap();
+    f.commit(tx);
+    f.commit(Transaction(vec![Operation::SetTransform {
+        id: fr,
+        transform: Affine::translate((90.0, 90.0)),
+    }]));
+    let moved = [f.world_origin(a), f.world_origin(b)];
+    let filled = Operation::SetFills {
+        id: fr,
+        fills: mastik_core::item::keyed_by_position([mastik_core::Fill {
+            brush: mastik_core::Brush::Solid(mastik_core::peniko::Color::WHITE).into(),
+            visible: true,
+        }]),
+    };
+    let mut with_fill = f.doc.clone();
+    with_fill.apply(&Transaction(vec![filled])).unwrap();
+    assert!(
+        !build::ungroups(&with_fill, fr),
+        "a filled frame is refused"
+    );
+
+    let tx = build::ungroup(&f.doc, &f.resolved(), fr).expect("a bare frame ungroups");
+    f.commit(tx);
+    assert!(!f.doc.contains(fr), "the frame is gone");
+    approx(f.world_origin(a), moved[0], "a kept its place");
+    approx(f.world_origin(b), moved[1], "b kept its place");
+    assert_ne!(moved, before, "fixture: the frame moved them");
+}
+
 /// A mask group with a layer above it is not ungrouped, since its mask would
 /// clip that layer; at the top of its parent it is. A hidden group's children
 /// stay hidden.

@@ -177,6 +177,9 @@ pub struct Context<'a> {
     /// frame. The builder's own predicate; an `Artboard` may sit under neither a
     /// boolean nor a mask.
     pub can_frame: bool,
+    /// A frame in the selection that `build::ungroups` would release — what
+    /// offers *Ungroup* on a frame, beside a group or a boolean.
+    pub ungroups_frame: bool,
     /// Why *Use as mask* would refuse the selection, when it would — the
     /// inspector's own sentence (`MastikApp::mask_refusal`), so the row dims where
     /// the click would fail.
@@ -822,10 +825,11 @@ fn layer_menu(cx: &Context<'_>) -> Vec<Row> {
     let promoted_ungroup = one && matches!(cx.kinds.first(), Some(Kind::Group | Kind::Boolean(_)));
     let promoted_flatten = one && matches!(cx.kinds.first(), Some(Kind::Boolean(_)));
     if !promoted_ungroup
-        && cx
-            .kinds
-            .iter()
-            .any(|k| matches!(k, Kind::Group | Kind::Boolean(_)))
+        && (cx.ungroups_frame
+            || cx
+                .kinds
+                .iter()
+                .any(|k| matches!(k, Kind::Group | Kind::Boolean(_))))
     {
         rows.push(Row::new(Item::Ungroup).dim_if(locked, why));
     }
@@ -1280,7 +1284,10 @@ pub const KIND_VERBS: &[(Item, &str)] = &[
     (Item::DetachInstance, "Needs an instance"),
     (Item::CombineAsVariants, "Needs two or more main components"),
     (Item::AddVariant, "Needs a variant or a component set"),
-    (Item::Ungroup, "Needs a group or a boolean"),
+    (
+        Item::Ungroup,
+        "Needs a group, a boolean or a frame with nothing of its own",
+    ),
     (
         Item::Mask,
         "Needs a layer that is not a frame or a boolean's operand",

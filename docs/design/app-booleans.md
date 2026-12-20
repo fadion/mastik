@@ -679,7 +679,8 @@ field ground of the *Resize to fit* button on the kind row below; Mask lights th
   - Same verb on `Ctrl+Alt+M` and the context menu's *Use as mask*, which dims with the same sentence
     via `MastikApp::mask_refusal` → `menu::Context::mask_refused`.
 - **Group / Ungroup** (`icon::SELECTION_PLUS`, `icon::SELECTION_SLASH`), gated by `inspector::group_actions`:
-  - Ungroup live when something selected is a `Group` or `Boolean`; both buttons call
+  - Ungroup live when something selected is one `build::ungroups` releases (a `Group`, a `Boolean`,
+    a frame with nothing of its own); both buttons call
     `app::ungroup_selection`, which builds through `build::ungroup_all` — one transaction however many
     containers, freed layers selected.
   - Group is a dry run of `build::group`, plus: a selection that is exactly one container is refused.

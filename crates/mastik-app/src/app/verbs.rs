@@ -1143,7 +1143,8 @@ impl MastikApp {
         self.session.info("Grouped");
     }
 
-    /// Dissolve every group **or boolean** in the selection (`Ctrl+Shift+G`).
+    /// Dissolve every group, boolean or bare frame in the selection
+    /// (`Ctrl+Shift+G`, `build::ungroups`).
     ///
     /// A boolean's operands are kept intact, so releasing one is the same splice. One
     /// press is one transaction ([`build::ungroup_all`]). Also the identity row's door.
@@ -1154,15 +1155,11 @@ impl MastikApp {
             .ids()
             .iter()
             .copied()
-            .filter(|id| {
-                matches!(
-                    self.session.doc.get(*id).map(|n| n.kind()),
-                    Some(NodeKind::Group | NodeKind::Boolean { .. })
-                )
-            })
+            .filter(|id| build::ungroups(&self.session.doc, *id))
             .collect();
         if groups.is_empty() {
-            self.session.info("Select a group or a boolean to ungroup");
+            self.session
+                .info("Select a group, a boolean or a frame with nothing of its own to ungroup");
             return;
         }
         // Read before the commit removes the containers; dissolved children are filtered below.
@@ -1752,6 +1749,79 @@ pub(super) mod ungroup_tests {
             "Ungrouped",
             "the status says Ungrouped"
         );
+    }
+
+    /// A nested frame with nothing of its own (as *Frame* makes it) is offered
+    /// *Ungroup* on its menu, and `Ctrl+Shift+G` releases it, its layer selected.
+    /// flip: the menu's `ungroups_frame` left false → fails at "offered";
+    /// `ungroup_selection` filtering groups and booleans alone → fails at
+    /// "the frame is gone".
+    #[test]
+    fn a_bare_frame_ungroups_from_its_menu_and_the_chord() {
+        use crate::menu::{Door, Target};
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut app = MastikApp::headless(&ctx);
+        let mut ids = IdSource::new(0x6E2);
+        let root = ids.mint();
+        let mut doc = Document::new(root);
+        let (page_frame, rect) = (ids.mint(), ids.mint());
+        doc.apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: page_frame,
+                parent: root,
+                index: 0,
+                kind: NodeKind::Artboard {
+                    size: Size::new(200.0, 200.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::CreateNode {
+                id: rect,
+                parent: page_frame,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(20.0, 20.0),
+                    corner_radii: Default::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+        ]))
+        .expect("a frame holding a rect");
+        app.session.adopt_document(doc, None);
+        let (tx, frame) = build::frame(
+            &app.session.doc,
+            &app.session.resolved,
+            &mut app.session.ids,
+            &[rect],
+        )
+        .expect("a frame");
+        app.session.commit(tx);
+        app.session.selection.set_one(frame);
+        app.open_context_menu(
+            &ctx,
+            Target::Layer {
+                id: frame,
+                door: Door::Panel,
+            },
+            None,
+        );
+        let offered = app
+            .open_menu_rows()
+            .iter()
+            .flatten()
+            .any(|r| r.item == crate::menu::Item::Ungroup && r.enabled);
+        app.context_menu = None;
+        assert!(offered, "offered");
+
+        app.ungroup_selection();
+        assert!(!app.session.doc.contains(frame), "the frame is gone");
+        assert_eq!(app.session.selection.ids(), &[rect], "its layer selected");
     }
 
     // No half-applied-failure test: `ungroup_selection` filters out every

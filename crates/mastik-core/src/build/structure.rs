@@ -2652,9 +2652,48 @@ fn carried_paint(from: &Node, to: NodeId) -> Vec<Operation> {
     ops
 }
 
-/// Dissolve a `Group` or a `Boolean`, splicing its children into the container's
-/// parent at its own z-position and folding its transform into each child so
-/// nothing moves.
+/// Whether [`ungroup`] dissolves `id`: a group, a boolean, or a nested frame
+/// that draws and holds nothing of its own, so releasing its children loses
+/// nothing — no fill, stroke, effect, clip, layout, grid, guide, mode, export,
+/// interaction, motion or component part, at full opacity, passing its children's
+/// blending through (what
+/// *Frame* makes around layers, or a trace replacing a picture in a layout).
+pub fn ungroups(doc: &Document, id: NodeId) -> bool {
+    let Some(n) = doc.get(id) else {
+        return false;
+    };
+    match n.kind() {
+        NodeKind::Group | NodeKind::Boolean { .. } => true,
+        NodeKind::Artboard { .. } => {
+            !crate::query::is_page_frame(doc, id)
+                && n.paint.fills.is_empty()
+                && n.paint.strokes.is_empty()
+                && n.effects().is_empty()
+                && !n.clip()
+                && n.display().is_none()
+                && n.grids().is_empty()
+                && !n.component()
+                && n.link().is_none()
+                && n.modes().is_empty()
+                && n.queries().is_empty()
+                && n.exports().is_empty()
+                && n.reactions().is_empty()
+                && *n.play() == crate::prototype::LayerPlay::default()
+                && n.tracks().is_empty()
+                && n.timeline().is_none()
+                && n.styles() == crate::style::StyleRefs::default()
+                && n.opacity() == 1.0
+                && n.opacity_var().is_none()
+                && n.blend() == crate::node::BlendMode::PassThrough
+                && !doc.guides().iter().any(|g| g.owner == id)
+        }
+        _ => false,
+    }
+}
+
+/// Dissolve a `Group` or a `Boolean`, or a frame [`ungroups`] lets go, splicing
+/// its children into the container's parent at its own z-position and folding
+/// its transform into each child so nothing moves.
 ///
 /// A boolean releases through here too; its own fill and stroke vanish and each
 /// operand's own paint comes back.
@@ -2668,7 +2707,7 @@ fn carried_paint(from: &Node, to: NodeId) -> Vec<Operation> {
 /// layout group neither stored number is a place.
 pub fn ungroup(doc: &Document, res: &Resolved, id: NodeId) -> Result<Transaction, OpError> {
     let node = doc.get(id).ok_or(OpError::NoSuchNode(id))?;
-    if !matches!(node.kind(), NodeKind::Group | NodeKind::Boolean { .. }) {
+    if !ungroups(doc, id) {
         return Err(OpError::WrongKindForOp);
     }
     let parent = node.parent().ok_or(OpError::CannotModifyRoot)?;

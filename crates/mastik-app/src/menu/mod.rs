@@ -182,6 +182,7 @@ mod tests {
             text_empty: true,
             spelling: None,
             can_frame: true,
+            ungroups_frame: false,
             mask_refused: None,
             role: Role::Plain,
             drifted: true,

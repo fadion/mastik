@@ -152,7 +152,7 @@ In emitted order. Kind-gated; the component rows are gated by role (`menu::Role`
 | Slice selection | — | live for any selection, dims on one of slices only (a slice on a slice cuts nothing new). `build::slice_selection`: a slice fitted to the selection's world bounds rounded out to whole units, just above the topmost selected layer in their nearest common container (a boolean's operands counting as the boolean), with one PNG 1× spec; a lone layer's name; selected afterwards. Also a palette row |
 | Combine as variants | — | two or more mains outside any set under one parent; dims over mains of two kinds; dims on lock |
 | *component rows* | | by role — table below |
-| Ungroup | `Ctrl+Shift+G` | any member is a Group or Boolean, unless promoted to the head; dims on lock |
+| Ungroup | `Ctrl+Shift+G` | any member is a Group or Boolean, or a frame `build::ungroups` releases, unless promoted to the head; dims on lock |
 | Use as mask ✓ | `Ctrl+Alt+M` | absent on a frames-only selection and on a boolean's operand. Ticked when the layer is a mask or holds one. Dims with the inspector's refusal (`mask_refusal`), and on lock |
 | Even-odd fill ✓ | — | a lone `Path` only; dims on lock |
 | Boolean ▸ | — | `Item::BooleanMenu`, `UNITE_SQUARE` glyph; two or more layers, or a lone boolean; a submenu of the four operations and *Divide* (below); dims on lock |
