@@ -1414,6 +1414,20 @@ pub fn escaped_by(
         .fold(bounds, |a, b| a.union(b))
 }
 
+/// `view` grown so that whatever `effects`, drawn under `world`, would carry into
+/// it from outside lies inside: [`escaped_by`] with each contributor's offset
+/// reversed. What a container's children are culled against.
+pub fn escaped_back_by(
+    view: kurbo::Rect,
+    effects: &[Keyed<Effect>],
+    world: kurbo::Affine,
+) -> kurbo::Rect {
+    escape_parts(effects)
+        .into_iter()
+        .map(|i| escaped(view, Insets::new(i.x1, i.y1, i.x0, i.y0), world))
+        .fold(view, |a, b| a.union(b))
+}
+
 /// [`stack_escape`]'s contributors, each an offset and a radius `escaped` can
 /// read back apart: stage 1's isotropic reach, then each effect's escape (a
 /// shadow's grown by stage 1).
@@ -1742,6 +1756,31 @@ mod tests {
             out.y1
         );
         assert_eq!(out.union(shadow), out.union(base), "and the whole shadow");
+    }
+
+    /// A view grown back by a turned hard shadow takes in a box whose shadow
+    /// reaches into the view from above.
+    /// flip: `escaped_back_by` as `escaped` of the reversed `stack_escape` →
+    /// fails at "the box casting into the view".
+    #[test]
+    fn a_view_grown_back_takes_in_a_turned_shadows_caster() {
+        let stack = crate::item::keyed_by_position([Effect::new(EffectKind::DropShadow(Shadow {
+            offset: Vec2::new(8.0, 8.0),
+            blur: 0.0,
+            spread: 0.0,
+            color: Color::BLACK,
+            blend: crate::BlendMode::Normal,
+        }))]);
+        let world = kurbo::Affine::rotate(std::f64::consts::FRAC_PI_4);
+        let view = kurbo::Rect::new(0.0, 0.0, 100.0, 100.0);
+        // The shadow's world offset is (0, 11.31): a caster ending 10.5 above
+        // the view casts 0.8 into it.
+        let caster = kurbo::Rect::new(40.0, -20.0, 60.0, -10.5);
+        let grown = escaped_back_by(view, &stack, world);
+        assert!(
+            grown.y0 <= caster.y1,
+            "the box casting into the view: {grown:?}"
+        );
     }
 
     /// `changed()` and `is_neutral()` agree; a `changed()` that counted fields

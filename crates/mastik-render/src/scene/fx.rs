@@ -463,6 +463,8 @@ pub(super) fn effect_bounds(
     world: Affine,
     effects: &[mastik_core::Keyed<mastik_core::Effect>],
     (drawn, spills): (Option<Rect>, bool),
+    // The world box a live brush inks in place of the strokes ([`brush_ink_box`]).
+    brush: Option<Rect>,
 ) -> Option<Rect> {
     // Everything the node draws, a stroke's mitres and a text's descenders
     // included. A boolean is measured from the outline it draws, the preview's
@@ -486,6 +488,7 @@ pub(super) fn effect_bounds(
             .reduce(|a, b| a.union(b))?,
         _ => own().or_else(|| res.inner_ink(id))?,
     };
+    let base = brush.map_or(base, |b| base.union(b));
     let ink = mastik_core::effect::escaped_by(base, effects, world);
     Some(world.inverse().transform_rect_bbox(ink))
 }

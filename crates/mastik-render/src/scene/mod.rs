@@ -1270,17 +1270,16 @@ fn paint_node_pass<P: ScenePainter>(
             let drawn = ((spills || matches!(painted.kind, NodeKind::Group | NodeKind::Root))
                 && (ov.moved(id) || walk.grown(doc, ov, id)))
             .then(|| {
-                let e = mastik_core::effect::stack_escape(stack);
-                let back = kurbo::Insets::new(e.x1, e.y1, e.x0, e.y0);
                 let grown: Vec<Rect> = view
                     .iter()
-                    .map(|v| mastik_core::effect::escaped(*v, back, world))
+                    .map(|v| mastik_core::effect::escaped_back_by(*v, stack, world))
                     .collect();
                 let at = (world, painter.flatten_base(base));
                 drawn_children_ink((doc, res, ov), node, id, at, &grown, walk)
             })
             .flatten();
-            effect_bounds(res, id, &painted, world, stack, (drawn, spills))
+            let brush = brush_ink.and_then(|(b, ink)| brush_ink_box(doc, ov, b, ink, world));
+            effect_bounds(res, id, &painted, world, stack, (drawn, spills), brush)
         })
         .flatten();
     // The layer's effects carry a child's ink past the child's own box, so the
@@ -1291,11 +1290,9 @@ fn paint_node_pass<P: ScenePainter>(
     let own_view = view;
     let child_view: std::borrow::Cow<'_, [Rect]> = match !bare && crate::effects::any_ink(stack) {
         true => {
-            let e = mastik_core::effect::stack_escape(stack);
-            let back = kurbo::Insets::new(e.x1, e.y1, e.x0, e.y0);
             let grown = view
                 .iter()
-                .map(|v| mastik_core::effect::escaped(*v, back, world));
+                .map(|v| mastik_core::effect::escaped_back_by(*v, stack, world));
             std::borrow::Cow::Owned(grown.collect())
         }
         false => std::borrow::Cow::Borrowed(view),

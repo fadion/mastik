@@ -423,6 +423,133 @@ fn a_brushed_layers_filters_filter_its_ink() {
     assert_eq!(f.green, copies, "every copy under the filter");
 }
 
+/// Records each effect layer's world box, and the world box of every green fill
+/// drawn inside one with the innermost such layer's.
+#[derive(Default)]
+struct FxBoxes {
+    open: Vec<Option<Rect>>,
+    layers: Vec<Rect>,
+    green: Vec<(Rect, Rect)>,
+}
+
+impl FxBoxes {
+    /// The green fills that reach past their effect layer's box.
+    fn cut(&self) -> Vec<(Rect, Rect)> {
+        self.green
+            .iter()
+            .copied()
+            .filter(|(b, l)| {
+                b.x0 < l.x0 - 0.5 || b.y0 < l.y0 - 0.5 || b.x1 > l.x1 + 0.5 || b.y1 > l.y1 + 0.5
+            })
+            .collect()
+    }
+}
+
+impl ScenePainter for FxBoxes {
+    fn has_image(&self, _id: &mastik_core::ImageId) -> bool {
+        true
+    }
+    fn fill_path(
+        &mut self,
+        transform: Affine,
+        path: &BezPath,
+        brush: &Brush,
+        _framing: Option<mastik_core::Framing>,
+        _rule: ClipRule,
+    ) {
+        use mastik_core::kurbo::Shape;
+        if matches!(brush, Brush::Solid(c) if *c == GREEN)
+            && let Some(layer) = self.open.iter().rev().find_map(|l| *l)
+        {
+            let ink = transform.transform_rect_bbox(path.bounding_box());
+            self.green.push((ink, layer));
+        }
+    }
+    fn stroke_path(&mut self, _transform: Affine, _path: &BezPath, _stroke: &StrokePaint<'_>) {}
+    fn draw_text(&mut self, _transform: Affine, _run: &TextRun<'_>) {}
+    fn push_layer(&mut self, _t: Affine, _clip: Option<&BezPath>, _rule: ClipRule, _o: f32) {
+        self.open.push(None);
+    }
+    fn push_mask_layer(&mut self) {
+        self.open.push(None);
+    }
+    fn push_effect_layer(
+        &mut self,
+        transform: Affine,
+        bounds: Rect,
+        _effects: &[mastik_core::Keyed<mastik_core::Effect>],
+    ) {
+        let world = transform.transform_rect_bbox(bounds);
+        self.layers.push(world);
+        self.open.push(Some(world));
+    }
+    fn pop_layer(&mut self) {
+        self.open.pop();
+    }
+}
+
+/// A brushed layer's effect buffer holds its brush's ink, which reaches past
+/// the path's own box, so no leaf is cut at the buffer's edge; an Alt-drag
+/// copy's buffer too.
+/// flip: `effect_bounds` without its brush union → fails at "every leaf inside";
+/// `ghost_ink`'s `own` without the brush → fails at "every leaf of the copy inside too".
+#[test]
+fn a_brushed_layers_effect_buffer_holds_its_ink() {
+    use mastik_core::{Effect, EffectKind, Filters, item::keyed_by_position};
+    let (mut doc, path, leaf) = fixture();
+    doc.apply(&Transaction(vec![
+        link(path, leaf),
+        Operation::SetEffects {
+            id: path,
+            effects: keyed_by_position([Effect::new(EffectKind::Filters(Filters {
+                saturation: 0.0,
+                ..Filters::default()
+            }))]),
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let vp = Viewport {
+        view: Rect::new(-50.0, -50.0, 550.0, 550.0),
+        pixel_size: (600, 600),
+    };
+    let mut f = FxBoxes::default();
+    scene::build(
+        &doc,
+        &res,
+        &vp,
+        &RenderOverrides::default(),
+        doc.first_page(),
+        &mut f,
+    );
+    assert_eq!(f.layers.len(), 1, "one effect layer: {:?}", f.layers);
+    assert!(!f.green.is_empty(), "fixture: the leaves draw in the layer");
+    assert_eq!(f.cut(), [], "every leaf inside");
+
+    // An Alt-drag copy of the layer, whose ghost is measured by `ghost_ink`.
+    let mut ids = IdSource::new(0x305);
+    let template = doc.capture_subtree(path).expect("capture");
+    let (nodes, copy) = mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
+    let root = doc.first_page();
+    let index = doc.get(root).unwrap().children().len();
+    let tx = Transaction(vec![
+        Operation::InsertSubtree {
+            nodes,
+            parent: root,
+            index,
+        },
+        Operation::SetTransform {
+            id: copy,
+            transform: Affine::translate((0.0, 200.0)),
+        },
+    ]);
+    let ov = RenderOverrides::from_transaction(&doc, &res, &tx).expect("previewable");
+    let mut f = FxBoxes::default();
+    scene::build(&doc, &res, &vp, &ov, root, &mut f);
+    assert_eq!(f.layers.len(), 2, "the layer and its copy: {:?}", f.layers);
+    assert_eq!(f.cut(), [], "every leaf of the copy inside too");
+}
+
 /// Counts the isolation groups the walk opens (`push_blend_layer(Normal)`).
 #[derive(Default)]
 struct Isolations(usize);

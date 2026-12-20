@@ -161,6 +161,46 @@ fn a_linked_brush_draws_along_the_path() {
     f.agrees();
 }
 
+/// A brush casting a hard (8, 8) shadow, drawn along a path turned 45°: the
+/// path's ink box holds the shadow's far corner, read per contributor rather
+/// than from merged insets.
+/// flip: `brush_extent` growing by `escaped(…, stack_escape(…), at)` → fails at
+/// "the shadow's far corner".
+#[test]
+fn a_turned_brush_shadow_is_inside_the_ink_box() {
+    use mastik_core::effect::{Effect, EffectKind, Shadow};
+    let mut f = Fixture::new();
+    f.edit(vec![
+        Operation::SetTransform {
+            id: f.path,
+            transform: Affine::rotate(std::f64::consts::FRAC_PI_4),
+        },
+        Operation::SetEffects {
+            id: f.leaf,
+            effects: keyed_by_position([Effect::new(EffectKind::DropShadow(Shadow {
+                offset: mastik_core::kurbo::Vec2::new(8.0, 8.0),
+                blur: 0.0,
+                spread: 0.0,
+                color: Color::BLACK,
+                blend: mastik_core::BlendMode::Normal,
+            }))]),
+        },
+    ]);
+    f.link(Mode::Art(Art::DEFAULT));
+    let ink = f.res.brush_ink(f.path).expect("the brush draws");
+    let world = f.res.world_transform(f.path).expect("placed");
+    let ink_box = f.res.ink_bounds(f.path).expect("an ink box");
+    for place in &ink.places {
+        let at = world * *place * Affine::translate((8.0, 8.0));
+        let shadow = mastik_core::geometry::transform_rect(at, ink.path.bounding_box());
+        assert!(
+            ink_box.y1 >= shadow.y1 - 1e-6 && ink_box.x0 <= shadow.x0 + 1e-6,
+            "the shadow's far corner: {shadow:?} in {ink_box:?}"
+        );
+    }
+    f.agrees();
+}
+
 /// Reshaping the brush, or moving the group it sits in, redraws its users;
 /// the update agrees with a rebuild each time.
 #[test]
