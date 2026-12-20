@@ -3326,6 +3326,43 @@ fn a_lifted_variant_and_its_set_need_each_other() {
     );
 }
 
+/// **A lone main combined into a set and that set need each other**: the kit
+/// moves *Icon* into *Button*. Taking *Button* while holding *Icon* back would
+/// copy a second *Icon* into the set, so the review holds or takes them
+/// together.
+/// flip: `sync_kit` without its combined pairs → fails at "each needs the
+/// other".
+#[test]
+fn a_main_combined_into_a_set_and_the_set_need_each_other() {
+    let mut k = kit();
+    let (mut d, mut ids) = consumer();
+    let inst = insert(&mut d, &mut ids, &k, k.icon);
+    insert(&mut d, &mut ids, &k, k.large);
+    let icon_d = d.get(inst).unwrap().link().unwrap();
+    let (icon, set) = (k.icon, k.set);
+    edit_and_publish(
+        &mut k,
+        vec![Operation::Reparent {
+            id: icon,
+            new_parent: set,
+            index: 2,
+        }],
+    );
+    let version = k.doc.meta().kit.as_ref().unwrap().version;
+    let set_d = copy_of(&d, set);
+    let kits = [(L_ID, version, published(&k))];
+    let all = kit::update_all(&d, &mut ids, d.first_page(), &kits).unwrap();
+    assert!(
+        all.needs.contains(&(icon_d, set_d)) && all.needs.contains(&(set_d, icon_d)),
+        "each needs the other: {:?}, changed {:?}",
+        all.needs,
+        all.changed
+    );
+    let both = kit::update_holding(&d, &mut ids, d.first_page(), &kits, &[icon_d, set_d]).unwrap();
+    let mut held = d.clone();
+    held.apply(&both.tx).expect("holding both commits");
+}
+
 /// **A layer the kit moved out of a held-back main stays in it**: the kit
 /// moves Icon's Dot into Card. With Icon held, Card's sync copies the Dot in
 /// fresh rather than taking Icon's, which keeps its Dot.
