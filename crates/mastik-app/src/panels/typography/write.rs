@@ -53,7 +53,8 @@ impl MastikApp {
     ) {
         if subject.partial {
             self.arm_session_scrub(resp, subject.id);
-            if resp.changed() {
+            // A number typed over *Mixed* equal to the first run's still writes.
+            if resp.changed() || ui::typed_commit(resp) {
                 self.apply_char_attrs(subject, vec![attr]);
                 // A partial subject commits no `commit_edit` until the session ends.
                 self.note_live_edit(resp.dragged());
@@ -240,6 +241,21 @@ impl MastikApp {
         attrs: Vec<CharAttr>,
     ) {
         self.apply_char_attrs_as(subject, attrs, None);
+    }
+
+    /// A text colour written as one value over a session's whole range: a hex
+    /// typed over *Mixed* makes every run that colour, the first run's
+    /// included, where the opacity field's write keeps each run's hue
+    /// (`per_run`).
+    pub(super) fn apply_char_colour(&mut self, subject: &TypeSubject, attr: CharAttr) {
+        if !subject.partial {
+            self.apply_char_attrs(subject, vec![attr]);
+            return;
+        }
+        if let Some(s) = self.doc_now.text.as_mut().filter(|s| s.id == subject.id) {
+            s.editor.style_selection(attr);
+        }
+        self.preview_session();
     }
 
     /// [`Self::apply_char_attrs`], its commit folding into the run of `run`'s verb
@@ -587,8 +603,9 @@ fn char_step_name(attr: &CharAttr) -> (&'static str, &'static str) {
 /// A write over a session's selection as one rule per run, where the value the
 /// writer built from the first run's (`subject.shown`) must not land whole on
 /// the others: an axis list keeps each run's other axes and only the tags that
-/// moved change, and a colour whose hue the writer kept changes each run's alpha
-/// alone. `Err` hands the attribute back for one value over the range.
+/// moved change, and a colour whose hue the writer kept (the opacity field's)
+/// changes each run's alpha alone. `Err` hands the attribute back for one value
+/// over the range.
 #[allow(clippy::type_complexity)]
 fn per_run(
     subject: &TypeSubject,
