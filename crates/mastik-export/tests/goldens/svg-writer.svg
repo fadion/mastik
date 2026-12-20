@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="200" viewBox="0 0 240 200">
+  <clipPath id="clip-5d7_2"><rect x="0" y="0" width="240" height="200"/></clipPath>
+  <g data-name="Board" clip-path="url(#clip-5d7_2)">
+    <text data-name="Text 1" transform="matrix(1 0 0 1 10 10)" x="0" y="15" xml:space="preserve" fill="#000000"><tspan font-family="Inter" font-size="16" font-weight="400" style="font-feature-settings:'smcp' 1;text-decoration-color:#c81e3c;text-decoration-thickness:2px;text-decoration-style:wavy;text-underline-offset:-3px" text-decoration="underline">Underlined</tspan></text>
+    <text data-name="Text 2" transform="matrix(1 0 0 1 10 50)" x="0" y="15" xml:space="preserve" fill="#000000"><tspan font-family="'Source Sans 3'" font-size="16" font-weight="400">Quoted family</tspan></text>
+    <path data-name="Rectangle 1" transform="matrix(1 0 0 1 10 90)" d="M24,0 L80,0 L80,40 L56,40" fill="none" stroke="#141e3c" stroke-width="2" stroke-linejoin="miter" stroke-linecap="butt"/>
+    <text data-name="Text 3" transform="matrix(1 0 0 1 10 150)" x="0" y="15" xml:space="preserve" fill="none"><tspan font-family="Inter" font-size="16" font-weight="400">No picture</tspan></text>
+  </g>
+</svg>

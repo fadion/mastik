@@ -1,5 +1,6 @@
 //! Golden files (§11): one fixture document of every kind, its SVG and its JSON
-//! snapshot, plus the charts' pages and a prototype-and-data document's snapshot,
+//! snapshot, plus the charts' pages, a page of SVG-writer details the fixture
+//! lacks and a prototype-and-data document's snapshot,
 //! compared byte for byte against files checked into `tests/goldens/`; and the
 //! fixture's PNG, compared within a tolerance.
 //!
@@ -1172,6 +1173,133 @@ fn the_fixture_holds_one_node_of_every_effect_kind() {
 fn svg_matches_its_golden() {
     let (doc, res) = golden_document();
     check_golden("every-kind.svg", &svg(&doc, &res, doc.first_page(), None));
+}
+
+/// What the SVG writer puts in a run's `style` and around a shape the
+/// every-kind fixture has none of, byte for byte: a decorated run with an
+/// OpenType feature (the decoration and the feature merged into one `style`), a
+/// family that is not a run of identifiers (quoted), an unfilled rect whose
+/// stroke is trimmed (its cut `<path>`) and a text painted with a missing picture
+/// (no fill written).
+#[test]
+fn svg_writer_details_match_their_golden() {
+    use mastik_core::typography::{Decoration, FeatureSetting, LineStyle, Tag};
+    let mut ids = IdSource::new(0x5D7);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let (board, decorated, quoted, cut, missing) =
+        (ids.mint(), ids.mint(), ids.mint(), ids.mint(), ids.mint());
+    let text = |content: &str, style: TextStyle| NodeKind::Text {
+        content: content.into(),
+        style: Box::new(style),
+        spans: Default::default(),
+        para_spans: Default::default(),
+        paragraph: Default::default(),
+        block: Default::default(),
+        sizing: TextSizing::Auto,
+        on_path: None,
+        on_path_flip: false,
+        on_path_offset: 0.0,
+    };
+    let inter = TextStyle {
+        font_family: "Inter".into(),
+        font_size: 16.0,
+        weight: 400,
+        ..Default::default()
+    };
+    let create = |id, index, kind, x: f64, y: f64| Operation::CreateNode {
+        id,
+        parent: board,
+        index,
+        kind,
+        transform: Some(Affine::translate((x, y))),
+        name: None,
+    };
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: board,
+            parent: root,
+            index: 0,
+            kind: NodeKind::Artboard {
+                size: Size::new(240.0, 200.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: Some("Board".into()),
+        },
+        create(
+            decorated,
+            0,
+            text(
+                "Underlined",
+                TextStyle {
+                    underline: Some(Decoration {
+                        thickness: Some(mastik_core::Length::Px(2.0)),
+                        offset: Some(mastik_core::Length::Px(3.0)),
+                        style: LineStyle::Wavy,
+                        color: Some(Color::from_rgb8(200, 30, 60)),
+                        ..Default::default()
+                    }),
+                    features: vec![FeatureSetting {
+                        tag: Tag::parse("smcp").unwrap(),
+                        value: 1,
+                    }],
+                    ..inter.clone()
+                },
+            ),
+            10.0,
+            10.0,
+        ),
+        create(
+            quoted,
+            1,
+            text(
+                "Quoted family",
+                TextStyle {
+                    font_family: "Source Sans 3".into(),
+                    ..inter.clone()
+                },
+            ),
+            10.0,
+            50.0,
+        ),
+        create(
+            cut,
+            2,
+            NodeKind::Rect {
+                size: Size::new(80.0, 40.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            10.0,
+            90.0,
+        ),
+        create(missing, 3, text("No picture", inter), 10.0, 150.0),
+        Operation::SetStrokes {
+            id: cut,
+            strokes: keyed_by_position([Stroke {
+                brush: Brush::Solid(Color::from_rgb8(20, 30, 60)).into(),
+                width: 2.0,
+                trim: mastik_core::node::Trim {
+                    start: 0.1,
+                    end: 0.6,
+                },
+                visible: true,
+                ..Default::default()
+            }]),
+        },
+        Operation::SetFills {
+            id: missing,
+            fills: keyed_by_position([Fill {
+                brush: mastik_core::image::image_brush(mastik_core::ImageId("gone".into())).into(),
+                visible: true,
+            }]),
+        },
+    ]))
+    .expect("the fixture");
+    let res = Resolved::rebuild(&doc);
+    check_golden("svg-writer.svg", &svg(&doc, &res, doc.first_page(), None));
 }
 
 /// The most a premultiplied channel may move against the raster golden. The CPU
