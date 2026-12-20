@@ -848,15 +848,17 @@ fn content_fill_leaves_a_lists_copies_out() {
 }
 
 /// A colour merge over a list writes its template and leaves its copies,
-/// which the template's edit regenerates.
+/// which the template's edit regenerates; colour review neither counts a
+/// copy's colours nor offers one only a copy draws.
 /// flip: `color_review`'s `rewrite` without its `copy_owner` test → fails at
-/// "no copy written".
+/// "no copy written"; `census` without it → fails at "not offered".
 #[test]
 fn a_colour_merge_leaves_a_lists_copies_out() {
     use mastik_core::color_review::{self, Group};
     use mastik_core::peniko::Color;
     let (mut doc, _, _, inst, l) = three_rows();
     let copy = doc.get(l).unwrap().list().unwrap().copies[0];
+    let other = doc.get(l).unwrap().list().unwrap().copies[1];
     let rect_in = |doc: &Document, root: NodeId| {
         mastik_core::build::subtree_nodes(doc, &[root])
             .into_iter()
@@ -874,14 +876,19 @@ fn a_colour_merge_leaves_a_lists_copies_out() {
         Color::from_rgb8(0x6D, 0x8C, 0xD9),
         Color::from_rgb8(0x6E, 0x8D, 0xDA),
     );
+    let only = Color::from_rgb8(0x10, 0x20, 0x30);
     let in_copy = rect_in(&doc, copy);
     doc.apply(&Transaction(vec![
         fill(rect_in(&doc, inst), a),
         fill(in_copy, b),
+        fill(l, b),
+        fill(rect_in(&doc, other), only),
     ]))
     .unwrap();
     let census = color_review::census(&doc, &[l]);
+    assert!(census.iter().all(|s| s.color != only), "not offered");
     let at = |c: Color| census.iter().position(|s| s.color == c).unwrap();
+    assert_eq!(census[at(b)].uses, 1, "the list frame's use alone");
     let group = Group {
         members: vec![at(a), at(b)],
     };
@@ -1956,11 +1963,11 @@ fn a_column_of_pictures_fills_an_image_property() {
     assert_eq!(framed, mastik_core::ImageFit::Fit, "the framing kept");
 }
 
-/// A colour merge leaves a list template's layer whose picture a column fills
-/// and counts it, merging every other use: the layer's `SetFills` would be
-/// refused at the commit (`list::filled_op`), and the whole merge with it.
-/// flip: `color_review`'s `rewrite` without its `filled_op` test → fails at
-/// "left and counted".
+/// A colour merge leaves the fills of a list template's layer whose picture a
+/// column fills and counts them, merging every other use, that layer's stroke
+/// included: its `SetFills` would be refused at the commit (`list::filled_op`).
+/// flip: `color_review`'s `rewrite` dropping the whole layer for a filled op →
+/// fails at "left and counted".
 #[test]
 fn a_colour_merge_leaves_a_layer_a_list_fills() {
     use mastik_core::color_review;
@@ -2004,13 +2011,23 @@ fn a_colour_merge_leaves_a_layer_a_list_fills() {
         brush: mastik_core::BrushSource::Literal(mastik_core::image::image_brush(photo.clone())),
         visible: true,
     };
-    doc.apply(&Transaction(vec![Operation::SetFills {
-        id: thumb,
-        fills: vec![
-            mastik_core::Keyed::new(ids.mint_item(), solid(b)),
-            mastik_core::Keyed::new(ids.mint_item(), image),
-        ],
-    }]))
+    doc.apply(&Transaction(vec![
+        Operation::SetFills {
+            id: thumb,
+            fills: vec![
+                mastik_core::Keyed::new(ids.mint_item(), solid(b)),
+                mastik_core::Keyed::new(ids.mint_item(), image),
+            ],
+        },
+        Operation::SetStrokes {
+            id: thumb,
+            strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
+                brush: mastik_core::Brush::Solid(b).into(),
+                width: 1.0,
+                ..Default::default()
+            }]),
+        },
+    ]))
     .unwrap();
     run(
         &mut doc,
@@ -2079,10 +2096,18 @@ fn a_colour_merge_leaves_a_layer_a_list_fills() {
     let merged = color_review::merge(&doc, &[page], &census, g, target);
     assert_eq!(
         (merged.filled, merged.layers),
-        (1, 1),
-        "left and counted; the main's ground merged"
+        (1, 2),
+        "left and counted; the main's ground and the template's stroke merged"
     );
     assert_eq!(list::refuse_filled(&doc, &merged.tx), Ok(()));
+    assert!(
+        merged
+            .tx
+            .0
+            .iter()
+            .any(|op| matches!(op, Operation::SetStrokes { id, .. } if *id == template_thumb)),
+        "the template's stroke merged"
+    );
 }
 
 /// A chart over a data set takes the set's table at the commit that edits the

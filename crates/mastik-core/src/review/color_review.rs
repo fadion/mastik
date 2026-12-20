@@ -128,9 +128,12 @@ pub fn roots(doc: &Document, selection: Option<&[NodeId]>) -> Vec<NodeId> {
 /// bring the old colour back when one is switched on.
 pub fn census(doc: &Document, roots: &[NodeId]) -> Vec<Swatch> {
     let mut out: Vec<(Key, Swatch)> = Vec::new();
-    // A chart's parts are written only by its regeneration, so a merge cannot
-    // recolour them.
+    // A chart's parts are written only by its regeneration, and a list's copies
+    // are made again from its template, so a merge cannot recolour them.
     for id in crate::build::writable_nodes(doc, roots) {
+        if crate::list::copy_owner(doc, id).is_some() {
+            continue;
+        }
         each_place(doc, id, |key| {
             let swatch = match out.iter_mut().find(|(k, _)| *k == key) {
                 Some((_, s)) => s,
@@ -442,8 +445,8 @@ pub fn merge_into_new(
 }
 
 /// Rewrite every place keyed one of `from` into `into`, leaving locked layers,
-/// a list template's layers a column fills, a list's copies, and a chart's
-/// parts, which [`census`] leaves out too.
+/// the field of a list template's layer a column fills, a list's copies and a
+/// chart's parts; [`census`] leaves the last two out too.
 fn rewrite(doc: &Document, roots: &[NodeId], from: &[Key], into: Into) -> Merged {
     let mut out = Merged::default();
     let hit = |c: Color| from.contains(&Key::Raw(bytes(c)));
@@ -454,9 +457,12 @@ fn rewrite(doc: &Document, roots: &[NodeId], from: &[Key], into: Into) -> Merged
         if crate::list::copy_owner(doc, id).is_some() {
             continue;
         }
-        let mut uses = 0;
-        let mut unbound = 0;
-        let mut ops = Vec::new();
+        // Counted per op, so an op a list fills drops alone with its uses.
+        let uses = std::cell::Cell::new(0usize);
+        let unbound = std::cell::Cell::new(0usize);
+        let mut ops: Vec<(Operation, usize, usize)> = Vec::new();
+        let at = || (uses.get(), unbound.get());
+        let since = |(u, b): (usize, usize)| (uses.get() - u, unbound.get() - b);
         let written = match into {
             Into::Raw(t) => t,
             Into::Var { value, .. } => value,
@@ -469,11 +475,11 @@ fn rewrite(doc: &Document, roots: &[NodeId], from: &[Key], into: Into) -> Merged
             if !hit(c) || (!bindable && bytes(c) == bytes(written)) {
                 return None;
             }
-            uses += 1;
+            uses.set(uses.get() + 1);
             Some(match into {
                 Into::Raw(t) => t,
                 Into::Var { value, .. } => {
-                    unbound += 1;
+                    unbound.set(unbound.get() + 1);
                     value
                 }
             })
@@ -521,8 +527,11 @@ fn rewrite(doc: &Document, roots: &[NodeId], from: &[Key], into: Into) -> Merged
             _ => None,
         };
         let paint = node.paint();
-        let mut solids_bound = 0;
+        // A solid fill or stroke bound rather than given the value is no
+        // unbound use.
+        let mut fills_bound = 0;
         let mut fills_changed = false;
+        let before = at();
         let fills: Vec<_> = paint
             .fills
             .iter()
@@ -530,7 +539,7 @@ fn rewrite(doc: &Document, roots: &[NodeId], from: &[Key], into: Into) -> Merged
                 |f| match brush(&f.brush, &mut literal, crate::variable::Field::Fill) {
                     Some(b) => {
                         fills_changed = true;
-                        solids_bound += usize::from(b.is_bound());
+                        fills_bound += usize::from(b.is_bound());
                         f.map(|f| Fill {
                             brush: b.clone(),
                             visible: f.visible,
@@ -540,7 +549,11 @@ fn rewrite(doc: &Document, roots: &[NodeId], from: &[Key], into: Into) -> Merged
                 },
             )
             .collect();
+        let var = matches!(into, Into::Var { .. });
+        let fills_counted = since(before);
+        let mut strokes_bound = 0;
         let mut strokes_changed = false;
+        let before = at();
         let strokes: Vec<_> = paint
             .strokes
             .iter()
@@ -548,7 +561,7 @@ fn rewrite(doc: &Document, roots: &[NodeId], from: &[Key], into: Into) -> Merged
                 |s| match brush(&s.brush, &mut literal, crate::variable::Field::Stroke) {
                     Some(b) => {
                         strokes_changed = true;
-                        solids_bound += usize::from(b.is_bound());
+                        strokes_bound += usize::from(b.is_bound());
                         s.map(|s| Stroke {
                             brush: b.clone(),
                             ..s.clone()
@@ -558,13 +571,19 @@ fn rewrite(doc: &Document, roots: &[NodeId], from: &[Key], into: Into) -> Merged
                 },
             )
             .collect();
+        let strokes_counted = since(before);
         if fills_changed {
-            ops.push(Operation::SetFills { id, fills });
+            let (u, b) = fills_counted;
+            let b = if var { b - fills_bound } else { b };
+            ops.push((Operation::SetFills { id, fills }, u, b));
         }
         if strokes_changed {
-            ops.push(Operation::SetStrokes { id, strokes });
+            let (u, b) = strokes_counted;
+            let b = if var { b - strokes_bound } else { b };
+            ops.push((Operation::SetStrokes { id, strokes }, u, b));
         }
         let mut effects_changed = false;
+        let before = at();
         let effects: Vec<_> = node
             .effects()
             .iter()
@@ -580,8 +599,10 @@ fn rewrite(doc: &Document, roots: &[NodeId], from: &[Key], into: Into) -> Merged
             })
             .collect();
         if effects_changed {
-            ops.push(Operation::SetEffects { id, effects });
+            let (u, b) = since(before);
+            ops.push((Operation::SetEffects { id, effects }, u, b));
         }
+        let before = at();
         if let NodeKind::Text { style, spans, .. } = node.kind() {
             let mut style = (**style).clone();
             let mut changed = false;
@@ -608,35 +629,37 @@ fn rewrite(doc: &Document, roots: &[NodeId], from: &[Key], into: Into) -> Merged
                 .collect();
             if changed {
                 let spans = Spans::from_parts(parts, &style);
-                ops.push(Operation::SetTextStyle {
+                let (u, b) = since(before);
+                let op = Operation::SetTextStyle {
                     id,
                     style,
                     spans: Some(spans),
-                });
+                };
+                ops.push((op, u, b));
             }
         }
         if ops.is_empty() {
             continue;
         }
-        // A solid fill or stroke bound rather than given the value.
-        if let Into::Var { .. } = into {
-            unbound -= solids_bound;
-        }
         if crate::query::is_effectively_locked(doc, id) {
-            out.locked += uses;
+            out.locked += ops.iter().map(|(_, u, _)| u).sum::<usize>();
             continue;
         }
-        if ops
-            .iter()
-            .any(|op| crate::list::filled_op(doc, op).is_some())
-        {
-            out.filled += uses;
+        // A list fills one field of a template's layer, not the whole layer:
+        // only the op writing that field is left, and its uses counted so.
+        let (filled, kept): (Vec<_>, Vec<_>) = ops
+            .into_iter()
+            .partition(|(op, _, _)| crate::list::filled_op(doc, op).is_some());
+        out.filled += filled.iter().map(|(_, u, _)| u).sum::<usize>();
+        if kept.is_empty() {
             continue;
         }
-        out.uses += uses;
-        out.unbound += unbound;
         out.layers += 1;
-        out.tx.0.append(&mut ops);
+        for (op, u, b) in kept {
+            out.uses += u;
+            out.unbound += b;
+            out.tx.0.push(op);
+        }
     }
     out
 }
