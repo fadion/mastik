@@ -9683,9 +9683,11 @@ fn making_a_keyed_layer_a_component_says_where_its_keys_play() {
 
 /// `leave_instance` leaves an instance of the new main where the layer stood, at
 /// its index and box, and moves the main onto the page beside every layer there,
-/// its top at its screen's; a layer already on the page is refused.
+/// its top at its screen's; a reaction naming the layer now names the instance's
+/// copy of it; a layer already on the page is refused.
 ///
-/// flip: `leave_instance` reparenting the main into its old parent → fails at "the main sits on the page".
+/// flip: `leave_instance` reparenting the main into its old parent → fails at "the main sits on the page";
+/// `leave_instance` without `pointed_at_copies` → fails at "now names the instance's copy".
 #[test]
 fn make_component_can_leave_an_instance_in_its_place() {
     let (mut doc, mut ids, page) = blank();
@@ -9695,6 +9697,20 @@ fn make_component_can_leave_an_instance_in_its_place() {
         &mut ids,
         "set_transform",
         json!({ "node": card.to_wire(), "transform": [1, 0, 0, 1, 30, 50] }),
+    );
+    let button = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": screen.to_wire(), "kind": rect(20.0, 20.0), "name": "Go" }),
+    )[0];
+    run(
+        &mut doc,
+        &mut ids,
+        "set_reactions",
+        json!({ "nodes": [button.to_wire()], "reactions": [
+            { "trigger": "Click", "actions": [{ "ScrollTo": { "layer": card.to_wire() } }] }
+        ] }),
     );
     let res = Resolved::rebuild(&doc);
     let was = res.world_bounds(card).unwrap();
@@ -9737,6 +9753,15 @@ fn make_component_can_leave_an_instance_in_its_place() {
         "the instance keeps the layer's place in the stack"
     );
     assert_eq!(mastik_core::component::main_of(&doc, instance), Some(main));
+    // The main wraps the card, so the instance's copy of the card is its child.
+    let copy = doc.get(instance).unwrap().children()[0];
+    let go = doc.get(button).unwrap().reactions()[0].actions[0]
+        .value
+        .clone();
+    assert!(
+        matches!(go, mastik_core::prototype::Action::ScrollTo { layer, .. } if layer == copy),
+        "a reaction naming the layer now names the instance's copy: {go:?}"
+    );
     let res = Resolved::rebuild(&doc);
     let now = res.world_bounds(instance).unwrap();
     assert!(

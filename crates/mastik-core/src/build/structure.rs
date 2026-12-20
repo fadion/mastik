@@ -359,7 +359,8 @@ pub const MAIN_GAP: f64 = 100.0;
 /// What `doc` (holding the main `main`, just made inside a frame or group) needs
 /// for an instance to take the main's place: an instance put where the main
 /// stands, at its index, and the main moved onto its page, [`MAIN_GAP`] right of
-/// every layer there with its top at its screen's. Answers the edit, the instance
+/// every layer there with its top at its screen's; what named the main's layers
+/// names the instance's copies. Answers the edit, the instance
 /// and the main's new world corner; `None` when the main already sits on the page.
 pub fn leave_instance(
     doc: &Document,
@@ -377,6 +378,7 @@ pub fn leave_instance(
         .iter()
         .position(|c| *c == main)?;
     let (mut tx, instance) = place_instance(doc, ids, main, parent, None)?;
+    let mut copies = rustc_hash::FxHashMap::default();
     for op in &mut tx.0 {
         if let Operation::InsertSubtree {
             nodes, index: at, ..
@@ -384,8 +386,11 @@ pub fn leave_instance(
             && nodes.first().is_some_and(|n| n.id == instance)
         {
             *at = index;
+            let moved = doc.capture_subtree(main)?;
+            copies.extend(moved.iter().map(|n| n.id).zip(nodes.iter().map(|n| n.id)));
         }
     }
+    tx.0.extend(pointed_at_copies(doc, &copies));
     let mut after = doc.clone();
     after.apply(&tx).ok()?;
     let res = Resolved::rebuild(&after);
@@ -418,6 +423,51 @@ pub fn leave_instance(
         transform: into * world,
     });
     Some((tx, instance, corner))
+}
+
+/// The writes that point every layer outside the moved main at the instance's
+/// copies of what it named in the main (`copies`, main layer → copy): its
+/// reactions, play target, path tracks and scroll drive, since the instance is what
+/// stands in the screen.
+fn pointed_at_copies(
+    doc: &Document,
+    copies: &rustc_hash::FxHashMap<NodeId, NodeId>,
+) -> Vec<Operation> {
+    let mut f = |id: NodeId| copies.get(&id).copied().unwrap_or(id);
+    let mut ops = Vec::new();
+    for id in doc.node_ids() {
+        let Some(n) = doc.get(id).filter(|_| !copies.contains_key(&id)) else {
+            continue;
+        };
+        let reactions = crate::prototype::map_layers(n.reactions(), &mut f);
+        if reactions != n.reactions() {
+            ops.push(Operation::SetReactions { id, reactions });
+        }
+        let play = n.play().map_layers(&mut f);
+        if play != *n.play() {
+            ops.push(Operation::SetPlay { id, play });
+        }
+        let tracks: Vec<_> = n
+            .tracks()
+            .iter()
+            .cloned()
+            .map(|mut t| {
+                t.value.property = t.value.property.map_layers(&mut f);
+                t
+            })
+            .collect();
+        if tracks != n.tracks() {
+            ops.push(Operation::SetTracks { id, tracks });
+        }
+        let timeline = n.timeline().map(|t| crate::motion::Timeline {
+            drive: t.drive.map_layers(&mut f),
+            ..t.clone()
+        });
+        if timeline.as_ref() != n.timeline() {
+            ops.push(Operation::SetTimeline { id, timeline });
+        }
+    }
+    ops
 }
 
 /// [`group`]'s sibling: wrap `members` in a new **frame** ([`NodeKind::Artboard`])
