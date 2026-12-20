@@ -181,6 +181,10 @@ pub struct TextLayout {
     /// Read off the face, not the laid line, which a taller run or another run's
     /// line height sets. `None` for a node with nothing shaped.
     pub auto_line_ratio: Option<f64>,
+    /// [`Self::auto_line_ratio`] for every glyph run, each with the content bytes
+    /// it sets, in text order: a line mixing families is worth each run's own
+    /// ratio where that run sits.
+    pub line_ratios: Vec<(std::ops::Range<usize>, f64)>,
     /// Every line's baseline in text-local space, top to bottom.
     ///
     /// Stored because [`Self::runs`] cannot give it back: a shifted run's glyphs sit

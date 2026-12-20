@@ -86,23 +86,30 @@ pub fn char_defaults(
 /// own value passed through `convert` with the font size it is drawn at
 /// ([`crate::typography::CharSpans::runs_sized`]): the default at the layer's
 /// size, and a run wherever a piece then differs from it. A unit switch over runs
-/// of several sizes changes the unit, not what is drawn. Ops as [`char_defaults`].
+/// of several sizes changes the unit, not what is drawn. Pieces are also cut at
+/// `cuts`, and `convert` is handed each piece's bytes (the default an empty
+/// range at 0). Ops as [`char_defaults`].
 pub fn char_converted(
     t: &TextStyling<'_>,
     range: std::ops::Range<usize>,
     kind: crate::typography::CharAttrKind,
-    convert: impl Fn(&crate::typography::CharAttr, f64) -> crate::typography::CharAttr,
+    cuts: &[usize],
+    convert: impl Fn(
+        &crate::typography::CharAttr,
+        f64,
+        &std::ops::Range<usize>,
+    ) -> crate::typography::CharAttr,
 ) -> (Transaction, bool) {
-    let pieces = t.spans.runs_sized(t.style, kind, range.clone());
+    let pieces = t.spans.runs_sized(t.style, kind, range.clone(), cuts);
     let mut style = t.style.clone();
     let mut spans = t.spans.clone();
     let (mut kept, _) = crate::variable::span_defaults(t.vars, &style, t.paragraph);
-    let default = convert(&style.get(kind), style.font_size);
+    let default = convert(&style.get(kind), style.font_size, &(0..0));
     style.set(default.clone());
     kept.set(default.clone());
     spans.clear(range, kind, &kept);
     for (at, old, size) in pieces {
-        let next = convert(&old, size);
+        let next = convert(&old, size, &at);
         if next != default {
             spans.set(at, next, &kept);
         }

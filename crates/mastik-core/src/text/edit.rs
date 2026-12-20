@@ -247,19 +247,26 @@ impl TextEdit {
 
     /// [`Self::style_selection_per_run`], each run also cut where the font size
     /// changes and `f` handed that size: a unit switch converts each piece at the
-    /// size it is drawn at. A bare caret does nothing.
+    /// size it is drawn at. Also cut at `cuts`, `f` handed each piece's bytes. A
+    /// bare caret does nothing.
     pub fn style_selection_sized(
         &mut self,
         kind: crate::typography::CharAttrKind,
-        f: impl Fn(&crate::typography::CharAttr, f64) -> crate::typography::CharAttr,
+        cuts: &[usize],
+        f: impl Fn(
+            &crate::typography::CharAttr,
+            f64,
+            &std::ops::Range<usize>,
+        ) -> crate::typography::CharAttr,
     ) {
         let range = self.selected_range();
         if range.is_empty() {
             return;
         }
-        let pieces = self.spans.runs_sized(&self.style, kind, range);
+        let pieces = self.spans.runs_sized(&self.style, kind, range, cuts);
         for (at, old, size) in pieces {
-            self.spans.set(at, f(&old, size), &self.span_style);
+            let next = f(&old, size, &at);
+            self.spans.set(at, next, &self.span_style);
         }
         self.reshape_keeping_selection();
     }

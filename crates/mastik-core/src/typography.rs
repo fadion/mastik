@@ -1449,20 +1449,35 @@ impl CharSpans {
 
     /// [`Self::runs_of`] for `kind`, each run also cut where the font size
     /// changes and handed its size: what a unit switch needs to convert each
-    /// piece at the size it is drawn at.
+    /// piece at the size it is drawn at. Also cut at each byte of `cuts`, where
+    /// the caller's conversion changes (a line height's face).
     pub fn runs_sized(
         &self,
         default: &TextStyle,
         kind: CharAttrKind,
         range: Range<usize>,
+        cuts: &[usize],
     ) -> Vec<(Range<usize>, CharAttr, f64)> {
         let sizes = self.runs_of(default, CharAttrKind::Size, range.clone());
         let mut out = Vec::new();
         for (at, value) in self.runs_of(default, kind, range) {
             for (by, size) in &sizes {
                 let piece = at.start.max(by.start)..at.end.min(by.end);
-                if let (false, CharAttr::Size(px)) = (piece.is_empty(), size) {
-                    out.push((piece, value.clone(), *px));
+                let (false, CharAttr::Size(px)) = (piece.is_empty(), size) else {
+                    continue;
+                };
+                let mut from = piece.start;
+                let mut inside: Vec<usize> = cuts
+                    .iter()
+                    .copied()
+                    .filter(|c| *c > piece.start && *c < piece.end)
+                    .collect();
+                inside.sort_unstable();
+                for to in inside.into_iter().chain([piece.end]) {
+                    if to > from {
+                        out.push((from..to, value.clone(), *px));
+                        from = to;
+                    }
                 }
             }
         }

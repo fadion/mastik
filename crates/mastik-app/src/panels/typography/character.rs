@@ -110,7 +110,7 @@ impl MastikApp {
         field: fn(&mut Decoration) -> &mut Option<Length>,
         ratio: impl Fn(&TypeSubject) -> Option<f64>,
     ) {
-        self.apply_char_converted(subject, kind, |m, old, size| {
+        self.apply_char_converted(subject, kind, |m, old, size, _| {
             let mut next = old.clone();
             if let CharAttr::Underline(Some(d)) | CharAttr::Strikethrough(Some(d)) = &mut next {
                 let slot = field(d);

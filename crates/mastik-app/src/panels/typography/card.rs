@@ -741,15 +741,20 @@ impl MastikApp {
         if unit_clicked {
             // The first layer's next state, and every run into it from its own
             // value at its own size. *Auto* is worth the face's ratio at that
-            // size, not the first line's height, which another size draws apart.
-            let auto = |m: &TypeSubject, size: f64| m.auto_line_ratio().map(|r| r * size);
-            let like = next_line_height(current, font_size, auto(subject, font_size));
-            self.apply_char_converted(subject, CharAttrKind::LineHeight, |m, old, size| {
+            // size, each run's own face where it sits, not the first line's
+            // height, which another size draws apart.
+            let like = next_line_height(
+                current,
+                font_size,
+                subject.auto_line_ratio().map(|r| r * font_size),
+            );
+            self.apply_char_converted(subject, CharAttrKind::LineHeight, |m, old, size, at| {
                 let own = match old {
                     CharAttr::LineHeight(v) => *v,
                     _ => None,
                 };
-                CharAttr::LineHeight(line_height_as(own, size, auto(m, size), like))
+                let auto = m.auto_line_ratio_at(at).map(|r| r * size);
+                CharAttr::LineHeight(line_height_as(own, size, auto, like))
             });
             return;
         }
@@ -1228,7 +1233,7 @@ impl MastikApp {
         if unit.is_some_and(|u| u.clicked()) {
             // Every run from its own value at its own size.
             let to = current.unit().other();
-            self.apply_char_converted(subject, kind, |_, old, size| {
+            self.apply_char_converted(subject, kind, |_, old, size, _| {
                 let own = char_length(old).unwrap_or(Length::ZERO);
                 length_attr(kind, own.in_unit(to, size))
             });

@@ -285,6 +285,7 @@ pub(super) fn extract(shaped: &Shaped, parts: TextRef<'_>) -> TextLayout {
     // Taken here because the `decoration_ink` calls below run only for decorations that exist.
     let mut decoration_sizes: Option<(f64, f64)> = None;
     let mut auto_line_ratio: Option<f64> = None;
+    let mut line_ratios: Vec<(Range<usize>, f64)> = Vec::new();
 
     // List markers ride this walk (a third `Explicit` counter would be a third thing
     // to keep in agreement, §15 D163); shaping happens afterwards.
@@ -325,11 +326,13 @@ pub(super) fn extract(shaped: &Shaped, parts: TextRef<'_>) -> TextLayout {
                 let m = run.metrics();
                 (f64::from(m.underline_size), f64::from(m.strikethrough_size))
             });
-            if auto_line_ratio.is_none() && run.font_size() > 0.0 {
+            if run.font_size() > 0.0 {
                 // `descent` is positive here: parley flips the face's sign.
                 let m = run.metrics();
-                auto_line_ratio =
-                    Some(f64::from(m.ascent + m.descent + m.leading) / f64::from(run.font_size()));
+                let ratio =
+                    f64::from(m.ascent + m.descent + m.leading) / f64::from(run.font_size());
+                auto_line_ratio.get_or_insert(ratio);
+                line_ratios.push((run.text_range(), ratio));
             }
             // `DEFAULT_RUN` is out of range on purpose: it resolves to the defaults.
             let style = shaped
@@ -471,6 +474,10 @@ pub(super) fn extract(shaped: &Shaped, parts: TextRef<'_>) -> TextLayout {
             .map_or(0.0, |l| f64::from(l.metrics().line_height)),
         decoration_sizes,
         auto_line_ratio,
+        line_ratios: {
+            line_ratios.sort_by_key(|(r, _)| r.start);
+            line_ratios
+        },
         baselines,
         warp: None,
         ink: None,

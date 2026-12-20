@@ -2070,6 +2070,7 @@ mod tests {
             text_paint: Some(Brush::Solid(Color::BLACK)),
             line_height: None,
             face_line_ratio: None,
+            face_line_ratios: Vec::new(),
             decoration_sizes: None,
             range: 0..8,
             resolve_at: Some(0),
@@ -5932,6 +5933,16 @@ mod unit_switch_tests {
         style: TextStyle,
         session: bool,
     ) -> (egui::Context, MastikApp, NodeId) {
+        text_of("Hello World", spans, style, session)
+    }
+
+    /// [`text_with`] holding `content`.
+    fn text_of(
+        content: &str,
+        spans: CharSpans,
+        style: TextStyle,
+        session: bool,
+    ) -> (egui::Context, MastikApp, NodeId) {
         let ctx = crate::theme::test_context();
         theme::install(&ctx);
         let mut app = MastikApp::headless(&ctx);
@@ -5944,7 +5955,7 @@ mod unit_switch_tests {
             parent: root,
             index: 0,
             kind: mastik_core::NodeKind::Text {
-                content: "Hello World".into(),
+                content: content.into(),
                 style: Box::new(style),
                 spans,
                 para_spans: ParaSpans::default(),
@@ -6194,6 +6205,66 @@ mod unit_switch_tests {
             (m * 32.0 - first).abs() < 1.0,
             "World keeps its line: {} against {first}",
             m * 32.0
+        );
+    }
+
+    /// On a line mixing two faces, leaving *Auto* seeds each run from its own
+    /// face's ratio, so neither run's line moves.
+    /// flip: the unit click seeding every run from `auto_line_ratio` → fails at
+    /// "the second face keeps its line".
+    #[test]
+    fn leaving_auto_on_a_line_of_two_faces_keeps_each_runs_line() {
+        let emoji = include_bytes!("../../../assets/fonts/NotoEmoji.ttf");
+        assert!(
+            mastik_core::text::register_fonts_as(emoji.to_vec(), "Ratio Emoji"),
+            "fixture: registered under an alias"
+        );
+        let style = sixteen();
+        let mut spans = CharSpans::default();
+        // "Hello " then one emoji, four bytes, which the emoji face draws.
+        spans.set(6..10, CharAttr::Family("Ratio Emoji".into()), &style);
+        let (ctx, mut app, id) = text_of("Hello 😀", spans, style, false);
+        let subject = TypeSubject::of(&app, id).expect("a subject");
+        let ratio_at = |at: usize| {
+            subject
+                .face_line_ratios
+                .iter()
+                .find(|(r, _)| r.contains(&at))
+                .map(|(_, ratio)| *ratio)
+                .expect("a run there")
+        };
+        let (hello, world) = (ratio_at(0), ratio_at(6));
+        assert!(
+            (hello - world).abs() > 0.01,
+            "fixture: two faces of different ratios, {hello} and {world}"
+        );
+        click_on(
+            &ctx,
+            &mut app,
+            |app, ui| {
+                let subject = TypeSubject::of(app, id).expect("a subject");
+                app.type_line_height_field(ui, &subject, egui::vec2(130.0, ROW_H), None);
+            },
+            |runs| word(runs, "auto"),
+        );
+        let node = TypeSubject::of(&app, id).expect("a subject");
+        let at = |byte: usize| {
+            node.spans
+                .runs_of(&node.style, CharAttrKind::LineHeight, byte..byte + 1)
+                .pop()
+                .map(|(_, a)| a)
+        };
+        let em = |a: Option<CharAttr>| match a {
+            Some(CharAttr::LineHeight(Some(Length::Em(m)))) => m,
+            other => panic!("a multiple: {other:?}"),
+        };
+        assert!(
+            (em(at(0)) - hello).abs() < 0.01,
+            "the first face keeps its line"
+        );
+        assert!(
+            (em(at(6)) - world).abs() < 0.01,
+            "the second face keeps its line"
         );
     }
 

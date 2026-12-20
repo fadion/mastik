@@ -186,7 +186,7 @@ start of the field.
 
 **Leaving the "font decides" state seeds the font's value.**
 
-- Line height's `auto` seeds the face's ratio, `(ascent + descent + leading) / size` read off the first shaped run's own metrics (`TextLayout::auto_line_ratio`), times each run's own size. It is not the laid first line, which a taller run or another run's line height sets. A node with no glyph falls back to its empty line's height over its size.
+- Line height's `auto` seeds the face's ratio, `(ascent + descent + leading) / size` read off each glyph run's own metrics where it sits (`TextLayout::line_ratios`; the pieces are cut where the face changes, `CharSpans::runs_sized`'s `cuts`), times each run's own size, so a line mixing families keeps each run's line. It is not the laid first line, which a taller run or another run's line height sets. A node with no glyph falls back to its empty line's height over its size.
 - Thickness seeds `TextLayout::decoration_sizes`, the first run's `(underline, strikethrough)` from `run.metrics()`, before clamping and overrides, as a ratio to that run's size (`decoration_ratio`), times each run's own size.
 - Offset seeds zero, deliberately. Its face metric carries the opposite sign (§15 D151), and a band on the baseline is visible and recoverable.
 

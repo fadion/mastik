@@ -26,6 +26,9 @@ pub(crate) struct TypeSubject {
     /// *Auto* line height as a multiple of the size in byte 0's face
     /// (`TextLayout::auto_line_ratio`). `None` for a node with no glyph shaped.
     pub face_line_ratio: Option<f64>,
+    /// That ratio for each glyph run, with the bytes it sets
+    /// (`TextLayout::line_ratios`).
+    pub face_line_ratios: Vec<(Range<usize>, f64)>,
     /// The face's own underline and strikethrough thicknesses in px
     /// (`TextLayout::decoration_sizes`), so the thickness chip seeds from the font
     /// instead of zero, which erased the line.
@@ -181,6 +184,11 @@ impl TypeSubject {
                 .preview_text_layout(id)
                 .and_then(|l| l.auto_line_ratio)
                 .filter(|r| *r > 0.0),
+            face_line_ratios: app
+                .session
+                .preview_text_layout(id)
+                .map(|l| l.line_ratios.clone())
+                .unwrap_or_default(),
             decoration_sizes: app
                 .session
                 .preview_text_layout(id)
@@ -368,6 +376,29 @@ impl TypeSubject {
         }
         let size = self.first_size();
         self.line_height.filter(|_| size > 0.0).map(|px| px / size)
+    }
+
+    /// [`Self::auto_line_ratio`] in the face of the glyph run that sets the
+    /// start of `at`: a line mixing families is worth each face's own *Auto*
+    /// where it sits. An empty `at` (the layer's default) reads byte 0's.
+    pub(super) fn auto_line_ratio_at(&self, at: &Range<usize>) -> Option<f64> {
+        self.face_line_ratios
+            .iter()
+            .find(|(r, _)| r.contains(&at.start))
+            .map(|(_, ratio)| *ratio)
+            .filter(|r| *r > 0.0)
+            .or_else(|| self.auto_line_ratio())
+    }
+
+    /// Where a conversion of `kind` must cut its pieces: a line height's where
+    /// the face changes, since *Auto* is worth each face's own ratio.
+    pub(super) fn cuts_for(&self, kind: CharAttrKind) -> Vec<usize> {
+        match kind {
+            CharAttrKind::LineHeight => {
+                self.face_line_ratios.iter().map(|(r, _)| r.start).collect()
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// The face's own underline (`under`) or strikethrough thickness as a multiple
