@@ -4731,9 +4731,10 @@ mod tests {
         let big = at(&mut app, banner, 8.0, true, 2);
         assert!(
             big.texture.is_none(),
-            "a 32768² raster must not be built for a preview"
+            "a 16384² raster must not be built for a preview"
         );
-        assert_eq!(big.pixels, (32_768, 32_768));
+        // The square is capped at the export's area, 16384 a side, as the file is.
+        assert_eq!(big.pixels, (16_384, 16_384));
         let unpadded = at(&mut app, banner, 8.0, false, 3);
         assert!(
             unpadded.texture.is_none(),
