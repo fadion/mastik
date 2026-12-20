@@ -1182,8 +1182,10 @@ pub(crate) fn value_at(
 ) -> Option<Value> {
     let n = doc.get(id)?;
     let bp = keying::by_parent_in(doc, id, scope);
-    if let Some(t) = n
-        .tracks()
+    // Read as `pose_in` draws it: keys past the timeline's end never play.
+    let length = keying::played_on(doc, id, bp).map_or(f64::INFINITY, |t| f64::from(t.length_ms));
+    let played = mastik_play::motion::played(n.tracks(), length);
+    if let Some(t) = played
         .iter()
         .find(|t| t.property == property && t.by_parent == bp)
     {
@@ -1851,18 +1853,19 @@ pub(crate) fn timeline_change(
 
 /// `owner` given `timeline`, every keyed value in its scope re-derived at its
 /// design time in the same step: [`retime_design`] for a change that moves the
-/// design time with something else, as a length short of it does.
+/// design time with something else, as a length short of it does. Read on
+/// `timeline`'s length, since `doc` still holds the old one.
 pub(crate) fn retimed(
     doc: &Document,
     res: &Resolved,
     owner: NodeId,
     timeline: mastik_core::motion::Timeline,
 ) -> Result<Transaction, String> {
-    let design_ms = timeline.design_ms;
+    let (design_ms, length) = (timeline.design_ms, timeline.length_ms);
     if let Some(why) = members(doc, owner).into_iter().find_map(|(id, _)| {
         let n = doc.get(id)?;
         let side = keying::by_parent_in(doc, id, owner);
-        breaks_design(doc, id, n.tracks(), side, design_ms)
+        breaks_design(doc, id, n.tracks(), side, (design_ms, length))
     }) {
         return Err(format!("The design time cannot move there: {why}"));
     }
@@ -1876,9 +1879,14 @@ pub(crate) fn retimed(
             continue;
         }
         let side = keying::by_parent_in(doc, id, owner);
+        let tracks = n.tracks().to_vec();
         ops.extend(
-            settled(doc, res, id, n.tracks().to_vec(), design_ms, side)
-                .map_err(|why| format!("The design time cannot move there: {why}"))?,
+            keying::settle_checked_in(doc, res, id, tracks, design_ms, length, side).map_err(
+                |b| {
+                    let why = broken_words(doc, b.id, b.property);
+                    format!("The design time cannot move there: {why}")
+                },
+            )?,
         );
     }
     Ok(Transaction(ops))
@@ -1901,20 +1909,20 @@ pub(crate) fn settled(
 }
 
 /// Why `side`'s `tracks` of `id`, settled at `design_ms`, would leave the layer
-/// off its design, in the status line's words: a scale off 100% there, or an
-/// offset on a layer its parent's layout places. The rule `set_track` and
-/// `set_timeline` refuse by (`keying::design_breaks`).
-pub(crate) fn breaks_design(
+/// off its design on a timeline `length` ms long, in the status line's words: a
+/// scale off 100% there, or an offset on a layer its parent's layout places. The
+/// rule `set_track` and `set_timeline` refuse by (`keying::design_breaks`).
+fn breaks_design(
     doc: &Document,
     id: NodeId,
     tracks: &[Keyed<Track>],
     side: bool,
-    design_ms: u32,
+    (design_ms, length): (u32, u32),
 ) -> Option<String> {
     let t = tracks
         .iter()
         .filter(|t| t.by_parent == side)
-        .find(|t| mastik_core::keying::design_breaks(doc, id, t, design_ms).is_some())?;
+        .find(|t| keying::design_breaks_in(doc, id, t, design_ms, length).is_some())?;
     Some(broken_words(doc, id, t.property))
 }
 

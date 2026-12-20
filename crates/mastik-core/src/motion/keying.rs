@@ -1034,15 +1034,35 @@ pub fn settle_node(
     doc: &Document,
     res: &Resolved,
     id: NodeId,
+    tracks: Vec<Keyed<Track>>,
+    design_ms: u32,
+    by_parent: bool,
+) -> Vec<Operation> {
+    let length = length_of(doc, id, by_parent);
+    settle_node_in(doc, res, id, tracks, design_ms, length, by_parent)
+}
+
+/// The length of the timeline layer `id`'s side `by_parent` plays on: keys past
+/// it never play. Unbounded when no scope holds the layer.
+fn length_of(doc: &Document, id: NodeId, by_parent: bool) -> u32 {
+    played_on(doc, id, by_parent).map_or(u32::MAX, |t| t.length_ms)
+}
+
+/// [`settle_node`] on a timeline `length` ms long, for a step that changes the
+/// length too: the document still holds the old one.
+pub fn settle_node_in(
+    doc: &Document,
+    res: &Resolved,
+    id: NodeId,
     mut tracks: Vec<Keyed<Track>>,
     design_ms: u32,
+    length: u32,
     by_parent: bool,
 ) -> Vec<Operation> {
     let Some(n) = doc.get(id) else {
         return Vec::new();
     };
     tracks.retain(|t| !t.keys.is_empty());
-    let length = played_on(doc, id, by_parent).map_or(u32::MAX, |t| t.length_ms);
     let (moved, turned) = normalize(&mut tracks, design_ms, length, by_parent);
     let mut ops = Vec::new();
     if moved != Vec2::ZERO || turned != 0.0 {
@@ -1118,13 +1138,30 @@ pub(crate) fn moves_into_design(property: Property) -> bool {
     !matches!(property, Property::ScaleX | Property::ScaleY)
 }
 
+/// What `track` plays at `design_ms` on a timeline `length` ms long: keys past
+/// the length left out, as the player leaves them; `None` when none is left.
+fn played_at(track: &Track, design_ms: u32, length: u32) -> Option<Value> {
+    let within: Vec<_> = (track.keys.iter())
+        .filter(|k| k.ms <= length)
+        .cloned()
+        .collect();
+    if within.is_empty() {
+        return None;
+    }
+    let track = Track {
+        keys: within,
+        ..track.clone()
+    };
+    Some(sample(&track, f64::from(design_ms)))
+}
+
 /// Why a scale `track` cannot be settled at `design_ms`: it shows other than
 /// 1 there, which no design can hold. `None` for any other track.
-fn scale_breaks(track: &Track, design_ms: u32) -> Option<String> {
+fn scale_breaks(track: &Track, design_ms: u32, length: u32) -> Option<String> {
     if moves_into_design(track.property) {
         return None;
     }
-    let got = sample(track, f64::from(design_ms));
+    let got = played_at(track, design_ms, length)?;
     if same(got, Value::Number(1.0)) {
         return None;
     }
@@ -1141,14 +1178,20 @@ fn scale_breaks(track: &Track, design_ms: u32) -> Option<String> {
 /// offset there, which settling would move into the design, but its parent's
 /// flex or grid places it and keeps no design position of its own. `None` for
 /// any other track or layer.
-fn layout_breaks(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> Option<String> {
+fn layout_breaks(
+    doc: &Document,
+    id: NodeId,
+    track: &Track,
+    design_ms: u32,
+    length: u32,
+) -> Option<String> {
     if !matches!(track.property, Property::X | Property::Y) {
         return None;
     }
     if !crate::build::is_flex_item(doc, id) {
         return None;
     }
-    let got = sample(track, f64::from(design_ms));
+    let got = played_at(track, design_ms, length)?;
     if same(got, Value::Number(0.0)) {
         return None;
     }
@@ -1163,9 +1206,23 @@ fn layout_breaks(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> O
 
 /// Why `track` of `id` cannot be settled at `design_ms`: a scale off 1 or a
 /// laid-out layer's offset there, neither of which a design holds. The one rule
-/// every door that settles a track refuses by, worded for an agent.
+/// every door that settles a track refuses by, worded for an agent. Read as the
+/// timeline plays it: a key past its length is no value there.
 pub fn design_breaks(doc: &Document, id: NodeId, track: &Track, design_ms: u32) -> Option<String> {
-    scale_breaks(track, design_ms).or_else(|| layout_breaks(doc, id, track, design_ms))
+    let length = length_of(doc, id, track.by_parent);
+    design_breaks_in(doc, id, track, design_ms, length)
+}
+
+/// [`design_breaks`] on a timeline `length` ms long ([`settle_node_in`]).
+pub fn design_breaks_in(
+    doc: &Document,
+    id: NodeId,
+    track: &Track,
+    design_ms: u32,
+    length: u32,
+) -> Option<String> {
+    scale_breaks(track, design_ms, length)
+        .or_else(|| layout_breaks(doc, id, track, design_ms, length))
 }
 
 /// A track a door's settle refuses: one that would leave layer `id` off any
@@ -1191,6 +1248,20 @@ pub fn settle_checked(
     design_ms: u32,
     by_parent: bool,
 ) -> Result<Vec<Operation>, Broken> {
+    let length = length_of(doc, id, by_parent);
+    settle_checked_in(doc, res, id, tracks, design_ms, length, by_parent)
+}
+
+/// [`settle_checked`] on a timeline `length` ms long ([`settle_node_in`]).
+pub fn settle_checked_in(
+    doc: &Document,
+    res: &Resolved,
+    id: NodeId,
+    tracks: Vec<Keyed<Track>>,
+    design_ms: u32,
+    length: u32,
+    by_parent: bool,
+) -> Result<Vec<Operation>, Broken> {
     let Some(n) = doc.get(id) else {
         return Ok(Vec::new());
     };
@@ -1202,7 +1273,7 @@ pub fn settle_checked(
         if standing && n.tracks().contains(t) {
             continue;
         }
-        if let Some(why) = design_breaks(doc, id, t, design_ms) {
+        if let Some(why) = design_breaks_in(doc, id, t, design_ms, length) {
             return Err(Broken {
                 id,
                 property: t.property,
@@ -1210,8 +1281,8 @@ pub fn settle_checked(
             });
         }
     }
-    let carried = carried_to_instances(doc, res, id, &tracks, design_ms, by_parent);
-    let mut ops = settle_node(doc, res, id, tracks, design_ms, by_parent);
+    let carried = carried_to_instances(doc, res, id, &tracks, design_ms, length, by_parent);
+    let mut ops = settle_node_in(doc, res, id, tracks, design_ms, length, by_parent);
     ops.extend(carried);
     Ok(ops)
 }
@@ -1221,25 +1292,26 @@ pub fn settle_checked(
 /// rotation it follows or gains and no other, in its own parent's space and about its own
 /// pivot. The re-zeroed tracks reach each instance over its placement, which
 /// never follows its main's, so without this every instance would play
-/// displaced. A nested copy is not moved: its place follows its source's.
+/// displaced. A nested copy is not moved: its place follows its source's. Read
+/// on a timeline `length` ms long, as [`normalize`] reads it.
 pub fn carried_to_instances(
     doc: &Document,
     res: &Resolved,
     id: NodeId,
     tracks: &[Keyed<Track>],
     design_ms: u32,
+    length: u32,
     by_parent: bool,
 ) -> Vec<Operation> {
     if by_parent || !doc.get(id).is_some_and(|n| n.component()) {
         return Vec::new();
     }
-    let ms = f64::from(design_ms);
     let zeroed: Vec<(crate::ItemId, Property, f64)> = tracks
         .iter()
         .filter(|t| !t.by_parent && !t.keys.is_empty())
         .filter(|t| matches!(t.property, Property::X | Property::Y | Property::Rotation))
         .filter_map(|t| {
-            let at = sample(t, ms).number()?;
+            let at = played_at(t, design_ms, length)?.number()?;
             (at.abs() >= 1e-9).then_some((t.id, t.property, at))
         })
         .collect();

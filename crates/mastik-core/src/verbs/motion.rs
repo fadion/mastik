@@ -369,13 +369,13 @@ fn keyed_members(doc: &Document, owner: NodeId) -> Vec<(NodeId, Vec<Track>)> {
 
 /// Why moving `owner`'s design time to `design_ms` would leave a keyed layer
 /// with a scale off 1 or a laid-out offset there, which no design can hold, or
-/// `None`.
-fn retime_breaks(doc: &Document, owner: NodeId, design_ms: u32) -> Option<String> {
+/// `None`. Read on the timeline `length` ms long the step leaves.
+fn retime_breaks(doc: &Document, owner: NodeId, design_ms: u32, length: u32) -> Option<String> {
     keyed_members(doc, owner)
         .into_iter()
         .find_map(|(id, tracks)| {
             tracks.iter().find_map(|t| {
-                design_breaks(doc, id, t, design_ms).map(|why| {
+                keying::design_breaks_in(doc, id, t, design_ms, length).map(|why| {
                     let name = doc
                         .get(id)
                         .map(|n| n.name().to_string())
@@ -393,19 +393,22 @@ fn retime_breaks(doc: &Document, owner: NodeId, design_ms: u32) -> Option<String
 /// Every keyed layer of `owner`'s timeline settled at `design_ms`, its design
 /// becoming what the timeline shows there, as the editor's design-time move
 /// does, a main's instances carried with it; with the number of layers whose
-/// design moved.
+/// design moved. Read on the timeline `length` ms long the step leaves, since
+/// `doc` still holds the old one.
 fn retime_ops(
     doc: &Document,
     res: &Resolved,
     owner: NodeId,
     design_ms: u32,
+    length: u32,
 ) -> Result<(Vec<Operation>, usize), keying::Broken> {
     let mut ops = Vec::new();
     let mut moved = 0;
     for (id, _) in keyed_members(doc, owner) {
         let Some(n) = doc.get(id) else { continue };
         let side = id != owner && keying::by_parent(doc, id);
-        let settled = keying::settle_checked(doc, res, id, n.tracks().to_vec(), design_ms, side)?;
+        let tracks = n.tracks().to_vec();
+        let settled = keying::settle_checked_in(doc, res, id, tracks, design_ms, length, side)?;
         if !settled.is_empty() {
             moved += 1;
         }
@@ -503,7 +506,10 @@ pub(super) fn set_timeline(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
             }
         }
     }
-    let design_ms = next.unwrap_or_default().design_ms;
+    let (design_ms, length) = (
+        next.unwrap_or_default().design_ms,
+        next.unwrap_or_default().length_ms,
+    );
     let mut ops = vec![Operation::SetTimeline { id, timeline: next }];
     let mut said: Vec<String> = next
         .and_then(|_| unplaced(ctx.doc, id))
@@ -518,11 +524,11 @@ pub(super) fn set_timeline(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
     if design_ms == own.unwrap_or_default().design_ms {
         return Ok(saying_all(Done::ops(ops), &said));
     }
-    if let Some(why) = retime_breaks(ctx.doc, id, design_ms) {
+    if let Some(why) = retime_breaks(ctx.doc, id, design_ms, length) {
         return Err(a.invalid("timeline", why));
     }
-    let (settled, moved) =
-        retime_ops(ctx.doc, ctx.res, id, design_ms).map_err(|b| a.invalid("timeline", b.why))?;
+    let (settled, moved) = retime_ops(ctx.doc, ctx.res, id, design_ms, length)
+        .map_err(|b| a.invalid("timeline", b.why))?;
     ops.extend(settled);
     if moved > 0 {
         said.insert(

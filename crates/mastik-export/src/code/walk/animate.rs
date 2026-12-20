@@ -781,7 +781,19 @@ impl Walk<'_> {
         };
         let route = mastik_core::keying::route(self.doc, self.res, node.id(), path)
             .ok_or("names a path that is gone or has no outline, so it is skipped")?;
-        let design = mastik_core::motion::eval::sample(track, f64::from(timeline.design_ms))
+        // Read as the canvas reads it (`keying::along`): a key past the timeline's
+        // end never plays, and `keyframes` leaves it out too.
+        let played = mastik_core::motion::Track {
+            keys: (track.keys.iter())
+                .filter(|k| k.ms <= timeline.length_ms)
+                .cloned()
+                .collect(),
+            ..track.clone()
+        };
+        if played.keys.is_empty() {
+            return Err("has no key within the timeline, so it is skipped".into());
+        }
+        let design = mastik_core::motion::eval::sample(&played, f64::from(timeline.design_ms))
             .number()
             .unwrap_or(0.0)
             .clamp(0.0, 1.0);

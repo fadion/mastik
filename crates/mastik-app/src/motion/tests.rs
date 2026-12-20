@@ -1393,6 +1393,50 @@ fn instance_keyed(f: &mut F, tracks: Vec<Keyed<Track>>) -> NodeId {
     instance
 }
 
+/// A key past the timeline's end moves neither a settled main's instances nor
+/// the value the fields and key toggle read: neither plays.
+///
+/// flip: `carried_to_instances` sampling the whole track → fails at "the
+/// instance stays"; `value_at` sampling the whole track → fails at "the shown
+/// value".
+#[test]
+fn a_key_past_the_end_moves_no_instance_and_shows_nothing() {
+    let mut f = fixture();
+    let x = linear(numbers(
+        &mut f.ids,
+        Property::X,
+        &[(0, -40.0), (800, 0.0), (1500, 30.0)],
+    ));
+    let instance = instance_keyed(&mut f, vec![x.clone()]);
+    let page = f.doc.pages()[0].id;
+    let main = (f.doc.get(page).unwrap().children().iter().copied())
+        .find(|&c| f.doc.get(c).is_some_and(|n| n.component()))
+        .expect("the main");
+    apply(
+        &mut f,
+        Transaction(vec![Operation::SetTimeline {
+            id: main,
+            timeline: Some(mastik_core::motion::Timeline {
+                length_ms: 1000,
+                design_ms: 1000,
+                ..Default::default()
+            }),
+        }]),
+    );
+    let ops = settled(&f.doc, &f.res, main, vec![x], 1000, false).unwrap();
+    assert!(
+        !ops.iter()
+            .any(|o| matches!(o, Operation::SetTransform { id, .. } if *id == instance)),
+        "the instance stays: {ops:?}"
+    );
+
+    designed_at_end(&mut f);
+    let t = linear(numbers(&mut f.ids, Property::X, &[(0, 0.0), (1500, 150.0)]));
+    track(&mut f, t);
+    let shown = value_at(&f.doc, f.screen, f.card, Property::X, 500.0).and_then(|v| v.number());
+    assert_eq!(shown, Some(0.0), "the shown value");
+}
+
 /// The key at `ms` of `id`'s track of `p` on side `by_parent`.
 fn side_key(f: &F, id: NodeId, p: Property, by_parent: bool, ms: u32) -> Option<f64> {
     let n = f.doc.get(id).unwrap();
@@ -1433,11 +1477,13 @@ fn auto_key_on_a_timeline_designed_at_its_end_keys_the_design_there() {
 }
 
 /// A length short of the design time takes the design time to its end and
-/// re-derives the stored design there in the same step; a scale off 100% there
-/// is refused, as moving the design time is.
+/// re-derives the stored design there in the same step, read on the new length
+/// (a key past it never plays); a scale off 100% there is refused, as moving the
+/// design time is.
 ///
 /// flip: `timeline_change` writing the timeline alone → fails at "the design
-/// follows the design time".
+/// follows the design time"; `retimed` settling on the old length → fails there
+/// too (0.833, interpolated toward the dropped key).
 #[test]
 fn a_length_short_of_the_design_time_rederives_the_design() {
     let mut f = fixture();
@@ -1445,7 +1491,7 @@ fn a_length_short_of_the_design_time_rederives_the_design() {
     let t = linear(numbers(
         &mut f.ids,
         Property::Opacity,
-        &[(0, 0.0), (1000, 1.0)],
+        &[(0, 0.0), (400, 0.8), (1000, 1.0)],
     ));
     track(&mut f, t);
     let short = mastik_core::motion::Timeline {
@@ -1457,7 +1503,7 @@ fn a_length_short_of_the_design_time_rederives_the_design() {
     apply(&mut f, tx);
     let o = f.doc.get(f.card).unwrap().opacity();
     assert!(
-        (o - 0.5).abs() < 1e-6,
+        (o - 0.8).abs() < 1e-6,
         "the design follows the design time: {o}"
     );
     assert_eq!(keying::timeline_of(&f.doc, f.screen).design_ms, 500);

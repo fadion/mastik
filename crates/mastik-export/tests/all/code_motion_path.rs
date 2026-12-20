@@ -196,6 +196,35 @@ fn a_path_track_is_an_offset_path_through_a_registered_percentage() {
     );
 }
 
+/// A key past the timeline's end plays no part in the design distance, as the
+/// canvas reads it: on a half-second timeline designed at its end, the 1 s key
+/// is left out and the design holds the 0 ms key's 0%.
+///
+/// flip: `Walk::offset_path` sampling the whole track → fails at "the design
+/// distance" (50%).
+#[test]
+fn a_path_key_past_the_end_leaves_the_design_distance_alone() {
+    let mut f = fixture(true, 0.0, (0.0, 1.0));
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTimeline {
+            id: f.board,
+            timeline: Some(mastik_core::motion::Timeline {
+                length_ms: 500,
+                design_ms: 500,
+                ..Default::default()
+            }),
+        }]))
+        .expect("a timeline");
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    let card = rule(&css, ".card");
+    assert!(
+        card.contains("--m-path: 0%;"),
+        "the design distance: {card}"
+    );
+}
+
 /// The card's box the evaluator draws at `ms`, in the screen's space.
 fn evaluated(f: &Fixture, ms: f64) -> Rect {
     let n = f.doc.get(f.card).unwrap();
