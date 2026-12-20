@@ -35,6 +35,18 @@ impl MastikApp {
 
     /// Every layer under `world`, topmost first ([`hit_test`]).
     fn hits_at(&self, world: Point) -> Vec<NodeId> {
+        self.posed_hits(world, self.pick_slop(), self.entered_group)
+    }
+
+    /// Every layer a drop at `world` lands on, topmost first: as the canvas
+    /// picks, where the playhead draws each layer, with no slop and no group
+    /// entered.
+    pub(crate) fn drop_hits(&self, world: Point) -> Vec<NodeId> {
+        self.posed_hits(world, 0.0, None)
+    }
+
+    /// [`Self::hits_at`] with its slop and entered group given.
+    fn posed_hits(&self, world: Point, slop: f64, entered: Option<NodeId>) -> Vec<NodeId> {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         // In Motion mode a layer is hit where the playhead draws it: each layer,
         // and each frame clipping it and mask cutting it, is tested with the
@@ -64,10 +76,10 @@ impl MastikApp {
             doc,
             self.session.page,
             &points,
-            self.pick_slop(),
+            slop,
             &at,
             &|id| self.session.shown_at_playhead(id),
-            self.entered_group,
+            entered,
         )
     }
 

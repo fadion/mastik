@@ -4886,6 +4886,29 @@ fn a_drop_targets_a_posed_layer_where_it_is_drawn() {
     );
 }
 
+/// A table file dropped on a posed layer meets it where it is drawn: the hits
+/// the chart and list drop targets read.
+///
+/// flip: `drop_hits` as the committed `query::hit_test` → fails at "drawn".
+#[test]
+fn a_table_drop_meets_a_posed_layer_where_it_is_drawn() {
+    use mastik_core::kurbo::Point;
+    let mut f = fixture();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    f.app.session.clear_preview();
+    assert!((drawn_x(&f) - 60.0).abs() < 1e-6, "the fixture is posed");
+    assert!(
+        f.app.drop_hits(Point::new(140.0, 55.0)).contains(&f.card),
+        "drawn"
+    );
+    assert!(
+        !f.app.drop_hits(Point::new(40.0, 55.0)).contains(&f.card),
+        "not where it is stored"
+    );
+}
+
 /// A marquee takes a posed layer where the playhead draws it, as a click
 /// does, and a lasso round the drawn layer takes it too.
 ///
@@ -4962,6 +4985,37 @@ fn a_visual_centre_mark_stands_where_the_layer_is_drawn() {
     assert!(
         (marks[0].x - committed[0].x - 20.0).abs() < 1e-6,
         "follows the playhead: {marks:?}"
+    );
+}
+
+/// The move snap's visual centres stand where the playhead draws the layer,
+/// as the overlay's marks do, and follow the playhead.
+///
+/// flip: `visual_snap_centres` without its `unposing` carry → fails at "where
+/// drawn"; its cache keyed without the pose → fails at "follows the playhead".
+#[test]
+fn a_visual_snap_centre_stands_where_the_layer_is_drawn() {
+    let mut f = fixture();
+    f.app.align_visual = true;
+    f.app.session.selection.set_one(f.card);
+    let committed = f.app.visual_snap_centres();
+    assert_eq!(committed.len(), 1, "fixture: one centre");
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    f.app.session.clear_preview();
+    let centres = f.app.visual_snap_centres();
+    assert!(
+        (centres[0].x - committed[0].x - 40.0).abs() < 1e-6,
+        "where drawn: {centres:?} from {committed:?}"
+    );
+    f.app.motion_seek(250.0);
+    f.app.session.refresh_playhead();
+    f.app.session.clear_preview();
+    let centres = f.app.visual_snap_centres();
+    assert!(
+        (centres[0].x - committed[0].x - 20.0).abs() < 1e-6,
+        "follows the playhead: {centres:?}"
     );
 }
 

@@ -538,6 +538,77 @@ mod tests {
         assert!(right, "the image, right of the axis, is in the path");
     }
 
+    /// A closed stroke pressed in one frame whose first corner lies in the next is
+    /// mirrored about the frame it was pressed in, as its preview was.
+    /// flip: `finish_pencil` mirroring about the frame under the first fitted
+    /// anchor → fails at "about the pressed frame".
+    #[test]
+    fn a_stroke_is_mirrored_about_the_frame_it_was_pressed_in() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, frame) = app_with_a_frame(&ctx);
+        let next = app.session.ids.mint();
+        let root = app.session.doc.first_page();
+        assert!(app.session.commit(Transaction(vec![Operation::CreateNode {
+            id: next,
+            parent: root,
+            index: 1,
+            kind: NodeKind::Artboard {
+                size: Size::new(400.0, 300.0),
+                corner_radii: mastik_core::kurbo::RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(mastik_core::kurbo::Affine::translate((400.0, 0.0))),
+            name: None,
+        }])));
+        app.session.camera.center = Point::new(400.0, 150.0);
+        app.session.camera.zoom = 1.0;
+        app.session.mirror = crate::tools::mirror::Mirror {
+            axes: crate::tools::mirror::Axes::Vertical,
+            at: None,
+            ..Default::default()
+        };
+        // A triangle pressed at (380, 150) in the first frame, its Shift corners
+        // at x 450 in the second, closed back on the press.
+        let corners = [
+            Point::new(380.0, 150.0),
+            Point::new(450.0, 100.0),
+            Point::new(450.0, 200.0),
+            Point::new(380.0, 150.0),
+        ];
+        let mut trail = Vec::new();
+        let mut sharp = Vec::new();
+        for w in corners.windows(2) {
+            let n = ((w[1] - w[0]).hypot() / 2.0).ceil() as usize;
+            for i in 0..n {
+                trail.push(w[0].lerp(w[1], i as f64 / n as f64));
+            }
+            sharp.push(trail.len());
+        }
+        trail.push(corners[3]);
+        draw(&mut app, &trail, |i| sharp[..2].contains(&i));
+        let (id, _) = app.doc_now.pencil_last.clone().expect("a path landed");
+        assert_eq!(
+            app.session.doc.get(id).and_then(|n| n.parent()),
+            Some(frame),
+            "fixture: it lands in the pressed frame"
+        );
+        let world = app.session.resolved.world_transform(id).expect("placed");
+        let xs: Vec<f64> = path_of(&app, id)
+            .elements()
+            .iter()
+            .filter_map(|e| e.end_point())
+            .map(|p| (world * p).x)
+            .collect();
+        // About the first frame's middle (x 200), 450 lands at −50; about the
+        // second's (x 600), at 750.
+        assert!(
+            xs.iter().any(|x| *x < 0.0),
+            "about the pressed frame: {xs:?}"
+        );
+        assert!(xs.iter().all(|x| *x < 500.0), "not the next one's: {xs:?}");
+    }
+
     /// In a frame turned 30°, a vertical mirror has no local axis to be saved as:
     /// the stroke lands plain and the status says so.
     /// flip: `finish_pencil` dropping its `SAVED_PLAIN` line → fails at the status.

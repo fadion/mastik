@@ -968,8 +968,8 @@ impl MastikApp {
     /// first ([`Self::drop_chart_data`]); the canvas's ring asks the same.
     pub(crate) fn list_drop_target(&self, p: mastik_core::kurbo::Point) -> Option<NodeId> {
         let doc = &self.session.doc;
-        let hits =
-            mastik_core::query::hit_test(&self.session.resolved, doc, self.session.page, p, 0.0);
+        // Where drawn: a Motion pose moves the layer off its stored box.
+        let hits = self.drop_hits(p);
         if hits
             .iter()
             .any(|id| doc.get(*id).is_some_and(|n| n.chart().is_some()))
@@ -983,17 +983,10 @@ impl MastikApp {
             .then_some(root)
     }
 
-    /// The chart a table file dropped at `p` would fill: the topmost under it.
+    /// The chart a table file dropped at `p` would fill: the topmost under it,
+    /// where it is drawn.
     pub(crate) fn chart_drop_target(&self, p: mastik_core::kurbo::Point) -> Option<NodeId> {
-        mastik_core::query::hit_test(
-            &self.session.resolved,
-            &self.session.doc,
-            self.session.page,
-            p,
-            0.0,
-        )
-        .into_iter()
-        .find(|id| {
+        self.drop_hits(p).into_iter().find(|id| {
             self.session
                 .doc
                 .get(*id)
