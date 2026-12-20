@@ -954,27 +954,31 @@ impl MastikApp {
         let Some(id) = self.session.selection.single() else {
             return Point::ZERO;
         };
-        let is_frame = self
-            .session
-            .display_node(id)
-            .is_some_and(|n| matches!(n.kind(), mastik_core::NodeKind::Artboard { .. }));
-        if !is_frame {
+        // The frame's own box, not its bounds: those grow by an outside stroke,
+        // and under a preview by the children's union.
+        let own = self.session.display_node(id).and_then(|n| match n.kind() {
+            mastik_core::NodeKind::Artboard { .. } => {
+                mastik_core::geometry::local_bounds(n.kind(), None)
+            }
+            _ => None,
+        });
+        let Some(own) = own else {
             return Point::ZERO;
-        }
+        };
         let Some(w) = self.session.preview_world_transform(id) else {
             return Point::ZERO;
         };
         // Square with the world, a mirror or a half turn carries the local origin
-        // to another corner, and the band would read −W to 0: the world box's
+        // to another corner, and the band would read −W to 0: the box's world
         // top-left is the frame's. A frame turned any other way keeps its own
         // corner.
         let [_, b, c, _, _, _] = w.as_coeffs();
-        match (b.abs() < 1e-9 && c.abs() < 1e-9)
-            .then(|| self.session.preview_world_bounds(id))
-            .flatten()
-        {
-            Some(r) => Point::new(r.x0, r.y0),
-            None => w * Point::ZERO,
+        match b.abs() < 1e-9 && c.abs() < 1e-9 {
+            true => {
+                let r = mastik_core::geometry::transform_rect(w, own);
+                Point::new(r.x0, r.y0)
+            }
+            false => w * Point::ZERO,
         }
     }
 
@@ -1449,8 +1453,9 @@ impl MastikApp {
                     return;
                 };
                 // An Alt+click with no travel copies nothing: the copy would
-                // sit exactly over its original.
-                if from.position == d.position && from.owner == d.owner {
+                // sit over its original. Asked of the gesture, not the floats,
+                // which a frame's inverse rounds off the stored position.
+                if !d.travelled || (from.position == d.position && from.owner == d.owner) {
                     return;
                 }
                 let guide = Guide {
@@ -2006,6 +2011,35 @@ mod guide_app_tests {
             axis: GuideAxis::Horizontal,
             owner: page,
             position: 40.0,
+            grab: Vec2::ZERO,
+            discarding: false,
+            left_ruler: false,
+            copying: true,
+            rulers_shown: true,
+            press: egui::Pos2::ZERO,
+            travelled: false,
+        });
+        app.finish_guide_drag();
+        assert_eq!(app.session.doc.guides().len(), 1, "no copy");
+        assert_eq!(app.session.history.undo_depth(), depth, "no step");
+    }
+
+    /// An Alt+click with no travel copies nothing even where the frame's
+    /// inverse rounds the seeded position a hair off the stored one.
+    /// flip: `finish_guide_drag`'s copy arm comparing positions alone → fails
+    /// at "no copy".
+    #[test]
+    fn an_alt_click_copies_nothing_through_a_rounding_frame() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _, _, gid) = fixture(&ctx);
+        let page = app.session.page;
+        let stored = app.session.doc.guide(gid).expect("the guide").position;
+        let depth = app.session.history.undo_depth();
+        app.doc_now.drag = Drag::Guide(GuideDrag {
+            id: Some(gid),
+            axis: GuideAxis::Horizontal,
+            owner: page,
+            position: (stored + 5000.0) - 5000.0 + 1e-12,
             grab: Vec2::ZERO,
             discarding: false,
             left_ruler: false,
@@ -3058,6 +3092,52 @@ mod origin_tests {
             (0.0, 320.0),
             "and the vertical band reads 0 to the height"
         );
+    }
+
+    /// A frame's outside stroke, and a child past its edge under a preview, leave
+    /// the origin on the frame's own corner.
+    /// flip: `ruler_origin` reading `preview_world_bounds` → fails at "stroked".
+    #[test]
+    fn a_stroked_frame_with_an_overflowing_child_keeps_its_corner() {
+        let ctx = crate::theme::test_context();
+        let (mut app, frame) = app_with_a_frame(
+            &ctx,
+            Size::new(400.0, 300.0),
+            Some(Affine::translate((100.0, 60.0))),
+        );
+        let child = app.session.ids.mint();
+        app.session
+            .try_commit(Transaction(vec![
+                Operation::SetStrokes {
+                    id: frame,
+                    strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
+                        width: 4.0,
+                        ..Default::default()
+                    }]),
+                },
+                Operation::CreateNode {
+                    id: child,
+                    parent: frame,
+                    index: 0,
+                    kind: NodeKind::Rect {
+                        size: Size::new(20.0, 20.0),
+                        corner_radii: Default::default(),
+                        corner_smoothing: 0.0,
+                    },
+                    transform: Some(Affine::translate((-50.0, 0.0))),
+                    name: None,
+                },
+            ]))
+            .expect("stroke and child");
+        let origin = app.ruler_origin();
+        assert_eq!((origin.x, origin.y), (100.0, 60.0), "stroked");
+        app.session
+            .set_preview(&Transaction(vec![Operation::SetOpacity {
+                id: frame,
+                opacity: 0.5,
+            }]));
+        let origin = app.ruler_origin();
+        assert_eq!((origin.x, origin.y), (100.0, 60.0), "under a preview");
     }
 
     /// `→` moves a vertical guide in a flipped frame right on screen, as it moves
