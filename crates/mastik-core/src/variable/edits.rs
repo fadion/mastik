@@ -94,9 +94,9 @@ pub fn remove_collection_ops(doc: &crate::Document, c: CollectionId) -> Vec<crat
 }
 
 /// What *Delete collection…* says before it goes: its variables, the layers
-/// bound to them, and the frames set to one of its modes. Layers count as
-/// `var::users` counts them: a chart once, through its frame, and never a
-/// kit's frozen main in the vault.
+/// bound to them, and the frames set to one of its modes. Layers count as the
+/// variables browser counts them: a chart once, through its frame, and never a
+/// kit's frozen main in the vault (`var::users` less the vault).
 pub fn collection_reach(doc: &crate::Document, c: CollectionId) -> (usize, usize, usize) {
     let t = doc.variables();
     let vars: Vec<VarId> = t.of_collection(c).map(|v| v.id).collect();
@@ -194,13 +194,29 @@ pub fn move_ops(
     };
     let ops = move_into(t, vars, target)
         .map_err(|name| format!("{name} is already in {}.", target.name))?;
+    loop_refusal(t, &ops, target)?;
+    Ok(ops)
+}
+
+/// Why `ops`, moves into `target`, would make an alias loop, read against `t`
+/// with them applied and `target` added if it is new: one collection reads one
+/// mode, so two variables aliasing each other in different modes loop once
+/// they are apart.
+fn loop_refusal(
+    t: &Variables,
+    ops: &[crate::Operation],
+    target: &Collection,
+) -> Result<(), String> {
     let mut moved = t.clone();
-    for op in &ops {
+    if moved.collection(target.id).is_none() {
+        moved.collections.push(target.clone());
+    }
+    for op in ops {
         if let crate::Operation::SetVariable { var } = op {
             moved.vars.insert(var.id, var.clone());
         }
     }
-    for op in &ops {
+    for op in ops {
         let crate::Operation::SetVariable { var } = op else {
             continue;
         };
@@ -218,7 +234,7 @@ pub fn move_ops(
             }
         }
     }
-    Ok(ops)
+    Ok(())
 }
 
 /// [`move_ops`] into `target`, which `t` may not hold yet (a collection the
@@ -374,12 +390,13 @@ pub fn duplicate_ops(
 /// *Move to* a new collection: one named by [`new_collection_name`], its one
 /// mode named after the first variable's collection's first mode so the move
 /// keeps that mode's values by name, then [`move_ops`] into it, planned without
-/// applying the new collection first. The ops and the new collection's id.
+/// applying the new collection first. The ops and the new collection's id, or
+/// the sentence saying the move would make an alias loop.
 pub fn move_to_new_collection_ops(
     doc: &crate::Document,
     ids: &mut crate::IdSource,
     vars: &[VarId],
-) -> (Vec<crate::Operation>, CollectionId) {
+) -> Result<(Vec<crate::Operation>, CollectionId), String> {
     let t = doc.variables();
     let (id, mode) = (ids.mint_collection(), ids.mint_mode());
     let mut ops = new_collection_ops(id, mode, &new_collection_name(t), t.collections().len());
@@ -394,9 +411,10 @@ pub fn move_to_new_collection_ops(
         }
         // A new collection holds no name, so nothing clashes.
         moves = move_into(t, vars, collection).unwrap_or_default();
+        loop_refusal(t, &moves, collection)?;
     }
     ops.extend(moves);
-    (ops, id)
+    Ok((ops, id))
 }
 
 /// Why `name` cannot name a variable of collection `c` (`except` the one being
