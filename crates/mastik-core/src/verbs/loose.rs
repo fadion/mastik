@@ -842,9 +842,9 @@ fn loosen_paint(item: &mut Value, stroke: bool, errs: &mut Vec<String>) {
         solid.insert("Solid".into(), serde_json::to_value(c).unwrap_or_default());
         map.insert("brush".into(), Value::Object(solid));
     }
-    // A picture as `get_node` reads it: its id, fit and alpha written back as an
-    // image brush. What that form cannot carry is refused, never dropped: an
-    // adjustment it read, and a crop, whose rectangle the read does not give.
+    // A picture as `get_node` reads it: its id, fit, alpha, turn, tile scale and
+    // crop written back as an image brush. What that form cannot carry is
+    // refused, never dropped: an adjustment it read.
     let paint = match map.get("paint") {
         Some(Value::Object(p)) if p.get("type").and_then(Value::as_str) == Some("Image") => {
             Some(p.clone())
@@ -856,26 +856,33 @@ fn loosen_paint(item: &mut Value, stroke: bool, errs: &mut Vec<String>) {
     {
         map.remove("paint");
         // The read leaves an empty adjustment out, so any other key holds one.
-        if let Some(k) = p
-            .keys()
-            .find(|k| !["type", "id", "fit", "alpha", "pixel_size"].contains(&k.as_str()))
-        {
+        const READ: [&str; 8] = [
+            "type",
+            "id",
+            "fit",
+            "alpha",
+            "pixel_size",
+            "orient",
+            "tile_scale",
+            "crop",
+        ];
+        if let Some(k) = p.keys().find(|k| !READ.contains(&k.as_str())) {
             errs.push(format!(
-                "an image read written back carries its id, `fit` and `alpha` only, not `{k}`: \
-                 write the fill as `{{\"brush\": {{\"Image\": …}}}}`, as the error's example does"
+                "an image read written back carries its id, `fit`, `alpha`, `orient`, \
+                 `tile_scale` and `crop` only, not `{k}`: write the fill as \
+                 `{{\"brush\": {{\"Image\": …}}}}`, as the error's example does"
             ));
         }
         let fit = match p.get("fit").map(|f| f.as_str().map(str::to_lowercase)) {
             None => "Fill".to_owned(),
-            Some(Some(w)) if ["fill", "fit", "tile"].contains(&w.as_str()) => {
+            Some(Some(w)) if ["fill", "fit", "crop", "tile"].contains(&w.as_str()) => {
                 let mut w = w;
                 w[..1].make_ascii_uppercase();
                 w
             }
             Some(w) => {
                 errs.push(format!(
-                    "an image read's `fit` is `fill`, `fit` or `tile`, not {}; a crop is \
-                     written as `{{\"brush\": {{\"Image\": …}}}}` with its rectangle",
+                    "an image read's `fit` is `fill`, `fit`, `crop` or `tile`, not {}",
                     w.map_or_else(|| "that".to_owned(), |w| format!("`{w}`"))
                 ));
                 "Fill".to_owned()
@@ -885,10 +892,25 @@ fn loosen_paint(item: &mut Value, stroke: bool, errs: &mut Vec<String>) {
             Some(a) => Value::from(unit("alpha", a, errs).unwrap_or(1.0)),
             None => Value::from(1.0),
         };
+        let mut image = serde_json::json!({ "id": id, "fit": fit });
+        for k in ["orient", "tile_scale"] {
+            if let Some(v) = p.get(k) {
+                image[k] = v.clone();
+            }
+        }
+        // The read's `[x0, y0, x1, y1]`, as the model's rectangle.
+        match p.get("crop") {
+            None => {}
+            Some(Value::Array(r)) if r.len() == 4 && r.iter().all(Value::is_number) => {
+                image["crop"] =
+                    serde_json::json!({ "x0": r[0], "y0": r[1], "x1": r[2], "y1": r[3] });
+            }
+            Some(_) => errs.push("an image read's `crop` is `[x0, y0, x1, y1]`".into()),
+        }
         map.insert(
             "brush".into(),
             serde_json::json!({ "Image": {
-                "image": { "id": id, "fit": fit },
+                "image": image,
                 "sampler": { "alpha": alpha, "quality": "Medium", "x_extend": "Pad", "y_extend": "Pad" },
             } }),
         );

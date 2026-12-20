@@ -4349,10 +4349,42 @@ fn an_image_fill_takes_the_form_get_node_reads() {
         matches!(fills[1].brush.literal(), Some(Brush::Image(b)) if b.image.fit == mastik_core::ImageFit::Fit),
         "the bare form"
     );
+    // A turn, a tile scale and a stored crop the read gives come back.
+    // flip: `loosen_paint` leaving `orient` out of the image → fails at "its turn".
+    let logo = tiled.image.id.0.clone();
+    run(
+        &mut doc,
+        &mut ids,
+        "set_fills",
+        json!({ "nodes": [r.to_wire()], "fills": [{ "paint": {
+            "type": "Image", "id": logo, "fit": "crop",
+            "orient": { "quarters": 1, "mirrored": true },
+            "tile_scale": 0.5, "crop": [0.1, 0.2, 0.6, 0.9],
+        } }] }),
+    );
+    let Some(Brush::Image(img)) = doc.get(r).unwrap().paint().fills[0]
+        .brush
+        .literal()
+        .cloned()
+    else {
+        panic!("an image")
+    };
+    assert_eq!(img.image.fit, mastik_core::ImageFit::Crop);
+    assert_eq!(
+        (img.image.orient.quarters, img.image.orient.mirrored),
+        (1, true),
+        "its turn"
+    );
+    assert_eq!(img.image.tile_scale, 0.5, "its tile scale");
+    assert_eq!(
+        img.image.crop,
+        mastik_core::kurbo::Rect::new(0.1, 0.2, 0.6, 0.9),
+        "its crop"
+    );
     // What the form cannot carry is refused, never dropped.
     for paint in [
         json!({ "type": "Image", "id": "x", "adjust": { "exposure": 0.2 } }),
-        json!({ "type": "Image", "id": "x", "fit": "crop" }),
+        json!({ "type": "Image", "id": "x", "crop": [0, 0, 1] }),
         json!({ "type": "Image", "id": "x", "fit": "stretch" }),
         json!({ "type": "Image", "id": "x", "alpha": 3 }),
     ] {

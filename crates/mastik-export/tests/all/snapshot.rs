@@ -82,6 +82,54 @@ fn a_moving_picture_says_how_it_moves() {
     }
 }
 
+/// A picture's read carries its turn, tile scale and stored crop, so writing it
+/// back keeps them; an upright, unscaled, whole picture reads none of the three.
+/// flip: the `Image` summary's `orient` always `None` → fails at "the turn".
+#[test]
+fn a_pictures_read_carries_its_turn_scale_and_crop() {
+    let mut f = rich::gif_board(0.0);
+    let id = rich::named(&f.doc, "Board");
+    let read = |f: &rich::Fixture| {
+        let snap = snapshot(&f.doc, &f.res);
+        let n = snap.nodes.iter().find(|n| n.id == wire(id)).unwrap();
+        match &n.fills[0].paint {
+            PaintSummary::Image {
+                orient,
+                tile_scale,
+                crop,
+                ..
+            } => (*orient, *tile_scale, *crop),
+            other => panic!("not a picture: {other:?}"),
+        }
+    };
+    assert_eq!(read(&f), (None, None, None), "at rest");
+    let mut fills = f.doc.get(id).unwrap().paint().fills.clone();
+    let Some(mastik_core::Brush::Image(mut img)) = fills[0].brush.literal().cloned() else {
+        panic!("a picture")
+    };
+    img.image.orient = mastik_core::ImageOrient {
+        quarters: 1,
+        mirrored: true,
+    };
+    img.image.tile_scale = 0.5;
+    img.image.crop = mastik_core::kurbo::Rect::new(0.0, 0.0, 0.5, 0.5);
+    fills[0].brush = mastik_core::Brush::Image(img).into();
+    f.doc
+        .apply(&mastik_core::Transaction(vec![
+            mastik_core::Operation::SetFills { id, fills },
+        ]))
+        .expect("the fill");
+    f.res = mastik_core::Resolved::rebuild(&f.doc);
+    let (orient, scale, crop) = read(&f);
+    assert_eq!(
+        orient.map(|o| (o.quarters, o.mirrored)),
+        Some((1, true)),
+        "the turn"
+    );
+    assert_eq!(scale, Some(0.5));
+    assert_eq!(crop, Some([0.0, 0.0, 0.5, 0.5]));
+}
+
 #[test]
 fn snapshot_covers_tree_and_kinds() {
     let f = common::fixture();

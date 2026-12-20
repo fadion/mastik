@@ -414,6 +414,7 @@ The export crate: SVG, PDF, PNG, JPEG, WebP, ICO and ICNS, code export (HTML/CSS
 - A frame's `grids` and `guides` and a page's `guides` are the canvas chrome a person lines work up against, in the shapes `set_layout_grids` and `set_guides` take (`verbs::grids_value`, `verbs::guides_value`: a grid with what a new grid on its axis has left out, a guide with its id, colours as hex), absent when there are none. Additive, no bump: neither is drawn, and an untouched document keeps its bytes.
 - `NodeSnapshot::element` (the tag, `"nav"`, `"h2"`) and `href` (only while the element is a Link with an address) are absent otherwise, so an address a layer keeps after leaving Link is not reported (`tests/all/snapshot.rs` pins both). Additive, no bump: an untouched document keeps its bytes, and neither changes what is drawn.
 - Shape fields absent at their default are additive, no bump: `Geometry::Ellipse::arc` (absent at the default 0 · 360 · 0), `Artboard::corner_radii` (absent when square) and `corner_smoothing` on a frame, rect, polygon or star.
+- `PaintSummary::Image::orient` (the file's `{quarters, mirrored}`), `tile_scale` and `crop` (`[x0, y0, x1, y1]`, kept under every fit) are each absent at rest, so a picture's read written back keeps its turn, tile scale and stored crop. Additive, no bump: an untouched picture keeps its bytes.
 - `name` is usually distinguishing (numbered generated names, §5.7b) but **not unique**; `id`, `parent` and `children` sit beside it for disambiguation.
 
 ### Deliberate absences
