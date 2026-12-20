@@ -3425,6 +3425,53 @@ mod tests {
         );
     }
 
+    /// Two styles of one name in different slots, brought in by `import_tokens`,
+    /// are both answered, each under its slot.
+    ///
+    /// flip: `import_tokens` qualifying a style by `(style)` alone → fails at
+    /// "both styles".
+    #[test]
+    fn tokens_import_names_two_styles_of_one_name() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let fills = mastik_core::verbs::example("StyleValue").unwrap();
+        let text = json!({ "text": { "font_family": "Inter", "font_size": 16 } });
+        for value in [fills, text] {
+            let args = json!({ "value": value, "name": "Primary" });
+            ok(&call(&mut engine, &mut docs, 1, "add_style", args));
+        }
+        let made: Vec<String> = docs
+            .session
+            .doc
+            .styles()
+            .iter()
+            .map(|s| s.id.0.to_wire())
+            .collect();
+        assert_eq!(made.len(), 2, "fixture: two styles");
+        let out = call(&mut engine, &mut docs, 1, "export_tokens", json!({}));
+        let written = ok(&out)["tokens"].as_str().unwrap().to_owned();
+        for style in &made {
+            ok(&call(
+                &mut engine,
+                &mut docs,
+                1,
+                "remove_style",
+                json!({ "style": style }),
+            ));
+        }
+        let out = call(
+            &mut engine,
+            &mut docs,
+            1,
+            "import_tokens",
+            json!({ "tokens": written }),
+        );
+        let named = ok(&out)["named"].as_object().cloned().unwrap_or_default();
+        let ids: std::collections::BTreeSet<&str> =
+            named.values().filter_map(Value::as_str).collect();
+        assert_eq!(ids.len(), 2, "both styles: {named:?}");
+    }
+
     /// A type style whose family the host lacks is said in the import's answer,
     /// and one in a family the host has is not.
     ///

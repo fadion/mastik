@@ -93,16 +93,26 @@ fn import_tokens(
     // What the import made, by name, so it binds without a list read. A name two
     // of them share (one path in two collections, a style and a variable) is
     // answered for each, a variable's under `Collection/name`, a style's as
-    // `name (style)`, so neither hides the other.
+    // `name (style)`, or by its slot (`name (text style)`) when two styles share
+    // it, so none hides another.
     let t = s.doc.variables();
+    let styles: Vec<&mastik_core::style::Style> = (s.doc.styles().iter())
+        .filter(|st| !had.contains(&st.id.0.to_wire()))
+        .collect();
     let made: Vec<(String, String, String)> = t
         .iter()
         .map(|v| {
             let c = t.collection_of(v.id).map_or("", |c| c.name.as_str());
             (v.name.clone(), format!("{c}/{}", v.name), v.id.0.to_wire())
         })
-        .chain(s.doc.styles().iter().map(|st| {
-            let style = format!("{} (style)", st.name);
+        .chain(styles.iter().map(|st| {
+            let twin = styles.iter().any(|o| o.name == st.name && o.id != st.id);
+            // The slot as `list_styles` writes it.
+            let slot = format!("{:?}", st.slot()).to_lowercase();
+            let style = match twin {
+                true => format!("{} ({slot} style)", st.name),
+                false => format!("{} (style)", st.name),
+            };
             (st.name.clone(), style, st.id.0.to_wire())
         }))
         .filter(|(.., id)| !had.contains(id))
