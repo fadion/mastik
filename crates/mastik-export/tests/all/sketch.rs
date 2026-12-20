@@ -938,8 +938,9 @@ fn a_gradient_on_a_flat_line_goes_out() {
 
 /// A bulleted text's paragraph spacing goes out as Sketch's space after a
 /// paragraph: a paragraph takes the next one's, so a spacing of the second's
-/// own sits after the first. The bullets and the gutter, which Sketch's closed
-/// paragraph style cannot hold, are reported and left out.
+/// own sits after the first. The bullets, the gutter, the end indent and the
+/// right-to-left direction, which Sketch's closed paragraph style cannot hold,
+/// are each reported and left out.
 /// flip: `text` giving a paragraph its own spacing → fails at "after the first";
 /// `text` not reporting a marker → fails at "the list".
 #[test]
@@ -949,6 +950,8 @@ fn a_lists_spacing_goes_out_and_its_bullets_and_gutter_are_reported() {
     let title = named(&f.doc, "Title");
     let paragraph = ParagraphStyle {
         indent_start: Length::Px(16.0),
+        indent_end: Length::Px(4.0),
+        direction: mastik_core::TextDirection::Rtl,
         marker: Some(ListMarker::Disc),
         ..ParagraphStyle::default()
     };
@@ -981,6 +984,8 @@ fn a_lists_spacing_goes_out_and_its_bullets_and_gutter_are_reported() {
     for said in [
         "Lists, written as plain paragraphs",
         "Paragraph indents, left out",
+        "Paragraph end indents, left out",
+        "Right-to-left paragraphs, set left to right",
     ] {
         assert!(
             out.approximated.iter().any(|s| s == said),
