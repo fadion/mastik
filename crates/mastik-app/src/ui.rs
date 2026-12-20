@@ -337,16 +337,34 @@ pub fn engaged(resp: &egui::Response) -> bool {
 /// Not `changed()`, which a still press past the click window, a reparse on
 /// defocus or a clamp of a stored value also report; and a keystroke counts even
 /// when it lands on the number already there (`0` typed over a keyword's hidden 0).
+/// A value field's drag counts only once its number moves ([`drag_moved_nothing`]):
+/// the prefix strip scrubs on x alone, the digits on `x − y`.
 pub fn moved_by_hand(resp: &egui::Response) -> bool {
     if resp.dragged() && resp.drag_delta() != egui::Vec2::ZERO {
-        return true;
+        let pass = resp.ctx.cumulative_pass_nr();
+        let still = resp.ctx.data(|d| d.get_temp::<u64>(still_id(resp.id)));
+        if still != Some(pass) {
+            return true;
+        }
     }
     resp.ctx.memory(|m| m.has_focus(resp.id)) && resp.ctx.input(|i| i.events.iter().any(edits_text))
 }
 
+/// Mark the value control `id` dragged this frame with its number unmoved, so
+/// [`moved_by_hand`] does not count that pointer travel as an edit.
+pub(crate) fn drag_moved_nothing(ctx: &egui::Context, id: egui::Id) {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp(still_id(id), pass));
+}
+
+fn still_id(id: egui::Id) -> egui::Id {
+    id.with("drag_moved_nothing")
+}
+
 /// Whether `e` edits a focused field's text or steps its number. The caret keys,
-/// `Tab`, `Enter` and `Escape` only move through it or leave it.
-fn edits_text(e: &egui::Event) -> bool {
+/// `Tab`, `Enter` and `Escape` only move through it or leave it. Also what
+/// `typed_commit` counts as typed.
+pub(crate) fn edits_text(e: &egui::Event) -> bool {
     match e {
         egui::Event::Text(t) => !t.is_empty(),
         egui::Event::Paste(_) | egui::Event::Cut | egui::Event::Ime(egui::ImeEvent::Commit(_)) => {

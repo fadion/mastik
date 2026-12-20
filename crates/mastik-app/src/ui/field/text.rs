@@ -295,6 +295,7 @@ fn lead_focuses(ui: &mut egui::Ui, edit: &egui::Response) {
         && edit.enabled()
         && ui
             .interact(band, edit.id.with("lead"), egui::Sense::CLICK)
+            .on_hover_cursor(egui::CursorIcon::Text)
             .clicked()
     {
         edit.request_focus();
@@ -1188,9 +1189,13 @@ pub fn search_box_scoped(
     field_row_inset(ui, size, FIELD_PAD_X, 0.0, |ui| {
         ui.spacing_mut().item_spacing.x = SEARCH_GLYPH_GAP;
         // Registered first, so the edit above it wins its own area and this
-        // takes only the magnifier's. The bare `CLICK` flag: `Sense::click()`
-        // adds `FOCUSABLE`, a tab stop in front of the edit.
-        let row = ui.interact(ui.max_rect(), id.with("row"), egui::Sense::CLICK);
+        // takes only the lead's: the inset and the magnifier, as `lead_focuses`
+        // reaches them, with the edit's I-beam. The bare `CLICK` flag:
+        // `Sense::click()` adds `FOCUSABLE`, a tab stop in front of the edit.
+        let lead = ui.max_rect().with_min_x(ui.max_rect().left() - FIELD_PAD_X);
+        let row = ui
+            .interact(lead, id.with("row"), egui::Sense::CLICK)
+            .on_hover_cursor(egui::CursorIcon::Text);
         ui.label(theme::icon_text(
             icon::MAGNIFYING_GLASS,
             scale.glyph_pt(),
@@ -1926,6 +1931,51 @@ mod tests {
             let (_, focused) = pass(Vec::new());
             assert!(focused, "{kind}");
         }
+    }
+
+    /// A search box's inset left of its magnifier shows the I-beam and focuses
+    /// the edit, as a text field's does.
+    /// flip: `search_box_scoped`'s row sensing only its content rect → fails at
+    /// "the inset's I-beam".
+    #[test]
+    fn a_press_on_a_search_boxs_inset_focuses_it() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut text = String::new();
+        let id = egui::Id::unique("search-inset");
+        let mut pass = |events: Vec<egui::Event>| {
+            let mut field = None;
+            let out = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let left = ui.cursor().min.x;
+                    let resp = search_box(ui, egui::vec2(200.0, CONTROL_H), &mut text, "Find", id);
+                    field = Some((left, resp.rect.center().y, resp.has_focus()));
+                },
+            );
+            let (left, y, focused) = field.expect("drawn");
+            (left, y, focused, out.platform_output.cursor_icon)
+        };
+        let (left, y, ..) = pass(Vec::new());
+        // Four points in from the field's hairline, before the magnifier.
+        let at = egui::pos2(left + 4.0, y);
+        let mut cursor = egui::CursorIcon::Default;
+        for _ in 0..3 {
+            cursor = pass(vec![egui::Event::PointerMoved(at)]).3;
+        }
+        assert_eq!(cursor, egui::CursorIcon::Text, "the inset's I-beam");
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        pass(vec![button(true)]);
+        pass(vec![button(false)]);
+        assert!(pass(Vec::new()).2, "focused");
     }
 
     /// A refused field keeps its row's width, its edit shortened by the slot

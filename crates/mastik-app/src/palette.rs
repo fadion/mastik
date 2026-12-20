@@ -635,16 +635,23 @@ impl MastikApp {
         for item in [Item::ZoomIn, Item::ZoomOut, Item::ZoomReset] {
             push(&mut out, Cmd::verb(item, None));
         }
+        // Inside a text or a path's points the layer verbs wait for the edit to
+        // end, whatever the selection is: the selection's own needs do not apply.
+        let editing = match target {
+            Target::TextSession => Some("Finish editing the text first"),
+            Target::Points => Some("Leave point editing first"),
+            _ => None,
+        };
         // Off the menu, so the palette and the keymap are their doors.
+        push(&mut out, Cmd::verb(Item::ZoomSelection, need_sel));
         for item in [
-            Item::ZoomSelection,
             Item::Flip(build::Axis::X),
             Item::Flip(build::Axis::Y),
             // `Shift+A`'s verb: no menu builds it, and a layout it cannot add is
             // refused by name when it runs.
             Item::AddLayout,
         ] {
-            push(&mut out, Cmd::verb(item, need_sel));
+            push(&mut out, Cmd::verb(item, editing.or(need_sel)));
         }
         for axis in [build::Axis::X, build::Axis::Y] {
             for edge in [build::Edge::Min, build::Edge::Mid, build::Edge::Max] {
@@ -852,13 +859,6 @@ impl MastikApp {
             push(&mut out, cmd);
         }
 
-        // Inside a text or a path's points the layer verbs wait for the edit to
-        // end, whatever the selection is: the selection's own needs do not apply.
-        let editing = match target {
-            Target::TextSession => Some("Finish editing the text first"),
-            Target::Points => Some("Leave point editing first"),
-            _ => None,
-        };
         for (item, needs) in menu::KIND_VERBS {
             if out.iter().any(|c| c.item == *item) {
                 continue;
@@ -2092,7 +2092,8 @@ pub(crate) mod tests {
 
     /// In a text session the layer verbs it cannot run say the edit is in the
     /// way, not a need the selected text layer already meets.
-    /// flip: `palette_commands` without its `editing` reason → fails at the reason.
+    /// flip: `palette_commands` without its `editing` reason → fails at the reason;
+    /// the off-the-menu verbs taking `need_sel` alone → fails at "Add flex layout".
     #[test]
     fn a_text_session_dims_layer_verbs_for_the_edit() {
         let ctx = crate::theme::test_context();
@@ -2137,6 +2138,16 @@ pub(crate) mod tests {
                 c.item
             );
         }
+        // Built off the menu, *Add flex layout* waits for the edit too.
+        let layout = cmds
+            .iter()
+            .find(|c| c.item == Item::AddLayout)
+            .expect("the row");
+        assert_eq!(
+            layout.why.as_deref(),
+            Some("Finish editing the text first"),
+            "Add flex layout"
+        );
     }
 
     /// On a path's points, *Edit points* says the point edit is in the way, not

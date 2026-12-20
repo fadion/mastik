@@ -78,7 +78,7 @@ impl MastikApp {
     /// on the committed document, each carried to where the playhead draws its
     /// layer, once per revision, shaping, playhead and selection, and not at all
     /// past [`VISUAL_MARKS_MAX`] layers to weigh, as the canvas's marks.
-    pub(super) fn visual_snap_centres(&self) -> Vec<Point> {
+    pub(crate) fn visual_snap_centres(&self) -> Vec<Point> {
         if !self.align_visual {
             return Vec::new();
         }

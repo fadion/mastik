@@ -791,7 +791,8 @@ fn flow_menu(ui: &mut egui::Ui, menu: &FlowMenu) -> Option<BarAct> {
                 Some((f, _)) if row.clicked() => act = Some(BarAct::Frame(f)),
                 Some(_) => {}
                 None => {
-                    row.on_disabled_hover_text(menu.no_frame);
+                    // A dimmed row's response stays enabled: its reason is a hover text.
+                    row.on_hover_text(menu.no_frame);
                 }
             }
         });

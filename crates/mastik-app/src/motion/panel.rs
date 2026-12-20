@@ -1231,8 +1231,12 @@ impl MastikApp {
                 let row = ui::MenuRow::new("", "With the scroll")
                     .selected(on)
                     .enabled(can_scroll);
-                let resp = ui::menu_row(ui, row, ui::MENU_ROW_H)
-                    .on_disabled_hover_text("Nothing on this screen scrolls");
+                // A dimmed row's response stays enabled: its reason is a hover text.
+                let resp = ui::menu_row(ui, row, ui::MENU_ROW_H);
+                let resp = match can_scroll {
+                    true => resp,
+                    false => resp.on_hover_text("Nothing on this screen scrolls"),
+                };
                 if resp.clicked() && can_scroll && !on {
                     // The screen's own scroll when it overflows its device,
                     // else its first scrolling frame; 0 to what overflows, or
@@ -1264,10 +1268,14 @@ impl MastikApp {
                     .selected(on)
                     .note("a main's")
                     .enabled(main);
-                let resp = ui::menu_row(ui, row, ui::MENU_ROW_H).on_disabled_hover_text(
-                    "In view follows each use of a component as it scrolls past. Make this a \
-                     component to use it",
-                );
+                let resp = ui::menu_row(ui, row, ui::MENU_ROW_H);
+                let resp = match main {
+                    true => resp,
+                    false => resp.on_hover_text(
+                        "In view follows each use of a component as it scrolls past. Make \
+                         this a component to use it",
+                    ),
+                };
                 if resp.clicked() && main && !on {
                     out = Some((
                         Timeline {

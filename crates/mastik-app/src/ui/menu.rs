@@ -103,6 +103,9 @@ impl<'a> MenuRow<'a> {
         self.danger = danger;
         self
     }
+    /// Dim the row and take its click. Only the paint and the sense: the
+    /// response stays enabled, so its reason hangs on `on_hover_text` (egui never
+    /// shows `on_disabled_hover_text` on an enabled response).
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -2438,5 +2441,24 @@ mod tests {
             "a {HEAD_H}pt button around a {GLYPH}pt glyph insets it \
              {button_inset}, but a head pads by {HEAD_PAD}"
         );
+    }
+}
+
+#[cfg(test)]
+mod menu_row_tests {
+    use crate::ui::{MENU_ROW_H, MenuRow, menu_row};
+
+    /// A dimmed row's response stays enabled, which is why its reason hangs on
+    /// `on_hover_text`: egui shows `on_disabled_hover_text` only on a disabled one.
+    /// flip: `menu_row` disabling its `Ui` for a dimmed row → fails at "enabled".
+    #[test]
+    fn a_dimmed_rows_response_stays_enabled() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            let resp = menu_row(ui, MenuRow::new("", "Dimmed").enabled(false), MENU_ROW_H);
+            assert!(resp.enabled(), "enabled");
+            assert!(!resp.sense.senses_click(), "and its click is taken");
+        });
     }
 }

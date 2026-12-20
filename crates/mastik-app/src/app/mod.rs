@@ -798,7 +798,8 @@ pub(crate) struct FrameIndex {
     /// on the first ask at this revision: every tag sweep asks them once a tag,
     /// and a set's clashes walk all its variants.
     clashes: rustc_hash::FxHashMap<NodeId, Vec<NodeId>>,
-    list_counts: rustc_hash::FxHashMap<NodeId, (String, egui::Color32)>,
+    /// Kept with the theme its ink was read in: a theme switch is no edit.
+    list_counts: rustc_hash::FxHashMap<NodeId, (crate::theme::color::Theme, String, egui::Color32)>,
     /// Those of them with world bounds, paired with the bounds.
     pub(crate) boxes: Vec<(NodeId, Rect)>,
     /// Whether the document has any main, linked layer or set, so a move's drop
@@ -3353,15 +3354,18 @@ impl MastikApp {
     }
 
     /// List `id`'s count label and its ink (`data::lists::list_count`), from the
-    /// [`FrameIndex`] memo.
+    /// [`FrameIndex`] memo, read again when the theme has changed since.
     pub(crate) fn list_count(&self, id: NodeId) -> (String, egui::Color32) {
         self.with_frames(|_| ());
+        let theme = crate::theme::color::theme();
         let mut index = self.frame_index.borrow_mut();
-        index
-            .list_counts
-            .entry(id)
-            .or_insert_with(|| crate::data::lists::list_count(&self.session.doc, id))
-            .clone()
+        let held = index.list_counts.get(&id).filter(|(t, ..)| *t == theme);
+        if let Some((_, said, ink)) = held {
+            return (said.clone(), *ink);
+        }
+        let (said, ink) = crate::data::lists::list_count(&self.session.doc, id);
+        index.list_counts.insert(id, (theme, said.clone(), ink));
+        (said, ink)
     }
 
     /// Every artboard, in paint order, from the [`FrameIndex`] memo.
