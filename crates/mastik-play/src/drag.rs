@@ -4,6 +4,7 @@
 
 use crate::player::Player;
 use mastik_core::NodeId;
+use mastik_core::build::affine_is_invertible;
 use mastik_core::kurbo::{Affine, Vec2};
 use mastik_core::prototype::{DropAt, Follow, FollowRange, Release, ScrollAxis, Trigger};
 
@@ -50,7 +51,7 @@ impl Player {
     fn parent_inverse(&self, layer: NodeId) -> Option<Affine> {
         let parent = self.doc.get(layer)?.parent()?;
         let t = self.res.world_transform(parent).unwrap_or(Affine::IDENTITY);
-        (t.determinant().abs() > 1e-12).then(|| t.inverse())
+        affine_is_invertible(t).then(|| t.inverse())
     }
 
     /// The pointer's travel `d` as an offset of `layer`, so it moves under the
@@ -65,24 +66,26 @@ impl Player {
     /// The pointer's travel `d` in `frame`'s own axes, where its scroll offset
     /// is taken: a turned frame scrolls along its content, not the screen.
     pub(crate) fn travel_in(&self, frame: NodeId, d: Vec2) -> Vec2 {
-        let t = self.res.world_transform(frame).unwrap_or(Affine::IDENTITY);
-        if t.determinant().abs() <= 1e-12 {
-            return d;
-        }
-        let inv = t.inverse();
+        let inv = self.inverse_of(frame);
         inv * d.to_point() - inv * mastik_core::kurbo::Point::ZERO
     }
 
-    /// `id`'s box in the axes `inv` takes the world into: its own box through
-    /// its transforms, never the box of a turned box, else its drawn bounds.
+    /// The world into `id`'s own axes; the identity when its world cannot be
+    /// undone.
+    pub(crate) fn inverse_of(&self, id: NodeId) -> Affine {
+        self.res
+            .world_transform(id)
+            .filter(|t| affine_is_invertible(*t))
+            .map_or(Affine::IDENTITY, |t| t.inverse())
+    }
+
+    /// `id`'s box in the axes `inv` takes the world into: its own box (a
+    /// group's the union of its children's) through its transforms, never the
+    /// box of a turned box.
     pub(crate) fn box_through(&self, id: NodeId, inv: Affine) -> Option<mastik_core::kurbo::Rect> {
-        let size = self.res.used_kind(&self.doc, id).and_then(|k| k.box_size());
-        match (size, self.res.world_transform(id)) {
-            (Some(size), Some(t)) => Some((inv * t).transform_rect_bbox(
-                mastik_core::kurbo::Rect::from_origin_size(mastik_core::kurbo::Point::ZERO, size),
-            )),
-            _ => self.rect(id).map(|r| inv.transform_rect_bbox(r)),
-        }
+        let t = self.res.world_transform(id)?;
+        let own = mastik_core::query::local_box(&self.doc, &self.res, id)?;
+        Some((inv * t).transform_rect_bbox(own))
     }
 
     /// The offsets `layer` may take, as a box `(min, max)` in its parent's

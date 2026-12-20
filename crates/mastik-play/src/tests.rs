@@ -2246,6 +2246,82 @@ fn a_turned_carousel_takes_the_drag_along_its_turn() {
     assert_eq!(p.scroll_offset(a), Vec2::ZERO, "the page stays");
 }
 
+/// A carousel of three cards turned a quarter snaps to its cards and scrolls
+/// to one in its own axes.
+///
+/// flip: `snap_points` or `scroll_to` reading screen boxes (`self.rect`) →
+/// fails at "a point per card" or "to the third card".
+#[test]
+fn a_turned_carousel_snaps_and_scrolls_to_its_cards() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 400.0, 400.0);
+    let carousel = fx.node(a, "Carousel", frame_kind(200.0, 60.0), (200.0, 100.0));
+    fx.apply(vec![Operation::SetTransform {
+        id: carousel,
+        transform: Affine::translate((200.0, 100.0)) * Affine::rotate(std::f64::consts::FRAC_PI_2),
+    }]);
+    let cards: Vec<NodeId> = (0..3)
+        .map(|i| fx.rect(carousel, "Card", f64::from(i) * 200.0, 0.0, 200.0, 60.0))
+        .collect();
+    fx.play_settings(
+        carousel,
+        LayerPlay {
+            scroll: ScrollAxis::Horizontal,
+            snap: Snap::Children,
+            ..LayerPlay::default()
+        },
+    );
+    let go = fx.rect(a, "Go", 300.0, 300.0, 40.0, 40.0);
+    fx.on(
+        go,
+        Trigger::Click,
+        vec![Action::ScrollTo {
+            layer: cards[2],
+            transition: Transition::INSTANT,
+        }],
+    );
+    let mut p = fx.play(a);
+    let points = p.snap_points(carousel, true);
+    assert_eq!(points.len(), 3, "a point per card: {points:?}");
+    for (got, want) in points.iter().zip([0.0, 200.0, 400.0]) {
+        assert!((got - want).abs() < 1e-6, "a point per card: {points:?}");
+    }
+    click(&mut p, 320.0, 320.0);
+    let offset = p.scroll_offset(carousel);
+    assert!(
+        (offset - Vec2::new(400.0, 0.0)).hypot() < 1e-6,
+        "to the third card: {offset:?}"
+    );
+}
+
+/// A frame turned 30° holding a group laid exactly in its box has nothing to
+/// scroll: the group is measured by its own box, not its turned world box.
+///
+/// flip: `box_through` boxing a group's world bounds again → fails at
+/// "nothing past the box".
+#[test]
+fn a_turned_frame_holding_a_fitting_group_does_not_scroll() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 400.0, 400.0);
+    let frame = fx.node(a, "Strip", frame_kind(200.0, 60.0), (100.0, 100.0));
+    fx.apply(vec![Operation::SetTransform {
+        id: frame,
+        transform: Affine::translate((100.0, 100.0)) * Affine::rotate(std::f64::consts::FRAC_PI_6),
+    }]);
+    let group = fx.node(frame, "Row", NodeKind::Group, (0.0, 0.0));
+    fx.rect(group, "Fill", 0.0, 0.0, 200.0, 60.0);
+    fx.play_settings(
+        frame,
+        LayerPlay {
+            scroll: ScrollAxis::Both,
+            ..LayerPlay::default()
+        },
+    );
+    let p = fx.play(a);
+    let reach = p.clamp_scroll(frame, Vec2::new(f64::MAX, f64::MAX));
+    assert!(reach.hypot() < 1e-6, "nothing past the box: {reach:?}");
+}
+
 /// A drag nothing in the prototype takes is left to the shell, for its stage;
 /// one a scrolling frame takes is not, and neither is a press not yet a drag.
 /// A sideways carousel takes a sideways drag and leaves an upward one.
@@ -5421,6 +5497,52 @@ fn a_parent_range_in_a_turned_parent_is_the_parents_own_box() {
     assert!(
         (moved - Vec2::new(70.0, 0.0)).hypot() < 1e-6,
         "the parent's edge: {moved:?}"
+    );
+}
+
+/// A *Parent*-ranged knob in a turned group track keeps to the group's own
+/// box, the union of its children, not the box of its turned world box.
+///
+/// flip: `box_through` boxing a group's world bounds again → fails at "the
+/// track's edge".
+#[test]
+fn a_parent_range_in_a_turned_group_is_the_groups_own_box() {
+    use mastik_core::prototype::{Follow, FollowRange, Release};
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 400.0, 400.0);
+    let g = fx.node(a, "Track", NodeKind::Group, (150.0, 50.0));
+    fx.apply(vec![Operation::SetTransform {
+        id: g,
+        transform: Affine::translate((150.0, 50.0)) * Affine::rotate(std::f64::consts::FRAC_PI_4),
+    }]);
+    fx.rect(g, "Rail", 0.0, 0.0, 100.0, 100.0);
+    let knob = fx.rect(g, "Knob", 10.0, 10.0, 20.0, 20.0);
+    fx.play_settings(
+        knob,
+        LayerPlay {
+            follow: Some(Follow {
+                range: FollowRange::Parent,
+                release: Release::Stays,
+                ..Follow::default()
+            }),
+            ..LayerPlay::default()
+        },
+    );
+    let mut p = fx.play(a);
+    let at = p.drawn_rect(knob).expect("a box").center();
+    let along = Vec2::new(1.0, 1.0) * (400.0 / std::f64::consts::SQRT_2);
+    p.input(Input::PointerMove(at));
+    p.input(Input::PointerDown(at));
+    p.input(Input::PointerMove(at + along * 0.5));
+    p.tick(500.0);
+    p.input(Input::PointerMove(at + along));
+    p.input(Input::PointerUp(at + along));
+    p.tick(500.0);
+    p.tick(3000.0);
+    let moved = p.moved(knob);
+    assert!(
+        (moved - Vec2::new(70.0, 0.0)).hypot() < 1e-6,
+        "the track's edge: {moved:?}"
     );
 }
 

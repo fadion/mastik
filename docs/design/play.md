@@ -354,7 +354,8 @@ frame's top or left edge and stays there. Scrolling is a patch on each child's t
 whatever else patched it.
 
 **Snapping** (`LayerPlay::snap`): a frame that snaps rests on points along each axis it scrolls
-(`Player::snap_points`), clamped to its scroll range.
+(`Player::snap_points`), clamped to its scroll range and, like it, measured in the frame's own
+axes; *Scroll to* reads the layer's place in them too.
 
 - *Pages* rests on whole steps of the frame's size, and on the far end.
 - *Children* rests on each visible, non-fixed child, by `snap_align`: *Start* brings its leading

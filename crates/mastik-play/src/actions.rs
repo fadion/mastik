@@ -783,7 +783,8 @@ impl Player {
     }
 
     /// Scroll the nearest scrolling frame holding `layer` until `layer`'s top-left
-    /// is at its top-left, as far as the content allows.
+    /// is at its top-left, as far as the content allows; both read in the
+    /// frame's own axes, where the offset is taken.
     fn scroll_to(&mut self, layer: NodeId, transition: Transition) {
         let Some(frame) = self
             .doc
@@ -792,7 +793,9 @@ impl Player {
         else {
             return;
         };
-        let (Some(l), Some(f)) = (self.rect(layer), self.rect(frame)) else {
+        let inv = self.inverse_of(frame);
+        let (Some(l), Some(f)) = (self.box_through(layer, inv), self.box_through(frame, inv))
+        else {
             return;
         };
         let to = self.clamp_scroll(frame, l.origin() - f.origin());
@@ -826,11 +829,7 @@ impl Player {
     /// is taken, so a turned frame's content reaches along its turn.
     pub(crate) fn clamp_scroll(&self, frame: NodeId, offset: Vec2) -> Vec2 {
         let axis = self.scrolls(frame);
-        let inv = self
-            .res
-            .world_transform(frame)
-            .filter(|t| t.determinant().abs() > 1e-12)
-            .map_or(mastik_core::kurbo::Affine::IDENTITY, |t| t.inverse());
+        let inv = self.inverse_of(frame);
         let (Some(f), Some(n)) = (self.box_through(frame, inv), self.doc.get(frame)) else {
             return Vec2::ZERO;
         };
@@ -862,9 +861,11 @@ impl Player {
     }
 
     /// The offsets `frame` comes to rest at along one axis (`x`: across),
-    /// ascending; empty when it does not snap on that axis.
+    /// ascending; empty when it does not snap on that axis. Measured in the
+    /// frame's own axes, as `clamp_scroll` is.
     pub(crate) fn snap_points(&self, frame: NodeId, x: bool) -> Vec<f64> {
-        let (Some(n), Some(f)) = (self.doc.get(frame), self.rect(frame)) else {
+        let inv = self.inverse_of(frame);
+        let (Some(n), Some(f)) = (self.doc.get(frame), self.box_through(frame, inv)) else {
             return Vec::new();
         };
         let axis = self.scrolls(frame);
@@ -902,7 +903,7 @@ impl Player {
                             .get(**c)
                             .is_some_and(|c| c.visible() && c.play().pin != Pin::Fixed)
                     })
-                    .filter_map(|c| self.rect(*c))
+                    .filter_map(|c| self.box_through(*c, inv))
                     .map(|r| match x {
                         true => (r.x0 - origin, r.x1 - origin),
                         false => (r.y0 - origin, r.y1 - origin),
