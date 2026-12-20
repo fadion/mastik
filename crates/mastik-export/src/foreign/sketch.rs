@@ -256,7 +256,7 @@ impl Writer<'_> {
                 mastik_core::style::StyleValue::Text(ts) => {
                     let id = uuid(&["text style", &format!("{:?}", st.id)]);
                     let typed = mastik_core::style::type_part(ts);
-                    let attrs = run_attributes(&typed, Color::BLACK, &Default::default());
+                    let attrs = run_attributes(&typed, Color::BLACK, &Default::default(), 0.0);
                     let mut value = style(&format!("{id}/value"), Vec::new(), Vec::new());
                     value["textStyle"] = json!({
                         "_class": "textStyle", "verticalAlignment": 0, "encodedAttributes": attrs,
@@ -1490,11 +1490,37 @@ impl Writer<'_> {
                 self.approximate("Right-to-left paragraphs, set left to right");
             }
         }
-        for (range, run) in &runs {
-            let para = paras
+        // Each paragraph's byte range and style, and the space after it: Sketch's
+        // spacing follows a paragraph, ours precedes one, so a paragraph takes the
+        // next one's, resolved at the text's own size as the canvas does.
+        let style_at = |at: usize| {
+            paras
                 .iter()
-                .find(|(r, _)| r.start <= range.start && range.start < r.end.max(r.start + 1))
-                .map_or(paragraph, |(_, p)| p);
+                .find(|(r, _)| r.start <= at && at < r.end.max(r.start + 1))
+                .map_or(paragraph, |(_, p)| p)
+        };
+        let mut lines: Vec<(std::ops::Range<usize>, &mastik_core::ParagraphStyle)> = Vec::new();
+        let mut at = 0;
+        for line in content.split_inclusive('\n') {
+            lines.push((at..at + line.len(), style_at(at)));
+            at += line.len();
+        }
+        if lines.is_empty() {
+            lines.push((0..0, paragraph));
+        }
+        let after: Vec<f64> = (0..lines.len())
+            .map(|k| {
+                lines
+                    .get(k + 1)
+                    .map_or(0.0, |(_, p)| p.spacing.resolve(default.font_size).max(0.0))
+            })
+            .collect();
+        for (_, p) in &lines {
+            if !p.indent_start.is_zero() || !p.indent.is_zero() {
+                self.approximate("Paragraph indents, left out");
+            }
+        }
+        for (range, run) in &runs {
             if !run.variations.is_empty() || !run.features.is_empty() {
                 self.approximate("OpenType features and variable axes, left out");
             }
@@ -1507,16 +1533,23 @@ impl Writer<'_> {
             if run.case == TextCase::Title {
                 self.approximate("Title case, written as typed");
             }
-            let location = utf16_len(&content[..range.start]);
-            let length = utf16_len(&content[range.clone()]);
-            let mut attrs = run_attributes(run, run.color.unwrap_or(ink), para);
-            attrs["textStyleVerticalAlignmentKey"] = json!(vertical(block.vertical_align));
-            attributes.push(json!({
-                "_class": "stringAttribute",
-                "location": location,
-                "length": length,
-                "attributes": attrs,
-            }));
+            // The run cut at each paragraph it crosses, each piece in its own.
+            for (k, (line, para)) in lines.iter().enumerate() {
+                let piece = range.start.max(line.start)..range.end.min(line.end);
+                if piece.is_empty() && !(range.is_empty() && range.start == line.start) {
+                    continue;
+                }
+                let location = utf16_len(&content[..piece.start]);
+                let length = utf16_len(&content[piece]);
+                let mut attrs = run_attributes(run, run.color.unwrap_or(ink), para, after[k]);
+                attrs["textStyleVerticalAlignmentKey"] = json!(vertical(block.vertical_align));
+                attributes.push(json!({
+                    "_class": "stringAttribute",
+                    "location": location,
+                    "length": length,
+                    "attributes": attrs,
+                }));
+            }
         }
         t["attributedString"] = json!({
             "_class": "attributedString",
@@ -1538,7 +1571,8 @@ impl Writer<'_> {
         ));
         let first = runs.first().map_or(default.as_ref(), |(_, r)| r);
         let mut st = self.effects_style(id, node, &uuid(&["node", &id.to_wire()]), None);
-        let mut encoded = run_attributes(first, first.color.unwrap_or(ink), paragraph);
+        let between = paragraph.spacing.resolve(default.font_size).max(0.0);
+        let mut encoded = run_attributes(first, first.color.unwrap_or(ink), paragraph, between);
         encoded["textStyleVerticalAlignmentKey"] = json!(vertical(block.vertical_align));
         st["textStyle"] = json!({
             "_class": "textStyle",
@@ -1849,7 +1883,7 @@ fn vertical(v: VerticalAlign) -> i64 {
 }
 
 /// A run's type as Sketch's string attributes.
-fn run_attributes(t: &TextStyle, ink: Color, p: &mastik_core::ParagraphStyle) -> Value {
+fn run_attributes(t: &TextStyle, ink: Color, p: &mastik_core::ParagraphStyle, after: f64) -> Value {
     let mut paragraph = json!({
         "_class": "paragraphStyle",
         "alignment": match p.align {
@@ -1859,25 +1893,9 @@ fn run_attributes(t: &TextStyle, ink: Color, p: &mastik_core::ParagraphStyle) ->
             TextAlign::Start | TextAlign::Left => 0,
         },
     });
-    // Ours is the space before a paragraph but the first, Sketch's the space
-    // after one: the same gaps between paragraphs.
-    let spacing = p.spacing.resolve(t.font_size);
-    if spacing != 0.0 {
-        paragraph["paragraphSpacing"] = json!(spacing);
-    }
-    // The block indent holds every line, a level stepping it once more; the
-    // first-line indent moves the first line, or every other one when hanging.
-    let start = p.indent_start.resolve(t.font_size) * (1.0 + f64::from(p.level));
-    let indent = p.indent.resolve(t.font_size);
-    let (first, rest) = match p.hanging {
-        true => (start, start + indent),
-        false => (start + indent, start),
-    };
-    if first != 0.0 {
-        paragraph["firstLineHeadIndent"] = json!(first);
-    }
-    if rest != 0.0 {
-        paragraph["headIndent"] = json!(rest);
+    // Sketch's spacing is the space after a paragraph: the caller's `after`.
+    if after > 0.0 {
+        paragraph["paragraphSpacing"] = json!(after);
     }
     let line = match t.line_height {
         Some(Length::Em(m)) => Some(m * t.font_size),
