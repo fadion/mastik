@@ -2682,7 +2682,7 @@ mod tests {
         stills: std::sync::atomic::AtomicUsize,
     }
 
-    /// A [`FakeFeed`] counting what it decodes.
+    /// A `FakeFeed` counting what it decodes.
     struct CountingFeed(FakeFeed, Arc<Decodes>);
 
     impl crate::video::VideoFeed for CountingFeed {
@@ -2799,7 +2799,7 @@ mod tests {
         assert_eq!(store.generation(), g + 2, "resumed, redrawn");
     }
 
-    /// A [`FakeFeed`] whose stills past 0.3 s do not decode.
+    /// A `FakeFeed` whose stills past 0.3 s do not decode.
     struct BrokenStills(FakeFeed);
 
     impl crate::video::VideoFeed for BrokenStills {

@@ -18,7 +18,7 @@ const SKIP_TOLERANCE: f64 = 0.125;
 
 #[cfg(test)]
 thread_local! {
-    /// How many placed glyphs [`raw_crossings`] has tested against a band on
+    /// How many placed glyphs `raw_crossings` has tested against a band on
     /// this thread, so a test can pin that each band reads only its neighbours.
     pub(super) static GLYPHS_TESTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

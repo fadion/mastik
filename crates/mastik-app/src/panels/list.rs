@@ -3406,7 +3406,7 @@ pub(crate) mod tests {
         assert!(set.picture(doc, "p250.png").is_some(), "row 250's picture");
     }
 
-    /// A list over three rows around [`with_row`]'s instance; answers the app,
+    /// A list over three rows around `with_row`'s instance; answers the app,
     /// the template, the list and its first copy.
     pub(crate) fn a_list(ctx: &egui::Context) -> (MastikApp, NodeId, NodeId, NodeId) {
         let (mut app, inst) = with_row(ctx);

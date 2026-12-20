@@ -157,13 +157,17 @@ libc = "0.2"
 # `[target.'cfg(windows)']` there) and the Job Object `mastik-ai` asks for. The
 # crate is in the lock at this version through `winit`, so it declares an edge
 # rather than a tree; each feature is a module of `extern` declarations and no
-# code. Each is named by its users, every one of them, so a reader trimming the
-# list knows what goes with a line:
+# code. Each is named by its users, so a reader trimming the list knows what goes
+# with a line; grep `windows_sys::Win32::<module>` before removing one:
 #
-# **`Win32_Foundation` and `Win32_UI_WindowsAndMessaging`**: `GetCursorPos`, the
-# desktop cursor a Windows file drag never sends (winit's `IDropTarget` discards
-# the point), so it is the only way that gesture can be aimed
-# (`canvas::os_cursor_desktop_px`).
+# **`Win32_Foundation`**: the handles, errors and `CloseHandle` every call below
+# shares, and `SetHandleInformation` in the MCP proxy (`mcp/proxy.rs`).
+#
+# **`Win32_UI_WindowsAndMessaging`**: `GetCursorPos`, the desktop cursor a Windows
+# file drag never sends (winit's `IDropTarget` discards the point), so it is the
+# only way that gesture can be aimed (`canvas::os_cursor_desktop_px`); the
+# player's reduced-motion setting (`modes/player.rs · os_reduces_motion`); and
+# `AllowSetForegroundWindow` in the one window (`one_window.rs`).
 #
 # **`Win32_System_Time`**: the library's local dates
 # (`library::clock::local_offset`). `GetDynamicTimeZoneInformation` and
@@ -180,7 +184,8 @@ libc = "0.2"
 #
 # **`Win32_System_Registry` and `Win32_UI_Shell`**: the `.mastik` file type
 # (`file_type.rs`), the per-user registration Velopack's install hook writes and
-# the shell notice that makes Explorer read it.
+# the shell notice that makes Explorer read it. `Registry` also reads the
+# system cursor size (`cursor.rs · windows_cursor_base_size`).
 #
 # **`Win32_Security_Credentials`**: the keychain (`keychain.rs`), the Credential
 # Manager entries for the Figma token and the photo services' keys.
@@ -190,7 +195,8 @@ libc = "0.2"
 #
 # **`Win32_Storage_FileSystem`, `Win32_System_IO` and `Win32_System_Pipes`**: the
 # one window (`one_window.rs`), the named pipe a later launch hands its file over,
-# which std can connect to but not create.
+# which std can connect to but not create. `Pipes` also checks the process at the
+# other end of the MCP pipe (`mcp/endpoint.rs`).
 #
 # **`Win32_NetworkManagement_IpHelper`, `Win32_NetworkManagement_Ndis` and
 # `Win32_Networking_WinSock`**: the phone share (`modes/phone/lan.rs`), the

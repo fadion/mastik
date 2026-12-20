@@ -625,7 +625,7 @@ mod tests {
         app_with_a_disc_and(ctx, |_, _| false)
     }
 
-    /// [`app_with_a_disc`] with the picture's pixels `also` names black too.
+    /// `app_with_a_disc` with the picture's pixels `also` names black too.
     fn app_with_a_disc_and(
         ctx: &egui::Context,
         also: impl Fn(u32, u32) -> bool,
