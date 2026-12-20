@@ -220,7 +220,11 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             };
             let (a, d) = (list(abs), list(rel));
             lossy |= a.len() > 1 || d.len() > 1;
-            a.first().copied().unwrap_or(from) + d.first().copied().unwrap_or(0.0)
+            // Two finite numbers may sum past the range; the shift is then dropped.
+            let start = a.first().copied().unwrap_or(from);
+            Some(start + d.first().copied().unwrap_or(0.0))
+                .filter(|v| v.is_finite())
+                .unwrap_or(start)
         };
         let at = (axis("x", "dx", from.0), axis("y", "dy", from.1));
         if lossy {
@@ -310,6 +314,10 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         if content.is_empty() {
             return None;
         }
+        let railed = rail.map_or(0, |r| std::mem::size_of_val(r.elements()));
+        if !self.carry(content.len() + railed) {
+            return None;
+        }
         // Through the setters, not a struct literal: spans go through the same size and
         // weight clamp, so a raw default could never equal an out-of-range span.
         let mut ts = crate::typography::TextStyle::default()
@@ -395,6 +403,12 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             Anchor::Start => 0.0,
         };
 
+        // A rail places the node itself; the baseline shift would lift it off the curve.
+        let local = match rail {
+            Some(_) => Affine::IDENTITY,
+            None => Affine::translate((at.0 - shift - layout.origin.x, at.1 - ascent)),
+        };
+        let transform = self.compose(outer, local);
         let id = self.ids.mint();
         self.push(Operation::CreateNode {
             id,
@@ -412,13 +426,8 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 on_path_flip: false,
                 on_path_offset: rail_offset,
             },
-            // The `<text>`'s transform (`outer`), not `el`'s: `el` may be a `<tspan>`. A
-            // rail places the node itself; the baseline shift would lift it off the curve.
-            transform: Some(if rail.is_some() {
-                outer
-            } else {
-                outer * Affine::translate((at.0 - shift - layout.origin.x, at.1 - ascent))
-            }),
+            // The `<text>`'s transform (`outer`), not `el`'s: `el` may be a `<tspan>`.
+            transform: Some(transform),
             name: element_name(el),
         });
         self.shapes += 1;
