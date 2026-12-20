@@ -751,15 +751,74 @@ pub fn preview(
             visible: false,
         });
     }
-    // A brush that is itself warped draws from its stand-in, as the commit
-    // relinks its users to the new path.
+    // A warped layer that is a brush or a pattern's source is drawn from its
+    // stand-in, as the commit relinks its users to the new path: in the
+    // stand-ins' own looks, and on every other layer that draws it.
+    let mut to_ghost = |s: NodeId| {
+        ghosts
+            .iter()
+            .find(|(leaf, _)| *leaf == s)
+            .map_or(s, |(_, ghost)| *ghost)
+    };
     for op in &mut ops {
-        if let Operation::SetBrush {
-            brush: Some(link), ..
-        } = op
-            && let Some((_, ghost)) = ghosts.iter().find(|(leaf, _)| *leaf == link.of)
-        {
-            link.of = *ghost;
+        match op {
+            Operation::SetBrush {
+                brush: Some(link), ..
+            } => link.of = to_ghost(link.of),
+            Operation::SetFills { fills, .. } => {
+                for f in fills {
+                    crate::pattern::map_source(&mut f.brush, &mut to_ghost);
+                }
+            }
+            Operation::SetStrokes { strokes, .. } => {
+                for s in strokes {
+                    crate::pattern::map_source(&mut s.brush, &mut to_ghost);
+                }
+            }
+            _ => {}
+        }
+    }
+    if !ghosts.is_empty() {
+        for user in doc.nodes_iter() {
+            if ghosts.iter().any(|(leaf, _)| *leaf == user.id()) {
+                continue;
+            }
+            if let Some(link) = user.brush()
+                && to_ghost(link.of) != link.of
+            {
+                ops.push(Operation::SetBrush {
+                    id: user.id(),
+                    brush: Some(crate::live_brush::BrushLink {
+                        of: to_ghost(link.of),
+                        ..link
+                    }),
+                });
+            }
+            let tiles = |b: &crate::BrushSource| {
+                matches!(b.literal(), Some(crate::Brush::Pattern(p))
+                    if ghosts.iter().any(|(leaf, _)| *leaf == p.source))
+            };
+            let paint = user.paint();
+            if paint.fills.iter().any(|f| tiles(&f.brush)) {
+                let mut fills = paint.fills.clone();
+                for f in &mut fills {
+                    crate::pattern::map_source(&mut f.brush, &mut to_ghost);
+                }
+                ops.push(Operation::SetFills {
+                    id: user.id(),
+                    fills,
+                });
+            }
+            if paint.strokes.iter().any(|s| tiles(&s.brush)) {
+                let mut strokes = paint.strokes.clone();
+                for s in &mut strokes {
+                    crate::pattern::map_source(&mut s.brush, &mut to_ghost);
+                }
+                ops.push(Operation::SetStrokes {
+                    id: user.id(),
+                    strokes,
+                });
+            }
         }
     }
     Ok(Transaction(ops))
@@ -1433,6 +1492,65 @@ mod tests {
         doc.apply(&tx).unwrap();
         let link = doc.get(picked[0]).and_then(|n| n.brush());
         assert_eq!(link.map(|l| l.of), Some(picked[1]), "the new pair");
+    }
+
+    /// Warping a brush or a pattern's source alone, its users outside the
+    /// selection draw its stand-in in the preview, as the commit relinks them.
+    /// flip: `preview` without its pass over the other layers → fails at "the
+    /// brush's user".
+    #[test]
+    fn a_warped_brush_alone_is_drawn_by_its_users() {
+        use crate::kurbo::Affine;
+        let (mut doc, ids) = fixture(&[
+            (rect(100.0, 40.0), Affine::IDENTITY, None),
+            (rect(20.0, 10.0), Affine::translate((300.0, 0.0)), None),
+            (rect(60.0, 60.0), Affine::translate((0.0, 100.0)), None),
+        ]);
+        let (user, brush, tiled) = (ids[0], ids[1], ids[2]);
+        let mode = crate::apply_brush::Mode::Art(crate::apply_brush::Art::DEFAULT);
+        doc.apply(&Transaction(vec![
+            Operation::SetBrush {
+                id: user,
+                brush: Some(crate::live_brush::BrushLink::new(brush, mode)),
+            },
+            Operation::SetFills {
+                id: tiled,
+                fills: crate::item::keyed_by_position([crate::Fill {
+                    brush: crate::Brush::Pattern(crate::pattern::PatternPaint::new(brush)).into(),
+                    visible: true,
+                }]),
+            },
+        ]))
+        .unwrap();
+        let res = Resolved::rebuild(&doc);
+        let alone = [brush];
+        let w = Warp {
+            bounds: bounds(&doc, &res, &alone).unwrap(),
+            envelope: Envelope::Preset {
+                preset: Preset::Bulge,
+                bend: 0.3,
+                vertical: false,
+            },
+        };
+        let shown = preview(&doc, &res, &mut IdSource::new(93), &alone, &w).unwrap();
+        let ghost = shown.0.iter().find_map(|op| match op {
+            Operation::CreateNode { id, .. } => Some(*id),
+            _ => None,
+        });
+        assert!(ghost.is_some(), "the brush has a stand-in");
+        let linked = shown.0.iter().find_map(|op| match op {
+            Operation::SetBrush { id, brush: Some(l) } if *id == user => Some(l.of),
+            _ => None,
+        });
+        assert_eq!(linked, ghost, "the brush's user");
+        let source = shown.0.iter().find_map(|op| match op {
+            Operation::SetFills { id, fills } if *id == tiled => match fills[0].brush.literal() {
+                Some(crate::Brush::Pattern(p)) => Some(p.source),
+                _ => None,
+            },
+            _ => None,
+        });
+        assert_eq!(source, ghost, "the pattern's tiles");
     }
 
     /// While the envelope is open, a mask's stand-in is a mask with its mode, and
