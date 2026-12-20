@@ -1448,8 +1448,12 @@ impl MastikApp {
             && resp.clicked()
         {
             let grey = Brush::Solid(chart::PLOT_GREY);
+            // A chart written with it that has a background of its own keeps it.
             self.chart_each(id, chart, "Plot background", |c| {
-                c.options.plot.fill = Some(grey.clone().into());
+                c.options
+                    .plot
+                    .fill
+                    .get_or_insert_with(|| grey.clone().into());
             });
             self.open_picker(ui, id, PaintSlot::Chart(slot), resp.rect.left_top());
         }
@@ -2208,8 +2212,17 @@ impl MastikApp {
         else {
             return;
         };
+        // Each chart written with it keeps a colour of its own, and an unset
+        // one starts from its own first series.
         self.chart_each(id, &chart, label, |c| {
-            *c = slot.with_paint(c, Some(seed.clone()));
+            if slot.fill(c).is_some() {
+                return;
+            }
+            let own = c
+                .shown_series()
+                .find_map(|s| chart::series_fill(c, s))
+                .unwrap_or_else(|| seed.clone());
+            *c = slot.with_paint(c, Some(own));
         });
     }
 
@@ -3400,6 +3413,32 @@ mod tests {
         let first = chart_at(&app, a);
         app.chart_auto_range_clicked(a, &first, true);
         assert_eq!(chart_at(&app, a).options.value_axis.range, None, "on");
+    }
+
+    /// Seeding an unset stem colour over two charts leaves the other chart's
+    /// own stem colour as it was.
+    /// flip: `seed_unset_colour` writing every chart → fails at "B keeps its stem".
+    #[test]
+    fn seeding_a_stem_colour_keeps_another_charts_own() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, b) = two_charts(&ctx);
+        let red = mastik_core::peniko::Color::from_rgb8(255, 0, 0);
+        let own = with_colour(&chart_at(&app, b), ChartColour::Stem, red);
+        app.chart_commit(b, "Stem colour", own);
+        let held = fill_of(&chart_at(&app, b), ChartColour::Stem);
+        assert!(held.is_some(), "fixture: B's stem set");
+        app.chart_others = vec![b];
+        app.seed_unset_colour(a, ChartColour::Stem);
+        app.chart_others.clear();
+        assert!(
+            fill_of(&chart_at(&app, a), ChartColour::Stem).is_some(),
+            "A seeded"
+        );
+        assert_eq!(
+            fill_of(&chart_at(&app, b), ChartColour::Stem),
+            held,
+            "B keeps its stem"
+        );
     }
 
     /// Binding a chart-wide colour over two charts binds the one whose slot is
