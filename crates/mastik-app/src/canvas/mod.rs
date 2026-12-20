@@ -3282,9 +3282,11 @@ mod tests {
 
     /// A list filtered by a variable, in a frame resized across its width
     /// query's breakpoint, passes the new mode's rows in the resize's own step,
-    /// and undo takes both back.
+    /// and undo takes both back; a move outside any commit (a font landing) does
+    /// the same in `fonts_changed`.
     /// flip: `commit_inner` without its `list::by_width` regeneration → fails at
-    /// "Mobile's rows".
+    /// "Mobile's rows"; `fonts_changed` without it → fails at "a font landing's
+    /// rows".
     #[test]
     fn a_resize_across_a_breakpoint_refilters_a_list_inside() {
         use mastik_core::chart::{Column, ColumnId, Table};
@@ -3393,6 +3395,22 @@ mod tests {
         assert_eq!(titles(&s), ["Wool"], "Mobile's rows");
         assert!(s.undo());
         assert_eq!(titles(&s), ["Linen", "Camp"], "undo takes both back");
+
+        // Narrowed with no commit, as a font landing re-measures a hugging
+        // frame: `fonts_changed` re-picks the mode and makes the rows again.
+        let dirty = s
+            .doc
+            .apply(&Transaction(vec![Operation::SetGeometry {
+                id: home,
+                geometry: mastik_core::GeometryPatch::Size(mastik_core::kurbo::Size::new(
+                    200.0, 600.0,
+                )),
+            }]))
+            .unwrap()
+            .dirty;
+        s.resolved.update(&s.doc, &dirty);
+        s.fonts_changed();
+        assert_eq!(titles(&s), ["Wool"], "a font landing's rows");
     }
 
     /// Alt while drawing puts the press point at the centre, not at a corner.

@@ -714,7 +714,29 @@ impl EditorSession {
         // whose damage the canvas would bound to the preview's layers.
         self.resolved.invalidate_text(&self.doc);
         let revision = next_revision();
-        if self.settle_derived((self.revision, revision)).1 {
+        let (widths, moved) = self.settle_derived((self.revision, revision));
+        // A list whose filter reads a variable under a frame the new measures
+        // carried across a breakpoint is made again, as a commit's width settle
+        // does: joined onto the last step, the edit that asked for the font.
+        let lists = mastik_core::list::by_width(&self.doc, &widths);
+        if !lists.is_empty() {
+            let mut more = DirtySet::default();
+            if let Err(e) = mastik_core::list::regenerate_by_width_in_history(
+                &mut self.history,
+                &mut self.doc,
+                &mut self.ids,
+                &lists,
+                &mut more,
+            ) {
+                self.fail(format!("A list could not be filled: {e}"));
+            }
+            self.ink
+                .record((self.revision, revision), &self.doc, &self.resolved, &more);
+            self.resolved.update(&self.doc, &more);
+            self.settle_derived((self.revision, revision));
+            self.save.dirty = true;
+        }
+        if moved || !lists.is_empty() {
             self.revision = revision;
         }
         self.shaped = next_revision();
