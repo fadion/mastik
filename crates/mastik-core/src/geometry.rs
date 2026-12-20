@@ -2311,7 +2311,7 @@ pub fn winding(path: &BezPath, p: Point) -> i32 {
 /// Flattened rather than solved, since a cubic has no closed-form point distance;
 /// the flattening tolerance is tied to `tol` so a generous allowance does not pay
 /// for precision it cannot use.
-fn near_outline(path: &BezPath, p: Point, tol: f64) -> bool {
+pub(crate) fn near_outline(path: &BezPath, p: Point, tol: f64) -> bool {
     if tol <= 0.0 {
         return false;
     }
