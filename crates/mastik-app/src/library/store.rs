@@ -367,7 +367,7 @@ pub fn prune_versions(root: &Path, id: &str, now: u64) -> usize {
     let mut days = std::collections::HashSet::new();
     let (mut plain, mut removed) = (0, 0);
     for version in versions(root, id) {
-        if version_label(&version).is_some() {
+        if may_be_named(&version) {
             continue;
         }
         let Some((secs, _)) = version_stamp(&version) else {
@@ -456,6 +456,14 @@ pub fn version_label(version: &Path) -> Option<String> {
     let text = std::fs::read_to_string(version.with_extension(LABEL_EXT)).ok()?;
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_string())
+}
+
+/// Whether the pinned copy at `version` has, or may have, a name: its label file
+/// exists, or asking failed for any reason but its absence. [`prune_versions`]
+/// keeps such a version, since a label it cannot read now is not a version unnamed.
+fn may_be_named(version: &Path) -> bool {
+    std::fs::metadata(version.with_extension(LABEL_EXT))
+        .map_or_else(|e| e.kind() != io::ErrorKind::NotFound, |_| true)
 }
 
 /// Name the pinned copy at `version`, trimmed and cut to [`LABEL_MAX`]; a blank
@@ -1019,5 +1027,41 @@ mod tests {
         assert!(left.contains(&named), "a named version");
         assert_eq!(removed, 2);
         assert_eq!(left.len(), KEEP_RECENT + 2);
+    }
+
+    /// A named version whose label cannot be read at the prune is kept.
+    /// flip: `prune_versions` asking `version_label` instead of `may_be_named` →
+    /// fails at "kept".
+    #[test]
+    #[cfg(windows)]
+    fn the_prune_keeps_a_version_whose_name_cannot_be_read() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = temp_root("prune-held");
+        let id = "a1b2c3d4e5f60718a1b2c3d4e5f60719";
+        let dir = root.join(VERSIONS_DIR).join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let day = 86_400;
+        let now = 1_000 * day;
+        for i in 0..KEEP_RECENT as u64 {
+            std::fs::write(dir.join(format!("{}.{DOCUMENT_EXT}", now - i)), b"x").unwrap();
+        }
+        let named = dir.join(format!("{}.{DOCUMENT_EXT}", now - 40 * day));
+        std::fs::write(&named, b"x").unwrap();
+        set_version_label(&named, "Sent to client").unwrap();
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(named.with_extension(LABEL_EXT))
+            .unwrap();
+        assert_eq!(
+            version_label(&named),
+            None,
+            "fixture: the label cannot be read"
+        );
+        prune_versions(&root, id, now);
+        drop(lock);
+        let kept = named.exists();
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(kept, "kept");
     }
 }

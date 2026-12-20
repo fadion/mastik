@@ -103,12 +103,13 @@ pub fn for_opened(root: &Path, doc: &mastik_core::Document, bytes: &[u8]) -> Opt
 /// Forget the history and the pinned versions of a trashed document `id`
 /// deleted for good — unless a live document carries the same id (a sync
 /// client's conflict copy, a file copied by hand), since both are keyed by id
-/// and are that one's too.
+/// and are that one's too. A scan that could not read some document forgets
+/// nothing: that document may be the live one.
 pub fn forget_purged(root: &Path, id: &str) {
-    let live = super::scan::scan(root)
-        .iter()
-        .any(|e| e.meta.id.as_deref() == Some(id));
-    if !live {
+    let (entries, unread) =
+        super::scan::scan_cached_passing(root, &mut super::scan::MetaCache::default());
+    let live = entries.iter().any(|e| e.meta.id.as_deref() == Some(id));
+    if !live && !unread {
         remove(root, id);
         super::store::forget_versions(root, id);
     }
@@ -248,6 +249,40 @@ mod tests {
         assert!(!record.exists(), "forgotten");
         assert!(!pinned(), "versions forgotten");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A purge that meets a live document it cannot read forgets nothing.
+    /// flip: `forget_purged` ignoring the scan's unread flag → fails at "kept".
+    #[test]
+    #[cfg(windows)]
+    fn a_purge_beside_an_unreadable_live_copy_keeps_its_versions() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = temp_root("purge-held");
+        let root = dir.as_path();
+        let mut doc = mastik_core::Document::new(mastik_core::IdSource::new(3).mint());
+        let mut meta = doc.meta().clone();
+        meta.id = Some(ID.into());
+        doc.set_meta(meta);
+        let live = root.join("Copy.mastik");
+        crate::library::store::write_document(&live, &doc).unwrap();
+        let entry = crate::library::scan::scan(root)
+            .pop()
+            .expect("the live copy");
+        crate::library::store::pin_version(root, &entry).unwrap();
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&live)
+            .unwrap();
+        assert!(
+            crate::library::scan::scan(root).is_empty(),
+            "fixture: the scan cannot read it"
+        );
+        forget_purged(root, ID);
+        drop(lock);
+        let kept = !crate::library::store::versions(root, ID).is_empty();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(kept, "kept");
     }
 
     /// An id that is not one the library mints is never joined into a path.

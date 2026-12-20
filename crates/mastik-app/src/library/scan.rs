@@ -242,7 +242,7 @@ pub fn scan_cached(root: &Path, cache: &mut MetaCache) -> Vec<Entry> {
 }
 
 /// [`scan_cached`], and whether it could not read a document it could name
-/// ([`passed_over`]): that document is still there, so its absence from the list
+/// ([`scan_passing`]): that document is still there, so its absence from the list
 /// is no evidence it is gone. One whose name is not Unicode is never read, and
 /// does not count.
 pub fn scan_cached_passing(root: &Path, cache: &mut MetaCache) -> (Vec<Entry>, bool) {
@@ -302,28 +302,22 @@ impl Probe {
     }
 }
 
-/// The `.mastik` files in the library that [`scan`] passes over: those whose
-/// **filename is not valid Unicode**, which it cannot name (§15 D809), and those
-/// whose first bytes could not be read (an online-only file while offline, one
-/// another program holds open).
+/// [`scan`], and the `.mastik` files it passes over: those whose **filename is
+/// not valid Unicode**, which it cannot name (§15 D809), and those whose first
+/// bytes could not be read (an online-only file while offline, one another
+/// program holds open).
 ///
 /// A lone UTF-16 surrogate is a legal NTFS filename that `to_str` refuses; a sync
 /// client can create one, the app cannot. The document staying out of the list is
 /// a limitation, but *Change base folder* must not silently leave it behind, so
 /// `super::relocate` carries these across by their `OsStr` name, or reports them.
 ///
-/// The same walk as [`scan`] — one [`collect`], two outputs — so the two cannot
-/// disagree about the two-level rule or the skipped dot-directories.
-pub fn passed_over(root: &Path) -> Vec<PathBuf> {
-    let mut skipped = Vec::new();
-    collect(
-        root,
-        true,
-        &mut Vec::new(),
-        &mut skipped,
-        &mut Probe::default(),
-    );
-    skipped
+/// One walk, two outputs, so a document is in exactly one of the two even when it
+/// turns readable while the caller works through the first.
+pub fn scan_passing(root: &Path) -> (Vec<Entry>, Vec<PathBuf>) {
+    let (mut out, mut skipped) = (Vec::new(), Vec::new());
+    collect(root, true, &mut out, &mut skipped, &mut Probe::default());
+    (out, skipped)
 }
 
 /// A filename the operating system accepts and `OsStr::to_str` refuses
@@ -384,7 +378,7 @@ pub fn scan_dir(dir: &Path) -> Vec<Entry> {
 /// the two-level limit is spelled.
 ///
 /// `unnameable` collects the documents passed over, a filename not valid
-/// Unicode or a prefix that could not be read — see [`passed_over`]. A second
+/// Unicode or a prefix that could not be read — see [`scan_passing`]. A second
 /// output rather than a second
 /// walk, so both answer about the same directories. `probe` reads each
 /// document's metadata ([`Probe::meta`]).
@@ -756,7 +750,7 @@ mod tests {
     }
 
     /// A document another program holds open with no sharing is not an entry,
-    /// and is reported by `passed_over`, so a migration cannot leave it unseen.
+    /// and is reported by `scan_passing`, so a migration cannot leave it unseen.
     /// flip: `collect` not pushing an unreadable document → fails at "reported".
     #[test]
     #[cfg(windows)]
@@ -771,13 +765,13 @@ mod tests {
             .open(&held)
             .unwrap();
         assert!(scan(&root).is_empty(), "fixture: the scan cannot read it");
-        assert_eq!(passed_over(&root), [held], "reported");
+        assert_eq!(scan_passing(&root).1, [held], "reported");
         drop(_lock);
         let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A `.mastik` whose filename is not valid Unicode is **not an entry** and
-    /// **is** reported by `passed_over` (§15 D809).
+    /// **is** reported by `scan_passing` (§15 D809).
     ///
     /// Three controls keep a walk that reported everything from passing: an
     /// ordinary document is an entry and unreported; a non-Unicode name that is
@@ -814,7 +808,7 @@ mod tests {
             "the ordinary document is the only entry"
         );
 
-        let mut reported = passed_over(&root);
+        let mut reported = scan_passing(&root).1;
         reported.sort();
         let mut want = vec![odd, deep];
         want.sort();

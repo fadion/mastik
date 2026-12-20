@@ -244,11 +244,17 @@ impl MastikApp {
                 // a copy that shares the id with another (one outside the library,
                 // or one whose id a tab behind already files under): keyed by the
                 // id, the two would overwrite and delete each other's snapshot,
-                // and recovery would put one's work into the other's file.
-                let filed =
-                    (self.session.path.as_ref()).is_some_and(|p| p.starts_with(&self.library.root));
+                // and recovery would put one's work into the other's file. So also
+                // for a library file that is not the id's owner, the file
+                // `recovery::pending` matches the id to.
+                let path = self.session.path.as_deref();
+                let filed = path.is_some_and(|p| p.starts_with(&self.library.root));
+                let owns = |id: &str| {
+                    let owner = self.library.id_owner(id).map(|e| e.path.as_path());
+                    owner.is_none() || owner == path
+                };
                 let key = (self.session.doc.meta().id.clone())
-                    .filter(|id| filed && !self.snapshot_key_held(id))
+                    .filter(|id| filed && owns(id) && !self.snapshot_key_held(id))
                     .unwrap_or_else(recovery::mint_key);
                 self.recovery.key = Some(key.clone());
                 key

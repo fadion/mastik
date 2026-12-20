@@ -366,28 +366,12 @@ impl Library {
     /// Linear over `entries`, affordable because only a filename that already
     /// carries a suspected marker reaches the scan.
     pub fn conflict(&self, entry: &Entry) -> Option<String> {
-        let (kind, base) = scan::conflict_marker(&entry.stem)?;
-        match kind {
-            scan::Conflict::Stated => Some(scan::name_from_stem(&base)),
-            scan::Conflict::Suspected => self
-                .entries
-                .iter()
-                .find(|e| {
-                    e.stem.eq_ignore_ascii_case(&base) && e.path.parent() == entry.path.parent()
-                })
-                .map(|e| e.display_name()),
-        }
+        conflict_in(&self.entries, entry)
     }
 
-    /// The file that owns the document id `id` in the library, when several carry it
-    /// (a sync conflict copy, a copy made outside the app): the one not marked as a
-    /// conflict copy, then the shortest name, since a copy's name adds to its
-    /// original's, then the path. An id's versions belong to its owner alone.
+    /// The file that owns the document id `id` in the library ([`id_owner_in`]).
     pub fn id_owner(&self, id: &str) -> Option<&Entry> {
-        self.entries
-            .iter()
-            .filter(|e| e.meta.id.as_deref() == Some(id))
-            .min_by_key(|e| (self.conflict(e).is_some(), e.stem.chars().count(), &e.path))
+        id_owner_in(&self.entries, id)
     }
 
     /// How many documents point at a project.
@@ -525,6 +509,33 @@ impl Library {
     pub fn entry_at(&self, path: &Path) -> Option<&Entry> {
         self.entries.iter().find(|e| e.path == path)
     }
+}
+
+/// [`Library::conflict`] over `entries`.
+pub fn conflict_in(entries: &[Entry], entry: &Entry) -> Option<String> {
+    let (kind, base) = scan::conflict_marker(&entry.stem)?;
+    match kind {
+        scan::Conflict::Stated => Some(scan::name_from_stem(&base)),
+        scan::Conflict::Suspected => entries
+            .iter()
+            .find(|e| e.stem.eq_ignore_ascii_case(&base) && e.path.parent() == entry.path.parent())
+            .map(|e| e.display_name()),
+    }
+}
+
+/// The file in `entries` that owns the document id `id`, when several carry it (a
+/// sync conflict copy, a copy made outside the app): the one not marked as a
+/// conflict copy, then the shortest name, since a copy's name adds to its
+/// original's, then the path. An id's versions and crash snapshot belong to its
+/// owner alone.
+pub fn id_owner_in<'a>(entries: &'a [Entry], id: &str) -> Option<&'a Entry> {
+    entries
+        .iter()
+        .filter(|e| e.meta.id.as_deref() == Some(id))
+        .min_by_key(|e| {
+            let copy = conflict_in(entries, e).is_some();
+            (copy, e.stem.chars().count(), &e.path)
+        })
 }
 
 #[cfg(test)]

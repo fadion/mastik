@@ -153,9 +153,9 @@ pub fn pending(root: &Path, entries: &[Entry]) -> Vec<Pending> {
         };
         let Ok(meta) = file.metadata() else { continue };
         let written = modified_secs(&meta);
-        let target = entries
-            .iter()
-            .find(|e| e.meta.id.as_deref() == Some(key.as_str()));
+        // The id's owner, the file a tick keys by the bare id; any other file
+        // sharing the id snapshots under a minted key.
+        let target = super::state::id_owner_in(entries, &key);
         if let Some(entry) = target {
             // Neither sentinel may decide to delete (§15 D716): this branch removes
             // the only copy of unsaved work. An unreadable clock (`None`) settles
@@ -471,5 +471,35 @@ mod tests {
 
         let _ = std::fs::remove_file(&outside);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Of two library files sharing an id, a snapshot keyed by that id belongs to
+    /// the id's owner, not to a newer conflict copy listed first.
+    /// flip: `pending` taking the first entry with the id → fails at "offered".
+    #[test]
+    fn a_snapshot_goes_to_the_id_owner_not_its_conflict_copy() {
+        let root = temp_root("owner");
+        let mut doc = blank();
+        let original = store::file_document(&root, None, "Landing", &mut doc).unwrap();
+        let id = doc.meta().id.clone().unwrap();
+        let copy = original.with_file_name("Landing (1).mastik");
+        store::write_document(&copy, &doc).unwrap();
+        let snapshot = write(&root, &id, &doc).unwrap();
+        let now = std::time::SystemTime::now();
+        let restamp = |at: &Path, back: u64| {
+            let to = now - std::time::Duration::from_secs(back);
+            let file = std::fs::File::options().write(true).open(at).unwrap();
+            file.set_modified(to).unwrap();
+        };
+        restamp(&original, 3_600);
+        restamp(&snapshot, 1_800);
+        restamp(&copy, 0);
+        let entries = scan::scan(&root);
+        assert_eq!(entries.len(), 2, "fixture: both files listed");
+
+        let waiting = pending(&root, &entries);
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(waiting.len(), 1, "offered");
+        assert_eq!(waiting[0].target.as_deref(), Some(original.as_path()));
     }
 }

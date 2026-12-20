@@ -126,7 +126,10 @@ pub fn relocate(from: &Path, to: &Path) -> Moved {
 
     // Documents, keeping each one's project folder. `scan` already skips the
     // dot-directories, which are moved separately below and by different rules.
-    for entry in scan::scan(from) {
+    // One walk for both lists: a document unreadable now and readable by the
+    // second list's turn would otherwise be in neither.
+    let (entries, passed_over) = scan::scan_passing(from);
+    for entry in entries {
         let Ok(relative) = entry.path.strip_prefix(from) else {
             moved.fail(&entry.path);
             continue;
@@ -168,8 +171,8 @@ pub fn relocate(from: &Path, to: &Path) -> Moved {
     // under their own `OsStr` name, with no `unique_stem` (there may be no `&str`
     // to derive one from), so a taken name is a failure, as in
     // `Collision::Stranded`, and so is one that cannot be moved, which is
-    // reported rather than left behind unseen (see `scan::passed_over`).
-    for path in scan::passed_over(from) {
+    // reported rather than left behind unseen (see `scan::scan_passing`).
+    for path in passed_over {
         let Ok(relative) = path.strip_prefix(from) else {
             moved.fail(&path);
             continue;
@@ -817,7 +820,7 @@ mod tests {
     /// and is counted (§15 D809). `scan::unnameable_doc_name` builds the name per
     /// platform; the ordinary document is the control that the scan loop still ran.
     ///
-    /// flip: the `for path in scan::passed_over(from)` loop removed → fails at
+    /// flip: `relocate`'s loop over the passed-over paths removed → fails at
     /// "and it arrived", asserted before the count so the message names the loss.
     #[test]
     #[cfg_attr(
