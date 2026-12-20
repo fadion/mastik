@@ -950,6 +950,79 @@ fn deleting_a_mains_layer_reaches_the_rows() {
     );
 }
 
+/// Deleting a variable or narrowing its scope, while the rows draw a layer
+/// bound to it, passes the commit door's copy check, and the rows follow the
+/// template's detached field.
+///
+/// flip: `detach_ops` without its `copy_owner` test → fails at "the narrowing
+/// passes the door".
+#[test]
+fn deleting_a_variable_the_rows_read_reaches_the_rows() {
+    use mastik_core::peniko::Color;
+    let (mut doc, mut ids, _, inst, l) = three_rows();
+    let main = mastik_core::component::main_of(&doc, inst).unwrap();
+    let badge = doc.get(main).unwrap().children()[1];
+    let red = serde_json::to_value(mastik_core::Cell::Color(Color::from_rgb8(200, 0, 0))).unwrap();
+    let fill = serde_json::to_value(vec![mastik_core::Fill {
+        brush: mastik_core::Brush::Solid(Color::from_rgb8(1, 1, 1)).into(),
+        visible: true,
+    }])
+    .unwrap();
+    run(
+        &mut doc,
+        &mut ids,
+        "add_variable",
+        json!({ "kind": "color", "name": "brand", "value": red }),
+    );
+    let var = doc.variables().by_name("brand").unwrap().id;
+    run(
+        &mut doc,
+        &mut ids,
+        "set_fills",
+        json!({ "nodes": [badge.to_wire()], "fills": fill }),
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "bind_variable",
+        json!({ "nodes": [badge.to_wire()], "field": { "fill": 0 }, "variable": var.0.to_wire() }),
+    );
+    let mut history = History::default();
+    regenerate_again(&mut history, &mut doc, &mut ids, l);
+    let readers = mastik_core::variable::users(&doc, var);
+    assert!(
+        readers.iter().any(|r| list::copy_owner(&doc, *r).is_some()),
+        "fixture: a row reads it"
+    );
+
+    let narrow = Transaction(mastik_core::variable::scope_ops(
+        &doc,
+        var,
+        Some(mastik_core::variable::Scope::of([
+            mastik_core::variable::Field::Stroke,
+        ])),
+    ));
+    assert!(!narrow.0.is_empty(), "fixture: the narrowing detaches");
+    assert_eq!(
+        list::copy_touched(&doc, &narrow),
+        None,
+        "the narrowing passes the door"
+    );
+
+    let delete = Transaction(mastik_core::variable::remove_ops(&doc, &[var]));
+    assert_eq!(
+        list::copy_touched(&doc, &delete),
+        None,
+        "the delete passes the door"
+    );
+    commit(&mut history, &mut doc, &mut ids, delete);
+    assert!(doc.variables().get(var).is_none(), "the variable is gone");
+    assert!(
+        mastik_core::variable::users(&doc, var).is_empty(),
+        "no row reads it"
+    );
+}
+
 /// A set of two variants, *Paid* and *Due* of its one property, and a list over
 /// an instance of *Paid* whose column of the property's name reads Due, Paid,
 /// Nope, committed in `history`; answers the mains, the set and the list.
@@ -1158,6 +1231,119 @@ fn renaming_a_variant_property_keeps_the_list_filling_it() {
     assert_eq!(
         row_mains(&doc, l),
         [Some(mains[1]), Some(mains[0]), Some(mains[0])]
+    );
+}
+
+/// Deleting a style the rows draw a layer bound to passes the commit door's
+/// copy check, and the rows follow the template's unbound layer.
+/// flip: `copy_touched` without its removed-style exemption → fails at "the
+/// delete passes the door".
+#[test]
+fn deleting_a_style_the_rows_use_reaches_the_rows() {
+    use mastik_core::style::{self, StyleSlot};
+    let (mut doc, mut ids, _, inst, l) = three_rows();
+    let main = mastik_core::component::main_of(&doc, inst).unwrap();
+    let badge = doc.get(main).unwrap().children()[1];
+    let s = ids.mint_style();
+    let ops = style::create_ops(&doc, s, "Badge", badge, StyleSlot::Fills, &[badge]).unwrap();
+    let mut h = History::default();
+    commit(&mut h, &mut doc, &mut ids, Transaction(ops));
+    let users = |doc: &Document| {
+        doc.node_ids()
+            .filter(|id| doc.get(*id).unwrap().styles().get(StyleSlot::Fills) == Some(s))
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        users(&doc)
+            .iter()
+            .any(|u| list::copy_owner(&doc, *u).is_some()),
+        "fixture: a row uses it"
+    );
+    let delete = Transaction(style::remove_ops(&doc, &[s]));
+    assert_eq!(
+        list::copy_touched(&doc, &delete),
+        None,
+        "the delete passes the door"
+    );
+    commit(&mut h, &mut doc, &mut ids, delete);
+    assert!(users(&doc).is_empty(), "no row uses it");
+    let rename = |id| {
+        Transaction(vec![
+            Operation::SetFillStyle { id, style: None },
+            Operation::SetName {
+                id,
+                name: "X".into(),
+            },
+        ])
+    };
+    let copy = doc.get(l).unwrap().list().unwrap().copies[0];
+    assert_eq!(
+        list::copy_touched(&doc, &rename(copy)),
+        Some(copy),
+        "an edit in a copy"
+    );
+}
+
+/// Renaming or deleting a variant property a prototype input on the template
+/// shows passes the commit door's copy check, and the rows follow the template.
+/// flip: `variant_prop_ops` writing the copies' `SetPlay` too → fails at
+/// "the rename passes the door".
+#[test]
+fn renaming_a_variant_property_an_input_shows_reaches_the_rows() {
+    let (mut doc, mut ids, _) = blank();
+    let mut h = History::default();
+    let (_, set, l) = variant_list(&mut doc, &mut ids, &mut h);
+    let template = list::template(&doc, l).unwrap();
+    let old = doc.get(set).unwrap().set().unwrap().props[0].name.clone();
+    let mut play = doc.get(template).unwrap().play().clone();
+    play.input = Some(mastik_core::prototype::Input {
+        var: ids.mint_var(),
+        property: Some(old),
+    });
+    let tx = Transaction(vec![Operation::SetPlay { id: template, play }]);
+    commit(&mut h, &mut doc, &mut ids, tx);
+    let shown = |doc: &Document| -> Vec<Option<String>> {
+        let copies = doc.get(l).unwrap().list().unwrap().copies.clone();
+        copies
+            .iter()
+            .map(|c| {
+                doc.get(*c)
+                    .unwrap()
+                    .play()
+                    .input
+                    .as_ref()
+                    .unwrap()
+                    .property
+                    .clone()
+            })
+            .collect()
+    };
+    assert!(!shown(&doc).is_empty(), "fixture: rows carry the input");
+
+    let tx = mastik_core::variant::rename_property(&doc, set, 0, "State").unwrap();
+    assert_eq!(
+        list::copy_touched(&doc, &tx),
+        None,
+        "the rename passes the door"
+    );
+    commit(&mut h, &mut doc, &mut ids, tx);
+    assert!(
+        shown(&doc).iter().all(|p| p.as_deref() == Some("State")),
+        "the rows show the new name: {:?}",
+        shown(&doc)
+    );
+    let args = json!({ "node": set.to_wire(), "name": "Size" });
+    edit(&mut h, &mut doc, &mut ids, "add_variant_property", args);
+    let tx = mastik_core::variant::delete_property(&doc, set, 0).unwrap();
+    assert_eq!(
+        list::copy_touched(&doc, &tx),
+        None,
+        "the delete passes the door"
+    );
+    commit(&mut h, &mut doc, &mut ids, tx);
+    assert!(
+        shown(&doc).iter().all(Option::is_none),
+        "the rows show none"
     );
 }
 

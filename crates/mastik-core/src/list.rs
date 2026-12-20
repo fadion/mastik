@@ -884,8 +884,44 @@ pub const COPY_WORDS: &str =
 /// The first layer `tx` would change, or put a layer under, inside a list's
 /// copy: its subjects, and the parents its creates, inserts and moves name.
 /// The regeneration's own transactions never meet this: they are applied
-/// past the commit door.
+/// past the commit door. A copy unbound from a style the same transaction
+/// removes is not counted: a style delete must unbind every user, and the
+/// template's unbind regenerates the rows to the same.
 pub fn copy_touched(doc: &Document, tx: &Transaction) -> Option<NodeId> {
+    let removed: FxHashSet<crate::style::StyleId> =
+        tx.0.iter()
+            .filter_map(|op| match op {
+                Operation::RemoveStyle { id } => Some(*id),
+                _ => None,
+            })
+            .collect();
+    let unbinds_removed = |op: &Operation| {
+        use crate::style::StyleSlot as S;
+        let (id, slot) = match op {
+            Operation::SetFillStyle { id, style: None } => (id, S::Fills),
+            Operation::SetStrokeStyle { id, style: None } => (id, S::Strokes),
+            Operation::SetEffectsStyle { id, style: None } => (id, S::Effects),
+            Operation::SetTypeStyle { id, style: None } => (id, S::Text),
+            Operation::SetLayoutStyle { id, style: None } => (id, S::Layout),
+            Operation::SetChartStyle { id, style: None } => (id, S::Chart),
+            _ => return false,
+        };
+        doc.get(*id)
+            .and_then(|n| n.styles.get(slot))
+            .is_some_and(|s| removed.contains(&s))
+    };
+    let kept;
+    let tx = if removed.is_empty() {
+        tx
+    } else {
+        kept = Transaction(
+            tx.0.iter()
+                .filter(|op| !unbinds_removed(op))
+                .cloned()
+                .collect(),
+        );
+        &kept
+    };
     let parents = tx.0.iter().filter_map(|op| match op {
         Operation::CreateNode { parent, .. } | Operation::InsertSubtree { parent, .. } => {
             Some(*parent)
@@ -949,7 +985,13 @@ pub fn variant_prop_ops(
         });
     }
     let on_old = |p: &RowPick| matches!(&p.slot, RowSlot::Fill(Target::Variant(n)) if n == old);
-    for id in doc.node_ids() {
+    // A list's copies are left to its regeneration, which the template's op
+    // starts; the commit door refuses an edit in one.
+    let outside_copies: Vec<NodeId> = doc
+        .node_ids()
+        .filter(|id| copy_owner(doc, *id).is_none())
+        .collect();
+    for &id in &outside_copies {
         let Some(node) = doc.get(id) else { continue };
         let picks_old = |e: &crate::Keyed<crate::export::ExportSpec>| {
             e.value
@@ -977,7 +1019,7 @@ pub fn variant_prop_ops(
         }
         ops.push(Operation::SetExports { id, exports });
     }
-    for id in doc.node_ids() {
+    for id in outside_copies {
         let Some(node) = doc.get(id) else { continue };
         let shows_old = node
             .play()
