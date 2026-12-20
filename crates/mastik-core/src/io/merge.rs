@@ -319,17 +319,20 @@ fn merge3(
 /// names a different variant from `o`'s: an enum switched variant, one value
 /// whole. A PascalCase key is a variant's tag. A lowercase key may be a
 /// lowercase-tagged enum (a variable's cell, a list's rows) or a struct with
-/// every other field at its skipped default: it counts as a variant only when
-/// the base is one-key too and the sides name different keys, since merged by
-/// key such an enum would hold two variants and not load.
+/// every other field at its skipped default: it counts as a variant when the
+/// sides name different keys and the base is one-key too or not an object (a
+/// unit variant's string), since merged by key such an enum would hold two
+/// variants and not load. An absent base or `{}` may be a struct skipped at its
+/// defaults, and merges by key.
 fn variant_differs(o: Option<&Value>, a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
     let tag = |m: &Map<String, Value>| (m.len() == 1).then(|| m.keys().next().cloned()).flatten();
     let pascal = |k: &String| k.starts_with(|c: char| c.is_ascii_uppercase());
     let (ta, tb) = (tag(a), tag(b));
     let to = o.and_then(Value::as_object).and_then(tag);
+    let one_value = o.is_some_and(|o| o.as_object().is_none_or(|m| m.len() == 1));
     match (ta, tb) {
         (Some(x), Some(y)) if pascal(&x) && pascal(&y) => x != y || to.is_some_and(|t| t != x),
-        (Some(x), Some(y)) => x != y && to.is_some(),
+        (Some(x), Some(y)) => x != y && one_value,
         _ => false,
     }
 }
@@ -580,5 +583,54 @@ fn strings_in<'v>(v: &'v Value, out: &mut HashSet<&'v str>) {
         Value::Array(l) => l.iter().for_each(|x| strings_in(x, out)),
         Value::Object(m) => m.values().for_each(|x| strings_in(x, out)),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::merge3;
+    use serde_json::json;
+
+    /// A lowercase-tagged enum switched to two variants over a unit variant is
+    /// one value: ours kept whole, one conflict, and theirs' other edit lands;
+    /// over `{}` or nothing a struct still merges by key.
+    ///
+    /// flip: `variant_differs` asking for a one-key base on lowercase tags →
+    /// fails at "one variant".
+    #[test]
+    fn a_variant_switched_from_a_unit_variant_is_one_value() {
+        let base = json!({ "rows": "all", "name": "List" });
+        let ours = json!({ "rows": { "first": 3 }, "name": "List" });
+        let theirs = json!({ "rows": { "row": 2 }, "name": "Theirs" });
+        let mut conflicts = Vec::new();
+        let merged = merge3(
+            Some(&base),
+            Some(&ours),
+            Some(&theirs),
+            "list",
+            &mut conflicts,
+        );
+        assert_eq!(
+            merged,
+            Some(json!({ "rows": { "first": 3 }, "name": "Theirs" })),
+            "one variant"
+        );
+        assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+        for base in [json!({ "gap": {} }), json!({})] {
+            let mut conflicts = Vec::new();
+            let merged = merge3(
+                Some(&base),
+                Some(&json!({ "gap": { "row": 3 } })),
+                Some(&json!({ "gap": { "column": 4 } })),
+                "flex",
+                &mut conflicts,
+            );
+            assert_eq!(
+                merged,
+                Some(json!({ "gap": { "row": 3, "column": 4 } })),
+                "by key, over {base}"
+            );
+            assert!(conflicts.is_empty(), "{conflicts:?}");
+        }
     }
 }
