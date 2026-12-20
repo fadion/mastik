@@ -274,11 +274,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
     /// A `font-family` is a preference order, so the head is not taken regardless.
     /// `None` means nothing was available and the substitution is already reported.
     fn pick_family(&mut self, list: &str) -> Option<String> {
-        let found = list
-            .split(',')
-            .map(|f| f.trim().trim_matches(|c| c == '"' || c == '\''))
-            .find(|f| crate::text::is_family_available(f))
-            .map(str::to_string);
+        let found = css_families(list)
+            .into_iter()
+            .find(|f| crate::text::is_family_available(f));
         if found.is_none() {
             self.approximate("text (font substituted)");
         }
@@ -447,4 +445,58 @@ fn spacing_and_lines(style: &Style) -> [CharAttr; 4] {
         CharAttr::Underline(line(style.underline)),
         CharAttr::Strikethrough(line(style.strikethrough)),
     ]
+}
+
+/// The family names of a CSS `font-family` list, in order: a quoted name read
+/// as a CSS string (a `\` escapes the character after it, and a comma inside it
+/// is part of the name), a bare one with its runs of space folded to one.
+fn css_families(list: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut chars = list.chars().peekable();
+    loop {
+        while chars.next_if(|c| c.is_whitespace()).is_some() {}
+        let Some(&first) = chars.peek() else { break };
+        let name = match first {
+            '"' | '\'' => {
+                chars.next();
+                let mut s = String::new();
+                while let Some(c) = chars.next() {
+                    match c {
+                        '\\' => s.extend(chars.next()),
+                        c if c == first => break,
+                        c => s.push(c),
+                    }
+                }
+                while chars.next_if(|c| *c != ',').is_some() {}
+                s
+            }
+            _ => {
+                let mut s = String::new();
+                while let Some(c) = chars.next_if(|c| *c != ',') {
+                    s.push(c);
+                }
+                s.split_whitespace().collect::<Vec<_>>().join(" ")
+            }
+        };
+        chars.next(); // the comma
+        if !name.is_empty() {
+            out.push(name);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    /// A quoted family is read as a CSS string, escapes and a comma included; a
+    /// bare one has its spaces folded.
+    /// flip: `css_families` keeping the `\` of an escape → fails at "escaped".
+    #[test]
+    fn a_family_list_reads_as_css_does() {
+        assert_eq!(
+            super::css_families(r#"'Bob\'s Hand', "A\\B", Source  Sans 3 , "x,y", serif"#),
+            ["Bob's Hand", "A\\B", "Source Sans 3", "x,y", "serif"],
+            "escaped"
+        );
+    }
 }
