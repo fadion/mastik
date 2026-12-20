@@ -303,7 +303,12 @@ impl MastikApp {
     /// so per-keystroke parsing would leave several undo steps); the opacity goes
     /// through the drag valve. The swatch opens the picker through a `PaintSlot` of
     /// its own ([`crate::panels::paint::PaintSlot::TextDecoration`]).
-    fn char_color_row(&mut self, ui: &mut egui::Ui, subject: &TypeSubject, slot: CharSlot) {
+    pub(super) fn char_color_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        subject: &TypeSubject,
+        slot: CharSlot,
+    ) {
         let kind = slot.kind();
         let own = match slot {
             CharSlot::Color => attr!(subject, Color, Color),

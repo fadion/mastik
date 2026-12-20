@@ -6196,6 +6196,52 @@ mod unit_switch_tests {
             m * 32.0
         );
     }
+
+    /// In a session over a red "Hello" and a blue "World", the Colour hex reads
+    /// Mixed, and a click into it and away writes no colour to either run.
+    /// flip: `char_color_row` seeding the hex with the first run's colour over
+    /// Mixed → fails at "World keeps its blue".
+    #[test]
+    fn a_click_through_the_colour_hex_over_mixed_writes_nothing() {
+        use mastik_core::peniko::Color;
+        let style = sixteen();
+        let (red, blue) = (Color::from_rgb8(0xFF, 0, 0), Color::from_rgb8(0, 0, 0xFF));
+        let mut spans = CharSpans::default();
+        spans.set(0..5, CharAttr::Color(Some(red)), &style);
+        spans.set(6..11, CharAttr::Color(Some(blue)), &style);
+        let (ctx, mut app, id) = text_with(spans, style, true);
+        let before = runs(&app, id, CharAttrKind::Color);
+        let draw = |app: &mut MastikApp, ui: &mut egui::Ui| {
+            let subject = TypeSubject::of(app, id).expect("a subject");
+            app.char_color_row(ui, &subject, crate::panels::paint::CharSlot::Color);
+        };
+        // The hex field, by what it reads: the word, or six hex digits.
+        let hex = |runs: &[(String, egui::Rect)]| {
+            runs.iter()
+                .find(|(t, _)| {
+                    t == ui::MIXED_WORD
+                        || (t.len() == 6 && t.chars().all(|c| c.is_ascii_hexdigit()))
+                })
+                .map(|(_, r)| r.center())
+                .unwrap_or_else(|| panic!("no hex drawn: {runs:?}"))
+        };
+        click_on(&ctx, &mut app, draw, hex);
+        assert!(
+            app.char_hex.is_some(),
+            "the fixture: the hex took the focus"
+        );
+        click_on(&ctx, &mut app, draw, |_| {
+            TEST_AREA.max - egui::vec2(4.0, 4.0)
+        });
+        assert!(app.char_hex.is_none(), "the fixture: the hex let go");
+        let after = runs(&app, id, CharAttrKind::Color);
+        assert_eq!(
+            after.last(),
+            Some(&CharAttr::Color(Some(blue))),
+            "World keeps its blue: {after:?}"
+        );
+        assert_eq!(after, before, "no run's colour moved");
+    }
 }
 
 #[cfg(test)]
