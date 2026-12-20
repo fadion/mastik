@@ -942,6 +942,40 @@ fn variables_added_on_both_sides_both_arrive() {
     assert!(doc.variables().get(v2).is_some());
 }
 
+/// A cell ours sets and theirs aliases is one value switched on both sides:
+/// ours is kept for that cell, with one conflict line, and theirs' other edits
+/// land.
+/// flip: `variant_differs` reading only PascalCase tags → fails at "theirs'
+/// rename lands".
+#[test]
+fn a_cell_switched_on_both_sides_keeps_ours_and_the_rest_merges() {
+    let mut f = base();
+    let (start, light) = with_a_mode(&mut f);
+    let (v, w) = (f.ids.mint_var(), f.ids.mint_var());
+    let start = edited(
+        &start,
+        vec![
+            number_var(v, "space/s", light),
+            number_var(w, "space/m", light),
+        ],
+    );
+    let cell = |c| Operation::SetVariableCell {
+        id: v,
+        mode: light,
+        cell: c,
+    };
+    let ours = edited(&start, vec![cell(Cell::Number(8.0))]);
+    let theirs = edited(&start, vec![cell(Cell::Alias(w)), rename(f.a, "Theirs")]);
+    let (doc, conflicts) = merged(&start, &ours, &theirs);
+    assert_eq!(name(&doc, f.a), "Theirs", "theirs' rename lands");
+    assert_eq!(
+        doc.variables().get(v).unwrap().cells[&light],
+        Cell::Number(8.0),
+        "ours' cell"
+    );
+    assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+}
+
 /// A variable added by ours lacks a cell in the mode theirs added: the table
 /// does not hold together, so ours is kept whole and reported.
 #[test]
